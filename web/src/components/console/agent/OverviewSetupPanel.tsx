@@ -241,6 +241,7 @@ function useAgentLayoutChanges(projectId: string, active: boolean) {
       made.current = [];
       if (all.length === 0) return;
       toast({
+        source: "agent",
         title: "The agent changed your Overview",
         description: all.map((entry) => entry.summary).join(" "),
         action: {
@@ -251,7 +252,12 @@ function useAgentLayoutChanges(projectId: string, active: boolean) {
               for (const _ of all) {
                 const undone = await undoOverviewLayout(projectId, at);
                 if (!undone.ok) {
-                  toast({ tone: "danger", title: "Could not undo", description: undone.message });
+                  toast({
+                    tone: "danger",
+                    source: "agent",
+                    title: "Could not undo",
+                    description: undone.message,
+                  });
                   break;
                 }
                 at = undone.revision;

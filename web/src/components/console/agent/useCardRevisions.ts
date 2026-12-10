@@ -74,6 +74,7 @@ export function useCardRevisions(
         } else {
           toast({
             tone: "danger",
+            source: "agent",
             title: "The card did not change",
             description: read.thread.lastError ?? "The agent ended without an answer. Try again.",
           });

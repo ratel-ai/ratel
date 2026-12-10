@@ -389,7 +389,7 @@ function AgentAsksEngine({
           back: true,
         });
       }
-      if (problem) toast({ tone: "danger", ...problem });
+      if (problem) toast({ tone: "danger", source: "agent", ...problem });
     };
     const check = async () => {
       for (const threadId of running.split(",")) {
@@ -543,6 +543,7 @@ function AgentAsksEngine({
     (card: NeedsYouCard, action: CardDismissAction) => {
       dismissals.add(card.id, { userId: userId ?? "", projectId, cardId: card.id, action });
       const toastId = toast({
+        source: "agent",
         title: `Dismissed "${card.title}"`,
         action: { label: "Undo", onClick: () => dismissals.undo(card.id) },
         // After Undo nothing waits, so this sends nothing.

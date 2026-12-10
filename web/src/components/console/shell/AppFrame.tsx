@@ -5,7 +5,6 @@ import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { isTypingTarget } from "@ratel/design-system/peek";
 import { TextPlaceholder } from "@ratel/design-system/states";
-import { Toaster } from "@ratel/design-system/toast";
 import { TooltipProvider } from "@ratel/design-system/tooltip";
 import { Menu, Search } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
@@ -22,6 +21,7 @@ import {
 import { AgentAsksProvider } from "@/components/console/agent/AgentAsks";
 import { FloatingAgent } from "@/components/console/agent/FloatingAgent";
 import { AgentPageProvider } from "@/components/console/agent/PageContext";
+import { ConsoleToaster } from "@/components/console/agent/toast-dock";
 import { consoleCommandActions } from "@/lib/console/command-actions";
 import {
   type NavItem,
@@ -230,7 +230,8 @@ export function AppFrame({
         <FloatingAgent away={onAgentPage(pathname, shell.scope.project.id)} />
       ) : null}
       {statics.overlays}
-      <Toaster />
+      {/* Docked on the floating agent: centred over it, at its width. */}
+      <ConsoleToaster />
     </TooltipProvider>
   );
   // The project agent's state, shared by the floating pill and the Overview's panel, and the page

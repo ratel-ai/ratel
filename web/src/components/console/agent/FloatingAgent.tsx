@@ -10,7 +10,7 @@ import { Check } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { pageIdentity } from "@/lib/agents/page/context";
-import { pageExamples } from "@/lib/views/agent-chat/examples";
+import { pageExamples, pagePlaceholder } from "@/lib/views/agent-chat/examples";
 import {
   type Answered,
   type Ask,
@@ -32,6 +32,7 @@ import { HUD_BOX, HUD_WORK, WORK_TARGET } from "./AgentCardMinimize";
 import { AgentComposer, useIsMac, useModKey } from "./AgentComposer";
 import { AgentSmallChat } from "./AgentSmallChat";
 import { NeedsYouCards } from "./NeedsYouCards";
+import { setToastSlot, useToastDock } from "./toast-dock";
 
 /**
  * The floating agent (plan decision floating-agent): a small pill at the bottom of each project
@@ -166,6 +167,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   // nothing waits, in its own place, and the HUD keeps the box alone.
   const hudCards = view === "cards" && count > 0;
   useCardsFlight(root, hudCards, reducedMotion);
+  // The console's toasts sit on the widget, and follow it.
+  useToastDock(root, hidden || !asks);
   // Only a change moves them: the pill coming back into view does not replay it.
   const wordsBox = useRef<HTMLSpanElement>(null);
   const moreBox = useRef<HTMLSpanElement>(null);
@@ -187,11 +190,9 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const { state, projectId, waiting, sending, error } = asks;
   const phase = pillPhase(state, waiting.length);
   const stackCards = waiting.length;
+  const pageId = pageIdentity(pathname, projectId)?.id ?? null;
   // The examples of the page wait while cards show above the box.
-  const examples =
-    state.view === "composer"
-      ? pageExamples(pageIdentity(pathname, projectId)?.id ?? null)
-      : undefined;
+  const examples = state.view === "composer" ? pageExamples(pageId) : undefined;
   const replyProps = {
     replyTo: asks.replyTo ? { topic: cardTopic(asks.replyTo), title: asks.replyTo.title } : null,
     onReply: (text: string) =>
@@ -208,7 +209,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
     size: "compact" as const,
     autoFocus: true,
     empty: false,
-    placeholder: "Ask, or tell it what to do on this page…",
+    // What the agent can do on this page, with a concrete verb.
+    placeholder: pagePlaceholder(pageId),
     sending,
     error,
     onSend: (text: string) => asks.ask(text, "background"),
@@ -267,6 +269,14 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             bare
           />
         </section>
+      ) : null}
+      {hudCards ? (
+        // With the cards open, the toasts show here, between the cards and the box, in its glass.
+        <div
+          ref={setToastSlot}
+          data-toast-slot=""
+          className="pointer-events-auto w-full max-w-xl empty:hidden"
+        />
       ) : null}
       {boxShown ? (
         <section
