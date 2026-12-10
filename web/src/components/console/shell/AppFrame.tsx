@@ -315,6 +315,9 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
         key={project.id}
         projectId={project.id}
         userId={data.account?.id ?? null}
+        cardVersions={Boolean(
+          organization && data.overviewSetupOrganizations?.includes(organization.id),
+        )}
       >
         {frame}
       </AgentAsksProvider>

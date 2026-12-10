@@ -44,6 +44,7 @@ import type { WorkItem } from "./AgentWorkingArea";
 import type { CardActInput, CardActResult, CardDismissAction } from "./NeedsYouCards";
 import { useAgentPageContext, usePageCommandRunner } from "./PageContext";
 import { lightUp } from "./page-effects";
+import { type CardRevisions, useCardRevisions } from "./useCardRevisions";
 
 /** The rhythm of the shell's other reads (the analysis freshness): the waiting cards. */
 const CARDS_POLL_MS = 30_000;
@@ -142,6 +143,12 @@ export type AgentAsks = {
   overviewSetup: boolean;
   /** Read the member's cards again now; the list read. */
   refresh(): Promise<NeedsYouCard[]>;
+  /**
+   * A Reply asks for the card's next version (`overviewSetup`), on every page: the card stays
+   * and shimmers, and its next version (or the agent's answer why not) takes its place.
+   */
+  cardVersions: boolean;
+  revisions: CardRevisions;
 };
 
 const Context = createContext<AgentAsks | null>(null);
@@ -166,11 +173,14 @@ export function useAgentAsks(): AgentAsks | null {
 export function AgentAsksProvider({
   projectId,
   userId,
+  cardVersions = false,
   children,
 }: {
   projectId: string;
   /** The member: a dismiss kept for the next page is theirs alone. Null: nothing is kept. */
   userId: string | null;
+  /** The `overviewSetup` switch for this organization: a Reply asks for the card's next version. */
+  cardVersions?: boolean;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -200,6 +210,8 @@ export function AgentAsksProvider({
     if (listed.ok) setCards(listed.cards);
     return listed.ok ? listed.cards : [];
   }, [projectId]);
+  // A Reply's card and its next version, on every page (`overviewSetup`).
+  const revisions = useCardRevisions(projectId, loadCards);
 
   // The dismissed cards whose action waits for the Undo toast. Each action names its project, so
   // one queue serves the provider's whole life.
@@ -508,9 +520,13 @@ export function AgentAsksProvider({
   const waiting = useMemo(() => {
     const hidden = new Set(away);
     const open = (cards ?? []).filter((card) => card.actions.length > 0 && !hidden.has(card.id));
-    const arrived = open.find((card) => card.id === state.arrived);
-    return arrived ? [arrived, ...open.filter((card) => card !== arrived)] : open;
-  }, [cards, state.arrived, away]);
+    // First: the card the box answers, a card's next version, or a card that just arrived.
+    const first =
+      open.find((card) => card.id === replyToId) ??
+      open.find((card) => card.id === revisions.pinned) ??
+      open.find((card) => card.id === state.arrived);
+    return first ? [first, ...open.filter((card) => card !== first)] : open;
+  }, [cards, state.arrived, away, replyToId, revisions.pinned]);
 
   // A linked card that left the stack (dismissed, resolved by someone else) loses the link; the
   // text box keeps its text.
@@ -542,6 +558,17 @@ export function AgentAsksProvider({
       if (!replyTo) return false;
       setSending(true);
       setError(null);
+      if (cardVersions) {
+        // The card stays where it is and shimmers while the agent makes its next version.
+        const revised = await revisions.revise(replyTo, text);
+        setSending(false);
+        if (!revised.ok) {
+          setError(revised.error);
+          return false;
+        }
+        setReplyToId(null);
+        return true;
+      }
       const sent = await sendAgentMessageAction({
         projectId,
         threadId: replyTo.threadId,
@@ -580,7 +607,7 @@ export function AgentAsksProvider({
       }
       return true;
     },
-    [projectId, replyTo, minimized],
+    [projectId, replyTo, minimized, cardVersions, revisions.revise],
   );
 
   // One item per thread at work; a reply shows the card it answered last.
@@ -625,6 +652,8 @@ export function AgentAsksProvider({
       setOverviewSetup,
       overviewSetup,
       refresh: loadCards,
+      cardVersions,
+      revisions,
     }),
     [
       projectId,
@@ -652,6 +681,8 @@ export function AgentAsksProvider({
       overviewComposer,
       overviewSetup,
       loadCards,
+      cardVersions,
+      revisions,
     ],
   );
   return (

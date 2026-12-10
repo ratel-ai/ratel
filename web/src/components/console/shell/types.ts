@@ -39,6 +39,8 @@ export type ShellData = {
   evalsOrganizations?: readonly string[];
   /** The organizations with `agents` on: their rail shows the Agent tab. */
   agentOrganizations?: readonly string[];
+  /** `overviewSetup`: the organizations where a Reply on a card asks for its next version. */
+  overviewSetupOrganizations?: readonly string[];
   /** The organizations with `agentConfig` on: their rail shows Prompts and Models under Catalog. */
   agentConfigOrganizations?: readonly string[];
   /** The edition's rail switcher, rendered on the server for each rail width; the project switcher otherwise. */

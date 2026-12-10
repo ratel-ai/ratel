@@ -3,8 +3,6 @@
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { readAgentThreadAction } from "@/app/(console)/project/[projectId]/agent/actions";
-import { askOverviewAction } from "@/app/(console)/project/[projectId]/agent/overview-actions";
 import {
   loadOverviewHistory,
   undoOverviewLayout,
@@ -31,14 +29,12 @@ const TOUCHED_MS = 2_600;
  * The Overview's agent as a setup, not a chat (`overviewSetup`): a recap and the cards. The
  * page has no text box: the member talks to the agent in the HUD (the floating agent, Cmd+E),
  * whose asks on this page know the cards in view and come back as cards, new ones or new
- * versions of these. Edit on a card writes in the card itself: it shimmers while the agent makes
- * its next version, which then takes its place (when it cannot, its answer why comes first).
+ * versions of these. Reply on a card opens the HUD on it, and the HUD's box takes the reply: the
+ * card shimmers while the agent makes its next version, which then takes its place (when it
+ * cannot, its answer why comes first; `useCardRevisions`).
  * Accept applies the card as the member read it, and what it touched lights up in the side
  * column.
  */
-
-/** How often a card's next version is looked for while the agent makes it. */
-const REVISE_POLL_MS = 1_500;
 
 export function OverviewSetupPanel({
   initial,
@@ -60,7 +56,6 @@ export function OverviewSetupPanel({
     return () => setSetup(false);
   }, [setSetup]);
 
-  const revisions = useRevisions(asks?.projectId ?? "", asks?.refresh);
   // What the last Accept or Ok came to, and how many cards were finished on this visit.
   const [note, setNote] = useState<DoneNote | null>(null);
   const [doneHere, setDoneHere] = useState(0);
@@ -86,6 +81,7 @@ export function OverviewSetupPanel({
   );
 
   if (!asks) return null;
+  const revisions = asks.revisions;
   const listed = asks.loaded
     ? asks.waiting
     : initial.filter((card) => card.actions.length > 0 && !asks.away.includes(card.id));
@@ -135,10 +131,18 @@ export function OverviewSetupPanel({
           dismissErrors={asks.dismissErrors}
           title="Waiting for you"
           leading={recap}
+          // Reply opens the HUD on this card: its box takes the reply, and the agent makes the
+          // card's next version.
+          onReply={(card) => {
+            asks.linkReply(card);
+            if (asks.state.view === "closed") {
+              asks.dispatch({ type: "click", cards: asks.waiting.length });
+            }
+            focusHudBox();
+          }}
           revisionFor={(card) => ({
             revising: card.id in revisions.working,
             replaced: revisions.replaced.includes(card.id),
-            onRevise: (text) => void revisions.revise(card, text),
           })}
           emptyDescription="When the agent finds something for you to decide, it lands here. Ask it anything with Ask the agent, at the bottom of the page."
         />
@@ -146,71 +150,6 @@ export function OverviewSetupPanel({
       <RecentWork rows={recent} className="mb-8" />
     </section>
   );
-}
-
-/**
- * The cards whose next version the agent makes now (card id → its run's thread), the next
- * versions made on this visit, and the one to show first. A run that ends without a next version
- * says why in a toast; its answer card, if any, is in the stack.
- */
-function useRevisions(projectId: string, refresh: (() => Promise<NeedsYouCard[]>) | undefined) {
-  const [working, setWorking] = useState<Record<string, string>>({});
-  const [replaced, setReplaced] = useState<string[]>([]);
-  const [pinned, setPinned] = useState<string | null>(null);
-  const now = useRef(working);
-  now.current = working;
-
-  const revise = useCallback(
-    async (card: NeedsYouCard, text: string) => {
-      const asked = await askOverviewAction({ projectId, text, replace: card.id }).catch(() => ({
-        ok: false as const,
-        error: "Could not reach the server. Try again.",
-      }));
-      if (!asked.ok) {
-        toast({ tone: "danger", title: "Could not change the card", description: asked.error });
-        return;
-      }
-      setWorking((map) => ({ ...map, [card.id]: asked.threadId }));
-    },
-    [projectId],
-  );
-
-  const busy = Object.keys(working).length > 0;
-  useEffect(() => {
-    if (!busy || !refresh) return;
-    const check = async () => {
-      for (const [cardId, threadId] of Object.entries(now.current)) {
-        const read = await readAgentThreadAction({ projectId, threadId }).catch(() => null);
-        if (!read?.ok || read.thread.open) continue;
-        const listed = await refresh().catch(() => [] as NeedsYouCard[]);
-        const next = listed.find((card) =>
-          card.links.some(
-            (link) =>
-              link.kind === "supersedes" && link.fromCardId === card.id && link.toCardId === cardId,
-          ),
-        );
-        setWorking(({ [cardId]: _done, ...rest }) => rest);
-        // No next version: the agent's answer, why it could not, comes first instead.
-        const answer = listed.find((card) => card.threadId === threadId);
-        if (next) {
-          setReplaced((ids) => [...ids, next.id]);
-          setPinned(next.id);
-        } else if (answer) {
-          setPinned(answer.id);
-        } else {
-          toast({
-            tone: "danger",
-            title: "The card did not change",
-            description: read.thread.lastError ?? "The agent ended without an answer. Try again.",
-          });
-        }
-      }
-    };
-    const timer = window.setInterval(() => void check(), REVISE_POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [busy, projectId, refresh]);
-
-  return { working, replaced, pinned, revise };
 }
 
 /**
@@ -320,4 +259,15 @@ function flashWidgets(ids: readonly string[]) {
       window.setTimeout(() => delete cell.dataset.agentTouched, TOUCHED_MS);
     }
   }, 450);
+}
+
+/** The HUD's box takes the focus once it shows. */
+function focusHudBox() {
+  let tries = 0;
+  const focus = () => {
+    const box = document.querySelector<HTMLTextAreaElement>("[data-floating-agent] textarea");
+    if (box) box.focus();
+    else if (++tries < 10) requestAnimationFrame(focus);
+  };
+  requestAnimationFrame(focus);
 }

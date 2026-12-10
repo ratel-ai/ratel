@@ -187,6 +187,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
         root.current?.querySelector(`[data-card="${asks.replyTo?.id}"]`) ?? null,
       ),
     onClearReply: asks.unlinkReply,
+    // With the setup, a reply makes the card's next version, here, in its place.
+    ...(asks.cardVersions ? { replyHint: "reply, the agent makes a new version of the card" } : {}),
   };
   const composerProps = {
     size: "compact" as const,
@@ -224,7 +226,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           }}
         >
           <NeedsYouCards
-            key={state.arrived ?? "stack"}
+            // A card's next version opens the pile again, on top.
+            key={asks.revisions.pinned ?? state.arrived ?? "stack"}
             projectId={projectId}
             cards={waiting}
             onAct={asks.act}
@@ -236,6 +239,14 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             }}
             linkedId={asks.replyTo?.id ?? null}
             dismissErrors={asks.dismissErrors}
+            revisionFor={
+              asks.cardVersions
+                ? (card) => ({
+                    revising: card.id in asks.revisions.working,
+                    replaced: asks.revisions.replaced.includes(card.id),
+                  })
+                : undefined
+            }
             bare
           />
         </section>

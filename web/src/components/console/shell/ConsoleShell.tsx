@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { AppFrame } from "@/components/console/shell/AppFrame";
 import { agentsOrganizationIds } from "@/lib/agents/gate";
+import { overviewSetupOrganizationIds } from "@/lib/agents/overview/gate";
 import { agentConfigOrganizationIds } from "@/lib/catalog/agent-config/gate";
 import { composition } from "@/lib/composition";
 import { getConsoleScope } from "@/lib/console/shell-data";
@@ -43,6 +44,7 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
     sentimentOrganizations,
     hallucinationOrganizations,
     agentConfigOrganizations,
+    overviewSetupOrganizations,
   ] = await Promise.all([
     entityPagesOrganizationIds(organizations),
     sandboxOrganizationIds(organizations),
@@ -51,6 +53,7 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
     sentimentOrganizationIds(organizations).catch(() => []),
     hallucinationOrganizationIds(organizations).catch(() => []),
     agentConfigOrganizationIds(organizations).catch(() => []),
+    overviewSetupOrganizationIds(organizations).catch(() => []),
   ]);
   const hiddenOrganizationNav = ui?.hiddenOrganizationNav;
   const hidden: Record<string, readonly string[]> = hiddenOrganizationNav
@@ -86,6 +89,7 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
           evalsOrganizations,
           agentOrganizations,
           agentConfigOrganizations,
+          overviewSetupOrganizations,
           productName: productName(),
           scopeSwitcher: ScopeSwitcher
             ? {

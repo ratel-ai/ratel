@@ -4,7 +4,7 @@ import { Button, IconButton } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { Input } from "@ratel/design-system/input";
-import { ArrowLeft, ArrowUp, CalendarClock } from "lucide-react";
+import { ArrowLeft, CalendarClock } from "lucide-react";
 import Link from "next/link";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { type CardBadgeTone, cardFace } from "@/lib/views/home/card-buttons";
@@ -40,13 +40,10 @@ export type CardActInput =
 export type CardActResult = { ok: true; card: NeedsYouCard } | { ok: false; error: string };
 
 /**
- * The Overview's setup (`overviewSetup`): Edit writes in the card itself and the agent makes the
- * card's next version, a card that replaces it, instead of a conversation. While it works the card
- * shimmers.
+ * The setup (`overviewSetup`): a Reply asks the agent for the card's next version, a card that
+ * replaces it, instead of a conversation. While it works the card shimmers.
  */
 export type CardRevision = {
-  /** Edit opens a field in the card; a send asks for the card's next version. */
-  onRevise: (text: string) => void;
   /** The agent is making the next version. */
   revising: boolean;
   /** This card is the next version of one the member replied on. */
@@ -107,7 +104,7 @@ export function AgentCard({
   defaultExpanded?: boolean;
   /** The word beside the tag while the text box answers this card. */
   linkedLabel?: string;
-  /** The Overview's setup: Edit makes the card's next version in place. */
+  /** The setup: a Reply makes the card's next version, which takes its place. */
   revision?: CardRevision;
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
@@ -124,14 +121,11 @@ export function AgentCard({
   // Not now's own time, in the place of its presets.
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
-  // The Overview's setup: the card's Edit field, in the place of the actions.
-  const [replyOpen, setReplyOpen] = useState(false);
-  const [replyText, setReplyText] = useState("");
   const [actError, setActError] = useState<string | null>(null);
-  // The row of actions fades only when it changes places with Not now or Edit: a card that
+  // The row of actions fades only when it changes places with Not now: a card that
   // arrives (the next one of a pile) shows its row at once.
   const barSwapped = useRef(false);
-  if (deferOpen || replyOpen) barSwapped.current = true;
+  if (deferOpen) barSwapped.current = true;
   const barIn = barSwapped.current ? "card-bar-in " : "";
   const summaryId = useId();
   const detailsId = useId();
@@ -239,53 +233,7 @@ export function AgentCard({
         </p>
       ) : null}
       {/* Not now opens its presets in the place of the actions, and Back brings them back. */}
-      {revision && replyOpen ? (
-        <form
-          key="edit"
-          className={`${barIn}flex min-w-0 items-center gap-1.5`}
-          aria-label={`Change ${card.title}`}
-          onSubmit={(event) => {
-            event.preventDefault();
-            const text = replyText.trim();
-            if (!text) return;
-            revision.onRevise(text);
-            setReplyText("");
-            setReplyOpen(false);
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            event.stopPropagation();
-            setReplyOpen(false);
-          }}
-        >
-          <IconButton
-            size="icon-sm"
-            variant="ghost"
-            label="Back to the actions"
-            className="shrink-0 rounded-full text-fg-muted"
-            icon={<ArrowLeft aria-hidden />}
-            onClick={() => setReplyOpen(false)}
-          />
-          <Input
-            aria-label="What should change on this card"
-            placeholder="What should change on this card?"
-            className="h-8 min-w-0 flex-1 rounded-full"
-            value={replyText}
-            onChange={(event) => setReplyText(event.target.value)}
-            autoFocus
-          />
-          <IconButton
-            type="submit"
-            size="icon-sm"
-            variant="primary"
-            label="Edit the card"
-            className="shrink-0 rounded-full"
-            icon={<ArrowUp aria-hidden />}
-            disabled={!replyText.trim()}
-          />
-        </form>
-      ) : deferOpen ? (
+      {deferOpen ? (
         <fieldset
           key="defer"
           // One row: the presets, or the field for a time of one's own in their place.
@@ -376,20 +324,12 @@ export function AgentCard({
               Not now
             </Button>
           ) : null}
-          {revision ? (
-            <Button
-              size="sm"
-              className="rounded-full"
-              disabled={busy || revision.revising}
-              onClick={() => setReplyOpen(true)}
-            >
-              Edit
-            </Button>
-          ) : onReply ? (
+          {onReply ? (
             <Button
               size="sm"
               className={cn("rounded-full", linked && "bg-selected text-fg")}
               aria-pressed={linked}
+              disabled={revision?.revising}
               onClick={() => onReply(card)}
             >
               Reply
