@@ -8,3 +8,11 @@ export function onboardingKeyNote(revealable: boolean): string {
     ? "Copy it now or reveal it later in Project settings."
     : "Copy it now; it is not shown again.";
 }
+
+/**
+ * The line under "<project> is ready" before the `onboardingFlow` switch, for the legacy form.
+ * Delete it with the switch.
+ */
+export function legacyOnboardingKeyNote(revealable: boolean): string {
+  return `Treat this API key like a password. ${onboardingKeyNote(revealable)}`;
+}

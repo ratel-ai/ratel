@@ -1,6 +1,9 @@
 import { redirect } from "next/navigation";
+import { CelebrationBadger } from "@/components/console/badgers/honeybadgers";
+import { LegacyOnboardingBackground } from "@/components/console/onboarding/LegacyOnboardingBackground";
 import { OnboardingBackground } from "@/components/console/onboarding/OnboardingBackground";
 import { composition } from "@/lib/composition";
+import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
 import { requireOrganizationScope } from "@/lib/console/scope/organization-scope";
 import { apiUrl } from "@/lib/platform/app-config";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -10,6 +13,7 @@ import { listProjectsForOrganization } from "@/lib/platform/projects/queries";
 import { getSessionContext } from "@/lib/platform/session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
 import { CreateProjectForm } from "./CreateProjectForm";
+import { LegacyCreateProjectForm } from "./LegacyCreateProjectForm";
 
 // @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
 // Remove this opt-out after verifying the segment passes validation without it.
@@ -37,6 +41,9 @@ export default async function OnboardingPage({
   let formOrganization:
     | { id: string; name: string; slug: string; isFirstProject: boolean }
     | undefined;
+  // The "is ready" step of the onboarding flow (`onboardingFlow`, decided for the organization and
+  // the person), else the step from before the switch. Without a session, the step from before.
+  let readyStep = false;
 
   // Guard: this screen only makes sense when the account can actually create a
   // project. If it's already at its plan's project cap, there's nothing to set up
@@ -70,6 +77,10 @@ export default async function OnboardingPage({
           `/org/${encodeURIComponent(organization.slug)}?${PROJECT_LIMIT_PARAM}=${PROJECT_LIMIT_VALUE}`,
         );
       }
+      readyStep = await onboardingFlowEnabled({
+        organizationId: organization.id,
+        actor: ctx.user.externalId,
+      });
       formOrganization = {
         id: organization.id,
         name: organization.name,
@@ -82,20 +93,36 @@ export default async function OnboardingPage({
   const ui = await composition.ui?.();
   const ConsoleAccessGate = ui?.ConsoleAccessGate;
   // The edition's backdrop and badge (upstream's Lightfall streaks and dot-matrix orb), else the
-  // core's soft light and the mark.
+  // core's: the soft light with the switch on, the static dot field without.
   const art = ui?.OnboardingArt;
-  const Backdrop = art?.Backdrop ?? OnboardingBackground;
+  const Backdrop = art?.Backdrop ?? (readyStep ? OnboardingBackground : LegacyOnboardingBackground);
   const page = (
     <main className="relative flex min-h-dvh items-center justify-center px-4 py-10 sm:py-16">
       <Backdrop />
-      {/* Each step sizes its own card (see Card): `max-w-lg` to name, `max-w-2xl` for the reveal. */}
-      <div className="relative z-10 w-full">
-        <CreateProjectForm
-          ingestUrl={ingestUrl}
-          organization={formOrganization}
-          emblem={art ? <art.Emblem /> : undefined}
-        />
-      </div>
+      {readyStep ? (
+        // Each step sizes its own card (see Card): `max-w-lg` to name, `max-w-2xl` for the reveal.
+        <div className="relative z-10 w-full">
+          <CreateProjectForm
+            ingestUrl={ingestUrl}
+            organization={formOrganization}
+            emblem={art ? <art.Emblem /> : undefined}
+          />
+        </div>
+      ) : (
+        // The naming step keeps itself to `max-w-lg`; the key reveal spends the full width so its
+        // key and quickstart clear the fold.
+        <div className="relative z-10 w-full max-w-4xl">
+          <LegacyCreateProjectForm
+            ingestUrl={ingestUrl}
+            keyIssuedCameo={
+              <CelebrationBadger className="relative h-full w-full object-contain text-cream-dim drop-shadow-[0_14px_28px_color-mix(in_srgb,var(--ds-shadow-ink)_70%,transparent)]" />
+            }
+            organization={formOrganization}
+            emblem={art ? <art.Emblem /> : undefined}
+            keyIssuedEmblem={art ? <art.Emblem tone="mint" /> : undefined}
+          />
+        </div>
+      )}
     </main>
   );
   return ConsoleAccessGate ? <ConsoleAccessGate>{page}</ConsoleAccessGate> : page;
