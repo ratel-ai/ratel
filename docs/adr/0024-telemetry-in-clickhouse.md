@@ -2,9 +2,9 @@
 
 ## Status
 
-Accepted 2026-12-09. Stage 0 is in place: the settings, the client, the migration runner, the
-compose overlay and the CI job. The tables come next (see "The tables"). Nothing reads or writes
-ClickHouse yet.
+Accepted 2026-12-09. Stages 0 and 1 are in place: the settings, the client, the migration runner,
+the compose overlay, the CI job and the eight empty tables (see "The tables"). Nothing reads or
+writes ClickHouse yet.
 
 ## Context
 
@@ -97,7 +97,59 @@ measurement (2026-12-10). The gain is measured on staging when RQL runs on Click
 
 ## The tables
 
-Stage 1 adds them; this section lists their keys and the RQL columns each one serves.
+`web/src/lib/platform/clickhouse/migrations/0001` to `0008` create them, empty. Each one is
+`ReplacingMergeTree(version, is_deleted)` with `version UInt64` and `is_deleted UInt8`.
+
+- Times are `DateTime64(6, 'UTC')`, integers are `Int64`, and lists are `Array(String)`.
+- Fractional numbers are `Float64`. Money is `Decimal(18, 6)`, so sums stay exact.
+- `attributes` and `properties` are `Map(String, String)`. `spans` also keeps the attributes as
+  JSON text (`attributes_json`), because a string map loses the value types.
+- A column that can be null in Postgres is `Nullable`. A key column is never `Nullable`: there,
+  an empty string stands for "none".
+- Ids (projects, scorers, rows) are `String`.
+
+| Table | From (Postgres) | Order key | Partition | Skip index |
+| --- | --- | --- | --- | --- |
+| `spans` | `otel_spans` | `(project_id, toDate(started_at), trace_id, span_id)` | month of `started_at` | – |
+| `traces` | `otel_trace_summaries` | `(project_id, trace_id)` | none: a late root span moves the start | minmax `started_at` |
+| `logs` | `otel_logs` | `(project_id, toDate(occurred_at), trace_id, id)` | month of `occurred_at` | – |
+| `scores` | `trace_scores` | `(project_id, toDate(trace_started_at), scorer_id, trace_id)` | month of `trace_started_at` | – |
+| `scorers` | `trace_scorers` | `(project_id, scorer_id)` | none | minmax `updated_at` |
+| `model_calls` | `events` joined to `event_metrics` | `(project_id, dedupe_hash)` | none | minmax `occurred_at` |
+| `tool_calls` | `trace_events` of type `invoke_end` / `invoke_error` with a tool | `(project_id, id)` | none | minmax `occurred_at` |
+| `trace_tasks` | the turn ledger (`trace_turns`, `trace_turn_steps`) | `(project_id, trace_id)` | none | minmax `trace_started_at` |
+
+A row whose key changes (a span whose start moves to another day) is a new row: the writer
+deletes the old one (`is_deleted = 1`). `model_calls.dedupe_hash` is the event id when the call
+has no hash.
+
+### Where each RQL column comes from
+
+The columns of the RQL tables (`web/src/lib/synthesis/rql/domain/catalog.ts`, views up to
+migration `0123`) and the ClickHouse column that serves each one. "Join" means the RQL read side
+joins the table named, on `(project_id, trace_id)`, in place of today's subquery per row.
+
+| RQL table | RQL column | ClickHouse |
+| --- | --- | --- |
+| `events` | `trace_id`, `span_id`, `parent_span_id`, `name`, `started_at`, `ended_at`, `duration_ms`, `service_name`, `model`, `input_tokens`, `output_tokens`, `cached_tokens`, `reasoning_tokens`, `cost_usd`, `mcp_server`, `experiment_name`, `experiment_arm`, `session_id`, `attributes`, `properties` | `spans`, same name |
+| `events` | `type` | `spans.span_class`, `spans.operation_name` (the same `CASE`) |
+| `events` | `status` | `spans.status_code` (1 ok, 2 error, else unset) |
+| `events` | `operation`, `provider`, `agent`, `caller_agent`, `user_id` | `spans.operation_name`, `provider_name`, `agent_key`, `caller_agent_key`, `end_user_id` |
+| `events` | `tools` | join `traces.tools` |
+| `events` | `tasks` | join `trace_tasks.tasks` |
+| `events` | `cache_write_tokens`, `finish_reason` | join `model_calls` on `(project_id, trace_id, span_id)`, first by `received_at` |
+| `traces` | `trace_id`, `started_at`, `duration_ms`, `has_error`, `root_error`, `input_tokens`, `output_tokens`, `cost_usd`, `models`, `tools`, `agents`, `mcp_servers`, `service_name`, `environment`, `geo_country`, `session_id`, `properties`, `tool_calls`, `llm_calls`, `first_input_tokens`, `idle_ms`, `max_gap_ms`, `finish_reason`, `ttft_ms` | `traces`, same name |
+| `traces` | `user_id`, `known_at` | `traces.end_user_id`, `traces.updated_at` |
+| `traces` | `tasks` | join `trace_tasks.tasks` |
+| `sessions`, `users` | `trace_id`, `session_id`, `user_id`, `started_at`, `duration_ms`, `has_error`, `input_tokens`, `output_tokens`, `cost_usd` | `traces` (`user_id` is `end_user_id`), with `session_id` / `end_user_id` not null |
+| `scores` | `scorer_id`, `trace_id`, `value`, `passed`, `confidence`, `scored_at`, `trace_started_at` | `scores`, same name |
+| `scores` | `scorer`, `scorer_kind` | join `scorers.name`, `scorers.kind` on `(project_id, scorer_id)` |
+| `scores` | `session_id`, `user_id`, `service_name`, `environment`, `models`, `tools`, `agents`, `mcp_servers`, `properties`, `trace_has_error`, `trace_input_tokens`, `trace_output_tokens`, `trace_cost_usd` | left join `traces` (`end_user_id`, `has_error`, `input_tokens`, `output_tokens`, `cost_usd`) |
+| `scores` | `tasks` | join `trace_tasks.tasks` |
+| `prompts` | `occurred_at`, `provider`, `model`, `input_tokens`, `output_tokens`, `cost_usd`, `latency_ms`, `skills_tokens`, `tools_tokens`, `history_tokens`, `memory_tokens`, `user_input_tokens` | `model_calls`, same name (the token counts and cost of `event_metrics`) |
+| `prompts` | `context_tokens` | the sum of the five `*_tokens` columns of `model_calls` |
+| `tool_calls` | `tool`, `status`, `duration_ms`, `occurred_at`, `source`, `trace_id`, `span_id`, `mcp_server`, `session_id`, `environment` | `tool_calls`, same name (the writer maps `type`, `took_ms`, `ingest_source` and `server`) |
+| `tool_calls` | `known_at`, `user_id` | `tool_calls.received_at`, `tool_calls.end_user_id` |
 
 ## Consequences
 
