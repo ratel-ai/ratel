@@ -26,7 +26,8 @@ runRql(compiled, { projectId }, deps?):
 | `domain/result.ts` | pure: the cell cut and the byte cap of a result, and the row size the executor counts |
 | `domain/ast.ts` | the parsed tree the parser port gives, with a `foreign` node for each refused construct |
 | `domain/check.ts` | pure: the parsed tree to a typed tree of catalog names and literal values, or the error |
-| `domain/rewrite.ts` | pure: prints the SQL from the typed tree; names are quoted catalog names, outputs are `c1`, `c2`..., values are `$n::type`; adds the window (by its time column, or by known time), the page filter, and one lateral join for each list that `each` reads |
+| `domain/dialect/postgres.ts` | pure: prints the Postgres SQL from the typed tree; names are quoted catalog names, outputs are `c1`, `c2`..., values are `$n::type`; adds the window (by its time column, or by known time), the page filter, and one lateral join for each list that `each` reads. The compile result carries this print (`sql`, `params`) and the checked query itself (`query`: the select, the window, the page filter) |
+| `domain/dialect/clickhouse.ts` | pure: prints ClickHouse SQL from the same checked query (`printClickHouse`), for the views of the database `rql`, with the same rows as the Postgres print. Values are typed parameters `{pN:Type}` (`clickHouseParams` names them). What differs from Postgres is printed to give the Postgres answer: an aggregate over no row is null (`-OrNull`), `percentile` is `quantileExactInclusive`, `time_bucket` counts from a Monday at midnight UTC, `contains` is `has` and never finds a null, `count_if` and `rate` read a null as false, `first`, `last`, `arg_min` and `arg_max` are `argMinIf` or `argMaxIf` on the pair (by, value), `lead` and `lag` are `leadInFrame` and `lagInFrame` over the whole frame, `each` is one `ARRAY JOIN arrayDistinct` per list, a missing map key is null, a division by zero is an error, `IN` is a chain of equalities, and the null order is always printed. Each query runs with `CLICKHOUSE_RQL_SETTINGS` (`prefer_column_name_to_alias`: an output `sum(x) as x` hides no column, as in Postgres). `cutCellsClickHouseSql` cuts the cells as `cutCellsSql` does (a list or a map comes back as its marked JSON), `decodeClickHouseRow` reads them back as the Postgres executor gives them, and `clickHouseErrorKind` maps a ClickHouse error code to timeout, permission, read only or failed (`RqlQueryError` of `ports/executor.ts`, which the runner names as the SQLSTATE codes). `tests/clickhouse-printer.integration.test.ts` runs each function on a ClickHouse server (`TEST_CLICKHOUSE_URL`) |
 | `domain/version.ts` | `RQL_VERSION` alone, so a browser bundle that writes a query of kind sql does not take the catalog |
 | `domain/page-filter.ts` | pure: `RqlPageFilter` (the console's trace filter, trace properties included), its conditions on `rql.traces`, and the values it keeps of each list for `each` |
 | `domain/properties.ts` | pure: `RqlProperties` (the project's indexed and detected names, which the caller reads: the compiler has no database), `propertyRefusal` (a name over 100 characters, a column property such as `user` with its column as the fix, a name that is not indexed) and `notIndexed` (code `property_not_indexed`: the name and the fix. A detected name gets "index it in project settings". A name the detected names leave out gets "Ratel has not seen the property yet", a near name if one exists, and no Settings link. Without the detected names, the refusal says only "not indexed") and `customAttributeRefusal` (`attributes['key']` of a key of the project's own in `WHERE`, `GROUP BY` or `HAVING`, read through an alias or a position: `property_not_indexed` with the fix "index it, then write `properties['key']`", or `attribute_is_property` when it is indexed; a select reads it with no index; a key no one can index, an instrumentation or a content key, is not refused). `"any"` is a check of the shape alone (an alert's columns at save, an old widget's chart): every name reads, and each run checks the project's names again |
@@ -37,9 +38,12 @@ runRql(compiled, { projectId }, deps?):
 | `ports/parser.ts`, `adapters/pgsql-ast-parser.ts` | the `RqlParser` port (asynchronous) and its one adapter. The library parses in a pool of `parseWorkers` (2) worker threads (`adapters/parse-pool.ts`, `adapters/parse-worker.ts`). The compile awaits the parse: the server's thread runs other work while a worker parses. A text that a worker does not read in `parseTimeoutMs` is a `syntax_error` (an answer that came in time still counts when the server's thread was held past the deadline), the worker is stopped, and the same text is refused at once for a minute, for every project. A spare worker takes the next parse. Each worker parses `RQL_WARMUP_TEXTS` (3 rounds) before it says it is ready: a grammar that never ran is 10 to 20 times slower on its first parse, and that cold parse sent valid short queries past the deadline on a loaded machine. The deadline counts only the time after ready. A query never fails because no worker is ready: the pool then parses the text in the server's process (`parseSqlInProcess`, after the guard), and the tree is the same (`tests/parse-start.test.ts`). The worker measures its own start. A parse waits at most `parseStartMs` (2 s) for a worker that starts; the worker is not stopped when it is late, and it takes the next parses once it is ready (it is stopped only after `parseStartGiveUpMs`, 60 s). A spare starts only once the first worker is ready. A failed start is tried again after `parseRestartFirstMs` (1 s), doubled on each failure in a row up to `parseRestartMaxMs` (30 s). The server starts the workers at boot (`startRqlParser` in `instrumentation-node.ts`, roles `all` and `api`), one after the other, and logs each event (`parser-log.ts`): `rql_parser_ready` (info), `rql_parser_slow_start`, `rql_parser_late` and `rql_parse_fallback` (warn, the last one at most once in 10 s with a count), `rql_parser_start_failed` (error). The pool and the reporter are on `globalThis`: Next loads the adapter once for the boot and once for the routes. Server only (Node `worker_threads`); `next.config.ts` keeps the package external, so the worker loads it from `node_modules`, and the image build checks it there (`scripts/check-rql-parser.mjs`) |
 | `domain/parse-budget.ts`, `adapters/parse-pool.ts` | the parse time of each project. A parse waits for a free worker in the queue of its project, and the free workers take the waiting projects in turns: the project that had a worker least recently goes first. The queue holds `parseQueueMax` (64) parses, at most `parseQueuePerProject` (16) of one project, each for at most `parseQueueWaitMs` (2 s). A project has `parseBudgetMsPerMinute` (15 s) of parse time in the last minute: the time its parses spent in the parser, as the worker measures it, and the whole deadline for a parse that reached it. Over its budget, or with no place in the queue, a compile is refused at once with no parse: `rql_busy`, with `retryAfterMs` and a fix that says when to try again. The count is of one process: a deployment of several processes gives each its own budget (`tests/parse-bound.test.ts`, `tests/parse-budget.test.ts`) |
 | `query.ts` | kind `sql` of the query object: fills `metricSeams.sql` on import (`sqlQueryRunner`), with the version check, the scope window, the project's properties (read with `loadStoredPropertyNames` only when the text names `properties` or `attributes`), and every error as a `QueryError` with its code and fix |
+| `engine.ts`, `domain/engine.ts` | the engine of a run: the switches `rqlClickhouse` and `rqlClickhouseShadow` (off without a ClickHouse URL and the RQL password), the tables each engine reads, the shadow comparison (section "Which engine runs a query") |
 | `run.ts` | the entry point of a run: `runRql` with the defaults (the RQL pool, the process gate, the places of the pool `rqlPlaces`, the organization of the project, the timeout of `RQL_LIMITS`), the `feature.rql.run` span and the `feature.rql.query_run` event |
 | `domain/run.ts`, `domain/gate.ts` | the gate first, then limit + 1 rows, the cell and byte caps, the `truncated` mark, the values as JSON, and the run errors; the in-process cap of parallel queries per project (`createRqlGate`) and the places of the pool, per organization and in turns (`createRqlPlaces`) |
-| `ports/executor.ts`, `adapters/pg-executor.ts` | the `RqlExecutor` port (`RqlSetupError`, `RqlBusyError`) and its node-postgres adapter: one transaction and one cursor per run, read in batches sized by the widest row |
+| `ports/executor.ts`, `adapters/pg-executor.ts` | the `RqlExecutor` port (`RqlSetupError`, `RqlBusyError`, `RqlQueryError` for an engine without SQLSTATE codes; `checked`: the checked query, for an executor that prints its own SQL) and its node-postgres adapter: one transaction and one cursor per run, read in batches sized by the widest row |
+| `adapters/clickhouse-executor.ts` | the ClickHouse adapter of the port (section "RQL on ClickHouse"): prints the checked query, cuts its cells in ClickHouse, runs it as the user of RQL with the project and its key, streams the rows and stops at the byte cap, aborts at the timeout. `openRqlClickHouse(settings)` logs in as that user |
+| `clickhouse/` | the read side in ClickHouse: `migrations/` (the views of the database `rql`, their own journal `ratel_migrations_rql`), `access.ts` (the role, grants, row policies, profile and user of RQL, and `rqlProjectKey`), `migrate.ts` (`migrateRqlClickHouse`, run at boot after the telemetry migrations) |
 
 ## The SQL
 
@@ -214,6 +218,74 @@ the superuser, not to the app, so it does not fix RQL. The fix is, as a superuse
 ratel_rql; GRANT SELECT ON ALL TABLES IN SCHEMA rql TO ratel_rql;`), then
 `GRANT ratel_rql TO <app user>;`, where `<app user>` is the user of `RQL_DATABASE_URL` (else of
 `DATABASE_URL`).
+
+## RQL on ClickHouse
+
+The same checked query runs on ClickHouse through `adapters/clickhouse-executor.ts`: the printer
+of `domain/dialect/clickhouse.ts` reads the views of the database `rql`, which have the names and
+the types of the Postgres views (`clickhouse/migrations/0001_rql_views.sql`, each telemetry table
+read with `FINAL`). A view joins nothing. A column Postgres reads from another table (`tools`,
+`tasks`, `cache_write_tokens` and `finish_reason` of `events`; `tasks` of `traces`; the scorer
+and trace columns of `scores`) comes from a lookup view (`lookup_*`), and the printer joins it
+only when the query names one of its columns (`CLICKHOUSE_LOOKUPS`).
+
+The database is the second wall, as the role `ratel_rql` is on Postgres (`clickhouse/access.ts`,
+ADR-0024 decision 6). With `CLICKHOUSE_RQL_PASSWORD` set, each migrate creates or updates:
+
+- the role `<user>_reader`: SELECT on the database `rql` and on the seven telemetry tables it
+  reads, nothing else (not `logs`, not the journals, not `system.query_log`);
+- the row policy `<user>_project` on each of those tables: a row is seen when its `project_id` is
+  the setting `SQL_rql_project_id` and `SQL_rql_project_key` is the key of that project. A query
+  without the setting fails (`UNKNOWN_SETTING`). The key stops a query that writes another project
+  in its own `SETTINGS` clause, which a read-only user that may change a setting could do: the
+  key is a hash of a secret and the project, and the secret (from the password) is in the policy,
+  which the user cannot read, and in the executor;
+- the profile `<user>_profile`: `readonly = 1`, `max_execution_time` (`RQL_LIMITS.timeoutMs`),
+  `max_result_bytes`, and `CLICKHOUSE_RQL_SETTINGS`; only the two settings above can change;
+- the user (`CLICKHOUSE_RQL_USER`, `ratel_rql`) with that password and that role alone.
+
+The user of `CLICKHOUSE_USER` needs access management to create them (`CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT`
+in the compose overlay and in CI). Without `CLICKHOUSE_RQL_PASSWORD` the views are made, the user
+is not, and RQL never runs on ClickHouse.
+
+`tests/clickhouse-isolation.integration.test.ts` proves the wall on the database alone (no setting,
+another project, a forged `SETTINGS`, a write, another setting, another table), runs every column
+of every table, and checks the lookups. `tests/executor-conformance.integration.test.ts` runs the
+same cases on both adapters: rows, the limit, the cell and byte caps, isolation, the timeout and
+the login. Both need `TEST_CLICKHOUSE_URL` (the CI job `clickhouse`); without it they skip.
+
+`tests/clickhouse-backfill-fixture.ts` is the fixture of a cross-engine test: the rows a test seeded
+in Postgres reach ClickHouse through the project backfill (`platform/clickhouse/backfill.ts`), as in
+a deployment, never by hand. `testRqlExecutor` gives the executor of `TEST_RQL_ENGINE`: Postgres by
+default, ClickHouse with `TEST_RQL_ENGINE=clickhouse`. `count-if`, `pick-functions` and `subquery`
+run through it, on Postgres in the web suite and on ClickHouse in the CI job `clickhouse`, with the
+parity matrix of the metrics (`views/dashboards/metric-rql-parity-clickhouse.integration.test.ts`).
+
+## Which engine runs a query
+
+`run.ts` chooses the executor of each run (`engine.ts`, the rule in `domain/engine.ts`):
+
+- The switch `rqlClickhouse` (`FF_RQL_CLICKHOUSE`), read with `featureEnabled` for the organization
+  and the project, sends the tables of `RQL_CLICKHOUSE_TABLES` (`traces`, `sessions`, `users`,
+  `events`, `scores`) to ClickHouse. `prompts` and `tool_calls` (`RQL_CLICKHOUSE_LATER`) stay on
+  Postgres until their copy is checked in the shadow mode.
+- An alert rule's run (`purpose: "alert"`) stays on Postgres: it reads the newest minutes by known
+  time, and the copy trails by up to a minute. It never asks the switch.
+- A compile result without its checked query (written by hand) stays on Postgres.
+- Both switches are off when the deployment has no `CLICKHOUSE_URL` or no
+  `CLICKHOUSE_RQL_PASSWORD`, also with `RATEL_EXPERIMENTAL_FEATURES=1`, which turns every switch on.
+  `featureEnabled` applies this gate (`platform/experimental-features.ts`), so `get_flag_status`
+  reports what the engine does.
+- A caller that passes its own `executor` (a test) gets it for every run, with no shadow.
+
+The switch `rqlClickhouseShadow` (`FF_RQL_CLICKHOUSE_SHADOW`) runs a sample of the runs
+(`RQL_SHADOW_SAMPLE`, 10 %) on the other engine too, after the answer is given and never awaited, on
+a gate and places of its own (one shadow per project, two in the process): it never takes a place of
+a real run and never changes the answer. The outcome is logged as `rql_shadow_diff` (warn) when the
+rows differ (in any order, numbers to 9 significant digits) or the shadow failed, and as
+`rql_shadow_same` (debug) otherwise. The log has the project, the table, the engine that answered,
+the row counts and an error code: never a row, a value or the query text. Each run's
+`feature.rql.query_run` event and span name the engine (`rql.engine`).
 
 ## The login of RQL
 

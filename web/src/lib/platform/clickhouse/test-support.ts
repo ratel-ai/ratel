@@ -76,6 +76,8 @@ export function testClickHouseSettings(
     database,
     cluster: undefined,
     requestTimeoutMs: 30_000,
+    rqlUser: "ratel_rql",
+    rqlPassword: undefined,
     ...overrides,
   };
 }
