@@ -3,7 +3,11 @@
 import {
   createFirstProject,
   type CreateProjectState as FirstProjectState,
+  SUPPORT_SESSION_RESTRICTED_MESSAGE,
 } from "@/lib/console/onboarding/create-first-project";
+import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
+import { skipOnboardingStep } from "@/lib/console/onboarding/flow/skip";
+import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { apiKeyCreationRefusal } from "@/lib/platform/api-key-creation";
 import { keepApiKeySecret } from "@/lib/platform/api-key-secrets";
 import { generateApiKey } from "@/lib/platform/api-keys";
@@ -55,4 +59,31 @@ export async function createProjectAction(
       track: trackProductEvent,
     },
   );
+}
+
+export type SkipOnboardingStepState = { ok: true } | { ok: false; error: string };
+
+/**
+ * Skips an onboarding step of a project, or (skipped false) brings it back. Behind
+ * `onboardingFlow`; the MCP tool `onboarding_skip_step` calls the same `skipOnboardingStep`.
+ */
+export async function skipOnboardingStepAction(
+  projectId: string,
+  step: string,
+  skipped: boolean,
+): Promise<SkipOnboardingStepState> {
+  if (!isDbConfigured()) return { ok: false, error: "Database not connected." };
+  const scope = typeof projectId === "string" ? await findProjectScope(projectId) : null;
+  if (!scope) return { ok: false, error: "Project not found." };
+  if (await supportSessionActingAs()) {
+    return { ok: false, error: SUPPORT_SESSION_RESTRICTED_MESSAGE };
+  }
+  const ctx = await getSessionContext();
+  const on = await onboardingFlowEnabled({
+    organizationId: scope.project.organizationId,
+    projectId: scope.project.id,
+    ...(ctx ? { actor: ctx.user.externalId } : {}),
+  });
+  if (!on) return { ok: false, error: "Project not found." };
+  return skipOnboardingStep(scope.project.id, step, skipped !== false);
 }

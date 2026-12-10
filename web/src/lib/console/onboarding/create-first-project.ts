@@ -82,10 +82,28 @@ function uniqueSlug(base: string, taken: Set<string>): string {
   }
 }
 
-export async function createFirstProject(
+/** What `createProjectWithoutKey` needs: the console's deps without the key's. */
+export type CreateProjectDeps = Omit<
+  CreateFirstProjectDeps,
+  "createApiKey" | "generateApiKey" | "keepApiKeySecret"
+>;
+
+export type CreateProjectWithoutKeyState =
+  | { ok: false; error: string }
+  | { ok: true; id: string; name: string; slug: string; organizationId: string };
+
+type Created = {
+  ok: true;
+  project: { id: string; name: string; slug: string };
+  organizationId: string;
+  actor: { externalId: string; orgId: string };
+};
+
+/** The project with the console's rules and refusals; its key is the caller's. */
+async function createProject(
   input: { name: string; organizationId?: string },
-  deps: CreateFirstProjectDeps,
-): Promise<CreateProjectState> {
+  deps: CreateProjectDeps,
+): Promise<{ ok: false; error: string } | Created> {
   const name = input.name.trim();
   if (name.length < 2) {
     return { ok: false, error: "Give your agent a name (at least 2 characters)." };
@@ -117,7 +135,7 @@ export async function createFirstProject(
   }
   const actor = { externalId: session.user.externalId, orgId: organization.id };
 
-  // Before the project: one without its key would be of no use.
+  // Before the project: one that can never get a key would be of no use.
   const refusal = await deps.keyCreationRefusal(organization.id);
   if (refusal) return { ok: false, error: refusal };
 
@@ -140,6 +158,30 @@ export async function createFirstProject(
     { ...actor, projectId: project.id },
     { project_slug: project.slug },
   );
+  return { ok: true, project, organizationId: organization.id, actor };
+}
+
+/**
+ * The project alone, for an agent over MCP (`create_project`): the console's rules, cap and
+ * refusals, and no key. The agent's project key comes from `ratel connect`, never from MCP.
+ */
+export async function createProjectWithoutKey(
+  input: { name: string; organizationId?: string },
+  deps: CreateProjectDeps,
+): Promise<CreateProjectWithoutKeyState> {
+  const created = await createProject(input, deps);
+  if (!created.ok) return created;
+  const { project, organizationId } = created;
+  return { ok: true, id: project.id, name: project.name, slug: project.slug, organizationId };
+}
+
+export async function createFirstProject(
+  input: { name: string; organizationId?: string },
+  deps: CreateFirstProjectDeps,
+): Promise<CreateProjectState> {
+  const created = await createProject(input, deps);
+  if (!created.ok) return created;
+  const { project, actor } = created;
 
   // The core stores hash and prefix only; an edition that keeps keys gets the plaintext sealed.
   const key = deps.generateApiKey();

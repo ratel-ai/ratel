@@ -26,6 +26,7 @@ const operations = new Map(
     repositories: true,
     agents: true,
     agentConfig: true,
+    onboarding: true,
   }).map((operation) => [operation.id, operation]),
 );
 
