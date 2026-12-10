@@ -35,8 +35,15 @@ export const traceSessionIssues = pgTable(
     // With the kind, what occurrences are added up by: a tool, a tool and an error fingerprint, a set of tools.
     subjectKey: text("subject_key").notNull(),
     toolIds: text("tool_ids").array().notNull().default([]),
-    // "open" | "resolved" | "fixed" | "muted", as trace_signals uses them.
+    // "open" | "resolved" | "fixed", as trace_signals uses them. `muted` (a dismissed fix) is no
+    // longer written: migration 0121 moved such rows to `open` with `fix_archived_at` set.
     status: text("status").notNull().default("open"),
+    // When a person archived the issue, and who (a user's external id): the one mark of an archived
+    // issue. Signal runs keep both, never reopen the row and never delete it.
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    archivedBy: text("archived_by"),
+    // When a person archived (dismissed) only the issue's fix: the issue stays in the list.
+    fixArchivedAt: timestamp("fix_archived_at", { withTimezone: true }),
     // "high" | "medium" | "low".
     severity: text("severity").notNull(),
     occurrences: integer("occurrences").notNull(),

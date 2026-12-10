@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
 import { traceSessionIssues } from "@/lib/readings/session-issues/schema";
@@ -22,7 +22,15 @@ export async function listJudgeCandidates(
   const rows = await db
     .select()
     .from(traceSessionIssues)
-    .where(and(eq(traceSessionIssues.projectId, projectId), eq(traceSessionIssues.status, "open")))
+    .where(
+      and(
+        eq(traceSessionIssues.projectId, projectId),
+        eq(traceSessionIssues.status, "open"),
+        // An archived issue is not judged again, nor one whose fix was archived (dismissed), as before.
+        isNull(traceSessionIssues.archivedAt),
+        isNull(traceSessionIssues.fixArchivedAt),
+      ),
+    )
     .orderBy(
       desc(traceSessionIssues.sessions),
       desc(traceSessionIssues.calls),

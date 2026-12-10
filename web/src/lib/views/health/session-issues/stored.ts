@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import {
@@ -24,8 +24,9 @@ import { type SessionIssueInput, sessionIssueProblem } from "@/lib/views/fixes/s
 
 /**
  * The stored session issues (`trace_session_issues`, written by the signal
- * run): the open ones for Fixes, and the two statuses a person sets from a
- * fix (dismissed is `muted`, made is `fixed`), which later runs keep.
+ * run): the open ones for Fixes, and what a person sets from a fix (dismissed
+ * archives the fix, `fix_archived_at`; made is `fixed`) or from an issue
+ * (archived, `archived_at`), which later runs keep.
  */
 
 /** Open rows read at most, the widest first. */
@@ -95,7 +96,14 @@ export async function listOpenSessionIssues(
   const rows = await db
     .select()
     .from(traceSessionIssues)
-    .where(and(eq(traceSessionIssues.projectId, projectId), eq(traceSessionIssues.status, "open")))
+    .where(
+      and(
+        eq(traceSessionIssues.projectId, projectId),
+        eq(traceSessionIssues.status, "open"),
+        isNull(traceSessionIssues.archivedAt),
+        isNull(traceSessionIssues.fixArchivedAt),
+      ),
+    )
     .orderBy(
       desc(traceSessionIssues.sessions),
       desc(traceSessionIssues.calls),
@@ -106,9 +114,10 @@ export async function listOpenSessionIssues(
 }
 
 /**
- * Set an open session issue to what a person decided on its fix: `muted`
- * (dismissed) or `fixed` (the change was made). Only an open row changes, so
- * the second click of two is a no-op; false when nothing changed.
+ * Set an open session issue to what a person decided on its fix: dismissed
+ * (`muted`, written as its fix archived: `fix_archived_at`, the status stays
+ * open) or `fixed` (the change was made). Only an open row whose fix is not
+ * archived changes, so the second click of two is a no-op; false when nothing changed.
  */
 export async function setSessionIssueStatus(
   projectId: string,
@@ -129,12 +138,17 @@ export async function setSessionIssueStatus(
       : {};
   const rows = await db
     .update(traceSessionIssues)
-    .set({ status, updatedAt: now, ...applied })
+    .set(
+      status === "fixed"
+        ? { status, updatedAt: now, ...applied }
+        : { fixArchivedAt: now, updatedAt: now },
+    )
     .where(
       and(
         eq(traceSessionIssues.projectId, projectId),
         eq(traceSessionIssues.id, id),
         eq(traceSessionIssues.status, "open"),
+        isNull(traceSessionIssues.fixArchivedAt),
       ),
     )
     .returning();
@@ -249,7 +263,7 @@ export type SessionFixDecision = "dismissed" | "applied";
 
 /**
  * A decision on a fix, written to every stored issue the fix stands for (one
- * fix can gather several): dismissed is `muted`, applied is `fixed`. Returns
+ * fix can gather several): dismissed archives the fix, applied is `fixed`. Returns
  * how many rows changed; none means the fix was already decided or resolved.
  */
 export async function decideSessionIssues(
@@ -273,4 +287,112 @@ export async function decideSessionIssues(
       changed += 1;
   }
   return changed;
+}
+
+type WriteDb = Pick<ReturnType<typeof getDb>, "update">;
+
+/**
+ * Archive stored session issues, or put them back (`archived_at`, `archived_by`): an archived
+ * issue leaves the list and Fixes, is kept, and no signal run reopens, changes its mark or
+ * deletes it. Its status, its fix's state and its figures are left as they were, so put back
+ * returns it to where it stood. Returns the ids that changed.
+ */
+export async function setSessionIssuesArchived(
+  projectId: string,
+  ids: readonly string[],
+  archived: boolean,
+  by: string,
+  now: Date,
+  db: WriteDb = getDb(),
+): Promise<string[]> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return [];
+  const rows = await db
+    .update(traceSessionIssues)
+    .set(
+      archived
+        ? { archivedAt: now, archivedBy: by, updatedAt: now }
+        : { archivedAt: null, archivedBy: null, updatedAt: now },
+    )
+    .where(
+      and(
+        eq(traceSessionIssues.projectId, projectId),
+        inArray(traceSessionIssues.id, unique),
+        archived ? isNull(traceSessionIssues.archivedAt) : isNotNull(traceSessionIssues.archivedAt),
+      ),
+    )
+    .returning({ id: traceSessionIssues.id });
+  return rows.map((row) => row.id);
+}
+
+/**
+ * Put back a session issue's archived (dismissed) fix: `fix_archived_at` cleared on every stored
+ * issue the fix stands for, so it shows on Fixes again. Returns how many rows changed.
+ */
+export async function restoreSessionIssueFixes(
+  projectId: string,
+  ids: readonly string[],
+  now: Date,
+  db: WriteDb = getDb(),
+): Promise<number> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return 0;
+  const rows = await db
+    .update(traceSessionIssues)
+    .set({ fixArchivedAt: null, updatedAt: now })
+    .where(
+      and(
+        eq(traceSessionIssues.projectId, projectId),
+        inArray(traceSessionIssues.id, unique),
+        isNotNull(traceSessionIssues.fixArchivedAt),
+      ),
+    )
+    .returning({ id: traceSessionIssues.id });
+  return rows.length;
+}
+
+/** Archived rows read at most, the newest first. */
+export const ARCHIVED_SESSION_ISSUES_READ = 200;
+
+/** A stored issue archived by a person, or whose fix was archived. */
+export interface ArchivedSessionIssue {
+  issue: SessionIssueInput;
+  /** Epoch ms when the issue was archived; null when only its fix is. */
+  archivedAt: number | null;
+  /** Epoch ms when its fix was archived; null when it was not. */
+  fixArchivedAt: number | null;
+}
+
+/** A project's archived session issues and archived session fixes, the newest first. */
+export async function listArchivedSessionIssues(
+  projectId: string,
+  db: BoundReadDb = getDb(),
+  limit: number = ARCHIVED_SESSION_ISSUES_READ,
+): Promise<ArchivedSessionIssue[]> {
+  const rows = await db
+    .select()
+    .from(traceSessionIssues)
+    .where(
+      and(
+        eq(traceSessionIssues.projectId, projectId),
+        or(isNotNull(traceSessionIssues.archivedAt), isNotNull(traceSessionIssues.fixArchivedAt)),
+      ),
+    )
+    .orderBy(
+      desc(sql`greatest(${traceSessionIssues.archivedAt}, ${traceSessionIssues.fixArchivedAt})`),
+      traceSessionIssues.id,
+    )
+    .limit(limit);
+  return rows.flatMap((row) => {
+    const issue = sessionIssueInput(row);
+    return issue
+      ? [
+          {
+            issue,
+            archivedAt: row.archivedAt?.getTime() ?? null,
+            fixArchivedAt: row.fixArchivedAt?.getTime() ?? null,
+          },
+        ]
+      : [];
+  });
 }

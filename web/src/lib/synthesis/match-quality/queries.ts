@@ -402,6 +402,52 @@ export async function transitionProposal(
   return rows.length > 0;
 }
 
+/** Why a rewrite could not be put back: it is not archived (dismissed), or a newer draft for its entry replaced it. */
+export type RestoreProposalOutcome =
+  | { ok: true }
+  | { ok: false; reason: "not_dismissed" | "replaced" };
+
+/**
+ * Put back a rewrite a person archived (dismissed): `dismissed` back to `pending`. Refused when a
+ * newer draft exists for the same entry (`replaced`): that one is the entry's answer now, and the
+ * one pending proposal per entry would otherwise be two.
+ */
+export async function restoreDismissedProposal(
+  projectId: string,
+  proposalId: string,
+  db: WriteDb = getDb(),
+  now: Date = new Date(),
+): Promise<RestoreProposalOutcome> {
+  const [target] = await db
+    .select({
+      entryId: matchQualityProposals.entryId,
+      status: matchQualityProposals.status,
+      createdAt: matchQualityProposals.createdAt,
+    })
+    .from(matchQualityProposals)
+    .where(
+      and(eq(matchQualityProposals.projectId, projectId), eq(matchQualityProposals.id, proposalId)),
+    )
+    .limit(1);
+  if (!target || target.status !== "dismissed") return { ok: false, reason: "not_dismissed" };
+  const rows = await db
+    .update(matchQualityProposals)
+    .set({ status: "pending", updatedAt: now })
+    .where(
+      and(
+        eq(matchQualityProposals.projectId, projectId),
+        eq(matchQualityProposals.id, proposalId),
+        eq(matchQualityProposals.status, "dismissed"),
+        sql`not exists (select 1 from ${matchQualityProposals} as other
+          where other.project_id = ${projectId} and other.entry_id = ${target.entryId}
+            and other.id <> ${proposalId}
+            and (other.created_at > ${target.createdAt.toISOString()}::timestamptz or other.status = 'pending'))`,
+      ),
+    )
+    .returning({ id: matchQualityProposals.id });
+  return rows.length > 0 ? { ok: true } : { ok: false, reason: "replaced" };
+}
+
 /**
  * Swap one entry's override and return what it displaced, in one statement.
  *

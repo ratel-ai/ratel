@@ -33,9 +33,13 @@ function folderUpTo(tag: string): string {
   return dir;
 }
 
-test("0120 is the newest migration, and applies on a fresh database", async () => {
+test("0120 follows 0119, and applies on a fresh database", async () => {
   const journal = JSON.parse(readFileSync(join(MIGRATIONS_DIR, "meta", "_journal.json"), "utf8"));
-  assert.equal(journal.entries.at(-1).tag, "0120_session_issue_findings");
+  const tags = journal.entries.map((entry: { tag: string }) => entry.tag);
+  assert.equal(
+    tags.indexOf("0120_session_issue_findings"),
+    tags.indexOf("0119_trace_session_issues") + 1,
+  );
   const client = new PGlite();
   await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_DIR });
   assert.deepEqual(await tables(client), TABLES);
