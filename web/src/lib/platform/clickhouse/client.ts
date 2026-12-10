@@ -31,6 +31,18 @@ export async function openClickHouse(
   });
 }
 
+/**
+ * Whether this deployment can run RQL on ClickHouse: a ClickHouse URL and the password of the
+ * user of RQL (`CLICKHOUSE_RQL_PASSWORD`). The switches `rqlClickhouse` and `rqlClickhouseShadow`
+ * are off without it (`experimental-features.ts`).
+ */
+export function clickHouseReadyForRql(
+  config: Partial<Pick<Config, "telemetry">> = getConfig(),
+): boolean {
+  const settings = config.telemetry?.clickhouse;
+  return Boolean(settings?.url && settings.rqlPassword);
+}
+
 let shared: Promise<ClickHouseClient> | undefined;
 
 /** The process's one client for the configured database; null without a ClickHouse URL. */

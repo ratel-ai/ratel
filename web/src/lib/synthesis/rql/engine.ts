@@ -1,4 +1,8 @@
 import { type Config, getConfig } from "@/config";
+import { clickHouseReadyForRql } from "@/lib/platform/clickhouse/client";
+
+export { clickHouseReadyForRql };
+
 import { type FeatureFlagDeps, featureEnabled } from "@/lib/platform/experimental-features";
 import { getLogger } from "@/lib/platform/logger";
 import { createClickHouseRqlExecutor, openRqlClickHouse } from "./adapters/clickhouse-executor";
@@ -23,12 +27,6 @@ export interface RqlEngineSubject {
 export interface RqlEngineDeps {
   config: Pick<Config, "telemetry">;
   flags: Partial<FeatureFlagDeps>;
-}
-
-/** Whether this deployment can run RQL on ClickHouse at all. */
-export function clickHouseReadyForRql(config: Pick<Config, "telemetry"> = getConfig()): boolean {
-  const settings = config.telemetry.clickhouse;
-  return Boolean(settings.url && settings.rqlPassword);
 }
 
 /** Whether `rqlClickhouse` is on for the subject, on a deployment that can run it. */
