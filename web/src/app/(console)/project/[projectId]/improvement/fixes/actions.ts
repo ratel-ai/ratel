@@ -6,8 +6,18 @@ import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException, trackServerEvent } from "@/lib/platform/telemetry";
 import { dismissCraftProposal } from "@/lib/synthesis/tool-crafter/queries";
+import {
+  type ArchiveResult,
+  archiveEventName,
+  archiveEventProperties,
+  type FixRef,
+  type IssueRef,
+  setFixArchived,
+  setIssueArchived,
+} from "@/lib/views/fixes/archive";
 import { sessionFixesEnabled } from "@/lib/views/fixes/gate";
 import { type MarkFixShippedResult, markFixShipped } from "@/lib/views/fixes/mark-shipped";
+import { issueArchiveEnabled } from "@/lib/views/health/session-issues/gate";
 import {
   decideSessionIssues,
   reopenSessionIssues,
@@ -101,7 +111,7 @@ const validIssueIds = (issueIds: unknown): issueIds is string[] =>
 /**
  * Decide a session issue's fix on Fixes: dismiss it, or mark its change as made. Any member of
  * the project may, as with a drafted change. The decision is written to the stored issues the
- * fix stands for (`muted` or `fixed`), which later readings keep. The project is re-resolved
+ * fix stands for (its fix archived, or `fixed`), which later readings keep. The project is re-resolved
  * here; the client posts only the project, the stored issue ids and the decision. Refused
  * unless the session fixes are on for the project's organization (`provenFixes` with
  * `healthSessionIssues`).
@@ -209,4 +219,92 @@ export async function reopenSessionIssueFixAction(
     });
     return { ok: false, message: "Couldn't reopen the fix. Try again in a moment." };
   }
+}
+
+export type ArchiveActionResult = { ok: true } | { ok: false; message: string };
+
+/**
+ * Archive an issue or a fix, or put it back (`issueArchive`): a session issue, an Agent health
+ * issue, a session issue's fix, a drafted fix or a rewrite. Any member of the project may, as
+ * with "Dismiss": it changes what the team's lists show, and the object is kept. The project is
+ * re-resolved here; the client posts only the project, the object's ids and the direction.
+ * Refused with the switch off for the project's organization.
+ */
+async function archiveAction(
+  projectId: string,
+  object: "issue" | "fix",
+  ref: IssueRef | FixRef,
+  archived: boolean,
+): Promise<ArchiveActionResult> {
+  const denied: ArchiveActionResult = {
+    ok: false,
+    message: archived
+      ? `This ${object} can't be archived here.`
+      : `This ${object} can't be put back here.`,
+  };
+  if (typeof projectId !== "string" || typeof archived !== "boolean" || !isDbConfigured())
+    return denied;
+  if (!ref || typeof ref !== "object") return denied;
+  const scope = await findProjectScope(projectId);
+  if (!scope) return denied;
+  try {
+    const input = {
+      projectId: scope.project.id,
+      enabled: await issueArchiveEnabled(scope.organization),
+      archived,
+      by: scope.user.externalId,
+    };
+    const result: ArchiveResult =
+      object === "issue"
+        ? await setIssueArchived({ ...input, ref: ref as IssueRef })
+        : await setFixArchived({ ...input, ref: ref as FixRef });
+    if (!result.ok)
+      return result.reason === "forbidden" ? denied : { ok: false, message: result.message };
+    const event = archiveEventName(object, archived);
+    await trackServerEvent(
+      event,
+      {
+        externalId: scope.user.externalId,
+        orgId: scope.organization.id,
+        projectId: scope.project.id,
+      },
+      archiveEventProperties(event, ref.kind, result.changed, "console"),
+    );
+    revalidatePath(`/project/${scope.project.id}/improvement/fixes`);
+    revalidatePath(`/project/${scope.project.id}/health`, "layout");
+    return { ok: true };
+  } catch (err) {
+    logger.error(
+      { err, project_id: scope.project.id, object_kind: ref.kind, archived },
+      "archive change failed",
+    );
+    reportServerException(err, scope.user.externalId, {
+      project_id: scope.project.id,
+      operation: archived ? `${object}_archive` : `${object}_restore`,
+    });
+    return {
+      ok: false,
+      message: archived
+        ? `Couldn't archive the ${object}. Try again in a moment.`
+        : `Couldn't put the ${object} back. Try again in a moment.`,
+    };
+  }
+}
+
+/** Archive an issue (`archived: true`) or put it back (`false`). */
+export async function setIssueArchivedAction(
+  projectId: string,
+  ref: IssueRef,
+  archived: boolean,
+): Promise<ArchiveActionResult> {
+  return archiveAction(projectId, "issue", ref, archived);
+}
+
+/** Archive a fix (`archived: true`) or put it back (`false`). */
+export async function setFixArchivedAction(
+  projectId: string,
+  ref: FixRef,
+  archived: boolean,
+): Promise<ArchiveActionResult> {
+  return archiveAction(projectId, "fix", ref, archived);
 }

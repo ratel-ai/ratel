@@ -88,3 +88,22 @@ export async function healthOneIssueListEnabled(
     return false;
   }
 }
+
+/**
+ * Whether an issue or a fix can be archived and put back (`issueArchive`, `FF_ISSUE_ARCHIVE`), for
+ * the PROJECT's organization: archiving an issue, putting back an issue or a fix, and the archived
+ * lists. "Dismiss" on a fix works with it off. Off by default, and off when the switch cannot be read.
+ */
+export const ISSUE_ARCHIVE_FLAG = "issueArchive" as const;
+
+export async function issueArchiveEnabled(
+  organization: Pick<Organization, "id"> | null | undefined,
+  deps: Partial<FeatureFlagDeps> = {},
+): Promise<boolean> {
+  if (!organization?.id) return false;
+  try {
+    return await featureEnabled(ISSUE_ARCHIVE_FLAG, { organizationId: organization.id }, deps);
+  } catch {
+    return false;
+  }
+}

@@ -76,6 +76,7 @@ import { userAgentOperations } from "@/lib/mcp/operations/user-agent";
 import { writeOperations } from "@/lib/mcp/operations/writes";
 import { runtimeWriteOperations } from "@/lib/mcp/operations/writes-runtime";
 import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/registry";
+import { archiveOperations } from "./archive";
 
 export interface AssembleOptions {
   /** Omit write operations, for a read-only deployment or a read-only test. */
@@ -119,6 +120,7 @@ export function assembleOperations(
     ...mcpServersOperations(),
     ...agentsOperations(),
     ...healthOperations(),
+    ...archiveOperations(),
     ...intentsOperations(),
     ...calibrationOperations(),
     ...experimentOperations(),

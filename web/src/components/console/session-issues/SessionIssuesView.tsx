@@ -18,8 +18,11 @@ import {
   formatInteger,
   formatTimestamp,
 } from "@/lib/synthesis/traces/v2/format";
+import type { ArchivedHealthIssue } from "@/lib/views/health/session-issues/archived";
 import type { IssueFixLink } from "@/lib/views/health/session-issues/fix-links";
 import {
+  type ArchivedIssues as ArchivedIssuesModel,
+  archivedCount,
   oneListPareto,
   oneListRows,
   paretoSentence,
@@ -30,6 +33,7 @@ import {
   type HealthIssueRows,
   healthGroupCounts,
 } from "@/lib/views/health/session-issues/signal-rows";
+import { ArchivedIssues } from "./ArchivedIssues";
 import { plural, SESSION_ISSUES_DESCRIPTION, SESSION_ISSUES_TITLE } from "./copy";
 import { IssuesTable } from "./IssueTables";
 import { WithheldNote } from "./WithheldNote";
@@ -56,6 +60,7 @@ export function SessionIssuesView({
   showHealth = false,
   applied = {},
   oneList = false,
+  archivedHealth = null,
 }: {
   model: ProblemsPageModel;
   /** The time windows the plan allows, as links. */
@@ -72,6 +77,8 @@ export function SessionIssuesView({
   applied?: Readonly<Record<string, string>>;
   /** The one list (`healthOneIssueList`): Agent health's own issues sorted in with the session issues, always listed. */
   oneList?: boolean;
+  /** Agent health's archived issues (`issueArchive`); with the page's own archived issues they make "Archived (N)". */
+  archivedHealth?: readonly ArchivedHealthIssue[] | null;
 }) {
   return (
     <Page>
@@ -90,6 +97,11 @@ export function SessionIssuesView({
           showHealth={showHealth || oneList}
           applied={applied}
           oneList={oneList}
+          archived={
+            model.archived !== undefined
+              ? { session: model.archived, health: archivedHealth ?? [] }
+              : null
+          }
         />
       </PageBody>
     </Page>
@@ -104,6 +116,7 @@ function Body({
   showHealth,
   applied,
   oneList,
+  archived,
 }: {
   model: ProblemsPageModel;
   now: string;
@@ -112,6 +125,8 @@ function Body({
   showHealth: boolean;
   applied: Readonly<Record<string, string>>;
   oneList: boolean;
+  /** What is archived (`issueArchive`); null with the switch off. */
+  archived: ArchivedIssuesModel | null;
 }) {
   if (model.state === "unavailable") {
     return (
@@ -182,7 +197,7 @@ function Body({
         {list.view === "issues" && query.group === "errors" ? (
           <NoReasonNote totals={model.totals} />
         ) : null}
-        {pareto ? <ParetoLine sentence={paretoSentence(pareto)} /> : null}
+        {pareto ? <ParetoLine sentence={paretoSentence(pareto, archivedCount(archived))} /> : null}
         {list.view === "issues" ? (
           <IssuesTable
             {...shared}
@@ -195,7 +210,11 @@ function Body({
             matched={health?.matched}
             applied={applied}
             {...(joined && pareto ? { oneList: joined, shares: pareto.shares } : {})}
+            archive={archived !== null}
           />
+        ) : null}
+        {list.view === "issues" && archived ? (
+          <ArchivedIssues projectId={projectId} archived={archived} now={now} />
         ) : null}
         {list.view === "issues" && healthAll.length > 0 && !oneList ? (
           <p className="text-xs text-fg-subtle" data-health-more={healthAll.length}>

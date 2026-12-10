@@ -256,6 +256,50 @@ export async function dismissCraftProposal(
   return (result.rows as { id?: unknown }[]).some((row) => row.id === id);
 }
 
+/** Why a drafted change could not be put back: it is not archived (dismissed), or a newer reading replaced it. */
+export type RestoreCraftOutcome =
+  | { ok: true }
+  | { ok: false; reason: "not_dismissed" | "replaced" };
+
+/**
+ * Put back a drafted change a person archived (dismissed) on Fixes: `dismissed` back to
+ * `pending`, with every other draft of the same change (`craftKey`) the same run drafted, as
+ * dismissal took them together. Refused when a newer reading drafted the project again after
+ * it (`replaced`): its drafts are the project's pending ones now, and this one is out of date.
+ */
+export async function restoreCraftProposal(
+  projectId: string,
+  id: string,
+  now: Date,
+  db: Pick<CrafterDb, "execute"> = getDb(),
+): Promise<RestoreCraftOutcome> {
+  const result = await db.execute(sql`
+    with target as (
+      select run_id, kind, source_tool_ids, created_at from ${toolCraftProposals}
+      where project_id = ${projectId} and id = ${id} and status = 'dismissed'
+    ), newer as (
+      select 1 from ${toolCraftProposals} as other, target
+      where other.project_id = ${projectId} and other.run_id <> target.run_id
+        and other.created_at > target.created_at
+      limit 1
+    )
+    update ${toolCraftProposals} as draft
+    set status = 'pending', updated_at = ${now.toISOString()}::timestamptz
+    from target
+    where not exists (select 1 from newer)
+      and draft.project_id = ${projectId} and draft.run_id = target.run_id and draft.status = 'dismissed'
+      and draft.kind = target.kind
+      and draft.source_tool_ids @> target.source_tool_ids and draft.source_tool_ids <@ target.source_tool_ids
+    returning draft.id
+  `);
+  if ((result.rows as { id?: unknown }[]).some((row) => row.id === id)) return { ok: true };
+  const state = await db.execute(sql`
+    select status from ${toolCraftProposals} where project_id = ${projectId} and id = ${id}
+  `);
+  const status = (state.rows as { status?: unknown }[])[0]?.status;
+  return { ok: false, reason: status === "dismissed" ? "replaced" : "not_dismissed" };
+}
+
 export async function getCraftProposal(
   projectId: string,
   id: string,

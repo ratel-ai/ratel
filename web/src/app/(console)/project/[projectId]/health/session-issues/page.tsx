@@ -8,9 +8,11 @@ import { windowOptionsForPlan } from "@/lib/readings/trace-signals/view";
 import { sessionFixesEnabled } from "@/lib/views/fixes/gate";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { measureFix } from "@/lib/views/fixes/session-effect";
+import { loadArchivedHealthIssues } from "@/lib/views/health/session-issues/archived";
 import { type IssueFixLink, issueFixLinks } from "@/lib/views/health/session-issues/fix-links";
 import {
   healthOneIssueListEnabled,
+  issueArchiveEnabled,
   sessionIssueCoverageEnabled,
   sessionIssuesEnabled,
   sessionIssueWaitsEnabled,
@@ -62,12 +64,21 @@ export default async function SessionIssuesPage({
   // Fail closed: a switch that cannot be read judges every tool's speed, as before.
   const skipWaits = await sessionIssueWaitsEnabled(organization);
   const coverage = await sessionIssueCoverageEnabled(organization);
+  // Fail closed: off, nothing of archiving is read or shown.
+  const archive = await issueArchiveEnabled(organization);
   const loadModel = () =>
     loadOrFallback({
       operation: "session_issues_page",
       distinctId,
       fallback: unavailableProblemsPage(project.id, query),
-      load: () => loadProblemsPage({ projectId: project.id, query, skipWaits, coverage }),
+      load: () =>
+        loadProblemsPage({
+          projectId: project.id,
+          query,
+          skipWaits,
+          coverage,
+          ...(archive ? { archive } : {}),
+        }),
     });
 
   // Fail closed: a switch that cannot be read leaves the page as it is without the session fixes.
@@ -153,6 +164,16 @@ export default async function SessionIssuesPage({
       active: option.days === query.days,
     }));
 
+  // Agent health's archived issues, for "Archived (N)". Not read, the page's own archived issues are still listed.
+  const archivedHealth = archive
+    ? await loadOrFallback({
+        operation: "session_issues_archived_health",
+        distinctId,
+        fallback: [],
+        load: () => loadArchivedHealthIssues(project.id),
+      })
+    : null;
+
   return (
     <SessionIssuesView
       model={model}
@@ -163,6 +184,7 @@ export default async function SessionIssuesPage({
       showHealth={showHealth}
       applied={applied}
       oneList={oneList}
+      archivedHealth={archivedHealth}
     />
   );
 }

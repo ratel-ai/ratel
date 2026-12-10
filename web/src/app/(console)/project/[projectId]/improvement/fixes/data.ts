@@ -6,12 +6,14 @@ import { reportServerException } from "@/lib/platform/telemetry";
 import { evalGateEnabledFor } from "@/lib/views/eval-gate/gate";
 import { listEvalBadges } from "@/lib/views/eval-gate/service";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
+import { type ArchivedFix, loadArchivedFixes } from "@/lib/views/fixes/archived";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { listProjectShipments } from "@/lib/views/fixes/loop-queries";
 import { type FixShipped, shippedByFix } from "@/lib/views/fixes/shipped";
 import type { FixesModel } from "@/lib/views/fixes/types";
 import type { SectionProgress } from "@/lib/views/freshness/model";
 import { loadPageProgress } from "@/lib/views/freshness/page";
+import { issueArchiveEnabled } from "@/lib/views/health/session-issues/gate";
 
 export type FixesPageData =
   | { kind: "no-db" }
@@ -26,6 +28,8 @@ export type FixesPageData =
       shipped: Record<string, FixShipped>;
       /** Where the jobs that find fixes stand (RC-210); null when the read failed. */
       progress: SectionProgress | null;
+      /** The archived fixes with "Put back" (`issueArchive`); null when the switch is off. Empty when the read failed. */
+      archived: ArchivedFix[] | null;
     };
 
 const logger = getLogger("fixes/data");
@@ -39,11 +43,12 @@ export async function loadFixesPage(projectId: string): Promise<FixesPageData> {
   if (!isDbConfigured()) return { kind: "no-db" };
   const { project, organization, user } = await requireProjectScope(projectId);
   const now = new Date();
-  const [model, evalBadges, shipped, progress] = await Promise.all([
+  const [model, evalBadges, shipped, progress, archived] = await Promise.all([
     loadFixes({ projectId: project.id, organization, now }),
     loadEvalBadges(project.id, organization, user.externalId),
     loadShipped(project.id, user.externalId),
     loadPageProgress(project.id, "fixes"),
+    loadArchived(project.id, organization, user.externalId),
   ]);
   return {
     kind: "ready",
@@ -53,7 +58,24 @@ export async function loadFixesPage(projectId: string): Promise<FixesPageData> {
     evalBadges,
     shipped,
     progress,
+    archived,
   };
+}
+
+/** The archived fixes, behind `issueArchive` (null when off). A failed read costs the list, never the page. */
+async function loadArchived(
+  projectId: string,
+  organization: Organization,
+  externalId: string,
+): Promise<ArchivedFix[] | null> {
+  if (!(await issueArchiveEnabled(organization))) return null;
+  try {
+    return await loadArchivedFixes(projectId);
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "archived fixes read failed");
+    reportServerException(err, externalId, { project_id: projectId, operation: "fixes_archived" });
+    return [];
+  }
 }
 
 /**

@@ -98,7 +98,7 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
   },
   {
     key: "issueArchive",
-    note: "A person can archive an issue or a fix and put it back; an archived one is kept and left out of the lists.",
+    note: "A person can archive an issue or a fix and put it back; an archived one is kept and left out of the lists. Over MCP: set_issue_archived, set_fix_archived, and includeArchived on get_session_issues and list_fixes.",
   },
   {
     key: "sessionIssueReads",

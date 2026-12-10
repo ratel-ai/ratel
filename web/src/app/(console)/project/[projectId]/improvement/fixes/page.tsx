@@ -24,6 +24,7 @@ export default async function FixesRoute({ params }: { params: Promise<{ project
       shipped={data.shipped}
       taskSimulations={data.evalBadges !== null}
       progress={data.progress}
+      archived={data.archived}
     />
   );
 }

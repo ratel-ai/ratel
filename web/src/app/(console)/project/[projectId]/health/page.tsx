@@ -57,6 +57,7 @@ import {
 import { issueFixLinks } from "@/lib/views/health/session-issues/fix-links";
 import {
   healthOneIssueListEnabled,
+  issueArchiveEnabled,
   sessionIssueCoverageEnabled,
   sessionIssuesEnabled,
   sessionIssueWaitsEnabled,
@@ -236,6 +237,7 @@ export default async function AgentHealthPage({
               windowDays,
               skipWaits: await sessionIssueWaitsEnabled(organization),
               coverage: await sessionIssueCoverageEnabled(organization),
+              archive: await issueArchiveEnabled(organization),
             })
           : null,
     }),

@@ -161,9 +161,9 @@ const excluded = (column: string) => sql.raw(`excluded."${column}"`);
 /**
  * Write a reading's issues in one transaction: upsert each by project, kind
  * and subject (its figures replaced, its first sighting kept, a `resolved` row
- * reopened, `fixed` and `muted` left as a person set them), then count a miss
- * against every open row the reading did not find; the second miss in a row
- * resolves it. A capped reading counts no miss: it did not see the whole window.
+ * reopened unless archived, `fixed`, `muted` and the archive marks left as a
+ * person set them), then count a miss against every open row, not archived,
+ * the reading did not find; the second miss in a row resolves it. No row is deleted. A capped reading counts no miss: it did not see the whole window.
  */
 export async function writeSessionIssues(
   input: StoreSessionIssuesInput,
@@ -178,13 +178,14 @@ export async function writeSessionIssues(
         kind: traceSessionIssues.kind,
         subjectKey: traceSessionIssues.subjectKey,
         status: traceSessionIssues.status,
+        archived: sql<boolean>`${traceSessionIssues.archivedAt} is not null`,
       })
       .from(traceSessionIssues)
       .where(eq(traceSessionIssues.projectId, input.projectId));
-    const statusOf = new Map(existing.map((row) => [`${row.kind}:${row.subjectKey}`, row.status]));
+    const rowOf = new Map(existing.map((row) => [`${row.kind}:${row.subjectKey}`, row]));
     const opened = problems.filter((problem) => {
-      const status = statusOf.get(problem.id);
-      return status === undefined || status === "resolved";
+      const row = rowOf.get(problem.id);
+      return row === undefined || (row.status === "resolved" && !row.archived);
     }).length;
 
     for (let i = 0; i < problems.length; i += UPSERT_CHUNK) {
@@ -219,8 +220,9 @@ export async function writeSessionIssues(
             lastSeenAt: excluded("last_seen_at"),
             lastRunId: excluded("last_run_id"),
             missedRuns: sql`0`,
-            status: sql`case when ${traceSessionIssues.status} = 'resolved' then 'open' else ${traceSessionIssues.status} end`,
-            resolvedAt: sql`case when ${traceSessionIssues.status} = 'resolved' then null else ${traceSessionIssues.resolvedAt} end`,
+            // An archived row is never reopened: put back returns it as it stood. Its archive marks are not written here.
+            status: sql`case when ${traceSessionIssues.status} = 'resolved' and ${traceSessionIssues.archivedAt} is null then 'open' else ${traceSessionIssues.status} end`,
+            resolvedAt: sql`case when ${traceSessionIssues.status} = 'resolved' and ${traceSessionIssues.archivedAt} is null then null else ${traceSessionIssues.resolvedAt} end`,
             updatedAt: excluded("updated_at"),
           },
         });
@@ -241,6 +243,8 @@ export async function writeSessionIssues(
           and(
             eq(traceSessionIssues.projectId, input.projectId),
             inArray(traceSessionIssues.status, ["open"]),
+            // An archived row is neither counted nor resolved.
+            isNull(traceSessionIssues.archivedAt),
             or(isNull(traceSessionIssues.lastRunId), ne(traceSessionIssues.lastRunId, input.runId)),
           ),
         )

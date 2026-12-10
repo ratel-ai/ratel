@@ -349,6 +349,8 @@ export async function pendingChecks(projectId: string, db: Db, limit: number) {
         isNotNull(sessionIssueFindings.checkQuestion),
         isNull(sessionIssueFindings.checkCounts),
         eq(traceSessionIssues.status, "open"),
+        isNull(traceSessionIssues.archivedAt),
+        isNull(traceSessionIssues.fixArchivedAt),
       ),
     )
     .orderBy(sessionIssueFindings.judgedAt, sessionIssueFindings.id)

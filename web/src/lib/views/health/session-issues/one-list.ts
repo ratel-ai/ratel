@@ -1,11 +1,17 @@
-import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
+import { type BoundReadDb, withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
 import type { Organization } from "@/lib/platform/organizations";
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
 import type { IssueInput } from "@/lib/views/fixes/build";
+import { type ArchivedHealthIssue, loadArchivedHealthIssues } from "./archived";
 import type { IssueFixLink } from "./fix-links";
 import { loadProblemsPage } from "./page-load";
-import { FOCUS_TARGET, type IssueRow, type ProblemsPageModel } from "./page-model";
+import {
+  type ArchivedIssueRow,
+  FOCUS_TARGET,
+  type IssueRow,
+  type ProblemsPageModel,
+} from "./page-model";
 import { DEFAULT_PROBLEMS_QUERY, type ProblemsQuery, problemsHref } from "./paths";
 import {
   type HealthIssueRows,
@@ -84,7 +90,18 @@ const issues = (count: number) => `${count} ${count === 1 ? "issue" : "issues"}`
  * first." Its count is the number of Fix first rows. When some listed rows count no calls, it says
  * how many it covers and how many it leaves out, and never says "all". Null with no row listed.
  */
-export function paretoSentence({ fixFirst, counted, listed, share }: OneListPareto): string | null {
+export function paretoSentence(
+  pareto: OneListPareto,
+  /** Archived issues (`issueArchive`): not counted, and the sentence says how many. */
+  archived = 0,
+): string | null {
+  const sentence = paretoCore(pareto);
+  if (archived <= 0) return sentence;
+  const left = `${issues(archived)} archived ${archived === 1 ? "is" : "are"} left out.`;
+  return sentence ? `${sentence} ${left}` : left;
+}
+
+function paretoCore({ fixFirst, counted, listed, share }: OneListPareto): string | null {
   const few = fixFirst.size;
   const left = Math.max(0, listed - counted);
   if (listed === 0) return null;
@@ -126,6 +143,16 @@ export function oneListRows(
   });
 }
 
+/** What is archived (`issueArchive`), for "Archived (N)" under the list. */
+export interface ArchivedIssues {
+  session: readonly ArchivedIssueRow[];
+  health: readonly ArchivedHealthIssue[];
+}
+
+/** How many issues are archived. */
+export const archivedCount = (archived: ArchivedIssues | null | undefined): number =>
+  archived ? archived.session.length + archived.health.length : 0;
+
 export interface OneIssueListModel {
   page: ProblemsPageModel;
   /** Agent health's rows and the issues folded into session issues; null when they were not read. */
@@ -136,6 +163,8 @@ export interface OneIssueListModel {
   fixLinks: Readonly<Record<string, IssueFixLink>> | null;
   /** The Session issues page on the same window. */
   href: string;
+  /** What is archived; null with `issueArchive` off (nothing of archiving shows). */
+  archived?: ArchivedIssues | null;
 }
 
 /** The list from a read page and Agent health's open issues. Pure. */
@@ -143,6 +172,7 @@ export function buildOneIssueList(
   page: ProblemsPageModel,
   issues: readonly IssueInput[] | null,
   fixLinks: Readonly<Record<string, IssueFixLink>> | null,
+  archivedHealth: readonly ArchivedHealthIssue[] | null = null,
 ): OneIssueListModel {
   const health =
     issues && page.state === "ready"
@@ -154,6 +184,9 @@ export function buildOneIssueList(
     rows: oneListRows(page, health),
     fixLinks,
     href: problemsHref(page.projectId, { days: page.query.days }),
+    ...(page.archived !== undefined
+      ? { archived: { session: page.archived, health: archivedHealth ?? [] } }
+      : {}),
   };
 }
 
@@ -164,6 +197,8 @@ export interface OneIssueListRequest {
   skipWaits?: boolean;
   coverage?: boolean;
   fixLinks?: Readonly<Record<string, IssueFixLink>> | null;
+  /** Leave archived issues out and list them apart (`issueArchive`). */
+  archive?: boolean;
 }
 
 /** Agent health's read of the list: the page's own read, and Agent health's open issues. Throws on failure. */
@@ -172,13 +207,14 @@ export async function loadOneIssueList(
   db?: BoundReadDb,
 ): Promise<OneIssueListModel> {
   const query = { ...DEFAULT_PROBLEMS_QUERY, days: request.windowDays };
-  const [page, issues] = await Promise.all([
+  const [page, issues, archivedHealth] = await Promise.all([
     loadProblemsPage(
       {
         projectId: request.projectId,
         query,
         ...(request.skipWaits ? { skipWaits: true } : {}),
         ...(request.coverage ? { coverage: true } : {}),
+        ...(request.archive ? { archive: true } : {}),
       },
       db,
     ),
@@ -187,6 +223,18 @@ export async function loadOneIssueList(
       logger.warn({ err, project_id: request.projectId }, "one issue list health read failed");
       return null;
     }),
+    request.archive
+      ? withStatementTimeout((tx) => loadArchivedHealthIssues(request.projectId, tx), {
+          operation: "one_issue_list_archived_health",
+          ...(db ? { db } : {}),
+        }).catch((err: unknown) => {
+          logger.warn(
+            { err, project_id: request.projectId },
+            "one issue list archived read failed",
+          );
+          return [] as ArchivedHealthIssue[];
+        })
+      : Promise.resolve(null),
   ]);
-  return buildOneIssueList(page, issues, request.fixLinks ?? null);
+  return buildOneIssueList(page, issues, request.fixLinks ?? null, archivedHealth);
 }

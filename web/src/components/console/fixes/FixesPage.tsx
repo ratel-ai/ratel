@@ -6,11 +6,13 @@ import Link from "next/link";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
 import { APP_NAME } from "@/lib/platform/app-config";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
+import type { ArchivedFix } from "@/lib/views/fixes/archived";
 import { FIX_GROUP_TITLES, groupAnchor, groupFixes } from "@/lib/views/fixes/groups";
 import type { FixShipped } from "@/lib/views/fixes/shipped";
 import type { FixesModel, FixSource } from "@/lib/views/fixes/types";
 import { analysisPending, type SectionProgress } from "@/lib/views/freshness/model";
 import { compactCount } from "@/lib/views/home/overview-model";
+import { ArchivedFixes } from "./ArchivedFixes";
 import { EvidenceLegend, EvidenceMeter } from "./FixCells";
 import { FixesList } from "./FixesList";
 import { FIX_GROUP_ICONS } from "./kind-icons";
@@ -41,6 +43,7 @@ export function FixesPage({
   shipped = null,
   taskSimulations = false,
   progress = null,
+  archived = null,
 }: {
   projectId: string;
   model: FixesModel;
@@ -53,6 +56,8 @@ export function FixesPage({
   taskSimulations?: boolean;
   /** Where the jobs that find fixes stand; null reads as idle. */
   progress?: SectionProgress | null;
+  /** The archived fixes with "Put back" (`issueArchive`); null when the switch is off: nothing of archiving shows. */
+  archived?: readonly ArchivedFix[] | null;
 }) {
   const root = `/project/${encodeURIComponent(projectId)}`;
   const empty = model.open.length === 0 && model.applied.length === 0;
@@ -116,9 +121,11 @@ export function FixesPage({
               evalBadges={evalBadges}
               shipped={shipped}
               taskSimulations={taskSimulations}
+              archive={archived !== null}
             />
           </>
         )}
+        {archived ? <ArchivedFixes projectId={projectId} archived={archived} now={now} /> : null}
       </PageBody>
     </Page>
   );

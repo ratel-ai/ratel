@@ -1,15 +1,20 @@
 "use client";
 
 import { Badge } from "@ratel/design-system/badge";
+import { Button } from "@ratel/design-system/button";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { Panel, usePeek } from "@ratel/design-system/panel";
 import { EmptyState } from "@ratel/design-system/states";
+import { toast } from "@ratel/design-system/toast";
 import { ArrowUpRight, CircleCheck } from "lucide-react";
 import Link from "next/link";
-import { type ReactNode, useState } from "react";
+import { useRouter } from "next/navigation";
+import { type ReactNode, useState, useTransition } from "react";
+import { setIssueArchivedAction } from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
 import { problemLabel, SEVERITY_LABELS } from "@/lib/readings/trace-problems/copy";
 import { PROBLEM_GROUP_LABELS } from "@/lib/readings/trace-problems/groups";
 import { formatInteger, formatPercent, MISSING } from "@/lib/synthesis/traces/v2/format";
+import type { IssueRef } from "@/lib/views/fixes/archive";
 import type { IssueFixLink } from "@/lib/views/health/session-issues/fix-links";
 import type { IssueRow } from "@/lib/views/health/session-issues/page-model";
 import {
@@ -19,6 +24,7 @@ import {
   problemsHref,
 } from "@/lib/views/health/session-issues/paths";
 import type { HealthIssueRow, HealthMatch } from "@/lib/views/health/session-issues/signal-rows";
+import { settle } from "@/lib/views/quality/suggestions";
 import { plural } from "./copy";
 import { issueEffects, issueTitle, noShareReason, shortToolName } from "./effects";
 import { HealthPanelBody, IssuePanelBody } from "./PanelBody";
@@ -130,6 +136,8 @@ export interface IssuesTableProps extends ListProps {
   shares?: ReadonlyMap<string, number>;
   /** "If fixed" Health score points by row id (Agent health's rows, on Agent health): shown in the Panel. */
   points?: Readonly<Record<string, number>>;
+  /** `issueArchive`: each row and its Panel can archive it, with Undo. Off, nothing of archiving shows. */
+  archive?: boolean;
 }
 
 /** A row of the list: a session issue, or one of Agent health's own. */
@@ -179,13 +187,69 @@ export function IssuesTable({
   oneList,
   shares,
   points = {},
+  archive = false,
   ...props
 }: IssuesTableProps) {
   const { projectId, query, sent, now } = props;
-  const listed: readonly ListRow[] =
+  const router = useRouter();
+  const [, startTransition] = useTransition();
+  // Archived here and not yet read again: out of the list at once.
+  const [archivedIds, setArchivedIds] = useState<ReadonlySet<string>>(new Set());
+  const all: readonly ListRow[] =
     oneList ?? (healthRows.length > 0 ? [...rows, ...healthRows] : rows);
+  const listed = archivedIds.size > 0 ? all.filter((row) => !archivedIds.has(row.id)) : all;
   // Every row opens the Panel, Agent health's too: `j` and `k` step through the whole list.
   const panel = usePanel(listed, (row) => row.id);
+  const setArchived = (id: string, on: boolean) =>
+    setArchivedIds((previous) => {
+      const next = new Set(previous);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  const refOf = (row: ListRow): IssueRef =>
+    isHealth(row)
+      ? { kind: "health_issue", signalId: row.signalId }
+      : { kind: "session_issue", issueKind: row.kind, subjectKey: row.subjectKey };
+  /** Archive: the row leaves at once, with Undo; it comes back with the reason if the server says no. No reason and no confirmation are asked. */
+  const archiveRow = (row: ListRow) => {
+    setArchived(row.id, true);
+    if (panel.selectedKey === row.id) panel.onOpenChange(false);
+    startTransition(async () => {
+      const outcome = await settle(() => setIssueArchivedAction(projectId, refOf(row), true));
+      if (!outcome.ok) {
+        setArchived(row.id, false);
+        toast({
+          title: "Couldn't archive the issue",
+          description: outcome.message,
+          tone: "danger",
+        });
+        return;
+      }
+      toast({
+        title: "Issue archived",
+        description: "Find it under Archived to put it back.",
+        action: {
+          label: "Undo",
+          onClick: () =>
+            startTransition(async () => {
+              const back = await settle(() => setIssueArchivedAction(projectId, refOf(row), false));
+              if (!back.ok) {
+                toast({
+                  title: "Couldn't put the issue back",
+                  description: back.message,
+                  tone: "danger",
+                });
+                return;
+              }
+              setArchived(row.id, false);
+              router.refresh();
+            }),
+        },
+      });
+      router.refresh();
+    });
+  };
   const ranked = fixFirst !== undefined && fixFirst.size > 0;
   const columns: Column<ListRow>[] = [
     ...(ranked
@@ -356,6 +420,30 @@ export function IssuesTable({
           },
         ]
       : []),
+    ...(archive
+      ? [
+          {
+            id: "archive",
+            header: <span className="sr-only">Archive</span>,
+            align: "right" as const,
+            // On a phone the row opens the Panel, where Archive is too.
+            hiddenBelow: "sm" as const,
+            cell: (row: ListRow) => (
+              <Button
+                size="sm"
+                variant="ghost"
+                data-issue-archive=""
+                onClick={(event) => {
+                  event.stopPropagation();
+                  archiveRow(row);
+                }}
+              >
+                Archive
+              </Button>
+            ),
+          },
+        ]
+      : []),
   ];
   const shown = panel.shown;
   // The one list's Panel opens on where the row stands: its share of the calls, and Fix first.
@@ -398,6 +486,20 @@ export function IssuesTable({
         onOpenChange={panel.onOpenChange}
         onPrevious={panel.onPrevious}
         onNext={panel.onNext}
+        {...(archive && shown
+          ? {
+              actions: (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-panel-archive=""
+                  onClick={() => archiveRow(shown)}
+                >
+                  Archive
+                </Button>
+              ),
+            }
+          : {})}
         title={shown ? (isHealth(shown) ? shown.title : problemLabel(shown)) : ""}
         subtitle={
           shown

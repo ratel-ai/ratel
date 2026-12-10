@@ -584,7 +584,7 @@ test("Fixes decides the switch itself: with nothing set no session issue is a fi
   );
 });
 
-test("dismissing a session issue's fix mutes its stored issue and marking it applied sets it fixed; both leave Fixes and stay decided (RC-398)", async () => {
+test("dismissing a session issue's fix archives its fix (the issue stays open) and marking it applied sets it fixed; both leave Fixes and stay decided (RC-398, RC-2064)", async () => {
   const { client, db } = await seeded();
   await run(db, runAt(0));
   const open = (await listOpenSessionIssues(PROJECT_ID, db as unknown as BoundReadDb)).filter(
@@ -600,10 +600,12 @@ test("dismissing a session issue's fix mutes its stored issue and marking it app
     "the same id twice is one row",
   );
   assert.deepEqual(
-    (await stored(client, `id in ('${dismissed.id}', '${applied.id}')`))
-      .map((row) => row.status)
-      .sort(),
-    ["fixed", "muted"],
+    (
+      await client.query<{ status: string; fix_archived: boolean }>(
+        `select status, fix_archived_at is not null as fix_archived from trace_session_issues where id in ('${dismissed.id}', '${applied.id}') order by status, fix_archived`,
+      )
+    ).rows.map((row) => `${row.status}${row.fix_archived ? "+fix_archived" : ""}`),
+    ["fixed", "open+fix_archived"],
   );
   // Decided once: a second click, or the other decision, changes nothing.
   assert.equal(await decideSessionIssues(PROJECT_ID, [dismissed.id], "applied", runAt(0), db), 0);
@@ -628,10 +630,12 @@ test("dismissing a session issue's fix mutes its stored issue and marking it app
   // The next reading finds both again and leaves them as decided.
   await run(db, runAt(1));
   assert.deepEqual(
-    (await stored(client, `id in ('${dismissed.id}', '${applied.id}')`))
-      .map((row) => row.status)
-      .sort(),
-    ["fixed", "muted"],
+    (
+      await client.query<{ status: string; fix_archived: boolean }>(
+        `select status, fix_archived_at is not null as fix_archived from trace_session_issues where id in ('${dismissed.id}', '${applied.id}') order by status, fix_archived`,
+      )
+    ).rows.map((row) => `${row.status}${row.fix_archived ? "+fix_archived" : ""}`),
+    ["fixed", "open+fix_archived"],
   );
   assert.ok(
     !(await listOpenSessionIssues(PROJECT_ID, db as unknown as BoundReadDb)).some(

@@ -202,6 +202,8 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // Writes the console offers: hide a slow signal, ask for a reading, review a
   // description rewrite, start a metered quality analysis.
   ["set_health_signal_hidden", true],
+  ["set_fix_archived", true],
+  ["set_issue_archived", true],
   ["request_analysis", true],
   ["review_description_rewrite", true],
   ["run_quality_analysis", true],
