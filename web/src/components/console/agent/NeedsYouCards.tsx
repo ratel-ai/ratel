@@ -455,25 +455,7 @@ export function NeedsYouCards({
           </Badge>
         ) : null}
         {count > 1 && !bare ? (
-          <nav className="ml-auto flex items-center gap-0.5" aria-label="Cards">
-            <IconButton
-              label="Previous card"
-              size="icon-sm"
-              className="rounded-full"
-              icon={<ChevronLeft aria-hidden />}
-              onClick={previous}
-            />
-            <span className="px-1 text-xs text-fg-subtle tabular-nums" aria-live="polite">
-              {at + 1} of {count}
-            </span>
-            <IconButton
-              label="Next card"
-              size="icon-sm"
-              className="rounded-full"
-              icon={<ChevronRight aria-hidden />}
-              onClick={next}
-            />
-          </nav>
+          <PileNav at={at} count={count} onPrevious={previous} onNext={next} className="ml-auto" />
         ) : null}
         {onFold ? (
           <IconButton
@@ -485,6 +467,16 @@ export function NeedsYouCards({
           />
         ) : null}
       </header>
+      {bare && count > 1 && !condensed ? (
+        // With no bar, the pile still says it has more cards, and how to go through them.
+        <PileNav
+          at={at}
+          count={count}
+          onPrevious={previous}
+          onNext={next}
+          className="surface-glass self-end rounded-full p-0.5"
+        />
+      ) : null}
       {condensed ? null : (
         <div
           ref={deck}
@@ -600,4 +592,41 @@ function focusAfterRemoval(stack: HTMLElement | null, cardId: string, framesLeft
     }
     (next ?? document.querySelector<HTMLElement>(`[${HEADING}]`))?.focus();
   });
+}
+
+/** Previous and Next, and where the open card is in the pile. */
+function PileNav({
+  at,
+  count,
+  onPrevious,
+  onNext,
+  className,
+}: {
+  at: number;
+  count: number;
+  onPrevious: () => void;
+  onNext: () => void;
+  className?: string;
+}) {
+  return (
+    <nav className={cn("flex items-center gap-0.5", className)} aria-label="Cards">
+      <IconButton
+        label="Previous card"
+        size="icon-sm"
+        className="rounded-full"
+        icon={<ChevronLeft aria-hidden />}
+        onClick={onPrevious}
+      />
+      <span className="px-1 text-xs text-fg-subtle tabular-nums" aria-live="polite">
+        {at + 1} of {count}
+      </span>
+      <IconButton
+        label="Next card"
+        size="icon-sm"
+        className="rounded-full"
+        icon={<ChevronRight aria-hidden />}
+        onClick={onNext}
+      />
+    </nav>
+  );
 }
