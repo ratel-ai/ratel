@@ -6,6 +6,7 @@ import {
   isToggleKey,
   ownsShortcut,
   pillHidden,
+  pillMore,
   pillPhase,
   pillText,
   type WidgetState,
@@ -460,10 +461,18 @@ test("the pill says the one thing that matters most now, in this order", () => {
     "Done · your answer is in the chat",
   );
   assert.equal(pillText({ ...idle, chat: true, cards: 1 }), "Back to the chat");
+  const card = { title: "Add a fast error-rate alert", decide: true };
   assert.equal(
-    pillText({ ...idle, cards: 3, suggestion: "Open the slowest trace" }),
-    "3 to decide",
+    pillText({ ...idle, cards: 3, card, suggestion: "Open the slowest trace" }),
+    "Decide: Add a fast error-rate alert",
   );
+  assert.equal(pillMore({ ...idle, cards: 3, card }), 2, "the two others show as +2");
+  assert.equal(pillMore({ ...idle, cards: 3, card, working: ["x"] }), 0);
+  assert.equal(
+    pillText({ ...idle, cards: 1, card: { title: "Weekly recap", decide: false } }),
+    "Read: Weekly recap",
+  );
+  assert.equal(pillText({ ...idle, cards: 2 }), "2 cards wait");
   assert.equal(
     pillText({ ...idle, suggestion: "Open the slowest trace" }),
     "Open the slowest trace",

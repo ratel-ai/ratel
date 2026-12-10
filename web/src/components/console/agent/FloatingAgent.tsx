@@ -1,5 +1,6 @@
 "use client";
 
+import { Badge } from "@ratel/design-system/badge";
 import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
@@ -7,7 +8,7 @@ import { Spinner } from "@ratel/design-system/spinner";
 import { usePrefersReducedMotion } from "@ratel/design-system/use-prefers-reduced-motion";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { pageIdentity } from "@/lib/agents/page/context";
 import { agentHref } from "@/lib/agents/paths";
 import { pageExamples } from "@/lib/views/agent-chat/examples";
@@ -17,13 +18,14 @@ import {
   isToggleKey,
   ownsShortcut,
   pillHidden,
+  pillMore,
   pillPhase,
   pillText,
 } from "@/lib/views/agent-widget/machine";
 import { cardTopic } from "@/lib/views/home/card-topic";
 import { type SessionThread, useAgentAsks } from "./AgentAsks";
 import { WORK_TARGET } from "./AgentCardMinimize";
-import { AgentComposer, useIsMac } from "./AgentComposer";
+import { AgentComposer, useIsMac, useModKey } from "./AgentComposer";
 import { AgentSmallChat } from "./AgentSmallChat";
 import { NeedsYouCards } from "./NeedsYouCards";
 
@@ -44,6 +46,7 @@ import { NeedsYouCards } from "./NeedsYouCards";
  */
 export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const mac = useIsMac();
+  const modKey = useModKey();
   const pathname = usePathname();
   const asks = useAgentAsks();
   const root = useRef<HTMLDivElement>(null);
@@ -58,8 +61,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
     if (boxWasShown.current && !boxShown) unlinkReply?.();
     boxWasShown.current = boxShown;
   }, [boxShown, unlinkReply]);
-  // On the Overview's setup the page shows the cards: the agent opens on its box, not a stack.
-  const count = asks?.overviewSetup ? 0 : (asks?.waiting.length ?? 0);
+  // The waiting cards open with the box on every page; on the Overview they fly from its pile.
+  const count = asks?.waiting.length ?? 0;
   // On the Overview the page's own composer takes the pill's place, and the panel's working area
   // shows the background work. The pill takes the work over once that area is scrolled away.
   // On the Agent page the page is the chat: the widget stays mounted, with its state, out of view.
@@ -148,7 +151,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
     return () => document.removeEventListener("pointerdown", onPointerDown, true);
   }, [view, dispatch]);
 
-  const words = usePillWords(asks, pathname);
+  const { words, more } = usePillWords(asks, pathname);
+  useCardsFlight(root, view === "cards", reducedMotion);
 
   // Closing hands the focus back to the pill when it was inside the widget.
   const wasOpen = useRef(false);
@@ -163,8 +167,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   if (!asks) return null;
   const { state, projectId, waiting, sending, error } = asks;
   const phase = pillPhase(state, waiting.length);
-  const stackCards = asks.overviewSetup ? 0 : waiting.length;
-  const modKey = mac ? "⌘" : "Ctrl+";
+  const stackCards = waiting.length;
   const replyProps = {
     replyTo: asks.replyTo ? { topic: cardTopic(asks.replyTo), title: asks.replyTo.title } : null,
     onReply: (text: string) =>
@@ -271,8 +274,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
         type="button"
         // The box takes the pill's place while it is open; the pill comes back when it closes.
         hidden={boxShown}
-        // The pill under the stack opens the box. On the Overview's setup the page shows the
-        // cards itself, so the pill goes to the box at once.
+        // The pill opens the waiting cards with the box under them, or the box alone.
         onClick={() => asks.dispatch({ type: "click", cards: stackCards })}
         aria-expanded={state.view !== "closed"}
         aria-label={`${words}. Open the agent.`}
@@ -299,7 +301,13 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
         >
           {words}
         </span>
-        <Kbd>{modKey}E</Kbd>
+        {more > 0 ? (
+          // The other cards that wait, after the one the pill names.
+          <Badge tone="accent" key={more} className="count-pop shrink-0">
+            +{more}
+          </Badge>
+        ) : null}
+        <Kbd className={modKey ? undefined : "invisible"}>{modKey ?? "⌘"}E</Kbd>
       </button>
     </div>
   );
@@ -360,6 +368,126 @@ function WorkRow({
   );
 }
 
+/**
+ * On the Overview the cards are on the page: opened, the HUD takes them from there. Its front card
+ * starts where the page's is and flies into place, while the page's pile steps back and its room
+ * closes, so the widgets under it move up. Closed, a copy of the HUD's cards flies back while the
+ * room opens again. Off screen, or with reduced motion, the HUD's cards rise as on other pages.
+ */
+function useCardsFlight(
+  root: RefObject<HTMLDivElement | null>,
+  open: boolean,
+  reducedMotion: boolean,
+) {
+  useLayoutEffect(() => {
+    if (!open) return;
+    const source = document.querySelector<HTMLElement>("[data-overview-agent] [data-deck]");
+    const target = root.current?.querySelector<HTMLElement>("[data-agent-hud] [data-deck]");
+    if (!source || !target) return;
+    const ms = reducedMotion ? 0 : FLIGHT_MS;
+    const from = source.getBoundingClientRect();
+    const margin = getComputedStyle(source).marginBottom;
+    source.dataset.lent = "";
+    source.style.overflow = "hidden";
+    const room = source.animate(
+      [
+        { height: `${source.offsetHeight}px`, marginBottom: margin },
+        { height: "0px", marginBottom: "0px" },
+      ],
+      { duration: ms, easing: FLIGHT_EASE, fill: "forwards" },
+    );
+    // Where the HUD's cards are, for the flight back: their place once they have landed.
+    let last = target.getBoundingClientRect();
+    // Measured only at rest: a box in flight is not where it lands.
+    const measure = () => {
+      if (target.isConnected && target.getAnimations().length === 0) {
+        last = target.getBoundingClientRect();
+      }
+    };
+    const watch = new ResizeObserver(measure);
+    watch.observe(target);
+    if (ms > 0 && inView(from)) {
+      // The HUD's own rise would fight the flight; the cards behind still unfold.
+      for (const motion of target.closest("section")?.getAnimations() ?? []) motion.cancel();
+      const arrive = target.animate(
+        [
+          { transformOrigin: "top left", transform: flight(last, from) },
+          { transformOrigin: "top left", transform: "none" },
+        ],
+        { duration: ms, easing: FLIGHT_EASE },
+      );
+      arrive.finished.then(measure, () => {});
+    }
+    const zIndex = root.current ? getComputedStyle(root.current).zIndex : "50";
+
+    return () => {
+      watch.disconnect();
+      // Its room comes back: the widgets move down to give it.
+      room.cancel();
+      const home = source.getBoundingClientRect();
+      const height = source.offsetHeight;
+      const reopen = source.animate(
+        [
+          { height: "0px", marginBottom: "0px" },
+          { height: `${height}px`, marginBottom: margin },
+        ],
+        { duration: ms, easing: FLIGHT_EASE },
+      );
+      const settle = () => {
+        source.style.overflow = "";
+        // The copy and the page's pile look the same: one gives way to the other at once.
+        source.style.transition = "none";
+        delete source.dataset.lent;
+        void source.offsetWidth;
+        source.style.transition = "";
+      };
+      if (ms === 0 || !source.isConnected || !inView(home) || last.width === 0) {
+        reopen.finished.then(settle, settle);
+        return;
+      }
+      // A copy of the HUD's cards (React has taken them away) flies back to the page.
+      const ghost = document.createElement("div");
+      ghost.dataset.agentHud = "";
+      ghost.setAttribute("aria-hidden", "true");
+      Object.assign(ghost.style, {
+        position: "fixed",
+        left: `${last.left}px`,
+        top: `${last.top}px`,
+        width: `${last.width}px`,
+        zIndex,
+        pointerEvents: "none",
+        transformOrigin: "top left",
+      });
+      ghost.append(target.cloneNode(true));
+      document.body.append(ghost);
+      const back = ghost.animate([{ transform: "none" }, { transform: flight(last, home) }], {
+        duration: ms,
+        easing: FLIGHT_EASE,
+        fill: "forwards",
+      });
+      const done = () => {
+        settle();
+        ghost.remove();
+      };
+      back.finished.then(done, done);
+    };
+  }, [open, root, reducedMotion]);
+}
+
+const FLIGHT_MS = 420;
+const FLIGHT_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+
+/** The transform that puts a box drawn at `at` onto `onto`, from its top left corner. */
+function flight(at: DOMRect, onto: DOMRect): string {
+  return `translate(${onto.left - at.left}px, ${onto.top - at.top}px) scale(${onto.width / at.width})`;
+}
+
+function inView(rect: DOMRect): boolean {
+  return rect.height > 0
+    ? rect.bottom > 0 && rect.top < window.innerHeight
+    : rect.top > 0 && rect.top < window.innerHeight;
+}
+
 /** The least time a pill's words stay, unless the agent waits for the member. */
 const STEADY_MS = 2_500;
 /** How long the pill says that a work ended. */
@@ -370,7 +498,10 @@ const DONE_MS = 4_000;
  * chat, the cards, or one thing it can do on this page. The words change at most once in
  * `STEADY_MS`, so the pill does not flicker.
  */
-function usePillWords(asks: ReturnType<typeof useAgentAsks>, pathname: string): string {
+function usePillWords(
+  asks: ReturnType<typeof useAgentAsks>,
+  pathname: string,
+): { words: string; more: number } {
   const state = asks?.state;
   const session = state?.session ?? null;
   const thread = asks?.session?.threadId === session?.threadId ? asks?.session : null;
@@ -385,7 +516,7 @@ function usePillWords(asks: ReturnType<typeof useAgentAsks>, pathname: string): 
   // A work that ends says so for a moment: where its answer is.
   const busy = working.length > 0;
   const chat = session !== null && !session.working;
-  const cards = asks?.overviewSetup ? 0 : (asks?.waiting.length ?? 0);
+  const cards = asks?.waiting.length ?? 0;
   const [done, setDone] = useState<string | null>(null);
   const wasBusy = useRef(busy);
   // Read at the moment the work ends: the cards there were while it ran, and the chat.
@@ -412,7 +543,11 @@ function usePillWords(asks: ReturnType<typeof useAgentAsks>, pathname: string): 
   const suggestion =
     pageExamples(pageIdentity(pathname, projectId)?.id ?? null).find((example) => example.acts)
       ?.label ?? null;
-  const text = pillText({ approval, working, done, chat, cards, suggestion });
+  const top = asks?.waiting[0];
+  const card = top ? { title: top.title, decide: top.kind === "proposal" } : null;
+  const facts = { approval, working, done, chat, cards, card, suggestion };
+  const text = pillText(facts);
+  const more = pillMore(facts);
 
   const [shown, setShown] = useState(text);
   const changed = useRef(0);
@@ -425,7 +560,7 @@ function usePillWords(asks: ReturnType<typeof useAgentAsks>, pathname: string): 
     }, wait);
     return () => window.clearTimeout(timer);
   }, [text, shown, approval]);
-  return shown;
+  return { words: shown, more: shown === text ? more : 0 };
 }
 
 const APPROVAL_WAITS = "Waits for your approval";

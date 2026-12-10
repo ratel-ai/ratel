@@ -637,3 +637,12 @@ html[data-card-drag] * {
     box-shadow: 0 0 0 2px var(--ds-accent);
   }
 }
+
+/* The Overview's pile while the HUD has its cards (`useCardsFlight`): it steps back, and returns. */
+[data-overview-agent] [data-deck] {
+  transition: opacity 220ms ease-out;
+}
+[data-overview-agent] [data-deck][data-lent] {
+  opacity: 0;
+  transition-duration: 120ms;
+}

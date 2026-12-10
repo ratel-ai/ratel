@@ -266,6 +266,8 @@ export type PillFacts = {
   /** A chat waits with its answer. */
   chat: boolean;
   cards: number;
+  /** The card on top of the pile: its title, and whether it waits for a decision. */
+  card?: { title: string; decide: boolean } | null;
   /** Something the agent can do on this page. */
   suggestion: string | null;
 };
@@ -285,8 +287,22 @@ export function pillText(facts: PillFacts): string {
   if (facts.working.length === 1) return facts.working[0] ?? "Starting…";
   if (facts.done !== null) return facts.done ? `Done · ${facts.done}` : "Done";
   if (facts.chat) return "Back to the chat";
-  if (facts.cards > 0) return `${facts.cards} to decide`;
+  if (facts.cards > 0) {
+    if (!facts.card) return facts.cards === 1 ? "A card waits" : `${facts.cards} cards wait`;
+    return `${facts.card.decide ? "Decide" : "Read"}: ${facts.card.title}`;
+  }
   return facts.suggestion ?? "Tell the agent";
+}
+
+/** How many more cards wait than the one the pill names; 0 when it names none. */
+export function pillMore(facts: PillFacts): number {
+  const first =
+    facts.approval === null &&
+    facts.working.length === 0 &&
+    facts.done === null &&
+    !facts.chat &&
+    Boolean(facts.card);
+  return first ? Math.max(0, facts.cards - 1) : 0;
 }
 
 /** The verb at the head of an operation id, as what the agent is doing. */

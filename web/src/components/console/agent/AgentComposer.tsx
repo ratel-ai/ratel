@@ -103,7 +103,7 @@ export function AgentComposer({
 }) {
   const [draft, setDraft] = useState("");
   const [focused, setFocused] = useState(false);
-  const mac = useIsMac();
+  const modKey = useModKey();
 
   const send = async (text: string, modifier = false) => {
     const trimmed = text.trim();
@@ -200,7 +200,7 @@ export function AgentComposer({
                 <Kbd>↵</Kbd> {hint.here}
               </span>
               <span>
-                <Kbd>{mac ? "⌘" : "Ctrl+"}↵</Kbd> {hint.send}
+                <Kbd className={modKey ? undefined : "invisible"}>{modKey ?? "⌘"}↵</Kbd> {hint.send}
               </span>
             </p>
           ) : null}
@@ -264,7 +264,15 @@ export function AgentComposer({
 
 /** Whether the browser runs on macOS, read after mount so the server render matches. */
 export function useIsMac(): boolean {
-  const [mac, setMac] = useState(false);
-  useEffect(() => setMac(/Mac|iPhone|iPad/.test(navigator.platform)), []);
-  return mac;
+  return useModKey() === "⌘";
+}
+
+/**
+ * The modifier key a shortcut hint names: "⌘" on a Mac, "Ctrl+" elsewhere, null until the page
+ * knows, so the server's first draw never says Ctrl to a Mac.
+ */
+export function useModKey(): "⌘" | "Ctrl+" | null {
+  const [key, setKey] = useState<"⌘" | "Ctrl+" | null>(null);
+  useEffect(() => setKey(/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+"), []);
+  return key;
 }
