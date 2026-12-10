@@ -10,7 +10,7 @@ const view: ViewBindings = {
   // React 19.3 adds ~30 KB to every view. The query contract's trace property, user, session and
   // task filters add ~5 KB. The Needs you cards (RTL-456: a card with its evidence, diff and
   // actions) add ~6 KB. The agent map's hover (TopologyCanvas: each edge's emphasis, a box's
-  // own edges brought forward) adds ~2.3 KB. The console performance plan (#646) adds ~1 KB.
+  // own edges brought forward) adds ~2.3 KB. With the console performance plan (#646) it is 856 KB.
   budgetKb: 860,
   bindings: [
     { tool: "get_overview", config: {} },
