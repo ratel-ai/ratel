@@ -29,9 +29,9 @@ import { NeedsYouCards } from "./NeedsYouCards";
 
 /**
  * The floating agent (plan decision floating-agent): a small pill at the bottom of each project
- * page. A click on it and Cmd+E (Ctrl+E outside macOS) are one gesture: each opens the next of
- * the small chat, the background work, the waiting cards and the composer that has something,
- * then closes (`widgetReducer`). Enter works with the
+ * page. A click on it and Cmd+E (Ctrl+E outside macOS) are one gesture: open, or close what is
+ * open. Open is the small chat while the member has a session, else the box with the waiting
+ * cards over it; New in the small chat leaves the session for the box (`widgetReducer`). Enter works with the
  * member here: the composer closes, the route stays, the agent works on this page, and the small
  * chat opens at once with its steps and its answer. Cmd+Enter asks in the background: the pill shows
  * the run's latest step, and the answer arrives as a private card on top of the stack. Escape
@@ -49,14 +49,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const root = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLButtonElement>(null);
   const view = asks?.state.view ?? "closed";
-  // The composer under the stack: Reply on a card opens it, and it stays while the stack shows.
-  // It is the composer of the `composer` view too, one instance: the next Cmd+E takes the stack
-  // away and the text and the link stay together in it.
-  const [replyBox, setReplyBox] = useState(false);
-  useEffect(() => {
-    if (view !== "cards") setReplyBox(false);
-  }, [view]);
-  const boxShown = view === "composer" || (view === "cards" && replyBox);
+  // Open, the widget is one place: the waiting cards, when there are some, over the box.
+  const boxShown = view === "composer" || view === "cards";
   // The widget's text box went away: what it answered goes with it.
   const boxWasShown = useRef(false);
   const unlinkReply = asks?.unlinkReply;
@@ -220,8 +214,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             onDismiss={asks.dismiss}
             onReply={(card) => {
               asks.linkReply(card);
-              setReplyBox(true);
-              // The box may be there already: the focus goes to it once it is drawn.
+              // The focus goes to the box under the cards.
               requestAnimationFrame(() => root.current?.querySelector("textarea")?.focus());
             }}
             linkedId={asks.replyTo?.id ?? null}
@@ -236,12 +229,12 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           className={cn(
             "pointer-events-auto w-full max-w-xl",
             // Opened from the pill, the box grows out of it, where it was.
-            state.view === "composer" && "pill-grow",
+            "pill-grow",
           )}
         >
           <AgentComposer
             {...composerProps}
-            // The examples of the page wait while the stack shows above the box.
+            // The examples of the page wait while cards show above the box.
             examples={
               state.view === "composer"
                 ? pageExamples(pageIdentity(pathname, projectId)?.id ?? null)
@@ -262,6 +255,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           onSend={(text) => asks.ask(text, "interactive")}
           onDecide={asks.decide}
           onClose={() => asks.dispatch({ type: "escape" })}
+          onNew={() => asks.dispatch({ type: "new", cards: stackCards })}
         />
       ) : null}
       {state.view === "expanded" ? (
@@ -289,7 +283,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
         ref={pill}
         type="button"
         // The box takes the pill's place while it is open; the pill comes back when it closes.
-        hidden={state.view === "composer"}
+        hidden={boxShown}
         // The pill under the stack opens the box. On the Overview's setup the page shows the
         // cards itself, so the pill goes to the box at once.
         onClick={() => asks.dispatch({ type: "click", cards: stackCards })}

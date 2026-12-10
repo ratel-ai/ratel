@@ -3,7 +3,7 @@
 import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
-import { ArrowUpRight, Check, ChevronDown, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { agentHref } from "@/lib/agents/paths";
@@ -31,6 +31,7 @@ export function AgentSmallChat({
   onSend,
   onDecide,
   onClose,
+  onNew,
 }: {
   projectId: string;
   /** The thread as last read; null before the first read. */
@@ -42,6 +43,8 @@ export function AgentSmallChat({
   onSend(text: string): Promise<boolean>;
   onDecide(approvalId: string, decision: "approve" | "deny"): Promise<string | null>;
   onClose(): void;
+  /** Leaves this session, which goes on, for a new ask in the box. */
+  onNew?(): void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const messages = session?.messages ?? [];
@@ -73,6 +76,18 @@ export function AgentSmallChat({
           />
           <span className="truncate">{working ? "Working on this page" : "On this page"}</span>
         </p>
+        {onNew ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            title={working ? "Ask something new · this work goes on" : "Ask something new"}
+            className="h-7 gap-1 px-2 text-xs text-fg-muted"
+            onClick={onNew}
+          >
+            <Plus aria-hidden className="size-3.5" />
+            New
+          </Button>
+        ) : null}
         {session ? (
           // Words, and an arrow that leaves: it goes to the Agent page.
           <Link

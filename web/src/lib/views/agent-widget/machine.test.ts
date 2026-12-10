@@ -17,12 +17,13 @@ const at = (view: WidgetState["view"], over: Partial<WidgetState> = {}): WidgetS
   ...over,
 });
 
-test("the first Cmd+E with cards waiting opens the stack, the second the composer, the third closes", () => {
-  const cards = widgetReducer(CLOSED, { type: "toggle", cards: 2 });
-  assert.equal(cards.view, "cards");
-  const composer = widgetReducer(cards, { type: "toggle", cards: 2 });
-  assert.equal(composer.view, "composer");
-  assert.equal(widgetReducer(composer, { type: "toggle", cards: 2 }).view, "closed");
+test("Cmd+E opens and closes, nothing else: the cards with the box under them when cards wait", () => {
+  const open = widgetReducer(CLOSED, { type: "toggle", cards: 2 });
+  assert.equal(open.view, "cards");
+  assert.equal(widgetReducer(open, { type: "toggle", cards: 2 }).view, "closed");
+  for (const view of ["cards", "composer", "chat"] as const) {
+    assert.equal(widgetReducer(at(view), { type: "toggle", cards: 2 }).view, "closed", view);
+  }
 });
 
 test("the first Cmd+E with no card opens the composer", () => {
@@ -76,8 +77,16 @@ test("a click on the pill of a session opens the small chat; Escape closes it, t
   const closed = widgetReducer(chat, { type: "escape" });
   assert.equal(closed.view, "closed");
   assert.equal(closed.session?.working, true);
-  // The next step, as with Cmd+E: the background work, then the cards.
-  assert.equal(widgetReducer(chat, { type: "click", cards: 2 }).view, "expanded");
+  assert.equal(widgetReducer(chat, { type: "click", cards: 2 }).view, "closed");
+});
+
+test("New in the small chat leaves the session for the box, and Cmd+E opens the box from then on", () => {
+  const chat = at("chat", { session: { threadId: "t1", question: "q", working: true } });
+  const fresh = widgetReducer(chat, { type: "new", cards: 2 });
+  assert.equal(fresh.view, "cards");
+  assert.equal(fresh.session, null);
+  const closed = widgetReducer(fresh, { type: "escape" });
+  assert.equal(widgetReducer(closed, { type: "toggle", cards: 0 }).view, "composer");
 });
 
 test("a follow-up in the small chat keeps it open and works again in the same thread", () => {
@@ -112,27 +121,18 @@ test("the session's end leaves the chat to open; a new Cmd+Enter starts a new se
   assert.equal(next.session?.threadId, "t2");
 });
 
-test("a click and Cmd+E open the same things, in one order: the chat, the work, the cards, the box", () => {
+test("a click and Cmd+E are one gesture: open where the member was, then close", () => {
   const session = { threadId: "t1", question: "q", working: true };
   const asks = [{ threadId: "t2", question: "Q", status: "Reading" }];
   for (const type of ["click", "toggle"] as const) {
-    const views: string[] = [];
-    let state = at("closed", { session, asks });
-    for (let press = 0; press < 5; press++) {
-      state = widgetReducer(state, { type, cards: 1 });
-      views.push(state.view);
-    }
-    assert.deepEqual(views, ["chat", "expanded", "cards", "composer", "closed"], type);
+    const withSession = widgetReducer(at("closed", { session, asks }), { type, cards: 1 });
+    assert.equal(withSession.view, "chat", type);
+    assert.equal(widgetReducer(withSession, { type, cards: 1 }).view, "closed", type);
+    // Background work shows on the pill: opening goes to the box, not to a list of it.
+    const working = widgetReducer(at("closed", { asks }), { type, cards: 0 });
+    assert.equal(working.view, "composer", type);
+    assert.equal(pillPhase(working, 0), "working");
   }
-});
-
-test("a step with nothing in it is skipped", () => {
-  const working = at("closed", { asks: [{ threadId: "t1", question: "Q", status: "Reading" }] });
-  const expanded = widgetReducer(working, { type: "toggle", cards: 0 });
-  assert.equal(expanded.view, "expanded");
-  assert.equal(pillPhase(expanded, 0), "working");
-  assert.equal(widgetReducer(expanded, { type: "click", cards: 0 }).view, "composer");
-  assert.equal(widgetReducer(CLOSED, { type: "toggle", cards: 0 }).view, "composer");
 });
 
 test("a click on the idle pill opens what Cmd+E opens", () => {
