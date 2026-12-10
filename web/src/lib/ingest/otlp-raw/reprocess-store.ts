@@ -1,6 +1,7 @@
 import { and, eq, inArray, or } from "drizzle-orm";
 import { insertEventsWithMetrics } from "@/lib/ingest/otlp/queries";
 import { eventMetrics, events } from "@/lib/ingest/otlp/schema";
+import { markChanged } from "@/lib/jobs/telemetry-outbox/outbox";
 import type { getDb } from "@/lib/platform/db/client";
 import type { ReprocessPlan, StoredEvent, StoredEventKeys } from "./reprocess";
 
@@ -91,6 +92,12 @@ export async function applyReprocessPlan(
         .values({ ...update.metric, eventId: update.eventId, projectId })
         .onConflictDoUpdate({ target: eventMetrics.eventId, set: metric });
     }
+    // The restated calls, to ClickHouse (ADR-0024); the inserts mark their own.
+    await markChanged(
+      tx,
+      "model_calls",
+      plan.updates.map((update) => ({ projectId, key: update.eventId })),
+    );
     if (plan.inserts.length > 0) await insertEventsWithMetrics(projectId, plan.inserts, tx);
   });
 }

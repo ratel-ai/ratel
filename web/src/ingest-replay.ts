@@ -7,6 +7,12 @@ import type { EnvelopeHandler } from "@/lib/ingest/queue/port/envelope-queue";
 import { readOtlpExport } from "@/lib/ingest/queue/process";
 import { deterministicEventId, parseTraceEvents } from "@/lib/ingest/trace-events/parse";
 import { MAX_BATCH_EVENTS, parseRuntimeEventsBody } from "@/lib/ingest/trace-events/route-handler";
+import {
+  copyEnabled,
+  markChanged,
+  markChangedRows,
+  markChangedWhere,
+} from "@/lib/jobs/telemetry-outbox/outbox";
 import type { getDb } from "@/lib/platform/db/client";
 
 /**
@@ -148,24 +154,49 @@ export async function removeRange(db: ReplayDb, range: ReplayRange): Promise<voi
   for (const [projectId, ids] of range.traceIds) {
     for (const traceIds of chunks(ids)) {
       const list = textArray(traceIds);
+      // ClickHouse (ADR-0024): the traces' task lists, and below each removed copied row.
+      await markChanged(
+        db,
+        "trace_tasks",
+        traceIds.map((traceId) => ({ projectId, key: traceId })),
+      );
       await db.execute(sql`
         delete from trace_turns where project_id = ${projectId} and id in (
           select s.turn_id from trace_turn_steps s join trace_events e on e.id = s.trace_event_id
           where e.project_id = ${projectId} and e.trace_id = any(${list}) and e.ingest_source = 'otlp')`);
-      await db.execute(sql`
-        delete from trace_events
-        where project_id = ${projectId} and trace_id = any(${list}) and ingest_source = 'otlp'`);
-      for (const table of ["events", "otel_spans", "otel_trace_summaries"]) {
-        await db.execute(sql`
-          delete from ${sql.identifier(table)}
-          where project_id = ${projectId} and trace_id = any(${list})`);
+      await db.execute(
+        markChangedRows(
+          "tool_calls",
+          sql`delete from trace_events
+            where project_id = ${projectId} and trace_id = any(${list}) and ingest_source = 'otlp'
+            returning project_id, id::text as row_key`,
+        ),
+      );
+      for (const [table, copied, key] of [
+        ["events", "model_calls", "id::text"],
+        ["otel_spans", "spans", "id::text"],
+        ["otel_trace_summaries", "traces", "trace_id"],
+      ] as const) {
+        await db.execute(
+          markChangedRows(
+            copied,
+            sql`delete from ${sql.identifier(table)}
+              where project_id = ${projectId} and trace_id = any(${list})
+              returning project_id, ${sql.raw(key)} as row_key`,
+          ),
+        );
       }
     }
   }
   for (const [projectId, ids] of range.logIds) {
     for (const logIds of chunks(ids)) {
-      await db.execute(sql`
-        delete from otel_logs where project_id = ${projectId} and id = any(${uuidArray(logIds)})`);
+      await db.execute(
+        markChangedRows(
+          "logs",
+          sql`delete from otel_logs where project_id = ${projectId} and id = any(${uuidArray(logIds)})
+            returning project_id, id::text as row_key`,
+        ),
+      );
     }
   }
   for (const [projectId, ids] of range.eventIds) {
@@ -188,6 +219,13 @@ async function removeRuntimeEvents(
   eventIds: string[],
 ): Promise<void> {
   const list = uuidArray(eventIds);
+  // ClickHouse (ADR-0024): the task lists of the events' traces, and the removed tool calls.
+  await markChangedWhere(
+    db,
+    "trace_tasks",
+    sql`select project_id, trace_id from trace_events
+      where project_id = ${projectId} and id = any(${list}) and trace_id is not null`,
+  );
   await db.execute(sql`
     delete from trace_turns where project_id = ${projectId} and id in (
       select s.turn_id from trace_turn_steps s where s.trace_event_id = any(${list}))`);
@@ -196,7 +234,10 @@ async function removeRuntimeEvents(
     with gone as (
       delete from trace_events
       where project_id = ${projectId} and id = any(${list}) and ingest_source = 'runtime'
-      returning source_id, tool_id, type, took_ms
+      returning project_id, id, source_id, tool_id, type, took_ms
+    ), marked as (
+      insert into telemetry_outbox (table_name, project_id, row_key)
+      select 'tool_calls', project_id, id::text from gone where ${copyEnabled()}
     ), counted as (
       select source_id, tool_id, count(*) as calls,
         count(*) filter (where type = 'invoke_error') as errors,
