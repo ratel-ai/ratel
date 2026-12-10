@@ -47,6 +47,9 @@ AUTH_USER=ratel
 # monitor reads /api/health. Each prefix also opens its subpaths, but never /v1foo.
 OPEN_ROUTES="/v1 /v2 /api/v1 /api/v2 /api/mcp"
 HEALTH_ROUTE=/api/health
+# Slack's requests to the Slack app (card buttons, messages to the bot). Slack signs each one and
+# Ratel checks the signature. Exact paths: the install and sign-in callbacks keep the login.
+SIGNED_ROUTES="/api/integrations/slack/events /api/integrations/slack/interactions"
 NEW_PASSWORD=""
 
 main() {
@@ -593,10 +596,10 @@ configure_access() {
   ok "Public: Caddy serves https://$DOMAIN ($TLS TLS), with a login for user $AUTH_USER."
 }
 
-# Prints the Caddyfile for the public mode. The API-key routes and /api/health pass without the
-# login. Caddy matches on the cleaned path, so /api/v1/../x does not pass.
+# Prints the Caddyfile for the public mode. The API-key routes, Slack's signed routes and
+# /api/health pass without the login. Caddy matches on the cleaned path, so /api/v1/../x does not pass.
 write_caddyfile() {
-  open=$HEALTH_ROUTE
+  open="$HEALTH_ROUTE $SIGNED_ROUTES"
   for route in $OPEN_ROUTES; do open="$open $route $route/*"; done
   printf '# Written by install.sh --access public. Rerun the installer to change it.\n'
   printf '%s {\n' "$1"
@@ -671,7 +674,7 @@ print_public_access() {
   [ "$TLS" = internal ] && info "TLS:      Caddy's own CA, so the browser warns until you trust it."
   info ""
   info "The SDK and MCP routes ($OPEN_ROUTES) and $HEALTH_ROUTE pass without the login:"
-  info "they use project API keys."
+  info "they use project API keys. Slack's signed requests to the Slack app pass too."
 }
 
 print_private_access() {

@@ -33,8 +33,10 @@ export const ACTION_FILES = {
     "lib/agents/memory/actions.ts",
     "lib/agents/slack/actions.ts",
     "lib/agents/user-agent/actions.ts",
+    "lib/agents/overview/actions.ts",
   ],
   properties: ["lib/ingest/properties/actions.ts"],
+  privacy: ["lib/ingest/pii/actions.ts"],
   // The Datasets and Evals pages call session routes, and `/api/v1/evals` the key routes; these
   // are their handlers.
   evals: [
@@ -61,6 +63,7 @@ export const ACTION_FILES = {
     "app/(console)/project/[projectId]/agent/*actions.ts",
     "app/(console)/project/[projectId]/settings/geo-actions.ts",
     "app/(console)/project/[projectId]/settings/property-actions.ts",
+    "app/(console)/project/[projectId]/settings/privacy/*actions.ts",
     "app/(console)/project/[projectId]/settings/notifications/*actions.ts",
     "app/(console)/org/[orgSlug]/settings/slack/*actions.ts",
     "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts",
@@ -87,7 +90,13 @@ const PUSH: Covered = {
   none: "the developer runs `ratel push` in the agent's folder: the CLI builds the image and uploads it from their machine",
 };
 
+const PRIVACY: Covered = {
+  none: "what a project redacts decides what personal data is stored: a project admin changes it on the Privacy page, signed in, and no API key does (ADR-0024)",
+};
+
 export const PARITY: Readonly<Record<string, Covered>> = {
+  "lib/ingest/pii/actions.ts#changePiiSettings": PRIVACY,
+  "app/(console)/project/[projectId]/settings/privacy/actions.ts#savePiiSettingsAction": PRIVACY,
   "lib/views/sandboxes/ratel-cloud-status.ts#ratelCloudStatus": "get_ratel_cloud_status",
   "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#linkRepositoryAction":
     "repository_link",
@@ -272,6 +281,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/(console)/project/[projectId]/agent/actions.ts#sendAgentMessageAction": "send_agent_message",
   "app/(console)/project/[projectId]/agent/actions.ts#askAgentInBackgroundAction":
     "ask_agent_in_background",
+  "lib/agents/overview/actions.ts#askOverview": "ask_overview",
+  "app/(console)/project/[projectId]/agent/overview-actions.ts#askOverviewAction": "ask_overview",
   "app/(console)/project/[projectId]/agent/actions.ts#listAgentThreadsAction": "list_agent_threads",
   "app/(console)/project/[projectId]/agent/actions.ts#askAgentInteractivelyAction":
     "ask_agent_interactively",

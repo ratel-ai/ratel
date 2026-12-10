@@ -39,7 +39,7 @@ import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 import { telemetryReadStore, withTelemetryReads } from "./switch";
 
 /**
- * The trace reads give the same answer from ClickHouse as from Postgres (ADR-0024, stage 5). One
+ * The trace reads give the same answer from ClickHouse as from Postgres (ADR-0025, stage 5). One
  * seed goes to Postgres (PGlite) and, by the dual write, to ClickHouse; each read runs on both
  * stores with many options and the results must be equal. Against `TEST_CLICKHOUSE_URL`; without
  * it, only the switch tests run.

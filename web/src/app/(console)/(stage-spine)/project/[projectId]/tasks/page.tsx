@@ -6,7 +6,6 @@ import { TasksNoDatabase, TasksView } from "@/components/console/tasks/TasksView
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
-import { runStepsOn } from "@/lib/platform/run-steps-flag";
 import { loadPageProgress } from "@/lib/views/freshness/page";
 import { loadRunSteps } from "@/lib/views/run-steps/load";
 import { parseSequenceIndex, parseTasksView, tasksHref } from "@/lib/views/run-steps/paths";
@@ -23,9 +22,8 @@ type TasksPageProps = {
 /**
  * Tasks at the project level. Owned (ADR-0004): the project comes from the console scope.
  *
- * With `runSteps` on (ADR-0020) the page has two views: By tools, the tasks as before, and By
- * steps (`?view=steps`), every turn grouped by all the steps its trace shows. Off, no switch: the
- * page is the one before.
+ * Two views (ADR-0020): By tools, the tasks, and By steps (`?view=steps`), every turn grouped by
+ * all the steps its trace shows.
  *
  * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
@@ -42,8 +40,7 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
   const { projectId } = await params;
   const { project, organization } = await requireProjectScope(projectId);
   const search = await searchParams;
-  const stepsOn = await runStepsOn({ projectId: project.id, organizationId: organization.id });
-  const view = parseTasksView(search.view, stepsOn);
+  const view = parseTasksView(search.view);
   const [inputs, fixes, progress, steps] = await Promise.all([
     loadTasksInputs(project.id, { selfCorrectionsTile: true }),
     loadTaskFixes(project.id, organization),
@@ -58,7 +55,7 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
       : Promise.resolve(null),
   ]);
   const model = buildTaskList(inputs, { fixes });
-  const viewSwitch = stepsOn ? (
+  const viewSwitch = (
     <LinkSwitch
       label="Tasks by"
       options={[
@@ -66,7 +63,7 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
         { href: tasksHref(project.id, "steps"), label: "By steps", active: view === "steps" },
       ]}
     />
-  ) : undefined;
+  );
   const stepsView = steps ? (
     <RunStepsView
       model={steps}

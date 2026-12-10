@@ -26,8 +26,12 @@ import {
   type TraceDailyAggregate,
   type TracesIngestDiagnostics,
 } from "@/lib/synthesis/traces/queries";
-import { countAlertRuleStates, listAlertingRules } from "@/lib/views/alerts/store";
-import type { AlertingRule, AlertRuleCounts } from "@/lib/views/alerts/types";
+import {
+  countAlertRuleStates,
+  listAddedAlertRules,
+  listAlertingRules,
+} from "@/lib/views/alerts/store";
+import type { AddedAlertRule, AlertingRule, AlertRuleCounts } from "@/lib/views/alerts/types";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { loadHealthPageModel } from "@/lib/views/health/page-model";
 import type { FixesSlice, IntentsRead, TasksRead } from "@/lib/views/home/glance";
@@ -135,6 +139,11 @@ export const readTasksGlance = (at: OverviewReadScope): Promise<TasksRead | null
 /** The alert rules that alert now. */
 export const readAlerting = (at: OverviewReadScope): Promise<AlertingRule[]> =>
   supplementary(at, "overview_alerting_rules", (db) => listAlertingRules(at.projectId, db));
+
+export const readAddedAlerts = (at: OverviewReadScope, since: Date): Promise<AddedAlertRule[]> =>
+  supplementary(at, "overview_added_alert_rules", (db) =>
+    listAddedAlertRules(at.projectId, since, db),
+  );
 
 export const readAlertRuleCounts = (at: OverviewReadScope): Promise<AlertRuleCounts> =>
   supplementary(at, "overview_alert_rule_counts", (db) => countAlertRuleStates(at.projectId, db));

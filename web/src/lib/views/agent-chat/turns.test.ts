@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { MessagePart } from "@/lib/agents/threads/types";
-import { chatItems, elapsedLabel, orderThreads } from "./turns";
+import { chatItems, currentApprovals, elapsedLabel, orderThreads } from "./turns";
 
 type Msg = { id: string; author: string; parts: MessagePart[]; createdAt: string };
 const at = (second: number) => new Date(Date.UTC(2026, 10, 30, 10, 0, second)).toISOString();
@@ -54,16 +54,51 @@ test("the tools of several agent messages fold into one group with its count, te
   assert.equal(turn.text, "track_material_delivery fails most.");
   assert.equal(turn.tools?.count, 2);
   assert.equal(turn.tools?.errors, 0);
-  assert.deepEqual(turn.tools?.calls, [
-    {
-      id: "search_capabilities",
-      verb: "Searched",
-      name: "search_capabilities",
-      arg: "tool errors",
-      failed: false,
-    },
-    { id: "list_span_groups", verb: "Read", name: "list_span_groups", arg: "tool", failed: false },
+  assert.deepEqual(
+    turn.tools?.calls.map(({ id, verb, name, arg, failed }) => ({ id, verb, name, arg, failed })),
+    [
+      {
+        id: "search_capabilities",
+        verb: "Searched",
+        name: "search_capabilities",
+        arg: "tool errors",
+        failed: false,
+      },
+      {
+        id: "list_span_groups",
+        verb: "Read",
+        name: "list_span_groups",
+        arg: "tool",
+        failed: false,
+      },
+    ],
+  );
+});
+
+test("a call keeps its arguments, its outcome and its result line, for its open detail", () => {
+  const items = chatItems([
+    msg("a1", "agent", [
+      {
+        type: "tool",
+        toolCallId: "c1",
+        name: "list_span_groups",
+        args: { groupBy: "tool", limit: 50 },
+        risk: "read",
+        status: "ok",
+        summary: "12 groups",
+      },
+      tool("delete_alert", "refused", {}, "act"),
+    ]),
   ]);
+  const turn = items[0];
+  assert.ok(turn?.type === "turn");
+  assert.deepEqual(
+    turn.tools?.calls.map(({ args, outcome, summary }) => ({ args, outcome, summary })),
+    [
+      { args: { groupBy: "tool", limit: 50 }, outcome: "ok", summary: "12 groups" },
+      { args: {}, outcome: "refused", summary: null },
+    ],
+  );
 });
 
 test("the text between tool calls is narration and folds with the tools; the answer is what follows the last call", () => {
@@ -142,4 +177,28 @@ test("threads with a waiting card come first, the rest by last activity", () => 
     orderThreads(threads, new Set(["b"])).map(({ id }) => id),
     ["b", "c", "a"],
   );
+});
+
+test("the approvals in view: those that wait, and those asked since the member's last message", () => {
+  const approval = (id: string, status: string, second: number) => ({
+    id,
+    status,
+    createdAt: at(second),
+  });
+  const shown = currentApprovals(
+    [
+      approval("old", "approved", 1),
+      approval("waits", "pending", 2),
+      approval("now", "denied", 6),
+      approval("same", "approved", 5),
+    ],
+    [msg("h1", "human", [], 0), msg("a1", "agent", [], 3), msg("h2", "human", [], 5)],
+  );
+  assert.deepEqual(
+    shown.map(({ id }) => id),
+    ["waits", "now", "same"],
+  );
+  assert.deepEqual(currentApprovals([approval("x", "approved", 1)], []), [
+    approval("x", "approved", 1),
+  ]);
 });

@@ -169,6 +169,8 @@ export function consentRefusal(operationId: string): ConsentRefusal {
 function allowedFor(auth: McpAuthContext, operation: McpOperation): boolean {
   if (operation.appOnly) return false;
   if (auth.kind === "project-agent" && operation.scope === "organization") return false;
+  // It would be refused every time: the agent is no person.
+  if (auth.kind === "project-agent" && operation.personOnly) return false;
   return true;
 }
 

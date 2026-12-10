@@ -172,7 +172,7 @@ export async function findTraceProperty(
   return row ? shown(row) : null;
 }
 
-/** How many properties of the user's own a project indexes: what the entitlement counts. */
+/** How many properties of the user's own a project indexes: what the limit counts. */
 export async function countUserIndexed(
   projectId: string,
   db: Pick<PropertyDb, "select"> = getDb(),

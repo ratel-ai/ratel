@@ -8,6 +8,8 @@ import {
 import { agentModelConfig } from "@/lib/agents/config";
 import { recallMemory } from "@/lib/agents/memory/recall";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
+import { withOverviewLayoutTools } from "@/lib/agents/overview/layout";
+import { overviewRunOf } from "@/lib/agents/overview/run";
 import { createDrizzleUiCommandStore } from "@/lib/agents/page/commands";
 import { completeAsks } from "@/lib/agents/requests/protocol";
 import type { RequestSender } from "@/lib/agents/requests/types";
@@ -25,7 +27,7 @@ import {
   type ThreadStore,
 } from "@/lib/agents/threads/store";
 import type { AgentThread } from "@/lib/agents/threads/types";
-import { withCardTools } from "@/lib/agents/tools/cards";
+import { cardLimits, withCardTools } from "@/lib/agents/tools/cards";
 import { withMemoryTools } from "@/lib/agents/tools/memory";
 import { withPageTools } from "@/lib/agents/tools/page";
 import { withRequestTools } from "@/lib/agents/tools/requests";
@@ -45,6 +47,10 @@ import { getDb } from "@/lib/platform/db/client";
 import { trackModelCall } from "@/lib/platform/model-call";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getProjectById } from "@/lib/platform/projects/queries";
+import { createDrizzleOverviewLayoutStore } from "@/lib/views/overview-layout/adapters/drizzle-store";
+import { findDashboardWidget } from "@/lib/views/overview-layout/dashboard-widgets";
+import { SETUP_CATALOG } from "@/lib/views/overview-layout/domain/layout";
+import { overviewSetupEnabled } from "@/lib/views/overview-layout/setup-gate";
 import { approvalWaitDeps, interactiveRunDeps, latestPage, uiWaitDeps } from "./interactive";
 import { aiSdkAgentModel } from "./model";
 import { projectAgentSystemPrompt } from "./prompt";
@@ -59,9 +65,12 @@ import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
  * classes: without `propose`, it makes no card. A system routine's run triages first. Each run
  * gets the relevant memory items in its prompt, and the memory tools. A member's background ask
  * (`answerAsCard`) is told to end with one card for them, and gets one when it made none. An
- * interactive thread's run (`interactive.ts`) makes no card, and its `act` calls wait for the
- * member's approval in the thread.
+ * interactive thread's run (`interactive.ts`) makes only proposal cards, with the setup, and none
+ * otherwise; its `act` calls wait for the member's approval in the thread.
  */
+
+/** The most proposal cards one turn of a chat makes (`overviewSetup`). */
+const CHAT_MAX_CARDS = 5;
 
 export const NO_MODEL_TEXT =
   "The agent has no model. Set ANTHROPIC_API_KEY, or ANTHROPIC_BACKEND=bedrock, and send the message again.";
@@ -77,7 +86,7 @@ export async function agentRunJob(
   // The code change watch names its change on its card, one card per change.
   const change = routine?.systemKey === "code_change_watch" ? codeChangeOf(events) : null;
   const shared = sharedRunDeps(job, config, store, routine?.budgetUsd ?? settings.runBudgetUsd);
-  const { threadId, answerAsCard } = job.payload as AgentRunPayload;
+  const { threadId, answerAsCard, overview } = job.payload as AgentRunPayload;
   const runThread = await store.getThread(threadId);
   // A User Agent's thread runs as its user (spec 3.2).
   if (runThread?.agent === "user") {
@@ -88,24 +97,47 @@ export async function agentRunJob(
   }
   // A member's background ask ends with one card for them (plan decision private-cards).
   const cards = countingCardStore(slackSyncedCardStore(getDb()));
-  // A member who works with the agent on a page gets no card: the answer is in the thread, and a
-  // change waits for their approval there.
+  // A member who works with the agent on a page gets the answer in the thread, and a change waits
+  // for their approval there; with the setup, a change they asked to see is a proposal card.
   const interactive = runThread?.mode === "interactive";
   const approvals = createDrizzleApprovalStore(getDb());
   // An ask through MCP brings no page: the run then gets no page tool and no word of a page.
   const hasPage = interactive && runThread ? (await latestPage(runThread, store)) !== null : false;
+  // An ask from the Overview knows the member's cards in view, and replaces them with new ones.
+  const onOverview =
+    runThread && !interactive ? await overviewRunOf(overview, runThread, cards.store) : null;
+  // A change of the member's own Overview is the run's answer too: it needs no card after it.
+  const layoutChanges = { count: 0 };
+  // With the setup on, a member who works with the agent here may have it arrange their own
+  // Overview too, at once, with Undo: the MCP layout operations are a person's, never the agent's.
+  const layoutHere =
+    interactive && runThread?.privateTo
+      ? await overviewSetupEnabled({
+          organizationId: runThread.organizationId,
+          projectId: runThread.projectId,
+          actor: runThread.privateTo,
+        })
+      : false;
+  const layoutDeps = (db: ReturnType<typeof getDb>) => ({
+    store: () => createDrizzleOverviewLayoutStore(db),
+    // The setup is on: its block is offered.
+    offered: async () => SETUP_CATALOG,
+    dashboardWidget: findDashboardWidget,
+  });
   const deps: RunDeps = {
     ...shared,
-    ...(interactive ? interactiveRunDeps(shared, approvals, { page: hasPage }) : {}),
+    ...(interactive
+      ? interactiveRunDeps(shared, approvals, { page: hasPage, proposals: layoutHere })
+      : {}),
     ...(answerAsCard && !interactive
       ? {
           systemPrompt: (memoryBlock: string) =>
-            `${projectAgentSystemPrompt(memoryBlock)}\n${ANSWER_AS_CARD_PROMPT}`,
+            `${projectAgentSystemPrompt(memoryBlock)}\n${onOverview?.prompt ?? ANSWER_AS_CARD_PROMPT}`,
           onFinish: async (thread, outcome) => {
             await shared.onFinish?.(thread, outcome);
             await ensureAnswerCard(thread, outcome, {
               store: cards.store,
-              made: cards.made(),
+              made: cards.made() + layoutChanges.count,
               now: new Date(),
             });
           },
@@ -154,7 +186,26 @@ export async function agentRunJob(
       // It works on the member's page, with no card. The page tools are there only when the
       // member's message brought a page (`withPageTools`).
       if (interactive) {
-        return withPageTools(base, {
+        // With the setup, a change the member asks to see is a card they accept in the chat. They
+        // asked for it: no daily cap or minimum severity holds it back, and a run makes a few.
+        const here = layoutHere
+          ? withCardTools(
+              withOverviewLayoutTools(base, {
+                thread,
+                changes: layoutChanges,
+                deps: layoutDeps(db),
+              }),
+              {
+                thread,
+                store: cards.store,
+                limits: cardLimits(settings, { asked: true }),
+                memory,
+                proposeOnly: true,
+                maxCards: CHAT_MAX_CARDS,
+              },
+            )
+          : base;
+        return withPageTools(here, {
           thread,
           runJobId: job.id,
           store: createDrizzleUiCommandStore(db),
@@ -164,14 +215,23 @@ export async function agentRunJob(
         });
       }
       if (routine && !routine.toolClasses.includes("propose")) return base;
-      return withCardTools(base, {
+      // An ask from the Overview rearranges the member's own layout at once; they Undo it.
+      const withLayout = onOverview?.layout
+        ? // An Overview ask runs only with the setup on.
+          withOverviewLayoutTools(base, { thread, changes: layoutChanges, deps: layoutDeps(db) })
+        : base;
+      return withCardTools(withLayout, {
         thread,
         // A new card goes to the project's Slack channel at once (a private one never does).
         store: cards.store,
-        limits: { dailyCap: settings.cardDailyCap, minSeverity: settings.cardMinSeverity },
+        // A member's question answered as a card: the routines' daily cap does not apply.
+        limits: cardLimits(settings, { asked: answerAsCard === true }),
         requireVisual: proposalsNeedVisual(routine),
         memory,
         ...(change ? { change: { headline: change.headline, dedupeKey: change.dedupeKey } } : {}),
+        ...(onOverview
+          ? { replaceable: onOverview.replaceable, maxCards: onOverview.maxCards }
+          : {}),
       });
     },
     // A system routine triages first: the cheap model, or no model when all is well.

@@ -16,7 +16,7 @@ import {
 /**
  * Run steps against a real schema (ADR-0020): spans of a pipeline (no model, no tool: plain steps),
  * a chat (model calls in one conversation) and an MCP server (one tool call per trace) read as
- * one model, and the signal run stores them only with `runSteps` on.
+ * one model, and the signal run stores them.
  */
 
 const NOW = new Date("2026-09-02T00:00:00Z");
@@ -144,29 +144,25 @@ test("a busy window reads its newest spans and says so", async () => {
   assert.equal(page.truncated, true);
 });
 
-test("the signal run stores step sequences only with the runSteps flag on", async () => {
-  for (const on of [false, true]) {
-    const { client, db } = await setupDb();
-    await seedLedger(client, db, [turn({ lane: "otlp", traceId: "mcp-0" }).end("task_get")]);
-    await seedSpans(client);
-    await computeProjectTraceSignals(
-      PROJECT_ID,
-      { trigger: "manual" },
-      {
-        ...jobDeps(db, NOW),
-        runStepsEnabled: async () => on,
-        readRunSteps: (projectId, window) => readRunSteps(projectId, window, db),
-      },
-    );
-    const [run] = (
-      await client.query<{ summary: { runSteps?: unknown } }>(
-        "select summary from trace_signal_runs where status = 'completed'",
-      )
-    ).rows;
-    assert.ok(run, "the run completed");
-    if (on) assert.equal(parseStoredRunSteps(run.summary.runSteps)?.runs, 20);
-    else assert.equal(run.summary.runSteps, undefined, "off: nothing stored, as before");
-  }
+test("the signal run stores step sequences", async () => {
+  const { client, db } = await setupDb();
+  await seedLedger(client, db, [turn({ lane: "otlp", traceId: "mcp-0" }).end("task_get")]);
+  await seedSpans(client);
+  await computeProjectTraceSignals(
+    PROJECT_ID,
+    { trigger: "manual" },
+    {
+      ...jobDeps(db, NOW),
+      readRunSteps: (projectId, window) => readRunSteps(projectId, window, db),
+    },
+  );
+  const [run] = (
+    await client.query<{ summary: { runSteps?: unknown } }>(
+      "select summary from trace_signal_runs where status = 'completed'",
+    )
+  ).rows;
+  assert.ok(run, "the run completed");
+  assert.equal(parseStoredRunSteps(run.summary.runSteps)?.runs, 20);
 });
 
 test("a failed step sequences read never fails the signal run", async () => {
@@ -177,7 +173,6 @@ test("a failed step sequences read never fails the signal run", async () => {
     { trigger: "manual" },
     {
       ...jobDeps(db, NOW),
-      runStepsEnabled: async () => true,
       readRunSteps: async () => {
         throw new Error("spans unreadable");
       },

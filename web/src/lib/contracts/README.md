@@ -40,8 +40,9 @@ Components nothing they answer is prerendered into the build. Outside Next (a un
 it resolves at once; every other refusal Next raises still throws.
 
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `evalGate`,
-`rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `evals`, `githubRepositories`, `agents`,
-`sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`, `agentConfig`) and the
+`rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `piiRedaction`, `evals`, `githubRepositories`, `agents`,
+`sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`, `agentConfig`,
+`overviewSetup`, `rqlClickhouse`, `rqlClickhouseShadow`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
@@ -50,7 +51,7 @@ edition also `experimentalFeatures`). With it, the edition decides each switch p
 project and person; a forced value still comes first, and a failed read is off. The core reads switches through `featureEnabled` (`lib/platform/experimental-features.ts`),
 and `get_flag_status` reports what it returns. How to add or remove a switch: [Feature flags in AGENTS.md](../../../../AGENTS.md#feature-flags).
 
-`entitlements.ts` is what an organization may have and use (`maxIndexedPropertiesPerProject`, optional: the trace properties of its own a project may index; absent reads as none). Its optional `checkAgentBudget` answers, before each agent model call, whether the caps leave room, or which cap (organization or user) refused and when it resets (ADR-0016); the open-source adapter always allows, and absent allows. Its optional `plans` is the plan
+`entitlements.ts` is what an organization may have and use (`maxIndexedPropertiesPerProject`, optional: the trace properties of its own a project may index; absent reads as none, and core adds no cap). Its optional `limitNotice(org, key, { limit, used })` writes what a person is told when a limit is reached, passed or 0: a message and an action (a label and a link) or null. The open-source adapter names the setting to raise; absent, core gives the count and the limit (`indexedLimitMessage`) and names no plan and no setting. Its optional `checkAgentBudget` answers, before each agent model call, whether the caps leave room, or which cap (organization or user) refused and when it resets (ADR-0016); the open-source adapter always allows, and absent allows. Its optional `plans` is the plan
 table of an edition that sells plans: the organization's plan and subscription state
 (`summary`), the cheapest plan whose Agent health window reaches a number of days, the cheapest
 that shows Agent health in full (optional, named by the locks), and a plan's name. The open-source edition leaves it out, so no plan is named and billing is never self-serve.

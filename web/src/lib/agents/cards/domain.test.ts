@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import {
   type CardEvent,
   type CardState,
+  contentKey,
   decideFinding,
   memberActions,
   type OrderableCard,
@@ -285,5 +286,36 @@ describe("memberActions", () => {
     ]);
     assert.deepEqual(memberActions({ kind: "proposal", status: "applying" }), []);
     assert.deepEqual(memberActions({ kind: "notification", status: "expired" }), []);
+  });
+});
+
+describe("what the member read", () => {
+  const card = {
+    kind: "proposal" as const,
+    title: "Add a scorer for refunds",
+    summary: "Refund answers are not scored.",
+    why: null,
+    action: { operationId: "change_scorer", params: { name: "refunds", weight: 1 } },
+  };
+
+  test("the same words and call read the same, whatever the order of the params", () => {
+    assert.equal(
+      contentKey(card),
+      contentKey({
+        ...card,
+        action: { operationId: "change_scorer", params: { weight: 1, name: "refunds" } },
+      }),
+    );
+  });
+
+  test("another summary or another call reads as changed", () => {
+    assert.notEqual(contentKey(card), contentKey({ ...card, summary: "Still not scored." }));
+    assert.notEqual(
+      contentKey(card),
+      contentKey({
+        ...card,
+        action: { operationId: "change_scorer", params: { name: "returns" } },
+      }),
+    );
   });
 });

@@ -41,7 +41,7 @@ import {
 import { executeAndWrite, selectRows, withClickHouseWrites } from "./write";
 
 /**
- * The dual write of spans, logs, trace summaries, scorers and scores (ADR-0024): each write goes to
+ * The dual write of spans, logs, trace summaries, scorers and scores (ADR-0025): each write goes to
  * Postgres (PGlite) and at once to ClickHouse, with no drain tick in between, also after changes in
  * place and deletes; spans and logs reach it on each ingest way. A failed ClickHouse write leaves
  * Postgres as it is, is counted, and the reconcile repairs it. Against `TEST_CLICKHOUSE_URL`;

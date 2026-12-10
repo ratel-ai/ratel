@@ -198,11 +198,12 @@ test("the shell hands the edition's overlays and palette actions to the frame, w
   assert.match(shell, /overlays: ConsoleOverlays \? <ConsoleOverlays \/> : null/);
   assert.match(shell, /commandActions: ui\?\.commandActions \?\? \[\]/);
   const frame = source("components/console/shell/AppFrame.tsx");
-  assert.match(frame, /edition: data\.commandActions/);
-  // The floating agent may sit between them; the overlays still come after the shortcuts dialog.
+  assert.match(frame, /edition: statics\.commandActions/);
+  // The floating agent may sit between them; the overlays still come after the shortcuts dialog,
+  // then the toaster (docked on the agent where it shows).
   assert.match(
     frame,
-    /<ShortcutsDialog [^\n]*\/>\s*(?:\{[^\n]*<FloatingAgent \/>[^\n]*\}\s*)?\{data\.overlays\}\s*<Toaster \/>/,
+    /<ShortcutsDialog [^\n]*\/>\s*(?:\{[\s\S]*?<FloatingAgent[^>]*\/>[\s\S]*?\}\s*)?\{statics\.overlays\}\s*(?:\{\/\*[\s\S]*?\*\/\}\s*)?<ConsoleToaster[\s>]/,
   );
 });
 
@@ -212,7 +213,7 @@ test("the shell decides agentsPages per organization and the rail reads it (RP-2
     /entityPagesOrganizationIds\(organizations\)/,
   );
   assert.match(
-    source("components/console/shell/AppFrame.tsx"),
+    source("lib/console/shell-view.ts"),
     /entityPagesOrganizations\?\.includes\(organization\.id\)[\s\S]*consoleNav\(\{[\s\S]*entityPages,/,
   );
 });
@@ -239,7 +240,7 @@ test("the shell decides sentimentAnalysis per organization and the rail reads it
     /sentimentOrganizationIds\(organizations\)/,
   );
   assert.match(
-    source("components/console/shell/AppFrame.tsx"),
+    source("lib/console/shell-view.ts"),
     /sentimentOrganizations\?\.includes\(organization\.id\)[\s\S]*consoleNav\(\{[\s\S]*sentiment,/,
   );
 });
@@ -272,7 +273,7 @@ test("the shell decides hallucinationDetection per organization and the rail rea
     /hallucinationOrganizationIds\(organizations\)/,
   );
   assert.match(
-    source("components/console/shell/AppFrame.tsx"),
+    source("lib/console/shell-view.ts"),
     /hallucinationOrganizations\?\.includes\(organization\.id\)[\s\S]*consoleNav\(\{[\s\S]*hallucinations,/,
   );
 });

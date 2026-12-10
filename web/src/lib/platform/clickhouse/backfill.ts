@@ -5,7 +5,7 @@ import { telemetryBackfills } from "@/lib/platform/clickhouse/schema";
 import { type CopyDb, readVersion, selectRows, syncKeys, type TableReader } from "./write";
 
 /**
- * The backfill of telemetry from Postgres to ClickHouse (ADR-0024): for one project, each day of
+ * The backfill of telemetry from Postgres to ClickHouse (ADR-0025): for one project, each day of
  * each copied table, newest day first. It is safe beside the dual write: a row's version is the
  * time of its Postgres read, so a later live write wins. It is also the repair (the reconcile runs
  * it for a project-day that differs) and the bridge for test fixtures that seed Postgres with SQL.

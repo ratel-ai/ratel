@@ -1026,6 +1026,7 @@ export const listBindings: ListBinding[] = [
           badgeLabels: { indexed: "Indexed", detected: "Detected" },
         },
       ],
+      allowance: { key: "indexing", label: "Your own, indexed" },
       empty: {
         title: "No trace properties yet",
         description: "Keys show up here once the project's traces arrive.",

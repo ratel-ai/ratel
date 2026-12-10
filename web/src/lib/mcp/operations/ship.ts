@@ -269,7 +269,7 @@ export const defaultShipDeps: ShipOperationDeps = {
       },
       { operation: "session_step_content" },
     ),
-  loadProfile: (projectId, organizationId) => projectProfileFor(projectId, organizationId),
+  loadProfile: (projectId) => projectProfileFor(projectId),
   loadSessionRuns: (projectId, sessionId) =>
     withStatementTimeout((db) => loadSessionRuns(projectId, sessionId, db), {
       operation: "session_runs_page",

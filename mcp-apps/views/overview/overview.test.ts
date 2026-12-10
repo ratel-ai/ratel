@@ -125,7 +125,8 @@ test("a host that passed the text only has no view", () => {
 
 test("one widget: only it is drawn, with its title, as the page draws it", () => {
   const page = draw("get_overview").html;
-  for (const id of OVERVIEW_WIDGETS) {
+  // The agent's block (`overviewSetup`) is the console's own: this view leaves it out.
+  for (const id of OVERVIEW_WIDGETS.filter((widget) => widget !== "agent")) {
     const { html, text, ids } = draw(`get_overview · ${id}`);
     assert.deepEqual(ids, [id]);
     assert.match(text, /· Support agent · Last 7 days/);
@@ -196,4 +197,19 @@ test("an undo and a restore draw the Overview that they made", () => {
       view.bindings.some((binding) => binding.tool === tool),
       tool,
     );
+});
+
+test("the agent's block is left out and the widgets under it move up", () => {
+  const { ids } = draw("get_overview", (view) => ({
+    ...view,
+    overview: {
+      ...view.overview,
+      layout: [
+        { id: "agent" as const, x: 0, y: 0, w: 12, h: 10, removed: false },
+        ...view.overview.layout.map((card) => ({ ...card, y: card.y + 10 })),
+      ],
+    },
+  }));
+  assert.ok(ids.length > 0);
+  assert.ok(!ids.includes("agent"));
 });

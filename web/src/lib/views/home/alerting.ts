@@ -1,7 +1,7 @@
 import { MISSING } from "@/lib/synthesis/traces/v2/format";
 import { measuredText, unitOf } from "@/lib/views/alerts/format";
 import { alertHref, alertsHref, newAlertHref } from "@/lib/views/alerts/links";
-import type { AlertingRule, AlertRuleCounts } from "@/lib/views/alerts/types";
+import type { AddedAlertRule, AlertingRule, AlertRuleCounts } from "@/lib/views/alerts/types";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 
 /** An alert rule that alerts now: "Too many errors  67%  above 50% · 12m ago". */
@@ -15,6 +15,14 @@ export interface AlertRow {
   href: string;
 }
 
+/** A rule added lately that does not alert now: "Cost spike  Added 3m ago · no data yet". */
+export interface AddedAlertRow {
+  id: string;
+  name: string;
+  status: string;
+  href: string;
+}
+
 /** The Overview's Alerts widget. Text only, so an MCP App view draws it as it is. */
 export interface FocusedAlerts {
   /** Newest change first. */
@@ -23,13 +31,21 @@ export interface FocusedAlerts {
   newHref: string;
   /** Every rule of the project. Null when one alerts, or when it could not be read. */
   rules: AlertRuleCounts | null;
+  /** With `overviewSetup`: the rules added this week that do not alert, newest first. */
+  added?: AddedAlertRow[];
 }
+
+const ADDED_STATE: Record<AddedAlertRule["state"], string> = {
+  no_data: "no data yet",
+  ok: "quiet",
+};
 
 export function alertsWidget(
   projectId: string,
   rules: readonly AlertingRule[],
   counts: AlertRuleCounts | null,
   now: Date,
+  added?: readonly AddedAlertRule[],
 ): FocusedAlerts {
   return {
     items: rules.map((rule) => {
@@ -46,5 +62,15 @@ export function alertsWidget(
     href: alertsHref(projectId),
     newHref: newAlertHref(projectId),
     rules: counts,
+    ...(added
+      ? {
+          added: added.map((rule) => ({
+            id: rule.id,
+            name: rule.name,
+            status: `Added ${relativeTimeLabel(rule.createdAt, now)} · ${ADDED_STATE[rule.state]}`,
+            href: alertHref(projectId, rule.id),
+          })),
+        }
+      : {}),
   };
 }

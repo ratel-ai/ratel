@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolveConfig } from "@/config";
-import { AGENT_MODEL_DEFAULTS, agentModelConfig } from "./config";
+import { AGENT_MODEL_DEFAULTS, agentModelConfig, agentModelNotice } from "./config";
 
 test("with an API key and no backend, the agents use the Anthropic API and the default models", () => {
   const config = resolveConfig({ env: { ANTHROPIC_API_KEY: "sk-test" } });
@@ -55,4 +55,50 @@ test("an unknown backend or a Bedrock bearer token gives no model, as the Claude
     ),
     null,
   );
+});
+
+// The Agent page says before the first message what the agent needs, rather than failing the run.
+
+test("with a model, the Agent page shows no notice", () => {
+  assert.equal(agentModelNotice(resolveConfig({ env: { ANTHROPIC_API_KEY: "sk-test" } })), null);
+  assert.equal(agentModelNotice(resolveConfig({ env: { ANTHROPIC_BACKEND: "bedrock" } })), null);
+});
+
+test("with no model, the notice names a Claude key or Bedrock", () => {
+  const notice = agentModelNotice(resolveConfig());
+  assert.ok(notice);
+  assert.equal(notice.title, "The agent has no model");
+  const text = notice.lines.join(" ");
+  assert.match(text, /ANTHROPIC_API_KEY/);
+  assert.match(text, /ANTHROPIC_BACKEND=bedrock/);
+  assert.match(text, /Other MODEL_PROVIDER vendors do not run the agent\./);
+});
+
+test("a MODEL_PROVIDER vendor alone does not run the agent, and the notice says so", () => {
+  const notice = agentModelNotice(
+    resolveConfig({ env: { MODEL_PROVIDER: "openai", OPENAI_API_KEY: "sk-openai" } }),
+  );
+  assert.ok(notice);
+  assert.match(
+    notice.lines.join(" "),
+    /MODEL_PROVIDER=openai runs the other features\. It does not run the agent\./,
+  );
+});
+
+test("the notice names what stops Bedrock or the API", () => {
+  const bearer = agentModelNotice(
+    resolveConfig({
+      env: { ANTHROPIC_BACKEND: "bedrock", AWS_BEARER_TOKEN_BEDROCK: "bedrock-secret" },
+    }),
+  );
+  assert.ok(bearer);
+  assert.match(bearer.lines.join(" "), /AWS_BEARER_TOKEN_BEDROCK/);
+  assert.doesNotMatch(bearer.lines.join(" "), /bedrock-secret/, "the token is never shown");
+
+  const vertex = agentModelNotice(
+    resolveConfig({ env: { ANTHROPIC_BACKEND: "vertex", ANTHROPIC_API_KEY: "sk-test" } }),
+  );
+  assert.ok(vertex);
+  assert.match(vertex.lines.join(" "), /ANTHROPIC_BACKEND=vertex/);
+  assert.doesNotMatch(vertex.lines.join(" "), /sk-test/, "the key is never shown");
 });

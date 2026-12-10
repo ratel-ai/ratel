@@ -507,7 +507,7 @@ const fixtures: ViewFixtures = {
   ...scenarios(
     "list_trace_properties",
     { tool: "list_trace_properties", input, result: okResult(traceProperties(8)) },
-    { tool: "list_trace_properties", input, result: okResult(traceProperties(40)) },
+    { tool: "list_trace_properties", input, result: okResult(traceProperties(40, 12)) },
     {
       tool: "list_trace_properties",
       input,

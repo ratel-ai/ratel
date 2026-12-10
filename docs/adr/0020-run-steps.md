@@ -2,10 +2,9 @@
 
 ## Status
 
-Accepted, behind one switch, `runSteps` (`FF_RUN_STEPS`; Ratel Cloud's `cloud-run-steps` in
-Admin › Flags, per organization), off by default. Supersedes the project kind of
-[ADR 0017](0017-project-profiles.md): its detection, its picker and its MCP tools are removed. Off,
-everything reads as before #571.
+Accepted. On for every project: it first shipped behind one switch, `runSteps` (Ratel Cloud's
+`cloud-run-steps`), and the switch is removed. Supersedes the project kind of
+[ADR 0017](0017-project-profiles.md): its detection, its picker and its MCP tools are removed.
 
 ## Context
 
@@ -26,7 +25,7 @@ there, and read every project the same way.
 
 ## Decision
 
-**One switch, `runSteps`, for the whole change.** With it on:
+**One change, on for every project** (first behind the switch `runSteps`):
 
 1. **Content is asked for per step type seen** (`readings/trace-signals/run-steps/content.ts`, from
    the setup facts every signal run stores). Model calls with empty text: capture is off, and the

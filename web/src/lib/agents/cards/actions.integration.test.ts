@@ -13,7 +13,8 @@ import {
   listAgentCards,
   readAgentCard,
 } from "./actions";
-import { type CardStore, createDrizzleCardStore, type FindingInput } from "./store";
+import { cardDto } from "./dto";
+import { CARD_CHANGED, type CardStore, createDrizzleCardStore, type FindingInput } from "./store";
 import type { Card } from "./types";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -144,6 +145,38 @@ test("accept runs the operation as the Project Agent, resolves the card and audi
     thread[0]?.text ?? "",
     /Ana accepted this card\. change_scorer ran as the Project Agent/,
   );
+});
+
+test("accept with what the member read: a card rewritten since is refused and stays open", async () => {
+  const proposal = await card({ dedupeKey: "read" });
+  const read = await readAgentCard({ projectId: PROJECT, cardId: proposal.id }, deps("ana"));
+  assert.ok(read.ok);
+  const seen = cardDto(read.card).seen;
+  await store.recordFinding(
+    {
+      projectId: PROJECT,
+      organizationId: ORG,
+      threadId: THREAD,
+      runJobId: null,
+      kind: "proposal",
+      severity: "medium",
+      title: "Add a refunds scorer",
+      summary: "Rewritten meanwhile.",
+      evidence: [],
+      action: { operationId: "change_scorer", params: { name: "refunds" } },
+      dedupeKey: "read",
+    },
+    limits,
+  );
+  const stale = await act("ana", proposal.id, { action: "accept", seen });
+  assert.equal(!stale.ok && stale.error, CARD_CHANGED);
+  assert.equal(applied.length, 0);
+
+  const again = await readAgentCard({ projectId: PROJECT, cardId: proposal.id }, deps("ana"));
+  assert.ok(again.ok);
+  const fresh = await act("ana", proposal.id, { action: "accept", seen: cardDto(again.card).seen });
+  assert.ok(fresh.ok, JSON.stringify(fresh));
+  assert.equal(applied.length, 1);
 });
 
 test("a failed operation fails the card, explains it in the thread and brings it back to the approver", async () => {
