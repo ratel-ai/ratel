@@ -3,8 +3,8 @@
  *
  *   pnpm --filter @ratel/platform test:timings <run id> [<run id> …]
  *
- * Give three or more runs: a file gets the median of its times, because one runner can be half as
- * fast as the next. Run it when the shards of `platform-test` drift apart.
+ * Give three or more runs, from before and after a refresh: one runner can be half as fast as the
+ * next. Run it when the shards of `platform-test` drift apart.
  */
 import { execFileSync } from "node:child_process";
 import { realpathSync, writeFileSync } from "node:fs";
@@ -17,7 +17,7 @@ function main(runs) {
   if (runs.length === 0 || runs.some((run) => !/^\d+$/.test(run))) {
     throw new Error("usage: refresh-timings.mjs <run id> [<run id> …]");
   }
-  const times = mergeTimes(runs.map(timesOfRun));
+  const times = mergeTimes(runs.flatMap(timesOfRun));
   writeFileSync(TIMINGS, `${JSON.stringify(times, null, 2)}\n`);
   console.log(`${Object.keys(times).length} files from ${runs.length} runs: ${TIMINGS}`);
 }
@@ -28,17 +28,48 @@ export function parseTimes(log) {
   return Object.fromEntries([...lines].map(([, seconds, file]) => [file, Number(seconds)]));
 }
 
-/** The median of each file over the runs, rounded, in the order of the file names. */
-export function mergeTimes(runs) {
-  const files = [...new Set(runs.flatMap((times) => Object.keys(times)))].sort();
+/**
+ * The time of each file, from the times of each shard of each run, in the order of the file names.
+ *
+ * A time is the cost of the file multiplied by the slowness of the runner of its shard. Each is the
+ * mean of what the other one leaves, so find them in turns. Then the time of a file is the median of
+ * its times at normal speed. This needs runs with different plans: with one plan, a shard with slow
+ * runners looks the same as a shard with slow files.
+ */
+export function mergeTimes(shards) {
+  const samples = new Map();
+  for (const [shard, times] of shards.entries()) {
+    for (const [file, time] of Object.entries(times)) {
+      if (!samples.has(file)) samples.set(file, []);
+      samples.get(file).push({ shard, time });
+    }
+  }
+  // The time of a short file is mostly chance, so it does not tell the speed of a runner.
+  const long = [...samples].filter(([, times]) => median(times.map(({ time }) => time)) >= 1);
+  let slowness = shards.map(() => 1);
+  for (let round = 0; round < 200; round += 1) {
+    const left = shards.map(() => []);
+    for (const [, times] of long) {
+      const cost = geometricMean(times.map(({ shard, time }) => time / slowness[shard]));
+      for (const { shard, time } of times) left[shard].push(time / cost);
+    }
+    const next = left.map((ratios) => (ratios.length > 0 ? geometricMean(ratios) : 1));
+    const normal = geometricMean(next);
+    slowness = next.map((value) => value / normal);
+  }
   return Object.fromEntries(
-    files.map((file) => {
-      const known = runs.map((times) => times[file]).filter((time) => time !== undefined);
-      return [file, Number(median(known).toFixed(2))];
+    [...samples.keys()].sort().map((file) => {
+      const times = samples.get(file).map(({ shard, time }) => time / slowness[shard]);
+      return [file, Number(median(times).toFixed(2))];
     }),
   );
 }
 
+function geometricMean(values) {
+  return Math.exp(values.reduce((sum, value) => sum + Math.log(value), 0) / values.length);
+}
+
+/** The times of each shard of a run. */
 function timesOfRun(run) {
   const { jobs } = JSON.parse(
     gh("api", `repos/{owner}/{repo}/actions/runs/${run}/jobs?per_page=100`),
@@ -52,7 +83,7 @@ function timesOfRun(run) {
   if (times.some((shard) => Object.keys(shard).length === 0)) {
     throw new Error(`run ${run} has a shard without times: its commit is older than this runner`);
   }
-  return Object.assign({}, ...times);
+  return times;
 }
 
 function gh(...args) {

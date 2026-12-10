@@ -214,12 +214,15 @@ CI runs the suite as `test:ci`, in six shards (`TEST_SHARD=<index>/6`). The code
   or add the file to `isolated.json`. The check does not see the state inside a module of this repo,
   for example a registry or a cache. Isolate a test that depends on the first load of a module.
 - **Equal shards.** `timings.json` has the time of each file. The slowest file goes first, to the shard
-  with the least time. A file without a time gets the median of its kind.
+  with the least time. A file without a time gets the median of its kind. `test:timings` writes the
+  file from the logs of green CI runs. The hosted runners differ by up to half, so it finds the speed
+  of each runner first. For that it needs runs from before and after a refresh. A shard cannot end
+  before its longest file.
 
 ```sh
 pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs src/lib/x/new.test.ts  # check that a file can share a process
 TEST_SHARD=2/6 pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs --list  # the files of a shard
-pnpm --filter @ratel/platform test:timings <run id> <run id> <run id>  # new times, from three green CI runs
+pnpm --filter @ratel/platform test:timings <run id> <run id> <run id>  # new times, from green CI runs
 ```
 
 ## API keys and scopes

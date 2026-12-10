@@ -17,15 +17,30 @@ test("the times come from the log lines of the runner, and other lines are ignor
   });
 });
 
-test("a file gets the median of its times, in the order of the file names", () => {
+test("one odd time of a file does not change its time, and the files are in name order", () => {
+  const usual = Object.fromEntries([..."jihgfedcba"].map((name) => [`${name}.test.ts`, 4]));
+  const merged = mergeTimes([usual, usual, { ...usual, "a.test.ts": 40, "new.test.ts": 0.1 }]);
+  assert.deepEqual(Object.keys(merged), [...Object.keys(usual).sort(), "new.test.ts"]);
+  for (const file of Object.keys(usual)) assert.ok(Math.abs(merged[file] - 4) < 0.5, merged[file]);
+});
+
+// Hosted runners differ by half. Without this, each file of a slow runner looks like a slow file.
+test("the speed of the runner of a shard does not count as the time of its files", () => {
+  const cost = Object.fromEntries([...Array(30)].map((_, i) => [`f${i}.test.ts`, 2 + (i % 7)]));
+  const shard = (slowness, has) =>
+    Object.fromEntries(
+      Object.entries(cost)
+        .filter((_, i) => has(i))
+        .map(([file, seconds]) => [file, seconds * slowness]),
+    );
   const merged = mergeTimes([
-    { "b.test.ts": 4, "a.test.ts": 1 },
-    { "b.test.ts": 5.004, "a.test.ts": 9 },
-    { "b.test.ts": 30, "a.test.ts": 2, "new.test.ts": 0.1 },
+    shard(1.4, (i) => i < 15),
+    shard(1, (i) => i >= 15),
+    shard(1.4, (i) => i < 15),
+    shard(1, (i) => i >= 15),
+    shard(1, (i) => i % 2 === 0),
+    shard(1, (i) => i % 2 === 1),
   ]);
-  assert.deepEqual(Object.entries(merged), [
-    ["a.test.ts", 2],
-    ["b.test.ts", 5],
-    ["new.test.ts", 0.1],
-  ]);
+  const ratios = Object.entries(merged).map(([file, seconds]) => seconds / cost[file]);
+  assert.ok(Math.max(...ratios) / Math.min(...ratios) < 1.05, ratios.join(" "));
 });
