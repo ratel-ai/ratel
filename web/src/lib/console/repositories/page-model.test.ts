@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   agentsFoundLine,
+  detectionLine,
   offerFirstBuild,
   paneQuery,
   selectedPane,
@@ -52,6 +53,36 @@ test("the scan status line counts the agents and names the newest commit", () =>
     agentsFoundLine([{ detectedAtSha: "76e27c1999", detectedAt: "2026-11-02T00:00:00Z" }]),
     "1 agent found at 76e27c1.",
   );
+});
+
+test("the detection line says what Ratel is doing", () => {
+  const agent = { detectedAtSha: "76e27c1999", detectedAt: "2026-11-02T00:00:00Z" };
+  const sha = "abcdef0123456789abcdef0123456789abcdef01";
+  assert.deepEqual(detectionLine({ state: "queued" }, []), {
+    text: "Finding agents: Ratel is reading the code. This page updates by itself.",
+    busy: true,
+  });
+  assert.equal(detectionLine({ state: "running" }, [agent]).busy, true);
+  assert.deepEqual(detectionLine({ state: "done", sha, found: 1, at: "x" }, [agent]), {
+    text: "1 agent found at 76e27c1.",
+    busy: false,
+  });
+  assert.deepEqual(detectionLine({ state: "done", sha, found: 0, at: "x" }, []), {
+    text: "Ratel read abcdef0 and found no agent. It looks for code that imports an agent framework, such as the Claude Agent SDK, Anthropic SDK, OpenAI Agents SDK, LangGraph, LangChain, Mastra, CrewAI, Pydantic AI or the Vercel AI SDK.",
+    busy: false,
+  });
+  assert.deepEqual(detectionLine({ state: "failed", at: "x" }, []), {
+    text: "Ratel couldn't read the code. Click Find agents to try again.",
+    busy: false,
+  });
+  assert.deepEqual(
+    detectionLine({ state: "skipped", reason: "repository not installed", at: "x" }, []),
+    { text: "Ratel didn't read the code: repository not installed.", busy: false },
+  );
+  assert.deepEqual(detectionLine(null, []), {
+    text: "No agents found yet. Ratel reads the code after a link: reload in a minute or two.",
+    busy: false,
+  });
 });
 
 test("tool counts are plural past one", () => {

@@ -3,6 +3,8 @@
  * an agent scan, the tool counts and when the page offers the first simulated agent build.
  */
 
+import type { DetectionStatus } from "@/lib/views/repositories/code-agents/status";
+
 /** What the right pane shows: one repository, the step that links repositories, or the GitHub connection. */
 export type RepositoriesPane =
   | { kind: "repository"; repositoryId: number }
@@ -50,6 +52,40 @@ export function agentsFoundLine(
   }
   const newest = [...agents].sort((a, b) => b.detectedAt.localeCompare(a.detectedAt))[0];
   return `${plural(agents.length, "agent")} found at ${newest?.detectedAtSha.slice(0, 7)}.`;
+}
+
+/** What the frameworks of the detection are called, for the "found no agent" line. */
+const FRAMEWORK_NAMES =
+  "the Claude Agent SDK, Anthropic SDK, OpenAI Agents SDK, LangGraph, LangChain, Mastra, CrewAI, Pydantic AI or the Vercel AI SDK";
+
+/**
+ * The status line of a repository's agents, from its last detection: busy while Ratel reads the
+ * code (the page then refreshes), what it read and found, why it did not read, or a failure.
+ * Without a known detection it says what the agents rows say.
+ */
+export function detectionLine(
+  status: DetectionStatus | null,
+  agents: readonly { detectedAtSha: string; detectedAt: string }[],
+): { text: string; busy: boolean } {
+  if (status?.state === "queued" || status?.state === "running") {
+    return {
+      text: "Finding agents: Ratel is reading the code. This page updates by itself.",
+      busy: true,
+    };
+  }
+  if (status?.state === "failed") {
+    return { text: "Ratel couldn't read the code. Click Find agents to try again.", busy: false };
+  }
+  if (status?.state === "skipped") {
+    return { text: `Ratel didn't read the code: ${status.reason}.`, busy: false };
+  }
+  if (status?.state === "done" && agents.length === 0) {
+    return {
+      text: `Ratel read ${status.sha.slice(0, 7)} and found no agent. It looks for code that imports an agent framework, such as ${FRAMEWORK_NAMES}.`,
+      busy: false,
+    };
+  }
+  return { text: agentsFoundLine(agents), busy: false };
 }
 
 /** "3 tools · 1 MCP server · 1 provider": the tools of a code agent by kind, or null for none. */

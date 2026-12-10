@@ -16,6 +16,7 @@ import {
   githubAppSetupView,
   installLink,
   listCodeAgents,
+  listDetectionStatuses,
   listProjectRepositories,
   listSandboxBuilds,
   repositoriesEnabledForProject,
@@ -62,9 +63,10 @@ async function RepositoriesSettingsPageContent({
     );
   }
   const scope = await requireProjectScope(projectId);
-  const [repositories, codeAgents, builds, restricted, offer] = await Promise.all([
+  const [repositories, codeAgents, detections, builds, restricted, offer] = await Promise.all([
     listProjectRepositories(scope.project.id, repositoryLinkDeps()),
     listCodeAgents(scope.project.id),
+    listDetectionStatuses(scope.project.id),
     listSandboxBuilds(scope.project.id),
     isRestrictedBySupportSession(),
     simulatedOffer(scope.project.id),
@@ -93,6 +95,7 @@ async function RepositoriesSettingsPageContent({
       root={`${projectSettingsRoot(scope.project.id)}/repositories`}
       repositories={repositories}
       agents={codeAgents}
+      detections={detections}
       pane={pane}
       installUrl={installUrl}
       appSetup={appSetup}

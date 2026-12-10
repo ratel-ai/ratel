@@ -11,19 +11,19 @@ import { toast } from "@ratel/design-system/toast";
 import { Check, ExternalLink, FolderGit2, GitFork, Plus, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   linkRepositoryAction,
   redetectCodeAgentsAction,
   unlinkRepositoryAction,
 } from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
 import {
-  agentsFoundLine,
+  detectionLine,
   paneQuery,
   type RepositoriesPane,
 } from "@/lib/console/repositories/page-model";
 import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-session-policy";
-import type { CodeAgentList } from "@/lib/views/repositories";
+import type { CodeAgentList, DetectionStatus } from "@/lib/views/repositories";
 import { ratelBuilds } from "@/lib/views/repositories/build-branch";
 import { installationSettingsUrl } from "@/lib/views/repositories/github/installation-url";
 import type {
@@ -54,6 +54,7 @@ export function RepositoriesSettings({
   root,
   repositories,
   agents,
+  detections = {},
   pane,
   installUrl,
   appSetup,
@@ -68,6 +69,8 @@ export function RepositoriesSettings({
   root: string;
   repositories: ProjectRepositories;
   agents: CodeAgentList;
+  /** The last detection of each repository, by repository id. */
+  detections?: Record<number, DetectionStatus>;
   pane: RepositoriesPane;
   /** The App's install link for this project and person; null until the App is set up. */
   installUrl: string | null;
@@ -97,6 +100,7 @@ export function RepositoriesSettings({
           root={root}
           repositories={repositories}
           agents={agents}
+          detections={detections}
           pane={pane}
           installUrl={installUrl}
           restricted={restricted}
@@ -161,6 +165,7 @@ function TwoPanes({
   root,
   repositories,
   agents,
+  detections,
   pane,
   installUrl,
   restricted,
@@ -170,6 +175,7 @@ function TwoPanes({
   root: string;
   repositories: ProjectRepositories;
   agents: CodeAgentList;
+  detections: Record<number, DetectionStatus>;
   pane: RepositoriesPane;
   installUrl: string | null;
   restricted: boolean;
@@ -284,6 +290,7 @@ function TwoPanes({
             projectId={projectId}
             repository={selected}
             agents={agents}
+            detection={detections[selected.repositoryId] ?? null}
             restricted={restricted}
             firstBuild={firstBuild}
           />
@@ -390,22 +397,50 @@ function LinkStep({
   );
 }
 
+/** How often the page reads the detection again while Ratel reads the code. */
+const DETECTION_REFRESH_MS = 4000;
+
+/** Refreshes the page every few seconds while `busy`, so a running detection shows its end. */
+function useRefreshWhile(busy: boolean, refresh: () => void): void {
+  useEffect(() => {
+    if (!busy) return;
+    const timer = window.setInterval(refresh, DETECTION_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [busy, refresh]);
+}
+
+/** The agents' status line: a loader while Ratel reads the code. */
+function DetectionLine({ line }: { line: { text: string; busy: boolean } }) {
+  return (
+    <span role="status" className="flex items-center gap-2 text-ui text-fg-muted">
+      {line.busy ? <DotLoader size="sm" /> : null}
+      {line.text}
+    </span>
+  );
+}
+
 function RepositoryDetail({
   projectId,
   repository,
   agents,
+  detection,
   restricted,
   firstBuild,
 }: {
   projectId: string;
   repository: LinkedRepository;
   agents: CodeAgentList;
+  /** The repository's last detection, null when none is known. */
+  detection: DetectionStatus | null;
   restricted: boolean;
   firstBuild: FirstBuild;
 }) {
+  const router = useRouter();
   const [finding, setFinding] = useState(false);
   const [unlinkOpen, setUnlinkOpen] = useState(false);
   const own = agents.agents.filter((agent) => agent.repositoryId === repository.repositoryId);
+  const line = detectionLine(detection, own);
+  useRefreshWhile(line.busy, router.refresh);
 
   async function findAgents() {
     setFinding(true);
@@ -420,6 +455,8 @@ function RepositoryDetail({
             }
           : { title: "Couldn't find agents", description: result.error, tone: "danger" },
       );
+      // Show the queued detection at once; the busy line then refreshes until it ends.
+      if (result.ok) router.refresh();
     } finally {
       setFinding(false);
     }
@@ -458,7 +495,7 @@ function RepositoryDetail({
           <RefreshCw aria-hidden />
           {finding ? "Starting…" : "Find agents"}
         </Button>
-        <span className="text-ui text-fg-muted">{agentsFoundLine(own)}</span>
+        <DetectionLine line={line} />
       </div>
       <CodeAgents
         projectId={projectId}

@@ -1,6 +1,8 @@
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
+import { REPOSITORY_DETECT_JOB } from "@/lib/jobs/kinds";
+import { jobs } from "@/lib/jobs/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { codeAgentLinks } from "../links/schema";
 import type { LinkSource } from "../links/score";
@@ -11,6 +13,7 @@ import { TOOL_KINDS } from "./domain/facts";
 import { EDITABLE_FIELDS, type ManualFields } from "./domain/merge";
 import { queueDetection } from "./queue";
 import { codeAgents } from "./schema";
+import { type DetectionStatus, latestByRepository } from "./status";
 
 /**
  * The code agents as Settings > Repositories and the MCP tools `code_agent_*` read and correct
@@ -89,6 +92,28 @@ export const codeAgentPatchSchema = z
   .strict();
 
 export type CodeAgentPatch = z.infer<typeof codeAgentPatchSchema>;
+
+/** How many detection jobs the status reads, newest first: enough for every linked repository. */
+const DETECTION_ROWS = 200;
+
+/** The last detection of each repository of the project, by repository id. */
+export async function listDetectionStatuses(
+  projectId: string,
+  db: Db = getDb(),
+): Promise<Record<number, DetectionStatus>> {
+  const rows = await db
+    .select({
+      status: jobs.status,
+      result: jobs.result,
+      payload: jobs.payload,
+      finishedAt: jobs.finishedAt,
+    })
+    .from(jobs)
+    .where(and(eq(jobs.projectId, projectId), eq(jobs.kind, REPOSITORY_DETECT_JOB)))
+    .orderBy(desc(jobs.createdAt))
+    .limit(DETECTION_ROWS);
+  return latestByRepository(rows);
+}
 
 /** The project's code agents with their links, missing ones last. */
 export async function listCodeAgents(
