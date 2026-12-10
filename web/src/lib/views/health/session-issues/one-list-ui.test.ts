@@ -124,3 +124,34 @@ test("one line above the list says the Pareto; its count is the Fix first badges
     assert.match(html, /Share of calls/);
   }
 });
+
+test("the title has a line of its own on a narrow screen: the chips wrap under it, never beside it in a row that shrinks", () => {
+  for (const html of [sessionPage(), healthPage()]) {
+    const cells = [
+      ...html.matchAll(/<span class="([^"]*)" data-issue-cell="stacked"[^>]*>([\s\S]*?)<\/td>/g),
+    ];
+    assert.ok(cells.length > 0);
+    let both = 0;
+    for (const [, classes, inner] of cells) {
+      const base = classes!.split(" ").filter((name) => !name.includes(":"));
+      // Below md the cell is a column: title line, then chips.
+      assert.ok(base.includes("flex-col"), classes);
+      assert.ok(!base.includes("flex-row"), classes);
+      const line = /data-issue-title-line="">([\s\S]*?)<\/span><span[^>]*data-issue-chips/.exec(
+        inner!,
+      );
+      assert.ok(line, "the title line comes first, on its own");
+      assert.match(line[1]!, /truncate font-medium text-fg/);
+      assert.doesNotMatch(line[1]!, /data-issue-group-badge|Agent health</);
+      // Nothing else takes the title's width below md: the tool's name is hidden there.
+      if (/data-issue-tool/.test(line[1]!))
+        assert.match(line[1]!, /class="contents max-md:hidden"><span[^>]*data-issue-tool/);
+      if (/Agent health</.test(inner!) && /data-issue-group-badge/.test(inner!)) {
+        both += 1;
+        // The source chip is dropped on a narrow screen.
+        assert.match(inner!, /class="shrink-0 max-md:hidden"><span[^>]*>Agent health/);
+      }
+    }
+    assert.ok(both > 0, "a row with both chips was rendered");
+  }
+});

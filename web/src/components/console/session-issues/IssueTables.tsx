@@ -205,17 +205,17 @@ export function IssuesTable({
       id: "issue",
       header: "Issue",
       className: "w-full max-w-0 min-w-56",
-      cell: (row) => (
-        <span
-          className="flex min-w-0 items-center gap-1.5"
-          {...(isHealth(row)
-            ? { "data-health-issue-row": row.kind }
-            : { "data-issue-row": row.kind })}
-        >
+      cell: (row) => {
+        const rowAttr = isHealth(row)
+          ? { "data-health-issue-row": row.kind }
+          : { "data-issue-row": row.kind };
+        const title = (
           <span className="min-w-0 truncate font-medium text-fg">
             {isHealth(row) ? row.title : issueTitle(row)}
           </span>
-          {!isHealth(row) && row.toolIds[0] ? (
+        );
+        const tool =
+          !isHealth(row) && row.toolIds[0] ? (
             <span
               className="min-w-0 shrink truncate font-mono text-xs text-fg-muted"
               title={row.toolIds[0]}
@@ -223,33 +223,74 @@ export function IssuesTable({
             >
               {shortToolName(row.toolIds[0])}
             </span>
-          ) : null}
-          {isHealth(row) ? (
-            <span className="shrink-0">
-              <Badge>Agent health</Badge>
+          ) : null;
+        const chips = (narrow: boolean) => (
+          <>
+            {isHealth(row) ? (
+              // On a narrow screen the source chip goes: the group chip and the Panel say enough.
+              <span className={narrow ? "shrink-0 max-md:hidden" : "shrink-0"}>
+                <Badge>Agent health</Badge>
+              </span>
+            ) : null}
+            {fixFirst?.has(row.id) ? (
+              <span className="shrink-0" data-issue-fix-first={fixFirst.get(row.id)}>
+                <Badge>Fix first</Badge>
+              </span>
+            ) : null}
+            {applied[row.id] ? (
+              <span
+                className="shrink-0"
+                data-issue-applied=""
+                title="Its fix was marked applied: each reading since says whether the number moved."
+              >
+                <Badge>Fix applied · {applied[row.id]}</Badge>
+              </span>
+            ) : null}
+            {showGroup ? (
+              <span className="shrink-0" data-issue-group-badge={row.group}>
+                <Badge>{PROBLEM_GROUP_LABELS[row.group]}</Badge>
+              </span>
+            ) : null}
+          </>
+        );
+        if (!oneList) {
+          return (
+            <span className="flex min-w-0 items-center gap-1.5" {...rowAttr}>
+              {title}
+              {tool}
+              {chips(false)}
             </span>
-          ) : null}
-          {fixFirst?.has(row.id) ? (
-            <span className="shrink-0" data-issue-fix-first={fixFirst.get(row.id)}>
-              <Badge>Fix first</Badge>
+          );
+        }
+        // The one list: below md the chips take a second line, so the title keeps the full cell.
+        return (
+          <span
+            className="flex min-w-0 flex-col gap-1 md:flex-row md:items-center md:gap-1.5"
+            data-issue-cell="stacked"
+            {...rowAttr}
+          >
+            <span className="flex min-w-0 items-center gap-1.5" data-issue-title-line="">
+              {title}
+              {tool ? <span className="contents max-md:hidden">{tool}</span> : null}
             </span>
-          ) : null}
-          {applied[row.id] ? (
             <span
-              className="shrink-0"
-              data-issue-applied=""
-              title="Its fix was marked applied: each reading since says whether the number moved."
+              className="flex flex-wrap items-center gap-1.5 empty:hidden md:shrink-0 md:flex-nowrap"
+              data-issue-chips=""
             >
-              <Badge>Fix applied · {applied[row.id]}</Badge>
+              {/* Below md the tool's name moves under the title, so it never cuts the title short. */}
+              {!isHealth(row) && row.toolIds[0] ? (
+                <span
+                  className="min-w-0 max-w-full truncate font-mono text-xs text-fg-muted md:hidden"
+                  title={row.toolIds[0]}
+                >
+                  {shortToolName(row.toolIds[0])}
+                </span>
+              ) : null}
+              {chips(true)}
             </span>
-          ) : null}
-          {showGroup ? (
-            <span className="shrink-0" data-issue-group-badge={row.group}>
-              <Badge>{PROBLEM_GROUP_LABELS[row.group]}</Badge>
-            </span>
-          ) : null}
-        </span>
-      ),
+          </span>
+        );
+      },
     },
     figure<ListRow>(props, "times", "Times", (row) =>
       formatInteger(isHealth(row) ? row.times : row.occurrences),
