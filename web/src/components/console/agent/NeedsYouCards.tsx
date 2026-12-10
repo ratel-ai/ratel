@@ -24,7 +24,7 @@ import { TOPIC_TINT } from "./AgentCardTopic";
  * bring a card forward. The open card is tracked by its id: it stays open while the list changes
  * around it (a new card, a poll). A card that leaves (accepted, acked, put off, dismissed) brings
  * the next one forward, and the focus goes to it, or to the heading when it was the last. Two sizes: `large` on the Overview, `compact` in the floating agent.
- * Without `onAct` (an MCP App view) the cards are read-only.
+ * Without `onAct` the cards are read-only.
  */
 
 export type {

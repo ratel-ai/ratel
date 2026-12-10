@@ -18,7 +18,7 @@ lower layer and nothing imports it.
 | `operations/agent-config.ts` | prompts and models (ADR-0019): `list_prompts`, `get_prompt`, `create_prompt`, `edit_prompt`, `publish_prompt`, `archive_prompt` and the same six for models, the actions of the Prompts and Models pages; listed only with `agentConfig` on for the caller |
 | `operations/observability.ts`, `calibration.ts` | traces, spans, cost by day and by tool, ingest diagnostics; experiments and their mismatches |
 | `operations/improvement.ts`, `joins.ts`, `tool-explorer.ts`, `tool-crafter.ts` | match quality runs and proposals, the improvement signals, tool co-usage and transitions, the drafted fixes and `generate_tool_crafts` |
-| `operations/account.ts` | `get_flag_status` (the deployment's core flags, by key: `evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection` and `healthFixedWindow`), `get_quota_status` (the entitlements port: limits with `"unlimited"` for no cap, the match quality run budget, and a `plan` block when the edition has plans; the demo project is free; its hint names `get_embedding_usage` only when the edition lists it), `get_job_status` (owned) |
+| `operations/account.ts` | `get_flag_status` (the deployment's core flags, by key: `evalGate`, `rankingCatalogDrift`, `agentsPages`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection` and `healthFixedWindow`), `get_quota_status` (the entitlements port: limits with `"unlimited"` for no cap, the match quality run budget, and a `plan` block when the edition has plans; the demo project is free; its hint names `get_embedding_usage` only when the edition lists it), `get_job_status` (owned) |
 | `operations/runs.ts`, `health.ts`, `intents.ts`, `quality.ts`, `ranking.ts`, `experiments.ts`, `developer.ts`, `ship.ts` | the console's other pages as tools: runs, spans, logs, turns, sessions and trace comparisons; Agent health, issue examples and self-corrections; intents; Quality and its description rewrites; the adaptive-ranking graphs; experiments and selections; SDK events, API keys and setup; shipments and lineage |
 | `operations/content-access.ts` | which tools may show captured content, and the marker for what is withheld |
 | `telemetry/` | each tool call as an `execute_tool` span with its arguments and result (`trace-tool-call.ts`, owned for one comment; `session.ts`: the client, credential and session ids), sent only to a Ratel project of its own (`export.ts`, owned: off unless `RATEL_SELF_TELEMETRY_MCP_API_KEY` and `RATEL_SELF_TELEMETRY_ENDPOINT` are both set, no default destination) |
@@ -30,10 +30,9 @@ lower layer and nothing imports it.
 | `operations/eval-datasets.ts` | `evals_list_datasets`, `evals_get_dataset`, `evals_create_dataset`, `evals_add_dataset_row`, `evals_remove_dataset_row`, `evals_preview_dataset` (what a query reads now; captured text), `evals_list_scorers`, `evals_get_history`. Behind the `evals` flag, with the `evals:*` key scopes; the writes call `views/evals/actions.ts`, as the Datasets page does |
 | `operations/loop/` | the improvement loop as tools, listed for everyone with app access with its tasks (`tasks.ts`: task pages, scorers, eval sets, simulations, drafted tests) and fix eval sets (`eval-sets.ts`): `list_tasks`, `get_task` (a task's scorers, score series and eval set, empty with `evalGate` off), `list_insights`, `list_fixes`, `get_fix`, `get_eval`, `run_eval` (also behind `evalGate`; a fix with tasks is simulated once per task, `operations/loop/task-simulation.ts` reads the runs), `create_experiment`, `mark_fix_shipped`; each result names its source one step back, and the writes record lineage |
 | `operations/monitoring/` | custom monitoring as tools (owned): `scorers.ts` (`list_scorers`, `get_scorer`, `test_scorer`, `change_scorer`), `alerts.ts` (`list_alerts`, `get_alert`, `change_alert`, `list_alert_destinations`, `change_alert_destination`, `list_slack_channels`), `locations.ts` (`get_location_attributes`, `change_location_attributes`), `properties.ts` (`list_trace_properties`, `change_trace_property`: the trace properties; a plan refusal is `quota_exceeded` with its reason), `dashboards.ts` (`describe_monitoring_schema`, `query_monitoring`, `list_dashboards` (it gives a project its default dashboards one time), `get_dashboard`, `change_dashboard`, `import_dashboard` (from a document or a template), and `list_dashboard_templates` (optional `search` and `category`, in the order of the console's templates page, `templates/browse.ts`); `results.ts` caps a result and says it in one line), `rql.ts` (`describe_rql_schema`, `list_attribute_keys`, `run_rql`, see below), `ask.ts` (`draft_widgets`: RQL widgets drafted from words, `views/ask`; it saves no widget, stores the ask, and counts against the limits of Ask in words: a model call on the organization's budget, so it mutates and an API key needs `mcp:write`; `suggest_prompts`: the prompts the dialogs propose). Each calls the same action as the console's server action (`deps.ts`: the caller in the session's place, and the refusals as MCP errors). No result holds a secret, and a param an operation names in `secretParams` is left out of the call's telemetry. `parity.ts` maps each console action of these modules to its operation, and `parity.test.ts` fails for one without |
-| `apps/` | MCP Apps (SEP-1865): the `ui://ratel/<view>` resources built by the `@ratel/mcp-apps` package (repository root `mcp-apps/`) and the tools bound to them, behind `mcpApps` (`apps/flag.ts`, owned); with the switch off the server is what it was, pinned by `route-handler.apps.test.ts` and `__fixtures__/flag-off-protocol.json` (owned). See `apps/README.md` |
 | `stages.ts` | which loop stage (Monitor, Insights, Improve, Ship) each tool belongs to, published as `_meta["sh.ratel/stage"]`; `toolStage` also reads an edition tool's own stage |
 | `operations/project-agent.ts` | `send_agent_message`, `list_agent_threads`, `get_agent_thread`, `get_agent_usage` (tokens and cost per agent for admins and keys, and the limit state): the project's agent (ADR-0016). Listed only with the `agents` flag for the caller (`agentsForCaller`), never for the project agent itself; each calls `lib/agents/threads/actions.ts`, as the Agent tab does |
-| `operations/agent-routines.ts` | `list_agent_routines`, `create_agent_routine`, `change_agent_routine`, `enable_agent_routine`, `disable_agent_routine`, `run_agent_routine`, `list_agent_routine_runs`: the agent's routines and their run history (status, cost, cards, trace link to Ratel's own project). Listed with the `agents` flag; the Project Agent's own toolset has them too (`agentRoutines`). The two lists lead with a `summary` and render in the `list` MCP App view |
+| `operations/agent-routines.ts` | `list_agent_routines`, `create_agent_routine`, `change_agent_routine`, `enable_agent_routine`, `disable_agent_routine`, `run_agent_routine`, `list_agent_routine_runs`: the agent's routines and their run history (status, cost, cards, trace link to Ratel's own project). Listed with the `agents` flag; the Project Agent's own toolset has them too (`agentRoutines`). The two lists lead with a `summary` |
 | `operations/agent-cards.ts` | `list_agent_cards`, `get_agent_card`, `resolve_agent_card` (accept, reject with feedback, ack, skip, defer; a second resolution is a `conflict` that names who resolved it first) and `change_agent_card_settings`: the cards of Needs you (spec section 8). `get_agent_card` and `resolve_agent_card` take the full card id or its short id (the first 8 characters; an ambiguous one is `invalid_params` and asks for the full id). Same flag and listing as `project-agent.ts`; each calls `lib/agents/cards/actions.ts` with the surface `mcp`, as the Overview widget does with `ui` |
 | `operations/params.ts`, `mutation-errors.ts` | the shared `projectId` and end-user params; mutation failures as operation errors |
 | `connect/snippets.ts` | the MCP connection guide's (Integrations, and a project's MCP page) copy-paste client configuration (Claude Code, Claude Desktop, Cursor / VS Code, CI), the worked example and the capability groups; `page-contract.test.ts` keeps the page's tool names real, `connect-ui.test.ts` the connect panel with and without browser sign-in (owned snippets, see below) |
@@ -83,7 +82,7 @@ RQL (Ratel Query Language, `synthesis/rql`) answers a trace question that no que
   (default: the last 24 hours; a window over 30 days is refused). It runs kind `sql` of the query
   object through `runQuery` with `purpose: "agent"`, the same path as `query_monitoring` (whose
   kind `sql` reads up to 372 days, as the console), and gives `summary`, `columns`, `rows` and
-  `truncated`. The `table` view of `mcp-apps/` draws it.
+  `truncated`.
 
 `query_monitoring` runs a lone query of kind `sql` too and gives its table; a panel of `queries`
 cannot be one. `query_monitoring`, `change_dashboard` and `change_alert` take a trace property in a
@@ -117,7 +116,7 @@ A secret is named, never valued: no result carries a value.
 The parity rule is in the repository's `AGENTS.md`. Declare the operation with `defineOperation` and
 list it in `operations/index.ts`, `stages.ts` and `operations/contract.test.ts`. Map the console
 action it stands for in `operations/monitoring/parity.ts`. Regenerate the tool list with
-`UPDATE_MCP_TOOLS_FIXTURE=1` on `route-handler.test.ts`. Bind it to a view in `mcp-apps/views/`.
+`UPDATE_MCP_TOOLS_FIXTURE=1` on `route-handler.test.ts`.
 
 ## Owned files
 
@@ -142,17 +141,15 @@ Notes on the files marked owned above, and a few others.
   `agentsPages` (`views/project-entities/flag.ts`); off, the four
   tools refuse as forbidden. `operations/entities-gate.test.ts` pins it.
 - `operations/overview.ts`: `get_overview` and `change_overview_layout`, the
-  Overview and its layout through the web's own loader and action. `get_overview` with `widget` reads and draws one widget alone, with only its own reads, also when the person removed it.
+  Overview and its layout through the web's own loader and action. `get_overview` with `widget` reads one widget alone, with only its own reads, also when the person removed it.
   A dashboard widget is named by `dashboardId` and `widgetId` in place of `widget`, in both operations:
   `dashboardWidgets` has the numbers as `query_monitoring` gives them, or why there are none. A new
   widget needs an entry in `WIDGET_DATA` and no operation. `list_overview_changes`,
   `undo_overview_change` and `restore_overview_layout` are the web's History, Undo and Restore; the
-  last two need the revision that the agent read, and answer `conflict` (`stale`) on another one. All
-  draw the overview view. An API key reads the default layout, cannot change one and has no history.
-- `apps/flag.ts`, `apps/apps.test.ts`, `apps/README.md`, `route-handler.apps.test.ts` and
-  `__fixtures__/flag-off-protocol.json`: MCP Apps are one switch for the deployment,
-  `mcpApps`, with no lookup per project key or person. The fixture is captured from
-  this server with the switch off.
+  last two need the revision that the agent read, and answer `conflict` (`stale`) on another one.
+  An API key reads the default layout, cannot change one and has no history.
+- `route-handler.protocol.test.ts` and `__fixtures__/protocol.json`: what `initialize` and
+  `resources/list` answer, the same for every client. Regenerate with `UPDATE_MCP_PROTOCOL_FIXTURE=1`.
 - `operations/playground.ts`: `test_retrieval` embeds through the embedding-provider port
   (`composition.embeddingProvider`), as the Playground route does, instead of a vendor key.
 - `route-handler.test.ts`: the verifier-crash fixture names no vendor.

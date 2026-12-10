@@ -40,7 +40,7 @@ Components nothing they answer is prerendered into the build. Outside Next (a un
 it resolves at once; every other refusal Next raises still throws.
 
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `evalGate`,
-`rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `evals`, `githubRepositories`, `agents`,
+`rankingCatalogDrift`, `agentsPages`, `toolRunInsights`, `evals`, `githubRepositories`, `agents`,
 `sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`, `agentConfig`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may

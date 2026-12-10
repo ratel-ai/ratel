@@ -3,7 +3,6 @@ import {
   formatDuration,
   formatMoney as formatTraceMoney,
   MISSING,
-  NBSP,
 } from "@/lib/synthesis/traces/v2/format";
 
 /**
@@ -14,7 +13,7 @@ import {
  * says "Not measured".
  */
 
-export { formatCount, formatSharePercent, MISSING, NBSP };
+export { formatCount, formatSharePercent, MISSING };
 
 export function formatShare(share: number | null): string {
   return share === null ? MISSING : formatSharePercent(share);

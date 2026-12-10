@@ -3,7 +3,6 @@ import { countSkills } from "@/lib/catalog/queries";
 import { composition } from "@/lib/composition/ports";
 import type { CoreFlag } from "@/lib/contracts/feature-flags";
 import { getJobForProject, listInFlightJobs } from "@/lib/jobs/queries";
-import { MCP_APPS_FLAG, mcpAppsFlagSubject } from "@/lib/mcp/apps/flag";
 import { notFound } from "@/lib/mcp/errors";
 import { editionToolListed } from "@/lib/mcp/operations/edition";
 import { mcpActor } from "@/lib/mcp/operations/health";
@@ -51,10 +50,6 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
   {
     key: "rankingCatalogDrift",
     note: "adaptive ranking warns only about tools a published catalog dropped, and prunes them on rebuild",
-  },
-  {
-    key: "mcpApps",
-    note: "this MCP server publishes interactive ui:// views (MCP Apps) and points its tools at them",
   },
   {
     key: "agentsPages",
@@ -182,7 +177,7 @@ export function accountOperations(deps: AccountOperationDeps = defaultAccountDep
       domain: "account",
       title: "Feature flag status",
       description:
-        "The deployment's feature switches and whether each is on: the eval gate, adaptive ranking's catalog drift and MCP Apps views. A switched-off surface refuses with forbidden and names its switch; an empty result from any other tool means there is no data.",
+        "The deployment's feature switches and whether each is on: the eval gate and adaptive ranking's catalog drift. A switched-off surface refuses with forbidden and names its switch; an empty result from any other tool means there is no data.",
       keywords: ["flags", "enabled", "disabled", "feature access"],
       scope: "project",
       mutates: false,
@@ -193,13 +188,10 @@ export function accountOperations(deps: AccountOperationDeps = defaultAccountDep
           projectId: ctx.projectId,
           actor: mcpActor(ctx.auth, ctx.projectId),
         };
-        // Each switch with its gate's subject: MCP Apps for the connection, the others for the project.
-        const subjectOf = (key: CoreFlag) =>
-          key === MCP_APPS_FLAG ? mcpAppsFlagSubject(ctx.auth) : subject;
         const flags = await Promise.all(
           DEPLOYMENT_SWITCHES.map(async ({ key, note }) => ({
             key,
-            enabled: await deps.featureEnabled(key, subjectOf(key)),
+            enabled: await deps.featureEnabled(key, subject),
             note,
           })),
         );

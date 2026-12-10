@@ -29,7 +29,6 @@ import {
   countOf,
   groupSummaries,
   headline,
-  viewResult,
 } from "@/lib/mcp/operations/monitoring/results";
 import { RQL_WINDOW } from "@/lib/mcp/operations/monitoring/rql";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
@@ -289,25 +288,6 @@ export function dashboardReadOperations(
           hint: panels.every(({ query }) => query.kind === "clusters")
             ? "Clusters read the stored analysis: the window and the filters do not change them."
             : "change_dashboard (add_widget) keeps it as a widget; change_alert watches an ungrouped metric.",
-          ...(ctx.forView
-            ? {
-                view: {
-                  kind: VIEW_KIND,
-                  projectId,
-                  name: alone ? "Query" : "Explore",
-                  href,
-                  range,
-                  filters: filter ?? {},
-                  widgets: panels.map((widget, index) => ({
-                    id: ids[index],
-                    name: shown[index].name,
-                    layout: alone ? WHOLE : panelCell(index, panels.length),
-                    widget,
-                    result: viewResult(widget.query, results[index]),
-                  })),
-                },
-              }
-            : {}),
         };
       },
     }),
@@ -427,32 +407,6 @@ export function dashboardReadOperations(
           },
           truncated: window.clamped,
           hint: "Pass a widget's id as widgetId to change_dashboard. query_monitoring reads one widget's numbers in full.",
-          ...(ctx.forView
-            ? {
-                view: {
-                  kind: VIEW_KIND,
-                  projectId,
-                  name: dashboard.name,
-                  range: window.range,
-                  href: dashboardHref(projectId, dashboard.id),
-                  filters: dashboard.filters,
-                  widgets: widgets.map(({ widget, result }) => ({
-                    ...shownWidget(widget),
-                    ...(isBroken(widget)
-                      ? {}
-                      : {
-                          widget: {
-                            title: widget.title,
-                            query: widget.query,
-                            chart: widget.chart,
-                          },
-                          missingScorer: widget.missingScorer,
-                        }),
-                    result: isBroken(widget) ? result : viewResult(widget.query, result),
-                  })),
-                },
-              }
-            : {}),
         };
       },
     }),
@@ -637,17 +591,6 @@ export function dashboardWriteOperations(
   ];
 }
 
-/** What the dashboard view (mcp-apps/views/dashboard) knows its own model by. */
-const VIEW_KIND = "dashboard";
-/** A result drawn alone fills the grid. */
-const WHOLE = { x: 0, y: 0, w: 12, h: 8 } as const;
-
-/** A panel's place: two in a row, and the last of an odd number fills its row. */
-function panelCell(index: number, count: number) {
-  const last = index === count - 1 && count % 2 === 1;
-  return { x: (index % 2) * 6, y: Math.floor(index / 2) * 10, w: last ? 12 : 6, h: 10 };
-}
-
 interface QueryParams {
   as?: "sql";
   query?: unknown;
@@ -724,7 +667,7 @@ async function sqlAnswer(
     },
     truncated: tracker.value,
     window: window.toJSON(),
-    hint: "run_rql runs RQL too, and shows the table as a view. change_dashboard (add_widget, chart line, bar, number or table) keeps it as a widget.",
+    hint: "run_rql runs RQL too. change_dashboard (add_widget, chart line, bar, number or table) keeps it as a widget.",
   };
 }
 

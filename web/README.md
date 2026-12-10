@@ -128,10 +128,10 @@ scripts build one with `resolveConfig({ env, configPath })`. Only `NODE_ENV`, th
 Next reads, `next.config.ts`'s build-time variables and the variables a third-party SDK reads itself
 stay outside it (listed at the top of `config.ts`).
 
-Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
+Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `agentsPages`,
 `toolRunInsights`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
 `unifiedRunStatus`, `healthFixedWindow`, `agentConfig`): in the file
-`flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
+`flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`,
 `FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`
 and `FF_AGENT_CONFIG`. `agentConfig` gates Prompts and Models in the
@@ -156,8 +156,7 @@ explicitly rather than leaning on the SDK's hosted default
 
 `RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on the experimental features left in the open-source
 edition: the eval gate, adaptive ranking's catalog drift (the gone-tool warning only for tools a
-published catalog dropped, closable warnings, gone tools pruned on rebuild), MCP Apps, the MCP
-server's interactive `ui://` views ([`lib/mcp/apps`](src/lib/mcp/apps/README.md)), and tool-run
+published catalog dropped, closable warnings, gone tools pruned on rebuild), and tool-run
 insights (tasks from small projects, a derived ask for a tool-only run, an OTel `invoke_agent` root
 as an agent run with its own turn and task, and an Agent health reading from 10 turns marked low
 confidence), and Sentiment analysis (the page under Traces, task completion on Agent health with
@@ -167,7 +166,7 @@ Agent health, the hallucination rate on Agent health, a turn's markers in Traces
 session replay; read by rules
 with every signal run, except one kind that stands on the outcome reading's model answers and is
 shown as not checked without them). Cloud ignores it and reads each flag (`evalGate`,
-`rankingCatalogDrift`, `mcpApps`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection`,
+`rankingCatalogDrift`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection`,
 `healthFixedWindow`) on its own. The eval gate's pages live in the
 route group `app/(console)/(eval-gate)`, whose layout calls `notFound()` with the feature off. Evals and Datasets live in `(console)/(evals-gate)`, Sandboxes in
 `(console)/(sandbox-gate)` and Settings › Repositories in `(console)/(repositories-gate)`, each
@@ -183,11 +182,7 @@ when it is there). With an edition it installs the route stubs and the proxy, an
 otherwise. It also copies the edition's static files (`src/public/` of the folder) into `public/`,
 git-ignored and listed in `.ee-public.json`, never replacing a file the app ships. The Tailwind
 scan of the edition needs no step: `postcss-console-sources.cjs` names the folder for the console's
-build of `globals.css`. They, and `test`, then build the MCP Apps views (`pnpm
-mcp-apps:build`, which runs the [`@ratel/mcp-apps`](../mcp-apps/README.md) package's build into its
-git-ignored `mcp-apps/dist/`). The app reads that output only, through the package's `VIEWS_PATH`
-(`src/lib/mcp/apps/load.ts`); `pnpm mcp-apps:dev` serves the views with their fixtures at
-`http://localhost:4180`.
+build of `globals.css`.
 
 ## API keys and scopes
 

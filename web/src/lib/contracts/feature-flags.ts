@@ -12,7 +12,6 @@
 export const CORE_FLAGS = [
   "evalGate",
   "rankingCatalogDrift",
-  "mcpApps",
   "agentsPages",
   "toolRunInsights",
   // Ratel sandboxes and evals on them, together. Owner: rstagi. Remove once `evals` is on for every

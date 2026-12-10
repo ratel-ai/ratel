@@ -211,7 +211,6 @@ test("each flag has its own env var and file key", () => {
   const env = {
     FF_EVAL_GATE: "1",
     FF_RANKING_CATALOG_DRIFT: "1",
-    FF_MCP_APPS: "1",
     FF_AGENTS_PAGES: "1",
     FF_TOOL_RUN_INSIGHTS: "1",
     FF_SENTIMENT_ANALYSIS: "1",
@@ -241,7 +240,6 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
     [
       "evalGate",
       "rankingCatalogDrift",
-      "mcpApps",
       "agentsPages",
       "toolRunInsights",
       "evals",
@@ -260,9 +258,9 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
 });
 
 test("any other flag value fails with a clear ConfigError", () => {
-  const error = configErrorOf(() => resolveConfig({ env: { FF_MCP_APPS: "yes" } }));
-  assert.equal(error.path, "flags.mcpApps");
-  assert.match(error.message, /FF_MCP_APPS/);
+  const error = configErrorOf(() => resolveConfig({ env: { FF_AGENTS_PAGES: "yes" } }));
+  assert.equal(error.path, "flags.agentsPages");
+  assert.match(error.message, /FF_AGENTS_PAGES/);
   assert.match(error.message, /true.*1.*false.*0/);
 });
 

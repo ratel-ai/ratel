@@ -180,13 +180,11 @@ export function assembleOperations(
 }
 
 /**
- * How many tools an agent is offered with `mcpApps` off: every
- * operation but the app-only ones (registered for MCP Apps views alone), plus
- * `whoami`. The Integrations page states it; flag-off.test.ts pins it to the
- * server's own tools/list.
+ * How many tools an agent is offered: every operation, plus `whoami`. The Integrations page states
+ * it; server.test.ts pins it to the server's own tools/list.
  */
 export function agentToolCount(): number {
-  return assembleOperations().filter((operation) => !operation.appOnly).length + 1;
+  return assembleOperations().length + 1;
 }
 
 /** Build a registry for one request. */

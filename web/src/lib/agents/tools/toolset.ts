@@ -163,13 +163,11 @@ export function consentRefusal(operationId: string): ConsentRefusal {
 }
 
 /**
- * Whether an operation is for this identity. App-only operations serve MCP Apps views. The project
- * agent never gets an organization-scope operation, which dispatch would refuse anyway.
+ * Whether an operation is for this identity: the project agent never gets an organization-scope
+ * operation, which dispatch would refuse anyway.
  */
 function allowedFor(auth: McpAuthContext, operation: McpOperation): boolean {
-  if (operation.appOnly) return false;
-  if (auth.kind === "project-agent" && operation.scope === "organization") return false;
-  return true;
+  return !(auth.kind === "project-agent" && operation.scope === "organization");
 }
 
 /** One operation as a catalog tool: its params schema without the secret params. */

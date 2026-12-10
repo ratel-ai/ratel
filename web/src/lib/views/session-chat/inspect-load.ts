@@ -32,7 +32,7 @@ export interface StepContent {
 }
 
 /** At most this many payloads per request: a call, the one before and the one after. */
-export const MAX_STEP_CALLS = 3;
+const MAX_STEP_CALLS = 3;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The content, or null with the opt-in off (then no payload is read). */

@@ -27,9 +27,8 @@ const TABS: ReadonlySet<string> = new Set([
 /**
  * One run's full-trace props: its spans and lifecycle records, read under
  * the page's statement timeouts. Null when the project has no span of it.
- * The trace page (app/(app)/project/[projectId]/traces/[traceId]), the session
- * replay's Trace view and get_trace's MCP view read a run through this. The
- * run's `events.payload` content fills in what the spans do not carry (RC-393).
+ * The trace page (app/(app)/project/[projectId]/traces/[traceId]) and the session
+ * replay's Trace view read a run through this. The run's `events.payload` content fills in what the spans do not carry (RC-393).
  */
 export async function loadTraceViewProps(
   projectId: string,

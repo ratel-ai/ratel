@@ -5,7 +5,7 @@
 # These files only hold fake API keys and a placeholder bearer token in unit tests,
 # so they are allowed by path, for the one rule that flags them.
 # Each path also matches where the file lived before: apps/web, then src, now web/src.
-# The MCP Apps were in those too and are now in mcp-apps/ at the root.
+# A scan of the whole history also reads files that were deleted: the MCP Apps views.
 
 [extend]
 useDefault = true
@@ -24,7 +24,7 @@ paths = [
 ]
 
 [[allowlists]]
-description = "MCP Apps view bindings and their tests: a column's or stat's `key` is a field path (p95DurationMs, kpis.p95LatencyMs), not a credential"
+description = "MCP Apps view bindings and their tests (removed, still in the history): a column's or stat's `key` is a field path (p95DurationMs, kpis.p95LatencyMs), not a credential"
 targetRules = ["generic-api-key"]
 paths = [
   '''^((apps/web|src|web/src)/)?mcp-apps/views/[^/]+/bindings\.ts$''',

@@ -13,7 +13,6 @@ WORKDIR /app
 FROM base AS deps
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
 COPY web/package.json web/
-COPY mcp-apps/package.json mcp-apps/
 COPY packages/brand/package.json packages/brand/
 COPY packages/design-system/package.json packages/design-system/
 COPY ee/package.json ee/
@@ -29,7 +28,6 @@ RUN cd web && node -e 'import("@ratel-ai/sdk")'
 # --- source: app + shared packages only (ee/ stays out until build-cloud) ---
 FROM deps AS source
 COPY web web
-COPY mcp-apps mcp-apps
 COPY packages/brand packages/brand
 COPY packages/design-system packages/design-system
 COPY scripts/link-ee.mjs scripts/
@@ -51,11 +49,6 @@ RUN rm -rf "web/src/app/(ee)"
 # build. A secret, never an ARG or ENV: it must not be in the image history.
 RUN --mount=type=secret,id=server_actions_key,env=NEXT_SERVER_ACTIONS_ENCRYPTION_KEY \
   NODE_OPTIONS=--max-old-space-size=4096 pnpm --filter @ratel/platform build
-# The MCP Apps views (@ratel/mcp-apps, built first) are read from disk at runtime
-# (lib/mcp/apps/load.ts): the server build copies them into .next/server/assets.
-# Without the file the server runs and serves no views, with only a warning in the
-# log: fail the build instead.
-RUN ls web/.next/standalone/web/.next/server/assets/views.*.json
 # The RQL parser loads pgsql-ast-parser in a worker thread at run time: start one worker from the
 # standalone output and parse one query, or fail the build.
 RUN node web/scripts/check-rql-parser.mjs web/.next/standalone/web
@@ -73,8 +66,7 @@ COPY ee ee
 # 6 GB heap: the type check of the Cloud tree (core + ee) ran out of 4 GB (as the CI test jobs).
 RUN --mount=type=secret,id=server_actions_key,env=NEXT_SERVER_ACTIONS_ENCRYPTION_KEY \
   BROWSER_SOURCEMAPS=1 NODE_OPTIONS=--max-old-space-size=6144 pnpm --filter @ratel/platform build
-# As in build-oss: the MCP Apps views and the RQL parser must be in the standalone output.
-RUN ls web/.next/standalone/web/.next/server/assets/views.*.json
+# As in build-oss: the RQL parser must be in the standalone output.
 RUN node web/scripts/check-rql-parser.mjs web/.next/standalone/web
 # The deploy step: bundled runners and their SQL, because the runtime image has no tsx or source.
 RUN node ee/src/src/db/bundle-migrator.mjs /app/migrator

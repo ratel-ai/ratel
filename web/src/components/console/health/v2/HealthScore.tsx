@@ -1,11 +1,8 @@
 import { StatusDot } from "@ratel/design-system/badge";
 import { cn } from "@ratel/design-system/cn";
 import { DotMeter, DotSpark } from "@ratel/design-system/dot-matrix";
-import { PeekLink } from "@ratel/design-system/panel";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronRight } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
 import type { CSSProperties } from "react";
-import { SIGNAL_KIND_ICONS } from "@/components/console/health/kinds";
-import { Calculating } from "@/components/console/health/v2/Calculating";
 import {
   type RingCell,
   ringCells,
@@ -13,8 +10,6 @@ import {
   scoreCopy,
 } from "@/components/console/health/v2/health-score-model";
 import type { HealthScoreView, IssueHarm } from "@/lib/readings/trace-signals/health-score";
-import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
-import type { SignalKind } from "@/lib/readings/trace-signals/view";
 
 /**
  * The Health score (RC-225): the one number Agent health leads with.
@@ -25,14 +20,6 @@ import type { SignalKind } from "@/lib/readings/trace-signals/view";
  * reach, where the missing points go, and the fixes themselves, each a click
  * from its issue. Static on purpose (DESIGN.md, Motion): no count-up, no glow.
  */
-
-/** One of the next fixes, as the hero lists it. */
-export interface ScoreFix {
-  peek: string;
-  title: string;
-  kind: SignalKind;
-  points: number;
-}
 
 const TONE_TEXT: Readonly<Record<ScoreTone, string>> = {
   success: "text-success",
@@ -55,17 +42,10 @@ const LOST_BG: Readonly<Record<IssueHarm, string>> = {
 
 export function HealthScore({
   score,
-  next = [],
-  early = false,
-  progress = null,
   shared = false,
   inferredTools = false,
 }: {
   score: HealthScoreView;
-  next?: readonly ScoreFix[];
-  /** The reading is early (RC-224): the ring beats and a wave runs round it. */
-  early?: boolean;
-  progress?: EarlyProgress | null;
   /** A public link (RC-226): a change is still shown, the team's own "first reading" line is not. */
   shared?: boolean;
   /** The reading's tool calls were inferred from span shape (an importer in privacy mode): the score could not check asks or answers. */
@@ -84,25 +64,21 @@ export function HealthScore({
           target={copy.target}
           tone={copy.tone}
           band={copy.band}
-          calculating={early}
+          calculating={false}
         />
         <div className="flex min-w-0 flex-1 flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-fg">Health score</h2>
-              {early ? <Calculating progress={progress} /> : null}
-            </div>
+            <h2 className="text-sm font-semibold text-fg">Health score</h2>
             <div className="flex items-center gap-3">
               {/* A trend needs a few readings; two would read as a glitch. */}
-              {!early && score.trend.length >= 3 ? (
+              {score.trend.length >= 3 ? (
                 <DotSpark
                   values={score.trend}
                   rows={6}
                   label={`Health score over the last ${score.trend.length} readings`}
                 />
               ) : null}
-              {/* An early score is provisional: no change against a full reading until it is one. */}
-              {early || (shared && !copy.change) ? null : <ScoreChange change={copy.change} />}
+              {shared && !copy.change ? null : <ScoreChange change={copy.change} />}
             </div>
           </div>
           <div className="flex flex-col gap-1">
@@ -125,11 +101,6 @@ export function HealthScore({
           {copy.parts.length > 0 ? <ScoreParts parts={copy.parts} /> : null}
         </div>
       </div>
-      {next.length > 0 ? (
-        <div className="border-t border-line px-5 py-4 sm:px-6">
-          <NextFixes fixes={next} />
-        </div>
-      ) : null}
       {inferredTools ? (
         <p
           className="border-t border-line px-5 py-2.5 text-xs text-fg-subtle sm:px-6"
@@ -316,42 +287,6 @@ function LostBar({
           ))}
         </ul>
       ) : null}
-    </div>
-  );
-}
-
-/** The fixes worth the most, each a click from its issue. */
-function NextFixes({ fixes }: { fixes: readonly ScoreFix[] }) {
-  return (
-    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-      <h3 className="text-xs font-medium text-fg-subtle">Raise it next</h3>
-      <ol className="flex flex-col">
-        {fixes.map((fix, index) => {
-          const Icon = SIGNAL_KIND_ICONS[fix.kind];
-          return (
-            <li key={fix.peek}>
-              <PeekLink
-                peek={fix.peek}
-                className="group -mx-2 flex items-center gap-2.5 rounded-md px-2 py-1.5 text-ui outline-none transition-colors duration-120 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus"
-              >
-                <span className="w-3 shrink-0 text-xs text-fg-faint tabular-nums">{index + 1}</span>
-                <Icon aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-fg-muted" />
-                <span className="min-w-0 flex-1 truncate text-fg">{fix.title}</span>
-                <span
-                  className="shrink-0 font-medium text-success tabular-nums"
-                  data-score-fix-points={fix.points}
-                >
-                  +{fix.points}&nbsp;pts
-                </span>
-                <ChevronRight
-                  aria-hidden
-                  className="size-3.5 shrink-0 text-fg-faint group-hover:text-fg-muted"
-                />
-              </PeekLink>
-            </li>
-          );
-        })}
-      </ol>
     </div>
   );
 }

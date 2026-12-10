@@ -78,7 +78,6 @@ const configured = trimmed.transform((value) => (value === SECRET_PLACEHOLDER ? 
 const FLAG_ENV = {
   evalGate: "FF_EVAL_GATE",
   rankingCatalogDrift: "FF_RANKING_CATALOG_DRIFT",
-  mcpApps: "FF_MCP_APPS",
   agentsPages: "FF_AGENTS_PAGES",
   toolRunInsights: "FF_TOOL_RUN_INSIGHTS",
   sentimentAnalysis: "FF_SENTIMENT_ANALYSIS",

@@ -97,5 +97,5 @@ export async function TracePageV2({
   );
 }
 
-// Moved to lib so get_trace's MCP view reads a run the same way; the session replay page imports it from here.
+// The session replay page imports it from here.
 export { loadTraceViewProps } from "@/lib/views/traces/trace-view-props";

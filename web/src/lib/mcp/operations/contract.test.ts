@@ -180,7 +180,6 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_lineage", false],
   ["get_analysis_freshness", false],
   ["get_session", false],
-  ["get_session_step_content", false],
   // The MCP servers page (RC-777).
   ["list_mcp_servers", false],
   ["get_mcp_server", false],

@@ -444,29 +444,10 @@ test("a search step: its ranked results", () => {
   assert.ok(html.includes("Ranked results"));
 });
 
-test("the panel pushes the chat aside by default, as the page has it; overlay is opt-in", () => {
-  const push = render("?peek=work:1");
-  assert.equal(push, render("?peek=work:1", TEXTS, { panelMode: "push" }), "the default is push");
+test("the panel pushes the chat aside", () => {
   assert.match(
-    push,
+    render("?peek=work:1"),
     /<aside data-chat-panel="work"[^>]*class="flex w-\[26rem\] shrink-0 flex-col border-l border-line bg-raised"/,
-    "the page's panel, beside the chat",
-  );
-  assert.equal(push.includes("data-chat-scrim"), false);
-  assert.equal(push.includes("data-chat-overlay"), false);
-
-  const overlay = render("?peek=work:1", TEXTS, { panelMode: "overlay" });
-  assert.ok(overlay.includes("data-chat-scrim"), "a scrim over the chat");
-  assert.match(
-    overlay,
-    /data-chat-overlay[^>]*class="[^"]*absolute inset-y-0 right-0[^"]*max-w-\[28rem\]/,
-    "the panel over the chat, from the right",
-  );
-  assert.match(overlay, /<aside data-chat-panel="work"[^>]*class="[^"]*w-full/);
-  assert.equal(
-    render("", TEXTS, { panelMode: "overlay" }).includes("data-chat-scrim"),
-    false,
-    "no scrim with no panel open",
   );
 });
 
