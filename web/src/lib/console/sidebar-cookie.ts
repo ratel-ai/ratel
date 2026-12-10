@@ -14,3 +14,15 @@ export function serializeSidebarCollapsedCookie(collapsed: boolean): string {
     "SameSite=Lax",
   ].join("; ");
 }
+
+/**
+ * The html attribute that says the rail is collapsed, for what draws the rail before the shell
+ * reads the cookie (the console's skeleton, `[data-rail=collapsed]`); none when it is expanded.
+ */
+export function railAttributes(cookieStore: { get(name: string): { value: string } | undefined }): {
+  "data-rail"?: "collapsed";
+} {
+  return parseSidebarCollapsedCookie(cookieStore.get(SIDEBAR_COLLAPSED_COOKIE)?.value)
+    ? { "data-rail": "collapsed" }
+    : {};
+}
