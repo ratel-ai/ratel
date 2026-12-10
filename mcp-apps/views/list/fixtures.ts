@@ -515,7 +515,12 @@ const fixtures: ViewFixtures = {
     {
       tool: "get_attribute_mapping",
       input,
-      result: okResult(attributeMapping(["order_ref", "app.checkout.session_ref", "case_ref"])),
+      // More keys than a mapping can have: the layout of a full table.
+      result: okResult(
+        attributeMapping(
+          Array.from({ length: 20 }, (_, index) => `app.checkout.session_ref_${index}`),
+        ),
+      ),
     },
     { tool: "get_attribute_mapping", input, result: okResult(attributeMapping([])) },
   ),
