@@ -31,7 +31,7 @@ test("the first Cmd+E with no card opens the composer", () => {
 });
 
 test("Escape closes any open view", () => {
-  for (const view of ["cards", "composer", "expanded"] as const) {
+  for (const view of ["cards", "composer", "chat"] as const) {
     assert.equal(widgetReducer(at(view), { type: "escape" }).view, "closed");
   }
 });
@@ -141,7 +141,7 @@ test("a click on the idle pill opens what Cmd+E opens", () => {
 });
 
 test("a finished ask brings its private card forward on the open stack", () => {
-  const working = at("expanded", {
+  const working = at("composer", {
     asks: [
       { threadId: "t1", question: "Q1", status: null },
       { threadId: "t2", question: "Q2", status: null },
@@ -214,7 +214,7 @@ test("a run's status is its latest step: a tool call, the start of its text, or 
       { author: "human", parts: [{ type: "text", text: "Q" }] },
       agent([{ type: "tool", name: "list_traces", status: "ok" }]),
     ]),
-    "Ran list_traces",
+    "Listing traces · step 1",
   );
   assert.equal(
     askStatus([
@@ -362,4 +362,81 @@ test("background work shows in the panel's working area, and in the pill once th
   assert.equal(pillHidden(working, { overviewComposer: true, workArea: false }), false);
   // No work: the area's place says nothing.
   assert.equal(pillHidden(at("closed"), { overviewComposer: true, workArea: false }), true);
+});
+
+test("a step says what the agent does in words, and which step it is", () => {
+  const agent = (parts: unknown[]) => ({ author: "agent", parts });
+  const tools = (...names: string[]) =>
+    askStatus([agent(names.map((name) => ({ type: "tool", name, status: "ok" })))]);
+  assert.equal(tools("search_capabilities"), "Looking for tools · step 1");
+  assert.equal(
+    tools("search_capabilities", "get_trace_conversation"),
+    "Reading trace conversation · step 2",
+  );
+  assert.equal(tools("a", "b", "query_monitoring"), "Querying monitoring · step 3");
+  assert.equal(tools("change_my_overview"), "Changing my overview · step 1");
+  assert.equal(tools("evals_get_run"), "Using evals get run · step 1");
+});
+
+test("a chat left with New while it works stays in sight as work, and opens again in the small chat", () => {
+  const chat = at("chat", {
+    session: { threadId: "t1", question: "Compact my widgets", working: true },
+  });
+  const fresh = widgetReducer(chat, { type: "new", cards: 0 });
+  assert.equal(fresh.view, "composer");
+  assert.equal(fresh.session, null);
+  assert.deepEqual(fresh.asks, [
+    { threadId: "t1", question: "Compact my widgets", status: null, here: true },
+  ]);
+  const back = widgetReducer(fresh, { type: "reopen", threadId: "t1" });
+  assert.equal(back.view, "chat");
+  assert.deepEqual(back.session, { threadId: "t1", question: "Compact my widgets", working: true });
+  assert.deepEqual(back.asks, []);
+  // A question asked in the background has no small chat: nothing opens.
+  const asked = at("composer", { asks: [{ threadId: "t2", question: "Q", status: null }] });
+  assert.equal(widgetReducer(asked, { type: "reopen", threadId: "t2" }), asked);
+});
+
+test("a chat that was done when the member left it is not work", () => {
+  const chat = at("chat", { session: { threadId: "t1", question: "q", working: false } });
+  assert.deepEqual(widgetReducer(chat, { type: "new", cards: 0 }).asks, []);
+});
+
+test("a page load does not bring back as the session a chat the member left", () => {
+  const left = at("composer", {
+    asks: [{ threadId: "t1", question: "q", status: null, here: true }],
+  });
+  const resumed = widgetReducer(left, {
+    type: "resume",
+    asks: [],
+    session: { threadId: "t1", question: "q", working: true },
+  });
+  assert.equal(resumed.session, null);
+});
+
+test("the step counts every step since the member's latest message, across the agent's messages", () => {
+  const tool = (name: string) => ({ type: "tool", name, status: "ok" });
+  assert.equal(
+    askStatus([
+      { author: "agent", parts: [tool("list_traces")] },
+      { author: "human", parts: [{ type: "text", text: "And yesterday?" }] },
+      { author: "agent", parts: [tool("search_capabilities"), tool("get_span_totals")] },
+      { author: "agent", parts: [tool("get_run_stats")] },
+    ]),
+    "Reading run stats · step 3",
+  );
+});
+
+test("a chat the member left that ends is the session again: its answer waits in the small chat", () => {
+  const left = at("composer", {
+    asks: [{ threadId: "t1", question: "q", status: "Thinking…", here: true }],
+  });
+  const done = widgetReducer(left, { type: "finished", threadId: "t1", cardId: null });
+  assert.deepEqual(done.asks, []);
+  assert.deepEqual(done.session, { threadId: "t1", question: "q", working: false });
+  assert.equal(done.view, "composer", "the open box stays");
+  assert.equal(
+    widgetReducer({ ...done, view: "closed" }, { type: "toggle", cards: 0 }).view,
+    "chat",
+  );
 });

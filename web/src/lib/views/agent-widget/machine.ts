@@ -1,5 +1,5 @@
 /**
- * The floating agent's states, as plain data: the pill is closed, shows the card stack, the composer, the expanded working state,
+ * The floating agent's states, as plain data: the pill is closed, shows the card stack, the composer,
  * or the small chat. Questions sent in the background (Enter) work while the pill is closed; a
  * finished one brings its private card forward. Cmd+Enter works with the member here: one
  * interactive session, whose small chat opens from the pill; Escape closes it and the work goes
@@ -9,7 +9,7 @@
  * the small chat leaves the session for the box.
  */
 
-export type WidgetView = "closed" | "cards" | "composer" | "expanded" | "chat";
+export type WidgetView = "closed" | "cards" | "composer" | "chat";
 
 /** The interactive thread of this page: its first question, and whether its run works. */
 export type Session = { threadId: string; question: string; working: boolean };
@@ -24,6 +24,8 @@ export type Ask = {
   cardIds?: readonly string[];
   question: string;
   status: string | null;
+  /** A chat the member left with New while it worked: it opens again in the small chat. */
+  here?: boolean;
 };
 
 export type WidgetState = {
@@ -39,6 +41,8 @@ export type WidgetEvent =
   | { type: "click"; cards: number }
   /** New in the small chat: the member leaves the session, which goes on, for the box. */
   | { type: "new"; cards: number }
+  /** A click on a chat the member left: it is the session again, in the small chat. */
+  | { type: "reopen"; threadId: string }
   | { type: "escape" }
   | {
       type: "sent";
@@ -59,7 +63,7 @@ export type WidgetEvent =
    */
   | { type: "resume"; asks: Ask[]; session?: Session | null; awaiting?: boolean };
 
-/** What the pill shows when the widget is closed or expanded. */
+/** What the pill shows while the widget is closed. */
 export type PillPhase = "idle" | "cards" | "working";
 
 export const CLOSED: WidgetState = { view: "closed", asks: [], arrived: null, session: null };
@@ -73,8 +77,35 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
     case "toggle":
     case "click":
       return { ...state, view: state.view === "closed" ? opened(state, event.cards) : "closed" };
-    case "new":
-      return { ...state, session: null, view: event.cards > 0 ? "cards" : "composer" };
+    case "new": {
+      // A chat that still works stays in sight, as work over the box.
+      const left = state.session?.working
+        ? [
+            {
+              threadId: state.session.threadId,
+              question: state.session.question,
+              status: null,
+              here: true,
+            },
+          ]
+        : [];
+      return {
+        ...state,
+        asks: [...state.asks, ...left],
+        session: null,
+        view: event.cards > 0 ? "cards" : "composer",
+      };
+    }
+    case "reopen": {
+      const ask = state.asks.find((item) => item.here && item.threadId === event.threadId);
+      if (!ask) return state;
+      return {
+        ...state,
+        asks: state.asks.filter((item) => item !== ask),
+        session: { threadId: ask.threadId, question: ask.question, working: true },
+        view: "chat",
+      };
+    }
     case "escape":
       return { ...state, view: "closed", arrived: null };
     case "sent":
@@ -111,8 +142,18 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
       };
     }
     case "finished": {
-      const asks = state.asks.filter((ask) => ask.threadId !== event.threadId);
-      if (asks.length === state.asks.length) return state;
+      const ended = state.asks.find((ask) => ask.threadId === event.threadId);
+      if (!ended) return state;
+      const asks = state.asks.filter((ask) => ask !== ended);
+      // A chat the member left has its answer in the chat, not in a card: the next open shows it.
+      if (ended.here) {
+        const session = state.session ?? {
+          threadId: ended.threadId,
+          question: ended.question,
+          working: false,
+        };
+        return { ...state, asks, session };
+      }
       return {
         ...state,
         asks,
@@ -126,7 +167,8 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
       const added = event.asks.filter((ask) => !known.has(ask.threadId));
       // The session lives in this tab's state: after a reload it comes back from the thread. An
       // approval that waits opens the small chat, the only place to approve or deny it.
-      const session = state.session ?? event.session ?? null;
+      const resumed = event.session && !known.has(event.session.threadId) ? event.session : null;
+      const session = state.session ?? resumed;
       const restored = session !== state.session;
       if (added.length === 0 && !restored) return state;
       return {
@@ -201,8 +243,44 @@ export function askStatus(
     .join(" ")
     .trim();
   if (text) return firstSentence(text);
-  if (tool && typeof tool.name === "string") return `Ran ${tool.name}`;
+  if (tool && typeof tool.name === "string") {
+    // Every step since the member's latest message: a run may write more than one message.
+    const since = messages.findLastIndex((message) => message.author !== "agent") + 1;
+    const steps = messages
+      .slice(since)
+      .flatMap((message) => message.parts)
+      .filter((part) => typeOf(part) === "tool").length;
+    return `${toolWords(tool.name)} · step ${steps}`;
+  }
   return THINKING;
+}
+
+/** The verb at the head of an operation id, as what the agent is doing. */
+const DOING: Readonly<Record<string, string>> = {
+  list: "Listing",
+  get: "Reading",
+  read: "Reading",
+  describe: "Reading",
+  query: "Querying",
+  search: "Searching",
+  compare: "Comparing",
+  run: "Running",
+  test: "Testing",
+  change: "Changing",
+  create: "Creating",
+  delete: "Deleting",
+  save: "Saving",
+  set: "Setting",
+  send: "Sending",
+  ask: "Asking",
+};
+
+/** `get_trace_conversation` as "Reading trace conversation"; the tool search in plain words. */
+function toolWords(name: string): string {
+  if (name === "search_capabilities") return "Looking for tools";
+  const [verb = "", ...rest] = name.split("_");
+  const doing = DOING[verb];
+  return doing ? `${doing} ${rest.join(" ")}`.trim() : `Using ${name.split("_").join(" ")}`;
 }
 
 /**

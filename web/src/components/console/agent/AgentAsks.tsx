@@ -351,7 +351,11 @@ export function AgentAsksProvider({
         }
         failedReads.current.delete(threadId);
         if (read.thread.open) {
-          dispatch({ type: "status", threadId, status: askStatus(read.messages) });
+          // A chat the member left may wait for their approval: it says so, not its last step.
+          const status = read.approvals.some((approval) => approval.status === "pending")
+            ? "Waits for your approval"
+            : askStatus(read.messages);
+          dispatch({ type: "status", threadId, status });
           continue;
         }
         // A reply's run that failed says so: a question's failure comes back as its card.

@@ -2,7 +2,6 @@
 
 import { Badge } from "@ratel/design-system/badge";
 import { BadgerMark } from "@ratel/design-system/badger-mark";
-import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
 import { Spinner } from "@ratel/design-system/spinner";
@@ -14,6 +13,7 @@ import { pageIdentity } from "@/lib/agents/page/context";
 import { agentHref } from "@/lib/agents/paths";
 import { pageExamples } from "@/lib/views/agent-chat/examples";
 import {
+  type Ask,
   askStatus,
   isToggleKey,
   ownsShortcut,
@@ -232,6 +232,13 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             "pill-grow",
           )}
         >
+          {state.asks.length > 0 ? (
+            <WorkRow
+              asks={state.asks}
+              projectId={projectId}
+              onReopen={(threadId) => asks.dispatch({ type: "reopen", threadId })}
+            />
+          ) : null}
           <AgentComposer
             {...composerProps}
             // The examples of the page wait while cards show above the box.
@@ -257,27 +264,6 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           onClose={() => asks.dispatch({ type: "escape" })}
           onNew={() => asks.dispatch({ type: "new", cards: stackCards })}
         />
-      ) : null}
-      {state.view === "expanded" ? (
-        <section
-          aria-label="Questions at work"
-          className="hud-rise surface-glass pointer-events-auto flex w-full max-w-md flex-col gap-2 p-3"
-        >
-          {state.asks.map((item) => (
-            <div key={item.threadId} className="flex flex-col gap-1">
-              <p className="text-ui text-fg">{item.question}</p>
-              <p className="flex items-center gap-2 text-xs text-fg-muted">
-                <Spinner /> {item.status ?? "Starting…"}
-              </p>
-              <Link
-                href={agentHref(projectId, item.threadId)}
-                className={cn(buttonVariants({ size: "sm" }), "self-end rounded-full")}
-              >
-                Open thread
-              </Link>
-            </div>
-          ))}
-        </section>
       ) : null}
       <button
         ref={pill}
@@ -328,6 +314,61 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
         )}
       </button>
     </div>
+  );
+}
+
+/**
+ * What the agent works on while the box is open: one chip per work, with its question and its
+ * latest step. A chat the member left opens again in the small chat; a question asked in the
+ * background opens its thread.
+ */
+function WorkRow({
+  asks,
+  projectId,
+  onReopen,
+}: {
+  asks: readonly Ask[];
+  projectId: string;
+  onReopen: (threadId: string) => void;
+}) {
+  const chip =
+    "surface-glass flex h-8 max-w-full min-w-0 items-center gap-2 rounded-full px-3 text-xs outline-none transition-[translate] duration-150 ease-out hover:-translate-y-px focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none";
+  return (
+    <ul aria-label="The agent works on" className="mb-2 flex flex-wrap gap-1.5">
+      {asks.map((item) => {
+        const content = (
+          <>
+            <Spinner />
+            <span className="max-w-48 truncate text-fg">{item.question}</span>
+            <span className="max-w-48 truncate text-fg-muted" aria-live="polite">
+              {item.status ?? "Starting…"}
+            </span>
+          </>
+        );
+        return (
+          <li key={item.threadId} className="min-w-0">
+            {item.here ? (
+              <button
+                type="button"
+                className={chip}
+                title="Open the chat"
+                onClick={() => onReopen(item.threadId)}
+              >
+                {content}
+              </button>
+            ) : (
+              <Link
+                href={agentHref(projectId, item.threadId)}
+                className={chip}
+                title="Open the thread"
+              >
+                {content}
+              </Link>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
