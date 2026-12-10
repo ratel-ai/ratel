@@ -13,7 +13,11 @@ import { OPERATION_DOMAINS } from "@/lib/mcp/registry";
  * the read-or-write decision to be made deliberately and reviewed, instead of
  * slipping in because nobody thought about it.
  */
-const operations = assembleOperations({ evals: true, repositories: true, agents: true });
+const operations = assembleOperations({
+  evals: true,
+  repositories: true,
+  agents: true,
+});
 
 test("ids are unique, snake_case, and stable-looking", () => {
   const ids = operations.map((operation) => operation.id);
@@ -242,8 +246,6 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["list_slack_channels", false],
   ["get_location_attributes", false],
   ["change_location_attributes", true],
-  ["get_project_profile", false],
-  ["set_project_profile", true],
   // Custom monitoring: dashboards and the query tool (RTL-212).
   ["describe_monitoring_schema", false],
   ["query_monitoring", false],
@@ -307,6 +309,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["evals_add_dataset_row", true],
   ["evals_list_scorers", false],
   ["evals_get_history", false],
+  ["evals_setup_guide", false],
   // The Datasets and Evals pages (RP-460): remove a row, preview a query, edit an eval, unpin.
   ["evals_remove_dataset_row", true],
   ["evals_preview_dataset", false],
@@ -364,6 +367,7 @@ const EXPECTED_API_KEY_SCOPES: Readonly<Record<string, string>> = {
   evals_add_dataset_row: "evals:write",
   evals_list_scorers: "evals:read",
   evals_get_history: "evals:read",
+  evals_setup_guide: "evals:read",
   evals_remove_dataset_row: "evals:write",
   evals_preview_dataset: "evals:read",
   evals_edit: "evals:write",

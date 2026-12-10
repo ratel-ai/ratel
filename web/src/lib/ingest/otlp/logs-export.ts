@@ -73,7 +73,7 @@ export interface StoreLogsDeps {
   genAiLogJoin?: GenAiLogJoinDeps;
   otlpRawCapture?: OtlpRawCaptureDeps;
   /**
-   * PII Redaction (`lib/ingest/pii`, ADR-0019): masks the body and the attributes of the rows, in
+   * PII Redaction (`lib/ingest/pii`, ADR-0024): masks the body and the attributes of the rows, in
    * place, and says whether the project redacts. A failure fails the export. Absent, off.
    */
   redaction?: {

@@ -1,11 +1,19 @@
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
-import { Skeleton } from "@ratel/design-system/states";
+import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
+import {
+  TASK_SIMULATIONS_DESCRIPTION,
+  TASK_SIMULATIONS_TITLE,
+} from "@/components/console/tasks/copy";
+import { SESSION_DESCRIPTION, SESSION_TITLE } from "@/components/console/tasks/SessionView";
 import { TASKS_TITLE } from "@/components/console/tasks/TasksView";
+import { agentHealthCrumbs } from "@/lib/console/crumbs";
 
 /**
- * The task pages while they load: the same header, the numbers and the rows
- * (a name over its step pins) or the pipeline they will hold, so nothing moves
- * when the data lands (DESIGN.md, Loading).
+ * The task pages while they load: each page's real header (crumbs as text
+ * until the page knows its project, a placeholder only where data goes: a
+ * task's name, its sentence, its status), the numbers and the rows (a name
+ * over its step pins) or the pipeline they will hold, so nothing moves when
+ * the data lands (DESIGN.md, Loading).
  */
 
 function Stats({ count }: { count: number }) {
@@ -31,7 +39,7 @@ export function TasksSkeleton({ topLevel = false }: { topLevel?: boolean } = {})
       <span role="status" className="sr-only">
         Loading tasks…
       </span>
-      <PageHeader title={TASKS_TITLE} />
+      <PageHeader title={TASKS_TITLE} crumbs={topLevel ? undefined : agentHealthCrumbs()} />
       <PageBody wide>
         <Stats count={4} />
         <div aria-hidden data-tasks-skeleton="">
@@ -73,14 +81,21 @@ export function TaskSkeleton() {
         Loading the task…
       </span>
       <PageHeader
+        // The page's one crumb (TaskView), here before it can link.
+        crumbs={[{ label: TASKS_TITLE }]}
         title={
-          <>
+          <span className="inline-flex min-w-0 items-center gap-2.5">
+            {/* The task's colour bar, then its name. */}
+            <span aria-hidden className="inline-block h-5 w-1 shrink-0 rounded-full bg-hover" />
             <span className="sr-only">Task</span>
-            <span
-              aria-hidden
-              className="inline-block h-5 w-48 animate-pulse rounded-md bg-hover align-middle motion-reduce:animate-none"
-            />
-          </>
+            <TextPlaceholder className="w-48" />
+          </span>
+        }
+        description={<TextPlaceholder className="w-96" />}
+        actions={
+          <span className="text-sm">
+            <TextPlaceholder className="w-16" />
+          </span>
         }
       />
       <PageBody>
@@ -111,7 +126,7 @@ export function TaskSkeleton() {
   );
 }
 
-/** A session while it loads: the header and a few turns of steps. */
+/** A session while it loads: its header (Agent health / Tasks / Session) and a few turns of steps. */
 export function SessionSkeleton() {
   return (
     <Page>
@@ -119,8 +134,9 @@ export function SessionSkeleton() {
         Loading the session…
       </span>
       <PageHeader
-        title="Session"
-        description="Every closed turn of this session, its searches and tool calls in order."
+        title={SESSION_TITLE}
+        crumbs={[...agentHealthCrumbs(), { label: TASKS_TITLE }]}
+        description={SESSION_DESCRIPTION}
       />
       <PageBody>
         <div aria-hidden className="flex flex-col gap-1.5">
@@ -145,6 +161,46 @@ export function SessionSkeleton() {
             </div>
           ))}
         </div>
+      </PageBody>
+    </Page>
+  );
+}
+
+/** A task's Simulations while they load: the task's name leads the crumbs, the rest is the page's own. */
+export function TaskSimulationsSkeleton() {
+  return (
+    <Page>
+      <span role="status" className="sr-only">
+        Loading simulations…
+      </span>
+      <PageHeader
+        title={TASK_SIMULATIONS_TITLE}
+        crumbs={[{ label: <TextPlaceholder className="w-40" /> }]}
+        description={TASK_SIMULATIONS_DESCRIPTION}
+      />
+      <PageBody wide>
+        <Skeleton className="h-32" />
+        <Skeleton className="h-48" />
+      </PageBody>
+    </Page>
+  );
+}
+
+/** One simulation while it loads: the crumb to Simulations, the fix's name and title waiting. */
+export function TaskSimulationSkeleton() {
+  return (
+    <Page>
+      <span role="status" className="sr-only">
+        Loading simulation…
+      </span>
+      <PageHeader
+        title={<TextPlaceholder className="w-48" />}
+        crumbs={[{ label: "Simulations" }]}
+        description={<TextPlaceholder className="w-80" />}
+      />
+      <PageBody>
+        <Skeleton className="h-32" />
+        <Skeleton className="h-64" />
       </PageBody>
     </Page>
   );

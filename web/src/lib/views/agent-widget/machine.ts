@@ -11,8 +11,17 @@ export type WidgetView = "closed" | "cards" | "composer" | "expanded" | "chat";
 /** The interactive thread of this page: its first question, and whether its run works. */
 export type Session = { threadId: string; question: string; working: boolean };
 
-/** A question sent in the background: its private thread and the run's latest step. */
-export type Ask = { threadId: string; question: string; status: string | null };
+/**
+ * Work in the background: a question in its private thread, or the replies to cards in the cards'
+ * thread (`cardIds`, in the order they were sent), with the run's latest step. While the thread
+ * works, those cards are out of the stack.
+ */
+export type Ask = {
+  threadId: string;
+  cardIds?: readonly string[];
+  question: string;
+  status: string | null;
+};
 
 export type WidgetState = {
   view: WidgetView;
@@ -26,7 +35,14 @@ export type WidgetEvent =
   | { type: "toggle"; cards: number }
   | { type: "click"; cards: number }
   | { type: "escape" }
-  | { type: "sent"; how: "background" | "interactive"; threadId: string; question: string }
+  | {
+      type: "sent";
+      how: "background" | "interactive";
+      threadId: string;
+      question: string;
+      /** A reply to this card, in the card's thread. */
+      cardId?: string;
+    }
   /** The interactive thread's run started or ended. */
   | { type: "session"; threadId: string; working: boolean }
   | { type: "status"; threadId: string; status: string }
@@ -74,7 +90,7 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
       return {
         ...state,
         view: "closed",
-        asks: [...state.asks, { threadId: event.threadId, question: event.question, status: null }],
+        asks: withAsk(state.asks, event),
       };
     case "session":
       if (!state.session || state.session.threadId !== event.threadId) return state;
@@ -96,7 +112,8 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
       return {
         ...state,
         asks,
-        view: event.inPlace ? state.view : "cards",
+        // With no card to bring forward there is nothing to open.
+        view: event.inPlace || event.cardId === null ? state.view : "cards",
         arrived: event.cardId,
       };
     }
@@ -122,6 +139,21 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
 export function pillPhase(state: WidgetState, cards: number): PillPhase {
   if (state.asks.length > 0 || state.session?.working) return "working";
   return cards > 0 ? "cards" : "idle";
+}
+
+/**
+ * Whether the pill is hidden. It hides only on the Overview while the page's own composer is on
+ * the screen (`overviewComposer` true; null on any other page): that composer is the place to
+ * ask, and the panel's working area shows the background work. The pill takes that work over
+ * once the working area has left the screen (`workArea` false) while work runs, also when the
+ * composer is still on it. An interactive session always shows the pill.
+ */
+export function pillHidden(
+  state: Pick<WidgetState, "asks" | "session">,
+  page: { overviewComposer: boolean | null; workArea: boolean | null },
+): boolean {
+  if (page.overviewComposer !== true || state.session) return false;
+  return !(state.asks.length > 0 && page.workArea === false);
 }
 
 /** Cmd+E on macOS, Ctrl+E elsewhere; no other modifier. */
@@ -167,6 +199,28 @@ export function askStatus(
   if (text) return firstSentence(text);
   if (tool && typeof tool.name === "string") return `Ran ${tool.name}`;
   return THINKING;
+}
+
+/**
+ * One ask per thread. A reply in a thread that still works joins its ask: the run works on every
+ * card it was sent for, and the latest words show.
+ */
+function withAsk(
+  asks: readonly Ask[],
+  event: { threadId: string; question: string; cardId?: string },
+): Ask[] {
+  const before = asks.find((ask) => ask.threadId === event.threadId);
+  const cardIds = [...(before?.cardIds ?? [])];
+  if (event.cardId && !cardIds.includes(event.cardId)) cardIds.push(event.cardId);
+  return [
+    ...asks.filter((ask) => ask !== before),
+    {
+      threadId: event.threadId,
+      ...(cardIds.length > 0 ? { cardIds } : {}),
+      question: event.question,
+      status: null,
+    },
+  ];
 }
 
 function toggled(view: WidgetView, cards: number): WidgetView {

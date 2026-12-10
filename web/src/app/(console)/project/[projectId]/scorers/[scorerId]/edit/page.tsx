@@ -3,7 +3,10 @@ import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavaila
 import { scorerHref } from "@/lib/views/scorers/paths";
 import { resolveScorersPage } from "../../context";
 
-export const dynamic = "force-dynamic";
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
 
 /**
  * A scorer is edited in a Panel on its own page, so an old edit link opens that page. The flag and

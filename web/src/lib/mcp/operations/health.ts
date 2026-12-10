@@ -36,7 +36,7 @@ import { DISMISSABLE_KINDS, isDismissable } from "@/lib/readings/trace-signals/d
 import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import { gainOf, type HealthScoreView } from "@/lib/readings/trace-signals/health-score";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import { type RunTrigger, setSignalDismissed } from "@/lib/readings/trace-signals/signals/queries";
 import {
   agentHealthHref,
@@ -83,7 +83,7 @@ import type { SelfCorrectionsPageModel } from "@/lib/views/health/self-correctio
 import { selfCorrectionsHref } from "@/lib/views/health/self-corrections/paths";
 import { isHealthUnlocked } from "@/lib/views/health/unlock";
 import { chainFolding } from "@/lib/views/health/workflows-view";
-import { detectedLine, profileLabel } from "@/lib/views/project-profile/copy";
+import { askCopy } from "@/lib/views/project-profile/copy";
 
 /**
  * Agent health over MCP: the Summary page (`get_agent_health`), an issue's
@@ -110,14 +110,14 @@ export interface HealthOperationDeps extends ContentAccessDeps {
     projectId: string,
     windowDays: WindowDays,
     limits: AgentHealthLimits,
-    profile?: ResolvedProfile | null,
+    profile?: ReadProfile | null,
     /** `since`/`until` of the call; the reading uses them only with `healthFixedWindow` on. */
     range?: { since: Date; until: Date },
   ) => Promise<HealthPageModel | null>;
   /**
-   * What the project is (RTL-410), as the page reads it: null when unreadable. Optional: absent, no profile.
+   * What content the traces hold (ADR-0020), as the page reads it: null when unreadable. Optional: absent, no profile.
    */
-  loadProfile?: (projectId: string, organizationId: string) => Promise<ResolvedProfile | null>;
+  loadProfile?: (projectId: string, organizationId: string) => Promise<ReadProfile | null>;
   /** The project's recent imports; null when they could not be read (unknown, not none). */
   listImports: (projectId: string) => Promise<ImportSummary[] | null>;
   /**
@@ -152,7 +152,7 @@ export interface HealthOperationDeps extends ContentAccessDeps {
   loadSelfCorrectionsCard: (
     projectId: string,
     windowDays: WindowDays,
-    profile?: ResolvedProfile | null,
+    profile?: ReadProfile | null,
   ) => Promise<SelfCorrectionsCardModel>;
   trackServerEvent: typeof trackServerEvent;
   now: () => Date;
@@ -163,7 +163,7 @@ export const defaultHealthDeps: HealthOperationDeps = {
   getOrganization: (projectId) => getOrganizationByProjectId(projectId),
   agentHealthEnabled: (projectId, organization) =>
     agentHealthEnabled(projectId, toIngestFlagOrganization(organization)),
-  loadProfile: (projectId, organizationId) => projectProfileFor(projectId, organizationId),
+  loadProfile: (projectId) => projectProfileFor(projectId),
   loadHealthModel: (projectId, windowDays, limits, profile = null, range) =>
     loadOrFallback<HealthPageModel | null>({
       operation: "mcp_agent_health_model",
@@ -536,15 +536,9 @@ function stateView(
   return { ...state, title: copy.title, body: copy.body };
 }
 
-/** The profile as MCP returns it: both axes, what was detected, and whether a setting changed it. */
-export function profileView(profile: ResolvedProfile) {
-  return {
-    watch: profile.watch,
-    content: profile.content,
-    detected: profile.detected,
-    overridden: profile.overridden,
-    label: profileLabel(profile),
-  };
+/** What MCP returns of the profile (ADR-0020): the content the traces hold, no kind. */
+export function profileView(profile: ReadProfile) {
+  return { content: profile.content };
 }
 
 function healthHint(
@@ -777,7 +771,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
               )
             : null;
         const tracker = new TruncationTracker();
-        // As the page: the project's profile (RTL-410) decides its setup facts; null when unreadable.
+        // As the page: what content the traces hold (ADR-0020) decides its setup facts; null when unreadable.
         const profile = (await deps.loadProfile?.(ctx.projectId, organization.id)) ?? null;
         const [loaded, imports, sourceLabel] = await Promise.all([
           deps.loadHealthModel(
@@ -885,10 +879,12 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
           },
           truncated: tracker.value,
           hint: [
-            ...(profile ? [detectedLine(profile)] : []),
+            ...(profile ? [askCopy(profile)?.detail ?? null] : []),
             healthHint(model, state, openIssues),
             ...importOpen.map((issue) => issue.claim),
-          ].join(" "),
+          ]
+            .filter(Boolean)
+            .join(" "),
         };
       },
     }),

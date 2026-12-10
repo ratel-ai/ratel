@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import {
   buildQuickstart,
   buildQuickstartSet,
+  otlpBaseEndpoint,
   QUICKSTART_CAPTURE_ENV,
   QUICKSTART_KEY_ENV,
   QUICKSTART_LANG_LABELS,
@@ -29,7 +31,8 @@ test("no snippet inlines a key — each reads it from the environment", () => {
     const { code, install } = buildQuickstart(lang, TARGET);
     assert.ok(code.includes(QUICKSTART_KEY_ENV), `${lang} names ${QUICKSTART_KEY_ENV}`);
     assert.ok(!/rtl_/.test(code), `${lang} carries no key-shaped literal`);
-    assert.ok(!/Bearer\s+(?!\$)/.test(code), `${lang} passes no literal bearer token`);
+    // `$VAR` (shell) and `{os.environ[...]}` (Python f-string) read the key.
+    assert.ok(!/Bearer(?:\s+|%20)(?![${])/.test(code), `${lang} passes no literal bearer token`);
     if (install) assert.ok(!install.includes("rtl_"), `${lang} install line is key-free`);
   }
 });
@@ -44,9 +47,9 @@ test("every snippet targets the endpoint it was built for", () => {
   }
 });
 
-test("TypeScript wires the cloud SDK's span processor onto a host provider", () => {
+test("TypeScript wires the SDK's span processor onto a host provider", () => {
   const { code, install } = buildQuickstart("typescript", TARGET);
-  assert.match(code, /import \{ RatelSpanProcessor \} from "@ratel-ai\/cloud-sdk\/otel";/);
+  assert.match(code, /import \{ RatelSpanProcessor \} from "@ratel-ai\/sdk\/otel";/);
   assert.match(
     code,
     /new RatelSpanProcessor\(\{\n {6}endpoint: "https:\/\/app\.ratel\.sh\/api\/v1\/traces",\n {4}\}\),/,
@@ -58,11 +61,11 @@ test("TypeScript wires the cloud SDK's span processor onto a host provider", () 
     assert.ok(line.length <= 72, `line stays readable without wrapping: ${line}`);
   }
   assert.match(code, /sdk\.start\(\);/);
-  // The OTel packages are optional peers of the cloud SDK: a snippet that
+  // The OTel packages are optional peers of the SDK: a snippet that
   // omits them from the install line fails at import, not at export time.
   assert.ok(install);
   for (const pkg of [
-    "@ratel-ai/cloud-sdk",
+    "@ratel-ai/sdk",
     "@opentelemetry/api",
     "@opentelemetry/sdk-node",
     "@opentelemetry/sdk-trace-base",
@@ -72,10 +75,51 @@ test("TypeScript wires the cloud SDK's span processor onto a host provider", () 
   }
 });
 
-test("only the languages the cloud SDK actually ships get an SDK tab", () => {
-  // TypeScript is the whole SDK surface; curl is the honest fallback for every
-  // other runtime. A Python tab would have to point at a different package.
-  assert.deepEqual([...QUICKSTART_LANGS], ["typescript", "curl"]);
+test("the no-SDK env-var tab comes first, the SDK second", () => {
+  // An app that already runs OTel needs no Ratel package; TypeScript is the
+  // cloud SDK; Python is the plain OTel SDK (there is no Python cloud SDK);
+  // curl is the zero-install check.
+  assert.deepEqual([...QUICKSTART_LANGS], ["otel", "typescript", "python", "curl"]);
+});
+
+test("the OTel base address drops the exporter's own /v1/traces suffix", () => {
+  assert.equal(otlpBaseEndpoint("https://app.ratel.sh/api/v1/traces"), "https://app.ratel.sh/api");
+  assert.equal(otlpBaseEndpoint("http://localhost:3000/v1/traces"), "http://localhost:3000");
+  assert.equal(otlpBaseEndpoint("http://localhost:3000/v1/traces/"), "http://localhost:3000");
+  assert.equal(otlpBaseEndpoint("http://localhost:3000"), "http://localhost:3000");
+});
+
+test("Existing OTel exporter sets the two OTLP env vars for this install", () => {
+  const { code, install } = buildQuickstart("otel", {
+    endpoint: "http://localhost:3000/v1/traces",
+    serviceName: "local",
+  });
+  assert.equal(install, null);
+  assert.match(code, /^export OTEL_EXPORTER_OTLP_ENDPOINT="http:\/\/localhost:3000"$/m);
+  assert.match(
+    code,
+    /^export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20\$RATEL_API_KEY"$/m,
+  );
+  assert.ok(!code.includes(QUICKSTART_CAPTURE_ENV), "capture stays off by default");
+  assert.ok(
+    buildQuickstart("otel", { ...TARGET, captureContent: true }).code.includes(
+      `export ${QUICKSTART_CAPTURE_ENV}=SPAN_AND_EVENT`,
+    ),
+  );
+});
+
+test("Python exports to this install with the OTel SDK", () => {
+  const { code, install } = buildQuickstart("python", TARGET);
+  assert.equal(install, "pip install opentelemetry-sdk opentelemetry-exporter-otlp-proto-http");
+  assert.match(code, /^ {4}endpoint="https:\/\/app\.ratel\.sh\/api\/v1\/traces",$/m);
+  assert.match(code, /f"Bearer \{os\.environ\['RATEL_API_KEY'\]\}"/);
+  assert.match(code, /"service\.name": "support-copilot"/);
+  assert.ok(!code.includes("cloud-sdk"), "Python names no cloud SDK package");
+  assert.ok(
+    buildQuickstart("python", { ...TARGET, captureContent: true }).code.includes(
+      `os.environ["${QUICKSTART_CAPTURE_ENV}"] = "SPAN_AND_EVENT"`,
+    ),
+  );
 });
 
 test("curl needs no install and posts a decodable OTLP body", () => {
@@ -84,13 +128,10 @@ test("curl needs no install and posts a decodable OTLP body", () => {
   assert.match(code, /^curl -X POST https:\/\/app\.ratel\.sh\/api\/v1\/traces/);
   assert.match(code, /Authorization: Bearer \$RATEL_API_KEY/);
 
-  // The -d payload has to survive JSON.parse and carry the gen_ai attributes
-  // the pipeline aggregates on — a snippet that 400s is worse than no snippet.
-  const body = code.slice(code.indexOf("'") + 1, code.lastIndexOf("'"));
-  const parsed = JSON.parse(body) as {
-    resourceSpans: { scopeSpans: { spans: { attributes: { key: string }[] }[] }[] }[];
-  };
-  const span = parsed.resourceSpans[0].scopeSpans[0].spans[0];
+  // The -d payload, as the shell hands it to curl, has to survive JSON.parse
+  // and carry the gen_ai attributes the pipeline aggregates on — a snippet
+  // that 400s is worse than no snippet.
+  const span = curlSpan(code);
   const keys = span.attributes.map((a) => a.key);
   assert.deepEqual(keys, [
     "gen_ai.provider.name",
@@ -99,6 +140,38 @@ test("curl needs no install and posts a decodable OTLP body", () => {
     "gen_ai.usage.output_tokens",
   ]);
 });
+
+test("curl stamps its span with the time it runs, so Traces' recent range shows it", () => {
+  const before = Date.now();
+  const span = curlSpan(buildQuickstart("curl", TARGET).code);
+  const after = Date.now();
+  const startMs = Number(span.startTimeUnixNano.slice(0, -6));
+  const endMs = Number(span.endTimeUnixNano.slice(0, -6));
+  // `date +%s` has whole seconds: allow the second the shell started in.
+  assert.ok(startMs >= before - 1000 && startMs <= after, `start ${startMs} is now`);
+  assert.ok(endMs >= startMs, "the span ends after it starts");
+  assert.ok(endMs - startMs < 5000, "the span stays short");
+});
+
+interface CurlSpan {
+  startTimeUnixNano: string;
+  endTimeUnixNano: string;
+  attributes: { key: string }[];
+}
+
+/** Run the snippet in `sh` with `curl` stubbed to print its `-d` body, and return the span. */
+function curlSpan(code: string): CurlSpan {
+  const stub =
+    'curl() { while [ "$#" -gt 0 ]; do [ "$1" = "-d" ] && printf "%s" "$2"; shift; done; }';
+  const body = execFileSync("sh", ["-c", `${stub}\n${code}`], {
+    encoding: "utf8",
+    env: { ...process.env, [QUICKSTART_KEY_ENV]: "test" },
+  });
+  const parsed = JSON.parse(body) as {
+    resourceSpans: { scopeSpans: { spans: CurlSpan[] }[] }[];
+  };
+  return parsed.resourceSpans[0].scopeSpans[0].spans[0];
+}
 
 test("a service name that carries a quote cannot break out of the literal", () => {
   const hostile = { ...TARGET, serviceName: 'evil" + leak + "' };
@@ -120,7 +193,7 @@ test("buildQuickstartSet returns one entry per language", () => {
 // can never change it by accident.
 const TYPESCRIPT_WITHOUT_CAPTURE = [
   'import { NodeSDK } from "@opentelemetry/sdk-node";',
-  'import { RatelSpanProcessor } from "@ratel-ai/cloud-sdk/otel";',
+  'import { RatelSpanProcessor } from "@ratel-ai/sdk/otel";',
   "",
   "const sdk = new NodeSDK({",
   '  serviceName: "support-copilot",',

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { before, test } from "node:test";
 import { type PersistSpansDeps, persistDecodedSpans } from "@/lib/ingest/otlp/ingest-spans";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { DecodedSpan } from "@/lib/ingest/otlp/types";
@@ -128,6 +128,10 @@ function seededProject(): Promise<Db> {
   })();
   return seeded;
 }
+
+// Seeded in `before`, so the database belongs to the file and stays open for every test: one
+// that a test opens is closed when that test ends.
+before(() => seededProject());
 
 async function matching(options: ListTracesOptions): Promise<string[]> {
   const db = await seededProject();

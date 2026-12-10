@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import { FocusedHealthView } from "@/components/console/health/focused/FocusedHealthView";
+import { SummarySkeleton } from "@/components/console/health/v2/SummarySkeleton";
 import {
   type SummaryImports,
   SummaryNoDatabase,
@@ -10,7 +12,8 @@ import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import type { EditionUi } from "@/lib/contracts/composition";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { timed } from "@/lib/contracts/timing-spans";
+import { dbConfigured } from "@/lib/platform/db/request";
 import {
   billingSelfServe,
   fullAgentHealthPlanName,
@@ -63,7 +66,6 @@ import { loadRootCauses } from "@/lib/views/traces/sentiment/page-load";
 import { unavailableSentimentPage } from "@/lib/views/traces/sentiment/page-model";
 import { parseRootCauseQuery } from "@/lib/views/traces/sentiment/page-paths";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Agent health" };
 
 /**
@@ -76,15 +78,23 @@ export const metadata = { title: "Agent health" };
  * organization, a 404 otherwise); the limits and plans from the entitlements port.
  * The importer and the share dialog are the edition's.
  */
-export default async function AgentHealthPage({
-  params,
-  searchParams,
-}: {
+export default function AgentHealthPage(props: AgentHealthPageProps) {
+  // The page owns its skeleton: the prefetched App Shell shows it on click, before any read.
+  return (
+    <Suspense fallback={<SummarySkeleton />}>
+      <AgentHealthContent {...props} />
+    </Suspense>
+  );
+}
+
+type AgentHealthPageProps = {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+};
+
+async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps) {
   const { projectId } = await params;
-  if (!isDbConfigured()) return <SummaryNoDatabase />;
+  if (!(await dbConfigured())) return <SummaryNoDatabase />;
 
   const { project, organization, user } = await requireProjectScope(projectId);
   const limits = getAgentHealthLimits(organization);
@@ -98,10 +108,12 @@ export default async function AgentHealthPage({
   const billingEnabled = billingSelfServe(organization);
   const editionUi = await composition.ui?.();
   const importsSlot = editionUi?.HealthImports;
-  // What the project is (RTL-410); null with an unreadable profile, and the page reads as a chat.
-  const profile = await projectProfileFor(project.id, organization.id);
+  // What content the traces hold (ADR-0020); null with an unreadable profile, and the page reads as a chat.
+  const profile = await projectProfileFor(project.id);
   // toolRunInsights (RC-828): a reading from 10 turns on shows, marked low confidence.
-  const lowConfidenceFloor = (await toolRunInsightsEnabled(project.id, organization))
+  const lowConfidenceFloor = (await timed("health.flag", () =>
+    toolRunInsightsEnabled(project.id, organization),
+  ))
     ? LOW_CONFIDENCE_FLOOR
     : undefined;
   // healthFixedWindow (RP-1800): a failed or held import shows as an issue (RP-1802).
@@ -126,13 +138,15 @@ export default async function AgentHealthPage({
       fallback: fallbackModel,
       // Example turns are not read with the page: an issue reads its own when opened.
       load: () =>
-        loadHealthPageModel(
-          { projectId: project.id, windowDays, lowConfidenceFloor, profile },
-          process.env.NODE_ENV,
-          {
-            getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
-            fixedWindowOn: async () => fixedWindow,
-          },
+        timed("health.model", () =>
+          loadHealthPageModel(
+            { projectId: project.id, windowDays, lowConfidenceFloor, profile },
+            process.env.NODE_ENV,
+            {
+              getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
+              fixedWindowOn: async () => fixedWindow,
+            },
+          ),
         ),
     }),
     loadImportState(project.id, importsSlot),
@@ -142,13 +156,17 @@ export default async function AgentHealthPage({
       operation: "agent_health_tasks",
       distinctId,
       fallback: null,
-      load: async () => buildTaskList(await loadTasksInputs(project.id)),
+      load: () =>
+        timed("health.tasks", async () => buildTaskList(await loadTasksInputs(project.id))),
     }),
     loadOrFallback<Pick<FixesModel, "open" | "applied"> | null>({
       operation: "agent_health_fixes",
       distinctId,
       fallback: null,
-      load: () => loadFixes({ projectId: project.id, organization, topics: false }),
+      load: () =>
+        timed("health.fixes", () =>
+          loadFixes({ projectId: project.id, organization, topics: false }),
+        ),
     }),
     // Behind `sentimentAnalysis`, with the Root cause analysis it leads to. A failed read hides the row.
     loadOrFallback<TaskCompletionCard | null>({
@@ -203,18 +221,20 @@ export default async function AgentHealthPage({
     ...applyPlanLimits(loaded, limits),
     evidenceTurnsPerSignal: turnsPerIssue(limits.agentHealthEvidenceTurns),
   };
-  const state = await loadHealthPageState({
-    projectId: project.id,
-    organizationId: organization.id,
-    model,
-    modelUnavailable: loaded === fallbackModel,
-    // A failed read is unknown, not "no imports": a held one may be in there.
-    // Without an edition importer: none, which the state reads as none.
-    imports: imports ? imports.list : importsSlot ? null : [],
-    planWindowDays: limits.agentHealthWindowDays,
-    // An operator's view queues no reading.
-    readOnly: inSupportSession,
-  });
+  const state = await timed("health.state", () =>
+    loadHealthPageState({
+      projectId: project.id,
+      organizationId: organization.id,
+      model,
+      modelUnavailable: loaded === fallbackModel,
+      // A failed read is unknown, not "no imports": a held one may be in there.
+      // Without an edition importer: none, which the state reads as none.
+      imports: imports ? imports.list : importsSlot ? null : [],
+      planWindowDays: limits.agentHealthWindowDays,
+      // An operator's view queues no reading.
+      readOnly: inSupportSession,
+    }),
+  );
 
   // Before a reading, the state block points at the key onboarding made, or asks for one.
   const hasApiKey = state !== null && state.kind !== "ready" && (await hasUsableApiKey(project.id));

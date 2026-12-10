@@ -8,6 +8,7 @@ import type {
   StartRunResult,
 } from "@/lib/views/sandboxes";
 import { EVAL_TRIAL_PREFIX } from "@/lib/views/sandboxes/domain/run";
+import type { VersionStatus } from "@/lib/views/sandboxes/domain/version";
 import { refusedParam } from "@/lib/views/sandboxes/run-form";
 import { resolveDataset } from "./datasets";
 import { type CaseVersion, type EvalCase, runInputOf } from "./domain/case";
@@ -43,6 +44,11 @@ export type SandboxPort = {
     options: StartRunOptions,
   ) => Promise<StartRunResult>;
   getRun: (projectId: string, runId: string) => Promise<SandboxRun | null>;
+  /**
+   * The secrets this version declares that neither the sandbox nor the project has. Names only.
+   * Absent: not checked at the start, and each trial fails on its own.
+   */
+  missingSecrets?: (projectId: string, version: SandboxVersionSummary) => Promise<string[]>;
 };
 
 export type ExperimentDeps = {
@@ -82,9 +88,25 @@ export type StartExperiment = {
 
 export type StartExperimentResult =
   | { ok: true; experiment: Experiment }
-  | { ok: false; reason: StartRefusal; message: string };
+  | {
+      ok: false;
+      reason: StartRefusal;
+      message: string;
+      /**
+       * Set on `missing_secrets`, and on `not_ready` when the newest version failed with unset
+       * secrets: the sandbox and the names a person sets. Never a value.
+       */
+      sandbox?: string;
+      secrets?: string[];
+      /**
+       * Set on `not_ready` for a version that the run names or the eval pins, or a newest one
+       * still building: its status. A push does not help it, so a tool says no person's step.
+       */
+      versionStatus?: VersionStatus;
+    };
 export type StartRefusal =
   | "sandboxes_off"
+  | "missing_secrets"
   | "not_found"
   | "not_ready"
   | "no_cases"
@@ -141,9 +163,9 @@ export async function startExperiment(
   const found = await findVersion(projectId, sandboxVersion, sandbox, allEvals, evals, deps);
   if (!found.ok) return found;
   const { version } = found;
-  if (version.status !== "ready") {
-    return refused("not_ready", `The sandbox version is ${version.status}. Use one that is ready.`);
-  }
+  if (version.status !== "ready") return versionNotReady(version, "named");
+  const unset = await missingSecrets(projectId, version, deps);
+  if (unset) return unset;
   const runRefusal = refusedParam(version.params, params);
   if (runRefusal) return refused("invalid_params", runRefusal);
   const chosen = chooseEvals(allEvals, evals, version.name);
@@ -532,9 +554,7 @@ async function findVersion(
     ({ status, name }) => status === "ready" && (ofRun === null || name === ofRun),
   );
   if (version) return { ok: true, version };
-  return ofRun === null
-    ? refused("not_ready", "No sandbox version is ready. Push one first.")
-    : refused("not_ready", `No version of the sandbox ${ofRun} is ready. Push one first.`);
+  return notReady(projectId, ofRun, versions, { sandboxes });
 }
 
 /** The one sandbox of the evals named, null when they name none, or a refusal for two or more. */
@@ -562,4 +582,81 @@ async function inParallel<T>(items: T[], work: (item: T) => Promise<unknown>): P
 
 function refused(reason: StartRefusal, message: string) {
   return { ok: false as const, reason, message };
+}
+
+/** The statuses of a version on its way to ready. */
+const BUILDING: ReadonlySet<VersionStatus> = new Set(["uploading", "uploaded", "preparing"]);
+
+/**
+ * The refusal for one version that is not ready: the one the run names (`named`), the one the eval
+ * pins (`pinned`), or the newest while it builds (`newest`). It says what the agent does: wait for a
+ * version that builds, else run on another one. A push would make a new version, not this one.
+ */
+export function versionNotReady(
+  version: Pick<SandboxVersionSummary, "id" | "name" | "status">,
+  which: "named" | "pinned" | "newest",
+): Extract<StartExperimentResult, { ok: false }> {
+  const what =
+    which === "newest"
+      ? `The newest version of the sandbox ${version.name} is ${version.status}`
+      : `The sandbox version ${version.id}${which === "pinned" ? ", which the eval pins," : ""} is ${version.status}`;
+  const next = BUILDING.has(version.status)
+    ? "Wait until it is ready, then start the run again."
+    : which === "pinned"
+      ? 'Start the run with sandboxVersion "latest", or change the version of the eval with evals_edit.'
+      : 'Start the run with sandboxVersion "latest", or with another version that is ready.';
+  return {
+    ok: false,
+    reason: "not_ready",
+    message: `${what}. ${next}`,
+    versionStatus: version.status,
+  };
+}
+
+/**
+ * The refusal when no version of the sandbox (or of the project, with no sandbox) is ready. When the
+ * newest version failed and needs secrets that are not set, it names them: a push alone does not
+ * help, a person sets them first. Names only, never a value. `versions` is newest first.
+ */
+export async function notReady(
+  projectId: string,
+  sandbox: string | null,
+  versions: readonly SandboxVersionSummary[],
+  deps: Pick<ExperimentDeps, "sandboxes">,
+): Promise<Extract<StartExperimentResult, { ok: false }>> {
+  const newest = versions.find(({ name }) => sandbox === null || name === sandbox);
+  const unset = newest?.status === "failed" ? await missingSecrets(projectId, newest, deps) : null;
+  if (unset?.secrets && unset.sandbox) {
+    return {
+      ok: false,
+      reason: "not_ready",
+      message: `No version of the sandbox ${unset.sandbox} is ready: its newest version failed, and these secrets are not set: ${unset.secrets.join(", ")}. Set them in the Secrets section of the sandbox, then push again.`,
+      sandbox: unset.sandbox,
+      secrets: unset.secrets,
+    };
+  }
+  if (newest && BUILDING.has(newest.status)) return versionNotReady(newest, "newest");
+  return sandbox === null
+    ? refused("not_ready", "No sandbox version is ready. Push one first.")
+    : refused("not_ready", `No version of the sandbox ${sandbox} is ready. Push one first.`);
+}
+
+/**
+ * A run whose version needs secrets that are not set refuses at the start, with their names,
+ * rather than failing at each trial.
+ */
+export async function missingSecrets(
+  projectId: string,
+  version: SandboxVersionSummary,
+  deps: Pick<ExperimentDeps, "sandboxes">,
+): Promise<Extract<StartExperimentResult, { ok: false }> | null> {
+  const names = (await deps.sandboxes.missingSecrets?.(projectId, version)) ?? [];
+  if (names.length === 0) return null;
+  return {
+    ok: false,
+    reason: "missing_secrets",
+    message: `The sandbox ${version.name} needs these secrets: ${names.join(", ")}. Set them first.`,
+    sandbox: version.name,
+    secrets: names,
+  };
 }

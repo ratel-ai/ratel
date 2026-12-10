@@ -116,7 +116,7 @@ export interface SessionChatViewProps {
   /** "Open full trace" on a work line; off for a chat with no trace (an eval run). */
   traceLinks?: boolean;
   /**
-   * What the project's profile says about missing messages (RTL-410,
+   * What the content the traces hold says about missing messages (ADR-0020,
    * `askCopy`): said once above the turns, and a turn without words then shows
    * a quiet placeholder instead of "not captured" on every bubble. Absent (the
    * unreadable), the bubbles read as before.
@@ -399,7 +399,7 @@ export function SessionChatTranscript({
   chat: PanelChat;
   turnHref: (turn: PanelChatTurn) => string | null;
   /**
-   * What the project's profile says about missing messages (RTL-410, `askCopy`), said once
+   * What the content the traces hold says about missing messages (ADR-0020, `askCopy`), said once
    * above the turns; a turn without words then shows a quiet placeholder. Absent, as before.
    */
   askNote?: AskCopy | null;

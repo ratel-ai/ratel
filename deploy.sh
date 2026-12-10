@@ -761,7 +761,7 @@ print_result() {
     [ -z "$ALLOW_CIDRS" ] || info "TLS:      Caddy's own CA, so the browser warns until you trust it."
     info ""
     info "The SDKs and MCP clients use project API keys on /v1, /v2, /api/v1, /api/v2 and"
-    info "/api/mcp, which pass without the login."
+    info "/api/mcp, which pass without the login. So do Slack's signed requests to the Slack app."
   else
     info "The console has no login, so no web port is open. Tunnel to it:"
     info "  ssh -i $STATE/id_ed25519 -N -L 3000:127.0.0.1:3000 $SSH_USER@$IP"

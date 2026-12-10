@@ -4,7 +4,7 @@ import type { TracesEmptyKind } from "@/components/console/traces/TracesEmpty";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import {
   supplementaryReadTimeoutMs,
   withStatementTimeout,
@@ -67,7 +67,7 @@ export async function RunsPageV2({
   projectId: string;
   searchParams: TraceListSearchParams;
 }) {
-  if (!isDbConfigured()) return <TracesUnavailable />;
+  if (!(await dbConfigured())) return <TracesUnavailable />;
   // The project layout already guarded the id against the session.
   const project = { id: projectId };
 
@@ -161,7 +161,7 @@ export async function RunsPageV2({
           { operation: "trace_experiments", timeoutMs },
         ),
     }),
-    // RTL-410: what the project is, for the Run panel; null when unreadable.
+    // ADR-0020: what content the traces hold, for the Run panel; null when unreadable.
     traceProfileFor(project.id),
   ]);
 

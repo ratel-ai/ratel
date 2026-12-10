@@ -445,7 +445,7 @@ function interleave(
   return cases;
 }
 
-/** Requests one adaptive round asks about at most: the batch Kayra's loop looks at before asking for more. */
+/** Requests one adaptive round asks about at most: the batch a reviewer looks at before asking for more. */
 export const ADAPTIVE_ROUND_SIZE = 100;
 /** Rounds one run may take; with the round size, a ceiling of 600 answers per run. */
 export const ADAPTIVE_MAX_ROUNDS = 6;

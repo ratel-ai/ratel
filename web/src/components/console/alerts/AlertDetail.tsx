@@ -10,6 +10,7 @@ import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useState } from "react";
 import { changeAlertAction } from "@/app/(console)/project/[projectId]/alerts/actions";
+import { alertsCrumbs } from "@/lib/console/crumbs";
 import { formatTimestamp, MISSING } from "@/lib/synthesis/traces/v2/format";
 import { conditionText, measuredText, unitOf, WINDOW_LABELS } from "@/lib/views/alerts/format";
 import { alertsHref } from "@/lib/views/alerts/links";
@@ -84,7 +85,7 @@ export function AlertDetail({
   return (
     <Page>
       <PageHeader
-        crumbs={[{ label: "Alerts", href: alertsHref(projectId) }]}
+        crumbs={alertsCrumbs(projectId)}
         title={alert.name}
         description={conditionText(alert, alert)}
         actions={

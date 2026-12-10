@@ -17,6 +17,13 @@ import {
   type IngestQueueAcceptDeps,
   storedEncoding,
 } from "@/lib/ingest/queue/accept";
+import {
+  envelopeContentType,
+  type IngestWriterDeps,
+  publishAccepted,
+  publishedOtlpResponse,
+  unavailableResponse,
+} from "@/lib/ingest/queue/writer";
 import type { IntentGraphFoldScheduleDeps } from "@/lib/ingest/trace-events/fold-schedule";
 import type { insertTraceEvents as insertTraceEventsFn } from "@/lib/ingest/trace-events/queries";
 import type { TraceTurnsIngestDeps } from "@/lib/ingest/trace-events/turns-schedule";
@@ -82,8 +89,8 @@ export type InflateResult =
 export function inflateBody(bytes: Uint8Array, contentEncoding: string | null): InflateResult {
   const encoding = (contentEncoding ?? "").trim().toLowerCase();
   if (encoding === "" || encoding === "identity") return { ok: true, bytes };
-  if (encoding !== "gzip" && encoding !== "x-gzip" && encoding !== "deflate")
-    return { ok: false, reason: "unsupported" };
+  const known = checkEncoding(bytes, contentEncoding);
+  if (!known.ok) return known;
   try {
     const options = { maxOutputLength: MAX_INFLATED_BYTES };
     const out = encoding === "deflate" ? inflateSync(bytes, options) : gunzipSync(bytes, options);
@@ -91,6 +98,16 @@ export function inflateBody(bytes: Uint8Array, contentEncoding: string | null): 
   } catch (err) {
     return { ok: false, reason: err instanceof RangeError ? "too_large" : "malformed" };
   }
+}
+
+/**
+ * The body as sent, when `Content-Encoding` is one {@link inflateBody} knows; nothing is
+ * decompressed. The Kafka writer takes a secret key's body so (ADR-0010).
+ */
+export function checkEncoding(bytes: Uint8Array, contentEncoding: string | null): InflateResult {
+  const encoding = (contentEncoding ?? "").trim().toLowerCase();
+  const known = ["", "identity", "gzip", "x-gzip", "deflate"].includes(encoding);
+  return known ? { ok: true, bytes } : { ok: false, reason: "unsupported" };
 }
 export { MAX_SPANS } from "./traces-export";
 
@@ -151,6 +168,8 @@ export interface TracesHandlerDeps extends IngestObservabilityDeps, IntentGraphF
   ingestLog?: IngestLogDeps;
   /** The ingest queue (RTL-314); absent or off, every export is decoded and stored in the request. */
   ingestQueue?: IngestQueueAcceptDeps;
+  /** The Kafka writer (ADR-0010, `INGEST_KAFKA_WRITE`); absent or off, the route stores as before. */
+  ingestWriter?: IngestWriterDeps;
 }
 
 export async function handleTracesRequest(
@@ -288,8 +307,14 @@ export async function handleTracesRequest(
       organization?.id,
     );
   }
+  // The Kafka writer (ADR-0010, INGEST_KAFKA_WRITE) does not read a secret key's body beyond its
+  // bytes: the worker decompresses it, and a bad one becomes a dead letter.
+  const writer = deps.ingestWriter?.enabled() ? deps.ingestWriter : undefined;
   // The OpenTelemetry Collector's otlphttp exporter gzips by default.
-  const inflated = inflateBody(read.bytes, req.headers.get("content-encoding"));
+  const inflated = (writer && !auth.policy.sharedKeyLimits ? checkEncoding : inflateBody)(
+    read.bytes,
+    req.headers.get("content-encoding"),
+  );
   if (!inflated.ok) {
     return rejectTraceRequest(
       inflated.reason === "too_large"
@@ -311,6 +336,80 @@ export async function handleTracesRequest(
     );
   }
   const bytes = inflated.bytes;
+
+  // The Kafka writer (ADR-0010, INGEST_KAFKA_WRITE): accept as a gateway does, publish the body as
+  // it arrived and answer; the worker that reads the topic decodes, locates and stores it. It
+  // comes before ADR-0009's lane, which then gets nothing from this route.
+  if (writer) {
+    if (auth.policy.sharedKeyLimits) {
+      // An ingest-only key's budget must hold before the message is durable (RC-585). The decoder
+      // counts the spans: it refuses with today's 400 and 413 what the gateway's walk counts (ADR-0010).
+      const decoded = decodeTraceExport(transport, bytes);
+      if (!decoded.ok) {
+        return rejectTraceRequest(
+          json({ error: decoded.error }, decoded.status),
+          decoded.reason,
+          startedAt,
+          deps,
+          apiKey.projectId,
+          organization?.id,
+        );
+      }
+      const items = (deps.publishableLimits ?? publishableIngestLimits).chargeItems(
+        req,
+        apiKey,
+        decoded.spans.length,
+      );
+      if (!items.allowed) {
+        return rejectTraceRequest(
+          ingestRateLimitedResponse(items),
+          "rate_limited",
+          startedAt,
+          deps,
+          apiKey.projectId,
+          organization?.id,
+        );
+      }
+    }
+    const published = await publishAccepted(
+      {
+        projectId: apiKey.projectId,
+        organizationId: organization?.id,
+        keyId: apiKey.id,
+        keyPolicy: auth.policy,
+        signal: "traces",
+        contentType: envelopeContentType(transport),
+        contentEncoding: req.headers.get("content-encoding"),
+        body: read.bytes,
+      },
+      writer,
+      {
+        logError,
+        captureFailure: (err) => captureProcessingFailure(err, apiKey.projectId, deps),
+      },
+    );
+    if (!published) {
+      return rejectTraceRequest(
+        unavailableResponse(),
+        "unavailable",
+        startedAt,
+        deps,
+        apiKey.projectId,
+        organization?.id,
+      );
+    }
+    await trackAcceptedIngestRequest(
+      { published: 1 },
+      {
+        endpoint: "/v1/traces",
+        projectId: apiKey.projectId,
+        organizationId: organization?.id,
+        startedAt,
+        deps,
+      },
+    );
+    return publishedOtlpResponse(transport);
+  }
 
   // The ingest queue (RTL-314): keep the body as it arrived and answer; a worker decodes and
   // persists it. An ingest-only key stays inline: its budget counts decoded spans. So does a batch

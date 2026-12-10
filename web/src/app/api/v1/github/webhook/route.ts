@@ -1,4 +1,3 @@
-import { getConfig } from "@/config";
 import { featureEnabled, featureOffForAll } from "@/lib/platform/experimental-features";
 import { getLogger } from "@/lib/platform/logger";
 import { withRequestLog } from "@/lib/platform/request-log";
@@ -6,6 +5,7 @@ import { queueBeforeAfter } from "@/lib/views/repositories/before-after/store";
 import { rebuild } from "@/lib/views/repositories/builder/wiring";
 import { queueDetection } from "@/lib/views/repositories/code-agents/queue";
 import { codeAgentFolders, insertGithubEvents } from "@/lib/views/repositories/events/store";
+import { loadGitHubAppSettings } from "@/lib/views/repositories/github/settings";
 import { handleWebhook } from "@/lib/views/repositories/receive";
 import { sourceBuildTrigger } from "@/lib/views/repositories/source-build/wiring";
 import {
@@ -14,8 +14,6 @@ import {
   recordCommit,
   releaseDelivery,
 } from "@/lib/views/repositories/store";
-
-export const runtime = "nodejs";
 
 const logger = getLogger("repositories/webhook");
 
@@ -26,9 +24,10 @@ const logger = getLogger("repositories/webhook");
  * key, so it sits under `/api/v1` where a self-hosted proxy lets it through. 404 without
  * `GITHUB_WEBHOOK_SECRET` or with the flag off for everyone; see `lib/views/repositories/receive.ts`.
  */
-export const POST = withRequestLog((request: Request) =>
+export const POST = withRequestLog(async (request: Request) =>
   handleWebhook(request, {
-    secret: getConfig().github.webhookSecret,
+    // The env's `GITHUB_WEBHOOK_SECRET`, else the secret of the App created in the console.
+    secret: (await loadGitHubAppSettings()).webhookSecret,
     offForAll: () => featureOffForAll("githubRepositories"),
     linksForRepository: (id) => linksForRepository(id),
     enabled: (subject) => featureEnabled("githubRepositories", subject),

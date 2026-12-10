@@ -52,7 +52,7 @@ export interface ReprocessIngestFlags {
   /** The project's price book (RC-482); absent, the current built-in prices. */
   prices?: PriceBook;
   /**
-   * PII Redaction, as ingest runs it (ADR-0019): a body stored before the project turned
+   * PII Redaction, as ingest runs it (ADR-0024): a body stored before the project turned
    * redaction on is rebuilt into rows without its personal data. Absent, off.
    */
   redaction?: PersistSpansDeps["redaction"];

@@ -159,11 +159,13 @@ export async function computeSignals(
 ): Promise<ComputeOutcome> {
   const deps = { ...defaultDeps(), ...overrides };
   const startedAt = deps.now().getTime();
-  const loaded = await deps.loadContext(projectId, {
-    start: window.start,
-    end: window.end,
-    scanStart: window.scanStart,
-  });
+  const loaded = await deps.loadContext(
+    projectId,
+    { start: window.start, end: window.end, scanStart: window.scanStart },
+    undefined,
+    // The root spans serve the run-level issues (ADR-0020) and the shared failed-run rule.
+    { runFacts: true, emitterArgHash: true },
+  );
   const fingerprint = loaded.fingerprint;
   const context = loaded.context;
   const analysis = createAnalysis(context, {

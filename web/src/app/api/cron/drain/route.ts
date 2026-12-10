@@ -1,7 +1,6 @@
 import { startBackgroundDrain } from "@/lib/jobs/background-drain";
 import { withRequestLog } from "@/lib/platform/request-log";
 
-export const runtime = "nodejs";
 // No `maxDuration`: the handler answers in milliseconds and the tick runs in `after()`. Its limit
 // is the watchdog in `lib/jobs/background-drain.ts` (`CRON_DRAIN_TIMEOUT_MS`), as upstream.
 

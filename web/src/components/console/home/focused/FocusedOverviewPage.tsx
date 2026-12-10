@@ -1,3 +1,5 @@
+import { Skeleton } from "@ratel/design-system/states";
+import { Suspense } from "react";
 import {
   loadOverviewDashboardWidgets,
   loadOverviewHistory,
@@ -9,7 +11,15 @@ import { LimitState } from "@/components/console/agent/AgentUsage";
 import { OverviewAgentPanel } from "@/components/console/agent/OverviewAgentPanel";
 import { ContextBreakdown } from "@/components/console/home/ContextBreakdown";
 import { ContextPanel } from "@/components/console/home/ContextPanel";
-import { FocusedOverviewView } from "@/components/console/home/focused/FocusedOverviewView";
+import {
+  OverviewBody,
+  OverviewFrame,
+  OverviewStatus,
+} from "@/components/console/home/focused/FocusedOverviewView";
+import { OverviewGrid } from "@/components/console/home/focused/OverviewGrid";
+import type { WidgetBodies } from "@/components/console/home/focused/widget-bodies";
+import { NoModelCallsNotice } from "@/components/console/home/NoModelCallsNotice";
+import { OverviewStatusSkeleton } from "@/components/console/home/OverviewSkeleton";
 import { SetupGuide } from "@/components/console/home/SetupGuide";
 import { TourLauncher } from "@/components/console/onboarding/TourLauncher";
 import { cardDto } from "@/lib/agents/cards/dto";
@@ -20,14 +30,22 @@ import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
+import { timed } from "@/lib/contracts/timing-spans";
 import { BASE_URL } from "@/lib/platform/app-config";
 import { getDb } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
+import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
-import { loadFocusedOverview } from "@/lib/views/home/focused-load";
+import { hasModelCall } from "@/lib/views/home/first-data";
+import {
+  type FocusedOverviewData,
+  loadFocusedOverview,
+  type TracesSeen,
+} from "@/lib/views/home/focused-load";
 import type { OverviewProject } from "@/lib/views/home/load";
 import type { NeedsYouLoader } from "@/lib/views/home/needs-you";
 import { parseOverviewWindow } from "@/lib/views/home/overview-model";
+import { OVERVIEW_WIDGETS } from "@/lib/views/overview-layout/domain/layout";
 import { pageLayout } from "@/lib/views/overview-layout/readers";
 import { projectEntitiesEnabled } from "@/lib/views/project-entities/flag";
 
@@ -36,7 +54,12 @@ type AgentLimitUpsellComponent = NonNullable<
 >;
 type LoadOrganization = Parameters<typeof loadFocusedOverview>[0]["organization"];
 
-/** Overview: the widgets, as this person arranged them. */
+/**
+ * Overview: the widgets, as this person arranged them. Only the layout is read before the first
+ * byte: the header and the widgets' frames go out with it, and each section (the header's status,
+ * the agent panel, the widgets, the context Panel) streams in behind its own Suspense boundary.
+ * The reads are the same, started at once; the sections share them.
+ */
 export async function FocusedOverviewPage({
   project,
   organization,
@@ -54,30 +77,37 @@ export async function FocusedOverviewPage({
 }) {
   const window = parseOverviewWindow(range);
   const now = new Date();
-  const { layout, revision, undo, read } = await pageLayout(project.id);
-  const [agent, ui] = await Promise.all([agentOnOverview(project.id, now), composition.ui?.()]);
-  const Upsell = ui?.AgentLimitUpsell;
-  const needsYou = agent?.load;
-  const [data, linked] = await Promise.all([
-    loadFocusedOverview({
-      project,
-      organization,
-      window,
-      layout,
-      now,
-      contextOpen: peek === CONTEXT_PEEK,
-      ...(needsYou ? { needsYou } : {}),
-    }),
-    projectEntitiesEnabled(organization),
-  ]);
-  // The setup guide shows until the first event, and points at the key onboarding made.
-  const hasApiKey = !data.hasTelemetry && (await hasUsableApiKey(project.id));
+  const contextOpen = peek === CONTEXT_PEEK;
+  const layoutRead = timed("overview.layout", () => pageLayout(project.id));
+  const agentRead = readAgent(project.id, now);
+  const dataRead = Promise.all([layoutRead, agentRead]).then(([{ layout }, [agent]]) => {
+    const needsYou = agent?.load;
+    return timed(
+      "overview.load",
+      () =>
+        loadFocusedOverview({
+          project,
+          organization,
+          window,
+          layout,
+          now,
+          contextOpen,
+          ...(needsYou ? { needsYou } : {}),
+        }),
+      { attributes: { "overview.widgets": layout.length } },
+    );
+  });
+  const linkedRead = projectEntitiesEnabled(organization);
+  // Each read is awaited by a section; none may reject unseen before its section runs.
+  for (const read of [agentRead, dataRead, linkedRead]) read.catch(() => {});
+
+  const { layout, revision, undo, read } = await layoutRead;
   return (
-    <FocusedOverviewView
-      data={data}
-      now={now}
-      linked={linked}
-      saved={{ revision, undo }}
+    <OverviewFrame
+      project={project}
+      initial={{ layout, revision, undo }}
+      // Read-only until the data says the project has telemetry, as the loaded page always was.
+      telemetry={dataRead.then(({ hasTelemetry }) => hasTelemetry)}
       layoutActions={
         inSupportSession || !read
           ? null
@@ -88,6 +118,11 @@ export async function FocusedOverviewPage({
               history: loadOverviewHistory.bind(null, project.id),
               dashboardWidgets: loadOverviewDashboardWidgets.bind(null, project.id),
             }
+      }
+      status={
+        <Suspense fallback={<OverviewStatusSkeleton />}>
+          <StatusSection data={dataRead} now={now} />
+        </Suspense>
       }
       actions={
         // The tour points at the rail, which is a drawer below md.
@@ -101,13 +136,90 @@ export async function FocusedOverviewPage({
         </span>
       }
       agentPanel={
-        agent ? (
-          <OverviewAgentPanel
-            initial={data.needs_you && data.needs_you !== "failed" ? data.needs_you.cards : []}
-            notice={agentLimitNotice(agent.limit, Upsell, organization.id)}
-          />
+        // No skeleton: the panel shows only with the `agents` flag, and most people have none.
+        <Suspense fallback={null}>
+          <AgentPanelSection agent={agentRead} data={dataRead} organizationId={organization.id} />
+        </Suspense>
+      }
+      body={
+        // The person's widgets in their frames, each a skeleton until the data lands.
+        <Suspense fallback={<OverviewGrid bodies={LOADING} items={{}} />}>
+          <BodySection project={project} data={dataRead} linked={linkedRead} />
+        </Suspense>
+      }
+      contextPanel={
+        contextOpen ? (
+          <Suspense
+            fallback={
+              <ContextPanel subtitle={contextSubtitle(window)}>
+                <ContextSkeleton />
+              </ContextPanel>
+            }
+          >
+            <ContextSection data={dataRead} subtitle={contextSubtitle(window)} />
+          </Suspense>
         ) : null
       }
+    />
+  );
+}
+
+type OverviewData = FocusedOverviewData;
+type AgentRead = ReturnType<typeof readAgent>;
+
+/** No widget has its data yet: each card draws its skeleton. */
+const LOADING = Object.fromEntries(OVERVIEW_WIDGETS.map((id) => [id, null])) as WidgetBodies;
+
+/** The project agent for this member, and the edition's UI for its limit. */
+function readAgent(projectId: string, now: Date) {
+  return Promise.all([
+    timed("overview.agent", () => agentOnOverview(projectId, now)),
+    composition.ui?.(),
+  ]);
+}
+
+async function StatusSection({ data, now }: { data: Promise<OverviewData>; now: Date }) {
+  return <OverviewStatus data={await data} now={now} />;
+}
+
+async function AgentPanelSection({
+  agent,
+  data,
+  organizationId,
+}: {
+  agent: AgentRead;
+  data: Promise<OverviewData>;
+  organizationId: string;
+}) {
+  const [[loaded, ui], { needs_you }] = await Promise.all([agent, data]);
+  if (!loaded) return null;
+  return (
+    <OverviewAgentPanel
+      initial={needs_you && needs_you !== "failed" ? needs_you.cards : []}
+      notice={agentLimitNotice(loaded.limit, ui?.AgentLimitUpsell, organizationId)}
+    />
+  );
+}
+
+async function BodySection({
+  project,
+  data,
+  linked,
+}: {
+  project: OverviewProject;
+  data: Promise<OverviewData>;
+  linked: Promise<boolean>;
+}) {
+  const [loaded, isLinked] = await Promise.all([data, linked]);
+  // The setup guide shows until the first event, and points at the key onboarding made.
+  const hasApiKey = !loaded.hasTelemetry && (await hasUsableApiKey(project.id));
+  // Spans in, but no model call among them: say why cost, tokens and intents stay empty.
+  const noModelCalls = await spansCarryNoModelCall(project.id, loaded.tracesSeen);
+  return (
+    <OverviewBody
+      data={loaded}
+      linked={isLinked}
+      notice={noModelCalls ? <NoModelCallsNotice /> : null}
       setup={
         <SetupGuide
           projectId={project.id}
@@ -116,19 +228,61 @@ export async function FocusedOverviewPage({
           serviceName={project.slug}
         />
       }
-      contextPanel={
-        data.context ? (
-          <ContextPanel subtitle={`Tokens sent to the model, last ${window} days`}>
-            <ContextBreakdown
-              split={data.context.split}
-              suggestions={data.context.suggestions}
-              promptCacheHitRate={data.context.promptCacheHitRate}
-            />
-          </ContextPanel>
-        ) : null
-      }
     />
   );
+}
+
+async function ContextSection({
+  data,
+  subtitle,
+}: {
+  data: Promise<OverviewData>;
+  subtitle: string;
+}) {
+  const { context } = await data;
+  if (!context) return null;
+  return (
+    <ContextPanel subtitle={subtitle}>
+      <ContextBreakdown
+        split={context.split}
+        suggestions={context.suggestions}
+        promptCacheHitRate={context.promptCacheHitRate}
+      />
+    </ContextPanel>
+  );
+}
+
+function contextSubtitle(window: number) {
+  return `Tokens sent to the model, last ${window} days`;
+}
+
+/** The context Panel's body while it loads: the split bar, then a few suggestions. */
+function ContextSkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="flex flex-col gap-4">
+      <span className="sr-only">Loading where your context goes</span>
+      <Skeleton className="h-6 w-full" />
+      <Skeleton className="h-16 w-full" />
+      <Skeleton className="h-16 w-full" />
+    </div>
+  );
+}
+
+/**
+ * Whether the project's spans hold no model call. Only asked once spans are known to exist
+ * (`tracesSeen` is not "none"); a failed read shows no notice.
+ */
+async function spansCarryNoModelCall(
+  projectId: string,
+  tracesSeen: TracesSeen | null,
+): Promise<boolean> {
+  if (tracesSeen === null || tracesSeen === "none") return false;
+  return loadOrFallback({
+    operation: "overview_has_model_call",
+    distinctId: `project:${projectId}`,
+    fallback: false,
+    load: async () => !(await hasModelCall(projectId)),
+  });
 }
 
 /**

@@ -6,9 +6,6 @@ import {
 } from "@/lib/views/session-chat/panel-route";
 import { panelRouteDeps } from "@/lib/views/session-chat/panel-route-deps";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
 /** The session inspector's stored text: `?event=<id>&search=<id>` (lib/session-chat/panel-route.ts). A read; no product event. */
 export const GET = withRequestLog(handleGet);
 

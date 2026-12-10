@@ -39,11 +39,14 @@ test("nodes, counts and flows, with a title for each edge and a text list", () =
   const html = map(GRAPH, true);
   const text = visibleText(html);
   for (const words of [
-    "20 runs, 30% errors",
+    // An agent's rate is its runs with an error span, not failed runs: it says so.
+    "20 runs, 30% with an error",
+    "Agent Main agent: 20 runs, 30% with an error",
     "Main agent hands work to Sub agent: 4 handoffs",
     "Sub agent calls board: 9 calls, 2 errors",
   ])
     assert.ok(text.includes(words), words);
+  assert.doesNotMatch(text, /30% errors/);
   assert.equal((html.match(/<title>/g) ?? []).length, GRAPH.nodes.length + GRAPH.edges.length);
   assert.match(html, /<ul class="sr-only" aria-label="Agents, MCP servers and their flows">/);
   const violations = [...html.matchAll(/class="([^"]*)"/g)].flatMap((m) => findDsViolations(m[1]));
@@ -103,4 +106,42 @@ test("what the caps left out is counted", () => {
     visibleText(map({ ...GRAPH, omitted }, false)),
     /Not drawn: at least 3 agents and 1 MCP server with less traffic\./,
   );
+});
+
+test("a long name and a long count line are cut to the box, and the title keeps them whole", () => {
+  const long = topologyModel({
+    ...ROWS,
+    agents: [
+      {
+        key: "main",
+        displayName: "A very long agent name that runs past any box",
+        calls: 99_999,
+        errorRate: 1,
+      },
+    ],
+    handoffs: [],
+    calls: [],
+  });
+  const text = visibleText(map(long, false));
+  assert.ok(text.includes("99,999 runs, 100% with an error"), "the count line fits whole");
+  assert.match(text, / A very long agent name that r… /, "cut with an ellipsis");
+  assert.ok(text.includes("A very long agent name that runs past any box"), "the title keeps it");
+});
+
+test("before a hover: handoffs and failing calls carry their counts, a quiet call carries none", () => {
+  const labels = (graph: Topology) =>
+    [...map(graph, false).matchAll(/<text[^>]*data-topology-label[^>]*>([^<]*)</g)].map(
+      (match) => match[1],
+    );
+  // sub calls board 9 times with 2 errors: past 10%, so it stays red and labelled.
+  assert.deepEqual(labels(GRAPH).sort(), ["4", "9"]);
+  const calm = topologyModel({
+    ...ROWS,
+    calls: [{ agent: "sub", server: "board", calls: 9, errors: 0 }],
+  });
+  assert.deepEqual(labels(calm), ["4"], "the quiet call waits for a hover");
+  const html = map(calm, false);
+  assert.match(html, /data-emphasis="quiet"/);
+  assert.match(html, /Point at a box to see its calls/);
+  assert.ok(visibleText(html).includes("Sub agent calls board: 9 calls, 0 errors"), "listed");
 });

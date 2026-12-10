@@ -16,6 +16,7 @@ import {
   filterDatasets,
 } from "@/lib/views/evals/datasets-page";
 import { datasetHref } from "@/lib/views/evals/paths";
+import { DATASETS_DESCRIPTION } from "./EvalsSkeletons";
 import { NewDatasetDialog } from "./NewDatasetDialog";
 
 /** The Datasets page: one row a dataset, a filter, and "New dataset". */
@@ -104,7 +105,7 @@ export function DatasetsList({
     <Page>
       <PageHeader
         title="Datasets"
-        description="The inputs that your evals run: rows that you keep, or a query of your traces."
+        description={DATASETS_DESCRIPTION}
         actions={canEdit ? <NewDatasetDialog projectId={model.projectId} tasks={tasks} /> : null}
       />
       <PageBody wide>

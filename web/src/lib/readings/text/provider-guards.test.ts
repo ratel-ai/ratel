@@ -127,8 +127,6 @@ const VENDOR_HOST_ALLOWED = [
   "readings/models/providers/claude-hosts.ts",
   "readings/models/providers/index.ts",
   "readings/models/vendors.ts",
-  // A sandbox template's network rules name a model host as an example: text, not a call.
-  "views/repositories/setup/templates.ts",
 ];
 
 test("only the vendor tables and the adapters name a vendor's address", () => {

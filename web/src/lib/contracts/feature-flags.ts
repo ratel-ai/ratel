@@ -15,7 +15,7 @@ export const CORE_FLAGS = [
   "mcpApps",
   "agentsPages",
   "toolRunInsights",
-  // PII Redaction (ADR-0019): the Privacy tab of a project's Settings, and redaction in ingest for
+  // PII Redaction (ADR-0024): the Privacy tab of a project's Settings, and redaction in ingest for
   // the projects that turned it on there. Owner: berca. Remove once it is on for every organization.
   "piiRedaction",
   // Ratel sandboxes and evals on them, together. Owner: rstagi. Remove once `evals` is on for every
@@ -36,6 +36,9 @@ export const CORE_FLAGS = [
   // the shown window, a slow task compared with the other tasks, Calls work as the span tools count
   // failures. Remove once on for every organization.
   "healthFixedWindow",
+  // Owner: kayra (RAT-1918). Prompts and models in the Catalog, their MCP operations and the
+  // `GET /v1/agent-config` pull the SDK reads them from. Remove once on for every organization.
+  "agentConfig",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

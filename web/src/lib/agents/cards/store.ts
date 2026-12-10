@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import {
   agentCardLinks,
   agentCards,
@@ -93,6 +93,11 @@ export interface CardStore {
   userSettings(userId: string): Promise<UserCardSettings>;
   setUserSettings(userId: string, settings: UserCardSettings): Promise<void>;
   getCard(projectId: string, cardId: string): Promise<Card | null>;
+  /**
+   * The ids of the project's cards that start with `shortId` (8 hex characters, lower case) and
+   * that `viewer` sees. Two at most: enough to tell that the short id is ambiguous.
+   */
+  cardIdsByShortId(projectId: string, shortId: string, viewer: string): Promise<string[]>;
   /** The project's cards that `viewer` sees: the shared ones and their own private ones. */
   listCards(
     projectId: string,
@@ -194,6 +199,23 @@ export function createDrizzleCardStore(db: Db): CardStore {
         .from(agentCards)
         .where(and(eq(agentCards.id, cardId), eq(agentCards.projectId, projectId)));
       return row ? toCard(row) : null;
+    },
+
+    async cardIdsByShortId(projectId, shortId, viewer) {
+      // A range on the primary key: every id that starts with the short id is between these two.
+      const rows = await db
+        .select({ id: agentCards.id })
+        .from(agentCards)
+        .where(
+          and(
+            eq(agentCards.projectId, projectId),
+            gte(agentCards.id, `${shortId}-0000-0000-0000-000000000000`),
+            lte(agentCards.id, `${shortId}-ffff-ffff-ffff-ffffffffffff`),
+            or(isNull(agentCards.privateTo), eq(agentCards.privateTo, viewer)),
+          ),
+        )
+        .limit(2);
+      return rows.map((row) => row.id);
     },
 
     async listCards(projectId, { statuses, limit, viewer }) {

@@ -20,6 +20,11 @@ export type ToastOptions = {
   action?: { label: string; onClick: () => void };
   /** Milliseconds; 0 keeps it until dismissed. Toasts with an action stay 8 s. */
   timeout?: number;
+  /**
+   * The toast closed: its time ended, the person closed it, or its action ran (then after the
+   * action). A change that waits for Undo is sent from here.
+   */
+  onClose?: () => void;
 };
 
 export function toast({
@@ -28,19 +33,26 @@ export function toast({
   tone = "neutral",
   action,
   timeout,
+  onClose,
 }: ToastOptions): string {
   const id: string = manager.add({
     title,
     description,
     type: tone,
     timeout: timeout ?? (action ? 8000 : 5000),
+    onClose,
     actionProps: action
       ? {
           children: action.label,
-          // The action runs once: the toast closes as it fires, so Undo can't be sent twice.
+          // The action runs once: the toast closes as it fires, so Undo can't be sent twice. It
+          // runs before the close, so `onClose` sees what it undid.
+          // An action that throws still closes its toast.
           onClick: () => {
-            manager.close(id);
-            action.onClick();
+            try {
+              action.onClick();
+            } finally {
+              manager.close(id);
+            }
           },
         }
       : undefined,
@@ -48,11 +60,20 @@ export function toast({
   return id;
 }
 
+/** Close a toast before its time: what its action would undo is past undoing. */
+export function closeToast(id: string): void {
+  manager.close(id);
+}
+
 export function Toaster() {
   return (
     <Toast.Provider toastManager={manager}>
       <Toast.Portal>
-        <Toast.Viewport className="fixed right-4 bottom-4 z-toast flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2 outline-none">
+        <Toast.Viewport
+          // A surface that closes on a press outside (the floating agent) leaves a toast's press alone.
+          data-toaster
+          className="fixed right-4 bottom-4 z-toast flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2 outline-none"
+        >
           <ToastList />
         </Toast.Viewport>
       </Toast.Portal>

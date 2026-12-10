@@ -25,7 +25,14 @@ import {
   type RunChanges,
   type Variant,
 } from "./domain/experiment";
-import type { ExperimentDeps, StartExperimentResult, StartRefusal } from "./experiments";
+import {
+  type ExperimentDeps,
+  missingSecrets,
+  notReady,
+  type StartExperimentResult,
+  type StartRefusal,
+  versionNotReady,
+} from "./experiments";
 import type { NewRow } from "./ports/dataset-store";
 import { resolveScorers } from "./scorer-library";
 
@@ -87,6 +94,8 @@ export async function startEvalRun(
   const version = currentVersion(definition);
   const runtime = await findRuntime(projectId, version, changes, deps);
   if (!runtime.ok) return runtime;
+  const unset = await missingSecrets(projectId, runtime.version, deps);
+  if (unset) return unset;
   // The scorers of one run follow the rules of the scorers of an eval: unique ids, few judges.
   const asked = changes.scorers ? evalScorersSchema.safeParse(changes.scorers) : null;
   if (asked && !asked.success) {
@@ -170,7 +179,7 @@ export type StartEachEvalRun = {
 /** One part of a start of each eval: its run, or why it did not start. */
 export type EachRunPart = { eval: string; evalId: string } & (
   | { ok: true; experiment: Experiment; note: string | null }
-  | { ok: false; reason: StartRefusal; message: string }
+  | ({ ok: false } & Omit<Refusal, "ok">)
 );
 
 /**
@@ -221,7 +230,7 @@ export async function startEachEvalRun(
     runs.push(
       result.ok
         ? { ...part, ok: true, experiment: result.experiment, note }
-        : { ...part, ok: false, reason: result.reason, message: result.message },
+        : { ...part, ...result },
     );
   }
   return { ok: true, runs };
@@ -271,9 +280,7 @@ async function findRuntime(
       ({ status, name }) => status === "ready" && (sandboxName === null || name === sandboxName),
     );
     if (found) return { ok: true, version: found };
-    return sandboxName === null
-      ? refused("not_ready", "No sandbox version is ready. Push one first.")
-      : refused("not_ready", `No version of the sandbox ${sandboxName} is ready. Push one first.`);
+    return notReady(projectId, sandboxName, versions, { sandboxes });
   }
   const found = await sandboxes.getVersion(projectId, wanted);
   if (!found) return refused("not_found", "There is no such sandbox version.");
@@ -283,9 +290,7 @@ async function findRuntime(
       `The version is of the sandbox ${found.name}, and the eval runs on ${sandboxName}.`,
     );
   }
-  if (found.status !== "ready") {
-    return refused("not_ready", `The sandbox version is ${found.status}. Use one that is ready.`);
-  }
+  if (found.status !== "ready") return versionNotReady(found, asked ? "named" : "pinned");
   return { ok: true, version: found };
 }
 

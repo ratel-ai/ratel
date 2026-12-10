@@ -1,0 +1,298 @@
+# Sending data to a self-hosted Ratel
+
+This guide tells you how to send your agent's traces, logs, SDK events and catalogs to your own
+Ratel install. It also tells you which attributes unlock which pages. Everything here works on
+the open-source edition, with no Ratel Cloud account.
+
+In the examples, `$RATEL_URL` is the address of your install (the `BASE_URL` it runs with, for
+example `http://localhost:3000`) and `$RATEL_API_KEY` is a project key.
+
+- [1. Get a key and check the path](#1-get-a-key-and-check-the-path)
+- [2. Endpoints](#2-endpoints)
+- [3. Traces](#3-traces)
+- [4. gRPC, and sending to Ratel and another backend](#4-grpc-and-sending-to-ratel-and-another-backend)
+- [5. Logs](#5-logs)
+- [6. SDK events](#6-sdk-events)
+- [7. Catalog and skills](#7-catalog-and-skills)
+- [Attributes each reading needs](#attributes-each-reading-needs)
+- [8. Load past traces from a file](#8-load-past-traces-from-a-file)
+- [9. Examples](#9-examples)
+- [10. When something does not arrive](#10-when-something-does-not-arrive)
+
+## 1. Get a key and check the path
+
+1. Open your project in the console. A new project gets a key when you create it. To make
+   another, open **Settings › API keys**.
+2. Pick the access the key needs:
+
+   | Access | Can do | Where to keep it |
+   | --- | --- | --- |
+   | Full access | Everything a key can do | Server side only |
+   | Read-only | Reads the catalog, skills, jobs and the intent graph | Server side only |
+   | Ingest only (`rtl_pub_…`) | Sends traces, logs and events. Reads nothing | Safe inside an app |
+
+3. On the project's Overview, click **Send a test trace**. Ratel sends one model-call span to
+   `$RATEL_URL/v1/traces` over HTTP, with a short-lived key that it revokes right after. A
+   success proves that the address and the proxy in front of Ratel work. A failure tells you
+   the status or network error it got.
+
+The Overview updates by itself, without a reload, a few seconds after the first data arrives.
+
+Every request sends the key as `Authorization: Bearer $RATEL_API_KEY`. The project is the key's
+project: there is no project id in the URL.
+
+## 2. Endpoints
+
+| What | Method and path | Key scope | Body |
+| --- | --- | --- | --- |
+| Traces | `POST /v1/traces` (also `/api/v1/traces`) | `ingest:traces` | OTLP/HTTP, protobuf or JSON |
+| Logs | `POST /v1/logs` (also `/api/v1/logs`) | `ingest:logs` | OTLP/HTTP, protobuf or JSON |
+| SDK events | `POST /api/v1/events` | `ingest:events` | `{ "events": [...] }`, JSON |
+| Tool catalog | `PUT /api/v1/catalog/snapshot` | `catalog:write` | `{ "source_id", "tools": [...] }`, JSON |
+| Skills | `POST /api/v1/skills` | `skills:write` | One skill, JSON |
+
+Limits:
+
+- A request body is at most 4,000,000 bytes. A `Content-Encoding: gzip` (or `deflate`) body is
+  accepted and may inflate to 16 MB.
+- One trace export holds at most 5,000 spans. One events request holds at most 5,000 events.
+  One catalog snapshot holds at most 5,000 tools.
+- Ratel takes OTLP over **HTTP only**. For gRPC, put the collector in front (section 4).
+- An accepted export answers `202`.
+
+You do not need Kafka. By default Ratel stores each request while it answers. A busy install can
+turn on the Postgres ingest queue, which keeps the body and lets the worker store it:
+see [ADR 0009](../adr/0009-queued-ingest.md). If you run Kafka, Ratel can use it as the ingest
+queue instead: see [Kafka as the ingest queue](kafka.md). With it on, the answers differ
+(an accepted request is `202` with no counts, and `503` when Kafka is unreachable).
+
+## 3. Traces
+
+### An app that already runs OpenTelemetry
+
+Set the two standard OTLP variables. You need no Ratel package:
+
+```sh
+export OTEL_EXPORTER_OTLP_ENDPOINT="$RATEL_URL"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20$RATEL_API_KEY"
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+```
+
+The exporter adds `/v1/traces` (and `/v1/logs`) to the address itself. Write the space after
+`Bearer` as `%20`: the OTel specification URL-decodes this variable.
+
+Any instrumentation that writes GenAI spans works. Ratel reads the OpenTelemetry GenAI semantic
+conventions, OpenInference, OpenLLMetry (Traceloop), LangSmith and Langfuse keys, the Vercel AI
+SDK, Mastra and Logfire (Pydantic AI).
+
+### TypeScript, Python, curl
+
+The console's setup snippets (Overview, and **Settings › API keys**) have a tab for each, with
+this install's address filled in:
+
+- **TypeScript**: `RatelSpanProcessor` from `@ratel-ai/sdk/otel` (`npm install @ratel-ai/sdk`,
+  0.16.0 or later), added to your own `NodeSDK`. It forwards only `gen_ai.*` and `ratel.*` spans.
+  The SDK has no default address: pass `endpoint: "$RATEL_URL/v1/traces"`, or set
+  `RATEL_BASE_URL=$RATEL_URL/api/v1` (the API root). With neither, it throws an error
+  that names `RATEL_BASE_URL` and sends nothing. `@ratel-ai/cloud-sdk` is deprecated: do not
+  install it.
+- **Python**: the OpenTelemetry SDK with `opentelemetry-exporter-otlp-proto-http`, pointed at
+  `$RATEL_URL/v1/traces` with the key in its headers.
+- **curl**: one span, to check a key with nothing installed.
+
+```sh
+NOW=$(date +%s)000000000
+curl -X POST "$RATEL_URL/v1/traces" \
+  -H "Authorization: Bearer $RATEL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "resourceSpans": [{
+        "resource": { "attributes": [
+          { "key": "service.name", "value": { "stringValue": "my-agent" } } ] },
+        "scopeSpans": [{ "spans": [{
+          "traceId": "0123456789abcdef0123456789abcdef",
+          "spanId": "0123456789abcdef", "name": "chat", "kind": 3,
+          "startTimeUnixNano": "'"$NOW"'", "endTimeUnixNano": "'"$NOW"'",
+          "attributes": [
+            { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+            { "key": "gen_ai.request.model", "value": { "stringValue": "claude-sonnet-4-6" } },
+            { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "1200" } },
+            { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "180" } } ] }] }] }] }'
+```
+
+`service.name` groups the traces on the dashboard. Use the project's slug, or your agent's name.
+
+## 4. gRPC, and sending to Ratel and another backend
+
+[`deploy/otel-collector.yaml`](../../deploy/otel-collector.yaml) is an OpenTelemetry Collector
+config. It receives OTLP over gRPC (port 4317) and HTTP (port 4318), and forwards traces and logs
+to Ratel over HTTP with your key. Use it when:
+
+- a tool only speaks gRPC, or
+- your agent already sends to another backend (Langfuse, Phoenix, Jaeger…) and Ratel must get a
+  copy too.
+
+To run it next to the bundled Ratel:
+
+```sh
+RATEL_API_KEY=rtl_... docker compose -f docker-compose.yml -f docker-compose.collector.yml up -d
+```
+
+Then point your app at `http://localhost:4317` (gRPC) or `http://localhost:4318` (HTTP). The app
+needs no key: the collector adds it. Both ports listen on `127.0.0.1` only. For a Ratel at another
+address, set `RATEL_ENDPOINT` to its base address (no path), for example
+`RATEL_ENDPOINT=https://ratel.example.com`.
+
+**Fan-out.** To send the same data to Ratel and another backend, add a second exporter and list
+both in the pipelines. The config has this example in its comments:
+
+```yaml
+exporters:
+  otlphttp/ratel:
+    endpoint: ${env:RATEL_ENDPOINT:-http://web:3000}
+    headers:
+      Authorization: Bearer ${env:RATEL_API_KEY}
+  otlphttp/langfuse:
+    endpoint: https://cloud.langfuse.com/api/public/otel
+    headers:
+      Authorization: Basic ${env:LANGFUSE_AUTH}
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlphttp/ratel, otlphttp/langfuse]
+```
+
+## 5. Logs
+
+`POST /v1/logs` takes OTLP log records. Ratel keeps two kinds and counts the others as dropped
+(the request still answers `202`, so general app logs do no harm):
+
+- GenAI message events, which carry a model call's messages: `gen_ai.client.inference.operation.details`,
+  `gen_ai.system.message`, `gen_ai.user.message`, `gen_ai.assistant.message`,
+  `gen_ai.tool.message` and `gen_ai.choice`. Content capture (below) turns these on in most
+  instrumentations.
+- Ratel events: any record whose event name starts with `ratel.`.
+
+The event name is the record's `eventName`, or its `event.name` attribute. With the OTel
+variables of section 3, logs go to the right place with no more setup.
+
+```sh
+curl -X POST "$RATEL_URL/v1/logs" \
+  -H "Authorization: Bearer $RATEL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "resourceLogs": [{ "scopeLogs": [{ "logRecords": [{
+        "timeUnixNano": "'"$(date +%s)000000000"'",
+        "eventName": "gen_ai.user.message",
+        "traceId": "0123456789abcdef0123456789abcdef",
+        "spanId": "0123456789abcdef",
+        "body": { "kvlistValue": { "values": [
+          { "key": "content", "value": { "stringValue": "Where is my order?" } } ] } } }] }] }] }'
+```
+
+The answer counts what was kept (`accepted`) and what was dropped (`dropped`).
+
+## 6. SDK events
+
+The Ratel SDKs (`@ratel-ai/sdk`, `ratel-ai`) send their runtime events here: searches, tool
+calls, skill runs and turns. You do not write these by hand. To check a key, one tool call:
+
+```sh
+curl -X POST "$RATEL_URL/api/v1/events" \
+  -H "Authorization: Bearer $RATEL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "events": [{ "v": 1, "ts": '"$(date +%s)000"', "session_id": "check-1",
+        "type": "invoke_end", "tool_id": "get_order", "took_ms": 120 }] }'
+```
+
+Each event is checked alone: a bad one is listed in `rejected` and does not stop the others.
+
+## 7. Catalog and skills
+
+**Tool catalog.** A full snapshot of one source's tools replaces the last one from that source.
+The SDKs send it for you. By hand:
+
+```sh
+curl -X PUT "$RATEL_URL/api/v1/catalog/snapshot" \
+  -H "Authorization: Bearer $RATEL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "source_id": "my-agent", "tools": [
+        { "name": "get_order", "description": "Look up an order by its id",
+          "input_schema": { "type": "object", "properties": { "id": { "type": "string" } } } } ] }'
+```
+
+**Skills.** One skill per request. It starts as a draft unless you send `"status": "published"`:
+
+```sh
+curl -X POST "$RATEL_URL/api/v1/skills" \
+  -H "Authorization: Bearer $RATEL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "refund-an-order", "description": "Refund a delivered order",
+        "body": "1. Find the order with get_order.\n2. Check it was delivered.\n3. Refund it." }'
+```
+
+These two need a Full access key (or a custom key with `catalog:write` or `skills:write`).
+
+## Attributes each reading needs
+
+Spans alone give runs, durations and errors. The pages below need more. Agent health shows, per
+project, which of these it receives and how to send the ones that are missing.
+
+| Send this | On which span | It unlocks |
+| --- | --- | --- |
+| A model call: `gen_ai.operation.name` = `chat` (or another model operation), with `gen_ai.request.model`, `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` | One span per model call | Model calls, tokens and cost. Without it the Overview says that spans arrived but none is a model call |
+| A tool call: `gen_ai.operation.name` = `execute_tool`, with `gen_ai.tool.name` | One span per tool call, under the model call | Agent health, tasks and issues: everything there starts from tool calls |
+| Session: `gen_ai.conversation.id` (also read: `session.id`, `langfuse.session.id`, AI SDK and Mastra metadata `sessionId`, Traceloop `session_id`) | Any span of the run, or the resource | Which runs belong to one conversation, and sessions in Traces |
+| End user: `user.id` (also read: `enduser.id`, `langfuse.user.id`, AI SDK and Mastra metadata `userId`, Mastra `resourceId`, Traceloop `user_id`) | Any span of the run, or the resource | Patterns per user, and the user filter |
+| Content capture: `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_AND_EVENT` (or `true`). AI SDK: `recordInputs` and `recordOutputs`. OpenInference: leave `OPENINFERENCE_HIDE_INPUTS` and `OPENINFERENCE_HIDE_OUTPUTS` unset | The instrumentation sets it on model and tool spans | Intents, empty tool results, and the user's ask behind task names and missing tools |
+| Tool definitions: `gen_ai.tool.definitions` (the tools offered, as JSON) | Each model call span | Tools offered to the model but never used |
+| One trace per request: a root span (for example `invoke_agent`) around each request | The root of each run | Exact runs. Without it, calls that share a session are grouped by quiet gaps |
+| Agent name: `gen_ai.agent.name` | The `invoke_agent` root, or every tool span | Which agent made each call, and the agent pages |
+| Run outcome: `ratel.run.outcome` = `ok` or `error` (an error status counts too) | The root of each run | Failed runs, and failures per release |
+| Argument hash: `ratel.tool.arg_hash` (or send `gen_ai.tool.call.arguments`: Ratel hashes them at ingest and does not store them) | Each tool span | Repeated identical calls |
+
+Location on the map widget comes from other attributes: see [Geography](../geography.md).
+
+## 8. Load past traces from a file
+
+`otlp:replay` sends OTLP files to any install over HTTP, as an app's exporter would. Use it to
+bring in traces you exported or captured before:
+
+```sh
+pnpm --filter @ratel/platform otlp:replay traces.ndjson --key "$RATEL_API_KEY" --url "$RATEL_URL"
+```
+
+- It reads OTLP/JSON (`.json`, `.ndjson`, `.jsonl`: one export request, a JSON array of them, or
+  one per line, as the Collector's file exporter writes) and OTLP/protobuf trace bodies (`.pb`).
+  Each file may be gzipped (`.gz`). A folder is read in file-name order.
+- It cuts JSON into requests under the limits (1,000 spans per request by default, `--max-spans`
+  to change it). A protobuf body goes as it is.
+- Spans go to `/v1/traces`, log records to `/v1/logs`. The key may also come from `RATEL_API_KEY`.
+- Spans keep the times they have in the file. The trace lists show the last 30 days at most, so
+  older traces are stored but do not show in the lists. Open one by its id:
+  `$RATEL_URL/project/<project id>/traces/<trace id>`.
+
+The script is [`web/scripts/otlp-replay.mts`](../../web/scripts/otlp-replay.mts). To try it,
+replay one of the captured fixtures, for example
+`web/src/lib/ingest/otlp/__fixtures__/real/mastra`.
+
+## 9. Examples
+
+[`examples/`](../../examples/) has example agents per framework, each set up to send to a local
+install.
+
+## 10. When something does not arrive
+
+| You see | Check |
+| --- | --- |
+| `401` | The key is wrong, revoked or expired, or a proxy drops the `Authorization` header |
+| `403` | The key has no scope for this route (section 2) |
+| `404` or `405` | The address points at another app, or the proxy does not pass `/v1/traces` through |
+| `413` | The body is over 4 MB, or the proxy has a lower limit. Send smaller batches |
+| `415` | The `Content-Type` is not `application/json` or `application/x-protobuf` |
+| Spans arrive, but no cost or tokens | No span has the model call attributes (see the table above) |
+| Logs answer `202` with `dropped` | Those records are not GenAI message events or `ratel.*` events (section 5) |
+
+**Send a test trace** on the Overview runs the same request from the server and names the
+failure it gets.

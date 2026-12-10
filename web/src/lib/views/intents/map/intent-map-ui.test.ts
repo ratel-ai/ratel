@@ -25,6 +25,7 @@ import { middleCut, networkLabels } from "@/components/console/intent-map/networ
 import { descriptionHref, TaskColors } from "@/components/console/intents/TopicsMapView";
 import { toolMarks } from "@/lib/views/intents/map/map-marks";
 import type { IntentMapModel } from "@/lib/views/intents/map/map-model";
+import { renderLoaded } from "@/lib/views/intents/map/render-loaded";
 import { buildToolNetwork } from "@/lib/views/intents/map/tool-network";
 import { cardSpot } from "@/lib/views/intents/map/tool-network-layout";
 
@@ -172,8 +173,8 @@ test("the page says what the drawing is, per lens, in one sentence", () => {
   assert.equal(LENS_DESCRIPTIONS.map, "Each blob is an intent, holding the tools its asks used.");
 });
 
-test("the map's controls, readout and legend say intent; the legend names the shared mark and the task colors", () => {
-  const html = renderToStaticMarkup(
+test("the map's controls, readout and legend say intent; the legend names the shared mark and the task colors", async () => {
+  const html = await renderLoaded(
     inApp(
       "",
       createElement(IntentMapView, {
@@ -559,8 +560,8 @@ test("a tool's home shows in its mark's name and the readout: shared by many tas
   }
 });
 
-test("the Tools lens says where every tool lives: by task, Shared, and No task, in its legend and readout", () => {
-  const html = renderToStaticMarkup(
+test("the Tools lens says where every tool lives: by task, Shared, and No task, in its legend and readout", async () => {
+  const html = await renderLoaded(
     inApp(
       "view=tools",
       createElement(IntentMapView, {

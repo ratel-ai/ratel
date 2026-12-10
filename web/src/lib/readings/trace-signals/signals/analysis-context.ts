@@ -163,6 +163,8 @@ export async function loadAnalysisContext(
   /** `scanStart`: where the reading's daily buckets begin; absent, `start`. */
   window: { start: Date; end: Date; scanStart?: Date },
   db: SignalsDb = getDb(),
+  /** What `loadOtelFacts` reads beyond the facts: root spans, an emitter's own argument hash. */
+  options: { runFacts?: boolean; emitterArgHash?: boolean } = {},
 ): Promise<{ context: AnalysisContext; fingerprint: string | null }> {
   const [catalog, usage, clusters, startedAt, otel, previousWorkflows, basisCounts, experiment] =
     await Promise.all([
@@ -170,7 +172,7 @@ export async function loadAnalysisContext(
       loadUsageFacts(projectId, db),
       loadClusterFacts(projectId, db),
       ledgerStartedAt(projectId, db),
-      loadOtelFacts(projectId, window, db),
+      loadOtelFacts(projectId, window, db, undefined, options),
       loadPreviousWorkflows(projectId, db),
       loadRunBasisCounts(projectId, window, db),
       loadExperimentSearches(

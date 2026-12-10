@@ -10,10 +10,14 @@
     "ee:unlink": "node scripts/link-ee.mjs --unlink",
     "test": "pnpm -r test",
     "check:boundary": "node scripts/check-ee-boundary.mjs",
-    "check:layers": "node scripts/check-layers.mjs"
+    "check:layers": "node scripts/check-layers.mjs",
+    "perf:analyze": "pnpm --filter @ratel/platform perf:analyze",
+    "perf:seed": "pnpm --filter @ratel/platform perf:seed",
+    "perf:baseline": "pnpm --filter @ratel/platform perf:baseline",
+    "perf:compare": "pnpm --filter @ratel/platform perf:compare"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.8"
   },
-  "version": "0.13.0"
+  "version": "0.14.0"
 }

@@ -14,6 +14,7 @@ import {
   mayReadContent,
   readContentOptIn,
   withheldMarker,
+  withheldStep,
 } from "@/lib/mcp/operations/content-access";
 import { projectScoped } from "@/lib/mcp/operations/params";
 import {
@@ -30,12 +31,13 @@ import {
   traceFilters,
   traceIdParam,
 } from "@/lib/mcp/operations/runs";
+import { consoleUrl } from "@/lib/mcp/public-origin";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { capRows, limitParam, round, TruncationTracker } from "@/lib/mcp/serialize";
 import { resolveWindow, WINDOW_PRESETS, windowParams } from "@/lib/mcp/windows";
 import { getLogger } from "@/lib/platform/logger";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import {
   readUnifiedRunStatus,
   type UnifiedRunStatusRead,
@@ -58,7 +60,7 @@ import {
 import { listRunAsks, listRunTools } from "@/lib/synthesis/traces/run-details";
 import { runStatus, unifiedRunStatus } from "@/lib/synthesis/traces/v2/runs";
 import { parseTraceCursor, serializeTraceCursor } from "@/lib/synthesis/traces/view";
-import { profileLabel } from "@/lib/views/project-profile/copy";
+import { askCopy } from "@/lib/views/project-profile/copy";
 import { loadTraceViewProps } from "@/lib/views/traces/trace-view-props";
 import type { TraceViewProps } from "@/lib/views/traces/trace-view-types";
 import { withoutCapturedText } from "@/lib/views/traces/without-captured-text";
@@ -139,21 +141,24 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
   loadTraceViewProps: (
     projectId: string,
     traceId: string,
-    profile?: ResolvedProfile | null,
+    profile?: ReadProfile | null,
   ) => Promise<TraceViewProps | null>;
+  /** An absolute console link for a path (`public-origin.ts`); the default is this deployment's. */
+  consoleUrl?: (path: string) => string | null;
   /**
-   * What the project is (RTL-410), as the console reads it: null when
+   * What content the traces hold (ADR-0020), as the console reads it: null when
    * unreadable. Optional, so a stub without it reads none.
    */
   projectProfile?: (
     projectId: string,
     organizationId: string | null,
-  ) => Promise<ResolvedProfile | null>;
+  ) => Promise<ReadProfile | null>;
 }
 
 /** The profile's one line for a tool's hint, or null without one. */
-function profileHint(profile: ResolvedProfile | null): string | null {
-  return profile ? `Project read as ${profileLabel(profile)}.` : null;
+function profileHint(profile: ReadProfile | null): string | null {
+  // ADR-0020: only what the step types say.
+  return profile ? (askCopy(profile)?.detail ?? null) : null;
 }
 
 /** get_trace's hint, by whether content may be read. */
@@ -167,7 +172,7 @@ function getTraceHint(content: boolean): string | undefined {
 }
 
 function withProfileHint(
-  profile: ResolvedProfile | null,
+  profile: ReadProfile | null,
   hint: string | undefined,
 ): string | undefined {
   const line = profileHint(profile);
@@ -180,7 +185,7 @@ const logger = getLogger("mcp/observability");
 async function readTraceViewProps(
   projectId: string,
   traceId: string,
-  profile?: ResolvedProfile | null,
+  profile?: ReadProfile | null,
 ): Promise<TraceViewProps | null> {
   const tracesPath = `/project/${encodeURIComponent(projectId)}/traces`;
   try {
@@ -217,7 +222,7 @@ export const defaultObservabilityDeps: ObservabilityOperationDeps = {
   listRunAsks,
   unifiedRunStatus: readUnifiedRunStatus,
   loadTraceViewProps: readTraceViewProps,
-  projectProfile: (projectId, organizationId) => projectProfileFor(projectId, organizationId),
+  projectProfile: (projectId) => projectProfileFor(projectId),
   contentOptIn: readContentOptIn,
 };
 
@@ -382,7 +387,9 @@ export function observabilityOperations(
             })),
             ...(facets ? { facets: capFacets(facets, tracker) } : {}),
             ...withheldMarker(content),
-            // RTL-410: what the project is; null when unreadable.
+            // Withheld text is a person's step: say it and link Settings, as evals_preview_dataset does.
+            ...withheldStep(content, ctx.projectId, deps.consoleUrl ?? consoleUrl),
+            // ADR-0020: what content the traces hold; null when unreadable.
             ...(profile ? { profile } : {}),
           },
           truncated: tracker.value,
@@ -394,6 +401,7 @@ export function observabilityOperations(
               page.hasMore
                 ? "Pass nextCursor as cursor, with the same filters, for the next page. get_run_summary opens one run."
                 : "get_run_summary tells one run as a conversation; get_trace lists its spans. list_span_groups aggregates across runs.",
+              { projectId: ctx.projectId, link: deps.consoleUrl ?? consoleUrl },
             ),
           ),
         };
@@ -456,7 +464,7 @@ export function observabilityOperations(
               ...spanFacts(span, tracker, content),
             })),
             ...withheldMarker(content),
-            // RTL-410: what the project is; null when unreadable.
+            // ADR-0020: what content the traces hold; null when unreadable.
             ...(profile ? { profile } : {}),
           },
           truncated: tracker.value,

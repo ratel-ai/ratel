@@ -1,5 +1,5 @@
 import { type BoundReadDb, withStatementTimeout } from "@/lib/platform/db/statement-timeout";
-import type { ProjectProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
 import { FIX_PATTERNS, type FixPattern } from "@/lib/readings/trace-signals/self-corrections/kinds";
 import { loadTopicNames } from "@/lib/readings/trace-signals/self-corrections/run-queries";
@@ -51,8 +51,8 @@ export interface SelfCorrectionsPageRequest {
   windowDays: WindowDays;
   filters?: SelfCorrectionFilters;
   now?: Date;
-  /** What the project is (RTL-410); absent or null when unreadable. */
-  profile?: Pick<ProjectProfile, "watch" | "content"> | null;
+  /** What content the traces hold (ADR-0020); absent or null when unreadable. */
+  profile?: ReadProfile | null;
 }
 
 const metricText = (metrics: Readonly<Record<string, unknown>>, key: string): string | null => {

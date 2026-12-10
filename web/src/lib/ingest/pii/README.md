@@ -1,6 +1,6 @@
 # `lib/ingest/pii/`
 
-PII Redaction ([ADR-0019](../../../../../docs/adr/0019-pii-redaction.md)): finds personal data and
+PII Redaction ([ADR-0024](../../../../../docs/adr/0024-pii-redaction.md)): finds personal data and
 credentials in telemetry text and masks them before anything is stored. The pipeline, the rules
 and the settings view are pure and safe for the browser (no `server-only`, no database), so the
 settings preview runs the same rules that ingest runs. `schema.ts`, `store.ts` and `ingest.ts` are
@@ -100,7 +100,7 @@ value is allowed before the merge.
 | File | What it does |
 |---|---|
 | `settings.ts` | `PiiSettings` (on or off, the template, the switches that differ from it, mask style, the project's own rules), `parsePiiSettings` for what the page sends, `settingsOfRow` for a stored row. |
-| `schema.ts`, `store.ts` | `pii_redaction_settings`, one row per project (migration `0124`); no row means off. The row holds the project's salt, made once and never sent to the browser, and its own rules as readable JSON (`custom_rules`). |
+| `schema.ts`, `store.ts` | `pii_redaction_settings`, one row per project (migration `0127`); no row means off. The row holds the project's salt, made once and never sent to the browser, and its own rules as readable JSON (`custom_rules`). |
 | `actions.ts` | `changePiiSettings`: an organization admin, outside a support session, where the `piiRedaction` flag is on. |
 | `settings-view.ts` | What Settings > Privacy says and shows: the copy (a promise about customers' data, read by a test), the page state (`pageStateOf`, `settingsOfPage`: one template, where a whole category switches at once (`withGroup`) or one type in the category's open row (`withType`), and `resetTemplate` turns every type on again), the sample text, each type's example before and after, and the preview (`previewOf`: parts that carry the original and the mask, so that the page fades between them). The page masks with labels only (`pageSettings`). Your rules: what a line can be, with how Ratel tells it and an example (`VALUE_KINDS`, `NEVER_MASK`, `RULES_PLAIN`), the kind of each line (`kindOfValue`, `patternIn`, `draftLines`, `withLineKind`), a hint for a pattern that does not start with fixed text (`patternSpeedHint`), the rows of the list, one per label (`ruleRows`, `draftOfRow`; a rule of mixed lines is one stored rule per kind under its label), the editor's test of a draft rule on pasted text (`testRule`), the editor's draft (`RuleDraft`, `withRule`, `withoutRule`), a line per rule (`ruleSummary`) the editor's line table (`withLines`: a paste adds one value per line, `withLineValue`, `withoutLine`), and the list as JSON both ways (`rulesJson`, `rulesOfJson`: an entry per rule as the editor shows it, a label and its values read as Add rule reads them, `read_as` for a value read another way, `never_mask` for a never-mask rule; an entry with `kind` is the stored form and still reads), with each value as Ratel reads it (`rulesReadout`). |
 

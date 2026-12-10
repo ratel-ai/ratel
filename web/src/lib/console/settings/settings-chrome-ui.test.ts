@@ -42,7 +42,11 @@ test("with the flag on, the sections are a vertical nav and the page sits in one
 test("with the flag off, the tabbed frame renders as before, with no panel", () => {
   const html = render(false, "/project/p1/settings/api-keys");
   assert.match(html, /<h1[^>]*>Settings<\/h1>/);
-  assert.match(html, /<nav aria-label="Project settings" class="flex items-center gap-1/);
+  // The tab row is one selection scope: a clicked tab takes the selection while its page loads.
+  assert.match(
+    html,
+    /<nav aria-label="Project settings" class="group\/selection flex items-center gap-1/,
+  );
   assert.doesNotMatch(html, /settings-panel-title/);
   assert.doesNotMatch(html, /<svg/, "no section icons in the tabs");
   assert.doesNotMatch(html, /SDK events to this project/, "no section description in the tabs");

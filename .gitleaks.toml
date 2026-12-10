@@ -31,7 +31,7 @@ paths = [
   '''^((apps/web|src|web/src)/)?mcp-apps/shell/config\.test\.ts$''',
 ]
 
-# PII Redaction (ADR-0019). Each entry is one reviewed value in one file (condition AND), so a
+# PII Redaction (ADR-0024). Each entry is one reviewed value in one file (condition AND), so a
 # real key anywhere else, or another value in the same file, is still a finding.
 
 [[allowlists]]

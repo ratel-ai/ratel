@@ -452,9 +452,9 @@ export const traceTaskOutcomes = pgTable(
 );
 
 /**
- * A project's override of its detected profile (RTL-410, `project-profile.ts`):
- * either axis or both; a null axis follows the detection. No row: the
- * detection alone. Set by an organization admin from project settings or MCP.
+ * Unused since ADR-0020: the override of a detected project kind (ADR-0017), which
+ * is no longer read, set or shown. Kept until a migration drops it, so this change
+ * deletes no data.
  */
 export const projectProfileOverrides = pgTable("project_profile_overrides", {
   projectId: uuid("project_id")

@@ -3,11 +3,14 @@
 # package.json and web/package.json and writes CHANGELOG.md. Merging that PR tags vX.Y.Z and
 # creates the GitHub Release, and then the image job publishes docker.io/ratelai/ratel.
 # The image is built here, not on the tag push: a tag that GITHUB_TOKEN creates starts no workflow.
+# workflow_dispatch (on main) re-runs it by hand: a push whose run never started (an Actions
+# outage) otherwise leaves the release PR without that push's entries until the next push.
 name: release-please
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write

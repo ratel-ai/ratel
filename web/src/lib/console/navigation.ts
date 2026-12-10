@@ -29,8 +29,6 @@ export interface NavItem {
   shortcut?: string;
   /** Other words ⌘K finds it by. */
   keywords?: readonly string[];
-  /** The rail item to select when this destination matches. Defaults to this item's id. */
-  activeId?: string;
   /**
    * The rail section it sits in; the rail leaves a gap between sections. Absent means `main`.
    * `footer` items leave the scrolling list: they are pinned at the rail's foot, above the account.
@@ -100,6 +98,7 @@ export function consoleNav({
   sandboxPage = false,
   evalsPage = false,
   agentPage = false,
+  agentConfigPages = false,
 }: {
   projectId: string | undefined;
   organizationSlug?: string;
@@ -131,6 +130,8 @@ export function consoleNav({
    * destination, not the head of the rail.
    */
   agentPage?: boolean;
+  /** `agentConfig` on for the shown organization: Prompts and Models under Catalog (ADR-0019). */
+  agentConfigPages?: boolean;
 }): NavItem[] {
   const root = projectId ? projectRoot(projectId) : null;
   const projectPage = (item: ProjectNavGroup["items"][number]): NavItem => ({
@@ -232,6 +233,30 @@ export function consoleNav({
               icon: "catalog",
               keywords: ["instructions", "prompts"],
             },
+            ...(agentConfigPages
+              ? [
+                  {
+                    id: "catalog-prompts",
+                    label: "Prompts",
+                    href: `${root}/catalogs/prompts`,
+                    icon: "catalog" as const,
+                    keywords: ["system prompt", "instructions", "agent config", "templates"],
+                  },
+                  {
+                    id: "catalog-models",
+                    label: "Models",
+                    href: `${root}/catalogs/models`,
+                    icon: "catalog" as const,
+                    keywords: [
+                      "llm",
+                      "model settings",
+                      "temperature",
+                      "switch model",
+                      "agent config",
+                    ],
+                  },
+                ]
+              : []),
             {
               id: "catalog-test",
               label: "Test a search",
@@ -494,7 +519,6 @@ function stageRailNav(
               label: "All traces",
               href: classicTraces.href,
               icon: "traces",
-              activeId: classicTraces.id,
             },
             ...(sentiment ? [sentimentItem(root)] : []),
             ...(entityPages ? entityItems(root) : []),
@@ -771,7 +795,7 @@ export function activeNavItemId(pathname: string, items: readonly NavItem[]): st
     // All intents), and the child is the page the reader is on.
     for (const path of candidates) {
       if (!best || path.length >= best.length) {
-        best = { id: item.activeId ?? item.id, length: path.length };
+        best = { id: item.id, length: path.length };
       }
     }
   }

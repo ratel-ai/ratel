@@ -2,8 +2,6 @@ import { withRequestLog } from "@/lib/platform/request-log";
 import { finishLink, LINK_NOTICES } from "@/lib/views/slack/link";
 import { guarded, linkDeps, respond } from "../../deps";
 
-export const runtime = "nodejs";
-
 /** Where Sign in with Slack sends the person back, with a one-time code. Never logged. */
 export const GET = withRequestLog((request: Request) =>
   guarded(async () => {

@@ -10,9 +10,6 @@ import {
   TRACES_WINDOW_PARAM,
 } from "@/lib/synthesis/traces-sessions/timeframe";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
 /**
  * GET /api/projects/:projectId/traces/summary?tab=sessions|spans|logs&window=24h|7d|30d:
  * the summary inside one Traces tab (RC-312, RC-331), in that tab's unit.

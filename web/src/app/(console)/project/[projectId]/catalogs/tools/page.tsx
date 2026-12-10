@@ -1,17 +1,28 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { ToolsV2Page } from "@/components/console/catalog/CatalogPages";
+import { CatalogSkeleton } from "@/components/console/catalog/CatalogSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { getProjectById } from "@/lib/platform/projects/queries";
 
 export const metadata = { title: "Tools" };
 
-export default async function ToolsCatalogPage({
-  params,
-}: {
+type ToolsCatalogPageProps = {
   params: Promise<{ projectId: string }>;
-}) {
-  if (!isDbConfigured()) {
+};
+
+/** Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once. */
+export default function ToolsCatalogPage(props: ToolsCatalogPageProps) {
+  return (
+    <Suspense fallback={<CatalogSkeleton page="tools" />}>
+      <ToolsCatalogPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function ToolsCatalogPageContent({ params }: ToolsCatalogPageProps) {
+  if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Tools">Tools appear once setup finishes.</DatabaseUnavailable>
     );

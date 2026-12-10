@@ -1,5 +1,5 @@
-import type { StoredProfile } from "@/lib/readings/trace-signals/project-profile";
 import { RUN_BOUND_KINDS } from "@/lib/readings/trace-signals/run-bound";
+import type { StoredRunSteps } from "@/lib/readings/trace-signals/run-steps/types";
 import type { StoredSelfCorrections } from "@/lib/readings/trace-signals/self-corrections/run";
 import type { StoredSetup } from "@/lib/readings/trace-signals/setup-facts";
 import type { SignalKind, TurnSourceMix } from "@/lib/readings/trace-signals/view";
@@ -112,8 +112,8 @@ export interface RunSummary {
   windowShrunk?: boolean;
   /** What the project sends, data point by data point (`setup-facts.ts`). Set by the compute job; absent on older runs. */
   setup?: StoredSetup;
-  /** What the project is, read from the same counts (`project-profile.ts`, RTL-410). Set by the compute job; absent on older runs. */
-  profile?: StoredProfile;
+  /** The window's steps as step sequences (`run-steps/`, ADR-0020). Set by the compute job; absent otherwise. */
+  runSteps?: StoredRunSteps;
   /** The workflows mined from the window's turns. Absent on runs stored before
    * workflows existed, and on runs without a single tool call or agent run. */
   workflows?: StoredWorkflows;
@@ -218,9 +218,11 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
   const exactOnly = context.runBasis?.basis === "exact";
   const read = (turn: SignalTurn): boolean => !exactOnly || isExactRun(turn.turnSource);
   // OTel signals read OTLP-lane turns with the facts ingest recorded beside them; none without facts.
+  // The root-span facts serve the run-level issues (ADR-0020) and the shared failed-run rule
+  // (`unifiedRunStatus`, RP-1797).
   const otelFacts = context.otel ?? null;
   const otel = otelFacts ? createOtelStats() : null;
-  // The run-level signals (RTL-410) read the same OTLP-lane runs.
+  // The run-level signals (RTL-410, ADR-0020) read the same OTLP-lane runs.
   const host = otelFacts ? createHostStats() : null;
   const extrasOf = (turn: SignalTurn) => {
     const extras = otelTurnExtras(turn, otelFacts);

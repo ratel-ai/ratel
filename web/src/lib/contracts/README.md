@@ -14,10 +14,10 @@ sentence); without it the copy keeps its neutral words.
 and what that kind asks; never the time window), with `parseQuery` and the `MEASURES` vocabulary.
 Kind `sql` is RQL text (`text`, at most `MAX_SQL_TEXT` characters) with the RQL version it was
 written in (`rqlVersion`, a whole number from 1); `synthesis/rql` checks the version and runs it.
-A trace filter has `properties` (RTL-396): indexed trace properties by name, any of the values of
+A trace filter has `properties`: indexed trace properties by name, any of the values of
 each name, at most 20 names (`MAX_FILTER_PROPERTIES`) of 100 characters. It also has
-`withoutProperties` (names the trace has no value of), `users`, `sessions` and `tasks` (RTL-397).
-A flow, a step flow, a funnel and a geography query take `groupBy` (RTL-398): `task`, `user`,
+`withoutProperties` (names the trace has no value of), `users`, `sessions` and `tasks`.
+A flow, a step flow, a funnel and a geography query take `groupBy`: `task`, `user`,
 `session` or `{ "property": "<name>" }`, and `groupLimit` (1 to 12, 6 by default), one small chart
 per value; `isGrouped` tells them apart. Their filter takes `without` (`user`, `session`, `task`:
 the trace has none), the group of no value; a metric refuses it. A metric groups by
@@ -34,9 +34,14 @@ name ingest records is made of (letters, digits, `_`, `.`, `-`). `queryPropertie
 `check.ts` is what a check reads and how it compares, for check scorers, funnel steps and evals. `views/dashboards/json-schemas.ts` derives the JSON Schemas under
 `docs/schemas`.
 
+`request-read.ts` is `requestRead()`, the mark of a request-time read (Next's `connection()`): the
+open-source session and the database gate (`platform/db/request.ts`) wait on it, so under Cache
+Components nothing they answer is prerendered into the build. Outside Next (a unit test, a script)
+it resolves at once; every other refusal Next raises still throws.
+
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `evalGate`,
 `rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `piiRedaction`, `evals`, `githubRepositories`, `agents`,
-`sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`) and the
+`sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`, `agentConfig`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
@@ -45,7 +50,7 @@ edition also `experimentalFeatures`). With it, the edition decides each switch p
 project and person; a forced value still comes first, and a failed read is off. The core reads switches through `featureEnabled` (`lib/platform/experimental-features.ts`),
 and `get_flag_status` reports what it returns. How to add or remove a switch: [Feature flags in AGENTS.md](../../../../AGENTS.md#feature-flags).
 
-`entitlements.ts` is what an organization may have and use (`maxIndexedPropertiesPerProject`, optional: the trace properties of its own a project may index, RTL-395; absent reads as none). Its optional `checkAgentBudget` answers, before each agent model call, whether the caps leave room, or which cap (organization or user) refused and when it resets (ADR-0016); the open-source adapter always allows, and absent allows. Its optional `plans` is the plan
+`entitlements.ts` is what an organization may have and use (`maxIndexedPropertiesPerProject`, optional: the trace properties of its own a project may index; absent reads as none). Its optional `checkAgentBudget` answers, before each agent model call, whether the caps leave room, or which cap (organization or user) refused and when it resets (ADR-0016); the open-source adapter always allows, and absent allows. Its optional `plans` is the plan
 table of an edition that sells plans: the organization's plan and subscription state
 (`summary`), the cheapest plan whose Agent health window reaches a number of days, the cheapest
 that shows Agent health in full (optional, named by the locks), and a plan's name. The open-source edition leaves it out, so no plan is named and billing is never self-serve.
@@ -141,6 +146,8 @@ the reader belongs to opens, whichever is active.
 `selfTelemetryProjectId` (the project those calls are not exported for). The core's model-call seam
 and the edition's copy start their spans with it, and `platform/otel/ratel-export.ts` selects them.
 
+`timing-spans.ts` is the console's timing marks, shared so the edition marks its own slots the same way: `timed(name, work)`: one span named `name` on the `ratel/perf` tracer around a step of a console page, under the request's span, so server traces show where a page spends its time. Marks: `console.scope` and `console.session` (`getConsoleScope`), `flag.enabled` (each `featureEnabled`, with `flag.key` and `flag.source`), `flag.organizations` (`organizationIdsWithFeature`), `overview.layout`, `overview.agent`, `overview.load`, `dashboard.read`, `dashboard.widgets`, `dashboard.form`, `traces.sessions`, `traces.facets`, `traces.diagnostics`, `health.flag`, `health.model`, `health.tasks`, `health.fixes`, `health.state`; in the edition, `ee.gate.auth`, `ee.gate.launch_access` (the console access gate), `ee.session` (`getSessionContext`), `ee.nav.hidden` (each organization the rail lists) and `ee.platform_admin` (the account menu). A name or a string attribute that is not an identifier is dropped, and a failure records the error's type only. Each mark prints `[perf] <name> <ms> ms` in development, or wherever `logging.perfSpans` (`RATEL_PERF_LOG`) is on. The edition marks its gate, session and billing nav with it.
+
 `registry.ts` is what a module contributes to the background machinery (job handlers, drain
 steps) and, from an edition only, `mcpOperations`: MCP tools over data only the edition holds
 (Cloud's wallets and API usage). Each names its id, title, description, keywords, scope (project
@@ -150,7 +157,7 @@ or organization), loop stage and the core tool it is listed `after`, and its par
 core's `notFound`. The open-source edition registers none, so its tool list is unchanged.
 A registration's optional `liveJobs` names running jobs it knows are alive however long they run
 (Cloud's import with a fresh heartbeat); the stale-job reaper spares them.
-`session.ts` also has the optional `supportSessionPresent`: whether the request carries a support-session marker at all, valid or not, since upstream refuses writes on the marker alone. And it carries `SUPPORT_BLOCKED_MESSAGE` and `isSupportBlockedError`, the message an edition's refused support-session write throws with, so the core's error page shows it as such instead of reporting a fault.
+`session.ts` also has the optional `supportSessionPresent`: whether the request carries a support-session marker at all, valid or not, since a write is refused on the marker alone. And it carries `SUPPORT_BLOCKED_MESSAGE` and `isSupportBlockedError`, the message an edition's refused support-session write throws with, so the core's error page shows it as such instead of reporting a fault.
 
 `telemetry.ts` also carries the core's model calls to an edition that accounts for spend: the
 optional `recordModelCall` takes each raw `ModelCallRecord` (ids, a model name, tokens, an outcome;
@@ -223,7 +230,9 @@ first. Its rail entries come from `composition.projectNav`. The open-source edit
 
 `linkPreview` gives the root layout the canonical origin, the words a shared link unfurls into and, optionally, its social card image
 (`metadataBase`, OpenGraph, Twitter card); without it they name this deployment (`APP_NAME`,
-`BASE_URL`). `OnboardingArt` replaces the first-run screen's backdrop and card emblem; without it
+`BASE_URL`); the root layout reads it per request, after `connection()`. `RootProvider` renders
+inside the root layout's request boundary, after `connection()`, so it may read the environment and
+the request. `OnboardingArt` replaces the first-run screen's backdrop and card emblem; without it
 the static dot field and the badger mark stay. `accountNote` is a line under the name and email at
 the top of the account menu (Cloud's "Local session (auth bypassed)").
 
@@ -249,4 +258,6 @@ run wanted vectors with no key, so the edition can record the call it skipped.
 It lives here so that nothing above it, and nothing in an edition, has to name a vendor's types.
 `ingest-queue.ts` is the queue that a worker reads telemetry from (ADR-0010): `publish` and `consume`,
 with what a handler answers. It is not part of a composition: the core's driver is in
-`lib/ingest/queue/kafka`, and `INGEST_QUEUE=kafka` turns it on.
+`lib/ingest/queue/kafka`, and `INGEST_QUEUE=kafka` turns it on. With the writer on
+(`INGEST_KAFKA_WRITE=1`), the composition's optional `ingestTopicFor(organizationId)` names an
+organization's topic; absent in the open-source edition, where the configured one is used.

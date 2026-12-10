@@ -8,8 +8,6 @@ import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 import { v1MutationErrorResponse, v1QuotaExceededResponse } from "@/lib/platform/v1-errors";
 
-export const runtime = "nodejs";
-
 /**
  * The Bearer-authed skills collection route — the project-key counterpart to the
  * session-authed `/api/skills-catalog` (S2). Response shapes match the

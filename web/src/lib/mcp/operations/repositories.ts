@@ -178,7 +178,7 @@ const notifyParam = z
   );
 
 const INSTALL_HINT =
-  "To reach more repositories, a person installs the Ratel GitHub App from Settings > Repositories in the console.";
+  "To reach more repositories, a person installs the GitHub App from Settings > Repositories in the console.";
 
 export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps): McpOperation[] {
   return [
@@ -200,7 +200,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
         ]);
         const built = new Set(agents.filter(ratelBuilds).map((agent) => agent.repositoryId));
         const next = !data.configured
-          ? "The Ratel GitHub App is not set up on this deployment."
+          ? "The GitHub App is not set up on this install. An admin creates it in Settings > Repositories."
           : data.available.length > 0
             ? "Call repository_link with a repositoryId of available to link it."
             : INSTALL_HINT;
@@ -231,7 +231,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
         );
         if (!result.ok) {
           throw result.reason === "not_configured"
-            ? new McpOperationError("unavailable", "The Ratel GitHub App is not set up.")
+            ? new McpOperationError("unavailable", "The GitHub App is not set up on this install.")
             : new McpOperationError(
                 "not_found",
                 `No installation of this project has repository ${params.repositoryId}. ${INSTALL_HINT}`,
@@ -721,7 +721,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       domain: "repositories",
       title: "Set the CI key of a repository",
       description:
-        "Use this tool to create the project API key of a linked repository's GitHub Actions and set it as the repository secret RATEL_API_KEY, sealed, through the Ratel GitHub App. A second call rotates the key and revokes the old one. The key is never returned. Needs a project admin. Changes data.",
+        "Use this tool to create the project API key of a linked repository's GitHub Actions and set it as the repository secret RATEL_API_KEY, sealed, through the GitHub App. A second call rotates the key and revokes the old one. The key is never returned. Needs a project admin. Changes data.",
       keywords: ["ci key", "repository secret", "ratel_api_key", "github actions", "rotate key"],
       scope: "project",
       mutates: true,
@@ -826,10 +826,10 @@ const SETUP_ERRORS: Record<SetupRefusal, [McpOperationError["code"], string]> = 
   not_found: ["not_found", "Not found in this project."],
   not_admin: ["forbidden", "Only a project admin (or a key with full access) can do this."],
   restricted: ["forbidden", "A support session cannot change the setup."],
-  not_configured: ["unavailable", "The Ratel GitHub App is not set up."],
+  not_configured: ["unavailable", "The GitHub App is not set up on this install."],
   not_installed: [
     "not_found",
-    `The Ratel GitHub App is not installed on this repository. ${INSTALL_HINT}`,
+    `The GitHub App is not installed on this repository. ${INSTALL_HINT}`,
   ],
   not_granted: [
     "forbidden",

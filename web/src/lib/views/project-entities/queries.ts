@@ -1,7 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { McpRole } from "@/lib/ingest/otlp/dimensions";
 import type { getDb } from "@/lib/platform/db/client";
-import type { AgentToolEntry } from "./agents-model";
+import type { AgentToolEntry, AgentToolFailure } from "./agents-model";
 
 /**
  * What the Agents and MCP servers pages read beyond `views/agents` and
@@ -69,6 +69,8 @@ export interface McpRecentError {
   agent: string | null;
   at: Date;
   traceId: string;
+  /** The failed span: the link opens this step of the trace. */
+  spanId: string;
 }
 
 export interface McpServerDetailExtras {
@@ -85,6 +87,10 @@ const DAY_MS = 86_400_000;
 const MAX_ROWS = 5_000;
 const MAX_TOOLS = 200;
 const RECENT_ERRORS = 10;
+/** The newest failed calls kept per tool of an agent. */
+export const FAILED_CALLS_PER_TOOL = 5;
+/** The characters of a failed call's input, output or message that the agent page shows. */
+export const FAILURE_PREVIEW_CHARS = 600;
 
 const IS_ERROR = sql`(s.status_code = 2 or s.attributes ? 'error.type')`;
 const ERROR_TEXT = sql`nullif(s.attributes ->> 'error.type', '')`;
@@ -155,6 +161,39 @@ export async function listAgentTools(
       lastError: row.last_error,
     };
   });
+}
+
+/**
+ * The newest failed calls of each of an agent's tools: the error, a preview of the
+ * input and output the span captured, and the span, so the page can open it in its trace.
+ */
+export async function listAgentToolFailures(
+  projectId: string,
+  sources: readonly string[],
+  window: EntityWindow,
+  db: ReadDb,
+): Promise<AgentToolFailure[]> {
+  const rows = rowsOf<AgentToolFailureRow>(
+    await db.execute(agentToolFailuresQuery(projectId, sources, window)),
+  );
+  return rows.map((row) => ({
+    tool: row.tool,
+    server: row.server,
+    traceId: row.trace_id,
+    spanId: row.span_id,
+    at: new Date(row.started_at),
+    durationMs: Math.round(Number(row.duration_ms) * 100) / 100,
+    errorType: row.error_type,
+    message: preview(row.message),
+    input: preview(row.input),
+    output: preview(row.output),
+  }));
+}
+
+/** Text cut to the preview length, with an ellipsis where it was cut. */
+function preview(text: string | null): string | null {
+  if (!text) return null;
+  return text.length > FAILURE_PREVIEW_CHARS ? `${text.slice(0, FAILURE_PREVIEW_CHARS)}…` : text;
 }
 
 /** Per server and side (`<key>|<role>`): calls per day, tools, calling agents and the newest error. */
@@ -231,6 +270,7 @@ export async function getMcpServerDetailExtras(
       agent: row.agent,
       at: new Date(row.started_at),
       traceId: row.trace_id,
+      spanId: row.span_id,
     })),
   };
 }
@@ -463,6 +503,34 @@ export function agentToolsQuery(
   `;
 }
 
+/** The newest failed calls per tool, as `listAgentToolFailures` reads them. Texts come one character past the preview, so a cut shows. */
+export function agentToolFailuresQuery(
+  projectId: string,
+  sources: readonly string[],
+  window: EntityWindow,
+): SQL {
+  const cut = (text: SQL) => sql`left(${text}, ${FAILURE_PREVIEW_CHARS + 1})`;
+  return sql`
+    with f as (
+      select ${withoutServerPrefix(AGENT_TOOL_NAME, sql`s.mcp_server`)} as tool, s.mcp_server as server,
+        s.trace_id, s.span_id, s.started_at, s.duration_ms, ${ERROR_TEXT} as error_type,
+        ${cut(sql`nullif(coalesce(s.attributes ->> 'error.message', s.attributes ->> 'exception.message'), '')`)} as message,
+        ${cut(sql`nullif(s.attributes ->> 'gen_ai.tool.call.arguments', '')`)} as input,
+        ${cut(sql`nullif(s.attributes ->> 'gen_ai.tool.call.result', '')`)} as output
+      from otel_spans s
+      where ${agentSpans(projectId, window, sources)} and s.span_class = 'tool' and ${IS_ERROR}
+    ), ranked as (
+      select f.*, row_number() over (partition by f.tool, f.server order by f.started_at desc, f.span_id) as n
+      from f
+    )
+    select tool, server, trace_id, span_id, started_at, duration_ms, error_type, message, input, output
+    from ranked
+    where n <= ${FAILED_CALLS_PER_TOOL}
+    order by tool, server, started_at desc, span_id
+    limit ${MAX_TOOLS * FAILED_CALLS_PER_TOOL}
+  `;
+}
+
 /** Calls per server side and day. */
 export function mcpDailyCallsQuery(projectId: string, window: EntityWindow): SQL {
   return sql`
@@ -547,7 +615,7 @@ export function mcpRecentErrorsQuery(
 ): SQL {
   return sql`
     select ${withoutServerPrefix(MCP_TOOL_NAME, sql`s.mcp_server`)} as tool, ${ERROR_TEXT} as message,
-      ${CALLING_AGENT} as agent, s.started_at, s.trace_id
+      ${CALLING_AGENT} as agent, s.started_at, s.trace_id, s.span_id
     from otel_spans s
     ${PARENT_JOIN}
     where ${serverSpans(projectId, window, ref)} and ${IS_ERROR}
@@ -574,6 +642,19 @@ interface AgentMcpCallsRow {
   server: string;
   calls: number | string;
   errors: number | string;
+}
+
+interface AgentToolFailureRow {
+  tool: string;
+  server: string | null;
+  trace_id: string;
+  span_id: string;
+  started_at: string | Date;
+  duration_ms: number | string;
+  error_type: string | null;
+  message: string | null;
+  input: string | null;
+  output: string | null;
 }
 
 interface AgentToolRow {
@@ -612,6 +693,7 @@ interface RecentErrorRow {
   agent: string | null;
   started_at: Date | string;
   trace_id: string;
+  span_id: string;
 }
 
 /** The window's agent spans (every agent's, or `sources`'); one environment's traces when set, as `views/agents` reads it. */

@@ -2,7 +2,7 @@
 
 import { Callout } from "@ratel/design-system/states";
 import type { ReactNode } from "react";
-import type { ProjectProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import { askCopy } from "@/lib/views/project-profile/copy";
 
 export const CONTENT_CAPTURE_DOCS = "https://docs.ratel.sh/observability#content-capture";
@@ -33,7 +33,7 @@ export function ProfileAskNotice({
   profile,
   fallback,
 }: {
-  profile: Pick<ProjectProfile, "watch" | "content"> | null | undefined;
+  profile: ReadProfile | null | undefined;
   fallback: ReactNode;
 }) {
   const copy = askCopy(profile ?? null);

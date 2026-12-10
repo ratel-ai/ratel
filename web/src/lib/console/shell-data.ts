@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { ensureSampleProject } from "@/lib/console/onboarding/provision-sample";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { timed } from "@/lib/contracts/timing-spans";
+import { dbConfigured } from "@/lib/platform/db/request";
 import type { OrgRole } from "@/lib/platform/organization";
 import {
   listProjectsForOrganization,
@@ -18,6 +19,8 @@ export type ConsoleProject = {
 };
 
 export type ConsoleAccount = {
+  /** The user's id: what the browser keeps for one member is marked with it. */
+  id: string;
   name: string;
   email: string | null;
   /** The profile photo the session carries (`SessionUser.avatarUrl`); initials without one. */
@@ -65,16 +68,19 @@ const toConsoleProject = ({ id, name, organizationId, slug, isDemo }: Project): 
  * theirs, once per request (React `cache`), shared by the shell and the pages. Null without a
  * database or a session.
  */
-export const getConsoleScope = cache(async (): Promise<ConsoleScope | null> => {
-  if (!isDbConfigured()) return null;
-  const context = await getSessionContext();
-  if (!context) return null;
-  return loadConsoleScope(context, {
-    listProjects: (id) => listProjectsForOrganization(id),
-    listProjectsForOrganizations: (ids) => listProjectsForOrganizations(ids),
-    ensureSampleProject,
-  });
-});
+export const getConsoleScope = cache(
+  (): Promise<ConsoleScope | null> =>
+    timed("console.scope", async () => {
+      if (!(await dbConfigured())) return null;
+      const context = await timed("console.session", () => getSessionContext());
+      if (!context) return null;
+      return loadConsoleScope(context, {
+        listProjects: (id) => listProjectsForOrganization(id),
+        listProjectsForOrganizations: (ids) => listProjectsForOrganizations(ids),
+        ensureSampleProject,
+      });
+    }),
+);
 
 /** The scope for one session; `getConsoleScope` with its reads handed in. */
 export async function loadConsoleScope(
@@ -108,6 +114,7 @@ export async function loadConsoleScope(
     organizationSlug: context.organization.slug,
     role: context.role,
     account: {
+      id: context.user.id,
       // Upstream's ShellV2: an empty name is no name.
       name: context.user.name || context.user.username || context.user.email || "Account",
       email: context.user.email,

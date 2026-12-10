@@ -7,7 +7,7 @@ import {
 } from "@/lib/platform/experimental-features";
 
 /**
- * `piiRedaction`: PII Redaction (ADR-0019). On, a project's Settings have a Privacy tab, and the
+ * `piiRedaction`: PII Redaction (ADR-0024). On, a project's Settings have a Privacy tab, and the
  * telemetry of a project that turned redaction on there is redacted before it is stored. Off, the
  * tab is hidden and ingest redacts nothing, whatever a project's row says.
  *
@@ -28,7 +28,7 @@ export function piiRedactionOn(
 /**
  * The same decision for ingest, where "off" stores a project's telemetry as it was sent. It
  * rejects when the edition's read fails: ingest then stores nothing of the batch, and the sender
- * or the queue tries again (ADR-0019).
+ * or the queue tries again (ADR-0024).
  */
 export function piiRedactionDecided(
   subject: FlagSubject,

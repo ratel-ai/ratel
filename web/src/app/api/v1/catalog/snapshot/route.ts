@@ -7,8 +7,6 @@ import { createTokenBucketRateLimiter } from "@/lib/platform/rate-limit";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 import { trackServerEvent } from "@/lib/platform/telemetry";
 
-export const runtime = "nodejs";
-
 const catalogSnapshotRateLimiter = createTokenBucketRateLimiter({
   limitPerMinute: 20,
   burst: 40,

@@ -132,7 +132,7 @@ export interface PersistSpansDeps extends IntentGraphFoldScheduleDeps {
    */
   locate?: (projectId: string, spans: readonly DecodedSpan[]) => Promise<{ addressed: boolean }>;
   /**
-   * PII Redaction (`lib/ingest/pii`, ADR-0019). `enabled`: whether the project redacts, read
+   * PII Redaction (`lib/ingest/pii`, ADR-0024). `enabled`: whether the project redacts, read
    * before anything else. `spans`: masks personal data in the spans, in place, before any row is
    * built. A failure of either fails the batch: nothing is stored without them. Absent, nothing
    * is redacted.
@@ -156,7 +156,7 @@ export interface PersistSpansDeps extends IntentGraphFoldScheduleDeps {
  * `derived`: a batch of only ledger rows failed, or with `redelivers` any write after the LLM-call
  * rows. Either way, retry. `refused`: every span is over a bound of the edition. `refused` of a
  * stored batch: the spans that were. `dropped`: the spans of dropped traces. PII Redaction that could not run
- * (ADR-0019) is `events` too: nothing was stored, retry.
+ * (ADR-0024) is `events` too: nothing was stored, retry.
  */
 export type PersistSpansResult =
   | {
