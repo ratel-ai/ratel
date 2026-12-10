@@ -98,7 +98,11 @@ function typescriptConfig(env) {
       "-e",
       'const { default: config } = await import("./next.config.ts"); process.stdout.write(JSON.stringify(config.typescript ?? null));',
     ],
-    { cwd: WEB, encoding: "utf8", env: { ...process.env, RATEL_PERF_BUILD: "", ...env } },
+    {
+      cwd: WEB,
+      encoding: "utf8",
+      env: { ...process.env, RATEL_PERF_BUILD: "", SKIP_TYPECHECK: "", ...env },
+    },
   );
   assert.equal(read.status, 0, read.stderr);
   return JSON.parse(read.stdout);
@@ -108,6 +112,13 @@ test("RATEL_PERF_BUILD=1 builds skip Next's type check; every other build checks
   assert.deepEqual(typescriptConfig({ RATEL_PERF_BUILD: "1" }), { ignoreBuildErrors: true });
   assert.deepEqual(typescriptConfig({}), { ignoreBuildErrors: false });
   assert.deepEqual(typescriptConfig({ RATEL_PERF_BUILD: "true" }), { ignoreBuildErrors: false });
+});
+
+// The image's build argument (web/Dockerfile): CI sets it where platform-build checked the types.
+test("SKIP_TYPECHECK=1 skips Next's type check, and no other value does", () => {
+  assert.deepEqual(typescriptConfig({ SKIP_TYPECHECK: "1" }), { ignoreBuildErrors: true });
+  for (const value of ["", "0", "true"])
+    assert.deepEqual(typescriptConfig({ SKIP_TYPECHECK: value }), { ignoreBuildErrors: false });
 });
 
 test("a ref that has the switch is built with its own next.config.ts", () => {
