@@ -168,6 +168,11 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const { state, projectId, waiting, sending, error } = asks;
   const phase = pillPhase(state, waiting.length);
   const stackCards = waiting.length;
+  // The examples of the page wait while cards show above the box.
+  const examples =
+    state.view === "composer"
+      ? pageExamples(pageIdentity(pathname, projectId)?.id ?? null)
+      : undefined;
   const replyProps = {
     replyTo: asks.replyTo ? { topic: cardTopic(asks.replyTo), title: asks.replyTo.title } : null,
     onReply: (text: string) =>
@@ -188,7 +193,6 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
     onSend: (text: string) => asks.ask(text, "background"),
     onSendHere: (text: string) => asks.ask(text, "interactive"),
     hint: { send: "ask in the background", here: "work with me here" },
-    className: "surface-glass p-2",
     ...replyProps,
   };
   return (
@@ -249,12 +253,9 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           ) : null}
           <AgentComposer
             {...composerProps}
-            // The examples of the page wait while cards show above the box.
-            examples={
-              state.view === "composer"
-                ? pageExamples(pageIdentity(pathname, projectId)?.id ?? null)
-                : undefined
-            }
+            examples={examples}
+            // The glass holds the box and its examples; a box alone needs no second frame.
+            className={examples?.length && !asks.replyTo ? "surface-glass p-2" : undefined}
           />
         </section>
       ) : null}
