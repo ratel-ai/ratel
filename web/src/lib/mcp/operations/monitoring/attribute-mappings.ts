@@ -49,6 +49,12 @@ const APPLIES = {
     "The change applies to the traces that arrive after it. It can take 1 minute to apply. Ratel does not change the stored traces.",
 } as const;
 
+const HINT =
+  "Tell the user the effect in plain words. An organization admin sets the keys with change_attribute_mapping.";
+/** A text that the Ratel agent writes in one step with a change shows only after the decision. */
+const HINT_WITH_WARNINGS =
+  "Tell the user the effect and each warning in plain words, and ask if they want the change. Wait for the answer. Do not call change_attribute_mapping in the same step. An organization admin sets the keys.";
+
 export function attributeMappingReadOperations(
   deps: MonitoringDeps = defaultMonitoringDeps,
 ): McpOperation[] {
@@ -100,7 +106,7 @@ export function attributeMappingReadOperations(
             preview: { keys: parsed.keys, ...shown(preview) },
             applies: APPLIES,
           },
-          hint: "Show the warnings to the user before you set the keys. An organization admin sets them with change_attribute_mapping.",
+          hint: preview.warnings.length > 0 ? HINT_WITH_WARNINGS : HINT,
         };
       },
     }),

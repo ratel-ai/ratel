@@ -579,6 +579,19 @@ test("a preview warns about each key that makes poor sessions", async () => {
   }
 });
 
+test("a preview with a warning tells the agent to get the user's answer before it asks for the change", async () => {
+  const hint = async () => {
+    const read = await m.call("get_attribute_mapping", { concept: "session", keys: [KEY] });
+    assert.ok(read.ok, JSON.stringify(read));
+    return read.hint ?? "";
+  };
+  await send(manyTraces(10, (n) => mapped(`request-${n}`)));
+  assert.match(await hint(), /each warning.*Wait for the answer.*change_attribute_mapping/);
+  await m.client.exec("delete from otel_spans");
+  await send(manyTraces(10, (n) => mapped(`order-${n % 4}`)));
+  assert.doesNotMatch(await hint(), /warning/);
+});
+
 test("a preview counts a trace with two values one time, under the best key", async () => {
   await send(otlp([run(mapped("order-1001")), tool(mapped("order-2")), chat({ case_ref: "c" })]));
   const read = await preview("case_ref", KEY);
