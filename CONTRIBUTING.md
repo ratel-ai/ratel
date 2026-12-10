@@ -59,7 +59,9 @@ TDD is mandatory for backend, business-logic and library code: write the failing
 
 **Remove a test** when one of these statements is true:
 
-1. Its code is unreachable, or its one-time migration ran in production.
+1. Its code is unreachable, or its code is removed.
+   - A test of a schema migration stays while the migration is in the journal. A self-hosted install can run that migration at any time.
+   - A test of a one-time backfill or a one-time script goes when the backfill or the script is removed from the repo.
 2. Its flag is gone.
 3. A test at a higher level fails for the same broken behavior.
 

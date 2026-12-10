@@ -99,7 +99,9 @@ In a file that also has other cases, only the cases that check the rule in the t
 
 Remove a test when one of these statements is true:
 
-1. Its code is unreachable, or its one-time migration ran in production.
+1. Its code is unreachable, or its code is removed.
+   - A test of a schema migration stays while the migration is in the journal. A self-hosted install can run that migration at any time.
+   - A test of a one-time backfill or a one-time script goes when the backfill or the script is removed from the repo.
 2. Its flag is gone. Remove the test of the dead state in the PR that removes the flag.
 3. A test at a higher level fails for the same broken behavior. Break the behavior locally to make sure that the other test fails.
 
