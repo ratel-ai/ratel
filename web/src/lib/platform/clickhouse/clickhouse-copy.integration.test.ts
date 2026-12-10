@@ -89,9 +89,22 @@ test("each copied table holds the rows of its source after inserts, changes and 
 
   // Changes in place: a span written again (a new received_at), its summary, a scorer renamed and
   // one switched off, and a column a backfill sets without a new received_at.
-  await insertOtelSpans(P, [span(3, "t2", { model: "m-c", inputTokens: 70 })], db, {
-    onConflict: "update",
-  });
+  await insertOtelSpans(
+    P,
+    [
+      span(3, "t2", {
+        model: "m-c",
+        inputTokens: 70,
+        // A start that moved to another day: another sorting key in ClickHouse.
+        startedAt: new Date(Date.UTC(2026, 11, 2, 9)),
+        endedAt: new Date(Date.UTC(2026, 11, 2, 9, 0, 1)),
+      }),
+    ],
+    db,
+    {
+      onConflict: "update",
+    },
+  );
   await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
   await updateScorer(P, fast, checkDraft({ name: "Faster" }), "u2", db);
   await setScorerEnabled(P, cheap, false, "u2", db);
