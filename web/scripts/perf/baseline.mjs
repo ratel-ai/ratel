@@ -39,6 +39,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { keptBuild, pruneBuilds } from "./builds.mjs";
 import { analyzeTable } from "./bundle.mjs";
+import { assertLocalPerfDatabase } from "./database.mjs";
 import { seededTarget, withEditionSection } from "./edition.mjs";
 import { baselinePages, spanMedians, summarize, timingTable } from "./measure.mjs";
 import { buildWeb, measurePages, perfServerEnv, startServer } from "./run.mjs";
@@ -77,6 +78,7 @@ const composition = values.oss
   : (process.env.PERF_COMPOSITION ?? (existsSync(EE) ? "cloud" : ""));
 const cloud = composition === "cloud";
 const serverEnv = perfServerEnv({ ...process.env, PERF_COMPOSITION: composition });
+await assertLocalPerfDatabase(serverEnv.DATABASE_URL, serverEnv);
 const commit = git(["rev-parse", "HEAD"]);
 const ee = cloud
   ? {

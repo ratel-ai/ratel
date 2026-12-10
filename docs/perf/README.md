@@ -37,6 +37,9 @@ edition: a run replaces its own and keeps the other. Everything it measured is i
 `web/.perf/baseline-<edition>.json`. Its "Staging" section, after both editions, records runs on
 staging.app.ratel.sh around one deploy; `perf:baseline` keeps it as it is.
 
+`perf:baseline` and `perf:compare` refuse a perf database that is not on this machine, as
+`perf:seed` does.
+
 `perf:compare <base> <head>` checks each ref out in a worktree under
 `web/.perf/builds/<ratel sha>-<ratel-platform sha|oss>/`, installs and builds it, then times both
 on the same port and database, one after the other. It measures the Cloud edition by default: each worktree gets a worktree of

@@ -30,6 +30,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { keptBuild, pruneBuilds } from "./builds.mjs";
+import { assertLocalPerfDatabase } from "./database.mjs";
 import { eeRefFor, givenEeRefs, seededTarget } from "./edition.mjs";
 import { baselinePages, compareTable, summarize } from "./measure.mjs";
 import { measurePages, perfServerEnv, startServer } from "./run.mjs";
@@ -71,6 +72,7 @@ const pages = baselinePages(
   seededTarget(JSON.parse(readFileSync(seedFile, "utf8")), cloud ? "cloud" : "oss", process.env),
 );
 const env = perfServerEnv({ ...process.env, PERF_COMPOSITION: composition });
+await assertLocalPerfDatabase(env.DATABASE_URL, env);
 const runs = Number(values.runs);
 const rounds = Math.max(1, Number(values.rounds));
 

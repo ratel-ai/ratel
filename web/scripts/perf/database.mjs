@@ -14,6 +14,20 @@ export function perfDatabaseUrl(env) {
   return url.toString();
 }
 
+/**
+ * Throws unless `url` (with the libpq variables in `env`) can only reach this machine: baseline and
+ * compare migrate the database and serve a production build on it, so they refuse a shared one, as
+ * perf:seed does. Runs under tsx, which resolves the console's own check.
+ */
+export async function assertLocalPerfDatabase(url, env) {
+  const { localDatabaseProblem } = await import("../../src/lib/console/seed/local-database.ts");
+  const problem = localDatabaseProblem(url, env);
+  if (problem)
+    throw new Error(
+      `refusing to measure against the performance database: ${problem}. Point PERF_DATABASE_URL or DATABASE_URL at your local Postgres.`,
+    );
+}
+
 /** Creates the database of `url` on its server when it is missing; true when it did. */
 export async function ensureDatabase(url) {
   const target = new URL(url);

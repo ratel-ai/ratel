@@ -7,7 +7,7 @@ import ProjectLayout from "@/app/(console)/project/[projectId]/layout";
 export const instant = false;
 
 /**
- * Tasks and Ship: the project layout, above the project's loading boundary. The route group
+ * Tasks and Ship under the project layout. The route group
  * keeps the upstream pages' own folder; the stage rail is on for everyone, as upstream (RC-270).
  */
 export default function StageProjectLayout(props: {

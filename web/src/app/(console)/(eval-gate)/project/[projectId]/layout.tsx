@@ -9,8 +9,9 @@ import { evalGateEnabledForProject } from "@/lib/views/eval-gate/gate";
 export const instant = false;
 
 /**
- * A fix's eval page: the project layout, above the project's loading boundary, so with the
- * feature off the page answers a real 404 before anything streams.
+ * A fix's eval page under the project layout. With the feature off it shows the console's
+ * not-found page; the shell has already streamed, so the status stays 200 and the page carries
+ * `noindex` (ADR 0023). The page checks the gate too, since it renders beside this layout.
  */
 export default async function GatedProjectLayout(props: {
   children: ReactNode;
