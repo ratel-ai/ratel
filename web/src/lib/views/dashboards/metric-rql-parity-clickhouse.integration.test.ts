@@ -2,6 +2,7 @@ import { CLICKHOUSE_SKIP } from "@/lib/platform/clickhouse/test-support";
 import { PROJECT } from "@/lib/synthesis/metrics/trace-fixture";
 import { backfillToClickHouse } from "@/lib/synthesis/rql/tests/clickhouse-backfill-fixture";
 import { createRqlTestClickHouse } from "@/lib/synthesis/rql/tests/clickhouse-support";
+import "@/lib/views/scorers/clickhouse-write";
 import { metricRqlParitySuite } from "./metric-rql-parity-suite";
 
 /**

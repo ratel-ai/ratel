@@ -2,7 +2,6 @@ import "@/lib/ingest/otlp/clickhouse-write";
 import "@/lib/ingest/trace-events/clickhouse-write";
 import "@/lib/ledger/turns/clickhouse-write";
 import "@/lib/synthesis/traces/clickhouse-write";
-import "@/lib/views/scorers/clickhouse-write";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { runBackfills, startBackfill } from "@/lib/platform/clickhouse/backfill";
@@ -18,7 +17,8 @@ import { createRqlTestClickHouse, type RqlTestClickHouse } from "./clickhouse-su
  * The fixture of a cross-engine test: the rows a test seeded in Postgres reach ClickHouse as in
  * a deployment, through the backfill of each project (`platform/clickhouse/backfill.ts`, every
  * one of the eight tables), not through rows written by hand. Then the same RQL runs on either
- * engine over the same data.
+ * engine over the same data. The scorers and scores register their copy in `views/scorers`
+ * (a higher layer): a test that seeds them imports `@/lib/views/scorers/clickhouse-write` itself.
  */
 export async function backfillToClickHouse(
   ch: RqlTestClickHouse,
