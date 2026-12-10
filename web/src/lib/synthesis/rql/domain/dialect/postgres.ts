@@ -1,8 +1,8 @@
-import type { BinaryOp, UnaryOp } from "./ast";
-import type { RqlTable } from "./catalog";
-import type { CheckedExpr, CheckedOrder, CheckedSelect, ParamType, ParamValue } from "./check";
-import { pageFilterConditions, pageFilterListValues, type RqlPageFilter } from "./page-filter";
-import type { RqlWindow } from "./window";
+import type { BinaryOp, UnaryOp } from "../ast";
+import type { RqlTable } from "../catalog";
+import type { CheckedExpr, CheckedOrder, CheckedSelect, ParamType, ParamValue } from "../check";
+import { pageFilterConditions, pageFilterListValues, type RqlPageFilter } from "../page-filter";
+import type { RqlWindow } from "../window";
 
 /**
  * The rewrite: prints Postgres SQL from the checked tree. Each name in the SQL comes from the
@@ -350,7 +350,7 @@ function outputName(index: number): string {
 }
 
 /** Quotes a name of the catalog. Only catalog names and `cN` reach this function. */
-function quote(name: string): string {
+export function quote(name: string): string {
   if (!/^[a-z_][a-z0-9_]*$/.test(name)) throw new Error(`not a catalog name: ${name}`);
   return `"${name}"`;
 }
