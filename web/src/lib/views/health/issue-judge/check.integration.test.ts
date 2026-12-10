@@ -22,6 +22,7 @@ import {
   checkFinding,
   checkPasses,
   checkSentence,
+  pendingChecks,
 } from "./check";
 import { judgeSessionIssuesJob } from "./job";
 import { readIssueFinding, saveFinding } from "./store";
@@ -81,7 +82,8 @@ async function seeded(): Promise<{ client: PGlite; db: Db; issue: CheckIssue; fi
     subjectKey: row.subject_key,
     toolIds: row.tool_ids,
     windowDays: row.window_days,
-    exampleSessionIds: row.example_session_ids,
+    // As the judge records them: the issue's examples it was shown.
+    readSessionIds: row.example_session_ids.slice(0, 6),
   };
   const findingId = await saveFinding(
     {
@@ -98,6 +100,7 @@ async function seeded(): Promise<{ client: PGlite; db: Db; issue: CheckIssue; fi
         citations: [{ sessionId: "s", eventId: "e" }],
         dropped: 0,
       },
+      readSessionIds: issue.readSessionIds,
       model: "fake-model-local",
       spend: { usd: 0, inputTokens: 0, outputTokens: 0 },
       now: NOW,
@@ -199,13 +202,49 @@ test("a planted true cause passes and is stored as Supported with its counts", a
 
   // Never a session the judge read, and never one that does not call the issue's tool.
   const asked = [...(result.asked?.with ?? []), ...(result.asked?.without ?? [])];
-  const judged = new Set(issue.exampleSessionIds.slice(0, 6));
+  const judged = new Set(issue.readSessionIds);
   for (const sessionId of asked) assert.ok(!judged.has(sessionId), sessionId);
   const { rows } = await client.query<{ session_id: string }>(
     `select distinct session_id from trace_events where project_id = '${PROJECT_ID}' and tool_id = 'get_order' and session_id = any($1)`,
     [asked],
   );
   assert.equal(rows.length, asked.length);
+});
+
+test("the check leaves out the sessions the finding records as read, after the issue's examples changed", async () => {
+  const { client, db, issue } = await seeded();
+  // Sessions with the issue that are not among its examples: the ones a check would ask first.
+  const first = await checkFinding(
+    PROJECT_ID,
+    { id: "00000000-0000-4000-8000-000000000000", checkQuestion: QUESTION },
+    issue,
+    deps(db, trueCause().client),
+  );
+  const read = (first.asked?.with ?? []).slice(0, 6);
+  assert.equal(read.length, 6);
+  // The judge was shown those six; the finding records them, and its check is pending.
+  await client.query(
+    "update session_issue_findings set read_session_ids = $1, check_counts = null, tier = 'hypothesis'",
+    [read],
+  );
+  // Later runs change the issue's examples, and not its facts: the finding is not judged again.
+  await client.query(
+    `update trace_session_issues set example_session_ids = '{}' where kind = $1 and subject_key = $2`,
+    [issue.kind, issue.subjectKey],
+  );
+  const [pending] = await pendingChecks(PROJECT_ID, db, 10);
+  assert.ok(pending);
+  assert.deepEqual(pending.readSessionIds, read);
+  const result = await checkFinding(
+    PROJECT_ID,
+    { id: pending.id, checkQuestion: QUESTION },
+    pending,
+    deps(db, trueCause().client),
+  );
+  assert.equal(result.status, "checked");
+  const asked = [...(result.asked?.with ?? []), ...(result.asked?.without ?? [])];
+  assert.ok(asked.length > 0);
+  for (const sessionId of read) assert.ok(!asked.includes(sessionId), sessionId);
 });
 
 test("a planted wrong cause, true as often without the issue, stays a Hypothesis, not to be shown", async () => {

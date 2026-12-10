@@ -39,6 +39,8 @@ export const sessionIssueFindings = pgTable(
     checkQuestion: text("check_question"),
     // { what, steps } or null.
     fix: jsonb("fix").$type<{ what: string; steps: string[] } | null>(),
+    // The sessions the judge was shown (ids only): the check of the cause never asks one of them.
+    readSessionIds: text("read_session_ids").array().notNull().default([]),
     // The cited steps that belong to the issue: [{ sessionId, eventId }].
     citations: jsonb("citations")
       .$type<Array<{ sessionId: string; eventId: string }>>()

@@ -9,6 +9,7 @@ CREATE TABLE "session_issue_findings" (
 	"cause" text,
 	"check_question" text,
 	"fix" jsonb,
+	"read_session_ids" text[] DEFAULT '{}' NOT NULL,
 	"citations" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"model" text NOT NULL,
 	"spend" jsonb,

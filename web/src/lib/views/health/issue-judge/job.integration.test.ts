@@ -237,6 +237,14 @@ test("a run judges at most ten issues in the stated order, one finding each; unc
     assert.equal(row.verdict, "real");
     assert.equal(row.tier, "hypothesis");
     assert.equal((row.citations as unknown[]).length, 1);
+    // The sessions it was shown, by id: the cited one among them, and no more than six.
+    const read = row.read_session_ids as string[];
+    assert.ok(read.length > 0 && read.length <= 6);
+    assert.ok(read.includes((row.citations as Array<{ sessionId: string }>)[0]!.sessionId));
+    assert.ok(
+      read.every((id) => /^[\w.:-]+$/.test(id)),
+      "ids only",
+    );
   }
 
   // A second run with the same facts asks nothing about an issue already judged.

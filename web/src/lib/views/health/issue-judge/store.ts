@@ -114,6 +114,8 @@ export async function saveFinding(
     subjectKey: string;
     factsHash: string;
     answer: JudgeAnswer;
+    /** The sessions the judge was shown, by id. */
+    readSessionIds: readonly string[];
     model: string;
     spend: { usd: number; inputTokens: number; outputTokens: number };
     now: Date;
@@ -122,6 +124,7 @@ export async function saveFinding(
 ): Promise<string> {
   const values = {
     factsHash: input.factsHash,
+    readSessionIds: [...input.readSessionIds],
     verdict: input.answer.verdict,
     problem: input.answer.problem,
     cause: input.answer.cause,

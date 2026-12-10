@@ -20,7 +20,7 @@ import {
   saveOutcomeVerdicts,
 } from "@/lib/readings/trace-signals/outcomes/ask-queries";
 import { readSessionStory, type StoryStep } from "@/lib/views/health/session-issues/session-story";
-import { issueKey, JUDGE_MAX_SESSIONS, toJudgeStep } from "./judge";
+import { issueKey, toJudgeStep } from "./judge";
 import { sessionIssueFindings } from "./schema";
 import { reserveJudgeCall, settleJudgeCall } from "./store";
 
@@ -132,8 +132,8 @@ export interface CheckIssue {
   subjectKey: string;
   toolIds: readonly string[];
   windowDays: number;
-  /** The issue's example sessions: the judge read the first six, so none of them is asked. */
-  exampleSessionIds: readonly string[];
+  /** The sessions the judge was shown, as its finding records them: none of them is asked. */
+  readSessionIds: readonly string[];
 }
 
 /** The sessions that called one of these tools in the window, newest first. */
@@ -231,7 +231,7 @@ export async function checkFinding(
     from: new Date(deps.now.getTime() - (issue.windowDays + 1) * DAY_MS),
     to: deps.now,
   };
-  const read = new Set(issue.exampleSessionIds.slice(0, JUDGE_MAX_SESSIONS));
+  const read = new Set(issue.readSessionIds);
   const candidates = (
     await listToolSessions(db, projectId, issue.toolIds, window, CHECK_READS_MAX + read.size)
   )
@@ -330,7 +330,7 @@ export async function pendingChecks(projectId: string, db: Db, limit: number) {
       subjectKey: traceSessionIssues.subjectKey,
       toolIds: traceSessionIssues.toolIds,
       windowDays: traceSessionIssues.windowDays,
-      exampleSessionIds: traceSessionIssues.exampleSessionIds,
+      readSessionIds: sessionIssueFindings.readSessionIds,
     })
     .from(sessionIssueFindings)
     .innerJoin(

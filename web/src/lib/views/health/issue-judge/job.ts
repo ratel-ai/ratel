@@ -211,6 +211,7 @@ export async function judgeSessionIssuesJob(
           subjectKey: candidate.row.subjectKey,
           factsHash: candidate.hash,
           answer,
+          readSessionIds: sessions.map((session) => session.sessionId),
           model: model.model,
           spend: {
             usd,

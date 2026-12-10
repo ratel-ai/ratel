@@ -1,5 +1,5 @@
 {
-  "id": "83522f5b-f371-488e-8be4-045ba112308c",
+  "id": "753898e1-a85a-4051-8db0-3c5de0218877",
   "prevId": "f6c803d3-131b-4867-8403-d212b14c659c",
   "version": "7",
   "dialect": "postgresql",
@@ -17604,6 +17604,13 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "read_session_ids": {
+          "name": "read_session_ids",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
         },
         "citations": {
           "name": "citations",
