@@ -1,0 +1,7 @@
+Same project, same moment (local OSS, FF_ONBOARDING_FLOW=1, RATEL_EXPERIMENTAL_FEATURES=1).
+
+MCP  onboarding_status (POST /api/mcp, project key), steps [{id,state}], next:
+{"next":"slack","complete":false,"steps":[{"id":"name","state":"done"},{"id":"github","state":"skipped"},{"id":"slack","state":"todo"},{"id":"traces","state":"done"},{"id":"scorer","state":"todo"},{"id":"alert","state":"todo"},{"id":"dashboards","state":"todo"},{"id":"sandbox","state":"running"},{"id":"evals","state":"todo"}]}
+
+UI   /onboarding/<id> stepper, [{id (link ?step=), data-state}] ("current" = the flow's next step):
+[{"id":"name","state":"done"},{"id":"github","state":"skipped"},{"id":"slack","state":"current"},{"id":"traces","state":"done"},{"id":"scorer","state":"todo"},{"id":"alert","state":"todo"},{"id":"dashboards","state":"todo"},{"id":"sandbox","state":"running"},{"id":"evals","state":"todo"}]
