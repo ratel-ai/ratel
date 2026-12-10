@@ -295,6 +295,7 @@ test("get_flag_status reports each switch as the flags port decides it for this 
       ["unifiedRunStatus", false],
       ["healthFixedWindow", false],
       ["agentConfig", false],
+      ["piiRedaction", false],
       ["overviewSetup", false],
     ],
   );
@@ -310,6 +311,7 @@ test("get_flag_status reports each switch as the flags port decides it for this 
     ["unifiedRunStatus", subject],
     ["healthFixedWindow", subject],
     ["agentConfig", subject],
+    ["piiRedaction", subject],
     ["overviewSetup", subject],
   ]);
 });

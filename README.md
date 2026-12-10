@@ -168,6 +168,8 @@ To turn on one feature only, set its own variable to `1` in `.env` instead, for 
 
 The MCP server lists about 130 tools by default, and about 90 more with all the features on (the agent, sandboxes and evals, GitHub repositories, prompts and models). For the exact list, call `tools/list` on `<BASE_URL>/api/mcp` with a project key.
 
+They also include PII Redaction: a project's Settings get a **Privacy** tab, where an admin turns on masking of personal data before it is stored. To make only PII Redaction available, add `FF_PII_REDACTION=1` instead. Keep `TRACE_SIGNALS_HASH_SALT` set, because it keys the hashed tokens. See [docs/pii-redaction.md](docs/pii-redaction.md).
+
 ### Explore with demo data (optional)
 
 ```sh

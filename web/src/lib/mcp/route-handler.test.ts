@@ -362,6 +362,7 @@ test("get_flag_status lists every live flag, and still answers when one cannot b
     "healthFixedWindow",
     "mcpApps",
     "overviewSetup",
+    "piiRedaction",
     "rankingCatalogDrift",
     "sentimentAnalysis",
     "toolRunInsights",
