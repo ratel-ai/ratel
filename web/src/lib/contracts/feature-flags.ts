@@ -15,6 +15,9 @@ export const CORE_FLAGS = [
   "mcpApps",
   "agentsPages",
   "toolRunInsights",
+  // PII Redaction (ADR-0024): the Privacy tab of a project's Settings, and redaction in ingest for
+  // the projects that turned it on there. Owner: berca. Remove once it is on for every organization.
+  "piiRedaction",
   // Ratel sandboxes and evals on them, together. Owner: rstagi. Remove once `evals` is on for every
   // organization.
   "evals",
@@ -40,6 +43,10 @@ export const CORE_FLAGS = [
   // Owner: kayra (RAT-1918). Prompts and models in the Catalog, their MCP operations and the
   // `GET /v1/agent-config` pull the SDK reads them from. Remove once on for every organization.
   "agentConfig",
+  // Owner: marcelloghiozzi. The Overview's agent without a chat: the page shows the cards and no
+  // text box, asks in the HUD come back as cards or rearrange the member's own layout (Undo),
+  // Edit on a card makes a card that replaces it, Accept applies the card as read. Needs `agents`. Remove once on for every organization.
+  "overviewSetup",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

@@ -4,7 +4,6 @@ import {
   supplementaryReadTimeoutMs,
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
-import { billingSelfServe, getLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { NO_USAGE, type RqlCompletionUsage } from "@/lib/synthesis/rql/compile";
 import { loadCompletionUsage } from "@/lib/views/dashboards/completion-usage";
@@ -12,8 +11,8 @@ import { NO_PROPERTIES, type PropertyChoices } from "@/lib/views/dashboards/prop
 import { loadPropertyChoices } from "@/lib/views/dashboards/property-choices";
 
 /**
- * The trace properties the metric forms offer (RTL-396), with the plan's entitlement and the
- * console's upgrade link for the tooltip of a detected one. None when the read fails: the forms
+ * The trace properties the metric forms offer (RTL-396), with the notice of the limit when the
+ * project has no room to index one more of its own. None when the read fails: the forms
  * then show their built-in fields only.
  */
 export async function loadFormProperties(
@@ -28,12 +27,8 @@ export async function loadFormProperties(
       const scope = await findProjectScope(projectId);
       if (!scope) return NO_PROPERTIES;
       const { organization } = scope;
-      const entitled = (getLimits(organization).maxIndexedPropertiesPerProject ?? 0) > 0;
-      const upgradeHref = billingSelfServe(organization)
-        ? `/org/${encodeURIComponent(organization.slug)}/billing`
-        : null;
       return withStatementTimeout(
-        (db) => loadPropertyChoices(projectId, range, { db, entitled, upgradeHref }),
+        (db) => loadPropertyChoices(projectId, range, { db, organization }),
         { operation: "form_properties", timeoutMs: supplementaryReadTimeoutMs() },
       );
     },

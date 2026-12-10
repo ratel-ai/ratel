@@ -26,6 +26,7 @@ const operations = new Map(
     repositories: true,
     agents: true,
     agentConfig: true,
+    overviewSetup: true,
   }).map((operation) => [operation.id, operation]),
 );
 
@@ -77,6 +78,21 @@ test("F452-1: the location settings are covered, and fail without their operatio
     parityProblems(actions(), without).filter((problem) => problem.startsWith(saved)),
     [`${saved} names change_location_attributes, which is no operation`],
   );
+});
+
+test("the Privacy settings are found, and say why only a browser changes them", () => {
+  for (const action of [
+    "lib/ingest/pii/actions.ts#changePiiSettings",
+    "app/(console)/project/[projectId]/settings/privacy/actions.ts#savePiiSettingsAction",
+  ]) {
+    assert.ok(actions().includes(action), action);
+    const covered = PARITY[action];
+    assert.ok(typeof covered === "object" && covered.none.length > 0, action);
+    const { [action]: _, ...without } = PARITY;
+    assert.deepEqual(parityProblems(actions(), new Set(operations.keys()), without), [
+      `${action} has no MCP operation`,
+    ]);
+  }
 });
 
 test("a dashboard widget on the Overview is covered, and fails without its mapping", () => {

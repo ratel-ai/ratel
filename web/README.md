@@ -129,12 +129,15 @@ Next reads, `next.config.ts`'s build-time variables and the variables a third-pa
 stay outside it (listed at the top of `config.ts`).
 
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
-`toolRunInsights`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
-`unifiedRunStatus`, `healthFixedWindow`, `toollessRunHealth`, `agentConfig`): in the file
+`toolRunInsights`, `piiRedaction`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
+`unifiedRunStatus`, `healthFixedWindow`, `toollessRunHealth`, `agentConfig`, `overviewSetup`): in the file
 `flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
-`FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
+`FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS`, `FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
-`FF_TOOLLESS_RUN_HEALTH` and `FF_AGENT_CONFIG`. `agentConfig` gates Prompts and Models in the
+`FF_TOOLLESS_RUN_HEALTH`, `FF_AGENT_CONFIG` and `FF_OVERVIEW_SETUP`. `overviewSetup` (with `agents`) takes the
+chat out of the Overview: the page shows the agent's cards and no text box, an ask in the agent's HUD
+comes back as cards or rearranges your own Overview (with Undo), Reply on a card makes a card that replaces it, and Accept applies the card as it
+was read. `agentConfig` gates Prompts and Models in the
 Catalog and the `GET /v1/agent-config` pull ([ADR-0019](../docs/adr/0019-prompts-and-models-in-the-catalog.md)).
 `evals` gates Ratel
 sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
@@ -155,13 +158,13 @@ explicitly rather than leaning on the SDK's hosted default
 `.env.local`, or on the container, when the app runs anywhere else.
 
 `RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on every core switch in the open-source
-edition, 14 in all (`CORE_FLAGS` in `lib/contracts/feature-flags.ts`; `.env.example` explains each
+edition, 16 in all (`CORE_FLAGS` in `lib/contracts/feature-flags.ts`; `.env.example` explains each
 `FF_*` variable): the eval gate, adaptive ranking's catalog drift, MCP Apps (the MCP server's
 interactive `ui://` views, [`lib/mcp/apps`](src/lib/mcp/apps/README.md)), the Agents and MCP servers
 pages, tool-run insights, sandboxes and evals, GitHub repositories, the Project Agent and the User
 Agent ([`lib/agents`](src/lib/agents/README.md)), Sentiment analysis, Hallucination detection, the
-unified run status, Agent health's fixed window and its runs with no tool call, and Prompts and
-Models. Cloud ignores it and reads
+unified run status, Agent health's fixed window and its runs with no tool call, Prompts and Models,
+PII Redaction, and the Overview's agent without a chat. Cloud ignores it and reads
 each flag on its own. The eval gate's pages live in the
 route group `app/(console)/(eval-gate)`, whose layout calls `notFound()` with the feature off. Evals and Datasets live in `(console)/(evals-gate)`, Sandboxes in
 `(console)/(sandbox-gate)` and Settings › Repositories in `(console)/(repositories-gate)`, each

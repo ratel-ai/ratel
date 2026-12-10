@@ -64,6 +64,8 @@ export type CardResult = { ok: true; card: CardView } | { ok: false; error: stri
 
 export type CardActionInput = {
   action: MemberAction;
+  /** An accept's `seen` key of the card the member read: a card rewritten since is refused. */
+  seen?: string;
   feedback?: string;
   defer?: { preset: DeferPreset; until?: string; timeZone?: string };
 };
@@ -108,7 +110,7 @@ export async function actOnAgentCard(raw: unknown, deps: CardActionDeps): Promis
 
   switch (action) {
     case "accept":
-      return accept(subject, card, actor, deps);
+      return accept(subject, card, actor, deps, seenKey(input.seen));
     case "reject": {
       const feedback = typeof input.feedback === "string" ? input.feedback.trim() : "";
       if (feedback.length > MAX_FEEDBACK_LENGTH) {
@@ -248,6 +250,7 @@ async function accept(
   card: Card,
   actor: { by: string; name: string; via: CardSurface; at: Date },
   deps: CardActionDeps,
+  seen: string | undefined,
 ): Promise<CardResult> {
   if (card.kind === "proposal" && !card.action) {
     return { ok: false, error: "This proposal has no action to run." };
@@ -259,6 +262,7 @@ async function accept(
   const accepted = await deps.store.resolve(subject.projectId, card.id, {
     type: "accept",
     ...actor,
+    ...(seen ? { seen } : {}),
   });
   if (!accepted.ok) return refusal(accepted);
   const action = accepted.card.action as NonNullable<Card["action"]>;
@@ -347,6 +351,11 @@ function notNow(card: Card, verb: string): { ok: false; error: string } {
   if (card.status === "open")
     return { ok: false, error: "A proposal is accepted or rejected, not acked." };
   return { ok: false, error: `A ${card.status} card cannot be ${verb}.` };
+}
+
+/** A `seen` key as a client sends it: a short token, else none (today's accept). */
+function seenKey(raw: unknown): string | undefined {
+  return typeof raw === "string" && /^[0-9a-z]{1,40}$/.test(raw) ? raw : undefined;
 }
 
 function record(raw: unknown): Record<string, unknown> {

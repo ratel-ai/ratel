@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
+import { composition } from "@/lib/composition/ports";
 import { changeTraceProperty } from "@/lib/ingest/properties/actions";
-import { listTraceProperties, recordPropertyKeys } from "@/lib/ingest/properties/store";
+import {
+  listTraceProperties,
+  loadIndexedProperties,
+  loadStoredPropertyNames,
+  recordPropertyKeys,
+} from "@/lib/ingest/properties/store";
 import { tracePropertyStorage } from "@/lib/synthesis/traces/property-storage";
 import { propertyReadOperations, propertyWriteOperations } from "./properties";
 import {
@@ -21,18 +27,24 @@ import {
  */
 
 let m: Monitoring;
-const limit = { value: Number.POSITIVE_INFINITY };
+/** The organization's own limit; undefined, the deployment's. */
+const limit: { value: number | undefined } = { value: undefined };
+const organization = async () => ({
+  id: ORG,
+  limitOverrides:
+    limit.value === undefined ? null : { maxIndexedPropertiesPerProject: limit.value },
+});
 before(async () => {
-  m = await monitoring((deps) => [
-    ...propertyReadOperations(deps),
-    ...propertyWriteOperations(deps, {
-      storage: (db) => ({
-        ...tracePropertyStorage(db, () => {}),
-        indexLimit: () => limit.value,
-      }),
-      organization: async () => ({ id: ORG }),
-    }),
-  ]);
+  m = await monitoring((deps) => {
+    const propertyDeps = {
+      storage: (db: ReturnType<typeof deps.db>) => tracePropertyStorage(db, () => {}),
+      organization,
+    };
+    return [
+      ...propertyReadOperations(deps, propertyDeps),
+      ...propertyWriteOperations(deps, propertyDeps),
+    ];
+  });
 });
 beforeEach(async () => {
   await m.client.exec(
@@ -53,7 +65,7 @@ beforeEach(async () => {
     values ('${PROJECT}', 't1', now(), 1, false, 0, 0, 0, now(), '{"organization":"acme"}'),
       ('${OTHER}', 't2', now(), 1, false, 0, 0, 0, now(), '{"organization":"acme"}');
   `);
-  limit.value = Number.POSITIVE_INFINITY;
+  limit.value = undefined;
   m.events.length = 0;
 });
 after(() => m.client.close());
@@ -62,10 +74,16 @@ const change = (params: object, auth = personAuth()) =>
   m.call("change_trace_property", { projectId: PROJECT, ...params }, auth);
 
 test("list_trace_properties lists each property with its state and source", async () => {
-  const listed = await m.data<{ summary: string; rows: Array<Record<string, unknown>> }>(
-    "list_trace_properties",
+  const listed = await m.data<{
+    summary: string;
+    indexing: unknown;
+    rows: Array<Record<string, unknown>>;
+  }>("list_trace_properties");
+  assert.equal(
+    listed.summary,
+    "3 trace properties, 2 indexed: organization, user. Of the project's own, 0 are indexed and the limit is 20.",
   );
-  assert.equal(listed.summary, "3 trace properties, 2 indexed: organization, user.");
+  assert.deepEqual(listed.indexing, { used: 0, limit: 20, notice: null });
   assert.deepEqual(
     listed.rows.map(({ name, state, source, column, valuesStored }) => ({
       name,
@@ -131,15 +149,106 @@ test("an admin indexes, stops and erases through MCP; a member and a key cannot"
   assert.equal(!misplaced.ok && misplaced.error, "invalid_params");
 });
 
-test("without the entitlement the index is refused as a quota, with the reason and the limit", async () => {
+interface Listed {
+  summary: string;
+  indexing: { used: number; limit: number | null; notice: { message: string } | null };
+  rows: { name: string; state: string }[];
+}
+const list = () => m.data<Listed>("list_trace_properties");
+
+/** The project's own keys, detected: `app.k1` to `app.k<count>`. */
+const detectOwn = (count: number) =>
+  recordPropertyKeys(
+    PROJECT,
+    Array.from({ length: count }, (_, i) => ({
+      name: `app.k${i + 1}`,
+      source: "user" as const,
+      count: 1,
+    })),
+    m.db,
+  );
+
+test("with a limit of 30, the 30th property is indexed and the 31st is refused with the notice", async () => {
+  limit.value = 30;
+  await detectOwn(31);
+  for (let i = 1; i <= 30; i += 1) {
+    const indexed = await change({ action: "index", name: `app.k${i}` });
+    assert.ok(indexed.ok, JSON.stringify(indexed));
+  }
+  const refused = await change({ action: "index", name: "app.k31" });
+  assert.ok(!refused.ok);
+  assert.equal(refused.error, "quota_exceeded");
+  assert.equal(refused.reason, "limit");
+  assert.match(
+    refused.message,
+    /^This project indexes 30 trace properties of its own, and the limit is 30\./,
+  );
+  // The list says the same before the try.
+  const { indexing, summary } = await list();
+  assert.deepEqual(
+    { ...indexing, notice: indexing.notice?.message },
+    { used: 30, limit: 30, notice: refused.message },
+  );
+  assert.ok(summary.endsWith(refused.message), summary);
+  // Every reader has all 30.
+  assert.equal((await loadStoredPropertyNames(PROJECT, m.db)).indexed.length, 31);
+});
+
+test("a limit lowered below the count keeps the indexed ones, and refuses a new one", async () => {
+  await detectOwn(3);
+  for (const name of ["app.k1", "app.k2"]) assert.ok((await change({ action: "index", name })).ok);
+  limit.value = 1;
+  const refused = await change({ action: "index", name: "app.k3" });
+  assert.match(
+    refused.ok ? "" : refused.message,
+    /indexes 2 trace properties of its own, and the limit is 1\. They keep working\. Stop 2 to index another/,
+  );
+  // Ingest still stores their values, and a query still reads them.
+  const indexed = await loadIndexedProperties(PROJECT, m.db);
+  assert.ok(indexed.has("app.k1") && indexed.has("app.k2") && !indexed.has("app.k3"));
+  const { indexed: readable } = await loadStoredPropertyNames(PROJECT, m.db);
+  assert.ok(readable.includes("app.k1") && readable.includes("app.k2"));
+  // Indexing one that is indexed already is no new one.
+  assert.ok((await change({ action: "index", name: "app.k1" })).ok);
+  // At 1 of 1 there is no room yet; at 0 of 1 there is.
+  await change({ action: "stop", name: "app.k1" });
+  assert.equal((await change({ action: "index", name: "app.k3" })).ok, false);
+  await change({ action: "stop", name: "app.k2" });
+  assert.ok((await change({ action: "index", name: "app.k3" })).ok);
+});
+
+test("with a limit of 0 the index is refused; a standard property is never counted or refused", async () => {
   limit.value = 0;
   const refused = await change({ action: "index", name: "app.plan" });
   assert.equal(!refused.ok && refused.error, "quota_exceeded");
-  assert.equal(!refused.ok && refused.reason, "not_on_plan");
-  assert.match(refused.ok ? "" : refused.message, /needs a paid plan: this plan indexes 0/);
-  // A standard property is not a plan feature.
+  assert.equal(!refused.ok && refused.reason, "limit");
+  assert.match(refused.ok ? "" : refused.message, /is turned off/);
+  assert.equal((await list()).indexing.used, 0);
   await change({ action: "stop", name: "organization" });
   assert.ok((await change({ action: "index", name: "organization" })).ok);
+});
+
+test("the edition's notice reaches the agent: its words, and its action as the person's step", async (t) => {
+  const previous = composition.entitlements;
+  t.after(() => {
+    composition.entitlements = previous;
+  });
+  const steps: [string, string | undefined][] = [
+    ["https://example.com/more", "https://example.com/more"],
+    ["/org/acme/more", "http://localhost:3000/org/acme/more"],
+  ];
+  limit.value = 0;
+  for (const [href, url] of steps) {
+    const notice = { message: "No room.", action: { label: "Ask for more", href } };
+    composition.entitlements = { ...previous, limitNotice: () => notice };
+    const refused = await change({ action: "index", name: "app.plan" });
+    assert.ok(!refused.ok);
+    assert.deepEqual(
+      [refused.message, refused.reason, refused.personStep, refused.consoleUrl],
+      ["No room.", "limit", "Ask for more", url],
+    );
+    assert.deepEqual((await list()).indexing, { used: 0, limit: 0, notice });
+  }
 });
 
 test("tenant: project A's keys and values do not reach project B", async () => {
