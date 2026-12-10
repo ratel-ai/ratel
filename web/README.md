@@ -130,12 +130,12 @@ stay outside it (listed at the top of `config.ts`).
 
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
 `toolRunInsights`, `piiRedaction`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
-`unifiedRunStatus`, `healthFixedWindow`, `agentConfig`, `overviewSetup`, `rqlClickhouse`,
-`rqlClickhouseShadow`): in the file
+`unifiedRunStatus`, `healthFixedWindow`, `toollessRunHealth`, `agentConfig`, `overviewSetup`,
+`rqlClickhouse`, `rqlClickhouseShadow`): in the file
 `flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
 `FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS`, `FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
-`FF_AGENT_CONFIG`, `FF_OVERVIEW_SETUP`, `FF_RQL_CLICKHOUSE` and `FF_RQL_CLICKHOUSE_SHADOW`.
+`FF_TOOLLESS_RUN_HEALTH`, `FF_AGENT_CONFIG`, `FF_OVERVIEW_SETUP`, `FF_RQL_CLICKHOUSE` and `FF_RQL_CLICKHOUSE_SHADOW`.
 `rqlClickhouse` runs RQL on ClickHouse and `rqlClickhouseShadow` compares the engines on a sample
 (the RQL README, "Which engine runs a query"); both are off without `CLICKHOUSE_URL` and
 `CLICKHOUSE_RQL_PASSWORD`. `overviewSetup` (with `agents`) takes the
@@ -162,12 +162,14 @@ explicitly rather than leaning on the SDK's hosted default
 `.env.local`, or on the container, when the app runs anywhere else.
 
 `RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on every core switch in the open-source
-edition, 13 in all (`CORE_FLAGS` in `lib/contracts/feature-flags.ts`; `.env.example` explains each
+edition, 18 in all (`CORE_FLAGS` in `lib/contracts/feature-flags.ts`; `.env.example` explains each
 `FF_*` variable): the eval gate, adaptive ranking's catalog drift, MCP Apps (the MCP server's
 interactive `ui://` views, [`lib/mcp/apps`](src/lib/mcp/apps/README.md)), the Agents and MCP servers
 pages, tool-run insights, sandboxes and evals, GitHub repositories, the Project Agent and the User
 Agent ([`lib/agents`](src/lib/agents/README.md)), Sentiment analysis, Hallucination detection, the
-unified run status, Agent health's fixed window, and Prompts and Models. Cloud ignores it and reads
+unified run status, Agent health's fixed window and its runs with no tool call, Prompts and Models,
+PII Redaction, the Overview's agent without a chat, and, where ClickHouse is set up, RQL on
+ClickHouse and its shadow comparison. Cloud ignores it and reads
 each flag on its own. The eval gate's pages live in the
 route group `app/(console)/(eval-gate)`, whose layout calls `notFound()` with the feature off. Evals and Datasets live in `(console)/(evals-gate)`, Sandboxes in
 `(console)/(sandbox-gate)` and Settings › Repositories in `(console)/(repositories-gate)`, each

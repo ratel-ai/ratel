@@ -134,6 +134,7 @@ export type NoScoreReason =
   | "too_few"
   | "first_reading"
   | "no_tool_calls"
+  | "no_runs"
   | "mixed_runs"
   | "no_score";
 
@@ -647,6 +648,8 @@ export function healthCard(model: HealthPageModel | null): HealthCard {
       turns: model.turns,
       floor: model.floor,
     });
+  if (model.waitingOn === "tool_spans" && model.runSpans)
+    return state("no_runs", "Collecting: no run span or tool call has arrived yet.");
   if (model.waitingOn === "tool_spans")
     return state("no_tool_calls", "Collecting: no tool calls have arrived yet.");
   return state("no_turns", "Collecting: no turns in this window yet.", {

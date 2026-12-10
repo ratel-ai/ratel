@@ -291,24 +291,33 @@ export function healthScore(
 }
 
 /** A score as a reading stores it (`summary.healthScore`). */
-export interface StoredHealthScore {
+export interface StoredHealthScore extends ScoreBasis {
   version: number;
   value: number;
 }
 
+/**
+ * What a score counted, when not every reading counts it: the page compares a score only with the
+ * ones that counted the same.
+ */
+export interface ScoreBasis {
+  /** The "runs end well" rate counted runs with no tool call (`toollessRunHealth`). Absent: it did not. */
+  toolless?: true;
+}
+
 export function parseStoredHealthScore(raw: unknown): StoredHealthScore | null {
   if (!raw || typeof raw !== "object") return null;
-  const { version, value } = raw as { version?: unknown; value?: unknown };
+  const { version, value, toolless } = raw as Record<string, unknown>;
   if (typeof version !== "number" || typeof value !== "number" || !Number.isFinite(value))
     return null;
-  return { version, value };
+  return { version, value, ...(toolless === true ? { toolless: true } : {}) };
 }
 
 /** What the page shows. */
 export interface HealthScoreView {
   value: number;
   band: HealthBand;
-  /** Points since the previous reading with a score of this version; null without one. */
+  /** Points since the previous reading with a score of this version and basis; null without one. */
   change: number | null;
   /** The readings' scores, oldest first, ending with this one (at most {@link SCORE_TREND_READINGS}). */
   trend: readonly number[];
@@ -367,20 +376,23 @@ export function scoreGain(
  * The page's score: this reading's, from its open issues and its measured
  * rates, with the change since the previous reading and the trend over the
  * last few. `history` is the stored scores of earlier readings, newest
- * first; any of another version is left out.
+ * first; any of another version or another basis is left out.
  */
 export function healthScoreView(
   issues: readonly ScoredIssue[],
   turnsRead: number,
   history: readonly StoredHealthScore[] = [],
   pillars: readonly PillarReading[] = [],
+  basis: ScoreBasis = {},
 ): HealthScoreView {
   const parts = partsOf(issues, turnsRead);
   const issueExact = exactScore(Object.values(parts));
   const outcome = outcomeScore(pillars);
   const value = Math.round(blend(issueExact, outcome));
   const earlier = history
-    .filter((stored) => stored.version === HEALTH_SCORE_VERSION)
+    .filter(
+      (stored) => stored.version === HEALTH_SCORE_VERSION && stored.toolless === basis.toolless,
+    )
     .map((stored) => stored.value);
   const byKind = new Map<SignalKind, string[]>();
   for (const issue of issues) byKind.set(issue.kind, [...(byKind.get(issue.kind) ?? []), issue.id]);

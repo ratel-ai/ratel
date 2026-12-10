@@ -17,6 +17,7 @@ import {
   rowOfIssue,
   rowsShown,
   STALE_AFTER_MS,
+  stepsShown,
   withHealthScore,
 } from "./model";
 
@@ -310,4 +311,10 @@ test("hiding an issue again after Show again lists it as hidden, not nowhere", (
     ["x"],
     "once, from the read",
   );
+});
+
+test("the steps of runs with no tool call, with the Completed tile; nothing on a project with tools", () => {
+  const completed = { key: "completed" as const, value: 0.96, sub: "48 of 50 runs completed." };
+  assert.equal(stepsShown({ tiles: [completed] }), null);
+  assert.deepEqual(stepsShown({ tiles: [completed], steps: null }), { reading: null, completed });
 });

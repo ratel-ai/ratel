@@ -151,7 +151,7 @@ export function HealthPageView({
             <SharedNotReady turns={model.turns} floor={model.floor} />
           ) : decided ? (
             decided.kind === "tool_spans" ? (
-              <ToolSpansMissing />
+              <ToolSpansMissing runSpans={model.runSpans} />
             ) : (
               (stateView ?? (
                 <CollectingState
@@ -166,7 +166,7 @@ export function HealthPageView({
               ))
             )
           ) : model.waitingOn === "tool_spans" ? (
-            <ToolSpansMissing />
+            <ToolSpansMissing runSpans={model.runSpans} />
           ) : (
             <CollectingState projectId={projectId} turns={model.turns} floor={model.floor} />
           ))}
@@ -197,7 +197,10 @@ export function HealthPageView({
               </SectionPreview>
             ) : (
               <>
-                <TurnShapes shapes={model.shapes} turns={model.turns} vocabulary={lane} />
+                {/* Shapes and the map are told in tool calls: with none, neither is drawn. */}
+                {model.noToolCalls ? null : (
+                  <TurnShapes shapes={model.shapes} turns={model.turns} vocabulary={lane} />
+                )}
                 {/* One focus for the list and the map: a picked workflow filters the same map. */}
                 <WorkflowFocusProvider projectId={projectId}>
                   {model.workflows && (
@@ -209,11 +212,13 @@ export function HealthPageView({
                       asksMissing={asksMissing(model.setup)}
                     />
                   )}
-                  <ToolFlowMap
-                    flow={model.flow}
-                    windowLabel={runLabel}
-                    turnSourceMix={model.turnSourceMix}
-                  />
+                  {model.noToolCalls ? null : (
+                    <ToolFlowMap
+                      flow={model.flow}
+                      windowLabel={runLabel}
+                      turnSourceMix={model.turnSourceMix}
+                    />
+                  )}
                 </WorkflowFocusProvider>
               </>
             )}
