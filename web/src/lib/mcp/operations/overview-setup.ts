@@ -5,7 +5,6 @@ import {
   MAX_CARDS_IN_VIEW,
   type OverviewActionDeps,
 } from "@/lib/agents/overview/actions";
-import { overviewSetupEnabled } from "@/lib/agents/overview/gate";
 import { agentHref } from "@/lib/agents/paths";
 import { createDrizzleApprovalStore } from "@/lib/agents/threads/approvals";
 import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
@@ -15,6 +14,7 @@ import { projectScoped } from "@/lib/mcp/operations/params";
 import { agentRefusal, mcpAgentAccess } from "@/lib/mcp/operations/project-agent";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { getDb } from "@/lib/platform/db/client";
+import { overviewSetupEnabled } from "@/lib/views/overview-layout/setup-gate";
 
 /**
  * The Overview's agent as a setup, over MCP (`overviewSetup`): ask from the Overview's box, or

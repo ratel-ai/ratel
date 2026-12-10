@@ -8,7 +8,6 @@ import {
 import { agentModelConfig } from "@/lib/agents/config";
 import { recallMemory } from "@/lib/agents/memory/recall";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
-import { overviewSetupEnabled } from "@/lib/agents/overview/gate";
 import { withOverviewLayoutTools } from "@/lib/agents/overview/layout";
 import { overviewRunOf } from "@/lib/agents/overview/run";
 import { createDrizzleUiCommandStore } from "@/lib/agents/page/commands";
@@ -51,6 +50,7 @@ import { getProjectById } from "@/lib/platform/projects/queries";
 import { createDrizzleOverviewLayoutStore } from "@/lib/views/overview-layout/adapters/drizzle-store";
 import { findDashboardWidget } from "@/lib/views/overview-layout/dashboard-widgets";
 import { SETUP_CATALOG } from "@/lib/views/overview-layout/domain/layout";
+import { overviewSetupEnabled } from "@/lib/views/overview-layout/setup-gate";
 import { approvalWaitDeps, interactiveRunDeps, latestPage, uiWaitDeps } from "./interactive";
 import { aiSdkAgentModel } from "./model";
 import { projectAgentSystemPrompt } from "./prompt";

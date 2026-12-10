@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolveConfig } from "@/config";
-import { overviewSetupEnabled, overviewSetupOrganizationIds } from "./gate";
+import {
+  overviewSetupEnabled,
+  overviewSetupOrganizationIds,
+} from "@/lib/views/overview-layout/setup-gate";
 
 const subject = { organizationId: "o1", projectId: "p1", actor: "u1" };
 

@@ -4,7 +4,6 @@ import { AppFrame } from "@/components/console/shell/AppFrame";
 import { ProjectSwitcher } from "@/components/console/shell/ProjectSwitcher";
 import type { ShellSession, ShellSwitches } from "@/components/console/shell/types";
 import { agentsOrganizationIds } from "@/lib/agents/gate";
-import { overviewSetupOrganizationIds } from "@/lib/agents/overview/gate";
 import { agentConfigOrganizationIds } from "@/lib/catalog/agent-config/gate";
 import { composition } from "@/lib/composition";
 import { type ConsoleProject, getConsoleScope } from "@/lib/console/shell-data";
@@ -18,6 +17,7 @@ import { productName } from "@/lib/platform/product-name";
 import { hallucinationOrganizationIds } from "@/lib/readings/trace-signals/hallucinations/gate";
 import { sentimentOrganizationIds } from "@/lib/readings/trace-signals/outcomes/gate";
 import { evalsOrganizationIds } from "@/lib/views/evals/gate";
+import { overviewSetupOrganizationIds } from "@/lib/views/overview-layout/setup-gate";
 import { entityPagesOrganizationIds } from "@/lib/views/project-entities/nav";
 import { sandboxOrganizationIds } from "@/lib/views/sandboxes/gate";
 

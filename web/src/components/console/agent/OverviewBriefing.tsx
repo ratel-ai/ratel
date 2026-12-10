@@ -4,7 +4,7 @@ import { cn } from "@ratel/design-system/cn";
 import { Check, CircleAlert, Eye, X } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import type { RecentWorkRow } from "@/lib/views/home/recent-work";
+import type { RecentWorkRow } from "@/lib/agents/cards/recent-work";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 
 /**

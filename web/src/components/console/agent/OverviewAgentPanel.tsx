@@ -3,11 +3,11 @@
 import { cn } from "@ratel/design-system/cn";
 import { usePrefersReducedMotion } from "@ratel/design-system/use-prefers-reduced-motion";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import type { RecentWorkRow } from "@/lib/agents/cards/recent-work";
 import { pageExamples } from "@/lib/views/agent-chat/examples";
 import { currentApprovals } from "@/lib/views/agent-chat/turns";
 import { cardTopic } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
-import type { RecentWorkRow } from "@/lib/views/home/recent-work";
 import { useAgentAsks } from "./AgentAsks";
 import { AgentComposer } from "./AgentComposer";
 import { AgentChat } from "./AgentMessage";

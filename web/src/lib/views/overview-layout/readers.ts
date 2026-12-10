@@ -1,9 +1,9 @@
-import { overviewSetupEnabled } from "@/lib/agents/overview/gate";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import type { SessionUser } from "@/lib/contracts/session";
 import { getDb } from "@/lib/platform/db/client";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
+import { overviewSetupEnabled } from "@/lib/views/overview-layout/setup-gate";
 import {
   type LayoutDeps,
   type LayoutReader,

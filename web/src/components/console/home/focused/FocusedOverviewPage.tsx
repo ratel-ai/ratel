@@ -27,9 +27,9 @@ import { SetupGuide } from "@/components/console/home/SetupGuide";
 import { TourLauncher } from "@/components/console/onboarding/TourLauncher";
 import { cardDto } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
+import { type RecentWorkRow, recentWork } from "@/lib/agents/cards/recent-work";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentsEnabled } from "@/lib/agents/gate";
-import { overviewSetupEnabled } from "@/lib/agents/overview/gate";
 import { budgetMeter } from "@/lib/agents/usage/meter";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
@@ -51,9 +51,9 @@ import {
 import type { OverviewProject } from "@/lib/views/home/load";
 import type { NeedsYouLoader } from "@/lib/views/home/needs-you";
 import { parseOverviewWindow } from "@/lib/views/home/overview-model";
-import { type RecentWorkRow, recentWork } from "@/lib/views/home/recent-work";
 import { OVERVIEW_WIDGETS } from "@/lib/views/overview-layout/domain/layout";
 import { pageLayout } from "@/lib/views/overview-layout/readers";
+import { overviewSetupEnabled } from "@/lib/views/overview-layout/setup-gate";
 import { projectEntitiesEnabled } from "@/lib/views/project-entities/flag";
 
 type AgentLimitUpsellComponent = NonNullable<

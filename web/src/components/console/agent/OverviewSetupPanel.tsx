@@ -9,11 +9,11 @@ import {
   loadOverviewHistory,
   undoOverviewLayout,
 } from "@/app/(console)/project/[projectId]/overview-actions";
+import { RECENT_LIMIT, type RecentWorkRow } from "@/lib/agents/cards/recent-work";
 import { AGENT_LAYOUT_CLIENT } from "@/lib/agents/overview/source";
 import { agentRecap } from "@/lib/views/home/agent-recap";
 import { type DoneNote, doneNote } from "@/lib/views/home/done-note";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
-import { RECENT_LIMIT, type RecentWorkRow } from "@/lib/views/home/recent-work";
 import type { LayoutHistoryEntry } from "@/lib/views/overview-layout/actions";
 import { type OverviewLayout, touchedItems } from "@/lib/views/overview-layout/domain/layout";
 import { useAgentAsks } from "./AgentAsks";

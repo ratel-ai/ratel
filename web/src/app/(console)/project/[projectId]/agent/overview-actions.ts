@@ -1,7 +1,6 @@
 "use server";
 
 import { askOverview } from "@/lib/agents/overview/actions";
-import { overviewSetupEnabled } from "@/lib/agents/overview/gate";
 import { slackSyncedCardStore } from "@/lib/agents/slack/synced-store";
 import { createDrizzleApprovalStore } from "@/lib/agents/threads/approvals";
 import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
@@ -11,6 +10,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { getSessionContext } from "@/lib/platform/session";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
+import { overviewSetupEnabled } from "@/lib/views/overview-layout/setup-gate";
 
 const logger = getLogger("agents/overview-actions");
 

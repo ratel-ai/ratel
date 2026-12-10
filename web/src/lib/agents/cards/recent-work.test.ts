@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type FinishedCard, recentWork } from "@/lib/views/home/recent-work";
+import { type FinishedCard, recentWork } from "@/lib/agents/cards/recent-work";
 
 const NOW = new Date("2026-12-09T16:00:00.000Z");
 const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000);
