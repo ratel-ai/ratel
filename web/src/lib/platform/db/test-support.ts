@@ -1,13 +1,13 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { afterEach, beforeEach } from "node:test";
-import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { MIGRATIONS_DIR, testDatabaseStatements } from "./test-migrations";
+import { migratedSnapshot } from "./test-snapshot";
 
 // Integration tests run against an in-process PGlite. Replaying every migration on a fresh
-// database once per test dominates wall-clock, so migrate once per process, snapshot the result,
-// and hand each test a freshly loaded, fully isolated copy.
+// database dominates wall-clock, so `pretest` migrates once and writes the snapshot to a file
+// (`test-snapshot.ts`). Each process loads that file once and hands each test a freshly loaded,
+// fully isolated copy. With no file (one test file run alone), the process makes it.
 //
 // A `loadDataDir` PGlite keeps a handle open that a no-arg one does not, so the runner will not
 // exit on its own once a file has used this. The `test` script runs with `--test-force-exit`,
@@ -17,7 +17,7 @@ import { pgTable, text, uuid } from "drizzle-orm/pg-core";
 // closed it grew past 7 GB, more than a 2-CPU CI runner has. So a database that a test (or its
 // `beforeEach`) opens is closed when that test ends. A database opened at the top of a file or in
 // `before` is shared by the tests and stays open until the process exits.
-let snapshot: Promise<File | Blob> | undefined;
+let snapshot: Promise<Blob> | undefined;
 
 /** The databases of each running test, innermost test last: tests nest, so their scopes do too. */
 const openedByTest: PGlite[][] = [];
@@ -30,50 +30,23 @@ afterEach(async () => {
   await Promise.all((openedByTest.pop() ?? []).map((client) => client.close()));
 });
 
-/** The open-source migrations, next to this file, so the test runner's cwd does not matter. */
-export const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), "migrations");
+/** Re-exported for the tests that replay the migrations themselves. */
+export { MIGRATIONS_DIR };
 
-/**
- * Not a core table: the edition's identity module owns `organizations`. Fixtures copied from
- * upstream still insert a row before their projects, so tests get a minimal one.
- */
-const ORGANIZATIONS_FIXTURE_SQL = `create table organizations (
-  id uuid primary key, name text not null, slug text not null unique
-)`;
-
+/** The fixture table of `test-migrations.ts`. */
 export const organizations = pgTable("organizations", {
   id: uuid("id").primaryKey(),
   name: text("name").notNull(),
   slug: text("slug").notNull(),
 });
 
-function migrationStatements(): string[] {
-  return readdirSync(MIGRATIONS_DIR)
-    .filter((file) => file.endsWith(".sql"))
-    .sort()
-    .map((file) => readFileSync(join(MIGRATIONS_DIR, file), "utf8"));
-}
-
-function migratedSnapshot(): Promise<File | Blob> {
-  snapshot ??= (async () => {
-    const client = new PGlite();
-    for (const sql of migrationStatements()) {
-      await client.exec(sql);
-    }
-    await client.exec(ORGANIZATIONS_FIXTURE_SQL);
-    const dump = await client.dumpDataDir("none");
-    await client.close();
-    return dump;
-  })();
-  return snapshot;
-}
-
 /**
  * A migrated, otherwise-empty PGlite. Each call returns a fully isolated database, closed when the
  * test that opened it ends.
  */
 export async function createMigratedPGlite(): Promise<PGlite> {
-  const client = new TestPGlite({ loadDataDir: await migratedSnapshot() });
+  snapshot ??= migratedSnapshot(testDatabaseStatements());
+  const client = new TestPGlite({ loadDataDir: await snapshot });
   openedByTest.at(-1)?.push(client);
   return client;
 }

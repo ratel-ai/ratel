@@ -191,6 +191,13 @@ git-ignored `mcp-apps/dist/`). The app reads that output only, through the packa
 (`src/lib/mcp/apps/load.ts`); `pnpm mcp-apps:dev` serves the views with their fixtures at
 `http://localhost:4180`.
 
+`pretest` runs before `test`. It applies the migrations to an embedded Postgres once and saves the
+result in `ratel-test-db/` of the system's temporary directory. `createMigratedPGlite()` loads that
+file in each test process. The file name is a hash of the migrations, so a changed migration gives a
+new file. One test file run alone needs no step: without the file, it runs the migrations and saves
+it (`src/lib/platform/db/test-snapshot.ts`). The log has one `[test-db] ran …` line for each run of
+the migrations.
+
 ## API keys and scopes
 
 Every project API key carries scopes (`lib/platform/api-keys/scopes.ts`), one
