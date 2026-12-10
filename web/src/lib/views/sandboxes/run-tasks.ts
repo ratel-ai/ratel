@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
-import { markChanged } from "@/lib/jobs/telemetry-outbox/outbox";
 import { traceTurns } from "@/lib/ledger/schema";
+import { traceTasksReader } from "@/lib/ledger/turns/clickhouse-write";
+import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import { SANDBOX_TASK_PREFIX } from "@/lib/readings/trace-signals/workflows/sandbox-tasks";
 import { EVAL_TRIAL_PREFIX } from "./domain/run";
@@ -20,8 +21,9 @@ export const RUN_TASKS_WINDOW_MS = 24 * 60 * 60_000;
  */
 export async function linkRunTasks(db: Db, now: Date): Promise<number> {
   const since = new Date(now.getTime() - RUN_TASKS_WINDOW_MS);
-  return db.transaction(async (tx) => {
-    const result = await tx.execute<{ id: string; project_id: string; trace_id: string }>(sql`
+  return withClickHouseWrites(db, () =>
+    db.transaction(async (tx) => {
+      const result = await tx.execute<{ id: string; project_id: string; trace_id: string }>(sql`
     update ${traceTurns} as t
     set workflow_id = ${SANDBOX_TASK_PREFIX} || s.name
     from ${sandboxRuns} as r
@@ -35,12 +37,13 @@ export async function linkRunTasks(db: Db, now: Date): Promise<number> {
       and r.requested_by not like ${`${EVAL_TRIAL_PREFIX}%`}
     returning t.id, t.project_id, substr(t.turn_key, 6) as trace_id
   `);
-    // The trace's task list, to ClickHouse (ADR-0024).
-    await markChanged(
-      tx,
-      "trace_tasks",
-      result.rows.map((row) => ({ projectId: row.project_id, key: row.trace_id })),
-    );
-    return result.rows.length;
-  });
+      // The trace's task list, to ClickHouse (ADR-0024).
+      await writeClickHouse(
+        tx,
+        traceTasksReader,
+        result.rows.map((row) => ({ projectId: row.project_id, key: row.trace_id })),
+      );
+      return result.rows.length;
+    }),
+  );
 }

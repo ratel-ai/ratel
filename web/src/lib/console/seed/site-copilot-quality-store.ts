@@ -3,8 +3,9 @@ import {
   SITE_QUALITY_EXPERIMENT,
   SITE_QUALITY_THEIRS,
 } from "@/lib/console/seed/site-copilot-quality";
+import { logsReader, spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { otelLogs, otelSpans } from "@/lib/ingest/otlp/schema";
-import { markChanged } from "@/lib/jobs/telemetry-outbox/outbox";
+import { writeClickHouse } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import { apiKeys } from "@/lib/platform/projects/schema";
 import { swapRuntimeOverride } from "@/lib/synthesis/match-quality/queries";
@@ -77,9 +78,9 @@ export async function resetSiteQuality(projectId: string, db: Db): Promise<SiteQ
       and(eq(otelLogs.projectId, projectId), eq(otelLogs.experimentName, SITE_QUALITY_EXPERIMENT)),
     )
     .returning({ id: otelLogs.id });
-  await markChanged(
+  await writeClickHouse(
     db,
-    "logs",
+    logsReader,
     logs.map((row) => ({ projectId, key: row.id })),
   );
   const spans = await db
@@ -93,9 +94,9 @@ export async function resetSiteQuality(projectId: string, db: Db): Promise<SiteQ
     )
     .returning({ id: otelSpans.id });
   // The seed's changes, to ClickHouse (ADR-0024).
-  await markChanged(
+  await writeClickHouse(
     db,
-    "spans",
+    spansReader,
     spans.map((row) => ({ projectId, key: row.id })),
   );
   return {
@@ -163,9 +164,9 @@ export async function tagExperimentTraces(
         ),
       )
       .returning({ id: otelSpans.id });
-    await markChanged(
+    await writeClickHouse(
       db,
-      "spans",
+      spansReader,
       rows.map((row) => ({ projectId, key: row.id })),
     );
     tagged += rows.length;

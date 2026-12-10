@@ -2,22 +2,27 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { resetConfigForTests } from "@/config";
-import {
-  logsCursorCopy,
-  logsOutboxCopy,
-  spansCursorCopy,
-  spansOutboxCopy,
-} from "@/lib/ingest/otlp/clickhouse-write";
+import { logsReader, spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { insertOtelLogs, insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelLog, NewOtelSpan } from "@/lib/ingest/otlp/schema";
-import { markChanged } from "@/lib/jobs/telemetry-outbox/outbox";
+import {
+  type Deployment,
+  drain,
+  drainLane,
+  envelopeHandler,
+  ingestLogs,
+  ingestThroughLane,
+  ingestTraces,
+  logsBody,
+  modelCallBody,
+  setupDeployment,
+  testQueue,
+} from "@/lib/ingest/queue/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import { tracesOutboxCopy } from "@/lib/synthesis/traces/clickhouse-write";
+import "@/lib/synthesis/traces/clickhouse-write";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
-import { scorersOutboxCopy, scoresOutboxCopy } from "@/lib/views/scorers/clickhouse-write";
 import {
   createScorer,
   deleteScorer,
@@ -26,18 +31,21 @@ import {
   updateScorer,
 } from "@/lib/views/scorers/store";
 import { checkDraft } from "@/lib/views/scorers/test-support";
+import { reconcile } from "./reconcile";
 import {
   CLICKHOUSE_SKIP,
   createTestClickHouse,
-  TEST_CLICKHOUSE_URL,
   type TestClickHouse,
+  useClickHouseForWrites,
 } from "./test-support";
-import { copyCursor, copyOutbox, selectRows } from "./write";
+import { executeAndWrite, selectRows, withClickHouseWrites } from "./write";
 
 /**
- * The copy of spans, logs, trace summaries, scorers and scores from Postgres (PGlite) to
- * ClickHouse (ADR-0024): after inserts, changes in place and deletes, each table holds the rows of
- * its source. Against `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
+ * The dual write of spans, logs, trace summaries, scorers and scores (ADR-0024): each write goes to
+ * Postgres (PGlite) and at once to ClickHouse, with no drain tick in between, also after changes in
+ * place and deletes; spans and logs reach it on each ingest way. A failed ClickHouse write leaves
+ * Postgres as it is, is counted, and the reconcile repairs it. Against `TEST_CLICKHOUSE_URL`;
+ * without it, nothing runs here.
  */
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -46,26 +54,23 @@ const P = "11111111-1111-4111-8111-111111111111";
 type Db = ReturnType<typeof getDb>;
 
 let ch: TestClickHouse;
-const savedUrl = process.env.CLICKHOUSE_URL;
+let restore: () => Promise<void>;
+const skip = CLICKHOUSE_SKIP;
 
 before(async () => {
-  if (CLICKHOUSE_SKIP) return;
-  // markChanged writes the outbox only with a ClickHouse URL.
-  process.env.CLICKHOUSE_URL = TEST_CLICKHOUSE_URL;
-  resetConfigForTests();
+  if (skip) return;
   ch = await createTestClickHouse();
+  restore = await useClickHouseForWrites(ch.settings);
 });
 
 after(async () => {
-  if (CLICKHOUSE_SKIP) return;
-  if (savedUrl === undefined) delete process.env.CLICKHOUSE_URL;
-  else process.env.CLICKHOUSE_URL = savedUrl;
-  resetConfigForTests();
+  if (skip) return;
+  await restore();
   await ch.drop();
 });
 
-test("each copied table holds the rows of its source after inserts, changes and deletes", {
-  skip: CLICKHOUSE_SKIP,
+test("each table holds the rows of its source after inserts, changes and deletes, with no tick", {
+  skip,
 }, async () => {
   const db = await setup();
 
@@ -84,11 +89,10 @@ test("each copied table holds the rows of its source after inserts, changes and 
   const fast = await createScorer(P, checkDraft({ name: "Fast" }), "u1", db);
   const cheap = await createScorer(P, checkDraft({ name: "Cheap" }), "u1", db);
   await insertTraceScores([score(fast, "t1", 1), score(fast, "t2", 0), score(cheap, "t1", 1)], db);
-  await copyAll(db);
   await assertSame(db, { spans: 3, logs: 2, traces: 2, scorers: 2, scores: 3 });
 
-  // Changes in place: a span written again (a new received_at), its summary, a scorer renamed and
-  // one switched off, and a column a backfill sets without a new received_at.
+  // Changes in place: a span written again, its summary, a scorer renamed and one switched off,
+  // and a column a backfill sets.
   await insertOtelSpans(
     P,
     [
@@ -101,48 +105,41 @@ test("each copied table holds the rows of its source after inserts, changes and 
       }),
     ],
     db,
-    {
-      onConflict: "update",
-    },
+    { onConflict: "update" },
   );
   await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
   await updateScorer(P, fast, checkDraft({ name: "Faster" }), "u2", db);
   await setScorerEnabled(P, cheap, false, "u2", db);
-  await db.transaction(async (tx) => {
-    await tx.execute(sql`update otel_spans set agent_key = 'planner' where id = ${uuid(1)}::uuid`);
-    await markChanged(tx, "spans", [{ projectId: P, key: uuid(1) }]);
-  });
-  await copyAll(db);
+  await executeAndWrite(
+    db,
+    spansReader,
+    sql`update otel_spans set agent_key = 'planner' where id = ${uuid(1)}::uuid
+      returning project_id, id::text as row_key`,
+  );
   await assertSame(db, { spans: 3, logs: 2, traces: 2, scorers: 2, scores: 3 });
 
-  // Deletes: a scorer (its scores go with it) and a span and a log deleted in place.
+  // Deletes: a scorer (its scores go with it), a span and a log.
   await deleteScorer(P, fast, db);
-  await db.transaction(async (tx) => {
-    await tx.execute(sql`delete from otel_spans where id = ${uuid(2)}::uuid`);
-    await markChanged(tx, "spans", [{ projectId: P, key: uuid(2) }]);
-    await tx.execute(sql`delete from otel_logs where id = ${uuid(102)}::uuid`);
-    await markChanged(tx, "logs", [{ projectId: P, key: uuid(102) }]);
-  });
-  await copyAll(db);
-  await assertSame(db, { spans: 2, logs: 1, traces: 2, scorers: 1, scores: 1 });
-
-  // The outbox is empty once the copies ran.
-  const [left] = await selectRows<{ n: number }>(
+  await executeAndWrite(
     db,
-    sql`select count(*)::int as n from telemetry_outbox`,
+    spansReader,
+    sql`delete from otel_spans where id = ${uuid(2)}::uuid returning project_id, id::text as row_key`,
   );
-  assert.equal(left?.n, 0);
+  await executeAndWrite(
+    db,
+    logsReader,
+    sql`delete from otel_logs where id = ${uuid(102)}::uuid returning project_id, id::text as row_key`,
+  );
+  await assertSame(db, { spans: 2, logs: 1, traces: 2, scorers: 1, scores: 1 });
 });
 
-test("a copy written again with an older version does not replace a newer one", {
-  skip: CLICKHOUSE_SKIP,
+test("a row written again with an older version does not replace a newer one", {
+  skip,
 }, async () => {
   const db = await setup();
   const id = await createScorer(P, checkDraft({ name: "Old" }), "u1", db);
-  await copyAll(db);
   await updateScorer(P, id, checkDraft({ name: "New" }), "u1", db);
-  await copyAll(db);
-  // A slow copy that read the old row before the change writes it now, with its older version.
+  // A slow writer that read the old row before the change writes it now, with its older version.
   await ch.client.insert({
     table: "scorers",
     format: "JSONEachRow",
@@ -162,16 +159,133 @@ test("a copy written again with an older version does not replace a newer one", 
   assert.deepEqual(rows, [{ name: "New" }]);
 });
 
-/** Runs each copy until it is caught up. */
-async function copyAll(db: Db): Promise<void> {
-  const options = { db, client: ch.client, lagMs: 0 };
-  await copyCursor(spansCursorCopy, options);
-  await copyOutbox(spansOutboxCopy, options);
-  await copyCursor(logsCursorCopy, options);
-  await copyOutbox(logsOutboxCopy, options);
-  await copyOutbox(tracesOutboxCopy, options);
-  await copyOutbox(scorersOutboxCopy, options);
-  await copyOutbox(scoresOutboxCopy, options);
+test("a transaction that rolls back writes nothing to ClickHouse", { skip }, async () => {
+  const db = await setup();
+  await assert.rejects(
+    withClickHouseWrites(db, () =>
+      db.transaction(async (tx) => {
+        await insertOtelSpans(P, [span(1, "t1")], tx as never);
+        throw new Error("the writer fails after the insert");
+      }),
+    ),
+    /the writer fails/,
+  );
+  assert.equal(await chCount("spans"), 0);
+  await assertSame(db, { spans: 0, logs: 0, traces: 0, scorers: 0, scores: 0 });
+});
+
+for (const way of ["direct", "postgres queue", "kafka"] as const) {
+  test(`new spans, logs and model calls reach ClickHouse from the ingest write: ${way}`, {
+    skip,
+  }, async () => {
+    await truncate();
+    const deployment = await setupDeployment();
+    try {
+      const sent = { traces: [modelCallBody()], logs: [logsBody()], events: [] };
+      if (way === "direct") {
+        await ingestTraces(deployment, sent.traces);
+        await ingestLogs(deployment, sent.logs);
+      } else if (way === "postgres queue") {
+        await ingestThroughLane(deployment, sent);
+        await drainLane(deployment);
+      } else {
+        // The Kafka worker's envelope queue, over an in-memory topic (the broker is ADR-0010's).
+        const queue = testQueue();
+        await ingestTraces(deployment, sent.traces, queue);
+        await ingestLogs(deployment, sent.logs, queue);
+        await drain(queue, envelopeHandler(deployment), 2);
+      }
+      await assertStored(deployment);
+    } finally {
+      await deployment.client.close();
+    }
+  });
+}
+
+test("with ClickHouse stopped, Postgres stores, the failure is counted, and the reconcile repairs it", {
+  skip,
+}, async () => {
+  const db = await setup();
+  const back = await useClickHouseForWrites(ch.settings, "http://127.0.0.1:9");
+  try {
+    await insertOtelSpans(P, [span(1, "t1"), span(2, "t1")], db);
+    await insertOtelLogs(P, [log(1, "t1")], db);
+  } finally {
+    await back();
+    await restore();
+    restore = await useClickHouseForWrites(ch.settings);
+  }
+  const [stored] = await selectRows<{ n: number }>(
+    db,
+    sql`select count(*)::int as n from otel_spans`,
+  );
+  assert.equal(stored?.n, 2, "Postgres stored the spans");
+  assert.equal(await chCount("spans"), 0);
+  const failures = await selectRows<{ table_name: string; failures: string; rows: string }>(
+    db,
+    sql`select table_name, failures::text, rows::text from telemetry_write_failures order by 1`,
+  );
+  assert.deepEqual(
+    failures.map((row) => [row.table_name, Number(row.failures), Number(row.rows)]),
+    [
+      ["logs", 1, 1],
+      ["spans", 1, 2],
+    ],
+  );
+
+  const window = { from: "2026-11-30", to: "2026-12-03", projectIds: [P], log: () => undefined };
+  const repaired = await reconcile(ch.client, db, window);
+  assert.deepEqual(repaired.differences.map((d) => [d.table, d.postgres, d.clickhouse]).sort(), [
+    ["logs", 1, 0],
+    ["spans", 2, 0],
+  ]);
+  await assertSame(db, { spans: 2, logs: 1, traces: 0, scorers: 0, scores: 0 });
+  assert.deepEqual((await reconcile(ch.client, db, window)).differences, []);
+});
+
+test("without a ClickHouse URL, no ClickHouse write runs", { skip }, async () => {
+  const db = await setup();
+  const back = await useClickHouseForWrites(ch.settings, null);
+  try {
+    await insertOtelSpans(P, [span(1, "t1")], db);
+    await createScorer(P, checkDraft({ name: "Fast" }), "u1", db);
+  } finally {
+    await back();
+    await restore();
+    restore = await useClickHouseForWrites(ch.settings);
+  }
+  assert.equal(await chCount("spans"), 0);
+  assert.equal(await chCount("scorers"), 0);
+  const [failed] = await selectRows<{ n: number }>(
+    db,
+    sql`select count(*)::int as n from telemetry_write_failures`,
+  );
+  assert.equal(failed?.n, 0);
+});
+
+/** The rows each ingest way stored in Postgres are in ClickHouse, by key. */
+async function assertStored({ db }: Deployment): Promise<void> {
+  for (const [source, table] of [
+    ["otel_spans", "spans"],
+    ["otel_logs", "logs"],
+    ["events", "model_calls"],
+  ] as const) {
+    const pg = (
+      await selectRows<{ id: string }>(db, sql.raw(`select id::text as id from ${source}`))
+    )
+      .map((row) => row.id)
+      .sort();
+    const inCh = (await chRows(`SELECT id FROM ${table} FINAL`))
+      .map((row) => String(row.id))
+      .sort();
+    assert.ok(pg.length > 0, `${source}: the way stored rows`);
+    assert.deepEqual(inCh, pg, `${table}: ClickHouse holds the rows of ${source}`);
+  }
+}
+
+async function chCount(table: string): Promise<number> {
+  const [row] = await chRows(`SELECT count() AS n FROM ${table} FINAL`);
+  return Number(row?.n ?? 0);
 }
 
 /** What each table is compared on, in Postgres and in ClickHouse (`FINAL`), as text. */
@@ -238,11 +352,15 @@ async function setup(): Promise<Db> {
     insert into organizations (id, name, slug) values ('${ORG}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug) values ('${P}', '${ORG}', 'Agent', 'agent');
   `);
-  // Each test starts from an empty ClickHouse database.
-  for (const table of Object.keys(COMPARED)) {
+  await truncate();
+  return drizzle(client, { schema }) as unknown as Db;
+}
+
+/** Each test starts from an empty ClickHouse database. */
+async function truncate(): Promise<void> {
+  for (const table of [...Object.keys(COMPARED), "model_calls", "tool_calls", "trace_tasks"]) {
     await ch.client.command({ query: `TRUNCATE TABLE ${table}` });
   }
-  return drizzle(client, { schema }) as unknown as Db;
 }
 
 function span(n: number, trace: string, overrides: Partial<NewOtelSpan> = {}): NewOtelSpan {

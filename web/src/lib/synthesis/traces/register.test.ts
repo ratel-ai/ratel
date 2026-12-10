@@ -22,7 +22,6 @@ test("traces register the raw prune, then the refresh between upstream's retenti
       ["otel_spans_prune", "after", true],
       ["otel_logs_prune", "after", true],
       ["trace_summary_refresh", "after", false],
-      ["clickhouse_copy_traces", "after", false],
       ["trace_summary_prune", "after", true],
     ],
   );

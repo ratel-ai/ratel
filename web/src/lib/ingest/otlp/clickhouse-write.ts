@@ -1,22 +1,20 @@
 import { type SQL, sql } from "drizzle-orm";
 import { getConfig } from "@/config";
-import type { CopyCursor } from "@/lib/jobs/telemetry-outbox/outbox";
 import { registerTelemetryTable } from "@/lib/platform/clickhouse/backfill";
 import {
-  type CopyDb,
   type CopyRow,
-  type CursorCopy,
   chMap,
   chTime,
   keyList,
-  type OutboxCopy,
+  type ReadDb,
   selectRows,
+  type TableReader,
 } from "@/lib/platform/clickhouse/write";
 
 /**
- * The ClickHouse copies of `otel_spans` (to `spans`) and `otel_logs` (to `logs`), ADR-0024. New
- * rows come by the `(received_at, id)` cursor; a row changed in place without a new
- * `received_at` is marked with `markChanged` and comes by the outbox.
+ * The ClickHouse readers of `otel_spans` (to `spans`), `otel_logs` (to `logs`) and model calls (to
+ * `model_calls`), ADR-0024: ingest writes each row it stores with `writeClickHouse`, and so does
+ * each change in place.
  */
 
 /** The columns of a `spans` row, from the `otel_spans` row aliased `s`. */
@@ -34,7 +32,7 @@ function spanColumns(version: number): SQL {
     s.session_id, s.end_user_id, s.events::text as events, s.links::text as links,
     ${chMap(sql`s.properties`)} as properties, ${chTime(sql`s.received_at`)} as received_at,
     ${version}::int8 as version, 0 as is_deleted,
-    s.id::text as _key, s.received_at::text as _received_at, s.id::text as _row_id`;
+    s.id::text as _key`;
 }
 
 /** The columns of a `logs` row, from the `otel_logs` row aliased `l`. */
@@ -46,35 +44,15 @@ function logColumns(version: number): SQL {
     l.experiment_selection_id, l.experiment_attrs::text as experiment_attrs,
     ${chMap(sql`l.attributes`)} as attributes, l.attrs_truncated,
     ${chTime(sql`l.received_at`)} as received_at, ${version}::int8 as version, 0 as is_deleted,
-    l.id::text as _key, l.received_at::text as _received_at, l.id::text as _row_id`;
+    l.id::text as _key`;
 }
 
-function afterCursor(alias: string, cursor: CopyCursor, before: SQL): SQL {
-  const a = sql.raw(alias);
-  return sql`(${a}.received_at, ${a}.id) > (${cursor.receivedAt}::timestamptz, ${cursor.rowId}::uuid)
-    and ${a}.received_at < ${before}
-    order by ${a}.received_at, ${a}.id`;
-}
-
-/** New spans, by the cursor over `otel_spans_received_at_idx`. */
-export const spansCursorCopy: CursorCopy = {
-  step: "spans",
-  table: "spans",
-  source: "otel_spans",
-  readAfter: (db, cursor, before, limit, version) =>
-    selectRows<CopyRow>(
-      db,
-      sql`select ${spanColumns(version)} from otel_spans s
-        where ${afterCursor("s", cursor, before)} limit ${limit}`,
-    ),
-};
-
-/** Spans changed in place (a backfill of a column), by `otel_spans.id`. */
-export const spansOutboxCopy: OutboxCopy = {
+/** Spans, by `otel_spans.id`. */
+export const spansReader: TableReader = {
   table: "spans",
   keyExpr: "id",
   movedColumn: "started_at",
-  read: (db: CopyDb, projectId, keys, version) =>
+  read: (db: ReadDb, projectId, keys, version) =>
     selectRows<CopyRow>(
       db,
       sql`select ${spanColumns(version)} from otel_spans s
@@ -82,25 +60,12 @@ export const spansOutboxCopy: OutboxCopy = {
     ),
 };
 
-/** New logs, by the cursor over `otel_logs_received_at_idx`. */
-export const logsCursorCopy: CursorCopy = {
-  step: "logs",
-  table: "logs",
-  source: "otel_logs",
-  readAfter: (db, cursor, before, limit, version) =>
-    selectRows<CopyRow>(
-      db,
-      sql`select ${logColumns(version)} from otel_logs l
-        where ${afterCursor("l", cursor, before)} limit ${limit}`,
-    ),
-};
-
-/** Logs changed in place, by `otel_logs.id`. */
-export const logsOutboxCopy: OutboxCopy = {
+/** Logs, by `otel_logs.id`. */
+export const logsReader: TableReader = {
   table: "logs",
   keyExpr: "id",
   movedColumn: "occurred_at",
-  read: (db: CopyDb, projectId, keys, version) =>
+  read: (db: ReadDb, projectId, keys, version) =>
     selectRows<CopyRow>(
       db,
       sql`select ${logColumns(version)} from otel_logs l
@@ -115,13 +80,13 @@ function categoryTokens(name: string): SQL {
 
 /**
  * Model calls (to `model_calls`): the `events` row joined to its `event_metrics` row, by
- * `events.id`. Ingest marks each event it stores and each late metric row; a change of either
- * marks the event. `dedupe_hash` is the call's identity, the event id when it has none.
+ * `events.id`. Ingest writes each event it stores and each late metric row; a change of either
+ * writes the event. `dedupe_hash` is the call's identity, the event id when it has none.
  */
-export const modelCallsOutboxCopy: OutboxCopy = {
+export const modelCallsReader: TableReader = {
   table: "model_calls",
   keyExpr: "id",
-  read: (db: CopyDb, projectId, keys, version) =>
+  read: (db: ReadDb, projectId, keys, version) =>
     selectRows<CopyRow>(
       db,
       sql`select e.project_id::text as project_id, coalesce(e.dedupe_hash, e.id::text) as dedupe_hash,
@@ -158,7 +123,7 @@ function inDays(a: string, key: string, time: string, from: string, to: string, 
 }
 
 registerTelemetryTable({
-  copy: spansOutboxCopy,
+  copy: spansReader,
   chDay: "started_at",
   pgDays: (projectId, from, to) =>
     inDays(
@@ -174,7 +139,7 @@ registerTelemetryTable({
 });
 
 registerTelemetryTable({
-  copy: logsOutboxCopy,
+  copy: logsReader,
   chDay: "occurred_at",
   pgDays: (projectId, from, to) =>
     inDays(
@@ -190,7 +155,7 @@ registerTelemetryTable({
 });
 
 registerTelemetryTable({
-  copy: modelCallsOutboxCopy,
+  copy: modelCallsReader,
   chDay: "occurred_at",
   pgDays: (projectId, from, to) =>
     inDays(

@@ -1,5 +1,6 @@
 import { gunzipSync } from "node:zlib";
 import { type SQL, sql } from "drizzle-orm";
+import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { decodeOtlp } from "@/lib/ingest/otlp/decode";
 import { otelSpanRowId } from "@/lib/ingest/otlp/span-rows";
 import type { AttrMap, DecodedSpan } from "@/lib/ingest/otlp/types";
@@ -7,8 +8,9 @@ import { type OtlpRawExportBody, readOtlpRawExportPage } from "@/lib/ingest/otlp
 import { propertyValues, storedPropertyNames } from "@/lib/ingest/properties/keys";
 import { standardProperty } from "@/lib/ingest/properties/standard";
 import { loadIndexedProperties } from "@/lib/ingest/properties/store";
-import { markChangedRows } from "@/lib/jobs/telemetry-outbox/outbox";
+import { executeAndWrite } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
+import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
 import { TRACE_PROPERTIES } from "@/lib/synthesis/traces/summary-refresh";
 
 /**
@@ -272,18 +274,19 @@ async function fillSpans(
       and exists (
         select 1 from jsonb_object_keys(v.properties) k
         where not coalesce(s.properties, '{}'::jsonb) ? k)`;
-  const result = await db.execute(
-    apply
-      ? markChangedRows(
-          "spans",
-          sql`update otel_spans as s
+  const result = apply
+    ? await executeAndWrite(
+        db,
+        spansReader,
+        sql`update otel_spans as s
             set properties = v.properties || coalesce(s.properties, '{}'::jsonb)
             from (values ${values}) as v(id, properties)
             ${match}
             returning s.project_id, s.id::text as row_key`,
-        )
-      : sql`select 1 from otel_spans s, (values ${values}) as v(id, properties) ${match}`,
-  );
+      )
+    : await db.execute(
+        sql`select 1 from otel_spans s, (values ${values}) as v(id, properties) ${match}`,
+      );
   return rowsOf(result).length;
 }
 
@@ -305,17 +308,16 @@ async function fillSummaries(
   const missing = (properties: SQL) => sql`exists (
       select 1 from jsonb_object_keys(${properties}) k where not t.properties ? k)`;
   if (apply) {
-    const result = await db.execute(
-      markChangedRows(
-        "traces",
-        sql`update otel_trace_summaries as t
+    const result = await executeAndWrite(
+      db,
+      tracesReader,
+      sql`update otel_trace_summaries as t
           set properties = tp.properties || t.properties
           from trace_properties tp
           where t.project_id = tp.project_id and t.trace_id = tp.trace_id
             and ${missing(sql`tp.properties`)}
           returning t.project_id, t.trace_id as row_key`,
-        sql`${changed}, ${TRACE_PROPERTIES}`,
-      ),
+      sql`${changed}, ${TRACE_PROPERTIES}`,
     );
     return rowsOf(result).length;
   }

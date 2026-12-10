@@ -1,7 +1,8 @@
 import { and, eq, inArray } from "drizzle-orm";
+import { modelCallsReader } from "@/lib/ingest/otlp/clickhouse-write";
 import type { EventWithMetric } from "@/lib/ingest/otlp/queries";
 import { eventMetrics, events, type OtelSpan, otelLogs, otelSpans } from "@/lib/ingest/otlp/schema";
-import { markChanged } from "@/lib/jobs/telemetry-outbox/outbox";
+import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import { GEN_AI_LOG_EVENT_NAMES } from "../log-rows";
 import type { SpanKey, StoredGenAiLog } from "./gen-ai-logs";
@@ -32,7 +33,7 @@ export interface RestateOptions {
   keepCost?: boolean;
 }
 
-type Db = Pick<ReturnType<typeof getDb>, "select" | "transaction">;
+type Db = Pick<ReturnType<typeof getDb>, "select" | "transaction" | "execute">;
 
 export function createGenAiLogStore(db: () => Db = getDb): GenAiLogStore {
   return {
@@ -89,51 +90,53 @@ async function restateCalls(
   { keepCost = false }: RestateOptions = {},
 ): Promise<number> {
   if (rows.length === 0) return 0;
-  return db.transaction(async (tx) => {
-    let restated = 0;
-    for (const { event, metric } of rows) {
-      if (!event.dedupeHash) continue;
-      // Lock the row: of two restates of one call, the second reads what the
-      // first wrote. A row built from fewer log records (an older export) or
-      // from content-free `otel_spans` (the span carried the content) does
-      // not cover the stored payload and is skipped.
-      const [current] = await tx
-        .select({ payload: events.payload, costUsd: events.costUsd })
-        .from(events)
-        .where(and(eq(events.projectId, projectId), eq(events.dedupeHash, event.dedupeHash)))
-        .for("update");
-      if (!current || !payloadCovers(event.payload, current.payload)) continue;
-      const costUsd = keepCost ? current.costUsd : event.costUsd;
-      const [stored] = await tx
-        .update(events)
-        .set({
-          provider: event.provider,
-          model: event.model,
-          stream: event.stream,
-          finishReason: event.finishReason,
-          latencyMs: event.latencyMs,
-          inputTokens: event.inputTokens,
-          outputTokens: event.outputTokens,
-          cachedTokens: event.cachedTokens,
-          cacheWriteTokens: event.cacheWriteTokens,
-          reasoningTokens: event.reasoningTokens,
-          costUsd,
-          payload: event.payload,
-          categorizerVersion: event.categorizerVersion,
-        })
-        .where(and(eq(events.projectId, projectId), eq(events.dedupeHash, event.dedupeHash)))
-        .returning({ id: events.id });
-      if (!stored) continue;
-      await tx
-        .insert(eventMetrics)
-        .values({ ...metric, costUsd, eventId: stored.id, projectId })
-        .onConflictDoUpdate({ target: eventMetrics.eventId, set: { ...metric, costUsd } });
-      // The restated call, to ClickHouse (ADR-0024).
-      await markChanged(tx, "model_calls", [{ projectId, key: stored.id }]);
-      restated += 1;
-    }
-    return restated;
-  });
+  return withClickHouseWrites(db, () =>
+    db.transaction(async (tx) => {
+      let restated = 0;
+      for (const { event, metric } of rows) {
+        if (!event.dedupeHash) continue;
+        // Lock the row: of two restates of one call, the second reads what the
+        // first wrote. A row built from fewer log records (an older export) or
+        // from content-free `otel_spans` (the span carried the content) does
+        // not cover the stored payload and is skipped.
+        const [current] = await tx
+          .select({ payload: events.payload, costUsd: events.costUsd })
+          .from(events)
+          .where(and(eq(events.projectId, projectId), eq(events.dedupeHash, event.dedupeHash)))
+          .for("update");
+        if (!current || !payloadCovers(event.payload, current.payload)) continue;
+        const costUsd = keepCost ? current.costUsd : event.costUsd;
+        const [stored] = await tx
+          .update(events)
+          .set({
+            provider: event.provider,
+            model: event.model,
+            stream: event.stream,
+            finishReason: event.finishReason,
+            latencyMs: event.latencyMs,
+            inputTokens: event.inputTokens,
+            outputTokens: event.outputTokens,
+            cachedTokens: event.cachedTokens,
+            cacheWriteTokens: event.cacheWriteTokens,
+            reasoningTokens: event.reasoningTokens,
+            costUsd,
+            payload: event.payload,
+            categorizerVersion: event.categorizerVersion,
+          })
+          .where(and(eq(events.projectId, projectId), eq(events.dedupeHash, event.dedupeHash)))
+          .returning({ id: events.id });
+        if (!stored) continue;
+        await tx
+          .insert(eventMetrics)
+          .values({ ...metric, costUsd, eventId: stored.id, projectId })
+          .onConflictDoUpdate({ target: eventMetrics.eventId, set: { ...metric, costUsd } });
+        // The restated call, to ClickHouse (ADR-0024).
+        await writeClickHouse(tx, modelCallsReader, [{ projectId, key: stored.id }]);
+        restated += 1;
+      }
+      return restated;
+    }),
+  );
 }
 
 /** Every non-empty text of `stored` is also in `next`. */

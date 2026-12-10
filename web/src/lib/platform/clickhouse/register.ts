@@ -1,7 +1,7 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import type { DrainStep, Registration } from "@/lib/contracts/registry";
-import { copyEnabled } from "@/lib/jobs/telemetry-outbox/outbox";
 import { clickHouse } from "@/lib/platform/clickhouse/client";
+import { clickHouseWritesEnabled } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import { runBackfills } from "./backfill";
 import { deleteExpired, deleteRemovedProjects, due, reconcileDue, recordRun } from "./reconcile";
@@ -20,7 +20,7 @@ function step(
     phase: "after",
     ...(retentionOnly ? { retentionOnly } : {}),
     run: async () => {
-      if (!copyEnabled()) return undefined;
+      if (!clickHouseWritesEnabled()) return undefined;
       const client = await clickHouse();
       if (!client) return undefined;
       return run(client, getDb());
@@ -29,9 +29,9 @@ function step(
 }
 
 /**
- * The ClickHouse copy's own work (ADR-0024), after the modules' copy steps: the rows of deleted
- * projects, the backfills that are not done, the reconciles that are due, and once a day the
- * retention. Nothing runs without a ClickHouse URL.
+ * The periodic work beside the dual write to ClickHouse (ADR-0024): the rows of deleted projects,
+ * the backfills that are not done, the reconciles that are due, and once a day the retention.
+ * Nothing runs without a ClickHouse URL.
  */
 export const clickHouseRegistration: Registration = {
   drainSteps: [
