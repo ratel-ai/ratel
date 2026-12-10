@@ -12,9 +12,9 @@ import {
 import { createElement } from "react";
 import { prerenderToNodeStream } from "react-dom/static";
 import { SidebarContent, tourAnchor } from "@/components/console/shell/Sidebar";
-import type { ShellSession } from "@/components/console/shell/types";
 import { consoleNav, flattenNav } from "@/lib/console/navigation";
 import { isSpotlightable, resolveTourSteps, TOUR_STEPS } from "@/lib/console/onboarding/tour-steps";
+import type { ShellSession } from "@/lib/console/shell-view";
 
 /**
  * Owned (ADR-0004): upstream's cases, with the project rail read from `consoleNav` (stage spine

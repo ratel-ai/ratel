@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ShellNav, ShellSession } from "@/components/console/shell/types";
+import type { ShellNav, ShellSession } from "@/lib/console/shell-view";
 import { railShape, shellRail, shellScope } from "@/lib/console/shell-view";
 
 const NAV: ShellNav = { editionNav: [], organizationNav: [], projectNav: [] };
