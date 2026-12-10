@@ -3,6 +3,7 @@ import { getLogger } from "@/lib/platform/logger";
 import type { Organization } from "@/lib/platform/organizations";
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
 import type { IssueInput } from "@/lib/views/fixes/build";
+import type { FoundIssueRow } from "../issue-judge/found-rows";
 import type { ReadIssueRow } from "../issue-judge/read-questions";
 import { type ArchivedHealthIssue, loadArchivedHealthIssues } from "./archived";
 import type { IssueFixLink } from "./fix-links";
@@ -150,11 +151,18 @@ export interface ArchivedIssues {
   health: readonly ArchivedHealthIssue[];
   /** Questions a model read (`sessionIssueReads`), archived. */
   reads?: readonly ReadIssueRow[];
+  /** Issues Ratel's agent found (`sessionIssueAgent`), archived. */
+  found?: readonly FoundIssueRow[];
 }
 
 /** How many issues are archived. */
 export const archivedCount = (archived: ArchivedIssues | null | undefined): number =>
-  archived ? archived.session.length + archived.health.length + (archived.reads?.length ?? 0) : 0;
+  archived
+    ? archived.session.length +
+      archived.health.length +
+      (archived.reads?.length ?? 0) +
+      (archived.found?.length ?? 0)
+    : 0;
 
 export interface OneIssueListModel {
   page: ProblemsPageModel;
@@ -204,6 +212,8 @@ export interface OneIssueListRequest {
   archive?: boolean;
   /** Read the issue judge's findings (`sessionIssueJudge`). */
   findings?: boolean;
+  /** Read the Project Agent's checked findings (`sessionIssueAgent`). */
+  agentWork?: boolean;
 }
 
 /** Agent health's read of the list: the page's own read, and Agent health's open issues. Throws on failure. */
@@ -221,6 +231,7 @@ export async function loadOneIssueList(
         ...(request.coverage ? { coverage: true } : {}),
         ...(request.archive ? { archive: true } : {}),
         ...(request.findings ? { findings: true } : {}),
+        ...(request.agentWork ? { agentWork: true } : {}),
       },
       db,
     ),

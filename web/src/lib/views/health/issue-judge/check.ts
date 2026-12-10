@@ -80,9 +80,15 @@ export function checkContent(
   steps: readonly StoryStep[],
   toolIds: ReadonlySet<string>,
   allowContent: boolean,
+  /** Keep every step (an Agent health issue that names no tool), not only those around the tools. */
+  every = false,
 ): string {
   const keep = new Set<number>();
   steps.forEach((step, index) => {
+    if (every) {
+      keep.add(index);
+      return;
+    }
     if (step.kind !== "call" || !toolIds.has(step.toolId)) return;
     for (let i = Math.max(0, index - AROUND); i <= Math.min(steps.length - 1, index + AROUND); i++)
       keep.add(i);
@@ -125,6 +131,32 @@ export interface CheckIssue {
   windowDays: number;
   /** The sessions the judge was shown, as its finding records them: none of them is asked. */
   readSessionIds: readonly string[];
+  /**
+   * An Agent health issue's own sessions, as its signal names them: these are the sessions with
+   * the issue, and every other session read is one without it. Absent for a session issue, whose
+   * rule is run again over each session.
+   */
+  issueSessionIds?: readonly string[];
+}
+
+/** The sessions with any event in the window, newest first: for an issue that names no tool. */
+async function listRecentSessions(
+  db: BoundReadDb,
+  projectId: string,
+  window: ProblemWindow,
+  limit: number,
+): Promise<string[]> {
+  const time = sql`coalesce(occurred_at, received_at)`;
+  const result = await db.execute<{ session_id: string }>(sql`
+    select session_id from trace_events
+     where project_id = ${projectId}
+       and session_id is not null
+       and ${time} >= ${window.from.toISOString()}::timestamptz
+       and ${time} <= ${window.to.toISOString()}::timestamptz
+     group by session_id
+     order by max(${time}) desc, session_id
+     limit ${limit}`);
+  return result.rows.map((row) => row.session_id);
 }
 
 /** The sessions that called one of these tools in the window, newest first. */
@@ -169,6 +201,12 @@ export async function readCheckSession(
   const timeline = buildTimelines(rows)[0];
   if (!timeline) return null;
   const tools = new Set(issue.toolIds);
+  if (issue.issueSessionIds) {
+    // An Agent health issue: its signal says which sessions have it.
+    if (tools.size && !timeline.calls.some((call) => tools.has(call.toolId))) return null;
+    const steps = await readSessionStory(db, projectId, sessionId, window, timeline, new Set());
+    return { sessionId, hasIssue: issue.issueSessionIds.includes(sessionId), steps };
+  }
   if (!timeline.calls.some((call) => tools.has(call.toolId))) return null;
   let medians: ReadonlyMap<string, number> | undefined;
   if (issue.kind === "slow_call")
@@ -223,11 +261,16 @@ export async function checkFinding(
     to: deps.now,
   };
   const read = new Set(issue.readSessionIds);
-  const candidates = (
-    await listToolSessions(db, projectId, issue.toolIds, window, CHECK_READS_MAX + read.size)
-  )
-    .filter((id) => !read.has(id))
-    .slice(0, CHECK_READS_MAX);
+  const limit = CHECK_READS_MAX + read.size;
+  const listed = issue.issueSessionIds
+    ? [
+        ...issue.issueSessionIds,
+        ...(issue.toolIds.length
+          ? await listToolSessions(db, projectId, issue.toolIds, window, limit)
+          : await listRecentSessions(db, projectId, window, limit)),
+      ]
+    : await listToolSessions(db, projectId, issue.toolIds, window, limit);
+  const candidates = [...new Set(listed)].filter((id) => !read.has(id)).slice(0, CHECK_READS_MAX);
   const withIssue: CheckSession[] = [];
   const without: CheckSession[] = [];
   for (const sessionId of candidates) {
@@ -256,7 +299,12 @@ export async function checkFinding(
   const asks = [...withIssue, ...without].map((session) => ({
     key: session.sessionId,
     question,
-    content: checkContent(session.steps, tools, deps.allowContent),
+    content: checkContent(
+      session.steps,
+      tools,
+      deps.allowContent,
+      issue.issueSessionIds !== undefined && tools.size === 0,
+    ),
   }));
   let answered: Awaited<ReturnType<typeof askQuestions>>;
   try {

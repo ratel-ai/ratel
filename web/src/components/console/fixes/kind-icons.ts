@@ -2,6 +2,7 @@ import { NOUN_ICONS } from "@ratel/design-system/entity";
 import {
   Archive,
   BookPlus,
+  Bot,
   Braces,
   Coins,
   Columns2,
@@ -57,6 +58,7 @@ export const FIX_KIND_ICONS: Readonly<Record<FixKind, LucideIcon>> = {
   limit: Gauge,
   direct: SkipForward,
   model: Coins,
+  agent_fix: Bot,
 };
 
 export const FIX_GROUP_ICONS: Readonly<Record<FixGroup, LucideIcon>> = {

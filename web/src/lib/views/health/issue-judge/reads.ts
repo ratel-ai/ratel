@@ -176,6 +176,28 @@ export function tallyReads(
 const askKeyOf = (sessionId: string, question: ReadQuestion): string =>
   `${sessionId}|${question.id}`;
 
+/** The window's runs to read (`listReadRuns`), each with its content; a run with none is left out. */
+export async function loadReadRuns(
+  db: BoundReadDb,
+  projectId: string,
+  window: ProblemWindow,
+  limit: number,
+): Promise<{ runs: ReadRun[]; contents: Map<string, string> }> {
+  const runs: ReadRun[] = [];
+  const contents = new Map<string, string>();
+  for (const run of await listReadRuns(db, projectId, window, limit)) {
+    const { rows } = await readSessionProblemEvents(db, projectId, run.sessionId, window);
+    const timeline = buildTimelines(rows)[0];
+    if (!timeline) continue;
+    const steps = await readSessionStory(db, projectId, run.sessionId, window, timeline, new Set());
+    const content = readContent(steps);
+    if (!content) continue;
+    runs.push(run);
+    contents.set(run.sessionId, content);
+  }
+  return { runs, contents };
+}
+
 export interface ReadDeps {
   db: Db;
   /** The question engine; null when none is configured, and then nothing is asked. */
@@ -221,18 +243,7 @@ export async function readRuns(projectId: string, deps: ReadDeps): Promise<ReadR
     from: new Date(deps.now.getTime() - deps.windowDays * DAY_MS),
     to: deps.now,
   };
-  const runs: ReadRun[] = [];
-  const contents = new Map<string, string>();
-  for (const run of await listReadRuns(db, projectId, window, READ_MAX_RUNS)) {
-    const { rows } = await readSessionProblemEvents(db, projectId, run.sessionId, window);
-    const timeline = buildTimelines(rows)[0];
-    if (!timeline) continue;
-    const steps = await readSessionStory(db, projectId, run.sessionId, window, timeline, new Set());
-    const content = readContent(steps);
-    if (!content) continue;
-    runs.push(run);
-    contents.set(run.sessionId, content);
-  }
+  const { runs, contents } = await loadReadRuns(db, projectId, window, READ_MAX_RUNS);
   result.runs = runs.length;
   result.flagged = runs.filter((run) => run.flagged).length;
   if (runs.length === 0) return { ...result, status: "no_runs" };

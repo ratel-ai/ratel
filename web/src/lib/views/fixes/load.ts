@@ -31,6 +31,8 @@ import {
   type WorkflowLabels,
   workflowDisplayName,
 } from "@/lib/readings/trace-signals/workflows/name";
+import { sessionIssueAgentEnabled } from "@/lib/views/health/issue-judge/gate";
+import { type AgentFixRow, readAgentFixes } from "@/lib/views/health/issue-judge/store";
 import {
   type AppliedSessionIssue,
   listAppliedSessionIssues,
@@ -77,6 +79,8 @@ export interface LoadFixesDeps {
   sessionIssuesEnabled?: (organization: Organization) => Promise<boolean>;
   /** `provenFixes` for the project's organization: only fixes stated without the customer's code. */
   provenFixesEnabled?: (organization: Organization) => Promise<boolean>;
+  /** `sessionIssueAgent` for the project's organization: the Project Agent's checked fixes. Off, none is read. */
+  agentFixesEnabled?: (organization: Organization) => Promise<boolean>;
 }
 
 const defaultDeps: LoadFixesDeps = {};
@@ -155,6 +159,7 @@ export async function loadFixes(input: {
   // Both fail closed: a flag that cannot be read costs the session issues' fixes, never the page.
   const sessionIssuesOn = await (deps.sessionIssuesEnabled ?? sessionFixesEnabled)(organization);
   const provenOnly = await (deps.provenFixesEnabled ?? provenFixesEnabled)(organization);
+  const agentFixesOn = await (deps.agentFixesEnabled ?? sessionIssueAgentEnabled)(organization);
 
   // What each tool's description and schema already say: asked only when Fixes states changes from errors alone.
   const catalog = provenOnly
@@ -234,6 +239,16 @@ export async function loadFixes(input: {
         )
       : Promise.resolve(null),
   ]);
+
+  // The Project Agent's checked fixes (`sessionIssueAgent`). Not read, the rest are still listed.
+  const agentFixes = agentFixesOn
+    ? await read<AgentFixRow[]>(
+        "fixes_agent_fixes",
+        [],
+        (db) => readAgentFixes(projectId, db),
+        supplementary,
+      )
+    : null;
 
   const failed: FixSource[] = [];
   if (loadDrafts && drafts === null) failed.push("craft");
@@ -325,6 +340,7 @@ export async function loadFixes(input: {
     overridesAdopted,
     failed,
     sessionIssues,
+    ...(agentFixes ? { agentFixes } : {}),
     sessionApplied:
       sessionApplied?.map((applied) => ({
         issue: applied.issue,

@@ -2262,6 +2262,227 @@
     }
   },
   {
+    "name": "record_issue_finding",
+    "title": "Record an issue investigation's finding",
+    "description": "Only for Ratel's project agent, in an issue investigation thread: ends the investigation with its finding, once. verdict (real, normal or unclear), problem, cause, check (a yes or no question true in a session where the cause holds), fix, evidence ({ sessionId, eventId } of the issue's own steps) and group. The cause is checked on other sessions before it shows.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "threadId": {
+          "description": "The investigation thread; the thread of this run when omitted.",
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "verdict": {
+          "type": "string",
+          "enum": [
+            "real",
+            "normal",
+            "unclear"
+          ]
+        },
+        "problem": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "The problem, in at most 25 words."
+        },
+        "cause": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 1000
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The cause, in at most 30 words; null when the traces do not show one."
+        },
+        "check": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 1000
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "One yes or no question about a single session, yes when the cause holds."
+        },
+        "fix": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "what": {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                "steps": {
+                  "maxItems": 10,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              },
+              "required": [
+                "what",
+                "steps"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What to change and at most 3 steps; null when you cannot name one."
+        },
+        "evidence": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "eventId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "sessionId",
+              "eventId"
+            ]
+          },
+          "description": "The issue's own steps that show it."
+        },
+        "group": {
+          "type": "string",
+          "enum": [
+            "errors",
+            "outages",
+            "latency",
+            "cost",
+            "confusion",
+            "repeated_work",
+            "tools"
+          ],
+          "description": "The one group the issue belongs to, by what goes wrong."
+        }
+      },
+      "required": [
+        "verdict",
+        "problem",
+        "cause",
+        "check",
+        "fix",
+        "evidence",
+        "group"
+      ]
+    },
+    "annotations": {
+      "title": "Record an issue investigation's finding",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "insights"
+    }
+  },
+  {
+    "name": "propose_session_issue",
+    "title": "Propose a new session issue",
+    "description": "Only for Ratel's project agent, in a sweep thread, at most 5 times: proposes an issue the rules miss, with a title, one problem sentence, one yes or no question true in a run that has it, its example sessions and its group. Code asks the question over many runs; only one true in at least 5 sessions and 5% of the runs asked is listed.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Three to six plain words."
+        },
+        "problem": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "One sentence: what goes wrong."
+        },
+        "question": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 400,
+          "description": "One yes or no question about a single run, yes in a run that has the issue."
+        },
+        "exampleSessions": {
+          "minItems": 1,
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": "The runs (session ids) you read that have it."
+        },
+        "group": {
+          "type": "string",
+          "enum": [
+            "errors",
+            "outages",
+            "latency",
+            "cost",
+            "confusion",
+            "repeated_work",
+            "tools"
+          ],
+          "description": "The one group it belongs to."
+        }
+      },
+      "required": [
+        "title",
+        "problem",
+        "question",
+        "exampleSessions",
+        "group"
+      ]
+    },
+    "annotations": {
+      "title": "Propose a new session issue",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "insights"
+    }
+  },
+  {
     "name": "list_intents",
     "title": "List intents",
     "description": "The Intents page: what people want from the agent, each intent with turns, share, answered rate, sentiment, tasks, tools, self-corrections, asked again, what people ask next and trend, plus the Flows (where conversations go step by step). Call get_intent for one intent's breakdown.",
@@ -4073,7 +4294,8 @@
             "connect",
             "limit",
             "direct",
-            "model"
+            "model",
+            "agent_fix"
           ]
         },
         "tool": {

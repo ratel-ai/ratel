@@ -76,6 +76,8 @@ export type McpAuthContext =
       kind: "project-agent";
       projectId: string;
       organization: McpOrganization | null;
+      /** The thread whose run calls the tools, when a run built it: an operation may hold to one thread. */
+      threadId?: string;
     };
 
 /** A credential bound to one project: a project key or the project's agent. */

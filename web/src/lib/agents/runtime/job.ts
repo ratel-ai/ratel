@@ -15,6 +15,7 @@ import { requestDeps } from "@/lib/agents/requests/wiring";
 import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
 import { codeChangeOf } from "@/lib/agents/routines/system/code-change";
 import { proposalsNeedVisual } from "@/lib/agents/routines/system/definitions";
+import { endInvestigation } from "@/lib/agents/routines/system/investigate";
 import { systemTriage } from "@/lib/agents/routines/system/triage";
 import type { Routine, RunEvent } from "@/lib/agents/routines/types";
 import { slackSyncedCardStore } from "@/lib/agents/slack/synced-store";
@@ -45,6 +46,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { trackModelCall } from "@/lib/platform/model-call";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getProjectById } from "@/lib/platform/projects/queries";
+import { INVESTIGATION_AUTHOR } from "@/lib/views/health/issue-judge/investigate";
 import { approvalWaitDeps, interactiveRunDeps, latestPage, uiWaitDeps } from "./interactive";
 import { aiSdkAgentModel } from "./model";
 import { projectAgentSystemPrompt } from "./prompt";
@@ -124,7 +126,7 @@ export async function agentRunJob(
           ),
         );
       const toolset: AgentToolset = await buildAgentToolset({
-        auth: await projectAgentAuth(thread.projectId),
+        auth: await projectAgentAuth(thread.projectId, thread.id),
         ...(interactive ? { awaitApproval } : {}),
       });
       const withRoutines = withRoutineTools(toolset, {
@@ -229,6 +231,8 @@ function sharedRunDeps(
     // A thread that another agent's request opened sends its answer back (spec 3.3).
     onFinish: async (thread, outcome) => {
       await completeAsks(thread, outcome, requestDeps());
+      // An investigation thread that ended without its finding is stored unclear.
+      if (thread.createdBy === INVESTIGATION_AUTHOR) await endInvestigation(thread.id);
     },
   };
 }
@@ -259,11 +263,15 @@ async function routineOf(job: JobRecord): Promise<{ routine: Routine | null; eve
 }
 
 /** The project's agent, as the MCP operations see it: the project's service identity. */
-export async function projectAgentAuth(projectId: string): Promise<McpAuthContext> {
+export async function projectAgentAuth(
+  projectId: string,
+  threadId?: string,
+): Promise<McpAuthContext> {
   return {
     kind: "project-agent",
     projectId,
     organization: toMcpOrganization(await getOrganizationByProjectId(projectId)),
+    ...(threadId ? { threadId } : {}),
   };
 }
 

@@ -13,6 +13,7 @@ import { type FixShipped, shippedByFix } from "@/lib/views/fixes/shipped";
 import type { FixesModel } from "@/lib/views/fixes/types";
 import type { SectionProgress } from "@/lib/views/freshness/model";
 import { loadPageProgress } from "@/lib/views/freshness/page";
+import { sessionIssueAgentEnabled } from "@/lib/views/health/issue-judge/gate";
 import { issueArchiveEnabled } from "@/lib/views/health/session-issues/gate";
 
 export type FixesPageData =
@@ -70,7 +71,9 @@ async function loadArchived(
 ): Promise<ArchivedFix[] | null> {
   if (!(await issueArchiveEnabled(organization))) return null;
   try {
-    return await loadArchivedFixes(projectId);
+    // Fail closed: off, no fix of the Project Agent is read.
+    const agentFixes = await sessionIssueAgentEnabled(organization);
+    return await loadArchivedFixes(projectId, undefined, agentFixes ? { agentFixes } : {});
   } catch (err) {
     logger.error({ err, project_id: projectId }, "archived fixes read failed");
     reportServerException(err, externalId, { project_id: projectId, operation: "fixes_archived" });

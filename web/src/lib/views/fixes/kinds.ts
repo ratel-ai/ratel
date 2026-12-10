@@ -35,6 +35,8 @@ export const FIX_KINDS = [
   "limit",
   "direct",
   "model",
+  // The fix a Project Agent investigation wrote, once its cause passed its check (`sessionIssueAgent`).
+  "agent_fix",
 ] as const;
 
 export type FixKind = (typeof FIX_KINDS)[number];
@@ -63,6 +65,7 @@ export const FIX_KIND_LABELS: Record<FixKind, string> = {
   limit: "Change a limit",
   direct: "Call a tool without the model",
   model: "Use a cheaper model",
+  agent_fix: "Make the agent's fix",
 };
 
 export function isFixKind(value: unknown): value is FixKind {

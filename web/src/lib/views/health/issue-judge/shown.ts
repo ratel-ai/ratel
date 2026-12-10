@@ -22,13 +22,35 @@ export function checkSentence(counts: CheckCounts): string {
 /** The mark on every word a model wrote that the page shows. */
 export const FINDING_MARK = "Written by Ratel's agent, checked on your traces";
 
+/** The mark on what a Project Agent investigation found and the check passed (`sessionIssueAgent`). */
+export const AGENT_FINDING_MARK = "Found by Ratel's agent, checked on your traces";
+/** The link from an agent finding to its thread. */
+export const INVESTIGATION_LINK = "See the investigation";
+
 /** A finding the page may show: a real issue whose cause passed its check. */
 export interface ShownFinding {
   problem: string;
   cause: string;
   counts: CheckCounts;
   fix: { what: string; steps: string[] } | null;
+  /** The investigation's thread, when Ratel's agent found it: the Panel links to it. */
+  agentThreadId?: string;
 }
+
+/**
+ * The Agent tab on an investigation's thread, as `agentHref` (lib/agents/paths) builds it; spelled
+ * here because views sit below the agents layer (a test pins the two together).
+ */
+export const investigationHref = (projectId: string, threadId: string): string =>
+  `/project/${projectId}/agent?thread=${threadId}`;
+
+/** The mark of a shown finding: the agent's, or the judge's. */
+export const findingMark = (finding: Pick<ShownFinding, "agentThreadId">): string =>
+  finding.agentThreadId ? AGENT_FINDING_MARK : FINDING_MARK;
+
+/** The words of the mark, its investigation link included, as the Panel's limit counts them. */
+export const findingMarkWords = (finding: Pick<ShownFinding, "agentThreadId">): number =>
+  wordCount(findingMark(finding)) + (finding.agentThreadId ? wordCount(INVESTIGATION_LINK) : 0);
 
 const COUNT_KEYS = ["withAnswered", "withYes", "withoutAnswered", "withoutYes"] as const;
 
@@ -49,12 +71,19 @@ export function checkCountsOf(
 
 /** The part of a finding the page may show; null for any finding that did not pass its check. */
 export function shownFinding(
-  finding: Pick<IssueFinding, "showCause" | "problem" | "cause" | "checkCounts" | "fix">,
+  finding: Pick<IssueFinding, "showCause" | "problem" | "cause" | "checkCounts" | "fix"> &
+    Partial<Pick<IssueFinding, "source" | "threadId">>,
 ): ShownFinding | null {
   if (!finding.showCause || !finding.cause) return null;
   const counts = checkCountsOf(finding.checkCounts);
   if (!counts) return null;
-  return { problem: finding.problem, cause: finding.cause, counts, fix: finding.fix };
+  return {
+    problem: finding.problem,
+    cause: finding.cause,
+    counts,
+    fix: finding.fix,
+    ...(finding.source === "agent" && finding.threadId ? { agentThreadId: finding.threadId } : {}),
+  };
 }
 
 /** A row the rules list "To look at": a pattern held back for want of a cause, or a Hypothesis. */

@@ -49,3 +49,45 @@ fields, under the content rule. A fix a model wrote is shown in the Panel only, 
 model in N of M runs", "Not counted in calls", Hypothesis, and its sessions. They are outside the
 Pareto sentence and the list's counts, and are archived and put back as any stored issue. The judge
 does not read them yet: its input (`SessionIssueInput`) holds a rule's kind only.
+
+**The Project Agent investigates (`sessionIssueAgent`, RC-2080).** Where the flag and `agents` are
+on and the agent has a model, the job opens Project Agent investigations in place of the judge's one
+call (`investigate.ts`); otherwise the judge runs as before. At most 5 a run, unchanged facts
+skipped, the weak cases first: rows to look at and rows withheld for no cause, then Agent health
+issues (`trace_signals`) with no fix, then session issues with a cause and no fix, then the rest.
+Each run checks the agent's usage limit and reserves its budget under the organization's daily
+budget (`session_issue_judge_calls`, purpose `investigate`); a refusal stops the run's new
+investigations. The agents layer fills `investigationSeams` (`agents/routines/system/investigate.ts`)
+and opens one thread per issue (`session_issue_investigations`); its first message holds the facts,
+never message text. The agent ends with `record_issue_finding` (`agent-finding.ts`): only the Project
+Agent, in an open investigation thread, once. The answer goes through `checkAnswer` (a citation
+outside the issue is dropped; none left is `unclear`), and is stored with `source = 'agent'`, its
+thread, the agent's group and the fixed map's group. An Agent health finding is keyed
+`agent_health` / `<kind>:<subject>` with its `signal_id`, and its cause check asks the sessions the
+signal names against others (`CheckIssue.issueSessionIds`). A run that ends without a valid call
+stores `unclear` with its thread. A group that differs from the fixed map is a disagreement
+(`listGroupDisagreements`) and never moves the row.
+
+**The agent finds new issues (`sessionIssueAgent`, RC-2081, projects that allow content).** After
+the investigations, the job opens one sweep thread (`find.ts`, `session_issue_sweeps`) naming up to
+20 runs, the failed and unanswered first (`listReadRuns`). The agent calls `propose_session_issue` at
+most 5 times (`session_issue_proposals`): a proposal whose example sessions are not the project's
+runs is `dropped`, and a question proposed in the last 7 days is refused. A kept proposal queues a
+checks-only run, which asks its question over the runs the reads use (`loadReadRuns`), the runs
+shared out so the asks stay under `READ_MAX_ASKS`, with one reservation under the daily budget. True
+in at least 5 sessions and 5% of the runs answered (`readPasses`), it is stored as an open
+`agent_found` issue (subject the proposal's id, to look at), which the next run investigates first;
+below either bound it is `rejected`. An `agent_found` cause is checked on the sessions its question
+was true of. The four fixed questions keep running beside it.
+
+RC-2082 shows the agent's work, behind `sessionIssueAgent` (`agentWork` on the page and
+`get_session_issues`; nothing is read with it off, and the judge's own read stays judge-only). A
+finding whose cause passed its check shows in the Panel as the judge's does, marked "Found by
+Ratel's agent, checked on your traces" with "See the investigation" opening its thread; the mark
+and the link count in the Panel's 60 words. An `agent_found` issue is listed under "Found by
+Ratel's agent" (`readAgentFoundRows`, `FoundIssues`) with "in N of M runs", not counted in calls,
+a Hypothesis with no cause or fix until its investigation passes; it archives like any stored issue.
+A passed agent fix is on Fixes as kind `agent_fix` (`readAgentFixes`), with its counts, its cause,
+its check and the investigation link. It is the stored issue's session fix (`session:<row id>`), so
+it archives and comes back through `fix_archived_at`, and a rule's own fix for the same issue comes
+first. Agent health issues (signals) get no agent fix on Fixes yet.
