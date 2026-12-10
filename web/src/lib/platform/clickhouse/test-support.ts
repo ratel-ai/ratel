@@ -20,7 +20,7 @@ const CLICKHOUSE_ENV = [
  * server and database (or at `url`, a stopped server; null: no ClickHouse). Returns what puts the
  * settings back.
  */
-export async function useClickHouseForWrites(
+export async function setClickHouseForWrites(
   settings: ClickHouseSettings,
   url: string | null = settings.url ?? null,
 ): Promise<() => Promise<void>> {
