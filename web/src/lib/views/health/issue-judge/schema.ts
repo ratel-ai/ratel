@@ -156,5 +156,72 @@ export const sessionIssueInvestigations = pgTable(
   ],
 );
 
+/**
+ * One sweep of the Project Agent over a sample of runs (`sessionIssueAgent`, projects that allow
+ * content): its thread, open while it runs, `done` once it ended. Ids only.
+ */
+export const sessionIssueSweeps = pgTable(
+  "session_issue_sweeps",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    threadId: uuid("thread_id"),
+    reservationId: uuid("reservation_id"),
+    status: text("status").notNull().default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("session_issue_sweeps_thread_idx").on(t.threadId),
+    index("session_issue_sweeps_project_idx").on(t.projectId, t.createdAt),
+    check("session_issue_sweeps_status_check", sql`${t.status} in ('open', 'done')`),
+  ],
+);
+
+/**
+ * A new issue the agent proposed in a sweep (`propose_session_issue`): its title, one problem
+ * sentence and one yes or no question, in the agent's own words, with its example sessions.
+ * `pending` until code asks the question over the runs; then `stored` (a `trace_session_issues`
+ * row of kind `agent_found`, subject this id), or `rejected` with its counts (not proposed again
+ * for 7 days). `dropped`: an example session is not one of the project's runs.
+ *
+ * PRIVACY: written only for projects that allow content. The agent's words and ids only.
+ */
+export const sessionIssueProposals = pgTable(
+  "session_issue_proposals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    sweepId: uuid("sweep_id").references(() => sessionIssueSweeps.id, { onDelete: "set null" }),
+    threadId: uuid("thread_id"),
+    title: text("title").notNull(),
+    problem: text("problem").notNull(),
+    question: text("question").notNull(),
+    // The normalized question's hash: the same question is not proposed again within 7 days.
+    questionHash: text("question_hash").notNull(),
+    groupName: text("group_name").notNull(),
+    exampleSessionIds: text("example_session_ids").array().notNull().default([]),
+    status: text("status").notNull().default("pending"),
+    // What asking the question over the runs found: runs answered, and the sessions it is true of.
+    asked: integer("asked"),
+    yesSessionIds: text("yes_session_ids").array(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("session_issue_proposals_project_idx").on(t.projectId, t.status, t.createdAt),
+    index("session_issue_proposals_question_idx").on(t.projectId, t.questionHash),
+    check(
+      "session_issue_proposals_status_check",
+      sql`${t.status} in ('pending', 'stored', 'rejected', 'dropped')`,
+    ),
+  ],
+);
+
+export type SessionIssueProposalRow = typeof sessionIssueProposals.$inferSelect;
 export type SessionIssueInvestigationRow = typeof sessionIssueInvestigations.$inferSelect;
 export type SessionIssueFindingRow = typeof sessionIssueFindings.$inferSelect;

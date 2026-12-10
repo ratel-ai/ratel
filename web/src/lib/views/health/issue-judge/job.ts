@@ -22,6 +22,14 @@ import {
 import { contentOptIn } from "@/lib/views/session-replay/runs";
 import { CHECK_FEATURE, checkFinding, pendingChecks } from "./check";
 import {
+  AGENT_FOUND_KIND,
+  foundIssueSessions,
+  openSweep,
+  type ProveResult,
+  proveProposals,
+  type SweepResult,
+} from "./find";
+import {
   sessionIssueAgentEnabled,
   sessionIssueJudgeEnabled,
   sessionIssueReadsEnabled,
@@ -135,6 +143,9 @@ export interface JudgeRunResult {
   reads?: Pick<ReadResult, "status" | "runs" | "flagged" | "fresh" | "cached" | "stored">;
   /** The Project Agent's investigations (`sessionIssueAgent`), when they ran in place of the judge. */
   investigations?: InvestigateResult;
+  /** The proposals of the agent's sweeps asked over the runs, and this run's sweep (content allowed only). */
+  found?: Pick<ProveResult, "status" | "stored" | "rejected" | "fresh">;
+  sweep?: SweepResult;
 }
 
 /**
@@ -159,6 +170,8 @@ export async function judgeSessionIssuesJob(
   const config = deps.config ?? getConfig();
   const organization = await (deps.organization ?? organizationOf)(projectId);
   if (deps.checksOnly) {
+    const found = await proveStep(projectId, db, deps);
+    if (found) result.found = found;
     await checkAfterAgent(projectId, result, db, deps);
     return result;
   }
@@ -168,11 +181,19 @@ export async function judgeSessionIssuesJob(
   // The Project Agent investigates in place of the judge's one call, where it can run.
   const agent = await investigationAgent(organization, deps, config);
   if (agent && organization) {
-    result.investigations = await openInvestigations(projectId, organization, agent, {
+    // The proposals of the last sweep first: one that passes is investigated in this run.
+    const found = await proveStep(projectId, db, deps);
+    if (found) result.found = found;
+    const agentDeps = {
       db,
       now: (deps.now ?? (() => new Date()))(),
       dailyBudgetUsd: deps.dailyBudgetUsd ?? DAILY_ORG_BUDGET_USD,
-    });
+    };
+    result.investigations = await openInvestigations(projectId, organization, agent, agentDeps);
+    // Then one sweep for what the rules miss, on projects that allow content only.
+    const allowContent = await (deps.allowContent ?? ((id) => contentOptIn(id, db)))(projectId);
+    if (allowContent && result.investigations.status === "done")
+      result.sweep = await openSweep(projectId, organization, agent, agentDeps);
     await checkAfterAgent(projectId, result, db, deps);
     logger.info(
       { project_id: projectId, ...result.investigations, threads: undefined },
@@ -317,6 +338,35 @@ async function investigationAgent(
   return (await agent.available(organization)) ? agent : null;
 }
 
+/**
+ * Ask the pending proposals of the agent's sweeps over the runs (`find.ts`), on projects that
+ * allow content only. Best-effort: a failure is logged and the run goes on.
+ */
+async function proveStep(
+  projectId: string,
+  db: Db,
+  deps: JudgeDeps,
+): Promise<JudgeRunResult["found"] | null> {
+  const allowContent = await (deps.allowContent ?? ((id) => contentOptIn(id, db)))(projectId);
+  if (!allowContent) return null;
+  try {
+    const proved = await proveProposals(projectId, {
+      db,
+      client:
+        deps.readQuestions !== undefined
+          ? deps.readQuestions
+          : questionClient(projectId, READ_FEATURE),
+      now: (deps.now ?? (() => new Date()))(),
+      dailyBudgetUsd: deps.dailyBudgetUsd ?? DAILY_ORG_BUDGET_USD,
+    });
+    const { status, stored, rejected, fresh } = proved;
+    return { status, stored, rejected, fresh };
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "session issue proposals not proved");
+    return null;
+  }
+}
+
 /** The causes that wait for their check: the session issues', then the Agent health issues'. */
 async function checkAfterAgent(
   projectId: string,
@@ -428,10 +478,20 @@ async function checkCauses(
   for (const pending of await pendingChecks(projectId, deps.db, CHECKS_PER_RUN)) {
     if (!pending.checkQuestion) continue;
     try {
+      // An issue the agent found has no tool: the sessions its question was true of have it.
+      const issue =
+        pending.kind === AGENT_FOUND_KIND
+          ? {
+              ...pending,
+              toolIds: [],
+              issueSessionIds:
+                (await foundIssueSessions(projectId, pending.subjectKey, deps.db)) ?? [],
+            }
+          : pending;
       const checked = await checkFinding(
         projectId,
         { id: pending.id, checkQuestion: pending.checkQuestion },
-        pending,
+        issue,
         deps,
       );
       if (checked.status === "refused") {

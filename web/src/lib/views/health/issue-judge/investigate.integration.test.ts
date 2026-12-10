@@ -113,7 +113,8 @@ function scriptedAgent(options: { available?: boolean; allows?: boolean; runUsd?
     runBudgetUsd: () => options.runUsd ?? 0.5,
     open: async ({ text }) => {
       const threadId = randomUUID();
-      threads.push({ threadId, text });
+      // The sweep for new issues (RC-2081) opens its own thread: these tests count investigations.
+      if (text.startsWith("Investigate ")) threads.push({ threadId, text });
       return { threadId };
     },
   };
@@ -150,6 +151,10 @@ function recordOperation(db: Db, enabled = true) {
     enqueueCheck: async (projectId) => {
       checks.push(projectId);
     },
+    propose: async () => {
+      throw new Error("not in these tests");
+    },
+    allowContent: async () => true,
     now: () => NOW,
   });
   return { operation: operation as McpOperation, checks };

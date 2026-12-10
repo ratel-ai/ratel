@@ -206,6 +206,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["set_issue_archived", true],
   // The project agent's own investigation record (sessionIssueAgent): refused to every other caller.
   ["record_issue_finding", false],
+  ["propose_session_issue", false],
   ["request_analysis", true],
   ["review_description_rewrite", true],
   ["run_quality_analysis", true],

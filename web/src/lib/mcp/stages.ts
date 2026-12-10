@@ -163,6 +163,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   set_health_signal_hidden: "insights",
   set_issue_archived: "insights",
   record_issue_finding: "insights",
+  propose_session_issue: "insights",
   request_analysis: "insights",
 
   // Improve: the proposed changes, and checking them before they ship.

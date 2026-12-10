@@ -7,6 +7,7 @@ import { createDrizzleThreadStore, type ThreadStore } from "@/lib/agents/threads
 import type { AgentBudgetAnswer, AgentBudgetRequest } from "@/lib/contracts/entitlements";
 import { getDb } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
+import { finishSweep } from "@/lib/views/health/issue-judge/find";
 import {
   finishInvestigation,
   INVESTIGATION_AUTHOR,
@@ -82,9 +83,14 @@ export async function threadCostUsd(threadId: string, db: Db = getDb()): Promise
   return Number(row?.usd ?? 0);
 }
 
-/** The end of an investigation thread's run: unclear when it recorded nothing; its spend settled. */
+/**
+ * The end of an investigation or sweep thread's run: an investigation that recorded nothing is
+ * unclear, a sweep is done; the spend is settled at what the thread cost.
+ */
 export async function endInvestigation(threadId: string, db: Db = getDb()): Promise<string> {
-  return finishInvestigation(threadId, db, { costUsd: () => threadCostUsd(threadId, db) });
+  const costUsd = () => threadCostUsd(threadId, db);
+  if (await finishSweep(threadId, db, { costUsd })) return "sweep";
+  return finishInvestigation(threadId, db, { costUsd });
 }
 
 // The investigations reach the agent through this seam: filled when the agents load.

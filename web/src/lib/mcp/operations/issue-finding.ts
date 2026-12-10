@@ -6,12 +6,14 @@ import { getDb } from "@/lib/platform/db/client";
 import { getOrganizationByProjectId, type Organization } from "@/lib/platform/organizations";
 import { PROBLEM_GROUPS } from "@/lib/readings/trace-problems/groups";
 import { recordAgentFinding } from "@/lib/views/health/issue-judge/agent-finding";
+import { PROPOSE_MAX, proposeIssue } from "@/lib/views/health/issue-judge/find";
 import {
   SESSION_ISSUE_AGENT_FLAG,
   sessionIssueAgentEnabled,
 } from "@/lib/views/health/issue-judge/gate";
 import { enqueueCauseCheck } from "@/lib/views/health/issue-judge/job";
 import { JUDGE_VERDICTS } from "@/lib/views/health/issue-judge/judge";
+import { contentOptIn } from "@/lib/views/session-replay/runs";
 
 /**
  * `record_issue_finding` (`sessionIssueAgent`): how Ratel's Project Agent ends an investigation of
@@ -28,6 +30,9 @@ export interface IssueFindingOperationDeps {
   enabled: (organization: Organization) => Promise<boolean>;
   record: typeof recordAgentFinding;
   enqueueCheck: (projectId: string) => Promise<unknown>;
+  propose: typeof proposeIssue;
+  /** Whether the project allows content: proposals are only for those that do. */
+  allowContent: (projectId: string) => Promise<boolean>;
   db: () => ReturnType<typeof getDb>;
   now: () => Date;
 }
@@ -37,6 +42,8 @@ export const defaultIssueFindingDeps: IssueFindingOperationDeps = {
   enabled: (organization) => sessionIssueAgentEnabled(organization),
   record: recordAgentFinding,
   enqueueCheck: (projectId) => enqueueCauseCheck(projectId),
+  propose: proposeIssue,
+  allowContent: (projectId) => contentOptIn(projectId, getDb()),
   db: () => getDb(),
   now: () => new Date(),
 };
@@ -143,6 +150,70 @@ export function issueFindingOperations(
               ? "Recorded as unclear: no citation named the issue's own sessions and steps."
               : "Recorded. The cause is checked on other sessions before it shows. Your work on this issue is done.",
         };
+      },
+    }),
+    defineOperation({
+      id: "propose_session_issue",
+      // Not the writes domain: it changes no data of the project (see record_issue_finding).
+      domain: "observability",
+      title: "Propose a new session issue",
+      description: `Only for Ratel's project agent, in a sweep thread, at most ${PROPOSE_MAX} times: proposes an issue the rules miss, with a title, one problem sentence, one yes or no question true in a run that has it, its example sessions and its group. Code asks the question over many runs; only one true in at least 5 sessions and 5% of the runs asked is listed.`,
+      keywords: ["propose issue", "new issue", "sweep", "session issue"],
+      scope: "project",
+      mutates: false,
+      params: z.object({
+        ...projectScoped,
+        title: z.string().trim().min(1).max(120).describe("Three to six plain words."),
+        problem: z.string().trim().min(1).max(400).describe("One sentence: what goes wrong."),
+        question: z
+          .string()
+          .trim()
+          .min(5)
+          .max(400)
+          .describe("One yes or no question about a single run, yes in a run that has the issue."),
+        exampleSessions: z
+          .array(z.string().min(1).max(200))
+          .min(1)
+          .max(10)
+          .describe("The runs (session ids) you read that have it."),
+        group: z.enum(PROBLEM_GROUPS).describe("The one group it belongs to."),
+      }),
+      async execute(ctx, params) {
+        const auth = ctx.auth;
+        if (auth.kind !== "project-agent" || !auth.threadId)
+          throw new McpOperationError(
+            "forbidden",
+            "propose_session_issue is only for the project agent's sweeps.",
+            { reason: "not_sweep" },
+          );
+        const organization = await deps.getOrganization(ctx.projectId);
+        if (!organization) throw notFound("project");
+        if (!(await deps.enabled(organization)) || !(await deps.allowContent(ctx.projectId)))
+          throw new McpOperationError(
+            "forbidden",
+            `Agent sweeps are not on for this project (${SESSION_ISSUE_AGENT_FLAG}, and content allowed).`,
+            { reason: "session_issue_agent_off" },
+          );
+        const proposed = await deps.propose(
+          {
+            projectId: ctx.projectId,
+            threadId: auth.threadId,
+            title: params.title,
+            problem: params.problem,
+            question: params.question,
+            group: params.group,
+            exampleSessionIds: params.exampleSessions,
+          },
+          { db: deps.db(), now: deps.now() },
+        );
+        if (!proposed.ok)
+          throw new McpOperationError(
+            proposed.reason === "not_sweep" ? "forbidden" : "conflict",
+            proposed.message,
+            { reason: proposed.reason },
+          );
+        if (proposed.status === "pending") await deps.enqueueCheck(ctx.projectId);
+        return { data: { id: proposed.id, status: proposed.status }, hint: proposed.message };
       },
     }),
   ];

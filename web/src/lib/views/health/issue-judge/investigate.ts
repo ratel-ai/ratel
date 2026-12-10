@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import type { Organization } from "@/lib/platform/organizations";
+import { traceSessionIssues } from "@/lib/readings/session-issues/schema";
 import { issueEvidence } from "@/lib/readings/trace-problems/evidence";
 import {
   PROBLEM_GROUPS,
@@ -18,7 +19,12 @@ import {
 } from "@/lib/views/fixes/session-issues";
 import { oneListGroup } from "@/lib/views/health/session-issues/signal-rows";
 import { issueFacts, issueKey, type JudgeCandidate } from "./judge";
-import { sessionIssueFindings, sessionIssueInvestigations, sessionIssueJudgeCalls } from "./schema";
+import {
+  sessionIssueFindings,
+  sessionIssueInvestigations,
+  sessionIssueJudgeCalls,
+  sessionIssueProposals,
+} from "./schema";
 import { listJudgeCandidates, reserveJudgeCall, saveFinding, settleJudgeCall } from "./store";
 
 /**
@@ -218,12 +224,68 @@ export async function signalSessionIds(
   return [...new Set(signalEventIds(row).flatMap((id) => sessions.get(id) ?? []))];
 }
 
-/** Every open issue the agent may investigate: the session issues, then Agent health's. */
+/** The kind of an issue the agent found in a sweep (`find.ts`); its subject is the proposal's id. */
+const AGENT_FOUND = "agent_found";
+
+/**
+ * The open issues the agent found and code proved (`agent_found`): each is to look at, with no
+ * cause, so it comes first; its group is the one the agent named.
+ */
+export async function agentFoundTargets(projectId: string, db: Db): Promise<InvestigationTarget[]> {
+  const rows = await db
+    .select({ issue: traceSessionIssues, proposal: sessionIssueProposals })
+    .from(traceSessionIssues)
+    .innerJoin(
+      sessionIssueProposals,
+      sql`${sessionIssueProposals.id}::text = ${traceSessionIssues.subjectKey}`,
+    )
+    .where(
+      and(
+        eq(traceSessionIssues.projectId, projectId),
+        eq(traceSessionIssues.kind, AGENT_FOUND),
+        eq(traceSessionIssues.status, "open"),
+        isNull(traceSessionIssues.archivedAt),
+        isNull(traceSessionIssues.fixArchivedAt),
+      ),
+    )
+    .orderBy(desc(traceSessionIssues.sessions), traceSessionIssues.id);
+  return rows.map(({ issue, proposal }) => {
+    const facts = {
+      title: proposal.title,
+      problem: proposal.problem,
+      question: proposal.question,
+      yes: issue.metrics.readYes ?? issue.sessions,
+      asked: issue.metrics.readAsked ?? null,
+    };
+    const group = (PROBLEM_GROUPS as readonly string[]).includes(proposal.groupName)
+      ? (proposal.groupName as ProblemGroup)
+      : null;
+    return {
+      issueKind: AGENT_FOUND,
+      subjectKey: issue.subjectKey,
+      signalId: null,
+      hash: createHash("sha256")
+        .update(JSON.stringify({ ...facts, examples: issue.exampleSessionIds }))
+        .digest("hex"),
+      rank: 0,
+      fixedGroup: group,
+      issueId: issueKey(AGENT_FOUND, issue.subjectKey),
+      facts,
+      sessionIds: issue.exampleSessionIds.slice(0, MAX_SESSIONS_NAMED),
+    };
+  });
+}
+
+/** Every open issue the agent may investigate: those it found, the session issues, then Agent health's. */
 export async function listInvestigationTargets(
   projectId: string,
   db: Db,
 ): Promise<InvestigationTarget[]> {
-  const sessionTargets = (await listJudgeCandidates(projectId, db)).map(sessionIssueTarget);
+  // The issues the agent found come first among the rows to look at: none has been read yet.
+  const sessionTargets = [
+    ...(await agentFoundTargets(projectId, db)),
+    ...(await listJudgeCandidates(projectId, db)).map(sessionIssueTarget),
+  ];
   const signals = await listOpenSignals(projectId, db);
   const healthTargets: InvestigationTarget[] = [];
   for (const row of signals) {

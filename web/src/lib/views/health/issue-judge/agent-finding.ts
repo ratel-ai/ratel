@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { traceSessionIssues } from "@/lib/readings/session-issues/schema";
@@ -10,6 +10,7 @@ import {
   type SessionIssueRequest,
 } from "@/lib/views/health/session-issues/session-marks";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
+import { AGENT_FOUND_KIND, foundIssueSessions } from "./find";
 import { openInvestigationOf, sessionsOfEvents, signalEventIds } from "./investigate";
 import { checkAnswer, JUDGE_MAX_SESSIONS, type JudgeAnswer, type JudgeSession } from "./judge";
 import { sessionIssueInvestigations } from "./schema";
@@ -82,6 +83,24 @@ async function citableSessions(
     return [...bySession]
       .slice(0, JUDGE_MAX_SESSIONS)
       .map(([sessionId, issueEventIds]) => ({ sessionId, steps: [], issueEventIds }));
+  }
+  if (investigation.issueKind === AGENT_FOUND_KIND) {
+    // An issue the agent found: any step of the runs its question was true of may be cited.
+    const sessions = (await foundIssueSessions(projectId, investigation.subjectKey, db)) ?? [];
+    const named = sessions.slice(0, JUDGE_MAX_SESSIONS);
+    if (!named.length) return [];
+    const events = await db.execute<{ id: string; session_id: string }>(sql`
+      select id::text as id, session_id from trace_events
+       where project_id = ${projectId}
+         and session_id in (${sql.join(
+           named.map((id) => sql`${id}`),
+           sql`, `,
+         )})`);
+    return named.map((sessionId) => ({
+      sessionId,
+      steps: [],
+      issueEventIds: events.rows.filter((row) => row.session_id === sessionId).map((row) => row.id),
+    }));
   }
   const [row] = await db
     .select()

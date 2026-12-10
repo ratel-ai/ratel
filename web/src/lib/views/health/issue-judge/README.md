@@ -67,3 +67,15 @@ thread, the agent's group and the fixed map's group. An Agent health finding is 
 signal names against others (`CheckIssue.issueSessionIds`). A run that ends without a valid call
 stores `unclear` with its thread. A group that differs from the fixed map is a disagreement
 (`listGroupDisagreements`) and never moves the row.
+
+**The agent finds new issues (`sessionIssueAgent`, RC-2081, projects that allow content).** After
+the investigations, the job opens one sweep thread (`find.ts`, `session_issue_sweeps`) naming up to
+20 runs, the failed and unanswered first (`listReadRuns`). The agent calls `propose_session_issue` at
+most 5 times (`session_issue_proposals`): a proposal whose example sessions are not the project's
+runs is `dropped`, and a question proposed in the last 7 days is refused. A kept proposal queues a
+checks-only run, which asks its question over the runs the reads use (`loadReadRuns`), the runs
+shared out so the asks stay under `READ_MAX_ASKS`, with one reservation under the daily budget. True
+in at least 5 sessions and 5% of the runs answered (`readPasses`), it is stored as an open
+`agent_found` issue (subject the proposal's id, to look at), which the next run investigates first;
+below either bound it is `rejected`. An `agent_found` cause is checked on the sessions its question
+was true of. The four fixed questions keep running beside it.
