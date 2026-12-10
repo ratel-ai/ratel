@@ -130,16 +130,13 @@ stay outside it (listed at the top of `config.ts`).
 
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
 `toolRunInsights`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
-`unifiedRunStatus`, `healthFixedWindow`, `runSteps`, `agentConfig`): in the file
+`unifiedRunStatus`, `healthFixedWindow`, `agentConfig`): in the file
 `flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
 `FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
-`FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
-`FF_RUN_STEPS` and `FF_AGENT_CONFIG`. `agentConfig` gates Prompts and Models in the
+`FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`
+and `FF_AGENT_CONFIG`. `agentConfig` gates Prompts and Models in the
 Catalog and the `GET /v1/agent-config` pull ([ADR-0019](../docs/adr/0019-prompts-and-models-in-the-catalog.md)).
-`runSteps` reads every project by the steps its traces show, not as a chat
-([ADR-0020](../docs/adr/0020-run-steps.md)): Tasks › By steps, content asked for only on the step
-types the traces hold, run timelines for traces without a model call, and the run-level issues; off,
-everything reads as before. `evals` gates Ratel
+`evals` gates Ratel
 sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
 the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. `agents` gates
 the Project Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)). A flag
@@ -171,7 +168,7 @@ session replay; read by rules
 with every signal run, except one kind that stands on the outcome reading's model answers and is
 shown as not checked without them). Cloud ignores it and reads each flag (`evalGate`,
 `rankingCatalogDrift`, `mcpApps`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection`,
-`healthFixedWindow`, `runSteps`) on its own. The eval gate's pages live in the
+`healthFixedWindow`) on its own. The eval gate's pages live in the
 route group `app/(console)/(eval-gate)`, whose layout calls `notFound()` with the feature off. Evals and Datasets live in `(console)/(evals-gate)`, Sandboxes in
 `(console)/(sandbox-gate)` and Settings › Repositories in `(console)/(repositories-gate)`, each
 gated the same way under the console shell. Everything else is on for everyone, as upstream retired its flags:

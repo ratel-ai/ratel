@@ -7,11 +7,11 @@ import {
   tasksHref,
 } from "@/lib/views/run-steps/paths";
 
-test("Tasks › By steps exists only with runSteps on: off, ?view=steps reads as the tasks", () => {
-  assert.equal(parseTasksView("steps", true), "steps");
-  assert.equal(parseTasksView("steps", false), "tools");
-  assert.equal(parseTasksView(undefined, true), "tools");
-  assert.equal(parseTasksView(["steps"], true), "steps");
+test("?view=steps opens Tasks › By steps; anything else reads as the tasks", () => {
+  assert.equal(parseTasksView("steps"), "steps");
+  assert.equal(parseTasksView(undefined), "tools");
+  assert.equal(parseTasksView("other"), "tools");
+  assert.equal(parseTasksView(["steps"]), "steps");
 });
 
 test("the view and the open sequence live in the URL", () => {
