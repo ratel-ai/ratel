@@ -5,6 +5,7 @@ import {
   saveOverviewLayout,
   undoOverviewLayout,
 } from "@/app/(console)/project/[projectId]/overview-actions";
+import { AgentBudgetMeter } from "@/components/console/agent/AgentBudgetMeter";
 import { LimitState } from "@/components/console/agent/AgentUsage";
 import { OverviewAgentPanel } from "@/components/console/agent/OverviewAgentPanel";
 import { OverviewSetupPanel } from "@/components/console/agent/OverviewSetupPanel";
@@ -19,6 +20,7 @@ import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentsEnabled } from "@/lib/agents/gate";
 import { overviewSetupEnabled } from "@/lib/agents/overview/gate";
+import { budgetMeter } from "@/lib/agents/usage/meter";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
@@ -130,7 +132,7 @@ export async function FocusedOverviewPage({
             initial={data.needs_you && data.needs_you !== "failed" ? data.needs_you.cards : []}
             briefing={briefing}
             recent={recent}
-            notice={agentLimitNotice(agent.limit, Upsell, organization.id)}
+            notice={agentBudgetNotice(agent.limit, Upsell, organization.id)}
           />
         ) : agent ? (
           <OverviewAgentPanel
@@ -232,6 +234,27 @@ async function agentOnOverview(
       return { cards: listed.cards.map(cardDto), settings: listed.settings, limit };
     },
   };
+}
+
+/** The setup Overview's limit state: a budget meter, with the edition's upsell; null when fine. */
+function agentBudgetNotice(
+  limit: AgentBudgetAnswer,
+  Upsell: AgentLimitUpsellComponent | undefined,
+  organizationId: string,
+) {
+  const meter = budgetMeter(limit);
+  if (!meter) return null;
+  const cap = limit.allowed ? limit.warning?.cap : limit.cap;
+  return (
+    <AgentBudgetMeter
+      meter={meter}
+      upsell={
+        Upsell && cap ? (
+          <Upsell cap={cap} refused={!limit.allowed} organizationId={organizationId} />
+        ) : null
+      }
+    />
+  );
 }
 
 /** Above the agent panel: the limit state (spec 9.1) and the edition's upsell; null when fine. */

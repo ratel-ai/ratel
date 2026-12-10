@@ -45,7 +45,7 @@ export function TopologyMap({
   /** What an empty map says. */
   empty: EmptyWindow;
 }) {
-  const layout = topologyLayout(graph);
+  const layout = topologyLayout(graph, { widthOf: boxWidth });
   const hrefOf = (node: TopologyNode) => (linked ? nodeHref(projectId, node, range) : null);
   const has = (kind: TopologyNodeKind) => graph.nodes.some((node) => node.kind === kind);
   if (graph.nodes.length === 0)
@@ -274,6 +274,16 @@ function omittedText({ agents, servers, atLeast }: Topology["omitted"]): string 
 
 function plural(count: number, noun: string): string {
   return `${formatInteger(count)} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/**
+ * The width a box needs for its two lines at 12px (an estimate: the font is not measured on the
+ * server), from the text start at 36px plus a right margin.
+ */
+function boxWidth(node: TopologyNode): number {
+  const name = shortName(node.name).length * 7.2;
+  const line = (countText(node) + (node.failing ? `, ${errorText(node)}` : "")).length * 6.6;
+  return 36 + Math.max(name, line) + 14;
 }
 
 function shortName(name: string): string {

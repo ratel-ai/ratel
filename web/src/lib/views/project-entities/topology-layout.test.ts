@@ -177,3 +177,18 @@ test("an edge's width follows its count", () => {
   ).edges.map((edge) => edge.width);
   assert.ok(widths[0] > widths[1]);
 });
+
+test("a column is as wide as its widest box, so a long line stays inside it", () => {
+  const map = graph(["chat", "oneshot"], [], ["appalti"], [["chat", "appalti"]]);
+  const plain = topologyLayout(map);
+  const wide = topologyLayout(map, { widthOf: (node) => (node.id.endsWith("chat") ? 210 : 100) });
+  const box = (layout: TopologyLayout, key: string) =>
+    layout.nodes.find((node) => node.id.endsWith(key)) as TopologyLayout["nodes"][number];
+  // Never narrower than the default box.
+  assert.equal(box(plain, "chat").width, 168);
+  assert.equal(box(wide, "oneshot").width, 210);
+  assert.equal(box(wide, "chat").width, 210);
+  assert.equal(box(wide, "appalti").width, 168);
+  assert.equal(box(wide, "appalti").x - box(plain, "appalti").x, 42);
+  assert.equal(wide.width - plain.width, 42);
+});

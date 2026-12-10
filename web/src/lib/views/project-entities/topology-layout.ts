@@ -55,10 +55,23 @@ const SPREAD = 12;
 const LABEL = { width: 34, height: 13 } as const;
 const LABEL_STOPS = [0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85];
 
-export function topologyLayout(graph: Topology): TopologyLayout {
+export function topologyLayout(
+  graph: Topology,
+  options: {
+    /** The width a box needs for its text; a column takes its widest box, never under the default. */
+    widthOf?: (node: TopologyNode) => number;
+  } = {},
+): TopologyLayout {
   const columns = columnsOf(graph);
   if (columns.length === 0) return { nodes: [], edges: [], width: 0, height: 0 };
   const { width: boxWidth, height: boxHeight, rowGap, columnGap } = TOPOLOGY_BOX;
+  const widths = columns.map((column) =>
+    Math.max(boxWidth, ...column.map((node) => Math.ceil(options.widthOf?.(node) ?? 0))),
+  );
+  const lefts = widths.map(
+    (_, index) =>
+      PADDING + widths.slice(0, index).reduce((sum, width) => sum + width + columnGap, 0),
+  );
   const tallest = Math.max(...columns.map(stackHeight));
   const height = tallest + PADDING * 2;
   const nodes = columns.flatMap((column, index) =>
@@ -66,17 +79,18 @@ export function topologyLayout(graph: Topology): TopologyLayout {
       const top = (height - stackHeight(column)) / 2;
       return {
         ...node,
-        x: PADDING + index * (boxWidth + columnGap),
+        x: lefts[index] ?? PADDING,
         y: top + row * (boxHeight + rowGap),
-        width: boxWidth,
+        width: widths[index] ?? boxWidth,
         height: boxHeight,
       };
     }),
   );
+  const total = widths.reduce((sum, width) => sum + width, 0);
   return {
     nodes,
     edges: placeEdges(graph.edges, nodes),
-    width: PADDING * 2 + columns.length * boxWidth + (columns.length - 1) * columnGap,
+    width: PADDING * 2 + total + (columns.length - 1) * columnGap,
     height,
   };
 }
@@ -222,7 +236,8 @@ function route(
       : Math.max(...column.map((node) => node.y + node.height)) + TOPOLOGY_BOX.rowGap / 2;
     // Edges that share a lane run beside each other.
     const lane = y + ((index % 5) - 2) * 4;
-    const [near, far] = forward ? [x, x + TOPOLOGY_BOX.width] : [x + TOPOLOGY_BOX.width, x];
+    const width = column[0]?.width ?? TOPOLOGY_BOX.width;
+    const [near, far] = forward ? [x, x + width] : [x + width, x];
     points.push({ x: near, y: lane }, { x: far, y: lane });
   }
   return [...points, end];

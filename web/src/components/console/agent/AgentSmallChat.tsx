@@ -3,7 +3,7 @@
 import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
-import { Check, X } from "lucide-react";
+import { Check, Maximize2, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { agentHref } from "@/lib/agents/paths";
@@ -18,8 +18,8 @@ import { AgentChat } from "./AgentMessage";
  * The small chat of the floating agent: the member's
  * interactive session on this page. It shows their message, the agent's steps folded into one
  * "Ran N tools" row, the answer, and a change that waits for their approval with Approve and
- * Deny. Enter in its composer goes on in the same thread. "Open full thread" is its one way to
- * the Agent page. It uses the cards' glass surface.
+ * Deny. Enter in its composer goes on in the same thread. A small header says the work is on this
+ * page; its "Open full thread" icon is the one way to the Agent page. It uses the cards' glass surface.
  */
 export function AgentSmallChat({
   projectId,
@@ -60,17 +60,36 @@ export function AgentSmallChat({
       data-agent-small-chat=""
       className="surface-glass pointer-events-auto flex max-h-[min(36rem,70vh)] w-full max-w-md flex-col gap-2 p-3"
     >
-      <header className="flex items-center gap-2">
-        <h2 className="min-w-0 flex-1 truncate text-ui font-medium text-fg">{question}</h2>
+      {/* The question is the first bubble: the header only says where the work happens. */}
+      <header className="-mt-1 -mr-1 flex items-center gap-0.5 pl-1">
+        <h2 className="sr-only">{question}</h2>
+        <p className="flex min-w-0 flex-1 items-center gap-2 text-xs text-fg-muted" aria-hidden>
+          <span
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              working ? "animate-pulse bg-accent" : "bg-fg-subtle",
+            )}
+          />
+          <span className="truncate">{working ? "Working on this page" : "On this page"}</span>
+        </p>
         {session ? (
           <Link
             href={agentHref(projectId, session.threadId)}
-            className={cn(buttonVariants({ size: "sm", variant: "secondary" }), "rounded-full")}
+            aria-label="Open full thread"
+            title="Open full thread"
+            className={cn(buttonVariants({ size: "icon-sm", variant: "ghost" }), "text-fg-muted")}
           >
-            Open full thread
+            <Maximize2 aria-hidden className="size-3.5" />
           </Link>
         ) : null}
-        <Button variant="ghost" size="icon-sm" aria-label="Close the chat" onClick={onClose}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Close the chat"
+          title="Close"
+          className="text-fg-muted"
+          onClick={onClose}
+        >
           <X aria-hidden className="size-3.5" />
         </Button>
       </header>

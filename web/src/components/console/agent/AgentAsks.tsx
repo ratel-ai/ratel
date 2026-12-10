@@ -191,6 +191,9 @@ export function AgentAsksProvider({
   const composerOnScreen = useRef(overviewComposer);
   composerOnScreen.current = overviewComposer;
   const [overviewSetup, setOverviewSetup] = useState(false);
+  // Read when a background ask ends: the setup Overview shows its cards itself.
+  const overviewSetupNow = useRef(false);
+  overviewSetupNow.current = overviewSetup;
 
   const loadCards = useCallback(async () => {
     const listed = await listAgentCardsAction({ projectId });
@@ -315,7 +318,8 @@ export function AgentAsksProvider({
         type: "finished",
         threadId,
         cardId: card?.id ?? null,
-        inPlace: composerOnScreen.current === true,
+        // The answer shows where the page has it: in the Overview's own stack, or by its composer.
+        inPlace: overviewSetupNow.current || composerOnScreen.current === true,
       });
       if (card && answered.includes(card.id)) {
         // The mini card's own words, so the copy starts as the mini card it takes the place of.
