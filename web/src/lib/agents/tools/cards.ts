@@ -51,6 +51,11 @@ export type CardToolsContext = {
   replaceable?: ReadonlyMap<string, string | null>;
   /** The most cards this run makes; past it a card is refused. No cap by default. */
   maxCards?: number;
+  /**
+   * A chat with a member (`overviewSetup`): only `propose_action`, so a change they asked to see
+   * is a card they accept; an answer stays in the chat.
+   */
+  proposeOnly?: boolean;
 };
 
 export type CardToolRefusal = {
@@ -147,16 +152,20 @@ export function buildCardTools(
       inputSchema: proposeInput,
       execute: async (input) => propose(toolset, context, made, input),
     }),
-    [NOTIFY_TOOL_ID]: tool({
-      description:
-        "Tell the team something that needs no change, as a card that members ack: a finding, a risk, a result. Use it only for what the team must see.",
-      inputSchema: notifyInput,
-      execute: async (input) =>
-        record(context, made, {
-          ...findingFields(input, context.change),
-          kind: "notification",
+    ...(context.proposeOnly
+      ? {}
+      : {
+          [NOTIFY_TOOL_ID]: tool({
+            description:
+              "Tell the team something that needs no change, as a card that members ack: a finding, a risk, a result. Use it only for what the team must see.",
+            inputSchema: notifyInput,
+            execute: async (input) =>
+              record(context, made, {
+                ...findingFields(input, context.change),
+                kind: "notification",
+              }),
+          }),
         }),
-    }),
   };
 }
 

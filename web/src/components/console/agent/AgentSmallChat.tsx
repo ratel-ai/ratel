@@ -11,7 +11,14 @@ import { agentHref } from "@/lib/agents/paths";
 import type { ApprovalDto } from "@/lib/agents/threads/dto";
 import { currentApprovals } from "@/lib/views/agent-chat/turns";
 import { operationLabel } from "@/lib/views/home/card-buttons";
+import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import type { SessionThread } from "./AgentAsks";
+import {
+  AgentCard,
+  type CardActInput,
+  type CardActResult,
+  type CardDismissAction,
+} from "./AgentCard";
 import { AgentComposer, useModKey } from "./AgentComposer";
 import { AgentChat } from "./AgentMessage";
 
@@ -19,9 +26,11 @@ import { AgentChat } from "./AgentMessage";
  * The small chat of the floating agent: the member's
  * interactive session on this page. It shows their message, the agent's steps folded into one
  * "Ran N tools" row, the answer, and a change that waits for their approval with Approve and
- * Deny. Enter in its composer goes on in the same thread. A small header says the work is on this
+ * Deny, and with the setup the cards it proposed, to accept here. Enter in its composer goes on in the same thread. A small header says the work is on this
  * page; its "Open thread" link is the one way to the Agent page, and Hide closes it while the work goes on. It uses the cards' glass surface.
  */
+const NO_CARDS: readonly NeedsYouCard[] = [];
+
 export function AgentSmallChat({
   projectId,
   session,
@@ -34,6 +43,9 @@ export function AgentSmallChat({
   onClose,
   onNew,
   background = false,
+  cards = NO_CARDS,
+  onAct,
+  onDismiss,
 }: {
   projectId: string;
   /** The thread as last read; null before the first read. */
@@ -52,6 +64,10 @@ export function AgentSmallChat({
    * add; once it is done a follow-up goes on here, as a session.
    */
   background?: boolean;
+  /** The cards this chat proposed that still wait: the member accepts them here, or in the pile. */
+  cards?: readonly NeedsYouCard[];
+  onAct?: (cardId: string, input: CardActInput) => Promise<CardActResult>;
+  onDismiss?: (card: NeedsYouCard, action: CardDismissAction) => void;
 }) {
   const mod = useModKey();
   const newKey = mod ? `${mod === "⌘" ? "⌘⇧" : "Ctrl+Shift+"}O` : null;
@@ -147,6 +163,21 @@ export function AgentSmallChat({
         {shown.map((approval) => (
           <InlineApproval key={approval.id} approval={approval} onDecide={onDecide} />
         ))}
+        {cards.length > 0 ? (
+          <ul aria-label="Proposed in this chat" className="mt-2 flex flex-col gap-2">
+            {cards.map((card) => (
+              <li key={card.id} data-entity={`card:${card.id}`}>
+                <AgentCard
+                  projectId={projectId}
+                  card={card}
+                  size="compact"
+                  onAct={onAct}
+                  onDismiss={onDismiss}
+                />
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </div>
       {background && working ? (
         <p className="px-3 pb-3 text-xs text-fg-muted">

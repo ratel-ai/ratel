@@ -6,12 +6,15 @@ import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
 import { Spinner } from "@ratel/design-system/spinner";
 import { usePrefersReducedMotion } from "@ratel/design-system/use-prefers-reduced-motion";
+import { Check } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { pageIdentity } from "@/lib/agents/page/context";
 import { pageExamples } from "@/lib/views/agent-chat/examples";
 import {
+  type Answered,
   type Ask,
+  answeredNow,
   askStatus,
   isNewChatKey,
   isToggleKey,
@@ -22,6 +25,8 @@ import {
   pillText,
 } from "@/lib/views/agent-widget/machine";
 import { cardTopic } from "@/lib/views/home/card-topic";
+import type { NeedsYouCard } from "@/lib/views/home/needs-you";
+import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import { type SessionThread, useAgentAsks } from "./AgentAsks";
 import { HUD_BOX, HUD_WORK, WORK_TARGET } from "./AgentCardMinimize";
 import { AgentComposer, useIsMac, useModKey } from "./AgentComposer";
@@ -117,7 +122,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
       }
       if (view === "chat" && isNewChatKey(event, mac) && ownsShortcut(focusInfo)) {
         event.preventDefault();
-        dispatch?.({ type: "new", cards: count });
+        dispatch?.({ type: "new", cards: count, at: Date.now() });
         return;
       }
       // An open dialog of the page owns Escape.
@@ -156,7 +161,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
     return () => document.removeEventListener("pointerdown", onPointerDown, true);
   }, [view, dispatch]);
 
-  const { words, more } = usePillWords(asks, pathname);
+  const { words, more } = usePillWords(asks);
   useCardsFlight(root, view === "cards", reducedMotion);
   // Only a change moves them: the pill coming back into view does not replay it.
   const wordsBox = useRef<HTMLSpanElement>(null);
@@ -174,6 +179,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
     wasOpen.current = open;
   }, [view]);
 
+  const answered = useAnswered(asks?.state.answered ?? NO_ANSWERED, asks?.waiting ?? NO_CARDS);
   if (!asks) return null;
   const { state, projectId, waiting, sending, error } = asks;
   const phase = pillPhase(state, waiting.length);
@@ -270,10 +276,11 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           // A card answered from here goes to its chip over the box, and comes back from it.
           {...{ [HUD_BOX]: "" }}
         >
-          {state.asks.length > 0 ? (
+          {state.asks.length > 0 || answered.length > 0 ? (
             <WorkRow
               asks={state.asks}
-              onReopen={(threadId) => asks.dispatch({ type: "reopen", threadId })}
+              answered={answered}
+              onReopen={(threadId) => asks.dispatch({ type: "reopen", threadId, at: Date.now() })}
               onPeek={(threadId) => asks.dispatch({ type: "peek", threadId })}
             />
           ) : null}
@@ -303,7 +310,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           onSend={(text) => asks.ask(text, "interactive")}
           onDecide={asks.decide}
           onClose={() => asks.dispatch({ type: "escape" })}
-          onNew={() => asks.dispatch({ type: "new", cards: stackCards })}
+          onNew={() => asks.dispatch({ type: "new", cards: stackCards, at: Date.now() })}
         />
       ) : state.view === "chat" && state.session && asks.overviewComposer !== true ? (
         <AgentSmallChat
@@ -315,8 +322,11 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           error={error}
           onSend={(text) => asks.ask(text, "interactive")}
           onDecide={asks.decide}
+          cards={waiting.filter((card) => card.threadId === state.session?.threadId)}
+          onAct={asks.act}
+          onDismiss={asks.dismiss}
           onClose={() => asks.dispatch({ type: "escape" })}
-          onNew={() => asks.dispatch({ type: "new", cards: stackCards })}
+          onNew={() => asks.dispatch({ type: "new", cards: stackCards, at: Date.now() })}
         />
       ) : null}
       <button
@@ -367,10 +377,13 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
  */
 function WorkRow({
   asks,
+  answered,
   onReopen,
   onPeek,
 }: {
   asks: readonly Ask[];
+  /** Finished chats the member left, shown a while: a click opens one again. */
+  answered: readonly Answered[];
   onReopen: (threadId: string) => void;
   /** Background work: its thread in the small chat, where Open thread leads on. */
   onPeek: (threadId: string) => void;
@@ -402,9 +415,45 @@ function WorkRow({
           </li>
         );
       })}
+      {answered.map((item) => (
+        <li key={item.threadId} className="min-w-0">
+          <button
+            type="button"
+            className={chip}
+            title="Open the chat"
+            onClick={() => onReopen(item.threadId)}
+          >
+            <Check aria-hidden className="size-3.5 shrink-0 text-success" />
+            <span className="max-w-48 truncate text-fg">{item.question}</span>
+            <span className="shrink-0 text-fg-muted" suppressHydrationWarning>
+              answered {relativeTimeLabel(new Date(item.at), new Date())}
+            </span>
+          </button>
+        </li>
+      ))}
     </ul>
   );
 }
+
+/**
+ * The finished chats to show over the box (`answeredNow`): not those that made a card, which the
+ * card stands for. Read again every half minute, so one leaves after its ten minutes.
+ */
+function useAnswered(answered: readonly Answered[], waiting: readonly NeedsYouCard[]): Answered[] {
+  const [now, setNow] = useState(() => Date.now());
+  const any = answered.length > 0;
+  useEffect(() => {
+    if (!any) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [any]);
+  const carded = new Set(waiting.map((card) => card.threadId));
+  return answeredNow(answered, now).filter((item) => !carded.has(item.threadId));
+}
+
+const NO_ANSWERED: readonly Answered[] = [];
+const NO_CARDS: readonly NeedsYouCard[] = [];
 
 /**
  * On the Overview the cards are on the page: opened, the HUD takes them from there. Its front card
@@ -678,16 +727,15 @@ function useChangeMotion(
 const STEADY_MS = 2_500;
 /** How long the pill says that a work ended. */
 const DONE_MS = 4_000;
+/** How long an idle pill keeps one way of saying so before the next. */
+const IDLE_TURN_MS = 20_000;
 
 /**
  * What the pill says now (`pillText`): what the agent waits for, its work, what just ended, a
- * chat, the cards, or one thing it can do on this page. The words change at most once in
+ * chat, the cards, or that it is idle. The words change at most once in
  * `STEADY_MS`, so the pill does not flicker.
  */
-function usePillWords(
-  asks: ReturnType<typeof useAgentAsks>,
-  pathname: string,
-): { words: string; more: number } {
+function usePillWords(asks: ReturnType<typeof useAgentAsks>): { words: string; more: number } {
   const state = asks?.state;
   const session = state?.session ?? null;
   const thread = asks?.session?.threadId === session?.threadId ? asks?.session : null;
@@ -725,13 +773,19 @@ function usePillWords(
     if (!busy) cardsBefore.current = cards;
   }, [busy, cards]);
 
-  const projectId = asks?.projectId ?? "";
-  const suggestion =
-    pageExamples(pageIdentity(pathname, projectId)?.id ?? null).find((example) => example.acts)
-      ?.label ?? null;
   const top = asks?.waiting[0];
   const card = top ? { title: top.title, decide: top.kind === "proposal" } : null;
-  const facts = { approval, working, done, chat, cards, card, suggestion };
+  // Idle, the pill takes turns between a few ways of saying so, slowly, while the tab shows.
+  const still = approval === null && !busy && done === null && !chat && cards === 0;
+  const [idle, setIdle] = useState(0);
+  useEffect(() => {
+    if (!still) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") setIdle((at) => at + 1);
+    }, IDLE_TURN_MS);
+    return () => window.clearInterval(timer);
+  }, [still]);
+  const facts = { approval, working, done, chat, cards, card, idle };
   const text = pillText(facts);
   const more = pillMore(facts);
 

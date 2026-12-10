@@ -390,3 +390,42 @@ test("a run with a card cap refuses the card past it", async () => {
   assert.equal(third.error, "run_cap");
   assert.equal(calls.length, 2);
 });
+
+test("a chat with the member proposes only: propose_action, and no notify_team", async () => {
+  const { store, calls } = fakeStore();
+  const toolset = await buildAgentToolset(
+    { auth },
+    {
+      operations: () => [changeScorer, listScorers],
+      evalsEnabled: async () => false,
+      dispatch: async () => ({ isError: false, data: {} }) as never,
+    },
+  );
+  const chat = withCardTools(toolset, {
+    thread: { ...thread, privateTo: "member-1" },
+    store,
+    limits: { dailyCap: 0, minSeverity: "critical" },
+    proposeOnly: true,
+    maxCards: 1,
+  });
+  assert.ok(chat.tools[PROPOSE_TOOL_ID]);
+  assert.equal(chat.tools[NOTIFY_TOOL_ID], undefined);
+  const made = await call(chat, PROPOSE_TOOL_ID, {
+    ...card,
+    operationId: "change_scorer",
+    params: { name: "refunds", threshold: 0.7 },
+  });
+  assert.equal(made.outcome, "created");
+  const [{ input }] = calls as [(typeof calls)[number]];
+  assert.equal(input.privateTo, "member-1", "the member's own card");
+  assert.equal(
+    (
+      await call(chat, PROPOSE_TOOL_ID, {
+        ...card,
+        operationId: "change_scorer",
+        params: { name: "other", threshold: 0.7 },
+      })
+    ).error,
+    "run_cap",
+  );
+});

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  answeredNow,
   askStatus,
   CLOSED,
+  IDLE_LINES,
   isNewChatKey,
   isToggleKey,
   ownsShortcut,
@@ -508,7 +510,7 @@ test("a chat the member left that ends is the session again: its answer waits in
 });
 
 test("the pill says the one thing that matters most now, in this order", () => {
-  const idle = { approval: null, working: [], done: null, chat: false, cards: 0, suggestion: null };
+  const idle = { approval: null, working: [], done: null, chat: false, cards: 0, idle: 0 };
   assert.equal(
     pillText({ ...idle, approval: "change_my_overview", working: ["Thinking…"], cards: 2 }),
     "Waiting for your OK · Change my overview",
@@ -526,10 +528,7 @@ test("the pill says the one thing that matters most now, in this order", () => {
   );
   assert.equal(pillText({ ...idle, chat: true, cards: 1 }), "Back to the chat");
   const card = { title: "Add a fast error-rate alert", decide: true };
-  assert.equal(
-    pillText({ ...idle, cards: 3, card, suggestion: "Open the slowest trace" }),
-    "Decide: Add a fast error-rate alert",
-  );
+  assert.equal(pillText({ ...idle, cards: 3, card }), "Decide: Add a fast error-rate alert");
   assert.equal(pillMore({ ...idle, cards: 3, card }), 2, "the two others show as +2");
   assert.equal(pillMore({ ...idle, cards: 3, card, working: ["x"] }), 0);
   assert.equal(
@@ -537,9 +536,74 @@ test("the pill says the one thing that matters most now, in this order", () => {
     "Read: Weekly recap",
   );
   assert.equal(pillText({ ...idle, cards: 2 }), "2 cards wait");
-  assert.equal(
-    pillText({ ...idle, suggestion: "Open the slowest trace" }),
-    "Open the slowest trace",
+  // Idle, it says so, and takes turns between a few ways of saying it.
+  assert.equal(pillText(idle), IDLE_LINES[0]);
+  assert.equal(pillText({ ...idle, idle: 1 }), IDLE_LINES[1]);
+  assert.equal(pillText({ ...idle, idle: IDLE_LINES.length }), IDLE_LINES[0]);
+  assert.ok(IDLE_LINES.length >= 2);
+  assert.ok(
+    IDLE_LINES.every((line) => !/^(Open|Show|Take)\b/.test(line)),
+    "no command",
   );
-  assert.equal(pillText(idle), "Tell the agent");
+});
+
+test("a finished chat left with New stays answered for a while, and opens again in the small chat", () => {
+  const chat = at("chat", {
+    session: { threadId: "t1", question: "Propose alerts", working: false },
+  });
+  const fresh = widgetReducer(chat, { type: "new", cards: 0, at: 1_000 });
+  assert.equal(fresh.session, null);
+  assert.deepEqual(fresh.asks, [], "it is not work");
+  assert.deepEqual(fresh.answered, [{ threadId: "t1", question: "Propose alerts", at: 1_000 }]);
+  const back = widgetReducer(fresh, { type: "reopen", threadId: "t1" });
+  assert.equal(back.view, "chat");
+  assert.deepEqual(back.session, { threadId: "t1", question: "Propose alerts", working: false });
+  assert.deepEqual(back.answered, []);
+});
+
+test("a new question here keeps the finished chat it replaces as answered", () => {
+  const chat = at("chat", {
+    session: { threadId: "t1", question: "Propose alerts", working: false },
+  });
+  const next = widgetReducer(chat, {
+    type: "sent",
+    how: "interactive",
+    threadId: "t2",
+    question: "Compact my widgets",
+    at: 5_000,
+  });
+  assert.equal(next.session?.threadId, "t2");
+  assert.deepEqual(next.answered, [{ threadId: "t1", question: "Propose alerts", at: 5_000 }]);
+  // A follow-up in the same thread replaces nothing.
+  const same = widgetReducer(chat, {
+    type: "sent",
+    how: "interactive",
+    threadId: "t1",
+    question: "And for cost?",
+    at: 5_000,
+  });
+  assert.deepEqual(same.answered, []);
+});
+
+test("reopening an answered chat keeps the finished one it replaces as answered", () => {
+  const state = at("composer", {
+    session: { threadId: "t2", question: "Compact", working: false },
+    answered: [{ threadId: "t1", question: "Propose alerts", at: 1_000 }],
+  });
+  const back = widgetReducer(state, { type: "reopen", threadId: "t1", at: 9_000 });
+  assert.equal(back.session?.threadId, "t1");
+  assert.deepEqual(back.answered, [{ threadId: "t2", question: "Compact", at: 9_000 }]);
+});
+
+test("the answered chats shown: of the last ten minutes, the newest three", () => {
+  const minute = 60_000;
+  const answered = [5, 4, 3, 2, 12].map((ago, index) => ({
+    threadId: `t${index}`,
+    question: "q",
+    at: 100 * minute - ago * minute,
+  }));
+  assert.deepEqual(
+    answeredNow(answered, 100 * minute).map(({ threadId }) => threadId),
+    ["t3", "t2", "t1"],
+  );
 });

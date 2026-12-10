@@ -435,6 +435,13 @@ function AgentAsksEngine({
   const shownId = (state.view === "chat" ? state.peek?.threadId : null) ?? sessionId;
   const sessionWorking = state.session?.working === true;
   const watching = sessionWorking || state.view === "chat";
+  // A chat's turn that ends may have proposed cards (with the setup): read them at once.
+  const chatWorked = useRef(sessionWorking);
+  useEffect(() => {
+    const ended = chatWorked.current && !sessionWorking;
+    chatWorked.current = sessionWorking;
+    if (ended) void loadCards();
+  }, [sessionWorking, loadCards]);
   const readSession = useCallback(async () => {
     if (!shownId) return;
     const read = await readAgentThreadAction({ projectId, threadId: shownId });
@@ -486,7 +493,7 @@ function AgentAsksEngine({
         setError(sent.error);
         return false;
       }
-      dispatch({ type: "sent", how, threadId: sent.threadId, question: text });
+      dispatch({ type: "sent", how, threadId: sent.threadId, question: text, at: Date.now() });
       return true;
     },
     [projectId, pageContext, state.view, shownId, overviewSetup, cards],

@@ -28,9 +28,17 @@ export type Ask = {
   here?: boolean;
 };
 
+/** A chat that ended and that the member left: it stays in reach for a while. */
+export type Answered = { threadId: string; question: string; at: number };
+
 export type WidgetState = {
   view: WidgetView;
   asks: Ask[];
+  /**
+   * Finished chats the member left (with New, or for another question), newest first. Shown a
+   * while (`answeredNow`); a click opens one again in the small chat.
+   */
+  answered: Answered[];
   /** The card that a finished ask brought forward, until the member moves on. */
   arrived: string | null;
   session: Session | null;
@@ -45,9 +53,9 @@ export type WidgetEvent =
   | { type: "toggle"; cards: number }
   | { type: "click"; cards: number }
   /** New in the small chat: the member leaves the session, which goes on, for the box. */
-  | { type: "new"; cards: number }
+  | { type: "new"; cards: number; at?: number }
   /** A click on a chat the member left: it is the session again, in the small chat. */
-  | { type: "reopen"; threadId: string }
+  | { type: "reopen"; threadId: string; at?: number }
   /** A click on background work: its thread in the small chat. */
   | { type: "peek"; threadId: string }
   | { type: "escape" }
@@ -58,6 +66,8 @@ export type WidgetEvent =
       question: string;
       /** A reply to this card, in the card's thread. */
       cardId?: string;
+      /** When it was sent: a finished chat it replaces is answered from then. */
+      at?: number;
     }
   /** The interactive thread's run started or ended. */
   | { type: "session"; threadId: string; working: boolean }
@@ -76,6 +86,7 @@ export type PillPhase = "idle" | "cards" | "working";
 export const CLOSED: WidgetState = {
   view: "closed",
   asks: [],
+  answered: [],
   arrived: null,
   session: null,
   peek: null,
@@ -113,17 +124,30 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
       return {
         ...state,
         asks: [...state.asks, ...left],
+        answered: leaveFinished(state, event.at),
         session: null,
         view: event.cards > 0 ? "cards" : "composer",
       };
     }
     case "reopen": {
       const ask = state.asks.find((item) => item.here && item.threadId === event.threadId);
-      if (!ask) return state;
+      if (ask) {
+        return {
+          ...state,
+          asks: state.asks.filter((item) => item !== ask),
+          session: { threadId: ask.threadId, question: ask.question, working: true },
+          view: "chat",
+        };
+      }
+      const done = state.answered.find((item) => item.threadId === event.threadId);
+      if (!done) return state;
       return {
         ...state,
-        asks: state.asks.filter((item) => item !== ask),
-        session: { threadId: ask.threadId, question: ask.question, working: true },
+        answered: leaveFinished(
+          { ...state, answered: state.answered.filter((item) => item !== done) },
+          event.at,
+        ),
+        session: { threadId: done.threadId, question: done.question, working: false },
         view: "chat",
       };
     }
@@ -153,6 +177,7 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
           ...state,
           peek: null,
           view: "chat",
+          answered: same ? state.answered : leaveFinished(state, event.at),
           session:
             same && state.session
               ? { ...state.session, working: true }
@@ -221,6 +246,29 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
       };
     }
   }
+}
+
+/** How long a finished chat the member left stays in reach, and how many do. */
+export const ANSWERED_MS = 10 * 60_000;
+const ANSWERED_MAX = 3;
+
+/** The session, when it is a finished chat the member leaves, joins the answered ones. */
+function leaveFinished(state: WidgetState, at = Date.now()): Answered[] {
+  const left = state.session;
+  if (!left || left.working) return state.answered;
+  const others = state.answered.filter((item) => item.threadId !== left.threadId);
+  return [{ threadId: left.threadId, question: left.question, at }, ...others].slice(
+    0,
+    ANSWERED_MAX,
+  );
+}
+
+/** The answered chats to show now: of the last `ANSWERED_MS`, newest first, three at most. */
+export function answeredNow(answered: readonly Answered[], now: number): Answered[] {
+  return answered
+    .filter((item) => now - item.at < ANSWERED_MS)
+    .sort((a, b) => b.at - a.at)
+    .slice(0, ANSWERED_MAX);
 }
 
 /** The pill: working while a question runs, marked while cards wait, idle otherwise. */
@@ -322,9 +370,16 @@ export type PillFacts = {
   cards: number;
   /** The card on top of the pile: its title, and whether it waits for a decision. */
   card?: { title: string; decide: boolean } | null;
-  /** Something the agent can do on this page. */
-  suggestion: string | null;
+  /** Which of `IDLE_LINES` an idle pill says: the pill takes turns between them. */
+  idle: number;
 };
+
+/** What an idle pill says: that nothing waits, and that the agent is there. */
+export const IDLE_LINES = [
+  "All good. Want something?",
+  "Nothing waits for you",
+  "All quiet. Ask me anything",
+] as const;
 
 /**
  * The pill's words: the agent blocked on the member, then its work, then what just ended, then a
@@ -345,7 +400,7 @@ export function pillText(facts: PillFacts): string {
     if (!facts.card) return facts.cards === 1 ? "A card waits" : `${facts.cards} cards wait`;
     return `${facts.card.decide ? "Decide" : "Read"}: ${facts.card.title}`;
   }
-  return facts.suggestion ?? "Tell the agent";
+  return IDLE_LINES[facts.idle % IDLE_LINES.length] ?? IDLE_LINES[0];
 }
 
 /** How many more cards wait than the one the pill names; 0 when it names none. */

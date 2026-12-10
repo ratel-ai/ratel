@@ -65,9 +65,12 @@ import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
  * classes: without `propose`, it makes no card. A system routine's run triages first. Each run
  * gets the relevant memory items in its prompt, and the memory tools. A member's background ask
  * (`answerAsCard`) is told to end with one card for them, and gets one when it made none. An
- * interactive thread's run (`interactive.ts`) makes no card, and its `act` calls wait for the
- * member's approval in the thread.
+ * interactive thread's run (`interactive.ts`) makes only proposal cards, with the setup, and none
+ * otherwise; its `act` calls wait for the member's approval in the thread.
  */
+
+/** The most proposal cards one turn of a chat makes (`overviewSetup`). */
+const CHAT_MAX_CARDS = 5;
 
 export const NO_MODEL_TEXT =
   "The agent has no model. Set ANTHROPIC_API_KEY, or ANTHROPIC_BACKEND=bedrock, and send the message again.";
@@ -94,8 +97,8 @@ export async function agentRunJob(
   }
   // A member's background ask ends with one card for them (plan decision private-cards).
   const cards = countingCardStore(slackSyncedCardStore(getDb()));
-  // A member who works with the agent on a page gets no card: the answer is in the thread, and a
-  // change waits for their approval there.
+  // A member who works with the agent on a page gets the answer in the thread, and a change waits
+  // for their approval there; with the setup, a change they asked to see is a proposal card.
   const interactive = runThread?.mode === "interactive";
   const approvals = createDrizzleApprovalStore(getDb());
   // An ask through MCP brings no page: the run then gets no page tool and no word of a page.
@@ -123,7 +126,9 @@ export async function agentRunJob(
   });
   const deps: RunDeps = {
     ...shared,
-    ...(interactive ? interactiveRunDeps(shared, approvals, { page: hasPage }) : {}),
+    ...(interactive
+      ? interactiveRunDeps(shared, approvals, { page: hasPage, proposals: layoutHere })
+      : {}),
     ...(answerAsCard && !interactive
       ? {
           systemPrompt: (memoryBlock: string) =>
@@ -181,8 +186,24 @@ export async function agentRunJob(
       // It works on the member's page, with no card. The page tools are there only when the
       // member's message brought a page (`withPageTools`).
       if (interactive) {
+        // With the setup, a change the member asks to see is a card they accept in the chat. They
+        // asked for it: no daily cap or minimum severity holds it back, and a run makes a few.
         const here = layoutHere
-          ? withOverviewLayoutTools(base, { thread, changes: layoutChanges, deps: layoutDeps(db) })
+          ? withCardTools(
+              withOverviewLayoutTools(base, {
+                thread,
+                changes: layoutChanges,
+                deps: layoutDeps(db),
+              }),
+              {
+                thread,
+                store: cards.store,
+                limits: { dailyCap: Number.MAX_SAFE_INTEGER, minSeverity: "info" },
+                memory,
+                proposeOnly: true,
+                maxCards: CHAT_MAX_CARDS,
+              },
+            )
           : base;
         return withPageTools(here, {
           thread,
