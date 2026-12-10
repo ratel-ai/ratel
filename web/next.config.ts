@@ -131,6 +131,7 @@ const nextConfig: NextConfig = {
     "aws-msk-iam-sasl-signer-js",
     "pgsql-ast-parser",
     "kafkajs",
+    "@clickhouse/client",
     "@opentelemetry/context-async-hooks",
     "@opentelemetry/core",
     "@opentelemetry/exporter-logs-otlp-http",
