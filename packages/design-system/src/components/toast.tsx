@@ -100,8 +100,9 @@ export function Toaster({
             inside
               ? "flex w-full flex-col gap-2 outline-none"
               : docked
-                ? // Over the docked object, at its width; it moves with it when that grows or shrinks.
-                  "fixed bottom-[var(--toast-dock-bottom,1rem)] left-[var(--toast-dock-x,50%)] z-toast flex w-[var(--toast-dock-width,min(22rem,calc(100vw-2rem)))] -translate-x-1/2 flex-col gap-2 outline-none transition-[bottom,left,width] duration-200 ease-out motion-reduce:transition-none"
+                ? // Over the docked object, at its width; it moves with it when that grows or shrinks,
+                  // in the time the app gives (`--toast-dock-ms`), on a drawer's curve.
+                  "fixed bottom-[var(--toast-dock-bottom,1rem)] left-[var(--toast-dock-x,50%)] z-toast flex w-[var(--toast-dock-width,min(22rem,calc(100vw-2rem)))] -translate-x-1/2 flex-col gap-2 outline-none transition-[bottom,left,width] [transition-duration:var(--toast-dock-ms,170ms)] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
                 : "fixed right-4 bottom-4 z-toast flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2 outline-none"
           }
         >
@@ -114,12 +115,14 @@ export function Toaster({
 
 const CORNER_ROOT =
   "rounded-xl border border-line bg-overlay p-3 text-fg shadow-overlay transition-[translate,opacity] duration-200 ease-enter data-starting-style:translate-y-2 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-120 motion-reduce:transition-none";
-// Docked: the glass of what floats over the page, round like the agent it sits on.
+// Docked: the glass of what floats over the page, round like the agent it sits on. With reduced
+// motion it only fades.
 const DOCKED_ROOT =
-  "surface-glass rounded-2xl! p-3 text-fg transition-[opacity,scale,translate] duration-200 ease-enter data-ending-style:opacity-0 data-ending-style:duration-120 motion-reduce:transition-none";
-// An agent's toast grows out of the agent's top edge; the others only fade, in the same place.
+  "surface-glass rounded-2xl! p-3 text-fg transition-[opacity,scale,translate] duration-200 ease-enter data-ending-style:opacity-0 data-ending-style:duration-120 motion-reduce:transition-opacity";
+// An agent's toast grows out of the agent's top edge, a little, so its words keep their shape; the
+// others only fade, in the same place.
 const FROM_AGENT =
-  "origin-bottom data-starting-style:translate-y-1.5 data-starting-style:scale-y-50 data-starting-style:opacity-0";
+  "origin-bottom data-starting-style:translate-y-1.5 data-starting-style:scale-y-[0.85] data-starting-style:opacity-0";
 const FADE_IN = "data-starting-style:opacity-0";
 
 function ToastList({ docked }: { docked: boolean }) {

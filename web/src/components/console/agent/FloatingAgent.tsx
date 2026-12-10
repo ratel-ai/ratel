@@ -172,7 +172,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   // Only a change moves them: the pill coming back into view does not replay it.
   const wordsBox = useRef<HTMLSpanElement>(null);
   const moreBox = useRef<HTMLSpanElement>(null);
-  useChangeMotion(wordsBox, words, WORDS_IN, 200, reducedMotion);
+  // New words come in: the system's ease-out. The count's pop has its own curve.
+  useChangeMotion(wordsBox, words, WORDS_IN, 200, reducedMotion, "cubic-bezier(0.22, 1, 0.36, 1)");
   useChangeMotion(moreBox, more, COUNT_POP, 320, reducedMotion);
 
   // Closing hands the focus back to the pill when it was inside the widget.
@@ -362,8 +363,9 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           // as far from the right edge as from the top: the right padding is half the room left
           // around it; the mark, lighter, gets a little more on the left.
           "pill-in surface-glass pointer-events-auto flex h-10 w-max max-w-[min(22rem,100%)] min-w-56 items-center gap-2.5 rounded-full pr-2.5 pl-3.5 text-sm text-fg outline-none [interpolate-size:allow-keywords] focus-visible:ring-2 focus-visible:ring-focus",
-          // It answers the pointer: up a little under it, down a little when pressed.
-          "transition-[translate,scale,width] duration-200 ease-out hover:-translate-y-px active:scale-[0.97] motion-reduce:transition-none",
+          // It answers the pointer: up a little under it, down a little when pressed, on an
+          // ease-out. A new width is a change of shape on the screen: it eases in and out.
+          "[transition:translate_200ms_var(--ease-enter),scale_160ms_var(--ease-enter),width_220ms_cubic-bezier(0.77,0,0.175,1)] hover:-translate-y-px active:scale-[0.97] motion-reduce:transition-none",
         )}
       >
         {phase === "working" ? (
@@ -742,6 +744,7 @@ function useChangeMotion(
   keyframes: Keyframe[],
   ms: number,
   reducedMotion: boolean,
+  easing = "ease-out",
 ) {
   const before = useRef(value);
   useEffect(() => {
@@ -749,8 +752,8 @@ function useChangeMotion(
     before.current = value;
     const element = box.current;
     if (reducedMotion || !element || element.getClientRects().length === 0) return;
-    element.animate(keyframes, { duration: ms, easing: "ease-out" });
-  }, [box, value, keyframes, ms, reducedMotion]);
+    element.animate(keyframes, { duration: ms, easing });
+  }, [box, value, keyframes, ms, reducedMotion, easing]);
 }
 
 /** The least time a pill's words stay, unless the agent waits for the member. */
