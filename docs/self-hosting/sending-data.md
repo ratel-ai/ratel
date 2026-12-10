@@ -270,6 +270,8 @@ acts as the admin. The Ratel agent asks for your approval first.
 - A change applies to the traces that arrive after it, and can take one minute. Stored traces do not
   change.
 - Events that the Ratel SDK sends keep the session id of the SDK.
+- With [PII Redaction](../pii-redaction.md) on, a value that holds personal data becomes one token for
+  each value. Each session stays its own session.
 
 ## Filter and group by your own attributes
 

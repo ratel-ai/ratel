@@ -35,9 +35,21 @@ with its keys. `session` is the only concept today.
 it through `ingest/span-enrichment.ts`, from a cache of one minute per process. A failed read never
 stops an export. The process keeps the last mapping it knows, logs the failure and reads again after
 5 seconds, because a trace stored under the wrong session is never rebuilt. A process that knows no
-mapping of the project yet stores the spans with the standard keys. `otel_spans.session_key_rank` says which key of the
-mapping gave a span its session. So the trace summary and the session of a run choose the project's
-key over another span's standard id without the mapping, and in any order of the exports.
+mapping of the project yet stores the spans with the standard keys. `otel_spans.session_key_rank`
+says which key of the mapping gave a span its session. So the trace summary and the session of a run
+choose the project's key over another span's standard id without the mapping, and in any order of the
+exports.
+
+**Postgres chooses the session, and ClickHouse holds the answer (ADR-0025).** Only the summary sweep,
+the session of a run and the preview read `session_key_rank`, and all three read Postgres. So the
+column has no copy in ClickHouse. The direct write, the backfill and RQL take the session ids that
+Postgres chose.
+
+**PII Redaction handles a mapped key as a session id (ADR-0024).** Ingest reads the mapping before
+the redaction. Personal data under a mapped key becomes one long token for each value, as under
+`gen_ai.conversation.id`, in every mask style. Two emails stay two sessions. Before the mapping
+exists, the key is an ordinary attribute, and its stored value can be a label such as `[EMAIL]`. The
+preview reads the stored values, so it warns (`masked_values`) that its counts are not reliable.
 
 **A change applies to the traces that arrive after it.** There is no backfill and no rebuild.
 

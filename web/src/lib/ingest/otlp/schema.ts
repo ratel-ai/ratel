@@ -207,7 +207,8 @@ export const otelSpans = pgTable(
     sessionId: text("session_id"),
     // The place in the project's mapping (ADR-0026) of the key that gave `session_id`: 0 is its
     // first key. Null when a key that Ratel knows gave it. The summary sweep and `run-sessions.ts`
-    // put the spans with a lower place first, so the project's own key wins on the whole trace.
+    // put the spans with a lower place first, so the project's own key wins on the whole trace. Both
+    // read Postgres, so ClickHouse has no copy of it.
     sessionKeyRank: smallint("session_key_rank"),
     endUserId: text("end_user_id"),
     // AOBS-7: the span's events and links, content-free and bounded

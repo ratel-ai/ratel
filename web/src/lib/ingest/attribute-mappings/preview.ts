@@ -25,6 +25,11 @@ export const PREVIEW_LIMITS = {
 const MIN_TRACES = 5;
 /** "Nearly each" and "nearly all". */
 const NEARLY = 0.9;
+/**
+ * What a mask leaves of a value (`ingest/pii/mask.ts`): a label (`[EMAIL]`) or starred characters.
+ * Not a hashed token (`[EMAIL_3f9a1c]`), which is one for each value.
+ */
+const MASK = String.raw`\[(?![A-Z0-9_]+_[0-9a-f]{6,16}\])[A-Z][A-Z0-9_]*\]|\*`;
 /** A key on fewer of the traces than this leaves most of them as they are. */
 const FEW = 0.5;
 
@@ -38,6 +43,8 @@ export interface PreviewTrace {
   seen: readonly boolean[];
   /** The session id it has now. */
   current: string | null;
+  /** `mapped` is text that PII Redaction left, not an id: two ids can have the same mask. */
+  masked: boolean;
 }
 
 /** One key of the mapping, and how many of the traces have it. */
@@ -63,6 +70,7 @@ export type PreviewWarningCode =
   | "one_trace_per_session"
   | "one_session"
   | "several_values"
+  | "masked_values"
   | "not_checked";
 
 export interface PreviewWarning {
@@ -111,6 +119,7 @@ export async function previewSessionKeys(
     values: number;
     seen: boolean[];
     current: string | null;
+    masked: boolean;
     sampled: boolean;
   }>(result);
   return {
@@ -136,6 +145,7 @@ export function summarizePreview(
   const mapped = sessionsOf(traces.map((trace) => trace.mapped));
   const current = sessionsOf(traces.map((trace) => trace.current));
   const several = traces.filter((trace) => trace.values > 1).length;
+  const masked = traces.filter((trace) => trace.masked).length;
   const changed = traces.filter((trace) => trace.mapped !== null && trace.mapped !== trace.current);
   const warnings: PreviewWarning[] = [];
   const warn = (code: PreviewWarningCode, message: string) => warnings.push({ code, message });
@@ -149,7 +159,13 @@ export function summarizePreview(
       "few_traces",
       `Only ${mapped.traces} of the ${traces.length} traces have a key of the mapping. Ratel reads the standard keys for the other traces.`,
     );
-  if (mapped.traces >= MIN_TRACES && mapped.sessions / mapped.traces >= NEARLY)
+  if (masked > 0)
+    warn(
+      "masked_values",
+      `PII Redaction masked the value of the key in ${masked} of the ${mapped.traces} traces that have it. Two different ids can have the same mask, so the number of sessions is not reliable. In new traces, each different id gets its own token.`,
+    );
+  // A mask hides how many ids there are: nothing more to say about the shape of the sessions.
+  else if (mapped.traces >= MIN_TRACES && mapped.sessions / mapped.traces >= NEARLY)
     warn(
       "one_trace_per_session",
       "Nearly each trace would be its own session. The key looks like an id of a request, not of a session.",
@@ -244,6 +260,8 @@ function previewQuery(
     )
     select
       (array_agg(s.value order by ${canonical}) filter (where s.rank = s.best))[1] as mapped,
+      coalesce((array_agg(s.value ~ ${MASK} order by ${canonical})
+        filter (where s.rank = s.best))[1], false) as masked,
       count(distinct s.value) filter (where s.rank = s.best)::int as "values",
       array[${seen}] as seen,
       (array_agg(s.session_id order by s.session_key_rank nulls last, ${canonical})

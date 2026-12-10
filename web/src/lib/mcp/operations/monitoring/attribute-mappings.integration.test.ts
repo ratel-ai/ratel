@@ -7,6 +7,8 @@ import { previewSessionKeys } from "@/lib/ingest/attribute-mappings/preview";
 import { loadAttributeMappings } from "@/lib/ingest/attribute-mappings/store";
 import type { PersistSpansDeps } from "@/lib/ingest/otlp/ingest-spans";
 import { handleTracesRequest, type TracesHandlerDeps } from "@/lib/ingest/otlp/route-handler";
+import { createPiiIngest, type PiiIngestDeps } from "@/lib/ingest/pii/ingest";
+import { DEFAULT_PII_SETTINGS } from "@/lib/ingest/pii/settings";
 import { persistIngestBatch } from "@/lib/ingest/queue/persist";
 import type { ClaimedIngestBatch } from "@/lib/ingest/queue/queries";
 import {
@@ -474,6 +476,136 @@ test("the Kafka consumer, and a replay, read the mapping too", async () => {
   await drain(queue, envelopeHandler(deployment, { traces: { attributeMappings } }), 1);
   await build();
   await assertSession("order-1001", 1);
+});
+
+// --- PII Redaction (ADR-0024) ----------------------------------------------------------------------
+
+const EMAIL = "ana.rios@example.com";
+const OTHER_EMAIL = "leo.vidal@example.com";
+const TOKEN = /^\[EMAIL_[0-9a-f]{16}\]$/;
+/** Redaction on, in the style that tells no two values apart. A new one is a new process. */
+const redaction = (over: Partial<PiiIngestDeps> = {}) =>
+  createPiiIngest({
+    settings: async () => ({
+      ...DEFAULT_PII_SETTINGS,
+      enabled: true,
+      maskStyle: "label",
+      salt: "project-salt",
+    }),
+    available: async () => true,
+    now: Date.now,
+    secret: () => "test-secret",
+    ...over,
+  });
+/** The stored rows that hold the text, in any column. */
+async function rowsWith(text: string): Promise<number> {
+  const { rows } = await m.client.query<{ n: number }>(
+    `select ((select count(*) from otel_spans t where strpos(t::text, $1) > 0)
+      + (select count(*) from trace_events t where strpos(t::text, $1) > 0))::int as n`,
+    [text],
+  );
+  return rows[0]?.n ?? 0;
+}
+
+for (const [order, exports] of [
+  ["one export", [[run(), tool(mapped(EMAIL))]]],
+  ["the child first", [[tool(mapped(EMAIL))], [run()]]],
+  ["the root first", [[run()], [tool(mapped(EMAIL))]]],
+] as const)
+  test(`PII Redaction: a mapped value that is an email is one token on the trace: ${order}`, async () => {
+    await mapKey();
+    for (const spans of exports) {
+      await send(otlp([...spans]), SECRET_KEY, { redaction: redaction() });
+      await build();
+    }
+    const [session] = await sessions();
+    assert.match(session ?? "", TOKEN);
+    await assertSession(session ?? "", 1);
+    assert.equal(await rowsWith(EMAIL), 0);
+  });
+
+test("PII Redaction: two emails under the mapped key stay two sessions, as under a standard key", async () => {
+  await mapKey();
+  const trace = (n: number) => n.toString(16).repeat(32);
+  const over = { redaction: redaction() };
+  await send(otlp([run(mapped(EMAIL), { trace: trace(1) })]), SECRET_KEY, over);
+  await send(otlp([run(mapped(OTHER_EMAIL), { trace: trace(2) })]), SECRET_KEY, over);
+  // The same person in a trace that has the standard key only.
+  await send(otlp([run(standard(EMAIL), { trace: trace(3) })]), SECRET_KEY, over);
+  const ids = await column("trace_events", "trace_id || ' ' || session_id");
+  const [first, second, third] = ids.map((id) => id?.split(" ")[1]);
+  assert.match(first ?? "", TOKEN);
+  assert.match(second ?? "", TOKEN);
+  assert.notEqual(first, second);
+  assert.equal(third, first);
+});
+
+test("PII Redaction: a number under the mapped key is a token too", async () => {
+  await mapKey("customer.phone");
+  await send(otlp([run({ "customer.phone": 612345678 }), tool()]), SECRET_KEY, {
+    redaction: redaction(),
+  });
+  await build();
+  const [session] = await sessions();
+  assert.match(session ?? "", /^\[PHONE_[0-9a-f]{16}\]$/);
+  await assertSession(session ?? "", 1);
+  assert.equal(await rowsWith("612345678"), 0);
+});
+
+test("PII Redaction: a mapped value with no personal data stays as it is", async () => {
+  await mapKey();
+  await send(otlp([run(mapped("order-1001")), tool()]), SECRET_KEY, { redaction: redaction() });
+  await build();
+  await assertSession("order-1001", 1);
+});
+
+test("PII Redaction and the mapping each keep their own rule when their read fails", async () => {
+  await mapKey();
+  // No mapping known: the standard key gives the session, and the value is still masked.
+  readFails = true;
+  await send(otlp([run({ ...mapped(EMAIL), ...standard("conv-1") })]), SECRET_KEY, {
+    redaction: redaction(),
+  });
+  assert.deepEqual(await column("otel_spans", "session_id"), ["conv-1"]);
+  assert.equal(await rowsWith(EMAIL), 0);
+  assert.deepEqual(failedReads, ["attribute mapping read failed"]);
+
+  // The switch of PII Redaction cannot be read: nothing of the export is stored.
+  readFails = false;
+  await m.client.exec("delete from otel_spans; delete from trace_events");
+  const away = async () => {
+    throw new Error("the database is away");
+  };
+  await assert.rejects(
+    send(otlp([run(mapped(EMAIL))]), SECRET_KEY, { redaction: redaction({ available: away }) }),
+  );
+  assert.deepEqual(await column("otel_spans", "session_id"), []);
+});
+
+test("PII Redaction: a preview over masked values says that its counts are not those of new traces", async () => {
+  const trace = (n: number) => n.toString(16).padStart(32, "0");
+  const spans = [1, 2, 3, 4, 5, 6].map((n) =>
+    run(mapped(`user-${n}@example.com`), { trace: trace(n) }),
+  );
+  await send(otlp(spans), SECRET_KEY, { redaction: redaction() });
+  const masked = await previewSessionKeys(PROJECT, [KEY], { db: m.db });
+  assert.deepEqual(
+    masked.warnings.map((warning) => warning.code),
+    ["masked_values"],
+    "not one_session: the key is no constant",
+  );
+  assert.match(masked.warnings[0]?.message ?? "", /6 of the 6 traces/);
+
+  // Once the key is mapped its new values are tokens, and the preview counts them.
+  await m.client.exec("delete from otel_spans");
+  await mapKey();
+  await send(otlp(spans), SECRET_KEY, { redaction: redaction() });
+  const tokens = await previewSessionKeys(PROJECT, [KEY], { db: m.db });
+  assert.equal(tokens.mapped.sessions, 6);
+  assert.deepEqual(
+    tokens.warnings.map((warning) => warning.code),
+    ["one_trace_per_session"],
+  );
 });
 
 test("list_traces finds the runs of a mapped session by its id", async () => {

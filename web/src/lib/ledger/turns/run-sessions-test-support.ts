@@ -95,13 +95,15 @@ export interface SendOptions {
   projectId?: string;
   /** PII Redaction of the export; absent, nothing is redacted. */
   redaction?: PersistSpansDeps["redaction"];
+  /** The project's own session id keys (ADR-0026). */
+  sessionKeys?: readonly string[];
 }
 
 /** One export, stored as the traces route stores it. Returns how many builds it asked for. */
 export async function send(
   db: Db,
   spans: DecodedSpan[],
-  { flag = true, projectId = PROJECT_ID, redaction }: SendOptions = {},
+  { flag = true, projectId = PROJECT_ID, redaction, sessionKeys }: SendOptions = {},
 ): Promise<number> {
   let builds = 0;
   const deps = {
@@ -125,6 +127,7 @@ export async function send(
     agentRunsEnabled: async () => flag,
     agentSpanDedupe: null,
     redaction,
+    attributeMappings: async () => (sessionKeys ? { session: sessionKeys } : {}),
     logError: (message: string, error: unknown) => assert.fail(`${message}: ${String(error)}`),
     captureFailure: () => {},
   } as unknown as PersistSpansDeps;

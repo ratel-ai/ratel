@@ -149,7 +149,12 @@ export interface PersistSpansDeps extends IntentGraphFoldScheduleDeps {
    */
   redaction?: {
     enabled(projectId: string): Promise<boolean>;
-    spans(projectId: string, spans: readonly DecodedSpan[]): Promise<void>;
+    spans(
+      projectId: string,
+      spans: readonly DecodedSpan[],
+      /** The project's own session id keys: their values are ids, as under the standard keys. */
+      sessionKeys?: readonly string[],
+    ): Promise<void>;
   };
   /**
    * The trace properties (`lib/ingest/properties`): records the key names of the batch, and
@@ -376,12 +381,15 @@ async function storeDecodedSpans(
     deps.captureFailure(err);
   }
 
+  // The project's own session id keys, the same for the redaction and for every row builder below.
+  const sessionKeys = await mappedSessionKeys(projectId, deps);
+
   // Personal data out, before any row is built: every key is there now (the canonical ones and
   // the vendor ones they were copied from, and the content that arrived as log records). Fail
   // closed: a throw fails the batch, and the caller sends it again.
   if (redacted) {
     try {
-      await deps.redaction?.spans(projectId, spans);
+      await deps.redaction?.spans(projectId, spans, sessionKeys);
     } catch (err) {
       logError("pii redaction failed", err, { project_id: projectId });
       deps.captureFailure(err);
@@ -399,9 +407,6 @@ async function storeDecodedSpans(
     logError("span dimension derivation failed", err, { project_id: projectId });
     deps.captureFailure(err);
   }
-
-  // The project's own session id keys, the same for every row builder below.
-  const sessionKeys = await mappedSessionKeys(projectId, deps);
 
   const dedupe = deps.agentSpanDedupe
     ? await resolveAgentSpanDedupe(spans, projectId, deps.agentSpanDedupe, (err, traceIds) => {
