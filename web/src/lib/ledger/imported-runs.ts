@@ -5,6 +5,7 @@ import { type PersistSpansContext, persistDecodedSpans } from "@/lib/ingest/otlp
 import { insertEventsWithMetrics, insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import { settleRunSessions } from "@/lib/ingest/otlp/run-sessions";
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
+import { piiIngest } from "@/lib/ingest/pii/ingest";
 import { propertyIngest } from "@/lib/ingest/properties/ingest";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import { enqueueJob } from "@/lib/jobs/queries";
@@ -76,10 +77,12 @@ export function createImportedRuns(deps: ImportedRunsDeps = defaultDeps): Import
           agentSpanDedupe: null,
           // The project's own model prices, as live ingest reads them (RC-482).
           modelPricing: { loadOverrides: (id) => loadPriceOverrides(id, getDb()) },
+          // An imported run is redacted as a received one is, for a project that turned it on.
+          redaction: piiIngest,
           // An imported trace is the project's own: its keys are listed and its indexed values
           // stored, as live ingest does (RTL-1774). A rewrite only adds counts to the same keys.
           properties: propertyIngest.capture,
-          // The project's own attribute keys (ADR-0024), as live ingest reads them.
+          // The project's own attribute keys (ADR-0026), as live ingest reads them.
           attributeMappings: attributeMappingIngest.mappings,
           logError: report.logError,
           captureFailure: report.captureFailure,

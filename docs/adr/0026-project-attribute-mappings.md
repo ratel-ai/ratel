@@ -1,4 +1,4 @@
-# 24. A project can name the attribute keys of a concept
+# 26. A project can name the attribute keys of a concept
 
 ## Status
 

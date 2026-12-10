@@ -15,6 +15,7 @@ example `http://localhost:3000`) and `$RATEL_API_KEY` is a project key.
 - [6. SDK events](#6-sdk-events)
 - [7. Catalog and skills](#7-catalog-and-skills)
 - [Attributes each reading needs](#attributes-each-reading-needs)
+- [Filter and group by your own attributes](#filter-and-group-by-your-own-attributes)
 - [8. Load past traces from a file](#8-load-past-traces-from-a-file)
 - [9. Examples](#9-examples)
 - [10. When something does not arrive](#10-when-something-does-not-arrive)
@@ -269,6 +270,36 @@ acts as the admin. The Ratel agent asks for your approval first.
 - A change applies to the traces that arrive after it, and can take one minute. Stored traces do not
   change.
 - Events that the Ratel SDK sends keep the session id of the SDK.
+
+## Filter and group by your own attributes
+
+Ratel records the name of each scalar attribute that your spans and resources carry, such as
+`app.tier`. It calls them trace properties. To filter and group traces by one, index it in
+**Settings › General › Trace properties**. Ratel then keeps its value on each trace and fills the
+stored traces.
+
+Ratel indexes the standard properties (user, session, environment, model, service, organization and
+release) by itself. They do not count to the limit below.
+
+`MAX_INDEXED_PROPERTIES_PER_PROJECT` sets how many properties of its own each project may index. The
+default is 20. To change it, set it in the install's `.env` and run `docker compose up -d --wait`:
+
+```sh
+MAX_INDEXED_PROPERTIES_PER_PROJECT=40
+```
+
+- It is a whole number of 0 or more. With another value the app does not start.
+- `0` turns the indexing of your own properties off.
+- If you lower it below what a project indexes, the indexed ones keep working. The project can index
+  a new one only after it stops enough of them.
+- In a config file (`CONFIG_PATH`), the key is `ingest.maxIndexedPropertiesPerProject`.
+
+Each indexed property adds its values to one shared database index. A property with a new value on
+almost every trace, such as a request id, makes that index grow the most.
+
+The Trace properties section shows how many are used, for example "12 of 20 indexed". At the limit
+it says what to do before you try, and so do the dashboard forms, Explore and the MCP tool
+`list_trace_properties`.
 
 ## 8. Load past traces from a file
 

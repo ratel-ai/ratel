@@ -8,7 +8,7 @@ import { getDb } from "@/lib/platform/db/client";
 export interface SettleRequest {
   traceIds: readonly string[];
   /**
-   * The project maps its own session id keys (ADR-0024): a run that names its session with another
+   * The project maps its own session id keys (ADR-0026): a run that names its session with another
    * key is settled too.
    */
   mapped: boolean;
@@ -66,6 +66,8 @@ export async function settleRunSessions(
       inArray(otelSpans.traceId, runTraces),
       isNotNull(column),
     );
+  // clickhouse-write: ClickHouse holds only the tool calls of `trace_events`, and a run is none. The
+  // turns that move with it write their traces' task lists (`writeTurnPage`).
   const changed = await db.execute(sql`
     with transports as (
       select distinct ${otelSpans.traceId} as trace_id, ${otelSpans.mcpSessionId} as session_id

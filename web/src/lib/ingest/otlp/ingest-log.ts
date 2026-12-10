@@ -143,7 +143,7 @@ export async function logTracesIngested(
   spans: readonly DecodedSpan[],
   calls: readonly IngestedCall[],
   deps: IngestLogDeps = {},
-  /** The project's own session id keys (ADR-0024). */
+  /** The project's own session id keys (ADR-0026). */
   sessionKeys: readonly string[] = [],
 ): Promise<void> {
   try {

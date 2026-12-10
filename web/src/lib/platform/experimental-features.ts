@@ -3,9 +3,29 @@ import { type Config, getConfig } from "@/config";
 import { composition, OSS_EDITION } from "@/lib/composition/ports";
 import type { CoreFlag, FeatureFlagsPort, FlagSubject } from "@/lib/contracts/feature-flags";
 import { timed } from "@/lib/contracts/timing-spans";
+import { clickHouseReadyForRql } from "@/lib/platform/clickhouse/client";
 
-/** The settings a flag reads (`web/src/config.ts`): its forced value, and `experimentalFeatures`. */
-export type FlagConfig = Pick<Config, "flags" | "experimentalFeatures">;
+/**
+ * The settings a flag reads (`web/src/config.ts`): its forced value, `experimentalFeatures`, and
+ * for a switch that needs a part of the deployment, that part (`telemetry` for the RQL switches).
+ */
+export type FlagConfig = Pick<Config, "flags" | "experimentalFeatures"> &
+  Partial<Pick<Config, "telemetry">>;
+
+/**
+ * The switches that need a part of the deployment: off where it is missing, whatever forces them
+ * (a flag, `RATEL_EXPERIMENTAL_FEATURES=1` or the edition), so every reader and `get_flag_status`
+ * say the same. RQL runs on ClickHouse only with a ClickHouse URL and the RQL password.
+ */
+const DEPLOYMENT_NEEDS: Partial<Record<CoreFlag, (config: FlagConfig) => boolean>> = {
+  rqlClickhouse: clickHouseReadyForRql,
+  rqlClickhouseShadow: clickHouseReadyForRql,
+};
+
+/** Whether this deployment has what the switch needs. */
+export function deploymentCanRun(flag: CoreFlag, config: FlagConfig = getConfig()): boolean {
+  return DEPLOYMENT_NEEDS[flag]?.(config) ?? true;
+}
 
 /** Decisions already made, keyed by flag and subject: one per request by default. */
 export type FlagDecisions = Map<string, Promise<boolean>>;
@@ -91,16 +111,37 @@ export function featureEnabled(
   return decided;
 }
 
-/** One decision, under its own `flag.enabled` span: a request makes it once per flag and subject. */
+/**
+ * `featureEnabled`, for a caller to whom "off" and "not known" are not the same: it rejects when
+ * the edition's read fails, and a request does not keep it. For a switch whose "off" lets
+ * something through that "on" would stop.
+ */
+export function featureDecision(
+  flag: CoreFlag,
+  subject: FlagSubject,
+  deps: Partial<FeatureFlagDeps> = {},
+): Promise<boolean> {
+  return decideFeature(flag, subject, deps, { failedReadIsOff: false });
+}
+
+/**
+ * One decision, under its own `flag.enabled` span: a request makes it once per flag and subject.
+ * A failed read of the edition is off, or rejects for `featureDecision`.
+ */
 async function decideFeature(
   flag: CoreFlag,
   subject: FlagSubject,
   deps: Partial<FeatureFlagDeps>,
+  { failedReadIsOff = true }: { failedReadIsOff?: boolean } = {},
 ): Promise<boolean> {
   return timed(
     "flag.enabled",
     async (span) => {
       const config = deps.config ?? getConfig();
+      if (!deploymentCanRun(flag, config)) {
+        span.setAttribute("flag.source", "deployment");
+        return false;
+      }
       const port = "port" in deps ? deps.port : composition.featureFlags;
       if (!port) {
         span.setAttribute("flag.source", "config");
@@ -114,7 +155,8 @@ async function decideFeature(
       span.setAttribute("flag.source", "edition");
       try {
         return await port.enabled(flag, subject);
-      } catch {
+      } catch (error) {
+        if (!failedReadIsOff) throw error;
         return false;
       }
     },
@@ -132,6 +174,7 @@ export function experimentalFeatureEnabled(
   config: FlagConfig = getConfig(),
   edition: string = composition.edition,
 ): boolean {
+  if (!deploymentCanRun(flag, config)) return false;
   if (config.flags[flag] === true) return true;
   return edition === OSS_EDITION && config.experimentalFeatures;
 }
@@ -139,7 +182,7 @@ export function experimentalFeatureEnabled(
 /** Whether the switch is off for every project, known with no project: a route can answer 404 first. */
 export function featureOffForAll(flag: CoreFlag, deps: Partial<FeatureFlagDeps> = {}): boolean {
   const config = deps.config ?? getConfig();
-  if (config.flags[flag] === false) return true;
+  if (config.flags[flag] === false || !deploymentCanRun(flag, config)) return true;
   const port = "port" in deps ? deps.port : composition.featureFlags;
   return !port && !experimentalFeatureEnabled(flag, config, deps.edition);
 }

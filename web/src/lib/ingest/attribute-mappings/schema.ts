@@ -4,7 +4,7 @@ import { projects } from "@/lib/platform/projects/schema";
 import type { AttributeConcept } from "./concepts";
 
 /**
- * The attribute keys a project sends a concept under (ADR-0024): one row per project and concept.
+ * The attribute keys a project sends a concept under (ADR-0026): one row per project and concept.
  * No row: the standard keys only.
  */
 export const projectAttributeMappings = pgTable(

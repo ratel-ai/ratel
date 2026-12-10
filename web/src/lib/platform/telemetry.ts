@@ -236,8 +236,11 @@ export type ProductEventProperties = {
       | "geo_attributes"
       | "trace_properties"
       | "attribute_mappings"
-      | "project_profile";
-    // trace_properties: index, stop or erase (RTL-395). attribute_mappings: set or remove (ADR-0024).
+      | "project_profile"
+      | "pii_redaction";
+    // pii_redaction: whether redaction is on after the change.
+    enabled?: boolean;
+    // trace_properties: index, stop or erase (RTL-395). attribute_mappings: set or remove (ADR-0026).
     action?: "index" | "stop" | "erase" | "set" | "remove";
     // attribute_mappings: what the keys are for.
     concept?: "session";

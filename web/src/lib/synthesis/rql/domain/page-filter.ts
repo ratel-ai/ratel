@@ -25,16 +25,31 @@ export interface RqlPageFilter {
   and?: readonly RqlPageFilter[];
 }
 
+/** The SQL of the two parts of a page filter that differ between the engines. */
+export interface PageFilterSyntax {
+  /** The list column holds the value. */
+  listHas(column: string, value: string): string;
+  /** The text of one trace property, null when the trace has none. `name` is a bound value. */
+  property(name: string): string;
+}
+
+/** Postgres: a list is an array, the properties are JSON. */
+export const POSTGRES_FILTER_SYNTAX: PageFilterSyntax = {
+  listHas: (column, value) => `${value} = any("${column}")`,
+  property: (name) => `("properties" ->> ${name})`,
+};
+
 /** The parts of a filter as conditions on the columns of `rql.traces`; empty when it keeps all. */
 export function pageFilterConditions(
   filter: RqlPageFilter,
   param: (value: string | number) => string,
+  syntax: PageFilterSyntax = POSTGRES_FILTER_SYNTAX,
 ): string[] {
   const parts: string[] = [];
   const anyOf = (column: string, values: readonly string[] | undefined) => {
     const kept = cleaned(values);
     if (kept.length > 0)
-      parts.push(`(${kept.map((value) => `${param(value)} = any("${column}")`).join(" or ")})`);
+      parts.push(`(${kept.map((value) => syntax.listHas(column, param(value))).join(" or ")})`);
   };
   const oneOf = (column: string, values: readonly string[] | undefined) => {
     const kept = cleaned(values);
@@ -58,11 +73,11 @@ export function pageFilterConditions(
     const kept = cleaned(values);
     // The name is a bound value, as in properties['name'].
     if (kept.length > 0)
-      parts.push(`("properties" ->> ${param(name)}) in (${kept.map(param).join(", ")})`);
+      parts.push(`${syntax.property(param(name))} in (${kept.map(param).join(", ")})`);
   }
   for (const name of cleaned(filter.withoutProperties))
-    parts.push(`("properties" ->> ${param(name)}) is null`);
-  for (const clause of filter.and ?? []) parts.push(...pageFilterConditions(clause, param));
+    parts.push(`${syntax.property(param(name))} is null`);
+  for (const clause of filter.and ?? []) parts.push(...pageFilterConditions(clause, param, syntax));
   return parts;
 }
 

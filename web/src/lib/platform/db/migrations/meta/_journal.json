@@ -894,8 +894,22 @@
     {
       "idx": 127,
       "version": "7",
-      "when": 1796910082511,
-      "tag": "0127_attribute_mappings",
+      "when": 1796919881717,
+      "tag": "0127_pii_redaction_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1796925415875,
+      "tag": "0128_telemetry_clickhouse",
+      "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1796927453029,
+      "tag": "0129_attribute_mappings",
       "breakpoints": true
     }
   ]

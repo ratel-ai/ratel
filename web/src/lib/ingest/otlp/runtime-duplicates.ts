@@ -10,7 +10,7 @@ import type { ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
  * {@link RUNTIME_DUPLICATE_WINDOW_MS} of it; only those are dropped. Tool rows
  * of another agent (other sessions), and every model-call row (the SDK never
  * sends those), are kept. The SDK sends its own session id, so a row whose session
- * a key of the project's mapping gave (ADR-0024) is compared under both ids
+ * a key of the project's mapping gave (ADR-0026) is compared under both ids
  * ({@link SessionsOf}).
  *
  * Pure: the read lives in `runtime-facts-query.ts`.

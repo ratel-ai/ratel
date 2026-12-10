@@ -30,7 +30,7 @@ import { defineOperation, type McpOperation, type OperationContext } from "@/lib
 import { defaultMonitoringDeps, type MonitoringDeps, observeChange } from "./deps";
 
 /**
- * The attribute keys a project sends a concept under (ADR-0024), for an agent only: the console has
+ * The attribute keys a project sends a concept under (ADR-0026), for an agent only: the console has
  * no page for them. `get_attribute_mapping` reads the mapping and previews other keys. It changes
  * nothing, so the Ratel agent runs it without an approval. `change_attribute_mapping` sets and
  * removes it, so the Ratel agent asks for one.

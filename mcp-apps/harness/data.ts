@@ -1277,7 +1277,8 @@ export function attributeMapping(keys: string[], preview = false) {
   };
 }
 
-export function traceProperties(count: number) {
+/** `limit`: how many of the project's own may be indexed; at it, the list carries the notice. */
+export function traceProperties(count: number, limit = 20) {
   const standard = [
     { name: "organization", column: null },
     { name: "release", column: null },
@@ -1292,17 +1293,26 @@ export function traceProperties(count: number) {
       state,
       source: own ? "user" : "standard",
       sourceMeans: own
-        ? "your own: indexing it is a paid-plan feature"
-        : "standard: Ratel indexes it on every plan",
+        ? "your own: an organization admin indexes it, within the limit of the project"
+        : "standard: Ratel indexes it by itself, with no limit",
       column: own ? null : standard[index]!.column,
       lastSeenAt: new Date(Date.UTC(2026, 10, 24, 12) - index * 3_600_000).toISOString(),
       seenCount: 1_000 - index * 7,
       valuesStored: state === "indexed" && (own || !standard[index]!.column),
     };
   });
+  const used = rows.filter((row) => row.source === "user" && row.state === "indexed").length;
+  const notice =
+    used < limit
+      ? null
+      : {
+          message: `This project indexes ${used} trace properties of its own, and the limit is ${limit}. Stop one to index another, or ask an admin of the deployment to raise MAX_INDEXED_PROPERTIES_PER_PROJECT.`,
+          action: null,
+        };
   return {
-    summary: `${rows.length} trace properties`,
+    summary: `${rows.length} trace properties. ${notice?.message ?? `Of the project's own, ${used} are indexed and the limit is ${limit}.`}`,
     count: rows.length,
+    indexing: { used, limit, notice },
     rows,
     href: "/project/p1/settings",
   };

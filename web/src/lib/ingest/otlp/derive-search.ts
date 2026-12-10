@@ -173,7 +173,7 @@ export function deriveRatelSearches(
       turnId: null,
       type,
       schemaVersion: 1,
-      // The project's own session key, when the trace carries it (ADR-0024). Else the trace id: a
+      // The project's own session key, when the trace carries it (ADR-0026). Else the trace id: a
       // stable, non-empty stand-in.
       sessionId: sessionOfSpan(s, byId, sessionKeys, [])?.id ?? s.traceId,
       occurredAt: startOk ?? receivedAt ?? new Date(),

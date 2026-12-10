@@ -168,6 +168,8 @@ To turn on one feature only, set its own variable to `1` in `.env` instead, for 
 
 The MCP server lists about 130 tools by default, and about 90 more with all the features on (the agent, sandboxes and evals, GitHub repositories, prompts and models). For the exact list, call `tools/list` on `<BASE_URL>/api/mcp` with a project key.
 
+They also include PII Redaction: a project's Settings get a **Privacy** tab, where an admin turns on masking of personal data before it is stored. To make only PII Redaction available, add `FF_PII_REDACTION=1` instead. Keep `TRACE_SIGNALS_HASH_SALT` set, because it keys the hashed tokens. See [docs/pii-redaction.md](docs/pii-redaction.md).
+
 ### Explore with demo data (optional)
 
 ```sh
@@ -225,6 +227,8 @@ docker compose down --volumes          # stop and DELETE ALL DATA
 Two containers run the app from the same image: `web` serves the console and the API and only queues background work, and `worker` runs it (analysis, sweeps, model calls), so a slow job never holds up a request. To run everything in one container instead, start the image without `APP_ROLE`.
 
 `POSTGRES_PASSWORD` is read only when the database is first created. Changing it later means deleting the data with the last command.
+
+ClickHouse, the coming store of telemetry ([ADR-0025](docs/adr/0025-telemetry-in-clickhouse.md)), is optional for now. `docker compose -f docker-compose.yml -f docker-compose.clickhouse.yml up -d --wait` starts it next to Postgres, and `web` migrates it at boot. It sets `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` and `CLICKHOUSE_DATABASE` for `web` and `worker`; `CLICKHOUSE_PASSWORD` and `RATEL_CLICKHOUSE_PORT` (8123) come from `.env`. Nothing reads or writes it yet.
 
 ## What is in the console
 

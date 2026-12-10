@@ -36,6 +36,7 @@ import {
   attributeMappingReadOperations,
   attributeMappingWriteOperations,
 } from "@/lib/mcp/operations/monitoring/attribute-mappings";
+import { clickHouseOperations } from "@/lib/mcp/operations/monitoring/clickhouse";
 import {
   dashboardReadOperations,
   dashboardTemplateOperations,
@@ -56,6 +57,7 @@ import {
 } from "@/lib/mcp/operations/monitoring/scorers";
 import { observabilityOperations } from "@/lib/mcp/operations/observability";
 import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
+import { overviewSetupOperations } from "@/lib/mcp/operations/overview-setup";
 import { playgroundOperations } from "@/lib/mcp/operations/playground";
 import { projectAgentOperations } from "@/lib/mcp/operations/project-agent";
 import { qualityOperations } from "@/lib/mcp/operations/quality";
@@ -79,6 +81,7 @@ import { userAgentOperations } from "@/lib/mcp/operations/user-agent";
 import { writeOperations } from "@/lib/mcp/operations/writes";
 import { runtimeWriteOperations } from "@/lib/mcp/operations/writes-runtime";
 import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/registry";
+import { clickHouseEnabled } from "@/lib/platform/clickhouse/client";
 import { type FeatureFlagDeps, featureEnabled } from "@/lib/platform/experimental-features";
 
 export interface AssembleOptions {
@@ -95,6 +98,16 @@ export interface AssembleOptions {
   agents?: boolean;
   /** List the prompt and model tools (`agentConfig` of the caller). Off, they do not exist. */
   agentConfig?: boolean;
+  /**
+   * List the ClickHouse copy tools (`get_clickhouse_sync_status`, `backfill_project_telemetry`).
+   * By default on exactly when the deployment has a ClickHouse URL; without one they do not exist.
+   */
+  clickhouse?: boolean;
+  /**
+   * List the Overview setup tools (`overviewSetup` of the caller, on top of `agents`). Off, they
+   * do not exist.
+   */
+  overviewSetup?: boolean;
   /**
    * List the routine tools without the other agent tools: the Project Agent's own toolset, so it
    * reads the routines and proposes one (`create_agent_routine`). Implied by `agents`.
@@ -154,6 +167,7 @@ export function assembleOperations(
           ...agentMemoryOperations(),
           ...agentSlackOperations(),
           ...userAgentOperations(),
+          ...(options.overviewSetup ? overviewSetupOperations() : []),
         ]
       : []),
     ...(options.agents || options.agentRoutines ? agentRoutineOperations() : []),
@@ -182,6 +196,7 @@ export function assembleOperations(
     ...locationWriteOperations(),
     ...propertyWriteOperations(),
     ...attributeMappingWriteOperations(),
+    ...((options.clickhouse ?? clickHouseEnabled()) ? clickHouseOperations() : []),
   ];
   const operations = placeEditionOperations(core, adaptEditionOperations(registrations, core));
   return includeWrites ? operations : operations.filter((operation) => !operation.mutates);

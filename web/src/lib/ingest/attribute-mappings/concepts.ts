@@ -11,7 +11,7 @@ import {
 } from "@/lib/ingest/properties/keys";
 
 /**
- * A mapping names the attribute keys that a project sends one concept under (ADR-0024). It names
+ * A mapping names the attribute keys that a project sends one concept under (ADR-0026). It names
  * keys only: it has no expression, no pattern and no detection rule.
  */
 

@@ -41,7 +41,7 @@ import {
   attributeMappingReadOperations,
   attributeMappingWriteOperations,
 } from "./attribute-mappings";
-import { propertyReadOperations } from "./properties";
+import { defaultPropertyOperationDeps, propertyReadOperations } from "./properties";
 import {
   KEY_AUTH,
   type Monitoring,
@@ -169,7 +169,10 @@ before(async () => {
     // The exports carry real times, so the preview reads a real window.
     ...attributeMappingReadOperations({ ...deps, now: () => new Date() }),
     ...attributeMappingWriteOperations({ ...deps, now: () => new Date() }, async () => keyIsAdmin),
-    ...propertyReadOperations(deps),
+    ...propertyReadOperations(deps, {
+      ...defaultPropertyOperationDeps,
+      organization: async () => ({ id: ORG }),
+    }),
   ]);
   // `monitoring` uses the project and the organization of the queue's test support.
   await m.client.exec(`

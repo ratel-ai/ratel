@@ -152,9 +152,11 @@ export interface TracesHandlerDeps extends IngestObservabilityDeps, IntentGraphF
   genAiLogs?: Pick<GenAiLogStore, "findLogs">;
   /** Where each span comes from (`lib/ingest/geo`); absent, no span is located. */
   locate?: PersistSpansDeps["locate"];
+  /** PII Redaction (`lib/ingest/pii`); absent, nothing is redacted. */
+  redaction?: PersistSpansDeps["redaction"];
   /** The trace properties (`lib/ingest/properties`); absent, no key is recorded and no value stored. */
   properties?: PersistSpansDeps["properties"];
-  /** The project's own attribute keys (ADR-0024); absent, only the standard ones are read. */
+  /** The project's own attribute keys (ADR-0026); absent, only the standard ones are read. */
   attributeMappings?: PersistSpansDeps["attributeMappings"];
   /** The same for an export that is queued: what must not be stored, taken out of its body. */
   redact?: (

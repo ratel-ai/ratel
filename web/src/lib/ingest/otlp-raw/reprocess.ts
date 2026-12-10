@@ -6,6 +6,7 @@ import {
 } from "@/lib/ingest/otlp/agent-span-dedupe";
 import { decodeOtlp } from "@/lib/ingest/otlp/decode";
 import { groupSpans } from "@/lib/ingest/otlp/group";
+import type { PersistSpansDeps } from "@/lib/ingest/otlp/ingest-spans";
 import { normalizeAiSdkSpans } from "@/lib/ingest/otlp/normalize-ai-sdk";
 import type { EventWithMetric } from "@/lib/ingest/otlp/queries";
 import { toRows } from "@/lib/ingest/otlp/reconstruct";
@@ -50,6 +51,11 @@ export interface ReprocessIngestFlags {
   agentSpanDedupe: AgentSpanDedupeDeps;
   /** The project's price book (RC-482); absent, the current built-in prices. */
   prices?: PriceBook;
+  /**
+   * PII Redaction, as ingest runs it (ADR-0024): a body stored before the project turned
+   * redaction on is rebuilt into rows without its personal data. Absent, off.
+   */
+  redaction?: PersistSpansDeps["redaction"];
 }
 
 /** One stored event and its metrics row, as far as a reprocess compares them. */
@@ -213,6 +219,7 @@ export async function rebuildEventRows(
 ): Promise<EventWithMetric[]> {
   normalizeAiSdkSpans(spans);
   normalizeSemconvAliases(spans);
+  if (await flags.redaction?.enabled(projectId)) await flags.redaction?.spans(projectId, spans);
   const dedupe = await resolveAgentSpanDedupe(spans, projectId, flags.agentSpanDedupe, (err) => {
     throw err;
   });

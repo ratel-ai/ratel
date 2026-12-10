@@ -39,6 +39,14 @@ export function bootPlan(config: Config = getConfig()): BootPlan {
 }
 
 /**
+ * Whether this process migrates ClickHouse at boot (ADR-0025): the process that migrates Postgres
+ * does, when `telemetry.clickhouse.url` is set. No URL, no ClickHouse and no driver loaded.
+ */
+export function clickHouseMigratesOnBoot(config: Config = getConfig()): boolean {
+  return Boolean(config.telemetry.clickhouse.url) && bootPlan(config).migrate;
+}
+
+/**
  * The boot line of a process that never migrates, or null for one that may. The worker's wording
  * is a contract: CI's compose check greps the worker's log for "the worker never migrates".
  */

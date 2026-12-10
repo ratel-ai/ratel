@@ -75,7 +75,7 @@ export interface OtelSpanRow {
   mcpSessionId: string | null;
   /** The conversation and the end user (RTL-321), with the `trace_events` values; null when the export has none. */
   sessionId: string | null;
-  /** The place in the project's own mapping of the key that gave `sessionId` (ADR-0024); null for another key. */
+  /** The place in the project's own mapping of the key that gave `sessionId` (ADR-0026); null for another key. */
   sessionKeyRank: number | null;
   endUserId: string | null;
   /** The span's events and links (AOBS-7); null when it has none or they are not stored. */

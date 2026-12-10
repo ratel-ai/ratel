@@ -14,6 +14,7 @@ self-hosting/integrations.md      Self-hosting: feature switches, Slack, sandbox
 self-hosting/kafka.md             Self-hosting: Kafka as the ingest queue (INGEST_KAFKA_WRITE)
 self-hosting/ingest-queue.md      Self-hosting: choose direct ingest, the Postgres queue or Kafka
 geography.md                      Where traces come from: the map widget and its data
+pii-redaction.md                  Masking personal data before telemetry is stored
 baseline-capture-distributed.md   Collecting seeding evidence from a multi-instance host
 internal-api.md                   The service-to-service routes, off by default
 github-repositories.md            Guide: connect a project to its GitHub repositories
@@ -21,7 +22,7 @@ github-repositories.md            Guide: connect a project to its GitHub reposit
 
 ## Guides
 
-[Sending data](self-hosting/sending-data.md) — how a self-hosted install takes traces, logs, SDK events, the tool catalog and skills. It covers keys, endpoints and limits, the OpenTelemetry Collector for gRPC and fan-out (`deploy/otel-collector.yaml`), loading past traces with `otlp:replay`, and which attributes unlock which pages.
+[Sending data](self-hosting/sending-data.md) — how a self-hosted install takes traces, logs, SDK events, the tool catalog and skills. It covers keys, endpoints and limits, the OpenTelemetry Collector for gRPC and fan-out (`deploy/otel-collector.yaml`), loading past traces with `otlp:replay`, which attributes unlock which pages, and how many of your own attributes a project may index (`MAX_INDEXED_PROPERTIES_PER_PROJECT`).
 
 [Choose how ingest is stored](self-hosting/ingest-queue.md) — direct ingest, the Postgres queue (`EXPERIMENTAL_INGEST_QUEUE`) or Kafka: what each needs, order, retry, what happens when a queue is down, the settings, both switches on, and how to switch without losing queued data.
 
@@ -30,6 +31,8 @@ github-repositories.md            Guide: connect a project to its GitHub reposit
 [Integrations on a self-hosted install](self-hosting/integrations.md) — the switches that turn the features on (`FF_AGENTS`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`), Slack alerts, the Slack app and its proxy routes, sandboxes (`SANDBOX_CALLBACK_URL`) and the optional Ratel Cloud services, with what works on a `localhost` install.
 
 [Geography](geography.md) — the map widget: the attributes a location is read from, how to resolve IP addresses with DB-IP Lite, what is stored, and the licences of the data.
+
+[PII Redaction](pii-redaction.md) — masking personal data before telemetry is stored: how to turn it on, what each type identifies, how a masked value looks, what is stored, the limits, and how to measure the rules.
 
 [Baseline capture in a distributed host](baseline-capture-distributed.md) — how to collect the evidence for [adaptive usage ranking](https://github.com/ratel-ai/ratel/blob/97282f939824622e652322b31e10a865fa6c6764/docs/adr/0014-adaptive-usage-ranking.md) (an SDK decision; the record is in this repository's history) when the search and the invocation that follows land in different processes. The single-process path is [`examples/configurable-adaptive-ranking-ts`](https://github.com/ratel-ai/ratel-sdk/blob/main/examples/configurable-adaptive-ranking-ts/README.md) in the [ratel-sdk](https://github.com/ratel-ai/ratel-sdk) repository.
 

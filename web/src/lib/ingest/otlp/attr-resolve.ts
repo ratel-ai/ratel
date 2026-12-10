@@ -7,7 +7,7 @@ import type { AttrMap, AttrValue, DecodedSpan } from "./types";
  * SDK, MCP). One concept, such as "the conversation this span belongs to", has a
  * different key in each; these helpers read the first key that is present.
  *
- * A project can name its own keys of a concept, which come first (ADR-0024,
+ * A project can name its own keys of a concept, which come first (ADR-0026,
  * `lib/ingest/attribute-mappings`).
  *
  * Session and user ids are often set once, on the root span or the resource,
@@ -128,7 +128,7 @@ export interface SpanSession {
 
 /**
  * The session id of a span: the one answer for `otel_spans.session_id` and for every
- * `trace_events` row made of a span. The project's own keys first (ADR-0024), each one in its
+ * `trace_events` row made of a span. The project's own keys first (ADR-0026), each one in its
  * order, then `keyGroups`. Undefined when the export names none; the caller decides about a
  * stand-in. The session of a whole run is `run-sessions.ts`, which reads the stored answers.
  */

@@ -1,23 +1,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
-import { type PersistSpansDeps, persistDecodedSpans } from "@/lib/ingest/otlp/ingest-spans";
-import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
-import { type SettleRequest, settleRunSessions } from "@/lib/ingest/otlp/run-sessions";
-import type { AttrMap, DecodedSpan } from "@/lib/ingest/otlp/types";
-import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
+import { otelSpans } from "@/lib/ingest/otlp/schema";
+import type { DecodedSpan } from "@/lib/ingest/otlp/types";
+import { createPiiIngest } from "@/lib/ingest/pii/ingest";
+import { DEFAULT_PII_SETTINGS } from "@/lib/ingest/pii/settings";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
-import { type BuildJobDeps, buildProjectTraceTurns } from "@/lib/ledger/turns/build-job";
 import {
-  closeIdleTraceTurns,
-  getTraceTurnsCursor,
-  listTurnEventHits,
-  listTurnEventsPage,
-  loadReloadableTurns,
-  loadRunTraceTurns,
-  writeTurnPage,
-} from "@/lib/ledger/turns/queries";
-import type { getDb } from "@/lib/platform/db/client";
+  agent,
+  build,
+  chat,
+  type Db,
+  deliver,
+  PROJECT_ID,
+  SESSION,
+  send,
+  span,
+  T0,
+  TRACE,
+  tool,
+  workflow,
+} from "@/lib/ledger/turns/run-sessions-test-support";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { listSessionList } from "@/lib/synthesis/traces/v2/sessions-list";
@@ -31,75 +34,7 @@ import { loadSessionReplay } from "@/lib/views/session-replay/load";
  */
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
-const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_PROJECT_ID = "33333333-3333-4333-8333-333333333333";
-const TRACE = "a".repeat(32);
-const ROOT_ID = "1".repeat(16);
-const SESSION = "conv-1";
-const T0 = Date.now() - 2 * 3_600_000;
-
-type Db = ReturnType<typeof getDb>;
-
-function span(n: number, overrides: Partial<DecodedSpan> & { attributes: AttrMap }): DecodedSpan {
-  return {
-    traceId: TRACE,
-    spanId: n.toString(16).repeat(16),
-    parentSpanId: n === 1 ? null : ROOT_ID,
-    name: "span",
-    kind: 1,
-    startUnixMs: T0 + (n - 1) * 100,
-    endUnixMs: T0 + (n - 1) * 100 + 80,
-    events: [],
-    statusCode: 0,
-    resourceAttributes: { "service.name": "order-service" },
-    scopeName: "test",
-    ...overrides,
-  };
-}
-
-const inSession = (id: string | null): AttrMap => (id ? { "gen_ai.conversation.id": id } : {});
-
-const workflow = (session: string | null = null, attributes: AttrMap = {}) =>
-  span(1, {
-    name: "invoke_workflow order-sync",
-    endUnixMs: T0 + 4_000,
-    attributes: {
-      "gen_ai.operation.name": "invoke_workflow",
-      "gen_ai.agent.name": "order-sync",
-      ...inSession(session),
-      ...attributes,
-    },
-  });
-const agent = (session: string | null = null) =>
-  span(2, {
-    name: "invoke_agent pricing",
-    attributes: {
-      "gen_ai.operation.name": "invoke_agent",
-      "gen_ai.agent.name": "pricing",
-      ...inSession(session),
-    },
-  });
-const chat = (session: string | null = null, n = 3) =>
-  span(n, {
-    name: "chat test-model",
-    kind: 3,
-    attributes: {
-      "gen_ai.operation.name": "chat",
-      "gen_ai.request.model": "test-model",
-      "gen_ai.usage.input_tokens": 10,
-      "gen_ai.usage.output_tokens": 5,
-      ...inSession(session),
-    },
-  });
-const tool = (session: string | null = null, n = 4) =>
-  span(n, {
-    name: "execute_tool get_order",
-    attributes: {
-      "gen_ai.operation.name": "execute_tool",
-      "gen_ai.tool.name": "get_order",
-      ...inSession(session),
-    },
-  });
 
 async function setup(): Promise<Db> {
   const client = await createMigratedPGlite();
@@ -110,76 +45,6 @@ async function setup(): Promise<Db> {
       ('${OTHER_PROJECT_ID}', '${ORGANIZATION_ID}', 'Two', 'two');
   `);
   return drizzle(client, { schema }) as unknown as Db;
-}
-
-interface SendOptions {
-  flag?: boolean;
-  projectId?: string;
-}
-
-/** One export, stored as the traces route stores it. Returns how many builds it asked for. */
-async function send(
-  db: Db,
-  spans: DecodedSpan[],
-  { flag = true, projectId = PROJECT_ID }: SendOptions = {},
-): Promise<number> {
-  let builds = 0;
-  const deps = {
-    insertEventsWithMetrics: async (_projectId: string, rows: unknown[]) => rows.length,
-    insertTraceEvents: (id: string, rows: Parameters<typeof insertTraceEvents>[1]) =>
-      insertTraceEvents(id, rows, db),
-    insertOtelSpans: (
-      id: string,
-      rows: Parameters<typeof insertOtelSpans>[1],
-      _db: unknown,
-      options?: Parameters<typeof insertOtelSpans>[3],
-    ) => insertOtelSpans(id, rows, db, options),
-    settleRunSessions: (id: string, request: SettleRequest) => settleRunSessions(id, request, db),
-    traceTurns: {
-      enqueueBuild: async () => {
-        builds += 1;
-        return null;
-      },
-      scheduleProjectDrain: () => {},
-    },
-    agentRunsEnabled: async () => flag,
-    agentSpanDedupe: null,
-    logError: (message: string, error: unknown) => assert.fail(`${message}: ${String(error)}`),
-    captureFailure: () => {},
-  } as unknown as PersistSpansDeps;
-  const context = { projectId, organization: null, endpoint: "/v1/traces" };
-  const stored = await persistDecodedSpans(structuredClone(spans), context, deps);
-  assert.ok(stored.ok);
-  return builds;
-}
-
-async function build(db: Db, { flag = true, projectId = PROJECT_ID }: SendOptions = {}) {
-  const deps: Partial<BuildJobDeps> = {
-    now: () => new Date(Date.now() + 10_000),
-    readsAgentRuns: async () => flag,
-    getCursor: (p) => getTraceTurnsCursor(p, db),
-    listEvents: (p, since, _db, limit, types) => listTurnEventsPage(p, since, db, limit, types),
-    listHits: (ids) => listTurnEventHits(ids, db),
-    loadTurns: (p, sessions, keys, reach) => loadReloadableTurns(p, sessions, keys, reach, db),
-    loadRunTurns: (p, traceIds, runIds) => loadRunTraceTurns(p, traceIds, runIds, db),
-    writePage: (input) => writeTurnPage(input, db),
-    closeIdle: (p, before, now) => closeIdleTraceTurns(p, before, now, db),
-    enqueueBuild: async () => null,
-    enqueueReading: async () => null,
-    onBacklogDrained: async () => null,
-    onBacklogProgress: async () => null,
-    observability: { trackSystemEvent: async () => {} },
-    salt: "test-salt",
-  };
-  await buildProjectTraceTurns(projectId, deps);
-}
-
-/** Each export stored, with the build that runs after it. */
-async function deliver(db: Db, exports: DecodedSpan[][], options: SendOptions = {}) {
-  for (const spans of exports) {
-    await send(db, spans, options);
-    await build(db, options);
-  }
 }
 
 const turnsOf = async (db: Db) =>
@@ -275,6 +140,42 @@ for (const [order, exports] of ORDERS([chat(SESSION), tool(SESSION), tool(null, 
     await deliver(db, exports);
     await assertOneSession(db, SESSION, 2);
   });
+
+const EMAIL = "ana.rios@example.com";
+/** PII Redaction of one process, on: each export is redacted on its own, as at ingest. */
+const redaction = () =>
+  createPiiIngest({
+    settings: async () => ({ ...DEFAULT_PII_SETTINGS, enabled: true, salt: "project-salt" }),
+    available: async () => true,
+    now: Date.now,
+    secret: () => "test-secret",
+  });
+
+for (const [order, exports] of ORDERS([chat(EMAIL), tool(EMAIL), tool(null, 5)]))
+  test(`PII Redaction: a session id that is an email is one token on the run and its spans: ${order}`, async () => {
+    const db = await setup();
+    for (const spans of exports) {
+      await send(db, spans, { redaction: redaction() });
+      await build(db);
+    }
+    const stored = await db.select({ session: otelSpans.sessionId }).from(otelSpans);
+    const [token, ...others] = new Set(stored.flatMap((row) => row.session ?? []));
+    assert.match(token ?? "", /^\[EMAIL_[0-9a-f]{16}\]$/);
+    assert.deepEqual(others, []);
+    await assertOneSession(db, token, 2);
+  });
+
+test("PII Redaction: the same email under two session keys is one session", async () => {
+  const db = await setup();
+  const root = workflow(null, { "session.id": EMAIL });
+  await send(db, [chat(EMAIL), tool(EMAIL)], { redaction: redaction() });
+  await build(db);
+  await send(db, [root], { redaction: redaction() });
+  await build(db);
+  const [turn, ...others] = await turnsOf(db);
+  assert.match(turn?.session ?? "", /^\[EMAIL_[0-9a-f]{16}\]$/);
+  assert.deepEqual(others, []);
+});
 
 test("tool calls stored before a root that names the session join the turn of the root", async () => {
   const db = await setup();

@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
-import { createPgRqlExecutor, type RqlPool } from "../adapters/pg-executor";
+import type { PGlite } from "@electric-sql/pglite";
+import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import type { RqlPool } from "../adapters/pg-executor";
 import { compileRql, RQL_LIMITS } from "../compile";
 import { createRqlGate, runRql } from "../run";
-import { pglitePool } from "./test-support";
+import { testRqlExecutor } from "./clickhouse-backfill-fixture";
+import { pglitePoolOf } from "./test-support";
 
 /**
  * A FROM subquery on Postgres (PGlite): per run inside, across runs outside, over more runs than
@@ -20,10 +23,13 @@ const A = randomUUID();
 const B = randomUUID();
 const RUNS = 2_000;
 
+let pglite: PGlite;
 let pool: RqlPool & { end(): Promise<void> };
+let engine: Awaited<ReturnType<typeof testRqlExecutor>>;
 
 before(async () => {
-  pool = await pglitePool();
+  pglite = await createMigratedPGlite();
+  pool = pglitePoolOf(pglite);
   const client = await pool.connect();
   const q = (text: string, values: unknown[]) => client.query({ text, values });
   try {
@@ -57,8 +63,13 @@ before(async () => {
   } finally {
     client.release();
   }
+  // The engine of `TEST_RQL_ENGINE`: on ClickHouse, the seed arrives through the backfill.
+  engine = await testRqlExecutor(pglite, pool, [A, B]);
 });
-after(() => pool.end());
+after(async () => {
+  await engine.close();
+  await pool.end();
+});
 
 test("per run inside, across runs outside: 2,000 runs, none cut at maxLimit", async () => {
   assert.ok(RUNS > RQL_LIMITS.maxLimit);
@@ -118,7 +129,7 @@ async function run(project: string, query: string): Promise<{ rows: unknown[][] 
   const result = await runRql(
     compiled,
     { projectId: project },
-    { executor: createPgRqlExecutor(pool), gate: createRqlGate(), observe: async () => {} },
+    { executor: engine.executor, gate: createRqlGate(), observe: async () => {} },
   );
   assert.ok(result.ok, `${query}: ${JSON.stringify(result)}`);
   return result;

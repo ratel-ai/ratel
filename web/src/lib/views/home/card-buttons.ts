@@ -79,7 +79,7 @@ export function callText(call: { operationId: string; params: Record<string, unk
   );
 }
 
-/** `change_attribute_mapping` (ADR-0024); null for params that it would refuse. */
+/** `change_attribute_mapping` (ADR-0026); null for params that it would refuse. */
 function sessionMappingText({ concept, action, keys }: Record<string, unknown>): CallText | null {
   if (concept !== "session") return null;
   const applies = "It can take 1 minute to apply. The stored traces do not change.";

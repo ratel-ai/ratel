@@ -205,7 +205,7 @@ export const otelSpans = pgTable(
     // The end user is the raw value, as on `trace_events`. Rows stored before
     // migration 0056 are filled from `trace_events` by `backfill:session-user-ids`.
     sessionId: text("session_id"),
-    // The place in the project's mapping (ADR-0024) of the key that gave `session_id`: 0 is its
+    // The place in the project's mapping (ADR-0026) of the key that gave `session_id`: 0 is its
     // first key. Null when a key that Ratel knows gave it. The summary sweep and `run-sessions.ts`
     // put the spans with a lower place first, so the project's own key wins on the whole trace.
     sessionKeyRank: smallint("session_key_rank"),
