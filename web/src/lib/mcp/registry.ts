@@ -118,6 +118,11 @@ export interface McpOperation<Schema extends AnyParamsSchema = AnyParamsSchema> 
    * server without views lists exactly what it did.
    */
   appOnly?: boolean;
+  /**
+   * Only a signed-in person can use it, on their own things (their Overview layout): an API key
+   * and the project's agent are refused, so the agent's toolset leaves it out.
+   */
+  personOnly?: boolean;
   /** Params that hold a secret: never recorded with the call's telemetry. */
   secretParams?: readonly string[];
   params: Schema;

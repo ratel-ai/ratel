@@ -8,6 +8,7 @@ import {
 import { agentModelConfig } from "@/lib/agents/config";
 import { recallMemory } from "@/lib/agents/memory/recall";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
+import { overviewSetupEnabled } from "@/lib/agents/overview/gate";
 import { withOverviewLayoutTools } from "@/lib/agents/overview/layout";
 import { overviewRunOf } from "@/lib/agents/overview/run";
 import { createDrizzleUiCommandStore } from "@/lib/agents/page/commands";
@@ -104,6 +105,22 @@ export async function agentRunJob(
     runThread && !interactive ? await overviewRunOf(overview, runThread, cards.store) : null;
   // A change of the member's own Overview is the run's answer too: it needs no card after it.
   const layoutChanges = { count: 0 };
+  // With the setup on, a member who works with the agent here may have it arrange their own
+  // Overview too, at once, with Undo: the MCP layout operations are a person's, never the agent's.
+  const layoutHere =
+    interactive && runThread?.privateTo
+      ? await overviewSetupEnabled({
+          organizationId: runThread.organizationId,
+          projectId: runThread.projectId,
+          actor: runThread.privateTo,
+        })
+      : false;
+  const layoutDeps = (db: ReturnType<typeof getDb>) => ({
+    store: () => createDrizzleOverviewLayoutStore(db),
+    // The setup is on: its block is offered.
+    offered: async () => SETUP_CATALOG,
+    dashboardWidget: findDashboardWidget,
+  });
   const deps: RunDeps = {
     ...shared,
     ...(interactive ? interactiveRunDeps(shared, approvals, { page: hasPage }) : {}),
@@ -164,7 +181,10 @@ export async function agentRunJob(
       // It works on the member's page, with no card. The page tools are there only when the
       // member's message brought a page (`withPageTools`).
       if (interactive) {
-        return withPageTools(base, {
+        const here = layoutHere
+          ? withOverviewLayoutTools(base, { thread, changes: layoutChanges, deps: layoutDeps(db) })
+          : base;
+        return withPageTools(here, {
           thread,
           runJobId: job.id,
           store: createDrizzleUiCommandStore(db),
@@ -176,16 +196,8 @@ export async function agentRunJob(
       if (routine && !routine.toolClasses.includes("propose")) return base;
       // An ask from the Overview rearranges the member's own layout at once; they Undo it.
       const withLayout = onOverview?.layout
-        ? withOverviewLayoutTools(base, {
-            thread,
-            changes: layoutChanges,
-            deps: {
-              store: () => createDrizzleOverviewLayoutStore(db),
-              // An Overview ask runs only with the setup on: its block is offered.
-              offered: async () => SETUP_CATALOG,
-              dashboardWidget: findDashboardWidget,
-            },
-          })
+        ? // An Overview ask runs only with the setup on.
+          withOverviewLayoutTools(base, { thread, changes: layoutChanges, deps: layoutDeps(db) })
         : base;
       return withCardTools(withLayout, {
         thread,

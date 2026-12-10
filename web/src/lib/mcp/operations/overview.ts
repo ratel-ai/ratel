@@ -235,6 +235,7 @@ export function overviewOperations(
     }),
     defineOperation({
       id: "list_overview_changes",
+      personOnly: true,
       domain: "observability",
       title: "List the changes of the Overview layout",
       description:
@@ -285,6 +286,7 @@ export function overviewWriteOperations(
   return [
     defineOperation({
       id: "change_overview_layout",
+      personOnly: true,
       domain: "writes",
       title: "Change the Overview layout",
       description:
@@ -337,6 +339,7 @@ export function overviewWriteOperations(
     }),
     defineOperation({
       id: "undo_overview_change",
+      personOnly: true,
       domain: "writes",
       title: "Undo the latest change of the Overview layout",
       description:
@@ -357,6 +360,7 @@ export function overviewWriteOperations(
     }),
     defineOperation({
       id: "restore_overview_layout",
+      personOnly: true,
       domain: "writes",
       title: "Restore an earlier Overview layout",
       description:
