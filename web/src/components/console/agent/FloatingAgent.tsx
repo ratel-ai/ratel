@@ -15,6 +15,7 @@ import { pageExamples } from "@/lib/views/agent-chat/examples";
 import {
   type Ask,
   askStatus,
+  isNewChatKey,
   isToggleKey,
   ownsShortcut,
   pillHidden,
@@ -92,7 +93,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   }, [work, reducedMotion]);
   const dispatch = asks?.dispatch;
 
-  // Cmd+E toggles; Escape closes. A text field of the page keeps its own keys.
+  // Cmd+E toggles; Cmd+Shift+O is New in the small chat; Escape closes. A text field of the page
+  // keeps its own keys.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (away) return;
@@ -113,6 +115,11 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           return;
         }
         dispatch?.({ type: "toggle", cards: count });
+        return;
+      }
+      if (view === "chat" && isNewChatKey(event, mac) && ownsShortcut(focusInfo)) {
+        event.preventDefault();
+        dispatch?.({ type: "new", cards: count });
         return;
       }
       // An open dialog of the page owns Escape.
@@ -295,8 +302,9 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
       <button
         ref={pill}
         type="button"
-        // The box takes the pill's place while it is open; the pill comes back when it closes.
-        hidden={boxShown}
+        // The box, or the small chat, takes the pill's place while it is open; the pill comes
+        // back when it closes.
+        hidden={boxShown || view === "chat"}
         // The pill opens the waiting cards with the box under them, or the box alone.
         onClick={() => asks.dispatch({ type: "click", cards: stackCards })}
         aria-expanded={state.view !== "closed"}

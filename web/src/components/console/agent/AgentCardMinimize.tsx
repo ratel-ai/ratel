@@ -255,8 +255,9 @@ export function workSpot(threadId: string): WorkSpot | null {
   if (!pill) return null;
   // The HUD's box is open in the pill's place: the work shows as a chip over the box.
   if (pill.hidden) {
+    // The small chat is open in its place: no spot, the card only fades.
     const chip = hudChip(threadId);
-    if (chip) return { box: chip, kind: "pill" };
+    return chip ? { box: chip, kind: "pill" } : null;
   }
   // A widget that was hidden is on its way in: the pill is measured where it will rest.
   const widget = pill.closest("[data-floating-agent]");

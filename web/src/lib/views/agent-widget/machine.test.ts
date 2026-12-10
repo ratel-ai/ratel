@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   askStatus,
   CLOSED,
+  isNewChatKey,
   isToggleKey,
   ownsShortcut,
   pillHidden,
@@ -190,6 +191,24 @@ test("Cmd+E on macOS and Ctrl+E elsewhere is the toggle; other keys are not", ()
   assert.equal(isToggleKey(key({ metaKey: true, key: "E" }), true), true);
   assert.equal(isToggleKey(key({ metaKey: true, shiftKey: true }), true), false);
   assert.equal(isToggleKey(key({ metaKey: true, key: "k" }), true), false);
+});
+
+test("Cmd+Shift+O on macOS and Ctrl+Shift+O elsewhere is New; Cmd+O and others are not", () => {
+  const key = (over: Partial<KeyboardEventInit & { key: string }>) => ({
+    key: "O",
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: true,
+    ...over,
+  });
+  assert.equal(isNewChatKey(key({ metaKey: true }), true), true);
+  assert.equal(isNewChatKey(key({ metaKey: true, key: "o" }), true), true);
+  assert.equal(isNewChatKey(key({ ctrlKey: true }), true), false);
+  assert.equal(isNewChatKey(key({ ctrlKey: true }), false), true);
+  assert.equal(isNewChatKey(key({ metaKey: true, shiftKey: false }), true), false);
+  assert.equal(isNewChatKey(key({ metaKey: true, altKey: true }), true), false);
+  assert.equal(isNewChatKey(key({ metaKey: true, key: "N" }), true), false);
 });
 
 test("the shortcut stays with a page's text field, but not with the widget's own composer", () => {

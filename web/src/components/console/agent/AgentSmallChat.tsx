@@ -3,6 +3,7 @@
 import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
+import { Kbd } from "@ratel/design-system/kbd";
 import { ArrowUpRight, Check, ChevronDown, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -11,7 +12,7 @@ import type { ApprovalDto } from "@/lib/agents/threads/dto";
 import { currentApprovals } from "@/lib/views/agent-chat/turns";
 import { operationLabel } from "@/lib/views/home/card-buttons";
 import type { SessionThread } from "./AgentAsks";
-import { AgentComposer } from "./AgentComposer";
+import { AgentComposer, useModKey } from "./AgentComposer";
 import { AgentChat } from "./AgentMessage";
 
 /**
@@ -46,6 +47,8 @@ export function AgentSmallChat({
   /** Leaves this session, which goes on, for a new ask in the box. */
   onNew?(): void;
 }) {
+  const mod = useModKey();
+  const newKey = mod ? `${mod === "⌘" ? "⌘⇧" : "Ctrl+Shift+"}O` : null;
   const scroller = useRef<HTMLDivElement>(null);
   const messages = session?.messages ?? [];
   const pending = (session?.approvals ?? []).filter((approval) => approval.status === "pending");
@@ -86,6 +89,8 @@ export function AgentSmallChat({
           >
             <Plus aria-hidden className="size-3.5" />
             New
+            {/* Shown once the page knows the platform. */}
+            {newKey ? <Kbd className="ml-0.5">{newKey}</Kbd> : null}
           </Button>
         ) : null}
         {session ? (

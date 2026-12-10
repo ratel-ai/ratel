@@ -212,6 +212,18 @@ export function isToggleKey(
 }
 
 /**
+ * New in the small chat: Cmd+Shift+O on macOS, Ctrl+Shift+O elsewhere, as chat apps have it.
+ * Cmd+N is the browser's own (a new window) and never reaches the page.
+ */
+export function isNewChatKey(
+  event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
+  mac: boolean,
+): boolean {
+  if (event.key.toLowerCase() !== "o" || !event.shiftKey || event.altKey) return false;
+  return mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+}
+
+/**
  * Whether the widget takes the shortcut with this focus: not while the member types in a text
  * field of the page, but yes in the widget's own composer.
  */
