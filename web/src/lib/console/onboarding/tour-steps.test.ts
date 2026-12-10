@@ -10,10 +10,11 @@ import {
   SearchParamsContext,
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { prerenderToNodeStream } from "react-dom/static";
 import { SidebarContent, tourAnchor } from "@/components/console/shell/Sidebar";
 import { consoleNav, flattenNav } from "@/lib/console/navigation";
 import { isSpotlightable, resolveTourSteps, TOUR_STEPS } from "@/lib/console/onboarding/tour-steps";
+import type { ShellSession } from "@/lib/console/shell-view";
 
 /**
  * Owned (ADR-0004): upstream's cases, with the project rail read from `consoleNav` (stage spine
@@ -80,7 +81,7 @@ test("every navigation step names an item of the project rail", () => {
 });
 
 // The anchors are attributes the sidebar writes: a step is only as good as the markup it finds.
-test("the sidebar renders an anchor for every step that is not about the demo project", () => {
+test("the sidebar renders an anchor for every step that is not about the demo project", async () => {
   const router = {
     back() {},
     forward() {},
@@ -96,9 +97,9 @@ test("the sidebar renders an anchor for every step that is not about the demo pr
     slug: "agent",
     isDemo: false,
   };
-  const sidebar = (collapsed: boolean) => {
-    const items = consoleNav({ projectId: project.id, additions: [] });
-    return renderToStaticMarkup(
+  // The rail as it streams in: its reads already in, rendered to the end of every Suspense.
+  const sidebar = async (collapsed: boolean) => {
+    const { prelude } = await prerenderToNodeStream(
       createElement(
         AppRouterContext.Provider,
         { value: router },
@@ -112,14 +113,24 @@ test("the sidebar renders an anchor for every step that is not about the demo pr
               TooltipProvider,
               null,
               createElement(SidebarContent, {
-                items,
-                activeId: "overview",
-                organizationName: "Acme",
-                organizationSlug: "acme",
-                projects: [project],
-                project,
-                account: null,
-                theme: "dark",
+                data: {
+                  session: Promise.resolve<ShellSession>({
+                    organizationName: "Acme",
+                    organizationSlug: "acme",
+                    organizations: [{ id: "o1", name: "Acme", slug: "acme", role: "admin" }],
+                    projects: [project],
+                    account: null,
+                    theme: "dark",
+                  }),
+                  switches: Promise.resolve({ hiddenOrganizationNav: {} }),
+                },
+                statics: {
+                  editionNav: [],
+                  organizationNav: [],
+                  projectNav: [],
+                  scopeSwitcher: null,
+                  accountMenuItems: null,
+                },
                 collapsed,
                 onSearch() {},
                 onShortcuts() {},
@@ -129,9 +140,12 @@ test("the sidebar renders an anchor for every step that is not about the demo pr
         ),
       ),
     );
+    let html = "";
+    for await (const chunk of prelude) html += chunk;
+    return html;
   };
   const steps = TOUR_STEPS.filter((step) => !step.demoOnly);
-  const html = sidebar(false);
+  const html = await sidebar(false);
   for (const step of steps)
     assert.match(
       html,
@@ -139,7 +153,7 @@ test("the sidebar renders an anchor for every step that is not about the demo pr
       `${step.id}: no ${step.target} anchor in the rail`,
     );
   // Collapsed, the rail is icons only: the top-level items and the search keep their anchors.
-  const collapsed = sidebar(true);
+  const collapsed = await sidebar(true);
   for (const target of ["nav-overview", "agent-health", "nav-traces", "nav-catalog"])
     assert.match(collapsed, new RegExp(`data-tour="${target}"`));
   assert.match(collapsed, /data-tour="command-palette"/);
