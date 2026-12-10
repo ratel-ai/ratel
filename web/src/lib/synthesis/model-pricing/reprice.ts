@@ -18,6 +18,7 @@ import { GEN_AI } from "@/lib/ingest/otlp/constants";
 import { EMITTER_COST_KEYS, plausibleCostUsd } from "@/lib/ingest/otlp/emitter-cost";
 import { eventMetrics, events, otelSpans } from "@/lib/ingest/otlp/schema";
 import { costFor, extendsByDate, type PriceBook, resolvePrice } from "@/lib/ingest/pricing";
+import { markChanged } from "@/lib/jobs/telemetry-outbox/outbox";
 import type { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
 import { recomputeTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
@@ -318,10 +319,15 @@ async function repriceSpans(
         update ${otelSpans} as t set cost_usd = v.cost::numeric
         from (values ${valuesList(updates)}) as v(id, cost)
         where t.id = v.id::uuid
-        returning t.project_id, t.trace_id`);
+        returning t.id, t.project_id, t.trace_id`);
       const traces = (
-        result as unknown as { rows: Array<{ project_id: string; trace_id: string }> }
+        result as unknown as { rows: Array<{ id: string; project_id: string; trace_id: string }> }
       ).rows;
+      await markChanged(
+        tx,
+        "spans",
+        traces.map((row) => ({ projectId: row.project_id, key: row.id })),
+      );
       await recomputeTraceSummaries(
         tx,
         traces.map((trace) => ({ projectId: trace.project_id, traceId: trace.trace_id })),
@@ -375,10 +381,18 @@ async function repriceEvents(
     if (rows.length === 0) return changed;
     after = rows[rows.length - 1]!.id;
     const written = await write(rows, async (tx, updates) => {
-      await tx.execute(sql`
+      const repriced = await tx.execute(sql`
         update ${events} as t set cost_usd = v.cost::numeric
         from (values ${valuesList(updates)}) as v(id, cost)
-        where t.id = v.id::uuid`);
+        where t.id = v.id::uuid
+        returning t.id, t.project_id`);
+      await markChanged(
+        tx,
+        "model_calls",
+        (repriced as unknown as { rows: Array<{ id: string; project_id: string }> }).rows.map(
+          (row) => ({ projectId: row.project_id, key: row.id }),
+        ),
+      );
       await tx.execute(sql`
         update ${eventMetrics} as t set cost_usd = v.cost::numeric
         from (values ${valuesList(updates)}) as v(id, cost)

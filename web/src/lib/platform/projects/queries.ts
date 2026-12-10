@@ -1,5 +1,7 @@
 import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { cache } from "react";
+import { copyEnabled } from "@/lib/jobs/telemetry-outbox/outbox";
+import { telemetryProjectDeletes } from "@/lib/jobs/telemetry-outbox/schema";
 import { isApiKeyExpired } from "@/lib/platform/api-keys";
 import {
   type ApiKeyExpiredReporter,
@@ -101,9 +103,17 @@ export async function listProjectsForOrganizations(
     .orderBy(asc(projects.createdAt));
 }
 
-/** Permanently delete a project; its keys and telemetry cascade. */
+/**
+ * Permanently delete a project; its keys and telemetry cascade. With a ClickHouse URL its
+ * ClickHouse rows are queued for deletion in the same transaction (ADR-0024).
+ */
 export async function deleteProject(id: string): Promise<void> {
-  await getDb().delete(projects).where(eq(projects.id, id));
+  await getDb().transaction(async (tx) => {
+    if (copyEnabled()) {
+      await tx.insert(telemetryProjectDeletes).values({ projectId: id }).onConflictDoNothing();
+    }
+    await tx.delete(projects).where(eq(projects.id, id));
+  });
 }
 
 /* API keys */

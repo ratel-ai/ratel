@@ -19,6 +19,7 @@ import {
   type RecordedKey,
   recordPropertyKeys,
 } from "@/lib/ingest/properties/store";
+import { markChangedRows } from "@/lib/jobs/telemetry-outbox/outbox";
 import type { getDb } from "@/lib/platform/db/client";
 
 /**
@@ -299,12 +300,17 @@ async function writeFills(
     ),
     sql`, `,
   );
-  await db.execute(sql`
-    update otel_spans as s
-    set attributes = v.added || coalesce(s.attributes, '{}'::jsonb),
-      attrs_truncated = s.attrs_truncated or v.truncated
-    from (values ${values}) as v(id, added, truncated)
-    where s.id = v.id and s.project_id = ${projectId}::uuid`);
+  await db.execute(
+    markChangedRows(
+      "spans",
+      sql`update otel_spans as s
+        set attributes = v.added || coalesce(s.attributes, '{}'::jsonb),
+          attrs_truncated = s.attrs_truncated or v.truncated
+        from (values ${values}) as v(id, added, truncated)
+        where s.id = v.id and s.project_id = ${projectId}::uuid
+        returning s.project_id, s.id::text as row_key`,
+    ),
+  );
 }
 
 function decodeStoredExport(row: OtlpRawExportBody): DecodedSpan[] | null {
