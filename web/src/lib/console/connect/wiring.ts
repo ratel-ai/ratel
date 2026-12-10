@@ -14,6 +14,7 @@ import {
 import { createTokenBucketRateLimiter } from "@/lib/platform/rate-limit";
 import { getSessionContext } from "@/lib/platform/session";
 import { supportSessionActingAs } from "@/lib/platform/support-session";
+import { trackProductEvent } from "@/lib/platform/telemetry";
 import type { ConnectConsoleDeps } from "./console";
 import type { ConnectLimiters, ConnectProject, ConnectRouteDeps } from "./handlers";
 import {
@@ -58,6 +59,13 @@ export function connectRouteDeps(): ConnectRouteDeps {
     lock: (hash, kind, input) => lockConnectGrant(hash, kind, input),
     release: (grant) => releaseConnectGrant(grant),
     recordKey: (grantId, apiKeyId) => recordConnectKey(grantId, apiKeyId),
+    // A machine claims the key, so the event is the project's, as for API-key surfaces.
+    trackKeyCreated: (project, keyPrefix) =>
+      trackProductEvent(
+        "api_key_created",
+        { orgId: project.organizationId, projectId: project.id },
+        { key_prefix: keyPrefix, named: true, expires_in: "never", access: "ingest" },
+      ),
     insert: (input) => insertConnectGrant(input),
     getProject: async (id) => {
       const project = await getProjectById(id);

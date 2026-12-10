@@ -132,7 +132,7 @@ for (const shell of SHELLS)
 
       assert.equal(
         readFileSync(join(dir, ".env"), "utf8"),
-        `RATEL_API_KEY=${KEY}\nRATEL_TRACES_URL=${origin}/v1/traces\n`,
+        `RATEL_API_KEY=${KEY}\nRATEL_BASE_URL=${origin}/api/v1\n`,
       );
       assert.equal(readFileSync(join(dir, ".gitignore"), "utf8"), ".env\n");
 
@@ -165,7 +165,7 @@ test("an existing .env keeps its other lines, loses its old Ratel key, and an ig
     assert.equal(result.code, 0, result.stderr);
     assert.equal(
       readFileSync(join(dir, ".env"), "utf8"),
-      `DATABASE_URL=postgres://x\nDEBUG=1\nRATEL_API_KEY=${KEY}\nRATEL_TRACES_URL=${origin}/v1/traces\n`,
+      `DATABASE_URL=postgres://x\nDEBUG=1\nRATEL_API_KEY=${KEY}\nRATEL_BASE_URL=${origin}/api/v1\n`,
     );
     assert.equal(readFileSync(join(dir, ".gitignore"), "utf8"), "node_modules\n.env");
   } finally {

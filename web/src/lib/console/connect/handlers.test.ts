@@ -57,6 +57,7 @@ function harness(over: Partial<ConnectRouteDeps> = {}, grants: ConnectGrant[] = 
   const rows = new Map(grants.map((g) => [g.secretHash, { ...g }]));
   const issued: IssueApiKeyInput[] = [];
   const recorded: [string, string][] = [];
+  const tracked: unknown[] = [];
   const logs: string[] = [];
   const deps: ConnectRouteDeps = {
     now: () => NOW,
@@ -105,7 +106,14 @@ function harness(over: Partial<ConnectRouteDeps> = {}, grants: ConnectGrant[] = 
     getProject: async (id) => (id === PROJECT.id ? PROJECT : null),
     issueKey: async (input) => {
       issued.push(input);
-      return { ok: true, plaintext: KEY, record: { id: "key-1" } as ApiKeyRecord };
+      return {
+        ok: true,
+        plaintext: KEY,
+        record: { id: "key-1", keyPrefix: "rtl_pub_test" } as ApiKeyRecord,
+      };
+    },
+    trackKeyCreated: async (project, keyPrefix) => {
+      tracked.push([project.id, keyPrefix]);
     },
     limiters: {
       claimPerSource: limiter(),
@@ -116,7 +124,7 @@ function harness(over: Partial<ConnectRouteDeps> = {}, grants: ConnectGrant[] = 
     logWarn: (fields, message) => logs.push(JSON.stringify(fields) + message),
     ...over,
   };
-  return { deps, rows, issued, recorded, logs };
+  return { deps, rows, issued, recorded, tracked, logs };
 }
 
 function post(path: string, body: unknown, headers: Record<string, string> = {}): Request {
@@ -142,7 +150,7 @@ test("a good code is claimed once for an ingest key named after the host", async
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.deepEqual(await response.json(), {
     apiKey: KEY,
-    baseUrl: "https://ratel.example.com",
+    baseUrl: "https://ratel.example.com/api/v1",
     tracesUrl: "https://ratel.example.com/v1/traces",
     project: { id: PROJECT.id, name: PROJECT.name },
     traceUrlTemplate: `https://ratel.example.com/project/${PROJECT.id}/traces/{traceId}`,
@@ -158,6 +166,11 @@ test("a good code is claimed once for an ingest key named after the host", async
     },
   ]);
   assert.deepEqual(h.recorded, [["g1", "key-1"]]);
+  assert.deepEqual(
+    h.tracked,
+    [[PROJECT.id, "rtl_pub_test"]],
+    "api_key_created, with the prefix only",
+  );
   const row = h.rows.get(hashConnectSecret(CODE));
   assert.equal(row?.usedFrom, "203.0.113.9");
 

@@ -103,6 +103,7 @@ case "$status" in
 esac
 
 key=$(field apiKey)
+api=$(field baseUrl)
 traces=$(field tracesUrl)
 template=$(field traceUrlTemplate)
 : >"$tmp"
@@ -112,10 +113,10 @@ esac
 
 {
   if [ -f "$ENV_FILE" ]; then
-    grep -v -e '^RATEL_API_KEY=' -e '^RATEL_TRACES_URL=' "$ENV_FILE" || true
+    grep -v -e '^RATEL_API_KEY=' -e '^RATEL_BASE_URL=' "$ENV_FILE" || true
   fi
   printf 'RATEL_API_KEY=%s\\n' "$key"
-  printf 'RATEL_TRACES_URL=%s\\n' "$traces"
+  printf 'RATEL_BASE_URL=%s\\n' "$api"
 } >"$tmp.env" && cat "$tmp.env" >"$ENV_FILE" ||
   fail "could not write $ENV_FILE. The key was not saved: revoke it in Settings > API keys and create a new code."
 rm -f "$tmp.env"

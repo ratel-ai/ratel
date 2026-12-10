@@ -54,6 +54,8 @@ export interface ConnectRouteDeps {
   ): Promise<ConnectGrant | null>;
   release(grant: ConnectGrant): Promise<void>;
   recordKey(grantId: string, apiKeyId: string): Promise<void>;
+  /** The `api_key_created` product event the API keys page sends; never fails the claim. */
+  trackKeyCreated(project: ConnectProject, keyPrefix: string): Promise<void>;
   insert(input: NewConnectGrant): Promise<ConnectGrant>;
   getProject(id: string): Promise<ConnectProject | null>;
   issueKey(
@@ -107,7 +109,10 @@ async function readBody(request: Request): Promise<Record<string, unknown> | nul
   }
 }
 
-/** Where a project's traces go and how a trace page is addressed. */
+/**
+ * The key and where it goes: `baseUrl` is the API root (`RATEL_BASE_URL`, what the CLI and the
+ * SDKs read), `tracesUrl` the OTLP endpoint, `traceUrlTemplate` a trace's page.
+ */
 export function connectedBody(
   baseUrl: string,
   apiKey: string,
@@ -116,7 +121,7 @@ export function connectedBody(
   const base = baseUrl.replace(/\/+$/, "");
   return {
     apiKey,
-    baseUrl: base,
+    baseUrl: `${base}/api/v1`,
     tracesUrl: `${base}/v1/traces`,
     project: { id: project.id, name: project.name },
     traceUrlTemplate: `${base}/project/${project.id}/traces/{traceId}`,
@@ -164,6 +169,7 @@ async function issueFor(
     return json(403, { error: issued.error });
   }
   await deps.recordKey(grant.id, issued.record.id);
+  await deps.trackKeyCreated(project, issued.record.keyPrefix);
   return json(200, connectedBody(deps.baseUrl, issued.plaintext, project));
 }
 
