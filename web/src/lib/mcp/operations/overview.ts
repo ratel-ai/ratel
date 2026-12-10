@@ -847,7 +847,13 @@ function attentionView(attention: FocusedAttention, root: string) {
 
 function alertsView(alerts: FocusedAlerts | "failed") {
   if (alerts === "failed") return { failed: true };
-  return { count: alerts.items.length, rows: alerts.items, href: alerts.href, rules: alerts.rules };
+  return {
+    count: alerts.items.length,
+    rows: alerts.items,
+    ...(alerts.added ? { added: alerts.added } : {}),
+    href: alerts.href,
+    rules: alerts.rules,
+  };
 }
 
 function attentionRow(item: AttentionItem, root: string) {

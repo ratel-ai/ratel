@@ -87,6 +87,7 @@ const BASE: FocusedReads = {
   tasks: async () => null,
   dailyAggregates: async () => [],
   alerting: async () => [],
+  addedAlerts: async () => [],
   alertRules: async () => ({ total: 0, on: 0, noData: 0 }),
   dashboards: async () => ({}),
   context: async () => ({ split: null, suggestions: [], promptCacheHitRate: null }),

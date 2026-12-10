@@ -8,7 +8,8 @@ import type { PageEffect } from "@/lib/views/home/effects";
  * The Overview's setup (`overviewSetup`): what an accepted card touched lights up where the
  * Overview shows it. Every row there names what it shows (`data-entity="alert:<id> tool:<name>"`); an effect
  * finds its rows, scrolls the first into view and flashes them. A thing the column does not list
- * yet (an alert just created, with no data) gets its own row for this visit (`JustCreated`).
+ * yet (an alert just created, before the page reads it again) gets its own row until it does
+ * (`JustCreated`).
  */
 
 const FLASH_MS = 2_400;
@@ -61,10 +62,13 @@ function subscribe(listener: () => void) {
 export function JustCreated({
   kind,
   hasRows,
+  listed = [],
   children,
 }: {
   kind: "alert";
   hasRows: boolean;
+  /** The things the column lists itself (`alert:<id>`): once the page has them, no extra row. */
+  listed?: readonly string[];
   children: ReactNode;
 }) {
   const all = useSyncExternalStore(
@@ -72,7 +76,9 @@ export function JustCreated({
     () => created,
     () => NONE,
   );
-  const mine = all.filter((effect) => effect.entity.startsWith(`${kind}:`));
+  const mine = all.filter(
+    (effect) => effect.entity.startsWith(`${kind}:`) && !listed.includes(effect.entity),
+  );
   if (mine.length === 0) return <>{children}</>;
   return (
     <div className="flex min-h-0 flex-1 flex-col">

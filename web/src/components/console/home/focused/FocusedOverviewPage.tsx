@@ -100,6 +100,7 @@ export async function FocusedOverviewPage({
           now,
           contextOpen,
           ...(needsYou ? { needsYou } : {}),
+          recentAlerts: agent?.setup === true,
         }),
       { attributes: { "overview.widgets": layout.length } },
     );

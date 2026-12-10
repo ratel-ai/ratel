@@ -211,8 +211,9 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
     <div
       ref={root}
       className={cn(
-        "pointer-events-none fixed inset-x-0 bottom-4 z-panel flex flex-col items-center gap-2 px-4",
-        "transition-[opacity,translate] duration-200 ease-enter motion-reduce:transition-none",
+        // Centered on the page, beside the rail: it moves with the rail as it folds.
+        "pointer-events-none fixed inset-x-0 bottom-4 z-panel flex flex-col items-center gap-2 px-4 md:left-60 md:[[data-rail=collapsed]_&]:left-12",
+        "transition-[left,opacity,translate] duration-200 ease-enter motion-reduce:transition-none",
         hidden && "translate-y-3 opacity-0",
       )}
       data-floating-agent={state.view}
