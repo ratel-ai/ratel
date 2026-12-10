@@ -8,6 +8,7 @@ This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md) v2.1. By par
 
 - **Node** 24+
 - **pnpm** 10.28+ (see `packageManager` in `package.json`)
+- **Docker** with Compose, for the platform's Postgres and the image builds
 
 ## Build & test
 
@@ -62,7 +63,7 @@ For cross-cutting choices, write an ADR in `docs/adr/` — Nygard format (`Statu
 - A pull request title **MUST** be a [conventional commit](https://www.conventionalcommits.org):
   `type(scope)!: description`. The scope and the `!` (breaking change) are optional. The allowed
   types are `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `revert`.
-- A task key goes in the scope (`feat(RP-123): ...`) or in the PR body, never as the prefix.
+- A scope names the part you change, such as `feat(web): ...` or `fix(install): ...`. A task key goes in the scope or in the PR body, never as the prefix.
 - A pull request merges as one squash commit and its title becomes the commit title. The
   `pr-title` check (`.github/workflows/pr-title.yml`) fails any other title. Commits inside the
   branch are free-form.
@@ -70,7 +71,7 @@ For cross-cutting choices, write an ADR in `docs/adr/` — Nygard format (`Statu
 
 ## Releases
 
-The SDK packages release from [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk); see [RELEASING.md](RELEASING.md). The platform (`web`) is not released as a package: it ships from `main`.
+The platform is released as versioned Docker images (`ratelai/ratel` and `ratelai/ratel-demo`): release-please opens a release PR from the commit titles on `main`, and each release publishes the images. See [RELEASING.md](RELEASING.md). The SDK packages release from [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk).
 
 ## Pull requests
 
