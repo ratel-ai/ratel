@@ -25,6 +25,14 @@ export function FocusedHealthView(props: SummaryViewProps) {
   return <SummaryView {...props} content={<FocusedReading {...props} />} />;
 }
 
+/** "If fixed" points by issue id, each member of a row with the row's points; none without a score. */
+function pointsBySignal(rows: readonly { memberIds: readonly string[]; points?: number }[]) {
+  const points: Record<string, number> = {};
+  for (const row of rows)
+    if (row.points !== undefined) for (const id of row.memberIds) points[id] = row.points;
+  return points;
+}
+
 function FocusedReading(props: SummaryViewProps) {
   const { projectId, model, state, imports, inferredTools, billingHref, lockedPlan = null } = props;
   const { gap, lane, runLabel, rows, score, line } = readyReading(props);
@@ -57,7 +65,15 @@ function FocusedReading(props: SummaryViewProps) {
       ) : null}
       {/* Behind `healthOneIssueList`: its own issues and the session issues in one list, in place of the two sections. */}
       {props.oneIssueList ? (
-        <OneIssueList model={props.oneIssueList} now={new Date().toISOString()} />
+        <OneIssueList
+          model={props.oneIssueList}
+          now={new Date().toISOString()}
+          points={pointsBySignal(rows)}
+          lockedCount={model.lockedCount}
+          upgradeHref={billingHref}
+          lockedPlan={lockedPlan}
+          dismissed={model.dismissed ?? []}
+        />
       ) : (
         <>
           <IssueCategories

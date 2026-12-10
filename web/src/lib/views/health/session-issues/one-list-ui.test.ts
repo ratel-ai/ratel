@@ -155,3 +155,27 @@ test("the title has a line of its own on a narrow screen: the chips wrap under i
     assert.ok(both > 0, "a row with both chips was rendered");
   }
 });
+
+test("under the one list Agent health keeps the plan-locked count and the hidden issues with Show again", () => {
+  const html = render(
+    createElement(OneIssueList, {
+      model,
+      now: NOW,
+      points: { "h-magnet": 2 },
+      lockedCount: 4,
+      upgradeHref: "/org/acme/billing",
+      lockedPlan: "Plus",
+      dismissed: [
+        { id: "d1", kind: "latency_outlier", toolId: "export_report", label: "export_report" },
+      ],
+    }),
+    { pathname: HEALTH },
+  );
+  assert.deepEqual(attributeValues(html, "data-signals-locked"), ["4"]);
+  assert.deepEqual(attributeValues(html, "data-signals-dismissed"), ["1"]);
+  assert.match(html, /Show again/);
+  // Both come after the list.
+  assert.ok(html.indexOf("<table") < html.indexOf("data-signals-locked"));
+  // Without them, neither line shows.
+  assert.doesNotMatch(healthPage(), /data-signals-locked|data-signals-dismissed/);
+});

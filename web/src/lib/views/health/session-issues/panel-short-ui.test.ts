@@ -167,3 +167,21 @@ test("without the one list, the Panel is as before: no fold, no top", () => {
     assert.doesNotMatch(html, /data-panel-short|data-panel-top|data-panel-details/);
   }
 });
+
+test("an Agent health issue's Panel says its If fixed points in the Importance line, and again in Details", () => {
+  const row = HEALTH_ROWS[1]!;
+  const html = render(
+    createElement(HealthPanelBody, {
+      projectId: PROJECT,
+      issue: row,
+      fix: FIX,
+      short: { ...SHORT, points: 2 },
+    }),
+    { pathname: PAGE },
+  );
+  const { top, details } = split(html);
+  assert.match(top, /data-panel-importance="">[^<]*If fixed \+2 pts · Fix first/);
+  assert.ok(words(top) <= 60, `${words(top)} words`);
+  assert.ok((top.match(/<section/g) ?? []).length <= 3);
+  assert.match(details, /data-panel-points="2"/);
+});

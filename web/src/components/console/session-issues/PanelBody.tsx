@@ -546,11 +546,16 @@ export function IssuePanelBody({
   );
 }
 
+/** "If fixed +2 pts", as the issue categories said it. */
+const ifFixed = (points: number): string => `If fixed +${points} ${points === 1 ? "pt" : "pts"}`;
+
 /** Where an issue stands in the one list: its share of the calls that go wrong, and whether it is among the few. */
 export interface PanelImportance {
   /** Null when it counts no calls. */
   share: number | null;
   fixFirst: boolean;
+  /** Health score points fixing it would win back (an Agent health issue, on Agent health). */
+  points?: number;
 }
 
 /**
@@ -793,7 +798,14 @@ export function HealthPanelBody({
         <ImportanceLine
           share={short.share}
           second={plural(issue.times, "time")}
-          third={short.fixFirst ? "Fix first" : null}
+          third={
+            [
+              short.points !== undefined ? ifFixed(short.points) : null,
+              short.fixFirst ? "Fix first" : null,
+            ]
+              .filter(Boolean)
+              .join(" · ") || null
+          }
         />
       }
       next={
@@ -828,6 +840,11 @@ export function HealthPanelBody({
       }
     >
       {details}
+      {short.points !== undefined ? (
+        <p className="text-ui text-fg-muted" data-panel-points={short.points}>
+          {ifFixed(short.points)} to the Health score.
+        </p>
+      ) : null}
     </ShortPanel>
   );
 }

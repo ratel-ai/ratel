@@ -128,6 +128,8 @@ export interface IssuesTableProps extends ListProps {
   oneList?: readonly ListRow[];
   /** The one list's shares of the calls that go wrong, by row id; a row without one is not counted in calls. */
   shares?: ReadonlyMap<string, number>;
+  /** "If fixed" Health score points by row id (Agent health's rows, on Agent health): shown in the Panel. */
+  points?: Readonly<Record<string, number>>;
 }
 
 /** A row of the list: a session issue, or one of Agent health's own. */
@@ -176,6 +178,7 @@ export function IssuesTable({
   applied = {},
   oneList,
   shares,
+  points = {},
   ...props
 }: IssuesTableProps) {
   const { projectId, query, sent, now } = props;
@@ -359,6 +362,7 @@ export function IssuesTable({
   const importanceOf = (id: string) => ({
     share: shares?.get(id) ?? null,
     fixFirst: fixFirst?.has(id) ?? false,
+    ...(points[id] !== undefined ? { points: points[id] } : {}),
   });
   return (
     <>

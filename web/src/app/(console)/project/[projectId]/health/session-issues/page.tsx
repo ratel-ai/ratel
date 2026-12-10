@@ -120,6 +120,20 @@ export default async function SessionIssuesPage({
           load: () => loadHealthIssues(project.id, organization),
         })
       : healthIssues;
+  // The one list reads each issue's fix as Agent health does, so a row shows the same next step on both pages.
+  const listedFixLinks =
+    oneList && !withFixes
+      ? await loadOrFallback<Record<string, IssueFixLink> | null>({
+          operation: "session_issues_fix_links",
+          distinctId,
+          fallback: null,
+          load: async () =>
+            issueFixLinks(
+              project.id,
+              (await loadFixes({ projectId: project.id, organization, topics: false })).open,
+            ),
+        })
+      : fixLinks;
   // One list: an issue of Agent health a session issue already tells is named in that issue's Panel, the rest are rows.
   const health: HealthIssueRows | null =
     listedHealth && model.state === "ready"
@@ -144,7 +158,7 @@ export default async function SessionIssuesPage({
       model={model}
       windows={windows}
       now={new Date().toISOString()}
-      fixLinks={fixLinks}
+      fixLinks={listedFixLinks}
       health={health}
       showHealth={showHealth}
       applied={applied}
