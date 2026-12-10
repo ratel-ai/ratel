@@ -4,7 +4,6 @@ import { Button } from "@ratel/design-system/button";
 import { CodeBlock } from "@ratel/design-system/code";
 import { Dialog, DialogClose, DialogContent } from "@ratel/design-system/dialog";
 import { Steps } from "@ratel/design-system/steps";
-import { SegmentedControl } from "@ratel/design-system/tabs";
 import { ArrowLeft, FolderGit2, Terminal } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
@@ -19,7 +18,7 @@ import {
   OTHER_AGENTS,
   SANDBOX_ADAPTERS_URL,
 } from "@/lib/views/sandboxes/framework-adapters";
-import { SandboxPromptPanel } from "./SandboxPromptPanel";
+import { SandboxPromptPanel, type SetupView, SetupViewControl } from "./SandboxPromptPanel";
 
 /** The adapters, then the agents with no adapter: the same list the setup prompt names. */
 const FRAMEWORKS = [...FRAMEWORK_ADAPTERS, ...OTHER_AGENTS];
@@ -244,14 +243,6 @@ function OptionBody({ icon, title, line }: { icon: ReactNode; title: string; lin
   );
 }
 
-/** Who sets the sandbox up: the coding agent with a prompt, or a person with the steps. */
-type SetupView = "agent" | "human";
-
-const SETUP_VIEWS = [
-  { value: "agent", label: "Agent" },
-  { value: "human", label: "Human" },
-] as const;
-
 /**
  * The content of the dialog, with the address of this server and the project name: a switch
  * between a prompt for a coding agent (first) and the steps to do it by hand.
@@ -271,13 +262,7 @@ export function NewSandboxSteps({
   const push = `export RATEL_BASE_URL=${ratelUrl}/api/v1\nexport RATEL_API_KEY=<a key of ${projectName} with the scopes sandboxes:read and sandboxes:write>\nratel push`;
   return (
     <div className="flex flex-col gap-4">
-      <SegmentedControl
-        label="Who sets it up"
-        options={SETUP_VIEWS}
-        value={view}
-        onValueChange={setView}
-        className="self-start"
-      />
+      <SetupViewControl value={view} onValueChange={setView} className="self-start" />
       {view === "agent" ? (
         <section aria-label="Hand it to your coding agent" className="flex flex-col gap-3">
           <p className="text-sm text-fg-muted">

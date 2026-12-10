@@ -4,16 +4,19 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { CopyButton } from "@ratel/design-system/code";
 import { maskSecret } from "@ratel/design-system/mask";
-import { Tabs } from "@ratel/design-system/tabs";
 import { ArrowLeft, Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useActionState, useEffect, useState } from "react";
 import { type CreateProjectState, createProjectAction } from "@/app/onboarding/actions";
-import { AgentPromptPanel } from "@/components/console/onboarding/AgentPromptPanel";
 import { CaptureConsentPanel } from "@/components/console/onboarding/CaptureConsentPanel";
 import { OnboardingEmblem } from "@/components/console/onboarding/OnboardingEmblem";
 import { SdkQuickstart } from "@/components/console/onboarding/SdkQuickstart";
+import {
+  SetupPromptPanel,
+  type SetupView,
+  SetupViewControl,
+} from "@/components/console/sandboxes/SandboxPromptPanel";
 import { navigateUnderVeil } from "@/lib/console/onboarding/arrival-veil";
 import { onboardingKeyNote } from "@/lib/console/onboarding/key-note";
 import { QUICKSTART_KEY_ENV } from "@/lib/console/onboarding/quickstart";
@@ -166,11 +169,10 @@ function KeyReveal({
   const router = useRouter();
   const [leaving, setLeaving] = useState(false);
   const [captureContent, setCaptureContent] = useState(false);
+  const [view, setView] = useState<SetupView>("agent");
   const capture = showCaptureConsent && captureContent;
 
   const dashboardHref = `/project/${id}`;
-  // Where the prompt tells the agent the first trace shows up.
-  const tracesUrl = `${BASE_URL}/project/${encodeURIComponent(id)}/traces`;
 
   // Warm the dashboard route so the handoff after the exit animation is instant.
   useEffect(() => {
@@ -208,43 +210,37 @@ function KeyReveal({
               {name} is ready
             </h2>
             <p className="text-pretty text-sm text-fg-subtle">
-              Give this prompt to your coding agent. It wires Ratel in and checks the first trace.
+              {view === "agent"
+                ? "Give this prompt to your coding agent. It wires Ratel in and checks the first trace."
+                : "Add one of these where your agent runs, then send it a request."}
             </p>
           </header>
 
           <ApiKeyRow apiKey={apiKey} keyRevealable={keyRevealable} />
 
-          <Tabs
-            className="mt-6"
-            defaultValue="agent"
-            items={[
-              {
-                value: "agent",
-                label: "Agent",
-                content: (
-                  <AgentPromptPanel
-                    projectName={name}
-                    serviceName={slug}
-                    endpoint={ingestUrl}
-                    tracesUrl={tracesUrl}
-                    captureContent={capture}
-                  />
-                ),
-              },
-              {
-                value: "human",
-                label: "Human",
-                content: (
-                  <SdkQuickstart
-                    endpoint={ingestUrl}
-                    serviceName={slug}
-                    maxHeight={320}
-                    captureContent={capture}
-                  />
-                ),
-              },
-            ]}
-          />
+          <div className="mt-6 flex flex-col gap-4">
+            <SetupViewControl value={view} onValueChange={setView} className="self-start" />
+            {view === "agent" ? (
+              <SetupPromptPanel
+                target={{
+                  variant: "traces",
+                  projectName: name,
+                  projectId: id,
+                  ratelUrl: BASE_URL,
+                  serviceName: slug,
+                  endpoint: ingestUrl,
+                  captureContent: capture,
+                }}
+              />
+            ) : (
+              <SdkQuickstart
+                endpoint={ingestUrl}
+                serviceName={slug}
+                maxHeight={320}
+                captureContent={capture}
+              />
+            )}
+          </div>
 
           {showCaptureConsent && (
             <CaptureConsentPanel

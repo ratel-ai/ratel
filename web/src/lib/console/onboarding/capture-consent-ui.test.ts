@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AgentPromptPanel } from "@/components/console/onboarding/AgentPromptPanel";
 import { CaptureConsentPanel } from "@/components/console/onboarding/CaptureConsentPanel";
 import { SdkQuickstart } from "@/components/console/onboarding/SdkQuickstart";
+import { SetupPromptPanel } from "@/components/console/sandboxes/SandboxPromptPanel";
 import {
   CAPTURE_TOGGLE_LABEL,
   CAPTURE_TOGGLE_NOTE,
@@ -13,7 +13,11 @@ import {
   READ_SOURCES,
   RELAY_PRIVACY_LEVELS,
 } from "@/lib/console/onboarding/capture-consent";
-import { QUICKSTART_CAPTURE_ENV } from "@/lib/console/onboarding/quickstart";
+import {
+  QUICKSTART_CAPTURE_ENV,
+  QUICKSTART_LANG_LABELS,
+  QUICKSTART_LANGS,
+} from "@/lib/console/onboarding/quickstart";
 
 function renderPanel(captureContent = false): string {
   return renderToStaticMarkup(
@@ -116,28 +120,33 @@ test("the capture switch says the emitter decides, not the switch alone", () => 
   assert.ok(describedBy && html.includes(`id="${describedBy}"`), "the note describes the switch");
 });
 
-test("the Human tab offers NodeSDK, an existing OTel provider and curl", () => {
+test("the Human view offers the send-your-first-trace snippets", () => {
   const html = renderToStaticMarkup(
     createElement(SdkQuickstart, {
       endpoint: "https://cloud.ratel.sh/api/v1/traces",
       serviceName: "support-copilot",
     }),
   );
-  for (const label of ["NodeSDK", "Existing OTel provider", "curl"]) {
+  for (const label of QUICKSTART_LANGS.map((lang) => QUICKSTART_LANG_LABELS[lang])) {
     assert.ok(html.includes(`>${label}<`), `${label} is offered`);
   }
 });
 
-test("the agent prompt panel previews the prompt and copies it as the main action", () => {
+test("the Agent view previews the traces prompt and copies it as the main action", () => {
   const html = renderToStaticMarkup(
-    createElement(AgentPromptPanel, {
-      projectName: "Support copilot",
-      serviceName: "support-copilot",
-      endpoint: "https://cloud.ratel.sh/api/v1/traces",
-      tracesUrl: "https://cloud.ratel.sh/project/p_1/traces",
+    createElement(SetupPromptPanel, {
+      target: {
+        variant: "traces",
+        projectName: "Support copilot",
+        projectId: "p_1",
+        ratelUrl: "https://cloud.ratel.sh",
+        serviceName: "support-copilot",
+        endpoint: "https://cloud.ratel.sh/api/v1/traces",
+      },
     }),
   );
   assert.match(html, /Copy this prompt for your agent/);
   assert.ok(html.includes("https://cloud.ratel.sh/api/v1/traces"), "the preview shows the prompt");
+  assert.ok(html.includes("https://cloud.ratel.sh/project/p_1/traces"), "and where to look");
   assert.ok(!html.includes("rtl_"), "no key in the preview");
 });
