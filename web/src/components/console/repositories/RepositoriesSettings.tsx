@@ -24,6 +24,7 @@ import {
 import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-session-policy";
 import type { CodeAgentList } from "@/lib/views/repositories";
 import { ratelBuilds } from "@/lib/views/repositories/build-branch";
+import { installationSettingsUrl } from "@/lib/views/repositories/github/installation-url";
 import type {
   AvailableRepository,
   LinkedRepository,
@@ -412,7 +413,7 @@ function ConnectionDetail({
             <span className="flex items-center gap-3">
               {installation.reachable ? null : <Badge tone="warning">Not reachable</Badge>}
               <a
-                href={`https://github.com/settings/installations/${installation.installationId}`}
+                href={installationSettingsUrl(installation)}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 rounded-md text-ui text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
