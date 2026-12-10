@@ -4,14 +4,20 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CaptureConsentPanel } from "@/components/console/onboarding/CaptureConsentPanel";
 import { SdkQuickstart } from "@/components/console/onboarding/SdkQuickstart";
+import { SetupPromptPanel } from "@/components/console/sandboxes/SandboxPromptPanel";
 import {
   CAPTURE_TOGGLE_LABEL,
+  CAPTURE_TOGGLE_NOTE,
   FIRST_READING_PROMISE,
   KEEP_BACK_NOTE,
   READ_SOURCES,
   RELAY_PRIVACY_LEVELS,
 } from "@/lib/console/onboarding/capture-consent";
-import { QUICKSTART_CAPTURE_ENV } from "@/lib/console/onboarding/quickstart";
+import {
+  QUICKSTART_CAPTURE_ENV,
+  QUICKSTART_LANG_LABELS,
+  QUICKSTART_LANGS,
+} from "@/lib/console/onboarding/quickstart";
 
 function renderPanel(captureContent = false): string {
   return renderToStaticMarkup(
@@ -101,4 +107,46 @@ test("the snippet carries the capture switch only when the customer opts in", ()
   const on = renderToStaticMarkup(createElement(SdkQuickstart, { ...props, captureContent: true }));
   assert.ok(!off.includes(QUICKSTART_CAPTURE_ENV));
   assert.ok(on.includes(QUICKSTART_CAPTURE_ENV));
+});
+
+test("the capture switch says the emitter decides, not the switch alone", () => {
+  const html = renderPanel();
+  assert.ok(html.includes(CAPTURE_TOGGLE_NOTE.replace(/'/g, "&#x27;")));
+  // The framework that emits the spans has the last word (Eve: tracePolicy).
+  assert.match(CAPTURE_TOGGLE_NOTE, /whatever emits your spans has the final say/i);
+  assert.match(CAPTURE_TOGGLE_NOTE, /tracePolicy/);
+  const button = html.match(/<button[^>]*role="switch"[^>]*>/)?.[0] ?? "";
+  const describedBy = button.match(/aria-describedby="([^"]+)"/)?.[1];
+  assert.ok(describedBy && html.includes(`id="${describedBy}"`), "the note describes the switch");
+});
+
+test("the Human view offers the send-your-first-trace snippets", () => {
+  const html = renderToStaticMarkup(
+    createElement(SdkQuickstart, {
+      endpoint: "https://cloud.ratel.sh/api/v1/traces",
+      serviceName: "support-copilot",
+    }),
+  );
+  for (const label of QUICKSTART_LANGS.map((lang) => QUICKSTART_LANG_LABELS[lang])) {
+    assert.ok(html.includes(`>${label}<`), `${label} is offered`);
+  }
+});
+
+test("the Agent view previews the traces prompt and copies it as the main action", () => {
+  const html = renderToStaticMarkup(
+    createElement(SetupPromptPanel, {
+      target: {
+        variant: "traces",
+        projectName: "Support copilot",
+        projectId: "p_1",
+        ratelUrl: "https://cloud.ratel.sh",
+        serviceName: "support-copilot",
+        endpoint: "https://cloud.ratel.sh/api/v1/traces",
+      },
+    }),
+  );
+  assert.match(html, /Copy this prompt for your agent/);
+  assert.ok(html.includes("https://cloud.ratel.sh/api/v1/traces"), "the preview shows the prompt");
+  assert.ok(html.includes("https://cloud.ratel.sh/project/p_1/traces"), "and where to look");
+  assert.ok(!html.includes("rtl_"), "no key in the preview");
 });
