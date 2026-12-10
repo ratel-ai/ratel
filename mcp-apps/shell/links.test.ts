@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CONSOLE_ORIGIN_META, withConsoleOrigin } from "@/lib/mcp/server";
-import { CONSOLE_ORIGIN, consoleOrigin, consoleUrl } from "./links";
+import { CONSOLE_ORIGIN, consoleOrigin, consoleUrl, mailAddress } from "./links";
 
 /** A document holding one <meta name=…> as the server writes it. */
 function docWith(name: string, content: string): Pick<Document, "querySelector"> {
@@ -108,4 +108,12 @@ test("the Link shim renders a non-http(s) href without a destination", async () 
     renderToStaticMarkup(createElement(Link, { href: "/project/p1" }, "x")),
     /href="https:\/\/app\.ratel\.sh\/project\/p1"/,
   );
+});
+
+test("a mail link gives its address, since a view cannot open it", () => {
+  assert.equal(mailAddress("mailto:a@example.com?subject=More%20room"), "a@example.com");
+  assert.equal(mailAddress("mailto:a%2Bb@example.com"), "a+b@example.com");
+  assert.equal(mailAddress("mailto:%zz"), null);
+  assert.equal(mailAddress("/org/o/billing"), null);
+  assert.equal(mailAddress("https://example.com/?to=mailto:a@example.com"), null);
 });

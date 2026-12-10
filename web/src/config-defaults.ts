@@ -62,6 +62,7 @@ export const CONFIG_DEFAULTS = {
     persistPerProject: 1,
     persistConcurrency: 2,
     batchMaxAttempts: 5,
+    maxIndexedPropertiesPerProject: 20,
   },
   anthropic: {},
   openai: {},

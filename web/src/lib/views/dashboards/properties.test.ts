@@ -10,6 +10,7 @@ import {
   propertyOfValue,
   propertyOptions,
   propertySettingsHref,
+  stoppedPropertyFix,
 } from "./properties";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -19,8 +20,12 @@ const CHOICES: PropertyChoices = {
     { name: "tenant id", source: "user" },
     { name: "release", source: "standard" },
   ],
-  entitled: true,
-  upgradeHref: "/org/acme/billing",
+  notice: null,
+};
+/** No room for one more: the edition's notice, with its action. */
+const FULL: PropertyChoices = {
+  ...CHOICES,
+  notice: { message: "The limit is 20.", action: { label: "Ask for more", href: "/ask" } },
 };
 
 test("an indexed property can be picked; a detected one says it must be indexed, with the link to it", () => {
@@ -35,21 +40,37 @@ test("an indexed property can be picked; a detected one says it must be indexed,
   assert.equal(block?.link.href, propertySettingsHref(PROJECT, "tenant id"));
 });
 
-test("without the entitlement a property of the project's own needs a paid plan, with the upgrade link", () => {
-  const off = { ...CHOICES, entitled: false };
-  assert.deepEqual(propertyBlock(PROJECT, off, "tenant id"), {
+test("at the limit a property of the project's own gives the edition's notice, with its action", () => {
+  assert.deepEqual(propertyBlock(PROJECT, FULL, "tenant id"), {
     name: "tenant id",
-    message: "Indexing your own properties, such as tenant id, needs a paid plan.",
-    link: { href: "/org/acme/billing", label: "Upgrade" },
+    message: "tenant id must be indexed first to filter and group by it. The limit is 20.",
+    link: { href: "/ask", label: "Ask for more" },
   });
-  // A standard property is indexed on every plan.
-  assert.match(propertyBlock(PROJECT, off, "release")?.link.label ?? "", /Index it/);
-  // No billing of its own: the section of the properties instead.
-  assert.equal(
-    propertyBlock(PROJECT, { ...off, upgradeHref: null }, "tenant id")?.link.href,
-    propertySettingsHref(PROJECT, "tenant id"),
+  // A standard property does not count to the limit.
+  assert.deepEqual(
+    propertyBlock(PROJECT, FULL, "release"),
+    propertyBlock(PROJECT, CHOICES, "release"),
   );
-  assert.ok(NO_PROPERTIES.entitled);
+  // A notice with no action links to the properties, where one can be stopped.
+  const noAction = { ...FULL, notice: { message: "The limit is 20.", action: null } };
+  assert.deepEqual(propertyBlock(PROJECT, noAction, "tenant id")?.link, {
+    href: propertySettingsHref(PROJECT, "tenant id"),
+    label: "See trace properties",
+  });
+});
+
+test("a widget on a stopped property gives the notice at the limit, and the way back below it", () => {
+  assert.deepEqual(stoppedPropertyFix(PROJECT, CHOICES, "tenant id"), {
+    message: "Index it again to see them.",
+    link: {
+      href: propertySettingsHref(PROJECT, "tenant id"),
+      label: "Index it in project settings",
+    },
+  });
+  assert.deepEqual(stoppedPropertyFix(PROJECT, FULL, "tenant id"), {
+    message: "The limit is 20.",
+    link: { href: "/ask", label: "Ask for more" },
+  });
 });
 
 test("a dropdown value names a built-in field or a property, and reads back", () => {
@@ -97,21 +118,25 @@ test("the note under the RQL field: the keys to index, and the link to the trace
   );
 });
 
-test("the note without the entitlement: a key of the project's own needs a paid plan first", () => {
-  const off = { ...CHOICES, entitled: false };
+test("the note at the limit: a key of the project's own gives the edition's notice", () => {
   // A custom attribute is a key of the project's own, as a detected user property is.
   for (const key of [
     { key: "customer_tier", as: "attribute" as const },
     { key: "tenant id", as: "property" as const },
   ])
-    assert.deepEqual(indexNotice(PROJECT, off, [{ key: "release", as: "property" }, key]), {
+    assert.deepEqual(indexNotice(PROJECT, FULL, [{ key: "release", as: "property" }, key]), {
       keys: ["release", key.key],
-      message: `release and ${key.key} must be indexed before this query can run. Indexing your own properties needs a paid plan.`,
-      link: { href: "/org/acme/billing", label: "Upgrade" },
+      message: `release and ${key.key} must be indexed before this query can run. The limit is 20.`,
+      link: { href: "/ask", label: "Ask for more" },
     });
-  // A standard property only: no plan needed.
+  // A notice with no action is said too, with the link to the properties.
+  const noAction = { ...FULL, notice: { message: "The limit is 20.", action: null } };
+  const note = indexNotice(PROJECT, noAction, [{ key: "customer_tier", as: "attribute" }]);
+  assert.match(note?.message ?? "", /The limit is 20\.$/);
+  assert.equal(note?.link.label, "See trace properties");
+  // A standard property only: no limit applies.
   assert.equal(
-    indexNotice(PROJECT, off, [{ key: "release", as: "property" }])?.link.label,
+    indexNotice(PROJECT, FULL, [{ key: "release", as: "property" }])?.link.label,
     "Index it in project settings",
   );
 });
