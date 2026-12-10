@@ -161,6 +161,11 @@ export const FEATURES = [
     kind: "decision",
     does: "Checks a model's cause of a session issue on sessions it did not read",
   },
+  {
+    id: "session_issue_reads",
+    kind: "decision",
+    does: "Asks four yes or no questions of a run to find issues only reading can show",
+  },
 ] as const satisfies readonly FeatureRow[];
 
 type Row = (typeof FEATURES)[number];
