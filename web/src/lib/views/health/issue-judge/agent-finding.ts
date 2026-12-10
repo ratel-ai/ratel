@@ -74,7 +74,11 @@ export async function recordAgentFinding(
     sessions,
     await spanAliases(input.projectId, sessions, deps.db),
   );
-  const answer = checkAnswer(JSON.stringify({ ...input.answer, evidence }), sessions) ?? {
+  const checked = checkAnswer(JSON.stringify({ ...input.answer, evidence }), sessions);
+  // A `normal` issue is the agent's usual way of working: there is nothing to fix.
+  const answer = (checked && checked.verdict === "normal"
+    ? { ...checked, fix: null }
+    : checked) ?? {
     verdict: "unclear" as const,
     problem: "",
     cause: null,

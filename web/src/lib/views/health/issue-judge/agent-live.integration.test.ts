@@ -236,7 +236,8 @@ const finding = (evidence: Array<{ sessionId: string; eventId: string }>) => ({
   problem: "The agent calls the same two tools in a row on each order.",
   cause: null,
   check: null,
-  fix: null,
+  // Sent with a fix, as the live run's agent did: a `normal` finding stores none.
+  fix: { what: "Merge the two calls.", steps: ["Call one tool."] },
   evidence,
   group: "repeated_work",
 });
@@ -355,11 +356,13 @@ test("a citation by span id of an event in the issue is kept; one outside the is
   assert.equal(data.verdict, "normal", "the verdict stands on its span-id citations");
   assert.equal(data.cited, 2);
   assert.equal(data.dropped, outside[0] ? 3 : 2);
-  const { rows } = await client.query<{ verdict: string; citations: Array<{ eventId: string }> }>(
-    `select verdict, citations from session_issue_findings where signal_id = $1`,
-    [signalId],
-  );
+  const { rows } = await client.query<{
+    verdict: string;
+    citations: Array<{ eventId: string }>;
+    fix: unknown;
+  }>(`select verdict, citations, fix from session_issue_findings where signal_id = $1`, [signalId]);
   assert.equal(rows[0]?.verdict, "normal");
+  assert.equal(rows[0]?.fix, null, "a normal finding stores no fix");
   // Stored by event id, as every other citation.
   assert.deepEqual(
     rows[0]?.citations.map((c) => c.eventId),
