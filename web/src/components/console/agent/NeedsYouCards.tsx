@@ -225,7 +225,8 @@ export function NeedsYouCards({
     const out = side * (node.offsetHeight * 0.35 + 24);
     // A flick keeps its own speed; a press of the arrows takes the usual time.
     const ms = speed > 0 ? Math.min(420, Math.max(300, Math.abs(out - fromY) / speed + 220)) : 380;
-    // Where it ends: the last card of the pile, there only when the pile shows it.
+    // Where it ends: the last place of the pile, under the others, never faded. A longer pile
+    // puts another card there at once: only its edge shows, so the change is not seen.
     const last = Math.min(EDGES_BEHIND, count - 1);
     const shows = count - 1 <= EDGES_BEHIND;
     lift(1, ms * 0.5);
@@ -240,8 +241,7 @@ export function NeedsYouCards({
         {
           transform: slot(last),
           zIndex: -EDGES_BEHIND - 1,
-          filter: `brightness(${shows ? 0.86 : 0.7})`,
-          opacity: shows ? 1 : 0,
+          filter: "brightness(0.86)",
         },
       ],
       { duration: ms, easing: speed > 0 ? FLICK_EASE : DECK_EASE, fill: "forwards" },
@@ -249,6 +249,14 @@ export function NeedsYouCards({
     const done = () => {
       finishNow.current = null;
       flushSync(() => go(at + 1));
+      // The card that takes the last place is there already, the sent one's look: no fade in.
+      if (!shows) {
+        for (const motion of deck.current
+          ?.querySelector(`[data-pile="${last}"]`)
+          ?.getAnimations() ?? []) {
+          motion.finish();
+        }
+      }
       settle();
       lift(0, null);
       leaving.current = false;
