@@ -129,20 +129,21 @@ Next reads, `next.config.ts`'s build-time variables and the variables a third-pa
 stay outside it (listed at the top of `config.ts`).
 
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
-`toolRunInsights`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
-`unifiedRunStatus`, `healthFixedWindow`, `runSteps`, `agentConfig`, `rqlClickhouse`, `rqlClickhouseShadow`): in the file
+`toolRunInsights`, `piiRedaction`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
+`unifiedRunStatus`, `healthFixedWindow`, `agentConfig`, `overviewSetup`, `rqlClickhouse`,
+`rqlClickhouseShadow`): in the file
 `flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
-`FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
+`FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS`, `FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
-`FF_RUN_STEPS`, `FF_AGENT_CONFIG`, `FF_RQL_CLICKHOUSE` and `FF_RQL_CLICKHOUSE_SHADOW`.
+`FF_AGENT_CONFIG`, `FF_OVERVIEW_SETUP`, `FF_RQL_CLICKHOUSE` and `FF_RQL_CLICKHOUSE_SHADOW`.
 `rqlClickhouse` runs RQL on ClickHouse and `rqlClickhouseShadow` compares the engines on a sample
 (the RQL README, "Which engine runs a query"); both are off without `CLICKHOUSE_URL` and
-`CLICKHOUSE_RQL_PASSWORD`. `agentConfig` gates Prompts and Models in the
+`CLICKHOUSE_RQL_PASSWORD`. `overviewSetup` (with `agents`) takes the
+chat out of the Overview: the page shows the agent's cards and no text box, an ask in the agent's HUD
+comes back as cards or rearranges your own Overview (with Undo), Reply on a card makes a card that replaces it, and Accept applies the card as it
+was read. `agentConfig` gates Prompts and Models in the
 Catalog and the `GET /v1/agent-config` pull ([ADR-0019](../docs/adr/0019-prompts-and-models-in-the-catalog.md)).
-`runSteps` reads every project by the steps its traces show, not as a chat
-([ADR-0020](../docs/adr/0020-run-steps.md)): Tasks › By steps, content asked for only on the step
-types the traces hold, run timelines for traces without a model call, and the run-level issues; off,
-everything reads as before. `evals` gates Ratel
+`evals` gates Ratel
 sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
 the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. `agents` gates
 the Project Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)). A flag
@@ -160,24 +161,17 @@ explicitly rather than leaning on the SDK's hosted default
 ([`snippet-endpoints.test.ts`](src/lib/console/onboarding/snippet-endpoints.test.ts) checks). It defaults to `http://localhost:3000`; set it in
 `.env.local`, or on the container, when the app runs anywhere else.
 
-`RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on the experimental features left in the open-source
-edition: the eval gate, adaptive ranking's catalog drift (the gone-tool warning only for tools a
-published catalog dropped, closable warnings, gone tools pruned on rebuild), MCP Apps, the MCP
-server's interactive `ui://` views ([`lib/mcp/apps`](src/lib/mcp/apps/README.md)), and tool-run
-insights (tasks from small projects, a derived ask for a tool-only run, an OTel `invoke_agent` root
-as an agent run with its own turn and task, and an Agent health reading from 10 turns marked low
-confidence), and Sentiment analysis (the page under Traces, task completion on Agent health with
-its Root cause analysis, a turn's User / Agent chat; read by rules and the sentiment lexicon, and
-by the decision vendor's closed questions where `DECISION_PROVIDER` names one), and Hallucination detection (the Hallucinations page under
-Agent health, the hallucination rate on Agent health, a turn's markers in Traces, bookmarks in
-session replay; read by rules
-with every signal run, except one kind that stands on the outcome reading's model answers and is
-shown as not checked without them). Cloud ignores it and reads each flag (`evalGate`,
-`rankingCatalogDrift`, `mcpApps`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection`,
-`healthFixedWindow`, `runSteps`) on its own. The eval gate's pages live in the
+`RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on every core switch in the open-source
+edition, 13 in all (`CORE_FLAGS` in `lib/contracts/feature-flags.ts`; `.env.example` explains each
+`FF_*` variable): the eval gate, adaptive ranking's catalog drift, MCP Apps (the MCP server's
+interactive `ui://` views, [`lib/mcp/apps`](src/lib/mcp/apps/README.md)), the Agents and MCP servers
+pages, tool-run insights, sandboxes and evals, GitHub repositories, the Project Agent and the User
+Agent ([`lib/agents`](src/lib/agents/README.md)), Sentiment analysis, Hallucination detection, the
+unified run status, Agent health's fixed window, and Prompts and Models. Cloud ignores it and reads
+each flag on its own. The eval gate's pages live in the
 route group `app/(console)/(eval-gate)`, whose layout calls `notFound()` with the feature off. Evals and Datasets live in `(console)/(evals-gate)`, Sandboxes in
 `(console)/(sandbox-gate)` and Settings › Repositories in `(console)/(repositories-gate)`, each
-gated the same way under the console shell. Everything else is on for everyone, as upstream retired its flags:
+gated the same way under the console shell. Everything else is on for everyone, with no flag:
 session replay (with What-if and the session chat), the redesigned trace views, raw OTLP capture,
 Traces Sessions, adaptive labelling, the Health score and the quick and import first readings. The
 session pages keep their route group `(session-replay)`, and `(stage-spine)` (Tasks and Ship) is on

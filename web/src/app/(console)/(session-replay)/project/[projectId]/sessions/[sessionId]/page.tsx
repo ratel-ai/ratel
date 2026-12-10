@@ -134,7 +134,7 @@ async function SessionReplayPageContent({
           compareHref: `${runsListPath(`${projectHref}/traces`)}?compare=${encodeURIComponent(traceId)}`,
           tab: firstParam(query.tab),
           spanId: firstParam(query.span) ?? null,
-          profile: await projectProfileFor(project.id, organization.id),
+          profile: await projectProfileFor(project.id),
         })
       : null;
     return (
@@ -163,8 +163,8 @@ async function SessionReplayPageContent({
       </Page>
     );
   }
-  // ADR-0020: null with `runSteps` off or nothing read, and the page reads as a chat.
-  const profile = await projectProfileFor(project.id, organization.id);
+  // ADR-0020: null with nothing read yet, and the page reads as a chat.
+  const profile = await projectProfileFor(project.id);
   // An agent host or a tool server: the conversation's runs, no person or reply bubbles.
   // With no stored spans for it, the chat below reads the session as before.
   const runs = readsAsRuns(profile)

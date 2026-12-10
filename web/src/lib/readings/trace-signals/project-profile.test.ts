@@ -117,7 +117,7 @@ const SEARCH_GATEWAY: SetupCounts = {
   sdk: NO_SDK,
 };
 
-/** What content the traces hold, as `runSteps` reads it (ADR-0020): from the stored setup facts. */
+/** What content the traces hold, as Run steps read it (ADR-0020): from the stored setup facts. */
 const seen = (counts: SetupCounts) => contentSeen(buildSetupFacts(counts));
 
 test("Beluga MCP and ratel-cloud-mcp hold no model call: no message to capture", () => {

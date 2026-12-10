@@ -12,6 +12,11 @@ import { loadPropertyChoices } from "./property-choices";
 const OTHER = "33333333-3333-4333-8333-333333333333";
 const RANGE = { since: new Date("2026-11-01T00:00:00Z"), until: new Date("2026-11-08T00:00:00Z") };
 
+const organizationOf = (limit: number) => ({
+  id: "o",
+  limitOverrides: { maxIndexedPropertiesPerProject: limit },
+});
+
 async function seeded() {
   const setup = await setupDb();
   const traces: [string, string, string, Record<string, string>][] = [
@@ -50,8 +55,7 @@ test("the dropdowns offer this project's indexed properties with their frequent 
   after(() => client.close());
   const choices = await loadPropertyChoices(PROJECT_ID, RANGE, {
     db,
-    entitled: false,
-    upgradeHref: "/org/acme/billing",
+    organization: organizationOf(2),
   });
   assert.deepEqual(choices, {
     indexed: [
@@ -74,11 +78,19 @@ test("the dropdowns offer this project's indexed properties with their frequent 
       { name: "tenant", source: "user" },
       { name: "release", source: "standard" },
     ],
-    entitled: false,
-    upgradeHref: "/org/acme/billing",
+    notice: null,
   });
+  // One indexed property of its own: at a limit of 1 the forms give the notice before a try.
+  const full = await loadPropertyChoices(PROJECT_ID, RANGE, {
+    db,
+    organization: organizationOf(1),
+  });
+  assert.match(
+    full.notice?.message ?? "",
+    /indexes 1 trace property of its own, and the limit is 1/,
+  );
   // The other project sees only its own.
-  const other = await loadPropertyChoices(OTHER, RANGE, { db, entitled: true, upgradeHref: null });
+  const other = await loadPropertyChoices(OTHER, RANGE, { db, organization: organizationOf(2) });
   assert.deepEqual(other.indexed, [{ name: "secret", values: [] }]);
   assert.deepEqual(other.detected, [{ name: "hidden", source: "user" }]);
   assert.deepEqual(await loadStoredPropertyNames(PROJECT_ID, db), {
@@ -111,8 +123,7 @@ test("the values are the 50 most frequent of the range, in one query", async () 
   });
   const choices = await loadPropertyChoices(PROJECT_ID, RANGE, {
     db: counted,
-    entitled: true,
-    upgradeHref: null,
+    organization: organizationOf(2),
   });
   const plan = choices.indexed.find(({ name }) => name === "plan");
   assert.equal(plan?.values.length, 50);

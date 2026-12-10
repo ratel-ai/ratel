@@ -67,7 +67,7 @@ async function SelfCorrectionsPageContent({ params, searchParams }: SelfCorrecti
 
   const { project, organization } = await requireProjectScope(projectId);
   // What content the traces hold (ADR-0020): readings that need words say "Not measured" without them.
-  const profile = await projectProfileFor(project.id, organization.id);
+  const profile = await projectProfileFor(project.id);
   const search = await searchParams;
   const limits = getAgentHealthLimits(organization);
   const windowDays = parseWindowDays(search.days, limits.agentHealthWindowDays);

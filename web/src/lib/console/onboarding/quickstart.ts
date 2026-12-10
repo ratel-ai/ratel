@@ -220,6 +220,9 @@ function pythonSnippet({
  * One hand-rolled OTLP span — a single `chat` call with its token counts. Kept
  * as the zero-install proof that a key reaches ingest; a `202` means accepted.
  * `captureContent` does not apply: there is no instrumentation to switch on.
+ * The span's times come from the shell's `date +%s` (POSIX, so macOS and Linux)
+ * when the command runs, not when the page rendered: a fixed or stale time
+ * lands outside Traces' recent default range and the span seems lost.
  */
 function curlSnippet({ endpoint }: QuickstartTarget): QuickstartSnippet {
   return {
@@ -232,8 +235,8 @@ function curlSnippet({ endpoint }: QuickstartTarget): QuickstartSnippet {
       `  -d '{ "resourceSpans": [{ "scopeSpans": [{ "spans": [{`,
       '        "traceId": "0123456789abcdef0123456789abcdef",',
       '        "spanId": "0123456789abcdef", "name": "chat", "kind": 3,',
-      '        "startTimeUnixNano": "1751800000000000000",',
-      '        "endTimeUnixNano": "1751800001200000000",',
+      `        "startTimeUnixNano": "'"$(date +%s)"'000000000",`,
+      `        "endTimeUnixNano": "'"$(date +%s)"'900000000",`,
       '        "attributes": [',
       '          { "key": "gen_ai.provider.name", "value": { "stringValue": "anthropic" } },',
       '          { "key": "gen_ai.request.model", "value": { "stringValue": "claude-sonnet-4-6" } },',

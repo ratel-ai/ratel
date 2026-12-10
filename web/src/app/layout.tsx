@@ -1,10 +1,12 @@
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { Fragment, type ReactNode } from "react";
 import { StaleBuildRecovery } from "@/components/console/stale-build-recovery";
 import { composition } from "@/lib/composition";
+import { railAttributes } from "@/lib/console/sidebar-cookie";
 import { getThemeChoice } from "@/lib/console/theme/server";
 import { htmlThemeAttributes, THEME_SCRIPT } from "@/lib/console/theme/theme";
 import { APP_NAME, appConfigScript, BASE_URL } from "@/lib/platform/app-config";
@@ -28,14 +30,16 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  // The theme is the reader's cookie: a request read, like everything in `RequestRoot`.
-  const theme = await getThemeChoice();
+  // The theme is the reader's cookie: a request read, like everything in `RequestRoot`. So is the
+  // rail's width, which the console's skeleton draws before the shell can read it.
+  const [theme, cookieStore] = await Promise.all([getThemeChoice(), cookies()]);
   return (
     // The theme script may change data-theme before hydration (System): the warning is expected.
     <html
       lang="en"
       className={`${GeistSans.variable} ${GeistMono.variable}`}
       {...htmlThemeAttributes(theme)}
+      {...railAttributes(cookieStore)}
       suppressHydrationWarning
     >
       <head>

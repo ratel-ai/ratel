@@ -12,7 +12,7 @@ import type { RunStepsModel } from "@/lib/views/run-steps/model";
 import { formatCount, formatMs, formatShare } from "@/lib/views/tasks/format";
 
 /**
- * Tasks › By steps (ADR-0020), behind `runSteps`: today's tasks group runs by the tools they call;
+ * Tasks › By steps (ADR-0020): today's tasks group runs by the tools they call;
  * this view groups every turn by all the steps its trace shows (model calls, tool calls, searches,
  * agent steps, any other span), so a pipeline, a chat and an MCP server read the same way. The
  * open sequence's steps as a line of pins with each step's fail rate, retries and time; how turns

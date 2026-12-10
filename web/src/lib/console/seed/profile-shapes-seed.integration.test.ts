@@ -10,7 +10,7 @@ import { buildSetupFacts } from "@/lib/readings/trace-signals/setup-facts";
 import { loadSetupCounts } from "@/lib/readings/trace-signals/setup-facts-query";
 import { seedProfileShapes } from "./profile-shapes-seed";
 
-/** The two seeds through the real traces route: what content each holds, as `runSteps` reads it (ADR-0020). */
+/** The two seeds through the real traces route: what content each holds, as Run steps read it (ADR-0020). */
 
 test("the agent host seed holds no model call, the content-off seed model calls with their words off", async () => {
   const client = await createMigratedPGlite();
