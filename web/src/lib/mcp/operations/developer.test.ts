@@ -10,6 +10,7 @@ import {
 } from "@/lib/mcp/operations/developer";
 import { buildRegistry } from "@/lib/mcp/registry";
 import type { ApiKeyRecord } from "@/lib/platform/api-key-actions";
+import { buildTracesPrompt } from "@/lib/views/sandboxes/setup-prompt";
 
 /**
  * Settings › Developer, Settings › API keys and Models › Tool Picker over MCP.
@@ -99,7 +100,7 @@ function deps(overrides: Partial<DeveloperOperationDeps> = {}): DeveloperOperati
     }),
     getRuntimeEvent: async () => null,
     listApiKeysForProject: async () => [],
-    getProject: async () => ({ id: PROJECT, slug: "support-bot" }),
+    getProject: async () => ({ id: PROJECT, slug: "support-bot", name: "Support bot" }),
     publicUrl: (path) => `https://cloud.example.test${path}`,
     now: () => NOW,
     contentOptIn: async () => true,
@@ -495,6 +496,25 @@ test("get_sdk_setup with captureContent adds the capture lines", async () => {
     envVar: "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
     value: "SPAN_AND_EVENT",
   });
+});
+
+test("get_sdk_setup carries the prompt the onboarding's Agent view copies", async () => {
+  const { data } = await run("get_sdk_setup", {});
+  const prompt = data.agentPrompt as string;
+  assert.equal(
+    prompt,
+    buildTracesPrompt({
+      projectName: "Support bot",
+      projectId: PROJECT,
+      ratelUrl: "https://cloud.example.test",
+      serviceName: "support-bot",
+      endpoint: "https://cloud.example.test/v1/traces",
+    }),
+  );
+  assert.match(prompt, /the Ratel project "Support bot"/);
+  assert.doesNotMatch(prompt, /rtl_[A-Za-z0-9]/);
+  const captured = await run("get_sdk_setup", { captureContent: true });
+  assert.match(captured.data.agentPrompt as string, /Content capture is on/);
 });
 
 /* ---------------------------- captured text ---------------------------- */
