@@ -36,6 +36,7 @@ export async function pruneExpiredRuntimeEvents(
     )
     .orderBy(asc(traceEvents.receivedAt), asc(traceEvents.id))
     .limit(PRUNE_BATCH_SIZE);
+  // clickhouse-write: a retention prune; the ClickHouse retention job deletes the same rows.
   const deleted = await db
     .delete(traceEvents)
     .where(inArray(traceEvents.id, expiredIds))

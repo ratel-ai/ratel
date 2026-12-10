@@ -14,10 +14,12 @@ import {
 import { loadPriceBook } from "@/lib/ingest/model-pricing/price-book";
 import { projectModelPrices } from "@/lib/ingest/model-pricing/schema";
 import { loadPriceOverrides } from "@/lib/ingest/model-pricing/store";
+import { modelCallsReader, spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { GEN_AI } from "@/lib/ingest/otlp/constants";
 import { EMITTER_COST_KEYS, plausibleCostUsd } from "@/lib/ingest/otlp/emitter-cost";
 import { eventMetrics, events, otelSpans } from "@/lib/ingest/otlp/schema";
 import { costFor, extendsByDate, type PriceBook, resolvePrice } from "@/lib/ingest/pricing";
+import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
 import { recomputeTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
@@ -111,27 +113,29 @@ export async function repriceProjectModel(
 ): Promise<RepriceResult & { stale: boolean }> {
   const write: PageWriter = async (rows, apply) => {
     await beforeWrite?.();
-    return db.transaction(async (tx) => {
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtextextended(${`model-pricing:${projectId}`}, 0))`,
-      );
-      const [saved] = await tx
-        .select({ updatedAt: projectModelPrices.updatedAt })
-        .from(projectModelPrices)
-        .where(
-          and(eq(projectModelPrices.projectId, projectId), eq(projectModelPrices.model, model)),
+    return withClickHouseWrites(db, () =>
+      db.transaction(async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`model-pricing:${projectId}`}, 0))`,
         );
-      if ((saved?.updatedAt.getTime() ?? null) !== (version?.getTime() ?? null)) return STALE;
-      const book = { overrides: await loadPriceOverrides(projectId, tx) };
-      const priced = rows.filter((row) => {
-        if (!row.model || !extendsByDate(row.model, model)) return false;
-        const key = resolvePrice(row.model, book)?.key ?? null;
-        return key === null || key === model;
-      });
-      const updates = await changedCosts(priced, async () => book);
-      if (updates.length > 0) await apply(tx, updates);
-      return updates.length;
-    });
+        const [saved] = await tx
+          .select({ updatedAt: projectModelPrices.updatedAt })
+          .from(projectModelPrices)
+          .where(
+            and(eq(projectModelPrices.projectId, projectId), eq(projectModelPrices.model, model)),
+          );
+        if ((saved?.updatedAt.getTime() ?? null) !== (version?.getTime() ?? null)) return STALE;
+        const book = { overrides: await loadPriceOverrides(projectId, tx) };
+        const priced = rows.filter((row) => {
+          if (!row.model || !extendsByDate(row.model, model)) return false;
+          const key = resolvePrice(row.model, book)?.key ?? null;
+          return key === null || key === model;
+        });
+        const updates = await changedCosts(priced, async () => book);
+        if (updates.length > 0) await apply(tx, updates);
+        return updates.length;
+      }),
+    );
   };
   const spans = await repriceSpans(
     db,
@@ -162,7 +166,8 @@ export async function repriceUnpriced(
   const prices = projectPrices(db);
   const write: PageWriter = async (rows, apply) => {
     const updates = await changedCosts(rows, prices);
-    if (updates.length > 0) await db.transaction((tx) => apply(tx, updates));
+    if (updates.length > 0)
+      await withClickHouseWrites(db, () => db.transaction((tx) => apply(tx, updates)));
     return updates.length;
   };
   const spans = await repriceSpans(
@@ -213,7 +218,8 @@ export async function repriceStored(
       const updates = await changedCosts(rows, prices);
       const byId = new Map(rows.map((row) => [row.id, row]));
       for (const update of updates) tally(totals, owners, table, byId.get(update.id)!, update.cost);
-      if (updates.length > 0 && !dryRun) await db.transaction((tx) => apply(tx, updates));
+      if (updates.length > 0 && !dryRun)
+        await withClickHouseWrites(db, () => db.transaction((tx) => apply(tx, updates)));
       return updates.length;
     };
   const scope = (column: typeof otelSpans.projectId | typeof events.projectId) =>
@@ -318,10 +324,15 @@ async function repriceSpans(
         update ${otelSpans} as t set cost_usd = v.cost::numeric
         from (values ${valuesList(updates)}) as v(id, cost)
         where t.id = v.id::uuid
-        returning t.project_id, t.trace_id`);
+        returning t.id, t.project_id, t.trace_id`);
       const traces = (
-        result as unknown as { rows: Array<{ project_id: string; trace_id: string }> }
+        result as unknown as { rows: Array<{ id: string; project_id: string; trace_id: string }> }
       ).rows;
+      await writeClickHouse(
+        tx,
+        spansReader,
+        traces.map((row) => ({ projectId: row.project_id, key: row.id })),
+      );
       await recomputeTraceSummaries(
         tx,
         traces.map((trace) => ({ projectId: trace.project_id, traceId: trace.trace_id })),
@@ -375,10 +386,18 @@ async function repriceEvents(
     if (rows.length === 0) return changed;
     after = rows[rows.length - 1]!.id;
     const written = await write(rows, async (tx, updates) => {
-      await tx.execute(sql`
+      const repriced = await tx.execute(sql`
         update ${events} as t set cost_usd = v.cost::numeric
         from (values ${valuesList(updates)}) as v(id, cost)
-        where t.id = v.id::uuid`);
+        where t.id = v.id::uuid
+        returning t.id, t.project_id`);
+      await writeClickHouse(
+        tx,
+        modelCallsReader,
+        (repriced as unknown as { rows: Array<{ id: string; project_id: string }> }).rows.map(
+          (row) => ({ projectId: row.project_id, key: row.id }),
+        ),
+      );
       await tx.execute(sql`
         update ${eventMetrics} as t set cost_usd = v.cost::numeric
         from (values ${valuesList(updates)}) as v(id, cost)

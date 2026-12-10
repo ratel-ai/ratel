@@ -1,5 +1,8 @@
 import { type SQL, sql } from "drizzle-orm";
+import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
+import { executeAndWrite } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
+import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
 import {
   type ChangedTrace,
   TRACE_END_USER_ID,
@@ -134,17 +137,19 @@ async function fillSpans(
     where s.project_id = v.project_id and s.trace_id = v.trace_id
       and ((s.session_id is null and v.session_id is not null)
         or (s.end_user_id is null and v.end_user_id is not null))`;
-  const result = await db.execute(
-    apply
-      ? sql`with ${traced(batch)}
-          update otel_spans as s set
+  const result = apply
+    ? await executeAndWrite(
+        db,
+        spansReader,
+        sql`update otel_spans as s set
             session_id = coalesce(s.session_id, v.session_id),
             end_user_id = coalesce(s.end_user_id, v.end_user_id)
           from traced v
           ${match}
-          returning 1`
-      : sql`with ${traced(batch)} select 1 from otel_spans s, traced v ${match}`,
-  );
+          returning s.project_id, s.id::text as row_key`,
+        traced(batch),
+      )
+    : await db.execute(sql`with ${traced(batch)} select 1 from otel_spans s, traced v ${match}`);
   return rowsOf(result).length;
 }
 
@@ -171,18 +176,20 @@ async function fillSummaries(
     where t.project_id = f.project_id and t.trace_id = f.trace_id
       and ((t.session_id is null and f.session_id is not null)
         or (t.end_user_id is null and f.end_user_id is not null))`;
-  const result = await db.execute(
-    apply
-      ? sql`with ${traced(batch)}, ${values}
-          update otel_trace_summaries as t set
+  const result = apply
+    ? await executeAndWrite(
+        db,
+        tracesReader,
+        sql`update otel_trace_summaries as t set
             session_id = coalesce(t.session_id, f.session_id),
             end_user_id = coalesce(t.end_user_id, f.end_user_id)
           from filled f
           ${match}
-          returning 1`
-      : sql`with ${traced(batch)}, ${values}
-          select 1 from otel_trace_summaries t, filled f ${match}`,
-  );
+          returning t.project_id, t.trace_id as row_key`,
+        sql`${traced(batch)}, ${values}`,
+      )
+    : await db.execute(sql`with ${traced(batch)}, ${values}
+          select 1 from otel_trace_summaries t, filled f ${match}`);
   return rowsOf(result).length;
 }
 
