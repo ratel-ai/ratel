@@ -3,7 +3,7 @@
 import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
-import { Check, Maximize2, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { agentHref } from "@/lib/agents/paths";
@@ -19,7 +19,7 @@ import { AgentChat } from "./AgentMessage";
  * interactive session on this page. It shows their message, the agent's steps folded into one
  * "Ran N tools" row, the answer, and a change that waits for their approval with Approve and
  * Deny. Enter in its composer goes on in the same thread. A small header says the work is on this
- * page; its "Open full thread" icon is the one way to the Agent page. It uses the cards' glass surface.
+ * page; its "Open thread" link is the one way to the Agent page, and Hide closes it while the work goes on. It uses the cards' glass surface.
  */
 export function AgentSmallChat({
   projectId,
@@ -74,24 +74,29 @@ export function AgentSmallChat({
           <span className="truncate">{working ? "Working on this page" : "On this page"}</span>
         </p>
         {session ? (
+          // Words, and an arrow that leaves: it goes to the Agent page.
           <Link
             href={agentHref(projectId, session.threadId)}
-            aria-label="Open full thread"
-            title="Open full thread"
-            className={cn(buttonVariants({ size: "icon-sm", variant: "ghost" }), "text-fg-muted")}
+            title="Open this conversation on the Agent page"
+            className={cn(
+              buttonVariants({ size: "sm", variant: "ghost" }),
+              "h-7 gap-1 px-2 text-xs text-fg-muted",
+            )}
           >
-            <Maximize2 aria-hidden className="size-3.5" />
+            Open thread
+            <ArrowUpRight aria-hidden className="size-3.5" />
           </Link>
         ) : null}
+        {/* It hides the chat and stops nothing: the work goes on, and the pill shows it. */}
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Close the chat"
-          title="Close"
+          aria-label={working ? "Hide the chat, the work goes on" : "Hide the chat"}
+          title={working ? "Hide · the work goes on" : "Hide"}
           className="text-fg-muted"
           onClick={onClose}
         >
-          <X aria-hidden className="size-3.5" />
+          <ChevronDown aria-hidden className="size-4" />
         </Button>
       </header>
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-3 py-1">
