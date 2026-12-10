@@ -32,6 +32,7 @@ import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/opera
 import { mcpServersOperations } from "@/lib/mcp/operations/mcp-servers";
 import { alertReadOperations, alertWriteOperations } from "@/lib/mcp/operations/monitoring/alerts";
 import { askOperations } from "@/lib/mcp/operations/monitoring/ask";
+import { clickHouseOperations } from "@/lib/mcp/operations/monitoring/clickhouse";
 import {
   dashboardReadOperations,
   dashboardTemplateOperations,
@@ -76,6 +77,7 @@ import { userAgentOperations } from "@/lib/mcp/operations/user-agent";
 import { writeOperations } from "@/lib/mcp/operations/writes";
 import { runtimeWriteOperations } from "@/lib/mcp/operations/writes-runtime";
 import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/registry";
+import { clickHouseEnabled } from "@/lib/platform/clickhouse/client";
 import { type FeatureFlagDeps, featureEnabled } from "@/lib/platform/experimental-features";
 
 export interface AssembleOptions {
@@ -92,6 +94,11 @@ export interface AssembleOptions {
   agents?: boolean;
   /** List the prompt and model tools (`agentConfig` of the caller). Off, they do not exist. */
   agentConfig?: boolean;
+  /**
+   * List the ClickHouse copy tools (`get_clickhouse_sync_status`, `backfill_project_telemetry`).
+   * By default on exactly when the deployment has a ClickHouse URL; without one they do not exist.
+   */
+  clickhouse?: boolean;
   /**
    * List the Overview setup tools (`overviewSetup` of the caller, on top of `agents`). Off, they
    * do not exist.
@@ -183,6 +190,7 @@ export function assembleOperations(
     ...dashboardWriteOperations(),
     ...locationWriteOperations(),
     ...propertyWriteOperations(),
+    ...((options.clickhouse ?? clickHouseEnabled()) ? clickHouseOperations() : []),
   ];
   const operations = placeEditionOperations(core, adaptEditionOperations(registrations, core));
   return includeWrites ? operations : operations.filter((operation) => !operation.mutates);

@@ -44,6 +44,9 @@ export const CONFIG_DEFAULTS = {
     serverTraces: {},
   },
   selfTelemetry: {},
+  telemetry: {
+    clickhouse: { database: "ratel", requestTimeoutMs: 30_000, rqlUser: "ratel_rql" },
+  },
   ingest: {
     queue: "direct",
     kafka: {

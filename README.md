@@ -228,6 +228,8 @@ Two containers run the app from the same image: `web` serves the console and the
 
 `POSTGRES_PASSWORD` is read only when the database is first created. Changing it later means deleting the data with the last command.
 
+ClickHouse, the coming store of telemetry ([ADR-0025](docs/adr/0025-telemetry-in-clickhouse.md)), is optional for now. `docker compose -f docker-compose.yml -f docker-compose.clickhouse.yml up -d --wait` starts it next to Postgres, and `web` migrates it at boot. It sets `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` and `CLICKHOUSE_DATABASE` for `web` and `worker`; `CLICKHOUSE_PASSWORD` and `RATEL_CLICKHOUSE_PORT` (8123) come from `.env`. Nothing reads or writes it yet.
+
 ## What is in the console
 
 An organization holds projects, and each project is one agent's view. The project rail is grouped in stages:

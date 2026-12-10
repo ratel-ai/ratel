@@ -92,6 +92,8 @@ const FLAG_ENV = {
   toollessRunHealth: "FF_TOOLLESS_RUN_HEALTH",
   agentConfig: "FF_AGENT_CONFIG",
   overviewSetup: "FF_OVERVIEW_SETUP",
+  rqlClickhouse: "FF_RQL_CLICKHOUSE",
+  rqlClickhouseShadow: "FF_RQL_CLICKHOUSE_SHADOW",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
@@ -285,6 +287,36 @@ const CONFIG_SCHEMA = schema({
     endpoint: optional("RATEL_SELF_TELEMETRY_ENDPOINT", configured),
     /** The project those calls write to, whose own analysis is not exported. */
     projectId: optional("RATEL_SELF_TELEMETRY_PROJECT_ID", configured),
+  },
+  /** Where telemetry is stored besides Postgres (ADR-0025). */
+  telemetry: {
+    /**
+     * The ClickHouse server of the telemetry tables. Unset `url`: no ClickHouse, the app runs on
+     * Postgres alone and never loads `@clickhouse/client`. Set, the process that migrates Postgres
+     * also migrates ClickHouse at boot (`lib/platform/clickhouse/migrate.ts`).
+     */
+    clickhouse: {
+      /** The HTTP interface, e.g. `http://localhost:8123`. */
+      url: optional("CLICKHOUSE_URL", trimmed, { sensitive: true }),
+      user: optional("CLICKHOUSE_USER", trimmed),
+      password: optional("CLICKHOUSE_PASSWORD", configured, { sensitive: true }),
+      database: setting("CLICKHOUSE_DATABASE", trimmed, D.telemetry.clickhouse.database),
+      /** Set: the tables are `Replicated*` and created `ON CLUSTER` this cluster. */
+      cluster: optional("CLICKHOUSE_CLUSTER", trimmed),
+      requestTimeoutMs: setting(
+        "CLICKHOUSE_REQUEST_TIMEOUT_MS",
+        positiveInt,
+        D.telemetry.clickhouse.requestTimeoutMs,
+      ),
+      /**
+       * The login of RQL on ClickHouse: a user that can only read the views of the database `rql`,
+       * one project per query (`synthesis/rql/clickhouse/access.ts`). The migration creates it with
+       * this password and derives the project key from it. Unset password: RQL never runs on
+       * ClickHouse.
+       */
+      rqlUser: setting("CLICKHOUSE_RQL_USER", trimmed, D.telemetry.clickhouse.rqlUser),
+      rqlPassword: optional("CLICKHOUSE_RQL_PASSWORD", configured, { sensitive: true }),
+    },
   },
   /** Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404. */
   internal: {
