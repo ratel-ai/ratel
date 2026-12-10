@@ -304,6 +304,14 @@ const CONFIG_SCHEMA = schema({
         positiveInt,
         D.telemetry.clickhouse.requestTimeoutMs,
       ),
+      /**
+       * The login of RQL on ClickHouse: a user that can only read the views of the database `rql`,
+       * one project per query (`synthesis/rql/clickhouse/access.ts`). The migration creates it with
+       * this password and derives the project key from it. Unset password: RQL never runs on
+       * ClickHouse.
+       */
+      rqlUser: setting("CLICKHOUSE_RQL_USER", trimmed, D.telemetry.clickhouse.rqlUser),
+      rqlPassword: optional("CLICKHOUSE_RQL_PASSWORD", configured, { sensitive: true }),
     },
   },
   /** Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404. */
