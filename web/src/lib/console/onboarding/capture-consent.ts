@@ -56,6 +56,9 @@ export const RELAY_PRIVACY_LEVELS = ["Off", "Redacted", "Tool details", "Full co
 
 export const CAPTURE_TOGGLE_LABEL = "Include content capture";
 
+/** The switch's label before the `onboardingFlow` switch, for the legacy form. Delete it with the switch. */
+export const LEGACY_CAPTURE_TOGGLE_LABEL = "Include content capture in my snippet";
+
 /**
  * Under the switch. The switch adds the standard capture setting to the prompt and the snippets,
  * but what a span carries is decided by whatever emits it: a framework with its own setting
