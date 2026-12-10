@@ -40,6 +40,10 @@ export const CORE_FLAGS = [
   // onboarding MCP operations, and an empty organization landing on /onboarding instead of the
   // sample project. Remove once on for every organization.
   "onboardingFlow",
+  // Owner: marcelloghiozzi. `ratel connect`: a coding agent gets a project's ingest key into `.env`
+  // without the key passing through the model (connect codes, the device flow, `/init.sh`). Remove
+  // once on for every organization.
+  "agentConnect",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

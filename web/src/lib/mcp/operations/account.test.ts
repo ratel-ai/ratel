@@ -296,6 +296,7 @@ test("get_flag_status reports each switch as the flags port decides it for this 
       ["healthFixedWindow", false],
       ["agentConfig", false],
       ["onboardingFlow", false],
+      ["agentConnect", false],
     ],
   );
   const subject = { organizationId: "org-1", projectId: PROJECT, actor: `project:${PROJECT}` };
@@ -311,6 +312,7 @@ test("get_flag_status reports each switch as the flags port decides it for this 
     ["healthFixedWindow", subject],
     ["agentConfig", subject],
     ["onboardingFlow", subject],
+    ["agentConnect", subject],
   ]);
 });
 

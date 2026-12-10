@@ -164,8 +164,6 @@ export async function createApiKeyHandler(
 
   const project = await deps.getProjectBySlug(ctx.organization.id, input.projectSlug);
   if (!project) return { ok: false, error: "Project not found." };
-  const refusal = await deps.keyCreationRefusal(ctx.organization.id, project.id);
-  if (refusal) return { ok: false, error: refusal };
 
   const name = normalizeApiKeyName(input.name);
   if (!name.ok) return name;
@@ -173,40 +171,21 @@ export async function createApiKeyHandler(
   if (!expiration.ok) return expiration;
   const choice = resolveScopeChoice({ preset: input.access, scopes: input.scopes });
   if (!choice.ok) return choice;
-  const policy = apiKeyPolicy(choice.scopes);
-  const access = policy.access;
-  // An ingest-only key carries rtl_pub_ so people and secret scanners can tell
-  // it is the one kind safe to ship; access is still decided by its scopes.
-  const kind: ApiKeyKind = policy.kind;
 
-  const existing = await deps.listApiKeysForProject(project.id);
-  if (existing.length >= MAX_API_KEYS_PER_PROJECT) {
-    return { ok: false, error: KEY_LIMIT_ERROR };
-  }
-
-  const generated = deps.generateApiKey(kind);
-  const created = await deps.createApiKey({
-    projectId: project.id,
-    name: name.name,
-    keyHash: generated.hash,
-    keyPrefix: generated.prefix,
-    expiresAt: expiration.expiresAt,
-    scopes: choice.scopes,
-  });
-  await deps.keepApiKeySecret?.(created.id, generated.plaintext);
-
-  deps.logInfo(
+  const issued = await issueProjectApiKey(
     {
-      apiKeyId: created.id,
+      organizationId: ctx.organization.id,
       projectId: project.id,
-      orgId: ctx.organization.id,
-      keyPrefix: created.keyPrefix,
-      expiresAt: expiration.expiresAt?.toISOString() ?? null,
-      access,
+      name: name.name,
+      expiresAt: expiration.expiresAt,
       scopes: choice.scopes,
     },
-    "issued api key",
+    deps,
   );
+  if (!issued.ok) return issued;
+  const created = issued.record;
+  const access = apiKeyPolicy(choice.scopes).access;
+
   await deps.trackApiKeyCreated(ctx, project.id, {
     keyPrefix: created.keyPrefix,
     named: name.name !== null,
@@ -217,7 +196,7 @@ export async function createApiKeyHandler(
 
   return {
     ok: true,
-    plaintext: generated.plaintext,
+    plaintext: issued.plaintext,
     key: toApiKeySummary(created, deps.now()),
   };
 }
@@ -264,6 +243,76 @@ export async function revokeApiKeyHandler(
   revalidateApiKeySurfaces(deps, project.id);
 
   return { ok: true, keyId: key.id };
+}
+
+/** What `issueProjectApiKey` needs: the key-making half of the dialog's dependencies. */
+export type IssueApiKeyDeps = Pick<
+  ApiKeyActionDeps,
+  | "keyCreationRefusal"
+  | "listApiKeysForProject"
+  | "generateApiKey"
+  | "createApiKey"
+  | "keepApiKeySecret"
+  | "logInfo"
+>;
+
+export type IssueApiKeyInput = {
+  organizationId: string;
+  projectId: string;
+  name: string | null;
+  expiresAt: Date | null;
+  /** Already resolved (`resolveScopeChoice`, `presetScopes`). */
+  scopes: string[];
+  /** Where the key was asked for, for the log: the dialog unless named. */
+  source?: string;
+};
+
+/**
+ * The one way a project gets a new key, whoever asks: the dialog above, and `ratel connect` (a
+ * connect code or an approved device). The organization's refusal (the `apiKeyCreation` port), the
+ * key cap, the edition's keeping of the secret (the `apiKeySecrets` port) and the log. The caller
+ * has checked who asks; the plaintext comes back once and is never logged.
+ */
+export async function issueProjectApiKey(
+  input: IssueApiKeyInput,
+  deps: IssueApiKeyDeps,
+): Promise<{ ok: true; plaintext: string; record: ApiKeyRecord } | { ok: false; error: string }> {
+  const refusal = await deps.keyCreationRefusal(input.organizationId, input.projectId);
+  if (refusal) return { ok: false, error: refusal };
+
+  const existing = await deps.listApiKeysForProject(input.projectId);
+  if (existing.length >= MAX_API_KEYS_PER_PROJECT) {
+    return { ok: false, error: KEY_LIMIT_ERROR };
+  }
+
+  const policy = apiKeyPolicy(input.scopes);
+  // An ingest-only key carries rtl_pub_ so people and secret scanners can tell
+  // it is the one kind safe to ship; access is still decided by its scopes.
+  const generated = deps.generateApiKey(policy.kind);
+  const created = await deps.createApiKey({
+    projectId: input.projectId,
+    name: input.name,
+    keyHash: generated.hash,
+    keyPrefix: generated.prefix,
+    expiresAt: input.expiresAt,
+    scopes: input.scopes,
+  });
+  await deps.keepApiKeySecret?.(created.id, generated.plaintext);
+
+  deps.logInfo(
+    {
+      apiKeyId: created.id,
+      projectId: input.projectId,
+      orgId: input.organizationId,
+      keyPrefix: created.keyPrefix,
+      expiresAt: input.expiresAt?.toISOString() ?? null,
+      access: policy.access,
+      scopes: input.scopes,
+      source: input.source ?? "console",
+    },
+    "issued api key",
+  );
+  return { ok: true, plaintext: generated.plaintext, record: created };
 }
 
 /** Strip a stored key down to what the client may see, with its status resolved. */

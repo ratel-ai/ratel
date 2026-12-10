@@ -10,6 +10,7 @@ The Next.js App Router tree of the platform: pages, layouts and route handlers.
 | `(report)/`, `share/` | the health report and the shared links, outside the console shell |
 | `onboarding/`, `maintenance/` | project creation, and the page shown while a workspace is on hold |
 | `api/` | route handlers: the REST and MCP endpoints, cron, and the GitHub webhook |
+| `init.sh/` | `GET /init.sh`: `ratel connect` in POSIX sh for a machine without Node (`lib/console/connect/init-script.ts`) |
 | `(ee)/` | the Cloud edition's routes, copied from `ee/src` by `scripts/link-ee.mjs`; git-ignored |
 | `not-found.tsx`, `error.tsx`, `global-error.tsx` | the root not-found and error pages |
 | `cache-components.test.ts`, `streamed-status.test.ts` | checks for pages under Cache Components |

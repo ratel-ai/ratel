@@ -88,6 +88,10 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "onboardingFlow",
     note: "the onboarding flow: onboarding_setup_guide, onboarding_status, create_project and onboarding_skip_step, and an empty organization opening /onboarding instead of getting the sample project",
   },
+  {
+    key: "agentConnect",
+    note: "ratel connect: single-use connect codes minted in the console, the device flow approved on /connect, and GET /init.sh, which write a project's ingest key into .env. No tool mints a code: it is a credential shown only to a person.",
+  },
 ];
 
 export interface AccountOperationDeps {
