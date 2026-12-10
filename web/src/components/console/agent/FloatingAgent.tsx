@@ -1,6 +1,5 @@
 "use client";
 
-import { Badge } from "@ratel/design-system/badge";
 import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
@@ -19,6 +18,7 @@ import {
   ownsShortcut,
   pillHidden,
   pillPhase,
+  pillText,
 } from "@/lib/views/agent-widget/machine";
 import { cardTopic } from "@/lib/views/home/card-topic";
 import { type SessionThread, useAgentAsks } from "./AgentAsks";
@@ -148,6 +148,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
     return () => document.removeEventListener("pointerdown", onPointerDown, true);
   }, [view, dispatch]);
 
+  const words = usePillWords(asks, pathname);
+
   // Closing hands the focus back to the pill when it was inside the widget.
   const wasOpen = useRef(false);
   useEffect(() => {
@@ -163,7 +165,6 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const phase = pillPhase(state, waiting.length);
   const stackCards = asks.overviewSetup ? 0 : waiting.length;
   const modKey = mac ? "⌘" : "Ctrl+";
-  const latest = state.asks.at(-1);
   const replyProps = {
     replyTo: asks.replyTo ? { topic: cardTopic(asks.replyTo), title: asks.replyTo.title } : null,
     onReply: (text: string) =>
@@ -274,44 +275,31 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
         // cards itself, so the pill goes to the box at once.
         onClick={() => asks.dispatch({ type: "click", cards: stackCards })}
         aria-expanded={state.view !== "closed"}
-        aria-label={pillLabel(phase, stackCards, state.asks.length)}
+        aria-label={`${words}. Open the agent.`}
         // Where the background work shows: a reply's card lands here, from any surface.
         {...{ [WORK_TARGET]: "" }}
         className={cn(
-          "pill-in surface-glass pointer-events-auto flex h-9 max-w-md items-center gap-2 rounded-full px-3 text-ui text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus",
+          // Nearly one width, so it does not jump at each change of its words.
+          "pill-in surface-glass pointer-events-auto flex h-9 w-72 max-w-full items-center gap-2 rounded-full px-3 text-ui text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus",
           // It answers the pointer: up a little under it, down a little when pressed.
           "transition-[translate,scale] duration-150 ease-out hover:-translate-y-px active:scale-[0.97] motion-reduce:transition-none",
         )}
       >
         {phase === "working" ? (
-          <>
-            <Spinner />
-            <span className="truncate" aria-live="polite">
-              {state.session?.working
-                ? sessionStatus(asks.session)
-                : (latest?.status ?? "Starting…")}
-            </span>
-            {state.asks.length > 1 ? <Badge>{state.asks.length}</Badge> : null}
-          </>
+          <Spinner />
         ) : (
-          <>
-            {/* Ratel's mark: whose agent it is. In the accent while cards wait. */}
-            <BadgerMark
-              className={cn(
-                "h-[0.6875rem] w-auto shrink-0",
-                phase === "cards" ? "text-accent-mark" : "text-fg-muted",
-              )}
-            />
-            <span>{state.session ? "Ask the agent · open the chat" : "Ask the agent"}</span>
-            {phase === "cards" && state.view !== "cards" && !asks.overviewSetup ? (
-              // A new count pops, so a card that arrives is seen from anywhere.
-              <Badge key={waiting.length} tone="accent" className="count-pop">
-                {waiting.length}
-              </Badge>
-            ) : null}
-            <Kbd>{modKey}E</Kbd>
-          </>
+          // Ratel's mark, in its own cream: whose agent it is, never a state.
+          <BadgerMark className="h-[0.6875rem] w-auto shrink-0 text-brand-cream" />
         )}
+        {/* One thing at a time, the most pressing; a new one fades in. */}
+        <span
+          key={words}
+          className="pill-words min-w-0 flex-1 truncate text-left"
+          aria-live="polite"
+        >
+          {words}
+        </span>
+        <Kbd>{modKey}E</Kbd>
       </button>
     </div>
   );
@@ -372,6 +360,76 @@ function WorkRow({
   );
 }
 
+/** The least time a pill's words stay, unless the agent waits for the member. */
+const STEADY_MS = 2_500;
+/** How long the pill says that a work ended. */
+const DONE_MS = 4_000;
+
+/**
+ * What the pill says now (`pillText`): what the agent waits for, its work, what just ended, a
+ * chat, the cards, or one thing it can do on this page. The words change at most once in
+ * `STEADY_MS`, so the pill does not flicker.
+ */
+function usePillWords(asks: ReturnType<typeof useAgentAsks>, pathname: string): string {
+  const state = asks?.state;
+  const session = state?.session ?? null;
+  const thread = asks?.session?.threadId === session?.threadId ? asks?.session : null;
+  const pending = thread?.approvals.find((approval) => approval.status === "pending");
+  const askWaits = state?.asks.some((ask) => ask.status === APPROVAL_WAITS) ?? false;
+  const approval = pending ? pending.operationId : askWaits ? "" : null;
+  const working = [
+    ...(session?.working ? [sessionStatus(thread ?? null)] : []),
+    ...(state?.asks.map((ask) => ask.status) ?? []),
+  ];
+
+  // A work that ends says so for a moment: where its answer is.
+  const busy = working.length > 0;
+  const chat = session !== null && !session.working;
+  const cards = asks?.overviewSetup ? 0 : (asks?.waiting.length ?? 0);
+  const [done, setDone] = useState<string | null>(null);
+  const wasBusy = useRef(busy);
+  // Read at the moment the work ends: the cards there were while it ran, and the chat.
+  const cardsBefore = useRef(cards);
+  const now = useRef({ chat, cards });
+  now.current = { chat, cards };
+  useEffect(() => {
+    const ended = wasBusy.current && !busy;
+    wasBusy.current = busy;
+    if (busy) setDone(null);
+    if (!ended) return;
+    const at = now.current;
+    setDone(
+      at.chat ? "your answer is in the chat" : at.cards > cardsBefore.current ? "a new card" : "",
+    );
+    const timer = window.setTimeout(() => setDone(null), DONE_MS);
+    return () => window.clearTimeout(timer);
+  }, [busy]);
+  useEffect(() => {
+    if (!busy) cardsBefore.current = cards;
+  }, [busy, cards]);
+
+  const projectId = asks?.projectId ?? "";
+  const suggestion =
+    pageExamples(pageIdentity(pathname, projectId)?.id ?? null).find((example) => example.acts)
+      ?.label ?? null;
+  const text = pillText({ approval, working, done, chat, cards, suggestion });
+
+  const [shown, setShown] = useState(text);
+  const changed = useRef(0);
+  useEffect(() => {
+    if (text === shown) return;
+    const wait = approval !== null ? 0 : Math.max(0, changed.current + STEADY_MS - Date.now());
+    const timer = window.setTimeout(() => {
+      changed.current = Date.now();
+      setShown(text);
+    }, wait);
+    return () => window.clearTimeout(timer);
+  }, [text, shown, approval]);
+  return shown;
+}
+
+const APPROVAL_WAITS = "Waits for your approval";
+
 /** The interactive run's latest step, or that it waits for the member's approval. */
 function sessionStatus(session: SessionThread | null): string {
   if (!session) return "Starting…";
@@ -379,12 +437,4 @@ function sessionStatus(session: SessionThread | null): string {
     return "Waits for your approval";
   }
   return askStatus(session.messages);
-}
-
-function pillLabel(phase: string, cards: number, asks: number): string {
-  if (phase === "working")
-    return `The agent works on ${asks === 1 ? "your question" : `${asks} questions`}. Show the work.`;
-  if (phase === "cards" && cards > 0)
-    return `Ask the agent. ${cards} ${cards === 1 ? "card waits" : "cards wait"}.`;
-  return "Ask the agent";
 }

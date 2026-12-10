@@ -225,6 +225,21 @@ export function sameLayout(a: OverviewLayout, b: OverviewLayout): boolean {
   });
 }
 
+/**
+ * The widgets that a change touched and that still show: moved, resized, added or added back, in
+ * the order of `after`. A removed widget is not drawn, so it is not among them.
+ */
+export function touchedItems(before: OverviewLayout, after: OverviewLayout): OverviewItemId[] {
+  const was = new Map(before.map((widget) => [widget.id, widget]));
+  return after
+    .filter((widget) => {
+      if (widget.removed) return false;
+      const old = was.get(widget.id);
+      return !old || old.removed || !samePlace(old, widget);
+    })
+    .map((widget) => widget.id);
+}
+
 /** Every size whole, and the visible widgets compacted; those in `first` keep their place. */
 export function settled(
   widgets: readonly OverviewPlacement[],

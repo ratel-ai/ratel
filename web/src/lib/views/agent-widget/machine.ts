@@ -255,6 +255,40 @@ export function askStatus(
   return THINKING;
 }
 
+/** What the pill can say; the first that holds wins (`pillText`). */
+export type PillFacts = {
+  /** The operation that waits for the member's OK; "" when its name is unknown. */
+  approval: string | null;
+  /** The latest step of each work that runs, the chat's first. */
+  working: readonly (string | null)[];
+  /** What just ended, for a few seconds. */
+  done: string | null;
+  /** A chat waits with its answer. */
+  chat: boolean;
+  cards: number;
+  /** Something the agent can do on this page. */
+  suggestion: string | null;
+};
+
+/**
+ * The pill's words: the agent blocked on the member, then its work, then what just ended, then a
+ * chat, then the cards, then something to tell it on this page.
+ */
+export function pillText(facts: PillFacts): string {
+  if (facts.approval !== null) {
+    const what = facts.approval.split("_").join(" ");
+    return what
+      ? `Waiting for your OK · ${what.charAt(0).toUpperCase()}${what.slice(1)}`
+      : "Waiting for your OK";
+  }
+  if (facts.working.length > 1) return `${facts.working.length} at work`;
+  if (facts.working.length === 1) return facts.working[0] ?? "Starting…";
+  if (facts.done !== null) return facts.done ? `Done · ${facts.done}` : "Done";
+  if (facts.chat) return "Back to the chat";
+  if (facts.cards > 0) return `${facts.cards} to decide`;
+  return facts.suggestion ?? "Tell the agent";
+}
+
 /** The verb at the head of an operation id, as what the agent is doing. */
 const DOING: Readonly<Record<string, string>> = {
   list: "Listing",

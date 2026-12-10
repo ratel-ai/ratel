@@ -14,11 +14,18 @@ import { agentRecap } from "@/lib/views/home/agent-recap";
 import { type DoneNote, doneNote } from "@/lib/views/home/done-note";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { RECENT_LIMIT, type RecentWorkRow } from "@/lib/views/home/recent-work";
+import type { LayoutHistoryEntry } from "@/lib/views/overview-layout/actions";
+import { type OverviewLayout, touchedItems } from "@/lib/views/overview-layout/domain/layout";
 import { useAgentAsks } from "./AgentAsks";
 import { AgentDoneLine } from "./AgentDoneLine";
 import { AgentRecap } from "./AgentRecap";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { RecentWork } from "./OverviewBriefing";
+
+/** While the agent works, how often the page looks for its changes of the layout. */
+const LIVE_POLL_MS = 2_000;
+/** How long a widget the agent touched shows it. */
+const TOUCHED_MS = 2_600;
 
 /**
  * The Overview's agent as a setup, not a chat (`overviewSetup`): a recap and the cards. The
@@ -72,7 +79,11 @@ export function OverviewSetupPanel({
     },
     [act],
   );
-  useAgentLayoutChanges(asks?.projectId ?? "", asks?.state.asks.length ?? 0);
+  // Any work of the agent may change the layout: a question, a reply, or a chat in the HUD.
+  useAgentLayoutChanges(
+    asks?.projectId ?? "",
+    (asks?.state.asks.length ?? 0) > 0 || asks?.state.session?.working === true,
+  );
 
   if (!asks) return null;
   const listed = asks.loaded
@@ -203,15 +214,19 @@ function useRevisions(projectId: string, refresh: (() => Promise<NeedsYouCard[]>
 }
 
 /**
- * An ask may rearrange the member's own Overview (`lib/agents/overview/layout.ts`). When one ends,
- * the changes the agent made since the page read the history are shown with Undo, which takes
- * them all back, and the page reads its layout again.
+ * An ask or a chat may rearrange the member's own Overview (`lib/agents/overview/layout.ts`).
+ * While the agent works, the page reads the layout's history every few seconds: a change of the
+ * agent's shows at once, and the widgets it touched light up (`flashWidgets`). When the work
+ * ends, its changes are said with Undo, which takes them all back.
  */
-function useAgentLayoutChanges(projectId: string, working: number) {
+function useAgentLayoutChanges(projectId: string, active: boolean) {
   const router = useRouter();
-  // The newest entry of the history the page knows; null until it is read.
+  // The newest entry of the history the page knows, and the layout it shows; null until read.
   const seen = useRef<number | null>(null);
-  const before = useRef(working);
+  const shown = useRef<OverviewLayout | null>(null);
+  // The agent's changes of this work, oldest first, and the revision the latest read found.
+  const made = useRef<LayoutHistoryEntry[]>([]);
+  const revision = useRef<string | null>(null);
 
   const read = useCallback(async () => {
     if (!projectId) return null;
@@ -222,44 +237,62 @@ function useAgentLayoutChanges(projectId: string, working: number) {
   useEffect(() => {
     void read().then((history) => {
       seen.current = history?.entries[0]?.id ?? 0;
+      shown.current = history?.snapshot.layout ?? null;
     });
   }, [read]);
 
-  useEffect(() => {
-    const ended = working < before.current;
-    before.current = working;
-    if (!ended || seen.current === null) return;
+  const pull = useCallback(async () => {
+    if (seen.current === null) return;
     const since = seen.current;
-    void read().then((history) => {
-      if (!history) return;
-      seen.current = history.entries[0]?.id ?? since;
-      const made = history.entries.filter(
-        (entry) =>
-          entry.id > since &&
-          entry.kind === "change" &&
-          entry.source.kind === "mcp" &&
-          entry.source.client === AGENT_LAYOUT_CLIENT,
-      );
-      if (made.length === 0) return;
-      router.refresh();
+    const history = await read();
+    if (!history) return;
+    seen.current = history.entries[0]?.id ?? since;
+    revision.current = history.snapshot.revision;
+    const before = shown.current;
+    shown.current = history.snapshot.layout;
+    const fresh = history.entries.filter(
+      (entry) =>
+        entry.id > since &&
+        entry.kind === "change" &&
+        entry.source.kind === "mcp" &&
+        entry.source.client === AGENT_LAYOUT_CLIENT,
+    );
+    if (fresh.length === 0) return;
+    made.current = [...made.current, ...fresh.reverse()];
+    router.refresh();
+    if (before) flashWidgets(touchedItems(before, history.snapshot.layout));
+  }, [read, router]);
+
+  useEffect(() => {
+    if (!active) return;
+    const timer = window.setInterval(() => void pull(), LIVE_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [active, pull]);
+
+  const was = useRef(active);
+  useEffect(() => {
+    const ended = was.current && !active;
+    was.current = active;
+    if (!ended) return;
+    void pull().then(() => {
+      const all = made.current;
+      made.current = [];
+      if (all.length === 0) return;
       toast({
         title: "The agent changed your Overview",
-        description: made
-          .map((entry) => entry.summary)
-          .reverse()
-          .join(" "),
+        description: all.map((entry) => entry.summary).join(" "),
         action: {
           label: "Undo",
           onClick: () => {
             void (async () => {
-              let revision = history.snapshot.revision;
-              for (const _ of made) {
-                const undone = await undoOverviewLayout(projectId, revision);
+              let at = revision.current ?? "";
+              for (const _ of all) {
+                const undone = await undoOverviewLayout(projectId, at);
                 if (!undone.ok) {
                   toast({ tone: "danger", title: "Could not undo", description: undone.message });
                   break;
                 }
-                revision = undone.revision;
+                at = undone.revision;
               }
               router.refresh();
             })();
@@ -267,5 +300,24 @@ function useAgentLayoutChanges(projectId: string, working: number) {
         },
       });
     });
-  }, [working, read, router, projectId]);
+  }, [active, pull, router, projectId]);
+}
+
+/** The widgets the agent just moved, sized or added: a ring and a word, once the page shows them. */
+function flashWidgets(ids: readonly string[]) {
+  if (ids.length === 0) return;
+  // The refreshed layout takes a moment to draw.
+  window.setTimeout(() => {
+    const cells = ids.flatMap((id) => {
+      const cell = document.querySelector<HTMLElement>(`[data-grid-card="${CSS.escape(id)}"]`);
+      return cell ? [cell] : [];
+    });
+    cells[0]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    for (const cell of cells) {
+      delete cell.dataset.agentTouched;
+      void cell.offsetWidth;
+      cell.dataset.agentTouched = "";
+      window.setTimeout(() => delete cell.dataset.agentTouched, TOUCHED_MS);
+    }
+  }, 450);
 }

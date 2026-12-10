@@ -499,6 +499,12 @@
     translate: 0 6px;
   }
 }
+@keyframes pill-words {
+  from {
+    opacity: 0;
+    translate: 0 3px;
+  }
+}
 @keyframes pill-in {
   from {
     opacity: 0;
@@ -515,6 +521,9 @@
   }
   .pill-in {
     animation: pill-in 160ms ease-out;
+  }
+  .pill-words {
+    animation: pill-words 200ms ease-out;
   }
 }
 
@@ -568,5 +577,63 @@ html[data-card-drag] * {
   }
   .count-pop {
     animation: count-pop 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+}
+
+/*
+ * A widget of the Overview that the agent just moved, sized or added: a ring that fades and a
+ * word at its top (`flashWidgets` in `OverviewSetupPanel`).
+ */
+[data-grid-card][data-agent-touched] {
+  position: relative;
+  border-radius: 0.75rem;
+  animation: agent-touched 2600ms ease-out;
+}
+[data-grid-card][data-agent-touched]::after {
+  content: "Changed by the agent";
+  position: absolute;
+  top: -0.625rem;
+  left: 0.75rem;
+  z-index: 2;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  line-height: 1.25rem;
+  color: var(--ds-accent-fg);
+  background: var(--ds-accent);
+  pointer-events: none;
+  animation: agent-touched-word 2600ms ease-out forwards;
+}
+@keyframes agent-touched {
+  0%,
+  70% {
+    box-shadow: 0 0 0 2px var(--ds-accent);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+@keyframes agent-touched-word {
+  0% {
+    opacity: 0;
+    translate: 0 4px;
+  }
+  8%,
+  75% {
+    opacity: 1;
+    translate: 0 0;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Still, for as long as it is marked. */
+  [data-grid-card][data-agent-touched],
+  [data-grid-card][data-agent-touched]::after {
+    animation: none;
+  }
+  [data-grid-card][data-agent-touched] {
+    box-shadow: 0 0 0 2px var(--ds-accent);
   }
 }

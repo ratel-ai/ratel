@@ -7,6 +7,7 @@ import {
   ownsShortcut,
   pillHidden,
   pillPhase,
+  pillText,
   type WidgetState,
   widgetReducer,
 } from "./machine";
@@ -439,4 +440,33 @@ test("a chat the member left that ends is the session again: its answer waits in
     widgetReducer({ ...done, view: "closed" }, { type: "toggle", cards: 0 }).view,
     "chat",
   );
+});
+
+test("the pill says the one thing that matters most now, in this order", () => {
+  const idle = { approval: null, working: [], done: null, chat: false, cards: 0, suggestion: null };
+  assert.equal(
+    pillText({ ...idle, approval: "change_my_overview", working: ["Thinking…"], cards: 2 }),
+    "Waiting for your OK · Change my overview",
+  );
+  assert.equal(pillText({ ...idle, approval: "" }), "Waiting for your OK");
+  assert.equal(
+    pillText({ ...idle, working: ["Listing alerts · step 2"], cards: 2 }),
+    "Listing alerts · step 2",
+  );
+  assert.equal(pillText({ ...idle, working: [null] }), "Starting…");
+  assert.equal(pillText({ ...idle, working: ["a", "b"] }), "2 at work");
+  assert.equal(
+    pillText({ ...idle, done: "your answer is in the chat", chat: true }),
+    "Done · your answer is in the chat",
+  );
+  assert.equal(pillText({ ...idle, chat: true, cards: 1 }), "Back to the chat");
+  assert.equal(
+    pillText({ ...idle, cards: 3, suggestion: "Open the slowest trace" }),
+    "3 to decide",
+  );
+  assert.equal(
+    pillText({ ...idle, suggestion: "Open the slowest trace" }),
+    "Open the slowest trace",
+  );
+  assert.equal(pillText(idle), "Tell the agent");
 });
