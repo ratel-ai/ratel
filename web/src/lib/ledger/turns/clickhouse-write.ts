@@ -1,35 +1,38 @@
 import { sql } from "drizzle-orm";
-import { type MarkDb, markChangedWhere } from "@/lib/jobs/telemetry-outbox/outbox";
 import { registerTelemetryTable } from "@/lib/platform/clickhouse/backfill";
 import {
   type CopyRow,
   chTime,
   keyList,
-  type OutboxCopy,
+  type ReadDb,
   selectRows,
+  type TableReader,
+  writeClickHouseWhere,
 } from "@/lib/platform/clickhouse/write";
 
 /**
  * The ClickHouse copy of each trace's task list (to `trace_tasks`), ADR-0024. Turns and steps are
- * not copied: a change of a trace's turns or steps marks the trace, and the copy computes its
+ * not copied: a change of a trace's turns or steps writes the trace, and the reader computes its
  * tasks with the SQL of the RQL column `tasks` (migration 0123). A trace with no task left is
  * deleted.
  */
 
 /**
- * Marks the traces of these turns: the trace of an OTLP turn (`otlp:<trace id>`) and the traces of
- * its steps' events. Call it before a delete of turns or steps and after a write of them.
+ * Writes to ClickHouse the task lists of the traces of these turns: the trace of an OTLP turn
+ * (`otlp:<trace id>`) and the traces of its steps' events. Call it before a delete of turns or
+ * steps (it finds their traces at once) and after a write of them; inside `withClickHouseWrites`
+ * the write itself waits for the commit.
  */
-export async function markTurnTracesChanged(
-  db: MarkDb,
+export async function writeTurnTracesToClickHouse(
+  db: ReadDb,
   projectId: string,
   turnIds: readonly string[],
 ): Promise<void> {
   if (turnIds.length === 0) return;
   const ids = keyList(turnIds, "uuid");
-  await markChangedWhere(
+  await writeClickHouseWhere(
     db,
-    "trace_tasks",
+    traceTasksReader,
     sql`select tt.project_id, substr(tt.turn_key, 6) from trace_turns tt
       where tt.project_id = ${projectId}::uuid and tt.id in ${ids} and tt.turn_key like 'otlp:%'
       union
@@ -39,7 +42,7 @@ export async function markTurnTracesChanged(
   );
 }
 
-export const traceTasksOutboxCopy: OutboxCopy = {
+export const traceTasksReader: TableReader = {
   table: "trace_tasks",
   keyExpr: "trace_id",
   read: async (db, projectId, keys, version) => {
@@ -75,7 +78,7 @@ export const traceTasksOutboxCopy: OutboxCopy = {
 };
 
 registerTelemetryTable({
-  copy: traceTasksOutboxCopy,
+  copy: traceTasksReader,
   chDay: "trace_started_at",
   // The traces that may have tasks that day: those that started then, and the OTLP turns with a task.
   pgDays: (projectId, from, to) =>

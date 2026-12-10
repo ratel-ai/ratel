@@ -1,19 +1,23 @@
 import { sql } from "drizzle-orm";
+import { logsReader, modelCallsReader, spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { toOtelLogRows } from "@/lib/ingest/otlp/log-rows";
 import { decodeLogExport, MAX_LOG_RECORDS } from "@/lib/ingest/otlp/logs-export";
 import { decodeTraceExport, MAX_SPANS } from "@/lib/ingest/otlp/traces-export";
 import type { Envelope } from "@/lib/ingest/queue/envelope";
 import type { EnvelopeHandler } from "@/lib/ingest/queue/port/envelope-queue";
 import { readOtlpExport } from "@/lib/ingest/queue/process";
+import { toolCallsReader } from "@/lib/ingest/trace-events/clickhouse-write";
 import { deterministicEventId, parseTraceEvents } from "@/lib/ingest/trace-events/parse";
 import { MAX_BATCH_EVENTS, parseRuntimeEventsBody } from "@/lib/ingest/trace-events/route-handler";
+import { traceTasksReader } from "@/lib/ledger/turns/clickhouse-write";
 import {
-  copyEnabled,
-  markChanged,
-  markChangedRows,
-  markChangedWhere,
-} from "@/lib/jobs/telemetry-outbox/outbox";
+  executeAndWrite,
+  withClickHouseWrites,
+  writeClickHouse,
+  writeClickHouseWhere,
+} from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
+import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
 
 /**
  * Envelopes that were accepted before, through processing again (a private tool publishes them to a
@@ -151,51 +155,53 @@ export async function keepPartialTraces(db: ReplayDb, range: ReplayRange): Promi
  * again. Readings that jobs make over the whole window (intents, health) follow when those jobs run.
  */
 export async function removeRange(db: ReplayDb, range: ReplayRange): Promise<void> {
+  // ClickHouse (ADR-0024): each removed row, and the task lists of the traces, once all is removed.
+  await withClickHouseWrites(db, () => removeRangeRows(db, range));
+}
+
+async function removeRangeRows(db: ReplayDb, range: ReplayRange): Promise<void> {
   for (const [projectId, ids] of range.traceIds) {
     for (const traceIds of chunks(ids)) {
       const list = textArray(traceIds);
-      // ClickHouse (ADR-0024): the traces' task lists, and below each removed copied row.
-      await markChanged(
+      // The traces' task lists, and below each removed row, to ClickHouse.
+      await writeClickHouse(
         db,
-        "trace_tasks",
+        traceTasksReader,
         traceIds.map((traceId) => ({ projectId, key: traceId })),
       );
       await db.execute(sql`
         delete from trace_turns where project_id = ${projectId} and id in (
           select s.turn_id from trace_turn_steps s join trace_events e on e.id = s.trace_event_id
           where e.project_id = ${projectId} and e.trace_id = any(${list}) and e.ingest_source = 'otlp')`);
-      await db.execute(
-        markChangedRows(
-          "tool_calls",
-          sql`delete from trace_events
-            where project_id = ${projectId} and trace_id = any(${list}) and ingest_source = 'otlp'
-            returning project_id, id::text as row_key`,
-        ),
+      await executeAndWrite(
+        db,
+        toolCallsReader,
+        sql`delete from trace_events
+          where project_id = ${projectId} and trace_id = any(${list}) and ingest_source = 'otlp'
+          returning project_id, id::text as row_key`,
       );
-      for (const [table, copied, key] of [
-        ["events", "model_calls", "id::text"],
-        ["otel_spans", "spans", "id::text"],
-        ["otel_trace_summaries", "traces", "trace_id"],
+      for (const [table, reader, key] of [
+        ["events", modelCallsReader, "id::text"],
+        ["otel_spans", spansReader, "id::text"],
+        ["otel_trace_summaries", tracesReader, "trace_id"],
       ] as const) {
-        await db.execute(
-          markChangedRows(
-            copied,
-            sql`delete from ${sql.identifier(table)}
-              where project_id = ${projectId} and trace_id = any(${list})
-              returning project_id, ${sql.raw(key)} as row_key`,
-          ),
+        await executeAndWrite(
+          db,
+          reader,
+          sql`delete from ${sql.identifier(table)}
+            where project_id = ${projectId} and trace_id = any(${list})
+            returning project_id, ${sql.raw(key)} as row_key`,
         );
       }
     }
   }
   for (const [projectId, ids] of range.logIds) {
     for (const logIds of chunks(ids)) {
-      await db.execute(
-        markChangedRows(
-          "logs",
-          sql`delete from otel_logs where project_id = ${projectId} and id = any(${uuidArray(logIds)})
-            returning project_id, id::text as row_key`,
-        ),
+      await executeAndWrite(
+        db,
+        logsReader,
+        sql`delete from otel_logs where project_id = ${projectId} and id = any(${uuidArray(logIds)})
+          returning project_id, id::text as row_key`,
       );
     }
   }
@@ -219,12 +225,19 @@ async function removeRuntimeEvents(
   eventIds: string[],
 ): Promise<void> {
   const list = uuidArray(eventIds);
-  // ClickHouse (ADR-0024): the task lists of the events' traces, and the removed tool calls.
-  await markChangedWhere(
+  // ClickHouse (ADR-0024): the task lists of the events' traces, and the removed tool calls. Their
+  // keys are found before the delete; `removeRange` writes them once all is removed.
+  await writeClickHouseWhere(
     db,
-    "trace_tasks",
+    traceTasksReader,
     sql`select project_id, trace_id from trace_events
       where project_id = ${projectId} and id = any(${list}) and trace_id is not null`,
+  );
+  await writeClickHouseWhere(
+    db,
+    toolCallsReader,
+    sql`select project_id, id::text from trace_events
+      where project_id = ${projectId} and id = any(${list}) and ingest_source = 'runtime'`,
   );
   await db.execute(sql`
     delete from trace_turns where project_id = ${projectId} and id in (
@@ -235,9 +248,6 @@ async function removeRuntimeEvents(
       delete from trace_events
       where project_id = ${projectId} and id = any(${list}) and ingest_source = 'runtime'
       returning project_id, id, source_id, tool_id, type, took_ms
-    ), marked as (
-      insert into telemetry_outbox (table_name, project_id, row_key)
-      select 'tool_calls', project_id, id::text from gone where ${copyEnabled()}
     ), counted as (
       select source_id, tool_id, count(*) as calls,
         count(*) filter (where type = 'invoke_error') as errors,
@@ -254,7 +264,8 @@ async function removeRuntimeEvents(
     where c.project_id = ${projectId} and c.source_id = n.source_id and c.tool_id = n.tool_id`);
 }
 
-export type RebuildDb = Pick<ReturnType<typeof getDb>, "transaction">;
+export type RebuildDb = Pick<ReturnType<typeof getDb>, "transaction"> &
+  Partial<Pick<ReturnType<typeof getDb>, "execute">>;
 
 /** SQLSTATE of a transaction Postgres ended so that it can be run again: a serialization failure, a deadlock. */
 const RETRYABLE = new Set(["40001", "40P01"]);
@@ -285,13 +296,18 @@ export async function rebuildRange(
     const tried = { ...range, traceIds: copyIds(range.traceIds) };
     try {
       let keptTraces = 0;
-      await db.transaction(
-        async (tx) => {
-          keptTraces = await keepPartialTraces(tx, tried);
-          await removeRange(tx, tried);
-        },
-        { isolationLevel: "repeatable read" },
-      );
+      // The ClickHouse deletes follow the commit (ADR-0024).
+      const { execute } = db;
+      const reader = execute ? { execute: execute.bind(db) } : undefined;
+      const remove = () =>
+        db.transaction(
+          async (tx) => {
+            keptTraces = await keepPartialTraces(tx, tried);
+            await removeRange(tx, tried);
+          },
+          { isolationLevel: "repeatable read" },
+        );
+      await (reader ? withClickHouseWrites(reader, remove) : remove());
       range.traceIds = tried.traceIds;
       return { keptTraces, attempts: attempt };
     } catch (error) {

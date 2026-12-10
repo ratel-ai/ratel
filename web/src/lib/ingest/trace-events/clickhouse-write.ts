@@ -1,19 +1,21 @@
 import { sql } from "drizzle-orm";
-import { type ChangedRow, type MarkDb, markChanged } from "@/lib/jobs/telemetry-outbox/outbox";
 import { registerTelemetryTable } from "@/lib/platform/clickhouse/backfill";
 import {
+  type ChangedRow,
   type CopyRow,
   chTime,
   keyList,
-  type OutboxCopy,
+  type ReadDb,
   selectRows,
+  type TableReader,
+  writeClickHouse,
 } from "@/lib/platform/clickhouse/write";
 import { RUNTIME_EVENT_RETENTION_DAYS } from "./maintenance";
 
 /**
  * The ClickHouse copy of tool calls (to `tool_calls`), ADR-0024: the `trace_events` rows of type
  * `invoke_end` and `invoke_error` that name a tool, as the RQL view `tool_calls` gives them
- * (migration 0123). Consolidation marks each tool call it stores, rewrites or deletes.
+ * (migration 0123). Consolidation writes each tool call it stores, rewrites or deletes.
  */
 
 export const TOOL_CALL_TYPES = ["invoke_end", "invoke_error"] as const;
@@ -21,9 +23,12 @@ export const TOOL_CALL_TYPES = ["invoke_end", "invoke_error"] as const;
 /** A `trace_events` row as far as the copy needs it. */
 export type TraceEventKey = { id: string; type: string | null; toolId: string | null };
 
-/** Marks the rows of `rows` that are tool calls, or were (a deleted or rewritten row: `always`). */
-export async function markToolCallsChanged(
-  db: MarkDb,
+/**
+ * Writes to ClickHouse the rows of `rows` that are tool calls, or were (a deleted or rewritten row:
+ * `always`), by `writeClickHouse`.
+ */
+export async function writeToolCallsToClickHouse(
+  db: ReadDb,
   projectId: string,
   rows: readonly TraceEventKey[],
   options: { always?: boolean } = {},
@@ -35,10 +40,10 @@ export async function markToolCallsChanged(
         ((TOOL_CALL_TYPES as readonly (string | null)[]).includes(row.type) && row.toolId != null),
     )
     .map((row) => ({ projectId, key: row.id }));
-  await markChanged(db, "tool_calls", changed);
+  await writeClickHouse(db, toolCallsReader, changed);
 }
 
-export const toolCallsOutboxCopy: OutboxCopy = {
+export const toolCallsReader: TableReader = {
   table: "tool_calls",
   keyExpr: "id",
   read: (db, projectId, keys, version) =>
@@ -60,7 +65,7 @@ export const toolCallsOutboxCopy: OutboxCopy = {
 };
 
 registerTelemetryTable({
-  copy: toolCallsOutboxCopy,
+  copy: toolCallsReader,
   chDay: "occurred_at",
   pgDays: (projectId, from, to) =>
     sql`select e.id::text as row_key,

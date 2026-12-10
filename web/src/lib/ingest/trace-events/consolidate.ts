@@ -1,7 +1,8 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { logsReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { type NewOtelLog, otelLogs } from "@/lib/ingest/otlp/schema";
 import { runtimeEventSources } from "@/lib/ingest/runtime-events/schema";
-import { markToolCallsChanged } from "@/lib/ingest/trace-events/clickhouse-write";
+import { writeToolCallsToClickHouse } from "@/lib/ingest/trace-events/clickhouse-write";
 import { deterministicEventId, type ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
 import {
   intentGraphRuntimeStatus,
@@ -12,11 +13,11 @@ import {
   traceEventHits,
   traceEvents,
 } from "@/lib/ingest/trace-events/schema";
-import { markChanged } from "@/lib/jobs/telemetry-outbox/outbox";
+import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 
 export type TraceEventIngestDb = Pick<ReturnType<typeof getDb>, "select" | "insert"> &
-  Partial<Pick<ReturnType<typeof getDb>, "delete" | "transaction">>;
+  Partial<Pick<ReturnType<typeof getDb>, "delete" | "transaction" | "execute">>;
 
 export type ConsolidateTraceEventsOptions = {
   /**
@@ -169,7 +170,7 @@ export async function consolidateTraceEvents(
     );
     const inserted = [...byId.values()].filter(({ row }) => insertedIds.has(row.id));
     // New and rewritten tool calls, to ClickHouse (ADR-0024).
-    await markToolCallsChanged(
+    await writeToolCallsToClickHouse(
       tx,
       projectId,
       inserted.map(({ row }) => ({ id: row.id, type: row.type, toolId: row.toolId ?? null })),
@@ -192,7 +193,14 @@ export async function consolidateTraceEvents(
     return { accepted: insertedIds.size };
   };
 
-  return db.transaction ? db.transaction(run) : run(db as TraceTransaction);
+  // The tool calls and logs it wrote go to ClickHouse once the transaction commits (ADR-0024).
+  const { transaction, execute } = db;
+  if (!transaction) return run(db as TraceTransaction);
+  const inTransaction = (): Promise<{ accepted: number }> =>
+    transaction.call(db, run) as Promise<{ accepted: number }>;
+  return execute
+    ? withClickHouseWrites({ execute: execute.bind(db) }, inTransaction)
+    : inTransaction();
 }
 
 async function deleteSupersededOtlpOverlaps(
@@ -215,7 +223,7 @@ async function deleteSupersededOtlpOverlaps(
     )
     .returning({ id: traceEvents.id, type: traceEvents.type, toolId: traceEvents.toolId });
   // The superseded tool calls are deleted in ClickHouse too (ADR-0024).
-  await markToolCallsChanged(db, projectId, deleted);
+  await writeToolCallsToClickHouse(db, projectId, deleted);
 }
 
 /** `otlp_model_call` (`lib/otlp/derive-model-calls.ts`): Agent health's model round trips. */
@@ -273,7 +281,7 @@ async function withoutSupersededOtlpEvents(
   });
 }
 
-// clickhouse-copy: the caller marks the tool calls this inserts or rewrites (markToolCallsChanged).
+// clickhouse-write: the caller writes the tool calls this inserts or rewrites (writeToolCallsToClickHouse).
 async function insertParents(
   rows: NewTraceEvent[],
   db: TraceTransaction,
@@ -303,6 +311,7 @@ async function insertParents(
       });
       continue;
     }
+    // clickhouse-write: the caller writes the tool calls this inserts or rewrites.
     const inserted = await db
       .insert(traceEvents)
       .values(chunk)
@@ -474,17 +483,13 @@ async function upsertExperimentLogs(
     // keys and correlations it does not carry are preserved. An append-only
     // batch adds its rows and leaves a stored one alone.
     const chunk = rows.slice(offset, offset + EXPERIMENT_INSERT_CHUNK_SIZE);
+    // The new and the merged rows, to ClickHouse (ADR-0024).
+    const written = chunk.map((row) => ({ projectId, key: row.id }));
     if (appendOnly) {
-      // clickhouse-copy: new rows only; the cursor copy of otel_logs reads them.
       await db.insert(otelLogs).values(chunk).onConflictDoNothing();
+      await writeClickHouse(db, logsReader, written);
       continue;
     }
-    // A merged row keeps its received_at, so the cursor copy would not see it (ADR-0024).
-    await markChanged(
-      db,
-      "logs",
-      chunk.map((row) => ({ projectId, key: row.id })),
-    );
     await db
       .insert(otelLogs)
       .values(chunk)
@@ -506,6 +511,7 @@ async function upsertExperimentLogs(
           attributes: sql`${otelLogs.attributes} || excluded.attributes`,
         },
       });
+    await writeClickHouse(db, logsReader, written);
   }
 }
 

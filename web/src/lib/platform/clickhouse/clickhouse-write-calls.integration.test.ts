@@ -2,29 +2,26 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { resetConfigForTests } from "@/config";
 import { emptyRange, removeRange } from "@/ingest-replay";
-import { modelCallsOutboxCopy } from "@/lib/ingest/otlp/clickhouse-write";
 import { insertEventsWithMetrics } from "@/lib/ingest/otlp/queries";
-import { toolCallsOutboxCopy } from "@/lib/ingest/trace-events/clickhouse-write";
+import { createGenAiLogStore } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
 import { parseTraceEvents } from "@/lib/ingest/trace-events/parse";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
-import { markChanged } from "@/lib/jobs/telemetry-outbox/outbox";
-import { markTurnTracesChanged, traceTasksOutboxCopy } from "@/lib/ledger/turns/clickhouse-write";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { writeTaskPlacement } from "@/lib/readings/trace-signals/workflows/place-queries";
 import {
   CLICKHOUSE_SKIP,
   createTestClickHouse,
-  TEST_CLICKHOUSE_URL,
   type TestClickHouse,
+  useClickHouseForWrites,
 } from "./test-support";
-import { copyOutbox, selectRows } from "./write";
+import { selectRows } from "./write";
 
 /**
  * The three tables RQL joins (ADR-0024): model calls, tool calls and task lists, written through
- * their write sites in Postgres (PGlite) and copied to ClickHouse, also after a change in place
+ * their write sites to Postgres (PGlite) and at once to ClickHouse, also after a change in place
  * and a delete. Against `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
  */
 
@@ -33,20 +30,17 @@ const P = "11111111-1111-4111-8111-111111111111";
 type Db = ReturnType<typeof getDb>;
 
 let ch: TestClickHouse;
-const savedUrl = process.env.CLICKHOUSE_URL;
+let restore: () => Promise<void>;
 
 before(async () => {
   if (CLICKHOUSE_SKIP) return;
-  process.env.CLICKHOUSE_URL = TEST_CLICKHOUSE_URL;
-  resetConfigForTests();
   ch = await createTestClickHouse();
+  restore = await useClickHouseForWrites(ch.settings);
 });
 
 after(async () => {
   if (CLICKHOUSE_SKIP) return;
-  if (savedUrl === undefined) delete process.env.CLICKHOUSE_URL;
-  else process.env.CLICKHOUSE_URL = savedUrl;
-  resetConfigForTests();
+  await restore();
   await ch.drop();
 });
 
@@ -55,29 +49,20 @@ test("model calls follow their events: stored, restated, and removed by a replay
 }, async () => {
   const db = await setup();
   await insertEventsWithMetrics(P, [modelCall("h1", "t1", 100), modelCall("h2", "t2", 200)], db);
-  await copy(db);
   await assertSame(db, "model_calls", 2);
 
-  // A restate in place (the gen-ai log store, a reprice): the call's new figures.
-  await db.transaction(async (tx) => {
-    const rows = await selectRows<{ id: string }>(
-      tx,
-      sql`update events set model = 'gpt-5', cost_usd = 0.5 where dedupe_hash = 'h2' returning id::text as id`,
-    );
-    await markChanged(
-      tx,
-      "model_calls",
-      rows.map((row) => ({ projectId: P, key: row.id })),
-    );
-  });
-  await copy(db);
+  // A restate in place by the gen-ai log store: the call's new figures.
+  const restated = modelCall("h2", "t2", 200);
+  restated.event.model = "gpt-5";
+  restated.event.costUsd = "0.500000";
+  restated.metric.costUsd = "0.500000";
+  assert.equal(await createGenAiLogStore(() => db).restateCalls(P, [restated]), 1);
   await assertSame(db, "model_calls", 2);
 
   // The replay of a trace removes its calls.
   const range = emptyRange();
   range.traceIds.set(P, new Set(["t1"]));
   await removeRange(db as never, range);
-  await copy(db);
   await assertSame(db, "model_calls", 1);
 });
 
@@ -100,14 +85,12 @@ test("tool calls follow consolidation: stored, superseded by the SDK's own, and 
       hits: [],
     },
   ]);
-  await copy(db);
   await assertSame(db, "tool_calls", 2);
 
   // The SDK's event supersedes the OTel row of the same event id: a delete in Postgres.
   await ingest(db, "runtime", [
     invoke("invoke_end", "e-1", "search", { trace_id: "t1", took_ms: 7 }),
   ]);
-  await copy(db);
   await assertSame(db, "tool_calls", 2);
   const sources = await chRows(`SELECT source FROM tool_calls FINAL ORDER BY source`);
   assert.deepEqual(
@@ -121,35 +104,20 @@ test("a trace's task list follows its turns: placed, moved to another task, clea
 }, async () => {
   const db = await setup();
   const turn = "00000000-0000-8000-8000-0000000000a1";
-  await db.transaction(async (tx) => {
-    await tx.execute(sql`insert into trace_turns (id, project_id, session_id, turn_key, turn_source,
-        lane, status, started_at, ended_at, last_received_at, workflow_id)
-      values (${turn}::uuid, ${P}::uuid, 's1', 'otlp:t9', 'otlp', 'otlp', 'closed', now(), now(), now(),
-        'checkout')`);
-    await markTurnTracesChanged(tx, P, [turn]);
-  });
-  await copy(db);
-  await assertSame(db, "trace_tasks", 1);
+  await db.execute(sql`insert into trace_turns (id, project_id, session_id, turn_key, turn_source,
+      lane, status, started_at, ended_at, last_received_at)
+    values (${turn}::uuid, ${P}::uuid, 's1', 'otlp:t9', 'otlp', 'otlp', 'closed', now(), now(), now())`);
+  const window = { start: new Date(Date.UTC(2000, 0, 1)), end: new Date(Date.UTC(2100, 0, 1)) };
+  const place = (task: string | null) =>
+    writeTaskPlacement(P, { window, placement: new Map([[turn, task]]) }, db);
 
-  const place = async (task: string | null) =>
-    db.transaction(async (tx) => {
-      await tx.execute(sql`update trace_turns set workflow_id = ${task} where id = ${turn}::uuid`);
-      await markTurnTracesChanged(tx, P, [turn]);
-    });
+  await place("checkout");
+  await assertSame(db, "trace_tasks", 1);
   await place("refund");
-  await copy(db);
   await assertSame(db, "trace_tasks", 1);
   await place(null);
-  await copy(db);
   await assertSame(db, "trace_tasks", 0);
 });
-
-async function copy(db: Db): Promise<void> {
-  const options = { db, client: ch.client };
-  await copyOutbox(modelCallsOutboxCopy, options);
-  await copyOutbox(toolCallsOutboxCopy, options);
-  await copyOutbox(traceTasksOutboxCopy, options);
-}
 
 const COMPARED: Record<string, { pg: string; ch: string }> = {
   model_calls: {

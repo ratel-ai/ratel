@@ -958,7 +958,7 @@ async function seedTraces(input: {
     const message = failed ? messages[(i % 2) * 2] : messages[i % messages.length];
     const refund = /refund/i.test(message);
     const order = /A\d00/.exec(message)?.[0] ?? "A100";
-    // clickhouse-copy: new rows only; the cursor copy of otel_spans reads them.
+    // clickhouse-write: a demo seed of a local database; backfill_project_telemetry copies it.
     const span = (
       offsetMs: number,
       name: string,

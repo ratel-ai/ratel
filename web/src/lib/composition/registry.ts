@@ -8,7 +8,6 @@ import {
   insertOtelLogs,
   insertOtelSpans,
 } from "@/lib/ingest/otlp/queries";
-import { ingestOtlpRegistration } from "@/lib/ingest/otlp/register";
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
 import type { IngestQueueAcceptDeps } from "@/lib/ingest/queue/accept";
 import type { IngestPersistDeps } from "@/lib/ingest/queue/persist";
@@ -26,6 +25,12 @@ import { drainProjectJobs } from "@/lib/jobs/store";
 import { ledgerRegistration } from "@/lib/ledger/register";
 import { enqueueBuildTraceTurnsJob } from "@/lib/ledger/turns/queries";
 import { clickHouseRegistration } from "@/lib/platform/clickhouse/register";
+// Each module registers its ClickHouse table for the backfill, the reconcile and the retention.
+import "@/lib/ingest/otlp/clickhouse-write";
+import "@/lib/ingest/trace-events/clickhouse-write";
+import "@/lib/ledger/turns/clickhouse-write";
+import "@/lib/synthesis/traces/clickhouse-write";
+import "@/lib/views/scorers/clickhouse-write";
 import { incrementEventUsage } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
@@ -143,7 +148,6 @@ export function ingestQueueRouteDeps(): IngestQueueAcceptDeps {
 const CORE: Registration[] = [
   ingestTraceEventsRegistration,
   createIngestQueueRegistration(INGEST_QUEUE),
-  ingestOtlpRegistration,
   ledgerRegistration,
   queryIntentsRegistration,
   intentGraphRegistration,

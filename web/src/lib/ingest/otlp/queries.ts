@@ -13,6 +13,7 @@ import {
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { CategorySplits, ToolsByName } from "@/lib/ingest/categorize";
 import type { ContextSource } from "@/lib/ingest/context";
+import { logsReader, modelCallsReader, spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import {
   eventMetrics,
   events,
@@ -25,7 +26,7 @@ import {
 } from "@/lib/ingest/otlp/schema";
 import { upsertRuntimeCatalogEntries } from "@/lib/ingest/runtime-catalog/queries";
 import type { NewRuntimeCatalogEntry } from "@/lib/ingest/runtime-catalog/schema";
-import { markChanged } from "@/lib/jobs/telemetry-outbox/outbox";
+import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
@@ -44,7 +45,10 @@ export type EventWithMetric = {
   metric: Omit<NewEventMetric, "id" | "eventId" | "projectId">;
 };
 
-export type EventsDb = Pick<ReturnType<typeof getDb>, "insert" | "select" | "transaction">;
+export type EventsDb = Pick<
+  ReturnType<typeof getDb>,
+  "insert" | "select" | "transaction" | "execute"
+>;
 
 /** A statement takes 65,535 parameters, and an export up to 5,000 calls of 15 columns. */
 const EVENT_INSERT_CHUNK_SIZE = 500;
@@ -111,45 +115,48 @@ export async function insertEventsWithMetrics(
   }
   const unique = [...byHash.values()];
 
-  return db.transaction(async (tx) => {
-    let count = 0;
-    for (let offset = 0; offset < unique.length; offset += EVENT_INSERT_CHUNK_SIZE) {
-      const part = unique.slice(offset, offset + EVENT_INSERT_CHUNK_SIZE);
-      const inserted = await tx
-        .insert(events)
-        .values(part.map((r) => r.event))
-        .onConflictDoNothing({ target: [events.projectId, events.dedupeHash] })
-        .returning({ id: events.id, dedupeHash: events.dedupeHash });
-      const stored = new Set(inserted.map((e) => e.dedupeHash));
-      const bare = await eventsWithoutMetrics(
-        projectId,
-        part.flatMap(({ event: { dedupeHash } }) =>
-          dedupeHash != null && !stored.has(dedupeHash) ? [dedupeHash] : [],
-        ),
-        tx,
-      );
+  // The stored calls go to ClickHouse once the transaction commits (ADR-0024).
+  return withClickHouseWrites(db, () =>
+    db.transaction(async (tx) => {
+      let count = 0;
+      for (let offset = 0; offset < unique.length; offset += EVENT_INSERT_CHUNK_SIZE) {
+        const part = unique.slice(offset, offset + EVENT_INSERT_CHUNK_SIZE);
+        const inserted = await tx
+          .insert(events)
+          .values(part.map((r) => r.event))
+          .onConflictDoNothing({ target: [events.projectId, events.dedupeHash] })
+          .returning({ id: events.id, dedupeHash: events.dedupeHash });
+        const stored = new Set(inserted.map((e) => e.dedupeHash));
+        const bare = await eventsWithoutMetrics(
+          projectId,
+          part.flatMap(({ event: { dedupeHash } }) =>
+            dedupeHash != null && !stored.has(dedupeHash) ? [dedupeHash] : [],
+          ),
+          tx,
+        );
 
-      const metricRows: NewEventMetric[] = [];
-      for (const e of [...inserted, ...bare]) {
-        const r = e.dedupeHash != null ? byHash.get(e.dedupeHash) : undefined;
-        if (r) metricRows.push({ ...r.metric, eventId: e.id, projectId });
+        const metricRows: NewEventMetric[] = [];
+        for (const e of [...inserted, ...bare]) {
+          const r = e.dedupeHash != null ? byHash.get(e.dedupeHash) : undefined;
+          if (r) metricRows.push({ ...r.metric, eventId: e.id, projectId });
+        }
+        if (metricRows.length > 0) {
+          await tx
+            .insert(eventMetrics)
+            .values(metricRows)
+            .onConflictDoNothing({ target: eventMetrics.eventId });
+        }
+        // The stored calls and the late metric rows, to ClickHouse (ADR-0024).
+        await writeClickHouse(
+          tx,
+          modelCallsReader,
+          [...inserted, ...bare].map((e) => ({ projectId, key: e.id })),
+        );
+        count += inserted.length;
       }
-      if (metricRows.length > 0) {
-        await tx
-          .insert(eventMetrics)
-          .values(metricRows)
-          .onConflictDoNothing({ target: eventMetrics.eventId });
-      }
-      // The stored calls and the late metric rows, to ClickHouse (ADR-0024).
-      await markChanged(
-        tx,
-        "model_calls",
-        [...inserted, ...bare].map((e) => ({ projectId, key: e.id })),
-      );
-      count += inserted.length;
-    }
-    return count;
-  });
+      return count;
+    }),
+  );
 }
 
 async function eventsWithoutMetrics(
@@ -338,7 +345,7 @@ export async function getToolMetrics(
   return rows.map((r) => r.toolsByName);
 }
 
-export type OtelSpansDb = Pick<ReturnType<typeof getDb>, "insert" | "transaction">;
+export type OtelSpansDb = Pick<ReturnType<typeof getDb>, "insert" | "transaction" | "execute">;
 
 const OTEL_SPAN_INSERT_CHUNK_SIZE = 500;
 
@@ -392,49 +399,55 @@ export async function insertOtelSpans(
   }
 
   const uniqueRows = [...byId.values()];
-  return db.transaction(async (tx) => {
-    let accepted = 0;
-    let updated = 0;
-    const acceptedByTrace = new Map<string, number>();
-    for (let offset = 0; offset < uniqueRows.length; offset += OTEL_SPAN_INSERT_CHUNK_SIZE) {
-      const insert = tx
-        .insert(otelSpans)
-        .values(uniqueRows.slice(offset, offset + OTEL_SPAN_INSERT_CHUNK_SIZE));
-      if (onConflict === "ignore") {
-        // clickhouse-copy: new rows only; the cursor copy of otel_spans reads them.
-        const inserted = await insert
-          .onConflictDoNothing()
-          .returning({ id: otelSpans.id, traceId: otelSpans.traceId });
-        accepted += inserted.length;
-        for (const { traceId } of inserted) {
-          acceptedByTrace.set(traceId, (acceptedByTrace.get(traceId) ?? 0) + 1);
+  // The stored spans go to ClickHouse once the transaction commits (ADR-0024).
+  return withClickHouseWrites(db, () =>
+    db.transaction(async (tx) => {
+      let accepted = 0;
+      let updated = 0;
+      const acceptedByTrace = new Map<string, number>();
+      for (let offset = 0; offset < uniqueRows.length; offset += OTEL_SPAN_INSERT_CHUNK_SIZE) {
+        const insert = tx
+          .insert(otelSpans)
+          .values(uniqueRows.slice(offset, offset + OTEL_SPAN_INSERT_CHUNK_SIZE));
+        if (onConflict === "ignore") {
+          const inserted = await insert
+            .onConflictDoNothing()
+            .returning({ id: otelSpans.id, traceId: otelSpans.traceId });
+          await writeClickHouse(
+            tx,
+            spansReader,
+            inserted.map((row) => ({ projectId, key: row.id })),
+          );
+          accepted += inserted.length;
+          for (const { traceId } of inserted) {
+            acceptedByTrace.set(traceId, (acceptedByTrace.get(traceId) ?? 0) + 1);
+          }
+          continue;
         }
-        continue;
+        const written = await insert
+          .onConflictDoUpdate({
+            target: otelSpans.id,
+            set: { ...OTEL_SPAN_REWRITE_SET, receivedAt: sql`now()` },
+            // A row of another project is never rewritten (ids are per project anyway).
+            setWhere: sql`${otelSpans.projectId} = excluded."project_id"`,
+          })
+          // `xmax = 0` only on a row this statement inserted; an updated row has the updating transaction's id.
+          .returning({ id: otelSpans.id, inserted: sql<boolean>`(xmax = 0)` });
+        for (const row of written) {
+          if (row.inserted) accepted += 1;
+          else updated += 1;
+        }
+        // A rewritten span whose start moved is deleted under its old start too.
+        await writeClickHouse(
+          tx,
+          spansReader,
+          written.map((row) => ({ projectId, key: row.id })),
+        );
       }
-      const written = await insert
-        .onConflictDoUpdate({
-          target: otelSpans.id,
-          set: { ...OTEL_SPAN_REWRITE_SET, receivedAt: sql`now()` },
-          // A row of another project is never rewritten (ids are per project anyway).
-          setWhere: sql`${otelSpans.projectId} = excluded."project_id"`,
-        })
-        // `xmax = 0` only on a row this statement inserted; an updated row has the updating transaction's id.
-        .returning({ id: otelSpans.id, inserted: sql<boolean>`(xmax = 0)` });
-      for (const row of written) {
-        if (row.inserted) accepted += 1;
-        else updated += 1;
-      }
-      // A rewritten span gets a new received_at, so the cursor copy writes it again; the mark lets
-      // the outbox copy delete its old ClickHouse row when its start moved (ADR-0024).
-      await markChanged(
-        tx,
-        "spans",
-        written.filter((row) => !row.inserted).map((row) => ({ projectId, key: row.id })),
-      );
-    }
-    if (onConflict === "update") return { accepted, updated };
-    return countByTrace ? { accepted, acceptedByTrace } : { accepted };
-  });
+      if (onConflict === "update") return { accepted, updated };
+      return countByTrace ? { accepted, acceptedByTrace } : { accepted };
+    }),
+  );
 }
 
 /** Which of these span rows are stored. Read on the refusal path only. */
@@ -459,7 +472,7 @@ export async function findStoredOtelSpans(
   return new Set(rows.map(({ id }) => id));
 }
 
-export type OtelLogsDb = Pick<ReturnType<typeof getDb>, "insert" | "transaction">;
+export type OtelLogsDb = Pick<ReturnType<typeof getDb>, "insert" | "transaction" | "execute">;
 
 const OTEL_LOG_INSERT_CHUNK_SIZE = 500;
 const otelLogsLogger = getLogger("db/otel-logs");
@@ -495,19 +508,26 @@ export async function insertOtelLogs(
   }
 
   const uniqueRows = [...byId.values()];
-  const result = await db.transaction(async (tx) => {
-    let accepted = 0;
-    for (let offset = 0; offset < uniqueRows.length; offset += OTEL_LOG_INSERT_CHUNK_SIZE) {
-      // clickhouse-copy: new rows only; the cursor copy of otel_logs reads them.
-      const inserted = await tx
-        .insert(otelLogs)
-        .values(uniqueRows.slice(offset, offset + OTEL_LOG_INSERT_CHUNK_SIZE))
-        .onConflictDoNothing()
-        .returning({ id: otelLogs.id });
-      accepted += inserted.length;
-    }
-    return { accepted };
-  });
+  // The stored logs go to ClickHouse once the transaction commits (ADR-0024).
+  const result = await withClickHouseWrites(db, () =>
+    db.transaction(async (tx) => {
+      let accepted = 0;
+      for (let offset = 0; offset < uniqueRows.length; offset += OTEL_LOG_INSERT_CHUNK_SIZE) {
+        const inserted = await tx
+          .insert(otelLogs)
+          .values(uniqueRows.slice(offset, offset + OTEL_LOG_INSERT_CHUNK_SIZE))
+          .onConflictDoNothing()
+          .returning({ id: otelLogs.id });
+        await writeClickHouse(
+          tx,
+          logsReader,
+          inserted.map((row) => ({ projectId, key: row.id })),
+        );
+        accepted += inserted.length;
+      }
+      return { accepted };
+    }),
+  );
 
   if (definitions.size > 0) {
     try {

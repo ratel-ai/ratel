@@ -1,12 +1,12 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { and, asc, eq, isNotNull, type SQL, sql } from "drizzle-orm";
-import { telemetryBackfills } from "@/lib/jobs/telemetry-outbox/schema";
 import { quoteIdentifier } from "@/lib/platform/clickhouse/migrate";
-import { type CopyDb, type OutboxCopy, readVersion, selectRows, syncKeys } from "./write";
+import { telemetryBackfills } from "@/lib/platform/clickhouse/schema";
+import { type CopyDb, readVersion, selectRows, syncKeys, type TableReader } from "./write";
 
 /**
  * The backfill of telemetry from Postgres to ClickHouse (ADR-0024): for one project, each day of
- * each copied table, newest day first. It is safe while the live copy runs: a row's version is the
+ * each copied table, newest day first. It is safe beside the dual write: a row's version is the
  * time of its Postgres read, so a later live write wins. It is also the repair (the reconcile runs
  * it for a project-day that differs) and the bridge for test fixtures that seed Postgres with SQL.
  */
@@ -14,7 +14,7 @@ import { type CopyDb, type OutboxCopy, readVersion, selectRows, syncKeys } from 
 /** A copied table as the backfill, the reconcile and the ClickHouse retention see it. */
 export type TelemetryTable = {
   /** How a key's rows are read from Postgres and written to ClickHouse. */
-  copy: OutboxCopy;
+  copy: TableReader;
   /** The ClickHouse time column whose UTC day the backfill and the reconcile go by. */
   chDay: string;
   /**

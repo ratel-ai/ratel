@@ -1,20 +1,20 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { eq, sql } from "drizzle-orm";
 import { getConfig } from "@/config";
-import { telemetryCopyRuns, telemetryProjectDeletes } from "@/lib/jobs/telemetry-outbox/schema";
 import { quoteIdentifier } from "@/lib/platform/clickhouse/migrate";
+import { telemetryCopyRuns, telemetryProjectDeletes } from "@/lib/platform/clickhouse/schema";
 import { getLogger } from "@/lib/platform/logger";
 import { HELD_PROJECT_IDS } from "@/lib/platform/org-hold/sql";
 import { addDays, backfillDay, dayOf, type TelemetryTable, telemetryTables } from "./backfill";
 import { type CopyDb, selectRows } from "./write";
 
 /**
- * The checks and deletes that keep ClickHouse equal to Postgres beside the live copy (ADR-0024):
+ * The checks and deletes that keep ClickHouse equal to Postgres beside the dual write (ADR-0024):
  * the reconcile compares counts per project and day and backfills a day that differs; the
  * retention repeats the Postgres prunes; a deleted project's rows are deleted.
  */
 
-const logger = getLogger("clickhouse-copy");
+const logger = getLogger("clickhouse-write");
 
 /** A day whose count differs between the stores. */
 export type CountDifference = {

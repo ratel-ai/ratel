@@ -4,22 +4,23 @@ import {
   type CopyRow,
   chTime,
   keyList,
-  type OutboxCopy,
   selectRows,
+  type TableReader,
 } from "@/lib/platform/clickhouse/write";
 
 /**
  * The ClickHouse copies of `trace_scorers` (to `scorers`) and `trace_scores` (to `scores`),
- * ADR-0024. The store marks each scorer it writes and each score it adds. A deleted scorer takes
- * its scores with it in Postgres (on delete cascade), so its copy deletes them in ClickHouse too.
+ * ADR-0024. The store writes each scorer it changes and each score it adds. A deleted scorer
+ * takes its scores with it in Postgres (on delete cascade), so its write deletes them in ClickHouse
+ * too.
  */
 
-/** The outbox key of a score: its scorer and its trace. */
+/** The key of a score: its scorer and its trace. */
 export function scoreKey(scorerId: string, traceId: string): string {
   return `${scorerId}:${traceId}`;
 }
 
-export const scoresOutboxCopy: OutboxCopy = {
+export const scoresReader: TableReader = {
   table: "scores",
   keyExpr: "concat(scorer_id, ':', trace_id)",
   read: (db, projectId, keys, version) =>
@@ -37,7 +38,7 @@ export const scoresOutboxCopy: OutboxCopy = {
     ),
 };
 
-export const scorersOutboxCopy: OutboxCopy = {
+export const scorersReader: TableReader = {
   table: "scorers",
   keyExpr: "scorer_id",
   read: (db, projectId, keys, version) =>
@@ -54,7 +55,7 @@ export const scorersOutboxCopy: OutboxCopy = {
 };
 
 registerTelemetryTable({
-  copy: scoresOutboxCopy,
+  copy: scoresReader,
   chDay: "trace_started_at",
   pgDays: (projectId, from, to) =>
     sql`select s.scorer_id::text || ':' || s.trace_id as row_key,
@@ -66,7 +67,7 @@ registerTelemetryTable({
 });
 
 registerTelemetryTable({
-  copy: scorersOutboxCopy,
+  copy: scorersReader,
   chDay: "created_at",
   pgDays: (projectId, from, to) =>
     sql`select c.id::text as row_key, (c.created_at at time zone 'UTC')::date as day

@@ -6,16 +6,16 @@ import {
   chMap,
   chTime,
   keyList,
-  type OutboxCopy,
   selectRows,
+  type TableReader,
 } from "@/lib/platform/clickhouse/write";
 
 /**
- * The ClickHouse copy of `otel_trace_summaries` (to `traces`), ADR-0024. Each recompute of a
- * summary marks its trace (`recomputeTraceSummaries`), so the copy reads it again. `updated_at` is
+ * The ClickHouse reader of `otel_trace_summaries` (to `traces`), ADR-0024. Each recompute of a
+ * summary writes its trace (`recomputeTraceSummaries`). `updated_at` is
  * the Postgres value, to the microsecond: alerts read it as `known_at`.
  */
-export const tracesOutboxCopy: OutboxCopy = {
+export const tracesReader: TableReader = {
   table: "traces",
   keyExpr: "trace_id",
   read: (db, projectId, keys, version) =>
@@ -37,7 +37,7 @@ export const tracesOutboxCopy: OutboxCopy = {
 };
 
 registerTelemetryTable({
-  copy: tracesOutboxCopy,
+  copy: tracesReader,
   chDay: "started_at",
   pgDays: (projectId, from, to) =>
     sql`select t.trace_id as row_key, (t.started_at at time zone 'UTC')::date as day

@@ -1,6 +1,7 @@
 import { and, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { traceTurns } from "@/lib/ledger/schema";
-import { markTurnTracesChanged } from "@/lib/ledger/turns/clickhouse-write";
+import { writeTurnTracesToClickHouse } from "@/lib/ledger/turns/clickhouse-write";
+import { withClickHouseWrites } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import { isSandboxTaskId } from "@/lib/readings/trace-signals/workflows/sandbox-tasks";
 
@@ -17,7 +18,7 @@ import { isSandboxTaskId } from "@/lib/readings/trace-signals/workflows/sandbox-
  * value changes are written, so the same reading run twice writes nothing.
  */
 
-export type PlacementDb = Pick<ReturnType<typeof getDb>, "transaction">;
+export type PlacementDb = Pick<ReturnType<typeof getDb>, "transaction" | "execute">;
 
 export interface PlacementWrite {
   window: { start: Date; end: Date };
@@ -46,51 +47,56 @@ export async function writeTaskPlacement(
   input: PlacementWrite,
   db: PlacementDb = getDb(),
 ): Promise<PlacementWriteResult> {
-  return db.transaction(async (tx) => {
-    const current = await tx
-      .select({ id: traceTurns.id, workflowId: traceTurns.workflowId })
-      .from(traceTurns)
-      .where(
-        and(
-          eq(traceTurns.projectId, projectId),
-          isNotNull(traceTurns.workflowId),
-          eq(traceTurns.status, "closed"),
-          gte(traceTurns.endedAt, input.window.start),
-          lt(traceTurns.endedAt, input.window.end),
-        ),
-      );
-    const now = new Map(current.map((row) => [row.id, row.workflowId]));
-    const ofSandbox = (runId: string) => isSandboxTaskId(now.get(runId) ?? "");
-    const sets: [string, string][] = [];
-    let placed = 0;
-    for (const [runId, taskId] of input.placement) {
-      if (taskId === null) continue;
-      placed += 1;
-      if (now.get(runId) !== taskId && !ofSandbox(runId)) sets.push([runId, taskId]);
-    }
-    const clears = current
-      .filter((row) => (input.placement.get(row.id) ?? null) === null && !ofSandbox(row.id))
-      .map((row) => row.id);
+  return withClickHouseWrites(db, () =>
+    db.transaction(async (tx) => {
+      const current = await tx
+        .select({ id: traceTurns.id, workflowId: traceTurns.workflowId })
+        .from(traceTurns)
+        .where(
+          and(
+            eq(traceTurns.projectId, projectId),
+            isNotNull(traceTurns.workflowId),
+            eq(traceTurns.status, "closed"),
+            gte(traceTurns.endedAt, input.window.start),
+            lt(traceTurns.endedAt, input.window.end),
+          ),
+        );
+      const now = new Map(current.map((row) => [row.id, row.workflowId]));
+      const ofSandbox = (runId: string) => isSandboxTaskId(now.get(runId) ?? "");
+      const sets: [string, string][] = [];
+      let placed = 0;
+      for (const [runId, taskId] of input.placement) {
+        if (taskId === null) continue;
+        placed += 1;
+        if (now.get(runId) !== taskId && !ofSandbox(runId)) sets.push([runId, taskId]);
+      }
+      const clears = current
+        .filter((row) => (input.placement.get(row.id) ?? null) === null && !ofSandbox(row.id))
+        .map((row) => row.id);
 
-    for (const chunk of chunks(sets)) {
-      const values = sql.join(
-        chunk.map(([runId, taskId]) => sql`(${runId}::uuid, ${taskId}::text)`),
-        sql`, `,
-      );
-      await tx.execute(sql`
+      for (const chunk of chunks(sets)) {
+        const values = sql.join(
+          chunk.map(([runId, taskId]) => sql`(${runId}::uuid, ${taskId}::text)`),
+          sql`, `,
+        );
+        await tx.execute(sql`
         update ${traceTurns} as t set workflow_id = v.workflow_id
         from (values ${values}) as v(id, workflow_id)
         where t.project_id = ${projectId} and t.id = v.id
       `);
-    }
-    for (const chunk of chunks(clears)) {
-      await tx
-        .update(traceTurns)
-        .set({ workflowId: null })
-        .where(and(eq(traceTurns.projectId, projectId), inArray(traceTurns.id, chunk)));
-    }
-    // A turn's task is its trace's task list in ClickHouse (ADR-0024).
-    await markTurnTracesChanged(tx, projectId, [...sets.map(([runId]) => runId), ...clears]);
-    return { placed, set: sets.length, cleared: clears.length };
-  });
+      }
+      for (const chunk of chunks(clears)) {
+        await tx
+          .update(traceTurns)
+          .set({ workflowId: null })
+          .where(and(eq(traceTurns.projectId, projectId), inArray(traceTurns.id, chunk)));
+      }
+      // A turn's task is its trace's task list in ClickHouse (ADR-0024).
+      await writeTurnTracesToClickHouse(tx, projectId, [
+        ...sets.map(([runId]) => runId),
+        ...clears,
+      ]);
+      return { placed, set: sets.length, cleared: clears.length };
+    }),
+  );
 }

@@ -1,12 +1,12 @@
 import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { cache } from "react";
-import { copyEnabled } from "@/lib/jobs/telemetry-outbox/outbox";
-import { telemetryProjectDeletes } from "@/lib/jobs/telemetry-outbox/schema";
 import { isApiKeyExpired } from "@/lib/platform/api-keys";
 import {
   type ApiKeyExpiredReporter,
   reportApiKeyExpired,
 } from "@/lib/platform/api-keys-observability";
+import { telemetryProjectDeletes } from "@/lib/platform/clickhouse/schema";
+import { clickHouseWritesEnabled } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import {
   type ApiKey,
@@ -109,7 +109,7 @@ export async function listProjectsForOrganizations(
  */
 export async function deleteProject(id: string): Promise<void> {
   await getDb().transaction(async (tx) => {
-    if (copyEnabled()) {
+    if (clickHouseWritesEnabled()) {
       await tx.insert(telemetryProjectDeletes).values({ projectId: id }).onConflictDoNothing();
     }
     await tx.delete(projects).where(eq(projects.id, id));

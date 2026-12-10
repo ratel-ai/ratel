@@ -1,6 +1,4 @@
 import type { Registration } from "@/lib/contracts/registry";
-import { clickHouseCopyStep, runOutboxCopy } from "@/lib/platform/clickhouse/write";
-import { toolCallsOutboxCopy } from "./clickhouse-write";
 import { pruneExpiredRuntimeEventRejects, pruneExpiredRuntimeEvents } from "./maintenance";
 
 /**
@@ -22,9 +20,5 @@ export const ingestTraceEventsRegistration: Registration = {
       retentionOnly: true,
       run: async () => ({ runtimeEventRejectsPruned: await pruneExpiredRuntimeEventRejects() }),
     },
-    // The tool calls consolidation marked, to ClickHouse (ADR-0024).
-    clickHouseCopyStep("clickhouse_copy_tool_calls", "toolCalls", [
-      runOutboxCopy(toolCallsOutboxCopy),
-    ]),
   ],
 };
