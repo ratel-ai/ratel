@@ -3,7 +3,7 @@
 import { Wrench } from "lucide-react";
 import { runSourcePill } from "@/components/console/health/setup-card-model";
 import { Guide } from "@/components/console/health/v2/SetupGuidePanel";
-import { toolSpansCopy } from "@/lib/views/health/page-state-copy";
+import { toolSpansCopy } from "@/lib/views/health/tool-spans-copy";
 
 /**
  * Model calls arrive over OpenTelemetry, but no tool span ever does (and, with `runSpans`, no run

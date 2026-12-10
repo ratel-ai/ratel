@@ -5,7 +5,7 @@ import { SectionPreview, WorkflowPreviewRows } from "@/components/console/health
 import { SetupGuidePanel } from "@/components/console/health/SetupGuidePanel";
 import { runSourcePill } from "@/components/console/health/setup-card-model";
 import type { SetupStack } from "@/components/console/health/setup-guides";
-import { toolSpansCopy } from "@/lib/views/health/page-state-copy";
+import { toolSpansCopy } from "@/lib/views/health/tool-spans-copy";
 
 /**
  * OpenTelemetry model calls arrive, but no tool span ever does, so no run can

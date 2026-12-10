@@ -3,17 +3,15 @@ import { formatCount } from "@/lib/readings/trace-signals/claims";
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
 import { SOURCE_LABEL } from "@/lib/views/health/imports-types";
 import type { HealthPageState, WindowSuggestion } from "@/lib/views/health/page-state";
+import { type StateCopy, toolSpansCopy } from "@/lib/views/health/tool-spans-copy";
+
+export type { StateCopy };
 
 /**
  * The words for each page state, shared by the v1 and the design-system
  * blocks so both say the same thing. Plain language, sentence case, numerals,
  * no engine names. Days are UTC calendar days, as the ledger counts them.
  */
-
-export interface StateCopy {
-  title: string;
-  body: string;
-}
 
 const MONTH_DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", timeZone: "UTC" };
 const MONTH_DAY_YEAR: Intl.DateTimeFormatOptions = { ...MONTH_DAY, year: "numeric" };
@@ -137,22 +135,6 @@ function buildingCopy(
         body: "It is retried on its own. This page fills in once a reading is done.",
       };
   }
-}
-
-/**
- * Model calls arrive and no run can be made of them: what is missing and what to send. `runSpans`:
- * a run span makes a run on its own (`HealthPageModel.runSpans`), so tool spans are one of two ways.
- */
-export function toolSpansCopy(runSpans = false): StateCopy {
-  return runSpans
-    ? {
-        title: "Model calls arrive, but no runs",
-        body: "A run on this page starts from a run span (invoke_agent or invoke_workflow) or from a tool call. Send one run span around each run and the first reading follows. Runs that call tools also need one span per tool call.",
-      }
-    : {
-        title: "Model calls arrive, but no tool calls",
-        body: "Every run on this page is built from the tools your agent calls. Send one span per tool call and the first reading follows.",
-      };
 }
 
 export interface StateCopyContext {
