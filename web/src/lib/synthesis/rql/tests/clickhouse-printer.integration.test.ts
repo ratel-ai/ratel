@@ -184,6 +184,16 @@ const CASES: [string, string, unknown[][], RqlPageFilter?][] = [
     [[0, null, null, null, null, 0, null]],
   ],
   [
+    "coalesce of a number and an integer literal, as a metric's sum with nothing as 0",
+    "select coalesce(sum(cost_usd), 0), coalesce(sum(cost_usd), 0) + 1 from traces",
+    [[2, 3]],
+  ],
+  [
+    "coalesce of a number over no row gives the integer literal",
+    "select coalesce(sum(cost_usd), 0), coalesce(avg(input_tokens), 7) from traces where service_name = 'none'",
+    [[0, 7]],
+  ],
+  [
     "time_bucket by the hour",
     "select time_bucket('1 hour', started_at) as hour, count(*) from traces group by hour order by hour",
     [

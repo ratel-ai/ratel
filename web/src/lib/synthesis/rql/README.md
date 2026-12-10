@@ -254,6 +254,13 @@ of every table, and checks the lookups. `tests/executor-conformance.integration.
 same cases on both adapters: rows, the limit, the cell and byte caps, isolation, the timeout and
 the login. Both need `TEST_CLICKHOUSE_URL` (the CI job `clickhouse`); without it they skip.
 
+`tests/clickhouse-backfill-fixture.ts` is the fixture of a cross-engine test: the rows a test seeded
+in Postgres reach ClickHouse through the project backfill (`platform/clickhouse/backfill.ts`), as in
+a deployment, never by hand. `testRqlExecutor` gives the executor of `TEST_RQL_ENGINE`: Postgres by
+default, ClickHouse with `TEST_RQL_ENGINE=clickhouse`. `count-if`, `pick-functions` and `subquery`
+run through it, on Postgres in the web suite and on ClickHouse in the CI job `clickhouse`, with the
+parity matrix of the metrics (`views/dashboards/metric-rql-parity-clickhouse.integration.test.ts`).
+
 ## Which engine runs a query
 
 `run.ts` chooses the executor of each run (`engine.ts`, the rule in `domain/engine.ts`):

@@ -485,8 +485,14 @@ class Printer {
         // A row with no row `offset` away gives null, as in Postgres: the default of a Nullable.
         return `${expr.fn}InFrame(toNullable(${print(expr.arg)}), ${expr.offset}) over (${partition}order by ${order} rows between unbounded preceding and unbounded following)`;
       }
-      case "coalesce":
-        return `coalesce(${expr.args.map(print).join(", ")})`;
+      case "coalesce": {
+        // ClickHouse has no common type of Int64 and Float64: a number reads each integer as one.
+        const arg = (inner: CheckedExpr) =>
+          expr.type === "number" && inner.type === "integer"
+            ? `toFloat64(${print(inner)})`
+            : print(inner);
+        return `coalesce(${expr.args.map(arg).join(", ")})`;
+      }
       case "each":
         return eachAlias(expr.column);
       case "attribute":

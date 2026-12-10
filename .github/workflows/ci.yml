@@ -290,6 +290,18 @@ jobs:
           --test-concurrency=1 "src/lib/platform/clickhouse/*.test.ts"
           "src/lib/synthesis/rql/tests/clickhouse-*.test.ts"
           src/lib/synthesis/rql/tests/executor-conformance.integration.test.ts
+          src/lib/views/dashboards/metric-rql-parity-clickhouse.integration.test.ts
+      # The RQL integration tests of either engine, on ClickHouse: the seed reaches it through the
+      # project backfill (`clickhouse-backfill-fixture.ts`).
+      - name: RQL integration tests on ClickHouse
+        env:
+          TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
+          TEST_RQL_ENGINE: clickhouse
+        run: >
+          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
+          --test-concurrency=1 src/lib/synthesis/rql/tests/count-if.integration.test.ts
+          src/lib/synthesis/rql/tests/pick-functions.integration.test.ts
+          src/lib/synthesis/rql/tests/subquery.integration.test.ts
 
   # The cloud deployer: deploy.sh and the modules under deploy/terraform, checked with both
   # engines (format, init, validate). It logs in to no cloud: nothing is planned or created.
