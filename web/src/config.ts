@@ -89,6 +89,7 @@ const FLAG_ENV = {
   unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
   healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
   agentConfig: "FF_AGENT_CONFIG",
+  onboardingFlow: "FF_ONBOARDING_FLOW",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */

@@ -84,6 +84,10 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "agentConfig",
     note: "Prompts and Models in the Catalog: list_prompts, create_prompt, list_models, create_model and their edit, publish and archive tools, and GET /v1/agent-config, where the SDK fetches the published ones",
   },
+  {
+    key: "onboardingFlow",
+    note: "the onboarding flow: onboarding_setup_guide, onboarding_status, create_project and onboarding_skip_step, and an empty organization opening /onboarding instead of getting the sample project",
+  },
 ];
 
 export interface AccountOperationDeps {

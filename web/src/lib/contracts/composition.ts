@@ -313,6 +313,13 @@ export type CompositionPorts = {
    */
   runningImport?: (projectId: string) => Promise<{ runsImported: number } | null>;
   /**
+   * Where the import of the project's past runs stands, for the onboarding flow's backfill step
+   * (`lib/console/onboarding/flow`): done, running, or todo (nothing imported yet); null hides the
+   * step for this project. Absent in the open-source edition, which has no importer, so the step
+   * is hidden.
+   */
+  backfillState?: (projectId: string) => Promise<"done" | "running" | "todo" | null>;
+  /**
    * Absent in the open-source edition, where the MCP endpoint takes project API keys only. With
    * it, an MCP client may sign in through a browser and send the identity provider's token.
    */

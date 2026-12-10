@@ -222,6 +222,7 @@ test("each flag has its own env var and file key", () => {
     FF_UNIFIED_RUN_STATUS: "1",
     FF_HEALTH_FIXED_WINDOW: "1",
     FF_AGENT_CONFIG: "1",
+    FF_ONBOARDING_FLOW: "1",
   };
   const fromEnv = resolveConfig({ env }).flags;
   const fromFile = resolveConfig({
@@ -254,6 +255,7 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "unifiedRunStatus",
       "healthFixedWindow",
       "agentConfig",
+      "onboardingFlow",
     ],
   );
   assert.deepEqual(Object.keys(resolveConfig().flags).sort(), [...CORE_FLAGS].sort());

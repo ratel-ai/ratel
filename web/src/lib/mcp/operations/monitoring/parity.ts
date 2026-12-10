@@ -53,6 +53,8 @@ export const ACTION_FILES = {
   ],
   // The Prompts and Models pages call session routes; these are their handlers.
   agentConfig: ["lib/views/agent-config/console-api.ts"],
+  // /onboarding: the project, and the steps a person skips.
+  onboarding: ["app/onboarding/actions.ts"],
   console: [
     "app/(console)/project/[projectId]/scorers/*actions.ts",
     "app/(console)/project/[projectId]/alerts/*actions.ts",
@@ -88,6 +90,8 @@ const PUSH: Covered = {
 };
 
 export const PARITY: Readonly<Record<string, Covered>> = {
+  "app/onboarding/actions.ts#createProjectAction": "create_project",
+  "app/onboarding/actions.ts#skipOnboardingStepAction": "onboarding_skip_step",
   "lib/views/sandboxes/ratel-cloud-status.ts#ratelCloudStatus": "get_ratel_cloud_status",
   "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#linkRepositoryAction":
     "repository_link",
