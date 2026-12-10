@@ -122,7 +122,8 @@ export function AgentComposer({
         className={cn(
           "agent-composer flex flex-col",
           linked && tint,
-          compact ? "gap-1 pt-2.5 pr-2.5 pb-2.5 pl-3" : "gap-2 px-4 pt-3.5 pb-2.5",
+          // The send button sits as far from the right edge as from the bottom.
+          compact ? "gap-1 pt-2.5 pr-2.5 pb-2.5 pl-3" : "gap-2 pt-3.5 pr-2.5 pb-2.5 pl-4",
         )}
         data-compact={compact ? "" : undefined}
         data-inset={inset ? "" : undefined}
@@ -233,7 +234,8 @@ export function AgentComposer({
         </ul>
       ) : null}
       {examples && examples.length > 0 && !linked ? (
-        <ul className="flex flex-wrap gap-1.5" aria-label="Examples for this page">
+        // A little in from the glass's edge, as the box's text is from the box's.
+        <ul className="flex flex-wrap gap-1.5 px-1 pb-1" aria-label="Examples for this page">
           {examples.map((example) => (
             <li key={example.label}>
               <button

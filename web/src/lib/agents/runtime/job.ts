@@ -28,7 +28,7 @@ import {
   type ThreadStore,
 } from "@/lib/agents/threads/store";
 import type { AgentThread } from "@/lib/agents/threads/types";
-import { withCardTools } from "@/lib/agents/tools/cards";
+import { cardLimits, withCardTools } from "@/lib/agents/tools/cards";
 import { withMemoryTools } from "@/lib/agents/tools/memory";
 import { withPageTools } from "@/lib/agents/tools/page";
 import { withRequestTools } from "@/lib/agents/tools/requests";
@@ -198,7 +198,7 @@ export async function agentRunJob(
               {
                 thread,
                 store: cards.store,
-                limits: { dailyCap: Number.MAX_SAFE_INTEGER, minSeverity: "info" },
+                limits: cardLimits(settings, { asked: true }),
                 memory,
                 proposeOnly: true,
                 maxCards: CHAT_MAX_CARDS,
@@ -224,7 +224,8 @@ export async function agentRunJob(
         thread,
         // A new card goes to the project's Slack channel at once (a private one never does).
         store: cards.store,
-        limits: { dailyCap: settings.cardDailyCap, minSeverity: settings.cardMinSeverity },
+        // A member's question answered as a card: the routines' daily cap does not apply.
+        limits: cardLimits(settings, { asked: answerAsCard === true }),
         requireVisual: proposalsNeedVisual(routine),
         memory,
         ...(change ? { change: { headline: change.headline, dedupeKey: change.dedupeKey } } : {}),

@@ -11,7 +11,7 @@ import type { Card } from "@/lib/agents/cards/types";
 import type { AgentThread } from "@/lib/agents/threads/types";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { defineOperation } from "@/lib/mcp/registry";
-import { NOTIFY_TOOL_ID, PROPOSE_TOOL_ID, withCardTools } from "./cards";
+import { cardLimits, NOTIFY_TOOL_ID, PROPOSE_TOOL_ID, withCardTools } from "./cards";
 import { buildAgentToolset } from "./toolset";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -428,4 +428,12 @@ test("a chat with the member proposes only: propose_action, and no notify_team",
     ).error,
     "run_cap",
   );
+});
+
+test("a member's question is never held back by the project's daily cap or minimum severity", () => {
+  const settings = { cardDailyCap: 20, cardMinSeverity: "low" as const };
+  assert.deepEqual(cardLimits(settings, { asked: false }), { dailyCap: 20, minSeverity: "low" });
+  const asked = cardLimits(settings, { asked: true });
+  assert.equal(asked.minSeverity, "info");
+  assert.ok(asked.dailyCap > 1_000_000);
 });

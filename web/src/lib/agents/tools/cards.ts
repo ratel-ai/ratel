@@ -26,6 +26,20 @@ export const PROPOSE_TOOL_ID = "propose_action";
 export const NOTIFY_TOOL_ID = "notify_team";
 export const CARD_TOOL_IDS: readonly string[] = [PROPOSE_TOOL_ID, NOTIFY_TOOL_ID];
 
+/**
+ * The limits a run's cards meet. The project's daily cap and minimum severity hold back what the
+ * agent finds on its own (routines); a card a member asked for, their question's answer or a
+ * change they asked to see, is never refused by them.
+ */
+export function cardLimits(
+  settings: { cardDailyCap: number; cardMinSeverity: CardSeverity },
+  run: { asked: boolean },
+): CardToolsContext["limits"] {
+  return run.asked
+    ? { dailyCap: Number.MAX_SAFE_INTEGER, minSeverity: "info" }
+    : { dailyCap: settings.cardDailyCap, minSeverity: settings.cardMinSeverity };
+}
+
 export type CardToolsContext = {
   thread: AgentThread;
   store: Pick<CardStore, "recordFinding">;

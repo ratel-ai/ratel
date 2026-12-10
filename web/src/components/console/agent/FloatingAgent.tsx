@@ -162,7 +162,10 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   }, [view, dispatch]);
 
   const { words, more } = usePillWords(asks);
-  useCardsFlight(root, view === "cards", reducedMotion);
+  // The pile is the HUD's only while it has cards: the last one gone, the page shows that
+  // nothing waits, in its own place, and the HUD keeps the box alone.
+  const hudCards = view === "cards" && count > 0;
+  useCardsFlight(root, hudCards, reducedMotion);
   // Only a change moves them: the pill coming back into view does not replay it.
   const wordsBox = useRef<HTMLSpanElement>(null);
   const moreBox = useRef<HTMLSpanElement>(null);
@@ -226,7 +229,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
       data-hidden={hidden || undefined}
       inert={hidden}
     >
-      {state.view === "cards" ? (
+      {hudCards ? (
         <section
           aria-label="Waiting cards"
           className="hud-rise pointer-events-auto flex w-full max-w-xl flex-col gap-2"
@@ -287,8 +290,11 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           <AgentComposer
             {...composerProps}
             examples={examples}
-            // The glass holds the box and its examples; a box alone needs no second frame.
-            className={examples?.length && !asks.replyTo ? "surface-glass p-2" : undefined}
+            // The glass holds the box and its examples; a box alone needs no second frame. Its
+            // corners are the box's, out by its padding (20 + 8), so the two curves run together.
+            className={
+              examples?.length && !asks.replyTo ? "surface-glass rounded-[1.75rem]! p-2" : undefined
+            }
           />
         </section>
       ) : null}
@@ -342,17 +348,19 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
         // Where the background work shows: a reply's card lands here, from any surface.
         {...{ [WORK_TARGET]: "" }}
         className={cn(
-          // Nearly one width, so it does not jump at each change of its words.
-          "pill-in surface-glass pointer-events-auto flex h-9 w-80 max-w-full items-center gap-2 rounded-full px-3 text-sm text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus",
+          // As wide as its words, between two bounds, and it eases to a new width. The key sits
+          // as far from the right edge as from the top: the right padding is half the room left
+          // around it; the mark, lighter, gets a little more on the left.
+          "pill-in surface-glass pointer-events-auto flex h-10 w-max max-w-[min(22rem,100%)] min-w-56 items-center gap-2.5 rounded-full pr-2.5 pl-3.5 text-sm text-fg outline-none [interpolate-size:allow-keywords] focus-visible:ring-2 focus-visible:ring-focus",
           // It answers the pointer: up a little under it, down a little when pressed.
-          "transition-[translate,scale] duration-150 ease-out hover:-translate-y-px active:scale-[0.97] motion-reduce:transition-none",
+          "transition-[translate,scale,width] duration-200 ease-out hover:-translate-y-px active:scale-[0.97] motion-reduce:transition-none",
         )}
       >
         {phase === "working" ? (
           <Spinner />
         ) : (
           // Ratel's mark, in its own cream: whose agent it is, never a state.
-          <BadgerMark className="h-[0.6875rem] w-auto shrink-0 text-brand-cream" />
+          <BadgerMark className="h-3 w-auto shrink-0 text-brand-cream" />
         )}
         {/* One thing at a time, the most pressing; a new one fades in (`useChangeMotion`). */}
         <span ref={wordsBox} className="min-w-0 flex-1 truncate text-left" aria-live="polite">
@@ -361,10 +369,20 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
         {more > 0 ? (
           // The other cards that wait, after the one the pill names; a new count pops.
           <span ref={moreBox} className="inline-flex shrink-0">
-            <Badge tone="accent">+{more}</Badge>
+            <Badge tone="accent" className="rounded-full px-1.5">
+              +{more}
+            </Badge>
           </span>
         ) : null}
-        <Kbd className={modKey ? undefined : "invisible"}>{modKey ?? "⌘"}E</Kbd>
+        <Kbd
+          className={cn(
+            // Round as the pill, and quiet: a hint, not a second control.
+            "ml-auto shrink-0 rounded-full border-transparent bg-fg/[0.07] px-2 tracking-wide",
+            modKey ? undefined : "invisible",
+          )}
+        >
+          {modKey ?? "⌘"}E
+        </Kbd>
       </button>
     </div>
   );
@@ -593,7 +611,9 @@ function useCardsFlight(
         void room.offsetWidth;
         room.style.transition = "";
       };
-      if (ms === 0 || !source.isConnected || !inView(home) || last.width === 0) {
+      // The last card gone, nothing flies back: the page's own empty pile shows at once.
+      const emptied = !target.querySelector("article");
+      if (ms === 0 || emptied || !source.isConnected || !inView(home) || last.width === 0) {
         reopen[0]?.finished.then(settle, settle);
         return;
       }
