@@ -5,7 +5,6 @@ import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { isTypingTarget } from "@ratel/design-system/peek";
 import { TextPlaceholder } from "@ratel/design-system/states";
-import { Toaster } from "@ratel/design-system/toast";
 import { TooltipProvider } from "@ratel/design-system/tooltip";
 import { Menu, Search } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
@@ -22,6 +21,7 @@ import {
 import { AgentAsksProvider } from "@/components/console/agent/AgentAsks";
 import { FloatingAgent } from "@/components/console/agent/FloatingAgent";
 import { AgentPageProvider } from "@/components/console/agent/PageContext";
+import { ConsoleToaster } from "@/components/console/agent/toast-dock";
 import { consoleCommandActions } from "@/lib/console/command-actions";
 import {
   type NavItem,
@@ -224,13 +224,21 @@ export function AppFrame({
         projectsInSwitcher={Boolean(statics.scopeSwitcher)}
       />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} items={items} />
-      {shell?.scope.project &&
-      shell.rail.agentPage &&
-      !onAgentPage(pathname, shell.scope.project.id) ? (
-        <FloatingAgent />
+      {/* Mounted once for the project, so it keeps its state from page to page; the Agent page is
+          the chat itself, so there it is out of view. */}
+      {shell?.scope.project && shell.rail.agentPage ? (
+        <FloatingAgent away={onAgentPage(pathname, shell.scope.project.id)} />
       ) : null}
       {statics.overlays}
-      <Toaster />
+      {/* Docked on the floating agent where it shows (centred over it, at its width); elsewhere,
+          and for everyone without `agents`, in their corner as before. */}
+      <ConsoleToaster
+        docked={Boolean(
+          shell?.scope.project &&
+            shell.rail.agentPage &&
+            !onAgentPage(pathname, shell.scope.project.id),
+        )}
+      />
     </TooltipProvider>
   );
   // The project agent's state, shared by the floating pill and the Overview's panel, and the page
@@ -242,6 +250,7 @@ export function AppFrame({
         projectId={projectId}
         userId={settled?.session.account?.id ?? null}
         enabled={Boolean(shell?.scope.project && shell.rail.agentPage)}
+        cardVersions={shell?.rail.cardVersions === true}
       >
         {frame}
       </AgentAsksProvider>

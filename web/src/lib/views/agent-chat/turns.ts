@@ -15,6 +15,7 @@ type ToolCallPart = {
   args: Record<string, unknown>;
   risk?: "read" | "propose" | "act";
   status: "ok" | "error" | "refused";
+  summary?: string;
 };
 
 type MessagePart = ToolCallPart | { type: "text"; text: string } | { type: string };
@@ -29,6 +30,11 @@ export type ToolLine = {
   /** The first argument, short. */
   arg: string | null;
   failed: boolean;
+  /** What the call was asked, for its open detail (secrets are never stored in a part). */
+  args: Record<string, unknown>;
+  outcome: ToolCallPart["status"];
+  /** A short line about the result, when the run wrote one. */
+  summary: string | null;
 };
 
 export type ChatItem<M extends ChatMessage = ChatMessage> =
@@ -131,6 +137,9 @@ function toolLine(part: ToolCallPart): ToolLine {
     name: part.name,
     arg,
     failed: part.status !== "ok",
+    args: part.args,
+    outcome: part.status,
+    summary: part.summary ?? null,
   };
 }
 
@@ -146,4 +155,18 @@ function verbOf(part: ToolCallPart): string {
     default:
       return "Called";
   }
+}
+
+/**
+ * The approvals to show under a conversation: those that wait, and those asked since the member's
+ * last message, so a decision stays where it was asked until the next request.
+ */
+export function currentApprovals<A extends { status: string; createdAt: string }>(
+  approvals: readonly A[],
+  messages: readonly { author: string; createdAt: string }[],
+): A[] {
+  const since = messages.findLast((message) => message.author === "human")?.createdAt ?? "";
+  return approvals.filter(
+    (approval) => approval.status === "pending" || approval.createdAt >= since,
+  );
 }

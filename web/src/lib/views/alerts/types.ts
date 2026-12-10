@@ -56,6 +56,14 @@ export type AlertingRule = Pick<
 > & { query: AlertQuery };
 
 /** How many rules a project has, how many are on, and how many of those have no data. */
+/** A rule added lately that does not alert now: the Overview keeps it in view (`overviewSetup`). */
+export interface AddedAlertRule {
+  id: string;
+  name: string;
+  state: Exclude<AlertState, "alerting">;
+  createdAt: Date;
+}
+
 export interface AlertRuleCounts {
   total: number;
   on: number;

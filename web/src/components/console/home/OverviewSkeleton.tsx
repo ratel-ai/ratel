@@ -36,15 +36,15 @@ export function OverviewSkeleton() {
 }
 
 /**
- * One widget while its data loads, inside its card: the page's skeleton and the streamed grid draw
- * the same, so nothing moves when one replaces the other. It fits the smallest cell, so it never
- * reaches over the next card.
+ * One widget while its data loads: it fills its card edge to edge, with the card's corners, as the
+ * widget's content will. The page's skeleton and the streamed grid draw the same, so nothing moves
+ * when one replaces the other. It fits the smallest cell, so it never reaches over the next card.
  */
 export function WidgetSkeleton({ label }: { label?: string }) {
   return (
-    <div role={label ? "status" : undefined} className="h-full min-h-32 p-4">
+    <div role={label ? "status" : undefined} className="flex h-full min-h-32 flex-col">
       {label ? <span className="sr-only">{label}</span> : null}
-      <Skeleton className="size-full min-h-24" />
+      <Skeleton className="min-h-24 flex-1 rounded-lg" />
     </div>
   );
 }

@@ -57,6 +57,7 @@ import {
   type OverviewPlacement,
   type OverviewWidget,
   type OverviewWidgetId,
+  offeredWidgets,
   onlyWidget,
   parseDashboardItem,
   placementTitle,
@@ -64,6 +65,7 @@ import {
   WIDGET_CATALOG,
 } from "@/lib/views/overview-layout/domain/layout";
 import type { OverviewLayoutStore } from "@/lib/views/overview-layout/ports/store";
+import { overviewSetupEnabled } from "@/lib/views/overview-layout/setup-gate";
 import { projectEntitiesEnabled } from "@/lib/views/project-entities/flag";
 import type { Topology } from "@/lib/views/project-entities/topology";
 
@@ -109,6 +111,8 @@ export const WIDGET_DATA: Readonly<Record<OverviewWidgetId, WidgetData>> = {
   health: ({ health }) => health && healthView(health),
   attention: ({ attention, root }) => attention && attentionView(attention, root),
   alerts: ({ alerts }) => alerts && alertsView(alerts),
+  // The agent's block (`overviewSetup`) holds the caller's cards.
+  agent: ({ needs_you }) => needs_you && needsYouView(needs_you),
 };
 
 export const defaultOverviewDeps: OverviewOperationDeps = {
@@ -117,7 +121,7 @@ export const defaultOverviewDeps: OverviewOperationDeps = {
   loadOverview: loadFocusedOverview,
   layoutStore: () => createDrizzleOverviewLayoutStore(getDb()),
   widgets: WIDGET_CATALOG,
-  offeredWidgets: async () => WIDGET_CATALOG,
+  offeredWidgets: async (projectId, auth) => offeredWidgets(await setupForCaller(projectId, auth)),
   needsYou: async (project, auth) =>
     (await agentsForProjectCaller(project, auth)) ? mcpNeedsYou(project.id, auth) : undefined,
   dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
@@ -231,6 +235,7 @@ export function overviewOperations(
     }),
     defineOperation({
       id: "list_overview_changes",
+      personOnly: true,
       domain: "observability",
       title: "List the changes of the Overview layout",
       description:
@@ -281,6 +286,7 @@ export function overviewWriteOperations(
   return [
     defineOperation({
       id: "change_overview_layout",
+      personOnly: true,
       domain: "writes",
       title: "Change the Overview layout",
       description:
@@ -333,6 +339,7 @@ export function overviewWriteOperations(
     }),
     defineOperation({
       id: "undo_overview_change",
+      personOnly: true,
       domain: "writes",
       title: "Undo the latest change of the Overview layout",
       description:
@@ -353,6 +360,7 @@ export function overviewWriteOperations(
     }),
     defineOperation({
       id: "restore_overview_layout",
+      personOnly: true,
       domain: "writes",
       title: "Restore an earlier Overview layout",
       description:
@@ -486,9 +494,16 @@ async function load(
   range: "7d" | "30d",
   auth: McpAuthContext,
 ): Promise<FocusedOverviewData> {
-  const needsYou = await deps.needsYou(project, auth);
+  const [needsYou, setup] = await Promise.all([
+    deps.needsYou(project, auth),
+    // With the setup, the Alerts widget keeps the rules added this week in view, as on the page.
+    deps
+      .offeredWidgets(project.id, auth)
+      .then((offered) => offered.some(({ id }) => id === "agent")),
+  ]);
   return deps.loadOverview({
     ...(needsYou ? { needsYou } : {}),
+    ...(setup ? { recentAlerts: true } : {}),
     project: { id: project.id, name: project.name, slug: project.slug, isDemo: project.isDemo },
     organization,
     window: range === "30d" ? 30 : 7,
@@ -839,7 +854,13 @@ function attentionView(attention: FocusedAttention, root: string) {
 
 function alertsView(alerts: FocusedAlerts | "failed") {
   if (alerts === "failed") return { failed: true };
-  return { count: alerts.items.length, rows: alerts.items, href: alerts.href, rules: alerts.rules };
+  return {
+    count: alerts.items.length,
+    rows: alerts.items,
+    ...(alerts.added ? { added: alerts.added } : {}),
+    href: alerts.href,
+    rules: alerts.rules,
+  };
 }
 
 function attentionRow(item: AttentionItem, root: string) {
@@ -858,4 +879,15 @@ function attentionRow(item: AttentionItem, root: string) {
     figure: `${item.figure.value} ${item.figure.caption}`,
     href: item.target.kind === "link" ? item.target.href : `${root}?peek=${item.target.peek}`,
   };
+}
+
+/** A person with the Overview's setup on (`overviewSetup`) has the agent's block in their layout. */
+async function setupForCaller(projectId: string, auth: McpAuthContext): Promise<boolean> {
+  if (isProjectBound(auth)) return false;
+  const organization = await getOrganizationByProjectId(projectId).catch(() => null);
+  return overviewSetupEnabled({
+    projectId,
+    ...(organization ? { organizationId: organization.id } : {}),
+    actor: auth.externalUserId,
+  }).catch(() => false);
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pageExamples } from "./examples";
+import { pageExamples, pagePlaceholder } from "./examples";
 
 test("each page offers three short examples, at least one that acts on the page", () => {
   for (const page of [
@@ -41,4 +41,14 @@ test("the examples follow the page: a dashboard's are about the dashboard, the t
     /trace|session/i,
   );
   assert.notDeepEqual(pageExamples("traces"), pageExamples("explore"));
+});
+
+test("the box's placeholder says what the agent can do on the page", () => {
+  assert.equal(pagePlaceholder("overview"), "Ask, or rearrange this page…");
+  assert.equal(pagePlaceholder("traces"), "Ask about these traces, or filter them for you…");
+  assert.equal(pagePlaceholder("traces/abc"), "Ask about these traces, or filter them for you…");
+  assert.equal(pagePlaceholder("alerts"), "Ask about your alerts, or add one…");
+  assert.match(pagePlaceholder("dashboards/123"), /^Ask about .+, or .+…$/);
+  assert.equal(pagePlaceholder("settings"), "Ask about this page, or tell me what to change…");
+  assert.equal(pagePlaceholder(null), "Ask about this page, or tell me what to change…");
 });

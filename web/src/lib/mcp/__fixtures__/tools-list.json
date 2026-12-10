@@ -5494,7 +5494,8 @@
             "topology",
             "health",
             "attention",
-            "alerts"
+            "alerts",
+            "agent"
           ]
         },
         "dashboardId": {

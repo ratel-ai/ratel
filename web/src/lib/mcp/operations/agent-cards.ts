@@ -8,6 +8,7 @@ import {
 } from "@/lib/agents/cards/actions";
 import { DEFER_PRESETS } from "@/lib/agents/cards/defer";
 import { cardDto } from "@/lib/agents/cards/dto";
+import { CARD_CHANGED } from "@/lib/agents/cards/store";
 import { type ApproverLookup, cardActionDeps } from "@/lib/agents/cards/wiring";
 import type { AgentAccessDeps } from "@/lib/agents/threads/actions";
 import { McpOperationError } from "@/lib/mcp/errors";
@@ -112,6 +113,13 @@ export function agentCardOperations(
         cardId: cardIdParam,
         action: z.enum(["accept", "reject", "ack", "skip", "defer"]),
         feedback: z.string().max(2_000).optional().describe("For reject: why, in a few words."),
+        seen: z
+          .string()
+          .max(40)
+          .optional()
+          .describe(
+            "For accept: the card's seen key from list_agent_cards or get_agent_card. A card rewritten since is refused as a conflict instead of applied.",
+          ),
         defer: z
           .object({
             preset: z.enum(DEFER_PRESETS as [string, ...string[]]),
@@ -130,7 +138,7 @@ export function agentCardOperations(
           deps.cardDeps(mcpAgentAccess(ctx, deps.enabled), mcpApprover(ctx)),
         );
         if (!acted.ok) {
-          if (acted.error.startsWith("Already resolved by")) {
+          if (acted.error.startsWith("Already resolved by") || acted.error === CARD_CHANGED) {
             throw new McpOperationError("conflict", acted.error);
           }
           throw agentRefusal(acted.error);
