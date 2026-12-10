@@ -101,7 +101,7 @@ function Steps({ reading }: { reading: StepReading | null }) {
         ) : null}
       </div>
       <p className="text-xs text-fg-subtle">
-        {`Steps of ${plural(reading.runs, "run", "runs")} in the last ${plural(reading.windowDays, "day", "days")}.`}
+        {`Steps of ${plural(reading.runs, "trace", "traces")} in the last ${plural(reading.windowDays, "day", "days")}.`}
         {reading.truncated ? " Only the newest spans of this busy window were read." : ""}
       </p>
     </>

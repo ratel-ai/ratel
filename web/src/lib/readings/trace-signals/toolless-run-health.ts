@@ -29,9 +29,14 @@ export function toollessRunHealthOn(
   return featureEnabled(TOOLLESS_RUN_HEALTH_FLAG, subject, deps);
 }
 
-/** A reading's days as a reader may see them: off, without the runs that call no tool. */
+/**
+ * A reading's days as a reader may see them: without the runs that call no tool with the switch
+ * off, or when the project also sends SDK events. There the SDK's turn has the run's tool calls,
+ * and the run span of the same run, in a turn of its own, would count it twice.
+ */
 export function dailyFor(daily: readonly DayBucket[], on: boolean): DayBucket[] {
-  return on ? [...daily] : daily.map(({ toolless: _toolless, ...day }) => day);
+  const sendsSdkEvents = daily.some((day) => day.mix.declared + day.mix.inferred > 0);
+  return on && !sendsSdkEvents ? [...daily] : daily.map(({ toolless: _toolless, ...day }) => day);
 }
 
 /**

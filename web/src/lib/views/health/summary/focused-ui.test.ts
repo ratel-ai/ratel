@@ -353,7 +353,7 @@ test("runs with no tool call: how many completed, then the failed and the slow s
   assert.match(text, /96%\s*53 of 55 runs completed\./);
   assert.match(text, /Failed steps[^]*price_order[^]*2 of 55 calls[^]*4%/);
   assert.match(text, /Slowest steps, by their own time[^]*price_order[^]*2\s?s[^]*load_order/);
-  assert.match(text, /Steps of 55 runs in the last 30 days\./);
+  assert.match(text, /Steps of 55 traces in the last 30 days\./);
   assert.match(html, /tasks\?view=steps/);
   assert.match(visibleText(page({ model: model([]) })), /No step inside these runs failed\./);
   assert.doesNotMatch(visibleText(page()), /Runs and their steps/, "not on a project with tools");

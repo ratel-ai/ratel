@@ -94,7 +94,8 @@ steps has no tool call to send; with `toolRunInsights` on, its run span makes th
 run counts those turns apart (`DayBucket.toolless`, `isToollessRun`), by the rule of the runs with
 tools (`completedOf`), switch on or off. `toolless-run-health.ts` holds the switch, and every reader
 takes its days through `dailyFor`: on, Completed and the score's "runs end well" count both kinds of
-run, and a stored score says so (`ScoreBasis`), so the page compares it only with scores that counted
+run (a project that also sends SDK events keeps the SDK figures: the same run can be a turn in
+each lane), and a stored score says so (`ScoreBasis`), so the page compares it only with scores that counted
 the same runs. A reading with no tool call at all (`callsNoTool`) has its failed and slow steps
 (`run-steps/highlights.ts`, picked from the stored run steps) in place of the tool figures.
 

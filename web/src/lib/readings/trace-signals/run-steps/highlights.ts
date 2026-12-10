@@ -14,7 +14,7 @@ import {
 export const STEPS_NAMED = 5;
 
 export interface StepHighlights {
-  /** Runs (traces) the steps were read from. */
+  /** Traces the steps were read from, one per run. */
   runs: number;
   /** Distinct steps inside those runs, the run's own span left out. */
   steps: number;

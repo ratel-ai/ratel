@@ -8,7 +8,7 @@ import { type RunStepView, stepView } from "@/lib/views/run-steps/step-view";
  * build it here, so both name the same steps with the same figures. Pure.
  */
 export interface StepReading {
-  /** Runs the steps were read from, over `windowDays`: the signal run's window. */
+  /** Traces the steps were read from, over `windowDays`: the signal run's window. */
   runs: number;
   windowDays: number;
   /** Distinct steps inside the runs; 0 when the traces hold the run span alone. */
