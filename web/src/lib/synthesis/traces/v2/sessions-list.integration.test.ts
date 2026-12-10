@@ -12,7 +12,7 @@ import { listSessionList, type SessionListRow, sessionListPageQuery } from "./se
  * RC-502 (decisions sessions-first, session-status): the Sessions tab lists
  * sessions only. Seeded, newest last update first:
  * session-live (ended 1 min before now: Active), trace 5 alone (no session id:
- * not listed), session-a (two OTLP turns, the second failed: Failed),
+ * not listed), session-a (two OTLP turns, the second's run failed: Failed),
  * session-b (runtime lane, clean: Completed). Another project's session is
  * newer than all of them and never shows.
  */
@@ -43,7 +43,7 @@ test("a single-turn trace without a session id is not listed; sessions come newe
   }
 });
 
-test("status is Active within 5 minutes of the last activity, else Failed when a turn failed, else Completed", async () => {
+test("status is Active within 5 minutes of the last activity, else Failed when the last run failed, else Completed", async () => {
   const { client, db } = await seeded();
   try {
     const { items } = await listSessionList(PROJECT_ID, { filter: "all", now: NOW }, db);
@@ -129,7 +129,7 @@ test("pages by last update with a cursor, and Failed keeps only failed sessions"
 
 test("the Failed filter finds the failed sessions once per page, not once per walked turn", () => {
   const text = JSON.stringify(sessionListPageQuery(PROJECT_ID, "failed", null, 51));
-  assert.match(text, /with failed_sessions as/);
+  assert.match(text, /failed_sessions as \(/);
   assert.match(text, /t\.session_id in \(select session_id from failed_sessions\)/);
   assert.doesNotMatch(text, /f\.session_id = t\.session_id/);
 });
@@ -254,7 +254,7 @@ async function seeded(): Promise<{
     output: number,
     cost: string,
   ) =>
-    `('${project}', '${trace}', '${iso(start)}', 100, ${error}, ${input}, ${output}, ${cost}, '${iso(start)}')`;
+    `('${project}', '${trace}', '${iso(start)}', 100, ${error}, ${error}, ${input}, ${output}, ${cost}, '${iso(start)}')`;
   await client.exec(`
     insert into trace_turns (id, project_id, session_id, turn_key, turn_source, lane, status, started_at, ended_at, last_received_at, error_count) values
       ${[
@@ -266,7 +266,7 @@ async function seeded(): Promise<{
         row(5, PROJECT_ID, traceId(5), `otlp:${traceId(5)}`, "closed", 30_000, 30_500),
         row(9, OTHER_PROJECT_ID, "session-x", `otlp:${traceId(1)}`, "closed", 40_000, 590_000),
       ].join(",\n      ")};
-    insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error, input_tokens, output_tokens, cost_usd, spans_max_received_at) values
+    insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error, run_failed, input_tokens, output_tokens, cost_usd, spans_max_received_at) values
       ${[
         summary(PROJECT_ID, traceId(1), 0, false, 10, 5, "0.01"),
         summary(PROJECT_ID, traceId(2), 10_000, true, 20, 10, "0.02"),

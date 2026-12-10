@@ -20,11 +20,17 @@ import {
   agentsHref,
   agentTracesHref,
   parseAgentKey,
+  traceStepHref,
 } from "@/lib/views/agents/paths";
 import { mcpServerHref } from "@/lib/views/mcp-servers/paths";
-import { type AgentToolEntry, groupAgentTools } from "@/lib/views/project-entities/agents-model";
+import {
+  type AgentToolEntry,
+  type AgentToolFailure,
+  groupAgentTools,
+  toolFailureKey,
+} from "@/lib/views/project-entities/agents-model";
 import { projectEntitiesEnabledForProject } from "@/lib/views/project-entities/flag";
-import { listAgentTools } from "@/lib/views/project-entities/queries";
+import { listAgentToolFailures, listAgentTools } from "@/lib/views/project-entities/queries";
 import { type AgentsSearchParams, resolveAgentsPageContext } from "../context";
 
 export const metadata = { title: "Agent" };
@@ -35,6 +41,8 @@ type Loaded = {
   /** Every agent of the window, hidden ones too: the flow strip's numbers and the merge targets. */
   others: AgentRow[];
   tools: AgentToolEntry[];
+  /** The newest failed calls of each tool: what the tools table opens. */
+  failures: AgentToolFailure[];
   overrideName: string | null;
 } | null;
 
@@ -86,17 +94,16 @@ async function AgentPageContent({ params, searchParams }: AgentPageProps) {
             store.listOverrides(project.id),
             store.listAgents(project.id, window, { showHidden: true }),
           ]);
-          const tools = detail
-            ? await listAgentTools(
-                project.id,
-                [detail.agent.key, ...detail.agent.mergedKeys],
-                window,
-                db,
-              )
-            : [];
+          const sources = detail ? [detail.agent.key, ...detail.agent.mergedKeys] : [];
+          const [tools, failures] = detail
+            ? await Promise.all([
+                listAgentTools(project.id, sources, window, db),
+                listAgentToolFailures(project.id, sources, window, db),
+              ])
+            : [[], []];
           const overrideName =
             overrides.find((row) => row.agentKey === detail?.agent.key)?.displayName ?? null;
-          return { detail, environments, others: list.agents, tools, overrideName };
+          return { detail, environments, others: list.agents, tools, failures, overrideName };
         },
         { operation: "agent_detail" },
       ),
@@ -143,6 +150,7 @@ async function AgentPageContent({ params, searchParams }: AgentPageProps) {
         callers: detail.callers.map((edge) => flow(edge, "from")),
         callees: detail.callees.map((edge) => flow(edge, "to")),
         tools: groups,
+        failures: failedCallsByTool(project.id, loaded?.failures ?? []),
         serverHrefs: Object.fromEntries(
           groups
             .filter((group) => group.server !== null)
@@ -180,4 +188,29 @@ async function AgentPageContent({ params, searchParams }: AgentPageProps) {
       }}
     />
   );
+}
+
+/** The failed calls of each tool row, keyed as the table finds them (`toolFailureKey`), newest first. */
+function failedCallsByTool(
+  projectId: string,
+  failures: readonly AgentToolFailure[],
+): AgentDetailModel["failures"] {
+  const out: AgentDetailModel["failures"] = {};
+  for (const failure of failures) {
+    const key = toolFailureKey(failure.server, failure.tool);
+    out[key] = [
+      ...(out[key] ?? []),
+      {
+        spanId: failure.spanId,
+        at: failure.at.toISOString(),
+        durationMs: failure.durationMs,
+        errorType: failure.errorType,
+        message: failure.message,
+        input: failure.input,
+        output: failure.output,
+        href: traceStepHref(projectId, failure.traceId, failure.spanId),
+      },
+    ];
+  }
+  return out;
 }

@@ -37,13 +37,14 @@ test("getSessionsAggregate counts sessions, open or closed, as the list shows th
     );
     assert.deepEqual(
       { count: aggregate.count, failed: aggregate.failed, p50DurationMs: aggregate.p50DurationMs },
-      { count: 3, failed: 2, p50DurationMs: 1_000 },
-      "session-a, session-b and session-open; a and b failed; durations 10 100, 1 000, 100 ms",
+      { count: 3, failed: 1, p50DurationMs: 1_000 },
+      // RAT-2130: session-a's failed tool call did not fail its run, so session-a is not failed.
+      "session-a, session-b and session-open; b failed (its last turn has an error step); durations 10 100, 1 000, 100 ms",
     );
     assert.ok(Math.abs(aggregate.costUsd - 0.02) < 1e-9, `cost ${aggregate.costUsd}`);
-    assert.deepEqual(aggregate.volume, [{ day: "2026-11-02", hour: 9, count: 3, errorCount: 2 }]);
+    assert.deepEqual(aggregate.volume, [{ day: "2026-11-02", hour: 9, count: 3, errorCount: 1 }]);
     const daily = await getSessionsAggregate(PROJECT_ID, WINDOW, db);
-    assert.deepEqual(daily.volume, [{ day: "2026-11-02", count: 3, errorCount: 2 }]);
+    assert.deepEqual(daily.volume, [{ day: "2026-11-02", count: 3, errorCount: 1 }]);
   } finally {
     await client.close();
   }
@@ -61,8 +62,8 @@ test("getSessionsAggregate reads an empty window as zeros and never another proj
     const other = await getSessionsAggregate(OTHER_PROJECT_ID, WINDOW, db);
     assert.deepEqual(
       { count: other.count, failed: other.failed },
-      { count: 1, failed: 1 },
-      "session-x (its trace 1 failed there); run 7 has no session",
+      { count: 1, failed: 0 },
+      "session-x (a child span of its trace 1 failed there, not the run); run 7 has no session",
     );
   } finally {
     await client.close();

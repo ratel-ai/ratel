@@ -139,7 +139,8 @@ export function OverviewFrame({
             }
           />
         </HeaderInEditMode>
-        <PageBody>
+        {/* Wide: the widget grid and the map use the whole screen, not a 1200px column. */}
+        <PageBody wide>
           {agentPanel}
           {project.isDemo ? <DemoNotice projectId={project.id} projectName={project.name} /> : null}
           {body}

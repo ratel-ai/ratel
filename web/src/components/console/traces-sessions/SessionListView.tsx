@@ -163,7 +163,7 @@ export function SessionListView(props: SessionListViewProps) {
           <div className="rounded-lg border border-line" data-sessions-empty="no-failed">
             <EmptyState
               title="No failed sessions"
-              description="No session had a turn that ended in an error."
+              description="No session ended on a failed run."
               action={
                 <Button
                   variant="secondary"

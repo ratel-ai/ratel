@@ -6,8 +6,9 @@ import { cn } from "@ratel/design-system/cn";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
-import { ArrowRight, ArrowUpRight, Wrench } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronRight, Wrench } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import {
   formatDuration,
   formatInteger,
@@ -20,11 +21,13 @@ import {
   type AgentToolGroup,
   type AgentToolRow,
   agentErrorPill,
+  toolFailureKey,
 } from "@/lib/views/project-entities/agents-model";
 import { mcpStatus } from "@/lib/views/project-entities/mcp-model";
 import { AgentEditMenu, type AgentEditModel } from "./AgentEditMenu";
 import { EnvironmentSelect, WindowControl } from "./EntityFilters";
 import { type EntityFilterState, ShareMeter, Toned } from "./EntityParts";
+import { type FailedCallItem, ToolFailures } from "./ToolFailures";
 
 /** A box of the flow strip: a caller or a callee, with its handoffs and its own numbers. */
 export type FlowAgent = {
@@ -56,6 +59,8 @@ export type AgentDetailModel = {
   callers: FlowAgent[];
   callees: FlowAgent[];
   tools: AgentToolGroup[];
+  /** The newest failed calls per tool, keyed by `toolFailureKey`: a row with errors opens them. */
+  failures: Record<string, FailedCallItem[]>;
   /** Each MCP server group's page. */
   serverHrefs: Record<string, string>;
   links: { traces: string; failures: string };
@@ -179,7 +184,12 @@ export function AgentDetailView({
               ]}
             />
             <FlowStrip detail={detail} />
-            <ToolsSection groups={detail.tools} serverHrefs={detail.serverHrefs} />
+            <ToolsSection
+              groups={detail.tools}
+              serverHrefs={detail.serverHrefs}
+              failures={detail.failures}
+              now={now}
+            />
           </>
         )}
       </PageBody>
@@ -266,9 +276,13 @@ function FlowBox({ agent, verb }: { agent: FlowAgent; verb: string }) {
 function ToolsSection({
   groups,
   serverHrefs,
+  failures,
+  now,
 }: {
   groups: readonly AgentToolGroup[];
   serverHrefs: Record<string, string>;
+  failures: Record<string, FailedCallItem[]>;
+  now: string;
 }) {
   const tools = groups.reduce(
     (sum, group) =>
@@ -287,6 +301,11 @@ function ToolsSection({
           {formatInteger(tools)} tool{tools === 1 ? "" : "s"}
           {fromServers > 0 ? ` · ${fromServers} MCP server${fromServers === 1 ? "" : "s"}` : ""}
         </p>
+        {Object.keys(failures).length > 0 ? (
+          <p className="text-ui text-fg-subtle">
+            · Open a tool with errors to see its failed calls
+          </p>
+        ) : null}
       </div>
       {groups.length === 0 ? (
         <EmptyState
@@ -320,6 +339,8 @@ function ToolsSection({
                 key={group.server ?? "built-in"}
                 group={group}
                 href={group.server ? serverHrefs[group.server] : undefined}
+                failures={failures}
+                now={now}
               />
             ))}
           </tbody>
@@ -329,7 +350,17 @@ function ToolsSection({
   );
 }
 
-function ToolGroupRows({ group, href }: { group: AgentToolGroup; href?: string }) {
+function ToolGroupRows({
+  group,
+  href,
+  failures,
+  now,
+}: {
+  group: AgentToolGroup;
+  href?: string;
+  failures: Record<string, FailedCallItem[]>;
+  now: string;
+}) {
   return (
     <>
       <tr>
@@ -363,13 +394,30 @@ function ToolGroupRows({ group, href }: { group: AgentToolGroup; href?: string }
         </th>
       </tr>
       {group.rows.map((row) => (
-        <ToolRow key={row.kind === "tool" ? row.tool.tool : "folded"} row={row} />
+        <ToolRow
+          key={row.kind === "tool" ? row.tool.tool : "folded"}
+          row={row}
+          failed={
+            row.kind === "tool" ? (failures[toolFailureKey(group.server, row.tool.tool)] ?? []) : []
+          }
+          now={now}
+        />
       ))}
     </>
   );
 }
 
-function ToolRow({ row }: { row: AgentToolRow }) {
+function ToolRow({
+  row,
+  failed,
+  now,
+}: {
+  row: AgentToolRow;
+  /** The tool's newest failed calls; with any, the row opens them. */
+  failed: readonly FailedCallItem[];
+  now: string;
+}) {
+  const [open, setOpen] = useState(false);
   const cell = "h-9 border-b border-line px-3 text-right tabular-nums text-fg";
   if (row.kind === "folded") {
     const shown = row.tools.slice(0, 3);
@@ -393,25 +441,66 @@ function ToolRow({ row }: { row: AgentToolRow }) {
     );
   }
   const { tool } = row;
-  return (
-    <tr>
-      <td className="h-9 border-b border-line px-3">
-        <span className="inline-flex min-w-0 items-baseline gap-3">
-          <span className="font-mono text-xs text-fg">{tool.tool}</span>
-          {tool.errors > 0 && tool.lastError ? (
-            <span className="truncate font-mono text-xs text-danger" title="The newest error">
-              {tool.lastError}
-            </span>
-          ) : null}
+  const opens = failed.length > 0;
+  const name = (
+    <span className="inline-flex min-w-0 items-baseline gap-3">
+      <span className="font-mono text-xs text-fg">{tool.tool}</span>
+      {tool.errors > 0 && tool.lastError ? (
+        <span className="truncate font-mono text-xs text-danger" title="The newest error">
+          {tool.lastError}
         </span>
-      </td>
-      <td className={cell}>{formatInteger(tool.calls)}</td>
-      <td className={cell}>{formatInteger(tool.errors)}</td>
-      <td className={cell}>
-        <RateCell rate={tool.errorRate} />
-      </td>
-      <td className={cell}>{formatDuration(tool.p95Ms)}</td>
-    </tr>
+      ) : null}
+    </span>
+  );
+  return (
+    <>
+      {/* The button's click area stretches over the whole row (`after:inset-0`). */}
+      <tr className={opens ? "relative hover:bg-raised" : undefined}>
+        <td className={cn("h-9 px-3", open ? "" : "border-b border-line")}>
+          {opens ? (
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpen((was) => !was)}
+              className="-mx-1 inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm px-1 text-left outline-none after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              <ChevronRight
+                aria-hidden
+                className={cn(
+                  "size-3.5 shrink-0 text-fg-subtle transition-transform",
+                  open && "rotate-90",
+                )}
+              />
+              {name}
+              <span className="sr-only">
+                {open ? "Hide" : "Show"} {tool.tool}'s failed calls
+              </span>
+            </button>
+          ) : (
+            // The width of the arrow and its gap, so the names line up.
+            <span className="inline-flex pl-5">{name}</span>
+          )}
+        </td>
+        {[
+          formatInteger(tool.calls),
+          formatInteger(tool.errors),
+          <RateCell key="rate" rate={tool.errorRate} />,
+          formatDuration(tool.p95Ms),
+        ].map((value, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: fixed columns.
+          <td key={index} className={cn(cell, open && "border-b-0")}>
+            {value}
+          </td>
+        ))}
+      </tr>
+      {open ? (
+        <tr>
+          <td colSpan={5} className="border-b border-line bg-raised/50">
+            <ToolFailures tool={tool.tool} calls={failed} errors={tool.errors} now={now} />
+          </td>
+        </tr>
+      ) : null}
+    </>
   );
 }
 
