@@ -18,7 +18,6 @@ import {
 import {
   type MetricResult,
   metricSeams,
-  QueryError,
   runQuery,
   type SqlResult,
 } from "@/lib/synthesis/metrics/query";
@@ -30,6 +29,7 @@ import {
   traceDatabase,
 } from "@/lib/synthesis/metrics/trace-fixture";
 import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
+import { inProcessAstParser } from "@/lib/synthesis/rql/adapters/pgsql-ast-parser";
 import { RQL_VERSION } from "@/lib/synthesis/rql/compile";
 import type { RqlExecutor } from "@/lib/synthesis/rql/ports/executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
@@ -125,6 +125,11 @@ export function metricRqlParitySuite(engine: ParityEngine): void {
     metricSeams.sql = sqlQueryRunner({
       run: { executor: opened.executor, gate: createRqlGate(), observe: async () => {} },
       alertGate: createRqlGate(),
+      // The suite compiles about 3,600 texts in one project. The worker pool counts their wall time
+      // against the project's parse time per minute, and stops a text at a deadline: a busy machine
+      // passes both. Those limits have their own tests (`parse-budget.test.ts`,
+      // `parse-bound.test.ts`); here they are not a difference of numbers.
+      parser: inProcessAstParser,
     });
   });
 
@@ -305,35 +310,9 @@ async function expectSame(list: readonly Cell[]): Promise<void> {
   assert.deepEqual(failures, []);
 }
 
-/** How long one text may wait for its project's parse time: more than one budget window. */
-const BUSY_PATIENCE_MS = 90_000;
-
-/**
- * Runs an RQL text in the fixture's project. The suite compiles about 3,600 texts in that one
- * project, and on a busy CI runner they pass its parse time per minute
- * (`RQL_LIMITS.parseBudgetMsPerMinute`). The limit answers `rql_busy` with a fix that says when
- * to try again: the text waits that long and runs again, as a client does. The limit has its own
- * tests (`parse-budget.test.ts`, `parse-bound.test.ts`); here it is not a difference of numbers.
- * Any other error, or a busy answer after `BUSY_PATIENCE_MS`, fails the cell.
- */
-async function runRql(text: string, scope: QueryScope): Promise<SqlResult> {
-  const until = Date.now() + BUSY_PATIENCE_MS;
-  for (;;) {
-    try {
-      return await runQuery(PROJECT, sqlQuery(text), scope, database.db);
-    } catch (error) {
-      const detail = error instanceof QueryError ? error.detail : undefined;
-      if (detail?.code !== "rql_busy" || Date.now() >= until) throw error;
-      await new Promise((resolve) => setTimeout(resolve, busyWaitMs(detail.fix)));
-    }
-  }
-}
-
-/** The wait that a busy answer's fix names ("Try again in 4 seconds."), or one second. */
-function busyWaitMs(fix: string): number {
-  const seconds = Number(/(\d+) seconds?/.exec(fix)?.[1] ?? 1);
-  return Math.max(1, seconds) * 1000;
-}
+/** Runs an RQL text in the fixture's project. */
+const runRql = (text: string, scope: QueryScope): Promise<SqlResult> =>
+  runQuery(PROJECT, sqlQuery(text), scope, database.db);
 
 /** The form's numbers by group: each bucket for a series, the total for a number or a table. */
 function formValues(result: MetricResult, shape: Shape): Record<string, unknown> {
