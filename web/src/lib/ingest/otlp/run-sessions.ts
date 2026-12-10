@@ -47,6 +47,8 @@ export async function settleRunSessions(
       inArray(otelSpans.traceId, runTraces),
       isNotNull(column),
     );
+  // clickhouse-write: ClickHouse holds only the tool calls of `trace_events`, and a run is none. The
+  // turns that move with it write their traces' task lists (`writeTurnPage`).
   const changed = await db.execute(sql`
     with transports as (
       select distinct ${otelSpans.traceId} as trace_id, ${otelSpans.mcpSessionId} as session_id
