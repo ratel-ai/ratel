@@ -520,8 +520,7 @@ function useCardsFlight(
       }
       return;
     }
-    const ms = reducedMotion ? 0 : FLIGHT_IN_MS;
-    const backMs = reducedMotion ? 0 : FLIGHT_BACK_MS;
+    const ms = reducedMotion ? 0 : FLIGHT_MS;
     // The cards come from where they are: the copy on its way back, or the page's pile.
     const from = midway ?? source.getBoundingClientRect();
     const margin = getComputedStyle(room).marginBottom;
@@ -536,7 +535,7 @@ function useCardsFlight(
         { height: `${roomNow[0]}px`, marginBottom: roomNow[1] },
         { height: "0px", marginBottom: "0px" },
       ],
-      { duration: ms, delay: ms && PAGE_FOLLOWS_MS, easing: FLIGHT_IN_EASE, fill: "forwards" },
+      { duration: ms, easing: FLIGHT_EASE, fill: "forwards" },
     );
     // A widget that came up stands over the agent's cell, whose rows it now covers: over its
     // hover and focus too (`hover:z-1` of the grid's cells).
@@ -548,8 +547,7 @@ function useCardsFlight(
         ],
         {
           duration: ms,
-          delay: ms && PAGE_FOLLOWS_MS,
-          easing: FLIGHT_IN_EASE,
+          easing: FLIGHT_EASE,
           fill: "forwards",
         },
       ),
@@ -572,7 +570,7 @@ function useCardsFlight(
           { transformOrigin: "top left", transform: flight(last, from) },
           { transformOrigin: "top left", transform: "none" },
         ],
-        { duration: ms, easing: FLIGHT_IN_EASE },
+        { duration: ms, easing: FLIGHT_EASE },
       );
       arrive.finished.then(measure, () => {});
     }
@@ -591,7 +589,7 @@ function useCardsFlight(
             { height: "0px", marginBottom: "0px" },
             { height: `${height}px`, marginBottom: margin },
           ],
-          { duration: backMs, easing: FLIGHT_BACK_EASE },
+          { duration: ms, easing: FLIGHT_EASE },
         ),
         ...lifts.map(({ cell, by }) =>
           cell.animate(
@@ -600,8 +598,8 @@ function useCardsFlight(
               { translate: "0 0", zIndex: 2 },
             ],
             {
-              duration: backMs,
-              easing: FLIGHT_BACK_EASE,
+              duration: ms,
+              easing: FLIGHT_EASE,
             },
           ),
         ),
@@ -652,7 +650,7 @@ function useCardsFlight(
           { left: `${last.left}px`, top: `${last.top}px`, width: `${last.width}px` },
           { left: `${home.left}px`, top: `${home.top}px`, width: `${home.width}px` },
         ],
-        { duration: backMs, easing: FLIGHT_BACK_EASE, fill: "forwards" },
+        { duration: ms, easing: FLIGHT_EASE, fill: "forwards" },
       );
       const done = () => {
         settle();
@@ -712,18 +710,8 @@ function liftWidgetsUnder(room: HTMLElement, given: number): { cell: HTMLElement
   return [...lift].filter(([, by]) => by > 0).map(([cell, by]) => ({ cell, by }));
 }
 
-/*
- * The cards' flight between the page's pile and the HUD. The box answers Cmd+E at once
- * (`pill-grow`, 170ms), so the cards can take their time: a large thing that travels far moves
- * on the screen, in and out, a little slower. The page follows them, a beat later: the room they
- * leave closes once they have left. Going back is quicker, on the drawer's curve: closing is
- * snappy, and the room opens again at once, for them to land in.
- */
-const FLIGHT_IN_MS = 520;
-const FLIGHT_IN_EASE = "cubic-bezier(0.65, 0, 0.35, 1)";
-const PAGE_FOLLOWS_MS = 60;
-const FLIGHT_BACK_MS = 360;
-const FLIGHT_BACK_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+const FLIGHT_MS = 420;
+const FLIGHT_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 
 /** The transform that puts a box drawn at `at` onto `onto`, from its top left corner. */
 function flight(at: DOMRect, onto: DOMRect): string {
