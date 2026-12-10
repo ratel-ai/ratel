@@ -19,6 +19,11 @@ import {
   formatTimestamp,
 } from "@/lib/synthesis/traces/v2/format";
 import type { IssueFixLink } from "@/lib/views/health/session-issues/fix-links";
+import {
+  oneListPareto,
+  oneListRows,
+  paretoSentence,
+} from "@/lib/views/health/session-issues/one-list";
 import type { ProblemsPageModel } from "@/lib/views/health/session-issues/page-model";
 import { problemsHref } from "@/lib/views/health/session-issues/paths";
 import {
@@ -50,6 +55,7 @@ export function SessionIssuesView({
   health = null,
   showHealth = false,
   applied = {},
+  oneList = false,
 }: {
   model: ProblemsPageModel;
   /** The time windows the plan allows, as links. */
@@ -64,6 +70,8 @@ export function SessionIssuesView({
   showHealth?: boolean;
   /** Issues whose fix was marked applied, by issue id, with what the readings since say ("Working", "Too early to say"). */
   applied?: Readonly<Record<string, string>>;
+  /** The one list (`healthOneIssueList`): Agent health's own issues sorted in with the session issues, always listed. */
+  oneList?: boolean;
 }) {
   return (
     <Page>
@@ -79,8 +87,9 @@ export function SessionIssuesView({
           now={now}
           fixLinks={fixLinks}
           health={health}
-          showHealth={showHealth}
+          showHealth={showHealth || oneList}
           applied={applied}
+          oneList={oneList}
         />
       </PageBody>
     </Page>
@@ -94,6 +103,7 @@ function Body({
   health,
   showHealth,
   applied,
+  oneList,
 }: {
   model: ProblemsPageModel;
   now: string;
@@ -101,6 +111,7 @@ function Body({
   health: HealthIssueRows | null;
   showHealth: boolean;
   applied: Readonly<Record<string, string>>;
+  oneList: boolean;
 }) {
   if (model.state === "unavailable") {
     return (
@@ -130,6 +141,9 @@ function Body({
     : [];
   const healthCounts = healthGroupCounts(showHealth ? healthAll : []);
   const here = problemsHref(projectId, query);
+  // The one list: both sources in one order, ranked in calls, its Pareto said in one sentence.
+  const joined = oneList ? oneListRows(model, health) : null;
+  const pareto = joined ? oneListPareto(joined) : null;
   return (
     <div className="flex flex-col gap-6" data-session-issues-view={query.view}>
       {capped ? (
@@ -168,20 +182,22 @@ function Body({
         {list.view === "issues" && query.group === "errors" ? (
           <NoReasonNote totals={model.totals} />
         ) : null}
+        {pareto ? <ParetoLine sentence={paretoSentence(pareto)} /> : null}
         {list.view === "issues" ? (
           <IssuesTable
             {...shared}
             rows={list.rows}
             filtered={query.group !== null || query.kind !== null}
-            fixFirst={fixFirstRanks(model)}
+            fixFirst={pareto ? pareto.fixFirst : fixFirstRanks(model)}
             showGroup={query.group === null}
             fixLinks={fixLinks}
             healthRows={healthRows}
             matched={health?.matched}
             applied={applied}
+            {...(joined && pareto ? { oneList: joined, shares: pareto.shares } : {})}
           />
         ) : null}
-        {list.view === "issues" && healthAll.length > 0 ? (
+        {list.view === "issues" && healthAll.length > 0 && !oneList ? (
           <p className="text-xs text-fg-subtle" data-health-more={healthAll.length}>
             Agent health reports {plural(healthAll.length, "issue")} of its own, found from rates
             and not from a cause in the traces.{" "}
@@ -199,6 +215,16 @@ function Body({
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** The one list's Pareto, one line above it; nothing when no issue counts a call that went wrong. */
+export function ParetoLine({ sentence }: { sentence: string | null }) {
+  if (!sentence) return null;
+  return (
+    <p className="text-ui font-medium text-fg" data-one-list-pareto="">
+      {sentence}
+    </p>
   );
 }
 

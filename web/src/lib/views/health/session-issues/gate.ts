@@ -65,3 +65,26 @@ export async function sessionIssuesEnabled(
 ): Promise<boolean> {
   return featureEnabled(SESSION_ISSUES_FLAG, { organizationId: organization.id }, deps);
 }
+
+/**
+ * Whether Agent health shows one issue list (`healthOneIssueList`, `FF_HEALTH_ONE_ISSUE_LIST`), for
+ * the PROJECT's organization: its own issues and the session issues as rows of one list under the
+ * 7 groups. Off by default, and off when the switch cannot be read: each page then reads as before.
+ */
+export const HEALTH_ONE_ISSUE_LIST_FLAG = "healthOneIssueList" as const;
+
+export async function healthOneIssueListEnabled(
+  organization: Pick<Organization, "id"> | null | undefined,
+  deps: Partial<FeatureFlagDeps> = {},
+): Promise<boolean> {
+  if (!organization?.id) return false;
+  try {
+    return await featureEnabled(
+      HEALTH_ONE_ISSUE_LIST_FLAG,
+      { organizationId: organization.id },
+      deps,
+    );
+  } catch {
+    return false;
+  }
+}

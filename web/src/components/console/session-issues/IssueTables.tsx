@@ -124,10 +124,16 @@ export interface IssuesTableProps extends ListProps {
   matched?: Readonly<Record<string, readonly HealthMatch[]>>;
   /** Issues whose fix was marked applied, by issue id, with what the readings since say. */
   applied?: Readonly<Record<string, string>>;
+  /** The one list (`healthOneIssueList`): both sources already in one order; `rows` and `healthRows` are then not listed. */
+  oneList?: readonly ListRow[];
+  /** The one list's shares of the calls that go wrong, by row id; a row without one is not counted in calls. */
+  shares?: ReadonlyMap<string, number>;
+  /** "If fixed" Health score points by row id (Agent health's rows, on Agent health): shown in the Panel. */
+  points?: Readonly<Record<string, number>>;
 }
 
 /** A row of the list: a session issue, or one of Agent health's own. */
-type ListRow = IssueRow | HealthIssueRow;
+export type ListRow = IssueRow | HealthIssueRow;
 const isHealth = (row: ListRow): row is HealthIssueRow => "signalId" in row;
 
 const FIX_LINK =
@@ -170,10 +176,14 @@ export function IssuesTable({
   healthRows = [],
   matched,
   applied = {},
+  oneList,
+  shares,
+  points = {},
   ...props
 }: IssuesTableProps) {
   const { projectId, query, sent, now } = props;
-  const listed: readonly ListRow[] = healthRows.length > 0 ? [...rows, ...healthRows] : rows;
+  const listed: readonly ListRow[] =
+    oneList ?? (healthRows.length > 0 ? [...rows, ...healthRows] : rows);
   // Every row opens the Panel, Agent health's too: `j` and `k` step through the whole list.
   const panel = usePanel(listed, (row) => row.id);
   const ranked = fixFirst !== undefined && fixFirst.size > 0;
@@ -198,17 +208,17 @@ export function IssuesTable({
       id: "issue",
       header: "Issue",
       className: "w-full max-w-0 min-w-56",
-      cell: (row) => (
-        <span
-          className="flex min-w-0 items-center gap-1.5"
-          {...(isHealth(row)
-            ? { "data-health-issue-row": row.kind }
-            : { "data-issue-row": row.kind })}
-        >
+      cell: (row) => {
+        const rowAttr = isHealth(row)
+          ? { "data-health-issue-row": row.kind }
+          : { "data-issue-row": row.kind };
+        const title = (
           <span className="min-w-0 truncate font-medium text-fg">
             {isHealth(row) ? row.title : issueTitle(row)}
           </span>
-          {!isHealth(row) && row.toolIds[0] ? (
+        );
+        const tool =
+          !isHealth(row) && row.toolIds[0] ? (
             <span
               className="min-w-0 shrink truncate font-mono text-xs text-fg-muted"
               title={row.toolIds[0]}
@@ -216,33 +226,74 @@ export function IssuesTable({
             >
               {shortToolName(row.toolIds[0])}
             </span>
-          ) : null}
-          {isHealth(row) ? (
-            <span className="shrink-0">
-              <Badge>Agent health</Badge>
+          ) : null;
+        const chips = (narrow: boolean) => (
+          <>
+            {isHealth(row) ? (
+              // On a narrow screen the source chip goes: the group chip and the Panel say enough.
+              <span className={narrow ? "shrink-0 max-md:hidden" : "shrink-0"}>
+                <Badge>Agent health</Badge>
+              </span>
+            ) : null}
+            {fixFirst?.has(row.id) ? (
+              <span className="shrink-0" data-issue-fix-first={fixFirst.get(row.id)}>
+                <Badge>Fix first</Badge>
+              </span>
+            ) : null}
+            {applied[row.id] ? (
+              <span
+                className="shrink-0"
+                data-issue-applied=""
+                title="Its fix was marked applied: each reading since says whether the number moved."
+              >
+                <Badge>Fix applied · {applied[row.id]}</Badge>
+              </span>
+            ) : null}
+            {showGroup ? (
+              <span className="shrink-0" data-issue-group-badge={row.group}>
+                <Badge>{PROBLEM_GROUP_LABELS[row.group]}</Badge>
+              </span>
+            ) : null}
+          </>
+        );
+        if (!oneList) {
+          return (
+            <span className="flex min-w-0 items-center gap-1.5" {...rowAttr}>
+              {title}
+              {tool}
+              {chips(false)}
             </span>
-          ) : null}
-          {fixFirst?.has(row.id) ? (
-            <span className="shrink-0" data-issue-fix-first={fixFirst.get(row.id)}>
-              <Badge>Fix first</Badge>
+          );
+        }
+        // The one list: below md the chips take a second line, so the title keeps the full cell.
+        return (
+          <span
+            className="flex min-w-0 flex-col gap-1 md:flex-row md:items-center md:gap-1.5"
+            data-issue-cell="stacked"
+            {...rowAttr}
+          >
+            <span className="flex min-w-0 items-center gap-1.5" data-issue-title-line="">
+              {title}
+              {tool ? <span className="contents max-md:hidden">{tool}</span> : null}
             </span>
-          ) : null}
-          {applied[row.id] ? (
             <span
-              className="shrink-0"
-              data-issue-applied=""
-              title="Its fix was marked applied: each reading since says whether the number moved."
+              className="flex flex-wrap items-center gap-1.5 empty:hidden md:shrink-0 md:flex-nowrap"
+              data-issue-chips=""
             >
-              <Badge>Fix applied · {applied[row.id]}</Badge>
+              {/* Below md the tool's name moves under the title, so it never cuts the title short. */}
+              {!isHealth(row) && row.toolIds[0] ? (
+                <span
+                  className="min-w-0 max-w-full truncate font-mono text-xs text-fg-muted md:hidden"
+                  title={row.toolIds[0]}
+                >
+                  {shortToolName(row.toolIds[0])}
+                </span>
+              ) : null}
+              {chips(true)}
             </span>
-          ) : null}
-          {showGroup ? (
-            <span className="shrink-0" data-issue-group-badge={row.group}>
-              <Badge>{PROBLEM_GROUP_LABELS[row.group]}</Badge>
-            </span>
-          ) : null}
-        </span>
-      ),
+          </span>
+        );
+      },
     },
     figure<ListRow>(props, "times", "Times", (row) =>
       formatInteger(isHealth(row) ? row.times : row.occurrences),
@@ -273,8 +324,16 @@ export function IssuesTable({
           />
         ),
     },
-    figure<ListRow>(props, "share", "Share of waste", (row) =>
-      isHealth(row) ? (
+    figure<ListRow>(props, "share", shares ? "Share of calls" : "Share of waste", (row) =>
+      shares ? (
+        shares.has(row.id) ? (
+          formatPercent(shares.get(row.id))
+        ) : (
+          <span className="text-xs text-fg-subtle" data-not-counted="">
+            Not counted in calls
+          </span>
+        )
+      ) : isHealth(row) ? (
         <span className={FAINT} title="Counted by Agent health, apart from the waste.">
           {MISSING}
         </span>
@@ -299,6 +358,12 @@ export function IssuesTable({
       : []),
   ];
   const shown = panel.shown;
+  // The one list's Panel opens on where the row stands: its share of the calls, and Fix first.
+  const importanceOf = (id: string) => ({
+    share: shares?.get(id) ?? null,
+    fixFirst: fixFirst?.has(id) ?? false,
+    ...(points[id] !== undefined ? { points: points[id] } : {}),
+  });
   return (
     <>
       <DataTable
@@ -348,6 +413,7 @@ export function IssuesTable({
               projectId={projectId}
               issue={shown}
               fix={fixLinks?.[shown.id] ?? null}
+              {...(shares ? { short: importanceOf(shown.id) } : {})}
             />
           ) : (
             <IssuePanelBody
@@ -358,6 +424,7 @@ export function IssuesTable({
               tokensMeasured={sent.tokensMeasured}
               fix={fixLinks?.[shown.id] ?? null}
               also={matched?.[shown.id]}
+              {...(shares ? { short: importanceOf(shown.id) } : {})}
             />
           )
         ) : null}

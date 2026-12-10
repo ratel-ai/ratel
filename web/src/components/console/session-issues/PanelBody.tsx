@@ -23,6 +23,7 @@ import {
   issueAfterError,
   issueErrorReading,
   problemSummary,
+  SEVERITY_LABELS,
 } from "@/lib/readings/trace-problems/copy";
 import type { IssueEvidence } from "@/lib/readings/trace-problems/evidence";
 import { fixProof } from "@/lib/readings/trace-problems/proof";
@@ -438,6 +439,7 @@ export function IssuePanelBody({
   tokensMeasured = false,
   fix = null,
   also = [],
+  short,
 }: {
   projectId: string;
   issue: IssueRow;
@@ -450,12 +452,14 @@ export function IssuePanelBody({
   fix?: IssueFixLink | null;
   /** Issues of Agent health that tell the same thing: named here, not listed as rows of their own. */
   also?: readonly HealthMatch[];
+  /** The one list (`healthOneIssueList`): open on the problem, its importance and the next step; the rest in "Details". */
+  short?: PanelImportance;
 }) {
   const reading = issueErrorReading(issue);
   const after = issueAfterError(issue);
   const proof = fixProof(issue)?.text ?? null;
-  return (
-    <div className="flex flex-col gap-5" data-issue-panel={issue.kind}>
+  const details = (
+    <>
       <Tools projectId={projectId} toolIds={issue.toolIds} />
       <SeeIt projectId={projectId} examples={issue.examples} issueId={issue.id} days={days} />
       <Block title="What happened">
@@ -515,7 +519,185 @@ export function IssuePanelBody({
         days={days}
         now={now}
       />
+    </>
+  );
+  if (!short) {
+    return (
+      <div className="flex flex-col gap-5" data-issue-panel={issue.kind}>
+        {details}
+      </div>
+    );
+  }
+  return (
+    <ShortPanel
+      kind={issue.kind}
+      problem={problemSummary(issue)}
+      importance={
+        <ImportanceLine
+          share={short.share}
+          second={plural(issue.sessions, "session")}
+          third={short.fixFirst ? "Fix first" : `${SEVERITY_LABELS[issue.severity]} severity`}
+        />
+      }
+      next={<IssueNextUp projectId={projectId} issue={issue} fix={fix} proof={proof} days={days} />}
+    >
+      {details}
+    </ShortPanel>
+  );
+}
+
+/** "If fixed +2 pts", as the issue categories said it. */
+const ifFixed = (points: number): string => `If fixed +${points} ${points === 1 ? "pt" : "pts"}`;
+
+/** Where an issue stands in the one list: its share of the calls that go wrong, and whether it is among the few. */
+export interface PanelImportance {
+  /** Null when it counts no calls. */
+  share: number | null;
+  fixFirst: boolean;
+  /** Health score points fixing it would win back (an Agent health issue, on Agent health). */
+  points?: number;
+}
+
+/**
+ * The Panel of the one list: three blocks always in view (the problem in one sentence, how
+ * important it is in one line, the next step), and every block of the full Panel in one fold,
+ * "Details", closed.
+ */
+function ShortPanel({
+  kind,
+  problem,
+  importance,
+  next,
+  health = false,
+  children,
+}: {
+  kind: string;
+  problem: string;
+  importance: ReactNode;
+  next: ReactNode;
+  health?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className="flex flex-col gap-5"
+      {...(health ? { "data-health-panel": kind } : { "data-issue-panel": kind })}
+      data-panel-short=""
+    >
+      <div className="flex flex-col gap-5" data-panel-top="">
+        <Block title="Problem">
+          <p className="text-sm text-fg">{problem}</p>
+        </Block>
+        <Block title="Importance">{importance}</Block>
+        {next}
+      </div>
+      <Disclosure title="Details">
+        <div className="flex flex-col gap-5 pt-3" data-panel-details="">
+          {children}
+        </div>
+      </Disclosure>
     </div>
+  );
+}
+
+/** Three figures in one line: the share of the calls that go wrong, how widespread, and how urgent. */
+function ImportanceLine({
+  share,
+  second,
+  third,
+}: {
+  share: number | null;
+  second: string;
+  third: string | null;
+}) {
+  const parts = [
+    share === null ? "Not counted in calls" : `${formatPercent(share)} of the calls that go wrong`,
+    second,
+    ...(third ? [third] : []),
+  ];
+  return (
+    <p className="text-sm text-fg tabular-nums" data-panel-importance="">
+      {parts.join(" · ")}
+    </p>
+  );
+}
+
+/**
+ * The one next step of a session issue: its fix; else its cause, when the traces hold one; else,
+ * at the Hypothesis tier, a trace to look at; else its evidence to copy for a coding agent. A
+ * Hypothesis never shows a cause or a fix here.
+ */
+function IssueNextUp({
+  projectId,
+  issue,
+  fix,
+  proof,
+  days,
+}: {
+  projectId: string;
+  issue: IssueRow;
+  fix: IssueFixLink | null;
+  proof: string | null;
+  days: number;
+}) {
+  const tier = fix?.working ? "verified" : issue.tier;
+  if (tier === "hypothesis") {
+    const seeIt = (
+      <SeeIt projectId={projectId} examples={issue.examples} issueId={issue.id} days={days} />
+    );
+    return (
+      <Block title="To look at">
+        <span data-panel-next="look">
+          {issue.examples.length > 0 ? seeIt : <CopyForAgent issue={issue} proof={proof} />}
+        </span>
+      </Block>
+    );
+  }
+  if (fix) {
+    return (
+      <Block title="Fix">
+        <p className="text-sm text-fg" data-panel-next="fix">
+          {fix.title}.
+        </p>
+        <Link
+          href={fix.href}
+          prefetch={false}
+          className={`${buttonVariants({ variant: "secondary", size: "sm" })} self-start`}
+          data-issue-fix={fix.fixId}
+        >
+          Open the fix
+          <ArrowUpRight aria-hidden className="size-3.5" />
+        </Link>
+      </Block>
+    );
+  }
+  const cause = tier ? (issue.cause?.cause ?? null) : null;
+  if (cause) {
+    return (
+      <Block title="Cause known, no proven fix">
+        <p className="text-sm text-fg" data-panel-next="cause">
+          {causeSentence(issue, cause)}
+        </p>
+      </Block>
+    );
+  }
+  return (
+    <Block title="Next step">
+      <span className="self-start" data-panel-next="copy">
+        <CopyForAgent issue={issue} proof={proof} />
+      </span>
+    </Block>
+  );
+}
+
+function CopyForAgent({ issue, proof }: { issue: IssueRow; proof: string | null }) {
+  return (
+    <CopyChangeButton
+      text={investigatePrompt(issue, proof)}
+      label="Copy for your coding agent"
+      size="sm"
+      variant="secondary"
+    />
   );
 }
 
@@ -534,14 +716,17 @@ export function HealthPanelBody({
   projectId,
   issue,
   fix = null,
+  short,
 }: {
   projectId: string;
   issue: HealthIssueRow;
   fix?: IssueFixLink | null;
+  /** The one list (`healthOneIssueList`): open on the problem, its importance and the next step; the rest in "Details". */
+  short?: PanelImportance;
 }) {
   const errorsOnly = issue.group === "errors";
-  return (
-    <div className="flex flex-col gap-5" data-health-panel={issue.kind}>
+  const details = (
+    <>
       {issue.toolIds.length > 0 ? <Tools projectId={projectId} toolIds={issue.toolIds} /> : null}
       <Block title="What happened">
         <p className="text-sm text-fg">{issue.claim}</p>
@@ -594,6 +779,72 @@ export function HealthPanelBody({
           </li>
         </ul>
       </Block>
-    </div>
+    </>
+  );
+  if (!short) {
+    return (
+      <div className="flex flex-col gap-5" data-health-panel={issue.kind}>
+        {details}
+      </div>
+    );
+  }
+  const firstTool = issue.toolIds[0];
+  return (
+    <ShortPanel
+      kind={issue.kind}
+      health
+      problem={issue.claim}
+      importance={
+        <ImportanceLine
+          share={short.share}
+          second={plural(issue.times, "time")}
+          third={
+            [
+              short.points !== undefined ? ifFixed(short.points) : null,
+              short.fixFirst ? "Fix first" : null,
+            ]
+              .filter(Boolean)
+              .join(" · ") || null
+          }
+        />
+      }
+      next={
+        fix ? (
+          <Block title="Fix">
+            <p className="text-sm text-fg" data-panel-next="fix">
+              {fix.title}.
+            </p>
+            <Link
+              href={fix.href}
+              prefetch={false}
+              className={`${buttonVariants({ variant: "secondary", size: "sm" })} self-start`}
+              data-issue-fix={fix.fixId}
+            >
+              Open the fix
+              <ArrowUpRight aria-hidden className="size-3.5" />
+            </Link>
+          </Block>
+        ) : (
+          <Block title="To look at">
+            <Link
+              href={firstTool ? toolCallsHref(projectId, firstTool, errorsOnly) : issue.href}
+              prefetch={false}
+              className={`${buttonVariants({ variant: "primary", size: "sm" })} self-start`}
+              data-panel-next="look"
+            >
+              {firstTool ? "See it in a trace" : "See its evidence"}
+              <ArrowRight aria-hidden />
+            </Link>
+          </Block>
+        )
+      }
+    >
+      {details}
+      {short.points !== undefined ? (
+        <p className="text-ui text-fg-muted" data-panel-points={short.points}>
+          {ifFixed(short.points)} to the Health score.
+        </p>
+      ) : null}
+    </ShortPanel>
   );
 }
