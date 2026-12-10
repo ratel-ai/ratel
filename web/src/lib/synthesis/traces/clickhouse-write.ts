@@ -1,4 +1,6 @@
 import { sql } from "drizzle-orm";
+import { getConfig } from "@/config";
+import { registerTelemetryTable } from "@/lib/platform/clickhouse/backfill";
 import {
   type CopyRow,
   chMap,
@@ -33,3 +35,16 @@ export const tracesOutboxCopy: OutboxCopy = {
         where t.project_id = ${projectId}::uuid and t.trace_id in ${keyList(keys)}`,
     ),
 };
+
+registerTelemetryTable({
+  copy: tracesOutboxCopy,
+  chDay: "started_at",
+  pgDays: (projectId, from, to) =>
+    sql`select t.trace_id as row_key, (t.started_at at time zone 'UTC')::date as day
+      from otel_trace_summaries t
+      where t.project_id = ${projectId}::uuid
+        and t.started_at >= ${from}::timestamptz and t.started_at < ${to}::timestamptz`,
+  reconcile: true,
+  // As `pruneExpiredTraceSummaries`: on the receipt time of the trace's newest span.
+  retention: { column: "spans_max_received_at", days: () => getConfig().otel.spanRetentionDays },
+});

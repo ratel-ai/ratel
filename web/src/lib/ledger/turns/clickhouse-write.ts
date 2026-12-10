@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { type MarkDb, markChangedWhere } from "@/lib/jobs/telemetry-outbox/outbox";
+import { registerTelemetryTable } from "@/lib/platform/clickhouse/backfill";
 import {
   type CopyRow,
   chTime,
@@ -72,3 +73,22 @@ export const traceTasksOutboxCopy: OutboxCopy = {
     return rows.filter((row) => row.tasks.length > 0);
   },
 };
+
+registerTelemetryTable({
+  copy: traceTasksOutboxCopy,
+  chDay: "trace_started_at",
+  // The traces that may have tasks that day: those that started then, and the OTLP turns with a task.
+  pgDays: (projectId, from, to) =>
+    sql`select t.trace_id as row_key, (t.started_at at time zone 'UTC')::date as day
+      from otel_trace_summaries t
+      where t.project_id = ${projectId}::uuid
+        and t.started_at >= ${from}::timestamptz and t.started_at < ${to}::timestamptz
+      union
+      select substr(tt.turn_key, 6), (tt.started_at at time zone 'UTC')::date
+      from trace_turns tt
+      where tt.project_id = ${projectId}::uuid and tt.turn_key like 'otlp:%'
+        and tt.workflow_id is not null
+        and tt.started_at >= ${from}::timestamptz and tt.started_at < ${to}::timestamptz`,
+  // A task list is derived: its rows are not rows of a Postgres table to count.
+  reconcile: false,
+});

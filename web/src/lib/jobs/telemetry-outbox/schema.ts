@@ -1,4 +1,15 @@
-import { bigserial, index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  bigint,
+  bigserial,
+  date,
+  index,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { projects } from "@/lib/platform/projects/schema";
 
 /**
  * The keys of telemetry rows that changed in Postgres and that the ClickHouse copy has not read
@@ -29,4 +40,35 @@ export const telemetryCopyCursors = pgTable("telemetry_copy_cursors", {
   receivedAt: timestamp("received_at", { withTimezone: true, mode: "string" }).notNull(),
   rowId: uuid("row_id").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * A project's backfill to ClickHouse: it copies each day of each copied table, newest day first,
+ * from `newest_day` to `oldest_day`. `next_day` is the day it does next; null when it is done. A
+ * stopped backfill goes on from `next_day`.
+ */
+export const telemetryBackfills = pgTable("telemetry_backfills", {
+  projectId: uuid("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  newestDay: date("newest_day", { mode: "string" }).notNull(),
+  oldestDay: date("oldest_day", { mode: "string" }).notNull(),
+  nextDay: date("next_day", { mode: "string" }),
+  rowsCopied: bigint("rows_copied", { mode: "number" }).notNull().default(0),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+});
+
+/** Projects deleted in Postgres whose ClickHouse rows are still to delete. No foreign key: the project is gone. */
+export const telemetryProjectDeletes = pgTable("telemetry_project_deletes", {
+  projectId: uuid("project_id").primaryKey(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** When each periodic ClickHouse job (the reconciles, the retention) last ran, and what it found. */
+export const telemetryCopyRuns = pgTable("telemetry_copy_runs", {
+  name: text("name").primaryKey(),
+  ranAt: timestamp("ran_at", { withTimezone: true }).notNull(),
+  result: jsonb("result").$type<Record<string, unknown>>().notNull().default({}),
 });

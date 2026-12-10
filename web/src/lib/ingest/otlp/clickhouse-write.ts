@@ -1,5 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
+import { getConfig } from "@/config";
 import type { CopyCursor } from "@/lib/jobs/telemetry-outbox/outbox";
+import { registerTelemetryTable } from "@/lib/platform/clickhouse/backfill";
 import {
   type CopyDb,
   type CopyRow,
@@ -143,3 +145,61 @@ export const modelCallsOutboxCopy: OutboxCopy = {
         where e.project_id = ${projectId}::uuid and e.id in ${keyList(keys, "uuid")}`,
     ),
 };
+
+/** A span's or a log's retention: its receipt time, as the Postgres prunes (`synthesis/traces`). */
+const spanDays = () => getConfig().otel.spanRetentionDays;
+const logDays = () => getConfig().otel.logRetentionDays ?? getConfig().otel.spanRetentionDays;
+
+/** The rows of a project whose time `column` (of alias `a`) is in `[from, to)`, by UTC day. */
+function inDays(a: string, key: string, time: string, from: string, to: string, more = sql``): SQL {
+  const t = sql.raw(time);
+  return sql`select ${sql.raw(key)} as row_key, ((${t}) at time zone 'UTC')::date as day
+    from ${sql.raw(a)} where ${t} >= ${from}::timestamptz and ${t} < ${to}::timestamptz ${more}`;
+}
+
+registerTelemetryTable({
+  copy: spansOutboxCopy,
+  chDay: "started_at",
+  pgDays: (projectId, from, to) =>
+    inDays(
+      "otel_spans s",
+      "s.id::text",
+      "s.started_at",
+      from,
+      to,
+      sql`and s.project_id = ${projectId}::uuid`,
+    ),
+  reconcile: true,
+  retention: { column: "received_at", days: spanDays },
+});
+
+registerTelemetryTable({
+  copy: logsOutboxCopy,
+  chDay: "occurred_at",
+  pgDays: (projectId, from, to) =>
+    inDays(
+      "otel_logs l",
+      "l.id::text",
+      "l.occurred_at",
+      from,
+      to,
+      sql`and l.project_id = ${projectId}::uuid`,
+    ),
+  reconcile: true,
+  retention: { column: "received_at", days: logDays },
+});
+
+registerTelemetryTable({
+  copy: modelCallsOutboxCopy,
+  chDay: "occurred_at",
+  pgDays: (projectId, from, to) =>
+    inDays(
+      "events e",
+      "e.id::text",
+      "coalesce(e.occurred_at, e.received_at)",
+      from,
+      to,
+      sql`and e.project_id = ${projectId}::uuid`,
+    ),
+  reconcile: true,
+});

@@ -30,7 +30,7 @@ import { settledBefore } from "@/lib/platform/db/settled-before";
 /** A Postgres row in ClickHouse's shape. Fields that start with `_` are the copy's own, not written. */
 export type CopyRow = Record<string, unknown> & { _key: string };
 
-export type CopyDb = Pick<ReturnType<typeof getDb>, "execute"> & OutboxDb;
+export type CopyDb = Pick<ReturnType<typeof getDb>, "execute" | "update"> & OutboxDb;
 
 /** A Postgres timestamp as ClickHouse `DateTime64(6, 'UTC')` text, with its microseconds. */
 export function chTime(column: SQL): SQL {
@@ -45,8 +45,12 @@ export function chMap(column: SQL): SQL {
 }
 
 /** The rows of a list of text keys, for `where x in ${keyList(keys)}`: one parameter however many. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function keyList(keys: readonly string[], type: "text" | "uuid" = "text"): SQL {
-  return sql`(select k.value::${sql.raw(type)} from jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb) as k (value))`;
+  // A key that is no uuid names no row of a uuid column (a wrong ClickHouse row): it is left out.
+  const listed = type === "uuid" ? keys.filter((key) => UUID.test(key)) : keys;
+  return sql`(select k.value::${sql.raw(type)} from jsonb_array_elements_text(${JSON.stringify(listed)}::jsonb) as k (value))`;
 }
 
 /** The version of the rows read next: the Postgres statement time, in microseconds. */
@@ -172,6 +176,43 @@ async function clientOf(options: CopyOptions): Promise<ClickHouseClient | null> 
 }
 
 /**
+ * Makes ClickHouse hold what Postgres holds for these keys of one project: each row Postgres has is
+ * written as a new version (and deleted under an old sorting-key time when it moved), each key it
+ * no longer has is deleted, with the rows that go with it (`cascade`). The outbox copy, the
+ * backfill and the reconcile's repair all run it.
+ */
+export async function syncKeys(
+  client: ClickHouseClient,
+  db: CopyDb,
+  copy: OutboxCopy,
+  projectId: string,
+  keys: readonly string[],
+  version: number,
+): Promise<{ copied: number; deleted: number }> {
+  if (keys.length === 0) return { copied: 0, deleted: 0 };
+  const rows = await copy.read(db, projectId, keys, version);
+  await insertClickHouseRows(client, copy.table, rows);
+  if (copy.movedColumn) {
+    await deleteMovedClickHouseRows(
+      client,
+      copy.table,
+      projectId,
+      copy.keyExpr,
+      copy.movedColumn,
+      rows,
+      version,
+    );
+  }
+  const found = new Set(rows.map((row) => row._key));
+  const gone = keys.filter((key) => !found.has(key));
+  await deleteClickHouseRows(client, copy.table, projectId, copy.keyExpr, gone, version);
+  for (const other of copy.cascade ?? []) {
+    await deleteClickHouseRows(client, other.table, projectId, other.column, gone, version);
+  }
+  return { copied: rows.length, deleted: gone.length };
+}
+
+/**
  * Copies the rows the outbox marked for `copy.table`, batch by batch, until none is left or the
  * time is up. A key Postgres no longer has is deleted in ClickHouse. A batch's marks are deleted
  * only after its rows are in ClickHouse: a failure leaves them for the next tick.
@@ -201,28 +242,9 @@ export async function copyOutbox(
       byProject.set(entry.projectId, keys);
     }
     for (const [projectId, keySet] of byProject) {
-      const keys = [...keySet];
-      const rows = await copy.read(db, projectId, keys, version);
-      await insertClickHouseRows(client, copy.table, rows);
-      if (copy.movedColumn) {
-        await deleteMovedClickHouseRows(
-          client,
-          copy.table,
-          projectId,
-          copy.keyExpr,
-          copy.movedColumn,
-          rows,
-          version,
-        );
-      }
-      const found = new Set(rows.map((row) => row._key));
-      const gone = keys.filter((key) => !found.has(key));
-      await deleteClickHouseRows(client, copy.table, projectId, copy.keyExpr, gone, version);
-      for (const other of copy.cascade ?? []) {
-        await deleteClickHouseRows(client, other.table, projectId, other.column, gone, version);
-      }
-      result.copied += rows.length;
-      result.deleted += gone.length;
+      const synced = await syncKeys(client, db, copy, projectId, [...keySet], version);
+      result.copied += synced.copied;
+      result.deleted += synced.deleted;
     }
     await clearChanged(
       db,
