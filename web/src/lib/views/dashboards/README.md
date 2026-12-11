@@ -44,9 +44,9 @@ The editor disables the others, with the reason. A number of the form has no gro
 query kind has the one chart of its name. The page filter (the dashboard's, or Explore's) applies
 to the RQL text when it runs: the compiler keeps the rows whose trace matches, on every table, so
 the text of the form gives the form's numbers under a filter
-(`metric-rql-parity-suite.ts`, run on Postgres by `metric-rql-parity.integration.test.ts` and on ClickHouse after the project backfill by `metric-rql-parity-clickhouse.integration.test.ts`: every cell of the matrix, also under page filters, and the
+(`metric-rql-parity-suite.ts`, run on Postgres by `metric-rql-parity.integration.test.ts`, `-2` and `-3`, each with a share of the measures (`parity-files.ts`), and on ClickHouse after the project backfill by `metric-rql-parity-clickhouse.integration.test.ts`: every cell of the matrix, also under page filters, and the
 alert value by known time; the suite parses in its own process, so no text meets the parse deadline
-or the parse time of its project; `property-rql-parity.integration.test.ts`: a property filter and
+or the parse time of its project; `property-rql-parity-suite.ts`, run by `property-rql-parity.integration.test.ts` and `property-rql-parity-matrix.integration.test.ts`: a property filter and
 group-by, by the form, by its text and by RQL written by hand, and the refusal of a property that is
 not indexed). A widget on a property that is no longer indexed shows "Property is not indexed" with
 the link to it in project settings. A new metric widget starts as a table of the newest traces (`NEW_SQL_TEXT`). A refusal of RQL is the widget's result
