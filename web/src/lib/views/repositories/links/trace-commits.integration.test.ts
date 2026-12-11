@@ -186,7 +186,7 @@ async function linkAgentWithEvents(
   }
 }
 
-test("shape C: a trace with no version, after a successful deployment, gets it inferred under 1", async () => {
+test("shape C: a trace with no version, after a successful deployment, gets that deployment's commit", async () => {
   const { client, db } = await setup();
   await linkAgentWithEvents(client, [
     { type: "push", sha: PUSHED, at: BEFORE(60) },
@@ -195,9 +195,10 @@ test("shape C: a trace with no version, after a successful deployment, gets it i
   ]);
   assert.deepEqual(await run(db), { projects: 1, recorded: 1, tagged: 0, inferred: 1 });
   const commit = await traceCommitOf(PROJECT_ID, OTHER, db);
+  // A deployment GitHub reported, not a guess from the time.
   assert.deepEqual(commit, {
     sha: DEPLOYED,
-    source: "inferred",
+    source: "deployment",
     confidence: 0.7,
     repository: "acme/support-agent",
     ref: null,
@@ -223,6 +224,7 @@ test("with only a push to the default branch before the trace, the push's commit
   ]);
   await run(db);
   const commit = await traceCommitOf(PROJECT_ID, OTHER, db);
+  // A push is only a guess from the time.
   assert.deepEqual([commit?.sha, commit?.source, commit?.confidence], [PUSHED, "inferred", 0.4]);
 });
 
@@ -324,7 +326,7 @@ test("shape B: a trace with service.version and no attribute gets the commit of 
   assert.deepEqual(await traceCommitOf(PROJECT_ID, OTHER, db), {
     sha: TAGGED,
     source: "release_tag",
-    confidence: 0.85,
+    confidence: 0.95,
     repository: "acme/support-agent",
     ref: "v1.2.3-mac",
   });
@@ -337,11 +339,11 @@ test("shape B: a trace with service.version and no attribute gets the commit of 
   assert.equal((await run(db, async () => SUPPORT_TAGS)).tagged, 0);
 });
 
-test("a release tag replaces an inferred commit, and an attribute replaces a release tag", async () => {
+test("a release tag replaces a deployment commit, and an attribute replaces a release tag", async () => {
   const { client, db } = await setup({ version: "1.2.3" });
   await client.query(
     `insert into trace_commits (project_id, trace_id, sha, source, confidence) values
-       ($1, $2, $3, 'inferred', 0.4), ($1, $4, $5, 'release_tag', 0.95)`,
+       ($1, $2, $3, 'deployment', 0.8), ($1, $4, $5, 'release_tag', 0.95)`,
     [PROJECT_ID, OTHER, PUSHED, TRACE, OTHER_TAGGED],
   );
   await run(db, async () => SUPPORT_TAGS);

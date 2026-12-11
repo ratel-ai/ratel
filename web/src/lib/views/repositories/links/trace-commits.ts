@@ -14,11 +14,12 @@ import type { TraceCommitRow } from "./schema";
  * 2. `release_tag`: a span carries `service.version`, and a tag of a linked repository names that
  *    version (`release-tags.ts`). A `service.version` that is a sha the repository has gives that
  *    commit, source `attribute` at 0.95.
- * 3. `inferred`: the trace has no usable `service.version`, its agent key is linked to a code
- *    agent, and the GitHub events of its repository before the trace give a guess
- *    (`infer-commit.ts`). A trace whose version no tag names stays without a commit: a guess
+ * 3. `deployment`, else `inferred`: the trace has no usable `service.version`, its agent key is
+ *    linked to a code agent, and the GitHub events of its repository before the trace give the
+ *    newest successful deployment (`deployment`) or, else, the newest push to the default branch
+ *    (`inferred`, a guess from the time) (`infer-commit.ts`). A trace whose version no tag names stays without a commit: a guess
  *    would hide that the version is unknown.
- * A stronger source replaces a weaker one (attribute > release_tag > inferred); nothing replaces a
+ * A stronger source replaces a weaker one (attribute > release_tag > deployment > inferred); nothing replaces a
  * `manual` one.
  */
 
@@ -95,7 +96,7 @@ export type TraceCommitDeps = {
   repositoryOf(projectId: string, sha: string): Promise<number | null>;
   /**
    * Writes each row unless the trace has a commit already. A stronger source replaces a weaker
-   * one (attribute > release_tag > inferred); nothing replaces a `manual` row.
+   * one (attribute > release_tag > deployment > inferred); nothing replaces a `manual` row.
    */
   insert(rows: readonly Omit<TraceCommitRow, "decidedAt">[], now: Date): Promise<number>;
   now(): Date;
@@ -279,7 +280,7 @@ async function inferTraceCommits(
       projectId,
       traceId: trace.traceId,
       sha: commit.sha,
-      source: "inferred",
+      source: commit.from === "deployment" ? "deployment" : "inferred",
       confidence: commit.confidence,
       repositoryId: trace.repositoryId,
       ref: null,

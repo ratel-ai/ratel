@@ -29,6 +29,9 @@ const VERSION_ATTRIBUTE = "service.version";
 /** The namespace of the service, which can name a monorepo's tags as the service name does. */
 const NAMESPACE_ATTRIBUTE = "service.namespace";
 
+/** The sources that `insert` replaces, weakest first (`schema.ts`); `manual` is not one. */
+const SOURCE_STRENGTH = sql.raw(`'{inferred,deployment,release_tag,attribute}'`);
+
 /** The commit of one trace, with the repository it belongs to when Ratel knows it. */
 export type TraceCommit = {
   sha: string;
@@ -78,8 +81,8 @@ export function traceCommitStore(
             eq(otelTraceSummaries.projectId, projectId),
             gte(otelTraceSummaries.updatedAt, since),
             sql`${commit} ~* '^[0-9a-f]{7,40}$'`,
-            // An attribute replaces an inferred commit or a release tag.
-            sql`(${traceCommits.traceId} is null or ${traceCommits.source} in ('inferred', 'release_tag'))`,
+            // An attribute replaces each weaker source.
+            sql`(${traceCommits.traceId} is null or ${traceCommits.source} in ('inferred', 'deployment', 'release_tag'))`,
           ),
         )
         .orderBy(otelTraceSummaries.updatedAt)
@@ -124,8 +127,8 @@ export function traceCommitStore(
             eq(otelTraceSummaries.projectId, projectId),
             gte(otelTraceSummaries.updatedAt, since),
             sql`${release} is not null`,
-            // A release tag replaces an inferred commit.
-            sql`(${traceCommits.traceId} is null or ${traceCommits.source} = 'inferred')`,
+            // A release tag replaces a deployment or a guess.
+            sql`(${traceCommits.traceId} is null or ${traceCommits.source} in ('inferred', 'deployment'))`,
           ),
         )
         // Newest first: a version no tag names stays in the window for an hour, and must not keep
@@ -341,9 +344,9 @@ export function traceCommitStore(
             ref: sql`excluded.ref`,
             decidedAt: sql`excluded.decided_at`,
           },
-          // Only a stronger source replaces: attribute > release_tag > inferred. Never a manual one.
-          setWhere: sql`(${traceCommits.source} = 'inferred' and excluded.source in ('attribute', 'release_tag'))
-            or (${traceCommits.source} = 'release_tag' and excluded.source = 'attribute')`,
+          // Only a stronger source replaces. `manual` has no place in the order: never replaced.
+          setWhere: sql`array_position(${SOURCE_STRENGTH}::text[], excluded.source)
+            > array_position(${SOURCE_STRENGTH}::text[], ${traceCommits.source})`,
         })
         .returning({ traceId: traceCommits.traceId });
       return written.length;

@@ -33,9 +33,26 @@ describe("matchReleaseTag: the tag-name variants", () => {
     });
   }
 
-  test("v1.2.3-mac (a platform suffix) matches 1.2.3", () => {
-    const match = matchReleaseTag("1.2.3", [], [tag("v1.2.3-mac")]);
-    assert.deepEqual(match, { sha: A, tag: "v1.2.3-mac", confidence: 0.85 });
+  test("v1.2.3-mac, -win, -linux (a platform suffix) match 1.2.3 with high confidence", () => {
+    for (const name of ["v1.2.3-mac", "v1.2.3-win", "v1.2.3-linux", "v1.2.3-darwin-arm64"]) {
+      assert.deepEqual(matchReleaseTag("1.2.3", [], [tag(name)]), {
+        sha: A,
+        tag: name,
+        confidence: 0.95,
+      });
+    }
+  });
+
+  test("another suffix (a build) matches with less confidence", () => {
+    assert.equal(matchReleaseTag("1.2.3", [], [tag("v1.2.3-hotfix")])?.confidence, 0.85);
+  });
+
+  test("@scope/pkg@1.2.3 matches the service pkg", () => {
+    assert.deepEqual(matchReleaseTag("1.2.3", ["pkg"], [tag("@scope/pkg@1.2.3")]), {
+      sha: A,
+      tag: "@scope/pkg@1.2.3",
+      confidence: 0.95,
+    });
   });
 
   test("Beluga's v3.11.0-mac matches service.version 3.11.0, not v3.10.1-mac", () => {
