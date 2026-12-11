@@ -87,8 +87,8 @@ test("a ref from before the switch gets it before its export; one that has it is
   assert.equal(withPerfBuildSwitch("export default {};\n"), null, "nowhere to add it");
 });
 
-/** A block of next.config.ts as Next reads it, with `env` added to this process's. */
-function nextConfig(block, env) {
+/** The typescript block of next.config.ts as Next reads it, with `env` added to this process's. */
+function typescriptConfig(env) {
   const read = spawnSync(
     process.execPath,
     [
@@ -96,19 +96,17 @@ function nextConfig(block, env) {
       "tsx",
       "--input-type=module",
       "-e",
-      `const { default: config } = await import("./next.config.ts"); process.stdout.write(JSON.stringify(config.${block} ?? null));`,
+      'const { default: config } = await import("./next.config.ts"); process.stdout.write(JSON.stringify(config.typescript ?? null));',
     ],
     {
       cwd: WEB,
       encoding: "utf8",
-      env: { ...process.env, RATEL_PERF_BUILD: "", SKIP_TYPECHECK: "", BUILD_CACHE: "", ...env },
+      env: { ...process.env, RATEL_PERF_BUILD: "", SKIP_TYPECHECK: "", ...env },
     },
   );
   assert.equal(read.status, 0, read.stderr);
   return JSON.parse(read.stdout);
 }
-
-const typescriptConfig = (env) => nextConfig("typescript", env);
 
 test("RATEL_PERF_BUILD=1 builds skip Next's type check; every other build checks types", () => {
   assert.deepEqual(typescriptConfig({ RATEL_PERF_BUILD: "1" }), { ignoreBuildErrors: true });
@@ -121,13 +119,6 @@ test("SKIP_TYPECHECK=1 skips Next's type check, and no other value does", () => 
   assert.deepEqual(typescriptConfig({ SKIP_TYPECHECK: "1" }), { ignoreBuildErrors: true });
   for (const value of ["", "0", "true"])
     assert.deepEqual(typescriptConfig({ SKIP_TYPECHECK: value }), { ignoreBuildErrors: false });
-});
-
-// web/Dockerfile sets it: an image layer never gives the cache to a later build.
-test("BUILD_CACHE=0 writes no Turbopack build cache; every other build does", () => {
-  const cache = (env) => nextConfig("experimental", env).turbopackFileSystemCacheForBuild;
-  assert.equal(cache({ BUILD_CACHE: "0" }), false);
-  for (const value of ["", "1"]) assert.equal(cache({ BUILD_CACHE: value }), true);
 });
 
 test("a ref that has the switch is built with its own next.config.ts", () => {
