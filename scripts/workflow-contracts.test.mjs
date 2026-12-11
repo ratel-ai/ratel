@@ -126,6 +126,21 @@ test("each step that tests a package keeps the whole report of each test file", 
   }
 });
 
+// Without a limit, a test that hangs holds its runner for the 6 hours that GitHub allows.
+test("each job that runs tests has a time limit of 30 minutes or less", () => {
+  for (const workflow of [ciWorkflow, nightlyWorkflow]) {
+    const jobs = [...workflow.matchAll(/^ {2}([a-z][a-z0-9-]*):\s*$/gm)]
+      .map((m) => m[1])
+      .map((job) => [job, jobBody(workflow, job).replace(/^ *#.*$/gm, "")])
+      .filter(([, body]) => /node --test|--test-force-exit|pnpm .* test(:ci)?$/m.test(body));
+    assert.ok(jobs.length > 0);
+    for (const [job, body] of jobs) {
+      const limit = body.match(/^ {4}timeout-minutes: (\d+)$/m);
+      assert.ok(limit && Number(limit[1]) <= 30, `${job} must set timeout-minutes`);
+    }
+  }
+});
+
 test("platform-compose builds from source through the override", () => {
   assert.match(jobBody(ciWorkflow, "platform-compose"), /COMPOSE_FILE: docker-compose\.yml:docker-compose\.build\.yml/);
 });
