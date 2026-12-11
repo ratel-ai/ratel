@@ -239,8 +239,8 @@ const SEND_REVISION =
 
 /**
  * The fix for the traces with no sure commit, by what they send (RAT-2202 shapes): a version with
- * no tag (B, D) has an unknown commit until the release is tagged; no version (C) leaves only a
- * guess from the time of GitHub deployments and pushes.
+ * no tag (B, D) has an unknown commit until the release is tagged; no version (C) leaves the GitHub
+ * deployment before each trace (source `deployment`), else a guess from the time of a push.
  */
 function commitFix(uncommitted: RepositoryCounts["uncommitted"]): string {
   const version = uncommitted?.version;
@@ -249,7 +249,7 @@ function commitFix(uncommitted: RepositoryCounts["uncommitted"]): string {
     return `Your traces send service.version ${version}, but the repository has no tag ${tag}, so their commit is unknown: tag your releases ${tag}, or ${SEND_REVISION}.`;
   }
   if (uncommitted) {
-    return `No version or commit in your traces: commits are guessed from time, from the GitHub deployments and pushes before each trace. Tag your releases and send service.version, or ${SEND_REVISION}.`;
+    return `No version or commit in your traces: their commit comes from the GitHub deployment before each trace, else it is guessed from the time of a push. Tag your releases and send service.version, or ${SEND_REVISION}.`;
   }
   // The share already counts the guesses.
   return `For sure commits, tag your releases and send service.version, or ${SEND_REVISION}.`;
