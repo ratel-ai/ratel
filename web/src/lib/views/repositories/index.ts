@@ -110,6 +110,9 @@ export {
   type RatelCloudSimulatedView,
   setRatelCloudSimulatedFor,
 } from "./ratel-cloud/wiring";
+export { releaseContextFor, releasesFor } from "./releases/service";
+export type { Release, ReleaseContext } from "./releases/timeline";
+export { releaseServiceDeps } from "./releases/wiring";
 export { safeReturnTo, setupLanding } from "./return-to";
 export { completeSetup, type SetupDeps, type SetupInput, type SetupResult } from "./setup";
 export * from "./setup/index";

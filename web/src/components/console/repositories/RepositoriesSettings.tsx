@@ -28,7 +28,7 @@ import {
 } from "@/lib/console/repositories/page-model";
 import type { ChecklistLine } from "@/lib/console/repositories/status-checklist";
 import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-session-policy";
-import type { CodeAgentList, DetectionStatus } from "@/lib/views/repositories";
+import type { CodeAgentList, DetectionStatus, Release } from "@/lib/views/repositories";
 import { ratelBuilds } from "@/lib/views/repositories/build-branch";
 import { installationSettingsUrl } from "@/lib/views/repositories/github/installation-url";
 import type {
@@ -40,6 +40,7 @@ import type { GitHubAppSetupView } from "@/lib/views/repositories/wiring";
 import { BuildBranchLine } from "./BuildBranchLine";
 import { CodeAgents } from "./CodeAgents";
 import { CreateGitHubApp } from "./CreateGitHubApp";
+import { ReleasesTable } from "./ReleasesTable";
 import { StatusChecklist } from "./StatusChecklist";
 
 /** The wizard's address and its button's words (`sandboxEntryWords`), or null: no button. */
@@ -61,6 +62,7 @@ export function RepositoriesSettings({
   repositories,
   agents,
   detections = {},
+  releases = [],
   checklist = null,
   pane,
   installUrl,
@@ -78,6 +80,8 @@ export function RepositoriesSettings({
   agents: CodeAgentList;
   /** The last detection of each repository, by repository id. */
   detections?: Record<number, DetectionStatus>;
+  /** The project's releases of 30 days, oldest first (RAT-2206); empty without a linked repository. */
+  releases?: Release[];
   /** The status checklist of the open repository, or null when no repository is open. */
   checklist?: ChecklistLine[] | null;
   pane: RepositoriesPane;
@@ -110,6 +114,7 @@ export function RepositoriesSettings({
           repositories={repositories}
           agents={agents}
           detections={detections}
+          releases={releases}
           checklist={checklist}
           pane={pane}
           installUrl={installUrl}
@@ -176,6 +181,7 @@ function TwoPanes({
   repositories,
   agents,
   detections,
+  releases,
   checklist,
   pane,
   installUrl,
@@ -187,6 +193,7 @@ function TwoPanes({
   repositories: ProjectRepositories;
   agents: CodeAgentList;
   detections: Record<number, DetectionStatus>;
+  releases: Release[];
   checklist: ChecklistLine[] | null;
   pane: RepositoriesPane;
   installUrl: string | null;
@@ -311,6 +318,7 @@ function TwoPanes({
             repository={selected}
             agents={agents}
             detection={detections[selected.repositoryId] ?? null}
+            releases={releases}
             checklist={checklist}
             restricted={restricted}
             firstBuild={firstBuild}
@@ -445,6 +453,7 @@ function RepositoryDetail({
   repository,
   agents,
   detection,
+  releases,
   checklist,
   restricted,
   firstBuild,
@@ -454,6 +463,7 @@ function RepositoryDetail({
   agents: CodeAgentList;
   /** The repository's last detection, null when none is known. */
   detection: DetectionStatus | null;
+  releases: Release[];
   /** The repository's status checklist; null while the page has none for it. */
   checklist: ChecklistLine[] | null;
   restricted: boolean;
@@ -528,6 +538,7 @@ function RepositoryDetail({
           findDisabled={restricted || finding}
         />
       ) : null}
+      <ReleasesTable projectId={projectId} releases={releases} />
       <CodeAgents
         projectId={projectId}
         agents={own}

@@ -23,6 +23,8 @@ import {
   listDetectionStatuses,
   listProjectRepositories,
   listSandboxBuilds,
+  releaseServiceDeps,
+  releasesFor,
   repositoriesEnabledForProject,
   repositoryLinkDeps,
   repositoryStatusCounts,
@@ -72,14 +74,17 @@ async function RepositoriesSettingsPageContent({
     );
   }
   const scope = await requireProjectScope(projectId);
-  const [repositories, codeAgents, detections, builds, restricted, offer] = await Promise.all([
-    listProjectRepositories(scope.project.id, repositoryLinkDeps()),
-    listCodeAgents(scope.project.id),
-    listDetectionStatuses(scope.project.id),
-    listSandboxBuilds(scope.project.id),
-    isRestrictedBySupportSession(),
-    simulatedOffer(scope.project.id),
-  ]);
+  const [repositories, codeAgents, detections, releases, builds, restricted, offer] =
+    await Promise.all([
+      listProjectRepositories(scope.project.id, repositoryLinkDeps()),
+      listCodeAgents(scope.project.id),
+      listDetectionStatuses(scope.project.id),
+      // RAT-2206: empty without a linked repository; a failed read hides the table.
+      releasesFor(scope.project.id, releaseServiceDeps()).catch(() => []),
+      listSandboxBuilds(scope.project.id),
+      isRestrictedBySupportSession(),
+      simulatedOffer(scope.project.id),
+    ]);
   const installUrl = await installLink({ projectId: scope.project.id, userId: scope.user.id });
   const appSetup = installUrl
     ? ({ kind: "ready" } as const)
@@ -117,6 +122,7 @@ async function RepositoriesSettingsPageContent({
       repositories={repositories}
       agents={codeAgents}
       detections={detections}
+      releases={releases}
       checklist={checklist}
       pane={pane}
       installUrl={installUrl}
