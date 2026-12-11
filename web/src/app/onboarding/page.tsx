@@ -54,7 +54,8 @@ export default async function OnboardingPage({
   //
   // Note: the create → API-key-reveal flow relies on this page NOT re-rendering
   // on the server after a project is created — the key is shown once, client-side,
-  // via `useActionState` (see CreateProjectForm/KeyReveal). So `createProjectAction`
+  // via `useActionState` (LegacyCreateProjectForm's reveal; with the switch on,
+  // CreateProjectForm hands it to the flow's traces step in memory). So `createProjectAction`
   // must not revalidate this route: a re-render here would hit this guard (now at
   // cap) and redirect away before the key is ever displayed.
   if (await dbConfigured()) {
@@ -100,10 +101,9 @@ export default async function OnboardingPage({
     <main className="relative flex min-h-dvh items-center justify-center px-4 py-10 sm:py-16">
       <Backdrop />
       {readyStep ? (
-        // Each step sizes its own card (see Card): `max-w-lg` to name, `max-w-2xl` for the reveal.
+        // The naming step; the flow's steps follow at `/onboarding/<projectId>`.
         <div className="relative z-10 w-full">
           <CreateProjectForm
-            ingestUrl={ingestUrl}
             organization={formOrganization}
             emblem={art ? <art.Emblem /> : undefined}
           />
