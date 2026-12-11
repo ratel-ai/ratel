@@ -1,5 +1,4 @@
 import { dashboardChoices } from "@/lib/console/onboarding/flow/dashboard-choices";
-import { flowHref } from "@/lib/console/onboarding/flow/walk";
 import { getDb } from "@/lib/platform/db/client";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { loadTemplateFacts, templateCards } from "@/lib/views/dashboards/templates/data";
@@ -11,7 +10,7 @@ import type { StepPanelProps } from "./types";
  * The dashboards step, done in place: a template the project's data fills (the templates page's
  * facts), or one of the person's own, started empty.
  */
-export async function DashboardsStep({ project, step }: StepPanelProps) {
+export async function DashboardsStep({ project, step, nextHref }: StepPanelProps) {
   const choices =
     step.state === "done"
       ? []
@@ -28,7 +27,7 @@ export async function DashboardsStep({ project, step }: StepPanelProps) {
       description="Keep the figures you check often on one page."
       done="This project already has a dashboard."
     >
-      <DashboardPicker projectId={project.id} nextHref={flowHref(project.id)} choices={choices} />
+      <DashboardPicker projectId={project.id} nextHref={nextHref} choices={choices} />
     </StepPanelFrame>
   );
 }

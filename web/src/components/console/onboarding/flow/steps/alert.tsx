@@ -5,7 +5,6 @@ import {
   alertMetrics,
   alertStarters,
 } from "@/lib/console/onboarding/flow/alert-starters";
-import { flowHref } from "@/lib/console/onboarding/flow/walk";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { getDb } from "@/lib/platform/db/client";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -20,7 +19,7 @@ import type { StepPanelProps } from "./types";
  * where its last week makes a base, and always the person's own. It posts to the project's
  * destinations, or else to the Slack channel the slack step chose.
  */
-export async function AlertStep({ project, step }: StepPanelProps) {
+export async function AlertStep({ project, step, nextHref }: StepPanelProps) {
   const done = step.state === "done";
   const [baseline, target] = done
     ? [NO_NUMBERS, null]
@@ -46,7 +45,7 @@ export async function AlertStep({ project, step }: StepPanelProps) {
     >
       <AlertPicker
         projectId={project.id}
-        nextHref={flowHref(project.id)}
+        nextHref={nextHref}
         starters={alertStarters(baseline)}
         metrics={alertMetrics(baseline)}
         target={target}

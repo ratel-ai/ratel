@@ -7,6 +7,8 @@ export type StepPanelProps = {
   project: { id: string; name: string; slug: string };
   organization: OrgLimitView & { id: string; slug: string };
   step: { id: OnboardingStepId; state: StepState };
+  /** Where the flow goes once this step is done: the step after it, or the flow's start after the last. */
+  nextHref: string;
   /** The console page where this step is done (`stepHref`). */
   consoleHref: string;
   /** This server's public address, and its OTLP traces endpoint. */

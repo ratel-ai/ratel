@@ -20,6 +20,7 @@ import {
   thresholdOfInput,
 } from "@/lib/console/onboarding/flow/alert-starters";
 import { WINDOW_LABELS } from "@/lib/views/alerts/format";
+import { StepCta } from "../step-cta";
 import { ChoiceOption } from "./choice-option";
 
 /** Where the new alert posts: the project's destinations, or the Slack channel of its agent's cards. */
@@ -132,11 +133,11 @@ export function AlertPicker({
         </fieldset>
       )}
       {target ? <p className="text-xs text-fg-subtle">Ratel posts in {target.label}.</p> : null}
-      <div className="flex items-center justify-end gap-4">
+      <StepCta>
         <Button variant="primary" loading={adding} disabled={!draft} onClick={add}>
           Add alert
         </Button>
-      </div>
+      </StepCta>
     </div>
   );
 }

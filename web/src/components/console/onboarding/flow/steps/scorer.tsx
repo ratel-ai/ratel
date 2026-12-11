@@ -1,6 +1,5 @@
 import { loadScorerFacts } from "@/lib/console/onboarding/flow/scorer-facts";
 import { scorerStarters } from "@/lib/console/onboarding/flow/scorer-starters";
-import { flowHref } from "@/lib/console/onboarding/flow/walk";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { StepPanelFrame } from "./frame";
 import { ScorerPicker } from "./scorer-picker";
@@ -11,7 +10,7 @@ import type { StepPanelProps } from "./types";
  * content, the speed check at about twice the p95 on a base), or one the person writes, added in
  * place.
  */
-export async function ScorerStep({ project, step }: StepPanelProps) {
+export async function ScorerStep({ project, step, nextHref }: StepPanelProps) {
   const facts =
     step.state === "done"
       ? NO_FACTS
@@ -27,11 +26,7 @@ export async function ScorerStep({ project, step }: StepPanelProps) {
       description="Grade each run on what matters for this agent."
       done="This project already has a scorer."
     >
-      <ScorerPicker
-        projectId={project.id}
-        nextHref={flowHref(project.id)}
-        starters={scorerStarters(facts)}
-      />
+      <ScorerPicker projectId={project.id} nextHref={nextHref} starters={scorerStarters(facts)} />
     </StepPanelFrame>
   );
 }

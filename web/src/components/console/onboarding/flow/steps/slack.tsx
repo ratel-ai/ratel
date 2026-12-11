@@ -1,7 +1,6 @@
 import { agentsEnabled } from "@/lib/agents/gate";
 import { createDrizzleSlackCardStore } from "@/lib/agents/slack/store";
 import { slackPanel } from "@/lib/console/onboarding/flow/panels";
-import { flowHref } from "@/lib/console/onboarding/flow/walk";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { organizationSettingsRoot } from "@/lib/console/settings/tabs";
 import { getDb } from "@/lib/platform/db/client";
@@ -20,7 +19,7 @@ import type { StepPanelProps } from "./types";
  * notifications page's Add to Slack route (back to this step), then, when the project has its
  * agent, the channel of its cards (`setCardChannelAction`).
  */
-export async function SlackStepPanel({ project, step }: StepPanelProps) {
+export async function SlackStepPanel({ project, step, nextHref }: StepPanelProps) {
   const scope = await findProjectScope(project.id);
   if (!scope) return null;
   const projectId = scope.project.id;
@@ -61,7 +60,7 @@ export async function SlackStepPanel({ project, step }: StepPanelProps) {
       <SlackPanelView
         organizationName={scope.organization.name}
         view={view}
-        nextHref={flowHref(projectId)}
+        nextHref={nextHref}
         channelPicker={
           view.kind === "connected" && view.cards ? (
             <CardChannelRow

@@ -8,6 +8,7 @@ import { useSearchParams } from "next/navigation";
 import { type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import type { SlackPanel } from "@/lib/console/onboarding/flow/panels";
 import { CANNOT_STORE, INSTALL_NOTICES, SLACK_UNAVAILABLE } from "@/lib/views/slack/types";
+import { StepCta } from "../step-cta";
 import { AccountRow, PanelCard } from "./panel-parts";
 import { SuccessThenNext } from "./success-then-next";
 
@@ -71,9 +72,11 @@ function StepBody({
           </p>
         ) : null}
         {/* A route handler that leaves the site: not a client navigation. */}
-        <a href={installHref} className={buttonVariants({ variant: "primary" })}>
-          {view.again ? "Connect again" : "Add to Slack"}
-        </a>
+        <StepCta>
+          <a href={installHref} className={buttonVariants({ variant: "primary" })}>
+            {view.again ? "Connect again" : "Add to Slack"}
+          </a>
+        </StepCta>
       </div>
     );
   }

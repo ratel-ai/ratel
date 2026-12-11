@@ -10,6 +10,7 @@ import {
   type DashboardChoice,
   ownDashboardName,
 } from "@/lib/console/onboarding/flow/dashboard-choices";
+import { StepCta } from "../step-cta";
 import { ChoiceOption } from "./choice-option";
 
 /** The choice that opens the name field. */
@@ -106,11 +107,11 @@ export function DashboardPicker({
           nameField
         )}
       </fieldset>
-      <div className="flex items-center justify-end gap-4">
+      <StepCta>
         <Button variant="primary" loading={adding} disabled={!ready} onClick={add}>
           Add dashboard
         </Button>
-      </div>
+      </StepCta>
     </div>
   );
 }
