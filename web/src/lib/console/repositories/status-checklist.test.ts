@@ -249,6 +249,15 @@ test("shape B, a versioned service with an untagged release: tag it, or send the
   assert.deepEqual(b.action, { label: "How to send the commit", href: LINKS.commitDocs });
 });
 
+test("shape C with deployments: commits from GitHub deployments are sure, not guesses", () => {
+  const deployed = line(
+    withCounts({ withCommit: { deployment: 200 }, uncommitted: null }),
+    "commits",
+  );
+  assert.notEqual(deployed.state, "partial");
+  assert.match(deployed.detail, /from GitHub deployments/);
+});
+
 test("shape C, an unversioned service: commits are guessed from time", () => {
   const guessedAll = line(
     withCounts({ withCommit: { inferred: 200 }, uncommitted: null }),
@@ -263,7 +272,7 @@ test("shape C, an unversioned service: commits are guessed from time", () => {
   assert.equal(none.state, "missing");
   assert.match(
     none.detail,
-    /^None of 200 traces has a commit\. No version or commit in your traces: commits are guessed from time/,
+    /^None of 200 traces has a commit\. No version or commit in your traces: their commit comes from the GitHub deployment before each trace, else it is guessed from the time of a push/,
   );
 });
 
