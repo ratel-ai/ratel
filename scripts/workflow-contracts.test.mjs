@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 const ciWorkflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+const nightlyWorkflow = readFileSync(new URL("../.github/workflows/nightly.yml", import.meta.url), "utf8");
 const imageWorkflow = readFileSync(new URL("../.github/workflows/image.yml", import.meta.url), "utf8");
 const dockerfile = readFileSync(new URL("../web/Dockerfile", import.meta.url), "utf8");
 const prTitleWorkflow = readFileSync(
@@ -76,23 +77,76 @@ test("platform-compose builds the demo image with the app images", () => {
 });
 
 // A shard index without a matching total would skip or repeat test files.
-test("platform-test runs every shard of one total", () => {
-  const body = jobBody(ciWorkflow, "platform-test");
-  const shards = body.match(/shard: \[([\d, ]+)\]/)[1].split(",").map(Number);
-  assert.deepEqual(shards, [1, 2, 3, 4, 5, 6]);
-  assert.match(body, /name: platform-test \(\$\{\{ matrix\.shard \}\}\/6\)/);
-  assert.match(body, /TEST_SHARD: \$\{\{ matrix\.shard \}\}\/6\n/);
-  assert.match(body, /run: pnpm --filter @ratel\/platform test:ci\n/);
+for (const [name, workflow, job] of [
+  ["platform-test", ciWorkflow, "platform-test"],
+  ["the nightly run", nightlyWorkflow, "test"],
+]) {
+  test(`${name} runs every shard of one total`, () => {
+    const body = jobBody(workflow, job);
+    const shards = body.match(/shard: \[([\d, ]+)\]/)[1].split(",").map(Number);
+    assert.deepEqual(shards, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert.ok(body.includes(`name: ${job} (\${{ matrix.shard }}/10)\n`));
+    assert.match(body, /TEST_SHARD: \$\{\{ matrix\.shard \}\}\/10\n/);
+    assert.match(body, /run: pnpm --filter @ratel\/platform test:ci\n/);
+  });
+}
+
+// With TEST_NIGHTLY_DIR, the run has no time limits and includes the nightly lane.
+test("only the nightly run includes the nightly lane", () => {
+  assert.match(jobBody(nightlyWorkflow, "test"), /TEST_NIGHTLY_DIR: /);
+  assert.doesNotMatch(ciWorkflow, /TEST_NIGHTLY_DIR/);
+});
+
+test("the nightly run is scheduled, and starts for no push and no pull request", () => {
+  const triggers = nightlyWorkflow.match(/^on:\n((?: {2}.*\n)+)/m)[1];
+  assert.match(triggers, /^ {2}schedule:\n {4}- cron: "[\d*\/, -]+"\n/m);
+  assert.doesNotMatch(triggers, /push|pull_request/);
+});
+
+// A job that is cancelled or out of time leaves no result, so the report must run and say so.
+test("the nightly report runs after any end of the tests, and opens an issue for main only", () => {
+  const body = jobBody(nightlyWorkflow, "report");
+  assert.match(body, /\n {4}needs: test\n {4}if: always\(\)\n/);
+  assert.match(body, /TEST_RESULT: \$\{\{ needs\.test\.result \}\}\n/);
+  assert.match(body, /nightly-report\.mjs results 10 coverage\n/);
+  assert.match(body, /\$\{\{ github\.ref == 'refs\/heads\/main' && '--issue' \|\| '' \}\}/);
+  assert.match(body, /issues: write\n/);
+  assert.equal(nightlyWorkflow.match(/: write/g).length, 1, "one job writes, and only issues");
+  assert.match(jobBody(nightlyWorkflow, "test"), /timeout-minutes: \d+\n/);
+});
+
+test("a failed night on main tells Slack, also when the report itself fails", () => {
+  const body = jobBody(nightlyWorkflow, "report");
+  assert.match(
+    body,
+    /if: always\(\) && github\.ref == 'refs\/heads\/main' && \(needs\.test\.result != 'success' \|\| failure\(\)\)\n/,
+  );
+  assert.match(body, /SLACK_WEBHOOK_URL: \$\{\{ secrets\.SLACK_ALERTS_CLOUD_WEBHOOK_URL \}\}\n/);
 });
 
 // Without the preload, a test file can lose the end of its report, and its tests are in no count.
 test("each step that tests a package keeps the whole report of each test file", () => {
-  const steps = ciWorkflow
+  const steps = `${ciWorkflow}\n${nightlyWorkflow}`
     .split(/^ {6}- /m)
     .filter((step) => /--test-force-exit|pnpm --filter \S+ test(:ci)?$/m.test(step.replace(/^ *#.*$/gm, "")));
   assert.ok(steps.length > 0);
   for (const step of steps) {
     assert.match(step, /NODE_OPTIONS: --import=\$\{\{ github\.workspace \}\}\/web\/scripts\/report-before-exit\.mjs\n/);
+  }
+});
+
+// Without a limit, a test that hangs holds its runner for the 6 hours that GitHub allows.
+test("each job that runs tests has a time limit of 30 minutes or less", () => {
+  for (const workflow of [ciWorkflow, nightlyWorkflow]) {
+    const jobs = [...workflow.matchAll(/^ {2}([a-z][a-z0-9-]*):\s*$/gm)]
+      .map((m) => m[1])
+      .map((job) => [job, jobBody(workflow, job).replace(/^ *#.*$/gm, "")])
+      .filter(([, body]) => /node --test|--test-force-exit|pnpm .* test(:ci)?$/m.test(body));
+    assert.ok(jobs.length > 0);
+    for (const [job, body] of jobs) {
+      const limit = body.match(/^ {4}timeout-minutes: (\d+)$/m);
+      assert.ok(limit && Number(limit[1]) <= 30, `${job} must set timeout-minutes`);
+    }
   }
 });
 

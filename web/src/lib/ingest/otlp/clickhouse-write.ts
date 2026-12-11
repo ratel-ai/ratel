@@ -157,11 +157,13 @@ registerTelemetryTable({
 registerTelemetryTable({
   copy: modelCallsReader,
   chDay: "occurred_at",
+  // The day of the time the copy writes (`modelCallsReader`): the metrics' event time first. A
+  // call whose event time is past midnight of its event is on the next day in ClickHouse.
   pgDays: (projectId, from, to) =>
     inDays(
-      "events e",
+      "events e left join event_metrics m on m.event_id = e.id",
       "e.id::text",
-      "coalesce(e.occurred_at, e.received_at)",
+      "coalesce(m.event_time, e.occurred_at, e.received_at)",
       from,
       to,
       sql`and e.project_id = ${projectId}::uuid`,

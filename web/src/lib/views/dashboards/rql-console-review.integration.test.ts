@@ -234,7 +234,7 @@ test("major 4: the text of a metric keeps the newest buckets when the rows pass 
 
 test("major 5: a metric's RQL has no difference to warn of: a sum of nothing is 0", () => {
   // The other difference, a late trace, is gone too: a rule reads by known time
-  // (`metric-rql-parity.integration.test.ts` compares both on late traces and an empty window).
+  // (`metric-rql-parity-suite.ts` compares both on late traces and an empty window).
   const { text } = alertFormQuery(formOf(metricQuery("cost", "sum")));
   assert.match(text, /coalesce\(sum\(/);
   assert.match(text, /, 0\)/);

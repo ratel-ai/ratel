@@ -99,6 +99,7 @@ async function CalibrationMismatchesPageContent({
         }
         actions={
           <DateRangeControl
+            reach="page"
             preset={view.range.preset}
             from={view.range.from}
             to={view.range.to}

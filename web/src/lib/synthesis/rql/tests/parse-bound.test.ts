@@ -1,17 +1,34 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ParsePool } from "../adapters/parse-pool";
 import { loadedModuleFile, ParseWorker } from "../adapters/parse-worker";
+import { parseSqlInProcess } from "../adapters/pgsql-ast-parser";
 import { compileRql, countRqlUsage, RQL_LIMITS } from "../compile";
 import { compileQuery } from "../domain/compile";
 import { ParseBudget } from "../domain/parse-budget";
+import {
+  endsAfter,
+  endsAtOnce,
+  fromThread,
+  idle,
+  startedThreads,
+  stopClock,
+  threadSignals,
+} from "./test-support";
+
+/**
+ * The bounds of a parse: its deadline, the queue and the budget of its project. The workers are
+ * real threads. The clock of this thread stands still unless a test moves it, so a deadline passes
+ * only when a test says so, however slow the machine is. A test that moves the clock while a worker
+ * parses shows also that the parse does not hold this thread.
+ */
 
 const NOW = new Date("2026-11-25T12:00:00.000Z");
 const FIXTURE = fileURLToPath(new URL("./fixtures/slow-parser.cjs", import.meta.url));
-/** The time of a compile around its parse: the guard, the check and the rewrite are linear. */
-const MARGIN_MS = 50;
+
+stopClock();
 
 /** A worker's answer without the time it spent in the parser. */
 function plain<T extends object>(parsed: T): Omit<T, "parseMs"> {
@@ -19,17 +36,17 @@ function plain<T extends object>(parsed: T): Omit<T, "parseMs"> {
   return rest;
 }
 
-function fixtureWorker() {
-  return new ParseWorker<number>({ module: FIXTURE, entry: "parse" });
+function fixtureWorker(signals?: Int32Array) {
+  return new ParseWorker<number>({ module: FIXTURE, entry: "parse", options: signals });
 }
 
 function fixturePool(
   options: Partial<ConstructorParameters<typeof ParsePool<number>>[0]> & { budgetMs?: number } = {},
 ) {
-  const { budgetMs = 60_000, ...rest } = options;
+  const { budgetMs = Number.POSITIVE_INFINITY, ...rest } = options;
   return new ParsePool<number>({
     workers: 2,
-    makeWorker: fixtureWorker,
+    makeWorker: () => fixtureWorker(),
     queueMax: 64,
     queuePerProject: 16,
     queueWaitMs: 5_000,
@@ -39,74 +56,60 @@ function fixturePool(
   });
 }
 
-/**
- * Counts the ticks of a timer of `everyMs` on this thread while `work` runs: a thread held by a
- * wait gives fewer ticks than the time asks for.
- */
-async function ticksDuring(everyMs: number, work: () => Promise<void>) {
-  let ticks = 0;
-  const timer = setInterval(() => {
-    ticks += 1;
-  }, everyMs);
-  const started = performance.now();
-  try {
-    await work();
-  } finally {
-    clearInterval(timer);
-  }
-  const ms = performance.now() - started;
-  return { ticks, expected: Math.floor(ms / everyMs), ms };
-}
-
-test("a parse that does not end in its deadline gives timedOut, and the thread goes on", async () => {
+test("a parse that does not end in its deadline gives timedOut, and the next parse has a worker", async () => {
   const worker = fixtureWorker();
+  const timesOut = async (deadlineMs: number) => {
+    await fromThread(worker.warm());
+    assert.deepEqual(await endsAfter(deadlineMs, worker.parse("wait", deadlineMs)), {
+      ok: false,
+      timedOut: true,
+    });
+  };
   try {
-    assert.deepEqual(plain(await worker.parse("abc", 1_000)), { ok: true, value: 3 });
-    const started = performance.now();
-    assert.deepEqual(plain(await worker.parse("wait", 100)), { ok: false, timedOut: true });
-    const ms = performance.now() - started;
-    assert.ok(ms >= 99 && ms < 100 + MARGIN_MS, `${ms.toFixed(0)} ms`);
+    assert.deepEqual(plain(await fromThread(worker.parse("abc", 100))), { ok: true, value: 3 });
+    await timesOut(100);
     // The next parse has a worker of its own.
-    assert.deepEqual(plain(await worker.parse("abcd", 1_000)), { ok: true, value: 4 });
-    assert.deepEqual(plain(await worker.parse("wait", 50)), { ok: false, timedOut: true });
-    assert.deepEqual(plain(await worker.parse("wait", 50)), { ok: false, timedOut: true });
-    assert.deepEqual(plain(await worker.parse("ab", 1_000)), { ok: true, value: 2 });
+    assert.deepEqual(plain(await fromThread(worker.parse("abcd", 100))), { ok: true, value: 4 });
+    await timesOut(50);
+    await timesOut(50);
+    assert.deepEqual(plain(await fromThread(worker.parse("ab", 100))), { ok: true, value: 2 });
   } finally {
     worker.close();
   }
 });
 
-test("the thread keeps its timer ticks during 8 parses in a row that reach the deadline", async () => {
-  const pool = fixturePool();
+test("the thread goes on during 8 parses in a row that reach the deadline", async () => {
+  const signals = threadSignals();
+  const pool = fixturePool({ makeWorker: () => fixtureWorker(signals.cells) });
   try {
-    await pool.warm();
-    const { ticks, expected, ms } = await ticksDuring(20, async () => {
-      for (let i = 0; i < 8; i += 1) {
-        assert.deepEqual(await pool.parse("p", "wait", RQL_LIMITS.parseTimeoutMs), {
-          ok: false,
-          timedOut: true,
-        });
-      }
-    });
-    assert.ok(ms >= 8 * RQL_LIMITS.parseTimeoutMs, `${ms.toFixed(0)} ms`);
-    assert.ok(ticks >= 0.9 * expected, `${ticks} ticks of ${expected} in ${ms.toFixed(0)} ms`);
+    for (let i = 0; i < 8; i += 1) {
+      await fromThread(pool.warm());
+      const parsed = pool.parse("p", "wait", RQL_LIMITS.parseTimeoutMs);
+      // This thread turns its event loop while the worker is in the parser, and the parse waits.
+      while (signals.entered() === i) await idle();
+      assert.deepEqual(await endsAfter(RQL_LIMITS.parseTimeoutMs, parsed), {
+        ok: false,
+        timedOut: true,
+      });
+    }
   } finally {
     pool.close();
   }
 });
 
 test("an answer that waits behind a held thread still counts when the deadline timer runs first", async () => {
-  const worker = fixtureWorker();
+  const signals = threadSignals();
+  const worker = fixtureWorker(signals.cells);
   try {
-    await worker.warm();
-    const parsed = worker.parse("abc", 50);
-    // The text is sent; the answer has not reached this thread yet.
-    await new Promise((resolve) => setImmediate(resolve));
-    await new Promise((resolve) => setImmediate(resolve));
+    await fromThread(worker.warm());
+    const parsed = worker.parse("hold", 50);
+    // The text is sent; the worker waits at the gate with it.
+    await idle();
     // The thread is held past the deadline: the answer and the timer are both due when it frees.
-    const until = performance.now() + 200;
-    while (performance.now() < until) {}
-    assert.deepEqual(plain(await parsed), { ok: true, value: 3 });
+    signals.openGate();
+    signals.holdUntilSent();
+    mock.timers.tick(50);
+    assert.deepEqual(plain(await fromThread(parsed)), { ok: true, value: 4 });
   } finally {
     worker.close();
   }
@@ -116,17 +119,16 @@ test("a process that parsed once exits by itself: the idle workers hold it open 
   const script = fileURLToPath(new URL("./fixtures/parse-then-end.ts", import.meta.url));
   const run = spawnSync(process.execPath, ["--import", "tsx", script], {
     encoding: "utf8",
-    timeout: 20_000,
   });
-  assert.equal(run.signal, null, "the process was stopped at the timeout: it did not end");
-  assert.equal(run.status, 0, run.stderr);
+  // The process stops itself with exit code 9 when something holds it open after its work.
+  assert.equal(run.status, 0, `exit code ${run.status} ${run.stderr}`);
   assert.equal(run.stdout.trim(), "3");
 });
 
 test("a parse that throws gives the message of its error", async () => {
   const worker = fixtureWorker();
   try {
-    const parsed = await worker.parse("fail", 1_000);
+    const parsed = await fromThread(worker.parse("fail", 1_000));
     assert.ok(!parsed.ok && "message" in parsed);
     assert.match(parsed.message, /^no parse/);
   } finally {
@@ -137,7 +139,7 @@ test("a parse that throws gives the message of its error", async () => {
 test("a value with a method comes back as its data", async () => {
   const worker = fixtureWorker();
   try {
-    assert.deepEqual(plain(await worker.parse("method", 1_000)), {
+    assert.deepEqual(plain(await fromThread(worker.parse("method", 1_000))), {
       ok: true,
       value: [{ value: "a" }],
     });
@@ -146,38 +148,49 @@ test("a value with a method comes back as its data", async () => {
   }
 });
 
-test("a statement of another kind is refused by its kind, not by the deadline", async () => {
-  const result = await compileRql("set local search_path to pg_catalog, public", { now: NOW });
+test("a statement of another kind is refused by its kind", async () => {
+  const result = await fromThread(
+    compileRql("set local search_path to pg_catalog, public", { now: NOW }),
+  );
   assert.ok(!result.ok);
   assert.equal(result.error.code, "not_a_select");
 });
 
-test("a package that fails to load gives unavailable at once, also on the next parse", async () => {
+test("a package that fails to load gives unavailable at once, also on the next parse", async (t) => {
+  const threads = await startedThreads(t);
   const worker = new ParseWorker<number>({
     module: fileURLToPath(new URL("./fixtures/broken-parser.cjs", import.meta.url)),
     entry: "parse",
   });
   try {
-    for (let i = 0; i < 2; i += 1) {
-      const started = performance.now();
-      const parsed = await worker.parse("abc", 100);
-      const ms = performance.now() - started;
+    const first = worker.parse("abc", 100);
+    await idle();
+    await fromThread(threads[0].exited);
+    // The first parse ends with the thread, the next one with no new thread: none waits for a limit.
+    for (const parse of [first, worker.parse("abc", 100)]) {
+      const parsed = await endsAtOnce(parse);
       assert.ok(!parsed.ok && "unavailable" in parsed, JSON.stringify(parsed));
-      assert.ok(ms < 1_000, `parse ${i}: ${ms.toFixed(0)} ms`);
     }
+    assert.equal(threads.length, 1);
   } finally {
     worker.close();
   }
 });
 
-test("a worker that exits between parses is replaced before the next parse", async () => {
-  const worker = fixtureWorker();
+test("a worker that exits between parses is replaced before the next parse", async (t) => {
+  const threads = await startedThreads(t);
+  const signals = threadSignals();
+  const worker = fixtureWorker(signals.cells);
   try {
-    assert.deepEqual(plain(await worker.parse("quit", 1_000)), { ok: true, value: 4 });
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    const started = performance.now();
-    assert.deepEqual(plain(await worker.parse("abc", 1_000)), { ok: true, value: 3 });
-    assert.ok(performance.now() - started < 500);
+    assert.deepEqual(plain(await fromThread(worker.parse("quit", 1_000))), { ok: true, value: 4 });
+    while (worker.starting() > 0) await idle();
+    assert.equal(threads.length, 2, "the worker and its spare");
+    signals.openGate();
+    await fromThread(threads[0].exited);
+    const next = worker.parse("abc", 1_000);
+    await idle();
+    assert.equal(threads.length, 3, "the spare takes the parse, and a new spare starts");
+    assert.deepEqual(plain(await fromThread(next)), { ok: true, value: 3 });
   } finally {
     worker.close();
   }
@@ -196,41 +209,43 @@ test("the loaded copy of a package is found under the name a server bundle gives
 });
 
 test("a text that did not parse in time is refused again at once, for a while, for every project", async () => {
-  const pool = fixturePool({ rememberMs: 60_000 });
+  const pool = fixturePool({ rememberMs: 2_000 });
+  const timedOut = { ok: false, timedOut: true };
   try {
-    assert.deepEqual(await pool.parse("a", "wait", 50), { ok: false, timedOut: true });
-    const started = performance.now();
-    assert.deepEqual(await pool.parse("b", "wait", 1_000), { ok: false, timedOut: true });
-    assert.ok(performance.now() - started < 20);
-    assert.deepEqual(await pool.parse("a", "abc", 1_000), { ok: true, value: 3 });
-    // A shorter deadline says nothing of the text: it is not remembered.
-    assert.deepEqual(await pool.parse("a", "wait", 30, false), { ok: false, timedOut: true });
+    await fromThread(pool.warm());
+    assert.deepEqual(await endsAfter(50, pool.parse("a", "wait", 50)), timedOut);
+    assert.deepEqual(await endsAtOnce(pool.parse("b", "wait", 1_000)), timedOut);
+    assert.deepEqual(await fromThread(pool.parse("a", "abc", 1_000)), { ok: true, value: 3 });
+    mock.timers.tick(2_000);
+    // The while is over. A shorter deadline says nothing of the text: it is not remembered.
+    for (let i = 0; i < 2; i += 1) {
+      await fromThread(pool.warm());
+      assert.deepEqual(await endsAfter(30, pool.parse("a", "wait", 30, false)), timedOut);
+    }
   } finally {
     pool.close();
   }
 });
 
-test("a project over its parse budget is refused with no parse, and another project is answered at normal speed", async () => {
+test("a project over its parse budget is refused with no parse, and another project is answered", async () => {
   const pool = fixturePool({ budgetMs: 2 * RQL_LIMITS.parseTimeoutMs });
   try {
-    await pool.warm();
     for (let i = 0; i < 2; i += 1) {
-      assert.deepEqual(await pool.parse("slow", `wait`, RQL_LIMITS.parseTimeoutMs, false), {
+      await fromThread(pool.warm());
+      const parsed = pool.parse("slow", "wait", RQL_LIMITS.parseTimeoutMs, false);
+      assert.deepEqual(await endsAfter(RQL_LIMITS.parseTimeoutMs, parsed), {
         ok: false,
         timedOut: true,
       });
     }
-    const started = performance.now();
-    const refused = await pool.parse("slow", "abc", 1_000);
-    assert.ok(performance.now() - started < 5);
-    assert.ok(!refused.ok && "busy" in refused && refused.reason === "budget");
-    assert.ok(refused.retryAfterMs > 50_000 && refused.retryAfterMs <= 60_000);
-    const other = performance.now();
-    assert.deepEqual(await pool.parse("other", "abc", 1_000), { ok: true, value: 3 });
-    assert.ok(
-      performance.now() - other < MARGIN_MS,
-      `${(performance.now() - other).toFixed(0)} ms`,
-    );
+    // The two parses count from the end of the first one, one deadline ago.
+    assert.deepEqual(await endsAtOnce(pool.parse("slow", "abc", 1_000)), {
+      ok: false,
+      busy: true,
+      retryAfterMs: 60_000 - RQL_LIMITS.parseTimeoutMs,
+      reason: "budget",
+    });
+    assert.deepEqual(await fromThread(pool.parse("other", "abc", 1_000)), { ok: true, value: 3 });
   } finally {
     pool.close();
   }
@@ -256,11 +271,12 @@ test("the budget counts the time the worker spent in the parser, not the wait fo
 });
 
 test("a parse that reaches its deadline counts its whole deadline", async () => {
-  const pool = fixturePool({ budgetMs: RQL_LIMITS.parseTimeoutMs - 10 });
+  const pool = fixturePool({ budgetMs: RQL_LIMITS.parseTimeoutMs });
   try {
-    await pool.warm();
-    await pool.parse("a", "wait", RQL_LIMITS.parseTimeoutMs, false);
-    const after = await pool.parse("a", "abc", 1_000);
+    await fromThread(pool.warm());
+    const parsed = pool.parse("a", "wait", RQL_LIMITS.parseTimeoutMs, false);
+    await endsAfter(RQL_LIMITS.parseTimeoutMs, parsed);
+    const after = await endsAtOnce(pool.parse("a", "abc", 1_000));
     assert.ok(!after.ok && "busy" in after && after.reason === "budget");
   } finally {
     pool.close();
@@ -288,7 +304,7 @@ test("the compile of a project over its budget is rql_busy with when to try agai
 test("the free workers take the waiting projects in turns", async () => {
   const pool = fixturePool({ workers: 1 });
   try {
-    await pool.warm();
+    await fromThread(pool.warm());
     const order: string[] = [];
     const parse = (project: string, text: string) =>
       pool.parse(project, text, 1_000).then(() => order.push(`${project}:${text}`));
@@ -300,7 +316,7 @@ test("the free workers take the waiting projects in turns", async () => {
       parse("a", "4444"),
       parse("b", "x"),
     ];
-    await Promise.all(all);
+    await fromThread(Promise.all(all));
     assert.deepEqual(order, ["a:1", "b:x", "a:22", "a:333", "a:4444"]);
   } finally {
     pool.close();
@@ -310,11 +326,11 @@ test("the free workers take the waiting projects in turns", async () => {
 test("the parses of one project run side by side on the workers of the pool", async () => {
   const pool = fixturePool({ workers: 2 });
   try {
-    await pool.warm();
-    const started = performance.now();
-    await Promise.all([pool.parse("a", "wait", 200, false), pool.parse("a", "wait", 200, false)]);
-    const ms = performance.now() - started;
-    assert.ok(ms < 400, `${ms.toFixed(0)} ms`);
+    await fromThread(pool.warm());
+    const both = [pool.parse("a", "wait", 200, false), pool.parse("a", "wait", 200, false)];
+    // One after the other, they take two deadlines.
+    const timedOut = { ok: false, timedOut: true };
+    assert.deepEqual(await endsAfter(200, Promise.all(both)), [timedOut, timedOut]);
   } finally {
     pool.close();
   }
@@ -323,31 +339,37 @@ test("the parses of one project run side by side on the workers of the pool", as
 test("a full queue refuses at once: the queue of the pool and the share of one project", async () => {
   const pool = fixturePool({ workers: 1, queueMax: 3, queuePerProject: 2 });
   try {
-    await pool.warm();
+    await fromThread(pool.warm());
     const running = pool.parse("a", "wait", 300, false);
     const queued = [pool.parse("a", "1", 1_000), pool.parse("a", "22", 1_000)];
-    const third = await pool.parse("a", "333", 1_000);
+    const third = await endsAtOnce(pool.parse("a", "333", 1_000));
     assert.ok(!third.ok && "busy" in third && third.reason === "queue");
     // Another project still has a place, until the queue of the pool is full.
     const other = pool.parse("b", "x", 1_000);
-    const full = await pool.parse("c", "y", 1_000);
+    const full = await endsAtOnce(pool.parse("c", "y", 1_000));
     assert.ok(!full.ok && "busy" in full && full.reason === "queue");
-    assert.deepEqual(await other, { ok: true, value: 1 });
-    await Promise.all([running, ...queued]);
+    assert.deepEqual(await endsAfter(300, running), { ok: false, timedOut: true });
+    assert.deepEqual(await fromThread(Promise.all([other, ...queued])), [
+      { ok: true, value: 1 },
+      { ok: true, value: 1 },
+      { ok: true, value: 2 },
+    ]);
   } finally {
     pool.close();
   }
 });
 
 test("a parse that waits longer than the queue wait is refused, and leaves the queue", async () => {
-  const pool = fixturePool({ workers: 1, queueWaitMs: 50 });
+  const pool = fixturePool({ workers: 1, queueMax: 1, queueWaitMs: 50 });
   try {
-    await pool.warm();
-    const running = pool.parse("a", "wait", 200, false);
-    const late = await pool.parse("b", "abc", 1_000);
+    await fromThread(pool.warm());
+    const running = pool.parse("a", "wait", 60, false);
+    const late = await endsAfter(50, pool.parse("b", "abc", 1_000));
     assert.ok(!late.ok && "busy" in late && late.reason === "queue");
-    await running;
-    assert.deepEqual(await pool.parse("b", "abc", 1_000), { ok: true, value: 3 });
+    // The one place of the queue is free again: the next parse waits in it for its turn.
+    const next = pool.parse("b", "abcd", 1_000);
+    await endsAfter(10, running);
+    assert.deepEqual(await fromThread(next), { ok: true, value: 4 });
   } finally {
     pool.close();
   }
@@ -384,46 +406,75 @@ test("the compiler refuses a text that it does not read within parseTimeoutMs", 
 
 test("the compiler parses in the worker: a query compiles, and twice the same", async () => {
   const text = "select service_name, count(*) from traces group by service_name";
-  const first = await compileRql(text, { now: NOW });
-  const second = await compileRql(text, { now: NOW });
+  const first = await fromThread(compileRql(text, { now: NOW }));
+  const second = await fromThread(compileRql(text, { now: NOW }));
   assert.ok(first.ok && second.ok);
   assert.equal(first.sql, second.sql);
 });
 
-test("a text at the length cap compiles or is refused within the bound", async () => {
+test("a text at the length cap compiles or is refused, and its parse has the deadline parseTimeoutMs", async (t) => {
   const items = Array.from({ length: 49 }, (_, i) => `sum(cost_usd) as c${i}`).join(", ");
   const long = `select ${items} from traces where ${"service_name = 'a' or ".repeat(60)}has_error`;
-  for (const text of [
-    long.slice(0, RQL_LIMITS.maxTextChars),
-    `${"(".repeat(150)}${")".repeat(150)}`,
-  ]) {
-    const started = performance.now();
-    await compileRql(text, { now: NOW });
-    const ms = performance.now() - started;
-    assert.ok(
-      ms < RQL_LIMITS.parseTimeoutMs + MARGIN_MS,
-      `${text.length} chars: ${ms.toFixed(0)} ms`,
-    );
+  const texts = [
+    long.padEnd(RQL_LIMITS.maxTextChars, " "),
+    `${"(".repeat(150)}${")".repeat(150)}`.padEnd(RQL_LIMITS.maxTextChars, " "),
+  ];
+  const [compiled, refused] = await fromThread(
+    Promise.all(texts.map((text) => compileRql(text, { now: NOW, project: "cap" }))),
+  );
+  assert.ok(compiled.ok, JSON.stringify(compiled));
+  assert.ok(!refused.ok && /does not parse/.test(refused.error.message), JSON.stringify(refused));
+  // The same texts on a parser that never ends: the compile ends at the deadline.
+  const stuck = fixtureWorker();
+  t.after(() => stuck.close());
+  const { parse } = ParseWorker.prototype;
+  t.mock.method(ParseWorker.prototype, "parse", (_text: string, deadlineMs: number) =>
+    parse.call(stuck, "wait", deadlineMs),
+  );
+  for (const text of texts) {
+    await fromThread(stuck.warm());
+    const compile = compileRql(text, { now: NOW, project: "cap-stuck" });
+    const result = await endsAfter(RQL_LIMITS.parseTimeoutMs, compile);
+    assert.ok(!result.ok);
+    assert.equal(result.error.code, "syntax_error");
+    assert.match(result.error.message, /more than 250 ms/);
   }
 });
 
-test("countRqlUsage parses all the texts within usageParseMs", async () => {
+test("countRqlUsage stops its parses after usageParseMs, and gives each one the time left", async (t) => {
+  const PARSE_MS = 100;
   const texts = Array.from({ length: 200 }, (_, i) => `select sum(cost_usd) as c${i} from traces`);
-  const started = performance.now();
-  const counted = await countRqlUsage(texts);
-  const ms = performance.now() - started;
-  assert.ok(ms < RQL_LIMITS.usageParseMs + MARGIN_MS, `${ms.toFixed(0)} ms`);
-  assert.ok(Object.keys(counted.uses).length > 0);
+  const deadlines: number[] = [];
+  t.mock.method(ParseWorker.prototype, "parse", async (text: string, deadlineMs: number) => {
+    deadlines.push(deadlineMs);
+    mock.timers.tick(PARSE_MS);
+    return parseSqlInProcess(text);
+  });
+  const counted = await fromThread(countRqlUsage(texts, "usage-time"));
+  const left = Array.from(
+    { length: RQL_LIMITS.usageParseMs / PARSE_MS },
+    (_, i) => RQL_LIMITS.usageParseMs - i * PARSE_MS,
+  );
+  assert.deepEqual(
+    deadlines,
+    left.map((ms) => Math.min(ms, RQL_LIMITS.parseTimeoutMs)),
+  );
+  assert.equal(counted.uses["column:cost_usd"], left.length, "the texts after that are skipped");
 });
 
-test("countRqlUsage parses at most usageParseChars characters: the texts after that are skipped", async () => {
+test("countRqlUsage parses at most usageParseChars characters: the texts after that are skipped", async (t) => {
+  // A parse takes no time of the budget here: only the count of the characters stops the texts.
+  t.mock.method(ParseWorker.prototype, "parse", async (text: string) => parseSqlInProcess(text));
+  const count = (texts: string[]) => fromThread(countRqlUsage(texts, "usage-chars"));
   const padded = (text: string) => text.padEnd(RQL_LIMITS.maxTextChars, " ");
   const fit = Math.floor(RQL_LIMITS.usageParseChars / RQL_LIMITS.maxTextChars);
   const first = Array.from({ length: fit }, () => padded("select sum(cost_usd) from traces"));
   const after = padded("select avg(duration_ms) from events");
-  assert.deepEqual(await countRqlUsage([...first, after, after]), await countRqlUsage(first));
+  const counted = await count([...first, after, after]);
+  assert.deepEqual(counted, await count(first));
+  assert.equal(counted.uses["column:cost_usd"], fit);
   // A text over the length cap is never parsed, and takes no place.
   const over = "select max(input_tokens) from sessions".padEnd(RQL_LIMITS.maxTextChars + 1, " ");
   const short = "select avg(duration_ms) from events";
-  assert.deepEqual(await countRqlUsage([over, short]), await countRqlUsage([short]));
+  assert.deepEqual(await count([over, short]), await count([short]));
 });

@@ -62,14 +62,8 @@ export function planShards(files, total, seconds) {
 
 /** Why each file is isolated, or undefined for a unit file. */
 export function classifyFiles(cwd, files, listed) {
+  checkEntries("isolated.json", listed, files);
   const entries = Object.entries(listed);
-  const covers = (entry, file) => (entry.endsWith("/") ? file.startsWith(entry) : file === entry);
-  const gone = entries.filter(([entry]) => !files.some((file) => covers(entry, file)));
-  if (gone.length > 0) {
-    throw new Error(
-      `isolated.json names no test file:\n${gone.map(([entry]) => entry).join("\n")}`,
-    );
-  }
   const modules = new Map();
   return new Map(
     files.map((file) => {
@@ -78,6 +72,12 @@ export function classifyFiles(cwd, files, listed) {
       return [file, isolatingImport(join(cwd, file), cwd, modules)];
     }),
   );
+}
+
+/** Fails when an entry of a list is for no test file. */
+export function checkEntries(list, entries, files) {
+  const gone = Object.keys(entries).filter((entry) => !files.some((file) => covers(entry, file)));
+  if (gone.length > 0) throw new Error(`${list} names no test file:\n${gone.join("\n")}`);
 }
 
 export function parseShard(value = "1/1") {
@@ -109,6 +109,11 @@ export function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = sorted.length >> 1;
   return sorted.length % 2 ? sorted[middle] : mean(sorted[middle - 1], sorted[middle]);
+}
+
+/** An entry is a file, or a folder when it ends with `/`. */
+function covers(entry, file) {
+  return entry.endsWith("/") ? file.startsWith(entry) : file === entry;
 }
 
 function mean(a, b) {

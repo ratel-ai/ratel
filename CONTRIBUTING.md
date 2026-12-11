@@ -71,7 +71,7 @@ TDD is mandatory for backend, business-logic and library code: write the failing
 2. Remove the batch only if it caught nothing that the main suite missed and the coverage of the high-risk areas did not decrease.
 3. Never remove tests in batches in the high-risk areas: ingest correctness, tenant isolation, billing, auth, migrations and RQL.
 
-The nightly lane and the coverage tool are planned. Until they exist, fix a slow test and do not remove a batch. [Tests in AGENTS.md](AGENTS.md#tests) has the full rules.
+The nightly lane is the list in `web/scripts/test-shards/nightly.json`. Never move a high-risk test to it. CI fails for a case above 20 s or a file above 45 s that is not in the lane. The `nightly` workflow runs the lane and the main suite, and it stores the coverage of each area. [Tests in AGENTS.md](AGENTS.md#tests) has the full rules. [Nightly lane and coverage](web/README.md#nightly-lane-and-coverage) has the commands.
 
 ## Additive, non-breaking evolution
 
