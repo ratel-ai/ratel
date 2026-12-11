@@ -418,8 +418,9 @@ jobs:
 
   # The Next build of the image as an operator builds it from source: no build argument, so with the
   # type check, in the build context and with the heap of the Dockerfile. The two compose jobs skip
-  # that type check; they build, scan and run the rest of the image. On arm64, which compiles in half
-  # the time: the types are the same there, and platform-compose builds for amd64.
+  # that type check; they build, scan and run the rest of the image. On arm64, where the
+  # time changes less from run to run (150 to 180 s, and 135 to 210 s on amd64): the types are the
+  # same there, and platform-compose builds for amd64.
   platform-image:
     needs: changes
     if: needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request'
@@ -510,7 +511,7 @@ jobs:
 
   # The quick start of the README on a server with its own settings, then the demo profile: web only
   # queues jobs and the worker runs them. On arm64, the other platform of the published images:
-  # with the demo image, the job takes 100 s there and up to 250 s on amd64.
+  # with the demo image, the job takes 100 to 150 s there and 160 to 230 s on amd64.
   platform-quick-start:
     needs: changes
     if: needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request'
