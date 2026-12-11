@@ -5,8 +5,9 @@ import { type CommentLinks, type Comparisons, commentMarkerOf, renderComment } f
 
 /**
  * Writes the PR comment of a check: one comment per pull request, found again by its marker and
- * rewritten at each state. Only the newest check of the pull request writes it, so a late older
- * one never covers a newer result.
+ * rewritten at each state. Only a check whose change changes an agent writes it, and only the
+ * newest check of the pull request, so a late older one never covers a newer result. A newer
+ * commit that changes no agent writes nothing: the comment of the earlier one stays as it was.
  */
 
 export type PostDeps = {
@@ -25,6 +26,10 @@ export type PostResult = { posted: true; commentId: number } | { posted: false; 
 export async function postComment(checkId: string, deps: PostDeps): Promise<PostResult> {
   const check = await deps.checks.get(checkId);
   if (!check) return { posted: false, reason: "no such check" };
+  // Only a change of an agent is commented (RAT-2216). A comment of an earlier commit stays.
+  if ((check.selection?.agents ?? []).length === 0) {
+    return { posted: false, reason: "the change changes no agent" };
+  }
   if (!deps.app) return { posted: false, reason: "no GitHub App" };
   const link = await deps.link(check.projectId, check.repositoryId);
   if (!link || link.installationId === null) return { posted: false, reason: "not installed" };

@@ -21,7 +21,7 @@ test("a deployment before the trace: its commit, confidence 0.7", () => {
       ],
       [{ sha: sha("9"), occurredAt: at(25) }],
     ),
-    { sha: sha("2"), confidence: 0.7 },
+    { sha: sha("2"), confidence: 0.7, from: "deployment" },
   );
 });
 
@@ -33,10 +33,12 @@ test("the environment matches: the deployment of that environment, confidence 0.
   assert.deepEqual(inferCommit(trace(30, "Production"), deployments, []), {
     sha: sha("1"),
     confidence: 0.8,
+    from: "deployment",
   });
   assert.deepEqual(inferCommit(trace(30, "staging"), deployments, []), {
     sha: sha("2"),
     confidence: 0.8,
+    from: "deployment",
   });
   // A deployment with no environment still counts, at 0.7.
   assert.deepEqual(
@@ -48,7 +50,7 @@ test("the environment matches: the deployment of that environment, confidence 0.
       ],
       [],
     ),
-    { sha: sha("4"), confidence: 0.7 },
+    { sha: sha("4"), confidence: 0.7, from: "deployment" },
   );
 });
 
@@ -64,7 +66,7 @@ test("only a push to the default branch: its commit, confidence 0.4", () => {
         { sha: sha("7"), occurredAt: at(35) },
       ],
     ),
-    { sha: sha("6"), confidence: 0.4 },
+    { sha: sha("6"), confidence: 0.4, from: "push" },
   );
 });
 
@@ -87,7 +89,7 @@ test("a deployment at the trace's start counts", () => {
       [{ sha: sha("1"), environment: null, occurredAt: at(30), onDefaultBranch: true }],
       [],
     ),
-    { sha: sha("1"), confidence: 0.7 },
+    { sha: sha("1"), confidence: 0.7, from: "deployment" },
   );
 });
 
@@ -102,7 +104,7 @@ test("a trace with no environment takes only deployments of the default branch",
       ],
       [],
     ),
-    { sha: sha("1"), confidence: 0.7 },
+    { sha: sha("1"), confidence: 0.7, from: "deployment" },
   );
   // With its environment, a trace takes that environment's deployment, of any branch.
   assert.deepEqual(
@@ -111,6 +113,6 @@ test("a trace with no environment takes only deployments of the default branch",
       [{ sha: sha("2"), environment: "preview", occurredAt: at(20), onDefaultBranch: false }],
       [],
     ),
-    { sha: sha("2"), confidence: 0.8 },
+    { sha: sha("2"), confidence: 0.8, from: "deployment" },
   );
 });

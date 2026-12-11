@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  agentKeyLine,
   agentsFoundLine,
   detectionLine,
   offerFirstBuild,
@@ -110,4 +111,40 @@ test("the first build is offered only with a linked repository and no build or s
     offerFirstBuild({ linkedRepositories: 1, simulatedAgents: [{ latest: null, active: {} }] }),
     false,
   );
+});
+
+test("the agent key line says why Ratel linked it, or what stops a link", () => {
+  const scored = {
+    agentKey: "claude",
+    source: "framework" as const,
+    confidence: 0.75,
+    reasons: [
+      { signal: "framework" as const, weight: 0.35, text: "same framework (claude-agent-sdk)" },
+      { signal: "only-agent" as const, weight: 0.3, text: "only code agent in the repo" },
+    ],
+    subAgents: ["Explore", "Plan"],
+  };
+  assert.deepEqual(agentKeyLine({ link: scored, unlinked: null }), {
+    value: "claude (75% sure)",
+    why: "Linked to claude: same framework (claude-agent-sdk) and only code agent in the repo. Explore and Plan run under it and follow its link.",
+  });
+  const manual = { ...scored, source: "manual" as const, reasons: [], subAgents: [] };
+  assert.deepEqual(agentKeyLine({ link: manual, unlinked: null }), {
+    value: "claude (set by you)",
+    why: null,
+  });
+  assert.deepEqual(
+    agentKeyLine({
+      link: null,
+      unlinked: { kind: "tie", text: "k1 and k2 match it equally (90%)", candidates: [] },
+    }),
+    {
+      value: "Not linked",
+      why: "Not linked: k1 and k2 match it equally (90%). Choose its agent key below.",
+    },
+  );
+  assert.deepEqual(agentKeyLine({ link: null, unlinked: null }), {
+    value: "Not linked yet",
+    why: null,
+  });
 });
