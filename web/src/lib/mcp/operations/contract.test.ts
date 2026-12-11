@@ -17,6 +17,10 @@ const operations = assembleOperations({
   evals: true,
   repositories: true,
   agents: true,
+  sessionIssues: true,
+  issueArchive: true,
+  agentRoutines: true,
+  sessionIssueAgent: true,
 });
 
 test("ids are unique, snake_case, and stable-looking", () => {

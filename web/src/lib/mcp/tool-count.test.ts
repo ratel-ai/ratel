@@ -61,6 +61,8 @@ test("RATEL_EXPERIMENTAL_FEATURES=1 counts the tools its switches add", async ()
     repositories: true,
     agents: true,
     agentConfig: true,
+    sessionIssues: true,
+    issueArchive: true,
   });
   assert.equal(count, listed);
   assert.ok(count > agentToolCount(), `${count} is more than the flag-off ${agentToolCount()}`);
