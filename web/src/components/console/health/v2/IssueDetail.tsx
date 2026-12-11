@@ -141,7 +141,8 @@ export function IssueDetail({
 
       {tracesFirst ? examples : null}
 
-      {several ? (
+      {/* A row of several keeps its Tools list while one is left, so the last can be archived from it too. */}
+      {several || (archiveMember && row.group.members.length > 1) ? (
         <Members
           members={group.members}
           task={row.task}
@@ -357,18 +358,20 @@ function Members({
     <section aria-label="Tools" className="flex flex-col gap-1">
       <h3 className="text-sm font-semibold text-fg">Tools</h3>
       <ul className="flex flex-col">
-        <li>
-          <button
-            type="button"
-            aria-pressed={selectedId === null}
-            onClick={() => onPick(null)}
-            className={item(selectedId === null)}
-          >
-            <span className="min-w-0 flex-1">
-              All {members.length} {memberNoun(members, members.length)}
-            </span>
-          </button>
-        </li>
+        {members.length > 1 ? (
+          <li>
+            <button
+              type="button"
+              aria-pressed={selectedId === null}
+              onClick={() => onPick(null)}
+              className={item(selectedId === null)}
+            >
+              <span className="min-w-0 flex-1">
+                All {members.length} {memberNoun(members, members.length)}
+              </span>
+            </button>
+          </li>
+        ) : null}
         {members.map((member) => (
           <li key={member.id} className="flex items-center gap-1">
             <button

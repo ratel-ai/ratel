@@ -717,6 +717,8 @@ export function FixesList({
         </div>
       ) : null}
       <Panel
+        // Proven fixes (`provenFixes`): a click on the page outside the Panel closes it.
+        closeOnOutsideClick={model.provenOnly === true}
         open={current !== null}
         onOpenChange={(next) => {
           if (!next) peek.close();

@@ -28,6 +28,7 @@ export function useIssuePanel({
   actions = null,
   memberArchive = null,
   tracesFirst = false,
+  closeOnOutsideClick = false,
 }: {
   projectId: string;
   /** In the order the reader steps through them. */
@@ -44,6 +45,8 @@ export function useIssuePanel({
   } | null;
   /** The issue's traces right under what to do (`healthOneIssueList`). */
   tracesFirst?: boolean;
+  /** Close on a click on the page outside the Panel (`healthOneIssueList`). */
+  closeOnOutsideClick?: boolean;
 }): {
   open: (row: IssueRow, turns?: boolean) => void;
   /** Open the Panel on one issue (`trace_signals.id`) of its row. */
@@ -111,6 +114,7 @@ export function useIssuePanel({
           ? `${ISSUE_TONE_LABEL[shownRow.tone]} · ${shownRow.figure.display} ${shownRow.figure.caption}`
           : undefined
       }
+      closeOnOutsideClick={closeOnOutsideClick}
       onPrevious={openIndex > 0 ? () => step(-1) : undefined}
       onNext={openIndex >= 0 && openIndex < rows.length - 1 ? () => step(1) : undefined}
       {...(actions && openRow ? { actions: actions(openRow) } : {})}

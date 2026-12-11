@@ -85,3 +85,18 @@ export function eventFromInside(event: {
   const container = event.currentTarget as { contains?: (node: unknown) => boolean };
   return container.contains ? container.contains(event.target) : true;
 }
+
+/**
+ * What a click outside an open Panel may land on and still leave it open: another row (it switches
+ * the Panel), a control (a link, a button, a field), or another overlay (a menu, a tooltip, a dialog,
+ * a toast). Anything else, the page's own space and text, closes it.
+ */
+const KEEPS_PANEL =
+  'tr, a, button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="row"], [role="menuitem"], [role="option"], [role="tab"], [role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], [data-peek-keep]';
+
+export function keepsPanelOpen(
+  target: { closest?: (selector: string) => unknown } | null,
+): boolean {
+  if (!target || typeof target.closest !== "function") return true;
+  return target.closest(KEEPS_PANEL) != null;
+}

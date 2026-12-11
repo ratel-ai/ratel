@@ -61,7 +61,8 @@ export function FixDetail({
     >
       {/* Where it came from (RC-45). */}
       {projectId ? <FixSource projectId={projectId} fix={fix} /> : null}
-      <Hero fix={fix} actions={actions} icons={proven} />
+      {/* The Panel reads the effect in words; the list's row shows its icons. */}
+      <Hero fix={fix} actions={actions} />
       {shipped ? <ShippedSection shipped={shipped} /> : null}
       {detail.source === "session" && detail.measured ? (
         <MeasuredSection measured={detail.measured} />
@@ -190,7 +191,7 @@ function effectCaption(fix: Fix): string | null {
 }
 
 /** The kind's mark, the effect as a big figure (else what the issue costs today), the evidence, and what to do. */
-function Hero({ fix, actions, icons }: { fix: Fix; actions: ReactNode; icons: boolean }) {
+function Hero({ fix, actions }: { fix: Fix; actions: ReactNode }) {
   const Icon = FIX_KIND_ICONS[fix.kind];
   const caption = effectCaption(fix);
   // An applied session fix leads with what its measurement says, not with a saving still to come.
@@ -212,11 +213,7 @@ function Hero({ fix, actions, icons }: { fix: Fix; actions: ReactNode; icons: bo
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <p className="text-lg font-semibold tracking-tight" data-effect-figure="">
-            {measured ? (
-              measured.label
-            ) : (
-              <EffectValue effect={fix.effect} gain={fix.gain} icons={icons} />
-            )}
+            {measured ? measured.label : <EffectValue effect={fix.effect} gain={fix.gain} />}
           </p>
           {today ? (
             <p className="text-sm text-fg-muted tabular-nums" data-today-figure="">

@@ -147,6 +147,8 @@ test("Fixes Panel, proven: the traces, and the change as its sentence and steps 
     });
   const on = panel(true);
   assert.match(on, /data-fix-traces=""/);
+  // The Panel reads the effect in words; only the list's rows show its icons.
+  assert.doesNotMatch(on, /data-effect-icons/);
   assert.deepEqual(attributeValues(on, "data-fix-trace-session"), [SESSION_A, SESSION_B]);
   assert.match(on, /data-fix-change-lead=""/);
   // Why it holds is in a fold, closed: still in the markup, for find-in-page.
@@ -224,10 +226,11 @@ test("Agent health Panel: with archive, each tool of a row of several has the ar
     "slow-1",
     "slow-2",
   ]);
-  // One archived here: the Panel shows the other alone until the list is read again.
+  // One archived here: the Tools list keeps the one left, with its own archive box, and no "All".
   const one = detail({ gone: new Set(["slow-2"]) });
-  assert.deepEqual(attributeValues(one, "data-member-archive"), []);
+  assert.deepEqual(attributeValues(one, "data-member-archive"), ["slow-1"]);
   assert.doesNotMatch(one, /other_tool/);
+  assert.doesNotMatch(one, /All 1 /);
   assert.deepEqual(attributeValues(detail(null), "data-member-archive"), []);
 
   // The grouped list: the traces right under what to do, before the tools and why it matters.

@@ -77,6 +77,8 @@ interface IssueCategoriesProps {
   archive?: { archived: ArchivedIssuesModel; now: string; count: number } | null;
   /** An issue's traces right under what to do in its Panel (`healthOneIssueList`); left out, as today. */
   tracesFirst?: boolean;
+  /** The Panel closes on a click on the page outside it (`healthOneIssueList`); left out, only its close button does. */
+  closeOnOutsideClick?: boolean;
 }
 
 /**
@@ -101,6 +103,7 @@ export function IssueCategories({
   fixFirst = [],
   archive = null,
   tracesFirst = false,
+  closeOnOutsideClick = false,
 }: IssueCategoriesProps) {
   const first = new Set(fixFirst);
   const archivedTotal = archive?.count ?? 0;
@@ -109,9 +112,12 @@ export function IssueCategories({
   const rows = shown.flatMap((category) => category.rows);
   const healthArchive = (row: IssueRow) => {
     if (openRow?.key === row.key) close();
+    // A tool archived here alone a moment ago is already archived: the row archives the rest.
     archiving.archive(
       row.key,
-      row.memberIds.map((signalId): IssueRef => ({ kind: "health_issue", signalId })),
+      row.memberIds
+        .filter((id) => !archiving.hidden.has(memberKey(id)))
+        .map((signalId): IssueRef => ({ kind: "health_issue", signalId })),
     );
   };
   const sessionArchive = archive
@@ -140,6 +146,7 @@ export function IssueCategories({
     upgradeHref,
     lockedPlan,
     tracesFirst,
+    closeOnOutsideClick,
     actions: archive
       ? (row) => <ArchiveButton data-panel-archive="" onClick={() => healthArchive(row)} />
       : null,
@@ -548,12 +555,17 @@ function useArchiveRows(projectId: string, source: unknown) {
       else next.delete(key);
       return next;
     });
+  // Each issue of a row in turn. One already in the asked state (archived elsewhere a moment ago)
+  // refuses as unchanged: the row still counts as done when any of its issues changed.
   const setAll = async (refs: readonly IssueRef[], archived: boolean) => {
+    let failed: { ok: false; message: string } | null = null;
+    let changed = 0;
     for (const ref of refs) {
       const outcome = await settle(() => setIssueArchivedAction(projectId, ref, archived));
-      if (!outcome.ok) return outcome;
+      if (outcome.ok) changed += 1;
+      else failed ??= outcome;
     }
-    return { ok: true as const };
+    return failed && changed === 0 ? failed : { ok: true as const };
   };
   const archive = (key: string, refs: readonly IssueRef[]) => {
     setOne(key, true);

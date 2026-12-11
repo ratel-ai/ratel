@@ -72,6 +72,8 @@ async function SessionIssuesPageContent({ params, searchParams }: SessionIssuesP
   const { projectId } = await params;
   const { project, organization } = await getProjectScope(projectId);
   if (!(await sessionIssuesEnabled(organization))) notFound();
+  // With the grouped list, Agent health lists these issues: this page is gone.
+  if (await healthOneIssueListEnabled(organization)) notFound();
   const limits = getAgentHealthLimits(organization);
   const search = await searchParams;
   const query = parseProblemsQuery(search, limits.agentHealthWindowDays);

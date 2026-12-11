@@ -15,7 +15,10 @@ import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { loadCatalogNames } from "@/lib/readings/trace-signals/signals/analysis-context";
 import { parseWindowDays } from "@/lib/readings/trace-signals/view";
-import { sessionIssuesEnabled } from "@/lib/views/health/session-issues/gate";
+import {
+  healthOneIssueListEnabled,
+  sessionIssuesEnabled,
+} from "@/lib/views/health/session-issues/gate";
 import {
   parseIssueParam,
   parseIssueTime,
@@ -60,6 +63,8 @@ async function IssueSessionPageContent({ params, searchParams }: IssueSessionPag
   if (!issueId || !(await dbConfigured())) notFound();
   const { project, organization } = await getProjectScope(projectId);
   if (!(await sessionIssuesEnabled(organization))) notFound();
+  // With the grouped list there is no Session issues page: the way back is Agent health.
+  const grouped = await healthOneIssueListEnabled(organization);
   const distinctId = `project:${project.id}`;
   const days = parseWindowDays(
     query.days,
@@ -96,7 +101,9 @@ async function IssueSessionPageContent({ params, searchParams }: IssueSessionPag
         title="Session"
         crumbs={[
           { label: "Agent health", href: agentHealthHref(project.id) },
-          { label: SESSION_ISSUES_TITLE, href: problemsHref(project.id, { days }) },
+          ...(grouped
+            ? []
+            : [{ label: SESSION_ISSUES_TITLE, href: problemsHref(project.id, { days }) }]),
         ]}
         description={`Session ${sessionId}, told around the issue it was opened from.`}
       />
@@ -104,7 +111,9 @@ async function IssueSessionPageContent({ params, searchParams }: IssueSessionPag
         <IssueStory
           projectId={project.id}
           marks={marks}
-          backHref={problemPeekHref(project.id, { days }, issueId)}
+          backHref={
+            grouped ? agentHealthHref(project.id) : problemPeekHref(project.id, { days }, issueId)
+          }
           names={Object.fromEntries(names)}
         />
       </PageBody>
