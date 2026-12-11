@@ -1,6 +1,12 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { type ClickHouseSettings, openClickHouse } from "@/lib/platform/clickhouse/client";
-import { RQL_PROJECT_KEY_SETTING, RQL_PROJECT_SETTING, rqlProjectKey } from "../clickhouse/access";
+import {
+  cleanClickHouseError,
+  RQL_PROJECT_KEY_SETTING,
+  RQL_PROJECT_SETTING,
+  rqlProjectKey,
+  rqlSecrets,
+} from "../clickhouse/access";
 import { RQL_CLICKHOUSE_DATABASE } from "../clickhouse/migrate";
 import {
   clickHouseErrorKind,
@@ -33,6 +39,10 @@ import {
  *
  * Errors: a ClickHouse error becomes an `RqlQueryError` of its kind (timeout, permission, read
  * only, or failed). A login or connection failure is an `RqlSetupError`: RQL is not set up.
+ * ClickHouse can print the text of a row policy in an error, and that text holds the secret of the
+ * project keys: so no error leaves here as ClickHouse wrote it. Its message is cleaned of each
+ * secret (`cleanClickHouseError`), and the cleaned error, never the original, is the cause of
+ * what is thrown. The answer of `run_rql`, a page, the shadow log and a log line see only that.
  */
 
 /** ClickHouse error codes of a login or of a user that is not set up. */
@@ -89,14 +99,15 @@ export function createClickHouseRqlExecutor({
         });
         return await readRows(result, run, () => abort.abort());
       } catch (error) {
+        const clean = cleanClickHouseError(error, rqlSecrets(password, run.projectId));
         if (timedOut) {
           throw new RqlQueryError(
             "timeout",
             `The query ran longer than ${run.timeoutMs} ms.`,
-            error,
+            clean,
           );
         }
-        throw toRqlError(error);
+        throw toRqlError(clean);
       } finally {
         clearTimeout(timer);
       }
@@ -134,8 +145,7 @@ async function readRows(
 }
 
 /** The error of the runner for a ClickHouse or connection error. */
-function toRqlError(error: unknown): Error {
-  if (error instanceof RqlQueryError || error instanceof RqlSetupError) return error;
+function toRqlError(error: Error): Error {
   const code = String((error as { code?: unknown } | null)?.code ?? "");
   const message = error instanceof Error ? error.message : String(error);
   if (SETUP_CODES.has(code) || CONNECTION_ERRORS.test(message) || CONNECTION_ERRORS.test(code)) {
