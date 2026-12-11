@@ -61,7 +61,12 @@ export function AgentStep({
     if (repo === null) return;
     // Loading until the next page is on screen.
     startTransition(async () => {
-      const result = await redetectCodeAgentsAction(projectId, repo);
+      // An action that throws (the network, an outage) must not reach the error boundary: a
+      // transition shows its error there.
+      const result = await redetectCodeAgentsAction(projectId, repo).catch(() => ({
+        ok: false as const,
+        error: "Try again in a moment.",
+      }));
       if (!result.ok) {
         toast({ title: "Couldn't find agents", description: result.error, tone: "danger" });
         return;

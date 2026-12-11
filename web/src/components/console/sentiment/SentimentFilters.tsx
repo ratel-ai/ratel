@@ -3,8 +3,8 @@
 import { FilterBar, FilterChip } from "@ratel/design-system/filter-bar";
 import { Pending } from "@ratel/design-system/pending";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { type MouseEvent, useOptimistic, useTransition } from "react";
+import { useStackedPush } from "@/lib/console/use-stacked-push";
 import type { FilterChipView } from "@/lib/views/traces/sentiment/page-links";
 
 /**
@@ -26,15 +26,15 @@ export function SentimentFilters({
 }
 
 function Chips({ filters, clearHref }: { filters: readonly FilterChipView[]; clearHref: string }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const push = useStackedPush(pending);
   const [chips, drop] = useOptimistic(filters, (current, field: FilterChipView["field"] | null) =>
     field === null ? [] : current.filter((filter) => filter.field !== field),
   );
   function go(href: string, field: FilterChipView["field"] | null) {
     startTransition(() => {
       drop(field);
-      router.push(href, { scroll: false });
+      push(href);
     });
   }
   function clear(event: MouseEvent<HTMLAnchorElement>) {

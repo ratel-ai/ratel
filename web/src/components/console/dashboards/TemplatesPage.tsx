@@ -76,7 +76,8 @@ export function TemplatesPage({
   // A search, a category, a page or a page size reloads the grid, which dims meanwhile.
   const [browsing, startBrowsing] = useTransition();
   const [pageSize, showPageSize] = useOptimistic(result.pageSize);
-  // A dashboard made from a template opens: the cards stay busy until it has.
+  // A dashboard made from a template opens: its Use button stays loading until it has; the
+  // cards stay usable, since only a second save would make a second dashboard.
   const [opening, startOpening] = useTransition();
   const busy = saving || opening;
 
@@ -198,7 +199,7 @@ export function TemplatesPage({
                 <TemplateCardButton
                   template={template}
                   selected={preview.id === template.id}
-                  disabled={busy}
+                  disabled={saving}
                   onOpen={() => preview.open(template.id)}
                   onUse={() => void use(template)}
                 />

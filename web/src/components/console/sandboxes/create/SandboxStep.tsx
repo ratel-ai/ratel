@@ -111,7 +111,15 @@ export function SandboxStep({
   }
 
   async function run<T extends { ok: boolean }>(action: () => Promise<T>) {
-    const result = await action();
+    let result: T;
+    try {
+      result = await action();
+    } catch {
+      // A throw (the network, an outage) must not reach the error boundary, where a transition
+      // shows its error.
+      toast({ title: "That did not work", description: "Try again in a moment.", tone: "danger" });
+      return { ok: false } as T;
+    }
     if (!result.ok) {
       const error = (result as { error?: string }).error;
       toast({ title: "That did not work", description: error, tone: "danger" });

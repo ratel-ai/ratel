@@ -4,8 +4,8 @@ import { type Noun, NounIcon } from "@ratel/design-system/entity";
 import { FilterBar, FilterChip } from "@ratel/design-system/filter-bar";
 import { Pending } from "@ratel/design-system/pending";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { type MouseEvent, useOptimistic, useTransition } from "react";
+import { useStackedPush } from "@/lib/console/use-stacked-push";
 import type { FilterView } from "@/lib/views/health/self-corrections/page-model";
 
 /**
@@ -45,8 +45,8 @@ function FilterChips({
   filters: readonly FilterView[];
   clearHref: string;
 }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const push = useStackedPush(pending);
   const [shown, drop] = useOptimistic(filters, (current, field: FilterView["field"] | null) =>
     field === null ? [] : current.filter((filter) => filter.field !== field),
   );
@@ -54,7 +54,7 @@ function FilterChips({
   function go(href: string, field: FilterView["field"] | null) {
     startTransition(() => {
       drop(field);
-      router.push(href, { scroll: false });
+      push(href);
     });
   }
 

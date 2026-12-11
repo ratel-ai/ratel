@@ -14,8 +14,8 @@ import {
 import { Pending } from "@ratel/design-system/pending";
 import { ListFilter } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { type MouseEvent, useOptimistic, useTransition } from "react";
+import { useStackedPush } from "@/lib/console/use-stacked-push";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import type {
   FilterChipView,
@@ -42,15 +42,15 @@ export function RootCauseFilters({
   options: SentimentLinks["filterOptions"];
   clearHref: string;
 }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const push = useStackedPush(pending);
   const [chips, drop] = useOptimistic(filters, (current, field: FilterChipView["field"] | null) =>
     field === null ? [] : current.filter((filter) => filter.field !== field),
   );
   const go = (href: string, removes?: FilterChipView["field"] | null) =>
     startTransition(() => {
       if (removes !== undefined) drop(removes);
-      router.push(href, { scroll: false });
+      push(href);
     });
   function clear(event: MouseEvent<HTMLAnchorElement>) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)

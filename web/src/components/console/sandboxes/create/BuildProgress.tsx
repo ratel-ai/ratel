@@ -78,10 +78,12 @@ export function BuildProgress({
   function buildAgain() {
     // Loading until the next page is on screen.
     startTransition(async () => {
-      const result =
-        build.kind === "source"
-          ? await startSourceBuildAction(projectId, build.codeAgentId)
-          : await buildAgainAction(projectId, build.codeAgentId);
+      // An action that throws (the network, an outage) must not reach the error boundary: a
+      // transition shows its error there.
+      const result = await (build.kind === "source"
+        ? startSourceBuildAction(projectId, build.codeAgentId)
+        : buildAgainAction(projectId, build.codeAgentId)
+      ).catch(() => ({ ok: false as const, error: "Try again in a moment." }));
       if (!result.ok || !result.buildId) {
         toast({
           title: "Couldn't start the build",
