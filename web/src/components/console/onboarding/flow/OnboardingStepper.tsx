@@ -14,7 +14,8 @@ export const WALK_MARK: Readonly<Record<WalkState, MarkState>> = {
 
 /**
  * The flow's steps in order, each a link to its page: the stepper beside a step, and the Overview
- * checklist. Hidden steps are not in `items`.
+ * checklist. Hidden steps are not in `items`. Without a project (the naming page) the steps are
+ * not links.
  */
 export function OnboardingStepper({
   projectId,
@@ -22,7 +23,7 @@ export function OnboardingStepper({
   label,
   className,
 }: {
-  projectId: string;
+  projectId?: string;
   items: readonly WalkItem[];
   label: string;
   className?: string;
@@ -36,13 +37,15 @@ export function OnboardingStepper({
         id: item.id,
         state: WALK_MARK[item.state],
         selected: item.selected,
-        title: (
+        title: projectId ? (
           <Link
             href={flowStepHref(projectId, item.id)}
             className="after:absolute after:inset-0 hover:underline focus-visible:outline-none"
           >
             {STEP_GUIDANCE[item.id].title}
           </Link>
+        ) : (
+          STEP_GUIDANCE[item.id].title
         ),
       }))}
     />

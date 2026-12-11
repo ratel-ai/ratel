@@ -1,25 +1,29 @@
 "use client";
-import { ArrowLeft } from "lucide-react";
+import { Button } from "@ratel/design-system/button";
+import { buttonVariants } from "@ratel/design-system/button-variants";
+import { cn } from "@ratel/design-system/cn";
+import { Input } from "@ratel/design-system/input";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useActionState, useEffect } from "react";
+import { useActionState, useEffect } from "react";
 import { type CreateProjectState, createProjectAction } from "@/app/onboarding/actions";
+import { OnboardingFlowView } from "@/components/console/onboarding/flow/OnboardingFlowView";
 import { OnboardingCard } from "@/components/console/onboarding/OnboardingCard";
-import { OnboardingEmblem } from "@/components/console/onboarding/OnboardingEmblem";
-import { flowHref } from "@/lib/console/onboarding/flow/walk";
+import { STEP_GUIDANCE } from "@/lib/console/onboarding/flow/guidance";
+import { flowHref, type WalkItem } from "@/lib/console/onboarding/flow/walk";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
 import { APP_NAME } from "@/lib/platform/app-config";
 
 /**
- * The naming step of the onboarding flow (`onboardingFlow` on): the project and its key in one
- * step, then the flow's steps at `/onboarding/<projectId>`.
+ * The naming step of the onboarding flow (`onboardingFlow` on), beside the flow's stepper: the
+ * project and its key in one step, then the flow's steps at `/onboarding/<projectId>`.
  */
 export function CreateProjectForm({
-  emblem,
+  items,
   organization,
 }: {
-  /** The badge heading the naming step: the edition's (`EditionUi.OnboardingArt`), else the mark. */
-  emblem?: ReactNode;
+  /** The flow's steps before the project exists (`readNamingFlow`), the name current. */
+  items: readonly WalkItem[];
   organization?: {
     id: string;
     name: string;
@@ -53,66 +57,51 @@ export function CreateProjectForm({
   }
 
   return (
-    <OnboardingCard>
-      {organization && (
-        <Link
-          href={`/org/${encodeURIComponent(organization.slug)}`}
-          className="mb-6 inline-flex items-center gap-1.5 font-mono text-xs text-warm-muted transition-colors hover:text-cream"
-        >
-          <ArrowLeft className="size-3.5" aria-hidden />
-          Cancel
-        </Link>
-      )}
-      <header className="flex flex-col items-center gap-4 text-center">
-        {emblem ?? <OnboardingEmblem />}
-        <div className="eyebrow flex items-center gap-1.5">
-          <span className="inline-block size-1.5 rounded-full bg-accent-mark" aria-hidden />
-          {organization ? organization.name : `${APP_NAME}`}
-        </div>
-        <div className="space-y-2">
-          <h1 className="font-display text-2xl font-bold tracking-tight text-cream">
-            {organization && !organization.isFirstProject
-              ? "New project"
-              : "Set up your first project"}
-          </h1>
-          <p className="mx-auto max-w-sm text-pretty text-sm text-warm-muted">
-            {organization && !organization.isFirstProject
-              ? `Create another agent in ${organization.name}. We'll issue an API key and show you how to start sending context data.`
-              : "Name your agent. We'll issue an API key and show you how to start sending context data."}
-          </p>
-        </div>
-      </header>
-
-      <form action={action} className="mt-7 flex w-full flex-col gap-3">
-        {organization && <input type="hidden" name="organizationId" value={organization.id} />}
-        <label
-          htmlFor="name"
-          className="text-left font-mono text-xs uppercase tracking-wide text-warm-muted"
-        >
-          Agent name
-        </label>
-        <input
-          id="name"
-          name="name"
-          type="text"
-          required
-          // biome-ignore lint/a11y/noAutofocus: the one field on a first-run screen, as upstream has it
-          autoFocus
-          placeholder="support-copilot"
-          maxLength={60}
-          className="rounded-lg border border-forest-300 bg-base-deep/60 px-4 py-2.5 font-mono text-cream placeholder:text-warm-muted/60 focus:border-accent-mark focus:outline-none"
-        />
-        {state && !state.ok && (
-          <p className="text-left font-mono text-sm text-accent-mark">{state.error}</p>
-        )}
-        <button
-          type="submit"
-          disabled={pending}
-          className="mt-1 rounded-lg bg-cream px-5 py-2.5 text-sm font-medium text-base-deep shadow-sm transition-colors hover:bg-cream-dim disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {pending ? "Creating…" : "Create project & get API key"}
-        </button>
-      </form>
-    </OnboardingCard>
+    <OnboardingFlowView
+      projectName={organization?.name ?? APP_NAME}
+      items={items}
+      panel={
+        <form action={action} className="flex flex-col gap-6">
+          {organization && <input type="hidden" name="organizationId" value={organization.id} />}
+          <section className="flex flex-col gap-4">
+            <h2
+              id="step-name"
+              className="font-display text-xl font-semibold tracking-tight text-fg"
+            >
+              {STEP_GUIDANCE.name.title}
+            </h2>
+            <Input
+              id="name"
+              name="name"
+              aria-labelledby="step-name"
+              required
+              autoFocus
+              placeholder="support-copilot"
+              maxLength={60}
+              className="font-mono"
+            />
+            {state && !state.ok ? (
+              <p role="alert" className="text-ui text-danger">
+                {state.error}
+              </p>
+            ) : null}
+          </section>
+          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
+            {organization ? (
+              <Link
+                href={`/org/${encodeURIComponent(organization.slug)}`}
+                className={cn(buttonVariants({ variant: "ghost" }), "-ml-3 max-sm:order-last")}
+              >
+                Cancel
+              </Link>
+            ) : null}
+            <span className="flex-1 max-sm:hidden" />
+            <Button type="submit" variant="primary" disabled={pending}>
+              {pending ? "Creating…" : "Create project"}
+            </Button>
+          </div>
+        </form>
+      }
+    />
   );
 }

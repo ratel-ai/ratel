@@ -5,7 +5,7 @@ export function AlertStep({ step, consoleHref }: StepPanelProps) {
   return (
     <StepPanelFrame
       step={step}
-      description="An alert tells you when a figure crosses a line: errors, cost, a score dropping."
+      description="Hear when errors, cost or a score cross a line."
       done="This project has an alert."
       link={{ label: step.state === "done" ? "Open alerts" : "Add an alert", href: consoleHref }}
     />

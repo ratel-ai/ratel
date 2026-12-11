@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type OnboardingReadDeps, readOnboardingFlow } from "./readers";
+import { type OnboardingReadDeps, readNamingFlow, readOnboardingFlow } from "./readers";
 
 const PROJECT = { id: "p-1", organizationId: "o-1" };
 
@@ -118,4 +118,48 @@ test("a stored skip shows as skipped; an unknown stored step is ignored", async 
   assert.equal(flow.steps[1]?.state, "skipped");
   assert.equal(flow.steps[2]?.state, "skipped");
   assert.equal(flow.next, "traces");
+});
+
+test("before a project exists, the naming page's flow has every step to do, name next", async () => {
+  const subjects: unknown[] = [];
+  const flow = await readNamingFlow(
+    { organizationId: "o-1", actor: "u-1" },
+    fresh({
+      switchOn: async (_flag, subject) => {
+        subjects.push(subject);
+        return true;
+      },
+    }),
+  );
+  assert.deepEqual(
+    flow.steps.map(({ id, state }) => [id, state]),
+    [
+      ["name", "todo"],
+      ["github", "todo"],
+      ["slack", "todo"],
+      ["traces", "todo"],
+      ["backfill", "todo"],
+      ["scorer", "todo"],
+      ["alert", "todo"],
+      ["dashboards", "todo"],
+      ["sandbox", "todo"],
+      ["evals", "todo"],
+    ],
+  );
+  assert.equal(flow.next, "name");
+  assert.deepEqual(subjects, [
+    { organizationId: "o-1", actor: "u-1" },
+    { organizationId: "o-1", actor: "u-1" },
+  ]);
+});
+
+test("the naming page's flow hides what the organization's switches and the edition hide", async () => {
+  const flow = await readNamingFlow(
+    { organizationId: "o-1", actor: "u-1" },
+    fresh({ switchOn: async () => false, backfill: undefined }),
+  );
+  assert.deepEqual(
+    flow.steps.map(({ id }) => id),
+    ["name", "slack", "traces", "scorer", "alert", "dashboards"],
+  );
 });

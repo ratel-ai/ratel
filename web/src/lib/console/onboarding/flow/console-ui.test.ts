@@ -12,6 +12,7 @@ import { SlackStepPanel } from "@/components/console/onboarding/flow/steps/slack
 import { resolveConfig } from "@/config";
 import { onboardingFlowEnabled } from "./gate";
 import { flowForMember } from "./member";
+import { readNamingFlow } from "./readers";
 import {
   deriveFlow,
   ONBOARDING_STEPS,
@@ -81,9 +82,9 @@ test("a done step says so instead of its how-to; running and skipped ones carry 
   const running = html(
     createElement(STEP_PANELS.sandbox as never, panelProps("sandbox", "running")),
   );
-  assert.match(running, /working on it in the background/);
+  assert.match(running, /Running in the background/);
   const skipped = html(createElement(STEP_PANELS.alert as never, panelProps("alert", "skipped")));
-  assert.match(skipped, /You skipped this step/);
+  assert.match(skipped, /Skipped\. You can still do it/);
 });
 
 test("the name step shows the project's name and service name, read-only", () => {
@@ -111,6 +112,22 @@ test("the stepper links each shown step in the flow's order, the shown one curre
   );
   assert.match(out, /data-state="running"/);
   assert.match(out, /data-state="skipped"/);
+});
+
+test("before the project exists, the stepper names every step, the name current, no links", async () => {
+  const flow = await readNamingFlow(
+    { organizationId: "org-1", actor: "u-1" },
+    { switchOn: async () => true },
+  );
+  const out = html(
+    createElement(OnboardingStepper, { items: stepperItems(flow, "name"), label: "Setup steps" }),
+  );
+  assert.doesNotMatch(out, /href=/);
+  assert.match(out, /Name the project/);
+  assert.match(out, /Run the first eval/);
+  assert.doesNotMatch(out, /Import past runs/, "no backfill port: hidden");
+  assert.equal([...out.matchAll(/data-state="current"/g)].length, 1);
+  assert.equal([...out.matchAll(/data-state="todo"/g)].length, 8);
 });
 
 test("the checklist lists the steps left and continues at the next one", () => {

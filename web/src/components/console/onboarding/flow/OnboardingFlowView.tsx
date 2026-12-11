@@ -29,7 +29,8 @@ function FlowHeader({ projectName, progress }: { projectName?: string; progress?
 
 /**
  * One step of the flow beside the stepper. Below `md` the stepper folds away and the header says
- * which step this is.
+ * which step this is. The naming page has no project yet: its eyebrow is the organization, and
+ * its steps are not links.
  */
 export function OnboardingFlowView({
   projectId,
@@ -38,11 +39,11 @@ export function OnboardingFlowView({
   panel,
   actions,
 }: {
-  projectId: string;
+  projectId?: string;
   projectName: string;
   items: readonly WalkItem[];
   panel: ReactNode;
-  actions: ReactNode;
+  actions?: ReactNode;
 }) {
   const index = items.findIndex((item) => item.selected);
   const selected = items[index];
