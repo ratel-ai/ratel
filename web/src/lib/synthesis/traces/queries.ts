@@ -10,6 +10,7 @@ import {
   isNull,
   lt,
   lte,
+  not,
   notExists,
   notInArray,
   or,
@@ -40,6 +41,7 @@ import {
   durationWithoutHumanWait,
   rolledUpToolName,
 } from "./span-dimensions";
+import { isOneOf, summaryGaps } from "./summary-gaps";
 import { type TraceFilter, traceFilterMatch } from "./trace-filters";
 import { isUnpricedCall } from "./v2/cost-label";
 
@@ -997,13 +999,19 @@ export async function getSpanAggregates(
 /**
  * Trace-grain totals filtered by root fields and matching child spans. Volume
  * is per UTC day, or per UTC hour of each day with `volumeBucket: "hour"`.
+ *
+ * A trace comes from its `otel_trace_summaries` row when that row gives the same figures as its
+ * spans, else from its spans (`summaryGaps`), so the read does not grow with the spans.
  */
 export async function getTraceAggregates(
   projectId: string,
   options: ListTracesOptions & TraceWindow & TraceVolumeOptions & RunRuleOptions,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceAggregateSummary> {
-  const rollups = traceRollups(projectId, options, db);
+  const gaps = summariesAnswer(options) ? await summaryGaps(projectId, options, db) : null;
+  const rollups = gaps
+    ? summaryTraceRollups(projectId, options, gaps, db)
+    : traceRollups(projectId, options, db).as("trace_rollups");
   const {
     dimensionTraceIds,
     conversationTraceIds,
@@ -1241,7 +1249,7 @@ export async function getTraceKpis(
   window: TraceWindow & RunRuleOptions,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceKpis> {
-  const rollups = traceRollups(projectId, window, db);
+  const rollups = traceRollups(projectId, window, db).as("trace_rollups");
   const [row] = await db
     .select({
       traceCount: sql<number>`count(*)::int`,
@@ -1268,7 +1276,7 @@ export async function getTraceDailyAggregates(
   window: TraceWindow,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceDailyAggregate[]> {
-  const rollups = traceRollups(projectId, window, db);
+  const rollups = traceRollups(projectId, window, db).as("trace_rollups");
   const day = sql<string>`to_char(date_trunc('day', ${rollups.startedAt} at time zone 'UTC'), 'YYYY-MM-DD')`;
   const rows = await db
     .select({
@@ -1747,20 +1755,68 @@ function spanWindow(
       and s.started_at < ${until.toISOString()}::timestamptz)`;
 }
 
+/**
+ * Whether a summary has what `traceRollups` gives for these options. It has no root name. Its
+ * `run_failed` is not used: a backfill can later add span attributes, which that rule reads.
+ */
+function summariesAnswer(options: ListTracesOptions): boolean {
+  return !options.rootName && !options.unifiedRunStatus && !options.summaryWindow;
+}
+
+/** `traceRollups` with the traces off their summaries, and the traces of `gaps` off their spans. */
+function summaryTraceRollups(
+  projectId: string,
+  window: TraceWindow,
+  gaps: readonly string[],
+  db: TraceQueriesDb,
+) {
+  const summaries = db
+    .select({
+      traceId: otelTraceSummaries.traceId,
+      // Not in a summary (`summariesAnswer`).
+      rootName: sql<string>`null::text`.as("root_name"),
+      startedAt: otelTraceSummaries.startedAt,
+      durationMs: otelTraceSummaries.durationMs,
+      hasError: sql<number>`${otelTraceSummaries.rootError}::int`.as("has_error"),
+      hasFailedSpan: sql<number>`${otelTraceSummaries.hasError}::int`.as("has_failed_span"),
+      inputTokens: sql<number>`${otelTraceSummaries.inputTokens}::float8`.as("input_tokens"),
+      outputTokens: sql<number>`${otelTraceSummaries.outputTokens}::float8`.as("output_tokens"),
+      costUsd: sql<string>`${otelTraceSummaries.costUsd}`.as("cost_usd"),
+    })
+    .from(otelTraceSummaries)
+    .where(
+      and(
+        summaryWindow(projectId, window),
+        gaps.length > 0 ? not(isOneOf(otelTraceSummaries.traceId, gaps)) : undefined,
+      ),
+    );
+  if (gaps.length === 0) return summaries.as("trace_rollups");
+  return unionAll(summaries, traceRollups(projectId, window, db, gaps)).as("trace_rollups");
+}
+
+/** One row per trace of the window, off its spans. With `only`, of these traces and no other. */
 function traceRollups(
   projectId: string,
   window: TraceWindow & Pick<ListTracesOptions, "summaryWindow"> & RunRuleOptions,
   db: TraceQueriesDb,
+  only?: readonly string[],
 ) {
+  // On each scan of the spans, so that each one is a probe per trace and not a scan of the window.
+  const among = (traceId: SQLWrapper) => (only ? isOneOf(traceId, only) : undefined);
   const representativeColumns = {
     traceId: otelSpans.traceId,
     rootName: otelSpans.name,
     startedAt: otelSpans.startedAt,
     durationMs: otelSpans.durationMs,
     statusCode: otelSpans.statusCode,
-    rootFailed: rootFailedSql(otelSpans.statusCode, otelSpans.attributes).as("root_failed"),
+    // Only for the shared rule: it opens the `attributes` of every root, which Postgres stores out
+    // of line.
+    rootFailed: (window.unifiedRunStatus
+      ? rootFailedSql(otelSpans.statusCode, otelSpans.attributes)
+      : sql<boolean>`false`
+    ).as("root_failed"),
   };
-  const windowBounds = spanWindow(projectId, window);
+  const windowBounds = and(spanWindow(projectId, window), among(otelSpans.traceId));
   const rootedTraces = db
     .selectDistinctOn([otelSpans.traceId], representativeColumns)
     .from(otelSpans)
@@ -1792,6 +1848,7 @@ function traceRollups(
               eq(rootProbe.projectId, projectId),
               eq(rootProbe.traceId, inWindowRootless.traceId),
               isNull(rootProbe.parentSpanId),
+              among(rootProbe.traceId),
             ),
           ),
       ),
@@ -1852,7 +1909,11 @@ function traceRollups(
     .from(selectedRoots)
     .innerJoin(
       otelSpans,
-      and(eq(otelSpans.projectId, projectId), eq(otelSpans.traceId, selectedRoots.traceId)),
+      and(
+        eq(otelSpans.projectId, projectId),
+        eq(otelSpans.traceId, selectedRoots.traceId),
+        among(otelSpans.traceId),
+      ),
     )
     .groupBy(
       selectedRoots.traceId,
@@ -1861,8 +1922,7 @@ function traceRollups(
       selectedRoots.durationMs,
       selectedRoots.statusCode,
       selectedRoots.rootFailed,
-    )
-    .as("trace_rollups");
+    );
 }
 
 /**

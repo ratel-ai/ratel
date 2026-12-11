@@ -7,6 +7,7 @@ import {
   type TraceVolumeOptions,
   type TraceWindow,
 } from "@/lib/synthesis/traces/queries";
+import { isOneOf, unsweptTraces } from "@/lib/synthesis/traces/summary-gaps";
 import {
   lastRunCte,
   sessionFailedByLastRunSql,
@@ -77,6 +78,7 @@ export async function getSessionsAggregate(
       : sql`null::int`;
   const inWindow = (column: SQL) =>
     sql`${column} >= ${since.toISOString()}::timestamptz and ${column} < ${until.toISOString()}::timestamptz`;
+  const unswept = await unsweptTraces(projectId, db);
   const result = await db.execute(sql`
     with active as (
       select t.session_id from trace_turns t
@@ -97,12 +99,10 @@ export async function getSessionsAggregate(
       join trace_turn_steps st on st.project_id = ${projectId} and st.turn_id = u.id
       join trace_events e on e.project_id = st.project_id and e.id = st.trace_event_id
       where e.trace_id is not null
+        -- The steps of an otlp: turn carry the trace of its key (rule 4 of ledger/turns/segment.ts).
+        and u.turn_key not like ${`${OTLP_KEY}%`}
     ),
-    session_spans as (
-      select p.session_id, sum(s.cost_usd)::float8 as cost
-      from session_traces p join otel_spans s on s.project_id = ${projectId} and s.trace_id = p.trace_id
-      group by p.session_id
-    ),
+    ${sessionCostsCte("session_costs", projectId, "session_traces", unswept)},
     ${lastRunCte("last_run", projectId, "session_traces")},
     sessions as (
       select u.session_id, max(u.ended_at) as at,
@@ -112,11 +112,13 @@ export async function getSessionsAggregate(
       left join last_run l on l.session_id = u.session_id
       group by u.session_id
     ),
-    items as (
-      select s.at, s.duration_ms, s.failed, coalesce(p.cost, 0)::float8 as cost
-      from sessions s left join session_spans p on p.session_id = s.session_id
-      where ${inWindow(sql`s.at`)}
-    )
+    -- Materialized, so the window filters the joined rows. Before the join, the planner expects one
+    -- session from the filter and joins the costs with a nested loop, sessions times sessions.
+    priced as materialized (
+      select s.at, s.duration_ms, s.failed, coalesce(p.cost, 0) as cost
+      from sessions s left join session_costs p on p.session_id = s.session_id
+    ),
+    items as (select * from priced where ${inWindow(sql`at`)})
     select
       (select count(*)::int from items) as count,
       (select (count(*) filter (where failed))::int from items) as failed,
@@ -215,6 +217,47 @@ export async function getLogsAggregate(
           .orderBy(day),
   ]);
   return { count: severities.reduce((total, row) => total + row.count, 0), severities, volume };
+}
+
+/**
+ * `<name> (session_id, cost)`: the cost of every span of a session's traces (`sessionTraces`). A
+ * trace's cost is in its summary. A trace of `unswept`, or without a summary, is read from its
+ * spans, and every trace is when `unswept` is null (the sweep is far behind).
+ */
+function sessionCostsCte(
+  name: string,
+  projectId: string,
+  sessionTraces: string,
+  unswept: readonly string[] | null,
+): SQL {
+  if (!unswept)
+    return sql`${sql.raw(name)} as (
+      select r.session_id, sum(o.cost_usd) as cost
+      from ${sql.raw(sessionTraces)} r
+      join otel_spans o on o.project_id = ${projectId} and o.trace_id = r.trace_id
+      group by r.session_id
+    )`;
+  return sql`summary_costs as (
+      select r.session_id, r.trace_id, s.cost_usd as cost
+      from ${sql.raw(sessionTraces)} r
+      left join otel_trace_summaries s on s.project_id = ${projectId} and s.trace_id = r.trace_id
+        and not (${isOneOf(sql`s.trace_id`, unswept)})
+    ),
+    ${sql.raw(name)} as (
+      select c.session_id, sum(c.cost) as cost
+      from (
+        select session_id, cost from summary_costs where cost is not null
+        union all
+        -- One index probe per trace.
+        select m.session_id, live.cost from summary_costs m
+        cross join lateral (
+          select sum(o.cost_usd) as cost from otel_spans o
+          where o.project_id = ${projectId} and o.trace_id = m.trace_id
+        ) live
+        where m.cost is null
+      ) c
+      group by c.session_id
+    )`;
 }
 
 function volumePoints(value: unknown): VolumePoint[] {
