@@ -1,10 +1,14 @@
 "use client";
 
+import { StatusDot } from "@ratel/design-system/badge";
+import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { DotMeter } from "@ratel/design-system/dot-matrix";
 import { Section } from "@ratel/design-system/section";
-import { ChevronRight, CircleCheck } from "lucide-react";
+import { ChevronRight, CircleAlert, CircleCheck } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { Calculating } from "@/components/console/health/v2/Calculating";
 import {
@@ -15,15 +19,28 @@ import {
 } from "@/components/console/health/v2/issue-list-parts";
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
 import { useIssuePanel } from "@/components/console/health/v2/use-issue-panel";
+import { issueTitle } from "@/components/console/session-issues/effects";
 import type { DismissedSignal } from "@/lib/readings/trace-signals/dismiss";
-import type { IssueHarm } from "@/lib/readings/trace-signals/health-score";
 import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
+import { formatInteger } from "@/lib/synthesis/traces/v2/format";
+import type { SessionFixRow } from "@/lib/views/health/grouped-issues";
 import type { CategoryRate, IssueCategory } from "@/lib/views/health/issue-categories";
 import type { IssueRow } from "@/lib/views/health/issue-rows";
 
+/**
+ * A category as the section draws it: a level of the Health score, or one of Ratel's groups
+ * (`healthOneIssueList`), which may also list session issues that have a proven fix.
+ */
+export type ShownCategory = Omit<IssueCategory, "level"> & {
+  level: string;
+  sessionRows?: readonly SessionFixRow[];
+};
+
 interface IssueCategoriesProps {
   projectId: string;
-  categories: readonly IssueCategory[];
+  categories: readonly ShownCategory[];
+  /** The Pareto in one sentence above the list (`healthOneIssueList`); absent today. */
+  sentence?: string | null;
   /** Every issue that counts is known, so an empty category is a healthy one. */
   complete: boolean;
   /** "9 issues across 17 tools, worst first." */
@@ -62,6 +79,7 @@ export function IssueCategories({
   lockedPlan = null,
   dismissed,
   calculating = null,
+  sentence = null,
 }: IssueCategoriesProps) {
   const rows = categories.flatMap((category) => category.rows);
   const { open, openRow, panel } = useIssuePanel({
@@ -71,7 +89,7 @@ export function IssueCategories({
     upgradeHref,
     lockedPlan,
   });
-  const [toggled, setToggled] = useState<Partial<Record<IssueHarm, boolean>>>({});
+  const [toggled, setToggled] = useState<Partial<Record<string, boolean>>>({});
   const [shownRow, setShownRow] = useState<IssueRow | null>(null);
   if (openRow !== shownRow) {
     setShownRow(openRow);
@@ -97,7 +115,22 @@ export function IssueCategories({
       }
     >
       <div data-health-issues={rows.length}>
-        <div className="divide-y divide-line rounded-lg border border-line">
+        {sentence ? (
+          <p className="mb-3 text-ui font-medium text-fg" data-one-list-pareto="">
+            {sentence}
+          </p>
+        ) : null}
+        {categories.length === 0 ? (
+          <p className="text-ui text-fg-subtle" data-health-issues-none="">
+            No issues in the latest reading.
+          </p>
+        ) : null}
+        <div
+          className={cn(
+            "divide-y divide-line rounded-lg border border-line",
+            categories.length === 0 && "hidden",
+          )}
+        >
           {categories.map((category) => (
             <Category
               key={category.level}
@@ -127,7 +160,7 @@ export function IssueCategories({
 }
 
 /** What costs points is open; without a score, what has an issue. */
-function startsOpen({ lost, issues }: IssueCategory): boolean {
+function startsOpen({ lost, issues }: ShownCategory): boolean {
   return lost === null ? issues > 0 : lost > 0;
 }
 
@@ -140,7 +173,7 @@ function Category({
   onToggle,
   onRowOpen,
 }: {
-  category: IssueCategory;
+  category: ShownCategory;
   complete: boolean;
   columns: readonly Column<IssueRow>[];
   selectedKey: string | null;
@@ -214,9 +247,12 @@ function Category({
               selectedKey={selectedKey}
               onRowOpen={onRowOpen}
             />
-          ) : (
+          ) : (category.sessionRows?.length ?? 0) === 0 ? (
             <p className="text-ui text-fg-subtle">{emptyLine(category, complete)}</p>
-          )}
+          ) : null}
+          {category.sessionRows && category.sessionRows.length > 0 ? (
+            <SessionFixTable label={category.label} rows={category.sessionRows} />
+          ) : null}
         </div>
       </div>
     </section>
@@ -224,7 +260,7 @@ function Category({
 }
 
 /** "3 issues", "1 issue, 2 too early to call"; with nothing listed, where the points come from. */
-function countLine({ issues, early, rates }: IssueCategory, complete: boolean): string {
+function countLine({ issues, early, rates }: ShownCategory, complete: boolean): string {
   if (issues === 0 && early === 0) {
     if (!complete) return "Issues not shown";
     if (rates.length > 0) return "Measured rates";
@@ -236,7 +272,7 @@ function countLine({ issues, early, rates }: IssueCategory, complete: boolean): 
 }
 
 /** Why a category lists no issue. */
-function emptyLine({ lost, rates }: IssueCategory, complete: boolean): string {
+function emptyLine({ lost, rates }: ShownCategory, complete: boolean): string {
   if (!complete) return "Nothing to list here.";
   if (lost && rates.length > 0)
     return "No issues in the latest reading. The points come from the rates above.";
@@ -269,5 +305,70 @@ function Rates({ rates }: { rates: readonly CategoryRate[] }) {
         );
       })}
     </dl>
+  );
+}
+
+/** Session issues with a proven fix, in the category's own table shape: the issue, Fix now, the calls it wastes, its fix. */
+function SessionFixTable({ label, rows }: { label: string; rows: readonly SessionFixRow[] }) {
+  const router = useRouter();
+  const columns: readonly Column<SessionFixRow>[] = [
+    {
+      id: "issue",
+      header: "Issue",
+      className: "w-full max-w-0 min-w-32",
+      cell: (row) => (
+        <span
+          className="flex min-w-0 items-center gap-2.5 py-1.5"
+          data-session-fix-row={row.id}
+          data-issue-kind={row.issue.kind}
+        >
+          <CircleAlert aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-fg-muted" />
+          <span className="truncate font-medium text-fg">{issueTitle(row.issue)}</span>
+        </span>
+      ),
+    },
+    {
+      id: "status",
+      header: "Status",
+      width: "7rem",
+      className: "max-md:hidden",
+      headerClassName: "max-md:hidden",
+      cell: () => <StatusDot tone="danger" label="Fix now" className="whitespace-nowrap" />,
+    },
+    {
+      id: "measure",
+      header: <span className="sr-only">Measure</span>,
+      align: "right",
+      cell: (row) =>
+        row.calls !== null ? (
+          <span className="font-medium whitespace-nowrap text-fg tabular-nums">
+            {formatInteger(row.calls)}
+            <span className="text-fg-muted"> {row.calls === 1 ? "call" : "calls"}</span>
+          </span>
+        ) : null,
+    },
+    {
+      id: "action",
+      header: <span className="sr-only">Next step</span>,
+      cell: (row) => (
+        <Link
+          href={row.fix.href}
+          className={buttonVariants({ variant: "secondary", size: "sm" })}
+          data-issue-action="fix"
+        >
+          Fix
+          <span className="sr-only">: {row.fix.title}</span>
+        </Link>
+      ),
+    },
+  ];
+  return (
+    <DataTable
+      caption={`${label}: issues found in sessions, with a proven fix`}
+      columns={columns}
+      rows={rows}
+      rowKey={(row) => row.id}
+      onRowOpen={(row) => router.push(row.fix.href)}
+    />
   );
 }

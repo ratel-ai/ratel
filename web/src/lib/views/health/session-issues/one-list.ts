@@ -63,8 +63,19 @@ export interface OneListPareto {
 
 /** The few rows behind most of the calls that go wrong, as `vitalFew` takes them. Pure. */
 export function oneListPareto(rows: readonly OneListRow<IssueRow>[]): OneListPareto {
+  return paretoOfCalls(rows.map((row) => ({ id: row.id, calls: rowCalls(row) })));
+}
+
+/** The same Pareto over any listed items, each with the calls it counts (null: not counted in calls). Pure. */
+export function paretoOfCalls(
+  rows: readonly { id: string; calls: number | null }[],
+): OneListPareto {
   const counted = rows
-    .map((row, index) => ({ id: row.id, calls: rowCalls(row), index }))
+    .map((row, index) => ({
+      id: row.id,
+      calls: row.calls !== null && row.calls > 0 ? row.calls : null,
+      index,
+    }))
     .filter((one): one is { id: string; calls: number; index: number } => one.calls !== null)
     .sort((a, b) => b.calls - a.calls || a.index - b.index);
   const total = counted.reduce((sum, one) => sum + one.calls, 0);

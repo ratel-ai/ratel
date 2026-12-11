@@ -139,7 +139,7 @@ export function FixesPage({
 function issuesHint(model: FixesModel, root: string): Pick<StatProps, "hint" | "href"> {
   const fromSessions = model.open.some(
     (fix) =>
-      fix.source === "session" ||
+      (fix.source === "session" && fix.issues.length === 0) ||
       fix.issues.some((issue) => issue.href.includes("/health/session-issues")),
   );
   const fromHealth = model.open.some((fix) =>

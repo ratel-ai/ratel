@@ -8,6 +8,7 @@ import {
   catalogIdentities,
   unknownToolStanding,
 } from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
+import { agentHealthHref } from "@/lib/readings/trace-signals/view";
 import {
   checkSentence,
   findingMark,
@@ -926,9 +927,11 @@ function sessionIssueRef(
       caption: issue.sessions === 1 ? "session" : "sessions",
     },
     problemId: `${issue.kind}:${issue.subjectKey}`,
-    href: link.visible
-      ? problemPeekHref(projectId, { days: link.days }, `${issue.kind}:${issue.subjectKey}`)
-      : problemsHref(projectId, { days: link.days }),
+    href: link.onAgentHealth
+      ? agentHealthHref(projectId, link.days)
+      : link.visible
+        ? problemPeekHref(projectId, { days: link.days }, `${issue.kind}:${issue.subjectKey}`)
+        : problemsHref(projectId, { days: link.days }),
   };
 }
 

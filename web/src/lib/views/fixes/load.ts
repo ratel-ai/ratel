@@ -33,6 +33,7 @@ import {
 } from "@/lib/readings/trace-signals/workflows/name";
 import { sessionIssueAgentEnabled } from "@/lib/views/health/issue-judge/gate";
 import { type AgentFixRow, readAgentFixes } from "@/lib/views/health/issue-judge/store";
+import { healthOneIssueListEnabled } from "@/lib/views/health/session-issues/gate";
 import {
   type AppliedSessionIssue,
   listAppliedSessionIssues,
@@ -351,6 +352,8 @@ export async function loadFixes(input: {
     sessionIssueWindow: {
       planDays: getAgentHealthLimits(organization).agentHealthWindowDays,
       now: now.getTime(),
+      // With `healthOneIssueList` on, Agent health lists the session issues and their page is gone.
+      ...((await healthOneIssueListEnabled(organization)) ? { onAgentHealth: true } : {}),
     },
   });
 }

@@ -389,6 +389,8 @@ export interface SessionIssueWindow {
   planDays: number;
   /** Epoch ms. */
   now: number;
+  /** Agent health lists the session issues itself (`healthOneIssueList`): links open it, not Session issues. */
+  onAgentHealth?: boolean;
 }
 
 export interface SessionIssueLink {
@@ -396,6 +398,8 @@ export interface SessionIssueLink {
   days: WindowDays;
   /** Whether the issue's last sighting is inside a window the plan allows, so its Panel can open. */
   visible: boolean;
+  /** Open Agent health, where the issue is listed (`healthOneIssueList`), not the Session issues page. */
+  onAgentHealth?: boolean;
 }
 
 /**
@@ -417,7 +421,10 @@ export function sessionIssueLink(
   const holds = WINDOW_DAY_OPTIONS.filter((days) => days >= start && days <= planDays).find(
     (days) => issue.lastSeenAt >= window.now - days * DAY_MS,
   );
-  return holds === undefined ? { days: start, visible: false } : { days: holds, visible: true };
+  const where = window.onAgentHealth ? { onAgentHealth: true } : {};
+  return holds === undefined
+    ? { days: start, visible: false, ...where }
+    : { days: holds, visible: true, ...where };
 }
 
 /** Said in the fix when its issue is older than the page can show: when it was last seen, and what the page shows. */

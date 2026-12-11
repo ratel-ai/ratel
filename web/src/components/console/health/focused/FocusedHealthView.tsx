@@ -1,7 +1,6 @@
 import { FocusedGap } from "@/components/console/health/focused/FocusedGap";
 import { FocusedScore } from "@/components/console/health/focused/FocusedScore";
 import { IssueCategories } from "@/components/console/health/focused/IssueCategories";
-import { OneIssueList } from "@/components/console/health/focused/OneIssueList";
 import { SessionIssuesSummary } from "@/components/console/health/v2/SessionIssuesSummary";
 import {
   LeadingCallouts,
@@ -14,6 +13,7 @@ import {
   HallucinationRateRow,
   TaskCompletionRow,
 } from "@/components/console/health/v2/TaskCompletionRow";
+import { groupedIssues } from "@/lib/views/health/grouped-issues";
 import { issueCategories } from "@/lib/views/health/issue-categories";
 
 /**
@@ -23,14 +23,6 @@ import { issueCategories } from "@/lib/views/health/issue-categories";
  */
 export function FocusedHealthView(props: SummaryViewProps) {
   return <SummaryView {...props} content={<FocusedReading {...props} />} />;
-}
-
-/** "If fixed" points by issue id, each member of a row with the row's points; none without a score. */
-function pointsBySignal(rows: readonly { memberIds: readonly string[]; points?: number }[]) {
-  const points: Record<string, number> = {};
-  for (const row of rows)
-    if (row.points !== undefined) for (const id of row.memberIds) points[id] = row.points;
-  return points;
 }
 
 function FocusedReading(props: SummaryViewProps) {
@@ -63,17 +55,34 @@ function FocusedReading(props: SummaryViewProps) {
       ) : props.hallucinationRate ? (
         <HallucinationRateRow card={props.hallucinationRate} windowDays={model.windowDays} />
       ) : null}
-      {/* Behind `healthOneIssueList`: its own issues and the session issues in one list, in place of the two sections. */}
+      {/* Behind `healthOneIssueList`: the same Issues, under Ratel's groups, with the Pareto in one sentence and
+          the session issues that have a proven fix; no Session issues section or page. Off, as today. */}
       {props.oneIssueList ? (
-        <OneIssueList
-          model={props.oneIssueList}
-          now={new Date().toISOString()}
-          points={pointsBySignal(rows)}
-          lockedCount={model.lockedCount}
-          upgradeHref={billingHref}
-          lockedPlan={lockedPlan}
-          dismissed={model.dismissed ?? []}
-        />
+        (() => {
+          const grouped = groupedIssues(rows, score, props.oneIssueList);
+          const listed = grouped.categories.reduce((sum, one) => sum + one.issues + one.early, 0);
+          // The count in the line takes in the session issues listed with their fix.
+          const groupedLine = line.replace(
+            /^[\d,]+ issues?\b/,
+            `${listed.toLocaleString("en-US")} ${listed === 1 ? "issue" : "issues"}`,
+          );
+          return (
+            <IssueCategories
+              projectId={projectId}
+              categories={grouped.categories}
+              sentence={grouped.sentence}
+              complete={model.lockedCount === 0 && gap === null}
+              line={groupedLine}
+              windowLabel={runLabel}
+              examplesAllowed={model.evidenceTurnsPerSignal > 0}
+              lockedCount={model.lockedCount}
+              upgradeHref={billingHref}
+              lockedPlan={lockedPlan}
+              dismissed={model.dismissed ?? []}
+              calculating={score && model.earlyReading ? { progress } : null}
+            />
+          );
+        })()
       ) : (
         <>
           <IssueCategories

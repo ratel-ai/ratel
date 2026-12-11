@@ -32,6 +32,7 @@ import type { AlertingRule, AlertRuleCounts } from "@/lib/views/alerts/types";
 import { sessionFixesEnabled } from "@/lib/views/fixes/gate";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { loadHealthPageModel } from "@/lib/views/health/page-model";
+import { healthOneIssueListEnabled } from "@/lib/views/health/session-issues/gate";
 import type { FixesSlice, IntentsRead, TasksRead } from "@/lib/views/home/glance";
 import { readIntents, readTasks } from "@/lib/views/home/glance-queries";
 
@@ -119,8 +120,10 @@ export const readDailyAggregates = (at: OverviewReadScope): Promise<DailyAggrega
  * attention. Behind `provenFixes` with `healthSessionIssues` (`sessionFixesEnabled`): off,
  * nothing is read and the list is as it was.
  */
+// With `healthOneIssueList` on, the Session issues page a burst opens is gone: Overview lists none.
 export const readBursts = async (at: OverviewReadScope): Promise<RecentBurst[]> =>
-  (await sessionFixesEnabled(at.organization))
+  (await sessionFixesEnabled(at.organization)) &&
+  !(await healthOneIssueListEnabled(at.organization))
     ? supplementary(at, "overview_error_bursts", (db) =>
         readRecentBursts(db, { projectId: at.projectId, now: at.now }),
       )
