@@ -53,6 +53,7 @@ export function TracesSetup({
       ) : null}
       {view === "agent" ? (
         <SetupPromptPanel
+          flat
           target={onboardingTracesTarget({
             id: projectId,
             name: projectName,

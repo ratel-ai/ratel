@@ -120,6 +120,14 @@ export type LinkPreview = {
  * What an edition adds to the console's UI. Loaded by the layouts, never at boot. Each optional
  * component replaces what the open-source console shows in its place, which is the default.
  */
+/** Where the person is in the onboarding flow, for a backdrop that follows it. */
+export type OnboardingBackdropProps = {
+  /** From 0 to 1: the share of the flow's steps done or skipped. */
+  level?: number;
+  /** The step on screen; it changes when the person moves to another one. */
+  step?: string;
+};
+
 export type EditionUi = {
   /**
    * Wraps the whole app inside the root layout's request boundary: it renders per request, after
@@ -158,7 +166,8 @@ export type EditionUi = {
    * naming step. Without it, the core's soft light and the mark.
    */
   OnboardingArt?: {
-    Backdrop: ComponentType;
+    /** Follows the flow: it may fill with `level` and react when `step` changes. */
+    Backdrop: ComponentType<OnboardingBackdropProps>;
     Emblem: ComponentType<{ tone?: "coral" | "mint" }>;
   };
   /**

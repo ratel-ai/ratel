@@ -6,9 +6,12 @@ import {
   checklistVisible,
   dismissedSteps,
   flowHref,
+  flowLevel,
   flowStepHref,
   selectStep,
   stepAfter,
+  stepBefore,
+  stepPlace,
   stepperItems,
 } from "./walk";
 
@@ -91,6 +94,27 @@ test("the step after one is the next shown step in order, whatever its state; no
   assert.equal(stepAfter(flow, "name"), "github");
   assert.equal(stepAfter(flow, "traces"), "scorer", "backfill is hidden: passed");
   assert.equal(stepAfter(flow, "evals"), null);
+});
+
+test("the step before the shown one, among the shown steps; none before the first", () => {
+  const flow = flowOf(ALL);
+  assert.equal(stepBefore(flow, "github"), "name");
+  assert.equal(stepBefore(flow, "scorer"), "traces", "backfill is hidden: passed");
+  assert.equal(stepBefore(flow, "name"), null);
+});
+
+test("a step's place among the shown steps, counted from one", () => {
+  const flow = flowOf(ALL);
+  assert.deepEqual(stepPlace(flow, "name"), { index: 1, total: 9 });
+  assert.deepEqual(stepPlace(flow, "scorer"), { index: 5, total: 9 }, "backfill is hidden");
+  assert.deepEqual(stepPlace(flow, "evals"), { index: 9, total: 9 });
+});
+
+test("the flow's level is the share of its steps done or skipped; running ones do not count", () => {
+  assert.equal(flowLevel(flowOf({ name: "todo", github: "todo" })), 0);
+  assert.equal(flowLevel(flowOf({ name: "done", github: "running", slack: "todo" }, [])), 1 / 3);
+  assert.equal(flowLevel(flowOf({ name: "done", github: "todo" }, ["github"])), 1);
+  assert.equal(flowLevel(deriveFlow({}, new Set())), 0, "no step: nothing done");
 });
 
 test("a step's address in the flow names the project and the step", () => {

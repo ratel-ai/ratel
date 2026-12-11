@@ -65,7 +65,7 @@ const SYNC_PANELS = ONBOARDING_STEPS.filter((id) => !READING_PANELS.includes(id)
 test("each panel names its step and, when the step has a console page, links to it", () => {
   for (const id of SYNC_PANELS) {
     const out = html(createElement(STEP_PANELS[id] as never, panelProps(id, "todo")));
-    assert.match(out, /<h2/, `${id}: a title`);
+    assert.match(out, /<h1/, `${id}: the page's title`);
     if (id !== "name") assert.match(out, new RegExp(`href="/console/${id}"`), `${id}: the link`);
   }
 });
@@ -114,20 +114,16 @@ test("the stepper links each shown step in the flow's order, the shown one curre
   assert.match(out, /data-state="skipped"/);
 });
 
-test("before the project exists, the stepper names every step, the name current, no links", async () => {
+test("before the project exists, the flow counts every step but the hidden ones, the name first", async () => {
   const flow = await readNamingFlow(
     { organizationId: "org-1", actor: "u-1" },
     { switchOn: async () => true },
   );
-  const out = html(
-    createElement(OnboardingStepper, { items: stepperItems(flow, "name"), label: "Setup steps" }),
-  );
-  assert.doesNotMatch(out, /href=/);
-  assert.match(out, /Name the project/);
-  assert.match(out, /Run the first eval/);
-  assert.doesNotMatch(out, /Import past runs/, "no backfill port: hidden");
-  assert.equal([...out.matchAll(/data-state="current"/g)].length, 1);
-  assert.equal([...out.matchAll(/data-state="todo"/g)].length, 8);
+  const ids = flow.steps.map((step) => step.id);
+  assert.equal(ids[0], "name");
+  assert.equal(ids.at(-1), "evals");
+  assert.ok(!ids.includes("backfill"), "no backfill port: hidden");
+  assert.equal(ids.length, 9, "the naming page's 1 / 9");
 });
 
 test("the checklist lists the steps left and continues at the next one", () => {
@@ -200,26 +196,24 @@ function actions(state: StepState, nextHref: string | null, skippable = true): s
   );
 }
 
-test("a step to do can be skipped or left for later; the dashboard is always there", () => {
+test("a step to do can be skipped for now, and nothing else competes with the step", () => {
   const out = actions("todo", "/onboarding/p?step=traces");
-  assert.match(out, />Skip this step</);
-  assert.match(out, /href="\/onboarding\/p\?step=traces"[^>]*>Do it later</);
-  assert.match(out, new RegExp(`href="/project/${PROJECT}"[^>]*>Go to dashboard<`));
+  assert.match(out, />Skip for now</);
+  assert.doesNotMatch(out, /href=/, "the arrows and the close button move on, not the footer");
 });
 
 test("a skipped step offers to undo the skip; a done or running one goes on", () => {
   assert.match(actions("skipped", "/next"), />Undo skip</);
   for (const state of ["done", "running"] as const) {
     const out = actions(state, "/next");
-    assert.doesNotMatch(out, /Skip this step|Undo skip/);
+    assert.doesNotMatch(out, /Skip for now|Undo skip/);
     assert.match(out, /href="\/next"[^>]*>Continue</);
-    assert.match(out, />Go to dashboard</);
   }
 });
 
 test("the last step finishes at the dashboard, and the name step offers no skip", () => {
   assert.match(actions("done", null), new RegExp(`href="/project/${PROJECT}"[^>]*>Finish<`));
-  assert.doesNotMatch(actions("todo", "/next", false), /Skip this step/);
+  assert.doesNotMatch(actions("todo", "/next", false), /Skip/);
 });
 
 const project = { id: PROJECT, organizationId: "org-1" };

@@ -13,10 +13,12 @@ import { stepHref } from "@/lib/console/onboarding/flow/guidance";
 import { flowForMember } from "@/lib/console/onboarding/flow/member";
 import { skippable } from "@/lib/console/onboarding/flow/steps";
 import {
+  flowLevel,
   flowStepHref,
   selectStep,
   stepAfter,
-  stepperItems,
+  stepBefore,
+  stepPlace,
 } from "@/lib/console/onboarding/flow/walk";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { apiUrl, BASE_URL } from "@/lib/platform/app-config";
@@ -36,16 +38,14 @@ type Props = {
 
 /**
  * The onboarding flow after the project is named: one step at a time (`?step=<id>`, else the next
- * one), beside a stepper of the flow's steps. It reads `readOnboardingFlow`, the model the MCP
+ * one), alone on the page, with where it sits in the flow under it. It reads `readOnboardingFlow`, the model the MCP
  * tool `onboarding_status` returns. Behind `onboardingFlow`; off, the page is not found. Outside
  * the console shell, like `/onboarding`. The header draws before any read.
  */
 export default function OnboardingFlowPage(props: Props) {
   return (
-    <main className="relative flex min-h-dvh items-start justify-center px-4 py-10 sm:py-16">
-      <Suspense fallback={<OnboardingBackground />}>
-        <Backdrop />
-      </Suspense>
+    <main className="relative flex min-h-dvh items-start justify-center px-4 py-10 sm:items-center sm:px-6 sm:py-16">
+      <OnboardingBackground />
       <div className="relative z-10 w-full">
         <Suspense fallback={<OnboardingFlowSkeleton />}>
           <FlowContent {...props} />
@@ -53,13 +53,6 @@ export default function OnboardingFlowPage(props: Props) {
       </div>
     </main>
   );
-}
-
-/** The edition's backdrop (upstream's streaks), else the core's soft light. */
-async function Backdrop() {
-  const art = (await composition.ui?.())?.OnboardingArt;
-  const Art = art?.Backdrop ?? OnboardingBackground;
-  return <Art />;
 }
 
 async function FlowContent({ params, searchParams }: Props) {
@@ -71,16 +64,22 @@ async function FlowContent({ params, searchParams }: Props) {
 
   const selected = selectStep(flow, (await searchParams).step);
   const state = flow.steps.find((step) => step.id === selected)?.state ?? "todo";
+  const before = stepBefore(flow, selected);
   const after = stepAfter(flow, selected);
   const Panel = STEP_PANELS[selected];
   const ui = await composition.ui?.();
   const Gate = ui?.ConsoleAccessGate;
+  // The edition's backdrop follows the flow; it draws after the step, over the core's light.
+  const Backdrop = ui?.OnboardingArt?.Backdrop ?? OnboardingBackground;
+  const dashboard = projectRoot(project.id);
 
   const view = (
     <OnboardingFlowView
-      projectId={project.id}
-      projectName={project.name}
-      items={stepperItems(flow, selected)}
+      eyebrow={project.name}
+      closeHref={dashboard}
+      place={stepPlace(flow, selected)}
+      prevHref={before ? flowStepHref(project.id, before) : null}
+      nextHref={after ? flowStepHref(project.id, after) : null}
       panel={
         <Panel
           project={{ id: project.id, name: project.name, slug: project.slug }}
@@ -101,10 +100,16 @@ async function FlowContent({ params, searchParams }: Props) {
           state={state}
           skippable={skippable(selected)}
           nextHref={after ? flowStepHref(project.id, after) : null}
-          dashboardHref={projectRoot(project.id)}
+          dashboardHref={dashboard}
         />
       }
     />
   );
-  return Gate ? <Gate>{view}</Gate> : view;
+  return (
+    <>
+      <Backdrop level={flowLevel(flow)} step={selected} />
+      {/* Positioned, so it paints above the backdrop's fixed layer. */}
+      <div className="relative">{Gate ? <Gate>{view}</Gate> : view}</div>
+    </>
+  );
 }

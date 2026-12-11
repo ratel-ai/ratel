@@ -1,93 +1,121 @@
+import { buttonVariants } from "@ratel/design-system/button-variants";
+import { cn } from "@ratel/design-system/cn";
 import { Skeleton } from "@ratel/design-system/states";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
-import { OnboardingCard } from "@/components/console/onboarding/OnboardingCard";
-import { STEP_GUIDANCE } from "@/lib/console/onboarding/flow/guidance";
-import type { WalkItem } from "@/lib/console/onboarding/flow/walk";
-import { OnboardingStepper } from "./OnboardingStepper";
-
-export const FLOW_TITLE = "Set up your project";
-
-/** The flow's header: drawn by the skeleton before any read, then with the project's name. */
-function FlowHeader({ projectName, progress }: { projectName?: string; progress?: string }) {
-  return (
-    <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
-      <div className="min-w-0 space-y-1">
-        <div className="eyebrow flex min-h-4 items-center gap-1.5">
-          <span className="inline-block size-1.5 rounded-full bg-accent-mark" aria-hidden />
-          {projectName ? (
-            <span className="truncate">{projectName}</span>
-          ) : (
-            <Skeleton className="h-3 w-24" />
-          )}
-        </div>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-cream">{FLOW_TITLE}</h1>
-      </div>
-      {progress ? <p className="text-ui text-fg-subtle tabular-nums">{progress}</p> : null}
-    </header>
-  );
-}
 
 /**
- * One step of the flow beside the stepper. Below `md` the stepper folds away and the header says
- * which step this is. The naming page has no project yet: its eyebrow is the organization, and
- * its steps are not links.
+ * From a tablet up the step sits on a dark card, centred on the page, that stands out against the
+ * backdrop with no border. On a phone there is no card: the step spans the page.
+ */
+const CARD =
+  "relative sm:rounded-2xl sm:bg-rail sm:p-10 sm:shadow-[0_40px_120px_-48px_color-mix(in_srgb,var(--ds-shadow-ink,black)_100%,transparent)] sm:ring-1 sm:ring-line/40";
+
+/** The step's title is the page's one heading; the close button keeps clear of it. */
+const BODY = "flex min-w-0 flex-col gap-8 [&>section>header>h1]:pr-10";
+
+/**
+ * One step of the onboarding flow, alone on the page: its title, what it is for, its content and
+ * the way on. Above the card, the project's name in one quiet line; under it, where the step sits
+ * in the flow ("‹ 2 / 9 ›"), with the steps before and after. The naming page has no project yet:
+ * its eyebrow is the organization and its arrows lead nowhere.
  */
 export function OnboardingFlowView({
-  projectId,
-  projectName,
-  items,
+  eyebrow,
+  closeHref,
+  place,
+  prevHref,
+  nextHref,
   panel,
   actions,
 }: {
-  projectId?: string;
-  projectName: string;
-  items: readonly WalkItem[];
+  /** The project's name (the organization's before it exists). */
+  eyebrow: string;
+  /** Leaves the flow (the project's dashboard); none on a first project. */
+  closeHref?: string;
+  /** Where the step sits among the shown ones, from one. */
+  place: { index: number; total: number };
+  prevHref?: string | null;
+  nextHref?: string | null;
   panel: ReactNode;
   actions?: ReactNode;
 }) {
-  const index = items.findIndex((item) => item.selected);
-  const selected = items[index];
   return (
-    <OnboardingCard size="flow">
-      <FlowHeader
-        projectName={projectName}
-        progress={selected ? `Step ${index + 1} of ${items.length}` : undefined}
-      />
-      <div className="mt-6 grid gap-8 md:grid-cols-[13rem_minmax(0,1fr)]">
-        <nav aria-label="Setup steps" className="max-md:hidden">
-          <OnboardingStepper projectId={projectId} items={items} label="Setup steps" />
-        </nav>
-        <div className="flex min-w-0 flex-col gap-6">
+    <div className="card-enter mx-auto flex w-full max-w-xl flex-col">
+      <p className="mb-5 truncate text-xs text-fg-faint sm:mb-3 sm:px-1">{eyebrow}</p>
+      <div className={CARD}>
+        {closeHref ? (
+          <Link
+            href={closeHref}
+            aria-label="Close setup"
+            title="Close setup"
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "sm" }),
+              "absolute -top-1 -right-2 size-8 p-0 text-fg-subtle sm:top-4 sm:right-4",
+            )}
+          >
+            <X aria-hidden className="size-4" />
+          </Link>
+        ) : null}
+        <div className={BODY}>
           {panel}
           {actions}
         </div>
       </div>
-    </OnboardingCard>
+      <nav
+        aria-label="Setup steps"
+        className="mt-6 flex items-center justify-center gap-2 text-fg-faint"
+      >
+        <StepArrow href={prevHref ?? null} label="Previous step" direction="prev" />
+        <span className="text-xs whitespace-nowrap tabular-nums">
+          {place.index} / {place.total}
+        </span>
+        <StepArrow href={nextHref ?? null} label="Next step" direction="next" />
+      </nav>
+    </div>
   );
 }
 
-/** The page before its reads: the real header, a stepper and a panel in outline. */
+function StepArrow({
+  href,
+  label,
+  direction,
+}: {
+  href: string | null;
+  label: string;
+  direction: "prev" | "next";
+}) {
+  const Icon = direction === "prev" ? ChevronLeft : ChevronRight;
+  if (!href) return <Icon aria-hidden className="size-4 opacity-30" />;
+  return (
+    <Link
+      href={href}
+      aria-label={label}
+      title={label}
+      className="rounded-md p-1 transition-colors duration-120 hover:text-fg focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
+    >
+      <Icon aria-hidden className="size-4" />
+    </Link>
+  );
+}
+
+/** The page before its reads: the same card, its title and content in outline. */
 export function OnboardingFlowSkeleton() {
   return (
-    <OnboardingCard size="flow">
-      <FlowHeader />
-      <div
-        role="status"
-        aria-busy="true"
-        className="mt-6 grid gap-8 md:grid-cols-[13rem_minmax(0,1fr)]"
-      >
-        <span className="sr-only">Loading the setup steps…</span>
-        <div className="flex flex-col gap-3 max-md:hidden">
-          {Object.keys(STEP_GUIDANCE).map((id) => (
-            <Skeleton key={id} className="h-6 w-full" />
-          ))}
-        </div>
+    <div className="mx-auto flex w-full max-w-xl flex-col">
+      <Skeleton className="mb-5 h-3 w-40 sm:mb-3" />
+      <div role="status" aria-busy="true" className={CARD}>
+        <span className="sr-only">Loading the setup step…</span>
         <div className="flex flex-col gap-4">
-          <Skeleton className="h-7 w-2/3" />
+          <Skeleton className="h-8 w-2/3" />
           <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-44 w-full" />
+          <Skeleton className="mt-2 h-40 w-full" />
         </div>
       </div>
-    </OnboardingCard>
+      <div className="mt-6 flex justify-center">
+        <Skeleton className="h-4 w-16" />
+      </div>
+    </div>
   );
 }

@@ -46,6 +46,30 @@ export function stepAfter(flow: OnboardingFlow, step: OnboardingStepId): Onboard
   return index < 0 ? null : (flow.steps[index + 1]?.id ?? null);
 }
 
+/** The shown step before this one; null before the first. */
+export function stepBefore(flow: OnboardingFlow, step: OnboardingStepId): OnboardingStepId | null {
+  const index = flow.steps.findIndex((item) => item.id === step);
+  return index <= 0 ? null : (flow.steps[index - 1]?.id ?? null);
+}
+
+/** Where a step sits among the shown ones, counted from one: the page's "2 / 9". */
+export function stepPlace(
+  flow: OnboardingFlow,
+  step: OnboardingStepId,
+): { index: number; total: number } {
+  return { index: flow.steps.findIndex((item) => item.id === step) + 1, total: flow.steps.length };
+}
+
+/**
+ * How far the flow has come, from 0 to 1: the share of its steps done or skipped. The edition's
+ * backdrop fills with it.
+ */
+export function flowLevel(flow: OnboardingFlow): number {
+  if (flow.steps.length === 0) return 0;
+  const settled = flow.steps.filter((step) => step.state === "done" || step.state === "skipped");
+  return settled.length / flow.steps.length;
+}
+
 /** The flow of a project: it opens on the next step to do. */
 export function flowHref(projectId: string): string {
   return `/onboarding/${encodeURIComponent(projectId)}`;
