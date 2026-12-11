@@ -240,7 +240,7 @@ async function archiveAction(
     ok: false,
     message: archived
       ? `This ${object} can't be archived here.`
-      : `This ${object} can't be put back here.`,
+      : `This ${object} can't be unarchived here.`,
   };
   if (typeof projectId !== "string" || typeof archived !== "boolean" || !isDbConfigured())
     return denied;
@@ -286,7 +286,7 @@ async function archiveAction(
       ok: false,
       message: archived
         ? `Couldn't archive the ${object}. Try again in a moment.`
-        : `Couldn't put the ${object} back. Try again in a moment.`,
+        : `Couldn't unarchive the ${object}. Try again in a moment.`,
     };
   }
 }

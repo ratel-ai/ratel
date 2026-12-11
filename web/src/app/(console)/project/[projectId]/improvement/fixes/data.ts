@@ -29,7 +29,7 @@ export type FixesPageData =
       shipped: Record<string, FixShipped>;
       /** Where the jobs that find fixes stand (RC-210); null when the read failed. */
       progress: SectionProgress | null;
-      /** The archived fixes with "Put back" (`issueArchive`); null when the switch is off. Empty when the read failed. */
+      /** The archived fixes with "Unarchive" (`issueArchive`); null when the switch is off. Empty when the read failed. */
       archived: ArchivedFix[] | null;
     };
 

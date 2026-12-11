@@ -116,7 +116,7 @@ const unchanged = (archived: boolean, what: "issue" | "fix"): ArchiveResult => (
     : `This ${what} is not archived.`,
 });
 export const REPLACED_MESSAGE =
-  "A newer reading replaced this fix, so it can't be put back. The newer fix is on the list.";
+  "A newer reading replaced this fix, so it can't be unarchived. The newer fix is on the list.";
 
 /** Archive an issue, or put it back. Refused with the switch off. */
 export async function setIssueArchived(

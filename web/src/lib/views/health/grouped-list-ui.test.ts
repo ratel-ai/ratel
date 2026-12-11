@@ -56,6 +56,7 @@ const draw = (
   rows: readonly IssueRow[],
   calls: Record<string, number>,
   archive: Parameters<typeof IssueCategories>[0]["archive"] = null,
+  withLead = false,
 ) => {
   const grouped = groupedIssues(rows, { pillars: [] }, list(calls));
   return {
@@ -65,6 +66,7 @@ const draw = (
         projectId: "p1",
         categories: grouped.categories,
         sentence: grouped.sentence,
+        ...(withLead ? { lead: grouped.lead } : {}),
         fixFirst: grouped.fixFirst,
         complete: true,
         line: "3 issues.",
@@ -125,4 +127,19 @@ test("with every issue archived, the list says how many and lists them, never 0 
   );
   assert.doesNotMatch(html, /No issues in the latest reading/);
   assert.match(html, /Archived \(1\)/);
+});
+
+test("with the callout, the Pareto reads as what to do first over what the issues cause", () => {
+  const { grouped, html } = draw(
+    [row("loop", "error_loop", 1), row("retry", "identical_retry", 1)],
+    { loop: 90, retry: 10 },
+    null,
+    true,
+  );
+  assert.ok(grouped.lead);
+  assert.match(html, /data-pareto-lead=""><div role="note"/);
+  assert.match(html, />Fix this issue first</);
+  assert.match(html, /It causes 90% of the failed calls: loop\./);
+  // The sentence is not drawn beside it.
+  assert.doesNotMatch(html, /1 issue causes 90%/);
 });

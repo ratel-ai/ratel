@@ -3,6 +3,7 @@
 import { StatusDot, type Tone } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
+import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { FilterBar, FilterChip } from "@ratel/design-system/filter-bar";
 import { Panel, usePeek } from "@ratel/design-system/panel";
@@ -38,6 +39,7 @@ import {
   FIX_GROUPS,
   type FixGroup,
   groupAnchor,
+  PROVEN_TOOLS_LINE,
 } from "@/lib/views/fixes/groups";
 import { descriptionHref, type FixFilters, hasFilters } from "@/lib/views/fixes/href";
 import { FIX_KIND_LABELS, FIX_KINDS, type FixKind } from "@/lib/views/fixes/kinds";
@@ -197,7 +199,11 @@ export function FixesList({
     startTransition(async () => {
       const outcome = await settle(() => setFixArchivedAction(model.projectId, ref, false));
       if (!outcome.ok) {
-        toast({ title: "Couldn't put the fix back", description: outcome.message, tone: "danger" });
+        toast({
+          title: "Couldn't unarchive the fix",
+          description: outcome.message,
+          tone: "danger",
+        });
         return;
       }
       mark(fix.id, before);
@@ -299,22 +305,33 @@ export function FixesList({
     return fix.source === "craft" ? () => dismiss(fix) : null;
   };
 
-  /** The row's action, and beside it the archive box where the fix can be archived. */
+  /**
+   * The row's action, and beside it the archive box where the fix can be archived. Proven fixes
+   * (`provenFixes`): the box shows only while the row is hovered, focused or open.
+   */
   const rowActions = (fix: Fix) => {
     const onArchive = archiveOf(fix);
     return (
       <span className="flex items-center justify-end gap-1">
         {rowAction(fix)}
         {onArchive ? (
-          <ArchiveButton
-            data-fix-row-archive=""
-            disabled={busy.has(fix.id)}
-            onClick={(event) => {
-              // The row opens the fix's Panel: archiving from the row does not open it too.
-              event.stopPropagation();
-              onArchive();
-            }}
-          />
+          <span
+            className={cn(
+              model.provenOnly &&
+                "opacity-0 transition-opacity duration-120 group-hover/fix-row:opacity-100 group-focus-within/fix-row:opacity-100 group-data-selected/fix-row:opacity-100",
+            )}
+            data-fix-row-archive-hover={model.provenOnly ? "" : undefined}
+          >
+            <ArchiveButton
+              data-fix-row-archive=""
+              disabled={busy.has(fix.id)}
+              onClick={(event) => {
+                // The row opens the fix's Panel: archiving from the row does not open it too.
+                event.stopPropagation();
+                onArchive();
+              }}
+            />
+          </span>
         ) : null}
       </span>
     );
@@ -334,11 +351,11 @@ export function FixesList({
         </Link>
       );
     }
-    return fix.actions.copy ? (
+    // Proven fixes: the instructions are copied from the fix's Panel, where they are shown.
+    return fix.actions.copy && !model.provenOnly ? (
       <CopyChangeButton
         text={fix.actions.copy.text}
-        // Proven fixes: the copy says what it is (`AGENT_INSTRUCTIONS_LABEL`).
-        label={model.provenOnly ? fix.actions.copy.label : ROW_ACTION[fix.group]}
+        label={ROW_ACTION[fix.group]}
         size="sm"
         variant="ghost"
       />
@@ -490,7 +507,18 @@ export function FixesList({
   );
   // The title is short and the pins carry the names, so from xl the pins get the room. Narrower
   // (the rail takes 240 px from md) the pins sit under the title, so equal titles stay apart.
+  const evidenceColumn: Column<Fix> = {
+    id: "evidence",
+    header: "Evidence",
+    hiddenBelow: "lg",
+    className: "min-w-24",
+    cell: (fix) => <EvidenceValue evidence={fix.evidence} />,
+  };
+  // Proven fixes (`provenFixes`): the evidence first, no Affects column and no pins under the
+  // title (the Panel names what a fix touches), and the action column only as wide as it needs.
+  const proven = model.provenOnly === true;
   const columns: readonly Column<Fix>[] = [
+    ...(proven ? [{ ...evidenceColumn, className: "w-px whitespace-nowrap" }] : []),
     {
       id: "fix",
       header: "Fix",
@@ -498,21 +526,25 @@ export function FixesList({
       className: "max-w-0 max-xl:w-full xl:min-w-72",
       cell: (fix) => (
         <span className="flex min-w-0 flex-col gap-1.5 max-xl:py-2">
-          <ShippedTitle fix={fix} shipped={shippedFor(shipped, fix)} />
-          <span className="flex min-w-0 pl-6.5 xl:hidden">{pins(fix)}</span>
+          <ShippedTitle fix={fix} shipped={shippedFor(shipped, fix)} named={proven} />
+          {proven ? null : <span className="flex min-w-0 pl-6.5 xl:hidden">{pins(fix)}</span>}
           <span className="pl-6.5 sm:hidden">
             <EffectValue effect={fix.effect} gain={fix.gain} icons={model.provenOnly} />
           </span>
         </span>
       ),
     },
-    {
-      id: "affects",
-      header: "Affects",
-      className: "w-full max-w-0 max-xl:hidden",
-      headerClassName: "max-xl:hidden",
-      cell: (fix) => pins(fix),
-    },
+    ...(proven
+      ? []
+      : [
+          {
+            id: "affects",
+            header: "Affects",
+            className: "w-full max-w-0 max-xl:hidden",
+            headerClassName: "max-xl:hidden",
+            cell: (fix) => pins(fix),
+          } satisfies Column<Fix>,
+        ]),
     // Fixed widths (min-width, which the full-width pins column cannot squeeze), so every table lines up.
     {
       id: "effect",
@@ -521,13 +553,7 @@ export function FixesList({
       className: "max-w-64 min-w-52 py-2",
       cell: (fix) => <EffectValue effect={fix.effect} gain={fix.gain} icons={model.provenOnly} />,
     },
-    {
-      id: "evidence",
-      header: "Evidence",
-      hiddenBelow: "lg",
-      className: "min-w-24",
-      cell: (fix) => <EvidenceValue evidence={fix.evidence} />,
-    },
+    ...(proven ? [] : [evidenceColumn]),
     ...(evalBadges
       ? [
           {
@@ -545,7 +571,7 @@ export function FixesList({
       id: "action",
       header: <span className="sr-only">Action</span>,
       align: "right",
-      className: "min-w-46",
+      className: proven ? "w-px whitespace-nowrap" : "min-w-46",
       // On a phone the row opens the Panel, where the same action leads.
       hiddenBelow: "sm",
       cell: (fix) => rowActions(fix),
@@ -573,18 +599,22 @@ export function FixesList({
       className: "max-w-0 max-xl:w-full xl:min-w-72",
       cell: (fix) => (
         <span className="flex min-w-0 flex-col gap-1.5 max-xl:py-2">
-          <FixTitleCell fix={fix} />
-          <span className="flex min-w-0 pl-6.5 xl:hidden">{pins(fix)}</span>
+          <FixTitleCell fix={rowTitle(fix, proven)} />
+          {proven ? null : <span className="flex min-w-0 pl-6.5 xl:hidden">{pins(fix)}</span>}
         </span>
       ),
     },
-    {
-      id: "affects",
-      header: "Affects",
-      className: "w-full max-w-0 max-xl:hidden",
-      headerClassName: "max-xl:hidden",
-      cell: (fix) => pins(fix),
-    },
+    ...(proven
+      ? []
+      : [
+          {
+            id: "affects",
+            header: "Affects",
+            className: "w-full max-w-0 max-xl:hidden",
+            headerClassName: "max-xl:hidden",
+            cell: (fix) => pins(fix),
+          } satisfies Column<Fix>,
+        ]),
     // A fix with a target shows its own number before and since; the rest, how often the issue happens a week.
     {
       id: "before",
@@ -663,6 +693,7 @@ export function FixesList({
             <GroupSection
               group={group}
               count={fixes.length}
+              proven={proven}
               aside={
                 group === "descriptions" ? (
                   <DescriptionsAside
@@ -681,6 +712,7 @@ export function FixesList({
                   rowKey={(fix) => fix.id}
                   selectedKey={current?.id ?? null}
                   onRowOpen={(fix) => openRow(fix.id)}
+                  rowClassName={proven ? () => "group/fix-row" : undefined}
                 />
               ) : (
                 <div className="rounded-lg border border-line">
@@ -780,11 +812,14 @@ function GroupSection({
   group,
   count,
   aside,
+  proven = false,
   children,
 }: {
   group: FixGroup;
   count: number;
   aside: ReactNode;
+  /** Proven fixes (`provenFixes`): the tools line points to the Panel's instructions. */
+  proven?: boolean;
   children: ReactNode;
 }) {
   const Icon = FIX_GROUP_ICONS[group];
@@ -797,7 +832,7 @@ function GroupSection({
           <span className="font-normal text-fg-subtle tabular-nums">{count}</span>
         </span>
       }
-      description={FIX_GROUP_LINES[group]}
+      description={proven && group === "tools" ? PROVEN_TOOLS_LINE : FIX_GROUP_LINES[group]}
       actions={aside}
     >
       {children}
@@ -849,11 +884,24 @@ function subtitleOf(fix: Fix, shipped: FixShipped | null): string {
 }
 
 /** The title, and "Shipped in v2.5.0" beside it once `mark_fix_shipped` recorded it (RC-72); unshipped, the title alone, as before. */
-function ShippedTitle({ fix, shipped }: { fix: Fix; shipped: FixShipped | null }) {
-  if (!shipped) return <FixTitleCell fix={fix} />;
+/** Proven fixes (`provenFixes`): with no pins beside it, the row's title names the tools itself. */
+function rowTitle(fix: Fix, named: boolean): Pick<Fix, "kind" | "short"> {
+  return named ? { kind: fix.kind, short: fix.title } : fix;
+}
+
+function ShippedTitle({
+  fix,
+  shipped,
+  named = false,
+}: {
+  fix: Fix;
+  shipped: FixShipped | null;
+  named?: boolean;
+}) {
+  if (!shipped) return <FixTitleCell fix={rowTitle(fix, named)} />;
   return (
     <span className="flex min-w-0 items-center gap-3">
-      <FixTitleCell fix={fix} />
+      <FixTitleCell fix={rowTitle(fix, named)} />
       <span className="shrink-0" data-fix-shipped={shipped.version}>
         <StatusDot tone="success" label={shippedLabel(shipped)} className="text-xs" />
       </span>

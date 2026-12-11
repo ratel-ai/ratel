@@ -241,7 +241,7 @@ export function IssuesTable({
               const back = await settle(() => setIssueArchivedAction(projectId, refOf(row), false));
               if (!back.ok) {
                 toast({
-                  title: "Couldn't put the issue back",
+                  title: "Couldn't unarchive the issue",
                   description: back.message,
                   tone: "danger",
                 });

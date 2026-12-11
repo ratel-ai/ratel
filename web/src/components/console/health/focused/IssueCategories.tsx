@@ -6,6 +6,7 @@ import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { DotMeter } from "@ratel/design-system/dot-matrix";
 import { Section } from "@ratel/design-system/section";
+import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { ChevronRight, CircleAlert, CircleCheck } from "lucide-react";
 import Link from "next/link";
@@ -28,7 +29,7 @@ import type { DismissedSignal } from "@/lib/readings/trace-signals/dismiss";
 import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
 import { formatInteger } from "@/lib/synthesis/traces/v2/format";
 import type { IssueRef } from "@/lib/views/fixes/archive";
-import type { SessionFixRow } from "@/lib/views/health/grouped-issues";
+import type { ParetoLead, SessionFixRow } from "@/lib/views/health/grouped-issues";
 import type { CategoryRate, IssueCategory } from "@/lib/views/health/issue-categories";
 import type { IssueRow } from "@/lib/views/health/issue-rows";
 import type { ArchivedIssues as ArchivedIssuesModel } from "@/lib/views/health/session-issues/one-list";
@@ -50,6 +51,8 @@ interface IssueCategoriesProps {
   categories: readonly ShownCategory[];
   /** The Pareto in one sentence above the list (`healthOneIssueList`); absent today. */
   sentence?: string | null;
+  /** The Pareto as a callout, in place of the sentence when given (`healthOneIssueList`). */
+  lead?: ParetoLead | null;
   /** The rows the sentence names, by row key, marked "Fix first" (`healthOneIssueList`). */
   fixFirst?: readonly string[];
   /** Every issue that counts is known, so an empty category is a healthy one. */
@@ -100,6 +103,7 @@ export function IssueCategories({
   dismissed,
   calculating = null,
   sentence = null,
+  lead = null,
   fixFirst = [],
   archive = null,
   tracesFirst = false,
@@ -198,7 +202,13 @@ export function IssueCategories({
       }
     >
       <div data-health-issues={rows.length}>
-        {sentence ? (
+        {lead ? (
+          <div className="mb-3" data-one-list-pareto="" data-pareto-lead="">
+            <Callout tone="warning" title={lead.title}>
+              {lead.detail}
+            </Callout>
+          </div>
+        ) : sentence ? (
           <p className="mb-3 text-ui font-medium text-fg" data-one-list-pareto="">
             {sentence}
           </p>
@@ -591,7 +601,7 @@ function useArchiveRows(projectId: string, source: unknown) {
               const back = await setAll(refs, false);
               if (!back.ok) {
                 toast({
-                  title: "Couldn't put the issue back",
+                  title: "Couldn't unarchive the issue",
                   description: back.message,
                   tone: "danger",
                 });

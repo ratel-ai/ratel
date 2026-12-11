@@ -67,6 +67,16 @@ export interface GroupedIssues {
   fixFirst: readonly string[];
   /** "2 issues cause 85% of the failed calls: A, and B. Fix them first."; null when nothing failed. */
   sentence: string | null;
+  /**
+   * The same as a short callout: "Fix these 2 issues first" over "They cause all the failed calls:
+   * Retries after errors and Tries what it may not do."; null when nothing failed.
+   */
+  lead: ParetoLead | null;
+}
+
+export interface ParetoLead {
+  title: string;
+  detail: string;
 }
 
 /** Most names the sentence spells out; the rest are counted. */
@@ -91,6 +101,31 @@ export function groupedParetoSentence(
     ? `: ${listed(names, few.length - names.length)}`
     : "";
   return `${subject} ${part} the failed calls${named}. Fix ${them} first.`;
+}
+
+/**
+ * The Pareto as a callout's title and line: what to do in a few words, then what the issues cause,
+ * named by their kind alone ("Retries after errors"), or by their whole titles when two kinds
+ * would read the same. Pure.
+ */
+export function groupedParetoLead(
+  pareto: OneListPareto,
+  titles: ReadonlyMap<string, string> = new Map(),
+): ParetoLead | null {
+  const few = [...pareto.fixFirst.entries()].sort((a, b) => a[1] - b[1]).map(([id]) => id);
+  if (few.length === 0) return null;
+  const one = few.length === 1;
+  const part = pareto.share >= 0.995 ? "all" : `${Math.round(pareto.share * 100)}% of`;
+  const full = few.slice(0, NAMED).map((id) => titles.get(id) ?? null);
+  const short = full.map((title) => (title ? (title.split(" · ")[0] ?? title) : null));
+  const names = new Set(short).size === short.length ? short : full;
+  const named = names.every((name): name is string => name !== null)
+    ? `: ${listed(names, few.length - names.length)}`
+    : "";
+  return {
+    title: one ? "Fix this issue first" : `Fix these ${few.length} issues first`,
+    detail: `${one ? "It causes" : "They cause"} ${part} the failed calls${named}.`,
+  };
 }
 
 /** "A", "A and B", "A, B and C", "A, B, C and 2 more". */
@@ -256,5 +291,11 @@ export function groupedIssues(
         b.issues - a.issues,
     );
 
-  return { categories, pareto, fixFirst, sentence: groupedParetoSentence(pareto, titles) };
+  return {
+    categories,
+    pareto,
+    fixFirst,
+    sentence: groupedParetoSentence(pareto, titles),
+    lead: groupedParetoLead(pareto, titles),
+  };
 }

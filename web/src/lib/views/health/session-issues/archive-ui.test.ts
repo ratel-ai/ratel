@@ -65,7 +65,7 @@ const ARCHIVED_HEALTH: ArchivedHealthIssue[] = [
   },
 ];
 
-const ARCHIVE_WORDS = /Archive|Put back/;
+const ARCHIVE_WORDS = /Archive|Unarchive/;
 
 test("with the switch off, nothing of archiving is in either page's list", () => {
   const model = buildOneIssueList(off, HEALTH_ISSUES, null);
@@ -126,7 +126,7 @@ test("an archived issue leaves the list and the Pareto; the sentence says how ma
       attributeValues(html, "data-archived-item").sort(),
       [first.id, "health:h-old"].sort(),
     );
-    assert.equal((html.match(/Put back/g) ?? []).length, 2);
+    assert.equal((html.match(/>Unarchive</g) ?? []).length, 2);
     // Every listed row can be archived from the list.
     assert.equal(
       attributeValues(html, "data-issue-archive").length,
@@ -197,7 +197,7 @@ test("Fixes: Archived (N) lists each kind with Put back; with the switch off not
     "craft:b",
     "rewrite:c",
   ]);
-  assert.equal((onHtml.match(/Put back/g) ?? []).length, 3);
+  assert.equal((onHtml.match(/>Unarchive</g) ?? []).length, 3);
   // Nothing archived: no list at all.
   assert.doesNotMatch(page([]), /Archived \(/);
 });
