@@ -124,7 +124,8 @@ export default async function OnboardingPage({
           : "relative flex min-h-dvh items-center justify-center px-4 py-10 sm:py-16"
       }
     >
-      <Backdrop level={0} step="name" />
+      {/* A level and a step only on the flow: an edition keeps its old backdrop without them. */}
+      <Backdrop {...(readyStep ? { level: 0, step: "name" } : {})} />
       {readyStep ? (
         // The naming step; the flow's steps follow at `/onboarding/<projectId>`.
         <div className="relative z-10 w-full">

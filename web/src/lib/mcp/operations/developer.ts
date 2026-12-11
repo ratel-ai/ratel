@@ -447,7 +447,7 @@ export function developerOperations(
       domain: "account",
       title: "API keys",
       description:
-        "The project's API keys as Settings › API keys lists them: name, prefix, access (full, read_only, ingest or custom, with its scopes; publishable keys are safe to ship in an app), status, created, last used and expiry,; madeWith for a key ratel connect issued. Never the key itself. Keys are created and revoked in the console; get_sdk_setup shows how to use one.",
+        "The project's API keys as Settings › API keys lists them: name, prefix, access (full, read_only, ingest or custom, with its scopes; publishable keys are safe to ship in an app), status, created, last used and expiry; madeWith for a key ratel connect issued. Never the key itself. Keys are created and revoked in the console; get_sdk_setup shows how to use one.",
       keywords: ["api keys", "keys", "credentials", "expired key", "last used", "rtl_"],
       scope: "project",
       mutates: false,

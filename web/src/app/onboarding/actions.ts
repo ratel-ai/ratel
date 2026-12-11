@@ -68,7 +68,19 @@ export async function createProjectAction(
       keepApiKeySecret,
       checkQuota,
       track: trackProductEvent,
-      ...(renameWorkspace ? { renameWorkspace } : {}),
+      // The naming step asks for the workspace's name only on the onboarding flow: a posted name
+      // is ignored where the switch is off.
+      ...(renameWorkspace
+        ? {
+            renameWorkspace: async (input) =>
+              (await onboardingFlowEnabled({
+                organizationId: input.organizationId,
+                actor: input.externalId,
+              }))
+                ? renameWorkspace(input)
+                : { ok: true as const },
+          }
+        : {}),
     },
   );
 }
