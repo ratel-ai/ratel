@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { warmParser } from "../adapters/pgsql-ast-parser";
+import { ParseWorker } from "../adapters/parse-worker";
 import { compileRql, type RqlErrorCode } from "../compile";
 import { RQL_TABLES, type RqlTable } from "../domain/catalog";
+import { passesGuard } from "../domain/guard";
 import { RQL_LIMITS } from "../domain/limits";
+import { fromThread, stopClock } from "./test-support";
 
 /**
  * A seeded run of generated queries through the compiler. A case depends only on the seed and its
@@ -13,17 +15,18 @@ import { RQL_LIMITS } from "../domain/limits";
  *
  * 1. it never throws;
  * 2. a refusal has a known code, a message and a fix;
- * 3. it ends within `RQL_LIMITS.parseTimeoutMs` and a margin;
+ * 3. it parses a text that passes the guard once, in a worker, with the deadline `RQL_LIMITS.parseTimeoutMs`:
+ *    the worker stops a longer parse (`parse-bound.test.ts`);
  * 4. the SQL of a compiled query reads only the `rql` views and calls only the functions the
  *    compiler prints.
+ *
+ * The clock of this thread stands still, so no deadline passes and a case gives the same result on
+ * a slow machine.
  */
 
 const SEED = 20261129;
 const CASES = 3_000;
 const NOW = new Date("2026-11-25T12:00:00.000Z");
-/** The time of a compile around its parse: the guard, the check and the rewrite are linear. */
-const MARGIN_MS = 50;
-const BOUND_MS = RQL_LIMITS.parseTimeoutMs + MARGIN_MS;
 
 /** Every error code of the compiler: a new code must be added here. */
 const CODES: Record<RqlErrorCode, true> = {
@@ -87,23 +90,22 @@ const ORIGIN = "timestamptz '2000-01-03 00:00:00+00'";
 const SQL_TOKEN =
   /"[^"]*"|\$\d+::(?:double precision|text|bigint|boolean|timestamptz|interval)\b|::double precision\b|[a-z_]+|\d+\.\d+|->>|@>|<>|<=|>=|[(),.*=<>+\-/[\]]|\S/g;
 
-test(`${CASES} generated queries hold the properties of the compiler`, async () => {
+stopClock();
+
+test(`${CASES} generated queries hold the properties of the compiler`, async (t) => {
+  const parse = t.mock.method(ParseWorker.prototype, "parse");
   const seen = { ok: 0, refused: 0, written: 0, writtenOk: 0 };
   for (let index = 0; index < CASES; index += 1) {
     const { text, written, options } = makeCase(SEED, index);
     const label = `case ${index} of seed ${SEED}: ${JSON.stringify(text.slice(0, 300))}`;
-    const compile = async () => {
-      await warmParser();
-      const started = performance.now();
-      // Each case its own project: the cases do not share one parse budget.
-      const result = await compileRql(text, { ...options, project: `case-${index}` });
-      return { result, ms: performance.now() - started };
-    };
-    let { result, ms } = await attempt(compile, label);
-    // A loaded machine: the time of a case is the least of three runs.
-    for (let again = 0; again < 2 && ms >= BOUND_MS; again += 1)
-      ms = Math.min(ms, (await compile()).ms);
-    assert.ok(ms < BOUND_MS, `${ms.toFixed(0)} ms, ${text.length} characters, ${label}`);
+    parse.mock.resetCalls();
+    // Each case its own project: the cases do not share one parse budget.
+    const compile = () => fromThread(compileRql(text, { ...options, project: `case-${index}` }));
+    const result = await attempt(compile, label);
+    const parses = parse.mock.calls.map((call) => call.arguments);
+    // A text that the guard refuses has no parse.
+    const parsed = text.trim() !== "" && passesGuard(text);
+    assert.deepEqual(parses, parsed ? [[text, RQL_LIMITS.parseTimeoutMs]] : [], label);
     if (result.ok) {
       seen.ok += 1;
       assert.deepEqual(sqlFaults(result.sql, result.params.length), [], `${label}\n${result.sql}`);

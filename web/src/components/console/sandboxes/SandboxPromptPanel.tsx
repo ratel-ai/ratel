@@ -104,11 +104,12 @@ export function SandboxPromptPanel({
   projectName,
   projectId,
   ratelUrl,
+  connectCode,
 }: SandboxPromptTarget & { className?: string }) {
   return (
     <SetupPromptPanel
       className={className}
-      target={{ variant: "push", projectName, projectId, ratelUrl }}
+      target={{ variant: "push", projectName, projectId, ratelUrl, connectCode }}
     />
   );
 }

@@ -1,4 +1,5 @@
 import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-session-policy";
+import { type ConnectAccess, connectScopes, SEND_ONLY } from "./access";
 import { CONNECT_TTL_MS, generateConnectCode, hashConnectSecret, parseUserCode } from "./codes";
 import type { ConnectProject } from "./handlers";
 import type { ConnectGrant, NewConnectGrant } from "./schema";
@@ -40,10 +41,14 @@ export type MintConnectCodeState =
 
 const UNAVAILABLE = "Connecting an agent is not available for this project.";
 
-/** A single-use code for this project, good for 15 minutes; only its hash is kept. */
+/**
+ * A single-use code for this project, good for 15 minutes; only its hash is kept, with the scopes
+ * its key gets (`access`: what the person allowed beyond sending traces).
+ */
 export async function mintConnectCode(
   projectId: string,
   deps: ConnectConsoleDeps,
+  access: ConnectAccess = SEND_ONLY,
 ): Promise<MintConnectCodeState> {
   if (await deps.actingAs()) return { ok: false, error: SUPPORT_SESSION_RESTRICTED_MESSAGE };
   const scope = typeof projectId === "string" ? await deps.findScope(projectId) : null;
@@ -62,6 +67,7 @@ export async function mintConnectCode(
     createdBy: scope.userId,
     createdAt: now,
     expiresAt,
+    scopes: connectScopes({ sandboxes: access?.sandboxes === true }),
   });
   return { ok: true, code, expiresAt: expiresAt.toISOString() };
 }

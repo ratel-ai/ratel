@@ -1,7 +1,7 @@
 import type { ApiKeyRecord, IssueApiKeyInput } from "@/lib/platform/api-key-actions";
-import { presetScopes } from "@/lib/platform/api-keys/scopes";
 import { clientAddress } from "@/lib/platform/http/client-address";
 import type { TokenBucketRateLimiter } from "@/lib/platform/rate-limit";
+import { grantScopes } from "./access";
 import {
   CONNECT_TTL_MS,
   connectKeyName,
@@ -55,7 +55,12 @@ export interface ConnectRouteDeps {
   release(grant: ConnectGrant): Promise<void>;
   recordKey(grantId: string, apiKeyId: string): Promise<void>;
   /** The `api_key_created` product event the API keys page sends; never fails the claim. */
-  trackKeyCreated(project: ConnectProject, keyPrefix: string): Promise<void>;
+  /** `access`: what the key may do, for the event ("push" when it may push sandboxes). */
+  trackKeyCreated(
+    project: ConnectProject,
+    keyPrefix: string,
+    access: "ingest" | "push",
+  ): Promise<void>;
   insert(input: NewConnectGrant): Promise<ConnectGrant>;
   getProject(id: string): Promise<ConnectProject | null>;
   issueKey(
@@ -147,13 +152,14 @@ async function issueFor(
   });
   if (!locked) return json(410, { error: grant.kind === "code" ? GONE : DEVICE_GONE });
   let issued: Awaited<ReturnType<ConnectRouteDeps["issueKey"]>>;
+  const scopes = grantScopes(grant.scopes);
   try {
     issued = await deps.issueKey({
       organizationId: project.organizationId,
       projectId: project.id,
       name: connectKeyName(locked.host ?? input.host, now),
       expiresAt: null,
-      scopes: [...presetScopes("ingest")],
+      scopes,
       source: grant.kind === "code" ? "connect_code" : "connect_device",
     });
   } catch (err) {
@@ -169,7 +175,8 @@ async function issueFor(
     return json(403, { error: issued.error });
   }
   await deps.recordKey(grant.id, issued.record.id);
-  await deps.trackKeyCreated(project, issued.record.keyPrefix);
+  const access = scopes.some((scope) => scope.startsWith("sandboxes:")) ? "push" : "ingest";
+  await deps.trackKeyCreated(project, issued.record.keyPrefix, access);
   return json(200, connectedBody(deps.baseUrl, issued.plaintext, project));
 }
 

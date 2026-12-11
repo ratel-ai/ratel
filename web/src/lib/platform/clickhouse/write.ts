@@ -3,6 +3,7 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import { type SQL, sql } from "drizzle-orm";
 import { clickHouse, clickHouseEnabled } from "@/lib/platform/clickhouse/client";
 import { quoteIdentifier } from "@/lib/platform/clickhouse/migrate";
+import { clickHouseMigrated } from "@/lib/platform/clickhouse/readiness-state";
 import type { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 
@@ -60,9 +61,13 @@ export type ReadDb = Pick<Db, "execute">;
 /** What the backfill and the reconcile use. */
 export type CopyDb = Pick<Db, "execute" | "select" | "insert" | "update" | "delete">;
 
-/** Whether the dual write runs: the deployment has a ClickHouse URL (`telemetry.clickhouse.url`). */
+/**
+ * Whether the dual write and the copy steps run: the deployment has a ClickHouse URL
+ * (`telemetry.clickhouse.url`) and the migrations of the telemetry tables are complete
+ * (`readiness-state.ts`). A half-migrated ClickHouse gets no write.
+ */
 export function clickHouseWritesEnabled(): boolean {
-  return clickHouseEnabled();
+  return clickHouseEnabled() && clickHouseMigrated();
 }
 
 /** A Postgres timestamp as ClickHouse `DateTime64(6, 'UTC')` text, with its microseconds. */

@@ -1,11 +1,14 @@
 import type { CaseStatus, CompareRefusal, Comparison } from "@/lib/views/evals/domain/compare";
+import type { AgentChange } from "./agents";
 import { type Check, type CheckRun, short } from "./check";
 
 /**
  * The PR comment of a check, as Markdown: one per pull request, rewritten at each state (RTL-413).
- * It holds eval names, case names, pass counts, the reasons of the selection and links to Ratel,
- * never the content of a row or a trace: a pull request can be public. The port adds the hidden
- * marker that finds the comment again (`commentMarkerOf`).
+ * It names the agents the change changes and what changed in each (RAT-2216), says what Ratel
+ * does after the merge, and, only when the change has evals, their before/after. It holds agent,
+ * eval and case names, file paths, pass counts, the reasons of the selection and links to Ratel,
+ * never the content of a row, a trace or a prompt: a pull request can be public. The port adds
+ * the hidden marker that finds the comment again (`commentMarkerOf`).
  */
 
 /**
@@ -29,7 +32,63 @@ type OverallVerdict = Comparison["verdict"];
 
 export function renderComment(check: Check, comparisons: Comparisons, links: CommentLinks): string {
   const title = `### Ratel before/after · \`${short(check.headSha)}\``;
-  return [title, "", ...body(check, comparisons, links), "", footer(check)].join("\n");
+  const evals = hasEvals(check)
+    ? ["", "#### Evals before/after", "", ...body(check, comparisons, links)]
+    : [];
+  return [
+    title,
+    "",
+    ...agentLines(check.selection?.agents ?? []),
+    "",
+    nextLine(check, links),
+    ...evals,
+    "",
+    footer(check),
+  ].join("\n");
+}
+
+/** The evals section shows only when the change has evals to run or ran some. */
+const hasEvals = (check: Check) =>
+  check.runs.length > 0 || (check.selection?.evals ?? []).length > 0;
+
+/** Code files a line names, at most. */
+const MAX_FILES = 3;
+
+function agentLines(agents: readonly AgentChange[]): string[] {
+  return [
+    `**This pull request changes ${count(agents.length, "agent")}.**`,
+    "",
+    ...agents.map((agent) => {
+      const where = agent.folder ? `in \`${code(agent.folder)}\`` : "at the repository's root";
+      return `- **${text(agent.name)}** ${where}: ${whatChanged(agent).join("; ")}`;
+    }),
+  ];
+}
+
+/** What changed in one agent, only what the diff shows. */
+function whatChanged(agent: AgentChange): string[] {
+  const parts = agent.prompts.map((prompt) => `prompt \`${code(prompt)}\` changed`);
+  if (agent.tools.length > 0) {
+    const names = agent.tools.map((tool) => `\`${code(tool)}\``).join(", ");
+    parts.push(`${agent.tools.length === 1 ? "tool" : "tools"} ${names} changed`);
+  }
+  if (agent.model?.to) {
+    parts.push(`model \`${code(agent.model.from)}\` → \`${code(agent.model.to)}\``);
+  } else if (agent.model) {
+    parts.push(`the line that sets model \`${code(agent.model.from)}\` changed`);
+  }
+  if (agent.files.length > 0) {
+    const shown = agent.files.slice(0, MAX_FILES).map((path) => `\`${code(path)}\``);
+    const more = agent.files.length - shown.length;
+    const list =
+      more > 0 ? `${shown.join(", ")} and ${count(more, "more file")}` : shown.join(", ");
+    parts.push(`code changed in ${list}`);
+  }
+  return parts;
+}
+
+function nextLine(check: Check, links: CommentLinks): string {
+  return `**What Ratel does next:** after this pull request merges and deploys, Ratel tags the traces of the new version and compares them with the previous version (errors, cost, quality) in [Agent health](${links.origin}/project/${check.projectId}/health).`;
 }
 
 function body(check: Check, comparisons: Comparisons, links: CommentLinks): string[] {
@@ -191,7 +250,7 @@ const STATUS: Record<CaseStatus, string> = {
 const status = (value: CaseStatus | undefined) => (value ? STATUS[value] : "—");
 
 function footer(check: Check): string {
-  return `<sub>Ratel compares the evals this change touches. PR #${check.pullRequest}, check \`${check.id}\`.</sub>`;
+  return `<sub>Ratel comments on pull requests that change an agent. PR #${check.pullRequest}, check \`${check.id}\`.</sub>`;
 }
 
 export function compareUrl(check: Pick<Check, "projectId">, run: CheckRun, links: CommentLinks) {

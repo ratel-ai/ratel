@@ -109,12 +109,12 @@ test("the snippet carries the capture switch only when the customer opts in", ()
   assert.ok(on.includes(QUICKSTART_CAPTURE_ENV));
 });
 
-test("the capture switch says the emitter decides, not the switch alone", () => {
+test("the capture switch says in plain words what it adds", () => {
   const html = renderPanel();
   assert.ok(html.includes(CAPTURE_TOGGLE_NOTE.replace(/'/g, "&#x27;")));
-  // The framework that emits the spans has the last word (Eve: tracePolicy).
-  assert.match(CAPTURE_TOGGLE_NOTE, /whatever emits your spans has the final say/i);
-  assert.match(CAPTURE_TOGGLE_NOTE, /tracePolicy/);
+  // Plain words for the person; the framework's own setting is the agent prompt's business.
+  assert.match(CAPTURE_TOGGLE_NOTE, /tool inputs and outputs/i);
+  assert.doesNotMatch(CAPTURE_TOGGLE_NOTE, /tracePolicy|Eve/);
   const button = html.match(/<button[^>]*role="switch"[^>]*>/)?.[0] ?? "";
   const describedBy = button.match(/aria-describedby="([^"]+)"/)?.[1];
   assert.ok(describedBy && html.includes(`id="${describedBy}"`), "the note describes the switch");

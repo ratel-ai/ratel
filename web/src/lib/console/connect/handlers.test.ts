@@ -41,6 +41,7 @@ function grant(over: Partial<ConnectGrant> = {}): ConnectGrant {
     usedAt: null,
     usedFrom: null,
     apiKeyId: null,
+    scopes: null,
     ...over,
   };
 }
@@ -139,6 +140,20 @@ const claim = (body: unknown, h = harness()) =>
   handleClaimRequest(post("/api/v1/connect/claim", body), h.deps);
 
 /* — claim ———————————————————————————————————————————————————————————————————— */
+
+test("a code minted to push issues a key with the push scopes too", async () => {
+  const scopes = [
+    "ingest:traces",
+    "ingest:logs",
+    "ingest:events",
+    "sandboxes:read",
+    "sandboxes:write",
+  ];
+  const h = harness({}, [grant({ scopes })]);
+  const response = await claim({ code: CODE, host: "laptop" }, h);
+  assert.equal(response.status, 200);
+  assert.deepEqual(h.issued[0]?.scopes, scopes);
+});
 
 test("a good code is claimed once for an ingest key named after the host", async () => {
   const h = harness();

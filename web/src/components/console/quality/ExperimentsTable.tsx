@@ -1,8 +1,9 @@
 "use client";
 
 import { type Column, DataTable } from "@ratel/design-system/data-table";
+import { Pending } from "@ratel/design-system/pending";
 import { useRouter } from "next/navigation";
-import { useMemo } from "react";
+import { useMemo, useOptimistic, useTransition } from "react";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import type { ExperimentRow } from "@/lib/views/quality/experiments";
@@ -25,6 +26,9 @@ export function ExperimentsTable({
   now: string;
 }) {
   const router = useRouter();
+  // The row opened takes the selection at once; the experiment under the table dims meanwhile.
+  const [pending, startTransition] = useTransition();
+  const [shown, show] = useOptimistic(selected);
   const at = useMemo(() => new Date(now), [now]);
 
   const columns: readonly Column<ExperimentRow>[] = [
@@ -89,17 +93,24 @@ export function ExperimentsTable({
   ];
 
   return (
-    <DataTable
-      caption="Experiments in this window"
-      columns={columns}
-      rows={rows}
-      rowKey={(row) => row.name}
-      selectedKey={selected}
-      onRowOpen={(row) => {
-        const href = hrefs[row.name];
-        if (href) router.push(href, { scroll: false });
-      }}
-    />
+    <>
+      <Pending when={pending} reach="region" />
+      <DataTable
+        caption="Experiments in this window"
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => row.name}
+        selectedKey={shown}
+        onRowOpen={(row) => {
+          const href = hrefs[row.name];
+          if (!href) return;
+          startTransition(() => {
+            show(row.name);
+            router.push(href, { scroll: false });
+          });
+        }}
+      />
+    </>
   );
 }
 

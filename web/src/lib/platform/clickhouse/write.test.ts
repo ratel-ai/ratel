@@ -4,7 +4,9 @@ import { sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { resetConfigForTests } from "@/config";
 import { closeClickHouse } from "./client";
+import { setClickHouseReadinessForTest } from "./readiness-state";
 import {
+  clickHouseWritesEnabled,
   executeAndWrite,
   type ReadDb,
   type TableReader,
@@ -36,12 +38,17 @@ const reader: TableReader = {
     keys.map((key) => ({ project_id: projectId, id: key, version, is_deleted: 0, _key: key })),
 };
 
-async function withUrl<T>(url: string | undefined, run: () => Promise<T>): Promise<T> {
+async function withUrl<T>(
+  url: string | undefined,
+  run: () => Promise<T>,
+  migrated = true,
+): Promise<T> {
   const saved = process.env.CLICKHOUSE_URL;
   if (url === undefined) delete process.env.CLICKHOUSE_URL;
   else process.env.CLICKHOUSE_URL = url;
   resetConfigForTests();
   await closeClickHouse();
+  setClickHouseReadinessForTest(migrated);
   try {
     return await run();
   } finally {
@@ -66,6 +73,19 @@ test("without a ClickHouse URL no ClickHouse write runs: no read, no client", as
 
     assert.equal(await withClickHouseWrites(db, async () => 42), 42);
   });
+});
+
+test("with a URL but migrations not known to be complete, no ClickHouse write runs", async () => {
+  await withUrl(
+    "http://127.0.0.1:9",
+    async () => {
+      assert.equal(clickHouseWritesEnabled(), false);
+      const { db, statements } = recordingDb(() => [{ project_id: P, row_key: "a" }]);
+      await writeClickHouse(db, reader, [{ projectId: P, key: "a" }]);
+      assert.deepEqual(statements, [], "nothing is read for ClickHouse");
+    },
+    false,
+  );
 });
 
 test("a write inside withClickHouseWrites waits until the work is done", async () => {

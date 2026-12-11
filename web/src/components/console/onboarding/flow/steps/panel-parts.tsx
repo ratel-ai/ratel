@@ -7,16 +7,6 @@ export function PanelCard({ children }: { children: ReactNode }) {
   return <div className="w-full [&>*+*]:border-t [&>*+*]:border-line">{children}</div>;
 }
 
-/** The top of a preview: a small label that says it is not the person's data yet. */
-export function PreviewHeader({ label, detail }: { label: string; detail?: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-3 pb-2">
-      <span className="eyebrow">{label}</span>
-      {detail ? <span className="min-w-0 truncate text-xs text-fg-subtle">{detail}</span> : null}
-    </div>
-  );
-}
-
 /** The account or workspace the integration is connected to: its picture, name and an action. */
 export function AccountRow({
   avatar,

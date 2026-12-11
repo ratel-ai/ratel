@@ -1,5 +1,5 @@
 import { githubPanel } from "@/lib/console/onboarding/flow/panels";
-import { flowStepHref } from "@/lib/console/onboarding/flow/walk";
+import { flowHref, flowStepHref } from "@/lib/console/onboarding/flow/walk";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import { REPOSITORY_DETECT_JOB } from "@/lib/jobs/kinds";
@@ -12,6 +12,7 @@ import {
   repositoriesEnabledForProject,
   repositoryLinkDeps,
 } from "@/lib/views/repositories";
+import { ConnectionMark, GitHubLogo } from "./brand-logos";
 import { StepPanelFrame } from "./frame";
 import { GitHubPanelView } from "./github-panel";
 import type { StepPanelProps } from "./types";
@@ -51,6 +52,11 @@ export async function GitHubStepPanel({ project, step }: StepPanelProps) {
     <StepPanelFrame
       step={step}
       description="Link your agent's repository so Ratel finds the agents in it."
+      mark={
+        <ConnectionMark>
+          <GitHubLogo className="size-5 text-fg" />
+        </ConnectionMark>
+      }
     >
       <GitHubPanelView
         projectId={projectId}
@@ -59,7 +65,7 @@ export async function GitHubStepPanel({ project, step }: StepPanelProps) {
         installUrl={installUrl}
         repositoriesHref={`${projectSettingsRoot(projectId)}/repositories`}
         restricted={restricted}
-        projectName={scope.project.name}
+        nextHref={flowHref(projectId)}
         account={
           repositories.installations[0]
             ? {

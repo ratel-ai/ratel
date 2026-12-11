@@ -51,8 +51,10 @@ export type HealthImporterProps = {
   /**
    * `history`: the list of imports and the dialog, under a state block that offers the import.
    * `dialog`: only the dialog, opened from the page menu (`openHealthImport`).
+   * `sources`: the sources to pick from, then the list of imports: the onboarding's import step.
+   * An edition built before it may draw `history` instead.
    */
-  variant: "history" | "dialog";
+  variant: "history" | "dialog" | "sources";
   contactUrl: string | null;
   /** A reading is being built right now from imported runs. */
   readingBuilding: boolean;

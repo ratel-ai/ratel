@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, describe, test } from "node:test";
+import { after, before, describe, mock, test } from "node:test";
 import {
   type Aggregation,
   type Bucket,
@@ -42,6 +42,7 @@ import { sqlAsMetric } from "@/lib/views/dashboards/sql-chart";
 import type { MetricChartKind } from "@/lib/views/dashboards/types";
 import { formOf } from "@/lib/views/dashboards/widget";
 import "@/lib/views/scorers/metrics";
+import { shareOfFile } from "./parity-files";
 
 /**
  * Every metric of the form is RQL: for each measure, aggregation, group-by, bucket and filter
@@ -50,9 +51,9 @@ import "@/lib/views/scorers/metrics";
  * a page filter. A cell is one widget under one page filter. The alert part reads by known time,
  * as a metric rule does, with late traces and an empty window.
  *
- * The form side reads Postgres. The RQL side runs on the engine the test file gives: Postgres
- * (`metric-rql-parity.integration.test.ts`), or ClickHouse after the backfill of the fixture
- * (`metric-rql-parity-clickhouse.integration.test.ts`).
+ * The form side reads Postgres. The RQL side runs on the engine the test file gives: Postgres (the
+ * files of `POSTGRES_FILES`, each with a share of the matrix), or ClickHouse after the backfill of
+ * the fixture (`metric-rql-parity-clickhouse.integration.test.ts`, the whole matrix).
  */
 
 export type TraceDatabase = Awaited<ReturnType<typeof traceDatabase>>;
@@ -64,8 +65,15 @@ export interface ParityEngine {
   open(database: TraceDatabase): Promise<{ executor: RqlExecutor; close(): Promise<void> }>;
 }
 
+/** One process of CI needs more than a minute for the whole matrix on Postgres. */
+const POSTGRES_FILES = [
+  "metric-rql-parity.integration.test.ts",
+  "metric-rql-parity-2.integration.test.ts",
+  "metric-rql-parity-3.integration.test.ts",
+];
+
 /** The Postgres engine: the RQL pool over the fixture's own database. */
-export const POSTGRES_PARITY_ENGINE: ParityEngine = {
+const POSTGRES_PARITY_ENGINE: ParityEngine = {
   name: "postgres",
   async open(database) {
     return { executor: createPgRqlExecutor(pglitePoolOf(database.client)), close: async () => {} };
@@ -73,6 +81,8 @@ export const POSTGRES_PARITY_ENGINE: ParityEngine = {
 };
 
 type Shape = Bucket | "total";
+/** A measure with one of its aggregations. */
+type Measure = [MetricDefinition, Aggregation];
 interface Cell {
   query: MetricQuery;
   shape: Shape;
@@ -108,10 +118,21 @@ const PAGE_FILTERS: [string, TraceFilter][] = [
   ],
 ];
 
+const MATRIX: readonly Measure[] = METRICS.flatMap((metric) =>
+  metric.aggregations.map((aggregation): Measure => [metric, aggregation]),
+);
+
 let database: TraceDatabase;
 let cells = 0;
 
-export function metricRqlParitySuite(engine: ParityEngine): void {
+/** The share of `file` (its `import.meta.filename`) of the matrix, with RQL on Postgres. */
+export function postgresParitySuite(file: string): void {
+  metricRqlParitySuite(POSTGRES_PARITY_ENGINE, shareOfFile(MATRIX, POSTGRES_FILES, file));
+  // The executor stops a run on `Date`, 2 seconds for an alert rule: a held machine passes no time here.
+  before(() => mock.timers.enable({ apis: ["Date"] }));
+}
+
+export function metricRqlParitySuite(engine: ParityEngine, share = MATRIX): void {
   if (engine.skip) {
     test(`metric and RQL parity on ${engine.name}`, { skip: engine.skip }, () => {});
     return;
@@ -138,62 +159,61 @@ export function metricRqlParitySuite(engine: ParityEngine): void {
     await database.client.close();
   });
 
-  matrix();
+  matrix(share);
 }
 
-function matrix(): void {
-  for (const metric of METRICS)
-    for (const aggregation of metric.aggregations)
-      describe(`${metric.id} ${aggregation}`, () => {
-        test("every group-by and bucket", async () => {
-          await expectSame(
-            groupings(metric).flatMap((dimensions) =>
-              shapes(metric).map((shape) => cell(metric, aggregation, dimensions, shape)),
-            ),
-          );
-        });
+function matrix(share: readonly Measure[]): void {
+  for (const [metric, aggregation] of share)
+    describe(`${metric.id} ${aggregation}`, () => {
+      test("every group-by and bucket", async () => {
+        await expectSame(
+          groupings(metric).flatMap((dimensions) =>
+            shapes(metric).map((shape) => cell(metric, aggregation, dimensions, shape)),
+          ),
+        );
+      });
 
-        if (metric.filterable)
-          test("every filter, alone and grouped", async () => {
-            const filters: [string, MetricQuery["filters"]][] = [
-              ...FILTERS,
-              ...(metric.source === "scores"
-                ? [
-                    ["one scorer", { scorer: { id: PARITY_SCORERS.polite } }] as [
-                      string,
-                      MetricQuery["filters"],
-                    ],
-                  ]
-                : []),
-            ];
-            await expectSame(
-              filters.flatMap(([, filters]) =>
-                [[], ["model"], ["service"]].flatMap((dimensions) =>
-                  shapes(metric).map((shape) =>
-                    cell(metric, aggregation, dimensions as Dimension[], shape, filters),
-                  ),
+      if (metric.filterable)
+        test("every filter, alone and grouped", async () => {
+          const filters: [string, MetricQuery["filters"]][] = [
+            ...FILTERS,
+            ...(metric.source === "scores"
+              ? [
+                  ["one scorer", { scorer: { id: PARITY_SCORERS.polite } }] as [
+                    string,
+                    MetricQuery["filters"],
+                  ],
+                ]
+              : []),
+          ];
+          await expectSame(
+            filters.flatMap(([, filters]) =>
+              [[], ["model"], ["service"]].flatMap((dimensions) =>
+                shapes(metric).map((shape) =>
+                  cell(metric, aggregation, dimensions as Dimension[], shape, filters),
                 ),
               ),
-            );
-          });
-
-        test("every page filter", async () => {
-          await expectSame(
-            PAGE_FILTERS.flatMap(([, page]) =>
-              [[], ...(metric.dimensions.includes("model") ? [["model"]] : [])].flatMap(
-                (dimensions) =>
-                  shapes(metric).map((shape) => ({
-                    ...cell(metric, aggregation, dimensions as Dimension[], shape, {
-                      // The widget's own filter of a list, under a page filter of it too.
-                      ...(metric.filterable ? { agents: ["helper"] } : {}),
-                    }),
-                    page,
-                  })),
-              ),
             ),
           );
         });
+
+      test("every page filter", async () => {
+        await expectSame(
+          PAGE_FILTERS.flatMap(([, page]) =>
+            [[], ...(metric.dimensions.includes("model") ? [["model"]] : [])].flatMap(
+              (dimensions) =>
+                shapes(metric).map((shape) => ({
+                  ...cell(metric, aggregation, dimensions as Dimension[], shape, {
+                    // The widget's own filter of a list, under a page filter of it too.
+                    ...(metric.filterable ? { agents: ["helper"] } : {}),
+                  }),
+                  page,
+                })),
+            ),
+          ),
+        );
       });
+    });
 
   describe("an alert rule reads the same value as RQL, by known time", () => {
     const windows: [string, QueryScope][] = [
@@ -208,32 +228,31 @@ function matrix(): void {
       test(name, async () => {
         const failures: string[] = [];
         const empty = name === "an empty window";
-        for (const metric of METRICS)
-          for (const aggregation of metric.aggregations) {
-            const query = metricQuery(metric.id, aggregation);
-            const form = await runQuery(PROJECT, query, window, database.db);
-            const text = metricAsRql(formOf(query), "number", "hour");
-            const rql = await runRql(text, { ...window, purpose: "alert" });
-            const value = rql.rows[0]?.[0];
-            const expected = form.series[0].total;
-            if (empty) assert.equal(expected, nothingIsZero(aggregation) ? 0 : null, metric.id);
-            const actual = typeof value === "number" ? value : null;
-            if (round(expected) !== round(actual))
-              failures.push(`${metric.id} ${aggregation}: form ${expected}, RQL ${value}\n${text}`);
-            // The same fire and resolve decision, with a threshold on each side of the value.
-            for (const threshold of [Math.max(0, (expected ?? 0) - 0.001), (expected ?? 0) + 0.001])
-              for (const operator of ["above", "below"] as const)
-                for (const current of [
-                  { state: "ok", firing: false },
-                  { state: "alerting", firing: true },
-                ] as const) {
-                  const decide = (measured: number | null) =>
-                    nextState(current, { operator, threshold }, { value: measured });
-                  if (JSON.stringify(decide(expected)) !== JSON.stringify(decide(actual)))
-                    failures.push(`${metric.id} ${aggregation}: ${operator} ${threshold} differs`);
-                }
-            cells += 1;
-          }
+        for (const [metric, aggregation] of share) {
+          const query = metricQuery(metric.id, aggregation);
+          const form = await runQuery(PROJECT, query, window, database.db);
+          const text = metricAsRql(formOf(query), "number", "hour");
+          const rql = await runRql(text, { ...window, purpose: "alert" });
+          const value = rql.rows[0]?.[0];
+          const expected = form.series[0].total;
+          if (empty) assert.equal(expected, nothingIsZero(aggregation) ? 0 : null, metric.id);
+          const actual = typeof value === "number" ? value : null;
+          if (round(expected) !== round(actual))
+            failures.push(`${metric.id} ${aggregation}: form ${expected}, RQL ${value}\n${text}`);
+          // The same fire and resolve decision, with a threshold on each side of the value.
+          for (const threshold of [Math.max(0, (expected ?? 0) - 0.001), (expected ?? 0) + 0.001])
+            for (const operator of ["above", "below"] as const)
+              for (const current of [
+                { state: "ok", firing: false },
+                { state: "alerting", firing: true },
+              ] as const) {
+                const decide = (measured: number | null) =>
+                  nextState(current, { operator, threshold }, { value: measured });
+                if (JSON.stringify(decide(expected)) !== JSON.stringify(decide(actual)))
+                  failures.push(`${metric.id} ${aggregation}: ${operator} ${threshold} differs`);
+              }
+          cells += 1;
+        }
         assert.deepEqual(failures, []);
       });
 
@@ -247,9 +266,11 @@ function matrix(): void {
     });
   });
 
-  test("the parity suite covers the whole matrix", () => {
+  test("the parity suite covers its share of the matrix", () => {
     // biome-ignore lint/suspicious/noConsole: the suite names its size in the test log
-    console.log(`metric and RQL parity: ${cells} cells`);
+    console.log(
+      `metric and RQL parity: ${cells} cells, ${share.length} of ${MATRIX.length} measures`,
+    );
     assert.ok(cells > 1000, `${cells} cells`);
   });
 }

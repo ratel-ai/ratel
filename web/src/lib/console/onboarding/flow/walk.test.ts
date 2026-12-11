@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deriveFlow, type OnboardingFacts, type OnboardingStepId } from "./steps";
 import {
+  checklistDone,
   checklistItems,
   checklistVisible,
   dismissedSteps,
@@ -123,7 +124,7 @@ test("a step's address in the flow names the project and the step", () => {
   assert.equal(flowHref("p-1"), "/onboarding/p-1", "no step: the next one");
 });
 
-test("the checklist lists the steps left (to do or running), not the done, skipped or name ones", () => {
+test("the checklist lists the steps left (to do or running), then the skipped ones, never a done one", () => {
   const items = checklistItems(flowOf(ALL, ["slack"]));
   assert.deepEqual(
     items.map((item) => [item.id, item.state]),
@@ -134,8 +135,15 @@ test("the checklist lists the steps left (to do or running), not the done, skipp
       ["dashboards", "todo"],
       ["sandbox", "todo"],
       ["evals", "todo"],
+      ["slack", "skipped"],
     ],
   );
+});
+
+test("the checklist counts only the steps done: a skipped one is not done", () => {
+  const flow = flowOf(ALL, ["slack"]);
+  assert.equal(checklistDone(flow), flow.steps.filter((step) => step.state === "done").length);
+  assert.ok(!flow.steps.some((step) => step.id === "slack" && step.state === "done"));
 });
 
 test("the checklist shows while a step is left to do", () => {

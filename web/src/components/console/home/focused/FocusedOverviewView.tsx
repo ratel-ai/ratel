@@ -1,6 +1,5 @@
 import { Badge, StatusDot } from "@ratel/design-system/badge";
 import { buttonVariants } from "@ratel/design-system/button-variants";
-import { cn } from "@ratel/design-system/cn";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Callout } from "@ratel/design-system/states";
 import Link from "next/link";
@@ -23,6 +22,7 @@ import {
   OverviewLayoutProvider,
 } from "@/components/console/home/focused/OverviewLayout";
 import { type WidgetBodies, widgetBodies } from "@/components/console/home/focused/widget-bodies";
+import { LinkSwitch } from "@/components/console/settings/LinkSwitch";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
 import type { FocusedOverviewBase, FocusedOverviewData } from "@/lib/views/home/focused-load";
 import { OVERVIEW_WINDOWS, overviewRangeParam } from "@/lib/views/home/overview-model";
@@ -290,27 +290,14 @@ function TelemetryStatus({ lastEventAt, now }: { lastEventAt: Date | null; now: 
 /** The window as links, so it lives in the URL and survives a reload. */
 function WindowSwitch({ root, window }: { root: string; window: number }) {
   return (
-    <nav
-      aria-label="Time window"
-      className="inline-flex items-center gap-0.5 rounded-md border border-line bg-app p-0.5"
-    >
-      {OVERVIEW_WINDOWS.map((option) => {
-        const active = option === window;
-        return (
-          <Link
-            key={option}
-            href={option === 7 ? root : `${root}?range=${overviewRangeParam(option)}`}
-            aria-current={active ? "true" : undefined}
-            className={cn(
-              "inline-flex h-6 items-center rounded-[4px] px-2 text-ui font-medium outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
-              active ? "bg-selected text-fg" : "text-fg-muted hover:text-fg",
-            )}
-          >
-            {option} days
-          </Link>
-        );
-      })}
-    </nav>
+    <LinkSwitch
+      label="Time window"
+      options={OVERVIEW_WINDOWS.map((option) => ({
+        href: option === 7 ? root : `${root}?range=${overviewRangeParam(option)}`,
+        label: `${option} days`,
+        active: option === window,
+      }))}
+    />
   );
 }
 

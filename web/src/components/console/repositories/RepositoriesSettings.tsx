@@ -6,12 +6,16 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { ConfirmDialog } from "@ratel/design-system/dialog";
 import { DotLoader } from "@ratel/design-system/dot-matrix";
+import { LinkPending } from "@ratel/design-system/link-pending";
+import { SELECTION_SCOPE, selectionLink } from "@ratel/design-system/link-selection";
+import { Pending } from "@ratel/design-system/pending";
+import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-reach";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { Check, ExternalLink, FolderGit2, GitFork, Plus, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import {
   linkRepositoryAction,
   redetectCodeAgentsAction,
@@ -22,8 +26,9 @@ import {
   paneQuery,
   type RepositoriesPane,
 } from "@/lib/console/repositories/page-model";
+import type { ChecklistLine } from "@/lib/console/repositories/status-checklist";
 import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-session-policy";
-import type { CodeAgentList, DetectionStatus } from "@/lib/views/repositories";
+import type { CodeAgentList, DetectionStatus, Release } from "@/lib/views/repositories";
 import { ratelBuilds } from "@/lib/views/repositories/build-branch";
 import { installationSettingsUrl } from "@/lib/views/repositories/github/installation-url";
 import type {
@@ -35,6 +40,8 @@ import type { GitHubAppSetupView } from "@/lib/views/repositories/wiring";
 import { BuildBranchLine } from "./BuildBranchLine";
 import { CodeAgents } from "./CodeAgents";
 import { CreateGitHubApp } from "./CreateGitHubApp";
+import { ReleasesTable } from "./ReleasesTable";
+import { StatusChecklist } from "./StatusChecklist";
 
 /** The wizard's address and its button's words (`sandboxEntryWords`), or null: no button. */
 export type FirstBuild = { href: string; label: string } | null;
@@ -55,6 +62,8 @@ export function RepositoriesSettings({
   repositories,
   agents,
   detections = {},
+  releases = [],
+  checklist = null,
   pane,
   installUrl,
   appSetup,
@@ -71,6 +80,10 @@ export function RepositoriesSettings({
   agents: CodeAgentList;
   /** The last detection of each repository, by repository id. */
   detections?: Record<number, DetectionStatus>;
+  /** The project's releases of 30 days, oldest first (RAT-2206); empty without a linked repository. */
+  releases?: Release[];
+  /** The status checklist of the open repository, or null when no repository is open. */
+  checklist?: ChecklistLine[] | null;
   pane: RepositoriesPane;
   /** The App's install link for this project and person; null until the App is set up. */
   installUrl: string | null;
@@ -101,6 +114,8 @@ export function RepositoriesSettings({
           repositories={repositories}
           agents={agents}
           detections={detections}
+          releases={releases}
+          checklist={checklist}
           pane={pane}
           installUrl={installUrl}
           restricted={restricted}
@@ -166,6 +181,8 @@ function TwoPanes({
   repositories,
   agents,
   detections,
+  releases,
+  checklist,
   pane,
   installUrl,
   restricted,
@@ -176,17 +193,22 @@ function TwoPanes({
   repositories: ProjectRepositories;
   agents: CodeAgentList;
   detections: Record<number, DetectionStatus>;
+  releases: Release[];
+  checklist: ChecklistLine[] | null;
   pane: RepositoriesPane;
   installUrl: string | null;
   restricted: boolean;
   firstBuild: FirstBuild;
 }) {
   const router = useRouter();
-  const [linking, setLinking] = useState<number | null>(null);
+  const [clicked, setClicked] = useState<number | null>(null);
+  const [pending, startTransition] = useTransition();
+  // Linking lasts until the linked repository's pane is on screen.
+  const linking = pending ? clicked : null;
 
-  async function link(repository: AvailableRepository) {
-    setLinking(repository.repositoryId);
-    try {
+  function link(repository: AvailableRepository) {
+    setClicked(repository.repositoryId);
+    startTransition(async () => {
       const result = await linkRepositoryAction(projectId, repository.repositoryId);
       if (!result.ok) {
         toast({ title: "Couldn't link the repository", description: result.error, tone: "danger" });
@@ -198,12 +220,12 @@ function TwoPanes({
         tone: "success",
       });
       // Open the linked repository: its agents show there once Ratel has read the code.
-      router.push(
-        `${root}${paneQuery({ kind: "repository", repositoryId: repository.repositoryId })}`,
+      startTransition(() =>
+        router.push(
+          `${root}${paneQuery({ kind: "repository", repositoryId: repository.repositoryId })}`,
+        ),
       );
-    } finally {
-      setLinking(null);
-    }
+    });
   }
 
   const selected =
@@ -217,12 +239,14 @@ function TwoPanes({
       LEFT_ITEM,
       "text-fg-muted hover:text-fg",
       current && "bg-selected font-medium text-fg hover:bg-selected",
+      selectionLink(current),
     ),
   });
 
   return (
-    <div className="grid gap-6 md:grid-cols-[16rem_minmax(0,1fr)] lg:gap-8">
-      <nav aria-label="Repositories" className="flex min-w-0 flex-col gap-1">
+    <div className={cn("grid gap-6 md:grid-cols-[16rem_minmax(0,1fr)] lg:gap-8", PENDING_REGION)}>
+      <Pending when={linking !== null} reach="region" />
+      <nav aria-label="Repositories" className={cn("flex min-w-0 flex-col gap-1", SELECTION_SCOPE)}>
         {repositories.linked.map((repository) => (
           <Link
             key={repository.repositoryId}
@@ -235,12 +259,14 @@ function TwoPanes({
             <span translate="no" className="truncate">
               {repository.fullName}
             </span>
+            <LinkPending reach="region" />
           </Link>
         ))}
         {repositories.available.length > 0 ? (
           <Link {...leftLink({ kind: "link" }, pane.kind === "link")}>
             <Plus aria-hidden strokeWidth={1.5} />
             Link repositories
+            <LinkPending reach="region" />
           </Link>
         ) : null}
         {repositories.available.map((repository) => (
@@ -274,9 +300,10 @@ function TwoPanes({
         >
           <GitFork aria-hidden strokeWidth={1.5} />
           GitHub connection
+          <LinkPending reach="region" />
         </Link>
       </nav>
-      <div className="min-w-0">
+      <div className={cn("min-w-0", DIM_FOR_REGION)}>
         {pane.kind === "link" && !selected ? (
           <LinkStep
             root={root}
@@ -291,6 +318,8 @@ function TwoPanes({
             repository={selected}
             agents={agents}
             detection={detections[selected.repositoryId] ?? null}
+            releases={releases}
+            checklist={checklist}
             restricted={restricted}
             firstBuild={firstBuild}
           />
@@ -424,6 +453,8 @@ function RepositoryDetail({
   repository,
   agents,
   detection,
+  releases,
+  checklist,
   restricted,
   firstBuild,
 }: {
@@ -432,6 +463,9 @@ function RepositoryDetail({
   agents: CodeAgentList;
   /** The repository's last detection, null when none is known. */
   detection: DetectionStatus | null;
+  releases: Release[];
+  /** The repository's status checklist; null while the page has none for it. */
+  checklist: ChecklistLine[] | null;
   restricted: boolean;
   firstBuild: FirstBuild;
 }) {
@@ -497,6 +531,14 @@ function RepositoryDetail({
         </Button>
         <DetectionLine line={line} />
       </div>
+      {checklist ? (
+        <StatusChecklist
+          lines={checklist}
+          onFindAgents={findAgents}
+          findDisabled={restricted || finding}
+        />
+      ) : null}
+      <ReleasesTable projectId={projectId} releases={releases} />
       <CodeAgents
         projectId={projectId}
         agents={own}

@@ -8,9 +8,18 @@ import { projectScoped } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { backfillState, startBackfill } from "@/lib/platform/clickhouse/backfill";
 import { clickHouse } from "@/lib/platform/clickhouse/client";
+import { checkClickHouseMigrations } from "@/lib/platform/clickhouse/readiness";
+import {
+  clickHouseReadiness,
+  journalsReady,
+  RQL_JOURNAL_TABLE,
+  TELEMETRY_JOURNAL,
+} from "@/lib/platform/clickhouse/readiness-state";
 import { lastRuns } from "@/lib/platform/clickhouse/reconcile";
 import { type CopyDb, selectRows } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
+// The RQL views' folder, for the migration check.
+import "@/lib/synthesis/rql/clickhouse/migrate";
 import "@/lib/synthesis/traces/clickhouse-write";
 import "@/lib/views/scorers/clickhouse-write";
 
@@ -46,6 +55,28 @@ async function failedWrites(db: CopyDb) {
   );
 }
 
+/**
+ * Whether the ClickHouse migrations are complete, by the last check of this process (checked now
+ * when it has none or it is not ready): the files each journal lacks, and a journal that could not
+ * be read. Not ready means no dual write, no backfill, and RQL on Postgres.
+ */
+async function migrationStatus() {
+  let readiness = clickHouseReadiness();
+  const journals = [TELEMETRY_JOURNAL, RQL_JOURNAL_TABLE];
+  if (!journalsReady(readiness, journals)) readiness = await checkClickHouseMigrations();
+  const found = readiness?.journals ?? [];
+  return {
+    ready: journalsReady(readiness, journals),
+    checkedAt: readiness ? new Date(readiness.checkedAt).toISOString() : null,
+    missing: found.flatMap((journal) =>
+      journal.error ? [] : journal.missing.map((file) => ({ journal: journal.journal, file })),
+    ),
+    errors: found.flatMap((journal) =>
+      journal.error ? [{ journal: journal.journal, error: journal.error }] : [],
+    ),
+  };
+}
+
 export function clickHouseOperations(deps: ClickHouseOpsDeps = defaultDeps): McpOperation[] {
   return [
     defineOperation({
@@ -53,7 +84,7 @@ export function clickHouseOperations(deps: ClickHouseOpsDeps = defaultDeps): Mcp
       domain: "observability",
       title: "Get the ClickHouse sync status",
       description:
-        "Whether the telemetry in ClickHouse matches Postgres: the ClickHouse writes that failed per table (of all projects: count, rows, last failure and its error; Postgres kept those rows), the project's backfill (the day it does next, rows copied, done or not), and the last reconcile runs with the project's count differences. A failed write of a change to a stored row is not a count difference: backfill_project_telemetry repairs it.",
+        "Whether the telemetry in ClickHouse matches Postgres: whether the ClickHouse migrations are complete (the files each journal lacks; until they are, nothing is written to ClickHouse and RQL runs on Postgres), the ClickHouse writes that failed per table (of all projects: count, rows, last failure and its error; Postgres kept those rows), the project's backfill (the day it does next, rows copied, done or not), and the last reconcile runs with the project's count differences. A failed write of a change to a stored row is not a count difference: backfill_project_telemetry repairs it.",
       keywords: ["clickhouse write failures", "sync status", "backfill progress", "reconcile"],
       scope: "project",
       mutates: false,
@@ -63,6 +94,7 @@ export function clickHouseOperations(deps: ClickHouseOpsDeps = defaultDeps): Mcp
         const runs = await lastRuns(db);
         return {
           data: {
+            migrations: await migrationStatus(),
             failedWrites: (await failedWrites(db)).map((row) => ({
               table: row.table,
               failures: Number(row.failures),
@@ -95,6 +127,13 @@ export function clickHouseOperations(deps: ClickHouseOpsDeps = defaultDeps): Mcp
       mutates: true,
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
+        const migrations = await migrationStatus();
+        if (!migrations.ready) {
+          throw new McpOperationError(
+            "unavailable",
+            `The ClickHouse migrations are not complete (${migrations.missing.map((m) => m.file).join(", ") || migrations.errors.map((e) => e.error).join("; ")}); the app does not use ClickHouse until they are.`,
+          );
+        }
         const state = await startBackfill(await client(), deps.db(), ctx.projectId);
         return {
           data: state,

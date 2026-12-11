@@ -2,8 +2,8 @@ import { index, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/
 import { apiKeys, projects } from "@/lib/platform/projects/schema";
 
 /**
- * `ratel connect` grants (contract v1): each is one way for a machine to get one project's ingest
- * key, used once.
+ * `ratel connect` grants (contract v1): each is one way for a machine to get one project's key,
+ * used once: an ingest key, or one that may also push sandboxes when the person said so.
  *
  * - `code`: a connect code a person minted in the console for a project. `secret_hash` is the
  *   code's hash.
@@ -40,6 +40,9 @@ export const connectGrants = pgTable(
     usedAt: timestamp("used_at", { withTimezone: true }),
     usedFrom: text("used_from"),
     apiKeyId: uuid("api_key_id").references(() => apiKeys.id, { onDelete: "set null" }),
+    // The scopes of the key a code issues, as the person chose them when it was minted. Null on a
+    // grant made before them, and on a device: an ingest key.
+    scopes: text("scopes").array(),
   },
   (t) => [
     uniqueIndex("connect_grants_secret_hash_idx").on(t.secretHash),

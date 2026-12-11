@@ -5,6 +5,7 @@ import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { ConfirmDialog } from "@ratel/design-system/dialog";
 import { Field, Input } from "@ratel/design-system/input";
+import { Pending } from "@ratel/design-system/pending";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
@@ -179,6 +180,7 @@ function ChannelPicker({ projectId }: { projectId: string }) {
 
   return (
     <div className="flex max-w-xl flex-col gap-4">
+      <Pending when={adding} reach="region" />
       <Autocomplete
         label="Add a channel"
         placeholder={

@@ -1,0 +1,4 @@
+# Crawling stays allowed: a shared report (/share) is kept out of search by its noindex tag, and a
+# crawler obeys that tag only on a page that it may read.
+User-agent: *
+Allow: /

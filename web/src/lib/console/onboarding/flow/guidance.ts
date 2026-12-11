@@ -24,6 +24,24 @@ export type StepGuidance = {
   command?: string;
 };
 
+/**
+ * Steps a person skips for a reason of their own, not for later: the step asks with a box that
+ * says it, and ticking it skips the step in place.
+ */
+export const SKIP_REASON: Readonly<Partial<Record<OnboardingStepId, string>>> = {
+  backfill: "I don't have past runs",
+};
+
+/**
+ * Background work the flow's pill names while it runs: only work a later step waits on. GitHub's
+ * agent detection is not named: the GitHub step shows what it finds, and nothing waits on it.
+ */
+export const RUNNING_LABEL: Readonly<Partial<Record<OnboardingStepId, string>>> = {
+  backfill: "Importing past runs",
+  sandbox: "Building the sandbox",
+  evals: "Running the first eval",
+};
+
 export const STEP_GUIDANCE: Readonly<Record<OnboardingStepId, StepGuidance>> = {
   name: {
     title: "Name the project",

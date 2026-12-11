@@ -80,11 +80,19 @@ export function flowStepHref(projectId: string, step: OnboardingStepId): string 
   return `${flowHref(projectId)}?step=${step}`;
 }
 
-/** The Overview checklist: the steps left, to do or running. */
+/** The Overview checklist: the steps left, to do or running, then the skipped ones. */
 export function checklistItems(flow: OnboardingFlow): WalkItem[] {
-  return stepperItems(flow, null).filter(
-    (item) => item.state !== "done" && item.state !== "skipped",
-  );
+  const items = stepperItems(flow, null).filter((item) => item.state !== "done");
+  // A step skipped "for now" stays on the list, after the ones to do: skipping is not doing.
+  return [
+    ...items.filter((item) => item.state !== "skipped"),
+    ...items.filter((item) => item.state === "skipped"),
+  ];
+}
+
+/** How many steps the checklist counts as done: done ones only, never a skipped one. */
+export function checklistDone(flow: OnboardingFlow): number {
+  return flow.steps.filter((step) => step.state === "done").length;
 }
 
 /**

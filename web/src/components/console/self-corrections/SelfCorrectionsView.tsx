@@ -1,4 +1,5 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
+import { LinkPending } from "@ratel/design-system/link-pending";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { CircleCheck } from "lucide-react";
@@ -144,6 +145,7 @@ function Body({
           action={
             <Link href={clearHref} className={buttonVariants({ variant: "secondary" })}>
               Clear filters
+              <LinkPending reach="body" />
             </Link>
           }
         />
