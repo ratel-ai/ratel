@@ -12,6 +12,7 @@ import { type BuildJobDeps, buildProjectTraceTurns } from "@/lib/ledger/turns/bu
 import {
   closeIdleTraceTurns,
   getTraceTurnsCursor,
+  listProjectsDueTraceTurnBuild,
   listTurnEventHits,
   listTurnEventsPage,
   loadReloadableTurns,
@@ -32,10 +33,9 @@ import { healthPageState } from "@/lib/views/health/page-state";
 
 /**
  * RC-742, end to end on a real schema: Ratel's own backend job exports
- * an `invoke_agent` root with its ask and `chat` children, no tool span. With
- * `cloud-tool-run-insights` on, ingest stores an `agent_run` row and the build
- * makes exactly one turn whose ask is the root's ask. Off, nothing changes:
- * no row, no turn, and the trace stays a model-only ask for Intents.
+ * an `invoke_agent` root with its ask and `chat` children, no tool span. Ingest
+ * stores an `agent_run` row and the build makes exactly one turn whose ask is
+ * the root's ask.
  */
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -106,7 +106,7 @@ async function setup(): Promise<Db> {
 }
 
 /** `storeSpans` writes the span rows too and rolls the trace up, as the periodic sweep does (the Sessions list reads a run's error from the rollup). */
-function ingestDeps(db: Db, flag: boolean, storeSpans = false): PersistSpansDeps {
+function ingestDeps(db: Db, storeSpans = false): PersistSpansDeps {
   return {
     insertEventsWithMetrics: async (_projectId: string, rows: unknown[]) => rows.length,
     insertTraceEvents: (projectId: string, rows: Parameters<typeof insertTraceEvents>[1]) =>
@@ -123,7 +123,6 @@ function ingestDeps(db: Db, flag: boolean, storeSpans = false): PersistSpansDeps
       enqueueBuild: async () => null,
       scheduleProjectDrain: () => {},
     },
-    agentRunsEnabled: async () => flag,
     agentSpanDedupe: null,
     logError: () => {},
     captureFailure: () => {},
@@ -131,12 +130,11 @@ function ingestDeps(db: Db, flag: boolean, storeSpans = false): PersistSpansDeps
 }
 
 /** Builds run 31 minutes after ingest: a quiet turn closes as `idle` (rule 5), like every OTLP turn. */
-function buildDeps(db: Db, flag: boolean, afterMs = 31 * 60_000): Partial<BuildJobDeps> {
+function buildDeps(db: Db, afterMs = 31 * 60_000): Partial<BuildJobDeps> {
   return {
     now: () => new Date(Date.now() + afterMs),
-    readsAgentRuns: async () => flag,
     getCursor: (p) => getTraceTurnsCursor(p, db),
-    listEvents: (p, since, _db, limit, types) => listTurnEventsPage(p, since, db, limit, types),
+    listEvents: (p, since, _db, limit) => listTurnEventsPage(p, since, db, limit),
     listHits: (ids) => listTurnEventHits(ids, db),
     loadTurns: (p, sessions, keys, reach) => loadReloadableTurns(p, sessions, keys, reach, db),
     loadRunTurns: (p, traceIds, runIds) => loadRunTraceTurns(p, traceIds, runIds, db),
@@ -152,13 +150,8 @@ function buildDeps(db: Db, flag: boolean, afterMs = 31 * 60_000): Partial<BuildJ
 }
 
 /** The children arrive first, the root (which ends last) in a later export. */
-async function ingestRun(
-  db: Db,
-  flag: boolean,
-  rootSpan: DecodedSpan = root,
-  storeSpans = false,
-): Promise<void> {
-  const deps = ingestDeps(db, flag, storeSpans);
+async function ingestRun(db: Db, rootSpan: DecodedSpan = root, storeSpans = false): Promise<void> {
+  const deps = ingestDeps(db, storeSpans);
   const context = { projectId: PROJECT_ID, organization: null, endpoint: "/v1/traces" };
   assert.ok((await persistDecodedSpans([chat(1), chat(2)], context, deps)).ok);
   assert.ok((await persistDecodedSpans([rootSpan], context, deps)).ok);
@@ -207,11 +200,14 @@ async function healthKind(db: Db): Promise<string> {
 
 const window = () => ({ from: new Date(T0 - 3_600_000), to: new Date(Date.now() + 3_600_000) });
 
-test("flag on: an invoke_agent run with chat children is exactly one closed turn, its ask the root's", async () => {
+test("an invoke_agent run with chat children is exactly one closed turn, its ask the root's", async () => {
   const db = await setup();
-  await ingestRun(db, true);
-  const result = await buildProjectTraceTurns(PROJECT_ID, buildDeps(db, true));
+  await ingestRun(db);
+  // The cron's safety net sees the run too, so a lost ingest kick loses no run.
+  assert.deepEqual(await listProjectsDueTraceTurnBuild(db), [{ id: PROJECT_ID }]);
+  const result = await buildProjectTraceTurns(PROJECT_ID, buildDeps(db));
   assert.equal(result.outcome, "built");
+  assert.deepEqual(await listProjectsDueTraceTurnBuild(db), []);
 
   const turns = await turnsOf(db);
   assert.equal(turns.length, 1);
@@ -241,11 +237,11 @@ test("flag on: an invoke_agent run with chat children is exactly one closed turn
   assert.deepEqual(await loadModelOnlyTraces(PROJECT_ID, window(), new Date(), 10, db), []);
 });
 
-test("flag on: a finished run reads Completed with its real duration in the Sessions list and its summary, minutes after it ended (RC-812)", async () => {
+test("a finished run reads Completed with its real duration in the Sessions list and its summary, minutes after it ended (RC-812)", async () => {
   const db = await setup();
-  await ingestRun(db, true);
+  await ingestRun(db);
   // The build runs seconds after ingest, as the ingest-triggered job does.
-  await buildProjectTraceTurns(PROJECT_ID, buildDeps(db, true, 10_000));
+  await buildProjectTraceTurns(PROJECT_ID, buildDeps(db, 10_000));
 
   const turn = (await turnsOf(db))[0]!;
   assert.equal(turn.status, "closed");
@@ -264,57 +260,25 @@ test("flag on: a finished run reads Completed with its real duration in the Sess
   assert.equal(summary.p50DurationMs, 4_000);
 });
 
-test("flag on: a run whose root span ended in an error reads Failed, minutes after it ended (RC-812)", async () => {
+test("a run whose root span ended in an error reads Failed, minutes after it ended (RC-812)", async () => {
   const db = await setup();
   await ingestRun(
     db,
-    true,
     { ...root, statusCode: 2, attributes: { ...root.attributes, "error.type": "TimeoutError" } },
     true,
   );
-  await buildProjectTraceTurns(PROJECT_ID, buildDeps(db, true, 10_000));
+  await buildProjectTraceTurns(PROJECT_ID, buildDeps(db, 10_000));
   assert.deepEqual(await sessionRows(db), [
     { id: "job-1", status: "failed", turns: 1, durationMs: 4_000 },
   ]);
 });
 
-test("flag off: the run makes no turn and no session, as before (RC-812)", async () => {
-  const db = await setup();
-  await ingestRun(db, false);
-  await buildProjectTraceTurns(PROJECT_ID, buildDeps(db, false, 10_000));
-  assert.deepEqual(await sessionRows(db), []);
-});
-
-test("flag off: no agent_run row, no turn, and the trace stays a model-only ask", async () => {
-  const db = await setup();
-  await ingestRun(db, false);
-  const rows = await db.select({ type: traceEvents.type }).from(traceEvents);
-  assert.ok(rows.length > 0);
-  assert.ok(rows.every((row) => row.type !== "agent_run"));
-  await buildProjectTraceTurns(PROJECT_ID, buildDeps(db, false));
-  assert.equal((await turnsOf(db)).length, 0);
-  assert.equal(await healthKind(db), "nothing_yet");
-  const modelOnly = await loadModelOnlyTraces(PROJECT_ID, window(), new Date(), 10, db);
-  assert.deepEqual(
-    modelOnly.map((trace) => trace.traceId),
-    [TRACE],
-  );
-});
-
-test("rows stored with the flag on are not read by a build with the flag off", async () => {
-  const db = await setup();
-  await ingestRun(db, true);
-  await buildProjectTraceTurns(PROJECT_ID, buildDeps(db, false));
-  assert.equal((await turnsOf(db)).length, 0);
-});
-
-test("a bare chat span with no invoke_agent root makes no turn, flag on", async () => {
+test("a bare chat span with no invoke_agent root makes no turn", async () => {
   const db = await setup();
   const context = { projectId: PROJECT_ID, organization: null, endpoint: "/v1/traces" };
   assert.ok(
-    (await persistDecodedSpans([{ ...chat(1), parentSpanId: null }], context, ingestDeps(db, true)))
-      .ok,
+    (await persistDecodedSpans([{ ...chat(1), parentSpanId: null }], context, ingestDeps(db))).ok,
   );
-  await buildProjectTraceTurns(PROJECT_ID, buildDeps(db, true));
+  await buildProjectTraceTurns(PROJECT_ID, buildDeps(db));
   assert.equal((await turnsOf(db)).length, 0);
 });

@@ -1,7 +1,6 @@
 import type { ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
 import type { TraceTurnsIngestDeps } from "@/lib/ingest/trace-events/turns-schedule";
 import type { LogError } from "@/lib/platform/logger";
-import { toolRunInsightsOn } from "@/lib/platform/tool-run-insights-flag";
 import { deriveAgentRuns } from "./derive-agent-runs";
 import { deriveModelCalls } from "./derive-model-calls";
 import { deriveToolInvocations } from "./derive-tools";
@@ -28,17 +27,14 @@ import type { DecodedSpan } from "./types";
  *
  * A tool row carries its MCP server and its skill (AOBS-5).
  *
- * With `toolRunInsights` on (RC-742, upstream's `cloud-tool-run-insights`),
- * each agent or workflow run (`agent-run-span.ts`) is also an `agent_run` row,
- * so a run with no tool call makes a turn.
+ * Each agent or workflow run (`agent-run-span.ts`, RC-742) is also an
+ * `agent_run` row, so a run with no tool call makes a turn.
  */
 
 export interface AgentHealthBridgeDeps {
   traceTurns?: TraceTurnsIngestDeps;
   /** The project's SDK invokes near a batch's tool rows. Absent, nothing is dropped. */
   findRuntimeInvokes?: FindRuntimeInvokes;
-  /** `toolRunInsights` for the project. Absent, the switch is read for the project (off unless set). Never throws. */
-  agentRunsEnabled?: (projectId: string) => Promise<boolean>;
   logError: LogError;
 }
 
@@ -55,11 +51,10 @@ export async function agentHealthToolRows(
 ): Promise<ParsedTraceEvent[]> {
   if (!deps.traceTurns) return [];
   try {
-    const agentRuns = await (deps.agentRunsEnabled ?? readAgentRunsSwitch)(projectId);
     const rows = [
       ...deriveToolInvocations(spans, dimensions, receivedAt, sessionKeys),
       ...deriveModelCalls(spans, receivedAt, sessionKeys),
-      ...(agentRuns ? deriveAgentRuns(spans, receivedAt, sessionKeys) : []),
+      ...deriveAgentRuns(spans, receivedAt, sessionKeys),
     ];
     if (rows.length === 0) return [];
     return await withoutSdkDuplicates(
@@ -106,8 +101,4 @@ function bothSessions(spans: readonly DecodedSpan[], receivedAt: Date | undefine
     ]),
   );
   return (row) => [...new Set([row.sessionId, standard.get(row.clientEventId) ?? row.sessionId])];
-}
-
-export function readAgentRunsSwitch(projectId: string): Promise<boolean> {
-  return toolRunInsightsOn({ projectId });
 }

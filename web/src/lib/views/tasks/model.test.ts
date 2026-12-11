@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createWorkflowCollector } from "@/lib/readings/trace-signals/signals/workflow-run";
 import type { StoredWorkflows } from "@/lib/readings/trace-signals/signals/workflow-stored";
-import { TOOL_RUN_MINING } from "@/lib/readings/trace-signals/tool-run-insights";
 import type { WorkflowInsights } from "@/lib/readings/trace-signals/workflows/decide";
 import { agentTurn, many, wfTurn } from "@/lib/readings/trace-signals/workflows/test-fixtures";
 import type { SignalRecord } from "@/lib/views/health/signals/claims-model";
@@ -554,7 +553,7 @@ test("the weakest step skips helpers and steps that never failed", () => {
 /* RC-747: a task of tool-less agent runs, as the Tasks page and list_tasks read it. */
 
 function agentStored(): StoredWorkflows {
-  const collector = createWorkflowCollector(undefined, undefined, undefined, TOOL_RUN_MINING);
+  const collector = createWorkflowCollector();
   for (const turn of [
     ...many(5, () => agentTurn("draft_fix")),
     ...many(3, () => agentTurn("labelWorkflows")),

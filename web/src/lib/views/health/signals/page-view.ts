@@ -179,8 +179,8 @@ export interface PageInputs {
   /** Defaults to `FIRST_READING_FLOOR`. */
   floor?: number;
   /**
-   * Set only with `cloud-tool-run-insights` on (RC-828): a reading from this
-   * many closed turns up to `floor` shows, marked low confidence. Absent,
+   * A reading from this many closed turns up to `floor` shows, marked low
+   * confidence (RC-828). Absent,
    * a reading under `floor` is the collecting page.
    */
   lowConfidenceFloor?: number;

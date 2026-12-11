@@ -178,7 +178,7 @@ export const traceEvents = pgTable(
       ),
     // The same scan with the agent runs (`agent_run`). A query on fewer of these types can use it
     // too. The migration holds this SQL verbatim: keep the list in step with
-    // TURN_EVENT_TYPES_WITH_AGENT_RUNS in turns-schedule.ts (`event-types.test.ts` checks it).
+    // TURN_EVENT_TYPES in turns-schedule.ts (`event-types.test.ts` checks it).
     index("trace_events_project_received_run_turn_idx")
       .on(t.projectId, t.receivedAt, t.id)
       .where(

@@ -20,7 +20,6 @@ import {
   PROJECT_ID,
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
-import { TOOL_RUN_MINING } from "@/lib/readings/trace-signals/tool-run-insights";
 import { buildTaskList, type TaskListModel } from "@/lib/views/tasks/model";
 import { loadLatestTasksRun } from "@/lib/views/tasks/queries";
 
@@ -29,8 +28,8 @@ import { loadLatestTasksRun } from "@/lib/views/tasks/queries";
  * Ratel's own backend jobs (three `label_workflows`, three
  * `assign_topics`, one `cluster_intents`), model calls only, no tool span.
  * Ingest, the turn build, the signal job and the Tasks model run as in
- * production, on a real schema. With `cloud-tool-run-insights` on, Tasks
- * reads one task per agent with three runs; off, it reads as before.
+ * production, on a real schema. Tasks reads one task per agent with three
+ * runs.
  */
 
 const AGENTS = [
@@ -108,7 +107,6 @@ function ingestDeps(db: Db): PersistSpansDeps {
       enqueueBuild: async () => null,
       scheduleProjectDrain: () => {},
     },
-    agentRunsEnabled: async () => true,
     agentSpanDedupe: null,
     logError: () => {},
     captureFailure: () => {},
@@ -118,9 +116,8 @@ function ingestDeps(db: Db): PersistSpansDeps {
 function buildDeps(db: Db): Partial<BuildJobDeps> {
   return {
     now: () => LATER,
-    readsAgentRuns: async () => true,
     getCursor: (p) => getTraceTurnsCursor(p, db),
-    listEvents: (p, since, _db, limit, types) => listTurnEventsPage(p, since, db, limit, types),
+    listEvents: (p, since, _db, limit) => listTurnEventsPage(p, since, db, limit),
     listHits: (ids) => listTurnEventHits(ids, db),
     loadTurns: (p, sessions, keys, reach) => loadReloadableTurns(p, sessions, keys, reach, db),
     loadRunTurns: (p, traceIds, runIds) => loadRunTraceTurns(p, traceIds, runIds, db),
@@ -136,7 +133,7 @@ function buildDeps(db: Db): Partial<BuildJobDeps> {
 }
 
 /** The Tasks list after ingest, the turn build and one signal run, as `list_tasks` reads it. */
-async function tasksAfterReading(flag: boolean): Promise<TaskListModel> {
+async function tasksAfterReading(): Promise<TaskListModel> {
   const { db } = await setupDb();
   const context = { projectId: PROJECT_ID, organization: null, endpoint: "/v1/traces" };
   for (const [run, agent] of AGENTS.entries()) {
@@ -148,9 +145,7 @@ async function tasksAfterReading(flag: boolean): Promise<TaskListModel> {
   const result = await computeProjectTraceSignals(
     PROJECT_ID,
     { trigger: "manual" },
-    jobDeps(db, new Date(LATER.getTime() + 60_000), [], {
-      workflowMining: async () => (flag ? TOOL_RUN_MINING : null),
-    }),
+    jobDeps(db, new Date(LATER.getTime() + 60_000)),
   );
   assert.equal(result.outcome, "completed");
   assert.equal(result.turnsScanned, 7);
@@ -172,8 +167,8 @@ async function tasksAfterReading(flag: boolean): Promise<TaskListModel> {
   });
 }
 
-test("flag on: a project of agent runs alone reads one task per agent with three runs", async () => {
-  const list = await tasksAfterReading(true);
+test("a project of agent runs alone reads one task per agent with three runs", async () => {
+  const list = await tasksAfterReading();
   assert.equal(list.state, "ready");
   assert.deepEqual(list.rows.map((row) => [row.name, row.runs]).sort(), [
     ["Assign topics", 3],
@@ -181,11 +176,4 @@ test("flag on: a project of agent runs alone reads one task per agent with three
   ]);
   assert.equal(list.stats.allRuns, 7);
   assert.equal(list.stats.runsInTasks, 6);
-});
-
-test("flag off: the same project stores no task reading, as before", async () => {
-  const list = await tasksAfterReading(false);
-  assert.equal(list.state, "blocked");
-  assert.equal(list.blocked, "no_tool_calls");
-  assert.equal(list.rows.length, 0);
 });

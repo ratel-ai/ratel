@@ -104,7 +104,6 @@ function setup(
     },
     agentSpanDedupe: { findTracesWithModelCalls: async () => new Set() },
     traceTurns: { enqueueBuild: async () => null, scheduleProjectDrain: () => {} },
-    agentRunsEnabled: async () => false,
     getOrganizationByProjectId: async () => ({ id: "org-1" }),
     checkEventQuota: async () => ({ ok: true }),
     incrementEventUsage: async () => {},

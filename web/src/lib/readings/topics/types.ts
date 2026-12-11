@@ -73,9 +73,8 @@ export function isModelOnlyTurn(id: string): boolean {
 
 /**
  * Where a turn's ask was read from: the SDK turn scope's user message, an OTel
- * prompt, the agent's first search, or `derived` for a tool-only run (RC-743,
- * flag `cloud-tool-run-insights`): its task's name or its tool path, never the
- * user's words (`derived-asks.ts`).
+ * prompt, the agent's first search, or `derived` for a tool-only run (RC-743):
+ * its task's name or its tool path, never the user's words (`derived-asks.ts`).
  */
 export type AskSourceKind = "user" | "prompt" | "search" | "derived";
 

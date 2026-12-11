@@ -24,7 +24,6 @@ import {
   PROJECT_ID,
 } from "@/lib/readings/trace-signals/signals/integration-support";
 import { setRunHealthScore } from "@/lib/readings/trace-signals/signals/queries";
-import { TOOL_RUN_MINING } from "@/lib/readings/trace-signals/tool-run-insights";
 import { loadHealthPageModel, type PageModelDeps } from "@/lib/views/health/page-model";
 
 /**
@@ -131,7 +130,7 @@ export function orderSyncSpans(run: RunSpec, index: number): DecodedSpan[] {
   ];
 }
 
-/** Exports the runs, then builds their turns, with `toolRunInsights` on (a run span makes a turn). */
+/** Exports the runs, then builds their turns (a run span makes a turn). */
 export async function sendRuns(
   db: Db,
   runs: readonly RunSpec[],
@@ -153,7 +152,6 @@ export async function readHealth(
     PROJECT_ID,
     { trigger: "manual" },
     jobDeps(db, at, [], {
-      workflowMining: async () => TOOL_RUN_MINING,
       readRunSteps: (projectId, window) => readRunSteps(projectId, window, db),
       storeHealthScore: (_projectId, runId, turnsRead, pillars, basis) =>
         setRunHealthScore(
@@ -167,7 +165,7 @@ export async function readHealth(
   if (result.outcome !== "completed") throw new Error(`the signal run is ${result.outcome}`);
 }
 
-/** The page model with the switch on or off, `toolRunInsights` on. */
+/** The page model with the switch on or off. */
 export function loadModel(db: Db, on: boolean, over: Partial<PageModelDeps> = {}) {
   return loadHealthPageModel({ projectId: PROJECT_ID, windowDays: 7 }, "production", {
     db,
@@ -179,7 +177,6 @@ export function loadModel(db: Db, on: boolean, over: Partial<PageModelDeps> = {}
     now: () => READ_AT,
     fixedWindowOn: async () => false,
     toollessRunsOn: async () => on,
-    runSpansMakeRuns: async () => true,
     ...over,
   });
 }
@@ -196,7 +193,6 @@ function ingestDeps(db: Db): PersistSpansDeps {
       options?: Parameters<typeof insertOtelSpans>[3],
     ) => insertOtelSpans(projectId, rows, db, options),
     traceTurns: { enqueueBuild: async () => null, scheduleProjectDrain: () => {} },
-    agentRunsEnabled: async () => true,
     agentSpanDedupe: null,
     logError: (message: string, error: unknown) => {
       throw new Error(message, { cause: error });
@@ -208,9 +204,8 @@ function ingestDeps(db: Db): PersistSpansDeps {
 function buildDeps(db: Db): Partial<BuildJobDeps> {
   return {
     now: () => READ_AT,
-    readsAgentRuns: async () => true,
     getCursor: (p) => getTraceTurnsCursor(p, db),
-    listEvents: (p, since, _db, limit, types) => listTurnEventsPage(p, since, db, limit, types),
+    listEvents: (p, since, _db, limit) => listTurnEventsPage(p, since, db, limit),
     listHits: (ids) => listTurnEventHits(ids, db),
     loadTurns: (p, sessions, keys, reach) => loadReloadableTurns(p, sessions, keys, reach, db),
     loadRunTurns: (p, traceIds, runIds) => loadRunTraceTurns(p, traceIds, runIds, db),

@@ -217,7 +217,7 @@ let attributeMappings = newIngest();
 async function send(
   body: string,
   key = SECRET_KEY,
-  over: Partial<TracesHandlerDeps & Pick<PersistSpansDeps, "agentRunsEnabled">> = {},
+  over: Partial<TracesHandlerDeps> = {},
 ): Promise<void> {
   const response = await handleTracesRequest(
     new Request("http://localhost/v1/traces", {
@@ -234,13 +234,12 @@ async function send(
   assert.ok(response.ok, `${response.status} ${await response.text()}`);
 }
 
-async function build(projectId = PROJECT, agentRuns = true): Promise<void> {
+async function build(projectId = PROJECT): Promise<void> {
   const { db } = m;
   const deps: Partial<BuildJobDeps> = {
     now: () => new Date(Date.now() + 10_000),
-    readsAgentRuns: async () => agentRuns,
     getCursor: (p) => getTraceTurnsCursor(p, db),
-    listEvents: (p, since, _db, limit, types) => listTurnEventsPage(p, since, db, limit, types),
+    listEvents: (p, since, _db, limit) => listTurnEventsPage(p, since, db, limit),
     listHits: (ids) => listTurnEventHits(ids, db),
     loadTurns: (p, sessions, keys, reach) => loadReloadableTurns(p, sessions, keys, reach, db),
     loadRunTurns: (p, traceIds, runIds) => loadRunTraceTurns(p, traceIds, runIds, db),
@@ -773,15 +772,6 @@ test("a bounded preview says that it read a sample", async () => {
     assert.equal(some.sampled, true, JSON.stringify(limits));
     assert.ok(some.tracesRead < 6);
   }
-});
-
-test("with the runs switch off a tool call is in the session its own export names", async () => {
-  await mapKey();
-  await send(otlp([run(mapped("order-1001")), tool(standard("conv-1"))]), SECRET_KEY, {
-    agentRunsEnabled: async () => false,
-  });
-  await build(PROJECT, false);
-  assert.deepEqual(await sessions(), ["order-1001"]);
 });
 
 test("only an organization admin changes a mapping; anyone who reads the project sees it", async () => {

@@ -138,7 +138,6 @@ test("the turn build skips the trace and still moves its cursor past it", async 
   const { client, db } = await seed();
   const result = await withFilter(skipping, () =>
     buildProjectTraceTurns(PROJECT_ID, {
-      readsAgentRuns: async () => false,
       getCursor: (p) => getTraceTurnsCursor(p, db),
       listEvents: (p, since, _db, limit) => listTurnEventsPage(p, since, db, limit),
       listHits: (ids) => listTurnEventHits(ids, db),

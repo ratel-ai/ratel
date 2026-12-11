@@ -124,7 +124,7 @@ async function runs(client: PGlite): Promise<StoredRun[]> {
     select t.turn_key as key, t.session_id as session,
       string_agg(s.target_id || case when s.outcome = 'error' then '!' else '' end, '>' order by s.ordinal) as tools
     from trace_turns t join trace_turn_steps s on s.turn_id = t.id
-    where t.project_id = '${PROJECT_ID}'
+    where t.project_id = '${PROJECT_ID}' and s.kind <> 'agent'
     group by t.id, t.turn_key, t.session_id, t.started_at
     order by t.started_at, t.turn_key`);
   return result.rows;

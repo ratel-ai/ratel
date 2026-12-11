@@ -32,7 +32,7 @@ test("no turns is locked, never ready at a zero floor", () => {
   assert.equal(isHealthUnlocked({ turns: 0, floor: 0, computedAt: READ_AT }), false);
 });
 
-test("the low-confidence floor the model carries is the floor (toolRunInsights)", () => {
+test("the low-confidence floor the model carries is the floor", () => {
   // Agent health shows a reading from 10 turns on, marked low confidence: so does the Overview.
   assert.equal(isHealthUnlocked({ turns: 12, floor: 10, computedAt: READ_AT }), true);
 });

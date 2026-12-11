@@ -23,11 +23,7 @@ import {
 } from "@/lib/ingest/trace-events/turns-schedule";
 import type { LogError } from "@/lib/platform/logger";
 import type { Organization } from "@/lib/platform/organizations";
-import {
-  type AgentHealthBridgeDeps,
-  agentHealthToolRows,
-  readAgentRunsSwitch,
-} from "./agent-health-bridge";
+import { agentHealthToolRows } from "./agent-health-bridge";
 import { type AgentSpanDedupeDeps, resolveAgentSpanDedupe } from "./agent-span-dedupe";
 import { attrString } from "./anyvalue";
 import { indexSpans } from "./attr-resolve";
@@ -115,8 +111,6 @@ export interface PersistSpansDeps extends IntentGraphFoldScheduleDeps {
   deriveSpanDimensions?: typeof deriveSpanDimensions;
   traceTurns?: TraceTurnsIngestDeps;
   findRuntimeInvokes?: FindRuntimeInvokes;
-  /** `toolRunInsights` for agent-run rows (RC-742). Absent, the switch is read. */
-  agentRunsEnabled?: AgentHealthBridgeDeps["agentRunsEnabled"];
   /** Gives a run whose own span names no session the one of its trace. Absent, it keeps its trace id. */
   settleRunSessions?: typeof settleRunSessionsFn;
   /**
@@ -447,11 +441,6 @@ async function storeDecodedSpans(
     });
   }
 
-  // Read at most once per export: the agent-run rows need it, and their sessions below.
-  let agentRuns: Promise<boolean> | undefined;
-  const agentRunsEnabled = (id: string) =>
-    (agentRuns ??= (deps.agentRunsEnabled ?? readAgentRunsSwitch)(id));
-
   // Bridge OTel hosts into the intents pipeline: lift the search_capabilities
   // queries captured in message content into gateway_search trace events, and the
   // SDK funnel's anchor-less `ratel.search` spans into native search events (those
@@ -485,7 +474,6 @@ async function storeDecodedSpans(
       {
         traceTurns: deps.traceTurns,
         findRuntimeInvokes: deps.findRuntimeInvokes,
-        agentRunsEnabled,
         logError,
       },
       dimensions,
@@ -567,7 +555,7 @@ async function storeDecodedSpans(
       mapped: sessionKeys.length > 0,
     },
     { projectId, organization, endpoint },
-    { ...deps, agentRunsEnabled },
+    deps,
   );
   if (!settled && redelivers) return { ok: false, stage: "derived" };
 
@@ -629,11 +617,10 @@ function tracesToSettle(
 async function settleSessions(
   request: SettleRequest,
   context: Pick<PersistSpansContext, "projectId" | "organization" | "endpoint">,
-  deps: PersistSpansDeps & Required<Pick<PersistSpansDeps, "agentRunsEnabled">>,
+  deps: PersistSpansDeps,
 ): Promise<boolean> {
   if (request.traceIds.length === 0 || !deps.traceTurns || !deps.settleRunSessions) return true;
   try {
-    if (!(await deps.agentRunsEnabled(context.projectId))) return true;
     const changed = await deps.settleRunSessions(context.projectId, request);
     await scheduleTraceTurnBuild(deps.traceTurns, {
       ...context,

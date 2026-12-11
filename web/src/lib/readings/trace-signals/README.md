@@ -90,7 +90,7 @@ words, or none), and `profile-store.ts` hands the pages only that, with no kind 
 every page reads as before #571.
 
 **Runs with no tool call (`toollessRunHealth`).** An agent or a workflow of model calls and plain
-steps has no tool call to send; with `toolRunInsights` on, its run span makes the turn. Each signal
+steps has no tool call to send; its run span makes the turn. Each signal
 run counts those turns apart (`DayBucket.toolless`, `isToollessRun`), by the rule of the runs with
 tools (`completedOf`), switch on or off. `toolless-run-health.ts` holds the switch, and every reader
 takes its days through `dailyFor`: on, Completed and the score's "runs end well" count both kinds of
