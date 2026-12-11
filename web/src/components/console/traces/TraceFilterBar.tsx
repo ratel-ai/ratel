@@ -26,6 +26,7 @@ import {
   searchBoxState,
   searchToSend,
 } from "@/lib/synthesis/traces/v2/search-box";
+import { FILTER_FIELD_ICONS } from "./filter-field-icons";
 import type { SearchUpdate } from "./navigation";
 
 /** How long typing rests before the list follows it. */
@@ -343,6 +344,7 @@ function AddFilter({
                   }}
                   className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-ui text-fg outline-none hover:bg-hover focus-visible:bg-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
                 >
+                  <FieldIcon id={item.id} />
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
                   {isSwitch(item) ? (
                     <span className="text-xs text-fg-subtle">
@@ -364,4 +366,10 @@ function AddFilter({
 /** A one-value field (Failed only, Logs without a run) toggles from the field list. */
 function isSwitch(field: FilterField): boolean {
   return field.options.length === 1 && (field.id === "status" || field.id === "unlinked");
+}
+
+/** A field's icon on the left of its menu item (RAT-2220). */
+function FieldIcon({ id }: { id: keyof typeof FILTER_FIELD_ICONS }) {
+  const Icon = FILTER_FIELD_ICONS[id];
+  return <Icon aria-hidden className="size-4 shrink-0 text-fg-muted" strokeWidth={1.5} />;
 }
