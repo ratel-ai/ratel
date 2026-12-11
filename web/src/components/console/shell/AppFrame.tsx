@@ -4,6 +4,8 @@ import { Dialog } from "@base-ui/react/dialog";
 import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { isTypingTarget } from "@ratel/design-system/peek";
+import { Pending } from "@ratel/design-system/pending";
+import { DIM_FOR_PAGE } from "@ratel/design-system/pending-reach";
 import { TextPlaceholder } from "@ratel/design-system/states";
 import { ToastProvider } from "@ratel/design-system/toast";
 import { TooltipProvider } from "@ratel/design-system/tooltip";
@@ -18,6 +20,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useTransition,
 } from "react";
 import { AgentAsksProvider } from "@/components/console/agent/AgentAsks";
 import { FloatingAgent } from "@/components/console/agent/FloatingAgent";
@@ -73,6 +76,7 @@ export function AppFrame({
   const pathname = usePathname();
   const router = useRouter();
   const jumpArmedAt = useRef(0);
+  const [jumping, startJump] = useTransition();
   const [collapsed, setCollapsed] = useState(statics.initiallyCollapsed);
   // The drawer remembers the page it was opened on, so any navigation closes it without an effect.
   const [mobileOpenOn, setMobileOpenOn] = useState<string | null>(null);
@@ -154,7 +158,7 @@ export function AppFrame({
         const href = shortcutHref(items, event.key);
         if (href) {
           event.preventDefault();
-          router.push(href);
+          startJump(() => router.push(href));
         }
       }
     }
@@ -174,6 +178,7 @@ export function AppFrame({
     <ToastProvider>
       <TooltipProvider>
         <div className="flex min-h-[calc(100dvh-var(--support-bar,0px))] bg-app text-fg">
+          <Pending when={jumping} reach="page" />
           <aside
             aria-label="Sidebar"
             data-collapsed={collapsed || undefined}
@@ -199,7 +204,7 @@ export function AppFrame({
               </span>
               <IconButton label="Search" icon={<Search />} onClick={() => setCommandOpen(true)} />
             </div>
-            <main id="main-content" tabIndex={-1} className={MAIN_CLASS_NAME}>
+            <main id="main-content" tabIndex={-1} className={cn(MAIN_CLASS_NAME, DIM_FOR_PAGE)}>
               {children}
             </main>
           </div>

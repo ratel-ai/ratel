@@ -15,7 +15,7 @@ import { Tooltip } from "@ratel/design-system/tooltip";
 import { Filter, Plus, SearchX } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { SkillEditor } from "@/components/console/catalog/SkillEditor";
 import type { SkillFull } from "@/lib/catalog/agent-tools/outputs";
 import {
@@ -118,7 +118,7 @@ export function SkillsCatalog({
   const creating = searchParams.get("new") === "1";
   const editing = searchParams.get("edit") === "1";
   const [created, setCreated] = useState<SkillFull | null>(null);
-  const [pending, setPending] = useState(false);
+  const [pending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -231,47 +231,52 @@ export function SkillsCatalog({
     void store.transitionSkill(item, next);
   }
 
-  async function submitCreate(body: CreateSkillBody) {
-    setPending(true);
+  /** Creates the skill; the editor stays loading until the list has it, then shows it. */
+  function submitCreate(body: CreateSkillBody) {
     setFormError(null);
     setNameError(null);
-    const result = await createSkill(body);
-    setPending(false);
-    if (result.ok) {
-      resetForm();
-      setCreated(result.data);
-      toast({ title: "Skill created", description: result.data.name, tone: "success" });
-      write({ new: null, edit: null, peek: result.data.id });
-      router.refresh();
-      return;
-    }
-    if (result.reason === "name_conflict")
-      setNameError("A skill with that name already exists in this project.");
-    else setFormError(result.error ?? explainMutationError(result.status, result.reason));
+    startTransition(async () => {
+      const result = await createSkill(body);
+      if (result.ok) {
+        startTransition(() => {
+          resetForm();
+          setCreated(result.data);
+          write({ new: null, edit: null, peek: result.data.id });
+          router.refresh();
+        });
+        toast({ title: "Skill created", description: result.data.name, tone: "success" });
+        return;
+      }
+      if (result.reason === "name_conflict")
+        setNameError("A skill with that name already exists in this project.");
+      else setFormError(result.error ?? explainMutationError(result.status, result.reason));
+    });
   }
 
-  async function submitEdit(record: SkillFull, body: EditSkillBody) {
-    setPending(true);
+  function submitEdit(record: SkillFull, body: EditSkillBody) {
     setFormError(null);
     setNameError(null);
-    const result = await editSkill(record.id, body);
-    setPending(false);
-    if (result.ok) {
-      store.applyRecord(result.data);
-      resetForm();
-      toast({ title: "Skill saved", description: result.data.name, tone: "success" });
-      write({ edit: null });
-      return;
-    }
-    if (result.reason === "version_conflict") {
-      // Load the latest; the editor remounts on the new version with the notice.
-      setConflict(true);
-      router.refresh();
-      return;
-    }
-    if (result.reason === "name_conflict")
-      setNameError("A skill with that name already exists in this project.");
-    else setFormError(explainMutationError(result.status, result.reason));
+    startTransition(async () => {
+      const result = await editSkill(record.id, body);
+      if (result.ok) {
+        store.applyRecord(result.data);
+        resetForm();
+        toast({ title: "Skill saved", description: result.data.name, tone: "success" });
+        write({ edit: null });
+        return;
+      }
+      if (result.reason === "version_conflict") {
+        // Load the latest, still loading; the editor remounts on the new version with the notice.
+        startTransition(() => {
+          setConflict(true);
+          router.refresh();
+        });
+        return;
+      }
+      if (result.reason === "name_conflict")
+        setNameError("A skill with that name already exists in this project.");
+      else setFormError(explainMutationError(result.status, result.reason));
+    });
   }
 
   const sortHref = (id: SkillsSortKey) => (direction: SortDirection) =>
@@ -556,10 +561,8 @@ export function SkillsCatalog({
                 if (editingRecord) write({ edit: null });
                 else close();
               }}
-              onSubmitCreate={(body) => void submitCreate(body)}
-              onSubmitEdit={(body) =>
-                editingRecord ? void submitEdit(editingRecord, body) : undefined
-              }
+              onSubmitCreate={(body) => submitCreate(body)}
+              onSubmitEdit={(body) => (editingRecord ? submitEdit(editingRecord, body) : undefined)}
             />
           </div>
         ) : shown ? (

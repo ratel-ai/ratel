@@ -5,6 +5,8 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ratel/design-system/menu";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { Pending } from "@ratel/design-system/pending";
+import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { EmptyState, Skeleton } from "@ratel/design-system/states";
 import { ChevronDown, Compass, Plus } from "lucide-react";
 import Link from "next/link";
@@ -214,11 +216,12 @@ export function ExploreView({
         ) : (
           <div
             className={cn(
-              "grid items-start gap-4 transition-opacity duration-160",
+              "grid items-start gap-4",
               panels.length > 1 && "xl:grid-cols-2",
-              pending && "opacity-60",
+              DIMMING_REGION,
             )}
           >
+            <Pending when={pending} reach="region" />
             {panels.map(({ id, widget }, index) => (
               <ExplorePanel
                 key={id}

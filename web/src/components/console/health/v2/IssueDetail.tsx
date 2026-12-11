@@ -6,6 +6,7 @@ import { cn } from "@ratel/design-system/cn";
 import { Disclosure } from "@ratel/design-system/disclosure";
 import { DotSpark } from "@ratel/design-system/dot-matrix";
 import { NounIcon, TaskPin, ToolPin } from "@ratel/design-system/entity";
+import { Pending } from "@ratel/design-system/pending";
 import { ArrowUpRight, EyeOff, PenLine } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -277,6 +278,7 @@ function HideSlow({ projectId, signal }: { projectId: string; signal: SignalView
   const tool = signal.subject.chips[0]?.label ?? signal.subject.label;
   return (
     <div className="flex flex-wrap items-center gap-2" data-slow-by-design={signal.id}>
+      <Pending when={pending} reach="body" />
       <Button
         size="sm"
         variant="secondary"
