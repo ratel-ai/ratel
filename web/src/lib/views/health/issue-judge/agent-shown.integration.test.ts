@@ -16,7 +16,12 @@ import {
   PROJECT_ID,
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
-import { type ArchiveDeps, liveArchiveDeps, setFixArchived } from "@/lib/views/fixes/archive";
+import {
+  type ArchiveDeps,
+  liveArchiveDeps,
+  setFixArchived,
+  setIssueArchived,
+} from "@/lib/views/fixes/archive";
 import { loadArchivedFixes } from "@/lib/views/fixes/archived";
 import { loadFixes } from "@/lib/views/fixes/load";
 import type { Fix } from "@/lib/views/fixes/types";
@@ -24,6 +29,7 @@ import { storeSessionIssues } from "@/lib/views/health/session-issues/store";
 import {
   decideSessionIssues,
   restoreSessionIssueFixes,
+  setSessionIssueArchivedBySubject,
 } from "@/lib/views/health/session-issues/stored";
 import { readProblemsPage } from "../session-issues/page-load";
 import { DEFAULT_PROBLEMS_QUERY, type ProblemsQuery } from "../session-issues/paths";
@@ -238,6 +244,37 @@ test("a found issue shows N of M runs and no cause or fix until its investigatio
   const passed = (await readAgentFoundRows(PROJECT_ID, db))[0]?.finding;
   assert.equal(passed?.cause, "AGENT-WRITTEN cause");
   assert.equal(passed?.agentThreadId, thread);
+});
+
+test("a found issue archives and comes back by its proposal's id, as its Archive button and set_issue_archived name it", async () => {
+  const { db } = await seeded();
+  const { proposalId } = await foundIssue(db);
+  const deps: ArchiveDeps = {
+    ...liveArchiveDeps(),
+    setSessionIssueArchivedBySubject: (projectId, subject, archived, by, now) =>
+      setSessionIssueArchivedBySubject(projectId, subject, archived, by, now, db),
+  };
+  const archive = (archived: boolean, subjectKey = proposalId) =>
+    setIssueArchived(
+      {
+        projectId: PROJECT_ID,
+        ref: { kind: "session_issue", issueKind: AGENT_FOUND_KIND, subjectKey },
+        archived,
+        enabled: true,
+        by: "user_1",
+        now: NOW,
+      },
+      deps,
+    );
+  const archivedAt = async () => (await readAgentFoundRows(PROJECT_ID, db))[0]?.archivedAt ?? null;
+
+  const archived = await archive(true);
+  assert.equal(archived.ok, true, JSON.stringify(archived));
+  assert.equal(await archivedAt(), NOW.toISOString());
+  assert.equal((await archive(false)).ok, true);
+  assert.equal(await archivedAt(), null);
+  // An id that is not a proposal's is refused.
+  assert.equal((await archive(true, "not-an-id")).ok, false);
 });
 
 test("a checked agent fix is on Fixes with its investigation, archives and comes back; a rule's fix comes first", async () => {
