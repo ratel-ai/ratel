@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { type Config, getConfig } from "@/config";
 import { composition } from "@/lib/composition/ports";
 import type { ClosedQuestionClient } from "@/lib/contracts/closed-questions";
@@ -518,16 +518,37 @@ async function checkCauses(
  * while a run is already waiting (it checks them too) or running.
  */
 export async function enqueueCauseCheck(projectId: string, db: Db = getDb()): Promise<boolean> {
-  const [pending] = await db
-    .select({ id: jobs.id })
-    .from(jobs)
-    .where(
-      and(eq(jobs.projectId, projectId), eq(jobs.kind, JUDGE_JOB), sql`${jobs.status} = 'queued'`),
-    )
-    .limit(1);
-  if (pending) return false;
-  await db.insert(jobs).values({ projectId, kind: JUDGE_JOB, payload: { checksOnly: true } });
-  return true;
+  return queueJudgeJob(projectId, ["queued"], { checksOnly: true }, db);
+}
+
+/**
+ * Queue a judge job unless one of the project's is in one of `blocking`. The look and the insert
+ * hold one lock a project, so two callers at once queue one job. `jobs` has no unique index for
+ * this kind, and its indexes follow upstream's.
+ */
+async function queueJudgeJob(
+  projectId: string,
+  blocking: readonly string[],
+  payload: Record<string, unknown>,
+  db: Db,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${JUDGE_JOB}:${projectId}`}))`);
+    const [pending] = await tx
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(
+        and(
+          eq(jobs.projectId, projectId),
+          eq(jobs.kind, JUDGE_JOB),
+          inArray(jobs.status, [...blocking]),
+        ),
+      )
+      .limit(1);
+    if (pending) return false;
+    await tx.insert(jobs).values({ projectId, kind: JUDGE_JOB, payload });
+    return true;
+  });
 }
 
 /** Owned (ADR-0004): the reads are injectable, so the queueing is testable. */
@@ -568,19 +589,5 @@ export async function enqueueIssueJudge(
     (await readsEnabled(organization)) &&
     (deps.questionsAvailable ?? questionsConfigured)();
   if (!judging && !reading) return false;
-  const db = deps.db ?? getDb();
-  const [pending] = await db
-    .select({ id: jobs.id })
-    .from(jobs)
-    .where(
-      and(
-        eq(jobs.projectId, projectId),
-        eq(jobs.kind, JUDGE_JOB),
-        sql`${jobs.status} in ('queued', 'running')`,
-      ),
-    )
-    .limit(1);
-  if (pending) return false;
-  await db.insert(jobs).values({ projectId, kind: JUDGE_JOB, payload: {} });
-  return true;
+  return queueJudgeJob(projectId, ["queued", "running"], {}, deps.db ?? getDb());
 }

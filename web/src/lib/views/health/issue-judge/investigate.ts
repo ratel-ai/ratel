@@ -466,8 +466,13 @@ export async function openInvestigations(
         reservationId: reservation,
         createdAt: now,
       })
+      .onConflictDoNothing()
       .returning({ id: sessionIssueInvestigations.id });
-    if (!row) throw new Error("The investigation was not stored.");
+    if (!row) {
+      // Another run opened it in the meantime (`session_issue_investigations_open_idx`).
+      await settleJudgeCall(reservation, { status: "spent", usd: 0 }, db);
+      continue;
+    }
     try {
       const { threadId } = await agent.open({
         projectId,

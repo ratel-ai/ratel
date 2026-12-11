@@ -19,9 +19,9 @@ import {
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
 import { storeSessionIssues } from "@/lib/views/health/session-issues/store";
-import { AGENT_FOUND_KIND, PROPOSE_MAX, proposeIssue, SWEEP_MAX_RUNS } from "./find";
+import { AGENT_FOUND_KIND, openSweep, PROPOSE_MAX, proposeIssue, SWEEP_MAX_RUNS } from "./find";
 import type { InvestigationAgent } from "./investigate";
-import { listInvestigations, STUCK_AFTER_MS } from "./investigate";
+import { listInvestigations, openInvestigations, STUCK_AFTER_MS } from "./investigate";
 import { judgeSessionIssuesJob } from "./job";
 import { READ_MAX_ASKS } from "./reads";
 import { fillEvalGateSeams } from "./register";
@@ -437,4 +437,41 @@ test("a sweep or investigation still open after STUCK_AFTER_MS is closed, so a l
     .map((row) => row.key);
   for (const key of secondKeys)
     assert.equal(afterThird.find((row) => row.key === key)?.status, "open");
+});
+
+test("two runs at once open one sweep, and never two open investigations of one issue", async () => {
+  const { client, db } = await seeded();
+  const { agent } = scriptedAgent();
+  const deps = { db, now: NOW, dailyBudgetUsd: 100 };
+  const sweeps = await Promise.all([
+    openSweep(PROJECT_ID, ORG, agent, deps),
+    openSweep(PROJECT_ID, ORG, agent, deps),
+  ]);
+  assert.deepEqual(sweeps.map((sweep) => sweep.status).sort(), ["open_already", "opened"]);
+  const open = await client.query<{ n: number }>(
+    `select count(*)::int as n from session_issue_sweeps where project_id = $1 and status = 'open'`,
+    [PROJECT_ID],
+  );
+  assert.equal(open.rows[0]?.n, 1);
+  await Promise.all([
+    openInvestigations(PROJECT_ID, ORG, agent, deps),
+    openInvestigations(PROJECT_ID, ORG, agent, deps),
+  ]);
+  const twice = await client.query(
+    `select issue_kind, subject_key from session_issue_investigations
+      where project_id = $1 and status = 'open' group by issue_kind, subject_key having count(*) > 1`,
+    [PROJECT_ID],
+  );
+  assert.deepEqual(twice.rows, []);
+  // A run that lost the race keeps no reservation.
+  const reserved = await client.query<{ n: number }>(
+    `select count(*)::int as n from session_issue_judge_calls where project_id = $1 and status = 'reserved'`,
+    [PROJECT_ID],
+  );
+  const openRuns = await client.query<{ n: number }>(
+    `select (select count(*) from session_issue_sweeps where project_id = $1 and status = 'open')
+          + (select count(*) from session_issue_investigations where project_id = $1 and status = 'open') as n`,
+    [PROJECT_ID],
+  );
+  assert.equal(reserved.rows[0]?.n, Number(openRuns.rows[0]?.n));
 });

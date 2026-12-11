@@ -1,0 +1,3 @@
+CREATE UNIQUE INDEX "session_issue_investigations_open_idx" ON "session_issue_investigations" USING btree ("project_id","issue_kind","subject_key") WHERE "session_issue_investigations"."status" = 'open';--> statement-breakpoint
+CREATE INDEX "session_issue_proposals_sweep_idx" ON "session_issue_proposals" USING btree ("sweep_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "session_issue_sweeps_open_idx" ON "session_issue_sweeps" USING btree ("project_id") WHERE "session_issue_sweeps"."status" = 'open';

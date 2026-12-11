@@ -149,6 +149,10 @@ export const sessionIssueInvestigations = pgTable(
   (t) => [
     uniqueIndex("session_issue_investigations_thread_idx").on(t.threadId),
     index("session_issue_investigations_project_idx").on(t.projectId, t.createdAt),
+    // One open investigation an issue: a second run at once does not open it again.
+    uniqueIndex("session_issue_investigations_open_idx")
+      .on(t.projectId, t.issueKind, t.subjectKey)
+      .where(sql`${t.status} = 'open'`),
     check(
       "session_issue_investigations_status_check",
       sql`${t.status} in ('open', 'recorded', 'unclear')`,
@@ -176,6 +180,8 @@ export const sessionIssueSweeps = pgTable(
   (t) => [
     uniqueIndex("session_issue_sweeps_thread_idx").on(t.threadId),
     index("session_issue_sweeps_project_idx").on(t.projectId, t.createdAt),
+    // One open sweep a project: a second run at once opens none.
+    uniqueIndex("session_issue_sweeps_open_idx").on(t.projectId).where(sql`${t.status} = 'open'`),
     check("session_issue_sweeps_status_check", sql`${t.status} in ('open', 'done')`),
   ],
 );
@@ -215,6 +221,8 @@ export const sessionIssueProposals = pgTable(
   (t) => [
     index("session_issue_proposals_project_idx").on(t.projectId, t.status, t.createdAt),
     index("session_issue_proposals_question_idx").on(t.projectId, t.questionHash),
+    // A sweep's end reads its pending proposals.
+    index("session_issue_proposals_sweep_idx").on(t.sweepId),
     check(
       "session_issue_proposals_status_check",
       sql`${t.status} in ('pending', 'stored', 'rejected', 'dropped')`,

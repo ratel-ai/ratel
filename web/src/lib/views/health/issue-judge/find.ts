@@ -177,8 +177,13 @@ export async function openSweep(
   const [row] = await db
     .insert(sessionIssueSweeps)
     .values({ projectId, reservationId: reservation, createdAt: now })
+    .onConflictDoNothing()
     .returning({ id: sessionIssueSweeps.id });
-  if (!row) throw new Error("The sweep was not stored.");
+  if (!row) {
+    // Another run opened its sweep in the meantime (`session_issue_sweeps_open_idx`).
+    await settleJudgeCall(reservation, { status: "spent", usd: 0 }, db);
+    return { status: "open_already" };
+  }
   try {
     const { threadId } = await agent.open({
       projectId,

@@ -16,7 +16,13 @@ import {
 } from "@/lib/readings/trace-signals/signals/integration-support";
 import { evalGateSeams } from "@/lib/views/eval-gate/seams";
 import { storeSessionIssues } from "@/lib/views/health/session-issues/store";
-import { enqueueIssueJudge, JUDGE_JOB, judgeModel, judgeSessionIssuesJob } from "./job";
+import {
+  enqueueCauseCheck,
+  enqueueIssueJudge,
+  JUDGE_JOB,
+  judgeModel,
+  judgeSessionIssuesJob,
+} from "./job";
 import { issueKey, JUDGE_CALL_CAP_USD, JUDGE_MAX_ISSUES, judgeGroup } from "./judge";
 import { fillEvalGateSeams, issueJudgeRegistration } from "./register";
 import { judgeSpendSince, listJudgeCandidates } from "./store";
@@ -352,4 +358,29 @@ test("without content no message text is sent, and no prompt or message text is 
   }
   for (const error of errors.filter((e) => e.length > 12))
     assert.ok(!stored.includes(error), error);
+});
+
+test("two callers at once queue one judge job, and one checks-only job", async () => {
+  const { client, db } = await seeded();
+  await client.query(`delete from jobs where kind = '${JUDGE_JOB}'`);
+  const deps = { db, config: FAKE, environment: "test" };
+  const queued = await Promise.all([
+    enqueueIssueJudge(PROJECT_ID, ORG, deps),
+    enqueueIssueJudge(PROJECT_ID, ORG, deps),
+  ]);
+  assert.deepEqual(queued.sort(), [false, true]);
+  const count = async () =>
+    (
+      await client.query<{ n: number }>(
+        `select count(*)::int as n from jobs where kind = '${JUDGE_JOB}' and status = 'queued'`,
+      )
+    ).rows[0]?.n;
+  assert.equal(await count(), 1);
+  await client.query(`delete from jobs where kind = '${JUDGE_JOB}'`);
+  const checks = await Promise.all([
+    enqueueCauseCheck(PROJECT_ID, db),
+    enqueueCauseCheck(PROJECT_ID, db),
+  ]);
+  assert.deepEqual(checks.sort(), [false, true]);
+  assert.equal(await count(), 1);
 });
