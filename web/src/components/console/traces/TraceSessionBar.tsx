@@ -1,6 +1,6 @@
 import { cn } from "@ratel/design-system/cn";
 import { LinkPending } from "@ratel/design-system/link-pending";
-import { SELECTION_SCOPE } from "@ratel/design-system/link-selection";
+import { SELECTION_SCOPE, selectionChip } from "@ratel/design-system/link-selection";
 import { MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { turnWindow } from "@/lib/synthesis/traces/v2/turn-window";
@@ -83,9 +83,7 @@ export function TraceSessionBar({
                     : "border-line text-fg-muted hover:bg-hover",
                   turn.traceId === null && "border-dashed",
                   // The turn clicked takes the current look while it loads; the current one lets go.
-                  "has-[[data-link-pending]]:border-line-active has-[[data-link-pending]]:bg-raised has-[[data-link-pending]]:text-fg",
-                  turn.turnIndex === session.turnIndex &&
-                    "group-has-[[data-link-pending]]/selection:not-has-[[data-link-pending]]:border-line group-has-[[data-link-pending]]/selection:not-has-[[data-link-pending]]:bg-transparent group-has-[[data-link-pending]]/selection:not-has-[[data-link-pending]]:text-fg-muted",
+                  selectionChip(turn.turnIndex === session.turnIndex),
                 )}
               >
                 {turn.turnIndex}

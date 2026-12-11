@@ -5,7 +5,11 @@ import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { SearchInput } from "@ratel/design-system/filter-bar";
 import { LinkPending } from "@ratel/design-system/link-pending";
-import { SELECTION_SCOPE, selectionLink } from "@ratel/design-system/link-selection";
+import {
+  SELECTION_SCOPE,
+  selectionBorder,
+  selectionLink,
+} from "@ratel/design-system/link-selection";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Panel, usePeek } from "@ratel/design-system/panel";
 import { Pending } from "@ratel/design-system/pending";
@@ -297,9 +301,7 @@ function CategoryChip({
           : "border-line text-fg-muted hover:border-line-strong hover:bg-hover hover:text-fg",
         selectionLink(current),
         // The chip clicked takes the current border at once; the current one lets go of it.
-        "has-[[data-link-pending]]:border-line-active",
-        current &&
-          "group-has-[[data-link-pending]]/selection:not-has-[[data-link-pending]]:border-line",
+        selectionBorder(current),
       )}
     >
       <LinkPending reach="region" />

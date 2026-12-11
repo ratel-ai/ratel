@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { compile } from "tailwindcss";
+import { pendingMarker } from "../src/components/link-selection";
 import { PageBody } from "../src/components/page-header";
 import { Pending } from "../src/components/pending";
 import {
@@ -13,7 +14,6 @@ import {
   DIMMING_REGION,
   PENDING_ATTRIBUTES,
   PENDING_REGION,
-  pendingMarker,
 } from "../src/components/pending-reach";
 
 const words = (classes: string) => classes.split(/\s+/).filter(Boolean);

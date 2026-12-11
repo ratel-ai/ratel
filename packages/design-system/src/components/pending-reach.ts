@@ -23,8 +23,6 @@
  * selector here is a literal string.
  */
 
-import { LINK_PENDING_ATTRIBUTE } from "./link-selection";
-
 /** How far a load reaches. */
 export type PendingReach = "scope" | "page" | "body" | "region";
 
@@ -35,13 +33,6 @@ export const PENDING_ATTRIBUTES = {
   body: "data-pending-body",
   region: "data-pending-region",
 } as const satisfies Record<PendingReach, string>;
-
-/** The props of a link's marker: the selection marker, and its reach when it has one. */
-export function pendingMarker(reach: PendingReach | undefined): Record<string, string> {
-  return reach
-    ? { [LINK_PENDING_ATTRIBUTE]: "", [PENDING_ATTRIBUTES[reach]]: "" }
-    : { [LINK_PENDING_ATTRIBUTE]: "" };
-}
 
 /** On the element around a region's controls and the content they reload. */
 export const PENDING_REGION = "group/region";

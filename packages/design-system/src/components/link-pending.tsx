@@ -1,7 +1,8 @@
 "use client";
 
 import { useLinkStatus } from "next/link";
-import { type PendingReach, pendingMarker } from "./pending-reach";
+import { pendingMarker } from "./link-selection";
+import type { PendingReach } from "./pending-reach";
 
 /**
  * Marks its link while the navigation the link started is loading: for the selection classes in
