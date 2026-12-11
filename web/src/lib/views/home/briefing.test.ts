@@ -30,6 +30,17 @@ test("the briefing says how many runs there were, how that changed, what failed 
   );
 });
 
+test("a small failure share reads as on the Agents page, never as 0.0%", () => {
+  assert.equal(
+    overviewBriefing({
+      window: 7,
+      traces: summary({ count: 28_000, errorCount: 1, costUsd: 0 }),
+      previous: null,
+    }),
+    "28,000 runs in the last 7 days. 1 failed (<0.1%).",
+  );
+});
+
 test("fewer runs, none failed, and no window before to compare with", () => {
   assert.equal(
     overviewBriefing({

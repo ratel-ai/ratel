@@ -1,5 +1,6 @@
 import { formatCostUsd, formatCount } from "@/lib/synthesis/traces/format";
 import type { TraceAggregateSummary } from "@/lib/synthesis/traces/queries";
+import { formatPercent } from "@/lib/synthesis/traces/v2/format";
 
 /**
  * The project agent's briefing at the top of the Overview's conversation: one sentence on the
@@ -23,7 +24,7 @@ export function overviewBriefing(input: {
     `${formatCount(traces.count, "run")} in the last ${window} days${change(traces.count, previous?.count, window)}.`,
     traces.errorCount === 0
       ? "None failed."
-      : `${formatCount(traces.errorCount)} failed (${percent(traces.errorCount / traces.count)}).`,
+      : `${formatCount(traces.errorCount)} failed (${formatPercent(traces.errorCount / traces.count)}).`,
   ];
   if (traces.costUsd > 0) sentences.push(`They cost ${formatCostUsd(traces.costUsd)}.`);
   return sentences.join(" ");
@@ -34,8 +35,4 @@ function change(now: number, before: number | undefined, window: number): string
   const delta = Math.round(((now - before) / before) * 100);
   if (Math.abs(delta) < SAME_PERCENT) return `, as many as the ${window} days before`;
   return `, ${Math.abs(delta)}% ${delta > 0 ? "more" : "fewer"} than the ${window} days before`;
-}
-
-function percent(share: number): string {
-  return `${(Math.round(share * 1000) / 10).toFixed(1)}%`;
 }

@@ -9,6 +9,8 @@ import {
   type Handoff,
   handoffChain,
   handoffMapLayout,
+  type MapNode,
+  mapTextWidth,
   sortAgentRows,
 } from "./agents-model";
 
@@ -243,6 +245,67 @@ test("the map lays agents left to right by depth, sizes boxes by runs and edges 
   assert.ok(map.width >= plan.x + plan.width);
 });
 
+const LONG_NAMES = [
+  "Warehouse Restock Priority Candidate Selector",
+  "Warehouse Restock Priority Signal Extractor",
+  "warehouse_restock_priority_notification_email_writer",
+];
+
+test("a long name is on several lines of its box, whole, so two names with one prefix differ", () => {
+  const handoffs = LONG_NAMES.map((name) => edge("claude", name, 8));
+  const agents = [CLAUDE, ...LONG_NAMES.map((name, index) => agent(name, 12 - index * 5))];
+  const map = handoffMapLayout(agentTree(agents, handoffs), handoffs);
+  for (const node of map.nodes) {
+    assert.equal(node.lines.join("").replaceAll(" ", ""), node.name.replaceAll(" ", ""));
+    assertLinesFit(node);
+  }
+});
+
+test("a name too long for its box keeps its start and its end", () => {
+  const name = `${"Warehouse Restock Priority ".repeat(8)}Selector`;
+  const handoffs = [edge("claude", name, 8)];
+  const map = handoffMapLayout(agentTree([CLAUDE, agent(name, 1)], handoffs), handoffs);
+  const node = map.nodes[1];
+  assert.equal(node.name, name);
+  assert.match(node.lines.join(" "), /^Warehouse.*….*Selector$/);
+  assertLinesFit(node);
+});
+
+test("no count sits on an arrow, a box or another count, whatever the handoffs", () => {
+  const names = ["a", "b", "c", "d", "e", ...LONG_NAMES];
+  // From one handoff per agent to every pair: fans, several callers, skipped columns and loops.
+  for (const step of [1, 2, 3, 5, 7]) {
+    const handoffs = names.flatMap((from, i) =>
+      names.flatMap((to, j) =>
+        i !== j && (i * names.length + j) % step === 0
+          ? [edge(from, to, 43_474 - (i * 7 + j) * 600)]
+          : [],
+      ),
+    );
+    const tree = agentTree(
+      names.map((name, index) => agent(name, 100 - index * 12)),
+      handoffs,
+    );
+    const map = handoffMapLayout(tree, handoffs);
+    assert.equal(map.edges.length, handoffs.length);
+    const boxes = map.nodes.map(({ x, y, width, height }) => ({ x, y, width, height }));
+    const arrows = map.edges.flatMap(({ points, width }) =>
+      points.slice(1).map((to, index) => segmentBox(points[index], to, width)),
+    );
+    map.edges.forEach(({ label, from, to }, index) => {
+      const others = map.edges.filter((_, other) => other !== index).map((other) => other.label);
+      for (const taken of [...boxes, ...arrows, ...others]) {
+        assert.ok(!intersects(label, taken), `the count of ${from} to ${to} (step ${step})`);
+      }
+      assert.ok(label.x >= 0 && label.x + label.width <= map.width && label.y >= 0);
+    });
+    for (const box of arrows) {
+      assert.ok(box.x >= 0 && box.x + box.width <= map.width, "an arrow stays in the map");
+      assert.ok(box.y >= 0 && box.y + box.height <= map.height, "an arrow stays in the map");
+    }
+  }
+});
+
 test("the map is empty with no handoff", () => {
   assert.deepEqual(handoffMapLayout(agentTree([SOLO], []), []), {
     nodes: [],
@@ -251,3 +314,26 @@ test("the map is empty with no handoff", () => {
     height: 0,
   });
 });
+
+// — Helpers ——————————————————————————————————————————————————————————————————
+
+type Box = { x: number; y: number; width: number; height: number };
+
+function assertLinesFit(node: MapNode) {
+  for (const line of node.lines) {
+    assert.ok(mapTextWidth(line) <= node.width - 12, `"${line}" in a box of ${node.width}`);
+  }
+}
+
+function segmentBox(a: { x: number; y: number }, b: { x: number; y: number }, stroke: number): Box {
+  return {
+    x: Math.min(a.x, b.x) - (a.x === b.x ? stroke / 2 : 0),
+    y: Math.min(a.y, b.y) - (a.y === b.y ? stroke / 2 : 0),
+    width: Math.abs(a.x - b.x) || stroke,
+    height: Math.abs(a.y - b.y) || stroke,
+  };
+}
+
+function intersects(a: Box, b: Box): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}

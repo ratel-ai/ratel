@@ -1,13 +1,25 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import type { CSSProperties } from "react";
 import { formatInteger } from "@/lib/synthesis/traces/v2/format";
-import type { HandoffMapLayout, MapNode } from "@/lib/views/project-entities/agents-model";
+import {
+  type HandoffMapLayout,
+  MAP_LINE,
+  type MapNode,
+  type MapPoint,
+} from "@/lib/views/project-entities/agents-model";
+
+/** The card around the drawing: its padding and its borders, in px. */
+const FRAME = 26;
+/** How round an arrow turns, in px. */
+const TURN = 10;
 
 /**
  * The handoff map (the approved RP-25 design): who hands work to whom, left to right. A box's
- * size is its runs, an edge's width its handoffs, a red box an agent past 10% errors. A click on
- * a box opens the agent. The page leaves it out when no agent hands work off.
+ * width is its runs, an edge's width its handoffs, a red box an agent past 10% errors. A click on
+ * a box opens the agent. The page leaves it out when no agent hands work off. It is as wide as
+ * its drawing, 22rem at least; a map wider than the page scrolls in its card, never shrunk.
  */
 export function AgentHandoffMap({
   layout,
@@ -17,11 +29,11 @@ export function AgentHandoffMap({
   hrefs: Record<string, string>;
 }) {
   const router = useRouter();
-  const nodes = new Map(layout.nodes.map((node) => [node.key, node]));
   return (
     <section
       aria-labelledby="handoff-map-title"
-      className="flex w-full shrink-0 flex-col rounded-lg border border-line bg-raised xl:w-[22rem]"
+      className="flex min-w-0 flex-col rounded-lg border border-line bg-raised lg:grow lg:basis-(--map-width)"
+      style={{ "--map-width": `max(22rem, ${layout.width + FRAME}px)` } as CSSProperties}
     >
       <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
         <h2 id="handoff-map-title" className="text-sm font-semibold text-fg">
@@ -43,9 +55,9 @@ export function AgentHandoffMap({
           role="img"
           aria-label="Handoffs between agents"
           viewBox={`0 0 ${layout.width} ${layout.height}`}
-          width="100%"
-          style={{ maxWidth: layout.width }}
-          className="mx-auto block overflow-visible"
+          width={layout.width}
+          height={layout.height}
+          className="mx-auto block max-w-none"
         >
           <defs>
             <marker
@@ -61,36 +73,26 @@ export function AgentHandoffMap({
               <path d="M0,0 L8,4 L0,8 z" fill="var(--color-fg-subtle)" />
             </marker>
           </defs>
-          {layout.edges.map((edge) => {
-            const from = nodes.get(edge.from);
-            const to = nodes.get(edge.to);
-            if (!from || !to) return null;
-            const x1 = from.x + from.width;
-            const y1 = from.y + from.height / 2;
-            const x2 = to.x - 2;
-            const y2 = to.y + to.height / 2;
-            const mid = (x1 + x2) / 2;
-            return (
-              <g key={`${edge.from}|${edge.to}`}>
-                <path
-                  d={`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`}
-                  fill="none"
-                  stroke="var(--color-fg-subtle)"
-                  strokeOpacity={0.7}
-                  strokeWidth={edge.width}
-                  markerEnd="url(#handoff-arrow)"
-                />
-                <text
-                  x={mid}
-                  y={(y1 + y2) / 2 - edge.width / 2 - 4}
-                  textAnchor="middle"
-                  className="fill-fg-subtle text-[10px] tabular-nums"
-                >
-                  {formatInteger(edge.count)}
-                </text>
-              </g>
-            );
-          })}
+          {layout.edges.map((edge) => (
+            <g key={`${edge.from}|${edge.to}`}>
+              <path
+                d={roundedPath(edge.points)}
+                fill="none"
+                stroke="var(--color-fg-subtle)"
+                strokeOpacity={0.7}
+                strokeWidth={edge.width}
+                markerEnd="url(#handoff-arrow)"
+              />
+              <text
+                x={edge.label.x + edge.label.width / 2}
+                y={edge.label.y + edge.label.height - 1}
+                textAnchor="middle"
+                className="fill-fg-subtle text-[10px] tabular-nums"
+              >
+                {formatInteger(edge.count)}
+              </text>
+            </g>
+          ))}
           {layout.nodes.map((node) => (
             <MapBox
               key={node.key}
@@ -104,15 +106,17 @@ export function AgentHandoffMap({
         </svg>
       </div>
       <p className="border-t border-line px-4 py-3 text-xs text-fg-subtle">
-        Left to right: who hands work to whom. Box size is runs, edge width is handoffs. Click an
-        agent to open it.
+        Left to right: who hands work to whom. A wider box has more runs, a wider arrow more
+        handoffs. Click an agent to open it.
       </p>
     </section>
   );
 }
 
 function MapBox({ node, onOpen }: { node: MapNode; onOpen: () => void }) {
-  const showRuns = node.height >= 38;
+  const center = node.x + node.width / 2;
+  // The name's lines, then the runs, in the middle of the box.
+  const firstLine = node.y + (node.height - node.lines.length * MAP_LINE) / 2 + 4;
   return (
     // biome-ignore lint/a11y/useSemanticElements: an SVG group has no button element; it takes the role.
     <g
@@ -128,6 +132,7 @@ function MapBox({ node, onOpen }: { node: MapNode; onOpen: () => void }) {
         }
       }}
     >
+      <title>{node.name}</title>
       <rect
         x={node.x}
         y={node.y}
@@ -138,24 +143,50 @@ function MapBox({ node, onOpen }: { node: MapNode; onOpen: () => void }) {
         stroke={node.failing ? "var(--color-danger)" : "var(--color-line-strong)"}
         strokeWidth={1}
       />
-      <text
-        x={node.x + node.width / 2}
-        y={node.y + (showRuns ? node.height / 2 - 2 : node.height / 2 + 4)}
-        textAnchor="middle"
-        className="fill-fg text-[11px] font-semibold"
-      >
-        {node.name.length > 16 ? `${node.name.slice(0, 15)}…` : node.name}
+      <text textAnchor="middle" className="fill-fg text-[11px] font-semibold">
+        {node.lines.map((line, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a line of a name has no other identity.
+          <tspan key={index} x={center} y={firstLine + index * MAP_LINE}>
+            {line}
+          </tspan>
+        ))}
       </text>
-      {showRuns ? (
-        <text
-          x={node.x + node.width / 2}
-          y={node.y + node.height / 2 + 11}
-          textAnchor="middle"
-          className={`font-mono text-[9px] tabular-nums ${node.failing ? "fill-danger" : "fill-fg-subtle"}`}
-        >
-          {formatInteger(node.runs)} runs
-        </text>
-      ) : null}
+      <text
+        x={center}
+        y={firstLine + node.lines.length * MAP_LINE}
+        textAnchor="middle"
+        className={`font-mono text-[9px] tabular-nums ${node.failing ? "fill-danger" : "fill-fg-subtle"}`}
+      >
+        {formatInteger(node.runs)} runs
+      </text>
     </g>
   );
+}
+
+/** The segments as one line with round turns. */
+function roundedPath(points: readonly MapPoint[]): string {
+  const [start, ...rest] = points;
+  let d = `M${start.x},${start.y}`;
+  rest.forEach((corner, index) => {
+    const next = rest[index + 1];
+    if (!next) {
+      d += ` L${corner.x},${corner.y}`;
+      return;
+    }
+    const before = toward(corner, points[index]);
+    const after = toward(corner, next);
+    d += ` L${before.x},${before.y} Q${corner.x},${corner.y} ${after.x},${after.y}`;
+  });
+  return d;
+}
+
+/** The point where a turn at `corner` starts, on the way to `other`: at most half of it. */
+function toward(corner: MapPoint, other: MapPoint): MapPoint {
+  const length = Math.hypot(other.x - corner.x, other.y - corner.y);
+  if (length === 0) return corner;
+  const share = Math.min(TURN, length / 2) / length;
+  return {
+    x: corner.x + (other.x - corner.x) * share,
+    y: corner.y + (other.y - corner.y) * share,
+  };
 }
