@@ -35,6 +35,15 @@ others. The backfill step and the reconcile step each get 20 s (`COPY_STEP_BUDGE
 In staging on 2026-12-11, the first `reconcile_all` after ClickHouse came on repaired every missing
 day of every project inside one step. No drain ended for 30 minutes, and the backfills stopped.
 
+## A failed migration does not stop a deploy
+
+`runMigrationStep` (`migrate.ts`) runs the Postgres migrations, then the ClickHouse ones. A
+ClickHouse error is logged as `clickhouse_migration_failed` and the step succeeds; a Postgres error
+fails it. The gates (`clickHouseWritesEnabled`, `clickHouseReadyForRql`) read
+`readiness-state.ts`: ClickHouse is used only when each journal holds every file of its folder.
+`readiness.ts` checks at the start of a process, and again at most once a minute while it is not
+complete. The test is `synthesis/rql/tests/clickhouse-readiness.integration.test.ts`.
+
 ## Tests
 
 They need `TEST_CLICKHOUSE_URL` (the CI job `clickhouse` runs `*.test.ts` of this folder against a

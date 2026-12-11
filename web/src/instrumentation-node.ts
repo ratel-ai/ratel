@@ -339,27 +339,35 @@ export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promis
       process.exit(1);
     }
     // The telemetry tables in ClickHouse (ADR-0025), only with `telemetry.clickhouse.url`: the
-    // driver loads in here, never without one.
+    // driver loads in here, never without one. A failure is logged and the server goes on with
+    // Postgres; the readiness check below keeps ClickHouse unused.
     const { clickHouseMigratesOnBoot } = await import("@/lib/jobs/boot-plan");
     if (clickHouseMigratesOnBoot()) {
-      const { runClickHouseMigrations } = await import("@/lib/platform/clickhouse/migrate");
+      const { runClickHouseMigrations, runMigrationStep } = await import(
+        "@/lib/platform/clickhouse/migrate"
+      );
       const { migrateRqlClickHouse } = await import("@/lib/synthesis/rql/clickhouse/migrate");
-      try {
-        await runClickHouseMigrations({ settings: getConfig().telemetry.clickhouse });
-        await migrateRqlClickHouse({ settings: getConfig().telemetry.clickhouse });
-        console.log("[clickhouse] telemetry tables and RQL views are up to date");
-      } catch (error) {
-        console.error(
-          "[clickhouse] migration failed; refusing to serve against a mismatched schema",
-        );
-        console.error(error instanceof Error ? error.message : error);
-        process.exit(1);
-      }
+      const settings = getConfig().telemetry.clickhouse;
+      const failure = await runMigrationStep({
+        postgres: async () => undefined,
+        clickhouse: [
+          () => runClickHouseMigrations({ settings }),
+          () => migrateRqlClickHouse({ settings }),
+        ],
+      });
+      if (!failure) console.log("[clickhouse] telemetry tables and RQL views are up to date");
     }
   } else {
     const { skippedMigrationMessage } = await import("@/lib/jobs/boot-plan");
     const skipped = skippedMigrationMessage(plan.role);
     if (skipped) console.log(skipped);
+  }
+  // Whether the ClickHouse migrations are complete: until they are, no dual write, no copy step,
+  // and RQL runs on Postgres (ADR-0025). Every role checks; nothing loads without a ClickHouse URL.
+  if (getConfig().telemetry.clickhouse.url) {
+    await import("@/lib/synthesis/rql/clickhouse/migrate");
+    const { checkClickHouseMigrations } = await import("@/lib/platform/clickhouse/readiness");
+    await checkClickHouseMigrations();
   }
   // The models' setup in the log, and each failed call in one sentence kept for the console's
   // Models settings (ADR-0018 §13). The open-source edition's own: another edition reports its own.
