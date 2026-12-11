@@ -1,3 +1,4 @@
+import { decisionTitle } from "@/lib/ingest/decisions/words";
 import { formatStepTime, type TrackSegment } from "@/lib/views/session-chat/model";
 
 // One formatter for every bubble: toLocaleTimeString builds a new one per call, which was the
@@ -22,6 +23,10 @@ export function stepWords(segment: TrackSegment): string {
       return "Searched for a tool";
     case "tool_call":
       return `Called ${segment.label}`;
+    case "decision":
+      return segment.decision
+        ? decisionTitle(segment.decision.decision)
+        : `Decided ${segment.label}`;
     case "ask":
       return "Their message";
     case "wait":

@@ -106,9 +106,18 @@ export function createPiiIngest(deps: PiiIngestDeps) {
     return (await policy(projectId)) !== null;
   }
 
-  /** Masks the spans of a batch that is about to be stored, in place. */
-  async function spans(projectId: string, batch: readonly DecodedSpan[]): Promise<void> {
-    await run(projectId, "traces", (rules, options) => redactSpans(batch, rules, options));
+  /**
+   * Masks the spans of a batch that is about to be stored, in place. `sessionKeys`: the project's
+   * own session id keys (ADR-0026).
+   */
+  async function spans(
+    projectId: string,
+    batch: readonly DecodedSpan[],
+    sessionKeys?: readonly string[],
+  ): Promise<void> {
+    await run(projectId, "traces", (rules, options) =>
+      redactSpans(batch, rules, { ...options, sessionKeys }),
+    );
   }
 
   /** Masks the body and the attributes of log rows that are about to be stored, in place. */

@@ -28,6 +28,9 @@ import { OTEL_TURN_SHAPE_KINDS, type OtelTurnShapeKind } from "@/lib/readings/tr
  * tool call failed, or **aborted** (its last model call was cut off, see
  * `modelCallCutOff` in `otel-facts.ts`). The Completed tile counts the first;
  * the Failed and Aborted shapes count the other two.
+ *
+ * With `toollessRunHealth` the Completed tile also counts the runs that call no tool
+ * (`DayBucket.toolless`), by the same rule; every other figure stays one of runs with tool calls.
  */
 
 const fmt = (n: number): string => n.toLocaleString("en-US");
@@ -56,17 +59,19 @@ export function readOtelTile(key: HealthTile["key"], bucket: DayBucket): TileRea
   const o = bucket.otel ?? emptyOtelDay();
   switch (key) {
     case "completed": {
+      const t = bucket.toolless;
       // Runs the customer reported as stopped are neither completed nor failed.
-      const ended = o.turns - (o.stopped ?? 0);
-      const aborted = o.aborted ?? 0;
+      const ended = o.turns - (o.stopped ?? 0) + (t ? t.runs - t.stopped : 0);
+      const completed = o.completed + (t?.completed ?? 0);
+      const aborted = (o.aborted ?? 0) + (t?.aborted ?? 0);
       return {
-        value: ended > 0 ? o.completed / ended : null,
-        interval: wilson(o.completed, ended),
+        value: ended > 0 ? completed / ended : null,
+        interval: wilson(completed, ended),
         n: ended,
         sub:
           aborted > 0
-            ? `${fmt(o.completed)} of ${fmt(ended)} runs completed; ${fmt(aborted)} aborted with no answer.`
-            : `${fmt(o.completed)} of ${fmt(ended)} runs completed.`,
+            ? `${fmt(completed)} of ${fmt(ended)} runs completed; ${fmt(aborted)} aborted with no answer.`
+            : `${fmt(completed)} of ${fmt(ended)} runs completed.`,
       };
     }
     case "failed_calls":
@@ -99,9 +104,15 @@ export function readOtelTile(key: HealthTile["key"], bucket: DayBucket): TileRea
  * The OpenTelemetry band over a window: completed, failed calls, wasted
  * calls, and model round trips when any run in the window sent its model
  * calls (without them the tile would only ever read a dash, so it is left out
- * and the band has three tiles).
+ * and the band has three tiles). A reading with no tool call at all has Completed alone: the
+ * others count tool calls, or the runs that made one.
  */
-export function otelTilesFor(buckets: readonly DayBucket[], w: TileWindow): HealthTile[] {
+export function otelTilesFor(
+  buckets: readonly DayBucket[],
+  w: TileWindow,
+  noToolCalls = false,
+): HealthTile[] {
+  if (noToolCalls) return tilesWith(buckets, w, [COMPLETED], readOtelTile);
   const total = totalOver(buckets, windowDays(w.end, w.days));
   const roundTrips = (total.otel?.roundTripTurns ?? 0) > 0;
   const metas = [COMPLETED, FAILED, WASTED, ...(roundTrips ? [ROUND_TRIPS] : [])];

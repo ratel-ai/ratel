@@ -92,6 +92,30 @@ describe("findCandidates", () => {
     ];
     assert.deepEqual(filesToScan(tree), ["package.json"]);
   });
+
+  test("finds an agent deep in a large repository: agent-like paths are read first", () => {
+    // Like a desktop app with 1,000 shallow sources and its agent 4 folders down.
+    const files: Record<string, string> = {
+      "package.json": '{"dependencies":{"@anthropic-ai/claude-agent-sdk":"^0.3.0"}}',
+    };
+    for (let i = 0; i < 1000; i++) files[`src/ui/view-${i}.ts`] = "export const x = 1;\n";
+    files["src/index.ts"] = "export {};\n";
+    files["src/agent/runtime/claude/btw.ts"] =
+      'import { query } from "@anthropic-ai/claude-agent-sdk";\n';
+    files["src/agent/runtime/claude/runner.ts"] =
+      'import { query } from "@anthropic-ai/claude-agent-sdk";\n';
+
+    const scanned = filesToScan(treeFiles(files));
+    assert.ok(scanned.includes("src/agent/runtime/claude/runner.ts"));
+    assert.ok(
+      scanned.includes("src/agent/runtime/claude/btw.ts"),
+      "no entry-like name: ranked by path",
+    );
+    assert.deepEqual(
+      detect(files).map(({ framework, entryPoint }) => ({ framework, entryPoint })),
+      [{ framework: "claude-agent-sdk", entryPoint: "src/agent/runtime/claude/runner.ts" }],
+    );
+  });
 });
 
 describe("importedFrameworks", () => {

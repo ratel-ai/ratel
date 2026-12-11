@@ -408,6 +408,7 @@ function span(overrides: Partial<OtelSpan> = {}): OtelSpan {
     mcpRole: null,
     mcpSessionId: null,
     sessionId: null,
+    sessionKeyRank: null,
     endUserId: null,
     events: null,
     links: null,

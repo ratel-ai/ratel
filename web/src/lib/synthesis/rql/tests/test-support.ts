@@ -79,3 +79,10 @@ async function transaction(
     );
   return { tx: await started, end, done };
 }
+
+/**
+ * Settles once every promise that needs no I/O has settled: the event loop runs all of them before
+ * this callback, however busy the machine is. With `inProcessAstParser`, a query does no I/O before
+ * its executor, so after it each query runs or waits for a place. A test then counts them.
+ */
+export const idle = () => new Promise<void>((resolve) => setImmediate(resolve));

@@ -32,6 +32,10 @@ import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/opera
 import { mcpServersOperations } from "@/lib/mcp/operations/mcp-servers";
 import { alertReadOperations, alertWriteOperations } from "@/lib/mcp/operations/monitoring/alerts";
 import { askOperations } from "@/lib/mcp/operations/monitoring/ask";
+import {
+  attributeMappingReadOperations,
+  attributeMappingWriteOperations,
+} from "@/lib/mcp/operations/monitoring/attribute-mappings";
 import { clickHouseOperations } from "@/lib/mcp/operations/monitoring/clickhouse";
 import {
   dashboardReadOperations,
@@ -178,6 +182,7 @@ export function assembleOperations(
     ...dashboardTemplateOperations(),
     ...locationReadOperations(),
     ...propertyReadOperations(),
+    ...attributeMappingReadOperations(),
     ...writeOperations(),
     ...overviewWriteOperations(),
     ...runtimeWriteOperations(),
@@ -190,6 +195,7 @@ export function assembleOperations(
     ...dashboardWriteOperations(),
     ...locationWriteOperations(),
     ...propertyWriteOperations(),
+    ...attributeMappingWriteOperations(),
     ...((options.clickhouse ?? clickHouseEnabled()) ? clickHouseOperations() : []),
   ];
   const operations = placeEditionOperations(core, adaptEditionOperations(registrations, core));

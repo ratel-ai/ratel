@@ -4,6 +4,7 @@ import {
   type PillarReading,
   RECOVERED_COST,
 } from "@/lib/readings/trace-signals/health-pillars";
+import type { ScoreBasis } from "@/lib/readings/trace-signals/health-score";
 import {
   type DayBucket,
   totalOver,
@@ -17,7 +18,9 @@ import {
  * - **runs end well**: SDK runs that did not dead-end (searched, ran
  *   nothing), OpenTelemetry runs whose last call did not fail and that were
  *   not aborted (the last model call cut off, `modelCallCutOff`), or that
- *   the customer reported as completed; a run reported as stopped is left out;
+ *   the customer reported as completed; a run reported as stopped is left out.
+ *   A run with no tool call counts by the same rule where the caller's days
+ *   hold them (`dailyFor`, the `toollessRunHealth` switch);
  * - **right tool in top 5**: runs whose every tool sat in the top 5 of a
  *   search before it was called (recall at 5). Whether the agent took it
  *   first does not matter: served where the agent reads, it picks well. Read
@@ -64,8 +67,13 @@ function ended(total: DayBucket): PillarReading | null {
   const otel = total.otel;
   // Runs the customer reported as stopped are neither completed nor failed.
   const otelEnded = num(otel?.turns) - num(otel?.stopped);
-  const n = total.shaped + otelEnded;
-  const bad = total.shapes.dead_end + Math.max(0, otelEnded - num(otel?.completed));
+  const toolless = total.toolless;
+  const toollessEnded = num(toolless?.runs) - num(toolless?.stopped);
+  const n = total.shaped + otelEnded + toollessEnded;
+  const bad =
+    total.shapes.dead_end +
+    Math.max(0, otelEnded - num(otel?.completed)) +
+    Math.max(0, toollessEnded - num(toolless?.completed));
   return rate("ended", bad, n);
 }
 
@@ -128,4 +136,13 @@ export function outcomePillars(
     tasks(summary.workflows),
     calls(total, options.failedCallsOnly === true),
   ].filter((reading): reading is PillarReading => reading !== null);
+}
+
+/** What the rates of one reading counted ({@link ScoreBasis}), over the same window. */
+export function scoreBasisOf(
+  summary: Pick<OutcomeSummary, "daily">,
+  window: { end: Date; days: number },
+): ScoreBasis {
+  const total = totalOver(summary.daily ?? [], windowDays(window.end, window.days));
+  return num(total.toolless?.runs) > 0 ? { toolless: true } : {};
 }

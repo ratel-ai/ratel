@@ -68,6 +68,14 @@ export function attrBool(map: AttrMap, key: string): boolean | undefined {
   return typeof v === "boolean" ? v : undefined;
 }
 
+/** The text of a string, a number or a boolean value, trimmed. Undefined for a blank one and any other value. */
+export function attrScalarText(map: AttrMap, key: string): string | undefined {
+  const v = map[key];
+  if (typeof v === "number" ? !Number.isFinite(v) : typeof v !== "string" && typeof v !== "boolean")
+    return undefined;
+  return String(v).trim() || undefined;
+}
+
 /** Read a string[] attribute, tolerating a single string or a numeric array. */
 export function attrStringArray(map: AttrMap, key: string): string[] | undefined {
   const v = map[key];

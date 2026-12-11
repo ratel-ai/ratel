@@ -212,7 +212,7 @@ export function createRatelCloudClient(options: RatelCloudClientOptions): RatelC
           `The download target refused the file (status ${response.status}).`,
         );
       }
-      return exactly(response.body as unknown as AsyncIterable<Uint8Array>, size);
+      return exactly(response, size);
     },
   };
 }
@@ -226,10 +226,14 @@ function refuseHttpTarget(target: TransferTarget, base: URL, kind: "upload" | "d
   }
 }
 
-/** The chunks of a body, with an error at the end when it is not `size` bytes. */
-async function* exactly(body: AsyncIterable<Uint8Array>, size: number): AsyncIterable<Uint8Array> {
+/**
+ * The chunks of the body, with an error at the end when it is not `size` bytes. It holds the
+ * response, not only its body: `fetch` cancels the body of a response that is garbage collected
+ * before the first read, and the file would look empty.
+ */
+async function* exactly(response: Response, size: number): AsyncIterable<Uint8Array> {
   let bytes = 0;
-  for await (const chunk of body) {
+  for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
     bytes += chunk.byteLength;
     if (bytes > size) break;
     yield chunk;

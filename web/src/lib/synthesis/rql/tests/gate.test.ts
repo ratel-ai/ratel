@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
-import { before, test } from "node:test";
+import { mock, test } from "node:test";
 import { QUERY_VERSION, type SqlQuery } from "@/lib/contracts/query";
 import { QueryError } from "@/lib/synthesis/metrics/query";
-import { warmParser } from "../adapters/pgsql-ast-parser";
+import { inProcessAstParser } from "../adapters/pgsql-ast-parser";
 import { RQL_LIMITS, RQL_VERSION } from "../compile";
 import { createRqlGate, createRqlPlaces } from "../domain/gate";
 import type { RqlExecution } from "../ports/executor";
 import { sqlQueryRunner } from "../query";
+import { RQL_POOL_PLACES } from "../run";
+import { idle } from "./test-support";
 
-/** The RQL gate: places of a project, a queue in order, a wait that ends, and the alert path. */
+/**
+ * The RQL gate: places of a project, a queue in order, a wait that ends, and the alert path. The
+ * time of a wait is mocked: it moves only when a test moves it (`endsAfter`), so no test reads the
+ * time of the machine.
+ */
 
 const P = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-11-25T12:00:00.000Z");
@@ -21,13 +27,32 @@ const query: SqlQuery = {
   rqlVersion: RQL_VERSION,
 };
 
+mock.timers.enable({ apis: ["setTimeout"] });
+
+/** `wait` holds until `ms` of the mocked time passed, not less, and then gives no place. */
+async function endsAfter(ms: number, wait: Promise<unknown>): Promise<void> {
+  const ends: unknown[] = [];
+  void wait.then((place) => ends.push(place));
+  mock.timers.tick(ms - 1);
+  await idle();
+  assert.deepEqual(ends, [], `the wait holds for ${ms} ms`);
+  mock.timers.tick(1);
+  await idle();
+  assert.deepEqual(ends, [undefined], `the wait ends after ${ms} ms, with no place`);
+}
+
+/** What a run of a test shares with no other test: its places of the pool, and no read of a database. */
+const alone = () => ({
+  places: createRqlPlaces(RQL_POOL_PLACES),
+  organizationOf: async () => undefined,
+  observe: async () => {},
+});
+
 test("a wait for a place gives up after its time, and frees nothing", async () => {
   const gate = createRqlGate(1);
   const leave = gate.enter(P);
   assert.ok(leave);
-  const started = Date.now();
-  assert.equal(await gate.wait(P, 40), undefined);
-  assert.ok(Date.now() - started >= 35);
+  await endsAfter(40, gate.wait(P, 40));
   leave();
   assert.ok(gate.enter(P), "the place is free again");
 });
@@ -62,11 +87,12 @@ test("an alert read runs with the alert timeout, and a busy alert path names its
   const runs: RqlExecution[] = [];
   const runner = sqlQueryRunner({
     run: {
+      ...alone(),
       executor: { execute: async (run) => (runs.push(run), [[1]]) },
       gate: createRqlGate(),
-      observe: async () => {},
     },
     alertGate: createRqlGate(1),
+    parser: inProcessAstParser,
   });
   await runner(P, query, { ...SCOPE, purpose: "alert" }, NO_DB);
   assert.equal(runs[0]?.timeoutMs, RQL_LIMITS.alertTimeoutMs);
@@ -97,36 +123,21 @@ function heldExecutor() {
   return {
     runs,
     release: () => release(),
-    executor: { execute: async (run: RqlExecution) => (runs.push(run), await held, [[1]]) },
+    executor: {
+      execute: async (run: RqlExecution) => (runs.push(run), await held, [[1]]),
+    },
   };
 }
-
-/** Lets every pending wait of the gates and the runner settle. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
-
-/**
- * Waits until `count` runs reached the executor (each first parses on a worker, slow on a busy CI
- * runner), at most 2 s, then settles so a run that should wait has had its chance to start.
- */
-async function settleAt(runs: readonly unknown[], count: number): Promise<void> {
-  const deadline = Date.now() + 2_000;
-  while (runs.length < count && Date.now() < deadline)
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  await settle();
-}
-
-// The parse workers load before the first test: a compile then takes no start.
-before(() => warmParser());
 
 test("a console widget path runs 4 queries of a project at the same time, and a fifth waits for a place", async () => {
   assert.equal(RQL_LIMITS.parallelConsoleQueriesPerProject, 4);
   const { runs, release, executor } = heldExecutor();
   // The gates of this process: what a dashboard, Explore and get_dashboard take.
-  const runner = sqlQueryRunner({ run: { executor, observe: async () => {} } });
+  const runner = sqlQueryRunner({ run: { ...alone(), executor }, parser: inProcessAstParser });
   const reads = Array.from({ length: RQL_LIMITS.parallelConsoleQueriesPerProject + 1 }, () =>
     runner(P, query, SCOPE, NO_DB),
   );
-  await settleAt(runs, RQL_LIMITS.parallelConsoleQueriesPerProject);
+  await idle();
   assert.equal(runs.length, RQL_LIMITS.parallelConsoleQueriesPerProject, "the fifth waits");
   release();
   await Promise.all(reads);
@@ -136,16 +147,16 @@ test("a console widget path runs 4 queries of a project at the same time, and a 
 test("run_rql of an agent stops at 2 queries of a project, apart from the console's places", async () => {
   assert.equal(RQL_LIMITS.parallelQueriesPerProject, 2);
   const { runs, release, executor } = heldExecutor();
-  const runner = sqlQueryRunner({ run: { executor, observe: async () => {} } });
+  const runner = sqlQueryRunner({ run: { ...alone(), executor }, parser: inProcessAstParser });
   const agent = { ...SCOPE, purpose: "agent" as const };
   const reads = Array.from({ length: RQL_LIMITS.parallelQueriesPerProject + 1 }, () =>
     runner(P, query, agent, NO_DB),
   );
-  await settleAt(runs, RQL_LIMITS.parallelQueriesPerProject);
+  await idle();
   assert.equal(runs.length, RQL_LIMITS.parallelQueriesPerProject, "the third waits");
   // A console read of the same project takes a place of its own path.
   const widget = runner(P, query, SCOPE, NO_DB);
-  await settleAt(runs, RQL_LIMITS.parallelQueriesPerProject + 1);
+  await idle();
   assert.equal(runs.length, RQL_LIMITS.parallelQueriesPerProject + 1);
   release();
   await Promise.all([...reads, widget]);
@@ -178,7 +189,8 @@ test("one organization holds its cap of places at most, and another still gets o
   const held = [];
   for (const project of ["a1", "a2", "a1"]) held.push(await places.wait(a(project), 20));
   assert.ok(held.every(Boolean));
-  assert.equal(await places.wait(a("a2"), 20), undefined, "the cap is of the whole organization");
+  // The cap is of the whole organization.
+  await endsAfter(20, places.wait(a("a2"), 20));
   assert.ok(await places.wait(b(), 20), "organization B has a place");
 });
 
@@ -187,16 +199,14 @@ test("an alert query has a place of its own in its organization, and never more 
   assert.ok(await places.wait(a(), 20));
   assert.ok(await places.wait(a(), 20));
   assert.ok(await places.wait({ ...a(), alert: true }, 20), "the runs took no alert place");
-  assert.equal(await places.wait({ ...a(), alert: true }, 20), undefined);
+  await endsAfter(20, places.wait({ ...a(), alert: true }, 20));
 });
 
 test("a wait for a place of the pool gives up after its time, and takes nothing", async () => {
   const places = createRqlPlaces({ total: 1, perOrganization: 1, alertsPerOrganization: 1 });
   const leave = await places.wait(a(), 20);
   assert.ok(leave);
-  const started = Date.now();
-  assert.equal(await places.wait(b(), 40), undefined);
-  assert.ok(Date.now() - started >= 35);
+  await endsAfter(40, places.wait(b(), 40));
   leave();
   assert.ok(await places.wait(b(), 20), "the place is free again");
 });
@@ -237,7 +247,7 @@ test("in one organization, the project that holds fewer places is served first",
     }),
   );
   first();
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await idle();
   assert.deepEqual(order, ["a2"], "a1 still holds a place, a2 holds none");
   second();
   for (const wait of waits) (await wait)?.();

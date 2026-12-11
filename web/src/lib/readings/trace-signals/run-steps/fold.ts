@@ -67,11 +67,14 @@ const DEFAULTS: Required<FoldOptions> = {
 /** A span's status code for an error (OTLP `STATUS_CODE_ERROR`). */
 const STATUS_ERROR = 2;
 /** Spans inside these steps belong to them. */
-const LEAF_KINDS: ReadonlySet<StepKind> = new Set(["model", "tool", "search"]);
+type FoldKind = Exclude<StepKind, "decision">;
+const LEAF_KINDS: ReadonlySet<FoldKind> = new Set(["model", "tool", "search"]);
 
 interface RunStep {
   key: string;
   failed: boolean;
+  /** The top-level span of its trace. */
+  root: boolean;
   ms: number;
   /** Its time less the steps inside it. */
   ownMs: number;
@@ -89,11 +92,12 @@ interface Run {
 }
 
 interface StepTally {
-  kind: StepKind | "other";
+  kind: FoldKind | "other";
   label: string;
   calls: number;
   failed: number;
   retries: number;
+  roots: number;
   samples: number[];
   ownSamples: number[];
 }
@@ -147,15 +151,15 @@ export function foldRunSteps(
 interface NamedSteps {
   /** Each span that is a step, with its key and own time, in time order. */
   steps: { span: StepSpan; key: string; ownMs: number }[];
-  labels: Map<string, { kind: StepKind | "other"; label: string }>;
+  labels: Map<string, { kind: FoldKind | "other"; label: string }>;
 }
 
 function nameSteps(spans: readonly StepSpan[]): NamedSteps {
   const ordered = [...spans].sort(
     (a, b) => a.startedAt.getTime() - b.startedAt.getTime() || a.spanId.localeCompare(b.spanId),
   );
-  const kindOf = new Map<string, StepKind>(
-    ordered.map((s) => [`${s.traceId}/${s.spanId}`, stepKind(s)]),
+  const kindOf = new Map<string, FoldKind>(
+    ordered.map((s) => [`${s.traceId}/${s.spanId}`, foldKind(s)]),
   );
   const parentOf = new Map(ordered.map((s) => [`${s.traceId}/${s.spanId}`, s.parentSpanId]));
   const labels: NamedSteps["labels"] = new Map([[OTHER_STEP, { kind: "other", label: "Other" }]]);
@@ -181,10 +185,16 @@ function nameSteps(spans: readonly StepSpan[]): NamedSteps {
   return { steps, labels };
 }
 
+/** A decision is a step by its name, as any span that is no call: this reading has no decisions. */
+function foldKind(span: StepSpan): FoldKind {
+  const kind = stepKind(span);
+  return kind === "decision" ? "step" : kind;
+}
+
 /** Whether an ancestor in the same trace is a model, tool or search call. */
 function insideLeaf(
   span: StepSpan,
-  kindOf: ReadonlyMap<string, StepKind>,
+  kindOf: ReadonlyMap<string, FoldKind>,
   parentOf: ReadonlyMap<string, string | null>,
 ): boolean {
   let parent = span.parentSpanId;
@@ -227,6 +237,7 @@ function groupRuns(named: NamedSteps, keep: ReadonlySet<string>): Map<string, Ru
     run.steps.push({
       key: keep.has(key) ? key : OTHER_STEP,
       failed: span.statusCode === STATUS_ERROR,
+      root: !span.parentSpanId,
       ms: Math.max(0, span.durationMs),
       ownMs,
       endMs: end,
@@ -256,11 +267,13 @@ function tallySteps(
       calls: 0,
       failed: 0,
       retries: 0,
+      roots: 0,
       samples: [],
       ownSamples: [],
     };
     tally.calls += 1;
     if (step.failed) tally.failed += 1;
+    if (step.root) tally.roots += 1;
     if (isRetry(run.steps, i)) tally.retries += 1;
     if (tally.samples.length < maxSamples) tally.samples.push(step.ms);
     if (tally.ownSamples.length < maxSamples) tally.ownSamples.push(step.ownMs);
@@ -336,6 +349,7 @@ function tallyShape(
       calls: 0,
       failed: 0,
       retries: 0,
+      roots: 0,
       samples: [],
       ownSamples: [],
     })),
@@ -370,6 +384,7 @@ function storedStep(key: string, t: StepTally): StoredRunStep {
     retries: t.retries,
     medianMs: median(t.samples),
     medianOwnMs: median(t.ownSamples),
+    ...(t.roots > 0 ? { rootCalls: t.roots } : {}),
   };
 }
 

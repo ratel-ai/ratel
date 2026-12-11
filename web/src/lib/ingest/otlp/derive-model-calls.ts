@@ -1,6 +1,13 @@
 import type { ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
 import { attrNumber, attrString, attrStringArray } from "./anyvalue";
-import { ancestorsOf, indexSpans, resolveUp, SESSION_KEYS, USER_KEYS } from "./attr-resolve";
+import {
+  ancestorsOf,
+  indexSpans,
+  resolveUp,
+  SESSION_KEYS,
+  sessionOfSpan,
+  USER_KEYS,
+} from "./attr-resolve";
 import { GEN_AI } from "./constants";
 import { namedAgentOf } from "./dimensions";
 import { isSystemPrompt, promptOf } from "./prompt-text";
@@ -106,6 +113,8 @@ function nearest<T>(
 export function deriveModelCalls(
   spans: readonly DecodedSpan[],
   receivedAt?: Date,
+  /** The project's own session id keys (`sessionOfSpan`). */
+  sessionKeys: readonly string[] = [],
 ): ParsedTraceEvent[] {
   const byId = indexSpans(spans);
   const models = spans.filter((span) => span.spanId && span.traceId && isModelRoundTrip(span));
@@ -113,7 +122,8 @@ export function deriveModelCalls(
   const out: ParsedTraceEvent[] = [];
   for (const span of models) {
     if (wrappers.has(span.spanId)) continue;
-    const session = resolveUp(span, byId, SESSION_KEYS);
+    // The project's own keys, then a conversation id only: an MCP transport session groups tool calls.
+    const session = sessionOfSpan(span, byId, sessionKeys, [SESSION_KEYS])?.id;
     const startOk = plausibleOccurredAt(span.startUnixMs, receivedAt);
     const tookMs = startOk ? Math.max(0, Math.round(span.endUnixMs - span.startUnixMs)) : null;
     // Some frameworks (Mastra) put the menu and the messages on the agent or
@@ -138,7 +148,7 @@ export function deriveModelCalls(
       spanId: span.spanId,
       type: OTLP_MODEL_CALL,
       schemaVersion: 1,
-      sessionId: (session ?? span.traceId).slice(0, MAX_ID),
+      sessionId: session ?? span.traceId.slice(0, MAX_ID),
       occurredAt: startOk ?? receivedAt ?? new Date(),
       toolId: null,
       skillId: null,

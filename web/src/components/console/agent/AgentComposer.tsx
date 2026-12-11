@@ -180,7 +180,8 @@ export function AgentComposer({
           }
           aria-label={linked ? `Reply to the agent about ${linked.title}` : "Message the agent"}
           className={cn(
-            "w-full resize-none bg-transparent text-ui text-fg outline-none placeholder:text-fg-subtle focus-visible:outline-none",
+            // 16px on a touch screen: iOS Safari zooms into a smaller field when it takes the focus.
+            "w-full resize-none bg-transparent text-ui pointer-coarse:text-base text-fg outline-none placeholder:text-fg-subtle focus-visible:outline-none",
             compact ? "min-h-6" : "min-h-12",
           )}
         />

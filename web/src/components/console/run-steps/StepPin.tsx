@@ -1,6 +1,6 @@
 import { cn } from "@ratel/design-system/cn";
 import { KIND_DOT } from "@/components/console/traces/kind";
-import type { RunStepView } from "@/lib/views/run-steps/model";
+import type { RunStepView } from "@/lib/views/run-steps/step-view";
 
 /** Rare steps folded together read in the quietest dot. */
 const OTHER_DOT = "bg-fg-faint";

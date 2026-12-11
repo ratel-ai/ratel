@@ -1,4 +1,9 @@
-import { countClosedTurns, hasLedger, hasModelCallsSince } from "@/lib/ledger/closed-turns";
+import {
+  countClosedTurns,
+  hasLedger,
+  hasModelCallsSince,
+  hasRunSpansSince,
+} from "@/lib/ledger/closed-turns";
 import { getDb } from "@/lib/platform/db/client";
 import { type AgentHealthLimits, getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
@@ -40,7 +45,11 @@ import {
   unknownToolsToProbe,
   withToolStandings,
 } from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
-import { workflowMiningFor } from "@/lib/readings/trace-signals/tool-run-insights";
+import {
+  toolRunInsightsEnabled,
+  workflowMiningFor,
+} from "@/lib/readings/trace-signals/tool-run-insights";
+import { toollessRunHealthOn } from "@/lib/readings/trace-signals/toolless-run-health";
 import type { HealthPageModel, SignalKind, WindowDays } from "@/lib/readings/trace-signals/view";
 import type { WorkflowInsights } from "@/lib/readings/trace-signals/workflows/decide";
 import { loadWorkflowInsights } from "@/lib/readings/trace-signals/workflows/decide-queries";
@@ -110,6 +119,10 @@ export interface PageModelDeps {
   getInsights: (projectId: string) => Promise<WorkflowInsights | null>;
   /** `healthFixedWindow` for the project (RP-1800); off when absent. */
   fixedWindowOn: (projectId: string) => Promise<boolean>;
+  /** `toollessRunHealth` for the project. */
+  toollessRunsOn: (projectId: string) => Promise<boolean>;
+  /** Whether a run span alone makes a run (`toolRunInsights`); asked only with `toollessRunsOn`. */
+  runSpansMakeRuns: (projectId: string) => Promise<boolean>;
   /** The detectors over one window, as the signal job runs them (`computeSignals`). */
   computeWindow: (
     projectId: string,
@@ -312,12 +325,19 @@ export async function loadHealthPageModel(
     getLabels: (id) => workflowLabelsFor(id, db),
     getInsights: (id) => insightsFor(id, db),
     fixedWindowOn: (id) => healthFixedWindowOn({ projectId: id }),
+    toollessRunsOn: (id) => toollessRunHealthOn({ projectId: id }),
+    runSpansMakeRuns: async (id) =>
+      toolRunInsightsEnabled(id, (await getOrganizationByProjectId(id)) ?? undefined),
     computeWindow: (id, window, options) => computeSignals(id, window, options),
     workflowMining: async (id) =>
       workflowMiningFor(id, (await getOrganizationByProjectId(id)) ?? undefined),
     ...overrides,
   };
   const now = deps.now();
+  const toollessRuns = await deps.toollessRunsOn(projectId);
+  // What a page with no reading may ask for: a run span is enough where it makes a run.
+  const runSpans =
+    toollessRuns && (await deps.runSpansMakeRuns(projectId)) ? { runSpans: true as const } : {};
   const run = await latestSignalRun(projectId, deps.db, "completed");
   const summary = run ? parseRunSummary(run.summary) : null;
   if (!run || !summary) {
@@ -329,12 +349,17 @@ export async function loadHealthPageModel(
     );
     const since = new Date(now.getTime() - windowDays * DAY_MS);
     // Model calls without tool spans never make a run: say so instead of waiting forever.
-    if (liveTurns === 0 && (await hasModelCallsSince(projectId, since, deps.db))) {
+    // With `runSpans` a run span makes one, so a project that sends it waits for nothing.
+    if (
+      liveTurns === 0 &&
+      (await hasModelCallsSince(projectId, since, deps.db)) &&
+      !(runSpans.runSpans && (await hasRunSpansSince(projectId, since, deps.db)))
+    ) {
       const pending = buildHealthPageModel(
         { windowDays, run: null, liveTurns, signals: [], evidence: new Map(), names: new Map() },
         now,
       );
-      return { ...pending, waitingOn: "tool_spans" };
+      return { ...pending, ...runSpans, waitingOn: "tool_spans" };
     }
     if (
       liveTurns === 0 &&
@@ -343,10 +368,11 @@ export async function loadHealthPageModel(
     ) {
       return { ...MOCK_HEALTH_MODEL, windowDays };
     }
-    return buildHealthPageModel(
+    const pending = buildHealthPageModel(
       { windowDays, run: null, liveTurns, signals: [], evidence: new Map(), names: new Map() },
       now,
     );
+    return { ...pending, ...runSpans };
   }
 
   const fixedWindow = await deps.fixedWindowOn(projectId);
@@ -424,6 +450,7 @@ export async function loadHealthPageModel(
       ...(profile ? { profile } : {}),
       ...(fixed ? { fixedWindow: true } : {}),
       ...(fixedWindow ? { healthFixedWindow: true } : {}),
+      ...(toollessRuns ? { toollessRuns: true, stepsRun: stored } : {}),
     },
     now,
   );
@@ -438,6 +465,7 @@ export async function loadHealthPageModel(
     : null;
   return {
     ...model,
+    ...runSpans,
     // With the flag on, every figure names what it stands on: the shown window when the
     // detectors ran over it, else the stored run's own window.
     ...(fixedWindow ? { figureBasis: figureBasisOf(completed) } : {}),

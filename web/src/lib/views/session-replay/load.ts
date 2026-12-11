@@ -5,6 +5,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { listSessionTurns } from "@/lib/readings/tool-explorer/ledger";
 import { traceSelfCorrections } from "@/lib/readings/trace-signals/schema";
+import { loadDecisions } from "./decisions-load";
 import {
   buildSessionTimeline,
   type SessionTimeline,
@@ -16,7 +17,8 @@ import {
  * Reads one session of one project and builds its timeline. Model calls
  * (`events`) join a turn through the trace ids of its steps' `trace_events`
  * rows (pruned after 30 days) or its `otlp:<trace id>` key, inside the turn's
- * time window, as the eval gate joins them (`lib/eval-gate/calls.ts`).
+ * time window, as the eval gate joins them (`lib/eval-gate/calls.ts`). Decisions come from the
+ * spans of the same traces (`decisions-load.ts`).
  *
  * PRIVACY: a call's payload is tested in SQL for message or system text
  * (`has_content`); no text is selected, returned or logged.
@@ -96,8 +98,10 @@ export async function loadSessionReplay(
     }),
   );
   const turnIds = turns.map((turn) => turn.id);
-  const [modelCalls, selfCorrections] = await Promise.all([
-    loadCalls(projectId, turns, traceIdsByTurn, db),
+  const turnsByTrace = byTrace(turns, traceIdsByTurn);
+  const [modelCalls, decisions, selfCorrections] = await Promise.all([
+    loadCalls(projectId, turns, turnsByTrace, db),
+    loadDecisions(projectId, [...turnsByTrace.keys()], db),
     db
       .select({
         turnId: traceSelfCorrections.turnId,
@@ -112,13 +116,26 @@ export async function loadSessionReplay(
         ),
       ),
   ]);
-  const timeline = buildSessionTimeline({ sessionId, turns, modelCalls, selfCorrections });
+  const timeline = buildSessionTimeline({
+    sessionId,
+    turns,
+    modelCalls,
+    selfCorrections,
+    decisions: decisions.flatMap((found) => {
+      const { timing } = found;
+      const at = timing.reported ? timing.startedAt : timing.carrierStartedAt;
+      const sharing = turnsByTrace.get(found.traceId) ?? [];
+      const turn = owningTurn(sharing, at) ?? sharing[0];
+      return turn ? [{ turnId: turn.id, found }] : [];
+    }),
+  });
   logger.info(
     {
       project_id: projectId,
       turns: timeline.turnCount,
       steps: timeline.steps.length,
       model_calls: modelCalls.length,
+      decisions: decisions.length,
       coverage_content: timeline.coverage.content,
       coverage_tokens_only: timeline.coverage.tokens_only,
       coverage_expired: timeline.coverage.expired,
@@ -154,14 +171,10 @@ async function loadTraceIds(
 async function loadCalls(
   projectId: string,
   turns: readonly TimelineTurn[],
-  traceIdsByTurn: ReadonlyMap<string, ReadonlySet<string>>,
+  turnsByTrace: ReadonlyMap<string, readonly TimelineTurn[]>,
   db: ReplayDb,
 ): Promise<TimelineModelCall[]> {
-  const byTrace = new Map<string, TimelineTurn[]>();
-  for (const turn of turns)
-    for (const traceId of traceIdsByTurn.get(turn.id) ?? [])
-      byTrace.set(traceId, [...(byTrace.get(traceId) ?? []), turn]);
-  const traceIds = [...byTrace.keys()];
+  const traceIds = [...turnsByTrace.keys()];
   if (traceIds.length === 0) return [];
   const earliest = new Date(Math.min(...turns.map((turn) => turn.startedAt.getTime())) - BEFORE_MS);
   const latest = new Date(Math.max(...turns.map((turn) => turn.endedAt.getTime())) + AFTER_MS);
@@ -193,7 +206,7 @@ async function loadCalls(
       );
     for (const row of rows) {
       const at = row.occurredAt ?? row.receivedAt;
-      const turn = owningTurn(byTrace.get(row.traceId ?? "") ?? [], at);
+      const turn = owningTurn(turnsByTrace.get(row.traceId ?? "") ?? [], at);
       if (!turn) continue;
       const cost = row.costUsd === null ? null : Number(row.costUsd);
       out.push({
@@ -211,6 +224,18 @@ async function loadCalls(
       });
     }
   }
+  return out;
+}
+
+/** The turns that each trace holds. */
+function byTrace(
+  turns: readonly TimelineTurn[],
+  traceIdsByTurn: ReadonlyMap<string, ReadonlySet<string>>,
+): Map<string, TimelineTurn[]> {
+  const out = new Map<string, TimelineTurn[]>();
+  for (const turn of turns)
+    for (const traceId of traceIdsByTurn.get(turn.id) ?? [])
+      out.set(traceId, [...(out.get(traceId) ?? []), turn]);
   return out;
 }
 

@@ -214,6 +214,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // eval gate (RC-46) records each simulation it runs.
   ["list_tasks", false],
   ["list_trace_properties", false],
+  ["get_attribute_mapping", false],
   ["get_task", false],
   ["list_insights", false],
   ["list_fixes", false],
@@ -238,6 +239,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["test_scorer", true],
   ["change_scorer", true],
   ["change_trace_property", true],
+  ["change_attribute_mapping", true],
   ["list_alerts", false],
   ["get_alert", false],
   ["change_alert", true],

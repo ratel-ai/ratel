@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import type { OrgLimitView } from "@/lib/contracts/entitlements";
+import type { AttributeMappings } from "@/lib/ingest/attribute-mappings/concepts";
+import { decisionKeys } from "@/lib/ingest/attribute-mappings/decision";
+import { loadAttributeMappings } from "@/lib/ingest/attribute-mappings/store";
 import { changeTraceProperty, type TracePropertyResult } from "@/lib/ingest/properties/actions";
 import {
   type IndexAllowance,
@@ -55,14 +58,18 @@ export function propertyReadOperations(
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const { projectId } = ctx;
-        const properties = await listTraceProperties(projectId, deps.db());
+        const [properties, mappings] = await Promise.all([
+          listTraceProperties(projectId, deps.db()),
+          loadAttributeMappings(projectId, deps.db()),
+        ]);
         return {
           data: shown(
             projectId,
             properties,
             indexAllowance(await organizationOf(ctx, propertyDeps), userIndexedCount(properties)),
+            mappings,
           ),
-          hint: "An organization admin indexes a detected key, or stops or erases one, with change_trace_property.",
+          hint: "An organization admin indexes a detected key, or stops or erases one, with change_trace_property. get_attribute_mapping shows and previews the keys of the session id.",
         };
       },
     }),
@@ -155,14 +162,32 @@ function refusalOf(refusal: Extract<TracePropertyResult, { ok: false }>): McpOpe
   });
 }
 
-function shown(projectId: string, properties: readonly TraceProperty[], indexing: IndexAllowance) {
+function shown(
+  projectId: string,
+  properties: readonly TraceProperty[],
+  indexing: IndexAllowance,
+  mappings: AttributeMappings,
+) {
+  const { session, decision = [] } = mappings;
+  const mapped = [
+    ...(session ? [{ concept: "session", keys: session }] : []),
+    ...decision.map((mapping) => ({
+      concept: "decision",
+      name: mapping.name,
+      keys: decisionKeys(mapping).map(({ key }) => key),
+    })),
+  ];
+  const active = [
+    ...(session ? [` The session id comes from ${session.join(", then ")} first.`] : []),
+    ...decision.map(({ name }) => ` The session replay shows the decision ${name}.`),
+  ];
   const indexed = properties.filter((property) => property.state === "indexed");
   return {
     summary: `${
       properties.length === 0
         ? "No trace property yet: keys show up once traces arrive."
         : `${properties.length} trace properties, ${indexed.length} indexed: ${indexed.map((property) => property.name).join(", ") || "none"}.`
-    } ${roomOf(indexing)}`,
+    } ${roomOf(indexing)}${active.join("")}`,
     count: properties.length,
     indexing: {
       ...indexing,
@@ -170,6 +195,7 @@ function shown(projectId: string, properties: readonly TraceProperty[], indexing
       limit: Number.isFinite(indexing.limit) ? indexing.limit : null,
     },
     rows: properties.map(row),
+    mappings: mapped,
     href: projectSettingsRoot(projectId),
   };
 }

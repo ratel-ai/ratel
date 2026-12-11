@@ -110,7 +110,10 @@ function panelBody({
         ),
       };
     const call = chat.calls.find((c) => c.stepIndex === segment.stepIndex);
-    const at = `at ${formatStepTime(segment.trackStartMs)}`;
+    const at =
+      segment.decision?.timing.reported === false
+        ? "start not in the trace"
+        : `at ${formatStepTime(segment.trackStartMs)}`;
     return {
       title: call ? `Model call ${call.callNumber} of ${chat.calls.length}` : stepWords(segment),
       subtitle: call
@@ -239,10 +242,15 @@ const SPLIT_PARTS = [
   { key: "thinkingMs", label: "Thinking", className: "bg-fg-faint" },
   { key: "toolMs", label: "Tool calls", className: "bg-fg-muted" },
   { key: "searchMs", label: "Tool search", className: "bg-line-active" },
+  { key: "decisionMs", label: "Decisions", className: "bg-info/50" },
 ] as const;
 
 function TimeSplitSection({ turn }: { turn: ChatTurn }) {
-  const total = turn.split.thinkingMs + turn.split.toolMs + turn.split.searchMs;
+  const time = (key: (typeof SPLIT_PARTS)[number]["key"]) => turn.split[key] ?? 0;
+  const parts = SPLIT_PARTS.filter(
+    (part) => part.key !== "decisionMs" || turn.split.decisionMs !== undefined,
+  );
+  const total = parts.reduce((sum, part) => sum + time(part.key), 0);
   return (
     <section data-time-split>
       <h3 className="mb-2 text-ui font-medium text-fg">Where the time went</h3>
@@ -251,24 +259,23 @@ function TimeSplitSection({ turn }: { turn: ChatTurn }) {
       ) : (
         <>
           <div className="mb-2 flex h-2 overflow-hidden rounded-full bg-hover">
-            {SPLIT_PARTS.map((part) => (
+            {parts.map((part) => (
               <span
                 key={part.key}
                 className={part.className}
-                style={{ width: `${(turn.split[part.key] / total) * 100}%` }}
+                style={{ width: `${(time(part.key) / total) * 100}%` }}
               />
             ))}
           </div>
           <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-ui">
-            {SPLIT_PARTS.map((part) => (
+            {parts.map((part) => (
               <div key={part.key} className="contents">
                 <dt className="flex items-center gap-1.5 text-fg-muted">
                   <span aria-hidden className={cn("size-2 rounded-sm", part.className)} />
                   {part.label}
                 </dt>
                 <dd className="text-right tabular-nums text-fg">
-                  {formatStepTime(turn.split[part.key])} ·{" "}
-                  {Math.round((turn.split[part.key] / total) * 100)}%
+                  {formatStepTime(time(part.key))} · {Math.round((time(part.key) / total) * 100)}%
                 </dd>
               </div>
             ))}
