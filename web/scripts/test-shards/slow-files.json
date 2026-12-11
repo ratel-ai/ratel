@@ -11,6 +11,11 @@
     "file": 55,
     "why": "test tool: each database test starts from the cached snapshot"
   },
+  "src/lib/synthesis/rql/tests/fuzz.test.ts": {
+    "file": 50,
+    "case": 45,
+    "why": "RQL: 3,000 generated queries in one case hold the properties of the compiler"
+  },
   "src/lib/views/dashboards/metric-rql-parity*": {
     "file": 140,
     "why": "RQL: the form compiler and the text of the form agree for each measure"
