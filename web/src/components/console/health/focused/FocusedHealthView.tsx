@@ -16,6 +16,7 @@ import {
 } from "@/components/console/health/v2/TaskCompletionRow";
 import { groupedIssues } from "@/lib/views/health/grouped-issues";
 import { issueCategories } from "@/lib/views/health/issue-categories";
+import { archivedCount } from "@/lib/views/health/session-issues/one-list";
 import { stepReading } from "@/lib/views/run-steps/step-reading";
 
 /**
@@ -71,16 +72,25 @@ function FocusedReading(props: SummaryViewProps) {
         (() => {
           const grouped = groupedIssues(rows, score, props.oneIssueList);
           const listed = grouped.categories.reduce((sum, one) => sum + one.issues + one.early, 0);
-          // The count in the line takes in the session issues listed with their fix.
-          const groupedLine = line.replace(
+          const archived = archivedCount(props.oneIssueList.archived);
+          // The count in the line takes in the session issues listed with their fix, and says what
+          // is archived: never "0 issues" when the issues were archived.
+          const counted = line.replace(
             /^[\d,]+ issues?\b/,
             `${listed.toLocaleString("en-US")} ${listed === 1 ? "issue" : "issues"}`,
           );
+          const groupedLine =
+            archived === 0
+              ? counted
+              : listed === 0
+                ? `No open issues. ${archived.toLocaleString("en-US")} archived.`
+                : `${counted} ${archived.toLocaleString("en-US")} archived.`;
           return (
             <IssueCategories
               projectId={projectId}
               categories={grouped.categories}
               sentence={grouped.sentence}
+              fixFirst={grouped.fixFirst}
               complete={model.lockedCount === 0 && gap === null}
               line={groupedLine}
               windowLabel={runLabel}

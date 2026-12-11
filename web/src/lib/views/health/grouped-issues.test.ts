@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { groupedIssues, groupedParetoSentence } from "./grouped-issues";
+import { groupedIssues, groupedParetoSentence, shownTitle } from "./grouped-issues";
 import type { IssueRow } from "./issue-rows";
 import type { IssueFixLink } from "./session-issues/fix-links";
 import type { OneIssueListModel } from "./session-issues/one-list";
@@ -51,6 +51,8 @@ function list(
         rows: session.map((one) => ({
           id: one.id,
           kind: "error_group",
+          error: null,
+          toolIds: [`mcp__srv__${one.id}_tool`],
           group: one.group,
           waste: one.calls === null ? null : { wastedCalls: one.calls },
         })),
@@ -82,7 +84,7 @@ test("each of today's rows is listed once, under its kind's group; kinds kept of
   );
   assert.deepEqual(listed.sort(), [
     ["errors", "loop"],
-    ["repeated_work", "chain"],
+    ["tidying", "chain"],
   ]);
   // No empty group is drawn.
   assert.ok(grouped.categories.every((category) => !category.healthy));
@@ -109,7 +111,7 @@ test("a session issue joins only with a proven fix, and not when a listed row wi
   assert.deepEqual(session, ["s-fix"]);
 });
 
-test("the sentence names the few behind most failed calls; with no calls, the points the score loses", () => {
+test("the sentence names the few behind most failed calls, by name, with their tool", () => {
   const byCalls = groupedIssues(
     [row("loop", "error_loop", 1)],
     null,
@@ -118,23 +120,102 @@ test("the sentence names the few behind most failed calls; with no calls, the po
       [{ signalId: "loop", calls: 10 }],
     ),
   );
-  assert.equal(byCalls.unit, "calls");
   // 90 of the 100 failed calls are the session issue's: it alone passes 80%.
-  assert.equal(byCalls.sentence, "1 issue causes 90% of the failed calls. Fix it first.");
-
-  const byPoints = groupedIssues(
-    [row("a", "sequence_chain", 3), row("b", "sequence_chain", 1)],
-    null,
-    null,
-  );
-  assert.equal(byPoints.unit, "points");
+  assert.deepEqual(byCalls.fixFirst, ["s-fix"]);
   assert.equal(
-    byPoints.sentence,
-    // 3 of 4 points is short of 80%, so both are named.
-    "2 issues cause all the points your Health score loses. Fix them first.",
+    byCalls.sentence,
+    "1 issue causes 90% of the failed calls: Error · s-fix_tool. Fix it first.",
   );
+});
 
-  assert.equal(groupedIssues([row("a", "sequence_chain")], null, null).sentence, null);
+test("only failures are ranked: chains, waits and cost never come first, and without a failed call there is no sentence", () => {
+  // Chains cost points, but nothing failed: no sentence, nothing marked.
+  const chains = groupedIssues(
+    [row("a", "sequence_chain", 3), row("b", "workflow_fixed_chain", 1)],
+    null,
+    null,
+  );
+  assert.equal(chains.sentence, null);
+  assert.deepEqual(chains.fixFirst, []);
+
+  // A slow tool's calls and a repeated call are not failed calls; the loop's are.
+  const mixed = groupedIssues(
+    [
+      row("slow", "latency_outlier", 4),
+      row("again", "repeat_invoke", 3),
+      row("loop", "error_loop"),
+    ],
+    null,
+    list(
+      [{ id: "s-cost", group: "cost", calls: 500, withFix: true }],
+      [
+        { signalId: "slow", calls: 900 },
+        { signalId: "again", calls: 400 },
+        { signalId: "loop", calls: 12 },
+      ],
+    ),
+  );
+  assert.deepEqual(mixed.fixFirst, ["loop"]);
+  assert.equal(mixed.sentence, "1 issue causes all the failed calls: loop. Fix it first.");
+});
+
+test("Tidying is last and closed, whatever its points; the rest keep most points first", () => {
+  const grouped = groupedIssues(
+    [
+      row("chain", "sequence_chain", 9),
+      row("unused", "unused_tool", 2),
+      row("loop", "error_loop", 1),
+      row("slow", "latency_outlier", 3),
+    ],
+    { pillars: [] },
+    null,
+  );
+  assert.deepEqual(
+    grouped.categories.map((category) => [category.level, category.quiet]),
+    [
+      ["latency", false],
+      ["errors", false],
+      ["tidying", true],
+    ],
+  );
+  const tidying = grouped.categories.at(-1)!;
+  assert.equal(tidying.label, "Tidying");
+  assert.deepEqual(
+    tidying.rows.map((one) => one.key),
+    ["chain", "unused"],
+  );
+});
+
+test("a title names its tools; a folded chain is named by its first and last step", () => {
+  const tools = (shown: string[][], more = 0, count: string | null = null) => ({
+    shown,
+    more,
+    count,
+  });
+  assert.equal(
+    shownTitle({ title: "Two tools always run together", tools: tools([["classify", "match"]]) }),
+    "Two tools always run together · classify + match",
+  );
+  assert.equal(
+    shownTitle({ title: "Retries after errors", tools: tools([["search"], ["lookup"]], 2) }),
+    "Retries after errors · search, lookup and 2 more",
+  );
+  assert.equal(
+    shownTitle({ title: "Tools nobody uses", tools: tools([], 0, "18 tools") }),
+    "Tools nobody uses · 18 tools",
+  );
+  assert.equal(
+    shownTitle({
+      title: "3 chains inside search > wait > produce_image > wait_for_run",
+      tools: tools([]),
+    }),
+    "3 chains from search to wait_for_run",
+  );
+  // A task's own name stays as it is.
+  assert.equal(
+    shownTitle({ title: "3 chains inside Close out a release", tools: tools([]) }),
+    "3 chains inside Close out a release",
+  );
 });
 
 test("the sentence stops at the few that reach 80%", () => {
@@ -146,7 +227,18 @@ test("the sentence stops at the few that reach 80%", () => {
     { id: "e", calls: null },
   ]);
   assert.equal(
-    groupedParetoSentence(pareto, "calls"),
+    groupedParetoSentence(
+      pareto,
+      new Map([
+        ["a", "Retries after errors"],
+        ["b", "Never works · send"],
+      ]),
+    ),
+    "2 issues cause 85% of the failed calls: Retries after errors and Never works · send. Fix them first.",
+  );
+  // Without the names, it still counts them.
+  assert.equal(
+    groupedParetoSentence(pareto),
     "2 issues cause 85% of the failed calls. Fix them first.",
   );
 });

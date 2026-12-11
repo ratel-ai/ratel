@@ -1,6 +1,6 @@
 "use client";
 
-import { StatusDot } from "@ratel/design-system/badge";
+import { Badge, StatusDot } from "@ratel/design-system/badge";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
@@ -23,7 +23,6 @@ import {
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
 import { useIssuePanel } from "@/components/console/health/v2/use-issue-panel";
 import { ArchivedIssues } from "@/components/console/session-issues/ArchivedIssues";
-import { issueTitle } from "@/components/console/session-issues/effects";
 import type { DismissedSignal } from "@/lib/readings/trace-signals/dismiss";
 import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
 import { formatInteger } from "@/lib/synthesis/traces/v2/format";
@@ -31,7 +30,10 @@ import type { IssueRef } from "@/lib/views/fixes/archive";
 import type { SessionFixRow } from "@/lib/views/health/grouped-issues";
 import type { CategoryRate, IssueCategory } from "@/lib/views/health/issue-categories";
 import type { IssueRow } from "@/lib/views/health/issue-rows";
-import type { ArchivedIssues as ArchivedIssuesModel } from "@/lib/views/health/session-issues/one-list";
+import {
+  type ArchivedIssues as ArchivedIssuesModel,
+  archivedCount,
+} from "@/lib/views/health/session-issues/one-list";
 import { settle } from "@/lib/views/quality/suggestions";
 
 /**
@@ -41,6 +43,8 @@ import { settle } from "@/lib/views/quality/suggestions";
 export type ShownCategory = Omit<IssueCategory, "level"> & {
   level: string;
   sessionRows?: readonly SessionFixRow[];
+  /** Tidying: starts closed, whatever it costs. */
+  quiet?: boolean;
 };
 
 interface IssueCategoriesProps {
@@ -48,6 +52,8 @@ interface IssueCategoriesProps {
   categories: readonly ShownCategory[];
   /** The Pareto in one sentence above the list (`healthOneIssueList`); absent today. */
   sentence?: string | null;
+  /** The rows the sentence names, by row key, marked "Fix first" (`healthOneIssueList`). */
+  fixFirst?: readonly string[];
   /** Every issue that counts is known, so an empty category is a healthy one. */
   complete: boolean;
   /** "9 issues across 17 tools, worst first." */
@@ -92,8 +98,11 @@ export function IssueCategories({
   dismissed,
   calculating = null,
   sentence = null,
+  fixFirst = [],
   archive = null,
 }: IssueCategoriesProps) {
+  const first = new Set(fixFirst);
+  const archivedTotal = archive ? archivedCount(archive.archived) : 0;
   const archiving = useArchiveRows(projectId);
   const shown = archiving.hidden.size > 0 ? categories.map(archiving.leaveOut) : categories;
   const rows = shown.flatMap((category) => category.rows);
@@ -129,7 +138,10 @@ export function IssueCategories({
     )?.level;
     if (level) setToggled((previous) => ({ ...previous, [level]: true }));
   }
-  const listed = issueColumns(rows, (row) => open(row, true));
+  const listed = withFixFirst(
+    issueColumns(rows, (row) => open(row, true)),
+    (row) => first.has(row.key),
+  );
   const columns: readonly Column<IssueRow>[] = archive
     ? [...listed, archiveColumn<IssueRow>(healthArchive, "data-issue-archive")]
     : listed;
@@ -159,7 +171,8 @@ export function IssueCategories({
             {sentence}
           </p>
         ) : null}
-        {categories.length === 0 ? (
+        {/* With issues archived, the line above says how many, and Archived lists them. */}
+        {categories.length === 0 && archivedTotal === 0 ? (
           <p className="text-ui text-fg-subtle" data-health-issues-none="">
             No issues in the latest reading.
           </p>
@@ -183,6 +196,7 @@ export function IssueCategories({
               }
               onRowOpen={open}
               onSessionArchive={sessionArchive}
+              fixFirst={first}
             />
           ))}
         </div>
@@ -204,9 +218,35 @@ export function IssueCategories({
   );
 }
 
-/** What costs points is open; without a score, what has an issue. */
-function startsOpen({ lost, issues }: ShownCategory): boolean {
+/** What costs points is open; without a score, what has an issue. Tidying starts closed. */
+function startsOpen({ lost, issues, quiet }: ShownCategory): boolean {
+  if (quiet) return false;
   return lost === null ? issues > 0 : lost > 0;
+}
+
+/** The issue column with "Fix first" after the title of the rows the sentence names. */
+function withFixFirst<T>(
+  columns: readonly Column<T>[],
+  marked: (row: T) => boolean,
+): readonly Column<T>[] {
+  return columns.map((column) =>
+    column.id !== "issue"
+      ? column
+      : {
+          ...column,
+          cell: (row: T) =>
+            marked(row) ? (
+              <span className="flex min-w-0 items-center gap-2">
+                {column.cell(row)}
+                <span className="shrink-0" data-issue-fix-first="">
+                  <Badge>Fix first</Badge>
+                </span>
+              </span>
+            ) : (
+              column.cell(row)
+            ),
+        },
+  );
 }
 
 function Category({
@@ -218,6 +258,7 @@ function Category({
   onToggle,
   onRowOpen,
   onSessionArchive,
+  fixFirst,
 }: {
   category: ShownCategory;
   complete: boolean;
@@ -227,6 +268,7 @@ function Category({
   onToggle: (open: boolean) => void;
   onRowOpen: (row: IssueRow) => void;
   onSessionArchive: ((row: SessionFixRow) => void) | null;
+  fixFirst: ReadonlySet<string>;
 }) {
   const id = useId();
   const healthy = category.healthy && complete;
@@ -302,6 +344,7 @@ function Category({
               label={category.label}
               rows={category.sessionRows}
               onArchive={onSessionArchive}
+              fixFirst={fixFirst}
             />
           ) : null}
         </div>
@@ -364,13 +407,15 @@ function SessionFixTable({
   label,
   rows,
   onArchive,
+  fixFirst,
 }: {
   label: string;
   rows: readonly SessionFixRow[];
   onArchive: ((row: SessionFixRow) => void) | null;
+  fixFirst: ReadonlySet<string>;
 }) {
   const router = useRouter();
-  const columns: readonly Column<SessionFixRow>[] = [
+  const listed: readonly Column<SessionFixRow>[] = [
     {
       id: "issue",
       header: "Issue",
@@ -382,7 +427,7 @@ function SessionFixTable({
           data-issue-kind={row.issue.kind}
         >
           <CircleAlert aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-fg-muted" />
-          <span className="truncate font-medium text-fg">{issueTitle(row.issue)}</span>
+          <span className="truncate font-medium text-fg">{row.title}</span>
         </span>
       ),
     },
@@ -422,6 +467,7 @@ function SessionFixTable({
     },
     ...(onArchive ? [archiveColumn(onArchive, "data-session-fix-archive")] : []),
   ];
+  const columns = withFixFirst(listed, (row) => fixFirst.has(row.id));
   return (
     <DataTable
       caption={`${label}: issues found in sessions, with a proven fix`}

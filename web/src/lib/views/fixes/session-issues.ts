@@ -226,6 +226,10 @@ export function sessionFixTitles(
         short: "Keep runs under the time limit",
       };
   }
+  // No call of it ever worked: most often a login, a key or its service, so the change is to make it
+  // work first; retiring it is the fallback when the agent does not need it.
+  if (issue.kind === "never_works")
+    return { title: `Make ${a} work, or retire it`, short: "Make it work, or retire it" };
   if (issue.kind === "large_arguments")
     return {
       title: `Let ${a} take a reference instead of the content`,

@@ -997,3 +997,17 @@ test("code-free fixes: a draft is offered only as a rewrite that replays better,
     [],
   );
 });
+
+test("a tool that never works is to be made to work first, and retired only if the agent does not need it", () => {
+  const titles = sessionFixTitles(
+    { kind: "never_works", error: null, metrics: {}, hint: null } as unknown as Parameters<
+      typeof sessionFixTitles
+    >[0],
+    "retire",
+    ["send_report"],
+  );
+  assert.deepEqual(titles, {
+    title: "Make send_report work, or retire it",
+    short: "Make it work, or retire it",
+  });
+});
