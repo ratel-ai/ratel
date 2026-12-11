@@ -1,5 +1,6 @@
 "use server";
 
+import { composition } from "@/lib/composition";
 import {
   createFirstProject,
   type CreateProjectState as FirstProjectState,
@@ -43,8 +44,15 @@ export async function createProjectAction(
   // (now at the cap we just reached) and redirect away before the key is shown.
   // The core stores hash and prefix only; with an edition that keeps keys, the key can be
   // revealed again later on the edition's pages, and `keyRevealable` says so.
+  // Present only when the naming step asked for it (the workspace's maker, its first project).
+  const workspaceName = formData.get("workspaceName");
+  const renameWorkspace = composition.workspaceName?.rename;
   return createFirstProject(
-    { name: String(formData.get("name") ?? ""), organizationId },
+    {
+      name: String(formData.get("name") ?? ""),
+      organizationId,
+      ...(typeof workspaceName === "string" ? { workspaceName } : {}),
+    },
     {
       dbConfigured: isDbConfigured,
       session: async () => (await getSessionContext()) ?? null,
@@ -57,6 +65,7 @@ export async function createProjectAction(
       keepApiKeySecret,
       checkQuota,
       track: trackProductEvent,
+      ...(renameWorkspace ? { renameWorkspace } : {}),
     },
   );
 }

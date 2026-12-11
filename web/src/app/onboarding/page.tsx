@@ -5,6 +5,7 @@ import { OnboardingBackground } from "@/components/console/onboarding/Onboarding
 import { composition } from "@/lib/composition";
 import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
 import { readNamingFlow } from "@/lib/console/onboarding/flow/readers";
+import { workspaceNameAsked } from "@/lib/console/onboarding/workspace-name";
 import { requireOrganizationScope } from "@/lib/console/scope/organization-scope";
 import { apiUrl } from "@/lib/platform/app-config";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -42,6 +43,9 @@ export default async function OnboardingPage({
   let formOrganization:
     | { id: string; name: string; slug: string; isFirstProject: boolean }
     | undefined;
+  // With the flow on, the workspace's name beside the project's, prefilled, when this person is
+  // the one to name it (`workspaceNameAsked`); null otherwise.
+  let workspaceName: string | null = null;
   // The "is ready" step of the onboarding flow (`onboardingFlow`, decided for the organization and
   // the person), else the step from before the switch. Without a session, the step from before.
   let readyStep = false;
@@ -65,10 +69,10 @@ export default async function OnboardingPage({
     const ctx = await getSessionContext();
     if (ctx) {
       // Upstream's: a requested organization is any the reader belongs to, else a 404.
-      const organization =
+      const { organization, role } =
         typeof requestedOrganization === "string"
-          ? (await requireOrganizationScope(requestedOrganization)).organization
-          : ctx.organization;
+          ? await requireOrganizationScope(requestedOrganization)
+          : ctx;
       const projects = await listProjectsForOrganization(organization.id);
       const quota = checkQuota(organization, "maxProjects", billableProjectCount(projects));
       if (!quota.ok) {
@@ -88,6 +92,14 @@ export default async function OnboardingPage({
       if (readyStep) {
         const subject = { organizationId: organization.id, actor: ctx.user.externalId };
         namingTotal = (await readNamingFlow(subject)).steps.length;
+        const port = composition.workspaceName;
+        workspaceName = await workspaceNameAsked({
+          ownProjects: projects.filter((project) => !project.isDemo).length,
+          role,
+          proposal: port
+            ? () => port.proposal({ organizationId: organization.id, externalId: subject.actor })
+            : undefined,
+        });
       }
       formOrganization = {
         id: organization.id,
@@ -116,7 +128,11 @@ export default async function OnboardingPage({
       {readyStep ? (
         // The naming step; the flow's steps follow at `/onboarding/<projectId>`.
         <div className="relative z-10 w-full">
-          <CreateProjectForm organization={formOrganization} total={namingTotal} />
+          <CreateProjectForm
+            organization={formOrganization}
+            total={namingTotal}
+            workspaceName={workspaceName}
+          />
         </div>
       ) : (
         // The naming step keeps itself to `max-w-lg`; the key reveal spends the full width so its
