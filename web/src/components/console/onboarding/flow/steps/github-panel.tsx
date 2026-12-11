@@ -129,8 +129,8 @@ function StyledBody({
                 <AgentRowContent name={projectName} folder="agents/…" chevron={false} />
               </li>
               {[40, 28].map((width) => (
-                <li key={width} className="flex items-center gap-3 px-4 py-3 opacity-50">
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-line-strong text-fg-faint">
+                <li key={width} className="flex items-center gap-3 py-3 opacity-50">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-hover text-fg-faint">
                     <Bot aria-hidden className="size-4" strokeWidth={1.5} />
                   </span>
                   <span className="flex flex-1 flex-col gap-2">
@@ -192,7 +192,7 @@ function StyledBody({
             owner={style !== "preview" ? (account?.login ?? null) : null}
           />
         ) : view.kind === "detecting" ? (
-          <p role="status" className="flex items-center gap-3 px-4 py-3 text-ui text-fg">
+          <p role="status" className="flex items-center gap-3 py-3 text-ui text-fg">
             <DotLoader size="sm" />
             <span className="min-w-0">
               Reading <Names names={view.repositories} /> for agents.
@@ -204,7 +204,7 @@ function StyledBody({
               <li key={agent.id}>
                 <Link
                   href={`${repositoriesHref}${paneQuery({ kind: "repository", repositoryId: agent.repositoryId })}`}
-                  className="block outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus"
+                  className="group block outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 >
                   <AgentRowContent
                     name={agent.name}
@@ -245,8 +245,8 @@ function AgentRowContent({
   chevron?: boolean;
 }) {
   return (
-    <span className="flex items-center gap-3 px-4 py-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-line-strong text-fg-muted">
+    <span className="flex items-center gap-3 py-3">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-hover text-fg-muted">
         <Bot aria-hidden className="size-4" strokeWidth={1.5} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
@@ -290,14 +290,14 @@ function RepositoryRows({
     }
   }
   if (repositories.length === 0) {
-    return <p className="px-4 py-3 text-ui text-fg-muted">No repository yet. Add one on GitHub.</p>;
+    return <p className="py-3 text-ui text-fg-muted">No repository yet. Add one on GitHub.</p>;
   }
   return (
     <ul className="divide-y divide-line">
       {repositories.map((repository) => (
         <li
           key={repository.repositoryId}
-          className="flex items-center justify-between gap-3 px-4 py-2.5"
+          className="flex items-center justify-between gap-3 py-2.5"
         >
           <span className="flex min-w-0 items-center gap-2.5 text-ui text-fg">
             <FolderGit2 aria-hidden className="size-4 shrink-0 text-fg-subtle" strokeWidth={1.5} />
@@ -534,7 +534,7 @@ function FoundAgents({
               href={`${repositoriesHref}${paneQuery({ kind: "repository", repositoryId: agent.repositoryId })}`}
               className="flex items-center gap-3 px-4 py-3 outline-none transition-colors duration-120 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus"
             >
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-line-strong text-fg-muted">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-hover text-fg-muted">
                 <Bot aria-hidden className="size-4" strokeWidth={1.5} />
               </span>
               <span className="flex min-w-0 flex-1 flex-col">

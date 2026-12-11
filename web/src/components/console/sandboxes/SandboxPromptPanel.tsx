@@ -52,9 +52,12 @@ export function SetupViewControl({
 export function SetupPromptPanel({
   target,
   className,
+  flat,
 }: {
   target: SetupPromptTarget;
   className?: string;
+  /** Prototype: a filled block with no border, for a page that is already one surface. */
+  flat?: boolean;
 }) {
   // A few string joins: cheap enough to build on each render.
   const prompt = setupPrompt(target);
@@ -63,12 +66,15 @@ export function SetupPromptPanel({
 
   return (
     <div className={cn("flex flex-col gap-3", className)}>
-      <div className="overflow-hidden rounded-lg border border-line bg-rail">
+      <div className={cn("overflow-hidden rounded-lg bg-rail", flat ? null : "border border-line")}>
         <pre
           id={previewId}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard.
           tabIndex={0}
-          className="max-h-44 scroll-fade-b overflow-y-auto p-4 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-fg-subtle outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
+          className={cn(
+            "max-h-44 scroll-fade-b overflow-y-auto font-mono text-xs leading-5 break-words whitespace-pre-wrap text-fg-subtle outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset",
+            flat ? "px-3 py-3 sm:p-4" : "p-4",
+          )}
         >
           <code translate="no">{prompt}</code>
         </pre>

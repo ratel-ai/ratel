@@ -16,11 +16,11 @@ const TITLE = "[&>section>header>h2]:text-2xl [&>section>header>h2]:font-bold";
 
 /** A card with no border: one soft shadow on the raised surface, and room around the content. */
 const SOFT_CARD =
-  "card-enter rounded-2xl bg-raised p-7 shadow-[0_32px_80px_-40px_color-mix(in_srgb,var(--ds-shadow-ink,black)_95%,transparent)] sm:p-10";
+  "card-enter sm:rounded-2xl sm:bg-raised sm:p-10 sm:shadow-[0_32px_80px_-40px_color-mix(in_srgb,var(--ds-shadow-ink,black)_95%,transparent)]";
 
 function Count({ index, total }: { index: number; total: number }) {
   return (
-    <span className="text-xs text-fg-faint tabular-nums">
+    <span className="shrink-0 text-xs whitespace-nowrap text-fg-faint tabular-nums">
       {index} / {total}
     </span>
   );
@@ -50,7 +50,7 @@ export function SoloStep({
 }) {
   const body = (
     <div className="flex min-w-0 flex-col gap-8">
-      <div className={cn(TITLE, style === "below" && "[&>section>header]:pr-10")}>{panel}</div>
+      <div className={cn(TITLE, style === "below" && "[&>section>header>h2]:pr-10")}>{panel}</div>
       {actions}
     </div>
   );
@@ -58,7 +58,7 @@ export function SoloStep({
   if (style === "top") {
     return (
       <div className="mx-auto w-full max-w-xl">
-        <div className="mb-3 flex items-baseline justify-between gap-4 px-1">
+        <div className="mb-6 flex items-baseline justify-between gap-4 sm:mb-3 sm:px-1">
           <Link
             href={dashboardHref}
             className="min-w-0 truncate text-xs text-fg-subtle transition-colors duration-120 hover:text-fg"
@@ -82,7 +82,7 @@ export function SoloStep({
             title="Close setup"
             className={cn(
               buttonVariants({ variant: "ghost", size: "sm" }),
-              "absolute top-4 right-4 size-8 p-0 text-fg-subtle",
+              "absolute -top-1 -right-2 size-8 p-0 text-fg-subtle sm:top-4 sm:right-4",
             )}
           >
             <X aria-hidden className="size-4" />

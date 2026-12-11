@@ -132,7 +132,7 @@ function StyledBody({
 /** An alert as it reads in a Slack channel, about this project. */
 function SlackMessage({ projectName }: { projectName: string }) {
   return (
-    <div className="flex gap-3 px-4 py-3.5">
+    <div className="flex gap-3 py-3.5">
       <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-accent-mark text-on-accent-mark">
         <BadgerMark aria-hidden className="size-5" />
       </span>

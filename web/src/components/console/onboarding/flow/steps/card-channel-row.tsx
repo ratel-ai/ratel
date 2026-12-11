@@ -46,7 +46,7 @@ export function CardChannelRow({
   }
 
   return (
-    <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
       <span className="text-ui text-fg-muted">Channel</span>
       {canPick ? (
         <Autocomplete
