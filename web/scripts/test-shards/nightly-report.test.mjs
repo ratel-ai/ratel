@@ -23,20 +23,22 @@ const FAILED = {
     { file: "src/main.test.ts", lane: false, cases: [] },
   ],
 };
-const coverage = (covered) => ({ "src/lib/ingest/a.ts": { lines: [1, 2, 3], covered } });
+const coverage = (ran) => [{ file: "src/lib/ingest/a.ts", form: "1", lines: [1, 2, 3], ran }];
 
 test("a green night writes the coverage of all the shards, and no issue", (t) => {
   const { status, stdout, calls, out } = report(t, {
     "result-1": ok,
     "result-2": ok,
-    "coverage-1": coverage([1]),
-    "coverage-2": coverage([2]),
+    "coverage-1": coverage("100"),
+    "coverage-2": coverage("010"),
   });
   assert.equal(status, 0);
   assert.deepEqual(calls, []);
   assert.match(stdout, /20 test files passed/);
   assert.match(out("coverage.md"), /\| ingest \| 1 \| 3 \| 2 \| 66\.7 \|/);
-  assert.deepEqual(JSON.parse(out("coverage.json")), coverage([1, 2]));
+  assert.deepEqual(JSON.parse(out("coverage.json")), {
+    "src/lib/ingest/a.ts": { lines: [1, 2, 3], covered: [1, 2] },
+  });
 });
 
 test("a failed test opens one issue, with the suite of its file", (t) => {
@@ -72,7 +74,7 @@ for (const result of ["failure", "cancelled"]) {
   test(`a shard without a result is reported, when the job ended as ${result}`, (t) => {
     const { calls, stdout } = report(
       t,
-      { "result-2": ok, "coverage-2": coverage([2]) },
+      { "result-2": ok, "coverage-2": coverage("010") },
       { result },
     );
     assert.match(calls[1], /Shard 1 of 2 did not finish/);

@@ -11,7 +11,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { areaTable, mergeCoverage } from "./coverage.mjs";
+import { areaTable, coveredLines } from "./coverage.mjs";
 
 const ISSUE_TITLE = "Nightly tests fail";
 
@@ -25,7 +25,7 @@ function main([folder, total, output, issue]) {
 
   const results = read("result");
   const failures = describeFailures(results, process.env.TEST_RESULT);
-  const coverage = mergeCoverage(read("coverage").filter(Boolean));
+  const coverage = coveredLines(read("coverage").filter(Boolean));
   const table = [
     "## Coverage of `web/src/lib`",
     ...(results.includes(undefined) ? ["The coverage is not complete: a shard is missing."] : []),

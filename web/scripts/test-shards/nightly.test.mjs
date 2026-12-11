@@ -3,6 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { coveredLines } from "./coverage.mjs";
 import { pass, shard } from "./run-fixture.mjs";
 
 const LANE = "scripts/test-shards/nightly.json";
@@ -72,7 +73,7 @@ test("a nightly run has both suites, no limits, the failures and the coverage", 
     files: 2,
     failed: [{ file: "src/lane.test.mjs", lane: true, cases: ["broken"] }],
   });
-  assert.deepEqual(read("coverage-1.json"), {
+  assert.deepEqual(coveredLines([read("coverage-1.json")]), {
     "src/lib/area/code.ts": { lines: [1, 2], covered: [1, 2] },
   });
 });

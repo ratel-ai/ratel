@@ -34,27 +34,45 @@ export function collectCoverage(cwd) {
         rmSync(join(folder, name));
       }
     },
-    /** The lines with code of each file, and those of them where all the code ran. */
-    files() {
-      const loads = [...scripts.values()].map(({ file, map, starts, ran }) => ({
-        [file]: linesOf(map, starts, ran),
-      }));
-      return mergeCoverage(loads);
+    /** Each loaded script: the line of each piece of its code, and `1` for each piece that ran. */
+    scripts() {
+      return [...scripts.values()].map(({ file, form, map, starts, ran }) => {
+        const pieces = [...segments(map.mappings)];
+        return {
+          file,
+          form,
+          lines: pieces.map(({ original }) => original),
+          ran: pieces.map(({ line, column }) => ran[starts[line] + column]).join(""),
+        };
+      });
     },
   };
 }
 
-/** One coverage from the coverage of each shard. */
-export function mergeCoverage(parts) {
+/**
+ * The lines with code of each file, and those of them where all the code ran, from the scripts of
+ * each shard. The shards add up piece by piece: a test file can move to another shard, and that must
+ * not change a figure.
+ */
+export function coveredLines(shards) {
+  const scripts = new Map();
+  for (const script of shards.flat()) {
+    const id = `${script.file} ${script.form}`;
+    const ran = scripts.get(id)?.ran ?? [...script.ran].map(() => false);
+    for (const [at, piece] of [...script.ran].entries()) ran[at] ||= piece === "1";
+    scripts.set(id, { ...script, ran });
+  }
   const files = {};
-  for (const part of parts) {
-    for (const [file, { lines, covered }] of Object.entries(part)) {
-      const known = files[file];
-      files[file] = {
-        lines: known ? union(known.lines, lines) : lines,
-        covered: known ? union(known.covered, covered) : covered,
-      };
-    }
+  for (const { file, lines, ran } of scripts.values()) {
+    const missed = new Set(lines.filter((_, at) => !ran[at]));
+    const { lines: known, covered } = files[file] ?? { lines: [], covered: [] };
+    files[file] = {
+      lines: union(known, lines),
+      covered: union(
+        covered,
+        lines.filter((line) => !missed.has(line)),
+      ),
+    };
   }
   return Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
@@ -122,9 +140,10 @@ function addReport(scripts, cwd, report) {
     if (!file.startsWith("src/lib/") || NOT_MEASURED.test(file)) continue;
     const { starts, length } = lineStarts(map.lineLengths);
     // The same file can have two forms, for example for `import` and for `require`.
-    const id = `${file} ${length} ${map.data.mappings.length}`;
+    const form = `${length}-${map.data.mappings.length}`;
+    const id = `${file} ${form}`;
     if (!scripts.has(id))
-      scripts.set(id, { file, map: map.data, starts, ran: new Uint8Array(length) });
+      scripts.set(id, { file, form, map: map.data, starts, ran: new Uint8Array(length) });
     const { ran } = scripts.get(id);
     const here = ranIn(functions, length);
     for (let at = 0; at < length; at += 1) ran[at] |= here[at];
@@ -150,17 +169,6 @@ function lineStarts(lengths) {
     return start;
   });
   return { starts, length };
-}
-
-function linesOf(map, starts, ran) {
-  const lines = new Set();
-  const missed = new Set();
-  for (const { line, column, original } of segments(map.mappings)) {
-    lines.add(original);
-    if (!ran[starts[line] + column]) missed.add(original);
-  }
-  const sorted = [...lines].sort((a, b) => a - b);
-  return { lines: sorted, covered: sorted.filter((line) => !missed.has(line)) };
 }
 
 /** The pieces of code of a source map with one source: the place in the script, and its line. */

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { areaTable, collectCoverage, compareCoverage, mergeCoverage } from "./coverage.mjs";
+import { areaTable, collectCoverage, compareCoverage, coveredLines } from "./coverage.mjs";
 
 const TSX = import.meta.resolve("tsx");
 const MODULE = `// A comment is no code.
@@ -74,7 +74,7 @@ test("a report that a process still writes stays for the next time", (t) => {
   const coverage = collectCoverage(cwd);
   coverage.read(join(cwd, "v8"));
   assert.deepEqual(readdirSync(join(cwd, "v8")), ["coverage-1-1-0.json"]);
-  assert.deepEqual(coverage.files(), {});
+  assert.deepEqual(coverage.scripts(), []);
 });
 
 const of = (lines, covered) => ({ lines, covered });
@@ -84,13 +84,31 @@ const BEFORE = {
   "src/lib/config.ts": of([1], []),
 };
 
-test("the shards add up to one coverage", () => {
+// Without this, the figures change when a test file moves to another shard.
+test("a line is covered when one shard ran a part of it and another shard the rest", () => {
+  const a = { file: "src/lib/a.ts", form: "1", lines: [1, 2, 2, 3] };
   assert.deepEqual(
-    mergeCoverage([
-      { "src/lib/a.ts": of([1, 2, 3], [1]), "src/lib/b.ts": of([1], [1]) },
-      { "src/lib/a.ts": of([1, 2, 3], [3]) },
+    coveredLines([
+      [{ ...a, ran: "1100" }],
+      [
+        { ...a, ran: "0010" },
+        { file: "src/lib/b.ts", form: "1", lines: [1], ran: "1" },
+      ],
     ]),
-    { "src/lib/a.ts": of([1, 2, 3], [1, 3]), "src/lib/b.ts": of([1], [1]) },
+    { "src/lib/a.ts": of([1, 2, 3], [1, 2]), "src/lib/b.ts": of([1], [1]) },
+  );
+});
+
+test("a file that loads in two forms has the lines that one of them ran", () => {
+  const file = "src/lib/a.ts";
+  assert.deepEqual(
+    coveredLines([
+      [
+        { file, form: "import", lines: [1, 2], ran: "10" },
+        { file, form: "require", lines: [1, 2, 3], ran: "010" },
+      ],
+    ]),
+    { [file]: of([1, 2, 3], [1, 2]) },
   );
 });
 
@@ -157,7 +175,7 @@ function project(t, files = {}) {
     collected() {
       const coverage = collectCoverage(cwd);
       coverage.read(join(cwd, "v8"));
-      return coverage.files();
+      return coveredLines([coverage.scripts()]);
     },
   };
 }

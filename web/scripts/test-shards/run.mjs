@@ -123,7 +123,7 @@ async function runShard({ unit, isolated }, index, all, lane) {
     const missing = [...unit, ...isolated].filter((file) => !done.has(file));
     if (missing.length > 0) throw new Error(`the runner did not finish:\n${missing.join("\n")}`);
     const files = [...done.values()];
-    if (coverage) writeNightlyResult(files, lane, index, coverage.files());
+    if (coverage) writeNightlyResult(files, lane, index, coverage.scripts());
     else if (!inBudget(files, all, lane)) return false;
     return success;
   } finally {
