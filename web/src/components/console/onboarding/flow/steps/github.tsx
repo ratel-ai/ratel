@@ -1,5 +1,5 @@
-import { githubPanel, onboardingHref } from "@/lib/console/onboarding/flow/panels";
-import type { OnboardingStep } from "@/lib/console/onboarding/flow/steps";
+import { githubPanel } from "@/lib/console/onboarding/flow/panels";
+import { flowStepHref } from "@/lib/console/onboarding/flow/walk";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import { REPOSITORY_DETECT_JOB } from "@/lib/jobs/kinds";
@@ -12,20 +12,16 @@ import {
   repositoriesEnabledForProject,
   repositoryLinkDeps,
 } from "@/lib/views/repositories";
+import { StepPanelFrame } from "./frame";
 import { GitHubPanelView } from "./github-panel";
-
-/** What a panel reads of the stepper's props (`steps/types.ts` `StepPanelProps` holds more). */
-export type OnboardingPanelProps = {
-  project: { id: string };
-  step: OnboardingStep;
-};
+import type { StepPanelProps } from "./types";
 
 /**
  * The github step of /onboarding: install the GitHub App and link a repository in place, with the
  * repositories feature's own install link and `linkRepositoryAction`, then the detection of the
  * code agents as it runs. Nothing with `githubRepositories` off (the flow hides the step too).
  */
-export async function GitHubStepPanel({ project }: OnboardingPanelProps) {
+export async function GitHubStepPanel({ project, step }: StepPanelProps) {
   const scope = await findProjectScope(project.id);
   if (!scope || !(await repositoriesEnabledForProject(scope.project.id).catch(() => false))) {
     return null;
@@ -39,7 +35,7 @@ export async function GitHubStepPanel({ project }: OnboardingPanelProps) {
     installLink({
       projectId,
       userId: scope.user.id,
-      returnTo: onboardingHref(projectId, "github"),
+      returnTo: flowStepHref(projectId, "github"),
     }),
   ]);
   const view = githubPanel({
@@ -52,13 +48,18 @@ export async function GitHubStepPanel({ project }: OnboardingPanelProps) {
     detecting: job !== null,
   });
   return (
-    <GitHubPanelView
-      projectId={projectId}
-      organizationName={scope.organization.name}
-      view={view}
-      installUrl={installUrl}
-      repositoriesHref={`${projectSettingsRoot(projectId)}/repositories`}
-      restricted={restricted}
-    />
+    <StepPanelFrame
+      step={step}
+      description="Install the Ratel GitHub App on your agent's repository and link it. Ratel then finds the code agents in it."
+    >
+      <GitHubPanelView
+        projectId={projectId}
+        organizationName={scope.organization.name}
+        view={view}
+        installUrl={installUrl}
+        repositoriesHref={`${projectSettingsRoot(projectId)}/repositories`}
+        restricted={restricted}
+      />
+    </StepPanelFrame>
   );
 }

@@ -332,6 +332,9 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/slack/app-actions.ts#slackAppAdmin": CHECK,
   "lib/views/slack/install.ts#startInstall": CONSENT,
   "lib/views/slack/install.ts#finishInstall": CONSENT,
+  "lib/views/slack/install.ts#installLanding": {
+    none: "it writes the page the Slack consent screen comes back to, which an agent has no use for",
+  },
 
   "lib/ingest/geo/actions.ts#changeGeoAttributes": "change_location_attributes",
   "lib/ingest/properties/actions.ts#changeTraceProperty": "change_trace_property",

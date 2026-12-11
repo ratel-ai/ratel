@@ -1,14 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  type GitHubPanelInput,
-  githubPanel,
-  onboardingHref,
-  type SlackPanelInput,
-  slackPanel,
-} from "./panels";
-
-const PROJECT = "11111111-1111-4111-8111-111111111111";
+import { type GitHubPanelInput, githubPanel, type SlackPanelInput, slackPanel } from "./panels";
 
 const REPO = { repositoryId: 7, fullName: "acme/support-bot" };
 const AGENT = {
@@ -29,11 +21,6 @@ const github = (over: Partial<GitHubPanelInput> = {}): GitHubPanelInput => ({
   agents: [],
   detecting: false,
   ...over,
-});
-
-test("the onboarding address names the project and, when given, the step", () => {
-  assert.equal(onboardingHref(PROJECT), `/onboarding/${PROJECT}`);
-  assert.equal(onboardingHref(PROJECT, "github"), `/onboarding/${PROJECT}?step=github`);
 });
 
 test("github: an admin with the App ready and nothing installed connects GitHub", () => {

@@ -1,4 +1,4 @@
-import { onboardingHref } from "@/lib/console/onboarding/flow/panels";
+import { flowStepHref } from "@/lib/console/onboarding/flow/walk";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import type { OrgRole } from "@/lib/contracts/session";
 import type { SlackAppCredentials } from "@/lib/contracts/slack-app";
@@ -146,7 +146,7 @@ export function installLanding(result: Finished): string {
   const answer = new URLSearchParams({ slack: result.notice });
   if (result.code) answer.set("reason", result.code);
   return result.returnTo === "onboarding"
-    ? `${onboardingHref(result.projectId, "slack")}&${answer}`
+    ? `${flowStepHref(result.projectId, "slack")}&${answer}`
     : `${projectSettingsRoot(result.projectId)}/notifications?${answer}`;
 }
 

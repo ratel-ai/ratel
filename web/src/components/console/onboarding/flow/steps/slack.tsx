@@ -9,15 +9,16 @@ import { secretBoxConfigured } from "@/lib/platform/secret-box";
 import { getSessionContext } from "@/lib/platform/session";
 import { slackAppStatus } from "@/lib/views/slack/app";
 import { getSlackConnection } from "@/lib/views/slack/store";
-import type { OnboardingPanelProps } from "./github";
+import { StepPanelFrame } from "./frame";
 import { SlackPanelView } from "./slack-panel";
+import type { StepPanelProps } from "./types";
 
 /**
  * The slack step of /onboarding: install the organization's Slack app in place, with the
  * notifications page's Add to Slack route (back to this step), then, when the project has its
  * agent, the channel of its cards (`setCardChannelAction`).
  */
-export async function SlackStepPanel({ project }: OnboardingPanelProps) {
+export async function SlackStepPanel({ project, step }: StepPanelProps) {
   const scope = await findProjectScope(project.id);
   if (!scope) return null;
   const projectId = scope.project.id;
@@ -46,20 +47,25 @@ export async function SlackStepPanel({ project }: OnboardingPanelProps) {
     cardChannel,
   });
   return (
-    <SlackPanelView
-      organizationName={scope.organization.name}
-      view={view}
-      installHref={`/api/integrations/slack/start?${new URLSearchParams({ projectId, returnTo: "onboarding" })}`}
-      settingsHref={`${organizationSettingsRoot(scope.organization.slug)}/slack`}
-      cards={
-        view.kind === "connected" && view.cards ? (
-          <AgentCardChannel
-            projectId={projectId}
-            channel={view.cards.channel}
-            isAdmin={view.cards.canPick}
-          />
-        ) : null
-      }
-    />
+    <StepPanelFrame
+      step={step}
+      description="Install the Ratel Slack app for your organization, so alerts and the agents can post in your channels."
+    >
+      <SlackPanelView
+        organizationName={scope.organization.name}
+        view={view}
+        installHref={`/api/integrations/slack/start?${new URLSearchParams({ projectId, returnTo: "onboarding" })}`}
+        settingsHref={`${organizationSettingsRoot(scope.organization.slug)}/slack`}
+        cards={
+          view.kind === "connected" && view.cards ? (
+            <AgentCardChannel
+              projectId={projectId}
+              channel={view.cards.channel}
+              isAdmin={view.cards.canPick}
+            />
+          ) : null
+        }
+      />
+    </StepPanelFrame>
   );
 }

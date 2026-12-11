@@ -1,18 +1,7 @@
-import type { OnboardingStepId } from "./steps";
-
 /**
  * What the github and slack panels of /onboarding show, from the data their features already
  * keep. Pure: the panels read the data, these decide.
  */
-
-/**
- * The onboarding flow of a project, at one step when given (the stepper's `flowStepHref`). The
- * GitHub and Slack installs come back here.
- */
-export function onboardingHref(projectId: string, step?: OnboardingStepId): string {
-  const path = `/onboarding/${encodeURIComponent(projectId)}`;
-  return step ? `${path}?${new URLSearchParams({ step })}` : path;
-}
 
 type Repository = { repositoryId: number; fullName: string };
 

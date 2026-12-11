@@ -22,10 +22,7 @@ test("returnTo accepts the repositories settings page and the sandbox wizard of 
 });
 
 test("returnTo accepts the onboarding flow of the same project, at one of its steps", () => {
-  for (const path of [
-    `/onboarding/${PROJECT}`,
-    `/onboarding/${PROJECT}?step=github`,
-  ]) {
+  for (const path of [`/onboarding/${PROJECT}`, `/onboarding/${PROJECT}?step=github`]) {
     assert.equal(safeReturnTo(PROJECT, path), path, path);
   }
   for (const path of [

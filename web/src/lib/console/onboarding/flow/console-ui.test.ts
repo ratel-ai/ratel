@@ -7,6 +7,8 @@ import { OnboardingChecklist } from "@/components/console/onboarding/flow/Onboar
 import { OnboardingStepper } from "@/components/console/onboarding/flow/OnboardingStepper";
 import { StepActions } from "@/components/console/onboarding/flow/StepActions";
 import { STEP_PANELS, type StepPanelProps } from "@/components/console/onboarding/flow/steps";
+import { GitHubStepPanel } from "@/components/console/onboarding/flow/steps/github";
+import { SlackStepPanel } from "@/components/console/onboarding/flow/steps/slack";
 import { resolveConfig } from "@/config";
 import { onboardingFlowEnabled } from "./gate";
 import { flowForMember } from "./member";
@@ -54,8 +56,10 @@ test("every step of the flow has a panel, and no panel is for a step the flow la
   assert.deepEqual(Object.keys(STEP_PANELS).sort(), [...ONBOARDING_STEPS].sort());
 });
 
-// Traces and backfill read (a key, the edition's imports): the page renders them on the server.
-const SYNC_PANELS = ONBOARDING_STEPS.filter((id) => id !== "traces" && id !== "backfill");
+// Traces, backfill, GitHub and Slack read (a key, the edition's imports, the repositories, the
+// Slack connection): the page renders them on the server.
+const READING_PANELS: readonly OnboardingStepId[] = ["traces", "backfill", "github", "slack"];
+const SYNC_PANELS = ONBOARDING_STEPS.filter((id) => !READING_PANELS.includes(id));
 
 test("each panel names its step and, when the step has a console page, links to it", () => {
   for (const id of SYNC_PANELS) {
@@ -65,12 +69,9 @@ test("each panel names its step and, when the step has a console page, links to 
   }
 });
 
-test("GitHub and Slack link to their console pages until their own panels land", () => {
-  const github = html(createElement(STEP_PANELS.github as never, panelProps("github", "todo")));
-  assert.match(github, /Link the GitHub repository/);
-  assert.match(github, />Link a repository</);
-  const slack = html(createElement(STEP_PANELS.slack as never, panelProps("slack", "todo")));
-  assert.match(slack, />Connect Slack</);
+test("GitHub and Slack have their own panels, done in place (panels.test.ts decides what they show)", () => {
+  assert.equal(STEP_PANELS.github, GitHubStepPanel);
+  assert.equal(STEP_PANELS.slack, SlackStepPanel);
 });
 
 test("a done step says so instead of its how-to; running and skipped ones carry a note", () => {
