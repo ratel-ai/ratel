@@ -10,6 +10,10 @@ const published = [
     evals: true,
     repositories: true,
     agents: true,
+    sessionIssues: true,
+    issueArchive: true,
+    agentRoutines: true,
+    sessionIssueAgent: true,
   }).map((operation) => operation.id),
 ];
 
