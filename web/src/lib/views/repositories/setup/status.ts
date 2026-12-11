@@ -1,6 +1,6 @@
+import { setupPromptFor } from "@/lib/views/sandboxes/setup-prompt";
 import { type ImageSource, proposedImageSource } from "../source-build/image-source";
 import { SANDBOX_PATHS, type SandboxPath } from "./service";
-import { setupPromptFor } from "./templates";
 
 /**
  * Where the setup of a project stands, from what is stored: the wizard opens at the first step

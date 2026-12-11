@@ -6,8 +6,10 @@ import { DataTable } from "@ratel/design-system/data-table";
 import { StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { ArrowLeft, ChartColumn, CircleAlert, Funnel, Waypoints } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { usePropertyChoices } from "@/components/console/properties/PropertyChoicesProvider";
 import { StillCalculating } from "@/components/console/scorers/StillCalculating";
 import type { MetricQuery } from "@/lib/contracts/query";
 import { getMetric, type MetricSource } from "@/lib/synthesis/metrics/catalog";
@@ -38,7 +40,7 @@ import {
   stepFlowFilter,
   widgetTracesHref,
 } from "@/lib/views/dashboards/links";
-import { propertySettingsHref } from "@/lib/views/dashboards/properties";
+import { stoppedPropertyFix } from "@/lib/views/dashboards/properties";
 import { formAsMetric, sqlResultNotes } from "@/lib/views/dashboards/sql-chart";
 import type { DashboardFilters, WidgetInput, WidgetResult } from "@/lib/views/dashboards/types";
 import {
@@ -52,13 +54,15 @@ import {
 } from "@/lib/views/dashboards/widget";
 import { scorerHref } from "@/lib/views/scorers/paths";
 import { ClustersBody } from "./ClustersBody";
-import { FlowChart } from "./FlowChart";
 import { FunnelChart } from "./FunnelChart";
 import { GeographyChart } from "./GeographyChart";
 import { MetricChart } from "./MetricChart";
 import { SqlBody } from "./SqlBody";
 import { StepFlowChart } from "./StepFlowChart";
 import { useTaskNames } from "./TaskNamesProvider";
+
+/** In a chunk of its own, with d3-sankey: only a flow widget loads it. */
+const FlowChart = dynamic(() => import("./FlowChart").then((module) => module.FlowChart));
 
 const SAMPLE_NOUN: Readonly<Record<MetricSource, string>> = {
   traces: "trace",
@@ -95,6 +99,7 @@ export function WidgetBody({
 }) {
   const { query } = widget;
   const taskNames = useTaskNames();
+  const { choices } = usePropertyChoices();
   if (missingScorer)
     return (
       <EmptyState
@@ -112,22 +117,24 @@ export function WidgetBody({
       />
     );
   // A widget on a property that is no longer indexed says so, with the way back.
-  if (result.kind === "refused" && result.code === "property_not_indexed" && result.property)
+  if (result.kind === "refused" && result.code === "property_not_indexed" && result.property) {
+    const fix = stoppedPropertyFix(projectId, choices, result.property);
     return (
       <EmptyState
         icon={CircleAlert}
         title="Property is not indexed"
-        description={`${result.property} is not indexed, so this widget has no numbers. Index it again to see them.`}
+        description={`${result.property} is not indexed, so this widget has no numbers. ${fix.message}`}
         action={
           <Link
-            href={propertySettingsHref(projectId, result.property)}
+            href={fix.link.href}
             className="text-ui font-medium text-fg underline hover:text-fg-muted"
           >
-            Index it in project settings
+            {fix.link.label}
           </Link>
         }
       />
     );
+  }
   if (result.kind === "grouped")
     return (
       <GroupedBody
@@ -194,21 +201,24 @@ export function WidgetBody({
         }
       />
     ) : (
-      <FlowChart
-        result={result}
-        label={widgetName(widget)}
-        noun={`${flowNodeNoun(query.node)}s`}
-        fill={fill}
-        edgeHref={({ source }) =>
-          widgetTracesHref(
-            projectId,
-            withClause<TraceFilter>(query.filters, dashboardFilters),
-            range,
-            // The trace filter knows no order and no skill: the traces of the source.
-            query.node === "skill" ? [] : [{ by: query.node, value: source }],
-          )
-        }
-      />
+      // While its chunk loads, the chart's own box keeps its place.
+      <Suspense fallback={<div className={cn("min-w-0", fill ? "h-full" : "h-72")} />}>
+        <FlowChart
+          result={result}
+          label={widgetName(widget)}
+          noun={`${flowNodeNoun(query.node)}s`}
+          fill={fill}
+          edgeHref={({ source }) =>
+            widgetTracesHref(
+              projectId,
+              withClause<TraceFilter>(query.filters, dashboardFilters),
+              range,
+              // The trace filter knows no order and no skill: the traces of the source.
+              query.node === "skill" ? [] : [{ by: query.node, value: source }],
+            )
+          }
+        />
+      </Suspense>
     );
   if (query.kind === "step_flow" && result.kind === "step_flow")
     return result.paths.every(({ steps }) => steps.length === 0) ? (

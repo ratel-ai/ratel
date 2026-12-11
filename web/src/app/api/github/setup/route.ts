@@ -1,4 +1,3 @@
-import { getConfig } from "@/config";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
@@ -13,8 +12,7 @@ import {
   setupLanding,
 } from "@/lib/views/repositories";
 import { grantInstallation } from "@/lib/views/repositories/store";
-
-export const runtime = "nodejs";
+import { setupStateSecret } from "@/lib/views/repositories/wiring";
 
 const logger = getLogger("repositories/setup");
 
@@ -39,6 +37,7 @@ export const GET = withRequestLog(async (request: Request) => {
     if (await isRestrictedBySupportSession()) return respond(403, REFUSALS[403]);
     const query = new URL(request.url).searchParams;
     const session = await getSessionContext();
+    const secret = await setupStateSecret();
     const result = await completeSetup(
       {
         state: query.get("state"),
@@ -47,7 +46,7 @@ export const GET = withRequestLog(async (request: Request) => {
         sessionUserId: session?.user.id ?? null,
       },
       {
-        secret: getConfig().github.clientSecret,
+        secret,
         app: configuredGitHubApp(),
         enabled: (projectId) => repositoriesEnabledForProject(projectId),
         isMember: async (userId, projectId) => {

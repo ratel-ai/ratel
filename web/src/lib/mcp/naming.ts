@@ -70,6 +70,7 @@ export const ROUTING_KEYWORDS: Readonly<Record<string, string>> = {
   "what tools exist": "list_declared_tools",
   "tools never called": "list_invoked_tools",
   "which tools are used": "list_invoked_tools",
+  "tool error rate and latency": "get_tool_call_stats",
 
   // The improvement loop, in order.
   "what should i fix": "get_improvement_signals",
@@ -106,10 +107,14 @@ export const ROUTING_KEYWORDS: Readonly<Record<string, string>> = {
  * is the point: adding a word here is a decision, not a default.
  */
 export const FAMILY_KEYWORDS: readonly string[] = [
+  "baseline",
   "calibration",
   "catalog",
+  "dataset",
+  "eval gate",
   "evals",
   "experiment",
+  "fix",
   "flags",
   "job",
   "override",
@@ -119,6 +124,21 @@ export const FAMILY_KEYWORDS: readonly string[] = [
   "skill",
   "tool",
   "trace",
+];
+
+/**
+ * Two eval systems live on this surface, and an agent that picks the wrong one
+ * runs the wrong thing. The eval gate checks a fix on historical runs before it
+ * ships; the sandbox evals (`evals_*`) run a pushed sandbox version on datasets
+ * and compare it with a pinned baseline. Each of these tools says which one it
+ * is in its first sentence and names the other (`naming.test.ts`).
+ */
+export const EVAL_GATE_TOOLS: readonly string[] = [
+  "get_eval",
+  "run_eval",
+  "get_fix_eval_set",
+  "change_fix_eval_set",
+  "change_task_eval_set",
 ];
 
 /**

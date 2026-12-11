@@ -7,9 +7,6 @@ import { loadSessionListPage } from "@/lib/synthesis/traces/v2/sessions-list";
 import { tracesSessionsResponse } from "@/lib/synthesis/traces-sessions/route";
 import { parseSessionsFilter, SESSIONS_FILTER_PARAM } from "@/lib/synthesis/traces-sessions/view";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
 /**
  * GET /api/projects/:projectId/traces/sessions?show=all|failed&cursor=<c>:
  * the next page of the Sessions tab (RC-313), newest first, 50 rows, no

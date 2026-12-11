@@ -17,6 +17,7 @@ import {
   insertOtelSpans,
 } from "@/lib/ingest/otlp/queries";
 import { handleTracesRequest, type TracesHandlerDeps } from "@/lib/ingest/otlp/route-handler";
+import { settleRunSessions } from "@/lib/ingest/otlp/run-sessions";
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
 import { createGenAiLogStore } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
 import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
@@ -38,6 +39,7 @@ import {
   markIngestBatchDone,
   retryIngestBatch,
 } from "@/lib/ingest/queue/queries";
+import type { IngestWriterDeps } from "@/lib/ingest/queue/writer";
 import { type ProcessEventsDeps, processEvents } from "@/lib/ingest/trace-events/process-events";
 import { insertTraceEventRejects, insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import {
@@ -48,6 +50,7 @@ import { enqueueBuildTraceTurnsJob } from "@/lib/ledger/turns/queries";
 import { resolveProjectFromBearer } from "@/lib/platform/api-key-bearer";
 import type { getDb } from "@/lib/platform/db/client";
 import * as tables from "@/lib/platform/db/tables";
+import { USAGE_TABLE } from "@/lib/platform/db/test-migrations";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { touchApiKeyAt } from "@/lib/platform/projects/queries";
 import { apiKeys } from "@/lib/platform/projects/schema";
@@ -71,8 +74,6 @@ export const SHARED_KEY = "rtl_shared";
 
 export type Db = ReturnType<typeof getDb>;
 
-/** Stands for the edition's counter (`incrementEventUsage`), which the core does not store. */
-const USAGE_TABLE = "test_event_usage";
 const ORGANIZATION = { id: ORGANIZATION_ID, name: "Acme", slug: "acme" };
 export const FAST_POLICY: RetryPolicy = {
   waitsMs: [5, 5, 5, 5],
@@ -81,7 +82,6 @@ export const FAST_POLICY: RetryPolicy = {
 
 /** An organization with one project and its two keys, over a migrated database. */
 export const SEED_SQL = `
-    create table ${USAGE_TABLE} (n integer not null);
     insert into ${USAGE_TABLE} values (0);
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug)
@@ -98,8 +98,8 @@ export interface Deployment {
   logs: { message: string; fields?: Record<string, unknown> }[];
 }
 
-export async function setupDeployment(): Promise<Deployment> {
-  const client = await createMigratedPGlite();
+export async function setupDeployment(open = createMigratedPGlite): Promise<Deployment> {
+  const client = await open();
   await client.exec(SEED_SQL);
   return deploymentOver(client);
 }
@@ -131,6 +131,7 @@ function storeDeps({ client, db }: Deployment) {
     },
     findRuntimeInvokes: (projectId, probe) => findRuntimeInvokes(projectId, probe, db),
     agentRunsEnabled: async () => true,
+    settleRunSessions: (projectId, request) => settleRunSessions(projectId, request, db),
     agentSpanDedupe: {
       findTracesWithModelCalls: (projectId, traceIds) =>
         findTracesWithModelCalls(projectId, traceIds, db),
@@ -468,6 +469,68 @@ export async function ingestThroughLane(deployment: Deployment, sent: Sent): Pro
   await ingest("events", events, (request) =>
     handleRuntimeEventsRequest(request, eventsRouteDeps(deployment, { ingestQueue })),
   );
+}
+
+/** The answers of the routes with the Kafka writer on (`INGEST_KAFKA_WRITE`), in the order sent. */
+export interface WriterAnswer {
+  signal: Signal;
+  status: number;
+  body: string;
+  headers: Headers;
+}
+
+/**
+ * Sends the bodies to the routes with the Kafka writer on, which publish them through
+ * `ingestWriter`; absent `events` send none. With `lane`, ADR-0009's queue is on too, so it would take what the writer did not.
+ */
+export async function ingestThroughWriter(
+  deployment: Deployment,
+  sent: Pick<Sent, "traces" | "logs"> & Partial<Pick<Sent, "events">>,
+  ingestWriter: IngestWriterDeps,
+  lane = false,
+): Promise<WriterAnswer[]> {
+  const ingestQueue: IngestQueueAcceptDeps = {
+    enabled: () => lane,
+    enqueue: (batch) => enqueueIngestBatch(batch, deployment.db),
+    scheduleDrain: () => undefined,
+  };
+  const answers: WriterAnswer[] = [];
+  const answer = async (signal: WriterAnswer["signal"], response: Response) => {
+    answers.push({
+      signal,
+      status: response.status,
+      body: await response.text(),
+      headers: response.headers,
+    });
+  };
+  for (const body of sent.traces) {
+    const request = ingestRequest("traces", body);
+    await answer(
+      "traces",
+      await handleTracesRequest(
+        request,
+        tracesRouteDeps(deployment, { ingestQueue, ingestWriter }),
+      ),
+    );
+  }
+  for (const body of sent.logs) {
+    const request = ingestRequest("logs", body);
+    await answer(
+      "logs",
+      await handleLogsRequest(request, logsRouteDeps(deployment, { ingestQueue, ingestWriter })),
+    );
+  }
+  for (const body of sent.events ?? []) {
+    const request = ingestRequest("events", body);
+    await answer(
+      "events",
+      await handleRuntimeEventsRequest(
+        request,
+        eventsRouteDeps(deployment, { ingestQueue, ingestWriter }),
+      ),
+    );
+  }
+  return answers;
 }
 
 /** One worker's lane until the queue is empty. */

@@ -295,6 +295,7 @@ function otelSpan(overrides: Partial<OtelSpan> & { spanId: string; at?: number }
     cachedTokens: null,
     reasoningTokens: null,
     costUsd: null,
+    ttftMs: null,
     searchOrigin: null,
     searchTarget: null,
     searchQuery: null,
@@ -314,6 +315,7 @@ function otelSpan(overrides: Partial<OtelSpan> & { spanId: string; at?: number }
     mcpRole: null,
     mcpSessionId: null,
     sessionId: null,
+    sessionKeyRank: null,
     endUserId: null,
     events: null,
     links: null,
@@ -570,18 +572,9 @@ test("the run Panel reads like a conversation: the ask, the steps in order, the 
 
 /* - RTL-410: each project read for what it is --------------------------------------- */
 
-const AGENT_HOST = {
-  watch: "agent_host",
-  content: "none_by_design",
-  detected: { watch: "agent_host", content: "none_by_design" },
-  overridden: false,
-} as const;
-const CONTENT_OFF = {
-  watch: "conversational",
-  content: "structure_only",
-  detected: { watch: "conversational", content: "structure_only" },
-  overridden: false,
-} as const;
+/** What Run steps read (ADR-0020): no model call, or model calls with their words off. */
+const AGENT_HOST = { content: "none_by_design" } as const;
+const CONTENT_OFF = { content: "structure_only" } as const;
 
 const HOST_SPANS: OtelSpan[] = [
   otelSpan({
@@ -646,7 +639,7 @@ test("without a profile (unreadable) the same run keeps its Conversation tab and
   assert.match(html, /Message content isn(?:&#x27;|')t captured/);
 });
 
-test("a chat with content off still says not captured; an agent host says where the ask lives", () => {
+test("a chat with content off still says not captured; a trace without a model call says there is no message", () => {
   const off = renderTrace({ profile: CONTENT_OFF, initialTab: "conversation" });
   assert.match(off, /data-conversation/);
   assert.match(off, /Message content isn(?:&#x27;|')t captured/);
@@ -661,7 +654,7 @@ test("a chat with content off still says not captured; an agent host says where 
   );
   assert.doesNotMatch(host, /isn(?:&#x27;|')t captured/);
   assert.doesNotMatch(host, /How to turn it on/);
-  assert.match(host, /The ask went to the calling agent/);
+  assert.match(host, /No message in these traces/);
 });
 
 test("a step with no messages in a run with no model call does not point at model calls", () => {

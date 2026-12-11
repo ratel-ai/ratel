@@ -7,9 +7,19 @@
  * the trace's `events.payload` content, read when the spans carry none.
  */
 
+import { isInvokeSpan } from "@/lib/ingest/otlp/agent-run-span";
 import { buildTraceContentView, preferSpanContent } from "@/lib/ingest/otlp/content-view";
 import { promptOf } from "@/lib/ingest/otlp/prompt-text";
+import { reportedOutcomeOf } from "@/lib/ingest/otlp/reported-outcome";
 import type { AttrMap } from "@/lib/ingest/otlp/types";
+import {
+  type ModelCallEnding,
+  modelCallCutOff,
+} from "@/lib/readings/trace-signals/signals/otel-facts";
+import {
+  rootFailed as rootSaysFailed,
+  runStatusOf,
+} from "@/lib/readings/trace-signals/signals/run-outcome";
 import type { PayloadContent } from "@/lib/synthesis/traces/payload-content";
 import { isUnpricedCall } from "./cost-label";
 import type { RunStatus } from "./runs";
@@ -39,7 +49,7 @@ export interface RunSpan {
 export interface RunStep {
   id: string;
   kind: StepKind;
-  /** "Model call", "Tool call", "Search", "Agent step", "Step". */
+  /** "Model call", "Tool call", "Search", "Decision", "Agent step", "Step". */
   label: string;
   /** The model, the tool, the query or the agent. */
   title: string;
@@ -74,6 +84,11 @@ export interface RunSummary {
   title: string;
   ask: string | null;
   answer: string | null;
+  /**
+   * Why there is no answer, when the run gave none though its messages hold an earlier reply
+   * (RP-1799): "aborted", its last model call was cut off. Absent otherwise.
+   */
+  answerMissing?: { reason: "aborted" };
   contentCaptured: boolean;
   steps: RunStep[];
   /** Steps past the cap; the full trace shows them. */
@@ -88,12 +103,18 @@ export const MAX_SUMMARY_STEPS = 100;
 /** The ask and the answer are previews; the Conversation tab has the rest. */
 export const MAX_SUMMARY_TEXT = 600;
 
-const STEP_KINDS: ReadonlySet<StepKind> = new Set(["model", "tool", "search"]);
+const STEP_KINDS: ReadonlySet<StepKind> = new Set(["model", "tool", "search", "decision"]);
+
+export interface RunSummaryOptions {
+  /** The `unifiedRunStatus` switch: the status follows the shared failed-run rule ({@link summaryStatus}). */
+  unifiedRunStatus?: boolean;
+}
 
 export function buildRunSummary(
   spans: readonly RunSpan[],
   maxSteps = MAX_SUMMARY_STEPS,
   payload: PayloadContent | null = null,
+  options: RunSummaryOptions = {},
 ): RunSummary {
   const ordered = [...spans].sort(compareSpans);
   const topLevel = ordered.find((span) => span.parentSpanId === null);
@@ -110,7 +131,7 @@ export function buildRunSummary(
   const allSteps = ordered.flatMap((span): RunStep[] => {
     const kind = stepKind(span);
     const failed = span.statusCode === 2;
-    // Model calls, tool calls and searches are the story. Anything else shows
+    // Model calls, tool calls, searches and decisions are the story. Anything else shows
     // up only when it failed, and the root's failure is the run's own.
     if (!STEP_KINDS.has(kind) && (!failed || span === root)) return [];
     return [
@@ -129,7 +150,9 @@ export function buildRunSummary(
   });
   const content = preferSpanContent(buildTraceContentView(ordered), payload?.view ?? null);
   const ask = runAsk(ordered) ?? payload?.ask ?? firstUserText(content.messages);
-  const answer = lastAssistantText(content.messages);
+  // RP-1799: an aborted run gave no answer; its history's last reply is not one.
+  const aborted = lastModelCallCutOff(ordered);
+  const answer = aborted ? null : lastAssistantText(content.messages);
   const inputTokens = sum(ordered, (span) => span.inputTokens ?? 0);
   const outputTokens = sum(ordered, (span) => span.outputTokens ?? 0);
   const failedSpans = ordered.filter((span) => span.statusCode === 2).length;
@@ -137,13 +160,20 @@ export function buildRunSummary(
   const stepFailed = allSteps.some((step) => step.failed);
 
   return {
-    status: failedSpans > 0 ? "failed" : topLevel ? "completed" : "incomplete",
+    status: options.unifiedRunStatus
+      ? summaryStatus(ordered, topLevel)
+      : failedSpans > 0
+        ? "failed"
+        : topLevel
+          ? "completed"
+          : "incomplete",
     startedAt: Number.isFinite(startMs)
       ? new Date(startMs).toISOString()
       : new Date(0).toISOString(),
     title: preview(ask) ?? (root ? stepTitle(root) : "Run"),
     ask: preview(ask),
     answer: preview(answer),
+    ...(aborted ? { answerMissing: { reason: "aborted" as const } } : {}),
     contentCaptured: content.contentCaptured || ask !== null,
     steps: allSteps.slice(0, maxSteps),
     hiddenStepCount: Math.max(0, allSteps.length - maxSteps),
@@ -166,9 +196,54 @@ export function buildRunSummary(
 }
 
 /**
+ * The run's status by the shared failed-run rule (`runStatusOf`, RP-1797): its root span failed
+ * (status, `ratel.run.outcome` or a reported failure) or its last model call failed. A step the
+ * agent recovered from does not fail it. A cut-off is not read here, as on the Runs list: a run
+ * that is neither failed nor incomplete reads completed.
+ */
+export function summaryStatus(
+  ordered: readonly RunSpan[],
+  topLevel: RunSpan | undefined,
+): RunStatus {
+  const root = topLevel ?? ordered[0];
+  const lastModelCall = ordered.filter((span) => span.spanClass === "llm_call").at(-1);
+  const end = runStatusOf({
+    hasRoot: topLevel !== undefined,
+    rootFailed: root
+      ? rootSaysFailed(root.statusCode, stringAttribute(root.attributes, "ratel.run.outcome"))
+      : false,
+    reported: root ? reportedOutcomeOf(root) : null,
+    lastModelCallFailed: lastModelCall?.statusCode === 2,
+    lastModelCallCutOff: false,
+  });
+  return end === "failed" || end === "incomplete" ? end : "completed";
+}
+
+/**
+ * Whether the run's last model call was cut off (`modelCallCutOff`, the rule Agent health reads):
+ * its finish reason names an abort, or it reports neither a finish reason nor output while an
+ * earlier call of the run reported both.
+ */
+export function lastModelCallCutOff(ordered: readonly RunSpan[]): boolean {
+  const calls = ordered.filter((span) => span.spanClass === "llm_call");
+  const last = calls.at(-1);
+  if (!last) return false;
+  const ending = (span: RunSpan): ModelCallEnding => ({
+    finishReason: finishReasonOf(span),
+    outputTokens: span.outputTokens,
+    failed: span.statusCode === 2,
+  });
+  const reportsEndings = calls.slice(0, -1).some((span) => {
+    const call = ending(span);
+    return !call.failed && (call.finishReason ?? "") !== "" && (call.outputTokens ?? 0) > 0;
+  });
+  return modelCallCutOff(ending(last), reportsEndings);
+}
+
+/**
  * What the person asked: the last user message going into the run's first
  * model call (earlier messages are history), else the root span's own prompt.
- * An `invoke_agent` root's own ask comes first (RC-740): there the model calls'
+ * An agent or workflow root's own ask (`invoke_*`) comes first (RC-740): there the model calls'
  * prompts are the agent's work, not the ask. Null when content isn't captured.
  */
 export function runAsk(
@@ -181,22 +256,13 @@ export function runAsk(
   const firstModelCall = ordered.find((span) => span.spanClass === "llm_call");
   const root = ordered.find((span) => span.parentSpanId === null);
   const order =
-    root && isAgentRunRoot(root.attributes as AttrMap)
-      ? [root, firstModelCall]
-      : [firstModelCall, root];
+    root && isInvokeSpan(root.attributes) ? [root, firstModelCall] : [firstModelCall, root];
   for (const span of order) {
     if (!span) continue;
     const prompt = promptOf(span.attributes as AttrMap);
     if (prompt?.trim()) return prompt.trim();
   }
   return null;
-}
-
-/** An `invoke_agent` root: its own ask, when it carries one, names the run (RC-740). */
-export function isAgentRunRoot(
-  attributes: Readonly<Record<string, unknown>> | null | undefined,
-): boolean {
-  return attributes?.["gen_ai.operation.name"] === "invoke_agent";
 }
 
 /** A one-line preview, cut at a word near the limit. */
@@ -260,4 +326,12 @@ function toNumber(value: string | number | null): number {
 
 function sum<T>(items: readonly T[], select: (item: T) => number): number {
   return items.reduce((total, item) => total + select(item), 0);
+}
+
+/** The span's first finish reason (`gen_ai.response.finish_reasons`), trimmed; null when none. */
+function finishReasonOf(span: RunSpan): string | null {
+  const raw = span.attributes["gen_ai.response.finish_reasons"];
+  const first = Array.isArray(raw) ? raw[0] : raw;
+  const text = typeof first === "string" ? first.trim() : "";
+  return text === "" ? null : text;
 }

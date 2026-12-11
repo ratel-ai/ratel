@@ -111,6 +111,12 @@ export interface ListConfig {
   cursor?: { next: string; param: string };
   empty?: { title: string; description?: string };
   /**
+   * How many of the rows a person may have, above the list. `key` is the dot path in `data` to
+   * `{ used, limit, notice }`, where `notice` (`{ message, action }`) is what to do when there is
+   * no room for one more.
+   */
+  allowance?: { key: string; label: string };
+  /**
    * Draw the list from the tool's view model (the result's `_meta`) instead of
    * its data, when the result carries one of this `kind`: `rows` is then a path
    * into the view model, and these fields stand in for the config's (a field
@@ -146,7 +152,7 @@ export interface DetailConfig {
   sections?: DetailSection[];
 }
 
-export const SERIES_AGGREGATES = ["sum", "avg", "max", "last", "window"] as const;
+export const SERIES_AGGREGATES = ["sum", "avg", "max", "last", "window", "marked"] as const;
 
 export interface SeriesStat {
   label: string;
@@ -156,6 +162,7 @@ export interface SeriesStat {
    * How the rows make the number. "window" reads the tool's own figure for the
    * whole window (`data.kpis.p95LatencyMs`) as is: a percentile does not
    * aggregate from daily rows, and it is there even when the rows are not.
+   * "marked" reads the row that `mark` flags (the pinned baseline's score).
    */
   aggregate: (typeof SERIES_AGGREGATES)[number];
   format?: CellFormat;
@@ -169,6 +176,17 @@ export interface SeriesConfig {
   stats: SeriesStat[];
   /** What the chart says when there are no rows. */
   empty?: { title: string; description?: string };
+  /** "newest-first": the tool lists the newest row first. The chart still runs oldest to newest. */
+  order?: "oldest-first" | "newest-first";
+  /** What one row is, for the headings and the x labels: a day (the default) or a run. */
+  per?: "day" | "run";
+  /** A row to mark in the chart and the legend, as the score chart marks the pinned baseline. */
+  mark?: { key: string; label: string };
+  /**
+   * Only the rows whose `key` is `value`, in the chart, the stats and the table: the score chart
+   * keeps the completed runs, since the score of a run still running is partial.
+   */
+  only?: { key: string; value: string | number | boolean };
 }
 
 export class BindingConfigError extends Error {
@@ -272,6 +290,11 @@ export function parseListConfig(tool: string, config: unknown): ListConfig {
     string(tool, "config.cursor.next", cursor.next);
     string(tool, "config.cursor.param", cursor.param);
   }
+  if (raw.allowance !== undefined) {
+    const allowance = object(tool, "config.allowance", raw.allowance);
+    string(tool, "config.allowance.key", allowance.key);
+    string(tool, "config.allowance.label", allowance.label);
+  }
   if (raw.fromView !== undefined) {
     const fromView = object(tool, "config.fromView", raw.fromView);
     string(tool, "config.fromView.kind", fromView.kind);
@@ -298,6 +321,26 @@ export function listSource(
   if (config.fromView && result.view?.kind === config.fromView.kind)
     return { config: viewConfig(config), source: result.view };
   return { config, source: result.data };
+}
+
+export interface ListAllowance {
+  /** "12 of 20", or "12" with no limit or with a limit of 0. */
+  count: string;
+  notice: { message: string; action: { label: string; href: string } | null } | null;
+}
+
+/** The allowance a list shows above its rows; null when the binding or the result has none. */
+export function listAllowance(config: ListConfig, data: unknown): ListAllowance | null {
+  const read = config.allowance
+    ? (getPath(data, config.allowance.key) as
+        | { used: number; limit: number | null; notice: ListAllowance["notice"] }
+        | undefined)
+    : undefined;
+  if (!read) return null;
+  return {
+    count: read.limit ? `${read.used} of ${read.limit}` : `${read.used}`,
+    notice: read.notice,
+  };
 }
 
 export function parseDetailConfig(tool: string, config: unknown): DetailConfig {
@@ -343,8 +386,30 @@ export function parseSeriesConfig(tool: string, config: unknown): SeriesConfig {
   stats.forEach((value, index) => {
     const stat = field<FieldConfig & { aggregate: unknown }>(tool, `config.stats[${index}]`, value);
     oneOf(tool, `config.stats[${index}].aggregate`, stat.aggregate, SERIES_AGGREGATES);
+    if (stat.aggregate === "marked" && raw.mark === undefined)
+      throw new BindingConfigError(tool, `config.stats[${index}]`, 'is "marked" with no mark');
   });
+  oneOf(tool, "config.order", raw.order, ["oldest-first", "newest-first"], true);
+  oneOf(tool, "config.per", raw.per, ["day", "run"], true);
+  if (raw.mark !== undefined) {
+    const mark = object(tool, "config.mark", raw.mark);
+    string(tool, "config.mark.key", mark.key);
+    string(tool, "config.mark.label", mark.label);
+  }
+  if (raw.only !== undefined) {
+    const only = object(tool, "config.only", raw.only);
+    string(tool, "config.only.key", only.key);
+  }
   return raw as unknown as SeriesConfig;
+}
+
+/** The rows of a series that `only` keeps, oldest first, whatever order the tool lists them in. */
+export function seriesRows(data: unknown, config: SeriesConfig): Record<string, unknown>[] {
+  const raw = getPath(data, config.rows);
+  const all = Array.isArray(raw) ? (raw as Record<string, unknown>[]) : [];
+  const { only } = config;
+  const rows = only ? all.filter((row) => getPath(row, only.key) === only.value) : all;
+  return config.order === "newest-first" ? [...rows].reverse() : rows;
 }
 
 export interface ListOrder {

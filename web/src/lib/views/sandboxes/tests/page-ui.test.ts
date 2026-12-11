@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { NewSandboxSteps } from "@/components/console/sandboxes/NewSandboxDialog";
+import { LaneSettings } from "@/components/console/sandboxes/playground/LaneSettings";
+import { Reply } from "@/components/console/sandboxes/playground/Reply";
 import { SandboxesList } from "@/components/console/sandboxes/SandboxesList";
 import { SandboxView } from "@/components/console/sandboxes/SandboxView";
 import { resolveConfig } from "@/config";
 import { consoleNav, flattenNav } from "@/lib/console/navigation";
 import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
+import { FRAMEWORK_ADAPTERS, OTHER_AGENTS } from "@/lib/views/sandboxes/framework-adapters";
 import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support";
 import { sandboxOrganizationIds } from "../gate";
 import type { RunRow, SandboxDetailModel, SandboxListModel, VersionRow } from "../page-model";
@@ -114,6 +117,17 @@ const html = (
   render(createElement(SandboxView, { model: detail(over), section, canSaveCases, now: NOW }), {
     pathname: `/project/${PROJECT_ID}/sandboxes/support-demo`,
   });
+const reply = (canSave = true) =>
+  render(
+    createElement(Reply, {
+      projectId: PROJECT_ID,
+      lane: 0,
+      showLane: false,
+      run,
+      version: version(),
+      canSave,
+    }),
+  );
 const list = (over: Partial<SandboxListModel> = {}): SandboxListModel => ({
   ...SERVER,
   sandboxes: [
@@ -143,12 +157,13 @@ const listHtml = (over: Partial<SandboxListModel> = {}) =>
     }),
     { pathname: `/project/${PROJECT_ID}/sandboxes` },
   );
-const steps = () =>
+const steps = (defaultView: "agent" | "human" = "human") =>
   render(
     createElement(NewSandboxSteps, {
       projectId: PROJECT_ID,
       projectName: "Agent",
       ratelUrl: "https://ratel.example",
+      defaultView,
     }),
   );
 const FULL: Partial<SandboxDetailModel> = {
@@ -223,6 +238,68 @@ test("the New sandbox dialog explains ratel.yaml, the Dockerfile and ratel push 
   assert.doesNotMatch(page, /<form|method="post"/i, "it creates nothing");
 });
 
+test("the New sandbox dialog opens on Agent: the prompt, and the steps by hand behind Human", () => {
+  const page = steps("agent");
+  const text = visibleText(page);
+  assert.match(page, /aria-label="Who sets it up"/);
+  assert.match(text, /Agent\s+Human/);
+  assert.match(text, /Copy this prompt for your agent/);
+  assert.doesNotMatch(text, /ratel init in the folder/);
+  const human = visibleText(steps("human"));
+  assert.match(human, /ratel init in the folder/);
+  assert.doesNotMatch(human, /Copy this prompt for your agent/);
+});
+
+test("the New sandbox dialog hands the setup to a coding agent with a prompt of this project", () => {
+  const page = steps("agent");
+  const text = visibleText(page);
+  assert.match(text, /Copy this prompt for your agent/);
+  // The prompt is the tested one, with the address of this server and the project.
+  assert.match(
+    text,
+    /Make the AI agent of this repository a sandbox of the Ratel project (&quot;|")Agent(&quot;|")/,
+  );
+  assert.match(text, /export RATEL_BASE_URL=https:\/\/ratel\.example\/api\/v1/);
+  assert.match(text, /npx @ratel-ai\/cli doctor/);
+});
+
+test("the New sandbox dialog starts with ratel init and points to the adapter of each framework", () => {
+  const page = steps();
+  const text = visibleText(page);
+  assert.match(text, /npx @ratel-ai\/cli init/);
+  assert.ok(text.indexOf("ratel init") < text.indexOf("ratel push"), "init comes first");
+  // The first framework sample is the one the page renders: eve's one auth line.
+  assert.match(text, /ratelSandbox\(\)/);
+  // Every adapter of the list the setup prompt names too, each to its README.
+  for (const framework of [...FRAMEWORK_ADAPTERS, ...OTHER_AGENTS]) {
+    assert.ok(text.includes(framework.name), framework.name);
+    assert.ok(page.includes(`href="${framework.href}"`), framework.href);
+  }
+  for (const href of [
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-eve",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-vercel-ai-sdk",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-mastra",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-openai-agents",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-langgraph",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-claude-agent-sdk",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/py-pydantic-ai",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/py-langgraph",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/py-openai-agents",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/py-claude-agent-sdk",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters",
+  ]) {
+    assert.ok(page.includes(`href="${href}"`), href);
+  }
+  // ratel init reads each of them.
+  assert.match(
+    text,
+    /It reads the agent \(eve, Vercel AI SDK, .*Pydantic AI, .*Node\.js or Python\)/,
+  );
+  // Each adapter link opens outside the console.
+  assert.match(page, /target="_blank" rel="noreferrer"/);
+  for (const mode of ["simulated", "recorded", "live"]) assert.ok(text.includes(mode), mode);
+});
+
 test("a sandbox page has the sections Playground, Versions, Secrets and Configuration, each at its address", () => {
   const page = html();
   const root = `/project/${PROJECT_ID}/sandboxes/support-demo`;
@@ -238,42 +315,63 @@ test("a sandbox page has the sections Playground, Versions, Secrets and Configur
   assert.ok(page.includes(`href="/project/${PROJECT_ID}/sandboxes"`), "the crumb to the list");
 });
 
-test("Versions shows each state, its commit, its smoke check and its log", () => {
-  const text = visibleText(html(FULL, "versions"));
+test("Versions is one row a version: commit, state, configuration, age, and why it failed", () => {
+  const page = html(FULL, "versions");
+  const text = visibleText(page);
   for (const words of [
-    "support-demo",
+    "Commit Status Configuration Pushed",
+    COMMIT.slice(0, 7),
+    "newest",
     "Ready",
     "Failed",
-    COMMIT.slice(0, 12),
-    "install command 1",
+    "install command 1 failed.",
     "Preparing",
-    "no_health",
-    "Smoke check logs",
-    "Configuration: http run · 4 parameters · 2 tools",
+    "No commit",
+    "Smoke check: no_health",
+    "http · 2 tools · 4 params",
+    "Logs",
   ]) {
     assert.ok(text.includes(words), words);
   }
+  assert.ok(
+    page.includes(`sandboxes/support-demo/configuration?version=${version().id}`),
+    "the configuration of the version",
+  );
+  assert.ok(!text.includes(version().id), "the full id only as a title");
 });
 
-test("the Playground shows the output first, then the tool calls with their mode, the numbers and the trace", () => {
+test("the Playground is an empty chat with one composer, the example one click away, and the recent runs", () => {
   const page = html(FULL);
   const text = visibleText(page);
   for (const words of [
+    "Playground",
+    "Compare",
+    "New chat",
+    "Where is my order 7?",
+    "Message — sent as `message`",
+    "Or go on from a recent run",
+    "refund it",
+  ]) {
+    assert.ok(page.includes(words) || text.includes(words), words);
+  }
+  assert.equal(page.match(/<textarea/g)?.length, 1, "one composer");
+});
+
+test("a reply folds its tool calls into one row, then shows the answer, the numbers and the trace", () => {
+  const page = reply();
+  const text = visibleText(page);
+  const order = [
+    "Ran 2 tools",
+    "lookup_order → refund_order",
     "It is refunded.",
-    "lookup_order",
-    "Live",
-    "refund_order",
-    "Simulated",
+    "Time",
     "2.4 s",
+    "Cost",
     "$0.0132",
     "812 in · 64 out",
-    "Save as eval case",
-    "Last runs",
-  ]) {
-    assert.ok(text.includes(words), words);
-  }
-  // The required order: output, tool calls, logs, duration, cost, trace link.
-  const order = ["It is refunded.", "Tool calls", "Logs", "Duration", "Cost", "Open the trace"];
+    "Trace",
+    "Run details",
+  ];
   const at = order.map((words) => text.indexOf(words));
   assert.ok(!at.includes(-1), `every part is there: ${at}`);
   assert.deepEqual(
@@ -284,47 +382,71 @@ test("the Playground shows the output first, then the tool calls with their mode
   assert.ok(page.includes(`href="/project/${PROJECT_ID}/traces/${"c".repeat(32)}"`));
 });
 
-test("the Playground fills the input from the example and has one typed control for each param", () => {
-  const page = html(FULL);
-  const text = visibleText(page);
-  assert.ok(page.includes("Where is my order 7?"), "the input example");
-  assert.ok(page.includes('type="number"'), "a number field for temperature");
-  assert.ok(page.includes('role="switch"'), "a switch for strict");
-  for (const words of [
-    "Version",
-    "model",
-    "temperature",
-    "strict",
-    "persona",
-    "The model that answers",
-    "Default: small",
-  ]) {
-    assert.ok(text.includes(words), words);
-  }
-  assert.doesNotMatch(text, /Params \(JSON\)/);
+test("a lane names the params that differ from the defaults of its version", () => {
+  const lane = (params: Record<string, string | boolean>) =>
+    visibleText(
+      render(
+        createElement(LaneSettings, {
+          projectId: PROJECT_ID,
+          lane: 1,
+          showLane: true,
+          ready: [version()],
+          version: version(),
+          params,
+          errors: {},
+          disabled: false,
+          now: NOW,
+          onVersion: () => {},
+          onParam: () => {},
+        }),
+      ),
+    );
+  const defaults = { model: "small", temperature: "0.2", strict: true, persona: "" };
+  assert.match(lane(defaults), /^\s*B b1c2d3e newest\s*$/);
+  assert.match(lane({ ...defaults, model: "large" }), /B b1c2d3e newest model=large/);
+  assert.doesNotMatch(lane({ ...defaults, model: "large" }), /temperature=/);
 });
 
-test("Configuration shows the parsed ratel.yaml: run mode, input, params, tools with modes, network, secrets", () => {
-  const text = visibleText(html(FULL, "configuration"));
+test("Configuration groups ratel.yaml into how it runs, what it takes and what it can reach", () => {
+  const page = html(FULL, "configuration");
+  const text = visibleText(page);
   for (const words of [
-    "Run mode",
-    "http · timeout 120 s",
-    "Input example",
-    "Parameters",
-    "small | large = small",
-    "lookup_order live",
-    "refund_order simulated",
-    "Network",
+    "How it runs",
+    "Mode http",
+    "Timeout 120 s",
+    "What it takes",
+    "Input Sent as message",
+    "Where is my order 7?",
+    "model small | large · default small The model that answers",
+    "persona string",
+    "What it can reach",
+    "Live Calls the real service lookup_order",
+    "Simulated Answers without calling anything refund_order",
     "api.openai.com",
-    "SEARCH_KEY",
   ]) {
     assert.ok(text.includes(words), words);
   }
+  // Each secret says where its value comes from, and Secrets is one click away.
+  assert.match(text, /ANTHROPIC_API_KEY\s+Missing/);
+  assert.match(text, /OPENAI_API_KEY\s+Set for this sandbox/);
+  assert.match(text, /SEARCH_KEY\s+From the project/);
+  assert.ok(page.includes(`href="/project/${PROJECT_ID}/sandboxes/support-demo/secrets"`));
+});
+
+test("Configuration of a version with no params offers the prompt that adds them", () => {
+  const text = visibleText(
+    html(
+      { ...FULL, versions: [version({ spec: { ...version().spec, params: [] } })] },
+      "configuration",
+    ),
+  );
+  assert.match(text, /No params yet/);
+  assert.match(text, /Copy prompt to add params/);
 });
 
 test("Save as eval case shows only when evals is on and the person can write", () => {
-  assert.match(visibleText(html(FULL)), /Save as eval case/);
-  assert.doesNotMatch(visibleText(html(FULL, "playground", false)), /Save as eval case/);
+  assert.match(visibleText(reply(true)), /Save as eval case/);
+  assert.doesNotMatch(visibleText(reply(false)), /Save as eval case/);
 });
 
 test("Secrets shows each declared name with its source, the undeclared values and a link to the project secrets", () => {
@@ -370,7 +492,8 @@ test("no text says Ratel sandbox or Try a version, and none names the provider",
   const pages = {
     list: listHtml(),
     "list not configured": listHtml(NOT_CONFIGURED),
-    dialog: steps(),
+    dialog: steps("human"),
+    "dialog agent": steps("agent"),
     ...Object.fromEntries(
       (["playground", "versions", "secrets", "configuration"] as const).flatMap((section) => [
         [section, html(FULL, section)],

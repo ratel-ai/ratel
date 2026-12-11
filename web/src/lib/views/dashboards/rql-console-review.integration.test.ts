@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, before, mock, test } from "node:test";
 import { metricQuery } from "@/lib/contracts/query";
+import { loadStoredPropertyNames } from "@/lib/ingest/properties/store";
 import { tableSummary } from "@/lib/mcp/operations/monitoring/results";
 import type { getDb } from "@/lib/platform/db/client";
 import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
 import { metricSeams, type SqlResult } from "@/lib/synthesis/metrics/query";
 import { ORG, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
 import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
+import { inProcessAstParser } from "@/lib/synthesis/rql/adapters/pgsql-ast-parser";
 import { compileRql, RQL_LIMITS } from "@/lib/synthesis/rql/compile";
-import type { RqlExecutor } from "@/lib/synthesis/rql/ports/executor";
+import type { RqlExecution, RqlExecutor } from "@/lib/synthesis/rql/ports/executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
-import { createRqlGate } from "@/lib/synthesis/rql/run";
-import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
+import { createRqlGate, createRqlPlaces, RQL_POOL_PLACES } from "@/lib/synthesis/rql/run";
+import { idle, pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
 import { evaluateAlerts } from "@/lib/views/alerts/evaluate";
 import { alertFormQuery } from "@/lib/views/alerts/parse-rule";
 import { measureSqlValue } from "@/lib/views/alerts/sql-value";
@@ -24,6 +26,8 @@ import { formOf, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
 /**
  * The major findings of the review of RQL in Explore, dashboards and alerts: each as the case that
  * showed it. Every query runs on PGlite through the RQL path; a held executor stands for a slow one.
+ * No limit of the product counts the time of the machine here: the clock stands still unless a test
+ * moves it, and the texts are parsed in this process with no deadline.
  */
 
 const OTHER = "33333333-3333-4333-8333-333333333333";
@@ -51,26 +55,43 @@ before(async () => {
   await database.seed(traces);
   real = createPgRqlExecutor(pglitePoolOf(database.client));
   useExecutor(real);
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW });
 });
 after(() => database.client.close());
 
-function useExecutor(executor: RqlExecutor, gate = createRqlGate()) {
-  metricSeams.sql = sqlQueryRunner({ run: { executor, gate, observe: async () => {} } });
+function useExecutor(executor: RqlExecutor, alertGate = createRqlGate(1)) {
+  metricSeams.sql = sqlQueryRunner({
+    run: {
+      executor,
+      gate: createRqlGate(RQL_LIMITS.parallelConsoleQueriesPerProject),
+      places: createRqlPlaces(RQL_POOL_PLACES),
+      organizationOf: async () => ORG,
+      observe: async () => {},
+    },
+    alertGate,
+    properties,
+    parser: inProcessAstParser,
+  });
 }
 
-/** An executor that answers once `release` is called: the reads it holds wait for it. */
+/** The project's trace properties from PGlite: a text that names `attributes` reads them. */
+const properties = (projectId: string) => loadStoredPropertyNames(projectId, database.db);
+
+/** An executor that answers once `release` is called: the reads it holds (`reads`) wait for it. */
 function held() {
+  const reads: RqlExecution[] = [];
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
   const executor: RqlExecutor = {
     execute: async (run) => {
+      reads.push(run);
       await gate;
       return real.execute(run);
     },
   };
-  return { executor, release };
+  return { executor, release, reads };
 }
 
 const sqlWidget = (text: string) => ({
@@ -83,7 +104,7 @@ const db = () => database.db as never;
 test("major 1: project B's rule evaluates in the same tick while project A has 20 slow rules", async () => {
   const slow: RqlExecutor = {
     execute: async (run) => {
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      mock.timers.tick(100);
       return real.execute(run);
     },
   };
@@ -121,7 +142,13 @@ test("major 1: project B's rule evaluates in the same tick while project A has 2
       new Date(NOW.getTime() + 1),
       victim,
     ]);
-    await evaluateAlerts({ now: () => tick, timeBudgetMs: 400, projectBudgetMs: 200 }, store);
+    // A's 20 rules take 2,000 ms one after another, more than the tick's budget: B runs because A
+    // stops at its own budget.
+    const result = await evaluateAlerts(
+      { now: () => tick, timeBudgetMs: 1_500, projectBudgetMs: 200 },
+      store,
+    );
+    assert.equal(result.evaluated, 3, "2 rules of A, of 100 ms each, and the rule of B");
     const [row] = (
       await database.client.query<{ last_evaluated_at: Date }>(
         "select last_evaluated_at from alert_rules where id = $1",
@@ -136,7 +163,7 @@ test("major 1: project B's rule evaluates in the same tick while project A has 2
 });
 
 test("major 2: two readers load a dashboard of 6 sql widgets with no refused widget, and an alert reads meanwhile", async () => {
-  const { executor, release } = held();
+  const { executor, release, reads } = held();
   useExecutor(executor);
   try {
     const widgets = Array.from({ length: 6 }, () => sqlWidget("select count(*) from traces"));
@@ -149,7 +176,9 @@ test("major 2: two readers load a dashboard of 6 sql widgets with no refused wid
     const alert = measureSqlValue(PROJECT, sqlWidgetQuery("select count(*) from traces"), SCOPE, {
       reserved: true,
     });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The dashboards hold every place of their path, and the alert reads next to them.
+    await idle();
+    assert.equal(reads.length, RQL_LIMITS.parallelConsoleQueriesPerProject + 1);
     release();
     const results = [...(await first), ...(await second)];
     assert.deepEqual(
@@ -265,10 +294,7 @@ test("an alert preview reads on the interactive path: a full alert gate never re
   const alertGate = createRqlGate(1);
   const held = alertGate.enter(PROJECT);
   assert.ok(held, "the evaluator holds the one alert place of the project");
-  metricSeams.sql = sqlQueryRunner({
-    run: { executor: real, gate: createRqlGate(), observe: async () => {} },
-    alertGate,
-  });
+  useExecutor(real, alertGate);
   try {
     const preview = await measureSqlValue(
       PROJECT,

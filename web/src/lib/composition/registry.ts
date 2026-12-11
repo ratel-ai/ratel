@@ -1,8 +1,6 @@
 import { agentsRegistration } from "@/lib/agents/register";
 import { composition } from "@/lib/composition/ports";
 import type { DrainStep, JobHandler, Registration, WorkerLane } from "@/lib/contracts/registry";
-import { geoIngest } from "@/lib/ingest/geo/ingest";
-import { loadPriceOverrides } from "@/lib/ingest/model-pricing/store";
 import {
   findStoredOtelSpans,
   findTracesWithModelCalls,
@@ -11,9 +9,7 @@ import {
   insertOtelSpans,
 } from "@/lib/ingest/otlp/queries";
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
-import { createGenAiLogStore } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
-import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
-import { propertyIngest } from "@/lib/ingest/properties/ingest";
+import { piiIngest } from "@/lib/ingest/pii/ingest";
 import type { IngestQueueAcceptDeps } from "@/lib/ingest/queue/accept";
 import type { IngestPersistDeps } from "@/lib/ingest/queue/persist";
 import {
@@ -21,6 +17,7 @@ import {
   type IngestQueueRuntimeDeps,
   ingestQueueAcceptDeps,
 } from "@/lib/ingest/queue/register";
+import { spanEnrichment } from "@/lib/ingest/span-enrichment";
 import type { IntentGraphFoldScheduleDeps } from "@/lib/ingest/trace-events/fold-schedule";
 import { insertTraceEventRejects, insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import { ingestTraceEventsRegistration } from "@/lib/ingest/trace-events/register";
@@ -28,7 +25,13 @@ import { runsJobsAfterResponse } from "@/lib/jobs/role";
 import { drainProjectJobs } from "@/lib/jobs/store";
 import { ledgerRegistration } from "@/lib/ledger/register";
 import { enqueueBuildTraceTurnsJob } from "@/lib/ledger/turns/queries";
-import { getDb } from "@/lib/platform/db/client";
+import { clickHouseRegistration } from "@/lib/platform/clickhouse/register";
+// Each module registers its ClickHouse table for the backfill, the reconcile and the retention.
+import "@/lib/ingest/otlp/clickhouse-write";
+import "@/lib/ingest/trace-events/clickhouse-write";
+import "@/lib/ledger/turns/clickhouse-write";
+import "@/lib/synthesis/traces/clickhouse-write";
+import "@/lib/views/scorers/clickhouse-write";
 import { incrementEventUsage } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
@@ -91,11 +94,7 @@ export function ingestPersistDeps(): IngestPersistDeps {
     enqueueBuild: (projectId: string) => enqueueBuildTraceTurnsJob(projectId),
     scheduleProjectDrain: kickProjectJobs,
   };
-  const genAiLogs = createGenAiLogStore();
-  const otlpRawCapture = { store: createOtlpRawStore() };
-  const modelPricing = {
-    loadOverrides: (projectId: string) => loadPriceOverrides(projectId, getDb()),
-  };
+  const enrichment = spanEnrichment();
   return {
     getOrganizationByProjectId,
     traces: {
@@ -112,17 +111,12 @@ export function ingestPersistDeps(): IngestPersistDeps {
         findTracesWithModelCalls: (projectId, traceIds) =>
           findTracesWithModelCalls(projectId, traceIds),
       },
-      genAiLogs,
-      otlpRawCapture,
-      locate: geoIngest.locate,
-      properties: propertyIngest.capture,
-      modelPricing,
+      ...enrichment.traces,
       trackServerEvent,
     },
     logs: {
       insertOtelLogs,
-      otlpRawCapture,
-      genAiLogJoin: { store: genAiLogs, modelPricing },
+      ...enrichment.logs,
       trackServerEvent,
     },
     events: {
@@ -133,6 +127,7 @@ export function ingestPersistDeps(): IngestPersistDeps {
           syncIntentGraphLive: (id, tx) => syncIntentGraphLiveFromStatus(id, tx as IntentGraphDb),
         }),
       insertTraceEventRejects,
+      redaction: piiIngest,
       traceTurns,
       trackServerEvent,
     },
@@ -183,6 +178,8 @@ const CORE: Registration[] = [
   alertsRegistration,
   // After the sandboxes: their sweep ends the runs that a trial waits for.
   evalsRegistration,
+  // Last: the ClickHouse backfill, reconcile and deletes, after every module's copy step.
+  clickHouseRegistration,
 ];
 
 export function collectRegistrations(

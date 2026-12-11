@@ -75,7 +75,9 @@ function settings(builderAvailable: boolean): string {
         root: "/project/p1/settings/repositories",
         repositories: {
           configured: true,
-          installations: [{ installationId: 1, account: "acme", reachable: true }],
+          installations: [
+            { installationId: 1, account: "acme", accountType: "Organization", reachable: true },
+          ],
           linked: [
             {
               repositoryId: 7,
@@ -90,6 +92,8 @@ function settings(builderAvailable: boolean): string {
         agents: { agents: [], agentKeys: [] },
         pane: { kind: "repository" as const, repositoryId: 7 },
         installUrl: null,
+        appSetup: { kind: "ready" as const },
+        appCreated: false,
         installed: null,
         restricted: false,
         firstBuild: {

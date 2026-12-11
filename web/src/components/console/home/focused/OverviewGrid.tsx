@@ -1,7 +1,6 @@
 "use client";
 
 import { Button } from "@ratel/design-system/button";
-import { Skeleton } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { Plus } from "lucide-react";
 import Link from "next/link";
@@ -15,10 +14,12 @@ import { scrollToReveal, widgetToReveal } from "@/components/console/home/focuse
 import type { ItemFrames } from "@/components/console/home/focused/item-bodies";
 import { useOverviewLayout } from "@/components/console/home/focused/OverviewLayout";
 import type { WidgetBodies } from "@/components/console/home/focused/widget-bodies";
+import { WidgetSkeleton } from "@/components/console/home/OverviewSkeleton";
 import { placeWords } from "@/lib/console/grid/edit-mode";
 import { GRID_GAP_PX, type GridStep } from "@/lib/console/grid/layout";
 import {
   isDashboardItem,
+  leadBlock,
   type OverviewItemId,
   type OverviewPlacement,
   placementTitle,
@@ -49,6 +50,8 @@ export function OverviewGrid({
     [layout],
   );
   if (cards.length === 0) return <NoWidgets />;
+  // Outside editing the agent's block on top takes its content's height, above the grid.
+  const { lead, rest } = editing ? { lead: null, rest: cards } : leadBlock(cards);
 
   const titleOf = (card: OverviewPlacement) => items[card.id]?.title ?? placementTitle(card);
 
@@ -79,9 +82,41 @@ export function OverviewGrid({
     else focusSoon(ADD_ID);
   }
 
-  return (
+  const drawCard = (card: OverviewPlacement) => {
+    const title = titleOf(card);
+    const item = items[card.id];
+    return (
+      <CardFrame
+        id={card.id}
+        title={title}
+        titleRow={
+          isDashboardItem(card.id) ? <SourceLink dashboard={item?.dashboard ?? null} /> : undefined
+        }
+        edit={
+          editing
+            ? {
+                can: (name) => stepChange(layout, card.id, name) !== null,
+                step: (name) => step(card, name),
+                remove: () => remove(card),
+              }
+            : null
+        }
+      >
+        {item?.problem ? (
+          <BrokenWidgetBody
+            problem={item.problem}
+            onRemove={editable ? () => remove(card) : undefined}
+          />
+        ) : (
+          (bodies[card.id] ?? <Waiting title={title} />)
+        )}
+      </CardFrame>
+    );
+  };
+
+  const grid = (
     <CardGrid
-      cards={cards}
+      cards={rest}
       onArrange={
         editing
           ? (items, taken) =>
@@ -99,40 +134,17 @@ export function OverviewGrid({
           : undefined
       }
     >
-      {(card: OverviewPlacement) => {
-        const title = titleOf(card);
-        const item = items[card.id];
-        return (
-          <CardFrame
-            id={card.id}
-            title={title}
-            titleRow={
-              isDashboardItem(card.id) ? (
-                <SourceLink dashboard={item?.dashboard ?? null} />
-              ) : undefined
-            }
-            edit={
-              editing
-                ? {
-                    can: (name) => stepChange(layout, card.id, name) !== null,
-                    step: (name) => step(card, name),
-                    remove: () => remove(card),
-                  }
-                : null
-            }
-          >
-            {item?.problem ? (
-              <BrokenWidgetBody
-                problem={item.problem}
-                onRemove={editable ? () => remove(card) : undefined}
-              />
-            ) : (
-              (bodies[card.id] ?? <Waiting title={title} />)
-            )}
-          </CardFrame>
-        );
-      }}
+      {drawCard}
     </CardGrid>
+  );
+  if (!lead) return grid;
+  return (
+    <>
+      <div className="mb-4" data-grid-card={lead.id} data-grid-lead="">
+        {drawCard(lead)}
+      </div>
+      {rest.length > 0 ? grid : null}
+    </>
   );
 }
 
@@ -200,10 +212,5 @@ function SourceLink({ dashboard }: { dashboard: { name: string; href: string } |
 }
 
 function Waiting({ title }: { title: string }) {
-  return (
-    <div role="status" className="h-full min-h-32 p-4">
-      <span className="sr-only">Loading {title}</span>
-      <Skeleton className="size-full min-h-24" />
-    </div>
-  );
+  return <WidgetSkeleton label={`Loading ${title}`} />;
 }

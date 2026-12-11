@@ -7,6 +7,8 @@ import { Callout, EmptyState } from "@ratel/design-system/states";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { GraphPicker } from "@/components/console/intents/GraphPicker";
+import { improvementsCrumbs, type NavCrumb } from "@/lib/console/crumbs";
+import { projectRoot } from "@/lib/console/navigation";
 import type {
   ChecklistStep,
   CurvePoint,
@@ -22,6 +24,22 @@ import { SetupSteps } from "./SetupSteps";
 
 export const RANKING_DESCRIPTION =
   "Puts the tool your agent needs first, using what people asked before.";
+
+/**
+ * Improvements / Adaptive ranking: above one graph's page. Without a project (the skeleton) the
+ * crumbs read as plain text, like every crumbs helper's.
+ */
+export function adaptiveRankingCrumbs(projectId?: string): NavCrumb[] {
+  return [
+    ...improvementsCrumbs(projectId),
+    projectId
+      ? {
+          label: "Adaptive ranking",
+          href: `${projectRoot(projectId)}/improvement/adaptive-ranking`,
+        }
+      : { label: "Adaptive ranking" },
+  ];
+}
 
 export type RankingGraphView = {
   choice: GraphChoice;

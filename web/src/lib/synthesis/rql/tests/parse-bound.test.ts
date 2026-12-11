@@ -379,7 +379,7 @@ test("the compiler refuses a text that it does not read within parseTimeoutMs", 
   assert.ok(!result.ok);
   assert.equal(result.error.code, "syntax_error");
   assert.match(result.error.message, /more than 250 ms/);
-  assert.equal(result.error.fix, "Write a shorter or simpler query.");
+  assert.match(result.error.fix ?? "", /^Write a simpler query/);
 });
 
 test("the compiler parses in the worker: a query compiles, and twice the same", async () => {

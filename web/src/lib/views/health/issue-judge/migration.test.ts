@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { MIGRATIONS_DIR } from "@/lib/platform/db/test-support";
 
-/** Migration 0120 (`session_issue_findings`): on a fresh database, and on one at 0119 with data in it. */
+/** Migration 0132 (`session_issue_findings`): on a fresh database, and on one at 0131 with data in it. */
 
 const TABLES = ["session_issue_findings", "session_issue_judge_calls"];
 
@@ -33,12 +33,12 @@ function folderUpTo(tag: string): string {
   return dir;
 }
 
-test("0120 follows 0119, and applies on a fresh database", async () => {
+test("0132 follows 0131, and applies on a fresh database", async () => {
   const journal = JSON.parse(readFileSync(join(MIGRATIONS_DIR, "meta", "_journal.json"), "utf8"));
   const tags = journal.entries.map((entry: { tag: string }) => entry.tag);
   assert.equal(
-    tags.indexOf("0120_session_issue_findings"),
-    tags.indexOf("0119_trace_session_issues") + 1,
+    tags.indexOf("0132_session_issue_findings"),
+    tags.indexOf("0131_trace_session_issues") + 1,
   );
   const client = new PGlite();
   await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_DIR });
@@ -46,11 +46,11 @@ test("0120 follows 0119, and applies on a fresh database", async () => {
   await client.close();
 });
 
-test("0120 applies on a database at 0119 and keeps its session issues", async () => {
-  const at0119 = folderUpTo("0119_trace_session_issues");
+test("0132 applies on a database at 0131 and keeps its session issues", async () => {
+  const at0131 = folderUpTo("0131_trace_session_issues");
   const client = new PGlite();
   try {
-    await migrate(drizzle(client), { migrationsFolder: at0119 });
+    await migrate(drizzle(client), { migrationsFolder: at0131 });
     assert.deepEqual(await tables(client), []);
     await client.exec(`
       insert into projects (id, organization_id, name, slug) values ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', 'Test', 'test');
@@ -73,6 +73,6 @@ test("0120 applies on a database at 0119 and keeps its session issues", async ()
     );
   } finally {
     await client.close();
-    rmSync(at0119, { recursive: true, force: true });
+    rmSync(at0131, { recursive: true, force: true });
   }
 });

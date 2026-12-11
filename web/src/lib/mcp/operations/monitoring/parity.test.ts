@@ -21,10 +21,14 @@ import {
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const operations = new Map(
-  assembleOperations({ evals: true, repositories: true, agents: true }).map((operation) => [
-    operation.id,
-    operation,
-  ]),
+  assembleOperations({
+    evals: true,
+    repositories: true,
+    agents: true,
+    agentConfig: true,
+    overviewSetup: true,
+    clickhouse: true,
+  }).map((operation) => [operation.id, operation]),
 );
 
 test("each console action of these modules has an MCP operation", () => {
@@ -33,9 +37,11 @@ test("each console action of these modules has an MCP operation", () => {
 
 test("each operation without a console action exists, says why, and is no action's operation", () => {
   assert.deepEqual(Object.keys(MCP_ONLY).sort(), [
+    "backfill_project_telemetry",
     "describe_rql_schema",
+    "get_attribute_mapping",
+    "get_clickhouse_sync_status",
     "github_commit_get",
-    "list_attribute_keys",
     "run_rql",
   ]);
   const covering = new Set(Object.values(PARITY).filter((covered) => typeof covered === "string"));
@@ -43,6 +49,27 @@ test("each operation without a console action exists, says why, and is no action
     assert.ok(operations.has(id), `${id} is no operation`);
     assert.ok(why.length > 0, id);
     assert.ok(!covering.has(id), `${id} covers a console action: remove it from MCP_ONLY`);
+  }
+});
+
+/**
+ * The sandbox and evals handlers are covered: a new export in one of them, with no operation and no
+ * reason, fails here.
+ */
+test("a new export in a sandbox or evals handler file fails until it is covered", () => {
+  const files = [...ACTION_FILES.evals, ...ACTION_FILES.sandboxes];
+  assert.ok(files.includes("lib/views/sandboxes/secrets-api.ts"));
+  assert.ok(files.includes("lib/views/evals/runs-api.ts"));
+  for (const file of files) {
+    const added = `${file}#handleSomethingNew`;
+    assert.deepEqual(parityProblems([...actions(), added], new Set(operations.keys())), [
+      `${added} has no MCP operation`,
+    ]);
+  }
+  for (const [action, covered] of Object.entries(PARITY)) {
+    if (!files.some((file) => action.startsWith(`${file}#`)) || typeof covered === "string")
+      continue;
+    assert.ok(covered.none.length >= 40, `${action}: say what a person does instead`);
   }
 });
 
@@ -55,6 +82,21 @@ test("F452-1: the location settings are covered, and fail without their operatio
     parityProblems(actions(), without).filter((problem) => problem.startsWith(saved)),
     [`${saved} names change_location_attributes, which is no operation`],
   );
+});
+
+test("the Privacy settings are found, and say why only a browser changes them", () => {
+  for (const action of [
+    "lib/ingest/pii/actions.ts#changePiiSettings",
+    "app/(console)/project/[projectId]/settings/privacy/actions.ts#savePiiSettingsAction",
+  ]) {
+    assert.ok(actions().includes(action), action);
+    const covered = PARITY[action];
+    assert.ok(typeof covered === "object" && covered.none.length > 0, action);
+    const { [action]: _, ...without } = PARITY;
+    assert.deepEqual(parityProblems(actions(), new Set(operations.keys()), without), [
+      `${action} has no MCP operation`,
+    ]);
+  }
 });
 
 test("a dashboard widget on the Overview is covered, and fails without its mapping", () => {

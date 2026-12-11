@@ -9,9 +9,6 @@ import { loadBench } from "@/lib/synthesis/playground/catalog";
 import { createFixedWindowQuota } from "@/lib/synthesis/playground/quota";
 import { rankResponse } from "@/lib/synthesis/playground/rank-route";
 
-// The native BM25 registries and node:crypto both need the Node runtime.
-export const runtime = "nodejs";
-
 const logger = getLogger("playground/rank");
 
 /** Embedding-backed runs per user per hour: a blast-radius cap, see `quota.ts`. */

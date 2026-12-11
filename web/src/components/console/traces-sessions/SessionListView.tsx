@@ -86,12 +86,12 @@ export interface SessionListViewProps {
   loadPage?: LoadSessionListPage;
   loadChat?: LoadSessionPanelChat;
   /**
-   * What a session without a message reads as (RTL-410, `firstMessageFallback`):
+   * What a session without a message reads as (ADR-0020, `firstMessageFallback`):
    * "Not captured" only when the words were turned off; an agent host's reads
    * "Agent run". Absent, "Not captured", as before.
    */
   emptyMessage?: string;
-  /** What the side panel says once about missing messages (RTL-410, `askCopy`); absent, as before. */
+  /** What the side panel says once about missing messages (ADR-0020, `askCopy`); absent, as before. */
   askNote?: AskCopy | null;
   /** An agent host or a tool server (`readsAsRuns`): the side panel lists runs, not bubbles. */
   asRuns?: boolean;
@@ -163,7 +163,7 @@ export function SessionListView(props: SessionListViewProps) {
           <div className="rounded-lg border border-line" data-sessions-empty="no-failed">
             <EmptyState
               title="No failed sessions"
-              description="No session had a turn that ended in an error."
+              description="No session ended on a failed run."
               action={
                 <Button
                   variant="secondary"

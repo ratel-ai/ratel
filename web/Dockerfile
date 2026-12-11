@@ -43,14 +43,25 @@ FROM source AS build-oss
 ARG RATEL_COMPOSITION=oss
 ENV RATEL_COMPOSITION=${RATEL_COMPOSITION}
 RUN rm -rf "web/src/app/(ee)"
+# SKIP_TYPECHECK=1 (--build-arg) skips the type check of `next build` (next.config.ts), about half
+# of its time. Set it only where another job checks the types of the same source. Default: check.
+ARG SKIP_TYPECHECK=
 # NODE_OPTIONS raises the heap to 4 GB, as upstream's image does: the Next type-check worker
 # needs more than the default.
-RUN NODE_OPTIONS=--max-old-space-size=4096 pnpm --filter @ratel/platform build
+# NEXT_SERVER_ACTIONS_ENCRYPTION_KEY (optional BuildKit secret `server_actions_key`): the same key
+# in each build gives the same server action ids and the same client chunks for the same source,
+# so a tab from an older deploy can still call them. Without it, Next makes a new random key per
+# build. A secret, never an ARG or ENV: it must not be in the image history.
+RUN --mount=type=secret,id=server_actions_key,env=NEXT_SERVER_ACTIONS_ENCRYPTION_KEY \
+  NODE_OPTIONS=--max-old-space-size=4096 pnpm --filter @ratel/platform build
 # The MCP Apps views (@ratel/mcp-apps, built first) are read from disk at runtime
 # (lib/mcp/apps/load.ts): the server build copies them into .next/server/assets.
 # Without the file the server runs and serves no views, with only a warning in the
 # log: fail the build instead.
 RUN ls web/.next/standalone/web/.next/server/assets/views.*.json
+# The RQL parser loads pgsql-ast-parser in a worker thread at run time: start one worker from the
+# standalone output and parse one query, or fail the build.
+RUN node web/scripts/check-rql-parser.mjs web/.next/standalone/web
 
 # --- build-cloud: bring in commercial modules -----------------------------
 FROM source AS build-cloud
@@ -61,9 +72,15 @@ ENV RATEL_COMPOSITION=${RATEL_COMPOSITION}
 COPY ee ee
 # BROWSER_SOURCEMAPS=1 emits browser source maps (next.config.ts); the last step below hands them
 # to the edition and deletes them before anything reaches the runtime image.
-RUN BROWSER_SOURCEMAPS=1 NODE_OPTIONS=--max-old-space-size=4096 pnpm --filter @ratel/platform build
-# As in build-oss: the MCP Apps views must be in the standalone output.
+# The server action key: as in build-oss.
+# SKIP_TYPECHECK: as in build-oss.
+ARG SKIP_TYPECHECK=
+# 6 GB heap: the type check of the Cloud tree (core + ee) ran out of 4 GB (as the CI test jobs).
+RUN --mount=type=secret,id=server_actions_key,env=NEXT_SERVER_ACTIONS_ENCRYPTION_KEY \
+  BROWSER_SOURCEMAPS=1 NODE_OPTIONS=--max-old-space-size=6144 pnpm --filter @ratel/platform build
+# As in build-oss: the MCP Apps views and the RQL parser must be in the standalone output.
 RUN ls web/.next/standalone/web/.next/server/assets/views.*.json
+RUN node web/scripts/check-rql-parser.mjs web/.next/standalone/web
 # The deploy step: bundled runners and their SQL, because the runtime image has no tsx or source.
 RUN node ee/src/src/db/bundle-migrator.mjs /app/migrator
 # The edition's source-map step (ee/src/scripts/browser-sourcemaps.sh): it uploads the maps for its

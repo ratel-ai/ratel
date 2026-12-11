@@ -1,0 +1,58 @@
+# OpenTelemetry Collector for Ratel: receives OTLP over gRPC (4317) and HTTP (4318), and
+# forwards traces and logs to Ratel over OTLP/HTTP, which is the one transport Ratel takes.
+#
+# Use it when a tool only speaks gRPC, or when your agent already sends to another backend
+# (Langfuse, Phoenix, Jaeger…) and Ratel should get a copy too. Next to the bundled Ratel:
+#
+#   RATEL_API_KEY=rtl_... docker compose -f docker-compose.yml -f docker-compose.collector.yml up -d
+#
+# Then point your app at http://localhost:4317 (gRPC) or http://localhost:4318 (HTTP). No key
+# on the app side: the collector adds `Authorization: Bearer ${RATEL_API_KEY}` itself.
+#
+# Standalone, against a Ratel somewhere else, set RATEL_ENDPOINT to its address (no path:
+# the exporter adds /v1/traces and /v1/logs), e.g. RATEL_ENDPOINT=https://ratel.example.com.
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # Fewer, larger requests to Ratel. Small timeout so a test trace shows up within seconds.
+  batch:
+    timeout: 2s
+
+exporters:
+  otlphttp/ratel:
+    endpoint: ${env:RATEL_ENDPOINT:-http://web:3000}
+    headers:
+      Authorization: Bearer ${env:RATEL_API_KEY}
+
+  # Fan-out: add your other backend as a second exporter and list it in the pipelines below.
+  # Each exporter gets every span and log. For example, Langfuse (OTLP/HTTP, basic auth):
+  #
+  # otlphttp/langfuse:
+  #   endpoint: https://cloud.langfuse.com/api/public/otel
+  #   headers:
+  #     Authorization: Basic ${env:LANGFUSE_AUTH}   # base64 of "public_key:secret_key"
+  #
+  # or Phoenix (OTLP/HTTP, no key on a local install):
+  #
+  # otlphttp/phoenix:
+  #   endpoint: http://phoenix:6006
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlphttp/ratel] # fan-out: [otlphttp/ratel, otlphttp/langfuse]
+    # Ratel keeps the log records it reads as agent events and answers 202 for the rest,
+    # counting them as dropped: general app logs pass through without harm.
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlphttp/ratel] # fan-out: [otlphttp/ratel, otlphttp/langfuse]

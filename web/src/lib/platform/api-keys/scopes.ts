@@ -49,7 +49,17 @@ export const ALL_SCOPES = "*";
 export type StoredApiKeyScope = ApiKeyScope | typeof ALL_SCOPES;
 
 type ScopeInfo = { label: string; description: string; group: ScopeGroup };
-export type ScopeGroup = "Ingest" | "Catalog" | "Runtime" | "Usage" | "MCP" | "Sandboxes" | "Evals";
+/** The groups of the custom picker, in the order it shows them. Every scope's group is here. */
+export const SCOPE_GROUPS = [
+  "Ingest",
+  "Catalog",
+  "Runtime",
+  "Usage",
+  "MCP",
+  "Sandboxes",
+  "Evals",
+] as const;
+export type ScopeGroup = (typeof SCOPE_GROUPS)[number];
 
 /** Labels for the advanced picker and the 403 reason. Plain words, no engine names. */
 export const API_KEY_SCOPE_INFO: Readonly<Record<ApiKeyScope, ScopeInfo>> = {
@@ -67,7 +77,7 @@ export const API_KEY_SCOPE_INFO: Readonly<Record<ApiKeyScope, ScopeInfo>> = {
   "catalog:read": {
     group: "Catalog",
     label: "Read the skill catalog",
-    description: "GET /v1/catalog and /v2/catalog",
+    description: "GET /v1/catalog, /v2/catalog and /v1/agent-config",
   },
   "catalog:write": {
     group: "Catalog",

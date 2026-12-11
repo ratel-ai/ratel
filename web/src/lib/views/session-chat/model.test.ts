@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Decision, FoundDecision } from "@/lib/ingest/decisions/decision";
 import {
   buildSessionTimeline,
   type TimelineLedgerStep,
@@ -306,4 +307,101 @@ test("formatDuration", () => {
   assert.equal(formatDuration(65_000), "1 min 5 s");
   assert.equal(formatDuration(120_000), "2 min");
   assert.equal(formatDuration(3_900_000), "1 h 5 min");
+});
+
+/* ------------------------------- decisions -------------------------------- */
+
+const DECISION: Decision = {
+  name: "book_relevance",
+  outcome: "applied",
+  input: 8,
+  kept: 5,
+  removed: 3,
+  unsure: 1,
+  threshold: 0.1,
+  model: null,
+  items: [],
+  notes: [],
+};
+
+/** Model 0.5–1.5 s, tool 2–5 s, model 5.1–7.1 s; the decision where `timing` says. */
+function chatWith(
+  timing: FoundDecision["timing"] | null,
+  over: Partial<Decision> = {},
+): ReturnType<typeof buildSessionChat> {
+  const turns = [turn("t1", 0, 7_200, [invoke(1, 2_000, "search_books", 3_000)])];
+  const timeline = buildSessionTimeline({
+    sessionId: "s1",
+    turns,
+    modelCalls: [call("e1", "t1", 500, 1_000), call("e2", "t1", 5_100, 2_000)],
+    selfCorrections: [],
+    decisions: timing
+      ? [
+          {
+            turnId: "t1",
+            found: {
+              traceId: "tr",
+              spanId: "d1",
+              timing,
+              decision: { ...DECISION, ...over },
+            },
+          },
+        ]
+      : [],
+  });
+  return buildSessionChat({ timeline, turns, texts: null });
+}
+const inside = (ms: number): FoundDecision["timing"] => ({
+  reported: true,
+  startedAt: at(ms),
+  durationMs: 700,
+  insideTool: "search_books",
+});
+
+test("a decision inside a tool call follows it on the track and adds no time to the turn", () => {
+  const plain = chatWith(null);
+  const chat = chatWith(inside(4_200));
+  assert.deepEqual(
+    chat.segments.map((segment) => segment.kind),
+    ["ask", "model_call", "tool_call", "decision", "model_call"],
+  );
+  const segment = chat.segments.find((item) => item.kind === "decision")!;
+  assert.deepEqual([segment.realMs, segment.label], [700, "book_relevance"]);
+  assert.equal(segment.decision?.decision.removed, 3);
+  assert.equal(chat.turns[0]?.work.tookMs, plain.turns[0]?.work.tookMs);
+  assert.equal(chat.turns[0]?.split.decisionMs, undefined, "its time is the tool's time already");
+  assert.deepEqual(chat.turns[0]?.split.toolMs, plain.turns[0]?.split.toolMs);
+});
+
+test("a decision that ran on its own counts in the turn's time split", () => {
+  const chat = chatWith({ ...inside(5_000), insideTool: null } as FoundDecision["timing"]);
+  assert.equal(chat.turns[0]?.split.decisionMs, 700);
+});
+
+test("a decision with no start adds no time, whatever duration it reports", () => {
+  const plain = chatWith(null);
+  const chat = chatWith({
+    reported: false,
+    durationMs: 700,
+    carrier: "run",
+    carrierStartedAt: at(0),
+    afterTool: "search_books",
+  });
+  assert.equal(chat.turns[0]?.work.tookMs, plain.turns[0]?.work.tookMs);
+  assert.equal(chat.turns[0]?.split.decisionMs, undefined);
+});
+
+test("a decision is no action: the work line counts it apart, and a session without one is the same", () => {
+  assert.match(chatWith(inside(4_200)).turns[0]!.work.label, /^1 action · 1 decision · /);
+  assert.equal(chatWith(inside(4_200)).turns[0]?.work.actions, 1);
+  assert.doesNotMatch(chatWith(null).turns[0]!.work.label, /decision/);
+});
+
+test("a decision that failed or timed out is a step to check; a skipped one is not", () => {
+  const problems = (outcome: Decision["outcome"]) =>
+    chatWith(inside(4_200), { outcome }).problems.map((problem) => problem.kinds);
+  assert.deepEqual(problems("timeout"), [["timed_out"]]);
+  assert.deepEqual(problems("error"), [["failed"]]);
+  assert.deepEqual(problems("skipped"), []);
+  assert.deepEqual(problems("applied"), []);
 });

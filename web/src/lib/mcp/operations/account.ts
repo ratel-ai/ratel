@@ -62,7 +62,7 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
   },
   {
     key: "toolRunInsights",
-    note: "tool-run insights: Tasks from small projects, derived asks for tool-only runs, agent runs from invoke_agent spans, Agent health from 10 turns",
+    note: "tool-run insights: Tasks from small projects, derived asks for tool-only runs, agent runs from invoke_* root spans, Agent health from 10 turns",
   },
   {
     key: "sentimentAnalysis",
@@ -111,6 +111,38 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
   {
     key: "noAnswerTaskCompletion",
     note: "Task completion reads a run that ended without an answer (its last model call cut off) as failed, not as completed. Rules only.",
+  },
+  {
+    key: "unifiedRunStatus",
+    note: "one failed-run rule (the root span failed, or the last model call failed) for list_traces, get_run_stats, the Runs page and Agent health; get_run_stats adds runsWithFailedSpan",
+  },
+  {
+    key: "healthFixedWindow",
+    note: "Agent health figures read the window they show: get_agent_health takes since and until, its issues are recomputed on that window, and each figure names its window, turnsScanned and computedAt.",
+  },
+  {
+    key: "toollessRunHealth",
+    note: "Agent health of runs that call no tool, with toolRunInsights on. The Completed tile and the Health score count these runs. When no run calls a tool, get_agent_health gives the failed steps and the slow steps in place of the shapes and the flow map.",
+  },
+  {
+    key: "agentConfig",
+    note: "Prompts and Models in the Catalog: list_prompts, create_prompt, list_models, create_model and their edit, publish and archive tools, and GET /v1/agent-config, where the SDK fetches the published ones",
+  },
+  {
+    key: "piiRedaction",
+    note: "PII Redaction: the Privacy tab in a project's Settings, and redaction of the telemetry of a project that turned it on there, before it is stored. No tool reads or changes a project's choice.",
+  },
+  {
+    key: "overviewSetup",
+    note: "the Overview's agent without a chat (with agents): ask_overview asks with the cards in view and gets cards back or a rearranged Overview, or with replace makes a card that replaces one; resolve_agent_card takes the card's seen key and refuses a card changed since",
+  },
+  {
+    key: "rqlClickhouse",
+    note: "RQL (run_rql, dashboards, Explore) reads ClickHouse for traces, sessions, users, events and scores; prompts, tool_calls and alert runs stay on Postgres. Off without a ClickHouse URL and the RQL password.",
+  },
+  {
+    key: "rqlClickhouseShadow",
+    note: "A sample of RQL runs also runs on the other engine and logs a difference in rows; the answer never changes. Off without a ClickHouse URL and the RQL password.",
   },
 ];
 

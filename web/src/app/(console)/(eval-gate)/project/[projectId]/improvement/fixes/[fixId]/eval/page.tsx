@@ -1,26 +1,37 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { EvalGatePage } from "@/components/console/eval-gate/EvalGatePage";
+import { FixEvalSkeleton } from "@/components/console/eval-gate/EvalGateSkeleton";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { evalGateEnabledFor } from "@/lib/views/eval-gate/gate";
 import { loadEvalGatePage } from "@/lib/views/eval-gate/page-model";
 import { loadFixContext } from "@/lib/views/eval-gate/service";
 import { fixIdFromSegment } from "@/lib/views/eval-gate/view";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Eval gate" };
+
+type FixEvalRouteProps = {
+  params: Promise<{ projectId: string; fixId: string }>;
+};
 
 /**
  * One fix's eval gate (RC-46): the project's runs it is simulated on, what
  * each should do, and before and after. Behind `evalGate`; off, the page
  * does not exist. Owned (ADR-0004): the project comes from the console scope.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function FixEvalRoute({
-  params,
-}: {
-  params: Promise<{ projectId: string; fixId: string }>;
-}) {
-  if (!isDbConfigured()) notFound();
+export default function FixEvalRoute(props: FixEvalRouteProps) {
+  return (
+    <Suspense fallback={<FixEvalSkeleton />}>
+      <FixEvalRouteContent {...props} />
+    </Suspense>
+  );
+}
+
+async function FixEvalRouteContent({ params }: FixEvalRouteProps) {
+  if (!(await dbConfigured())) notFound();
   const { projectId, fixId: segment } = await params;
   const { project, organization, user } = await requireProjectScope(projectId);
   if (!(await evalGateEnabledFor(organization))) notFound();

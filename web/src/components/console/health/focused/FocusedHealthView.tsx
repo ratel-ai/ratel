@@ -2,6 +2,7 @@ import { FocusedGap } from "@/components/console/health/focused/FocusedGap";
 import { FocusedScore } from "@/components/console/health/focused/FocusedScore";
 import { IssueCategories } from "@/components/console/health/focused/IssueCategories";
 import { SessionIssuesSummary } from "@/components/console/health/v2/SessionIssuesSummary";
+import { StepReadingSection } from "@/components/console/health/v2/StepReadingSection";
 import {
   LeadingCallouts,
   readyReading,
@@ -15,6 +16,7 @@ import {
 } from "@/components/console/health/v2/TaskCompletionRow";
 import { groupedIssues } from "@/lib/views/health/grouped-issues";
 import { issueCategories } from "@/lib/views/health/issue-categories";
+import { stepReading } from "@/lib/views/run-steps/step-reading";
 
 /**
  * Agent health: the Health score, and what costs its points, in the four
@@ -36,6 +38,7 @@ function FocusedReading(props: SummaryViewProps) {
         model={model}
         imports={imports}
         inferredTools={inferredTools}
+        importIssues={props.importIssues ?? null}
       />
       {score ? (
         <FocusedScore score={score} early={!!model.earlyReading} progress={progress} />
@@ -54,6 +57,13 @@ function FocusedReading(props: SummaryViewProps) {
         <TaskCompletionRow card={props.taskCompletion} hallucinations={props.hallucinationRate} />
       ) : props.hallucinationRate ? (
         <HallucinationRateRow card={props.hallucinationRate} windowDays={model.windowDays} />
+      ) : null}
+      {/* Behind `toollessRunHealth`: runs with no tool call have no tool figure to show. */}
+      {model.noToolCalls ? (
+        <StepReadingSection
+          reading={stepReading(projectId, model.noToolCalls)}
+          completed={model.tiles.find((tile) => tile.key === "completed") ?? null}
+        />
       ) : null}
       {/* Behind `healthOneIssueList`: the same Issues, under Ratel's groups, with the Pareto in one sentence and
           the session issues that have a proven fix; no Session issues section or page. Off, as today. */}

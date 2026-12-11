@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
-import { createPgRqlExecutor, type RqlPool } from "../adapters/pg-executor";
+import type { PGlite } from "@electric-sql/pglite";
+import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import type { RqlPool } from "../adapters/pg-executor";
 import { compileRql } from "../compile";
 import { createRqlGate, runRql } from "../run";
-import { pglitePool } from "./test-support";
+import { testRqlExecutor } from "./clickhouse-backfill-fixture";
+import { pglitePoolOf } from "./test-support";
 
 /**
  * A count of the rows that match a condition is exact, and a HAVING filter keeps every row that
@@ -27,13 +30,21 @@ const FIVE_OR_MORE = [
   ["s-6-of-6", 6],
 ];
 
+let pglite: PGlite;
 let pool: RqlPool & { end(): Promise<void> };
+let engine: Awaited<ReturnType<typeof testRqlExecutor>>;
 
 before(async () => {
-  pool = await pglitePool();
+  pglite = await createMigratedPGlite();
+  pool = pglitePoolOf(pglite);
   await seed(pool);
+  // The engine of `TEST_RQL_ENGINE`: on ClickHouse, the seed arrives through the backfill.
+  engine = await testRqlExecutor(pglite, pool, [PROJECT]);
 });
-after(() => pool.end());
+after(async () => {
+  await engine.close();
+  await pool.end();
+});
 
 test("rate(condition) * count(*) is the exact count, so HAVING loses no group", async () => {
   for (const product of ["rate(has_error) * count(*)", "count(*) * rate(has_error)"]) {
@@ -77,7 +88,7 @@ async function run(query: string): Promise<{ columns: unknown; rows: unknown[][]
   const result = await runRql(
     compiled,
     { projectId: PROJECT },
-    { executor: createPgRqlExecutor(pool), gate: createRqlGate(), observe: async () => {} },
+    { executor: engine.executor, gate: createRqlGate(), observe: async () => {} },
   );
   assert.ok(result.ok, `${query}: ${JSON.stringify(result)}`);
   return result;

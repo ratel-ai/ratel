@@ -1,4 +1,4 @@
-import { isContentFreeAttributeKey } from "@/lib/ingest/otlp/span-rows";
+import { isContentFreeAttributeKey } from "@/lib/ingest/otlp/content-keys";
 import type {
   AttrMap,
   AttrValue,
@@ -6,6 +6,7 @@ import type {
   RawAnyValue,
   RawKeyValue,
 } from "@/lib/ingest/otlp/types";
+import { CREDENTIAL_NAME, normalizedName } from "@/lib/ingest/otlp-raw/credential-keys";
 
 /**
  * What the raw view and the OTLP download show of the attributes a customer
@@ -46,9 +47,6 @@ const CONTENT_FREE_PREFIXES = [
   "error.",
   "otel.",
 ] as const;
-/** A key's last segment (lowercase, `-` as `_`) that names a credential. */
-const CREDENTIAL_NAME =
-  /(^|_)(api_?key|access_?key|secret_?key|private_?key|secret|password|passwd|token|credentials?|authorization|cookie)$/;
 const CREDENTIAL_KEYS: ReadonlySet<string> = new Set([
   "process.command_line",
   "process.command_args",
@@ -170,10 +168,6 @@ function redactUrlText(key: string, text: string): string {
 function isCredentialParam(name: string): boolean {
   const normalized = normalizedName(safeDecode(name));
   return CREDENTIAL_PARAMS.has(normalized) || CREDENTIAL_NAME.test(normalized);
-}
-
-function normalizedName(name: string): string {
-  return name.toLowerCase().replace(/-/g, "_");
 }
 
 function safeDecode(text: string): string {

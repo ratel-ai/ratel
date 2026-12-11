@@ -4,7 +4,8 @@ import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { getDb } from "@/lib/platform/db/client";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import { type CardStore, createDrizzleCardStore, type FindingInput } from "./store";
+import { contentKey } from "./domain";
+import { CARD_CHANGED, type CardStore, createDrizzleCardStore, type FindingInput } from "./store";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -83,6 +84,34 @@ test("a finding with the dedupe key of an open card updates that card", async ()
   assert.equal((await store.listCards(PROJECT, { limit: 10, viewer: "ana" })).length, 1);
 });
 
+test("accept with what the member read: a card changed since then is refused and stays open", async () => {
+  const first = await store.recordFinding(finding({ dedupeKey: "read" }), limits);
+  assert.ok(first.outcome === "created");
+  const read = contentKey(first.card);
+  await store.recordFinding(
+    finding({ dedupeKey: "read", summary: "Rewritten meanwhile." }),
+    limits,
+  );
+  const actor = { by: "ana", name: "Ana", via: "ui" as const, at: new Date() };
+  const stale = await store.resolve(PROJECT, first.card.id, {
+    type: "accept",
+    ...actor,
+    seen: read,
+  });
+  assert.deepEqual(stale, { ok: false, reason: "not_applicable", message: CARD_CHANGED });
+  assert.equal((await store.getCard(PROJECT, first.card.id))?.status, "open");
+
+  const now = (await store.getCard(PROJECT, first.card.id)) as NonNullable<
+    Awaited<ReturnType<CardStore["getCard"]>>
+  >;
+  const fresh = await store.resolve(PROJECT, first.card.id, {
+    type: "accept",
+    ...actor,
+    seen: contentKey(now),
+  });
+  assert.equal(fresh.ok, true);
+});
+
 test("a card that is applying is left as it is; a resolved one no longer dedupes", async () => {
   const first = await store.recordFinding(finding({ dedupeKey: "k" }), limits);
   assert.ok(first.outcome === "created");
@@ -97,6 +126,17 @@ test("a card that is applying is left as it is; a resolved one no longer dedupes
   await client.exec(`update agent_cards set status = 'resolved' where id = '${first.card.id}'`);
   const fresh = await store.recordFinding(finding({ dedupeKey: "k" }), limits);
   assert.equal(fresh.outcome, "created");
+});
+
+test("a member's private answers do not use up the routines' daily cap", async () => {
+  for (let i = 0; i < 5; i += 1) {
+    const asked = await store.recordFinding(finding({ privateTo: "user_ana" }), {
+      ...limits,
+      dailyCap: Number.MAX_SAFE_INTEGER,
+    });
+    assert.equal(asked.outcome, "created");
+  }
+  assert.equal((await store.recordFinding(finding(), limits)).outcome, "created");
 });
 
 test("the project's daily cap and minimum severity refuse a new card", async () => {
@@ -216,4 +256,29 @@ test("listCards gives a viewer the shared cards and their own private ones", asy
     (await store.listCards(PROJECT, { limit: 10, viewer })).map((c) => c.id).sort();
   assert.deepEqual(await ids("ana"), [shared.card.id, own.card.id].sort());
   assert.deepEqual(await ids("ben"), [shared.card.id]);
+});
+
+test("a short id finds the cards of the project that the viewer sees, two at most", async () => {
+  const made = [];
+  for (const over of [{}, { title: "Second" }, { title: "Private", privateTo: "user_ben" }]) {
+    const result = await store.recordFinding(finding(over), limits);
+    assert.ok(result.outcome === "created");
+    made.push(result.card.id);
+  }
+  const [first, second, hidden] = made as [string, string, string];
+  // Random ids do not share a prefix: give two cards one, and the private card another.
+  const A = "aaaaaaaa-0000-4000-8000-000000000001";
+  const B = "aaaaaaaa-ffff-4fff-bfff-ffffffffffff";
+  const C = "bbbbbbbb-0000-4000-8000-000000000001";
+  await client.exec(`
+    update agent_cards set id = '${A}' where id = '${first}';
+    update agent_cards set id = '${B}' where id = '${second}';
+    update agent_cards set id = '${C}' where id = '${hidden}';
+  `);
+
+  assert.deepEqual((await store.cardIdsByShortId(PROJECT, "aaaaaaaa", "user_ana")).sort(), [A, B]);
+  assert.deepEqual(await store.cardIdsByShortId(PROJECT, "bbbbbbbb", "user_ben"), [C]);
+  assert.deepEqual(await store.cardIdsByShortId(PROJECT, "bbbbbbbb", "user_ana"), []);
+  assert.deepEqual(await store.cardIdsByShortId(OTHER_PROJECT, "aaaaaaaa", "user_ana"), []);
+  assert.deepEqual(await store.cardIdsByShortId(PROJECT, "aaaaaaab", "user_ana"), []);
 });

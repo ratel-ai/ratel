@@ -1,12 +1,13 @@
+import type { LimitNotice } from "@/lib/contracts/entitlements";
 import { type MetricDimension, propertyOf } from "@/lib/contracts/query";
 
 /**
  * The trace properties a form offers (RTL-396): in the Filter and Group by dropdowns of a metric,
  * under a heading of their own, and in the completion of the RQL field. An indexed property can be
  * picked, with the most frequent values of the range for its filter. A detected one is shown off:
- * picking it says it must be indexed first, or that indexing your own properties needs a paid
- * plan. A standard property that is a column of every trace is a built-in field, not one of these.
- * Pure and safe for the browser; `property-choices.ts` reads it on the server.
+ * picking it says it must be indexed first, and, when the project has no room to index one more of
+ * its own, the edition's notice of the limit. A standard property that is a column of every trace
+ * is a built-in field, not one of these. Pure and safe for the browser; `property-choices.ts` reads it on the server.
  */
 
 /** A value of a property, and the traces of the range that hold it. */
@@ -20,18 +21,15 @@ export interface PropertyChoices {
   indexed: { name: string; values: PropertyValue[] }[];
   /** The detected ones: shown off, with why. */
   detected: { name: string; source: "standard" | "user" }[];
-  /** Whether the plan lets a person index a property of the project's own. */
-  entitled: boolean;
-  /** The console's upgrade link; null when the edition sells no plan. */
-  upgradeHref: string | null;
+  /** Why no more property of the project's own can be indexed; null while there is room. */
+  notice: LimitNotice | null;
 }
 
 /** No property: the forms show the built-in fields only. */
 export const NO_PROPERTIES: PropertyChoices = {
   indexed: [],
   detected: [],
-  entitled: true,
-  upgradeHref: null,
+  notice: null,
 };
 
 /** How a dropdown value names a property, apart from a built-in field. */
@@ -53,8 +51,8 @@ export function propertySettingsHref(projectId: string, name: string): string {
 }
 
 /**
- * Why a property cannot be picked, or null when it is indexed. A property of the project's own on a
- * plan that does not index them needs a paid plan first; any other detected one needs indexing.
+ * Why a property cannot be picked, or null when it is indexed: it needs indexing, and at the limit
+ * a property of the project's own needs room first.
  */
 export function propertyBlock(
   projectId: string,
@@ -62,19 +60,68 @@ export function propertyBlock(
   name: string,
 ): PropertyBlock | null {
   if (choices.indexed.some((property) => property.name === name)) return null;
-  const detected = choices.detected.find((property) => property.name === name);
-  if (detected?.source === "user" && !choices.entitled)
+  const message = `${name} must be indexed first to filter and group by it.`;
+  const href = propertySettingsHref(projectId, name);
+  if (choices.notice && isOwn(choices, name))
     return {
       name,
-      message: `Indexing your own properties, such as ${name}, needs a paid plan.`,
-      link: choices.upgradeHref
-        ? { href: choices.upgradeHref, label: "Upgrade" }
-        : { href: propertySettingsHref(projectId, name), label: "See trace properties" },
+      message: `${message} ${choices.notice.message}`,
+      link: noticeLink(choices.notice, href),
+    };
+  return { name, message, link: { href, label: "Index it in project settings" } };
+}
+
+/** What a widget on a property that is no longer indexed says to do, with its link. */
+export function stoppedPropertyFix(
+  projectId: string,
+  choices: PropertyChoices,
+  name: string,
+): Omit<PropertyBlock, "name"> {
+  const href = propertySettingsHref(projectId, name);
+  if (choices.notice && isOwn(choices, name))
+    return { message: choices.notice.message, link: noticeLink(choices.notice, href) };
+  return {
+    message: "Index it again to see them.",
+    link: { href, label: "Index it in project settings" },
+  };
+}
+
+/** The note under the RQL field: the keys of the text to index first, and the link that does it. */
+export interface IndexNotice {
+  keys: string[];
+  message: string;
+  link: { href: string; label: string };
+}
+
+/**
+ * The note of the keys that the RQL text must have indexed before it runs (`rqlKeysToIndex`), or
+ * null when there are none. One key links to its row of the trace properties, more keys to the
+ * section. With a key of the project's own (a detected user property, or a custom span attribute)
+ * and no room to index it, the note adds the notice of the limit and takes its link.
+ */
+export function indexNotice(
+  projectId: string,
+  choices: PropertyChoices,
+  found: readonly { key: string; as: "property" | "attribute" }[],
+): IndexNotice | null {
+  const keys = [...new Set(found.map(({ key }) => key))];
+  const [first] = keys;
+  if (first === undefined) return null;
+  const message = `${listed(keys)} must be indexed before this query can run.`;
+  const one = keys.length === 1;
+  const href = one
+    ? propertySettingsHref(projectId, first)
+    : `/project/${encodeURIComponent(projectId)}/settings#trace-properties`;
+  if (choices.notice && found.some(({ key, as }) => as === "attribute" || isOwn(choices, key)))
+    return {
+      keys,
+      message: `${message} ${choices.notice.message}`,
+      link: noticeLink(choices.notice, href),
     };
   return {
-    name,
-    message: `${name} must be indexed first to filter and group by it.`,
-    link: { href: propertySettingsHref(projectId, name), label: "Index it in project settings" },
+    keys,
+    message,
+    link: { href, label: `Index ${one ? "it" : "them"} in project settings` },
   };
 }
 
@@ -126,4 +173,19 @@ export function dimensionOfValue(value: string): MetricDimension {
 /** The property a dropdown value names, or undefined for a built-in field. */
 export function propertyOfValue(value: string): string | undefined {
   return value.startsWith(PROPERTY_PREFIX) ? value.slice(PROPERTY_PREFIX.length) : undefined;
+}
+
+/** Whether a detected property is the project's own: only those count to the limit. */
+function isOwn(choices: PropertyChoices, name: string): boolean {
+  return choices.detected.some((property) => property.name === name && property.source === "user");
+}
+
+/** The link of a notice: its own action, else the trace properties, where a person can stop one. */
+function noticeLink({ action }: LimitNotice, settingsHref: string): PropertyBlock["link"] {
+  return action ?? { href: settingsHref, label: "See trace properties" };
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+function listed(names: readonly string[]): string {
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }

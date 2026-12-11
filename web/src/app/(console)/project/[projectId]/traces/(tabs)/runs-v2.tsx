@@ -3,12 +3,14 @@ import { RunsView } from "@/components/console/traces/RunsView";
 import type { TracesEmptyKind } from "@/components/console/traces/TracesEmpty";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { getProjectScope } from "@/lib/console/scope/project-scope";
+import { dbConfigured } from "@/lib/platform/db/request";
 import {
   supplementaryReadTimeoutMs,
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import { unifiedRunStatusEnabled } from "@/lib/readings/trace-signals/run-status-gate";
 import { RANGE_PRESETS } from "@/lib/synthesis/dashboard";
 import { createExperimentService } from "@/lib/synthesis/experiments/service";
 import type { ExperimentMode, ExperimentSummary } from "@/lib/synthesis/experiments/types";
@@ -65,7 +67,7 @@ export async function RunsPageV2({
   projectId: string;
   searchParams: TraceListSearchParams;
 }) {
-  if (!isDbConfigured()) return <TracesUnavailable />;
+  if (!(await dbConfigured())) return <TracesUnavailable />;
   // The project layout already guarded the id against the session.
   const project = { id: projectId };
 
@@ -86,11 +88,25 @@ export async function RunsPageV2({
   const distinctId = `project:${project.id}`;
   const timeoutMs = supplementaryReadTimeoutMs();
   const hourly = needsHourlyVolume(view.range.days.length);
+  // RP-1797: the shared failed-run rule, for the project's organization.
+  const { organization } = await getProjectScope(project.id);
+  const unified = await unifiedRunStatusEnabled({
+    organizationId: organization.id,
+    projectId: project.id,
+  });
 
   const [page, facets, aggregate, experiments, profile] = await Promise.all([
-    withStatementTimeout((db) => listTraces(project.id, view.queryOptions, db), {
-      operation: "trace_list",
-    }),
+    withStatementTimeout(
+      (db) =>
+        listTraces(
+          project.id,
+          { ...view.queryOptions, ...(unified ? { unifiedRunStatus: true } : {}) },
+          db,
+        ),
+      {
+        operation: "trace_list",
+      },
+    ),
     loadOrFallback({
       operation: "trace_facets",
       distinctId,
@@ -124,6 +140,7 @@ export async function RunsPageV2({
                 since: view.range.since,
                 until: view.range.until,
                 volumeBucket: hourly ? "hour" : "day",
+                ...(unified ? { unifiedRunStatus: true } : {}),
               },
               db,
             ),
@@ -144,7 +161,7 @@ export async function RunsPageV2({
           { operation: "trace_experiments", timeoutMs },
         ),
     }),
-    // RTL-410: what the project is, for the Run panel; null when unreadable.
+    // ADR-0020: what content the traces hold, for the Run panel; null when unreadable.
     traceProfileFor(project.id),
   ]);
 
@@ -238,12 +255,16 @@ export async function RunsPageV2({
         today: now.toISOString().slice(0, 10),
       }}
       rows={page.items.map((item) =>
-        toRunRow(toTraceSummaryView(item), {
-          tools: tools?.get(item.traceId) ?? [],
-          prompt: asks?.get(item.traceId)?.prompt ?? null,
-          // Unknown when the read failed: then no run is called incomplete.
-          hasRoot: asks?.get(item.traceId)?.hasRoot,
-        }),
+        toRunRow(
+          toTraceSummaryView(item),
+          {
+            tools: tools?.get(item.traceId) ?? [],
+            prompt: asks?.get(item.traceId)?.prompt ?? null,
+            // Unknown when the read failed: then no run is called incomplete.
+            hasRoot: asks?.get(item.traceId)?.hasRoot,
+          },
+          unified,
+        ),
       )}
       stats={aggregate ? runStats(aggregate) : null}
       volume={

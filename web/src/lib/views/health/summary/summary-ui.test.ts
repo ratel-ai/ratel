@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { FocusedHealthView } from "@/components/console/health/focused/FocusedHealthView";
 import { setupPill } from "@/components/console/health/setup-card-model";
 import { IssueDetail } from "@/components/console/health/v2/IssueDetail";
+import { IMPORT_CAPTURE_GUIDE_URL } from "@/components/console/health/v2/PartialReading";
 import { Guide } from "@/components/console/health/v2/SetupGuidePanel";
 import { SummarySkeleton } from "@/components/console/health/v2/SummarySkeleton";
 import {
@@ -741,6 +742,27 @@ test("model calls arrive with no tool spans: what to send, with the guide in pla
   assert.match(html, /data-setup-guide="otel_tool_spans"/);
 });
 
+test("where a run span makes a run, the same state asks for one and shows its guide", () => {
+  const html = page({
+    model: { ...pendingHealthModel(7), waitingOn: "tool_spans", runSpans: true },
+    state: { kind: "tool_spans" },
+  });
+  assertHouseStyle(html, "run spans");
+  assert.match(html, /Model calls arrive, but no runs/);
+  assert.match(html, /invoke_agent order-sync/);
+  assert.doesNotMatch(html, /built from the tools/);
+});
+
+test("imported runs with no run span and no tool call: the note does not ask for tool calls alone", () => {
+  const state = { kind: "imported_no_tools", runs: 12, source: "langsmith" } as const;
+  const asked = (runSpans?: true) =>
+    visibleText(
+      page({ model: { ...pendingHealthModel(7), ...(runSpans && { runSpans }) }, state }),
+    );
+  assert.match(asked(), /Your imported runs have no tool calls/);
+  assert.match(asked(true), /no run span and no tool call/);
+});
+
 test("without a decided state, the model's own count decides: the collecting meter", () => {
   const html = page({ model: { ...pendingHealthModel(7), turns: 14 }, state: null });
   assert.match(html, /data-health-page-state="too_few"/);
@@ -767,11 +789,7 @@ test("tool calls inferred from imported span shape: one callout near the top say
   const text = visibleText(html);
   assert.match(text, /Tool calls inferred from span shape · content not captured/);
   assert.equal((html.match(/data-health-inferred-tools=""/g) ?? []).length, 1, "one callout");
-  assert.match(
-    html,
-    /href="https:\/\/www\.ratel\.sh\/docs\/cloud\/import-tool-calls"/,
-    "it links the guide",
-  );
+  assert.ok(html.includes(`href="${IMPORT_CAPTURE_GUIDE_URL}"`), "it links the guide");
   assert.ok(
     html.indexOf("<h2") > 0 && html.indexOf("data-health-inferred-tools") < html.indexOf("<h2"),
     "above every section",

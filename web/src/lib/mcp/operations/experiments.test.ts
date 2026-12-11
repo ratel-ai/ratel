@@ -372,3 +372,35 @@ for (const { name, caller, optIn, sees } of CONTENT_CASES) {
     }
   });
 }
+
+test("get_experiment: each arm's hits per search, returned to the agent apart from the inner search's", async () => {
+  const base = comparison();
+  const [control, ratel] = base.arms;
+  const response = ok(
+    await dispatch(
+      "get_experiment",
+      { experimentName: "shadow-1" },
+      {
+        getExperimentComparison: async () => ({
+          ...base,
+          arms: [
+            control!,
+            { ...ratel!, searchHits: { searches: 3, returnedHits: 3, innerSearchHits: 45.3333 } },
+          ],
+        }),
+      },
+    ),
+  );
+  const arms = (
+    response.data as {
+      arms: Array<{ returnedHits: number | null; innerSearchHits: number | null }>;
+    }
+  ).arms;
+  assert.deepEqual(
+    arms.map(({ returnedHits, innerSearchHits }) => [returnedHits, innerSearchHits]),
+    [
+      [null, null],
+      [3, 45.33],
+    ],
+  );
+});

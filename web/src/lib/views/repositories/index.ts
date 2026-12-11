@@ -5,6 +5,7 @@ export {
   MAX_LISTED_CHECKS,
   type PullRequestCheckView,
 } from "./before-after/service";
+export { BUILD_BRANCH_WORDS, buildBranchLine, buildBranchLines, ratelBuilds } from "./build-branch";
 export { getSandboxBuild, type SandboxBuildPage } from "./builder/build-page";
 export {
   type BuildNotify,
@@ -43,9 +44,11 @@ export {
   type CodeAgentView,
   codeAgentPatchSchema,
   listCodeAgents,
+  listDetectionStatuses,
   redetectRepository,
   updateCodeAgent,
 } from "./code-agents/service";
+export type { DetectionStatus } from "./code-agents/status";
 export {
   type CommitChange,
   type CommitChangeFile,
@@ -68,6 +71,7 @@ export {
   repositoryOrganizationIds,
 } from "./gate";
 export { configuredGitHubApp } from "./github/app";
+export { completeManifest } from "./github/manifest-flow";
 export type {
   ChangedFile,
   CommitComparison,
@@ -83,6 +87,7 @@ export {
   RepositoryNotInstalledError,
 } from "./github/port";
 export { type ReadableLink, type RepositorySnapshot, readRepositoryAt } from "./github/read";
+export { githubAppSettings, loadGitHubAppSettings } from "./github/settings";
 export {
   type AvailableRepository,
   type LinkDeps,
@@ -108,4 +113,11 @@ export {
 export { safeReturnTo, setupLanding } from "./return-to";
 export { completeSetup, type SetupDeps, type SetupInput, type SetupResult } from "./setup";
 export * from "./setup/index";
-export { commitChangeDeps, installLink, repositoryLinkDeps } from "./wiring";
+export {
+  commitChangeDeps,
+  type GitHubAppSetupView,
+  githubAppSetupView,
+  installLink,
+  manifestCallbackDeps,
+  repositoryLinkDeps,
+} from "./wiring";

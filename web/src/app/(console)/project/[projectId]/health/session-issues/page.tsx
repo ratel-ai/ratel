@@ -1,7 +1,9 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { SessionIssuesSkeleton } from "@/components/console/session-issues/SessionIssuesSkeleton";
 import { SessionIssuesView } from "@/components/console/session-issues/SessionIssuesView";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { windowOptionsForPlan } from "@/lib/readings/trace-signals/view";
@@ -34,7 +36,6 @@ import {
 } from "@/lib/views/health/session-issues/signal-rows";
 import { listAppliedSessionIssues } from "@/lib/views/health/session-issues/stored";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Session issues" };
 
 /**
@@ -50,15 +51,24 @@ export const metadata = { title: "Session issues" };
  * state of an applied fix are read only with `provenFixes` on as well
  * (`sessionFixesEnabled`); off, the page lists the session issues alone and
  * makes none of those reads.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function SessionIssuesPage({
-  params,
-  searchParams,
-}: {
+export default function SessionIssuesPage(props: SessionIssuesPageProps) {
+  return (
+    <Suspense fallback={<SessionIssuesSkeleton />}>
+      <SessionIssuesPageContent {...props} />
+    </Suspense>
+  );
+}
+
+type SessionIssuesPageProps = {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  if (!isDbConfigured()) notFound();
+};
+
+async function SessionIssuesPageContent({ params, searchParams }: SessionIssuesPageProps) {
+  if (!(await dbConfigured())) notFound();
   const { projectId } = await params;
   const { project, organization } = await getProjectScope(projectId);
   if (!(await sessionIssuesEnabled(organization))) notFound();

@@ -3,8 +3,6 @@ import { resolveProjectFromBearer } from "@/lib/platform/api-key-bearer";
 import { BEARER_ROUTE_SCOPES } from "@/lib/platform/api-keys/routes";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 
-export const runtime = "nodejs";
-
 /**
  * GET /api/v1/jobs/[id] — poll an async job (Bearer-authed), scoped to the key's
  * project:

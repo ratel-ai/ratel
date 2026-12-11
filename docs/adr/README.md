@@ -7,22 +7,31 @@ history holds the earlier records and how they changed.
 |---|---|
 | [0001](0001-record-architecture-decisions.md) | Keep a small, current set of ADRs |
 | [0002](0002-products-and-repositories.md) | Products and repositories |
-| [0003](0003-two-editions-one-application.md) | Two editions, one application: Cloud modules in a private checkout at `ee/src` |
+| [0003](0003-two-editions-one-application.md) | Two editions, one application: Cloud modules in a private checkout at `ee/src` (Superseded by 0022) |
 | [0004](0004-layered-core-and-module-ownership.md) | A layered core, and modules that own their schema |
 | [0005](0005-background-worker.md) | Background work runs in a worker process, chosen by `APP_ROLE` |
 | [0006](0006-licensing.md) | Licensing: MIT, no copyleft |
 | [0007](0007-sdk-wire-contracts.md) | The platform serves the SDK's wire contracts |
 | [0008](0008-single-ci-gate.md) | One required `ci-gate` check |
 | [0009](0009-queued-ingest.md) | Ingest accepts a batch fast and a fair queue persists it |
-| [0010](0010-kafka-ingest.md) | A worker stores the telemetry that a gateway put on Kafka, with `INGEST_QUEUE=kafka` |
+| [0010](0010-kafka-ingest.md) | A worker stores the telemetry that a gateway put on Kafka, with `INGEST_QUEUE=kafka`; this core writes it too with `INGEST_KAFKA_WRITE=1` |
 | [0011](0011-rql-query-language.md) | RQL (Ratel Query Language): a neutral read-only query language, behind two walls (0010 is kept for the model vendors record of PR #442) |
 | [0012](0012-trace-properties-storage.md) | Trace properties: key names per project, values in one jsonb column with one shared GIN index |
 | [0013](0013-clusters-property-filter.md) | Clusters: filter and split the stored analysis by a trace property through the turn link (Proposed) |
 | [0014](0014-editions-ports-and-client-versions.md) | Editions: Cloud-only capabilities behind ports, and client versions on API requests |
 | [0015](0015-ratel-cloud-remote-services.md) | A self-hosted install can use Ratel Cloud as a remote service: VMs, builder and simulator with a Ratel Cloud API key |
 | [0016](0016-agents-on-the-operations.md) | Agents: a Project Agent and a User Agent that run on the MCP operations, as background jobs |
-| [0017](0017-project-profiles.md) | A project is read for what it is: its profile (who we watch, what content exists) |
+| [0017](0017-project-profiles.md) | A project is read for what it is: its profile (who we watch, what content exists) (Superseded by 0020) |
 | [0018](0018-model-vendors.md) | Model calls go through one kit, and a deployment names its vendors (Proposed) |
+| [0019](0019-prompts-and-models-in-the-catalog.md) | Prompts and models are catalog items the SDK fetches from `GET /v1/agent-config` (Proposed) |
+| [0020](0020-run-steps.md) | Run steps: every project read by the steps its traces show, in place of a project kind |
+| [0021](0021-one-tools-hook-and-lifting-the-agent.md) | Tools and evals: each framework package exports `serve(agent, { fakes })` (the eval entry), `withRatel(agent)` (the agent's catalog from production) and `fake(tool, fn)`; the catalog is per agent; the recipe to lift an agent out of its app |
+| [0022](0022-edition-folder.md) | An edition is a folder that `RATEL_EDITION_DIR` names: one generic extension point for the build |
+| [0023](0023-streamed-not-found.md) | A streamed not-found answers 200 with noindex: no route group, second shell or proxy only for a status |
+| [0024](0024-pii-redaction.md) | PII Redaction: rules in the ingest path mask personal data before anything is stored |
+| [0025](0025-telemetry-in-clickhouse.md) | Telemetry (spans, logs, trace summaries, scores) is stored in ClickHouse, and RQL runs there; Postgres keeps the rest |
+| [0026](0026-project-attribute-mappings.md) | A project can name the attribute keys of a concept: its own keys first, then the OpenTelemetry key, then the known framework keys |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
-[ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives.
+[ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives. 0021 is here
+because it fixes the contract between this repository's eval loop and the adapters.

@@ -351,6 +351,65 @@ test("get_session returns the timeline without text unless asked", async () => {
   );
 });
 
+test("get_session gives a decision with its counts, its words and how it was placed", async () => {
+  const view = sessionView(2);
+  view.rows.push({
+    ...view.rows[1]!,
+    index: 2,
+    kind: "decision",
+    title: "Timed out deciding book_relevance",
+    at: null,
+    coverage: null,
+    bar: null,
+    chips: [],
+    decision: {
+      decision: {
+        name: "book_relevance",
+        outcome: "timeout",
+        input: 6,
+        kept: null,
+        removed: null,
+        unsure: null,
+        threshold: null,
+        model: null,
+        items: [],
+        notes: [],
+      },
+      timing: {
+        reported: false,
+        durationMs: null,
+        carrier: "run",
+        carrierStartedAt: new Date(0),
+        afterTool: null,
+      },
+      placed: { by: "turn_end", tool: null },
+    },
+  });
+  const { run } = harness({ loadSession: async () => ({ ...loaded(false, 2), view }) });
+  const { steps } = data<{ steps: { at: unknown; decision?: Record<string, unknown> }[] }>(
+    await run("get_session", { sessionId: "sess-1" }),
+  );
+  assert.equal("decision" in steps[1]!, false);
+  assert.equal(steps[2]!.at, null);
+  assert.deepEqual(steps[2]!.decision, {
+    name: "book_relevance",
+    outcome: "timeout",
+    input: 6,
+    kept: null,
+    removed: null,
+    unsure: null,
+    threshold: null,
+    model: null,
+    items: [],
+    result: "It ran out of time. The trace does not say if anything was removed.",
+    tookMs: null,
+    startReported: false,
+    position:
+      "The trace does not say when it ran. It is at the end of the turn because nothing gives its position.",
+    notes: [],
+  });
+});
+
 test("get_session shows message text only with the content opt-in, cut short", async () => {
   const on = harness();
   const result = await on.run("get_session", { sessionId: "sess-1", includeText: true });
@@ -390,13 +449,8 @@ test("an unknown session is not found", async () => {
   assert.equal(result.ok === false && result.error, "not_found");
 });
 
-test("get_session reads an agent host's conversation as its runs, with the profile (RTL-410)", async () => {
-  const profile = {
-    watch: "agent_host",
-    content: "none_by_design",
-    detected: { watch: "agent_host", content: "none_by_design" },
-    overridden: false,
-  } as const;
+test("get_session reads a conversation without a model call as its runs, with what it holds (ADR-0020)", async () => {
+  const profile = { content: "none_by_design" } as const;
   const runs = {
     runs: [
       {
@@ -437,10 +491,10 @@ test("get_session reads an agent host's conversation as its runs, with the profi
     profile: typeof profile;
     runs: { failedRuns: number; items: { caller: string }[] };
   }>(result);
-  assert.equal(out.profile.watch, "agent_host");
+  assert.equal(out.profile.content, "none_by_design");
   assert.equal(out.runs.failedRuns, 1);
   assert.equal(out.runs.items[0]!.caller, "codex");
-  assert.match((result as DispatchSuccess).hint ?? "", /Agent host/);
+  assert.match((result as DispatchSuccess).hint ?? "", /no message to capture/);
   assert.doesNotMatch((result as DispatchSuccess).hint ?? "", /not captured/i);
 
   // Without a profile (unreadable), the session reads as before and says nothing of runs.
@@ -450,6 +504,50 @@ test("get_session reads an agent host's conversation as its runs, with the profi
   );
   assert.equal(plain.profile, undefined);
   assert.equal(plain.runs, undefined);
+});
+
+test("get_session answers a session with no turn with its stored runs, whatever the project sends", async () => {
+  const runs = {
+    runs: [
+      {
+        index: 1,
+        traceId: "t1",
+        caller: "order-sync",
+        failed: false,
+        errorType: null,
+        outcome: null,
+        version: null,
+        startedAt: "2026-11-04T10:00:00.000Z",
+        durationMs: 60_000,
+        calls: [],
+        toolMs: 0,
+        toolShare: 0,
+      },
+    ],
+    hiddenRuns: 0,
+    failedRuns: 0,
+    totalCalls: 0,
+  };
+  const none = { runs: [], hiddenRuns: 0, failedRuns: 0, totalCalls: 0 };
+  for (const profile of [null, { content: "text" } as const]) {
+    const read: string[][] = [];
+    const { run } = harness({
+      loadSession: async () => null,
+      loadProfile: async () => profile,
+      loadSessionRuns: async (projectId, sessionId) => {
+        read.push([projectId, sessionId]);
+        return sessionId === "conv-1" ? runs : none;
+      },
+    });
+    const result = await run("get_session", { sessionId: "conv-1" });
+    const out = data<{ sessionId: string; runs: { items: { caller: string }[] } }>(result);
+    assert.equal(out.sessionId, "conv-1");
+    assert.equal(out.runs.items[0]!.caller, "order-sync");
+    assert.equal((result as DispatchSuccess).hint, "1 run, 0 failed. get_trace opens a run.");
+    assert.deepEqual(read, [[PROJECT, "conv-1"]], "read one time, in the caller's project");
+    const missing = await run("get_session", { sessionId: "nope" });
+    assert.equal(missing.ok === false && missing.error, "not_found");
+  }
 });
 
 test("get_session asks for text of the returned window only", async () => {

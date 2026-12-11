@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import {
   healthOneIssueListEnabled,
   sessionIssuesEnabled,
@@ -21,7 +21,7 @@ export default async function SessionIssuesLayout({
   children: ReactNode;
   params: Promise<{ projectId: string }>;
 }) {
-  if (!isDbConfigured()) notFound();
+  if (!(await dbConfigured())) notFound();
   const { projectId } = await params;
   const { organization } = await getProjectScope(projectId);
   if (!(await sessionIssuesEnabled(organization))) notFound();

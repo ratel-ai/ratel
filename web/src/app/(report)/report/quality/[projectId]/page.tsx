@@ -3,7 +3,8 @@ import { PrintButton } from "@/components/console/quality/report/PrintButton";
 import { ReportDocument } from "@/components/console/quality/report/ReportDocument";
 import "@/components/console/quality/report/quality.css";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { getDb, isDbConfigured } from "@/lib/platform/db/client";
+import { getDb } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { listQualityCalibrations } from "@/lib/synthesis/quality/queries";
 import { loadQualityView } from "@/lib/synthesis/quality/service";
 import {
@@ -13,7 +14,10 @@ import {
 } from "@/lib/synthesis/quality/snapshot";
 import { parseWindowDays, resolveQualityWindow } from "@/lib/synthesis/quality/window";
 
-export const dynamic = "force-dynamic";
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
 
 /**
  * The printable partner report.
@@ -33,7 +37,7 @@ export default async function QualityReportPage({
   params: Promise<{ projectId: string }>;
   searchParams: Promise<{ days?: string; calibration?: string }>;
 }) {
-  if (!isDbConfigured()) notFound();
+  if (!(await dbConfigured())) notFound();
   const [{ projectId: requestedProjectId }, { days, calibration }] = await Promise.all([
     params,
     searchParams,

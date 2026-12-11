@@ -1,9 +1,12 @@
 import { cookies } from "next/headers";
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { AppFrame } from "@/components/console/shell/AppFrame";
+import { ProjectSwitcher } from "@/components/console/shell/ProjectSwitcher";
+import type { ShellSession, ShellSwitches } from "@/components/console/shell/types";
 import { agentsOrganizationIds } from "@/lib/agents/gate";
+import { agentConfigOrganizationIds } from "@/lib/catalog/agent-config/gate";
 import { composition } from "@/lib/composition";
-import { getConsoleScope } from "@/lib/console/shell-data";
+import { type ConsoleProject, getConsoleScope } from "@/lib/console/shell-data";
 import {
   parseSidebarCollapsedCookie,
   SIDEBAR_COLLAPSED_COOKIE,
@@ -14,49 +17,26 @@ import { productName } from "@/lib/platform/product-name";
 import { hallucinationOrganizationIds } from "@/lib/readings/trace-signals/hallucinations/gate";
 import { sentimentOrganizationIds } from "@/lib/readings/trace-signals/outcomes/gate";
 import { evalsOrganizationIds } from "@/lib/views/evals/gate";
+import { overviewSetupOrganizationIds } from "@/lib/views/overview-layout/setup-gate";
 import { entityPagesOrganizationIds } from "@/lib/views/project-entities/nav";
 import { sandboxOrganizationIds } from "@/lib/views/sandboxes/gate";
 
-/** The console's rail and page, with its data resolved on the server. */
+/**
+ * The console's rail and page. Nothing is awaited but the request's cookie: the frame (the rail's
+ * edges, search, the page) draws at once, the page starts at once, and the rail's parts stream in
+ * as their reads land: the switcher and the account with the session, the rail's links with the
+ * organization's switches.
+ */
 export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children: ReactNode }) {
-  const [scope, cookieStore, accountNote, theme] = await Promise.all([
-    getConsoleScope(),
-    cookies(),
-    ui?.accountNote?.(),
-    getThemeChoice(),
-  ]);
+  const cookieStore = await cookies();
+  const scope = getConsoleScope();
+  const session = readSession(ui, scope);
+  const switches = session.then(({ organizations }) => readSwitches(ui, organizations));
   const AccountMenuItems = ui?.AccountMenuItems;
   const AccountMenuEndItems = ui?.AccountMenuEndItems;
   const ConsoleBoundary = ui?.ConsoleBoundary;
   const ConsoleOverlays = ui?.ConsoleOverlays;
-  const ScopeSwitcher = scope ? ui?.ScopeSwitcher : undefined;
-  // Every organization the reader belongs to and their projects: the frame picks the one shown.
-  const projects = scope?.memberProjects ?? [];
-  const organizations = scope?.organizations ?? [];
-  // Decided per organization: a flag read that fails keeps the item out of the rail.
-  const [
-    entityPagesOrganizations,
-    sandboxOrganizations,
-    evalsOrganizations,
-    agentOrganizations,
-    sentimentOrganizations,
-    hallucinationOrganizations,
-  ] = await Promise.all([
-    entityPagesOrganizationIds(organizations),
-    sandboxOrganizationIds(organizations),
-    evalsOrganizationIds(organizations),
-    agentsOrganizationIds(organizations),
-    sentimentOrganizationIds(organizations).catch(() => []),
-    hallucinationOrganizationIds(organizations).catch(() => []),
-  ]);
-  const hiddenOrganizationNav = ui?.hiddenOrganizationNav;
-  const hidden: Record<string, readonly string[]> = hiddenOrganizationNav
-    ? Object.fromEntries(
-        await Promise.all(
-          organizations.map(async ({ slug }) => [slug, await hiddenOrganizationNav(slug)] as const),
-        ),
-      )
-    : {};
+  const ScopeSwitcher = ui?.ScopeSwitcher;
   return (
     <>
       <a
@@ -66,32 +46,22 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
         Skip to content
       </a>
       <AppFrame
-        data={{
-          organizationName: scope?.organizationName ?? null,
-          organizationSlug: scope?.organizationSlug ?? null,
-          organizations,
-          projects,
-          account: scope?.account ? { ...scope.account, note: accountNote ?? null } : null,
+        data={{ session, switches }}
+        statics={{
           editionNav: composition.nav,
           organizationNav: composition.organizationNav,
-          hiddenOrganizationNav: hidden,
           projectNav: composition.projectNav,
-          entityPagesOrganizations,
-          sentimentOrganizations,
-          hallucinationOrganizations,
-          sandboxOrganizations,
-          evalsOrganizations,
-          agentOrganizations,
           productName: productName(),
           scopeSwitcher: ScopeSwitcher
             ? {
-                expanded: <ScopeSwitcher projects={projects} collapsed={false} />,
-                collapsed: <ScopeSwitcher projects={projects} collapsed />,
+                expanded: (
+                  <EditionSwitcher scope={scope} Switcher={ScopeSwitcher} collapsed={false} />
+                ),
+                collapsed: <EditionSwitcher scope={scope} Switcher={ScopeSwitcher} collapsed />,
               }
             : null,
           accountMenuItems: AccountMenuItems ? <AccountMenuItems /> : null,
           accountMenuEndItems: AccountMenuEndItems ? <AccountMenuEndItems /> : null,
-          theme,
           overlays: ConsoleOverlays ? <ConsoleOverlays /> : null,
           commandActions: ui?.commandActions ?? [],
           initiallyCollapsed: parseSidebarCollapsedCookie(
@@ -102,5 +72,103 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
         {ConsoleBoundary ? <ConsoleBoundary>{children}</ConsoleBoundary> : children}
       </AppFrame>
     </>
+  );
+}
+
+type Scope = ReturnType<typeof getConsoleScope>;
+
+/** The session's part: who reads, their organizations and projects, their account and theme. */
+async function readSession(ui: EditionUi | undefined, scope: Scope): Promise<ShellSession> {
+  const [read, accountNote, theme] = await Promise.all([
+    scope,
+    ui?.accountNote?.(),
+    getThemeChoice(),
+  ]);
+  return {
+    organizationName: read?.organizationName ?? null,
+    organizationSlug: read?.organizationSlug ?? null,
+    // Every organization the reader belongs to and their projects: the frame picks the one shown.
+    organizations: read?.organizations ?? [],
+    projects: read?.memberProjects ?? [],
+    account: read?.account ? { ...read.account, note: accountNote ?? null } : null,
+    theme,
+  };
+}
+
+/** The organization gates and the edition's hidden nav all need only the organizations: one wait. */
+async function readSwitches(
+  ui: EditionUi | undefined,
+  organizations: ShellSession["organizations"],
+): Promise<ShellSwitches> {
+  const [
+    entityPagesOrganizations,
+    sandboxOrganizations,
+    evalsOrganizations,
+    agentOrganizations,
+    sentimentOrganizations,
+    hallucinationOrganizations,
+    hiddenOrganizationNav,
+    agentConfigOrganizations,
+    overviewSetupOrganizations,
+  ] = await Promise.all([
+    entityPagesOrganizationIds(organizations),
+    sandboxOrganizationIds(organizations),
+    evalsOrganizationIds(organizations),
+    agentsOrganizationIds(organizations),
+    sentimentOrganizationIds(organizations).catch(() => []),
+    hallucinationOrganizationIds(organizations).catch(() => []),
+    hiddenNavByOrganization(ui?.hiddenOrganizationNav, organizations),
+    agentConfigOrganizationIds(organizations).catch(() => []),
+    overviewSetupOrganizationIds(organizations).catch(() => []),
+  ]);
+  return {
+    hiddenOrganizationNav,
+    entityPagesOrganizations,
+    sandboxOrganizations,
+    evalsOrganizations,
+    agentOrganizations,
+    sentimentOrganizations,
+    hallucinationOrganizations,
+    agentConfigOrganizations,
+    overviewSetupOrganizations,
+  };
+}
+
+/**
+ * The edition's switcher once the session is read; the project switcher without a session, as
+ * before. The rail's Suspense around it holds the switcher's placeholder meanwhile.
+ */
+async function EditionSwitcher({
+  scope,
+  Switcher,
+  collapsed,
+}: {
+  scope: Scope;
+  Switcher: ComponentType<{ projects: readonly ConsoleProject[]; collapsed: boolean }>;
+  collapsed: boolean;
+}) {
+  const read = await scope;
+  if (read) return <Switcher projects={read.memberProjects} collapsed={collapsed} />;
+  return (
+    <ProjectSwitcher
+      organizationName={null}
+      organizationSlug={null}
+      projects={[]}
+      project={undefined}
+      collapsed={collapsed}
+    />
+  );
+}
+
+/** The edition's nav items hidden in each organization, by its slug; none without the hook. */
+async function hiddenNavByOrganization(
+  hiddenOrganizationNav: EditionUi["hiddenOrganizationNav"],
+  organizations: ReadonlyArray<{ slug: string }>,
+): Promise<Record<string, readonly string[]>> {
+  if (!hiddenOrganizationNav) return {};
+  return Object.fromEntries(
+    await Promise.all(
+      organizations.map(async ({ slug }) => [slug, await hiddenOrganizationNav(slug)] as const),
+    ),
   );
 }

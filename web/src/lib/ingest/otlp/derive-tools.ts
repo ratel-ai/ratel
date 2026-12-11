@@ -5,10 +5,9 @@ import {
   ancestorsOf,
   firstString,
   indexSpans,
-  MCP_SESSION_KEYS,
   parsedValue,
   resolveUp,
-  SESSION_KEYS,
+  sessionOfSpan,
   USER_KEYS,
 } from "./attr-resolve";
 import { GEN_AI } from "./constants";
@@ -256,14 +255,19 @@ function resultSaysNoSuchTool(span: DecodedSpan): boolean {
 
 /**
  * A hash the emitter computed itself (RTL-410): a host that never sends a
- * tool's arguments can still say two calls were the same call.
+ * tool's arguments can still say two calls were the same call. Stored apart,
+ * as `sent_arg_hash`: `arg_hash` stays the hash of the sent arguments, and
+ * only the run-level readings read the sent one (ADR-0020).
  */
 export const ARG_HASH_KEY = "ratel.tool.arg_hash";
 const MAX_ARG_HASH = 64;
 
-function argumentHash(span: DecodedSpan): string | null {
+function sentArgumentHash(span: DecodedSpan): string | null {
   const sent = attrString(span.attributes, ARG_HASH_KEY)?.trim();
-  if (sent) return sent.slice(0, MAX_ARG_HASH);
+  return sent ? sent.slice(0, MAX_ARG_HASH) : null;
+}
+
+function argumentHash(span: DecodedSpan): string | null {
   for (const key of ARGUMENT_KEYS) {
     const raw = span.attributes[key];
     if (raw === undefined || raw === null) continue;
@@ -284,14 +288,6 @@ function resultEmpty(span: DecodedSpan): boolean | null {
  * (a framework span wrapping an MCP client span): only the outer one counts. */
 function insideAnotherToolSpan(span: DecodedSpan, byId: ReadonlyMap<string, DecodedSpan>): boolean {
   return ancestorsOf(span, byId).some((a) => toolSpanDialect(a) !== null);
-}
-
-/** The conversation id up the span, else the MCP transport session. */
-export function sessionOf(
-  span: DecodedSpan,
-  byId: ReadonlyMap<string, DecodedSpan>,
-): string | undefined {
-  return resolveUp(span, byId, SESSION_KEYS) ?? resolveUp(span, byId, MCP_SESSION_KEYS);
 }
 
 const isMcpCall = (span: DecodedSpan, kind: number): boolean =>
@@ -362,6 +358,8 @@ export function deriveToolInvocations(
   spans: readonly DecodedSpan[],
   dimensions: SpanDimensionsById = NO_SPAN_DIMENSIONS,
   receivedAt?: Date,
+  /** The project's own session id keys (`sessionOfSpan`). */
+  sessionKeys: readonly string[] = [],
 ): ParsedTraceEvent[] {
   const byId = indexSpans(spans);
   const childrenOf = childrenIndex(spans);
@@ -384,6 +382,7 @@ export function deriveToolInvocations(
       namedAgentOf(span, byId)?.name ?? null,
       server,
       receivedAt,
+      sessionKeys,
     );
     out.push({
       ...row,
@@ -403,11 +402,12 @@ function toolRow(
   agent: string | null,
   server: string | null,
   receivedAt: Date | undefined,
+  sessionKeys: readonly string[],
 ): ParsedTraceEvent {
   // A call can fail without saying so on the span: its result says it instead.
   const errorType = toolErrorType(span) ?? resultFailure(span);
   const type = errorType ? "invoke_error" : "invoke_end";
-  const session = sessionOf(span, byId);
+  const session = sessionOfSpan(span, byId, sessionKeys)?.id;
   // The trace's root is this tool call: the trace holds no other one (a
   // nested tool span is the same call). An MCP server that receives no trace
   // context exports every call this way.
@@ -420,6 +420,7 @@ function toolRow(
   const empty = errorType ? null : resultEmpty(span);
   const hiddenError = errorType ? null : resultError(span);
   const argHash = argumentHash(span);
+  const sentArgHash = sentArgumentHash(span);
   const ask = importedAsk(span, byId);
   return {
     ingestSource: "otlp",
@@ -432,7 +433,7 @@ function toolRow(
     spanId: span.spanId,
     type,
     schemaVersion: 1,
-    sessionId: (session ?? span.traceId).slice(0, MAX_ID),
+    sessionId: session ?? span.traceId.slice(0, MAX_ID),
     occurredAt: startOk ?? receivedAt ?? new Date(),
     toolId,
     skillId: null,
@@ -466,6 +467,7 @@ function toolRow(
       ...(!errorType && resultSaysNoSuchTool(span) ? { result_no_such_tool: true } : {}),
       ...(hiddenError ? { result_error: hiddenError } : {}),
       ...(argHash ? { arg_hash: argHash } : {}),
+      ...(sentArgHash ? { sent_arg_hash: sentArgHash } : {}),
       ...(tookMs !== null ? { took_ms: tookMs } : {}),
       ...(ask ? { prompt: ask } : {}),
     },

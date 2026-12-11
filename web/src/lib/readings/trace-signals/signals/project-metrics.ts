@@ -7,9 +7,12 @@ import {
 } from "@/lib/readings/trace-signals/signals/linked-day";
 import {
   addOtelDays,
+  addToollessDays,
   type OtelDay,
   type OtelTurnExtras,
   otelDayOf,
+  type ToollessDay,
+  toollessDayOf,
 } from "@/lib/readings/trace-signals/signals/otel-day";
 import { wilson } from "@/lib/readings/trace-signals/signals/severity";
 import {
@@ -17,6 +20,7 @@ import {
   dayOf,
   isInvoke,
   isListingSearch,
+  isToollessRun,
   junkOfSearch,
   turnWaste,
   usesOtelShapes,
@@ -76,6 +80,11 @@ export interface DayBucket {
    * so an SDK project's buckets stay exactly as before.
    */
   otel?: OtelDay;
+  /**
+   * The day's runs with no tool call (`otel-day.ts`). Absent on days without one and on readings
+   * stored before it. Read it only through `toolless-run-health.ts`, which holds the switch.
+   */
+  toolless?: ToollessDay;
   /**
    * The day's SDK runs linked to OpenTelemetry model calls (`linked-day.ts`):
    * their cost and model calls. Absent on days without one.
@@ -150,6 +159,7 @@ export function turnBucket(
     capturedSearches: searches.filter((step) => step.queryHash !== null).length,
     toolDetailTurns: toolDetail ? 1 : 0,
     ...(otel ? { otel: otelDayOf(turn, extras) } : {}),
+    ...(isToollessRun(turn) ? { toolless: toollessDayOf(turn, extras) } : {}),
     ...(turn.linked ? { linked: linkedDayOf(turn.linked) } : {}),
   };
 }
@@ -160,6 +170,7 @@ export function addBuckets(left: DayBucket, right: DayBucket): DayBucket {
     TURN_SHAPE_KINDS.map((kind) => [kind, left.shapes[kind] + right.shapes[kind]]),
   ) as ShapeCounts;
   const otel = addOtelDays(left.otel, right.otel);
+  const toolless = addToollessDays(left.toolless, right.toolless);
   const linked = addLinkedDays(left.linked, right.linked);
   return {
     day: left.day,
@@ -188,6 +199,7 @@ export function addBuckets(left: DayBucket, right: DayBucket): DayBucket {
     capturedSearches: left.capturedSearches + right.capturedSearches,
     toolDetailTurns: left.toolDetailTurns + right.toolDetailTurns,
     ...(otel ? { otel } : {}),
+    ...(toolless ? { toolless } : {}),
     ...(linked ? { linked } : {}),
   };
 }

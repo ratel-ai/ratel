@@ -12,9 +12,6 @@ import {
   turnsPerIssue,
 } from "@/lib/views/health/issue-examples";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
 const logger = getLogger("trace-signals/issue-examples-route");
 
 /**

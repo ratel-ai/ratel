@@ -2,10 +2,16 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { Page, PageHeader } from "@ratel/design-system/page-header";
 import { Plus } from "lucide-react";
 import Link from "next/link";
+import { agentConfigEnabledForProject } from "@/lib/catalog/agent-config/gate";
 import { loadSkillsCatalog, loadToolsCatalog } from "@/lib/console/catalog/load";
 import type { Organization } from "@/lib/platform/organizations";
 import type { Project } from "@/lib/platform/projects/schema";
+import { loadOrFallback } from "@/lib/platform/resilient-read";
+import { loadModelsPage, loadPrompts } from "@/lib/views/agent-config/load";
+import type { AgentConfigData } from "./agent-config/AgentConfigPane";
 import { CatalogHome } from "./CatalogHome";
+import { CATALOG_DESCRIPTION } from "./CatalogSkeleton";
+import { NewCatalogItemMenu } from "./NewCatalogItemMenu";
 import { SkillsCatalog } from "./SkillsCatalog";
 import { ToolsCatalog } from "./ToolsCatalog";
 
@@ -22,9 +28,10 @@ export async function CatalogHomeV2Page({
   project: Project;
   organization: Organization;
 }) {
-  const [tools, skills] = await Promise.all([
+  const [tools, skills, agentConfig] = await Promise.all([
     loadToolsCatalog(project.id),
     loadSkillsCatalog(project.id, organization, { bodies: false }),
+    loadAgentConfig(project.id),
   ]);
   const root = `/project/${encodeURIComponent(project.id)}`;
   return (
@@ -32,19 +39,27 @@ export async function CatalogHomeV2Page({
     <Page className="lg:h-[calc(100dvh-var(--support-bar,0px))]">
       <PageHeader
         title="Catalog"
-        description="Every tool and skill your agent can use, and how each one is found."
+        description={
+          agentConfig
+            ? "Every tool, skill, prompt and model your agent uses, and how each one reaches it."
+            : CATALOG_DESCRIPTION
+        }
         actions={
           <>
             <Link href={`${root}/playground`} className={buttonVariants({ variant: "secondary" })}>
               Test a search
             </Link>
-            <Link
-              href={`${root}/catalogs/skills?new=1`}
-              className={buttonVariants({ variant: "secondary" })}
-            >
-              <Plus aria-hidden strokeWidth={1.5} />
-              New skill
-            </Link>
+            {agentConfig ? (
+              <NewCatalogItemMenu root={root} />
+            ) : (
+              <Link
+                href={`${root}/catalogs/skills?new=1`}
+                className={buttonVariants({ variant: "secondary" })}
+              >
+                <Plus aria-hidden strokeWidth={1.5} />
+                New skill
+              </Link>
+            )}
           </>
         }
       />
@@ -53,6 +68,7 @@ export async function CatalogHomeV2Page({
         now={new Date().toISOString()}
         tools={tools}
         skills={skills}
+        agentConfig={agentConfig}
       />
     </Page>
   );
@@ -87,4 +103,21 @@ export async function SkillsV2Page({
       />
     </Page>
   );
+}
+
+/** Prompts and Models for the home's tree, with `agentConfig` on; a failed read leaves them out. */
+async function loadAgentConfig(projectId: string): Promise<AgentConfigData | null> {
+  if (!(await agentConfigEnabledForProject(projectId).catch(() => false))) return null;
+  return loadOrFallback({
+    operation: "catalog_agent_config",
+    distinctId: `project:${projectId}`,
+    fallback: null,
+    load: async () => {
+      const [prompts, models] = await Promise.all([
+        loadPrompts(projectId),
+        loadModelsPage(projectId),
+      ]);
+      return { prompts, models };
+    },
+  });
 }

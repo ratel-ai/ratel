@@ -147,6 +147,27 @@ export const githubDeliveries = pgTable("github_deliveries", {
   receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * The GitHub App that an admin created from the console (GitHub's manifest flow), one row per
+ * install (`id` is always `default`). The secrets are sealed with `RATEL_SECRET_KEY`
+ * (`platform/secret-box`), each bound to its column. A `GITHUB_*` variable that is set wins over
+ * its column (`github/settings.ts`).
+ */
+export const githubAppCredentials = pgTable("github_app_credentials", {
+  id: text("id").primaryKey(),
+  appId: text("app_id").notNull(),
+  slug: text("slug").notNull(),
+  clientId: text("client_id").notNull(),
+  sealedPrivateKey: text("sealed_private_key").notNull(),
+  sealedClientSecret: text("sealed_client_secret").notNull(),
+  sealedWebhookSecret: text("sealed_webhook_secret").notNull(),
+  /** The App's page on GitHub, and the account that owns it. */
+  htmlUrl: text("html_url").notNull(),
+  owner: text("owner").notNull(),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type ProjectGithubInstallationRow = typeof projectGithubInstallations.$inferSelect;
 export type ProjectRepositoryRow = typeof projectRepositories.$inferSelect;
 export type RepositoryCommitRow = typeof repositoryCommits.$inferSelect;

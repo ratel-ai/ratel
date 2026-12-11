@@ -15,6 +15,7 @@ import {
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows, limitParam, round, TruncationTracker } from "@/lib/mcp/serialize";
+import { resolveWindow, windowParams } from "@/lib/mcp/windows";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import {
   type AgentHealthLimits,
@@ -36,9 +37,10 @@ import { problemLabel, problemSummary } from "@/lib/readings/trace-problems/copy
 import { PROBLEM_GROUP_LABELS, PROBLEM_GROUPS } from "@/lib/readings/trace-problems/groups";
 import { signalsTitle } from "@/lib/readings/trace-signals/claims";
 import { DISMISSABLE_KINDS, isDismissable } from "@/lib/readings/trace-signals/dismiss";
+import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import { gainOf, type HealthScoreView } from "@/lib/readings/trace-signals/health-score";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import { type RunTrigger, setSignalDismissed } from "@/lib/readings/trace-signals/signals/queries";
 import {
   agentHealthHref,
@@ -48,6 +50,7 @@ import {
   type HealthPageModel,
   type HealthTile,
   healthReadiness,
+  type NoToolCalls,
   parseWindowDays,
   type SignalView,
   turnTracesHref,
@@ -57,6 +60,7 @@ import {
 import { issueHref } from "@/lib/views/fixes/href";
 import { agentHealthEnabled, toIngestFlagOrganization } from "@/lib/views/health/agent-health-flag";
 import { pageGap, signalsForGap } from "@/lib/views/health/data-gaps-model";
+import { importIssues } from "@/lib/views/health/import-issues";
 import type { ImportSummary } from "@/lib/views/health/imports-types";
 import {
   type ExampleLimits,
@@ -115,7 +119,9 @@ import type {
 import { DEFAULT_PROBLEMS_QUERY, problemsHref } from "@/lib/views/health/session-issues/paths";
 import { isHealthUnlocked } from "@/lib/views/health/unlock";
 import { chainFolding } from "@/lib/views/health/workflows-view";
-import { detectedLine, profileLabel } from "@/lib/views/project-profile/copy";
+import { askCopy } from "@/lib/views/project-profile/copy";
+import { stepReading } from "@/lib/views/run-steps/step-reading";
+import type { RunStepView } from "@/lib/views/run-steps/step-view";
 
 /**
  * Agent health over MCP: the Summary page (`get_agent_health`), an issue's
@@ -143,12 +149,14 @@ export interface HealthOperationDeps extends ContentAccessDeps {
     projectId: string,
     windowDays: WindowDays,
     limits: AgentHealthLimits,
-    profile?: ResolvedProfile | null,
+    profile?: ReadProfile | null,
+    /** `since`/`until` of the call; the reading uses them only with `healthFixedWindow` on. */
+    range?: { since: Date; until: Date },
   ) => Promise<HealthPageModel | null>;
   /**
-   * What the project is (RTL-410), as the page reads it: null when unreadable. Optional: absent, no profile.
+   * What content the traces hold (ADR-0020), as the page reads it: null when unreadable. Optional: absent, no profile.
    */
-  loadProfile?: (projectId: string, organizationId: string) => Promise<ResolvedProfile | null>;
+  loadProfile?: (projectId: string, organizationId: string) => Promise<ReadProfile | null>;
   /** The project's recent imports; null when they could not be read (unknown, not none). */
   listImports: (projectId: string) => Promise<ImportSummary[] | null>;
   /**
@@ -157,6 +165,11 @@ export interface HealthOperationDeps extends ContentAccessDeps {
    */
   importSourceLabels?: () => Promise<Readonly<Record<string, string>>>;
   loadPageState: (input: PageStateInput) => Promise<HealthPageState | null>;
+  /**
+   * `healthFixedWindow` for the project (RP-1800). On, the result adds the import issues
+   * (RP-1802). Optional: absent, off.
+   */
+  fixedWindowOn?: (projectId: string) => Promise<boolean>;
   readIssueExamples: (
     projectId: string,
     ids: readonly string[],
@@ -178,7 +191,7 @@ export interface HealthOperationDeps extends ContentAccessDeps {
   loadSelfCorrectionsCard: (
     projectId: string,
     windowDays: WindowDays,
-    profile?: ResolvedProfile | null,
+    profile?: ReadProfile | null,
   ) => Promise<SelfCorrectionsCardModel>;
   /** Whether Session issues is on for the project's organization, as its page decides. */
   sessionIssuesEnabled: (organization: Organization) => Promise<boolean>;
@@ -201,18 +214,19 @@ export interface HealthOperationDeps extends ContentAccessDeps {
 }
 
 export const defaultHealthDeps: HealthOperationDeps = {
+  fixedWindowOn: (projectId) => healthFixedWindowOn({ projectId }),
   getOrganization: (projectId) => getOrganizationByProjectId(projectId),
   agentHealthEnabled: (projectId, organization) =>
     agentHealthEnabled(projectId, toIngestFlagOrganization(organization)),
-  loadProfile: (projectId, organizationId) => projectProfileFor(projectId, organizationId),
-  loadHealthModel: (projectId, windowDays, limits, profile = null) =>
+  loadProfile: (projectId) => projectProfileFor(projectId),
+  loadHealthModel: (projectId, windowDays, limits, profile = null, range) =>
     loadOrFallback<HealthPageModel | null>({
       operation: "mcp_agent_health_model",
       distinctId: `project:${projectId}`,
       fallback: null,
       // As the page reads it: example turns are read per issue (list_issue_examples).
       load: () =>
-        loadHealthPageModel({ projectId, windowDays, profile }, process.env.NODE_ENV, {
+        loadHealthPageModel({ projectId, windowDays, profile, range }, process.env.NODE_ENV, {
           getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
         }),
     }),
@@ -665,6 +679,15 @@ function flowView(flow: FlowModel, tracker: TruncationTracker) {
   };
 }
 
+/** The failed and the slow steps, as the page names them; null when the reading stored no steps. */
+function stepsData(projectId: string, found: NoToolCalls) {
+  const reading = stepReading(projectId, found);
+  if (!reading) return null;
+  const rows = (steps: readonly RunStepView[]) =>
+    steps.map((step) => ({ ...step, failureShare: round(step.failureShare) }));
+  return { ...reading, failed: rows(reading.failed), slow: rows(reading.slow) };
+}
+
 function importView(item: ImportSummary, tracker: TruncationTracker) {
   return {
     id: item.id,
@@ -688,21 +711,23 @@ function stateView(
   now: Date,
   plans: boolean,
   sourceLabel: Readonly<Record<string, string>>,
+  runSpans: boolean,
 ) {
   if (!state) return { kind: "collecting", title: "", body: "" };
-  const copy = healthStateCopy(state, { windowDays, now, canImport: false, plans, sourceLabel });
+  const copy = healthStateCopy(state, {
+    windowDays,
+    now,
+    canImport: false,
+    plans,
+    sourceLabel,
+    runSpans,
+  });
   return { ...state, title: copy.title, body: copy.body };
 }
 
-/** The profile as MCP returns it: both axes, what was detected, and whether a setting changed it. */
-export function profileView(profile: ResolvedProfile) {
-  return {
-    watch: profile.watch,
-    content: profile.content,
-    detected: profile.detected,
-    overridden: profile.overridden,
-    label: profileLabel(profile),
-  };
+/** What MCP returns of the profile (ADR-0020): the content the traces hold, no kind. */
+export function profileView(profile: ReadProfile) {
+  return { content: profile.content };
 }
 
 function healthHint(
@@ -897,7 +922,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
       domain: "observability",
       title: "Get agent health",
       description:
-        "Use this tool to read Agent health over 7, 30 or 90 days. It returns the tiles, the turn shapes, the flow map, the capture level, the setup, the page state, the issues and the recent imports. The plan limits the open issues. The Aborted shape counts the runs whose last model call was cut off before an answer. The Completed tile does not count them. Call list_issue_examples for an issue's turns.",
+        "Read Agent health over 7, 30 or 90 days. It returns the tiles, turn shapes, flow map, capture level, setup, page state, issues and recent imports. When no run calls a tool, it can return steps in place of shapes. The plan limits the open issues. The Aborted shape counts runs whose last model call was cut off. The Completed tile does not count them. Call list_issue_examples for an issue's turns.",
       keywords: [
         "health summary",
         "turn shapes",
@@ -909,16 +934,42 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
       ],
       scope: "project",
       mutates: false,
-      params: z.object({ ...projectScoped, windowDays: windowDaysParam, limit: limitParam }),
+      params: z.object({
+        ...projectScoped,
+        windowDays: windowDaysParam,
+        since: windowParams.since.describe(
+          "ISO-8601 start of the window the issues, tiles and score read. Defaults to windowDays before until. Read only when the result has a window: then each figure gives its window, turnsScanned and computedAt. importIssues lists a failed or stopped import with the days the reading is missing.",
+        ),
+        until: windowParams.until,
+        limit: limitParam,
+      }),
       async execute(ctx, params) {
         const organization = await requireAgentHealth(deps, ctx.projectId);
         const limits = getAgentHealthLimits(organization);
         const windowDays = parseWindowDays(String(params.windowDays), limits.agentHealthWindowDays);
+        // `healthFixedWindow`: every figure names what it stands on, and a failed or held import is
+        // an issue. Off, the output is as before: since and until are not read.
+        const fixedWindow = (await deps.fixedWindowOn?.(ctx.projectId)) ?? false;
+        // Never wider than the plan's longest window.
+        const range =
+          fixedWindow && (params.since || params.until)
+            ? resolveWindow(
+                params,
+                { defaultDays: windowDays, maxDays: limits.agentHealthWindowDays },
+                deps.now(),
+              )
+            : null;
         const tracker = new TruncationTracker();
-        // As the page: the project's profile (RTL-410) decides its setup facts; null when unreadable.
+        // As the page: what content the traces hold (ADR-0020) decides its setup facts; null when unreadable.
         const profile = (await deps.loadProfile?.(ctx.projectId, organization.id)) ?? null;
         const [loaded, imports, sourceLabel] = await Promise.all([
-          deps.loadHealthModel(ctx.projectId, windowDays, limits, profile),
+          deps.loadHealthModel(
+            ctx.projectId,
+            windowDays,
+            limits,
+            profile,
+            range ? { since: range.since, until: range.until } : undefined,
+          ),
           deps.listImports(ctx.projectId),
           deps.importSourceLabels?.() ?? {},
         ]);
@@ -937,6 +988,10 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         // The Health score and the page's rows go to the view alone.
         const view = ctx.forView ? healthScoreViewData(ctx.projectId, model) : null;
         const issues = tracker.take(capRows(model.signals, params.limit));
+        // `healthFixedWindow`: every figure names what it stands on. Absent, the output is as before.
+        const basis = model.figureBasis ?? null;
+        const importOpen = importIssues(imports, sourceLabel);
+        const withBasis = <T extends object>(row: T) => (basis ? { ...row, basis } : row);
         return {
           ...(view ? { view } : {}),
           data: {
@@ -952,11 +1007,19 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
               deps.now(),
               billingSelfServe(organization),
               sourceLabel,
+              model.runSpans === true,
             ),
             turns: model.turns,
             floor: model.floor,
             computedAt: model.computedAt,
             signalWindowDays: model.signalWindowDays,
+            ...(basis
+              ? {
+                  window: basis.window,
+                  turnsScanned: basis.turnsScanned,
+                  ...(range?.clamped ? { windowClamped: true } : {}),
+                }
+              : {}),
             sourceMode: model.sourceMode,
             turnSourceMix: model.turnSourceMix,
             captureLevel: model.captureLevel,
@@ -966,7 +1029,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
             })),
             setup: model.setup ?? null,
             ...(profile ? { profile: profileView(profile) } : {}),
-            tiles: model.tiles.map(tileView),
+            tiles: model.tiles.map((tile) => withBasis(tileView(tile))),
             shapes: model.shapes.map((shape) => ({
               shape: shape.shape,
               label: shape.label,
@@ -975,18 +1038,22 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
               count: shape.count,
             })),
             flow: flowView(model.flow, tracker),
+            // `toollessRunHealth`: no run calls a tool, so the page shows these steps instead.
+            ...(model.noToolCalls ? { steps: stepsData(ctx.projectId, model.noToolCalls) } : {}),
             tasks: model.workflows
-              ? tracker.take(capRows(model.workflows.items, SECTION_ROWS)).map((row) => ({
-                  id: row.id,
-                  name: row.name,
-                  runs: row.runs,
-                  share: round(row.share),
-                  completion: round(row.completion),
-                  medianMs: row.medianMs,
-                }))
+              ? tracker.take(capRows(model.workflows.items, SECTION_ROWS)).map((row) =>
+                  withBasis({
+                    id: row.id,
+                    name: row.name,
+                    runs: row.runs,
+                    share: round(row.share),
+                    completion: round(row.completion),
+                    medianMs: row.medianMs,
+                  }),
+                )
               : null,
             openIssueCount: openIssues,
-            issues: issues.map((signal) => signalRow(ctx.projectId, signal, tracker)),
+            issues: issues.map((signal) => withBasis(signalRow(ctx.projectId, signal, tracker))),
             lockedIssueCount: model.lockedCount,
             tooEarly: model.tooEarly.map((signal) => signalRow(ctx.projectId, signal, tracker)),
             hiddenIssues: (model.dismissed ?? []).map((hidden) => ({
@@ -997,12 +1064,19 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
             })),
             exampleTurnsPerIssue: model.evidenceTurnsPerSignal,
             imports: imports ? imports.map((item) => importView(item, tracker)) : null,
+            // A failed or held import: the reading is missing those days (RP-1802). Null when the
+            // imports could not be read.
+            importIssues: imports ? importOpen : null,
             href: agentHealthHref(ctx.projectId, windowDays),
           },
           truncated: tracker.value,
-          hint: profile
-            ? `${detectedLine(profile)} ${healthHint(model, state, openIssues)}`
-            : healthHint(model, state, openIssues),
+          hint: [
+            ...(profile ? [askCopy(profile)?.detail ?? null] : []),
+            healthHint(model, state, openIssues),
+            ...importOpen.map((issue) => issue.claim),
+          ]
+            .filter(Boolean)
+            .join(" "),
         };
       },
     }),

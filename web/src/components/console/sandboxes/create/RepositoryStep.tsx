@@ -6,7 +6,8 @@ import { toast } from "@ratel/design-system/toast";
 import { ExternalLink, FolderGit2, GitBranch, GitFork } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { linkRepositoryAction } from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
+import { linkRepositoryAction } from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
+import { BuildBranchLine } from "@/components/console/repositories/BuildBranchLine";
 import { wizardHref, type wizardTrail } from "@/lib/console/sandboxes/create-wizard";
 import { ChoiceList } from "./ChoiceList";
 import { WizardFrame } from "./WizardFrame";
@@ -40,7 +41,7 @@ export function RepositoryStep(props: {
       <WizardFrame
         trail={trail}
         title="Connect GitHub"
-        line="Install the Ratel GitHub App on the repositories that hold your agents."
+        line="Install the GitHub App on the repositories that hold your agents."
         footer={
           <Button
             variant="primary"
@@ -176,6 +177,7 @@ function RepositoryChoice({
             : "No repository matches."}
         </p>
       )}
+      {picked ? <BuildBranchLine branch={picked.defaultBranch} builds={false} /> : null}
     </WizardFrame>
   );
 }

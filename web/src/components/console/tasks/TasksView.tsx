@@ -3,11 +3,13 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
 import { readingSinceText } from "@/components/console/health/section-preview-model";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { TasksTable } from "@/components/console/tasks/TasksTable";
 import { TopLevelTasksTable } from "@/components/console/tasks/TopLevelTasksTable";
+import { agentHealthCrumbs } from "@/lib/console/crumbs";
 import { DEFAULT_WORKFLOW_CONFIG } from "@/lib/readings/trace-signals/workflows/types";
 import { analysisPending, type SectionProgress } from "@/lib/views/freshness/model";
 import { formatRate } from "@/lib/views/health/self-corrections/page-model";
@@ -19,10 +21,6 @@ import type { TaskListModel } from "@/lib/views/tasks/model";
 import { agentHealthHref } from "@/lib/views/tasks/paths";
 
 export const TASKS_TITLE = "Tasks";
-
-export function tasksCrumbs(projectId: string) {
-  return [{ label: "Agent health", href: agentHealthHref(projectId) }];
-}
 
 const FRAME = "rounded-lg border border-line dot-grid-backdrop";
 
@@ -40,6 +38,8 @@ export function TasksView({
   now,
   topLevel = false,
   progress = null,
+  viewSwitch,
+  stepsView,
 }: {
   projectId: string;
   model: TaskListModel;
@@ -47,16 +47,27 @@ export function TasksView({
   topLevel?: boolean;
   /** Where the jobs behind tasks stand (RC-210); null reads as idle. */
   progress?: SectionProgress | null;
+  /** By tools / By steps (ADR-0020), beside the analysis status. Absent, no switch. */
+  viewSwitch?: ReactNode;
+  /** By steps (ADR-0020): shown in place of the tasks. Absent, the tasks. */
+  stepsView?: ReactNode;
 }) {
   return (
     <Page>
       <PageHeader
         title={TASKS_TITLE}
-        crumbs={topLevel ? undefined : tasksCrumbs(projectId)}
-        actions={<AnalysisStatus projectId={projectId} section="tasks" initial={progress} />}
+        crumbs={topLevel ? undefined : agentHealthCrumbs(projectId)}
+        actions={
+          <>
+            {viewSwitch}
+            <AnalysisStatus projectId={projectId} section="tasks" initial={progress} />
+          </>
+        }
       />
-      <PageBody wide className={model.state === "ready" ? undefined : "flex-1"}>
-        {model.state === "ready" ? (
+      <PageBody wide className={model.state === "ready" || stepsView ? undefined : "flex-1"}>
+        {stepsView ? (
+          stepsView
+        ) : model.state === "ready" ? (
           <>
             <TasksStats projectId={projectId} model={model} now={now} />
             {model.readingSince ? (

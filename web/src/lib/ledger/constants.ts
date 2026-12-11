@@ -18,7 +18,7 @@ import {
  */
 
 /** The runtime event types a turn is made of. Mirrors the partial index on `trace_events`. */
-/** An agent run, an OTLP `invoke_agent` root span (RC-742), and the types a build reads with `toolRunInsights` on. */
+/** An agent or workflow run of an OTLP trace (RC-742), and the types a build reads with `toolRunInsights` on. */
 export { AGENT_RUN_EVENT_TYPE, TURN_EVENT_TYPES, TURN_EVENT_TYPES_WITH_AGENT_RUNS };
 
 /** A silence longer than this between two events of a session starts a new inferred turn. */

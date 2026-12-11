@@ -2,33 +2,53 @@
 
 import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
-import { Kbd } from "@ratel/design-system/kbd";
+import { LinkPending } from "@ratel/design-system/link-pending";
+import {
+  SELECTION_BRANCH,
+  selectionLink,
+  selectionMark,
+} from "@ratel/design-system/link-selection";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import { ChevronRight, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import Link from "next/link";
-import { type ReactNode, useState } from "react";
-import { type NavItem, railParts } from "@/lib/console/navigation";
-import type { ConsoleAccount, ConsoleProject } from "@/lib/console/shell-data";
-import type { ThemeChoice } from "@/lib/console/theme/theme";
+import { usePathname } from "next/navigation";
+import { Suspense, use, useMemo, useState } from "react";
+import {
+  activeNavItemId,
+  type NavItem,
+  projectIdFromPath,
+  railParts,
+} from "@/lib/console/navigation";
+import { railShape, shellRail, shellScope } from "@/lib/console/shell-view";
 import { AccountMenu } from "./AccountMenu";
 import { AnalysisFreshness } from "./AnalysisFreshness";
 import { NAV_ICONS } from "./nav-icons";
 import { ProjectSwitcher } from "./ProjectSwitcher";
+import {
+  FOOT_CLASS_NAME,
+  FootPlaceholder,
+  RailPlaceholder,
+  railClassName,
+  railSections,
+  SEARCH_BOX_CLASS_NAME,
+  SearchBoxContent,
+  SidebarLayout,
+  SwitcherPlaceholder,
+} from "./SidebarParts";
+import type { ShellData, ShellNav, ShellSession, ShellStatics } from "./types";
 
 export type SidebarProps = {
-  items: readonly NavItem[];
-  activeId: string | null;
-  organizationName: string | null;
-  organizationSlug: string | null;
-  projects: readonly ConsoleProject[];
-  project: ConsoleProject | undefined;
-  account: ConsoleAccount | null;
-  accountMenuItems?: ReactNode;
-  accountMenuEndItems?: ReactNode;
-  /** The reader's stored theme choice. */
-  theme: ThemeChoice;
-  /** The edition's switcher, one rendering per rail width; the project switcher otherwise. */
-  scopeSwitcher?: { expanded: ReactNode; collapsed: ReactNode } | null;
+  /** The shell's reads, still streaming: each part of the rail waits for its own. */
+  data: ShellData;
+  statics: Pick<
+    ShellStatics,
+    | "editionNav"
+    | "organizationNav"
+    | "projectNav"
+    | "scopeSwitcher"
+    | "accountMenuItems"
+    | "accountMenuEndItems"
+  >;
   collapsed: boolean;
   /** Absent in the mobile drawer, which is always expanded. */
   onToggleCollapsed?: () => void;
@@ -41,154 +61,282 @@ export type SidebarProps = {
 /**
  * The left of the inverted L (DESIGN.md, Layout): where you are, search, the rail, and you. The
  * rail's `footer` items (MCP) are pinned at its foot, above the analysis line and the account. Dimmer than the page; the selection mark is the only color on it.
+ *
+ * It draws at once: its edges, search and the collapse button need no read. The switcher waits
+ * for the session, the links and the foot for the organization's switches, each behind its own
+ * Suspense whose placeholder has its size and place (`SidebarParts`).
+ *
+ * The selection moves on click: a rail link whose page is loading takes the current look at once
+ * (surface, text, its icon or dot) and the current link lets go of it, across the list and the
+ * footer (`@ratel/design-system/link-selection`). aria-current stays on the page actually shown
+ * until the new one lands.
  */
 export function SidebarContent({
-  items,
-  activeId,
-  organizationName,
-  organizationSlug,
-  projects,
-  project,
-  account,
-  accountMenuItems,
-  accountMenuEndItems,
-  theme,
-  scopeSwitcher,
+  data,
+  statics,
   collapsed,
   onToggleCollapsed,
   onSearch,
   onShortcuts,
   onNavigate,
 }: SidebarProps) {
-  const { list, footer } = railParts(items);
-  const isActive = (item: NavItem) =>
-    item.id === activeId || Boolean(item.children?.some(({ id: childId }) => childId === activeId));
+  const pathname = usePathname();
+  const shape = useMemo(() => railShape(statics, pathname), [statics, pathname]);
+  const shapeActive = activeNavItemId(pathname, [...shape.list, ...shape.footer]);
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div
-        className={cn("flex h-13 shrink-0 items-center gap-1 px-2", collapsed && "justify-center")}
-      >
-        {scopeSwitcher ? (
-          collapsed ? (
-            scopeSwitcher.collapsed
-          ) : (
-            scopeSwitcher.expanded
-          )
-        ) : (
-          <ProjectSwitcher
-            organizationName={organizationName}
-            organizationSlug={organizationSlug}
-            projects={projects}
-            project={project}
-            collapsed={collapsed}
-          />
-        )}
-        {onToggleCollapsed && !collapsed ? (
-          <IconButton
-            label="Collapse sidebar"
-            shortcut="["
-            size="icon-sm"
-            icon={<PanelLeftClose />}
-            onClick={onToggleCollapsed}
-          />
-        ) : null}
-      </div>
-
-      <div className={cn("flex shrink-0 flex-col gap-1 px-2 pb-2", collapsed && "items-center")}>
-        {onToggleCollapsed && collapsed ? (
-          <IconButton
-            label="Expand sidebar"
-            shortcut="["
-            size="icon-sm"
-            icon={<PanelLeftOpen />}
-            onClick={onToggleCollapsed}
-          />
-        ) : null}
-        {collapsed ? (
-          <IconButton
-            label="Search"
-            shortcut="⌘K"
-            size="icon-sm"
-            icon={<Search />}
-            onClick={onSearch}
-            data-tour="command-palette"
-          />
-        ) : (
-          <button
-            type="button"
-            data-tour="command-palette"
-            onClick={onSearch}
-            className="flex h-8 w-full items-center gap-2 rounded-md border border-line bg-app px-2 text-ui text-fg-subtle outline-none transition-colors duration-120 hover:border-line-strong hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-focus"
-          >
-            <Search className="size-3.5 shrink-0" aria-hidden />
-            <span className="flex-1 text-left">Search…</span>
-            <Kbd>⌘K</Kbd>
-          </button>
-        )}
-      </div>
-
-      <nav
-        aria-label={railLandmark(Boolean(project))}
-        className={cn(
-          "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-2 py-1",
-          collapsed && "items-center",
-        )}
-      >
-        {sections(list).map(({ id, items: sectionItems }) => (
-          <div key={id} className={cn("flex flex-col gap-0.5", collapsed && "items-center")}>
-            {sectionItems[0]?.sectionLabel && !collapsed ? (
-              <span className="px-2 pt-1 pb-1 text-xs font-medium text-fg-faint">
-                {sectionItems[0].sectionLabel}
-              </span>
-            ) : null}
-            {sectionItems.map((item) =>
-              item.children?.length && !collapsed ? (
-                <RailGroup key={item.id} item={item} activeId={activeId} onNavigate={onNavigate} />
+    <SidebarLayout
+      collapsed={collapsed}
+      head={
+        <>
+          <Suspense fallback={<SwitcherPlaceholder collapsed={collapsed} />}>
+            {statics.scopeSwitcher ? (
+              collapsed ? (
+                statics.scopeSwitcher.collapsed
               ) : (
-                <RailLink
-                  key={item.id}
-                  item={item}
-                  active={isActive(item)}
-                  collapsed={collapsed}
-                  onNavigate={onNavigate}
-                />
-              ),
+                statics.scopeSwitcher.expanded
+              )
+            ) : (
+              <CoreSwitcher session={data.session} collapsed={collapsed} />
             )}
-          </div>
-        ))}
-      </nav>
-
-      {footer.length > 0 || project || account ? (
-        <div className="shrink-0 border-t border-line p-2">
-          {/* Pinned under the list, so they stay in view when it scrolls. */}
-          {footer.length > 0 ? (
-            <nav
-              aria-label={`${railLandmark(Boolean(project))} footer`}
-              className={cn("flex flex-col gap-0.5 pb-2", collapsed && "items-center")}
-            >
-              {footer.map((item) => (
-                <RailLink
-                  key={item.id}
-                  item={item}
-                  active={isActive(item)}
-                  collapsed={collapsed}
-                  onNavigate={onNavigate}
-                />
-              ))}
-            </nav>
-          ) : null}
-          {project ? <AnalysisFreshness projectId={project.id} collapsed={collapsed} /> : null}
-          {account ? (
-            <AccountMenu
-              account={account}
-              collapsed={collapsed}
-              editionItems={accountMenuItems}
-              editionEndItems={accountMenuEndItems}
-              theme={theme}
-              onShortcuts={onShortcuts}
+          </Suspense>
+          {onToggleCollapsed && !collapsed ? (
+            <IconButton
+              label="Collapse sidebar"
+              shortcut="["
+              size="icon-sm"
+              icon={<PanelLeftClose />}
+              onClick={onToggleCollapsed}
             />
           ) : null}
+        </>
+      }
+      tools={
+        <>
+          {onToggleCollapsed && collapsed ? (
+            <IconButton
+              label="Expand sidebar"
+              shortcut="["
+              size="icon-sm"
+              icon={<PanelLeftOpen />}
+              onClick={onToggleCollapsed}
+            />
+          ) : null}
+          <SearchButton collapsed={collapsed} onSearch={onSearch} />
+        </>
+      }
+      rail={
+        <Suspense
+          fallback={
+            <RailPlaceholder list={shape.list} activeId={shapeActive} collapsed={collapsed} />
+          }
+        >
+          <Rail data={data} statics={statics} collapsed={collapsed} onNavigate={onNavigate} />
+        </Suspense>
+      }
+      foot={
+        <Suspense
+          fallback={
+            <FootPlaceholder
+              footer={shape.footer}
+              activeId={shapeActive}
+              inProject={projectIdFromPath(pathname) !== undefined}
+              collapsed={collapsed}
+            />
+          }
+        >
+          <Foot
+            data={data}
+            statics={statics}
+            collapsed={collapsed}
+            onShortcuts={onShortcuts}
+            onNavigate={onNavigate}
+          />
+        </Suspense>
+      }
+    />
+  );
+}
+
+/** Search opens ⌘K; it needs nothing read. */
+export function SearchButton({
+  collapsed,
+  onSearch,
+}: {
+  collapsed: boolean;
+  onSearch: () => void;
+}) {
+  return collapsed ? (
+    <IconButton
+      label="Search"
+      shortcut="⌘K"
+      size="icon-sm"
+      icon={<Search />}
+      onClick={onSearch}
+      data-tour="command-palette"
+    />
+  ) : (
+    <button
+      type="button"
+      data-tour="command-palette"
+      onClick={onSearch}
+      className={SEARCH_BOX_CLASS_NAME}
+    >
+      <SearchBoxContent />
+    </button>
+  );
+}
+
+/** The scope and rail the path shows, once both reads are in. */
+function useShellRail(data: ShellData, nav: ShellNav) {
+  const pathname = usePathname();
+  const session = use(data.session);
+  const switches = use(data.switches);
+  return useMemo(() => {
+    const scope = shellScope(session, pathname);
+    return { session, scope, rail: shellRail(scope, switches, nav, pathname) };
+  }, [session, switches, nav, pathname]);
+}
+
+/** The project switcher, once the session names the organization and its projects. */
+function CoreSwitcher({
+  session,
+  collapsed,
+}: {
+  session: Promise<ShellSession>;
+  collapsed: boolean;
+}) {
+  const pathname = usePathname();
+  const scope = shellScope(use(session), pathname);
+  return (
+    <ProjectSwitcher
+      organizationName={scope.organizationName}
+      organizationSlug={scope.organizationSlug}
+      projects={scope.projects}
+      project={scope.project}
+      collapsed={collapsed}
+    />
+  );
+}
+
+function Rail({
+  data,
+  statics,
+  collapsed,
+  onNavigate,
+}: {
+  data: ShellData;
+  statics: ShellNav;
+  collapsed: boolean;
+  onNavigate?: () => void;
+}) {
+  const { scope, rail } = useShellRail(data, statics);
+  return (
+    <RailView
+      items={railParts(rail.items).list}
+      activeId={rail.activeId}
+      inProject={Boolean(scope.project)}
+      collapsed={collapsed}
+      onNavigate={onNavigate}
+    />
+  );
+}
+
+/** The links, by section. */
+export function RailView({
+  items,
+  activeId,
+  inProject,
+  collapsed,
+  onNavigate,
+}: {
+  items: readonly NavItem[];
+  activeId: string | null;
+  inProject: boolean;
+  collapsed: boolean;
+  onNavigate?: () => void;
+}) {
+  return (
+    <nav aria-label={railLandmark(inProject)} className={railClassName(collapsed)}>
+      {railSections(items).map(({ id, items: sectionItems }) => (
+        <div key={id} className={cn("flex flex-col gap-0.5", collapsed && "items-center")}>
+          {sectionItems[0]?.sectionLabel && !collapsed ? (
+            <span className="px-2 pt-1 pb-1 text-xs font-medium text-fg-faint">
+              {sectionItems[0].sectionLabel}
+            </span>
+          ) : null}
+          {sectionItems.map((item) =>
+            item.children?.length && !collapsed ? (
+              <RailGroup key={item.id} item={item} activeId={activeId} onNavigate={onNavigate} />
+            ) : (
+              <RailLink
+                key={item.id}
+                item={item}
+                active={isActive(item, activeId)}
+                collapsed={collapsed}
+                onNavigate={onNavigate}
+              />
+            ),
+          )}
         </div>
+      ))}
+    </nav>
+  );
+}
+
+function isActive(item: NavItem, activeId: string | null): boolean {
+  return (
+    item.id === activeId || Boolean(item.children?.some(({ id: childId }) => childId === activeId))
+  );
+}
+
+/** The foot: the rail's own links (MCP), the analysis line in a project, and the account. */
+function Foot({
+  data,
+  statics,
+  collapsed,
+  onShortcuts,
+  onNavigate,
+}: {
+  data: ShellData;
+  statics: SidebarProps["statics"];
+  collapsed: boolean;
+  onShortcuts: () => void;
+  onNavigate?: () => void;
+}) {
+  const { session, scope, rail } = useShellRail(data, statics);
+  const { footer } = railParts(rail.items);
+  const { project } = scope;
+  const { account } = session;
+  if (footer.length === 0 && !project && !account) return null;
+  return (
+    <div className={FOOT_CLASS_NAME}>
+      {/* Pinned under the list, so they stay in view when it scrolls. */}
+      {footer.length > 0 ? (
+        <nav
+          aria-label={`${railLandmark(Boolean(project))} footer`}
+          className={cn("flex flex-col gap-0.5 pb-2", collapsed && "items-center")}
+        >
+          {footer.map((item) => (
+            <RailLink
+              key={item.id}
+              item={item}
+              active={isActive(item, rail.activeId)}
+              collapsed={collapsed}
+              onNavigate={onNavigate}
+            />
+          ))}
+        </nav>
+      ) : null}
+      {project ? <AnalysisFreshness projectId={project.id} collapsed={collapsed} /> : null}
+      {account ? (
+        <AccountMenu
+          account={account}
+          collapsed={collapsed}
+          editionItems={statics.accountMenuItems}
+          editionEndItems={statics.accountMenuEndItems}
+          theme={session.theme}
+          onShortcuts={onShortcuts}
+        />
       ) : null}
     </div>
   );
@@ -205,18 +353,6 @@ export function railLandmark(inProject: boolean): string {
  */
 export function tourAnchor(item: NavItem): string {
   return item.id === "health" ? "agent-health" : `nav-${item.id}`;
-}
-
-/** Consecutive items of one section, in rail order. */
-function sections(items: readonly NavItem[]): { id: string; items: NavItem[] }[] {
-  const out: { id: string; items: NavItem[] }[] = [];
-  for (const item of items) {
-    const id = item.section ?? "main";
-    const last = out.at(-1);
-    if (last?.id === id) last.items.push(item);
-    else out.push({ id, items: [item] });
-  }
-  return out;
 }
 
 function RailLink({
@@ -242,6 +378,7 @@ function RailLink({
         "group flex h-8 items-center gap-2 rounded-md px-2 text-ui font-medium outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
         collapsed && "w-8 justify-center px-0",
         active ? "bg-selected text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
+        selectionLink(active),
       )}
     >
       <Icon
@@ -250,9 +387,11 @@ function RailLink({
         className={cn(
           "size-4 shrink-0 transition-colors duration-120",
           active ? "text-accent-glyph" : "text-fg-subtle group-hover:text-fg-muted",
+          selectionMark("icon", active),
         )}
       />
       {collapsed ? null : <span className="truncate">{item.label}</span>}
+      <LinkPending />
     </Link>
   );
   if (!collapsed) return link;
@@ -286,7 +425,7 @@ function RailGroup({
   const open = toggled ?? inside;
   const Icon = NAV_ICONS[item.icon];
   return (
-    <div className="flex flex-col">
+    <div className={cn(SELECTION_BRANCH, "flex flex-col")}>
       <div className="group relative flex items-center">
         <Link
           href={item.href}
@@ -301,6 +440,7 @@ function RailGroup({
             item.id === activeId
               ? "bg-selected text-fg"
               : "text-fg-muted hover:bg-hover hover:text-fg",
+            selectionLink(item.id === activeId),
           )}
         >
           <Icon
@@ -309,9 +449,12 @@ function RailGroup({
             className={cn(
               "size-4 shrink-0 transition-colors duration-120",
               inside ? "text-accent-glyph" : "text-fg-subtle group-hover:text-fg-muted",
+              // The row's icon marks the whole group: lit while any of its pages loads.
+              selectionMark("icon", inside, "branch"),
             )}
           />
           <span className="truncate">{item.label}</span>
+          <LinkPending />
         </Link>
         <button
           type="button"
@@ -353,6 +496,7 @@ function RailGroup({
                       active
                         ? "bg-selected font-medium text-fg"
                         : "text-fg-muted hover:bg-hover hover:text-fg",
+                      selectionLink(active),
                     )}
                   >
                     <span
@@ -360,9 +504,11 @@ function RailGroup({
                       className={cn(
                         "size-1 shrink-0 rounded-full",
                         active ? "bg-accent-mark" : "bg-line-strong",
+                        selectionMark("dot", active),
                       )}
                     />
                     <span className="truncate">{child.label}</span>
+                    <LinkPending />
                   </Link>
                 </li>
               );

@@ -2,7 +2,8 @@ import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { timed } from "@/lib/contracts/timing-spans";
+import { dbConfigured } from "@/lib/platform/db/request";
 import {
   supplementaryReadTimeoutMs,
   withStatementTimeout,
@@ -45,7 +46,7 @@ export async function SessionListPage({
     Record<string, string | readonly string[] | undefined>
   >;
 }) {
-  if (!isDbConfigured()) return <TracesUnavailable />;
+  if (!(await dbConfigured())) return <TracesUnavailable />;
   // Checked here too, as upstream does: the list shows each session's ask.
   const { project } = await requireProjectScope(projectId);
 
@@ -58,29 +59,31 @@ export async function SessionListPage({
   const filterOptions = { entities: true };
   const traces = traceFilterFromSearch(search, filterOptions);
   const [page, filterFacets, profile] = await Promise.all([
-    loadSessionListPage(project.id, { filter, now, traces }),
-    loadOrFallback({
-      operation: "trace_filter_facets",
-      distinctId: `project:${project.id}`,
-      fallback: EMPTY_TRACE_FILTER_FACETS,
-      // Sessions have no time window: the facets use the Turns default range.
-      load: () =>
-        withStatementTimeout(
-          (db) =>
-            getTraceFilterFacets(
-              project.id,
-              defaultTraceFilterFacetWindow(now),
-              db,
-              undefined,
-              filterOptions,
-            ),
-          {
-            operation: "trace_filter_facets",
-            timeoutMs: supplementaryReadTimeoutMs(),
-          },
-        ),
-    }),
-    // RTL-410: null with an unreadable profile, and the list reads as a chat.
+    timed("traces.sessions", () => loadSessionListPage(project.id, { filter, now, traces })),
+    timed("traces.facets", () =>
+      loadOrFallback({
+        operation: "trace_filter_facets",
+        distinctId: `project:${project.id}`,
+        fallback: EMPTY_TRACE_FILTER_FACETS,
+        // Sessions have no time window: the facets use the Turns default range.
+        load: () =>
+          withStatementTimeout(
+            (db) =>
+              getTraceFilterFacets(
+                project.id,
+                defaultTraceFilterFacetWindow(now),
+                db,
+                undefined,
+                filterOptions,
+              ),
+            {
+              operation: "trace_filter_facets",
+              timeoutMs: supplementaryReadTimeoutMs(),
+            },
+          ),
+      }),
+    ),
+    // ADR-0020: null with nothing read yet, and the list reads as a chat.
     projectProfileFor(project.id),
   ]);
   // RC-752: turns with no session read "No sessions yet", not "No turns yet".
@@ -90,7 +93,7 @@ export async function SessionListPage({
     const diagnostics =
       filtered || filter === "failed"
         ? { hasEvents: false, hasSpans: false }
-        : await getTracesIngestDiagnostics(project.id);
+        : await timed("traces.diagnostics", () => getTracesIngestDiagnostics(project.id));
     empty = sessionsEmptyKind({
       filter,
       filtered,

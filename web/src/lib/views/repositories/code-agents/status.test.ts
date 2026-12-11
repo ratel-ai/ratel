@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { latestByRepository, toDetectionStatus } from "./status";
+
+const AT = new Date("2026-12-10T10:00:00Z");
+const SHA = "76e27c1999aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+test("a queued or running detection is busy", () => {
+  assert.deepEqual(toDetectionStatus({ status: "queued", result: null, finishedAt: null }), {
+    state: "queued",
+  });
+  assert.deepEqual(toDetectionStatus({ status: "running", result: null, finishedAt: null }), {
+    state: "running",
+  });
+});
+
+test("a done detection says the commit it read and how many agents it found", () => {
+  assert.deepEqual(
+    toDetectionStatus({
+      status: "done",
+      result: { sha: SHA, found: ["", "worker"], staticOnly: [], missing: 0, skipped: 0 },
+      finishedAt: AT,
+    }),
+    { state: "done", sha: SHA, found: 2, at: AT.toISOString() },
+  );
+});
+
+test("a skipped detection keeps its reason, and an error is a failure", () => {
+  assert.deepEqual(
+    toDetectionStatus({
+      status: "done",
+      result: { skipped: "repository not installed" },
+      finishedAt: AT,
+    }),
+    { state: "skipped", reason: "repository not installed", at: AT.toISOString() },
+  );
+  assert.deepEqual(toDetectionStatus({ status: "error", result: null, finishedAt: AT }), {
+    state: "failed",
+    at: AT.toISOString(),
+  });
+});
+
+test("an unreadable row has no status", () => {
+  assert.equal(toDetectionStatus({ status: "done", result: { odd: 1 }, finishedAt: AT }), null);
+  assert.equal(toDetectionStatus({ status: "paused", result: null, finishedAt: null }), null);
+});
+
+test("each repository keeps its newest detection", () => {
+  const rows = [
+    { status: "running", result: null, finishedAt: null, payload: { repositoryId: 7 } },
+    { status: "done", result: { skipped: "x" }, finishedAt: AT, payload: { repositoryId: 7 } },
+    { status: "error", result: null, finishedAt: AT, payload: { repositoryId: 9 } },
+    { status: "queued", result: null, finishedAt: null, payload: { other: true } },
+  ];
+  assert.deepEqual(latestByRepository(rows), {
+    7: { state: "running" },
+    9: { state: "failed", at: AT.toISOString() },
+  });
+});

@@ -15,6 +15,7 @@ import {
   listTurnEventHits,
   listTurnEventsPage,
   loadReloadableTurns,
+  loadRunTraceTurns,
   writeTurnPage,
 } from "@/lib/ledger/turns/queries";
 import type { getDb } from "@/lib/platform/db/client";
@@ -138,6 +139,7 @@ function buildDeps(db: Db, flag: boolean, afterMs = 31 * 60_000): Partial<BuildJ
     listEvents: (p, since, _db, limit, types) => listTurnEventsPage(p, since, db, limit, types),
     listHits: (ids) => listTurnEventHits(ids, db),
     loadTurns: (p, sessions, keys, reach) => loadReloadableTurns(p, sessions, keys, reach, db),
+    loadRunTurns: (p, traceIds, runIds) => loadRunTraceTurns(p, traceIds, runIds, db),
     writePage: (input) => writeTurnPage(input, db),
     closeIdle: (p, before, now) => closeIdleTraceTurns(p, before, now, db),
     enqueueBuild: async () => null,

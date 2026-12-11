@@ -301,3 +301,60 @@ test("shared: the edition's dialog stays in the header", () => {
   });
   assert.match(html, /data-share-dialog/);
 });
+
+test("a failed import shows above the score only when the page passes import issues", () => {
+  const issue = {
+    importId: "imp-1",
+    source: "langfuse",
+    status: "failed" as const,
+    window: { since: "2026-10-21T10:00:00.000Z", until: "2026-11-20T10:00:00.000Z" },
+    failure: "auth",
+    claim:
+      "The Langfuse import of Oct 21 to Nov 20, 2026 failed. Agent health is missing the runs of those days.",
+    fix: "Run the import again from Agent health. The issue goes away when an import succeeds.",
+  };
+  const on = page({ importIssues: [issue] });
+  assertHouseStyle(on);
+  assert.match(on, /data-health-import-issue="failed"/);
+  assert.match(visibleText(on), /The Langfuse import of Oct 21 to Nov 20, 2026 failed\./);
+  for (const off of [page(), page({ importIssues: null })])
+    assert.doesNotMatch(off, /data-health-import-issue/);
+});
+
+test("runs with no tool call: how many completed, then the failed and the slow steps", () => {
+  const step = (label: string, failed: number, ownMs: number) => ({
+    key: `step:${label}`,
+    kind: "step" as const,
+    label,
+    calls: 55,
+    failed,
+    retries: 0,
+    medianMs: ownMs,
+    medianOwnMs: ownMs,
+  });
+  const completed = MOCK_HEALTH_MODEL.tiles[0]!;
+  const model = (failed: ReturnType<typeof step>[]): HealthPageModel => ({
+    ...MODEL,
+    tiles: [{ ...completed, key: "completed", value: 0.96, sub: "53 of 55 runs completed." }],
+    noToolCalls: {
+      stepsWindowDays: 30,
+      steps: {
+        runs: 55,
+        steps: 2,
+        truncated: false,
+        failed,
+        slow: [step("price_order", 2, 2_000), step("load_order", 0, 400)],
+      },
+    },
+  });
+  const html = page({ model: model([step("price_order", 2, 2_000)]) });
+  assertHouseStyle(html);
+  const text = visibleText(html);
+  assert.match(text, /96%\s*53 of 55 runs completed\./);
+  assert.match(text, /Failed steps[^]*price_order[^]*2 of 55 calls[^]*4%/);
+  assert.match(text, /Slowest steps, by their own time[^]*price_order[^]*2\s?s[^]*load_order/);
+  assert.match(text, /Steps of 55 traces in the last 30 days\./);
+  assert.match(html, /tasks\?view=steps/);
+  assert.match(visibleText(page({ model: model([]) })), /No step inside these runs failed\./);
+  assert.doesNotMatch(visibleText(page()), /Runs and their steps/, "not on a project with tools");
+});

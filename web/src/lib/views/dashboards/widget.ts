@@ -91,6 +91,7 @@ const DIMENSION_LABELS: Readonly<Record<Dimension, string>> = {
   session: "Session",
   task: "Task",
   scorer: "Scorer",
+  finish_reason: "Finish reason",
 };
 
 /**

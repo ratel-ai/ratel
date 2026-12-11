@@ -1,10 +1,12 @@
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Callout } from "@ratel/design-system/states";
 import { notFound, redirect } from "next/navigation";
+import { Suspense } from "react";
 import { SESSION_ISSUES_TITLE } from "@/components/console/session-issues/copy";
 import { IssueStory } from "@/components/console/session-issues/IssueStory";
+import { SessionSkeleton } from "@/components/console/tasks/TasksSkeleton";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import {
   supplementaryReadTimeoutMs,
   withStatementTimeout,
@@ -27,7 +29,6 @@ import {
 } from "@/lib/views/health/session-issues/session-marks";
 import { agentHealthHref } from "@/lib/views/tasks/paths";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Session" };
 
 const DAY_MS = 86_400_000;
@@ -37,17 +38,26 @@ const DAY_MS = 86_400_000;
  * from an issue on Session issues, read from the session's own events around
  * the time the issue happened (`?at=`), so it shows whether or not the session
  * has turns. Nothing is stored.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function IssueSessionPage({
-  params,
-  searchParams,
-}: {
+export default function IssueSessionPage(props: IssueSessionPageProps) {
+  return (
+    <Suspense fallback={<SessionSkeleton />}>
+      <IssueSessionPageContent {...props} />
+    </Suspense>
+  );
+}
+
+type IssueSessionPageProps = {
   params: Promise<{ projectId: string; sessionId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+};
+
+async function IssueSessionPageContent({ params, searchParams }: IssueSessionPageProps) {
   const [{ projectId, sessionId }, query] = await Promise.all([params, searchParams]);
   const issueId = parseIssueParam(query.issue);
-  if (!issueId || !isDbConfigured()) notFound();
+  if (!issueId || !(await dbConfigured())) notFound();
   const { project, organization } = await getProjectScope(projectId);
   if (!(await sessionIssuesEnabled(organization))) notFound();
   const distinctId = `project:${project.id}`;

@@ -2,12 +2,15 @@ import { notFound } from "next/navigation";
 import { ArmComparisonGrid } from "@/components/console/calibration/ArmComparisonGrid";
 import { CapabilityRankDiffTable } from "@/components/console/calibration/CapabilityRankDiffTable";
 import { DateRangeControl } from "@/components/console/calibration/DateRangeControl";
+import {
+  CALIBRATION_BACK_LABEL,
+  DetailHeader,
+} from "@/components/console/calibration/DetailHeader";
 import { ExperimentConversionPanel } from "@/components/console/calibration/ExperimentConversionPanel";
 import { ExperimentIssuesPanel } from "@/components/console/calibration/ExperimentIssuesPanel";
 import { ExperimentLifecyclePanels } from "@/components/console/calibration/ExperimentLifecyclePanels";
-import { BackLink } from "@/components/console/traces/compare/BackLink";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import {
   supplementaryReadTimeoutMs,
   withStatementTimeout,
@@ -38,7 +41,7 @@ const SURFACE_COPY: Record<
       "No database connected yet. Experiment comparison becomes available once setup finishes.",
   },
   calibration: {
-    backLabel: "All calibration experiments",
+    backLabel: CALIBRATION_BACK_LABEL,
     eyebrow: "Calibration experiment",
     unavailable:
       "No database connected yet. Calibration comparison becomes available once setup finishes.",
@@ -70,7 +73,7 @@ export default async function ExperimentDetailContent({
 }) {
   const copy = SURFACE_COPY[surface];
 
-  if (!isDbConfigured()) {
+  if (!(await dbConfigured())) {
     return (
       <p className="rounded-lg border border-accent-mark/40 bg-accent-mark/10 p-3 font-mono text-xs text-cream-dim">
         {copy.unavailable}
@@ -143,21 +146,17 @@ export default async function ExperimentDetailContent({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="pixel-header card-enter flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <BackLink href={experimentIndexHref}>{copy.backLabel}</BackLink>
-          {/* No mode tag beside the eyebrow. It named the execution mode and
-              nothing else — where the mode changes how these numbers should be
-              read, the page says so in words: the notice above Arm comparison,
-              the mixed-execution warning below, and whether Shadow agreement
-              renders at all. */}
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <span className="eyebrow">{copy.eyebrow}</span>
-          </div>
-          <h1 className="mt-1.5 break-words font-display text-2xl font-bold tracking-tight text-cream">
-            {comparison.name}
-          </h1>
-          <p className="mt-1.5 break-words text-sm text-warm-muted [overflow-wrap:anywhere]">
+      {/* No mode tag beside the eyebrow. It named the execution mode and
+          nothing else — where the mode changes how these numbers should be
+          read, the page says so in words: the notice above Arm comparison,
+          the mixed-execution warning below, and whether Shadow agreement
+          renders at all. */}
+      <DetailHeader
+        back={{ label: copy.backLabel, href: experimentIndexHref }}
+        eyebrow={copy.eyebrow}
+        title={comparison.name}
+        summary={
+          <>
             Baseline{" "}
             <span className="font-mono text-cream-dim [overflow-wrap:anywhere]">
               {comparison.baselineArm}
@@ -168,15 +167,17 @@ export default async function ExperimentDetailContent({
             {" · "}
             {comparison.issues.length} finding
             {comparison.issues.length === 1 ? "" : "s"}
-          </p>
-        </div>
-        <DateRangeControl
-          preset={view.range.preset}
-          from={view.range.from}
-          to={view.range.to}
-          unified={Boolean(projectId)}
-        />
-      </div>
+          </>
+        }
+        actions={
+          <DateRangeControl
+            preset={view.range.preset}
+            from={view.range.from}
+            to={view.range.to}
+            unified={Boolean(projectId)}
+          />
+        }
+      />
 
       {comparison.mode === "mixed" && (
         <div className="rounded-xl border border-accent-mark/25 bg-accent-mark/[0.055] px-4 py-3 text-xs leading-relaxed text-cream-dim">

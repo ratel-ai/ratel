@@ -15,7 +15,7 @@ turns, never from raw events, so a 90-day window survives the 30-day event prune
 | `closed-turns.ts`, `turn-pages.ts` | the reader the readings use: closed turns paged by `(ended_at, id)` with their steps, under a time budget |
 | `run-trigger.ts` | why a signal run was asked for; a queued build may carry such a request |
 | `register.ts` | the `build_trace_turns` job and the `trace_turns_build_enqueue` before-step |
-| `imported-runs.ts` | the core's `importedRuns` service, lent to the edition at startup: stores imported runs through OTLP ingest, asks for a reading, queues a job, and takes the importer's source ids into `constants.ts`'s exact set |
+| `imported-runs.ts` | the core's `importedRuns` service, lent to the edition at startup: stores imported runs through OTLP ingest (with their trace property keys), asks for a reading, queues a job, and takes the importer's source ids into `constants.ts`'s exact set |
 
 Three kicks start a build: the traces and events routes after a stored batch (then a
 post-response drain), the drain's before-step for projects with unbuilt events or idle open
@@ -24,6 +24,13 @@ will carry. A turn closes when the next
 one starts, on a gap or cap, or when its session has been quiet for 30 minutes. The idle
 clock is receipt time, not the event's own time, so right after a seed or a backfill about
 half the turns stay open until that window passes (`TRACE_TURNS_IDLE_CLOSE_MS` shortens it).
+
+**One run is one turn.** A trace with a run (an `agent_run` row, `toolRunInsights` on) makes one
+turn, in the session of its run. The rows of a trace can name different sessions, as the root that
+names it often arrives last, so `turns/run-traces.ts` puts every event of the trace in the run's
+session before the segmenter groups them, and the build loads the turns of the page's traces in any
+session (`loadRunTraceTurns`). A turn moves when ingest finds the session later
+(`ingest/otlp/run-sessions.ts`). Turns built before this rule are not rebuilt.
 
 **Seams the trace-signals reading fills.** `build-job.ts` exports `ledgerSeams`: `enqueueReading`
 (the signal run a request asked for), `onBacklogDrained` (the first-reading enqueue once

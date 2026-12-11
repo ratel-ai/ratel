@@ -1,0 +1,21 @@
+{
+  "name": "ratel-example-mastra",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx agent.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@mastra/core": "1.87.0",
+    "@mastra/observability": "1.24.4",
+    "@mastra/otel-exporter": "1.6.3",
+    "@opentelemetry/exporter-trace-otlp-proto": "0.302.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  }
+}

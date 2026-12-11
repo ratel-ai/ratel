@@ -1,8 +1,9 @@
 import type { PlanLimits } from "@/lib/platform/entitlements";
-import { formatSharePercent } from "@/lib/readings/trace-signals/claims";
 import type { DismissedSignal } from "@/lib/readings/trace-signals/dismiss";
+import { formatSharePercent } from "@/lib/readings/trace-signals/figures";
 import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { StepHighlights } from "@/lib/readings/trace-signals/run-steps/highlights";
 import type { StoredSetup } from "@/lib/readings/trace-signals/setup-facts";
 import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
 import type { WorkflowsView } from "@/lib/readings/trace-signals/view-workflows";
@@ -567,6 +568,11 @@ export interface HealthPageModel {
    * OpenTelemetry model calls arrive without a single tool span. Absent otherwise.
    */
   waitingOn?: "tool_spans";
+  /**
+   * A run span alone makes a run here (`toollessRunHealth`, with the `toolRunInsights` that builds
+   * it), so a page that waits for data asks for a run span or a tool span. Absent, for tool spans.
+   */
+  runSpans?: true;
   /** Turns needed for a first reading; below it the page shows the collecting meter. */
   floor: number;
   captureLevel: CaptureLevel;
@@ -605,7 +611,7 @@ export interface HealthPageModel {
    */
   setup?: StoredSetup | null;
   /** What the project is (RTL-410, `project-profile.ts`); absent when unreadable. */
-  profile?: ResolvedProfile;
+  profile?: ReadProfile;
   /** When the signals were last computed; null before the first run. */
   computedAt: string | null;
   /**
@@ -657,6 +663,34 @@ export interface HealthPageModel {
    * confidence. Absent on a usual reading and before the first run.
    */
   lowConfidence?: LowConfidence;
+  /**
+   * `healthFixedWindow` (RP-1800): what the issues, the band and the score stand on, the shown
+   * window, the turns read and when. Set only with the flag on; then `signalWindowDays` is the
+   * shown window too.
+   */
+  figureBasis?: FigureBasis;
+  /**
+   * `toollessRunHealth`: the reading holds runs and no tool call at all. The band is then Completed
+   * alone, there are no shapes and no flow, and the steps stand in for them. Absent on a project
+   * with one tool call or more, and with the switch off.
+   */
+  noToolCalls?: NoToolCalls;
+}
+
+/** What a project with no tool call reads in place of the tool figures. */
+export interface NoToolCalls {
+  /** Null when the reading stored no steps, or where they are not shown (`publicHealthModel`). */
+  steps: StepHighlights | null;
+  /** Days the steps were read from: the signal run's window, not the one the page shows. */
+  stepsWindowDays: number;
+}
+
+/** What every figure of a fixed-window reading stands on. */
+export interface FigureBasis {
+  window: { since: string; until: string };
+  /** Closed turns the figures read. */
+  turnsScanned: number;
+  computedAt: string;
 }
 
 /** The header's words for a window: "this week", "in the last 30 days". */

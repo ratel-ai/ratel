@@ -1,7 +1,12 @@
 import { z } from "zod";
 import type { ToolsByName } from "@/lib/ingest/categorize";
+import { addCostSplits, type CostSplit, getDailyCostSplit } from "@/lib/ingest/cost-split";
 import { isGatewayTool } from "@/lib/ingest/gateway-tools";
-import { getDailyAggregates, getToolMetrics } from "@/lib/ingest/otlp/queries";
+import {
+  type DailyAggregateRow,
+  getDailyAggregates,
+  getToolMetrics,
+} from "@/lib/ingest/otlp/queries";
 import { notFound } from "@/lib/mcp/errors";
 import {
   type ContentAccessDeps,
@@ -9,6 +14,7 @@ import {
   mayReadContent,
   readContentOptIn,
   withheldMarker,
+  withheldStep,
 } from "@/lib/mcp/operations/content-access";
 import { projectScoped } from "@/lib/mcp/operations/params";
 import {
@@ -25,12 +31,18 @@ import {
   traceFilters,
   traceIdParam,
 } from "@/lib/mcp/operations/runs";
+import { consoleUrl } from "@/lib/mcp/public-origin";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { capRows, limitParam, round, TruncationTracker } from "@/lib/mcp/serialize";
 import { resolveWindow, WINDOW_PRESETS, windowParams } from "@/lib/mcp/windows";
 import { getLogger } from "@/lib/platform/logger";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
+import {
+  readUnifiedRunStatus,
+  type UnifiedRunStatusRead,
+  unifiedRunStatusFor,
+} from "@/lib/readings/trace-signals/run-status-gate";
 import { buildToolUsage } from "@/lib/synthesis/dashboard";
 import { AGENT_DIMENSIONS } from "@/lib/synthesis/traces/agent-dimensions";
 import {
@@ -46,9 +58,9 @@ import {
   type TraceFacets,
 } from "@/lib/synthesis/traces/queries";
 import { listRunAsks, listRunTools } from "@/lib/synthesis/traces/run-details";
-import { runStatus } from "@/lib/synthesis/traces/v2/runs";
+import { runStatus, unifiedRunStatus } from "@/lib/synthesis/traces/v2/runs";
 import { parseTraceCursor, serializeTraceCursor } from "@/lib/synthesis/traces/view";
-import { profileLabel } from "@/lib/views/project-profile/copy";
+import { askCopy } from "@/lib/views/project-profile/copy";
 import { loadTraceViewProps } from "@/lib/views/traces/trace-view-props";
 import type { TraceViewProps } from "@/lib/views/traces/trace-view-types";
 import { withoutCapturedText } from "@/lib/views/traces/without-captured-text";
@@ -115,10 +127,13 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
   listTraceOperations: typeof listTraceOperations;
   getTracesIngestDiagnostics: typeof getTracesIngestDiagnostics;
   getDailyAggregates: typeof getDailyAggregates;
+  getDailyCostSplit: typeof getDailyCostSplit;
   getToolMetrics: typeof getToolMetrics;
   countToolCalls: typeof countToolCalls;
   listRunTools: typeof listRunTools;
   listRunAsks: typeof listRunAsks;
+  /** The `unifiedRunStatus` switch for the project; absent reads as off. */
+  unifiedRunStatus?: UnifiedRunStatusRead;
   /**
    * The console trace page's TraceView props (lib/traces/v2/trace-view-props.ts),
    * for get_trace's view; null when the read fails (the call answers without them).
@@ -126,21 +141,24 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
   loadTraceViewProps: (
     projectId: string,
     traceId: string,
-    profile?: ResolvedProfile | null,
+    profile?: ReadProfile | null,
   ) => Promise<TraceViewProps | null>;
+  /** An absolute console link for a path (`public-origin.ts`); the default is this deployment's. */
+  consoleUrl?: (path: string) => string | null;
   /**
-   * What the project is (RTL-410), as the console reads it: null when
+   * What content the traces hold (ADR-0020), as the console reads it: null when
    * unreadable. Optional, so a stub without it reads none.
    */
   projectProfile?: (
     projectId: string,
     organizationId: string | null,
-  ) => Promise<ResolvedProfile | null>;
+  ) => Promise<ReadProfile | null>;
 }
 
 /** The profile's one line for a tool's hint, or null without one. */
-function profileHint(profile: ResolvedProfile | null): string | null {
-  return profile ? `Project read as ${profileLabel(profile)}.` : null;
+function profileHint(profile: ReadProfile | null): string | null {
+  // ADR-0020: only what the step types say.
+  return profile ? (askCopy(profile)?.detail ?? null) : null;
 }
 
 /** get_trace's hint, by whether content may be read. */
@@ -154,7 +172,7 @@ function getTraceHint(content: boolean): string | undefined {
 }
 
 function withProfileHint(
-  profile: ResolvedProfile | null,
+  profile: ReadProfile | null,
   hint: string | undefined,
 ): string | undefined {
   const line = profileHint(profile);
@@ -167,7 +185,7 @@ const logger = getLogger("mcp/observability");
 async function readTraceViewProps(
   projectId: string,
   traceId: string,
-  profile?: ResolvedProfile | null,
+  profile?: ReadProfile | null,
 ): Promise<TraceViewProps | null> {
   const tracesPath = `/project/${encodeURIComponent(projectId)}/traces`;
   try {
@@ -197,12 +215,14 @@ export const defaultObservabilityDeps: ObservabilityOperationDeps = {
   listTraceOperations,
   getTracesIngestDiagnostics,
   getDailyAggregates,
+  getDailyCostSplit,
   getToolMetrics,
   countToolCalls,
   listRunTools,
   listRunAsks,
+  unifiedRunStatus: readUnifiedRunStatus,
   loadTraceViewProps: readTraceViewProps,
-  projectProfile: (projectId, organizationId) => projectProfileFor(projectId, organizationId),
+  projectProfile: (projectId) => projectProfileFor(projectId),
   contentOptIn: readContentOptIn,
 };
 
@@ -286,7 +306,9 @@ export function observabilityOperations(
         includeFacets: z
           .boolean()
           .default(false)
-          .describe("Also return the available filter values for this window."),
+          .describe(
+            "Also return the available filter values for this window, each with a count: the runs that have it with the unifiedRunStatus switch on, else the spans.",
+          ),
         includeDetails: z
           .boolean()
           .default(false)
@@ -298,14 +320,18 @@ export function observabilityOperations(
         const { window, token } = resolvePagedWindow(params, WINDOW_PRESETS.traces);
         const query = resolveRunListQuery(ctx.projectId, params, window);
         const cursor = requireCursor(token, (raw) => parseTraceCursor(raw, query.filters));
+        // RP-1797/RP-1798: with the switch, filters match on the run and facets count runs.
+        const unified = await unifiedRunStatusFor(ctx, deps);
+        const rule = unified ? { unifiedRunStatus: true } : {};
         const [page, facets, profile] = await Promise.all([
           deps.listTraces(ctx.projectId, {
             ...query.queryOptions,
+            ...rule,
             ...(cursor ? { cursor } : {}),
             limit: params.limit,
           }),
           params.includeFacets
-            ? deps.getTraceFacets(ctx.projectId, query.facetOptions)
+            ? deps.getTraceFacets(ctx.projectId, { ...query.facetOptions, ...rule })
             : Promise.resolve(undefined),
           deps.projectProfile?.(ctx.projectId, ctx.organizationId) ?? Promise.resolve(null),
         ]);
@@ -323,13 +349,16 @@ export function observabilityOperations(
 
         const tracker = new TruncationTracker();
         tracker.mark(page.hasMore);
-        const runDetails = (traceId: string, statusCode: number, errorCount: number) => {
+        const runDetails = (trace: (typeof page.items)[number]) => {
           if (!params.includeDetails) return {};
-          const ask = asks?.get(traceId);
+          const ask = asks?.get(trace.traceId);
+          const hasRoot = ask?.hasRoot ?? true;
           return {
-            status: runStatus(statusCode, errorCount, ask?.hasRoot ?? true),
+            status: unified
+              ? unifiedRunStatus(trace, hasRoot)
+              : runStatus(trace.statusCode, trace.errorCount, hasRoot),
             ask: content && ask?.prompt ? tracker.text(ask.prompt, RUN_ASK_CHARS) : null,
-            tools: tracker.take(capRows(tools?.get(traceId) ?? [], RUN_TOOL_CAP)),
+            tools: tracker.take(capRows(tools?.get(trace.traceId) ?? [], RUN_TOOL_CAP)),
           };
         };
 
@@ -354,11 +383,13 @@ export function observabilityOperations(
               costUsd: round(trace.costUsd, 6),
               experimentName: trace.experimentName,
               experimentArm: trace.experimentArm,
-              ...runDetails(trace.traceId, trace.statusCode, trace.errorCount),
+              ...runDetails(trace),
             })),
             ...(facets ? { facets: capFacets(facets, tracker) } : {}),
             ...withheldMarker(content),
-            // RTL-410: what the project is; null when unreadable.
+            // Withheld text is a person's step: say it and link Settings, as evals_preview_dataset does.
+            ...withheldStep(content, ctx.projectId, deps.consoleUrl ?? consoleUrl),
+            // ADR-0020: what content the traces hold; null when unreadable.
             ...(profile ? { profile } : {}),
           },
           truncated: tracker.value,
@@ -370,6 +401,7 @@ export function observabilityOperations(
               page.hasMore
                 ? "Pass nextCursor as cursor, with the same filters, for the next page. get_run_summary opens one run."
                 : "get_run_summary tells one run as a conversation; get_trace lists its spans. list_span_groups aggregates across runs.",
+              { projectId: ctx.projectId, link: deps.consoleUrl ?? consoleUrl },
             ),
           ),
         };
@@ -432,7 +464,7 @@ export function observabilityOperations(
               ...spanFacts(span, tracker, content),
             })),
             ...withheldMarker(content),
-            // RTL-410: what the project is; null when unreadable.
+            // ADR-0020: what content the traces hold; null when unreadable.
             ...(profile ? { profile } : {}),
           },
           truncated: tracker.value,
@@ -523,20 +555,46 @@ export function observabilityOperations(
       domain: "observability",
       title: "Cost and tokens per day",
       description:
-        "Per-day token counts and cost from the derived event metrics, broken down by context source. This is the series the project home page and dashboard render, so it is the number to quote for spend, and it is available whether or not trace surfaces are enabled. Use the span-based tools instead for latency or individual requests.",
+        "Tokens and cost per day: the series of the home page and dashboards, so quote it for spend. For latency or single requests, use the span tools. runs counts distinct runs; modelCalls counts model calls. isLowerBound: unpricedCalls or tokenlessCalls above 0. costSplit: cacheReadCost, cacheWriteCost, uncachedInputCost, outputCost, unsplitCost; a null cache cost was not reported.",
       keywords: ["cost", "spend", "budget", "tokens", "per day", "over time", "how much"],
       scope: "project",
       mutates: false,
       params: z.object({ ...projectScoped, ...windowParams }),
       async execute(ctx, params) {
         const window = resolveWindow(params, WINDOW_PRESETS.aggregates);
-        const rows = await deps.getDailyAggregates(ctx.projectId, window.since, window.until);
+        // RP-1793..1795: distinct runs, lower-bound marks, cost split.
+        const [aggregates, splits] = await Promise.all([
+          deps.getDailyAggregates(ctx.projectId, window.since, window.until, undefined, {
+            accurate: true,
+          }),
+          deps.getDailyCostSplit(ctx.projectId, window.since, window.until),
+        ]);
+        // RP-1795: what each day's cost paid for.
+        const rows = aggregates.map((row) => ({
+          ...row,
+          costSplit: roundedSplit(splits.get(row.day) ?? NO_COST_SPLIT),
+        }));
+        const totals = {
+          ...costTotals(aggregates),
+          costSplit: roundedSplit([...splits.values()].reduce(addCostSplits, NO_COST_SPLIT)),
+        };
+        const hints = [
+          window.clamped
+            ? "The requested window exceeded the 90-day maximum and was clamped."
+            : null,
+          totals.isLowerBound
+            ? `The total is a lower bound: ${totals.unpricedCalls} model calls have no price and ${totals.tokenlessCalls} reported no tokens. A project model price prices the unpriced ones; a call with no tokens cannot be priced.`
+            : null,
+        ].filter((hint): hint is string => hint !== null);
         return {
-          data: { source: METRICS_SOURCE, days: rows.length, series: rows },
+          data: {
+            source: METRICS_SOURCE,
+            days: rows.length,
+            series: rows,
+            totals,
+          },
           window: window.toJSON(),
-          ...(window.clamped
-            ? { hint: "The requested window exceeded the 90-day maximum and was clamped." }
-            : {}),
+          ...(hints.length > 0 ? { hint: hints.join(" ") } : {}),
         };
       },
     }),
@@ -545,7 +603,7 @@ export function observabilityOperations(
       domain: "observability",
       title: "Cost and tokens per tool",
       description:
-        "Context tokens and calls for each tool in a window, largest token footprint first. Tokens come from the derived event metrics: quote them for per-tool spend. calls counts the tool calls that ran, from the tool spans. promptCalls counts the tool calls that the stored prompts show. usedTokens and unusedTokens split the tokens by promptCalls. Use list_span_groups by tool for latency or errors.",
+        "Tool-definition tokens and calls per tool, largest first. tokens is the definition size in the prompts, not the tokens of its calls. calls counts the tool calls that ran. promptCalls counts the tool calls that the stored prompts show. usedTokens/unusedTokens: in prompts that did or did not call it (also definitionTokens, usedDefinitionTokens, unusedDefinitionTokens). Errors: list_span_groups.",
       keywords: [
         "cost per tool",
         "which tool costs most",
@@ -564,7 +622,14 @@ export function observabilityOperations(
           deps.getToolMetrics(ctx.projectId, window.since, window.until),
           deps.countToolCalls(ctx.projectId, window.since, window.until),
         ]);
-        const tools = toolCostRows(perEvent ?? [], executedCalls);
+        const rows = toolCostRows(perEvent ?? [], executedCalls);
+        // RP-1796: the token fields under names that say what they count.
+        const tools = rows.map((row) => ({
+          ...row,
+          definitionTokens: row.tokens,
+          usedDefinitionTokens: row.usedTokens,
+          unusedDefinitionTokens: row.unusedTokens,
+        }));
         const page = tracker.take(capRows(tools, params.limit));
         return {
           data: {
@@ -595,6 +660,49 @@ export function observabilityOperations(
       },
     }),
   ];
+}
+
+/** The split of a day with no priced call: nothing reported, nothing to place. */
+const NO_COST_SPLIT: CostSplit = {
+  cacheReadCost: null,
+  cacheWriteCost: null,
+  uncachedInputCost: 0,
+  outputCost: 0,
+  unsplitCost: 0,
+};
+
+/** A split at the stored cost precision (6 places); a null cache figure stays null. */
+function roundedSplit(split: CostSplit): CostSplit {
+  const at6 = (usd: number) => round(usd, 6) ?? 0;
+  return {
+    cacheReadCost: split.cacheReadCost === null ? null : at6(split.cacheReadCost),
+    cacheWriteCost: split.cacheWriteCost === null ? null : at6(split.cacheWriteCost),
+    uncachedInputCost: at6(split.uncachedInputCost),
+    outputCost: at6(split.outputCost),
+    unsplitCost: at6(split.unsplitCost),
+  };
+}
+
+/**
+ * get_cost_by_day's window totals. No run total: a run
+ * that crosses midnight counts on each of its days.
+ */
+function costTotals(rows: DailyAggregateRow[]) {
+  const sum = (pick: (row: DailyAggregateRow) => number | undefined) =>
+    rows.reduce((total, row) => total + (pick(row) ?? 0), 0);
+  const unpricedCalls = sum((row) => row.unpricedCalls);
+  const tokenlessCalls = sum((row) => row.tokenlessCalls);
+  return {
+    costUsd:
+      round(
+        sum((row) => row.costUsd),
+        6,
+      ) ?? 0,
+    modelCalls: sum((row) => row.modelCalls),
+    unpricedCalls,
+    tokenlessCalls,
+    isLowerBound: unpricedCalls > 0 || tokenlessCalls > 0,
+  };
 }
 
 /** Facet values capped per dimension, most frequent first as the query ranks them. */

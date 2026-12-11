@@ -43,6 +43,12 @@ export const SCRIPT_OWNERS = {
   "scripts/workflow-contracts.test.mjs": "changes",
   "scripts/ci-filters.mjs": "changes",
   "scripts/ci-filters.test.mjs": "changes",
+  "scripts/denied-strings/check.mjs": "changes",
+  "scripts/denied-strings/check.test.mjs": "changes",
+  "scripts/denied-strings/git.mjs": "changes",
+  "scripts/denied-strings/patterns.txt": "changes",
+  "scripts/denied-strings/scan.mjs": "changes",
+  "scripts/denied-strings/scan.test.mjs": "changes",
 
   "scripts/setup-branch-ruleset.sh": "all",
 };

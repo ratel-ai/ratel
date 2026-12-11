@@ -46,6 +46,26 @@ const AI_SDK_TELEMETRY = lines(
   "});",
 );
 
+/**
+ * The span that makes a run on its own (`ingest/otlp/derive-agent-runs.ts`), for an agent or a
+ * workflow that may call no tool. Shown where a run span is enough (`HealthPageModel.runSpans`).
+ */
+export const RUN_SPAN_GUIDES: readonly SetupGuide[] = [
+  {
+    stack: "otel",
+    code: lines(
+      "// One span around each run, with no parent span",
+      'await tracer.startActiveSpan("invoke_agent order-sync", { root: true }, async (span) => {',
+      '  span.setAttribute("gen_ai.operation.name", "invoke_agent");',
+      '  span.setAttribute("gen_ai.agent.name", "order-sync");',
+      "  await run(request);",
+      "  span.end();",
+      "});",
+    ),
+    note: "invoke_workflow works too, for a pipeline with no agent of its own. Set an error status on the span when the run fails.",
+  },
+];
+
 const GUIDES: Readonly<Record<SetupKey, readonly SetupGuide[]>> = {
   otel_tool_spans: [
     {
@@ -238,9 +258,9 @@ const GUIDES: Readonly<Record<SetupKey, readonly SetupGuide[]>> = {
     {
       stack: "ratel_sdk",
       code: lines(
-        'import * as ratelCloud from "@ratel-ai/cloud-sdk/runtime";',
+        'import { attach } from "@ratel-ai/sdk/platform";',
         "",
-        `ratelCloud.attach(r, { baseUrl: "${apiUrl()}" });`,
+        `attach(r, { baseUrl: "${apiUrl()}" }); // Reads RATEL_API_KEY.`,
       ),
       note: "Each search sends its query once attached. Using ratel-local? Set privacy to Tool details or Full content.",
     },

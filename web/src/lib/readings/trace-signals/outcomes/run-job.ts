@@ -63,10 +63,10 @@ export interface OutcomeBudget {
 export const OUTCOME_QUESTIONS_FEATURE = "outcome_questions";
 
 /**
- * The model layer's deps: the client of the edition's question engine
- * (`composition.closedQuestions`) when it is configured, the caps and the
- * answer cache. Without the port, or with one that has no key, the client is
- * null and the layer is off.
+ * The model layer's deps: the client of the question engine (the edition's own,
+ * `composition.closedQuestions`, while it is configured, else the deployment's
+ * decision vendor), the caps and the answer cache. With neither configured,
+ * the client is null and the layer is off.
  */
 export function modelReadDeps(
   projectId: string,

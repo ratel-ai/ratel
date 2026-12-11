@@ -21,7 +21,6 @@ export const ACTION_FILES = {
   ],
   slack: ["lib/views/slack/*actions.ts", "lib/views/slack/install.ts"],
   locations: ["lib/ingest/geo/actions.ts"],
-  profiles: ["lib/readings/trace-signals/profile-actions.ts"],
   // The Ratel Cloud section of the organization settings reads this; it changes nothing.
   ratelCloud: ["lib/views/sandboxes/ratel-cloud-status.ts"],
   agents: [
@@ -34,10 +33,29 @@ export const ACTION_FILES = {
     "lib/agents/memory/actions.ts",
     "lib/agents/slack/actions.ts",
     "lib/agents/user-agent/actions.ts",
+    "lib/agents/overview/actions.ts",
   ],
   properties: ["lib/ingest/properties/actions.ts"],
-  // The Datasets and Evals pages call session routes; these are their handlers.
-  evals: ["lib/views/evals/console-api.ts", "lib/views/evals/baseline-api.ts"],
+  attributeMappings: ["lib/ingest/attribute-mappings/actions.ts"],
+  privacy: ["lib/ingest/pii/actions.ts"],
+  // The Datasets and Evals pages call session routes, and `/api/v1/evals` the key routes; these
+  // are their handlers.
+  evals: [
+    "lib/views/evals/console-api.ts",
+    "lib/views/evals/baseline-api.ts",
+    "lib/views/evals/cases-api.ts",
+    "lib/views/evals/runs-api.ts",
+    "lib/views/evals/experiments-api.ts",
+  ],
+  // The Sandboxes page and the CLI's routes (runs, secrets, `ratel push`).
+  sandboxes: [
+    "lib/views/sandboxes/runs-api.ts",
+    "lib/views/sandboxes/sandbox-runs-api.ts",
+    "lib/views/sandboxes/secrets-api.ts",
+    "lib/views/sandboxes/push-api.ts",
+  ],
+  // The Prompts and Models pages call session routes; these are their handlers.
+  agentConfig: ["lib/views/agent-config/console-api.ts"],
   console: [
     "app/(console)/project/[projectId]/scorers/*actions.ts",
     "app/(console)/project/[projectId]/alerts/*actions.ts",
@@ -45,11 +63,11 @@ export const ACTION_FILES = {
     "app/(console)/project/[projectId]/overview-actions.ts",
     "app/(console)/project/[projectId]/agent/*actions.ts",
     "app/(console)/project/[projectId]/settings/geo-actions.ts",
-    "app/(console)/project/[projectId]/settings/profile-actions.ts",
     "app/(console)/project/[projectId]/settings/property-actions.ts",
+    "app/(console)/project/[projectId]/settings/privacy/*actions.ts",
     "app/(console)/project/[projectId]/settings/notifications/*actions.ts",
     "app/(console)/org/[orgSlug]/settings/slack/*actions.ts",
-    "app/(repositories)/project/[projectId]/settings/repositories/actions.ts",
+    "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts",
   ],
 } as const;
 
@@ -63,35 +81,62 @@ const PAGE_CHANNEL: Covered = {
 const CONSENT: Covered = {
   none: "Slack's consent needs a browser; list_slack_channels returns the link",
 };
+const ROUTE_HELPER: Covered = {
+  none: "a helper the routes share (reading the body, a not-found reply), not an action",
+};
+const SECRET_VALUE: Covered = {
+  none: "a person types the value in the Secrets section of the sandbox page (or in Project secrets, below the table of the Sandboxes page); an agent names the variable and never holds its value",
+};
+const PUSH: Covered = {
+  none: "the developer runs `ratel push` in the agent's folder: the CLI builds the image and uploads it from their machine",
+};
+
+const PRIVACY: Covered = {
+  none: "what a project redacts decides what personal data is stored: a project admin changes it on the Privacy page, signed in, and no API key does (ADR-0024)",
+};
 
 export const PARITY: Readonly<Record<string, Covered>> = {
+  "lib/ingest/pii/actions.ts#changePiiSettings": PRIVACY,
+  "app/(console)/project/[projectId]/settings/privacy/actions.ts#savePiiSettingsAction": PRIVACY,
   "lib/views/sandboxes/ratel-cloud-status.ts#ratelCloudStatus": "get_ratel_cloud_status",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#linkRepositoryAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#linkRepositoryAction":
     "repository_link",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#unlinkRepositoryAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#unlinkRepositoryAction":
     "repository_unlink",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#updateCodeAgentAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#updateCodeAgentAction":
     "code_agent_update",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#redetectCodeAgentsAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#redetectCodeAgentsAction":
     "code_agent_redetect",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#buildAgainAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#buildAgainAction":
     "sandbox_build_start",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setBuildNotifyAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#setBuildNotifyAction":
     "sandbox_build_set_notify",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setRatelCloudSimulatedAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#setRatelCloudSimulatedAction":
     "set_ratel_cloud_simulated",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setSandboxPathAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#setSandboxPathAction":
     "repository_set_sandbox_path",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#createSimulatedAgentAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#createSimulatedAgentAction":
     "repository_set_sandbox_path",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setImageSourceAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#setImageSourceAction":
     "repository_set_image_source",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#startSourceBuildAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#startSourceBuildAction":
     "repository_start_source_build",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#provisionCiKeyAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#provisionCiKeyAction":
     "repository_provision_ci_key",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#openSetupPullRequestAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#openSetupPullRequestAction":
     "repository_open_setup_pr",
+  "lib/views/agent-config/console-api.ts#handleListPrompts": "list_prompts",
+  "lib/views/agent-config/console-api.ts#handleGetPrompt": "get_prompt",
+  "lib/views/agent-config/console-api.ts#handleCreatePrompt": "create_prompt",
+  "lib/views/agent-config/console-api.ts#handleEditPrompt": "edit_prompt",
+  "lib/views/agent-config/console-api.ts#handlePublishPrompt": "publish_prompt",
+  "lib/views/agent-config/console-api.ts#handleArchivePrompt": "archive_prompt",
+  "lib/views/agent-config/console-api.ts#handleListModels": "list_models",
+  "lib/views/agent-config/console-api.ts#handleGetModel": "get_model",
+  "lib/views/agent-config/console-api.ts#handleCreateModel": "create_model",
+  "lib/views/agent-config/console-api.ts#handleEditModel": "edit_model",
+  "lib/views/agent-config/console-api.ts#handlePublishModel": "publish_model",
+  "lib/views/agent-config/console-api.ts#handleArchiveModel": "archive_model",
   "lib/views/evals/console-api.ts#handleCreateDatasetByMember": "evals_create_dataset",
   "lib/views/evals/console-api.ts#handleAddDatasetRowsByMember": "evals_add_dataset_row",
   "lib/views/evals/console-api.ts#handleRemoveDatasetRowByMember": "evals_remove_dataset_row",
@@ -107,6 +152,61 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/evals/baseline-api.ts#handlePinByMember": "evals_pin_baseline",
   "lib/views/evals/baseline-api.ts#handleUnpinByMember": "evals_unpin_baseline",
   "lib/views/evals/baseline-api.ts#handleCompareByMember": "evals_compare",
+  "lib/views/evals/cases-api.ts#handleCreateCase": "evals_create_case",
+  "lib/views/evals/cases-api.ts#handleEditCase": {
+    none: "not on MCP yet: a person edits a case's input and expected output on its eval page",
+  },
+  "lib/views/evals/cases-api.ts#handleSaveOptions": {
+    none: "it fills the console's Save as eval case dialog; over MCP, saving a case picks the eval of each task of the turn itself",
+  },
+  "lib/views/evals/runs-api.ts#handleEvalsOverviewByKey": "evals_list",
+  "lib/views/evals/runs-api.ts#handleEvalByKey": "evals_get",
+  "lib/views/evals/runs-api.ts#handleCreateEvalByKey": "evals_create",
+  "lib/views/evals/runs-api.ts#handleStartEvalRunByKey": "evals_start_run",
+  "lib/views/evals/runs-api.ts#handleStartEachByKey": "evals_start_run",
+  "lib/views/evals/runs-api.ts#handleDatasetsByKey": "evals_list_datasets",
+  "lib/views/evals/runs-api.ts#handleDatasetByKey": "evals_get_dataset",
+  "lib/views/evals/runs-api.ts#handleCreateDatasetByKey": "evals_create_dataset",
+  "lib/views/evals/runs-api.ts#handleAddRowsByKey": "evals_add_dataset_row",
+  "lib/views/evals/runs-api.ts#handleSetupGuideByKey": "evals_setup_guide",
+  // An experiment is an eval run: the same record under its older name.
+  "lib/views/evals/experiments-api.ts#handleStartByKey": "evals_start_run",
+  "lib/views/evals/experiments-api.ts#handleGetByKey": "evals_get_run",
+  "lib/views/evals/experiments-api.ts#handleListByKey": "evals_list_runs",
+  "lib/views/evals/experiments-api.ts#handleStartByMember": "evals_start_run",
+  "lib/views/evals/experiments-api.ts#handleTrialEvidence": "evals_get_trial",
+  "lib/views/evals/experiments-api.ts#forKey": CHECK,
+  "lib/views/evals/experiments-api.ts#mayCopyContent": {
+    none: "the content:read check of a key, which dispatch does for each tool that copies captured text",
+  },
+  "lib/views/evals/experiments-api.ts#urlOf": {
+    none: "it builds the console address of a run, which each run result already carries",
+  },
+  "lib/views/evals/experiments-api.ts#readJson": ROUTE_HELPER,
+  "lib/views/evals/experiments-api.ts#notFound": ROUTE_HELPER,
+  "lib/views/sandboxes/runs-api.ts#handleStartRun": "sandbox_run",
+  "lib/views/sandboxes/runs-api.ts#handleGetRun": "sandbox_get_run",
+  "lib/views/sandboxes/sandbox-runs-api.ts#handleStartSandboxRun": "sandbox_run",
+  "lib/views/sandboxes/sandbox-runs-api.ts#handleGetSandboxRun": "sandbox_get_run",
+  "lib/views/sandboxes/secrets-api.ts#handleListSecrets": {
+    none: "the project's secret names are in Project secrets, below the table of the Sandboxes page; each sandbox version lists the names it declares and where each comes from",
+  },
+  "lib/views/sandboxes/secrets-api.ts#handleSetSecret": SECRET_VALUE,
+  "lib/views/sandboxes/secrets-api.ts#handleRemoveSecret": SECRET_VALUE,
+  "lib/views/sandboxes/secrets-api.ts#handleListSandboxSecrets": "sandbox_get_version",
+  "lib/views/sandboxes/secrets-api.ts#handleSetSandboxSecret": SECRET_VALUE,
+  "lib/views/sandboxes/secrets-api.ts#handleRemoveSandboxSecret": SECRET_VALUE,
+  "lib/views/sandboxes/push-api.ts#handleCreateVersion": PUSH,
+  "lib/views/sandboxes/push-api.ts#handleUploadBundle": PUSH,
+  "lib/views/sandboxes/push-api.ts#handleFinalizeVersion": PUSH,
+  "lib/views/sandboxes/push-api.ts#pushVersionInProcess": {
+    none: "Ratel Cloud's builder pushes a version it built inside the server; a developer pushes with `ratel push`",
+  },
+  "lib/views/sandboxes/push-api.ts#handleGetVersion": "sandbox_get_version",
+  "lib/views/sandboxes/push-api.ts#handleListVersions": "sandbox_list",
+  "lib/views/sandboxes/push-api.ts#requestOrigin": {
+    none: "it picks the origin a pushed version's key talks to, not an action",
+  },
   "lib/views/scorers/actions.ts#changeScorer": "change_scorer",
   "lib/views/scorers/actions.ts#testScorer": "test_scorer",
   "lib/views/scorers/actions.ts#authorizeScorers": CHECK,
@@ -182,6 +282,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/(console)/project/[projectId]/agent/actions.ts#sendAgentMessageAction": "send_agent_message",
   "app/(console)/project/[projectId]/agent/actions.ts#askAgentInBackgroundAction":
     "ask_agent_in_background",
+  "lib/agents/overview/actions.ts#askOverview": "ask_overview",
+  "app/(console)/project/[projectId]/agent/overview-actions.ts#askOverviewAction": "ask_overview",
   "app/(console)/project/[projectId]/agent/actions.ts#listAgentThreadsAction": "list_agent_threads",
   "app/(console)/project/[projectId]/agent/actions.ts#askAgentInteractivelyAction":
     "ask_agent_interactively",
@@ -196,6 +298,7 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/alerts/destination-actions.ts#changeDestination": "change_alert_destination",
   "lib/views/alerts/preview.ts#loadAlertPreview": "query_monitoring",
   "lib/views/dashboards/actions.ts#changeDashboard": "change_dashboard",
+  "lib/views/dashboards/data.ts#loadEachWidget": "get_dashboard",
   "lib/views/dashboards/data.ts#loadWidget": "query_monitoring",
   "lib/views/dashboards/data.ts#loadWidgets": "get_dashboard",
   "lib/views/dashboards/data.ts#runGroupedQuery": "query_monitoring",
@@ -225,14 +328,11 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/slack/install.ts#finishInstall": CONSENT,
 
   "lib/ingest/geo/actions.ts#changeGeoAttributes": "change_location_attributes",
-  "lib/readings/trace-signals/profile-actions.ts#changeProjectProfile": "set_project_profile",
-  "lib/readings/trace-signals/profile-actions.ts#parseProfileOverride": "set_project_profile",
   "lib/ingest/properties/actions.ts#changeTraceProperty": "change_trace_property",
+  "lib/ingest/attribute-mappings/actions.ts#changeAttributeMapping": "change_attribute_mapping",
 
   "app/(console)/project/[projectId]/settings/geo-actions.ts#saveGeoAttributesAction":
     "change_location_attributes",
-  "app/(console)/project/[projectId]/settings/profile-actions.ts#saveProjectProfileAction":
-    "set_project_profile",
   "app/(console)/project/[projectId]/settings/property-actions.ts#changeTracePropertyAction":
     "change_trace_property",
   "app/(console)/project/[projectId]/scorers/actions.ts#changeScorerAction": "change_scorer",
@@ -247,6 +347,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "change_dashboard",
   "app/(console)/project/[projectId]/dashboards/actions.ts#exportDashboardAction": "get_dashboard",
   "app/(console)/project/[projectId]/dashboards/actions.ts#previewWidgetAction": "query_monitoring",
+  "app/(console)/project/[projectId]/dashboards/attribute-key-actions.ts#listAttributeKeysAction":
+    "list_attribute_keys",
   "app/(console)/project/[projectId]/dashboards/ask-actions.ts#draftWidgetsAction": "draft_widgets",
   "app/(console)/project/[projectId]/dashboards/ask-actions.ts#askSuggestionsAction":
     "suggest_prompts",
@@ -281,10 +383,14 @@ export const PARITY: Readonly<Record<string, Covered>> = {
  * entry here goes.
  */
 export const MCP_ONLY: Readonly<Record<string, string>> = {
+  backfill_project_telemetry:
+    "an operator's repair of the ClickHouse copy; the console has no page for the telemetry store",
   describe_rql_schema: "the console has no RQL page yet",
+  get_attribute_mapping: "an attribute mapping is for agents only: the console has no page for it",
+  get_clickhouse_sync_status:
+    "an operator's view of the ClickHouse copy; the console has no page for the telemetry store",
   github_commit_get:
     "the console shows no commit page; the Project Agent reads a change through it",
-  list_attribute_keys: "the console has no RQL page yet",
   run_rql: "the console has no RQL page yet",
 };
 
@@ -309,6 +415,10 @@ export const CHANGES: Readonly<
   "lib/ingest/properties/actions.ts": {
     operation: "change_trace_property",
     actions: { index: "index", stop: "stop", erase: "erase" },
+  },
+  "lib/ingest/attribute-mappings/actions.ts": {
+    operation: "change_attribute_mapping",
+    actions: { set: "set", remove: "remove" },
   },
   "lib/views/alerts/actions.ts": {
     operation: "change_alert",

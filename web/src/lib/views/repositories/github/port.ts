@@ -88,12 +88,17 @@ export type UserInstallation = {
   repositoryIds: number[];
 };
 
+/** The kind of GitHub account that owns a repository or holds an installation. */
+export type AccountType = "User" | "Organization";
+
 export type InstallationRepository = {
   /** GitHub's id: it survives a rename. */
   id: number;
   fullName: string;
   defaultBranch: string;
   private: boolean;
+  /** The owner's account type, which is the installation's account. Absent when GitHub sent another. */
+  ownerType?: AccountType;
 };
 
 export type TreeEntryType = "file" | "dir" | "symlink" | "submodule";
@@ -192,7 +197,7 @@ export class GitHubAppError extends Error {
 /** The repository is linked without an installation of the App, so Ratel cannot read it. */
 export class RepositoryNotInstalledError extends Error {
   constructor(readonly fullName: string) {
-    super(`The Ratel GitHub App is not installed on ${fullName}`);
+    super(`The GitHub App is not installed on ${fullName}`);
     this.name = "RepositoryNotInstalledError";
   }
 }
@@ -200,7 +205,9 @@ export class RepositoryNotInstalledError extends Error {
 /** `GITHUB_APP_ID` or `GITHUB_APP_PRIVATE_KEY` is unset. */
 export class GitHubAppNotConfiguredError extends Error {
   constructor() {
-    super("The Ratel GitHub App is not configured (GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY)");
+    super(
+      "The GitHub App is not configured (create it in Settings > Repositories, or set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY)",
+    );
     this.name = "GitHubAppNotConfiguredError";
   }
 }

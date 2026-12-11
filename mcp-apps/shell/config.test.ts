@@ -10,10 +10,12 @@ import {
   getPath,
   initialSort,
   type ListConfig,
+  listAllowance,
   listSource,
   parseDetailConfig,
   parseListConfig,
   parseSeriesConfig,
+  seriesRows,
 } from "./config";
 
 test("every shipped binding parses", () => {
@@ -73,7 +75,31 @@ test("a list config names what is wrong and where", () => {
     () => parseListConfig("list_x", { ...list, detail: { tool: "get_x", args: { id: 3 } } }),
     /config\.detail\.args\.id/,
   );
+  assert.throws(
+    () => parseListConfig("list_x", { ...list, allowance: { key: "indexing" } }),
+    /config\.allowance\.label must be a non-empty string/,
+  );
   assert.throws(() => parseListConfig("list_x", null), BindingConfigError);
+});
+
+test("a list's allowance reads its count, and its notice only when there is no room", () => {
+  const config = parseListConfig("list_x", {
+    ...list,
+    allowance: { key: "indexing", label: "Indexed" },
+  });
+  const read = (indexing: unknown) => listAllowance(config, { indexing });
+  const notice = { message: "Stop one.", action: { label: "See more", href: "/org/o" } };
+  assert.deepEqual(read({ used: 12, limit: 20, notice: null }), {
+    count: "12 of 20",
+    notice: null,
+  });
+  assert.deepEqual(read({ used: 20, limit: 20, notice }), { count: "20 of 20", notice });
+  // Off, or no limit: the count alone.
+  assert.deepEqual(read({ used: 2, limit: 0, notice }), { count: "2", notice });
+  assert.deepEqual(read({ used: 2, limit: null, notice: null }), { count: "2", notice: null });
+  // A result of an older server, and a list with no allowance.
+  assert.equal(read(undefined), null);
+  assert.equal(listAllowance(parseListConfig("list_x", list), { indexing: { used: 1 } }), null);
 });
 
 test("a detail config needs a root, a title and fields; sections are checked by kind", () => {
@@ -124,6 +150,30 @@ test("a series config has one measure and 2 to 5 stats", () => {
     stats: [...series.stats, { label: "p95", key: "kpis.p95LatencyMs", aggregate: "window" }],
     empty: { title: "None" },
   });
+});
+
+test("a series of runs lists the newest first and marks one row, and a marked stat needs the mark", () => {
+  const series = {
+    rows: "runs",
+    x: "at",
+    order: "newest-first",
+    per: "run",
+    measure: { key: "score", label: "Score", format: "percent" },
+    mark: { key: "isBaseline", label: "Pinned baseline" },
+    stats: [
+      { label: "Newest", key: "score", aggregate: "last" },
+      { label: "Baseline", key: "score", aggregate: "marked" },
+    ],
+  };
+  parseSeriesConfig("evals_s", series);
+  assert.throws(() => parseSeriesConfig("evals_s", { ...series, order: "random" }), /order/);
+  assert.throws(() => parseSeriesConfig("evals_s", { ...series, per: "week" }), /per/);
+  assert.throws(
+    () => parseSeriesConfig("evals_s", { ...series, mark: { key: "x" } }),
+    /mark\.label/,
+  );
+  const { mark: _, ...unmarked } = series;
+  assert.throws(() => parseSeriesConfig("evals_s", unmarked), /"marked" with no mark/);
 });
 
 test("paths read nested values; an empty path is the value itself", () => {
@@ -267,4 +317,56 @@ test("a list's sort arguments and view model config are checked like the rest", 
     () => parseListConfig("list_x", { ...issues, fromView: { ...issues.fromView, columns: [] } }),
     /list_x \(fromView\): config\.columns needs at least one column/,
   );
+});
+
+test("the score history leaves out a run that is still running: its score is partial", () => {
+  const binding = seriesBindings.find(({ tool }) => tool === "evals_get_history");
+  assert.ok(binding);
+  const config = parseSeriesConfig(binding.tool, binding.config);
+  const data = {
+    runs: [
+      { experimentId: "r3", at: "2026-11-03T10:00:00Z", state: "running", score: 0.2 },
+      { experimentId: "r2", at: "2026-11-02T10:00:00Z", state: "completed", score: 0.8 },
+      { experimentId: "r1", at: "2026-11-01T10:00:00Z", state: "completed", score: 0.6 },
+    ],
+  };
+  // Oldest first, and the newest score is that of the newest completed run.
+  assert.deepEqual(
+    seriesRows(data, config).map((row) => row.experimentId),
+    ["r1", "r2"],
+  );
+});
+
+test("a series filter must name a key", () => {
+  const series = {
+    rows: "runs",
+    x: "at",
+    measure: { key: "score", label: "Score" },
+    stats: [
+      { label: "Newest", key: "score", aggregate: "last" },
+      { label: "Best", key: "score", aggregate: "max" },
+    ],
+  };
+  parseSeriesConfig("evals_s", { ...series, only: { key: "state", value: "completed" } });
+  assert.throws(
+    () => parseSeriesConfig("evals_s", { ...series, only: { value: "x" } }),
+    /only\.key/,
+  );
+  // With no filter, every row stays.
+  assert.equal(
+    seriesRows({ runs: [{ state: "running" }] }, parseSeriesConfig("s", series)).length,
+    1,
+  );
+});
+
+test("the sandbox list opens a sandbox with no ready version: its newest version", () => {
+  const binding = listBindings.find(({ tool }) => tool === "sandbox_list");
+  assert.ok(binding?.config.detail);
+  const row = {
+    name: "otto",
+    newestReadyVersionId: null,
+    versionId: "v-failed",
+    versions: [{ versionId: "v-failed", status: "failed" }],
+  };
+  assert.deepEqual(detailArgs(binding.config.detail.args, row), { versionId: "v-failed" });
 });

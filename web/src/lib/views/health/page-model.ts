@@ -1,4 +1,9 @@
-import { countClosedTurns, hasLedger, hasModelCallsSince } from "@/lib/ledger/closed-turns";
+import {
+  countClosedTurns,
+  hasLedger,
+  hasModelCallsSince,
+  hasRunSpansSince,
+} from "@/lib/ledger/closed-turns";
 import { getDb } from "@/lib/platform/db/client";
 import { type AgentHealthLimits, getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
@@ -10,13 +15,21 @@ import {
   type DismissedSignal,
   isDismissable,
 } from "@/lib/readings/trace-signals/dismiss";
+import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import { SCORE_TREND_READINGS } from "@/lib/readings/trace-signals/health-score";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import {
   loadCatalogNames,
   loadSucceededTools,
 } from "@/lib/readings/trace-signals/signals/analysis-context";
-import { targetWindowDays } from "@/lib/readings/trace-signals/signals/compute";
+import {
+  COMPARISON_DAYS,
+  type ComputeDeps,
+  type ComputeOutcome,
+  computeSignals,
+  type SignalWindow,
+  targetWindowDays,
+} from "@/lib/readings/trace-signals/signals/compute";
 import {
   type EarlyProgress,
   earlyProgress,
@@ -32,14 +45,25 @@ import {
   unknownToolsToProbe,
   withToolStandings,
 } from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
+import {
+  toolRunInsightsEnabled,
+  workflowMiningFor,
+} from "@/lib/readings/trace-signals/tool-run-insights";
+import { toollessRunHealthOn } from "@/lib/readings/trace-signals/toolless-run-health";
 import type { HealthPageModel, SignalKind, WindowDays } from "@/lib/readings/trace-signals/view";
 import type { WorkflowInsights } from "@/lib/readings/trace-signals/workflows/decide";
 import { loadWorkflowInsights } from "@/lib/readings/trace-signals/workflows/decide-queries";
 import { loadWorkflowLabels } from "@/lib/readings/trace-signals/workflows/label-queries";
 import type { WorkflowLabels } from "@/lib/readings/trace-signals/workflows/name";
+import type { WorkflowConfig } from "@/lib/readings/trace-signals/workflows/types";
 import { type EvidenceDb, loadEvidenceTurns } from "@/lib/views/health/evidence";
 import { MOCK_HEALTH_MODEL } from "@/lib/views/health/mock-fixture";
 import type { SignalRecord } from "@/lib/views/health/signals/claims-model";
+import {
+  figureBasisOf,
+  fixedWindowRecords,
+  fixedWindowRun,
+} from "@/lib/views/health/signals/fixed-window";
 import {
   buildHealthPageModel,
   type CompletedRun,
@@ -93,7 +117,27 @@ export interface PageModelDeps {
   /** Model-written workflow names; the page falls back to tool-order names without them. */
   getLabels: (projectId: string) => Promise<WorkflowLabels>;
   getInsights: (projectId: string) => Promise<WorkflowInsights | null>;
+  /** `healthFixedWindow` for the project (RP-1800); off when absent. */
+  fixedWindowOn: (projectId: string) => Promise<boolean>;
+  /** `toollessRunHealth` for the project. */
+  toollessRunsOn: (projectId: string) => Promise<boolean>;
+  /** Whether a run span alone makes a run (`toolRunInsights`); asked only with `toollessRunsOn`. */
+  runSpansMakeRuns: (projectId: string) => Promise<boolean>;
+  /** The detectors over one window, as the signal job runs them (`computeSignals`). */
+  computeWindow: (
+    projectId: string,
+    window: SignalWindow,
+    options: Partial<ComputeDeps>,
+  ) => Promise<ComputeOutcome>;
+  /** The project's workflow mining tunables, as the signal job reads them; null, the defaults. */
+  workflowMining: (projectId: string) => Promise<Partial<WorkflowConfig> | null>;
 }
+
+/**
+ * The wall-clock budget of one fixed-window reading at page load. Over it, the page shows the
+ * stored issues, labelled with their own window.
+ */
+export const FIXED_WINDOW_BUDGET_MS = 20_000;
 
 /** A project without an organization (unreachable through the schema) reads nothing. */
 const NO_ORGANIZATION_LIMITS: AgentHealthLimits = {
@@ -208,6 +252,44 @@ async function withUnknownToolStandings(
   }
 }
 
+/**
+ * The detectors over the shown window (`healthFixedWindow`), or null when they could not finish:
+ * a time budget or a failed read logs, and the page falls back to the stored issues.
+ */
+async function computeFixedWindow(
+  projectId: string,
+  range: { since: Date; until: Date },
+  deps: PageModelDeps,
+): Promise<{ outcome: ComputeOutcome; days: number; computedAt: Date } | null> {
+  const days = Math.max(1, Math.ceil((range.until.getTime() - range.since.getTime()) / DAY_MS));
+  const window: SignalWindow = {
+    start: range.since,
+    end: range.until,
+    scanStart: new Date(range.since.getTime() - COMPARISON_DAYS * DAY_MS),
+    days,
+  };
+  try {
+    const mining = await deps.workflowMining(projectId);
+    const outcome = await deps.computeWindow(projectId, window, {
+      now: deps.now,
+      timeBudgetMs: FIXED_WINDOW_BUDGET_MS,
+      fixedWindow: true,
+      ...(mining ? { workflowMining: mining } : {}),
+    });
+    return { outcome, days, computedAt: deps.now() };
+  } catch (err) {
+    logger.error(
+      { err, project_id: projectId, window_days: days },
+      "fixed-window health reading failed; showing the stored issues",
+    );
+    reportServerException(err, `project:${projectId}`, {
+      project_id: projectId,
+      operation: "agent_health_fixed_window",
+    });
+    return null;
+  }
+}
+
 async function limitsFor(projectId: string): Promise<AgentHealthLimits> {
   const organization = await getOrganizationByProjectId(projectId);
   return organization ? getAgentHealthLimits(organization) : NO_ORGANIZATION_LIMITS;
@@ -219,12 +301,18 @@ export async function loadHealthPageModel(
     windowDays,
     lowConfidenceFloor,
     profile = null,
+    range,
   }: {
     projectId: string;
     windowDays: WindowDays;
+    /**
+     * With `healthFixedWindow` on, the window the figures read; absent, the last `windowDays`
+     * up to now. Ignored with the flag off.
+     */
+    range?: { since: Date; until: Date };
     lowConfidenceFloor?: number;
     /** What the project is (RTL-410, `projectProfileFor`); null when unreadable. */
-    profile?: ResolvedProfile | null;
+    profile?: ReadProfile | null;
   },
   nodeEnv: string | undefined = process.env.NODE_ENV,
   overrides: Partial<PageModelDeps> = {},
@@ -236,9 +324,20 @@ export async function loadHealthPageModel(
     now: () => new Date(),
     getLabels: (id) => workflowLabelsFor(id, db),
     getInsights: (id) => insightsFor(id, db),
+    fixedWindowOn: (id) => healthFixedWindowOn({ projectId: id }),
+    toollessRunsOn: (id) => toollessRunHealthOn({ projectId: id }),
+    runSpansMakeRuns: async (id) =>
+      toolRunInsightsEnabled(id, (await getOrganizationByProjectId(id)) ?? undefined),
+    computeWindow: (id, window, options) => computeSignals(id, window, options),
+    workflowMining: async (id) =>
+      workflowMiningFor(id, (await getOrganizationByProjectId(id)) ?? undefined),
     ...overrides,
   };
   const now = deps.now();
+  const toollessRuns = await deps.toollessRunsOn(projectId);
+  // What a page with no reading may ask for: a run span is enough where it makes a run.
+  const runSpans =
+    toollessRuns && (await deps.runSpansMakeRuns(projectId)) ? { runSpans: true as const } : {};
   const run = await latestSignalRun(projectId, deps.db, "completed");
   const summary = run ? parseRunSummary(run.summary) : null;
   if (!run || !summary) {
@@ -250,12 +349,17 @@ export async function loadHealthPageModel(
     );
     const since = new Date(now.getTime() - windowDays * DAY_MS);
     // Model calls without tool spans never make a run: say so instead of waiting forever.
-    if (liveTurns === 0 && (await hasModelCallsSince(projectId, since, deps.db))) {
+    // With `runSpans` a run span makes one, so a project that sends it waits for nothing.
+    if (
+      liveTurns === 0 &&
+      (await hasModelCallsSince(projectId, since, deps.db)) &&
+      !(runSpans.runSpans && (await hasRunSpansSince(projectId, since, deps.db)))
+    ) {
       const pending = buildHealthPageModel(
         { windowDays, run: null, liveTurns, signals: [], evidence: new Map(), names: new Map() },
         now,
       );
-      return { ...pending, waitingOn: "tool_spans" };
+      return { ...pending, ...runSpans, waitingOn: "tool_spans" };
     }
     if (
       liveTurns === 0 &&
@@ -264,12 +368,22 @@ export async function loadHealthPageModel(
     ) {
       return { ...MOCK_HEALTH_MODEL, windowDays };
     }
-    return buildHealthPageModel(
+    const pending = buildHealthPageModel(
       { windowDays, run: null, liveTurns, signals: [], evidence: new Map(), names: new Map() },
       now,
     );
+    return { ...pending, ...runSpans };
   }
 
+  const fixedWindow = await deps.fixedWindowOn(projectId);
+  const until = range?.until ?? now;
+  const fixed = fixedWindow
+    ? await computeFixedWindow(
+        projectId,
+        { since: range?.since ?? new Date(until.getTime() - windowDays * DAY_MS), until },
+        deps,
+      )
+    : null;
   const [limits, rows, names, labels, insights, muted, scoreHistory] = await Promise.all([
     deps.getLimits(projectId),
     listOpenSignals(projectId, deps.db),
@@ -279,9 +393,10 @@ export async function loadHealthPageModel(
     listMutedSignals(projectId, DISMISSABLE_KINDS, deps.db),
     listEarlierHealthScores(projectId, SCORE_TREND_READINGS - 1, deps.db),
   ]);
+  const storedRecords = rows.map(toSignalRecord).filter((r): r is SignalRecord => r !== null);
   const records = await withUnknownToolStandings(
     projectId,
-    rows.map(toSignalRecord).filter((r): r is SignalRecord => r !== null),
+    fixed ? fixedWindowRecords(storedRecords, fixed.outcome.result.signals) : storedRecords,
     names,
     run,
     deps,
@@ -301,7 +416,7 @@ export async function loadHealthPageModel(
     names,
     deps.db,
   );
-  const completed: CompletedRun = {
+  const stored: CompletedRun = {
     windowEnd: run.windowEnd,
     windowDays: run.windowDays,
     finishedAt: run.finishedAt,
@@ -309,6 +424,17 @@ export async function loadHealthPageModel(
     turnSourceMix: mixOf(run.turnSourceMix),
     turnsScanned: run.turnsScanned,
   };
+  const completed = fixed
+    ? fixedWindowRun(stored, {
+        since: new Date(until.getTime() - fixed.days * DAY_MS),
+        until,
+        days: fixed.days,
+        summary: fixed.outcome.result.summary,
+        turnsScanned: fixed.outcome.result.turnsScanned,
+        turnSourceMix: fixed.outcome.result.turnSourceMix,
+        computedAt: fixed.computedAt,
+      })
+    : stored;
   const model = buildHealthPageModel(
     {
       windowDays,
@@ -322,6 +448,9 @@ export async function loadHealthPageModel(
       scoreHistory,
       ...(lowConfidenceFloor !== undefined ? { lowConfidenceFloor } : {}),
       ...(profile ? { profile } : {}),
+      ...(fixed ? { fixedWindow: true } : {}),
+      ...(fixedWindow ? { healthFixedWindow: true } : {}),
+      ...(toollessRuns ? { toollessRuns: true, stepsRun: stored } : {}),
     },
     now,
   );
@@ -336,6 +465,10 @@ export async function loadHealthPageModel(
     : null;
   return {
     ...model,
+    ...runSpans,
+    // With the flag on, every figure names what it stands on: the shown window when the
+    // detectors ran over it, else the stored run's own window.
+    ...(fixedWindow ? { figureBasis: figureBasisOf(completed) } : {}),
     dismissed: dismissedOf(muted, names),
     ...(progress ? { earlyProgress: progress } : {}),
   };

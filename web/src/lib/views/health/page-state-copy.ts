@@ -3,17 +3,15 @@ import { formatCount } from "@/lib/readings/trace-signals/claims";
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
 import { SOURCE_LABEL } from "@/lib/views/health/imports-types";
 import type { HealthPageState, WindowSuggestion } from "@/lib/views/health/page-state";
+import { type StateCopy, toolSpansCopy } from "@/lib/views/health/tool-spans-copy";
+
+export type { StateCopy };
 
 /**
  * The words for each page state, shared by the v1 and the design-system
  * blocks so both say the same thing. Plain language, sentence case, numerals,
  * no engine names. Days are UTC calendar days, as the ledger counts them.
  */
-
-export interface StateCopy {
-  title: string;
-  body: string;
-}
 
 const MONTH_DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", timeZone: "UTC" };
 const MONTH_DAY_YEAR: Intl.DateTimeFormatOptions = { ...MONTH_DAY, year: "numeric" };
@@ -148,14 +146,18 @@ export interface StateCopyContext {
   plans?: boolean;
   /** The edition's names for import sources, by id; a missing one is the id, capitalized. */
   sourceLabel?: Readonly<Record<string, string>>;
+  /** A run span makes a run on its own (`HealthPageModel.runSpans`): the words ask for either. */
+  runSpans?: boolean;
 }
 
 export function healthStateCopy(state: HealthPageState, context: StateCopyContext): StateCopy {
   const { windowDays, now, canImport = true, plans = true, sourceLabel = {} } = context;
+  const runSpans = context.runSpans === true;
   switch (state.kind) {
     case "ready":
-    case "tool_spans":
       return { title: "", body: "" };
+    case "tool_spans":
+      return runSpans ? toolSpansCopy(true) : { title: "", body: "" };
     case "nothing_yet":
       return {
         title: "No runs yet",
@@ -174,6 +176,19 @@ export function healthStateCopy(state: HealthPageState, context: StateCopyContex
         state.runs === 1
           ? `the 1 run imported from ${source} called none`
           : `none of the ${counted(state.runs, "run", "runs")} imported from ${source} called one`;
+      if (runSpans) {
+        const has =
+          state.runs === 1
+            ? `the 1 run imported from ${source} has neither`
+            : `none of the ${counted(state.runs, "run", "runs")} imported from ${source} has either`;
+        const next = canImport
+          ? "Import runs that have one, or connect your agent with a project API key."
+          : "Connect your agent with a project API key to send runs that do.";
+        return {
+          title: "Your imported runs have no run span and no tool call",
+          body: `This page reads a run from its run span or from the tools it calls, and ${has}. ${next}`,
+        };
+      }
       return {
         title: "Your imported runs have no tool calls",
         body: canImport

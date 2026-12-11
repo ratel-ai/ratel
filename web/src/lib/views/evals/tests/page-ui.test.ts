@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
-import { judgeSettings } from "@/app/(evals)/project/[projectId]/evals-pages";
+import { judgeSettings } from "@/app/(console)/(evals-gate)/project/[projectId]/evals-pages";
 import { DatasetsList } from "@/components/console/evals/DatasetsList";
 import { DatasetView } from "@/components/console/evals/DatasetView";
 import { EvalDialog } from "@/components/console/evals/EvalDialog";
@@ -66,7 +66,7 @@ test("the turn page shows the action behind the flag, and the pages are under th
     page,
     /evalsEnabledForProject\(project\.id\)\) &&\s*!\(await isRestrictedBySupportSession\(\)\) &&\s*\(await contentOptIn\(project\.id\)\);\s*const saveAction = canSave \? \(?\s*<SaveAsEvalCase/,
   );
-  assert.match(source("../(evals)/project/[projectId]/layout.tsx"), /notFound\(\)/);
+  assert.match(source("(evals-gate)/project/[projectId]/layout.tsx"), /notFound\(\)/);
 });
 
 test("save as eval case is one button on the turn page and on the run panel; the dialog opens on a click", () => {
@@ -87,7 +87,7 @@ test("save as eval case is one button on the turn page and on the run panel; the
   assert.match(run, /Save as case/);
   const panel = readFileSync(
     fileURLToPath(
-      new URL("../../../../components/console/sandboxes/SandboxRunOnce.tsx", import.meta.url),
+      new URL("../../../../components/console/sandboxes/playground/Reply.tsx", import.meta.url),
     ),
     "utf8",
   );

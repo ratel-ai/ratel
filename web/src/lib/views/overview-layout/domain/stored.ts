@@ -89,7 +89,7 @@ export function layoutChangeSchema(offered: OfferedWidgets): z.ZodType<OverviewL
 
 /**
  * The arrangement in a stored value, for the widgets that are offered now. One that is not in it
- * is added at the end and visible. One that is in it but not offered is kept. A value that does
+ * is added at the end and visible, or in its own place when it `arrivesInPlace`. One that is in it but not offered is kept. A value that does
  * not parse, or that names a widget twice, reads as the default. The dashboard widgets are kept
  * like one that is not offered, unless `dashboardItems`: they are never added here.
  */
@@ -113,19 +113,19 @@ export function readArrangement(
       }),
     );
   const bottom = bottomOf(known);
-  const added = offered
-    .filter(({ id }) => !named.has(id))
-    .map(
-      ({ id, place: at }, index): OverviewPlacement => ({
-        ...at,
-        id,
-        x: 0,
-        y: bottom + index,
-        removed: false,
-      }),
-    );
+  const missing = offered.filter(({ id }) => !named.has(id));
+  const added = missing.map(
+    ({ id, place: at, arrivesInPlace }, index): OverviewPlacement => ({
+      ...at,
+      id,
+      ...(arrivesInPlace ? {} : { x: 0, y: bottom + index }),
+      removed: false,
+    }),
+  );
+  // One that arrives in its own place takes it first; the others make room around it.
+  const inPlace = missing.filter(({ arrivesInPlace }) => arrivesInPlace).map(({ id }) => id);
   return {
-    layout: settled([...known, ...added], offered, returning(known)),
+    layout: settled([...known, ...added], offered, [...inPlace, ...returning(known)]),
     kept: entries.filter(({ id }) => !isKnown(id)),
   };
 }

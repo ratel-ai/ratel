@@ -11,9 +11,6 @@ import { loadAnalysisFreshness, loadSectionProgress } from "@/lib/views/freshnes
 import type { AnalysisFreshness, SectionProgress } from "@/lib/views/freshness/model";
 import { isAnalysisSection, sectionJobKinds } from "@/lib/views/freshness/sections";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
 const logger = getLogger("freshness/route");
 
 /**

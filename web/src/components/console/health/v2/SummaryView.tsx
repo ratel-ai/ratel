@@ -6,6 +6,7 @@ import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
 import { RefreshWhileBuilding } from "@/components/console/health/RefreshWhileBuilding";
 import { setupCardModel } from "@/components/console/health/setup-card-model";
 import { HealthStateV2 } from "@/components/console/health/v2/HealthStateV2";
+import { ImportIssuesCallout } from "@/components/console/health/v2/ImportIssuesCallout";
 import { InferredToolsCallout } from "@/components/console/health/v2/InferredToolsCallout";
 import { OpenImportButtonV2 } from "@/components/console/health/v2/OpenImportButtonV2";
 import { PartialReading } from "@/components/console/health/v2/PartialReading";
@@ -45,6 +46,7 @@ import {
 import type { FixesModel } from "@/lib/views/fixes/types";
 import { pageGap, signalsForGap } from "@/lib/views/health/data-gaps-model";
 import type { HallucinationRateCard } from "@/lib/views/health/hallucinations/rate-card";
+import type { ImportIssue } from "@/lib/views/health/import-issues";
 import { issueRows, issuesLine } from "@/lib/views/health/issue-rows";
 import { lowConfidenceCopy } from "@/lib/views/health/low-confidence-copy";
 import { type HealthPageState, stateReadiness } from "@/lib/views/health/page-state";
@@ -105,6 +107,8 @@ export interface SummaryViewProps {
   reportHref: string | null;
   /** Null when the importer is off (no edition importer, or its read failed). */
   imports: SummaryImports | null;
+  /** `healthFixedWindow` (RP-1802): failed or held imports as issues above the score; null or absent hides them. */
+  importIssues?: readonly ImportIssue[] | null;
   /** `sentimentAnalysis`: task completion right above the issues; null hides it (off, or its read failed). */
   taskCompletion?: TaskCompletionCard | null;
   /** `hallucinationDetection`: the hallucination rate beside task completion; null hides it. */
@@ -241,9 +245,16 @@ function NotReady({
   hasApiKey = false,
 }: SummaryViewProps & { state: HealthPageState; canImport: boolean }) {
   if (state.kind === "ready") return null;
-  if (state.kind === "tool_spans") return <ToolSpansBlock />;
+  if (state.kind === "tool_spans") return <ToolSpansBlock runSpans={model.runSpans} />;
   if (state.kind === "imported_no_tools" && partial)
-    return <PartialReading reading={partial} source={state.source} canImport={canImport} />;
+    return (
+      <PartialReading
+        reading={partial}
+        source={state.source}
+        canImport={canImport}
+        runSpans={model.runSpans}
+      />
+    );
   return (
     <HealthStateV2
       projectId={projectId}
@@ -253,6 +264,7 @@ function NotReady({
       billingHref={billingHref}
       sourceLabel={imports?.sourceLabel}
       hasApiKey={hasApiKey}
+      runSpans={model.runSpans}
     />
   );
 }
@@ -294,10 +306,18 @@ export function LeadingCallouts({
   model,
   imports,
   inferredTools = false,
-}: Pick<SummaryViewProps, "state" | "model" | "imports" | "inferredTools">) {
+  importIssues = null,
+}: Pick<SummaryViewProps, "state" | "model" | "imports" | "inferredTools" | "importIssues">) {
   return (
     <>
       {state?.kind === "ready" && state.updating ? <RefreshWhileBuilding /> : null}
+      {/* `healthFixedWindow`: a failed or stopped import, the reading is missing its days (RP-1802). */}
+      {importIssues ? (
+        <ImportIssuesCallout
+          issues={importIssues}
+          action={imports ? <OpenImportButtonV2 /> : null}
+        />
+      ) : null}
       {inferredTools ? <InferredToolsCallout /> : null}
       {model.lowConfidence ? (
         <div data-health-low-confidence={model.lowConfidence.turns}>

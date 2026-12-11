@@ -10,13 +10,14 @@ import { Tabs } from "@ratel/design-system/tabs";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { tracesCrumbs } from "@/lib/console/crumbs";
 import {
   buildTraceContentView,
   preferSpanContent,
   type TraceContentView,
 } from "@/lib/ingest/otlp/content-view";
 import type { RawSpanView, TraceRawRouteResponse } from "@/lib/ingest/otlp-raw/trace-raw-route";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { AgentSubtree } from "@/lib/synthesis/traces/v2/agent-rollup";
 import { costLabel } from "@/lib/synthesis/traces/v2/cost-label";
 import { formatDuration, formatInteger, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
@@ -25,7 +26,12 @@ import { TURN_NOUN as noun } from "@/lib/synthesis/traces/v2/run-noun";
 import type { RunTotals } from "@/lib/synthesis/traces/v2/run-summary";
 import { INCOMPLETE_HINT, RUN_STATUS_LABEL, type RunStatus } from "@/lib/synthesis/traces/v2/runs";
 import { STEP_KIND_LABEL, type StepKind, stepKind } from "@/lib/synthesis/traces/v2/span-kind";
-import { nearestVisible, timelineShape } from "@/lib/synthesis/traces/v2/timeline";
+import {
+  crowdedFolds,
+  nearestVisible,
+  timelineShape,
+  withAncestorsOpen,
+} from "@/lib/synthesis/traces/v2/timeline";
 import {
   createUrlWriter,
   type QueryUpdates,
@@ -45,6 +51,7 @@ import { type LifecycleRecord, TraceRanking } from "./TraceRanking";
 import { TraceRunMetrics } from "./TraceRunMetrics";
 import { TraceSessionBar } from "./TraceSessionBar";
 import { TraceTimeline } from "./TraceTimeline";
+import { TRACE_TAB_LABELS } from "./trace-tabs";
 
 export type TraceTab = "timeline" | "conversation" | "run" | "details" | "ranking";
 
@@ -88,12 +95,15 @@ export interface TraceViewProps {
    */
   fetchRaw?: boolean;
   /**
-   * What the project is (RTL-410): an agent host or a tool server reads as a
+   * What content the traces hold (ADR-0020): an agent host or a tool server reads as a
    * Run timeline instead of a Conversation, and the copy says where the ask
    * lives. Absent or null (unreadable): as a chat, as before.
    */
-  profile?: ResolvedProfile | null;
+  profile?: ReadProfile | null;
 }
+
+/** More children than this, and a step starts folded. */
+const CROWDED_STEP_CHILDREN = 20;
 
 /**
  * Traces, one run in full (v2): "What happened in this run?" The numbers on
@@ -121,7 +131,7 @@ export function TraceView(props: TraceViewProps) {
     }
     return bySpan;
   }, [runMetrics]);
-  // RTL-410: an agent host's or a tool server's run reads as a Run timeline, not a conversation.
+  // ADR-0020: a trace without a model call reads as a Run timeline, not a conversation.
   const profile = props.profile ?? null;
   const asRuns = readsAsRuns(profile);
   const runTimeline = useMemo(
@@ -135,14 +145,18 @@ export function TraceView(props: TraceViewProps) {
         ? "timeline"
         : props.initialTab;
     if (runTimeline && initial === "conversation") return "run";
-    if (!runTimeline && initial === "run") return "conversation";
+    if (!runTimeline && initial === "run") return "timeline";
     return initial;
   });
   const [selected, setSelected] = useState(() => {
     const index = rows.findIndex((row) => row.span.spanId === props.initialSpanId);
     return index >= 0 ? index : 0;
   });
-  const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(() => new Set());
+  // A step with dozens of children (a sub-agent's tool calls) starts folded,
+  // so a long run's tree fits on screen; the linked step stays in view.
+  const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(() =>
+    crowdedFolds(shape, CROWDED_STEP_CHILDREN, selected),
+  );
   // Folding away the selected step shows its fold as selected; unfolding brings it back.
   const shown = nearestVisible(shape, collapsed, selected);
   const selectedRow = rows[shown] ?? rows[0];
@@ -169,10 +183,12 @@ export function TraceView(props: TraceViewProps) {
   const select = useCallback(
     (index: number) => {
       setSelected(index);
+      // A step picked from elsewhere (an event, the inspector) unfolds into view.
+      setCollapsed((current) => withAncestorsOpen(shape, current, index));
       const spanId = rows[index]?.span.spanId;
       if (spanId) writer.set({ span: spanId });
     },
-    [rows, writer],
+    [rows, shape, writer],
   );
 
   const raw = useTraceRaw(props.projectId, props.traceId, props.fetchRaw !== false);
@@ -293,7 +309,7 @@ export function TraceView(props: TraceViewProps) {
         items={[
           {
             value: "timeline",
-            label: "Timeline",
+            label: TRACE_TAB_LABELS[0],
             content: (
               <div className="flex flex-col gap-6">
                 {runMetrics ? <TraceRunMetrics metrics={runMetrics} onSelect={selectSpan} /> : null}
@@ -365,12 +381,12 @@ export function TraceView(props: TraceViewProps) {
               }
             : {
                 value: "conversation",
-                label: "Conversation",
+                label: TRACE_TAB_LABELS[1],
                 content: <TraceConversation content={content} profile={profile} />,
               },
           {
             value: "details",
-            label: "Details",
+            label: TRACE_TAB_LABELS[2],
             content: selectedRow ? (
               <div className="flex max-w-5xl flex-col gap-4">
                 <p className="text-ui text-fg-muted">
@@ -414,7 +430,8 @@ export function TraceView(props: TraceViewProps) {
   return (
     <Page>
       <PageHeader
-        crumbs={[{ label: "Traces", href: props.listHref }]}
+        // The words are the shared crumb's; the link keeps the list's window and filters.
+        crumbs={tracesCrumbs().map((crumb) => ({ ...crumb, href: props.listHref }))}
         title={props.title}
         description={description}
         actions={actions}

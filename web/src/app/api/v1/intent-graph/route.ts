@@ -12,8 +12,6 @@ import {
   touchIntentGraphPull,
 } from "@/lib/readings/intent-graph/queries";
 
-export const runtime = "nodejs";
-
 // One bucket per API key shared by GET and PUT: the limit is per client, not per
 // verb. Sized for several runtime sources behind one key saving on the SDK's
 // debounced cadence (15s debounce, 60s max wait), not for a hot loop: every PUT

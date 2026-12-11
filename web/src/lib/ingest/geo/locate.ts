@@ -56,6 +56,11 @@ export async function locateSpans(
       state.sliceStart = performance.now();
     }
   }
+  // Spans store the project's own keys (RTL-1775): the address and the coordinates go once every
+  // span is located, from the spans and from their resources, which spans share.
+  const unstored = [attributes.address, attributes.latitude, attributes.longitude];
+  for (const map of new Set(spans.flatMap((span) => [span.attributes, span.resourceAttributes])))
+    for (const key of unstored) delete map[key];
   return { addressed };
 }
 

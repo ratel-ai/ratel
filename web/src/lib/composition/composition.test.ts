@@ -352,6 +352,10 @@ describe("registry root", () => {
         "after:github_events_sweep",
         "after:scorers_sweep",
         "after:alert_events_prune",
+        "after:clickhouse_project_deletes",
+        "after:clickhouse_backfill",
+        "after:clickhouse_reconcile",
+        "after:clickhouse_retention:retention",
       ],
     );
   });

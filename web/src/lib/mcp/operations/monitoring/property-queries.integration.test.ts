@@ -74,15 +74,21 @@ test("run_rql reads an indexed property, and refuses one that is not indexed wit
     ["pro", 1],
     ["team", 1],
   ]);
-  for (const name of ["tenant", "secret_plan"]) {
+  const refusal = async (name: string) => {
     const refused = await m.call("run_rql", {
       text: `select count(*) from traces where properties['${name}'] = 'x'`,
     });
     assert.ok(!refused.ok);
     assert.equal(refused.reason, "property_not_indexed");
     assert.match(refused.message, new RegExp(name));
-    assert.match(refused.fix ?? "", /index it in project settings/i);
-  }
+    return refused;
+  };
+  // Detected here: indexing it is the fix.
+  assert.match((await refusal("tenant")).fix ?? "", /index it in project settings/i);
+  // Only another project carries it: for this one, Ratel has not seen it, and Settings would not help.
+  const unseen = await refusal("secret_plan");
+  assert.match(unseen.message, /has not seen the property secret_plan/);
+  assert.doesNotMatch(unseen.fix ?? "", /Settings/);
   const column = await m.call("run_rql", { text: "select properties['user'] from traces" });
   assert.ok(!column.ok);
   assert.equal(column.reason, "property_is_column");

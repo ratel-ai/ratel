@@ -4,6 +4,7 @@ import {
   boolean,
   doublePrecision,
   index,
+  integer,
   jsonb,
   numeric,
   pgTable,
@@ -50,10 +51,34 @@ export const otelTraceSummaries = pgTable(
     // AOBS-3: the canonical representative (the root span) reported status_code = 2:
     // the run's own outcome. Null on a row last written before migration 0041.
     rootError: boolean("root_error"),
+    // RAT-2130: the run failed by the shared failed-run rule (`runStatusOf`): its root span failed
+    // (`rootFailedSql`) or its last model call failed (`lastModelCallFailedSql`). The Sessions
+    // status reads it on a session's last run. Null on a row last written before migration 0126;
+    // readers fall back to `root_error`.
+    runFailed: boolean("run_failed"),
     // Whole-trace sums. bigint/numeric(18,6) so a long trace can't overflow.
     inputTokens: bigint("input_tokens", { mode: "number" }).notNull(),
     outputTokens: bigint("output_tokens", { mode: "number" }).notNull(),
     costUsd: numeric("cost_usd", { precision: 18, scale: 6 }).notNull(),
+    // RP-1803: per-run figures, so the common run questions read a column. Null on a row last
+    // written before migration 0120; resetting the sweep cursor fills them.
+    // Tool spans (`span_class = 'tool'`).
+    toolCalls: integer("tool_calls"),
+    // Model calls: `llm_call` spans that carry a model or tokens. A cost-only wrapper that
+    // ingest stored as `llm_call` before the anchor fix (RP-1793) does not count.
+    llmCalls: integer("llm_calls"),
+    // Input tokens of the first model call in time: the run's starting prompt size.
+    firstInputTokens: integer("first_input_tokens"),
+    // Time in the root's window that no model or tool span covers, and the longest such gap
+    // (before the first, between two, or after the last). Null when the run has neither.
+    idleMs: doublePrecision("idle_ms"),
+    maxGapMs: doublePrecision("max_gap_ms"),
+    // RP-1806: why the run's last model call stopped (`gen_ai.response.finish_reasons`), with the
+    // providers' aliases made one word: stop, length, tool_call, content_filter, or as sent.
+    finishReason: text("finish_reason"),
+    // RP-1807: the slowest time to first token of the run's model calls (`otel_spans.ttft_ms`), so
+    // one provider stall shows. Null when no call reported one.
+    ttftMs: doublePrecision("ttft_ms"),
     // RC-505: what the Sessions and Turns filters match on, so a filtered list
     // never scans spans. Distinct values over the whole trace.
     models: text("models").array().notNull().default(sql`'{}'::text[]`),

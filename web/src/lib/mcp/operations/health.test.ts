@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { buildProblemsDemo, problemsDemoRows } from "@/lib/console/seed/problems-demo";
 import type { McpAuthContext } from "@/lib/mcp/auth";
@@ -988,4 +989,173 @@ test("Session issues off for the organization refuses as forbidden and reads not
   assert.equal(result.ok === false && result.error, "forbidden");
   assert.equal(result.ok === false && result.reason, "session_issues_off");
   assert.equal(read, 0);
+});
+
+// RP-1800 (`healthFixedWindow`): the figures name the window they read.
+const BASIS = {
+  window: { since: "2026-10-29T00:00:00.000Z", until: "2026-11-05T00:00:00.000Z" },
+  turnsScanned: 155,
+  computedAt: "2026-11-05T00:00:00.000Z",
+};
+
+test("get_agent_health with healthFixedWindow: the window, turnsScanned and computedAt with each figure", async () => {
+  const loaded = { ...model([signal(1), signal(2)]), figureBasis: BASIS };
+  const { run } = harness({ loadHealthModel: async () => loaded });
+  const out = data<{
+    window: unknown;
+    turnsScanned: number;
+    issues: { basis: unknown }[];
+    tiles: { basis: unknown }[];
+  }>(await run("get_agent_health", {}));
+  assert.deepEqual(out.window, BASIS.window);
+  assert.equal(out.turnsScanned, 155);
+  assert.ok(out.issues.length > 0);
+  for (const issue of out.issues) assert.deepEqual(issue.basis, BASIS);
+  for (const tile of out.tiles) assert.deepEqual(tile.basis, BASIS);
+});
+
+test("get_agent_health passes since and until to the reading, never wider than the plan", async () => {
+  const ranges: unknown[] = [];
+  const { run } = harness({
+    fixedWindowOn: async () => true,
+    loadHealthModel: async (_p, _d, _l, _profile, range) => {
+      ranges.push(range);
+      return model([]);
+    },
+  });
+  await run("get_agent_health", {
+    since: "2026-10-20T00:00:00.000Z",
+    until: "2026-10-27T00:00:00.000Z",
+  });
+  await run("get_agent_health", {});
+  assert.deepEqual(ranges, [
+    { since: new Date("2026-10-20T00:00:00.000Z"), until: new Date("2026-10-27T00:00:00.000Z") },
+    undefined,
+  ]);
+});
+
+test("get_agent_health with healthFixedWindow off: since and until are ignored, as before", async () => {
+  const ranges: unknown[] = [];
+  const { run } = harness({
+    fixedWindowOn: async () => false,
+    loadHealthModel: async (_p, _d, _l, _profile, range) => {
+      ranges.push(range);
+      return model([]);
+    },
+  });
+  data(
+    await run("get_agent_health", {
+      since: "2026-10-27T00:00:00.000Z",
+      until: "2026-10-20T00:00:00.000Z",
+    }),
+  );
+  assert.deepEqual(ranges, [undefined]);
+});
+
+test("get_agent_health with healthFixedWindow off: no window, no basis, as before", async () => {
+  const { run } = harness();
+  const out = data<Record<string, unknown> & { issues: object[]; tiles: object[] }>(
+    await run("get_agent_health", {}),
+  );
+  assert.equal("window" in out, false);
+  assert.equal("turnsScanned" in out, false);
+  assert.ok(out.issues.every((issue) => !("basis" in issue)));
+  assert.ok(out.tiles.every((tile) => !("basis" in tile)));
+});
+
+// RP-1802: a failed or held history import is an issue the customer sees.
+test("get_agent_health lists a failed import as an import issue with its days, and says so in the hint", async () => {
+  const failed = {
+    id: "imp-1",
+    source: "langfuse",
+    status: "failed" as const,
+    label: "Production",
+    windowDays: 30,
+    itemsRead: 0,
+    runsImported: 0,
+    truncated: false,
+    failure: "auth",
+    failureDetail: null,
+    startedAt: "2026-11-20T10:00:00.000Z",
+    finishedAt: "2026-11-20T10:01:00.000Z",
+    relay: false,
+  };
+  const { run } = harness({
+    listImports: async () => [failed],
+    importSourceLabels: async () => ({ langfuse: "Langfuse" }),
+  });
+  const result = (await run("get_agent_health", {})) as DispatchSuccess;
+  const out = data<{ importIssues: { importId: string; window: unknown; claim: string }[] }>(
+    result,
+  );
+  assert.equal(out.importIssues.length, 1);
+  assert.equal(out.importIssues[0]?.importId, "imp-1");
+  assert.deepEqual(out.importIssues[0]?.window, {
+    since: "2026-10-21T10:00:00.000Z",
+    until: "2026-11-20T10:00:00.000Z",
+  });
+  assert.match(String(result.hint), /The Langfuse import of Oct 21 to Nov 20, 2026 failed\./);
+
+  const done = harness({
+    listImports: async () => [
+      failed,
+      {
+        ...failed,
+        id: "imp-2",
+        status: "completed" as const,
+        startedAt: "2026-11-21T10:00:00.000Z",
+      },
+    ],
+  });
+  assert.deepEqual(
+    data<{ importIssues: unknown[] }>(await done.run("get_agent_health", {})).importIssues,
+    [],
+  );
+
+  const unread = harness({ listImports: async () => null });
+  assert.equal(
+    data<{ importIssues: unknown }>(await unread.run("get_agent_health", {})).importIssues,
+    null,
+  );
+});
+
+// RP-1819: the flag-off golden scenario. A failed import, a source label, the default model.
+const GOLDEN_FAILED_IMPORT = {
+  id: "imp-1",
+  source: "langfuse",
+  status: "failed" as const,
+  label: "Production",
+  windowDays: 30,
+  itemsRead: 0,
+  runsImported: 0,
+  truncated: false,
+  failure: "auth",
+  failureDetail: null,
+  startedAt: "2026-11-20T10:00:00.000Z",
+  finishedAt: "2026-11-20T10:01:00.000Z",
+  relay: false,
+};
+
+async function goldenRun(over: Partial<HealthOperationDeps> = {}) {
+  const { run } = harness({
+    listImports: async () => [GOLDEN_FAILED_IMPORT],
+    importSourceLabels: async () => ({ langfuse: "Langfuse" }),
+    ...over,
+  });
+  return JSON.parse(JSON.stringify(await run("get_agent_health", {})));
+}
+
+test("get_agent_health with healthFixedWindow off: the output from before RP-1800, plus the import issue (RP-1802)", async () => {
+  const golden = JSON.parse(
+    readFileSync(new URL("../__fixtures__/agent-health-flag-off.json", import.meta.url), "utf8"),
+  );
+  for (const out of [await goldenRun(), await goldenRun({ fixedWindowOn: async () => false })]) {
+    const { importIssues, ...rest } = out.data;
+    assert.equal(importIssues.length, 1);
+    const claim: string = importIssues[0].claim;
+    assert.match(claim, /^The Langfuse import of Oct 21 to Nov 20, 2026 failed\./);
+    assert.ok(String(out.hint).includes(claim));
+    const hint = String(out.hint).replace(` ${claim}`, "").replace(claim, "");
+    assert.deepEqual({ ...out, data: rest, hint }, golden);
+  }
 });

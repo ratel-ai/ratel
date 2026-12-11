@@ -5,18 +5,26 @@ import { composition } from "@/lib/composition";
 
 export const metadata = { title: "Members" };
 
-/** Who is in the organization: the edition's page, where it has members; a 404 otherwise. */
-export default async function OrganizationMembersPage({
-  params,
-}: {
+type OrganizationMembersPageProps = {
   params: Promise<{ orgSlug: string }>;
-}) {
+};
+
+/**
+ * Who is in the organization: the edition's page, where it has members; a 404 otherwise.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function OrganizationMembersPage(props: OrganizationMembersPageProps) {
+  return (
+    <Suspense fallback={<OrgSkeleton variant="members" />}>
+      <OrganizationMembersPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function OrganizationMembersPageContent({ params }: OrganizationMembersPageProps) {
   const [{ orgSlug }, ui] = await Promise.all([params, composition.ui?.()]);
   const Members = ui?.MembersPage;
   if (!Members) notFound();
-  return (
-    <Suspense fallback={<OrgSkeleton variant="members" />}>
-      <Members slug={orgSlug} />
-    </Suspense>
-  );
+  return <Members slug={orgSlug} />;
 }

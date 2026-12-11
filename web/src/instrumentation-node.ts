@@ -231,6 +231,35 @@ export async function startProcessStatsIfExported(config?: Config): Promise<void
 }
 
 /**
+ * The RQL parser at boot: its events go to the log (`rql_parser_*`, `rql_parse_fallback`), and a
+ * process that serves the console or the API starts its parse workers now, one after the other,
+ * so the first query after a deploy finds them ready. Not awaited: the boot does not wait for
+ * them, and a query before they are ready is parsed in the process.
+ */
+export async function startRqlParser(config: Config): Promise<void> {
+  const { appRole } = await import("@/lib/jobs/role");
+  const { getLogger } = await import("@/lib/platform/logger");
+  const { reportParserEvents, warmParser } = await import(
+    "@/lib/synthesis/rql/adapters/pgsql-ast-parser"
+  );
+  const { parserLogReporter } = await import("@/lib/synthesis/rql/parser-log");
+  const role = appRole(config);
+  const logger = getLogger("rql/parser");
+  reportParserEvents(
+    parserLogReporter(
+      {
+        info: (fields, message) => logger.info(fields, message),
+        warn: (fields, message) => logger.warn(fields, message),
+        error: (fields, message) => logger.error(fields, message),
+      },
+      { role },
+    ),
+  );
+  if (role !== "all" && role !== "api") return;
+  void warmParser().catch((error) => logger.error({ err: error }, "rql_parser_warm_failed"));
+}
+
+/**
  * Node-only boot. Kept out of instrumentation.ts so the Edge bundle never sees process.exit
  * (Next analyzes that file for both runtimes).
  *
@@ -308,6 +337,24 @@ export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promis
       console.error("[migrate] failed; refusing to serve against a mismatched schema");
       console.error(error instanceof Error ? error.message : error);
       process.exit(1);
+    }
+    // The telemetry tables in ClickHouse (ADR-0025), only with `telemetry.clickhouse.url`: the
+    // driver loads in here, never without one.
+    const { clickHouseMigratesOnBoot } = await import("@/lib/jobs/boot-plan");
+    if (clickHouseMigratesOnBoot()) {
+      const { runClickHouseMigrations } = await import("@/lib/platform/clickhouse/migrate");
+      const { migrateRqlClickHouse } = await import("@/lib/synthesis/rql/clickhouse/migrate");
+      try {
+        await runClickHouseMigrations({ settings: getConfig().telemetry.clickhouse });
+        await migrateRqlClickHouse({ settings: getConfig().telemetry.clickhouse });
+        console.log("[clickhouse] telemetry tables and RQL views are up to date");
+      } catch (error) {
+        console.error(
+          "[clickhouse] migration failed; refusing to serve against a mismatched schema",
+        );
+        console.error(error instanceof Error ? error.message : error);
+        process.exit(1);
+      }
     }
   } else {
     const { skippedMigrationMessage } = await import("@/lib/jobs/boot-plan");

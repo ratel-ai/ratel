@@ -1,0 +1,122 @@
+# Kafka as the ingest queue of a self-hosted Ratel
+
+By default Ratel stores each request while it answers. You do not need Kafka. If you have Kafka,
+Ratel can put it between the ingest routes and the store: the routes publish each accepted request
+to a topic and answer at once, and the worker reads the topic and stores what it reads. A slow or
+stopped database then does not slow your senders. The design is in
+[ADR 0010](../adr/0010-kafka-ingest.md). To compare Kafka with direct ingest and the Postgres queue, and
+to switch between them, read [Choose how ingest is stored](ingest-queue.md).
+
+Two switches control this. Each one does one thing:
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `INGEST_KAFKA_WRITE=1` | The writer. `/v1/traces`, `/v1/logs` and `/api/v1/events` publish each accepted request to `INGEST_KAFKA_WRITE_TOPIC`, keyed by its project, and do not store it | off |
+| `INGEST_QUEUE=kafka` | The reader. A process with `APP_ROLE=worker` or `all` reads `INGEST_KAFKA_TOPICS` and stores what it reads | `direct` |
+
+`INGEST_QUEUE=kafka` never turns the writer on. With `INGEST_KAFKA_WRITE` unset, the routes store
+directly, as without Kafka, and load no Kafka client. To use Kafka as the queue of one install,
+turn on both, and put the write topic in `INGEST_KAFKA_TOPICS`. Otherwise nothing reads what the
+routes write.
+
+## 1. Settings
+
+Put them in `.env`, or in the `environment` of `web` and `worker`.
+
+```sh
+# The writer (web, or any process that serves the routes)
+INGEST_KAFKA_WRITE=1
+INGEST_KAFKA_WRITE_TOPIC=ratel-ingest
+
+# The reader (worker, or APP_ROLE=all)
+INGEST_QUEUE=kafka
+INGEST_KAFKA_TOPICS=ratel-ingest
+INGEST_KAFKA_GROUP_ID=ratel-ingest
+INGEST_KAFKA_DEAD_LETTER_TOPIC=ratel-ingest-dead-letters
+
+# Both
+INGEST_KAFKA_BROKERS=kafka:9092         # comma-separated
+INGEST_KAFKA_SECURITY=plaintext         # plaintext, tls, or iam (Amazon MSK)
+# INGEST_KAFKA_REGION=eu-central-1      # iam only
+```
+
+- `INGEST_KAFKA_WRITE` takes `true`, `1`, `false` or `0`. Any other value stops the app at start.
+- With the writer on, the app does not start without `INGEST_KAFKA_BROKERS` or
+  `INGEST_KAFKA_WRITE_TOPIC`. The error names the missing variable.
+- `EXPERIMENTAL_INGEST_QUEUE` (the Postgres queue of [ADR 0009](../adr/0009-queued-ingest.md))
+  does not change the writer. With the writer on, the routes put nothing in the Postgres queue.
+  The worker still drains what the Postgres queue holds. Both queues are supported choices: see
+  [Choose how ingest is stored](ingest-queue.md).
+
+## 2. Create the topics
+
+The app does not create topics. Create them before you start it:
+
+- The ingest topic. Records are up to 4.1 MB: a request of up to 4,000,000 bytes in its envelope.
+  Order holds within a partition, and the record key is the project, so the requests of one
+  project are stored in the order they were accepted. More partitions let more workers store
+  different projects at the same time.
+- The dead-letter topic. A record that keeps failing goes there with its reason, and the
+  partition moves on.
+
+```sh
+kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+  --topic ratel-ingest --partitions 6 --replication-factor 3 \
+  --config max.message.bytes=4300000
+kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+  --topic ratel-ingest-dead-letters --partitions 1 --replication-factor 3 \
+  --config max.message.bytes=4300000
+```
+
+Use `--replication-factor 1` on a single broker. On a cluster, also set the broker's (or the
+topic's) `message.max.bytes` to at least 4300000.
+
+## 3. Compose example with a single-broker Kafka
+
+`docker-compose.kafka.yml` adds a single Kafka broker to the install of the
+[README](../../README.md). It creates both topics, then starts `web` as the writer and `worker` as
+the reader:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.kafka.yml up -d --wait
+```
+
+Or put `COMPOSE_FILE=docker-compose.yml:docker-compose.kafka.yml` in `.env`, so that every
+`docker compose` command uses it. One broker keeps one copy of each record. If you cannot lose
+data, use a cluster of three brokers and `--replication-factor 3`.
+
+To run the routes and the worker in one process, set `APP_ROLE=all` with all of the settings in
+section 1. A process with `APP_ROLE=worker` needs `NEXT_MANUAL_SIG_HANDLE=true`: then a stop
+finishes the record in hand before the process exits. `docker-compose.yml` already sets it.
+
+## 4. What your senders see
+
+With the writer on, the routes answer as the gateway of ADR 0010 does:
+
+| Request | Answer |
+| --- | --- |
+| Traces or logs, accepted | `202`, with an empty body for protobuf and `{}` for JSON. No `x-ratel-*` headers and no counts |
+| SDK events, accepted | `202`, `{"accepted": <events in the batch>, "duplicates": 0, "rejected": []}` |
+| Kafka unreachable, or no confirmation in 10 s | `503`, `{"error": "Ingestion is not available. Try again."}`, `Retry-After: 5`. Nothing is stored |
+
+The checks before the publish answer as without Kafka: `401`, `403`, `413`, `415` and `429`.
+A project key's (secret key's) trace or log body is published as it arrived. If it cannot be
+decoded, it is answered `202` and becomes a dead letter. SDK events that fail validation show
+in **Settings › Developer**, not in the answer.
+
+## 5. Check it
+
+1. Send a test trace (see [Sending data](sending-data.md), section 1). It answers `202`.
+2. Within a few seconds the trace shows in the console.
+3. If it does not, read `docker compose logs worker` for `ingest_message_retried`,
+   `ingest_store_unavailable` or `ingest_message_dead_lettered`. Count the records of the
+   dead-letter topic:
+
+   ```sh
+   docker compose -f docker-compose.yml -f docker-compose.kafka.yml exec kafka \
+     /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 \
+     --topic ratel-ingest-dead-letters
+   ```
+
+To turn Kafka off again, remove `INGEST_KAFKA_WRITE` first and restart `web`. Let the worker read
+the topic to its end, then remove `INGEST_QUEUE=kafka`.

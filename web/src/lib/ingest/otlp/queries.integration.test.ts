@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import * as schema from "@/lib/platform/db/tables";
-import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
 import {
   type EventsDb,
   type EventWithMetric,
@@ -23,8 +23,8 @@ const OTHER_PROJECT_ID = "33333333-3333-4333-8333-333333333333";
 
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 
-async function setup(): Promise<{ client: PGlite; db: Db }> {
-  const client = await createMigratedPGlite();
+async function setup(open = createMigratedPGlite): Promise<{ client: PGlite; db: Db }> {
+  const client = await open();
   await client.exec(
     `insert into organizations (id, name, slug) values ('${ORG_ID}', 'Acme', 'acme');
      insert into projects (id, organization_id, name, slug) values
@@ -46,9 +46,13 @@ type RunMetric = {
     Record<"history_cached" | "history_uncached" | "tools_used" | "tools_unused", number>
   >;
   toolsByName?: Record<string, { calls: number; tokens: number }>;
-  outputTokens?: number;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
   latencyMs?: number;
-  costUsd?: number;
+  /** null: the model had no price. */
+  costUsd?: number | null;
+  /** The OTLP trace the event came from; absent for an SDK event. */
+  traceId?: string;
 };
 
 /** One stored run: an `events` row and its derived `event_metrics` row at `eventTime`. */
@@ -68,14 +72,14 @@ async function storeRun(
     ...metric.splits,
   };
   await client.query(
-    `insert into events (id, project_id, received_at, occurred_at) values ($1, $2, $3, $3)`,
-    [eventId, projectId, eventTime],
+    `insert into events (id, project_id, received_at, occurred_at, trace_id) values ($1, $2, $3, $3, $4)`,
+    [eventId, projectId, eventTime, metric.traceId ?? null],
   );
   await client.query(
     `insert into event_metrics
        (event_id, project_id, event_time, tokens_by_category, splits, tools_by_name,
-        output_tokens, latency_ms, cost_usd, categorizer_version)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1)`,
+        output_tokens, latency_ms, cost_usd, categorizer_version, input_tokens)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10)`,
     [
       eventId,
       projectId,
@@ -83,9 +87,10 @@ async function storeRun(
       JSON.stringify(spend),
       JSON.stringify(splits),
       JSON.stringify(metric.toolsByName ?? {}),
-      metric.outputTokens ?? 0,
+      metric.outputTokens === undefined ? 0 : metric.outputTokens,
       metric.latencyMs ?? 0,
-      metric.costUsd ?? 0,
+      metric.costUsd === undefined ? 0 : metric.costUsd,
+      metric.inputTokens === undefined ? 100 : metric.inputTokens,
     ],
   );
 }
@@ -157,6 +162,71 @@ test("daily aggregates sum each source and split per UTC day inside [since, unti
       runs: 1,
     },
   ]);
+});
+
+test("with accurate figures, runs counts distinct traces and modelCalls counts every model call", async () => {
+  const { client, db } = await setup();
+  // One run (trace) with 3 model calls, a second run with 1, and an SDK event with no trace.
+  for (const hour of ["10", "11", "12"]) {
+    await storeRun(client, PROJECT_ID, `2026-07-01T${hour}:00:00Z`, { traceId: "trace-a" });
+  }
+  await storeRun(client, PROJECT_ID, "2026-07-01T13:00:00Z", { traceId: "trace-b" });
+  await storeRun(client, PROJECT_ID, "2026-07-01T14:00:00Z");
+
+  const since = new Date("2026-07-01T00:00:00Z");
+  const until = new Date("2026-07-02T00:00:00Z");
+  const [counted] = await getDailyAggregates(PROJECT_ID, since, until, db, { accurate: true });
+  assert.equal(counted?.modelCalls, 5);
+  assert.equal(counted?.runs, 3, "trace-a, trace-b and the trace-less SDK event");
+
+  const [legacy] = await getDailyAggregates(PROJECT_ID, since, until, db);
+  assert.equal(legacy?.runs, 5, "without accurate figures, runs stays the model-call count");
+  assert.equal("modelCalls" in (legacy ?? {}), false);
+});
+
+test("with accurate figures, one seeded trace with 3 model calls is 1 run", async () => {
+  const { client, db } = await setup();
+  for (const hour of ["10", "11", "12"]) {
+    await storeRun(client, PROJECT_ID, `2026-07-01T${hour}:00:00Z`, { traceId: "trace-a" });
+  }
+  const [row] = await getDailyAggregates(
+    PROJECT_ID,
+    new Date("2026-07-01T00:00:00Z"),
+    new Date("2026-07-02T00:00:00Z"),
+    db,
+    { accurate: true },
+  );
+  assert.equal(row?.runs, 1);
+  assert.equal(row?.modelCalls, 3);
+});
+
+test("with accurate figures, unpriced and token-less model calls make the day a lower bound", async () => {
+  const { client, db } = await setup();
+  await storeRun(client, PROJECT_ID, "2026-07-01T10:00:00Z", { costUsd: 0.5 });
+  // Tokens but no price: unpriced.
+  await storeRun(client, PROJECT_ID, "2026-07-01T11:00:00Z", { costUsd: null });
+  // An aborted call: no tokens, so neither priced nor unpriced.
+  await storeRun(client, PROJECT_ID, "2026-07-01T12:00:00Z", {
+    inputTokens: null,
+    outputTokens: null,
+    costUsd: null,
+  });
+  await storeRun(client, PROJECT_ID, "2026-07-02T10:00:00Z", { costUsd: 0.25 });
+
+  const rows = await getDailyAggregates(
+    PROJECT_ID,
+    new Date("2026-07-01T00:00:00Z"),
+    new Date("2026-07-03T00:00:00Z"),
+    db,
+    { accurate: true },
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.day, r.unpricedCalls, r.tokenlessCalls, r.isLowerBound]),
+    [
+      ["2026-07-01", 1, 1, true],
+      ["2026-07-02", 0, 0, false],
+    ],
+  );
 });
 
 test("without an upper bound the daily aggregates run to the newest event", async () => {
@@ -236,7 +306,7 @@ test("otel ingest tables use fixed-threshold planner maintenance", async () => {
 });
 
 test("a failed metrics insert rolls back events and allows an idempotent retry", async () => {
-  const { client, db } = await setup();
+  const { client, db } = await setup(createFreshPGlite);
   const writeDb = db as unknown as EventsDb;
   try {
     const eventTime = new Date("2026-07-01T10:00:00Z");

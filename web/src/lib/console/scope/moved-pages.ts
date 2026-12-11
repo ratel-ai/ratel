@@ -3,8 +3,8 @@ import { legacyCraftPeek, legacyRewritePeek } from "@/lib/views/fixes/href";
 /**
  * Pages the one-product redesign folded into others, answered in the proxy
  * with a permanent redirect, so an old link lands on its new home in one hop
- * (the page-level redirects stay as a fallback, but a `loading.tsx` above them
- * makes them answer 200 first). Pure: a URL in, a path or null out.
+ * (the page-level redirects stay as a fallback, but under Cache Components the shell streams
+ * first, so they answer 200 and redirect in the browser). Pure: a URL in, a path or null out.
  *
  * Only moves that need nothing but the URL live here. Tool craft's `?ask=` and
  * `?peek=` are mapped to the task the ask's tools run as, which takes a

@@ -1,4 +1,6 @@
 import { ingestQueueRouteDeps } from "@/lib/composition/registry";
+import { piiIngest } from "@/lib/ingest/pii/ingest";
+import { ingestWriterRouteDeps } from "@/lib/ingest/queue/ingest-writer";
 import { insertTraceEventRejects, insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import { handleRuntimeEventsRequest } from "@/lib/ingest/trace-events/route-handler";
 import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
@@ -15,8 +17,6 @@ import {
   type IntentGraphDb,
   syncIntentGraphLiveFromStatus,
 } from "@/lib/readings/intent-graph/queries";
-
-export const runtime = "nodejs";
 
 const runtimeEventsRateLimiter = createTokenBucketRateLimiter({
   limitPerMinute: 120,
@@ -43,6 +43,8 @@ async function handlePost(request: Request): Promise<Response> {
         syncIntentGraphLive: (id, tx) => syncIntentGraphLiveFromStatus(id, tx as IntentGraphDb),
       }),
     insertTraceEventRejects,
+    // Personal data out before an event is stored, for a project that turned redaction on.
+    redaction: piiIngest,
     rateLimiter: runtimeEventsRateLimiter,
     traceTurns: {
       enqueueBuild: (projectId) => enqueueBuildTraceTurnsJob(projectId),
@@ -57,5 +59,7 @@ async function handlePost(request: Request): Promise<Response> {
     trackServerEvent,
     // Queue the batch for a worker when EXPERIMENTAL_INGEST_QUEUE=1 (RTL-314).
     ingestQueue: ingestQueueRouteDeps(),
+    // Publish to Kafka instead when INGEST_KAFKA_WRITE=1 (ADR-0010); the driver loads only then.
+    ingestWriter: ingestWriterRouteDeps(),
   });
 }

@@ -2,6 +2,11 @@ import { type ReactNode, Suspense } from "react";
 import { ConsoleFrame } from "@/components/console/shell/ConsoleFrame";
 import { ShellSkeleton } from "@/components/console/shell/ShellSkeleton";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 /**
  * Shell for every console page. The layout renders synchronously and wraps the async frame in
  * <Suspense>, as upstream's, so a hard load or an entry into the console draws the shell skeleton

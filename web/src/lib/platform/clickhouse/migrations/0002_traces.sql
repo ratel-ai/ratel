@@ -1,0 +1,38 @@
+-- Trace summaries, from otel_trace_summaries. No partition: a trace's start moves when its root
+-- span arrives late, and the key does not hold the start.
+CREATE TABLE IF NOT EXISTS traces {on_cluster} (
+  project_id String,
+  trace_id String,
+  started_at DateTime64(6, 'UTC'),
+  duration_ms Float64,
+  has_error Bool,
+  root_error Nullable(Bool),
+  run_failed Nullable(Bool),
+  input_tokens Int64,
+  output_tokens Int64,
+  cost_usd Decimal(18, 6),
+  tool_calls Nullable(Int64),
+  llm_calls Nullable(Int64),
+  first_input_tokens Nullable(Int64),
+  idle_ms Nullable(Float64),
+  max_gap_ms Nullable(Float64),
+  finish_reason Nullable(String),
+  ttft_ms Nullable(Float64),
+  models Array(String),
+  tools Array(String),
+  agents Array(String),
+  mcp_servers Array(String),
+  service_name Nullable(String),
+  environment Nullable(String),
+  geo_country Nullable(String),
+  geo_region Nullable(String),
+  session_id Nullable(String),
+  end_user_id Nullable(String),
+  properties Map(String, String),
+  spans_max_received_at Nullable(DateTime64(6, 'UTC')),
+  updated_at DateTime64(6, 'UTC'),
+  version UInt64,
+  is_deleted UInt8 DEFAULT 0,
+  INDEX started_at_minmax started_at TYPE minmax GRANULARITY 1
+) ENGINE = ReplacingMergeTree(version, is_deleted)
+ORDER BY (project_id, trace_id);

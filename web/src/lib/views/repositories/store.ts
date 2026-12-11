@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { apiKeys, projects } from "@/lib/platform/projects/schema";
 import {
@@ -117,6 +117,31 @@ export async function linksForRepository(
       ),
     );
   return rows.map(({ link, organizationId }) => ({ ...link, organizationId }));
+}
+
+/**
+ * The repository's default branch changed on GitHub: every project that links it now builds and
+ * watches the new one. Returns the links it moved; one that already has that branch is left alone.
+ */
+export async function setDefaultBranch(
+  repositoryId: number,
+  branch: string,
+  db: RepositoryDb = getDb(),
+): Promise<Array<{ projectId: string; repositoryId: number }>> {
+  return db
+    .update(projectRepositories)
+    .set({ defaultBranch: branch })
+    .where(
+      and(
+        eq(projectRepositories.provider, "github"),
+        eq(projectRepositories.repositoryId, repositoryId),
+        ne(projectRepositories.defaultBranch, branch),
+      ),
+    )
+    .returning({
+      projectId: projectRepositories.projectId,
+      repositoryId: projectRepositories.repositoryId,
+    });
 }
 
 export type CommitInput = Pick<

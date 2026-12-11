@@ -41,11 +41,11 @@ const ROW =
  */
 export function AttentionList({ items }: { items: readonly AttentionItem[] }) {
   return (
-    <ul className="divide-y divide-line">
+    <ul className="divide-y divide-line" data-attention-list>
       {items.map((item) => {
         const Icon = MARK_ICONS[item.mark];
         return (
-          <li key={item.key}>
+          <li key={item.key} data-entity={entityTokens(item)}>
             <AttentionLink item={item}>
               <Icon
                 aria-hidden
@@ -57,7 +57,7 @@ export function AttentionList({ items }: { items: readonly AttentionItem[] }) {
                 <span className="text-ui font-medium text-fg">{item.title}</span>
                 {item.subject ? <SubjectPins subject={item.subject} /> : null}
               </span>
-              <span className="flex shrink-0 items-baseline gap-1.5">
+              <span className="flex shrink-0 items-baseline gap-1.5" data-attention-figure>
                 <span className="text-sm font-semibold text-fg tabular-nums">
                   {item.figure.value}
                 </span>
@@ -65,6 +65,7 @@ export function AttentionList({ items }: { items: readonly AttentionItem[] }) {
               </span>
               <ChevronRight
                 aria-hidden
+                data-attention-chevron
                 className="size-4 shrink-0 text-fg-faint transition-colors duration-120 group-hover:text-fg-muted"
               />
             </AttentionLink>
@@ -73,6 +74,16 @@ export function AttentionList({ items }: { items: readonly AttentionItem[] }) {
       })}
     </ul>
   );
+}
+
+/**
+ * What the row shows, for what lights it up (`data-entity`): itself and the tools it is about. An
+ * intent's or a task's name is written from people's asks, so it never goes in an attribute.
+ */
+function entityTokens(item: AttentionItem): string {
+  const subject = item.subject;
+  const about = subject?.kind === "tools" ? subject.tools.map((tool) => `tool:${tool.name}`) : [];
+  return [`attention:${item.key}`, ...about].join(" ");
 }
 
 /** What a row is about, as pins. Not links: the row itself is one. */

@@ -4,8 +4,10 @@ import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { reservedKeyProblem } from "@/lib/contracts/json-text";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
+import { withProjectLogContext } from "@/lib/platform/project-log-context";
 import { parseProjectUuid } from "@/lib/platform/projects/queries";
 import { reportServerException } from "@/lib/platform/telemetry";
+import { logTimed } from "@/lib/platform/timed-log";
 import {
   changeDashboard,
   type DashboardActionInput,
@@ -76,7 +78,12 @@ export async function exportDashboardAction(
 
 export type WidgetPreview = { ok: true; result: WidgetResult } | { ok: false; error: string };
 
-/** The editor's live preview: the numbers a widget would show, before it is saved. */
+/**
+ * The editor's live preview: the numbers a widget would show, before it is saved. Explore runs
+ * its queries here. Each run logs one `console_query_run` line: the organization, the project,
+ * the kind of query (`sql` is RQL), the result (`ok`, `refused` with its code, or `failed`) and
+ * the time. No query text.
+ */
 export async function previewWidgetAction(
   projectId: string,
   widget: unknown,
@@ -98,9 +105,19 @@ export async function previewWidgetAction(
   if (!filter.success) return { ok: false, error: filtersRefusal(filter.error) };
   const problem = filtersProblem([parsed.widget.query], filter.data);
   if (problem) return { ok: false, error: problem };
-  const result = await loadWidget(scope.project.id, parsed.widget, {
-    ...window,
-    filter: filter.data,
-  });
+  const project = scope.project.id;
+  const result = await withProjectLogContext(project, () =>
+    logTimed(
+      "console_query_run",
+      { project_id: project, query_kind: parsed.widget.query.kind },
+      () => loadWidget(project, parsed.widget, { ...window, filter: filter.data }),
+      (read) =>
+        read === null
+          ? { result: "failed" }
+          : read.kind === "refused"
+            ? { result: "refused", error_code: read.code }
+            : { result: "ok" },
+    ),
+  );
   return result ? { ok: true, result } : { ok: false, error: "The numbers could not be read." };
 }

@@ -8,27 +8,33 @@ import { ConfirmDialog } from "@ratel/design-system/dialog";
 import { DotLoader } from "@ratel/design-system/dot-matrix";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
-import { ExternalLink, FolderGit2, GitFork, Plus, RefreshCw } from "lucide-react";
+import { Check, ExternalLink, FolderGit2, GitFork, Plus, RefreshCw } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import {
   linkRepositoryAction,
   redetectCodeAgentsAction,
   unlinkRepositoryAction,
-} from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
+} from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
 import {
-  agentsFoundLine,
+  detectionLine,
   paneQuery,
   type RepositoriesPane,
 } from "@/lib/console/repositories/page-model";
 import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-session-policy";
-import type { CodeAgentList } from "@/lib/views/repositories";
+import type { CodeAgentList, DetectionStatus } from "@/lib/views/repositories";
+import { ratelBuilds } from "@/lib/views/repositories/build-branch";
+import { installationSettingsUrl } from "@/lib/views/repositories/github/installation-url";
 import type {
   AvailableRepository,
   LinkedRepository,
   ProjectRepositories,
 } from "@/lib/views/repositories/links";
+import type { GitHubAppSetupView } from "@/lib/views/repositories/wiring";
+import { BuildBranchLine } from "./BuildBranchLine";
 import { CodeAgents } from "./CodeAgents";
+import { CreateGitHubApp } from "./CreateGitHubApp";
 
 /** The wizard's address and its button's words (`sandboxEntryWords`), or null: no button. */
 export type FirstBuild = { href: string; label: string } | null;
@@ -48,8 +54,12 @@ export function RepositoriesSettings({
   root,
   repositories,
   agents,
+  detections = {},
   pane,
   installUrl,
+  appSetup,
+  appCreated,
+  ownApp = false,
   installed,
   restricted,
   firstBuild,
@@ -59,9 +69,17 @@ export function RepositoriesSettings({
   root: string;
   repositories: ProjectRepositories;
   agents: CodeAgentList;
+  /** The last detection of each repository, by repository id. */
+  detections?: Record<number, DetectionStatus>;
   pane: RepositoriesPane;
   /** The App's install link for this project and person; null until the App is set up. */
   installUrl: string | null;
+  /** What to offer while the install has no GitHub App (`ready` once it has one). */
+  appSetup: GitHubAppSetupView;
+  /** GitHub just sent the admin back from creating the App. */
+  appCreated: boolean;
+  /** Open source: the App is the install's own ("your GitHub App"), not Ratel's. */
+  ownApp?: boolean;
   /** The installation GitHub just sent the person back from, if any. */
   installed: number | null;
   /** Inside an admin support session: nothing is linked or unlinked. */
@@ -82,6 +100,7 @@ export function RepositoriesSettings({
           root={root}
           repositories={repositories}
           agents={agents}
+          detections={detections}
           pane={pane}
           installUrl={installUrl}
           restricted={restricted}
@@ -98,7 +117,16 @@ export function RepositoriesSettings({
               Finishing the GitHub connection.
             </p>
           ) : null}
-          <ConnectCard installUrl={installUrl} restricted={restricted} />
+          {appCreated && installUrl ? (
+            <Callout tone="success">
+              The GitHub App is created. Install it on your repositories to connect them.
+            </Callout>
+          ) : null}
+          {installUrl ? (
+            <ConnectCard installUrl={installUrl} restricted={restricted} ownApp={ownApp} />
+          ) : (
+            <CreateGitHubApp setup={appSetup} restricted={restricted} />
+          )}
         </>
       )}
     </div>
@@ -108,26 +136,26 @@ export function RepositoriesSettings({
 function ConnectCard({
   installUrl,
   restricted,
+  ownApp,
 }: {
-  installUrl: string | null;
+  installUrl: string;
   restricted: boolean;
+  ownApp: boolean;
 }) {
   return (
     <div className="flex flex-col items-start gap-4 rounded-lg border border-line p-5">
       <p className="text-sm text-fg">
-        {installUrl
-          ? "Connect a GitHub account to find your agents."
-          : "The Ratel GitHub App is not set up on this deployment yet."}
+        {ownApp
+          ? "Install your GitHub App on the repositories that hold your agents."
+          : "Install the Ratel GitHub App on the repositories that hold your agents."}
       </p>
-      {installUrl ? (
-        <Button
-          variant="primary"
-          disabled={restricted}
-          onClick={() => window.location.assign(installUrl)}
-        >
-          Connect GitHub
-        </Button>
-      ) : null}
+      <Button
+        variant="primary"
+        disabled={restricted}
+        onClick={() => window.location.assign(installUrl)}
+      >
+        Connect GitHub
+      </Button>
     </div>
   );
 }
@@ -137,6 +165,7 @@ function TwoPanes({
   root,
   repositories,
   agents,
+  detections,
   pane,
   installUrl,
   restricted,
@@ -146,21 +175,31 @@ function TwoPanes({
   root: string;
   repositories: ProjectRepositories;
   agents: CodeAgentList;
+  detections: Record<number, DetectionStatus>;
   pane: RepositoriesPane;
   installUrl: string | null;
   restricted: boolean;
   firstBuild: FirstBuild;
 }) {
+  const router = useRouter();
   const [linking, setLinking] = useState<number | null>(null);
 
   async function link(repository: AvailableRepository) {
     setLinking(repository.repositoryId);
     try {
       const result = await linkRepositoryAction(projectId, repository.repositoryId);
-      toast(
-        result.ok
-          ? { title: "Repository linked", description: repository.fullName, tone: "success" }
-          : { title: "Couldn't link the repository", description: result.error, tone: "danger" },
+      if (!result.ok) {
+        toast({ title: "Couldn't link the repository", description: result.error, tone: "danger" });
+        return;
+      }
+      toast({
+        title: "Repository linked",
+        description: `Ratel is finding the agents in ${repository.fullName}.`,
+        tone: "success",
+      });
+      // Open the linked repository: its agents show there once Ratel has read the code.
+      router.push(
+        `${root}${paneQuery({ kind: "repository", repositoryId: repository.repositoryId })}`,
       );
     } finally {
       setLinking(null);
@@ -198,6 +237,12 @@ function TwoPanes({
             </span>
           </Link>
         ))}
+        {repositories.available.length > 0 ? (
+          <Link {...leftLink({ kind: "link" }, pane.kind === "link")}>
+            <Plus aria-hidden strokeWidth={1.5} />
+            Link repositories
+          </Link>
+        ) : null}
         {repositories.available.map((repository) => (
           <div
             key={repository.repositoryId}
@@ -221,17 +266,31 @@ function TwoPanes({
           </div>
         ))}
         <hr className="my-2 border-line" />
-        <Link {...leftLink({ kind: "connection" }, pane.kind === "connection" || !selected)}>
+        <Link
+          {...leftLink(
+            { kind: "connection" },
+            pane.kind === "connection" || (!selected && pane.kind !== "link"),
+          )}
+        >
           <GitFork aria-hidden strokeWidth={1.5} />
           GitHub connection
         </Link>
       </nav>
       <div className="min-w-0">
-        {selected ? (
+        {pane.kind === "link" && !selected ? (
+          <LinkStep
+            root={root}
+            available={repositories.available}
+            linking={linking}
+            restricted={restricted}
+            onLink={link}
+          />
+        ) : selected ? (
           <RepositoryDetail
             projectId={projectId}
             repository={selected}
             agents={agents}
+            detection={detections[selected.repositoryId] ?? null}
             restricted={restricted}
             firstBuild={firstBuild}
           />
@@ -247,22 +306,141 @@ function TwoPanes({
   );
 }
 
+const LINK_STEPS = ["Connect GitHub", "Link repositories", "Ratel finds the agents"] as const;
+
+/**
+ * The step after Connect GitHub: the repositories of the installations, each with `Link`. Linking
+ * stays a choice per repository: an installation can cover a whole organization, and each link
+ * reads the code with a model.
+ */
+function LinkStep({
+  root,
+  available,
+  linking,
+  restricted,
+  onLink,
+}: {
+  root: string;
+  available: readonly AvailableRepository[];
+  linking: number | null;
+  restricted: boolean;
+  onLink: (repository: AvailableRepository) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-5">
+      <ol aria-label="Steps" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-ui">
+        {LINK_STEPS.map((step, index) => (
+          <li
+            key={step}
+            aria-current={index === 1 ? "step" : undefined}
+            className={cn(
+              "flex items-center gap-2",
+              index === 0 ? "text-fg-muted" : index === 1 ? "font-medium text-fg" : "text-fg-faint",
+            )}
+          >
+            <span
+              aria-hidden
+              className={cn(
+                "flex size-5 items-center justify-center rounded-full border text-xs",
+                index === 1 ? "border-fg text-fg" : "border-line",
+              )}
+            >
+              {index === 0 ? <Check className="size-3" /> : index + 1}
+            </span>
+            {step}
+          </li>
+        ))}
+      </ol>
+      <div>
+        <h3 className="text-sm font-semibold text-fg">Link your repositories</h3>
+        <p className="mt-1 text-ui text-fg-muted">
+          GitHub is connected. Now link the repositories that hold this project&apos;s agents. Ratel
+          reads each one you link, finds its agents and matches them with your traces.
+        </p>
+      </div>
+      <ul className="divide-y divide-line rounded-lg border border-line">
+        {available.map((repository) => (
+          <li
+            key={repository.repositoryId}
+            className="flex items-center justify-between gap-3 px-4 py-3"
+          >
+            <span className="flex min-w-0 items-center gap-2.5">
+              <FolderGit2 aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-fg-muted" />
+              <span translate="no" className="truncate text-ui font-medium text-fg">
+                {repository.fullName}
+              </span>
+              {repository.private ? <Badge>Private</Badge> : null}
+            </span>
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={restricted || linking !== null}
+              onClick={() => onLink(repository)}
+              aria-label={`Link ${repository.fullName}`}
+            >
+              {linking === repository.repositoryId ? "Linking…" : "Link"}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <p className="text-ui text-fg-muted">
+        Missing a repository? Add it to the installation on GitHub, from{" "}
+        <Link
+          href={`${root}${paneQuery({ kind: "connection" })}`}
+          className="text-fg underline underline-offset-2"
+        >
+          GitHub connection
+        </Link>
+        .
+      </p>
+    </div>
+  );
+}
+
+/** How often the page reads the detection again while Ratel reads the code. */
+const DETECTION_REFRESH_MS = 4000;
+
+/** Refreshes the page every few seconds while `busy`, so a running detection shows its end. */
+function useRefreshWhile(busy: boolean, refresh: () => void): void {
+  useEffect(() => {
+    if (!busy) return;
+    const timer = window.setInterval(refresh, DETECTION_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [busy, refresh]);
+}
+
+/** The agents' status line: a loader while Ratel reads the code. */
+function DetectionLine({ line }: { line: { text: string; busy: boolean } }) {
+  return (
+    <span role="status" className="flex items-center gap-2 text-ui text-fg-muted">
+      {line.busy ? <DotLoader size="sm" /> : null}
+      {line.text}
+    </span>
+  );
+}
+
 function RepositoryDetail({
   projectId,
   repository,
   agents,
+  detection,
   restricted,
   firstBuild,
 }: {
   projectId: string;
   repository: LinkedRepository;
   agents: CodeAgentList;
+  /** The repository's last detection, null when none is known. */
+  detection: DetectionStatus | null;
   restricted: boolean;
   firstBuild: FirstBuild;
 }) {
+  const router = useRouter();
   const [finding, setFinding] = useState(false);
   const [unlinkOpen, setUnlinkOpen] = useState(false);
   const own = agents.agents.filter((agent) => agent.repositoryId === repository.repositoryId);
+  const line = detectionLine(detection, own);
+  useRefreshWhile(line.busy, router.refresh);
 
   async function findAgents() {
     setFinding(true);
@@ -277,6 +455,8 @@ function RepositoryDetail({
             }
           : { title: "Couldn't find agents", description: result.error, tone: "danger" },
       );
+      // Show the queued detection at once; the busy line then refreshes until it ends.
+      if (result.ok) router.refresh();
     } finally {
       setFinding(false);
     }
@@ -300,9 +480,11 @@ function RepositoryDetail({
           <h3 translate="no" className="truncate text-sm font-semibold text-fg">
             {repository.fullName}
           </h3>
-          <code translate="no" className="font-mono text-xs text-fg-muted">
-            {repository.defaultBranch}
-          </code>
+          <BuildBranchLine
+            branch={repository.defaultBranch}
+            builds={own.some(ratelBuilds)}
+            className="mt-1"
+          />
         </div>
         <Button size="sm" disabled={restricted} onClick={() => setUnlinkOpen(true)}>
           Unlink
@@ -313,7 +495,7 @@ function RepositoryDetail({
           <RefreshCw aria-hidden />
           {finding ? "Starting…" : "Find agents"}
         </Button>
-        <span className="text-ui text-fg-muted">{agentsFoundLine(own)}</span>
+        <DetectionLine line={line} />
       </div>
       <CodeAgents
         projectId={projectId}
@@ -388,7 +570,7 @@ function ConnectionDetail({
             <span className="flex items-center gap-3">
               {installation.reachable ? null : <Badge tone="warning">Not reachable</Badge>}
               <a
-                href={`https://github.com/settings/installations/${installation.installationId}`}
+                href={installationSettingsUrl(installation)}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 rounded-md text-ui text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"

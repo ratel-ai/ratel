@@ -1,13 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  contentWasTurnedOff,
-  detectProfile,
-  parseStoredProfile,
-  resolveProfile,
-  storedProfileOf,
-  wordsMeasurable,
-} from "@/lib/readings/trace-signals/project-profile";
+import { contentWasTurnedOff, wordsMeasurable } from "@/lib/readings/trace-signals/project-profile";
+import { contentSeen } from "@/lib/readings/trace-signals/run-steps/content";
 import {
   buildSetupFacts,
   type SetupCounts,
@@ -123,170 +117,67 @@ const SEARCH_GATEWAY: SetupCounts = {
   sdk: NO_SDK,
 };
 
-test("Beluga MCP reads as an agent host with no words by design", () => {
-  assert.deepEqual(detectProfile(BELUGA_MCP), { watch: "agent_host", content: "none_by_design" });
+/** What content the traces hold, as Run steps read it (ADR-0020): from the stored setup facts. */
+const seen = (counts: SetupCounts) => contentSeen(buildSetupFacts(counts));
+
+test("Beluga MCP and ratel-cloud-mcp hold no model call: no message to capture", () => {
+  assert.equal(seen(BELUGA_MCP), "none_by_design");
+  assert.equal(seen(RATEL_CLOUD_MCP), "none_by_design");
 });
 
-test("ratel-cloud-mcp reads as a tool server with no words by design", () => {
-  assert.deepEqual(detectProfile(RATEL_CLOUD_MCP), {
-    watch: "tool_server",
-    content: "none_by_design",
-  });
+test("Cato sends its model calls with the words turned off", () => {
+  assert.equal(seen(CATO), "structure_only");
+  assert.ok(contentWasTurnedOff({ content: "structure_only" }));
 });
 
-test("Cato reads as a chat whose words were turned off", () => {
-  const profile = detectProfile(CATO);
-  assert.deepEqual(profile, { watch: "conversational", content: "structure_only" });
-  assert.equal(contentWasTurnedOff(profile!), true);
-  assert.equal(wordsMeasurable(profile!), false);
-});
-
-test("Pillar reads as a chat that sends its words", () => {
-  const profile = detectProfile(PILLAR);
-  assert.deepEqual(profile, { watch: "conversational", content: "text" });
-  assert.equal(contentWasTurnedOff(profile!), false);
-});
-
-test("a chat sending some of its words reads as partial", () => {
-  const vibiz = {
+test("Pillar sends its words; a chat sending some of them reads as partial", () => {
+  assert.equal(seen(PILLAR), "text");
+  const someWordsSent = {
     ...PILLAR,
     otel: { ...PILLAR.otel, modelCalls: 3928, modelCallsWithPrompt: 767 },
   };
-  assert.deepEqual(detectProfile(vibiz), { watch: "conversational", content: "partial" });
+  assert.equal(seen(someWordsSent), "partial");
+  assert.ok(wordsMeasurable({ content: "partial" }));
 });
 
-test("a search gateway MCP server reads as a search gateway whose query is the ask", () => {
-  assert.deepEqual(detectProfile(SEARCH_GATEWAY), { watch: "search_gateway", content: "text" });
-});
-
-test("Moonby and DeepTree: a chat that sends no conversation id is still a chat, not a pipeline", () => {
-  // Census 2026-11-26: model calls, empty text, no session and no user on any span.
+test("Moonby and DeepTree: model calls with empty text read as capture off", () => {
   const moonby: SetupCounts = {
     otel: otel({ modelCalls: 173, modelCallsWithPrompt: 0, toolRows: 158 }),
     sdk: NO_SDK,
   };
-  assert.deepEqual(detectProfile(moonby), { watch: "conversational", content: "structure_only" });
+  assert.equal(seen(moonby), "structure_only");
 });
 
-test("model calls a system started, with no conversation and no user, read as a pipeline", () => {
-  const job: SetupCounts = {
-    otel: otel({ modelCalls: 200, modelCallsWithPrompt: 200, modelCallsSystemStarted: 196 }),
-    sdk: NO_SDK,
-  };
-  assert.deepEqual(detectProfile(job), { watch: "pipeline", content: "text" });
-  // The same calls inside conversations are a chat, whoever started them.
-  const chat = { ...job, otel: { ...job.otel, modelCallsWithSession: 200 } };
-  assert.equal(detectProfile(chat)?.watch, "conversational");
+test("a search gateway with only search spans: nothing known, it reads as before", () => {
+  assert.equal(seen(SEARCH_GATEWAY), null);
 });
 
-test("an agent host whose roots carry the ask has words", () => {
-  const host: SetupCounts = {
-    otel: otel({ spans: { ...NO_SPANS, roots: 10, agentRoots: 10, agentRootsWithAsk: 10 } }),
-    sdk: NO_SDK,
-  };
-  assert.deepEqual(detectProfile(host), { watch: "agent_host", content: "text" });
-});
-
-test("an SDK-only project stays a chat, its words read from the turn scopes", () => {
+test("an SDK-only project reads its words from the turn scopes", () => {
   const sdk: SetupCounts = {
     otel: otel({ spans: undefined }),
     sdk: { ...NO_SDK, searches: 40, turns: 20, events: 120, userMessages: 0 },
   };
-  assert.deepEqual(detectProfile(sdk), { watch: "conversational", content: "structure_only" });
-  const withWords = { ...sdk, sdk: { ...sdk.sdk, userMessages: 20 } };
-  assert.deepEqual(detectProfile(withWords), { watch: "conversational", content: "text" });
+  assert.equal(seen(sdk), "structure_only");
+  assert.equal(seen({ ...sdk, sdk: { ...sdk.sdk, userMessages: 20 } }), "text");
 });
 
-test("a window with nothing in it has no profile", () => {
-  assert.equal(detectProfile({ otel: otel({}), sdk: NO_SDK }), null);
-  assert.equal(storedProfileOf({ otel: otel({}), sdk: NO_SDK }), null);
+test("a window with nothing in it: nothing known, the pages read as before", () => {
+  assert.equal(seen({ otel: otel({}), sdk: NO_SDK }), null);
 });
 
-test("the stored profile round-trips and junk reads as null", () => {
-  const stored = storedProfileOf(BELUGA_MCP);
-  assert.deepEqual(parseStoredProfile(JSON.parse(JSON.stringify(stored))), stored);
-  assert.equal(
-    parseStoredProfile({ version: 1, detected: { watch: "robot", content: "text" } }),
-    null,
-  );
-  assert.equal(parseStoredProfile({ version: 2, detected: stored?.detected }), null);
-  assert.equal(parseStoredProfile(null), null);
-});
-
-test("an override changes only the axes it sets", () => {
-  const detected = detectProfile(BELUGA_MCP);
-  assert.deepEqual(resolveProfile(detected, { watch: "tool_server", content: null }), {
-    watch: "tool_server",
-    content: "none_by_design",
-    detected,
-    overridden: true,
-  });
-  assert.deepEqual(resolveProfile(detected, null), {
-    watch: "agent_host",
-    content: "none_by_design",
-    detected,
-    overridden: false,
-  });
-  // An override that says what was detected is no override.
-  assert.equal(resolveProfile(detected, { watch: "agent_host", content: null }).overridden, false);
-  // Before any reading: the chat the console was built for.
-  assert.deepEqual(resolveProfile(null, null), {
-    watch: "conversational",
-    content: "text",
-    detected: null,
-    overridden: false,
-  });
-});
-
-test("an agent host is asked for agent names, run outcomes and argument hashes, never content", () => {
-  const setup = buildSetupFacts(BELUGA_MCP);
+test("without a model call, nobody is asked for model calls, content or tool definitions", () => {
   const keys = (s: ReturnType<typeof setupFactsFor>) => s?.facts.map((f) => f.key) ?? [];
-  const host = setupFactsFor(setup, { watch: "agent_host", content: "none_by_design" });
-  assert.deepEqual(keys(host).sort(), [
-    "otel_agent_name",
-    "otel_arg_hash",
-    "otel_conversation_id",
-    "otel_run_outcome",
-    "otel_tool_spans",
-    "otel_user_id",
-  ]);
-  const status = Object.fromEntries((host?.facts ?? []).map((f) => [f.key, f.status]));
-  assert.equal(status.otel_agent_name, "partial");
-  assert.equal(status.otel_run_outcome, "partial");
-  assert.equal(status.otel_arg_hash, "off");
-  // Without a profile (unreadable), the facts are what they were: no host facts.
-  assert.deepEqual(keys(setupFactsFor(setup, null)).sort(), [
-    "otel_content",
-    "otel_conversation_id",
-    "otel_model_calls",
-    "otel_tool_definitions",
-    "otel_tool_spans",
-    "otel_trace_context",
-    "otel_user_id",
-  ]);
+  const setup = buildSetupFacts(BELUGA_MCP);
+  const steps = keys(setupFactsFor(setup, { content: "none_by_design" }));
+  for (const asked of ["otel_model_calls", "otel_content", "otel_tool_definitions"])
+    assert.ok(!steps.includes(asked as never), asked);
+  const before = keys(setupFactsFor(setup, null));
+  assert.ok(before.includes("otel_model_calls"), "flows off: asked as before #571");
 });
 
-test("a chat is never asked for the host facts, a pipeline never for a conversation", () => {
-  const setup = buildSetupFacts(CATO);
-  const chat = setupFactsFor(setup, { watch: "conversational", content: "structure_only" });
-  assert.equal(
-    chat?.facts.some((f) => f.key === "otel_agent_name" || f.key === "otel_run_outcome"),
-    false,
+test("a chat with capture off is still asked for content", () => {
+  const keys = setupFactsFor(buildSetupFacts(CATO), { content: "structure_only" })?.facts.map(
+    (f) => f.key,
   );
-  assert.equal(chat?.facts.find((f) => f.key === "otel_content")?.status, "off");
-  const pipeline = setupFactsFor(setup, { watch: "pipeline", content: "structure_only" });
-  assert.equal(
-    pipeline?.facts.some((f) => f.key === "otel_conversation_id" || f.key === "otel_user_id"),
-    false,
-  );
-});
-
-test("a tool server keeps the trace context fact and is not asked for content", () => {
-  const setup = buildSetupFacts(RATEL_CLOUD_MCP);
-  const server = setupFactsFor(setup, { watch: "tool_server", content: "none_by_design" });
-  const keys = server?.facts.map((f) => f.key) ?? [];
-  assert.ok(keys.includes("otel_trace_context"));
-  assert.ok(keys.includes("otel_arg_hash"));
-  assert.ok(!keys.includes("otel_content"));
-  assert.ok(!keys.includes("otel_tool_definitions"));
+  assert.ok(keys?.includes("otel_content"));
 });

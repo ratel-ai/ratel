@@ -27,11 +27,15 @@ const OUTCOME_LABEL: Readonly<Record<string, string>> = {
   error: "Failed",
   stopped: "Stopped",
 };
-/** One color per part, in the categorical palette's order: the model and the tools wear their step-kind colors. */
+/**
+ * One color per part, in the categorical palette's order: the model and the tools wear their
+ * step-kind colors. Idle is nothing happening, so it is neutral gray.
+ */
 const TIME_PARTS = [
   { key: "modelMs", label: "Model", color: "bg-chart-1" },
   { key: "toolMs", label: "Tools", color: "bg-chart-2" },
   { key: "humanWaitMs", label: "Waiting for a person", color: "bg-chart-4" },
+  { key: "idleMs", label: "Idle", color: "bg-line-strong" },
 ] as const;
 export const RUN_EVENT_LABEL: Readonly<Record<RunEventKind, string>> = {
   compaction: "Compaction",
@@ -172,7 +176,8 @@ function TimeSplit({ split }: { split: RunTimeSplit }) {
         ))}
       </dl>
       <p className="text-xs text-fg-subtle">
-        Model calls that run at the same time count once. Tools is the time that is left.
+        Model calls that run at the same time count once. Tools is the time a tool call was open
+        outside the model calls. Idle is the time that is left.
       </p>
     </figure>
   );
@@ -254,6 +259,9 @@ function ContextGrowth({
   );
 }
 
+/** Events listed before "Show all". */
+const EVENTS_SHOWN = 10;
+
 /**
  * The events in time order. A hook that ran without trouble is routine, and a
  * turn can carry 200 of them: they stay folded until asked for, so the
@@ -269,8 +277,13 @@ function RunEvents({
   onSelect: (spanId: string) => void;
 }) {
   const [withHooks, setWithHooks] = useState(false);
+  const [all, setAll] = useState(false);
   const quietHooks = events.filter(isRoutineHook).length;
-  const shown = withHooks ? events : events.filter((event) => !isRoutineHook(event));
+  const listed = withHooks ? events : events.filter((event) => !isRoutineHook(event));
+  // A long run can carry hundreds of permission decisions: the first few
+  // read, the rest wait behind a button instead of a page-long table.
+  const shown = all ? listed : listed.slice(0, EVENTS_SHOWN);
+  const more = listed.length - shown.length;
   const summary = (Object.keys(RUN_EVENT_LABEL) as RunEventKind[])
     .filter((kind) => counts[kind] > 0)
     .map(
@@ -327,13 +340,24 @@ function RunEvents({
           onRowOpen={(row) => onSelect(row.spanId)}
         />
       ) : null}
-      {quietHooks > 0 ? (
-        <div>
-          <Button size="sm" variant="secondary" onClick={() => setWithHooks((current) => !current)}>
-            {withHooks
-              ? "Hide the hooks that passed"
-              : `Show ${formatInteger(quietHooks)} ${quietHooks === 1 ? "hook" : "hooks"} that passed`}
-          </Button>
+      {more > 0 || all || quietHooks > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {more > 0 || (all && listed.length > EVENTS_SHOWN) ? (
+            <Button size="sm" variant="secondary" onClick={() => setAll((current) => !current)}>
+              {all ? "Show fewer events" : `Show all ${formatInteger(listed.length)} events`}
+            </Button>
+          ) : null}
+          {quietHooks > 0 ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setWithHooks((current) => !current)}
+            >
+              {withHooks
+                ? "Hide the hooks that passed"
+                : `Show ${formatInteger(quietHooks)} ${quietHooks === 1 ? "hook" : "hooks"} that passed`}
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </div>

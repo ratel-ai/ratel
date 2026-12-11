@@ -5,12 +5,10 @@ import { getLogger } from "@/lib/platform/logger";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 import { getSessionContext } from "@/lib/platform/session";
 import { reportServerException } from "@/lib/platform/telemetry";
+import { readUnifiedRunStatus } from "@/lib/readings/trace-signals/run-status-gate";
 import { loadPayloadContent } from "@/lib/synthesis/traces/payload-content";
 import { getTraceSpansWithTruncation } from "@/lib/synthesis/traces/queries";
 import { runSummaryResponse } from "@/lib/synthesis/traces/v2/run-summary-route";
-
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
 
 const logger = getLogger("traces/run-summary-route");
 
@@ -38,6 +36,7 @@ async function handleGet(
       withStatementTimeout((db) => getTraceSpansWithTruncation(projectId, traceId, db), {
         operation: "trace_run_summary",
       }),
+    unifiedRunStatus: readUnifiedRunStatus,
     loadPayload: (projectId, traceId) =>
       withStatementTimeout((db) => loadPayloadContent(projectId, traceId, db), {
         operation: "trace_run_payload",

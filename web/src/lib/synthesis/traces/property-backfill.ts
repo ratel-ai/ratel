@@ -1,21 +1,28 @@
 import { gunzipSync } from "node:zlib";
 import { type SQL, sql } from "drizzle-orm";
+import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { decodeOtlp } from "@/lib/ingest/otlp/decode";
 import { otelSpanRowId } from "@/lib/ingest/otlp/span-rows";
-import type { DecodedSpan } from "@/lib/ingest/otlp/types";
+import type { AttrMap, DecodedSpan } from "@/lib/ingest/otlp/types";
 import { type OtlpRawExportBody, readOtlpRawExportPage } from "@/lib/ingest/otlp-raw/store";
 import { propertyValues, storedPropertyNames } from "@/lib/ingest/properties/keys";
+import { standardProperty } from "@/lib/ingest/properties/standard";
 import { loadIndexedProperties } from "@/lib/ingest/properties/store";
+import { executeAndWrite } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
+import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
 import { TRACE_PROPERTIES } from "@/lib/synthesis/traces/summary-refresh";
 
 /**
  * The fill of trace property values (RTL-395) for traces stored before a property became indexed:
  * it reads the project's raw OTLP exports (`otlp_raw_exports`, so only the window the raw store
  * still holds), computes each span's values as ingest does (`propertyValues`), and fills the
- * spans and the trace summaries that do not have them yet.
+ * spans and the trace summaries that do not have them yet. Then it reads the stored spans of the
+ * traces no export in the raw store holds: their `attributes` keep the values of the keys of the
+ * project's own and the release (RTL-1775), so a trace older than the raw window fills too.
  *
- * - It walks the project's exports oldest first, `pageSize` at a time.
+ * - It walks the project's exports oldest first, `pageSize` at a time, then the older traces
+ *   that carry one of the keys, `pageSize` traces at a time.
  * - Dry run by default: it counts the rows it would fill and writes only with `apply`.
  * - Idempotent, so resumable: it adds only a key a row does not hold, so a re-run writes nothing
  *   and a value ingest or the sweep wrote is never replaced.
@@ -46,6 +53,8 @@ export interface PropertyBackfillResult {
   exports: number;
   /** Stored exports that no longer decode: skipped. */
   undecodable: number;
+  /** Traces older than the raw store read from their stored spans' attributes. */
+  storedTraces: number;
   /** Spans filled (or, in a dry run, that `apply` would fill). */
   spans: number;
   /** Summaries filled (or, in a dry run, that `apply` would fill). */
@@ -75,6 +84,7 @@ export async function backfillTraceProperties(
   const progress: PropertyBackfillResult = {
     exports: 0,
     undecodable: 0,
+    storedTraces: 0,
     spans: 0,
     summaries: 0,
     batches: 0,
@@ -86,7 +96,7 @@ export async function backfillTraceProperties(
   let after: OtlpRawExportBody | undefined;
   for (;;) {
     const page = await readOtlpRawExportPage(db, { projectId, since, after, limit: pageSize });
-    if (page.length === 0) return progress;
+    if (page.length === 0) break;
     const fills: SpanFill[] = [];
     for (const row of page) {
       if (row.signal !== "traces") continue;
@@ -113,6 +123,26 @@ export async function backfillTraceProperties(
     progress.batches += 1;
     onBatch?.({ ...progress });
     after = page[page.length - 1];
+  }
+  const keys = [...filled].flatMap((name) => standardProperty(name)?.keys ?? [name]);
+  let afterTrace = "";
+  for (;;) {
+    const traces = await readOlderTraces(db, { projectId, since, keys, afterTrace, pageSize });
+    if (traces.length === 0) return progress;
+    progress.storedTraces += traces.length;
+    const spans = await readStoredSpans(db, projectId, traces);
+    const byTrace = new Map(spans.map((span) => [span.spanId, span.traceId]));
+    const fills = [...propertyValues(spans, filled)].map(([spanId, values]) => {
+      const traceId = byTrace.get(spanId) ?? "";
+      return { id: otelSpanRowId(projectId, { traceId, spanId }), traceId, values };
+    });
+    if (fills.length > 0) {
+      progress.spans += await fillSpans(db, projectId, fills, apply);
+      progress.summaries += await fillSummaries(db, projectId, fills, apply);
+    }
+    progress.batches += 1;
+    onBatch?.({ ...progress });
+    afterTrace = traces[traces.length - 1];
   }
 }
 
@@ -151,6 +181,75 @@ export function propertyBackfillOptionsFromArgs(
   };
 }
 
+/**
+ * The next `pageSize` traces, in trace id order, that no trace export the raw store holds (from
+ * `since` on) carries, with a span that carries one of `keys` in `attributes`. The raw pass fills
+ * the traces it holds; these are the older ones.
+ */
+async function readOlderTraces(
+  db: PropertyBackfillDb,
+  query: {
+    projectId: string;
+    since: Date;
+    keys: readonly string[];
+    afterTrace: string;
+    pageSize: number;
+  },
+): Promise<string[]> {
+  const result = await db.execute(sql`
+    select distinct trace_id from otel_spans
+    where project_id = ${query.projectId}::uuid
+      and trace_id > ${query.afterTrace}
+      and started_at >= ${query.since.toISOString()}::timestamptz
+      and attributes ?| ${sql`array[${sql.join(
+        query.keys.map((key) => sql`${key}`),
+        sql`, `,
+      )}]::text[]`}
+      and not exists (
+        select 1 from otlp_raw_exports r
+        where r.project_id = ${query.projectId}::uuid and r.signal = 'traces'
+          and r.received_at >= ${query.since.toISOString()}::timestamptz
+          and r.trace_ids @> array[otel_spans.trace_id])
+    order by trace_id
+    limit ${query.pageSize}`);
+  return rowsOf<{ trace_id: string }>(result).map((row) => row.trace_id);
+}
+
+/** The stored spans of these traces, as the spans `propertyValues` reads: ids and attributes. */
+async function readStoredSpans(
+  db: PropertyBackfillDb,
+  projectId: string,
+  traces: readonly string[],
+): Promise<DecodedSpan[]> {
+  const result = await db.execute(sql`
+    select trace_id, span_id, parent_span_id, attributes from otel_spans
+    where project_id = ${projectId}::uuid
+      and trace_id in (${sql.join(
+        traces.map((traceId) => sql`${traceId}`),
+        sql`, `,
+      )})`);
+  return rowsOf<{
+    trace_id: string;
+    span_id: string;
+    parent_span_id: string | null;
+    attributes: AttrMap | null;
+  }>(result).map((row) => ({
+    traceId: row.trace_id,
+    spanId: row.span_id,
+    parentSpanId: row.parent_span_id,
+    name: "",
+    kind: 0,
+    startUnixMs: 0,
+    endUnixMs: 0,
+    attributes: row.attributes ?? {},
+    events: [],
+    statusCode: 0,
+    // A span row keeps its resource's keys in `attributes` already.
+    resourceAttributes: {},
+    scopeName: null,
+  }));
+}
+
 function decodeStoredExport(row: OtlpRawExportBody): DecodedSpan[] | null {
   try {
     return decodeOtlp(row.contentType, new Uint8Array(gunzipSync(row.body)));
@@ -175,15 +274,19 @@ async function fillSpans(
       and exists (
         select 1 from jsonb_object_keys(v.properties) k
         where not coalesce(s.properties, '{}'::jsonb) ? k)`;
-  const result = await db.execute(
-    apply
-      ? sql`update otel_spans as s
-          set properties = v.properties || coalesce(s.properties, '{}'::jsonb)
-          from (values ${values}) as v(id, properties)
-          ${match}
-          returning 1`
-      : sql`select 1 from otel_spans s, (values ${values}) as v(id, properties) ${match}`,
-  );
+  const result = apply
+    ? await executeAndWrite(
+        db,
+        spansReader,
+        sql`update otel_spans as s
+            set properties = v.properties || coalesce(s.properties, '{}'::jsonb)
+            from (values ${values}) as v(id, properties)
+            ${match}
+            returning s.project_id, s.id::text as row_key`,
+      )
+    : await db.execute(
+        sql`select 1 from otel_spans s, (values ${values}) as v(id, properties) ${match}`,
+      );
   return rowsOf(result).length;
 }
 
@@ -205,14 +308,17 @@ async function fillSummaries(
   const missing = (properties: SQL) => sql`exists (
       select 1 from jsonb_object_keys(${properties}) k where not t.properties ? k)`;
   if (apply) {
-    const result = await db.execute(sql`
-      with ${changed}, ${TRACE_PROPERTIES}
-      update otel_trace_summaries as t
-      set properties = tp.properties || t.properties
-      from trace_properties tp
-      where t.project_id = tp.project_id and t.trace_id = tp.trace_id
-        and ${missing(sql`tp.properties`)}
-      returning 1`);
+    const result = await executeAndWrite(
+      db,
+      tracesReader,
+      sql`update otel_trace_summaries as t
+          set properties = tp.properties || t.properties
+          from trace_properties tp
+          where t.project_id = tp.project_id and t.trace_id = tp.trace_id
+            and ${missing(sql`tp.properties`)}
+          returning t.project_id, t.trace_id as row_key`,
+      sql`${changed}, ${TRACE_PROPERTIES}`,
+    );
     return rowsOf(result).length;
   }
   const keys = sql.join(

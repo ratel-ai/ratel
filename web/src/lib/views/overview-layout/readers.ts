@@ -3,6 +3,7 @@ import type { SessionUser } from "@/lib/contracts/session";
 import { getDb } from "@/lib/platform/db/client";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
+import { overviewSetupEnabled } from "@/lib/views/overview-layout/setup-gate";
 import {
   type LayoutDeps,
   type LayoutReader,
@@ -11,7 +12,7 @@ import {
 } from "./actions";
 import { createDrizzleOverviewLayoutStore } from "./adapters/drizzle-store";
 import { findDashboardWidget } from "./dashboard-widgets";
-import { DEFAULT_LAYOUT, WIDGET_CATALOG } from "./domain/layout";
+import { DEFAULT_LAYOUT, offeredWidgets } from "./domain/layout";
 
 /** The web's side: the signed-in person, with the console's own project check. */
 export interface WebReaderDeps {
@@ -39,7 +40,7 @@ export function webLayoutReader(
 export const webLayoutDeps: LayoutDeps = {
   reader: webLayoutReader(),
   store: () => createDrizzleOverviewLayoutStore(getDb()),
-  offered: async () => WIDGET_CATALOG,
+  offered: async (projectId) => offeredWidgets(await setupFor(projectId)),
   dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
   source: async () => ({ kind: "web" }),
 };
@@ -64,4 +65,15 @@ export function pageLayout(
       return { layout, revision, undo, read: true };
     },
   });
+}
+
+/** The signed-in person has the Overview's setup on (`overviewSetup`): the agent's block is offered. */
+export async function setupFor(projectId: string): Promise<boolean> {
+  const scope = await findProjectScope(projectId);
+  if (!scope) return false;
+  return overviewSetupEnabled({
+    projectId: scope.project.id,
+    organizationId: scope.organization.id,
+    actor: scope.user.externalId,
+  }).catch(() => false);
 }

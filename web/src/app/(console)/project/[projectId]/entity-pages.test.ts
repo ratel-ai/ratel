@@ -5,6 +5,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { isValidElement } from "react";
 import { resetConfigForTests } from "@/config";
+import { pageContent } from "@/lib/console/tests/page-content";
 import AgentDetailPage from "./agents/[agent]/page";
 import AgentsPage from "./agents/page";
 import McpServerPage from "./mcp/[server]/page";
@@ -24,23 +25,27 @@ const saved: Record<string, string | undefined> = {};
 const is404 = (err: { digest?: string }) => String(err.digest).includes("404");
 
 const PAGES = [
-  ["Agents", () => AgentsPage({ params: project(), searchParams: none() })],
+  ["Agents", () => pageContent(AgentsPage({ params: project(), searchParams: none() }))],
   [
     "Agent detail",
     () =>
-      AgentDetailPage({
-        params: Promise.resolve({ projectId: "p1", agent: "claude" }),
-        searchParams: none(),
-      }),
+      pageContent(
+        AgentDetailPage({
+          params: Promise.resolve({ projectId: "p1", agent: "claude" }),
+          searchParams: none(),
+        }),
+      ),
   ],
-  ["MCP servers", () => McpServersPage({ params: project(), searchParams: none() })],
+  ["MCP servers", () => pageContent(McpServersPage({ params: project(), searchParams: none() }))],
   [
     "MCP server detail",
     () =>
-      McpServerPage({
-        params: Promise.resolve({ projectId: "p1", server: "slack" }),
-        searchParams: none(),
-      }),
+      pageContent(
+        McpServerPage({
+          params: Promise.resolve({ projectId: "p1", server: "slack" }),
+          searchParams: none(),
+        }),
+      ),
   ],
 ] as const;
 

@@ -14,7 +14,7 @@ import {
   buildAgainAction,
   setBuildNotifyAction,
   startSourceBuildAction,
-} from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
+} from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
 import { buildPageHref } from "@/lib/console/sandboxes/create-wizard";
 import type {
   BuildStagesView,

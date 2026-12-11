@@ -1,14 +1,27 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { CatalogHomeV2Page } from "@/components/console/catalog/CatalogPages";
+import { CatalogSkeleton } from "@/components/console/catalog/CatalogSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { getProjectById } from "@/lib/platform/projects/queries";
 import { getSessionContext } from "@/lib/platform/session";
 
 export const metadata = { title: "Catalog" };
 
-export default async function CatalogsPage({ params }: { params: Promise<{ projectId: string }> }) {
-  if (!isDbConfigured()) {
+type CatalogsPageProps = { params: Promise<{ projectId: string }> };
+
+/** Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once. */
+export default function CatalogsPage(props: CatalogsPageProps) {
+  return (
+    <Suspense fallback={<CatalogSkeleton page="home" />}>
+      <CatalogsPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function CatalogsPageContent({ params }: CatalogsPageProps) {
+  if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Catalog">
         The catalog becomes available once setup finishes.

@@ -77,7 +77,12 @@ jobs:
           ${{ steps.f.outputs.changed_files }}
           CHANGED_FILES_JSON
       - name: Contract tests
-        run: node --test scripts/ci-filters.test.mjs scripts/workflow-contracts.test.mjs
+        run: >-
+          node --test
+          scripts/ci-filters.test.mjs
+          scripts/workflow-contracts.test.mjs
+          scripts/denied-strings/scan.test.mjs
+          scripts/denied-strings/check.test.mjs
 
   # Dependency scan: HIGH/CRITICAL advisories with a fix in pnpm-lock.yaml (runtime
   # dependencies) fail the leg; the rest is printed, never gating. Accepted exceptions live
@@ -161,9 +166,15 @@ jobs:
         run: pnpm check:boundary && pnpm check:layers
       - name: Check platform migrations match the schema
         run: pnpm --filter @ratel/platform db:check
+      # `report-before-exit.mjs` keeps the report of each test file complete. Each step that uses
+      # `--test-force-exit` needs it.
       - name: Test ee
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
         run: pnpm --filter @ratel/ee test
       - name: Test the MCP Apps views
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
         run: pnpm --filter @ratel/mcp-apps test
       - name: Test platform-owned scripts
         run: >
@@ -199,6 +210,7 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
       - name: Test
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_SHARD: ${{ matrix.shard }}/6
         run: pnpm --filter @ratel/platform test
 
@@ -243,12 +255,63 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
       - name: Test
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_KAFKA_BROKERS: localhost:9092
           TEST_POSTGRES_URL: postgres://ratel@localhost:5432/ratel
         run: >
           pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
           --test-concurrency=1 "src/lib/ingest/queue/kafka/*.integration.test.ts"
           src/lib/ingest/queue/ingest-replay-race.test.ts
+
+  # The ClickHouse telemetry store (ADR-0025): the migration runner, the test helper and the read
+  # side of RQL (views, the user of RQL and its row policies, the executor) against a real server.
+  # The other suites skip their ClickHouse tests without TEST_CLICKHOUSE_URL.
+  clickhouse:
+    needs: changes
+    if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8-alpine
+        env:
+          CLICKHOUSE_USER: ratel
+          CLICKHOUSE_PASSWORD: ratel
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+        ports: ["8123:8123"]
+        options: >-
+          --ulimit nofile=262144:262144
+          --health-cmd "wget -qO- http://127.0.0.1:8123/ping" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
+      - name: Test
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
+          TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
+        run: >
+          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
+          --test-concurrency=1 "src/lib/platform/clickhouse/*.test.ts"
+          "src/lib/synthesis/rql/tests/clickhouse-*.test.ts"
+          src/lib/synthesis/rql/tests/executor-conformance.integration.test.ts
+          src/lib/views/dashboards/metric-rql-parity-clickhouse.integration.test.ts
+      # The RQL integration tests of either engine, on ClickHouse: the seed reaches it through the
+      # project backfill (`clickhouse-backfill-fixture.ts`).
+      - name: RQL integration tests on ClickHouse
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
+          TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
+          TEST_RQL_ENGINE: clickhouse
+        run: >
+          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
+          --test-concurrency=1 src/lib/synthesis/rql/tests/count-if.integration.test.ts
+          src/lib/synthesis/rql/tests/pick-functions.integration.test.ts
+          src/lib/synthesis/rql/tests/subquery.integration.test.ts
 
   # The cloud deployer: deploy.sh and the modules under deploy/terraform, checked with both
   # engines (format, init, validate). It logs in to no cloud: nothing is planned or created.
@@ -336,9 +399,14 @@ jobs:
             -e "s/^TRACE_SIGNALS_HASH_SALT=.*/TRACE_SIGNALS_HASH_SALT=$(openssl rand -hex 32)/" \
             .env
           docker compose up --detach --wait --wait-timeout 120
+          # `/` streams its redirect to the project (HTTP 200, docs/adr/0023-streamed-not-found.md),
+          # so curl follows it as the browser does: the target is in the page's NEXT_REDIRECT.
+          root=$(curl --fail --silent --show-error http://127.0.0.1:3000/)
+          target=$(grep -o -m1 'NEXT_REDIRECT;[a-z]*;/[^;]*' <<<"$root" | cut -d';' -f3)
+          test -n "$target"
           # Read the whole page before matching: the console streams, and grep --quiet stops
           # reading at the first match, which fails curl's next write under pipefail.
-          grep --quiet 'CI &amp; Co' <<<"$(curl --fail --silent --show-error --location http://127.0.0.1:3000/)"
+          grep --quiet 'CI &amp; Co' <<<"$(curl --fail --silent --show-error --location "http://127.0.0.1:3000$target")"
           # The operator and the organization are constants: a visit writes no identity row, and
           # the open-source schema has no identity table. The first visit seeds the sample
           # project (one project, one seed mark), and only once: a restart and a second visit
@@ -369,6 +437,26 @@ jobs:
           test "$web" -eq 0
           test "$worker" -gt 0
           grep --quiet 'the worker never migrates' <<<"$worker_logs"
+      - name: RQL parser starts on half a CPU
+        # Production runs the web task on 0.5 vCPU. The web container starts again with that
+        # limit: its boot starts the RQL parse workers, and each one must log that it is ready,
+        # with no failed start. Only the logs of the new start count.
+        run: |
+          web=$(docker compose ps --quiet web)
+          docker update --cpus 0.5 "$web"
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          docker compose restart web
+          docker compose up --detach --wait --wait-timeout 120 web
+          ready=0
+          for _ in $(seq 1 60); do
+            web_logs=$(docker logs --since "$since" "$web" 2>&1)
+            ready=$(grep -c '"msg":"rql_parser_\(ready\|slow_start\)"' <<<"$web_logs" || true)
+            if [ "$ready" -ge 2 ]; then break; fi
+            sleep 1
+          done
+          grep '"msg":"rql_parse' <<<"$web_logs" || true
+          if grep --quiet '"msg":"rql_parser_start_failed"' <<<"$web_logs"; then exit 1; fi
+          test "$ready" -ge 2
       - name: Logs
         if: failure()
         run: docker compose logs
@@ -403,6 +491,25 @@ jobs:
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
             ghcr.io/gitleaks/gitleaks:v8.30.0 git /repo --redact --verbose --log-opts="$range"
 
+  # Denied strings: fails when a commit of the pull request (its message, its file paths, its
+  # added lines), the PR title, the PR body or the head branch name holds a denied string. Two
+  # lists: scripts/denied-strings/patterns.txt (tracked, structural patterns only) and the secret
+  # DENIED_STRINGS (the private list). A pull request from a fork gets no secret: the check then
+  # runs with the tracked list only. The log says where a string is (file and line, and the line
+  # of the list), never what it is. The check reads the PR texts from the event file: keep them
+  # out of `env:` and `run:`, because a runner prints both in its log.
+  denied-strings:
+    needs: changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check for denied strings
+        env:
+          DENIED_STRINGS: ${{ secrets.DENIED_STRINGS }}
+        run: node scripts/denied-strings/check.mjs
+
   # THE single required status check for the `main` ruleset (scripts/setup-branch-ruleset.sh).
   # `if: always()` (plus the non-draft guard) makes it run regardless of upstream results —
   # including skips — so the ruleset always gets a definitive Success/Failure instead of
@@ -416,7 +523,7 @@ jobs:
   # block the merge.
   ci-gate:
     name: ci-gate
-    needs: [changes, design-system, platform-build, platform-test, kafka-ingest, platform-compose, deploy, dependency-scan, secret-scan]
+    needs: [changes, design-system, platform-build, platform-test, kafka-ingest, clickhouse, platform-compose, deploy, dependency-scan, secret-scan, denied-strings]
     if: >-
       always() &&
       (github.event_name != 'push' || !cancelled()) &&
@@ -425,7 +532,7 @@ jobs:
     steps:
       - name: Summarize upstream results
         run: |
-          echo "changes=${{ needs.changes.result }} design-system=${{ needs.design-system.result }} platform-build=${{ needs.platform-build.result }} platform-test=${{ needs.platform-test.result }} kafka-ingest=${{ needs.kafka-ingest.result }} platform-compose=${{ needs.platform-compose.result }} deploy=${{ needs.deploy.result }} dependency-scan=${{ needs.dependency-scan.result }} secret-scan=${{ needs.secret-scan.result }}"
+          echo "changes=${{ needs.changes.result }} design-system=${{ needs.design-system.result }} platform-build=${{ needs.platform-build.result }} platform-test=${{ needs.platform-test.result }} kafka-ingest=${{ needs.kafka-ingest.result }} clickhouse=${{ needs.clickhouse.result }} platform-compose=${{ needs.platform-compose.result }} deploy=${{ needs.deploy.result }} dependency-scan=${{ needs.dependency-scan.result }} secret-scan=${{ needs.secret-scan.result }} denied-strings=${{ needs.denied-strings.result }}"
       - name: Fail if any required job failed or was cancelled
         if: >-
           contains(needs.*.result, 'failure') ||

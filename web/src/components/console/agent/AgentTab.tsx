@@ -12,10 +12,12 @@ import {
   readAgentThreadAction,
   sendAgentMessageAction,
 } from "@/app/(console)/project/[projectId]/agent/actions";
+import type { AgentModelNotice } from "@/lib/agents/config";
 import type { MessageDto, ThreadDto } from "@/lib/agents/threads/dto";
 import { orderThreads } from "@/lib/views/agent-chat/turns";
 import { AgentComposer } from "./AgentComposer";
 import { AgentChat } from "./AgentMessage";
+import { AgentNoModelNotice } from "./AgentNoModelNotice";
 
 /** How often the chat reads the thread while the agent works. */
 const POLL_MS = 1_500;
@@ -37,6 +39,7 @@ export function AgentTab({
   threads: initialThreads,
   opened: initialOpened,
   cardThreadIds,
+  modelNotice = null,
 }: {
   projectId: string;
   projectName: string;
@@ -46,6 +49,8 @@ export function AgentTab({
   opened: Opened | null;
   /** The threads of the member's waiting cards: they lead the list. */
   cardThreadIds: readonly string[];
+  /** What to set when the deployment has no model for the agent; null when it has one. */
+  modelNotice?: AgentModelNotice | null;
 }) {
   const [threads, setThreads] = useState(initialThreads);
   const [opened, setOpened] = useState<Opened | null>(initialOpened);
@@ -198,6 +203,7 @@ export function AgentTab({
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
           <div className="mx-auto max-w-3xl">
+            {modelNotice ? <AgentNoModelNotice notice={modelNotice} /> : null}
             {opened ? (
               <AgentChat
                 messages={opened.messages}

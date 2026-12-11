@@ -1,7 +1,7 @@
 import { and, asc, eq, gte, inArray, lt, min, sql } from "drizzle-orm";
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
-import { isImportedSourceId } from "@/lib/ledger/constants";
+import { AGENT_RUN_EVENT_TYPE, isImportedSourceId } from "@/lib/ledger/constants";
 import { getDb } from "@/lib/platform/db/client";
 import { traceTurnSteps, traceTurns } from "./schema";
 import { toStepDraft } from "./turns/queries";
@@ -181,10 +181,31 @@ export async function countClosedTurns(
  * Whether OpenTelemetry model calls arrived since `since` (one row is enough). Read only
  * when no run exists: model calls without tool spans never make one.
  */
-export async function hasModelCallsSince(
+export function hasModelCallsSince(
   projectId: string,
   since: Date,
   db: Pick<SignalsDb, "select"> = getDb(),
+): Promise<boolean> {
+  return hasEventsSince(projectId, OTLP_MODEL_CALL, since, db);
+}
+
+/**
+ * Whether a run span arrived since `since` (one row is enough). Read only when no run exists: the
+ * turn build makes one from it.
+ */
+export function hasRunSpansSince(
+  projectId: string,
+  since: Date,
+  db: Pick<SignalsDb, "select"> = getDb(),
+): Promise<boolean> {
+  return hasEventsSince(projectId, AGENT_RUN_EVENT_TYPE, since, db);
+}
+
+async function hasEventsSince(
+  projectId: string,
+  type: string,
+  since: Date,
+  db: Pick<SignalsDb, "select">,
 ): Promise<boolean> {
   const rows = await db
     .select({ one: sql`1` })
@@ -192,7 +213,7 @@ export async function hasModelCallsSince(
     .where(
       and(
         eq(traceEvents.projectId, projectId),
-        eq(traceEvents.type, OTLP_MODEL_CALL),
+        eq(traceEvents.type, type),
         gte(traceEvents.receivedAt, since),
       ),
     )

@@ -5,10 +5,22 @@ import {
 } from "@/lib/ingest/ingest-limits";
 import type { IngestLogDeps } from "@/lib/ingest/otlp/ingest-log";
 import type { insertOtelLogs as insertOtelLogsFn } from "@/lib/ingest/otlp/queries";
-import { inflateBody, isGzipEncoding, MAX_INFLATED_BYTES } from "@/lib/ingest/otlp/route-handler";
+import {
+  checkEncoding,
+  inflateBody,
+  isGzipEncoding,
+  MAX_INFLATED_BYTES,
+} from "@/lib/ingest/otlp/route-handler";
 import type { GenAiLogJoinDeps } from "@/lib/ingest/otlp/semconv/gen-ai-log-join";
 import type { OtlpRawCaptureDeps } from "@/lib/ingest/otlp-raw/capture";
 import { enqueueOtlpBatch, type IngestQueueAcceptDeps } from "@/lib/ingest/queue/accept";
+import {
+  envelopeContentType,
+  type IngestWriterDeps,
+  publishAccepted,
+  publishedOtlpResponse,
+  unavailableResponse,
+} from "@/lib/ingest/queue/writer";
 import type { hashApiKey as hashApiKeyFn } from "@/lib/platform/api-keys";
 import { authenticateApiKey } from "@/lib/platform/api-keys/authenticate";
 import type { ApiKeyScope } from "@/lib/platform/api-keys/scopes";
@@ -29,7 +41,7 @@ import {
   rejectIngestRequest,
   trackAcceptedIngestRequest,
 } from "./ingest-observability";
-import { decodeLogExport, storeLogExport } from "./logs-export";
+import { decodeLogExport, type StoreLogsDeps, storeLogExport } from "./logs-export";
 
 export const MAX_BODY_BYTES = 4_000_000;
 export { MAX_LOG_RECORDS } from "./logs-export";
@@ -49,6 +61,8 @@ export interface LogsHandlerDeps extends IngestObservabilityDeps {
   /** Shared-key abuse limits for ingest-only keys; the process-wide budget when absent. */
   publishableLimits?: PublishableIngestLimits;
   insertOtelLogs: typeof insertOtelLogsFn;
+  /** PII Redaction (`lib/ingest/pii`); absent, nothing is redacted. */
+  redaction?: StoreLogsDeps["redaction"];
   reportServerException?: typeof reportServerException;
   // Resolved for request-log context and analytics; retained log records are
   // quota-free telemetry, so no monthly-cap deps are wired in.
@@ -63,6 +77,8 @@ export interface LogsHandlerDeps extends IngestObservabilityDeps {
   ingestLog?: IngestLogDeps;
   /** The ingest queue (RTL-314); absent or off, every export is decoded and stored in the request. */
   ingestQueue?: IngestQueueAcceptDeps;
+  /** The Kafka writer (ADR-0010, `INGEST_KAFKA_WRITE`); absent or off, the route stores as before. */
+  ingestWriter?: IngestWriterDeps;
 }
 
 export async function handleLogsRequest(req: Request, deps: LogsHandlerDeps): Promise<Response> {
@@ -174,8 +190,14 @@ export async function handleLogsRequest(req: Request, deps: LogsHandlerDeps): Pr
     );
   }
 
+  // The Kafka writer (ADR-0010, INGEST_KAFKA_WRITE) does not read a secret key's body beyond its
+  // bytes: the worker decompresses it, and a bad one becomes a dead letter.
+  const writer = deps.ingestWriter?.enabled() ? deps.ingestWriter : undefined;
   // The OpenTelemetry Collector's otlphttp exporter gzips by default.
-  const inflated = inflateBody(read.bytes, req.headers.get("content-encoding"));
+  const inflated = (writer && !auth.policy.sharedKeyLimits ? checkEncoding : inflateBody)(
+    read.bytes,
+    req.headers.get("content-encoding"),
+  );
   if (!inflated.ok) {
     return rejectLogsRequest(
       inflated.reason === "too_large"
@@ -197,6 +219,70 @@ export async function handleLogsRequest(req: Request, deps: LogsHandlerDeps): Pr
     );
   }
   const bytes = inflated.bytes;
+
+  // The Kafka writer (ADR-0010, INGEST_KAFKA_WRITE): accept as a gateway does, publish the body as
+  // it arrived and answer; the worker that reads the topic stores it. ADR-0009's lane gets nothing.
+  if (writer) {
+    if (auth.policy.sharedKeyLimits) {
+      // An ingest-only key's budget must hold before the message is durable (RC-585). The decoder
+      // counts the records: it refuses with today's 400 and 413 what the gateway's walk counts (ADR-0010).
+      const decoded = decodeLogExport(transport, bytes);
+      if (!decoded.ok) {
+        return rejectLogsRequest(
+          json({ error: decoded.error }, decoded.status),
+          decoded.reason,
+          startedAt,
+          deps,
+          apiKey.projectId,
+          organization?.id,
+        );
+      }
+      const items = (deps.publishableLimits ?? publishableIngestLimits).chargeItems(
+        req,
+        apiKey,
+        decoded.records.length,
+      );
+      if (!items.allowed) {
+        return rejectLogsRequest(
+          ingestRateLimitedResponse(items),
+          "rate_limited",
+          startedAt,
+          deps,
+          apiKey.projectId,
+          organization?.id,
+        );
+      }
+    }
+    const published = await publishAccepted(
+      {
+        projectId: apiKey.projectId,
+        organizationId: organization?.id,
+        keyId: apiKey.id,
+        keyPolicy: auth.policy,
+        signal: "logs",
+        contentType: envelopeContentType(transport),
+        contentEncoding: req.headers.get("content-encoding"),
+        body: read.bytes,
+      },
+      writer,
+      {
+        logError,
+        captureFailure: (error) => captureInsertFailure(error, apiKey.projectId, deps),
+      },
+    );
+    if (!published) {
+      return rejectLogsRequest(
+        unavailableResponse(),
+        "unavailable",
+        startedAt,
+        deps,
+        apiKey.projectId,
+        organization?.id,
+      );
+    }
+    await trackAcceptedLogs({ published: 1 }, apiKey.projectId, organization?.id, startedAt, deps);
+    return publishedOtlpResponse(transport);
+  }
 
   // The ingest queue (RTL-314): keep the body and answer; a worker decodes and stores it. An
   // ingest-only key stays inline: its budget counts decoded records.

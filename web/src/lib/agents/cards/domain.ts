@@ -305,3 +305,35 @@ function notApplicable(message: string): TransitionResult {
 function pastTense(type: "accept" | "reject"): string {
   return type === "accept" ? "accepted" : "rejected";
 }
+
+/**
+ * What a member read on a card, as a short key: its kind, words and call (the params in any key
+ * order). Accept may carry the key it read; a card whose key differs by then changed under the
+ * member's eyes (a finding rewrote it), and is refused instead of applied. The count of findings,
+ * the severity and the dates are not part of it.
+ */
+export function contentKey(card: {
+  kind: string;
+  title: string;
+  summary: string;
+  why: string | null;
+  action: { operationId: string; params: Record<string, unknown> } | null;
+}): string {
+  const text = canonicalJson([card.kind, card.title, card.summary, card.why, card.action]);
+  // FNV-1a, 32 bits: a fingerprint to compare, not a secret.
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index++) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `${hash.toString(16).padStart(8, "0")}${text.length.toString(36)}`;
+}
+
+/** JSON with sorted keys: jsonb does not keep the key order. */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, inner) =>
+    inner && typeof inner === "object" && !Array.isArray(inner)
+      ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : inner,
+  );
+}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import pino from "pino";
-import { resolveConfig } from "@/config";
+import { resetConfigForTests, resolveConfig } from "@/config";
 import { memberEmailContract } from "@/lib/contracts/session-member-email-contract";
 import {
   createOpenAiEmbeddingProvider,
@@ -10,20 +10,56 @@ import {
   localEmbedding,
 } from "./embedding-provider";
 import { OSS_LIMITS, ossEntitlements } from "./entitlements";
-import { LOCAL_OPERATOR, LOCAL_ORGANIZATION_ID, localOrganization, ossSession } from "./session";
+import {
+  createOssSession,
+  LOCAL_OPERATOR,
+  LOCAL_ORGANIZATION_ID,
+  localOrganization,
+  ossSession,
+} from "./session";
 import { createOssTelemetry } from "./telemetry";
 
 describe("oss session", () => {
+  // A request that has arrived.
+  const session = createOssSession({ connection: async () => {} });
+
   it("is one local operator, admin of one organization, with no acting-as", async () => {
-    const a = await ossSession.resolveSession();
-    const b = await ossSession.resolveSession();
+    const a = await session.resolveSession();
+    const b = await session.resolveSession();
     assert.deepEqual(a, b);
     assert.equal(a?.user, LOCAL_OPERATOR);
     assert.match(LOCAL_OPERATOR.email ?? "", /\.invalid$/);
     assert.equal(a?.organization.id, LOCAL_ORGANIZATION_ID);
     assert.equal(a?.role, "admin");
     assert.deepEqual(a?.memberships, [{ organization: a?.organization, role: "admin" }]);
-    assert.equal(await ossSession.actingAs(), null);
+    assert.equal(await session.actingAs(), null);
+  });
+
+  it("waits for the request before it answers, as a signed-in edition's session does", async () => {
+    const order: string[] = [];
+    const waiting = createOssSession({
+      connection: async () => {
+        order.push("connection");
+      },
+    });
+    const resolved = await waiting.resolveSession();
+    order.push(`session:${resolved?.user.id}`);
+    assert.deepEqual(order, ["connection", "session:local-operator"]);
+  });
+
+  it("never answers while the request is pending, so a prerender cannot bake the session", async () => {
+    let answered = false;
+    void createOssSession({ connection: () => new Promise<void>(() => {}) })
+      .resolveSession()
+      .then(() => {
+        answered = true;
+      });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(answered, false);
+  });
+
+  it("the composed port answers outside Next, where nothing is prerendered", async () => {
+    assert.deepEqual(await ossSession.resolveSession(), await session.resolveSession());
   });
 
   it("names the organization from app.organizationName, keeping its id and slug", () => {
@@ -33,12 +69,9 @@ describe("oss session", () => {
   });
 
   it("knows its own organization only, with one member", async () => {
-    assert.equal(
-      (await ossSession.getOrganization(LOCAL_ORGANIZATION_ID))?.id,
-      LOCAL_ORGANIZATION_ID,
-    );
-    assert.equal(await ossSession.getOrganization("00000000-0000-4000-8000-000000000999"), null);
-    assert.equal(await ossSession.countMembers(LOCAL_ORGANIZATION_ID), 1);
+    assert.equal((await session.getOrganization(LOCAL_ORGANIZATION_ID))?.id, LOCAL_ORGANIZATION_ID);
+    assert.equal(await session.getOrganization("00000000-0000-4000-8000-000000000999"), null);
+    assert.equal(await session.countMembers(LOCAL_ORGANIZATION_ID), 1);
   });
 
   it("lets a full-access key act as the admin of its own organization only: the operator made it", async () => {
@@ -74,6 +107,70 @@ describe("oss entitlements", () => {
     const blocked = ossEntitlements.checkQuota(capped, "maxProjects", 2);
     assert.equal(blocked.ok, false);
     if (!blocked.ok) assert.equal(blocked.limit, 2);
+  });
+
+  it("indexes as many properties per project as the deployment sets, unless an override says else", (t) => {
+    const variable = "MAX_INDEXED_PROPERTIES_PER_PROJECT";
+    const saved = process.env[variable];
+    const deploy = (value: string | undefined) => {
+      if (value === undefined) delete process.env[variable];
+      else process.env[variable] = value;
+      resetConfigForTests();
+    };
+    t.after(() => deploy(saved));
+    const limitOf = (limitOverrides = {}) =>
+      ossEntitlements.getLimits({ ...org, limitOverrides }).maxIndexedPropertiesPerProject;
+    const override = { maxIndexedPropertiesPerProject: 3 };
+    deploy(undefined);
+    assert.equal(limitOf(), 20);
+    deploy("30");
+    assert.equal(limitOf(), 30);
+    assert.equal(limitOf(override), 3);
+    deploy("0");
+    assert.equal(limitOf(), 0);
+    assert.equal(limitOf(override), 3);
+  });
+
+  it("says at the limit to stop a property, or to ask an admin to raise the setting by its name", () => {
+    const notice = (state: { limit: number; used: number }, limitOverrides?: object) =>
+      ossEntitlements.limitNotice?.(
+        { ...org, limitOverrides },
+        "maxIndexedPropertiesPerProject",
+        state,
+      );
+    assert.deepEqual(notice({ limit: 20, used: 20 }), {
+      message:
+        "This project indexes 20 trace properties of its own, and the limit is 20. Stop one to index another, or ask an admin of the deployment to raise MAX_INDEXED_PROPERTIES_PER_PROJECT.",
+      action: null,
+    });
+    assert.equal(
+      notice({ limit: 20, used: 25 })?.message,
+      "This project indexes 25 trace properties of its own, and the limit is 20. They keep working. Stop 6 to index another, or ask an admin of the deployment to raise MAX_INDEXED_PROPERTIES_PER_PROJECT.",
+    );
+    assert.equal(
+      notice({ limit: 0, used: 0 })?.message,
+      "Indexing your own trace properties is turned off in this deployment. To turn it on, ask an admin of the deployment to raise MAX_INDEXED_PROPERTIES_PER_PROJECT.",
+    );
+    assert.match(
+      notice({ limit: 0, used: 3 })?.message ?? "",
+      /turned off in this deployment\. The ones already indexed keep working\. To turn it on/,
+    );
+  });
+
+  it("names the override, not the setting, when the organization's override is the limit", () => {
+    const capped = { ...org, limitOverrides: { maxIndexedPropertiesPerProject: 2 } };
+    const key = "maxIndexedPropertiesPerProject";
+    const full = ossEntitlements.limitNotice?.(capped, key, { limit: 2, used: 2 }).message ?? "";
+    assert.match(
+      full,
+      /raise maxIndexedPropertiesPerProject in this organization's limit_overrides\.$/,
+    );
+    assert.doesNotMatch(full, /MAX_INDEXED/);
+    const off = { ...org, limitOverrides: { maxIndexedPropertiesPerProject: 0 } };
+    assert.match(
+      ossEntitlements.limitNotice?.(off, key, { limit: 0, used: 0 }).message ?? "",
+      /turned off for this organization\..*limit_overrides\.$/,
+    );
   });
 
   it("has no event cap: the quota check always allows and recording usage changes nothing", async () => {

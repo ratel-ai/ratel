@@ -1,10 +1,14 @@
+import { Suspense } from "react";
 import { TaskNamesProvider } from "@/components/console/dashboards/TaskNamesProvider";
+import { ExploreSkeleton } from "@/components/console/explore/ExploreSkeleton";
 import { ExploreView } from "@/components/console/explore/ExploreView";
 import { PropertyChoicesProvider } from "@/components/console/properties/PropertyChoicesProvider";
 import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerProvider";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import type { TimeWindow } from "@/components/console/traces/TracesHeader";
+import { withProjectLogContext } from "@/lib/platform/project-log-context";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import { logTimed } from "@/lib/platform/timed-log";
 import { searchFromParams } from "@/lib/synthesis/traces/v2/filters";
 import type { TraceListSearchParams } from "@/lib/synthesis/traces/view";
 import { loadWidgets } from "@/lib/views/dashboards/data";
@@ -17,24 +21,54 @@ import { panelsOfAddress } from "@/lib/views/explore/state";
 import { loadWidgetForm } from "../dashboards/form-data";
 import { resolveExplorePage } from "./context";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Explore" };
 
-/** One to four panels over the filters and the time window in the URL. Nothing is stored. */
-export default async function ScopedExplorePage({
-  params,
-  searchParams,
-}: {
+type ScopedExplorePageProps = {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<TraceListSearchParams>;
-}) {
-  const page = await resolveExplorePage((await params).projectId);
+};
+
+/**
+ * One to four panels over the filters and the time window in the URL. Nothing is stored. Each load
+ * logs one `explore_page_load` line: the organization, the project, the panels that failed, the
+ * status and the time.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function ScopedExplorePage(props: ScopedExplorePageProps) {
+  return (
+    <Suspense fallback={<ExploreSkeleton />}>
+      <ScopedExplorePageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function ScopedExplorePageContent({ params, searchParams }: ScopedExplorePageProps) {
+  const { projectId } = await params;
+  return withProjectLogContext(projectId, () =>
+    logTimed(
+      "explore_page_load",
+      { project_id: projectId },
+      () => renderExplorePage(projectId, searchParams),
+      ({ outcome }) => outcome,
+    ).then(({ page }) => page),
+  );
+}
+
+async function renderExplorePage(
+  requestedProjectId: string,
+  searchParams: Promise<TraceListSearchParams>,
+) {
+  const page = await resolveExplorePage(requestedProjectId);
   if (!page)
-    return (
-      <DatabaseUnavailable title="Explore">
-        Explore becomes available once setup finishes.
-      </DatabaseUnavailable>
-    );
+    return {
+      outcome: { panels: 0, database: false },
+      page: (
+        <DatabaseUnavailable title="Explore">
+          Explore becomes available once setup finishes.
+        </DatabaseUnavailable>
+      ),
+    };
   const { projectId } = page;
   const now = new Date();
   const search = await searchParams;
@@ -62,7 +96,12 @@ export default async function ScopedExplorePage({
         load: () => listDashboards(projectId),
       }),
     ]);
-  return (
+  const outcome = {
+    panels: panels.length,
+    panels_failed: results.filter((result) => result === null).length,
+    panels_refused: results.filter((result) => result?.kind === "refused").length,
+  };
+  const view = (
     <ScorerPickerProvider projectId={projectId} data={scorers}>
       <PropertyChoicesProvider projectId={projectId} choices={properties} usage={usage}>
         <TaskNamesProvider names={taskNames}>
@@ -89,4 +128,5 @@ export default async function ScopedExplorePage({
       </PropertyChoicesProvider>
     </ScorerPickerProvider>
   );
+  return { outcome, page: view };
 }

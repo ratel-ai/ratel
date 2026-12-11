@@ -7,6 +7,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -48,6 +49,9 @@ export const events = pgTable(
     inputTokens: integer("input_tokens"),
     outputTokens: integer("output_tokens"),
     cachedTokens: integer("cached_tokens"),
+    // Prompt tokens written to the cache (`gen_ai.usage.cache_creation.input_tokens`). Null:
+    // the call did not report it (RP-1795), never "no write".
+    cacheWriteTokens: integer("cache_write_tokens"),
     reasoningTokens: integer("reasoning_tokens"),
     costUsd: numeric("cost_usd", { precision: 12, scale: 6 }),
     // The full, unmodified agent event (messages, tools, params, …). The raw
@@ -160,6 +164,9 @@ export const otelSpans = pgTable(
     cachedTokens: integer("cached_tokens"),
     reasoningTokens: integer("reasoning_tokens"),
     costUsd: numeric("cost_usd", { precision: 12, scale: 6 }),
+    // RP-1807: time to first token of a streamed model call, in ms (`otlp/first-token.ts`).
+    // Null on other spans, on a call that did not report it, and on rows stored before 0122.
+    ttftMs: doublePrecision("ttft_ms"),
     searchOrigin: text("search_origin"),
     searchTarget: text("search_target"),
     searchQuery: text("search_query"),
@@ -191,12 +198,18 @@ export const otelSpans = pgTable(
     // only on tool spans, so ingest stores it here. The backfill does not fill it.
     mcpSessionId: text("mcp_session_id"),
     // RTL-321: the conversation and the customer's end user the span ran for, with
-    // the values `trace_events.session_id` / `end_user_id` get (`SESSION_KEYS`, then
-    // `MCP_SESSION_KEYS`, and `USER_KEYS`, read up the span's ancestors and resource).
+    // the values `trace_events.session_id` / `end_user_id` get (the project's own keys, then
+    // `SESSION_KEYS`, then `MCP_SESSION_KEYS`, and `USER_KEYS`, read up the span's ancestors and
+    // resource).
     // Null when the export has none: never the trace id stand-in of `trace_events`.
     // The end user is the raw value, as on `trace_events`. Rows stored before
     // migration 0056 are filled from `trace_events` by `backfill:session-user-ids`.
     sessionId: text("session_id"),
+    // The place in the project's mapping (ADR-0026) of the key that gave `session_id`: 0 is its
+    // first key. Null when a key that Ratel knows gave it. The summary sweep and `run-sessions.ts`
+    // put the spans with a lower place first, so the project's own key wins on the whole trace. Both
+    // read Postgres, so ClickHouse has no copy of it.
+    sessionKeyRank: smallint("session_key_rank"),
     endUserId: text("end_user_id"),
     // AOBS-7: the span's events and links, content-free and bounded
     // (`lib/ingest/otlp/span-events.ts`). Null when the span has none, and on rows

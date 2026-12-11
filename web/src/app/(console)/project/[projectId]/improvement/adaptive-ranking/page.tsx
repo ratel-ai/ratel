@@ -1,18 +1,29 @@
+import { Suspense } from "react";
+import { RankingSkeleton } from "@/components/console/adaptive-ranking/RankingSkeleton";
 import { RankingView } from "@/components/console/adaptive-ranking/RankingView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { improvementsCrumbs } from "@/lib/console/crumbs";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { loadRanking } from "./data";
 
 export const metadata = { title: "Adaptive ranking" };
 
-export default async function AdaptiveRankingPage({
-  params,
-  searchParams,
-}: {
+type Props = {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  if (!isDbConfigured()) {
+};
+
+/** Synchronous, so the page draws its own skeleton at once while the reading loads. */
+export default function AdaptiveRankingPage(props: Props) {
+  return (
+    <Suspense fallback={<RankingSkeleton />}>
+      <AdaptiveRankingContent {...props} />
+    </Suspense>
+  );
+}
+
+async function AdaptiveRankingContent({ params, searchParams }: Props) {
+  if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Adaptive ranking">
         Adaptive ranking becomes available once setup finishes.
@@ -32,12 +43,7 @@ export default async function AdaptiveRankingPage({
   return (
     <RankingView
       title="Adaptive ranking"
-      crumbs={[
-        {
-          label: "Improvements",
-          href: `/project/${encodeURIComponent(data.projectId)}/improvement`,
-        },
-      ]}
+      crumbs={improvementsCrumbs(data.projectId)}
       choices={data.choices}
       defaultKey={data.defaultKey}
       graph={data.graph}

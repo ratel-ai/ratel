@@ -28,7 +28,10 @@ async function place(
   attributes: AttrMap,
   { resource = {}, lookups = LOOKUPS, names = DEFAULT_GEO_ATTRIBUTES } = {},
 ) {
-  const span = { attributes: { ...attributes }, resourceAttributes: resource } as DecodedSpan;
+  const span = {
+    attributes: { ...attributes },
+    resourceAttributes: { ...resource },
+  } as DecodedSpan;
   const { addressed } = await locateSpans([span], names, lookups);
   return [span.attributes[GEO_COUNTRY_KEY], span.attributes[GEO_REGION_KEY], addressed];
 }
@@ -227,4 +230,29 @@ test("F445-11: many distinct places never block the process, and each is located
   assert.equal(calls, 2_000);
   assert.ok(spans.slice(0, 2_000).every(({ attributes }) => attributes[GEO_COUNTRY_KEY] === "IT"));
   assert.equal(spans[2_000].attributes[GEO_COUNTRY_KEY], "FR", "codes need no lookup");
+});
+
+test("a project's own address and coordinate keys are taken off the spans and their resource (RTL-1775)", async () => {
+  const names = {
+    ...DEFAULT_GEO_ATTRIBUTES,
+    address: "app.client",
+    latitude: "app.where.y",
+    longitude: "app.where.x",
+  };
+  const resource: AttrMap = { "app.client": "8.8.8.8", "app.region": "eu" };
+  const spans = [
+    { attributes: { "app.where.y": 45.46, "app.where.x": 9.19, "app.plan": "pro" } },
+    { attributes: { "app.plan": "free" } },
+  ].map((span) => ({ ...span, resourceAttributes: resource }) as unknown as DecodedSpan);
+
+  const { addressed } = await locateSpans(spans, names, LOOKUPS);
+
+  assert.equal(addressed, true);
+  assert.deepEqual(spans[0].attributes, { "app.plan": "pro", [GEO_COUNTRY_KEY]: "IT" });
+  assert.deepEqual(spans[1].attributes, {
+    "app.plan": "free",
+    [GEO_COUNTRY_KEY]: "US",
+    [GEO_REGION_KEY]: "US-CA",
+  });
+  assert.deepEqual(resource, { "app.region": "eu" });
 });

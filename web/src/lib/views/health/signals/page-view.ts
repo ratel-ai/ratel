@@ -1,4 +1,4 @@
-import { outcomePillars } from "@/lib/readings/trace-signals/health-outcomes";
+import { outcomePillars, scoreBasisOf } from "@/lib/readings/trace-signals/health-outcomes";
 import {
   type HealthScoreView,
   healthScoreView,
@@ -6,9 +6,15 @@ import {
   type StoredHealthScore,
   scoredIssues,
 } from "@/lib/readings/trace-signals/health-score";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
+import { stepHighlights } from "@/lib/readings/trace-signals/run-steps/highlights";
+import { parseStoredRunSteps } from "@/lib/readings/trace-signals/run-steps/types";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
-import { parseStoredSetup, setupFactsFor } from "@/lib/readings/trace-signals/setup-facts";
+import {
+  parseStoredSetup,
+  setupFactsFor,
+  setupWithoutToolCalls,
+} from "@/lib/readings/trace-signals/setup-facts";
 import type { RunSummary } from "@/lib/readings/trace-signals/signals/analyze";
 import { flowView } from "@/lib/readings/trace-signals/signals/flow-model";
 import {
@@ -24,12 +30,14 @@ import {
 } from "@/lib/readings/trace-signals/signals/project-metrics";
 import { signalKey } from "@/lib/readings/trace-signals/signals/types";
 import { existingToolStanding } from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
+import { callsNoTool, dailyFor } from "@/lib/readings/trace-signals/toolless-run-health";
 import type {
   CaptureLevel,
   CaptureUnlock,
   EvidenceTurn,
   HealthPageModel,
   HealthTile,
+  NoToolCalls,
   SignalKind,
   SignalStatus,
   SignalSubjectKind,
@@ -178,8 +186,19 @@ export interface PageInputs {
   lowConfidenceFloor?: number;
   /** Earlier readings' stored Health scores, newest first (`listEarlierHealthScores`). */
   scoreHistory?: readonly unknown[];
-  /** What the project is (RTL-410); absent when unreadable. */
-  profile?: ResolvedProfile | null;
+  /** What content the traces hold (ADR-0020); absent when unreadable. */
+  profile?: ReadProfile | null;
+  /**
+   * `healthFixedWindow` (RP-1800): `run` is the shown window's own reading, so the band reads its
+   * days (a custom `since`/`until` too).
+   */
+  fixedWindow?: boolean;
+  /** `healthFixedWindow` on: calls work counts failed calls only, as the span tools do. */
+  healthFixedWindow?: boolean;
+  /** `toollessRunHealth` on: the runs that call no tool count, and their steps show. */
+  toollessRuns?: boolean;
+  /** The signal run whose window the stored steps cover, when `run` is another window's reading. */
+  stepsRun?: CompletedRun;
 }
 
 function toSignalView(
@@ -242,11 +261,13 @@ export function sourceReadings(
   daily: readonly DayBucket[],
   total: DayBucket,
   w: TileWindow,
+  /** The reading holds no tool call at all: no figure of tool calls, and no shape. */
+  noToolCalls = false,
 ): SourceReadings {
   if (mode === "otel") {
     return {
-      tiles: otelTilesFor(daily, w),
-      shapes: otelShapesFor(total),
+      tiles: otelTilesFor(daily, w, noToolCalls),
+      shapes: noToolCalls ? [] : otelShapesFor(total),
       captureLevel: otelCaptureLevel(total),
       captureUnlocks: otelCaptureUnlocks(total),
     };
@@ -261,7 +282,8 @@ export function sourceReadings(
   };
 }
 
-export function buildHealthPageModel(inputs: PageInputs, now: Date = new Date()): HealthPageModel {
+export function buildHealthPageModel(given: PageInputs, now: Date = new Date()): HealthPageModel {
+  const inputs = withSwitchedDays(given);
   const floor = inputs.floor ?? FIRST_READING_FLOOR;
   if (!inputs.run) {
     return {
@@ -291,17 +313,20 @@ export function buildHealthPageModel(inputs: PageInputs, now: Date = new Date())
     };
   }
   const { summary, windowEnd } = inputs.run;
-  const total = totalOver(summary.daily, windowDays(windowEnd, inputs.windowDays));
+  const shownDays = inputs.fixedWindow ? inputs.run.windowDays : inputs.windowDays;
+  const total = totalOver(summary.daily, windowDays(windowEnd, shownDays));
   const lowConfidence = lowConfidenceOf(total.turns, floor, inputs.lowConfidenceFloor);
   const shownFloor = lowConfidence ? inputs.lowConfidenceFloor! : floor;
   const sourceMode = sourceModeOf(mixOrFallback(inputs.run.turnSourceMix, total.mix));
   const window = {
     end: windowEnd,
-    days: inputs.windowDays,
+    days: shownDays,
     coveredFrom: summary.coveredFrom,
     floor: shownFloor,
   };
-  const readings = sourceReadings(sourceMode, summary.daily, total, window);
+  const noToolCalls =
+    sourceMode === "otel" && callsNoTool(summary.daily) ? noToolCallsOf(inputs) : null;
+  const readings = sourceReadings(sourceMode, summary.daily, total, window, noToolCalls !== null);
   // The signals and the flow come from the run's window, not the selected one;
   // they claim only the days the project has actually sent turns in.
   const span =
@@ -309,7 +334,12 @@ export function buildHealthPageModel(inputs: PageInputs, now: Date = new Date())
   const signals = inputs.signals.map((record) =>
     toSignalView(record, inputs.names, span, inputs.evidence.get(record.id) ?? [], inputs.labels),
   );
+  const setup = setupFactsFor(
+    parseStoredSetup((summary as RunSummary & { setup?: unknown }).setup),
+    inputs.profile ?? null,
+  );
   const open = inputs.signals.map((r) => ({ key: signalKey(r), id: r.id, kind: r.kind }));
+  const flow = flowView(summary.flow, open, inputs.names);
   return {
     windowDays: inputs.windowDays,
     turns: total.turns,
@@ -318,7 +348,7 @@ export function buildHealthPageModel(inputs: PageInputs, now: Date = new Date())
     turnSourceMix: total.mix,
     sourceMode,
     tiles: readings.tiles,
-    flow: flowView(summary.flow, open, inputs.names),
+    flow: noToolCalls ? { ...flow, nodes: [], edges: [] } : flow,
     shapes: readings.shapes,
     signals,
     tooEarly: [],
@@ -335,11 +365,8 @@ export function buildHealthPageModel(inputs: PageInputs, now: Date = new Date())
       insights: inputs.insights,
     }),
     // Written by every run since the setup card; older summaries read as null.
-    // The facts this kind of project is asked for (RTL-410); without a profile, exactly as before.
-    setup: setupFactsFor(
-      parseStoredSetup((summary as RunSummary & { setup?: unknown }).setup),
-      inputs.profile ?? null,
-    ),
+    // The facts asked for, from the step types the traces hold (ADR-0020); without a profile, as before.
+    setup: noToolCalls ? setupWithoutToolCalls(setup) : setup,
     ...(inputs.profile ? { profile: inputs.profile } : {}),
     ...(typeof summary.unbuiltAtStart === "number" && summary.unbuiltAtStart > 0
       ? { unbuiltAtReading: summary.unbuiltAtStart }
@@ -350,6 +377,27 @@ export function buildHealthPageModel(inputs: PageInputs, now: Date = new Date())
       : {}),
     score: scoreFor(inputs),
     ...(lowConfidence ? { lowConfidence } : {}),
+    ...(noToolCalls ? { noToolCalls } : {}),
+  };
+}
+
+/** The inputs with the days the `toollessRunHealth` switch lets the page read. */
+function withSwitchedDays(inputs: PageInputs): PageInputs {
+  if (!inputs.run) return inputs;
+  const { summary } = inputs.run;
+  const daily = dailyFor(summary.daily, inputs.toollessRuns === true);
+  return { ...inputs, run: { ...inputs.run, summary: { ...summary, daily } } };
+}
+
+/** What stands in for the tool figures: the stored run steps (ADR-0020), over the window they cover. */
+function noToolCallsOf(inputs: PageInputs): NoToolCalls | null {
+  const run = inputs.stepsRun ?? inputs.run;
+  if (!run) return null;
+  const steps = parseStoredRunSteps(run.summary.runSteps);
+  return {
+    steps: steps ? stepHighlights(steps) : null,
+    stepsWindowDays:
+      evidenceSpanDays(run.summary.daily, run.windowEnd, run.windowDays) || run.windowDays,
   };
 }
 
@@ -375,6 +423,15 @@ function scoreFor(inputs: PageInputs): HealthScoreView | null {
   const history = (inputs.scoreHistory ?? [])
     .map(parseStoredHealthScore)
     .filter((s): s is StoredHealthScore => s !== null);
-  const pillars = outcomePillars(run.summary, { end: run.windowEnd, days: run.windowDays });
-  return healthScoreView(scoredIssues(inputs.signals), turnsRead, history, pillars);
+  const window = { end: run.windowEnd, days: run.windowDays };
+  const pillars = outcomePillars(run.summary, window, {
+    failedCallsOnly: inputs.healthFixedWindow === true,
+  });
+  return healthScoreView(
+    scoredIssues(inputs.signals),
+    turnsRead,
+    history,
+    pillars,
+    scoreBasisOf(run.summary, window),
+  );
 }

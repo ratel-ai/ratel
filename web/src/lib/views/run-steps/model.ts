@@ -1,0 +1,133 @@
+import type { RunStepKind, StoredRunSteps } from "@/lib/readings/trace-signals/run-steps/types";
+import { RUN_STEP_KIND_LABEL, type RunStepView, stepView } from "@/lib/views/run-steps/step-view";
+import { buildIntentFlow, type IntentFlowLayout } from "@/lib/views/tasks/flow-layout";
+
+/**
+ * Tasks › By steps (ADR-0020) from a signal run's `summary.runSteps`: the commonest step sequences with their
+ * steps, every step's numbers, and how runs move between steps. Pure. No project kind: the page
+ * shows the step types the spans hold, and asks for nothing they do not.
+ */
+
+export { RUN_STEP_KIND_LABEL, type RunStepView };
+
+export interface SequenceView {
+  /** The shape's steps joined, for its title and its key. */
+  title: string;
+  runs: number;
+  /** The conversations its turns came from; null on an older reading. */
+  conversations: number | null;
+  /** This shape's runs over all runs read. */
+  runShare: number;
+  finished: number;
+  finishShare: number;
+  medianMs: number;
+  medianSteps: number;
+  steps: RunStepView[];
+}
+
+export interface StepHopView {
+  from: RunStepView;
+  to: RunStepView;
+  runs: number;
+  /** This hop's runs over every hop out of `from`. */
+  shareOfFrom: number;
+}
+
+export type RunStepsModel =
+  | { state: "not_read"; projectId: string }
+  | { state: "unavailable"; projectId: string }
+  | { state: "empty"; projectId: string; readAt: Date }
+  | {
+      state: "ready";
+      projectId: string;
+      readAt: Date;
+      runs: number;
+      conversations: number | null;
+      finishShare: number;
+      truncated: boolean;
+      kinds: { kind: RunStepKind; label: string; calls: number }[];
+      shapes: SequenceView[];
+      steps: RunStepView[];
+      hops: StepHopView[];
+      /** The hops as the Tasks page draws them: a column per usual step, an arrow per hop. */
+      diagram: IntentFlowLayout;
+    };
+
+/** A hop drawn on the diagram holds at least this share of the runs leaving its step. */
+export const DIAGRAM_MIN_SHARE = 0.2;
+
+/** Hops shown on the page, commonest first. */
+export const HOPS_SHOWN = 30;
+
+export function buildRunSteps(
+  projectId: string,
+  flows: StoredRunSteps | null,
+  readAt: Date | null,
+): RunStepsModel {
+  if (!flows || !readAt) return { state: "not_read", projectId };
+  if (flows.runs === 0) return { state: "empty", projectId, readAt };
+
+  const steps = flows.steps.map(stepView);
+  const byKey = new Map(steps.map((s) => [s.key, s]));
+  const outOf = new Map<string, number>();
+  for (const hop of flows.transitions) outOf.set(hop.from, (outOf.get(hop.from) ?? 0) + hop.n);
+  const hops = flows.transitions.flatMap((hop): StepHopView[] => {
+    const from = byKey.get(hop.from);
+    const to = byKey.get(hop.to);
+    if (!from || !to) return [];
+    return [{ from, to, runs: hop.n, shareOfFrom: hop.n / (outOf.get(hop.from) || 1) }];
+  });
+  const shapes = flows.shapes.map(
+    (shape): SequenceView => ({
+      title: shape.steps.map((s) => s.label).join(" > "),
+      runs: shape.runs,
+      conversations: shape.conversations ?? null,
+      runShare: shape.runs / flows.runs,
+      finished: shape.finished,
+      finishShare: shape.runs ? shape.finished / shape.runs : 0,
+      medianMs: shape.medianMs,
+      medianSteps: shape.medianSteps,
+      steps: shape.steps.map(stepView),
+    }),
+  );
+  const shownRuns = flows.shapes.reduce((sum, s) => sum + s.runs, 0);
+  const shownFinished = flows.shapes.reduce((sum, s) => sum + s.finished, 0);
+
+  return {
+    state: "ready",
+    projectId,
+    readAt,
+    runs: flows.runs,
+    conversations: flows.conversations ?? null,
+    finishShare: shownRuns ? shownFinished / shownRuns : 0,
+    truncated: flows.truncated === true,
+    kinds: kindsOf(steps),
+    shapes,
+    steps,
+    hops: hops.slice(0, HOPS_SHOWN),
+    diagram: buildIntentFlow(
+      {
+        edges: flows.transitions.map((t) => ({
+          a: t.from,
+          b: t.to,
+          n: t.n,
+          na: outOf.get(t.from) ?? t.n,
+        })),
+        tools: flows.steps.map((s) => ({ toolId: s.key, n: s.calls })),
+        names: Object.fromEntries(flows.steps.map((s) => [s.key, s.label])),
+      },
+      { minP: DIAGRAM_MIN_SHARE },
+    ),
+  };
+}
+
+/** The kinds of step the project's spans hold, busiest first: what the page is about. */
+function kindsOf(
+  steps: readonly RunStepView[],
+): { kind: RunStepKind; label: string; calls: number }[] {
+  const calls = new Map<RunStepKind, number>();
+  for (const step of steps) calls.set(step.kind, (calls.get(step.kind) ?? 0) + step.calls);
+  return [...calls.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([kind, n]) => ({ kind, label: RUN_STEP_KIND_LABEL[kind], calls: n }));
+}

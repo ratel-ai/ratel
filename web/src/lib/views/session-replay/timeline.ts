@@ -1,3 +1,5 @@
+import type { Decision, DecisionTiming, FoundDecision } from "@/lib/ingest/decisions/decision";
+
 /**
  * One session as a replay timeline (RC-144): each turn, then its model calls,
  * searches and tool calls in the order they happened, numbered from 1 across
@@ -8,6 +10,9 @@
  * call carried only counts, and `expired` once the step's source event was
  * pruned (`trace_events` keeps 30 days). The timeline itself holds ids,
  * counts and codes only, never text.
+ *
+ * A decision (`ingest/decisions`) is a step too, read from its span and not from the ledger. One
+ * with no time of its own has no `at`, and `placed` says how its position was chosen.
  */
 
 export type Coverage = "content" | "tokens_only" | "expired";
@@ -62,11 +67,29 @@ export interface TimelineSelfCorrection {
   stepOrdinal: number | null;
 }
 
+export interface TimelineDecision {
+  turnId: string;
+  found: FoundDecision;
+}
+
+/** Why a decision stands where it does in its turn. */
+export type DecisionPlace =
+  /** Its span has a start. */
+  | { by: "time" }
+  /** Its attributes were on the step before it. */
+  | { by: "step" }
+  /** After a call of the tool that the project named: the last of `calls`. */
+  | { by: "tool"; tool: string; calls: number }
+  /** Nothing says where: the end of the turn. `tool` is the named tool that the turn did not call. */
+  | { by: "turn_end"; tool: string | null };
+
 export interface TimelineInput {
   sessionId: string;
   turns: readonly TimelineTurn[];
   modelCalls: readonly TimelineModelCall[];
   selfCorrections: readonly TimelineSelfCorrection[];
+  /** Absent, none. */
+  decisions?: readonly TimelineDecision[];
 }
 
 interface StepBase {
@@ -115,7 +138,21 @@ export type TimelineStep =
       targetId: string | null;
       outcome: string | null;
       tookMs: number | null;
-    });
+    })
+  | DecisionStep;
+
+export type DecisionStep = Omit<StepBase, "at" | "coverage"> & {
+  kind: "decision";
+  /** Null when the trace does not give its start. */
+  at: string | null;
+  /** A decision has counts and no text to keep. */
+  coverage: null;
+  spanId: string;
+  decision: Decision;
+  timing: DecisionTiming;
+  placed: DecisionPlace;
+  tookMs: number | null;
+};
 
 export interface SessionTimeline {
   sessionId: string;
@@ -136,6 +173,7 @@ export function buildSessionTimeline(input: TimelineInput): SessionTimeline {
   );
   const callsByTurn = groupBy(input.modelCalls, (call) => call.turnId);
   const correctionsByTurn = groupBy(input.selfCorrections, (row) => row.turnId);
+  const decisionsByTurn = groupBy(input.decisions ?? [], (decision) => decision.turnId);
   const steps: TimelineStep[] = [];
   turns.forEach((turn, i) => {
     const turnIndex = i + 1;
@@ -155,11 +193,14 @@ export function buildSessionTimeline(input: TimelineInput): SessionTimeline {
       detour: turn.detour,
       reSearchCount: turn.reSearchCount,
     });
-    steps.push(...turnSteps(turn, turnIndex, calls, correctionsByTurn.get(turn.id) ?? []));
+    const inTurn = turnSteps(turn, turnIndex, calls, correctionsByTurn.get(turn.id) ?? []);
+    for (const { found } of decisionsByTurn.get(turn.id) ?? [])
+      insertDecision(inTurn, found, { turnId: turn.id, turnIndex });
+    steps.push(...inTurn);
   });
   steps.forEach((step, i) => (step.index = i + 1));
   const coverage: Record<Coverage, number> = { content: 0, tokens_only: 0, expired: 0 };
-  for (const step of steps) coverage[step.coverage] += 1;
+  for (const step of steps) if (step.coverage) coverage[step.coverage] += 1;
   return { sessionId: input.sessionId, turnCount: turns.length, steps, coverage };
 }
 
@@ -236,6 +277,49 @@ function turnSteps(
   }
   while (c < calls.length) pushCall(calls[c++]!);
   return out;
+}
+
+/** Puts one decision in its turn's steps, in place. The decisions come in start order. */
+function insertDecision(
+  steps: TimelineStep[],
+  { spanId, decision, timing }: FoundDecision,
+  turn: { turnId: string; turnIndex: number },
+): void {
+  const { after, placed } = placeOf(steps, timing);
+  // The decisions already there came first.
+  let index = after + 1;
+  while (steps[index]?.kind === "decision" && placed.by !== "time") index += 1;
+  steps.splice(index, 0, {
+    kind: "decision",
+    index: 0,
+    ...turn,
+    at: timing.reported ? timing.startedAt.toISOString() : null,
+    coverage: null,
+    marks: [],
+    spanId,
+    decision,
+    timing,
+    placed,
+    tookMs: timing.durationMs,
+  });
+}
+
+/** The step a decision follows (-1: none), and why. */
+function placeOf(
+  steps: readonly TimelineStep[],
+  timing: DecisionTiming,
+): { after: number; placed: DecisionPlace } {
+  const startedBy = (time: Date) =>
+    steps.findLastIndex((step) => step.at !== null && Date.parse(step.at) <= time.getTime());
+  if (timing.reported) return { after: startedBy(timing.startedAt), placed: { by: "time" } };
+  if (timing.carrier === "step")
+    return { after: startedBy(timing.carrierStartedAt), placed: { by: "step" } };
+  const tool = timing.afterTool;
+  const isCall = (step: TimelineStep) => step.kind === "tool_call" && step.targetId === tool;
+  const calls = tool === null ? 0 : steps.filter(isCall).length;
+  if (tool === null || calls === 0)
+    return { after: steps.length - 1, placed: { by: "turn_end", tool } };
+  return { after: steps.findLastIndex(isCall), placed: { by: "tool", tool, calls } };
 }
 
 /** Retry and loop marks per step ordinal, from the step order and the detectors' self-corrections. */

@@ -1,15 +1,39 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import type { NextConfig } from "next";
 
-// The Cloud adapters are reached through one build-time alias (ADR-0003). It resolves to the
-// private composition only when the Cloud edition is built; the open-source build never sees ee/.
+// The edition folder (ADR-0022): RATEL_EDITION_DIR, absolute or relative to web/. With the variable
+// unset it is the legacy folder ee/src, which the open-source build never reads.
+const webDir = process.cwd();
+const repoRoot = path.join(webDir, "..");
+const editionDir = path.resolve(webDir, process.env.RATEL_EDITION_DIR || "../ee/src");
+// The edition's adapters are reached through one build-time alias. It resolves to the edition's
+// composition only when the Cloud edition is built.
 const eeCompositionTarget =
   process.env.RATEL_COMPOSITION === "cloud"
-    ? "../ee/src/src/composition.ts"
+    ? fromWeb(path.join(editionDir, "src", "composition.ts"))
     : "./src/lib/composition/ee-absent.ts";
+// Turbopack reads no file above its root, and the trace copies none: the root holds this
+// repository and the edition folder. Unset, it is this repository, as before.
+const buildRoot = process.env.RATEL_EDITION_DIR ? commonFolder(repoRoot, editionDir) : repoRoot;
+// An edition named by the variable may bring its own TypeScript project, which extends
+// web/tsconfig.json and adds its files and aliases. Next reads the path from web/.
+const editionTsconfig = path.join(editionDir, "tsconfig.json");
+const tsconfigPath =
+  process.env.RATEL_EDITION_DIR && existsSync(editionTsconfig)
+    ? fromWeb(editionTsconfig)
+    : undefined;
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // No `X-Powered-By: Next.js`.
+  poweredByHeader: false,
+  // Cache Components: a page renders its static shell at build and streams what reads the request
+  // or the database behind <Suspense>. Routes not converted yet export `instant = false`.
+  cacheComponents: true,
+  // Partial Prefetching stays off: it renders every request a second time and puts that copy in the
+  // page's HTML (17-29 kB a page). Links still prefetch each route's static shell without it.
+  partialPrefetching: false,
   // `next dev` would write web/AGENTS.md (Next 16.3+); the repo's AGENTS.md is the source.
   agentRules: false,
   // `next dev` would print each server action's arguments, secrets (a webhook URL) included.
@@ -24,7 +48,10 @@ const nextConfig: NextConfig = {
   // RC-526: version skew. The image build sets NEXT_DEPLOYMENT_ID to the image tag (the
   // deploy workflow), so a tab from an older deploy does a hard reload on its next navigation
   // instead of calling server actions the new server does not know (lib/console/stale-build.ts
-  // covers calls made before that). Unset in local dev and plain local builds.
+  // covers calls made before that, and failed chunk loads, with one guarded reload). Unset in
+  // local dev and plain local builds. The image build can also pass the BuildKit secret
+  // `server_actions_key` (web/Dockerfile): one NEXT_SERVER_ACTIONS_ENCRYPTION_KEY for all builds
+  // keeps the server action ids, and so the client chunks, the same for the same source.
   deploymentId: process.env.NEXT_DEPLOYMENT_ID || undefined,
   // Browser source maps, for an edition's error tracking only: the image's cloud build sets
   // BROWSER_SOURCEMAPS=1, and its last builder step hands the maps to the edition and then deletes
@@ -37,11 +64,19 @@ const nextConfig: NextConfig = {
   // Next holds that much of each request body in memory before any route checks a key. A bundle
   // upload to `PUT /api/v1/sandboxes/versions/[id]/bundle` must not go through the proxy.
   experimental: { useTypeScriptCli: false },
+  // The perf scripts' builds (web/scripts/perf, RATEL_PERF_BUILD=1) skip the type check: on a
+  // busy machine it is most of a build, and `pnpm typecheck` and CI check the same code. So do image
+  // builds with the build argument SKIP_TYPECHECK=1 (web/Dockerfile). Every other build checks types.
+  typescript: {
+    tsconfigPath,
+    ignoreBuildErrors: process.env.RATEL_PERF_BUILD === "1" || process.env.SKIP_TYPECHECK === "1",
+  },
   // A self-contained server bundle for the image: `node web/server.js`, no pnpm at runtime.
   // The tracing root is the monorepo root so the workspace packages and the native
-  // `@ratel-ai/sdk` addon are copied into .next/standalone.
+  // `@ratel-ai/sdk` addon are copied into .next/standalone. With an edition folder outside this
+  // repository the root is higher, and server.js sits at the path of web/ from that root.
   output: "standalone",
-  outputFileTracingRoot: path.join(process.cwd(), ".."),
+  outputFileTracingRoot: buildRoot,
   // The MCP Apps views (the @ratel/mcp-apps package, built before Next) are read from disk by
   // lib/mcp/apps/load.ts through the package's VIEWS_PATH. Turbopack copies that file into
   // .next/server/assets (it is a `new URL(..., import.meta.url)`); the include keeps it in the
@@ -50,6 +85,7 @@ const nextConfig: NextConfig = {
     "/api/mcp": ["../mcp-apps/dist/views.json"],
   },
   turbopack: {
+    root: buildRoot,
     resolveAlias: {
       "#ee-composition": eeCompositionTarget,
       // The settings (src/config.ts) read files: a browser bundle gets the defaults instead
@@ -67,19 +103,32 @@ const nextConfig: NextConfig = {
       { source: "/v1/runtime-catalog/overrides", destination: "/api/v1/runtime-catalog/overrides" },
       { source: "/v1/intent-graph", destination: "/api/v1/intent-graph" },
       { source: "/v2/catalog", destination: "/api/v2/catalog" },
+      { source: "/v1/agent-config", destination: "/api/v1/agent-config" },
     ];
   },
-  // Shared Agent health pages are bearer links: keep them out of indexes, referers, caches and frames.
+  // Every matching rule applies, and the last value of a header wins. The CSP has no script-src: it
+  // stops framing, a foreign <base> and plugins, not an injected script. HSTS is not here: whoever
+  // terminates TLS decides it for the host.
   async headers() {
     return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "DENY" },
+          {
+            key: "Content-Security-Policy",
+            value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+          },
+        ],
+      },
+      // Shared Agent health pages are bearer links: keep them out of indexes, referers and caches too.
       {
         source: "/share/:path*",
         headers: [
           { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "Cache-Control", value: "private, no-store" },
-          { key: "X-Frame-Options", value: "DENY" },
-          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
         ],
       },
     ];
@@ -99,6 +148,7 @@ const nextConfig: NextConfig = {
     "aws-msk-iam-sasl-signer-js",
     "pgsql-ast-parser",
     "kafkajs",
+    "@clickhouse/client",
     "@opentelemetry/context-async-hooks",
     "@opentelemetry/core",
     "@opentelemetry/exporter-logs-otlp-http",
@@ -117,3 +167,16 @@ const nextConfig: NextConfig = {
 };
 
 export default nextConfig;
+
+/** A path as Next wants it in this file: relative to web/, with forward slashes. */
+function fromWeb(file: string): string {
+  const relative = path.relative(webDir, file).split(path.sep).join("/");
+  return relative.startsWith(".") ? relative : `./${relative}`;
+}
+
+/** The deepest folder that holds both. */
+function commonFolder(a: string, b: string): string {
+  const [left, right] = [a, b].map((folder) => path.resolve(folder).split(path.sep));
+  const shared = left.findIndex((part, i) => part !== right[i]);
+  return (shared === -1 ? left : left.slice(0, shared)).join(path.sep) || path.sep;
+}

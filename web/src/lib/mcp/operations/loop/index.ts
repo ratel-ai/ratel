@@ -850,8 +850,8 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
       domain: "improvement",
       title: "Get eval of a fix",
       description:
-        "Read the latest simulation without starting one. A fix with tasks returns one result per task, including scorerVersion and score breakdown. Other fixes return the per-fix result. Poll this tool after run_eval. The eval is null before the first simulation.",
-      keywords: ["get eval", "eval result", "simulation status"],
+        "Eval gate on a fix, not the evals_* sandbox evals: read the latest simulation of a fix without starting one. A fix with tasks returns one result per task, including scorerVersion and score breakdown. Other fixes return the per-fix result. Poll this tool after run_eval. The eval is null before the first simulation.",
+      keywords: ["get eval", "eval result", "simulation status", "fix", "eval gate"],
       scope: "project",
       mutates: false,
       params: z.object({ ...projectScoped, fixId: fixIdParam }),
@@ -893,8 +893,8 @@ export function loopWriteOperations(deps: LoopOperationDeps = defaultLoopDeps): 
       domain: "writes",
       title: "Run eval on a fix",
       description:
-        "Queue one simulation per affected task when the evalGate flag is on. A fix without tasks uses the per-fix eval. Poll get_eval while runs are pending. If the status is drafting, read get_fix. Call run_eval when the draft is ready. Call mark_fix_shipped when the fix is live.",
-      keywords: ["run eval", "simulate a fix", "before and after"],
+        "Eval gate on a fix, not the evals_* sandbox evals: check a fix before it ships by queueing one simulation per affected task (evalGate flag). A fix without tasks uses the per-fix eval. Poll get_eval while runs are pending. If the status is drafting, read get_fix. Call run_eval when the draft is ready. Call mark_fix_shipped when the fix is live.",
+      keywords: ["run eval", "simulate a fix", "before and after", "fix", "eval gate"],
       scope: "project",
       mutates: true,
       params: z.object({ ...projectScoped, fixId: fixIdParam }),

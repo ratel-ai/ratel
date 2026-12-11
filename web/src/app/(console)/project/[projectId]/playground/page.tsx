@@ -1,9 +1,16 @@
 import { Page, PageHeader } from "@ratel/design-system/page-header";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import {
+  PLAYGROUND_DESCRIPTION,
+  PLAYGROUND_TITLE,
+  PlaygroundSkeleton,
+} from "@/components/console/playground/PlaygroundSkeleton";
 import { PlaygroundWorkbench } from "@/components/console/playground/PlaygroundWorkbench";
 import { requireProjectScope } from "@/components/console/settings/project-scope";
 import { composition } from "@/lib/composition/ports";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { catalogCrumbs } from "@/lib/console/crumbs";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import type { SelectionDetail } from "@/lib/synthesis/experiments/calibration-types";
@@ -40,19 +47,28 @@ function suggestionWindow(): { since: Date; until: Date } {
   return { since: new Date(until.getTime() - 30 * 24 * 60 * 60 * 1000), until };
 }
 
+type TestSearchPageProps = {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<SearchParams>;
+};
+
 /**
  * Catalog › Test a search (the route keeps its old name, `playground`): search this project's
  * live catalog with the SDK's own engine, and test rewritten descriptions before saving them.
  * Arriving from an experiment carries that search's ask and both variants' recorded results in.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function TestSearchPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string }>;
-  searchParams: Promise<SearchParams>;
-}) {
-  if (!isDbConfigured()) notFound();
+export default function TestSearchPage(props: TestSearchPageProps) {
+  return (
+    <Suspense fallback={<PlaygroundSkeleton />}>
+      <TestSearchPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function TestSearchPageContent({ params, searchParams }: TestSearchPageProps) {
+  if (!(await dbConfigured())) notFound();
   const [{ projectId }, query] = await Promise.all([params, searchParams]);
   const { project } = await requireProjectScope(projectId);
 
@@ -106,13 +122,12 @@ export default async function TestSearchPage({
   const recordedQuery = selection ? (selectionQuery(selection.records) ?? "") : "";
   const carriedQuery = first(query.q) ?? recordedQuery;
   const view = first(query.view);
-  const root = `/project/${encodeURIComponent(project.id)}`;
   return (
     <Page>
       <PageHeader
-        crumbs={[{ label: "Catalog", href: `${root}/catalogs` }]}
-        title="Test a search"
-        description="See which tools your agent finds for an ask, and why."
+        crumbs={catalogCrumbs(project.id)}
+        title={PLAYGROUND_TITLE}
+        description={PLAYGROUND_DESCRIPTION}
       />
       <PlaygroundWorkbench
         // Remount when the experiment changes: the workbench seeds its ask, its experiment and its

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cardFace, operationLabel } from "./card-buttons";
+import { callText, cardFace, operationLabel } from "./card-buttons";
 import type { NeedsYouCard } from "./needs-you";
 
 type Shape = Pick<NeedsYouCard, "kind" | "status" | "outcome" | "actions" | "resolution">;
@@ -21,13 +21,13 @@ const card = (shape: Partial<Shape>): Shape => ({
   ...shape,
 });
 
-test("an open proposal needs a decision: Accept is primary, Dismiss rejects with feedback", () => {
+test("an open proposal needs a decision: Accept is primary, Dismiss rejects at once", () => {
   const face = cardFace(
     card({ kind: "proposal", status: "open", actions: ["accept", "reject", "skip", "defer"] }),
   );
   assert.deepEqual(face.badge, { label: "Needs your decision.", tone: "decide" });
   assert.deepEqual(face.primary, { label: "Accept", action: "accept" });
-  assert.deepEqual(face.dismiss, { action: "reject", asksFeedback: true });
+  assert.deepEqual(face.dismiss, { action: "reject" });
   assert.equal(face.notNow, true);
 });
 
@@ -37,7 +37,7 @@ test("a notification has nothing to decide: Ok acks, Dismiss skips", () => {
   );
   assert.deepEqual(face.badge, { label: "Nothing to decide.", tone: "quiet" });
   assert.deepEqual(face.primary, { label: "Ok", action: "ack" });
-  assert.deepEqual(face.dismiss, { action: "skip", asksFeedback: false });
+  assert.deepEqual(face.dismiss, { action: "skip" });
   assert.equal(face.notNow, true);
 });
 
@@ -53,7 +53,7 @@ test("a proposal someone else resolved: Ok acks it, nothing to decide", () => {
   );
   assert.deepEqual(face.badge, { label: "Already decided.", tone: "quiet" });
   assert.deepEqual(face.primary, { label: "Ok", action: "ack" });
-  assert.deepEqual(face.dismiss, { action: "skip", asksFeedback: false });
+  assert.deepEqual(face.dismiss, { action: "skip" });
 });
 
 test("an applying card offers no action but Reply", () => {
@@ -76,7 +76,7 @@ test("a failed card says so; Ok acks it", () => {
   );
   assert.deepEqual(face.badge, { label: "It failed.", tone: "danger" });
   assert.deepEqual(face.primary, { label: "Ok", action: "ack" });
-  assert.deepEqual(face.dismiss, { action: "skip", asksFeedback: false });
+  assert.deepEqual(face.dismiss, { action: "skip" });
   assert.equal(face.notNow, true);
 });
 
@@ -93,4 +93,70 @@ test("an operation id reads as a sentence, never as snake_case", () => {
   assert.equal(operationLabel("change_scorer"), "Change scorer");
   assert.equal(operationLabel("create_alert"), "Create alert");
   assert.equal(operationLabel(""), "");
+});
+
+test("a session id change says in plain words what it does", () => {
+  const set = callText({
+    operationId: "change_attribute_mapping",
+    params: { concept: "session", action: "set", keys: ["order_ref"] },
+  });
+  assert.equal(set.label, "Use order_ref as the session id");
+  assert.match(set.effect ?? "", /replaces each earlier custom attribute/);
+  assert.match(set.effect ?? "", /new traces.*order_ref.*1 minute.*stored traces do not change/i);
+  const two = callText({
+    operationId: "change_attribute_mapping",
+    params: { concept: "session", action: "set", keys: ["order_ref", "cart_ref"] },
+  });
+  assert.equal(two.label, "Use order_ref, then cart_ref as the session id");
+  const removed = callText({
+    operationId: "change_attribute_mapping",
+    params: { concept: "session", action: "remove" },
+  });
+  assert.equal(removed.label, "Remove the custom session id");
+  assert.match(removed.effect ?? "", /gen_ai\.conversation\.id.*stored traces do not change/i);
+});
+
+test("a decision mapping says in plain words what it does", () => {
+  const set = callText({
+    operationId: "change_attribute_mapping",
+    params: {
+      concept: "decision",
+      action: "set",
+      decision: {
+        name: "Book relevance",
+        input: "branch.seen",
+        removed: "branch.out",
+        after_tool: "search_books",
+      },
+    },
+  });
+  assert.equal(set.label, "Show the decision Book relevance in the session replay");
+  assert.match(
+    set.effect ?? "",
+    /as a step, after the call to search_books\. It reads branch\.seen, branch\.out\..*stored traces too/,
+  );
+  const removed = callText({
+    operationId: "change_attribute_mapping",
+    params: { concept: "decision", action: "remove", name: "Book relevance" },
+  });
+  assert.equal(removed.label, "Stop showing the decision Book relevance");
+});
+
+test("a call with no words of its own, or with params it cannot read, keeps its operation label", () => {
+  assert.deepEqual(callText({ operationId: "create_alert", params: { name: "x" } }), {
+    label: "Create alert",
+    effect: null,
+  });
+  for (const params of [
+    { concept: "session", action: "set" },
+    { concept: "session", action: "set", keys: [] },
+    { concept: "session", action: "set", keys: [1] },
+    { concept: "user", action: "set", keys: ["order_ref"] },
+    { concept: "decision", action: "set", decision: { name: "x" } },
+    { concept: "decision", action: "remove" },
+  ])
+    assert.deepEqual(callText({ operationId: "change_attribute_mapping", params }), {
+      label: "Change attribute mapping",
+      effect: null,
+    });
 });

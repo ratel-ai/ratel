@@ -3,8 +3,6 @@ import { withRequestLog } from "@/lib/platform/request-log";
 import { finishInstall } from "@/lib/views/slack/install";
 import { guarded, installDeps, respond } from "../deps";
 
-export const runtime = "nodejs";
-
 /** Where Slack sends the person back, with a one-time code. Never logged, never repeated. */
 export const GET = withRequestLog((request: Request) =>
   guarded(async () => {

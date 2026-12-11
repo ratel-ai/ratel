@@ -3,8 +3,8 @@ import type { NeedsYouAction, NeedsYouCard } from "./needs-you";
 /**
  * What a card shows of its state and which buttons it has. The
  * buttons map to the card actions that exist: Accept = accept, Ok = ack, Not now = defer, Dismiss
- * = reject with feedback on an open proposal and skip otherwise. Reply opens the card's thread
- * and is always there. Only the actions the member has (`card.actions`) give a button, so a
+ * = reject on an open proposal and skip otherwise, at once and with no reason asked. Reply writes
+ * in the card's thread, in place, and is always there. Only the actions the member has (`card.actions`) give a button, so a
  * read-only surface (no actions) shows none.
  */
 
@@ -15,7 +15,7 @@ export type CardFace = {
   badge: { label: string; tone: CardBadgeTone };
   /** The one primary button. */
   primary: { label: "Accept" | "Ok"; action: Extract<NeedsYouAction, "accept" | "ack"> } | null;
-  dismiss: { action: Extract<NeedsYouAction, "reject" | "skip">; asksFeedback: boolean } | null;
+  dismiss: { action: Extract<NeedsYouAction, "reject" | "skip"> } | null;
   /** Not now: defer, with the presets. */
   notNow: boolean;
 };
@@ -31,11 +31,7 @@ export function cardFace(
       : has("ack")
         ? { label: "Ok", action: "ack" }
         : null,
-    dismiss: has("reject")
-      ? { action: "reject", asksFeedback: true }
-      : has("skip")
-        ? { action: "skip", asksFeedback: false }
-        : null,
+    dismiss: has("reject") ? { action: "reject" } : has("skip") ? { action: "skip" } : null,
     notNow: has("defer"),
   };
 }
@@ -64,4 +60,71 @@ function badgeOf(card: Pick<NeedsYouCard, "kind" | "status">): CardFace["badge"]
 export function operationLabel(operationId: string): string {
   const words = operationId.split("_").filter(Boolean).join(" ");
   return words ? `${words[0]?.toUpperCase()}${words.slice(1)}` : "";
+}
+
+/** A call that waits for a person's decision, in plain words. */
+export type CallText = {
+  /** What the call does, as a short sentence with no full stop. */
+  label: string;
+  /** What changes after it; null when the operation has no words of its own. */
+  effect: string | null;
+};
+
+export function callText(call: { operationId: string; params: Record<string, unknown> }): CallText {
+  return (
+    (call.operationId === "change_attribute_mapping" ? mappingText(call.params) : null) ?? {
+      label: operationLabel(call.operationId),
+      effect: null,
+    }
+  );
+}
+
+/** `change_attribute_mapping` (ADR-0026); null for params that it would refuse. */
+function mappingText(params: Record<string, unknown>): CallText | null {
+  return params.concept === "session"
+    ? sessionMappingText(params)
+    : params.concept === "decision"
+      ? decisionMappingText(params)
+      : null;
+}
+
+function decisionMappingText({
+  action,
+  name: removed,
+  decision,
+}: Record<string, unknown>): CallText | null {
+  const applies = "It applies at once, to the stored traces too. No trace changes.";
+  if (action === "remove") {
+    if (typeof removed !== "string" || !removed.trim()) return null;
+    return {
+      label: `Stop showing the decision ${removed.trim()}`,
+      effect: `The session replay no longer shows ${removed.trim()} as a step. ${applies}`,
+    };
+  }
+  if (action !== "set" || typeof decision !== "object" || decision === null) return null;
+  const { name, after_tool: tool, ...fields } = decision as Record<string, unknown>;
+  const keys = Object.values(fields).filter((key) => typeof key === "string");
+  if (typeof name !== "string" || !name.trim() || keys.length === 0) return null;
+  const place = typeof tool === "string" && tool.trim() ? `, after the call to ${tool.trim()}` : "";
+  return {
+    label: `Show the decision ${name.trim()} in the session replay`,
+    effect: `The session replay shows ${name.trim()} as a step${place}. It reads ${keys.join(", ")}. This choice replaces an earlier one with the same name. ${applies}`,
+  };
+}
+
+function sessionMappingText({ action, keys }: Record<string, unknown>): CallText | null {
+  const applies = "It can take 1 minute to apply. The stored traces do not change.";
+  if (action === "remove") {
+    return {
+      label: "Remove the custom session id",
+      effect: `New traces get their session from the standard attributes, such as gen_ai.conversation.id. ${applies}`,
+    };
+  }
+  if (action !== "set" || !Array.isArray(keys) || keys.length === 0) return null;
+  if (!keys.every((key) => typeof key === "string")) return null;
+  const named = keys.join(", then ");
+  return {
+    label: `Use ${named} as the session id`,
+    effect: `New traces get their session from ${named}. A trace without it keeps its standard session id. This choice replaces each earlier custom attribute. ${applies}`,
+  };
 }

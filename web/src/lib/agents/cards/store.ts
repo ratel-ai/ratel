@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import {
   agentCardLinks,
   agentCards,
@@ -16,6 +16,8 @@ import {
   type CardState,
   type CardStatus,
   type CardSurface,
+  canonicalJson,
+  contentKey,
   decideFinding,
   LIVE_STATUSES,
   transition,
@@ -70,7 +72,12 @@ export type FindingResult =
 /** A shared resolution: the event of a person, and what the card keeps with it. */
 export type ResolveEvent = Extract<CardEvent, { type: "accept" | "reject" | "ack" }> & {
   feedback?: string;
+  /** An accept's `contentKey` of the card the member read: a card changed since is refused. */
+  seen?: string;
 };
+
+/** Why an accept of a card that changed since the member read it is refused. */
+export const CARD_CHANGED = "This card changed since you read it. Read it again before you accept.";
 
 export type ResolveResult =
   | { ok: true; card: Card; before: CardStatus }
@@ -93,6 +100,11 @@ export interface CardStore {
   userSettings(userId: string): Promise<UserCardSettings>;
   setUserSettings(userId: string, settings: UserCardSettings): Promise<void>;
   getCard(projectId: string, cardId: string): Promise<Card | null>;
+  /**
+   * The ids of the project's cards that start with `shortId` (8 hex characters, lower case) and
+   * that `viewer` sees. Two at most: enough to tell that the short id is ambiguous.
+   */
+  cardIdsByShortId(projectId: string, shortId: string, viewer: string): Promise<string[]>;
   /** The project's cards that `viewer` sees: the shared ones and their own private ones. */
   listCards(
     projectId: string,
@@ -196,6 +208,23 @@ export function createDrizzleCardStore(db: Db): CardStore {
       return row ? toCard(row) : null;
     },
 
+    async cardIdsByShortId(projectId, shortId, viewer) {
+      // A range on the primary key: every id that starts with the short id is between these two.
+      const rows = await db
+        .select({ id: agentCards.id })
+        .from(agentCards)
+        .where(
+          and(
+            eq(agentCards.projectId, projectId),
+            gte(agentCards.id, `${shortId}-0000-0000-0000-000000000000`),
+            lte(agentCards.id, `${shortId}-ffff-ffff-ffff-ffffffffffff`),
+            or(isNull(agentCards.privateTo), eq(agentCards.privateTo, viewer)),
+          ),
+        )
+        .limit(2);
+      return rows.map((row) => row.id);
+    },
+
     async listCards(projectId, { statuses, limit, viewer }) {
       const rows = await db
         .select()
@@ -293,6 +322,9 @@ async function resolve(
     .where(and(eq(agentCards.id, cardId), eq(agentCards.projectId, projectId)))
     .for("update");
   if (!row) return { ok: false, reason: "not_found" };
+  if (event.type === "accept" && event.seen && event.seen !== contentKey(toCard(row))) {
+    return { ok: false, reason: "not_applicable", message: CARD_CHANGED };
+  }
   const next = transition(stateOf(row), event);
   if (!next.ok) return next;
   const resolution = next.state.resolution;
@@ -397,6 +429,8 @@ async function recordFinding(
           and(
             eq(agentCards.projectId, input.projectId),
             gte(agentCards.createdAt, limits.dayStart),
+            // The cap is the routines': a member's private answers do not use it up.
+            isNull(agentCards.privateTo),
           ),
         );
 
@@ -478,14 +512,7 @@ function sameCall(live: CardRow, input: FindingInput): boolean {
   );
 }
 
-/** JSON with sorted keys: jsonb does not keep the key order. */
-function canonical(value: unknown): string {
-  return JSON.stringify(value, (_key, inner) =>
-    inner && typeof inner === "object" && !Array.isArray(inner)
-      ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : 1)))
-      : inner,
-  );
-}
+const canonical = canonicalJson;
 
 /** What a finding writes on a card, new or updated. */
 function content(input: FindingInput) {
