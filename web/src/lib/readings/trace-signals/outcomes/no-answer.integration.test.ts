@@ -124,6 +124,9 @@ test("no_answer is written as a rule's cause; the false_success the fusion finds
   assert.deepEqual(byTurn.get(claimed), ["false_success", "model"]);
 });
 
+// Opened in `before`, so the tests share it: a database a test opens is given back when that test ends.
+test.before(() => seeded());
+
 test.after(async () => {
   if (database) await (await database).client.close();
 });

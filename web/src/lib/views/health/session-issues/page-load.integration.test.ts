@@ -582,6 +582,9 @@ test("a failed read of a session's events marks nothing and is not 'not in this 
   assert.deepEqual(reported, ["read degraded to fallback"]);
 });
 
+// Opened in `before`, so the tests share it: a database a test opens is given back when that test ends.
+test.before(() => seeded());
+
 test.after(async () => {
   if (database) await (await database).client.close();
 });

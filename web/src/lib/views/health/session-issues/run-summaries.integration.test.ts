@@ -130,6 +130,9 @@ test("the page lists the runs cut off without an error", async () => {
   assert.equal(issue.group, "errors");
 });
 
+// Opened in `before`, so the tests share it: a database a test opens is given back when that test ends.
+test.before(() => seeded());
+
 test.after(async () => {
   if (database) await (await database).client.close();
 });
