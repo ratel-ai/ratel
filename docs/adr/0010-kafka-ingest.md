@@ -204,7 +204,7 @@ tests pass one conformance suite.
   stop in [ADR-0005](0005-background-worker.md); a second signal exits at once, and the message
   is delivered again.
 
-**What a second delivery can change.** `queue/duplicate-safety.integration.test.ts` kills the
+**What a second delivery can change.** `queue/duplicate-safety-suite.ts` (two test files run it) kills the
 process at every statement of each signal, delivers the message again and compares every table
 with one clean run. `events` and `event_metrics` are one transaction, and an event that an older
 build left without its metrics gets them when it is sent again (the check command is in
