@@ -582,3 +582,20 @@ test("the agent's usage limit and the daily budget stop new investigations", asy
   assert.equal(poor.threads.length, 2);
   assert.equal((await listInvestigations(PROJECT_ID, db)).length, 2);
 });
+
+test("two record_issue_finding calls at once in one thread store one finding; the other is refused", async () => {
+  const { client, db } = await onlyHealth();
+  const { agent, threads } = scriptedAgent();
+  await judgeSessionIssuesJob(PROJECT_ID, jobDepsFor(db, agent));
+  const threadId = threads[0]!.threadId;
+  const { operation } = recordOperation(db);
+  const before = (await findingRows(client)).length;
+  const calls = await Promise.allSettled([
+    call(operation, agentAuth(threadId), answer([])),
+    call(operation, agentAuth(threadId), answer([])),
+  ]);
+  assert.deepEqual(calls.map((result) => result.status).sort(), ["fulfilled", "rejected"]);
+  const refused = calls.find((result) => result.status === "rejected") as PromiseRejectedResult;
+  assert.equal((refused.reason as { code?: string }).code, "forbidden");
+  assert.equal((await findingRows(client)).length, before + 1);
+});

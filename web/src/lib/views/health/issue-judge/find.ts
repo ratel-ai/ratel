@@ -234,35 +234,7 @@ export async function proposeIssue(
       reason: "not_sweep",
       message: "propose_session_issue is only for the project agent in an open sweep thread.",
     };
-  const [made] = await db
-    .select({ n: count() })
-    .from(sessionIssueProposals)
-    .where(eq(sessionIssueProposals.sweepId, sweep.id));
-  if ((made?.n ?? 0) >= PROPOSE_MAX)
-    return {
-      ok: false,
-      reason: "limit",
-      message: `A sweep proposes at most ${PROPOSE_MAX} issues. Stop here.`,
-    };
   const hash = questionHash(input.question);
-  const [recent] = await db
-    .select({ id: sessionIssueProposals.id })
-    .from(sessionIssueProposals)
-    .where(
-      and(
-        eq(sessionIssueProposals.projectId, input.projectId),
-        eq(sessionIssueProposals.questionHash, hash),
-        sql`${sessionIssueProposals.status} in ('rejected', 'pending', 'stored')`,
-        gte(sessionIssueProposals.createdAt, new Date(now.getTime() - REJECT_DAYS * DAY_MS)),
-      ),
-    )
-    .limit(1);
-  if (recent)
-    return {
-      ok: false,
-      reason: "recent",
-      message: "This question was proposed in the last 7 days. Propose another one, or none.",
-    };
   const sessions = [...new Set(input.exampleSessionIds)];
   const known = sessions.length
     ? await db.execute<{ session_id: string }>(sql`
@@ -276,23 +248,59 @@ export async function proposeIssue(
   const real = new Set(known.rows.map((row) => row.session_id));
   const status =
     sessions.length > 0 && sessions.every((id) => real.has(id)) ? "pending" : "dropped";
-  const [row] = await db
-    .insert(sessionIssueProposals)
-    .values({
-      projectId: input.projectId,
-      sweepId: sweep.id,
-      threadId: input.threadId,
-      title: input.title,
-      problem: input.problem,
-      question: input.question,
-      questionHash: hash,
-      groupName: input.group,
-      exampleSessionIds: sessions,
-      status,
-      createdAt: now,
-      ...(status === "dropped" ? { decidedAt: now } : {}),
-    })
-    .returning({ id: sessionIssueProposals.id });
+  // The count, the recent look and the insert hold one lock a project: calls at once keep the cap.
+  const stored = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`propose:${input.projectId}`}))`);
+    const [made] = await tx
+      .select({ n: count() })
+      .from(sessionIssueProposals)
+      .where(eq(sessionIssueProposals.sweepId, sweep.id));
+    if ((made?.n ?? 0) >= PROPOSE_MAX) return "limit" as const;
+    const [recent] = await tx
+      .select({ id: sessionIssueProposals.id })
+      .from(sessionIssueProposals)
+      .where(
+        and(
+          eq(sessionIssueProposals.projectId, input.projectId),
+          eq(sessionIssueProposals.questionHash, hash),
+          sql`${sessionIssueProposals.status} in ('rejected', 'pending', 'stored')`,
+          gte(sessionIssueProposals.createdAt, new Date(now.getTime() - REJECT_DAYS * DAY_MS)),
+        ),
+      )
+      .limit(1);
+    if (recent) return "recent" as const;
+    const [inserted] = await tx
+      .insert(sessionIssueProposals)
+      .values({
+        projectId: input.projectId,
+        sweepId: sweep.id,
+        threadId: input.threadId,
+        title: input.title,
+        problem: input.problem,
+        question: input.question,
+        questionHash: hash,
+        groupName: input.group,
+        exampleSessionIds: sessions,
+        status,
+        createdAt: now,
+        ...(status === "dropped" ? { decidedAt: now } : {}),
+      })
+      .returning({ id: sessionIssueProposals.id });
+    return inserted ?? null;
+  });
+  if (stored === "limit")
+    return {
+      ok: false,
+      reason: "limit",
+      message: `A sweep proposes at most ${PROPOSE_MAX} issues. Stop here.`,
+    };
+  if (stored === "recent")
+    return {
+      ok: false,
+      reason: "recent",
+      message: "This question was proposed in the last 7 days. Propose another one, or none.",
+    };
+  const row = stored;
   if (!row) throw new Error("The proposal was not stored.");
   logger.info(
     { project_id: input.projectId, thread_id: input.threadId, status },

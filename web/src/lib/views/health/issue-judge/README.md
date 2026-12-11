@@ -60,7 +60,8 @@ budget (`session_issue_judge_calls`, purpose `investigate`); a refusal stops the
 investigations. The agents layer fills `investigationSeams` (`agents/routines/system/investigate.ts`)
 and opens one thread per issue (`session_issue_investigations`); its first message holds the facts,
 never message text. The agent ends with `record_issue_finding` (`agent-finding.ts`): only the Project
-Agent, in an open investigation thread, once. The answer goes through `checkAnswer` (a citation
+Agent, in an open investigation thread, once (the call claims the investigation before it stores, so
+two calls at once store one finding). The answer goes through `checkAnswer` (a citation
 outside the issue is dropped; none left is `unclear`), and is stored with `source = 'agent'`, its
 thread, the agent's group and the fixed map's group. An Agent health finding is keyed
 `agent_health` / `<kind>:<subject>` with its `signal_id`, and its cause check asks the sessions the
@@ -71,7 +72,7 @@ stores `unclear` with its thread. A group that differs from the fixed map is a d
 **The agent finds new issues (`sessionIssueAgent`, RC-2081, projects that allow content).** After
 the investigations, the job opens one sweep thread (`find.ts`, `session_issue_sweeps`) naming up to
 20 runs, the failed and unanswered first (`listReadRuns`). The agent calls `propose_session_issue` at
-most 5 times (`session_issue_proposals`): a proposal whose example sessions are not the project's
+most 5 times (`session_issue_proposals`; the cap holds for calls at once): a proposal whose example sessions are not the project's
 runs is `dropped`, and a question proposed in the last 7 days is refused. A kept proposal queues a
 checks-only run, which asks its question over the runs the reads use (`loadReadRuns`), the runs
 shared out so the asks stay under `READ_MAX_ASKS`, with one reservation under the daily budget. True

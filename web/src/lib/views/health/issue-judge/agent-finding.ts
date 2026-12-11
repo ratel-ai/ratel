@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { PROBLEM_GROUPS, type ProblemGroup } from "@/lib/readings/trace-problems/groups";
@@ -51,6 +51,13 @@ export interface RecordFindingDeps {
   readSession?: (request: SessionIssueRequest) => Promise<SessionIssueMarks>;
 }
 
+const notInvestigation = {
+  ok: false,
+  reason: "not_investigation",
+  message:
+    "record_issue_finding is only for the project agent in an open investigation thread, once.",
+} as const;
+
 /**
  * Store the agent's finding for the investigation its thread runs. Refused for any thread that
  * is not an open investigation of this project: one finding per investigation.
@@ -60,13 +67,7 @@ export async function recordAgentFinding(
   deps: RecordFindingDeps,
 ): Promise<RecordFindingResult> {
   const investigation = await openInvestigationOf(input.threadId, deps.db);
-  if (!investigation || investigation.projectId !== input.projectId)
-    return {
-      ok: false,
-      reason: "not_investigation",
-      message:
-        "record_issue_finding is only for the project agent in an open investigation thread, once.",
-    };
+  if (!investigation || investigation.projectId !== input.projectId) return notInvestigation;
   const sessions = await issueSessions(investigation, deps);
   // The agent's read tools show a step by its span id: one of the issue's own counts as its event.
   const evidence = citeByEvent(
@@ -90,6 +91,18 @@ export async function recordAgentFinding(
   const agentGroup = (PROBLEM_GROUPS as readonly string[]).includes(input.group)
     ? (input.group as ProblemGroup)
     : null;
+  // Claim the investigation first: of two calls at once, only one moves it off `open`.
+  const [claimed] = await deps.db
+    .update(sessionIssueInvestigations)
+    .set({ status: "recorded", finishedAt: deps.now })
+    .where(
+      and(
+        eq(sessionIssueInvestigations.id, investigation.id),
+        eq(sessionIssueInvestigations.status, "open"),
+      ),
+    )
+    .returning({ id: sessionIssueInvestigations.id });
+  if (!claimed) return notInvestigation;
   const findingId = await saveFinding(
     {
       projectId: input.projectId,
@@ -109,11 +122,14 @@ export async function recordAgentFinding(
       },
     },
     deps.db,
-  );
-  await deps.db
-    .update(sessionIssueInvestigations)
-    .set({ status: "recorded", finishedAt: deps.now })
-    .where(eq(sessionIssueInvestigations.id, investigation.id));
+  ).catch(async (err: unknown) => {
+    // Not stored: the investigation is open again, so the agent may call once more.
+    await deps.db
+      .update(sessionIssueInvestigations)
+      .set({ status: "open", finishedAt: null })
+      .where(eq(sessionIssueInvestigations.id, investigation.id));
+    throw err;
+  });
   const disagreement =
     agentGroup !== null &&
     investigation.fixedGroup !== null &&

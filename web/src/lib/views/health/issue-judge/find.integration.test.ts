@@ -475,3 +475,24 @@ test("two runs at once open one sweep, and never two open investigations of one 
   );
   assert.equal(reserved.rows[0]?.n, Number(openRuns.rows[0]?.n));
 });
+
+test("proposals sent at once keep to PROPOSE_MAX a sweep", async () => {
+  const { client, db } = await seeded();
+  const { agent, threads } = scriptedAgent();
+  await judgeSessionIssuesJob(PROJECT_ID, jobDepsFor(db, agent));
+  const sweep = threads.find((thread) => thread.text.startsWith("Find session issues"));
+  assert.ok(sweep);
+  const examples = await sessionsOf(client);
+  const { operation } = proposeOperation(db);
+  const sent = await Promise.allSettled(
+    Array.from({ length: PROPOSE_MAX + 3 }, (_, index) =>
+      propose(operation, sweep.threadId, {
+        title: `Issue ${index}`,
+        question: `Did the agent do thing number ${index}?`,
+        exampleSessions: examples,
+      }),
+    ),
+  );
+  assert.equal(sent.filter((result) => result.status === "fulfilled").length, PROPOSE_MAX);
+  assert.equal((await proposals(client)).length, PROPOSE_MAX);
+});
