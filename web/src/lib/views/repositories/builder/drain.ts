@@ -17,15 +17,21 @@ const MAX_OPEN = 50;
 export const BUILDER_PHASE_BACKSTOP_MS = BUILD_LIMITS.builderMs + 10 * 60_000;
 /** A queued build with no job runs again after this time. */
 const REQUEUE_AFTER_MS = 5 * 60_000;
+/**
+ * The drain run that starts the replay runs of a build holds the replay for this time. A hold this
+ * old with no run recorded means its run stopped, and another drain run takes the replay.
+ */
+export const REPLAY_START_HOLD_MS = 5 * 60_000;
 
 const logger = getLogger("repositories/builder");
 
 /**
  * The drain step `simulated_sandbox_builds`: it moves the open builds on. A build that waits for traces is
  * queued when its agent key has 20. A build whose version is ready replays up to 20 real traces on
- * it; a build whose replay runs ended gets its faithfulness, turns `ready` and writes the builder's
- * notes on the tool simulators. A version that fails, or a phase past its time, fails the build,
- * and a version of a failed build is taken out of use.
+ * it, and only one drain run starts those runs (`startReplay`); a build whose replay runs ended
+ * gets its faithfulness, turns `ready` and writes the builder's notes on the tool simulators. A
+ * version that fails, or a phase past its time, fails the build, and a version of a failed build is
+ * taken out of use.
  */
 export async function advanceBuilds(
   deps: BuildDrainDeps,
@@ -94,10 +100,22 @@ async function image(build: SandboxBuild, elapsed: number, deps: BuildDrainDeps)
   if (status !== "ready") {
     return elapsed > BUILD_LIMITS.imageMs ? fail(build, "version_failed", deps) : null;
   }
+  return startReplay(build, versionId, deps);
+}
+
+/**
+ * Starts the replay runs of a build. It takes the replay first, in one statement, so two drain runs
+ * at the same time do not both start the runs. It records the runs only while it still holds the
+ * replay.
+ */
+async function startReplay(build: SandboxBuild, versionId: string, deps: BuildDrainDeps) {
   const key = await deps.agentKeyOf(build.projectId, build.codeAgentId);
   const organizationId = await deps.organizationOf(build.projectId);
   if (!key || !organizationId) return fail(build, "error", deps);
   const cases = await deps.traces.cases(build.projectId, key, MAX_REPLAY_CASES);
+  const heldAt = deps.now();
+  const stoppedBefore = new Date(heldAt.getTime() - REPLAY_START_HOLD_MS);
+  if (!(await deps.builds.claimReplay(build.id, heldAt, stoppedBefore))) return null;
   const subject = { organizationId, projectId: build.projectId };
   const replay: ReplayCase[] = [];
   for (const c of cases) {
@@ -109,12 +127,18 @@ async function image(build: SandboxBuild, elapsed: number, deps: BuildDrainDeps)
       ...(runId ? { runId } : { actual: null }),
     });
   }
-  await deps.builds.patch(build.id, { phase: "replay", phaseAt: deps.now(), replay });
+  await deps.builds.recordReplay(build.id, heldAt, replay);
   return null;
 }
 
 async function replay(build: SandboxBuild, elapsed: number, deps: BuildDrainDeps) {
-  const cases = build.replay ?? [];
+  if (build.replay === null) {
+    // A drain run holds the replay and recorded no run yet. Past the hold, that run stopped.
+    if (elapsed <= REPLAY_START_HOLD_MS) return null;
+    if (!build.sandboxVersionId) return fail(build, "version_failed", deps);
+    return startReplay(build, build.sandboxVersionId, deps);
+  }
+  const cases = build.replay;
   const next: ReplayCase[] = [];
   let running = false;
   for (const c of cases) {
