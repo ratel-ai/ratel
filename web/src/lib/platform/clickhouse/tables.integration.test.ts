@@ -128,6 +128,8 @@ test("with a cluster, each table is Replicated and created ON CLUSTER", () => {
   for (const migration of readClickHouseMigrations()) {
     const sql = renderClickHouseSql(migration.sql, "ratel");
     assert.match(sql, /ON CLUSTER `ratel`/, migration.name);
+    // A migration that changes a table (ALTER) creates no engine.
+    if (!/CREATE TABLE/.test(sql)) continue;
     assert.match(
       sql,
       /ENGINE = ReplicatedReplacingMergeTree\('[^']+', '\{replica\}', version, is_deleted\)/,
