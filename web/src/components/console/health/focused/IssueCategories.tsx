@@ -24,12 +24,16 @@ import {
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
 import { useIssuePanel } from "@/components/console/health/v2/use-issue-panel";
 import { ArchivedIssues } from "@/components/console/session-issues/ArchivedIssues";
+import { FoundIssues } from "@/components/console/session-issues/FoundIssues";
+import { ReadIssues } from "@/components/console/session-issues/ReadIssues";
 import type { DismissedSignal } from "@/lib/readings/trace-signals/dismiss";
 import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
 import { formatInteger } from "@/lib/synthesis/traces/v2/format";
 import type { IssueRef } from "@/lib/views/fixes/archive";
 import type { SessionFixRow } from "@/lib/views/health/grouped-issues";
 import type { CategoryRate, IssueCategory } from "@/lib/views/health/issue-categories";
+import type { FoundIssueRow } from "@/lib/views/health/issue-judge/found-rows";
+import type { ReadIssueRow } from "@/lib/views/health/issue-judge/read-questions";
 import type { IssueRow } from "@/lib/views/health/issue-rows";
 import type { ArchivedIssues as ArchivedIssuesModel } from "@/lib/views/health/session-issues/one-list";
 import { settle } from "@/lib/views/quality/suggestions";
@@ -79,6 +83,16 @@ interface IssueCategoriesProps {
   tracesFirst?: boolean;
   /** The Panel closes on a click on the page outside it (`healthOneIssueList`); left out, only its close button does. */
   closeOnOutsideClick?: boolean;
+  /**
+   * With `healthOneIssueList`, what only a model can find, under the groups: the questions a model
+   * read (`sessionIssueReads`) and the issues Ratel's agent found (`sessionIssueAgent`), as the
+   * Session issues page listed them. Null or left out, neither shows.
+   */
+  byModels?: {
+    reads: readonly ReadIssueRow[];
+    found: readonly FoundIssueRow[];
+    days: number;
+  } | null;
 }
 
 /**
@@ -104,9 +118,11 @@ export function IssueCategories({
   archive = null,
   tracesFirst = false,
   closeOnOutsideClick = false,
+  byModels = null,
 }: IssueCategoriesProps) {
   const first = new Set(fixFirst);
   const archivedTotal = archive?.count ?? 0;
+  const byModelsCount = (byModels?.reads.length ?? 0) + (byModels?.found.length ?? 0);
   const archiving = useArchiveRows(projectId, categories);
   const shown = archiving.hidden.size > 0 ? categories.map(archiving.leaveOut) : categories;
   const rows = shown.flatMap((category) => category.rows);
@@ -204,7 +220,7 @@ export function IssueCategories({
           </p>
         ) : null}
         {/* With issues archived, the line above says how many, and Archived lists them. */}
-        {categories.length === 0 && archivedTotal === 0 ? (
+        {categories.length === 0 && archivedTotal === 0 && byModelsCount === 0 ? (
           <p className="text-ui text-fg-subtle" data-health-issues-none="">
             No issues in the latest reading.
           </p>
@@ -239,6 +255,22 @@ export function IssueCategories({
           <Locked count={lockedCount} upgradeHref={upgradeHref} plan={lockedPlan} />
         ) : null}
         {hiddenSlow.length > 0 ? <Dismissed projectId={projectId} dismissed={hiddenSlow} /> : null}
+        {byModels && byModels.reads.length > 0 ? (
+          <ReadIssues
+            projectId={projectId}
+            rows={byModels.reads}
+            days={byModels.days}
+            archive={archive !== null}
+          />
+        ) : null}
+        {byModels && byModels.found.length > 0 ? (
+          <FoundIssues
+            projectId={projectId}
+            rows={byModels.found}
+            days={byModels.days}
+            archive={archive !== null}
+          />
+        ) : null}
         {archive ? (
           <div className="mt-3">
             <ArchivedIssues projectId={projectId} archived={archive.archived} now={archive.now} />

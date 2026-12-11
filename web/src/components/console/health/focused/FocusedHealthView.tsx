@@ -111,6 +111,15 @@ function FocusedReading(props: SummaryViewProps) {
                     }
                   : null
               }
+              byModels={
+                props.oneIssueList.page.reads || props.oneIssueList.page.found
+                  ? {
+                      reads: props.oneIssueList.page.reads ?? [],
+                      found: props.oneIssueList.page.found ?? [],
+                      days: props.oneIssueList.page.query.days,
+                    }
+                  : null
+              }
             />
           );
         })()

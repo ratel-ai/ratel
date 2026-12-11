@@ -6,7 +6,13 @@ import { PROBLEM_GROUPS } from "@/lib/readings/trace-problems/groups";
 import { SIGNAL_KINDS } from "@/lib/readings/trace-signals/view";
 import { issue } from "@/lib/views/fixes/test-fixtures";
 import { HEALTH_ONE_ISSUE_LIST_FLAG, healthOneIssueListEnabled } from "./gate";
-import { oneListPareto, oneListRows, paretoSentence } from "./one-list";
+import {
+  archivedCount,
+  buildOneIssueList,
+  oneListPareto,
+  oneListRows,
+  paretoSentence,
+} from "./one-list";
 import type { IssueRow, ProblemsPageModel } from "./page-model";
 import { DEFAULT_PROBLEMS_QUERY } from "./paths";
 import {
@@ -323,4 +329,28 @@ test("the sentence names its scope when some rows count no calls, and says all o
     assert.equal(sentenceCount(line), pareto.fixFirst.size, name);
     if (calls.includes(null)) assert.doesNotMatch(line, /\ball\b/, name);
   }
+});
+
+test("with archiving on, the questions a model read and the issues Ratel's agent found are under Archived, and counted there", () => {
+  const read = { id: "model_read:q1", archivedAt: "2026-12-09T10:00:00.000Z" };
+  const found = { id: "agent_found:p1", archivedAt: "2026-12-09T10:00:00.000Z" };
+  const page = {
+    state: "ready",
+    projectId: "p1",
+    query: DEFAULT_PROBLEMS_QUERY,
+    list: { view: "issues", rows: [] },
+    archived: [],
+    archivedReads: [read],
+    archivedFound: [found],
+  } as unknown as ProblemsPageModel;
+  const model = buildOneIssueList(page, [], null, []);
+  assert.deepEqual(model.archived?.reads, [read]);
+  assert.deepEqual(model.archived?.found, [found]);
+  assert.equal(archivedCount(model.archived), 2);
+  // Archiving off: nothing of it.
+  const { archived: _off, ...withoutArchive } = page as unknown as Record<string, unknown>;
+  assert.equal(
+    buildOneIssueList(withoutArchive as unknown as ProblemsPageModel, [], null).archived,
+    undefined,
+  );
 });

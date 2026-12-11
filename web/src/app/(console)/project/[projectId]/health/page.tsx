@@ -54,7 +54,7 @@ import { importIssues } from "@/lib/views/health/import-issues";
 import { turnsPerIssue } from "@/lib/views/health/issue-examples";
 import {
   sessionIssueAgentEnabled,
-  sessionIssueJudgeEnabled,
+  sessionIssueReadsEnabled,
 } from "@/lib/views/health/issue-judge/gate";
 import { loadHealthPageModel, pendingHealthModel } from "@/lib/views/health/page-model";
 import { loadHealthPageState } from "@/lib/views/health/page-state-load";
@@ -268,7 +268,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
               skipWaits: await sessionIssueWaitsEnabled(organization),
               coverage: await sessionIssueCoverageEnabled(organization),
               archive: await issueArchiveEnabled(organization),
-              findings: await sessionIssueJudgeEnabled(organization),
+              reads: await sessionIssueReadsEnabled(organization),
               agentWork: await sessionIssueAgentEnabled(organization),
             })
           : null,

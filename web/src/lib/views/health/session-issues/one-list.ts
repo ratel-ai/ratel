@@ -208,7 +208,14 @@ export function buildOneIssueList(
     fixLinks,
     href: problemsHref(page.projectId, { days: page.query.days }),
     ...(page.archived !== undefined
-      ? { archived: { session: page.archived, health: archivedHealth ?? [] } }
+      ? {
+          archived: {
+            session: page.archived,
+            health: archivedHealth ?? [],
+            ...(page.archivedReads ? { reads: page.archivedReads } : {}),
+            ...(page.archivedFound ? { found: page.archivedFound } : {}),
+          },
+        }
       : {}),
   };
 }
@@ -222,9 +229,12 @@ export interface OneIssueListRequest {
   fixLinks?: Readonly<Record<string, IssueFixLink>> | null;
   /** Leave archived issues out and list them apart (`issueArchive`). */
   archive?: boolean;
-  /** Read the issue judge's findings (`sessionIssueJudge`). */
-  findings?: boolean;
-  /** Read the Project Agent's checked findings (`sessionIssueAgent`). */
+  /**
+   * List the questions a model read (`sessionIssueReads`). The issue judge's findings are not
+   * read: Agent health lists a session issue only with its fix, and has no place for them.
+   */
+  reads?: boolean;
+  /** List the issues Ratel's agent found (`sessionIssueAgent`). */
   agentWork?: boolean;
 }
 
@@ -242,7 +252,7 @@ export async function loadOneIssueList(
         ...(request.skipWaits ? { skipWaits: true } : {}),
         ...(request.coverage ? { coverage: true } : {}),
         ...(request.archive ? { archive: true } : {}),
-        ...(request.findings ? { findings: true } : {}),
+        ...(request.reads ? { reads: true } : {}),
         ...(request.agentWork ? { agentWork: true } : {}),
       },
       db,

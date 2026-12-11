@@ -3,6 +3,12 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { IssueCategories } from "@/components/console/health/focused/IssueCategories";
 import { groupedIssues } from "@/lib/views/health/grouped-issues";
+import type { FoundIssueRow } from "@/lib/views/health/issue-judge/found-rows";
+import {
+  MODEL_READ_KIND,
+  READ_QUESTIONS,
+  type ReadIssueRow,
+} from "@/lib/views/health/issue-judge/read-questions";
 import type { IssueRow } from "@/lib/views/health/issue-rows";
 import { render } from "@/lib/views/tasks/test-support";
 import type { OneIssueListModel } from "./session-issues/one-list";
@@ -56,6 +62,7 @@ const draw = (
   rows: readonly IssueRow[],
   calls: Record<string, number>,
   archive: Parameters<typeof IssueCategories>[0]["archive"] = null,
+  byModels: Parameters<typeof IssueCategories>[0]["byModels"] = null,
 ) => {
   const grouped = groupedIssues(rows, { pillars: [] }, list(calls));
   return {
@@ -74,6 +81,7 @@ const draw = (
         upgradeHref: null,
         dismissed: [],
         archive,
+        byModels,
       }),
     ),
   };
@@ -100,6 +108,42 @@ test("the rows the sentence names carry Fix first; a chain never does, and Tidyi
   const tidying = html.slice(html.indexOf('data-health-category="tidying"'));
   assert.match(tidying, /aria-expanded="false"/);
   assert.match(tidying, />Tidying</);
+});
+
+test("what a model read and what Ratel's agent found are listed under the groups, never 0 issues", () => {
+  const question = READ_QUESTIONS[1]!;
+  const read: ReadIssueRow = {
+    id: `${MODEL_READ_KIND}:${question.id}`,
+    kind: MODEL_READ_KIND,
+    subjectKey: question.id,
+    statement: question.statement,
+    group: question.group,
+    yes: 7,
+    asked: 40,
+    sessionIds: ["ses-a"],
+    lastSeenAt: "2026-12-09T10:00:00.000Z",
+    archivedAt: null,
+  };
+  const found: FoundIssueRow = {
+    id: "agent_found:p1",
+    kind: "agent_found",
+    subjectKey: "p1",
+    title: "AGENT-FOUND title",
+    problem: "AGENT-FOUND problem",
+    group: "repeated_work",
+    yes: 7,
+    asked: 40,
+    sessionIds: ["ses-b"],
+    lastSeenAt: "2026-12-09T10:00:00.000Z",
+    archivedAt: null,
+    finding: null,
+  };
+  const { html } = draw([], {}, null, { reads: [read], found: [found], days: 7 });
+  assert.match(html, /data-read-issue=/);
+  assert.match(html, /data-found-issue="p1"/);
+  assert.doesNotMatch(html, /No issues in the latest reading/);
+  // Off (left out), neither is drawn.
+  assert.doesNotMatch(draw([], {}).html, /data-read-issues|data-found-issues/);
 });
 
 test("with every issue archived, the list says how many and lists them, never 0 issues", () => {
