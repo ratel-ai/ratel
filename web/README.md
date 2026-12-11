@@ -194,7 +194,8 @@ git-ignored `mcp-apps/dist/`). The app reads that output only, through the packa
 The tests run with `--test-force-exit`, which can drop the end of a test file's report: its last tests
 are then in no count, and the run is still green. CI preloads `scripts/report-before-exit.mjs` to
 prevent that. With it, a test file that ends before all its tests report fails the run. To have the
-same in a local run, set `NODE_OPTIONS=--import=$PWD/web/scripts/report-before-exit.mjs`.
+same in a local run, set `NODE_OPTIONS=--import=$PWD/web/scripts/report-before-exit.mjs`. `test:ci`
+loads it without that variable.
 
 `pretest` runs before `test`. It applies the migrations to an embedded Postgres once and saves the
 result in `ratel-test-db/` of the system's temporary directory. Each test process loads that file
@@ -210,6 +211,34 @@ restores the sequences and the session. It does not restore the schema. A test t
 schema, runs `analyze` or makes a temporary table opens its database with `createFreshPGlite()`
 instead. When such a test does not, the next test still gets a new database, and the log has a
 `[test-db] a test changed …` line.
+
+### Test shards
+
+CI runs the suite as `test:ci`, in six shards (`TEST_SHARD=<index>/6`). The code is in
+`scripts/test-shards/`. It reads the globs of the `test` script, so both run the same files.
+
+- **One process for the unit files.** The pure unit files of a shard run one after the other in one
+  process. Each other file has its own process. `plan.mjs` has the rule. A file is isolated when it,
+  or a module that it imports, can load the embedded Postgres or registers test hooks. A file is also
+  isolated when it, or a test helper that it imports, imports a Node module that starts a server, a
+  process or a thread. `isolated.json` lists the other isolated files, with the reason for each one.
+- **A leak fails the run.** A unit file must leave the global state as it found it: the environment,
+  the globals, Node's own modules, the process listeners, OpenTelemetry, the working directory and the
+  open servers. If it does not, the run names the file and the state. Put the state back in the test,
+  or add the file to `isolated.json`. The check does not see the state inside a module of this repo,
+  for example a registry or a cache. Isolate a test that depends on the first load of a module, and a
+  test with a time limit below about half a second: the memory of the other files slows it down.
+- **Equal shards.** `timings.json` has the time of each file. The slowest file goes first, to the shard
+  with the least time. A file without a time gets the median of its kind. `test:timings` writes the
+  file from the logs of green CI runs. The hosted runners differ by up to half, so it finds the speed
+  of each runner first. For that it needs runs from before and after a refresh. A shard cannot end
+  before its longest file.
+
+```sh
+pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs src/lib/x/new.test.ts  # check that a file can share a process
+TEST_SHARD=2/6 pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs --list  # the files of a shard
+pnpm --filter @ratel/platform test:timings <run id> <run id> <run id>  # new times, from green CI runs
+```
 
 ## API keys and scopes
 

@@ -1,0 +1,22 @@
+{
+  "src/lib/composition/composition.test.ts": "sets the edition before it loads the composition",
+  "src/lib/contracts/feature-spans.wiring.test.ts": "registers OpenTelemetry for the process",
+  "src/lib/ingest/geo/locate.test.ts": "has a limit of 200 ms or less, and the memory of the other files slows it down",
+  "src/lib/ledger/constants.test.ts": "adds to the set of imported source ids of the process",
+  "src/lib/platform/client-version.test.ts": "has a limit of 200 ms or less, and the memory of the other files slows it down",
+  "src/lib/platform/self-telemetry-boot.worker.test.ts": "registers OpenTelemetry for the process",
+  "src/lib/readings/tool-explorer/register.test.ts": "checks what one import registers",
+  "src/lib/readings/topics/register.test.ts": "checks what one import registers",
+  "src/lib/synthesis/rql/tests/": "starts the pool of RQL parser threads",
+  "src/lib/synthesis/traces/v2/timeline.test.ts": "has a limit of 200 ms or less, and the memory of the other files slows it down",
+  "src/lib/views/alerts/domain.test.ts": "starts the pool of RQL parser threads",
+  "src/lib/views/ask/domain.test.ts": "starts the pool of RQL parser threads",
+  "src/lib/views/ask/suggest.test.ts": "starts the pool of RQL parser threads",
+  "src/lib/views/dashboards/dashboards.test.ts": "starts the pool of RQL parser threads",
+  "src/lib/views/dashboards/legacy-chart.test.ts": "starts the pool of RQL parser threads",
+  "src/lib/views/dashboards/metric-widget.test.ts": "starts the pool of RQL parser threads",
+  "src/lib/views/dashboards/streaming.test.ts": "starts the pool of RQL parser threads",
+  "src/lib/views/dashboards/templates/templates.test.ts": "starts the pool of RQL parser threads",
+  "src/lib/views/evals/tests/trace-source-seam.test.ts": "checks what one import registers",
+  "src/lib/views/intents/map/lazy-frames.test.ts": "checks the page before its lazy modules load"
+}

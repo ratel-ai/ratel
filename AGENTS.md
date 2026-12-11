@@ -54,7 +54,8 @@ TDD sets the order of work. It does not set the number of test files. These rule
 4. Do not assert on source text. Do not assert on markup with a regex. The only exceptions are the [allowed source scans](#allowed-source-scans).
 5. For a bug fix, extend an existing test first. Do not add a file or a case for one review finding, such as `major 1: ...`. Name each case after its behavior.
 6. Test both states of a feature flag only while the flag exists.
-7. Keep a case below 2 s and a file below 10 s. Fix a slower test, or move it to the nightly lane.
+7. In CI, the pure unit files of `web/` share one process. Put each global that a test changes back, for example an environment variable or `fetch`. CI fails for a file that does not. Add a file that cannot do this to `web/scripts/test-shards/isolated.json`, with the reason. See [Test shards](web/README.md#test-shards).
+8. Keep a case below 2 s and a file below 10 s. Fix a slower test, or move it to the nightly lane.
 
 The nightly lane and the coverage tool are planned. They do not exist yet. Until the nightly lane exists, fix a slow test: use a smaller fixture, or share one database between the cases that only read.
 

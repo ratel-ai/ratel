@@ -190,6 +190,8 @@ jobs:
 
   # @ratel/platform tests (PGlite), sharded like private platform-tests. A WASM crash
   # then hits one shard. Shard names stay off the ruleset; ci-gate needs this job id.
+  # web/scripts/test-shards/ splits the files by measured time. When the shards drift apart, run
+  # `pnpm --filter @ratel/platform test:timings <run id> …` and commit the new times.
   platform-test:
     name: platform-test (${{ matrix.shard }}/6)
     needs: changes
@@ -212,7 +214,7 @@ jobs:
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_SHARD: ${{ matrix.shard }}/6
-        run: pnpm --filter @ratel/platform test
+        run: pnpm --filter @ratel/platform test:ci
 
   # Kafka ingest on real servers (ADR-0010): the driver's conformance, that what it stores is what a
   # direct send stores, the two ingest queues at once on one database, and a REBUILD racing the
