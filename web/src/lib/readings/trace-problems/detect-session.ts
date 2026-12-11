@@ -124,11 +124,15 @@ export function detectRepeatedCalls(
     )
       j += 1;
     const all = calls.slice(i, j + 1);
-    // A call that starts before the one before it has finished runs beside it: fanning out in
-    // parallel is one step of the agent's, not a repeat, so only calls made one after another count.
-    const run = all.filter(
-      (call, k) => k === 0 || call.at >= all[k - 1]!.at + (all[k - 1]!.tookMs ?? 0),
-    );
+    // A call that starts before an earlier one has finished runs beside it: fanning out in
+    // parallel is one step of the agent's, not a repeat, so only calls made one after another
+    // count. The latest end so far is the bound: a short call can end inside a long one.
+    let latestEnd = Number.NEGATIVE_INFINITY;
+    const run = all.filter((call) => {
+      const after = call.at >= latestEnd;
+      latestEnd = Math.max(latestEnd, call.at + (call.tookMs ?? 0));
+      return after;
+    });
     if (run.length >= t.repeatMinCalls) {
       const seen = new Set<string>();
       let duplicates = 0;

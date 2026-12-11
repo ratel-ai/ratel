@@ -620,3 +620,11 @@ test("calls of one tool made in parallel are one step, not a repeat", () => {
   assert.equal(found?.calls, 4);
   assert.equal(found?.metrics.parallel, 1);
 });
+
+test("short calls made while a long call of the tool still runs are beside it, not a repeat", () => {
+  // One long call, then four short ones, each after the last short one ended, all before the long one ends.
+  const beside = testSession("beside").call("list", { ms: 5_000, gapMs: 10 });
+  beside.call("list", { ms: 10, gapMs: -4_900 });
+  for (let i = 0; i < 3; i += 1) beside.call("list", { ms: 10, gapMs: 10 });
+  assert.deepEqual(detectRepeatedCalls(buildTimelines(beside.rows)[0]!), []);
+});
