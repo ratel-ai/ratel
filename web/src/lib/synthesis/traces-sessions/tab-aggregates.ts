@@ -7,6 +7,7 @@ import {
   type TraceVolumeOptions,
   type TraceWindow,
 } from "@/lib/synthesis/traces/queries";
+import { isOneOf, unsweptTraces } from "@/lib/synthesis/traces/summary-gaps";
 import {
   lastRunCte,
   sessionFailedByLastRunSql,
@@ -64,6 +65,8 @@ const MAX_SEVERITY = 24;
 /**
  * Sessions whose last activity falls in the window, by the Sessions list's
  * rule (`sessions-list.ts`): open or closed, with a real session id.
+ *
+ * Run it with `nestedLoops: false` (`withStatementTimeout`): its joins are as large as the window.
  */
 export async function getSessionsAggregate(
   projectId: string,
@@ -77,6 +80,7 @@ export async function getSessionsAggregate(
       : sql`null::int`;
   const inWindow = (column: SQL) =>
     sql`${column} >= ${since.toISOString()}::timestamptz and ${column} < ${until.toISOString()}::timestamptz`;
+  const unswept = await unsweptTraces(projectId, db);
   const result = await db.execute(sql`
     with active as (
       select t.session_id from trace_turns t
@@ -97,12 +101,10 @@ export async function getSessionsAggregate(
       join trace_turn_steps st on st.project_id = ${projectId} and st.turn_id = u.id
       join trace_events e on e.project_id = st.project_id and e.id = st.trace_event_id
       where e.trace_id is not null
+        -- The steps of an otlp: turn carry the trace of its key (rule 4 of ledger/turns/segment.ts).
+        and u.turn_key not like ${`${OTLP_KEY}%`}
     ),
-    session_spans as (
-      select p.session_id, sum(s.cost_usd)::float8 as cost
-      from session_traces p join otel_spans s on s.project_id = ${projectId} and s.trace_id = p.trace_id
-      group by p.session_id
-    ),
+    ${sessionCostsCte("session_costs", projectId, "session_traces", unswept)},
     ${lastRunCte("last_run", projectId, "session_traces")},
     sessions as (
       select u.session_id, max(u.ended_at) as at,
@@ -113,8 +115,8 @@ export async function getSessionsAggregate(
       group by u.session_id
     ),
     items as (
-      select s.at, s.duration_ms, s.failed, coalesce(p.cost, 0)::float8 as cost
-      from sessions s left join session_spans p on p.session_id = s.session_id
+      select s.at, s.duration_ms, s.failed, coalesce(p.cost, 0) as cost
+      from sessions s left join session_costs p on p.session_id = s.session_id
       where ${inWindow(sql`s.at`)}
     )
     select
@@ -215,6 +217,36 @@ export async function getLogsAggregate(
           .orderBy(day),
   ]);
   return { count: severities.reduce((total, row) => total + row.count, 0), severities, volume };
+}
+
+/**
+ * `<name> (session_id, cost)`: the cost of every span of a session's traces (`sessionTraces`). A
+ * trace's cost is in its summary. A trace of `unswept` is read from its spans, and every trace is
+ * when `unswept` is null (the sweep is far behind). A swept trace always has a summary: only the
+ * retention job deletes one, after the trace's last span expired.
+ */
+function sessionCostsCte(
+  name: string,
+  projectId: string,
+  sessionTraces: string,
+  unswept: readonly string[] | null,
+): SQL {
+  const spanCosts = (where: SQL) => sql`select o.trace_id, sum(o.cost_usd) as cost from otel_spans o
+        where o.project_id = ${projectId} ${where} group by o.trace_id`;
+  const costs = unswept
+    ? sql`select s.trace_id, s.cost_usd as cost from otel_trace_summaries s
+        where s.project_id = ${projectId} and not (${isOneOf(sql`s.trace_id`, unswept)})
+        union all
+        ${spanCosts(sql`and ${isOneOf(sql`o.trace_id`, unswept)}`)}`
+    : spanCosts(sql``);
+  return sql`trace_costs as (
+        ${costs}
+    ),
+    ${sql.raw(name)} as (
+      select r.session_id, sum(c.cost) as cost
+      from ${sql.raw(sessionTraces)} r join trace_costs c on c.trace_id = r.trace_id
+      group by r.session_id
+    )`;
 }
 
 function volumePoints(value: unknown): VolumePoint[] {

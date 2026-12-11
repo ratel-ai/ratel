@@ -1,5 +1,6 @@
 import type { AgentOverride, AgentOverrideChange, OverrideRejection } from "../domain/overrides";
 import type {
+  AgentActivity,
   AgentDetail,
   AgentHandoff,
   AgentList,
@@ -12,6 +13,15 @@ import type {
  * bounded by a window, and applies the project's agent overrides (RC-776).
  */
 export interface AgentStore {
+  /**
+   * `listAgents`, `listHandoffs` and the runs per day in one scan of the window's spans. A page
+   * that shows more than one of them reads this, not each of them.
+   */
+  readActivity(
+    projectId: string,
+    window: AgentWindow,
+    options?: AgentReadOptions,
+  ): Promise<AgentActivity>;
   /** The project's agents in the window, busiest first; hidden ones only with `showHidden`. */
   listAgents(
     projectId: string,

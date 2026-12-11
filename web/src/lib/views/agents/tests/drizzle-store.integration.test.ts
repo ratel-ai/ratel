@@ -9,6 +9,7 @@ import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import * as schema from "@/lib/platform/db/tables";
 import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
 import {
+  agentActivityQuery,
   agentEnvironmentsQuery,
   agentMcpServersQuery,
   agentStatsQuery,
@@ -474,6 +475,158 @@ test("a merge chain or cycle is rejected and writes nothing", async () => {
   }
 });
 
+// — One read for the list, the handoffs and the runs per day —————————————————
+
+test("the activity read gives the same figures as a direct count over every span", async () => {
+  const { client, db } = await seeded();
+  try {
+    await insertOtelSpans(PROJECT_ID, variedSpans(), db);
+    await client.exec(`
+      insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error, input_tokens, output_tokens, cost_usd, environment, spans_max_received_at)
+      select distinct on (trace_id) project_id, trace_id, started_at, 100, false, 0, 0, 0,
+        case when right(trace_id, 1) in ('0', '3', '7') then 'staging' else 'prod' end, now()
+      from otel_spans where project_id = '${PROJECT_ID}' order by trace_id, started_at
+      on conflict do nothing;
+    `);
+    const store = createDrizzleAgentStore(db);
+    const overrides = createDrizzleAgentOverrideStore(db);
+    const windows: AgentWindow[] = [
+      VARIED_WINDOW,
+      { ...VARIED_WINDOW, environment: "staging" },
+      { ...VARIED_WINDOW, since: new Date(T0 + 86_400_000) },
+    ];
+    const check = async (merges: [string, string][], label: string) => {
+      for (const window of windows) {
+        const activity = await store.readActivity(PROJECT_ID, window, { showHidden: true });
+        const expected = await directCount(client, window, merges);
+        const name = `${label}, ${window.environment ?? "every environment"}`;
+        assert.ok(expected.some((row) => row.errors > 0 && row.errors < row.calls));
+        assert.deepEqual(
+          activity.agents.map(
+            ({ key, calls, errors, costUsd, p95Ms, firstSeenAt, lastSeenAt }) => ({
+              key,
+              calls,
+              errors,
+              costUsd,
+              p95Ms,
+              firstSeenAt: firstSeenAt.getTime(),
+              lastSeenAt: lastSeenAt.getTime(),
+              daily: activity.dailyRuns.get(key),
+            }),
+          ),
+          expected,
+          name,
+        );
+        assert.deepEqual(
+          activity.handoffs,
+          await store.listHandoffs(PROJECT_ID, window, { showHidden: true }),
+          name,
+        );
+        const { agents, environments } = await store.listAgents(PROJECT_ID, window, {
+          showHidden: true,
+        });
+        assert.deepEqual(activity.agents, agents, name);
+        assert.deepEqual(activity.environments, environments, name);
+      }
+    };
+    await check([], "no override");
+    await overrides.changeOverride(
+      PROJECT_ID,
+      { agentKey: "writer", mergedInto: "researcher" },
+      "user_1",
+    );
+    await overrides.changeOverride(PROJECT_ID, { agentKey: "supervisor", hidden: true }, "user_1");
+    await check([["writer", "researcher"]], "writer merged into researcher");
+    const shown = await store.readActivity(PROJECT_ID, VARIED_WINDOW);
+    assert.equal(
+      shown.agents.some((row) => row.key === "supervisor"),
+      false,
+      "a hidden agent is not listed",
+    );
+    assert.deepEqual(shown.handoffs, await store.listHandoffs(PROJECT_ID, VARIED_WINDOW));
+  } finally {
+    await client.close();
+  }
+});
+
+const VARIED_WINDOW: AgentWindow = {
+  since: new Date(T0 - 3_600_000),
+  until: new Date(T0 + 3 * 86_400_000),
+};
+
+/** 60 traces over three days: failures by status, by `error.type` only and by both, nested callers, no agent. */
+function variedSpans(): NewOtelSpan[] {
+  const agents = ["supervisor", "researcher", "writer", "planner"];
+  return Array.from({ length: 600 }, (_, index) => {
+    const agent = (index * 7 + Math.floor(index / 10)) % 5;
+    return span(5_000 + index, {
+      at: ((index * 37) % 72) * 3_600_000 + index * 11,
+      traceId: traceId(5_000 + (index % 60)),
+      durationMs: 50 + ((index * 131) % 4_000),
+      agentKey: agents[agent] ?? null,
+      callerAgentKey: index % 3 === 0 ? null : (agents[(agent + 1 + (index % 2)) % 4] ?? null),
+      operationName: index % 4 === 0 ? "invoke_agent" : null,
+      costUsd: index % 2 === 0 ? String((index % 17) / 1_000_000) : null,
+      statusCode: index % 41 === 0 ? 2 : 1,
+      attributes: index % 29 === 0 ? { "error.type": "timeout" } : { note: "x".repeat(50) },
+    });
+  });
+}
+
+/** The list's definition, read plainly: every agent span, its attributes included. */
+async function directCount(client: PGlite, window: AgentWindow, merges: [string, string][]) {
+  const key = merges.reduce(
+    (column, [from, to]) => `case when s.agent_key = '${from}' then '${to}' else ${column} end`,
+    "s.agent_key",
+  );
+  const since = window.since.toISOString();
+  const { rows } = await client.query<{
+    key: string;
+    daily: { day: number; runs: number }[];
+    [figure: string]: unknown;
+  }>(`
+    with runs as (
+      select ${key} as key, s.trace_id,
+        bool_or(s.status_code = 2 or s.attributes ? 'error.type') as failed,
+        sum(s.cost_usd) as cost,
+        extract(epoch from max(s.ended_at) - min(s.started_at)) * 1000 as ms,
+        min(s.started_at) as first, max(s.started_at) as last
+      from otel_spans s
+      where s.project_id = '${PROJECT_ID}' and s.agent_key is not null
+        and s.started_at >= '${since}' and s.started_at < '${window.until.toISOString()}'
+        ${
+          window.environment
+            ? `and s.trace_id in (select trace_id from otel_trace_summaries
+                where project_id = '${PROJECT_ID}' and environment = '${window.environment}')`
+            : ""
+        }
+      group by 1, 2
+    ), days as (
+      select key, floor(extract(epoch from first - '${since}'::timestamptz) / 86400)::int as day, count(*)::int as runs
+      from runs group by 1, 2
+    )
+    select key, count(*)::int as calls, count(*) filter (where failed)::int as errors,
+      coalesce(sum(cost), 0)::float8 as cost, percentile_cont(0.95) within group (order by ms)::float8 as p95,
+      min(first) as first, max(last) as last,
+      (select json_agg(json_build_object('day', day, 'runs', runs)) from days where days.key = runs.key) as daily
+    from runs group by key order by calls desc, key
+  `);
+  const days = Math.ceil((window.until.getTime() - window.since.getTime()) / 86_400_000);
+  return rows.map((row) => ({
+    key: row.key,
+    calls: row.calls as number,
+    errors: row.errors as number,
+    costUsd: Math.round((row.cost as number) * 1_000_000) / 1_000_000,
+    p95Ms: Math.round((row.p95 as number) * 100) / 100,
+    firstSeenAt: new Date(row.first as string).getTime(),
+    lastSeenAt: new Date(row.last as string).getTime(),
+    daily: Array.from(
+      { length: days },
+      (_, day) => row.daily.find((entry) => entry.day === day)?.runs ?? 0,
+    ),
+  }));
+}
+
 // — Read budget —————————————————————————————————————————————————————————————
 
 test("read budget: every span query reads otel_spans through the agent index, bounded by project and window", async () => {
@@ -495,6 +648,10 @@ test("read budget: every span query reads otel_spans through the agent index, bo
 
     const prod = { ...WINDOW, environment: "prod" };
     const queries: Record<string, SQL> = {
+      activity: agentActivityQuery(PROJECT_ID, WINDOW),
+      activityFiltered: agentActivityQuery(PROJECT_ID, prod, {
+        merges: new Map([["writer", "researcher"]]),
+      }),
       stats: agentStatsQuery(PROJECT_ID, WINDOW),
       statsFiltered: agentStatsQuery(PROJECT_ID, prod, { sources: ["researcher"] }),
       statsMerged: agentStatsQuery(PROJECT_ID, WINDOW, {
@@ -522,6 +679,12 @@ test("read budget: every span query reads otel_spans through the agent index, bo
       );
       assert.doesNotMatch(plan, /Seq Scan on otel_spans/, `${name} never scans otel_spans`);
       assert.match(plan, /started_at >=/, `${name} is bounded by the window`);
+      // `attributes` is stored out of line: a read that opens it for every span reads many times
+      // the pages of the span rows. The failed spans come from their own index.
+      if (/^(activity|stats)/.test(name)) {
+        assert.match(plan, /otel_spans_project_errors_started_idx/, `${name} finds the failures`);
+        assert.doesNotMatch(plan, /attributes/, `${name} opens no span's attributes`);
+      }
     }
     const environments = await explain(client, agentEnvironmentsQuery(PROJECT_ID, WINDOW));
     assert.match(environments, /started_at >=/, "environments is bounded by the window");

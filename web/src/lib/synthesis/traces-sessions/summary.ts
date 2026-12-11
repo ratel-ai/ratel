@@ -140,6 +140,8 @@ function supplementary<T>(tab: TracesTab, read: (db: BoundReadDb) => Promise<T>)
   return withStatementTimeout(read, {
     operation: OPERATION[tab],
     timeoutMs: supplementaryReadTimeoutMs(),
+    // The Sessions summary joins the turns, traces and summaries of every session of the window.
+    nestedLoops: tab !== "sessions",
   });
 }
 

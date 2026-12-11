@@ -43,6 +43,13 @@ export interface AgentList {
   environments: string[];
 }
 
+/** The list with every handoff and the runs per day, all from one scan of the spans. */
+export interface AgentActivity extends AgentList {
+  handoffs: AgentHandoff[];
+  /** Runs per day of the window, oldest first, by agent key (after merges). A run's day is its first span's. */
+  dailyRuns: Map<string, number[]>;
+}
+
 export interface AgentToolStat {
   tool: string;
   calls: number;

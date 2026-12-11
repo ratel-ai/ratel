@@ -918,6 +918,13 @@
       "when": 1796934272318,
       "tag": "0130_decision_mappings",
       "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1796955541467,
+      "tag": "0131_span_errors_index",
+      "breakpoints": true
     }
   ]
 }

@@ -43,21 +43,22 @@ function harness(overrides: Partial<AgentsOperationDeps> = {}) {
       calls.actors.push(actor);
       return true;
     },
-    listAgents: async (_projectId, window) => {
+    readActivity: async (_projectId, window) => {
       calls.windows.push(window);
-      return { agents: [ROW], environments: ["prod", "staging"] };
-    },
-    listHandoffs: async (_projectId, window) => {
-      calls.windows.push(window);
-      return [
-        {
-          from: "supervisor",
-          to: "researcher",
-          fromName: "supervisor",
-          toName: "researcher",
-          count: 4,
-        },
-      ];
+      return {
+        agents: [ROW],
+        environments: ["prod", "staging"],
+        handoffs: [
+          {
+            from: "supervisor",
+            to: "researcher",
+            fromName: "supervisor",
+            toName: "researcher",
+            count: 4,
+          },
+        ],
+        dailyRuns: new Map(),
+      };
     },
     getAgent: async (_projectId, key, window): Promise<AgentDetail | null> => {
       calls.keys.push(key);
@@ -124,7 +125,7 @@ test("list_agents lists the agents with their stats, the handoffs, the environme
   assert.deepEqual(out.environments, ["prod", "staging"]);
   assert.deepEqual(calls.actors, [`project:${PROJECT}`], "a key is decided as its project");
   const window = { since: new Date("2026-10-18T12:00:00.000Z"), until: NOW, environment: "prod" };
-  assert.deepEqual(calls.windows, [window, window], "the entities default: the last 30 days");
+  assert.deepEqual(calls.windows, [window], "the entities default: the last 30 days");
 });
 
 test("get_agent returns the tools, the MCP servers, the handoffs and the filtered Traces link", async () => {

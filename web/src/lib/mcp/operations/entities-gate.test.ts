@@ -46,13 +46,9 @@ function registry(reads: string[]) {
   return buildRegistry([
     ...agentsOperations({
       ...defaultAgentsDeps,
-      listAgents: async () => {
-        reads.push("listAgents");
-        return { agents: [], environments: [] };
-      },
-      listHandoffs: async () => {
-        reads.push("listHandoffs");
-        return [];
+      readActivity: async () => {
+        reads.push("readActivity");
+        return { agents: [], environments: [], handoffs: [], dailyRuns: new Map() };
       },
       getAgent: read("getAgent"),
     }),
@@ -96,13 +92,7 @@ test("with agentsPages on, the tools read", async () => {
     const expected = id.startsWith("get_") ? "not_found" : undefined;
     assert.equal(result.ok ? undefined : result.error, expected, id);
   }
-  assert.deepEqual(reads, [
-    "listAgents",
-    "listHandoffs",
-    "getAgent",
-    "listMcpServers",
-    "getMcpServer",
-  ]);
+  assert.deepEqual(reads, ["readActivity", "getAgent", "listMcpServers", "getMcpServer"]);
 });
 
 function restore(name: string, value: string | undefined): void {
