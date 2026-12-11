@@ -14,8 +14,9 @@ import { ScorerPicker } from "@/components/console/onboarding/flow/steps/scorer-
 import { SlackStepPanel } from "@/components/console/onboarding/flow/steps/slack";
 import { resolveConfig } from "@/config";
 import type { DashboardChoice } from "@/lib/console/onboarding/flow/dashboard-choices";
+import { EMPTY_TRACE_FILTER_FACETS } from "@/lib/synthesis/traces/trace-filters";
 import type { FormContext } from "@/lib/views/evals/eval-form";
-import { alertMetrics, alertStarters } from "./alert-starters";
+import { alertStarters } from "./alert-starters";
 import { firstEvalSetup } from "./first-eval";
 import { onboardingFlowEnabled } from "./gate";
 import { flowForMember } from "./member";
@@ -162,7 +163,7 @@ test("the alert step to do is done in the card: ready-made alerts on a base, and
       projectId: PROJECT,
       nextHref: "/onboarding/next",
       starters: alertStarters(baseline),
-      metrics: alertMetrics(baseline),
+      facets: EMPTY_TRACE_FILTER_FACETS,
       target: { kind: "channel", channelId: "C1", label: "#support" },
     }),
   );
@@ -174,19 +175,22 @@ test("the alert step to do is done in the card: ready-made alerts on a base, and
   assert.doesNotMatch(out, /href=/);
 });
 
-test("with no base, the alert step is the form alone, started at 5% over 1 hour", () => {
+test("with no base, the alert step is the alerts page's form alone, started at above 5% over 1 hour", () => {
   const baseline = { errorRate: null, dailyCost: null, p95Ms: null };
   const out = html(
     createElement(AlertPicker, {
       projectId: PROJECT,
       nextHref: "/onboarding/next",
       starters: alertStarters(baseline),
-      metrics: alertMetrics(baseline),
+      facets: EMPTY_TRACE_FILTER_FACETS,
       target: null,
     }),
   );
   assert.doesNotMatch(out, /goes up|Create your own|Now /);
-  assert.match(out, /aria-label="Threshold"[^>]*value="5"|value="5"[^>]*aria-label="Threshold"/);
+  assert.match(out, /Threshold \(%\)/);
+  assert.match(out, /value="5"/);
+  assert.match(out, /Above/);
+  assert.match(out, /Below/);
   assert.match(out, /1 hour/);
   assert.doesNotMatch(out, /href=/);
 });

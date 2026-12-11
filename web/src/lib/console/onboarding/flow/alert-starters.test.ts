@@ -1,14 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadAlertBaseline } from "./alert-baseline";
-import {
-  ALERT_FORM_WINDOWS,
-  alertMetrics,
-  alertStarters,
-  customAlertDraft,
-  inputOfThreshold,
-  thresholdOfInput,
-} from "./alert-starters";
+import { alertStarters, OWN_ALERT_START } from "./alert-starters";
 import type { ProjectBase } from "./project-base";
 
 const byId = (now: Parameters<typeof alertStarters>[0]) =>
@@ -46,40 +39,12 @@ test("a starter is a whole alert draft the alerts page's action takes", () => {
   assert.equal(errors.detail, "Above 9% over 1 hour");
 });
 
-test("the form offers each measure, its starting line, and Now only where there is a base", () => {
-  const metrics = alertMetrics({ errorRate: 0.042, dailyCost: null, p95Ms: null });
-  assert.deepEqual(
-    metrics.map((metric) => [metric.id, metric.label, metric.now]),
-    [
-      ["errors", "Error rate", "4.2%"],
-      ["cost", "Cost", null],
-      ["latency", "Latency", null],
-    ],
-  );
-  const errors = metrics[0];
-  assert.equal(errors.threshold, 0.05, "the form starts at 5%, whatever the base");
-  assert.equal(errors.windowMinutes, 60);
-  assert.deepEqual(ALERT_FORM_WINDOWS, [60, 1440]);
-});
-
-test("the form's threshold is typed in the unit a person reads: %, $ and seconds", () => {
-  assert.equal(thresholdOfInput("errors", "5"), 0.05);
-  assert.equal(thresholdOfInput("cost", "12.5"), 12.5);
-  assert.equal(thresholdOfInput("latency", "30"), 30_000);
-  assert.equal(inputOfThreshold("errors", 0.05), "5");
-  assert.equal(inputOfThreshold("latency", 30_000), "30");
-  assert.equal(thresholdOfInput("errors", ""), null);
-  assert.equal(thresholdOfInput("errors", "-1"), null);
-  assert.equal(thresholdOfInput("errors", "abc"), null);
-});
-
-test("the form makes the same draft a starter does, named after its measure", () => {
-  const draft = customAlertDraft({ metric: "latency", threshold: 12_000, windowMinutes: 1440 });
-  assert.match(draft.name, /^Latency above 12\ss$/);
-  assert.equal(draft.operator, "above");
-  assert.equal(draft.threshold, 12_000);
-  assert.equal(draft.windowMinutes, 1440);
-  assert.equal(draft.query.form?.measures[0].measure, "latency");
+test("one's own alert starts as the error-rate starter does: above 5% over 1 hour", () => {
+  const starter = byId({ errorRate: 0.01, dailyCost: null, p95Ms: null }).errors;
+  assert.deepEqual(OWN_ALERT_START.query, starter.draft.query, "the same query a starter sends");
+  assert.equal(OWN_ALERT_START.operator, "above");
+  assert.equal(OWN_ALERT_START.threshold, 0.05);
+  assert.equal(OWN_ALERT_START.windowMinutes, 60);
 });
 
 const BASE: ProjectBase = { traces: { traces: 240, days: 6 }, costed: { traces: 240, days: 6 } };

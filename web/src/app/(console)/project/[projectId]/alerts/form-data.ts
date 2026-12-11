@@ -18,7 +18,7 @@ const WEEK_MS = 7 * 86_400_000;
 /**
  * What the alert form offers: filter values, the scorer picker, destinations, whether Slack is lost, and the trace properties with their values of the last week.
  */
-export async function loadAlertForm(page: FeaturePage) {
+export async function loadAlertForm(page: Pick<FeaturePage, "projectId" | "organizationId">) {
   const { projectId } = page;
   const since = new Date(Date.now() - WEEK_MS);
   // Not awaited: the page streams it to the RQL field, which keeps its start order until then.
