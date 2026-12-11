@@ -384,9 +384,11 @@ most one point: `1000`, `1.5`, `.25`.
 
 `tests/fuzz.test.ts` compiles 3,000 generated queries from a fixed seed: queries written from the
 catalog, and the same with tokens deleted, repeated, swapped and inserted and with long runs of one
-token up to the length cap. Each case has a project of its own, so the cases share no parse
-budget. Each compile must not throw, must end within `parseTimeoutMs` and a margin, must refuse with a known code, a message and a fix, and must print SQL that reads only the
-`rql` views and calls only the functions of the compiler.
+token up to the length cap. Each case has a project of its own, so the cases share no parse budget.
+The clock of the test stands still, so a case gives the same result on a slow machine. Each compile
+must not throw, must parse a text that passes the guard once, in a worker with the deadline
+`parseTimeoutMs`, must refuse with a known code, a message and a fix, and must print SQL that reads
+only the `rql` views and calls only the functions of the compiler.
 
 ## Later
 

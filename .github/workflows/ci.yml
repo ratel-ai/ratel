@@ -23,6 +23,9 @@ name: ci
 # ci.yml as a full run. On push to main and workflow_dispatch every leg runs regardless
 # of the classifier.
 #
+# Each job that runs tests has `timeout-minutes`: 3 times the p90 of its time, rounded up to 5 minutes.
+# A job that runs out of time counts as cancelled or failed, and `ci-gate` then fails.
+#
 # The SDKs (Rust core, TS and Python SDKs, adapters, telemetry, rankers, protocol) and
 # their CI live in https://github.com/ratel-ai/ratel-sdk.
 
@@ -53,6 +56,7 @@ jobs:
   changes:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       design_system: ${{ steps.c.outputs.design_system }}
       platform: ${{ steps.c.outputs.platform }}
@@ -112,6 +116,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.design_system == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6
@@ -134,6 +139,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6
@@ -191,16 +197,18 @@ jobs:
   # @ratel/platform tests (PGlite), sharded like private platform-tests. A WASM crash
   # then hits one shard. Shard names stay off the ruleset; ci-gate needs this job id.
   # web/scripts/test-shards/ splits the files by measured time. When the shards drift apart, run
-  # `pnpm --filter @ratel/platform test:timings <run id> …` and commit the new times.
+  # `pnpm --filter @ratel/platform test:timings <run id> …` and commit the new times. The slow files
+  # of the nightly lane run in nightly.yml only. A case or a file above its time limit fails here.
   platform-test:
-    name: platform-test (${{ matrix.shard }}/6)
+    name: platform-test (${{ matrix.shard }}/10)
     needs: changes
     if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6
@@ -213,7 +221,7 @@ jobs:
       - name: Test
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
-          TEST_SHARD: ${{ matrix.shard }}/6
+          TEST_SHARD: ${{ matrix.shard }}/10
         run: pnpm --filter @ratel/platform test:ci
 
   # Kafka ingest on real servers (ADR-0010): the driver's conformance, that what it stores is what a
@@ -223,6 +231,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:16-alpine
@@ -272,6 +281,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     services:
       clickhouse:
         image: clickhouse/clickhouse-server:25.8-alpine
