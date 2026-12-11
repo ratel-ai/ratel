@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import * as schema from "@/lib/platform/db/tables";
-import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
 import {
   getMcpServer,
   hasMcpSpans,
@@ -235,7 +235,7 @@ test("hasMcpSpans is true only for a project with an MCP span in the recent wind
 // — Read budget —————————————————————————————————————————————————————————————
 
 test("read budget: every query reads otel_spans through the MCP server index, bounded by project and window", async () => {
-  const { client, db } = await seeded();
+  const { client, db } = await seeded(createFreshPGlite);
   try {
     // A project whose spans are mostly not MCP calls: a full scan would read them all.
     const filler = Array.from({ length: 4_000 }, (_, index) =>
@@ -284,8 +284,8 @@ async function explain(client: PGlite, query: SQL): Promise<string> {
 
 // — Seed ———————————————————————————————————————————————————————————————————
 
-async function seeded(): Promise<{ client: PGlite; db: TestDb }> {
-  const client = await createMigratedPGlite();
+async function seeded(open = createMigratedPGlite): Promise<{ client: PGlite; db: TestDb }> {
+  const client = await open();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug) values

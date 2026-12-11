@@ -185,7 +185,7 @@ export async function loadTurnAsks(
 
 /**
  * Where a run's ask came from, best first: the user's own message (the SDK's
- * `turn_start`), the OTel run's ask (its `invoke_agent` root's, else the first
+ * `turn_start`), the OTel run's ask (its agent or workflow root's, else the first
  * user message a model call carried), or, as a stand-in when neither was
  * sent, the agent's first search query.
  */

@@ -58,7 +58,7 @@ export interface TurnEventRow {
   /** An `agent_run` row whose run failed. Absent on every other row. */
   failed?: boolean;
   /**
-   * An `agent_run` row's agent name (`gen_ai.agent.name`, RC-747): its agent
+   * An `agent_run` row's agent or workflow name (RC-747): its agent
    * step's `targetId`, with no target type, so no tool fact reads it. Absent
    * or null on every other row.
    */

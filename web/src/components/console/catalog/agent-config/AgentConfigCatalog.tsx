@@ -14,7 +14,7 @@ import { Tooltip } from "@ratel/design-system/tooltip";
 import { Filter, Plus, SearchX } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState, useTransition } from "react";
 import type { AgentConfigKind, AgentConfigStatus } from "@/lib/catalog/agent-config/domain";
 import type { ModelRecord, PromptRecord } from "@/lib/catalog/agent-config/serialize";
 import { fmtDateTime, fmtExact, fmtRelative, plural } from "@/lib/console/catalog/format";
@@ -121,7 +121,7 @@ export function AgentConfigCatalog<R extends ConfigRecord>({
   }, [records, local]);
   const byId = useMemo(() => new Map(all.map((record) => [record.id, record])), [all]);
 
-  const [pending, setPending] = useState(false);
+  const [pending, startTransition] = useTransition();
   const [notice, setNotice] = useState<string | null>(null);
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -228,10 +228,13 @@ export function AgentConfigCatalog<R extends ConfigRecord>({
 
   function failed(result: Extract<WriteResult<R>, { ok: false }>) {
     if (result.error === "version_conflict") {
-      setNotice(
-        `This ${noun} changed since you opened it. We loaded the latest: review it and apply your edit again.`,
-      );
-      router.refresh();
+      // Still loading until the latest is here, then the editor shows it with the notice.
+      startTransition(() => {
+        setNotice(
+          `This ${noun} changed since you opened it. We loaded the latest: review it and apply your edit again.`,
+        );
+        router.refresh();
+      });
       return;
     }
     if (result.error === "name_conflict") {
@@ -242,23 +245,24 @@ export function AgentConfigCatalog<R extends ConfigRecord>({
     setFormError(result.message);
   }
 
-  async function submit(body: Record<string, unknown>) {
-    setPending(true);
+  function submit(body: Record<string, unknown>) {
     resetForm();
-    const result =
-      panel?.mode === "edit" && shown
-        ? await editItem<R>(kind, projectId, shown.id, body)
-        : await createItem<R>(kind, projectId, body);
-    setPending(false);
-    if (!result.ok) return failed(result);
-    apply(result.data);
-    toast({
-      title: panel?.mode === "edit" ? `${capitalize(noun)} saved` : `${capitalize(noun)} created`,
-      description: result.data.name,
-      tone: "success",
+    startTransition(async () => {
+      const result =
+        panel?.mode === "edit" && shown
+          ? await editItem<R>(kind, projectId, shown.id, body)
+          : await createItem<R>(kind, projectId, body);
+      if (!result.ok) return failed(result);
+      // The row shows at once; the refresh only reconciles the table with the server.
+      apply(result.data);
+      toast({
+        title: panel?.mode === "edit" ? `${capitalize(noun)} saved` : `${capitalize(noun)} created`,
+        description: result.data.name,
+        tone: "success",
+      });
+      write({ new: null, edit: null, peek: result.data.id });
+      startTransition(() => router.refresh());
     });
-    write({ new: null, edit: null, peek: result.data.id });
-    router.refresh();
   }
 
   const sortHref = (id: SortKey) => (direction: SortDirection) =>
@@ -509,7 +513,7 @@ export function AgentConfigCatalog<R extends ConfigRecord>({
                 resetForm();
                 write(panel.mode === "edit" ? { edit: null } : { new: null });
               },
-              onSubmit: (body) => void submit(body),
+              onSubmit: (body) => submit(body),
             })
           : shown
             ? renderDetail(shown, "panel")

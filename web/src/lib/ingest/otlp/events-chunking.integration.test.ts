@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import * as schema from "@/lib/platform/db/tables";
-import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { type EventsDb, type EventWithMetric, insertEventsWithMetrics } from "./queries";
 
 const ORG_ID = "22222222-2222-4222-8222-222222222222";
@@ -42,8 +42,8 @@ function calls(count: number): EventWithMetric[] {
   })) as unknown as EventWithMetric[];
 }
 
-async function setup() {
-  const client = await createMigratedPGlite();
+async function setup(open = createMigratedPGlite) {
+  const client = await open();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG_ID}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug) values ('${PROJECT_ID}', '${ORG_ID}', 'P', 'p')`);
@@ -66,7 +66,7 @@ test("an export of 5,000 model calls is stored whole, and a second time adds not
 });
 
 test("a failure in a later part stores nothing", async () => {
-  const { client, db, stored } = await setup();
+  const { client, db, stored } = await setup(createFreshPGlite);
   await client.exec(`
     create function refuse() returns trigger language plpgsql as $$
     begin

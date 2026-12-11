@@ -10,6 +10,7 @@
     "./cn": "./src/cn.ts",
     "./button-variants": "./src/components/button-variants.ts",
     "./link-selection": "./src/components/link-selection.ts",
+    "./pending-reach": "./src/components/pending-reach.ts",
     "./mask": "./src/components/mask.ts",
     "./peek": "./src/components/peek.ts",
     "./tab-model": "./src/components/tab-model.ts",

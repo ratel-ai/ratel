@@ -53,7 +53,7 @@ import {
   finishPrerequisites,
 } from "@/lib/readings/trace-signals/signals/prerequisites";
 import { DailyBuckets, type DayBucket } from "@/lib/readings/trace-signals/signals/project-metrics";
-import { usesOtelShapes } from "@/lib/readings/trace-signals/signals/turn-facts";
+import { isToollessRun, usesOtelShapes } from "@/lib/readings/trace-signals/signals/turn-facts";
 import type {
   AnalysisContext,
   DetectedSignal,
@@ -248,7 +248,11 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
       if (!read(fed)) return;
       // RP-1801: a turn an experiment arm searched for is not blind.
       const turn: SignalTurn = withExperimentSearch(fed, context.experimentSearches);
-      daily.add(turn, floors, usesOtelShapes(turn) ? extrasOf(turn) : undefined);
+      daily.add(
+        turn,
+        floors,
+        usesOtelShapes(turn) || isToollessRun(turn) ? extrasOf(turn) : undefined,
+      );
       if (!inWindow(turn)) return;
       accumulateTurn(stats, turn, floors);
       countJourneyPositions(journey, turn);

@@ -108,8 +108,9 @@ value is allowed before the merge.
 
 `telemetry.ts` knows the shapes: `redactSpans` (the span name, every attribute, span events, links,
 resource attributes), `redactLogRows` and `redactRuntimeEvents`. A session or end-user id with
-personal data in it becomes one long hashed token in every style, so that grouping still works. A
-changed span gets the count `ratel.pii.redacted`.
+personal data in it becomes one long hashed token in every style, so that grouping still works. The
+project's own session keys (ADR-0026) are session ids too: `redactSpans` gets them as `sessionKeys`.
+A changed span gets the count `ratel.pii.redacted`.
 
 `ingest.ts` is what the store functions are given as `redaction`: `createPiiIngest` reads a
 project's choice (kept for a minute), runs the pipeline and writes one log line per batch with

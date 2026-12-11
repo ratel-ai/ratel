@@ -81,11 +81,12 @@ export class FakeGitHubApp implements GitHubApp {
   async listInstallationRepositories(installationId: number): Promise<InstallationRepository[]> {
     const list = this.#installations.get(installationId);
     if (!list) throw new GitHubAppError("listInstallationRepositories", 404);
-    return list.map(({ id, fullName, defaultBranch, private: isPrivate }) => ({
+    return list.map(({ id, fullName, defaultBranch, private: isPrivate, ownerType }) => ({
       id,
       fullName,
       defaultBranch,
       private: isPrivate,
+      ...(ownerType ? { ownerType } : {}),
     }));
   }
 

@@ -60,7 +60,7 @@ Your rules apply on top of the types you chose, and the preview runs them. Save 
 
 A value becomes the name of its type in brackets: an email is stored as `[EMAIL]`, a card number as `[CARD]`, an API key as `[API_KEY]`. The text around it stays as it was, and JSON stays valid.
 
-A session id or an end-user id that holds personal data (an email as `user.id`) becomes one long token. Grouping by user and by session still works. The token is keyed by the deployment's `TRACE_SIGNALS_HASH_SALT`: set it on a server (see [Turn it on](#turn-it-on)).
+A session id or an end-user id that holds personal data (an email as `user.id`) becomes one long token. So does the value of [your own session key](self-hosting/sending-data.md#use-your-own-session-key). Grouping by user and by session still works. The token is keyed by the deployment's `TRACE_SIGNALS_HASH_SALT`: set it on a server (see [Turn it on](#turn-it-on)).
 
 ## What is stored
 

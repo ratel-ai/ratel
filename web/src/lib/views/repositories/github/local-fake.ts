@@ -56,6 +56,7 @@ export function localFakeGitHubApp(): FakeGitHubApp {
     fullName: LOCAL_FAKE_GITHUB.fullName,
     defaultBranch: "main",
     private: true,
+    ownerType: "Organization",
     branches: { main: sha },
     commits: { [sha]: files },
   });

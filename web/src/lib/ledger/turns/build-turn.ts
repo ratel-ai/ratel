@@ -1,6 +1,7 @@
 import { DEFAULT_TURN_CONFIG, type TurnConfig } from "@/lib/ledger/constants";
 import { aggregateTurn } from "@/lib/ledger/turns/aggregate";
 import { attributeTurn } from "@/lib/ledger/turns/attribute";
+import { alignRunTraces } from "@/lib/ledger/turns/run-traces";
 import { OTLP_RUN_PREFIX, segmentEvents } from "@/lib/ledger/turns/segment";
 import type {
   NormalizedEvent,
@@ -24,9 +25,10 @@ import type {
  * the ledger a single full pass would. Idempotent: rebuilding from a turn's own
  * steps with no new events reproduces it.
  *
- * `orphanedTurnIds` lists stored turns whose key the rebuild no longer produced.
- * Keys are stable by construction, so it is empty in practice; the writer
- * deletes them so a surprise can never leave a stale duplicate behind.
+ * `orphanedTurnIds` lists stored turns whose key the rebuild no longer produced
+ * in their session. A run that takes its session from a later export moves its
+ * trace's turn ({@link alignRunTraces}), and the turn it leaves is one. Keys are
+ * stable otherwise. The writer deletes them, so no stale duplicate stays behind.
  */
 
 export interface BuildTurnsInput {
@@ -47,9 +49,14 @@ export function buildTurns(input: BuildTurnsInput): BuildTurnsResult {
   for (const turn of input.stored) {
     for (const event of storedTurnEvents(turn)) byId.set(event.id, event);
   }
-  for (const event of input.events) if (!byId.has(event.id)) byId.set(event.id, event);
+  for (const event of input.events) {
+    const stored = byId.get(event.id);
+    if (!stored) byId.set(event.id, event);
+    // Ingest reads a run again when its trace named a session later: only its session is new.
+    else if (event.role === "run") byId.set(event.id, { ...stored, sessionId: event.sessionId });
+  }
 
-  const turns = segmentEvents([...byId.values()], input.now, config).map(draftTurn);
+  const turns = segmentEvents(alignRunTraces([...byId.values()]), input.now, config).map(draftTurn);
   const produced = new Set(turns.map((t) => `${t.sessionId}\u0000${t.turnKey}`));
   const orphanedTurnIds = input.stored
     .filter((t) => !produced.has(`${t.sessionId}\u0000${t.turnKey}`))

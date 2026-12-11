@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { createFreshPGlite } from "@/lib/platform/db/test-support";
 import { loadAnalysisContext } from "@/lib/readings/trace-signals/signals/analysis-context";
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
 import { loadPreviousWorkflows } from "@/lib/readings/trace-signals/signals/workflow-previous";
@@ -104,7 +105,7 @@ test("a latest run stored before workflows, or with junk in their place, reads a
 });
 
 test("a failed read is reported and treated as no previous workflows", async () => {
-  const { client, db } = await setupDb();
+  const { client, db } = await setupDb(createFreshPGlite);
   await client.exec(`alter table trace_signal_runs rename to trace_signal_runs_gone`);
   assert.deepEqual(await loadPreviousWorkflows(PROJECT_ID, db), []);
 });

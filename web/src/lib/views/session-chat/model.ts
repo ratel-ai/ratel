@@ -1,5 +1,6 @@
 import type { LensPart } from "@/lib/views/session-replay/composition";
 import type {
+  DecisionStep,
   SessionTimeline,
   StepMark,
   TimelineStep,
@@ -32,7 +33,7 @@ export interface SessionChatInput {
   texts: ReadonlyMap<string, ChatCallText> | null;
 }
 
-export type ProblemKind = StepMark | "failed";
+export type ProblemKind = StepMark | "failed" | "timed_out";
 
 export interface ChatProblem {
   stepIndex: number;
@@ -44,6 +45,8 @@ export interface ChatProblem {
 export interface WorkLine {
   /** Searches and tool calls. */
   actions: number;
+  /** Absent when the turn has none. */
+  decisions?: number;
   tookMs: number;
   /** Steps with at least one problem. */
   problems: number;
@@ -55,6 +58,8 @@ export interface TimeSplit {
   thinkingMs: number;
   toolMs: number;
   searchMs: number;
+  /** Decisions that ran on their own; absent without one. One inside a tool call is in the tool's time. */
+  decisionMs?: number;
 }
 
 export interface ChatTurn {
@@ -75,7 +80,7 @@ export interface ChatTurn {
   trackEndMs: number;
 }
 
-export type SegmentKind = "ask" | "model_call" | "search" | "tool_call" | "wait";
+export type SegmentKind = "ask" | "model_call" | "search" | "tool_call" | "decision" | "wait";
 
 export interface TrackSegment {
   kind: SegmentKind;
@@ -95,6 +100,8 @@ export interface TrackSegment {
   eventId: string | null;
   /** A search's ranked results (tool ids), best first. */
   hits: string[];
+  /** On a decision only. */
+  decision?: Pick<DecisionStep, "decision" | "timing" | "placed">;
 }
 
 /** One model call's numbers, for the context inspector (RC-284). */
@@ -148,12 +155,14 @@ const SPLIT_OF_STEP = {
   model_call: "thinkingMs",
   tool_call: "toolMs",
   search: "searchMs",
+  decision: "decisionMs",
 } as const;
 const KIND_OF_STEP: Record<TimelineStep["kind"], SegmentKind> = {
   turn: "ask",
   model_call: "model_call",
   search: "search",
   tool_call: "tool_call",
+  decision: "decision",
 };
 
 export function buildSessionChat({ timeline, turns, texts }: SessionChatInput): SessionChat {
@@ -172,7 +181,7 @@ export function buildSessionChat({ timeline, turns, texts }: SessionChatInput): 
   for (const steps of stepsByTurn(timeline.steps)) {
     const head = steps[0]!;
     const turn = turnById.get(head.turnId);
-    const startedAt = turn?.startedAt.getTime() ?? Date.parse(head.at);
+    const startedAt = turn?.startedAt.getTime() ?? Date.parse(head.at ?? "");
     const endedAt = turn?.endedAt.getTime() ?? startedAt;
     const trackStartMs = track.advanceTo(startedAt, head.turnIndex);
     let problemSteps = 0;
@@ -180,7 +189,10 @@ export function buildSessionChat({ timeline, turns, texts }: SessionChatInput): 
     for (const step of steps) {
       const kinds = problemKinds(step);
       const realMs = durationOf(step, searchTook);
-      if (step.kind !== "turn") split[SPLIT_OF_STEP[step.kind]] += realMs ?? 0;
+      if (step.kind !== "turn" && addsTime(step)) {
+        const part = SPLIT_OF_STEP[step.kind];
+        split[part] = (split[part] ?? 0) + (realMs ?? 0);
+      }
       const segment = track.place(
         step,
         KIND_OF_STEP[step.kind],
@@ -202,6 +214,7 @@ export function buildSessionChat({ timeline, turns, texts }: SessionChatInput): 
     const actions = steps.filter(
       (step) => step.kind === "search" || step.kind === "tool_call",
     ).length;
+    const decisions = steps.filter((step) => step.kind === "decision").length;
     // A turn's calls can land after its recorded end (load.ts joins them up to two minutes later).
     const tookMs = Math.max(0, track.cursor - startedAt);
     const calls = steps.flatMap((step) =>
@@ -216,9 +229,10 @@ export function buildSessionChat({ timeline, turns, texts }: SessionChatInput): 
       reply: calls.findLast((text) => text?.reply)?.reply ?? null,
       work: {
         actions,
+        ...(decisions > 0 ? { decisions } : {}),
         tookMs,
         problems: problemSteps,
-        label: workLabel(actions, tookMs, problemSteps),
+        label: workLabel(actions, decisions, tookMs, problemSteps),
       },
       split,
       inputTokens: sumOf(steps, (step) => (step.kind === "model_call" ? step.inputTokens : null)),
@@ -323,7 +337,7 @@ class TrackBuilder {
     realMs: number | null,
     problem: boolean,
   ): TrackSegment {
-    this.advanceTo(Date.parse(step.at), step.turnIndex);
+    if (step.at !== null) this.advanceTo(Date.parse(step.at), step.turnIndex);
     const segment: TrackSegment = {
       kind,
       stepIndex: step.index,
@@ -336,12 +350,23 @@ class TrackBuilder {
       trackMs: Math.max(realMs ?? 0, MIN_SEGMENT_MS),
       problem,
       eventId:
-        step.kind === "model_call" ? step.eventId : step.kind === "turn" ? null : step.traceEventId,
+        step.kind === "model_call"
+          ? step.eventId
+          : step.kind === "turn" || step.kind === "decision"
+            ? null
+            : step.traceEventId,
       hits: step.kind === "search" ? step.hitIds : [],
+      ...(step.kind === "decision"
+        ? { decision: { decision: step.decision, timing: step.timing, placed: step.placed } }
+        : {}),
     };
     this.segments.push(segment);
     this.trackPos += segment.trackMs;
-    this.cursor += realMs ?? 0;
+    // A decision can overlap the tool it ran in, or have no start: it never moves the real time
+    // past its own end.
+    if (step.kind !== "decision") this.cursor += realMs ?? 0;
+    else if (step.at !== null)
+      this.cursor = Math.max(this.cursor, Date.parse(step.at) + (realMs ?? 0));
     return segment;
   }
 }
@@ -356,9 +381,23 @@ function stepsByTurn(steps: readonly TimelineStep[]): TimelineStep[][] {
 }
 
 function problemKinds(step: TimelineStep): ProblemKind[] {
-  const kinds: ProblemKind[] =
-    step.kind === "tool_call" && step.outcome === "error" ? ["failed"] : [];
-  return [...kinds, ...step.marks];
+  return [...endedBadly(step), ...step.marks];
+}
+
+function endedBadly(step: TimelineStep): ProblemKind[] {
+  const outcome =
+    step.kind === "decision"
+      ? step.decision.outcome
+      : step.kind === "tool_call"
+        ? step.outcome
+        : null;
+  if (outcome === "error") return ["failed"];
+  return step.kind === "decision" && outcome === "timeout" ? ["timed_out"] : [];
+}
+
+/** Whether a step's time is its own: not a decision inside a tool call, or one with no start. */
+function addsTime(step: TimelineStep): boolean {
+  return step.kind !== "decision" || (step.timing.reported && step.timing.insideTool === null);
 }
 
 function durationOf(
@@ -373,6 +412,7 @@ function durationOf(
     case "search":
       return searchTook.get(step.traceEventId) ?? null;
     case "tool_call":
+    case "decision":
       return step.tookMs;
   }
 }
@@ -387,6 +427,8 @@ function labelOf(step: TimelineStep): string {
       return "Search";
     case "tool_call":
       return step.targetId ?? "Tool call";
+    case "decision":
+      return step.decision.name;
   }
 }
 
@@ -397,9 +439,10 @@ function sumOf(
   return steps.reduce((total, step) => total + (read(step) ?? 0), 0);
 }
 
-function workLabel(actions: number, tookMs: number, problems: number): string {
+function workLabel(actions: number, decisions: number, tookMs: number, problems: number): string {
   const parts = [
     actions === 0 ? "No actions" : `${actions} ${actions === 1 ? "action" : "actions"}`,
+    ...(decisions > 0 ? [`${decisions} ${decisions === 1 ? "decision" : "decisions"}`] : []),
     formatDuration(tookMs),
   ];
   if (problems > 0) parts.push(`${problems} to check`);

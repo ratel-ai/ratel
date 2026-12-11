@@ -89,6 +89,7 @@ const FLAG_ENV = {
   hallucinationDetection: "FF_HALLUCINATION_DETECTION",
   unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
   healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
+  toollessRunHealth: "FF_TOOLLESS_RUN_HEALTH",
   agentConfig: "FF_AGENT_CONFIG",
   overviewSetup: "FF_OVERVIEW_SETUP",
   rqlClickhouse: "FF_RQL_CLICKHOUSE",
@@ -306,6 +307,15 @@ const CONFIG_SCHEMA = schema({
         "CLICKHOUSE_REQUEST_TIMEOUT_MS",
         positiveInt,
         D.telemetry.clickhouse.requestTimeoutMs,
+      ),
+      /**
+       * Where the trace pages read telemetry when `url` is set: `clickhouse` (the default) or
+       * `postgres`, to go back while Postgres is still the record. Without `url`: Postgres.
+       */
+      reads: setting(
+        "CLICKHOUSE_READS",
+        z.preprocess(lower, z.enum(["clickhouse", "postgres"])),
+        D.telemetry.clickhouse.reads,
       ),
       /**
        * The login of RQL on ClickHouse: a user that can only read the views of the database `rql`,

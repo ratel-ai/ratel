@@ -30,6 +30,7 @@ history holds the earlier records and how they changed.
 | [0023](0023-streamed-not-found.md) | A streamed not-found answers 200 with noindex: no route group, second shell or proxy only for a status |
 | [0024](0024-pii-redaction.md) | PII Redaction: rules in the ingest path mask personal data before anything is stored |
 | [0025](0025-telemetry-in-clickhouse.md) | Telemetry (spans, logs, trace summaries, scores) is stored in ClickHouse, and RQL runs there; Postgres keeps the rest |
+| [0026](0026-project-attribute-mappings.md) | A project can name the attribute keys of a concept: its own keys first, then the OpenTelemetry key, then the known framework keys |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
 [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives. 0021 is here

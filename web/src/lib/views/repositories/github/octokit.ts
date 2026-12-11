@@ -2,6 +2,7 @@ import { createAppAuth } from "@octokit/auth-app";
 import { Octokit } from "@octokit/rest";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
 import {
+  type AccountType,
   assertRatelBranch,
   type ChangedFile,
   commentMarker,
@@ -140,6 +141,7 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
           fullName: repository.full_name,
           defaultBranch: repository.default_branch,
           private: repository.private,
+          ...ownerType(repository.owner),
         }));
       }),
 
@@ -377,6 +379,12 @@ function accountLogin(account: unknown): string {
   const named = account as { login?: unknown; slug?: unknown } | null;
   if (typeof named?.login === "string") return named.login;
   return typeof named?.slug === "string" ? named.slug : "";
+}
+
+/** `{ ownerType }` for a user or organization owner; nothing for any other type GitHub sends. */
+function ownerType(owner: unknown): { ownerType?: AccountType } {
+  const type = (owner as { type?: unknown } | null)?.type;
+  return type === "User" || type === "Organization" ? { ownerType: type } : {};
 }
 
 function statusOf(error: unknown): number | null {

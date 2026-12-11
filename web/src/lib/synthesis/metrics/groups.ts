@@ -6,7 +6,9 @@ import {
   propertyOf,
   type Query,
 } from "@/lib/contracts/query";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
+import { topGroupValuesCh } from "@/lib/synthesis/metrics/clickhouse";
 import { groupQuery } from "@/lib/synthesis/metrics/group-query";
 import {
   type MetricsDb,
@@ -116,8 +118,32 @@ export async function topGroupValues(
   const checked = await runnableQuery(projectId, query, scope, db);
   if (!isGrouped(checked)) throw new Error("the query has no group-by");
   const { scorer: _, ...own } = checked.filters as TraceFilter & { scorer?: unknown };
-  const condition = traceFilterCondition(projectId, withClause<TraceFilter>(own, scope.filter));
+  const filter = withClause<TraceFilter>(own, scope.filter);
   const property = propertyOf(checked.groupBy);
+  const limit = checked.groupLimit ?? GROUP_LIMITS.default;
+  const client = await telemetryReadClient();
+  if (client) {
+    const by = checked.groupBy;
+    const rows = await topGroupValuesCh(
+      client,
+      projectId,
+      property !== undefined
+        ? { property }
+        : by === "task"
+          ? "task"
+          : by === "user"
+            ? "user"
+            : "session",
+      filter,
+      scope,
+      limit,
+    );
+    return {
+      values: rows.map(({ value, traces }) => ({ value, traces: Number(traces) })),
+      distinct: Number(rows[0]?.value_count ?? 0),
+    };
+  }
+  const condition = traceFilterCondition(projectId, filter);
   const time = scope.by === "known" ? sql`s.updated_at` : sql`s.started_at`;
   const { join, value } =
     property !== undefined
@@ -145,7 +171,7 @@ export async function topGroupValues(
       select value, traces, (count(*) over ())::int as value_count
       from counted
       order by traces desc, value collate "C" nulls last
-      limit ${checked.groupLimit ?? GROUP_LIMITS.default}`),
+      limit ${limit}`),
   );
   return {
     values: rows.map(({ value, traces }) => ({ value, traces: Number(traces) })),

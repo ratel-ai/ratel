@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
 import {
   changeOverviewLayout,
   type LayoutDeps,
@@ -41,8 +41,8 @@ const height = (n: number): OverviewLayoutChange => ({
   h: 7 + (n % 2),
 });
 
-async function setup() {
-  const pg = await createMigratedPGlite();
+async function setup(open = createMigratedPGlite) {
+  const pg = await open();
   await seedProjects(pg);
   const db = drizzle(pg) as unknown as Parameters<typeof createDrizzleOverviewLayoutStore>[0];
   return { pg, store: createDrizzleOverviewLayoutStore(db) };
@@ -162,7 +162,7 @@ test("the 26th change drops the oldest, for that person only", async () => {
 });
 
 test("a change, its entry and the drop of the oldest are one transaction", async () => {
-  const { pg, store } = await setup();
+  const { pg, store } = await setup(createFreshPGlite);
   const key = { projectId: P1, personId: "ana" };
   for (let n = 1; n <= 25; n += 1) await store.update(key, changed(height(n)));
   const before = await store.read(key);

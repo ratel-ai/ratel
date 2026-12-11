@@ -24,6 +24,7 @@ import { GEN_AI } from "@/lib/ingest/otlp/constants";
 import { events, type OtelSpan, otelLogs, otelSpans } from "@/lib/ingest/otlp/schema";
 import { OTLP_RAW_PRUNE_BATCH_SIZE, otlpRawRetentionDays } from "@/lib/ingest/otlp-raw/domain";
 import { otlpRawExports } from "@/lib/ingest/otlp-raw/schema";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
 import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
@@ -32,6 +33,7 @@ import {
   type AgentDimensionFilters,
   isAgentDimension,
 } from "./agent-dimensions";
+import * as fromClickHouse from "./clickhouse/queries";
 import { containsText } from "./query-text";
 import { lastModelCallFailedSql, rootFailedSql } from "./run-status-sql";
 import {
@@ -276,7 +278,10 @@ export interface ListTracesOptions extends TraceFacetFilters, RunRuleOptions {
   spanName?: string;
   model?: string;
   tool?: string;
-  /** Keep the runs of one conversation: a span of the run carries this exact `gen_ai.conversation.id` (AOBS-3). */
+  /**
+   * Keep the runs of one conversation: a span of the run carries this exact `gen_ai.conversation.id`
+   * (AOBS-3), or this id under a key of the project's own mapping (ADR-0026).
+   */
   conversation?: string;
   errorOnly?: boolean;
   experiment?: string;
@@ -470,6 +475,8 @@ export async function listTraces(
   db: TraceQueriesDb = getDb(),
 ): Promise<TracePage> {
   const limit = pageSize(options.limit);
+  // ADR-0025 stage 5: the same page from ClickHouse when the switch says so (`platform/clickhouse/read-store.ts`).
+  const clickHouse = await telemetryReadClient();
   const {
     dimensionTraceIds,
     conversationTraceIds,
@@ -596,8 +603,9 @@ export async function listTraces(
     ...runTraceIds.map((ids) => inArray(representatives.traceId, ids)),
     traceFilterMatch(projectId, options.traces, sql`${representatives.traceId}`) ?? undefined,
   );
-  const roots =
-    sort === "tokens" || sort === "cost"
+  const roots = clickHouse
+    ? await fromClickHouse.listTraceRoots(clickHouse, projectId, options, limit)
+    : sort === "tokens" || sort === "cost"
       ? await (() => {
           const traceTotals = db
             .select({
@@ -702,39 +710,41 @@ export async function listTraces(
   // of the whole trace (a trace is one unit however its spans straddle the
   // window), while the token/cost totals are window-bound so the tokens/cost
   // sort ranks pages by in-window activity rather than lifetime totals.
-  const aggregates = await db
-    .select({
-      traceId: otelSpans.traceId,
-      spanCount: sql<number>`count(*)::int`,
-      errorCount: sql<number>`count(*) filter (where ${otelSpans.statusCode} = 2)::int`,
-      inputTokens: windowBounds
-        ? sql<number>`coalesce(sum(${otelSpans.inputTokens}) filter (where ${windowBounds}), 0)::float8`
-        : sql<number>`coalesce(sum(${otelSpans.inputTokens}), 0)::float8`,
-      outputTokens: windowBounds
-        ? sql<number>`coalesce(sum(${otelSpans.outputTokens}) filter (where ${windowBounds}), 0)::float8`
-        : sql<number>`coalesce(sum(${otelSpans.outputTokens}), 0)::float8`,
-      costUsd: windowBounds
-        ? sql<string>`coalesce(sum(${otelSpans.costUsd}) filter (where ${windowBounds}), 0)::text`
-        : sql<string>`coalesce(sum(${otelSpans.costUsd}), 0)::text`,
-      unpricedCalls: sql<number>`count(*) filter (where ${and(unpricedCall(), windowBounds)})::int`,
-      lastModelCallFailed: lastModelCallFailedSql(otelSpans),
-      experimentName: rankedExperimentPairs.experimentName,
-      experimentArm: rankedExperimentPairs.experimentArm,
-    })
-    .from(otelSpans)
-    .leftJoin(
-      rankedExperimentPairs,
-      and(
-        eq(rankedExperimentPairs.traceId, otelSpans.traceId),
-        eq(rankedExperimentPairs.pairRank, 1),
-      ),
-    )
-    .where(and(eq(otelSpans.projectId, projectId), inArray(otelSpans.traceId, pageTraceIds)))
-    .groupBy(
-      otelSpans.traceId,
-      rankedExperimentPairs.experimentName,
-      rankedExperimentPairs.experimentArm,
-    );
+  const aggregates = clickHouse
+    ? await fromClickHouse.tracePageAggregates(clickHouse, projectId, options, pageTraceIds)
+    : await db
+        .select({
+          traceId: otelSpans.traceId,
+          spanCount: sql<number>`count(*)::int`,
+          errorCount: sql<number>`count(*) filter (where ${otelSpans.statusCode} = 2)::int`,
+          inputTokens: windowBounds
+            ? sql<number>`coalesce(sum(${otelSpans.inputTokens}) filter (where ${windowBounds}), 0)::float8`
+            : sql<number>`coalesce(sum(${otelSpans.inputTokens}), 0)::float8`,
+          outputTokens: windowBounds
+            ? sql<number>`coalesce(sum(${otelSpans.outputTokens}) filter (where ${windowBounds}), 0)::float8`
+            : sql<number>`coalesce(sum(${otelSpans.outputTokens}), 0)::float8`,
+          costUsd: windowBounds
+            ? sql<string>`coalesce(sum(${otelSpans.costUsd}) filter (where ${windowBounds}), 0)::text`
+            : sql<string>`coalesce(sum(${otelSpans.costUsd}), 0)::text`,
+          unpricedCalls: sql<number>`count(*) filter (where ${and(unpricedCall(), windowBounds)})::int`,
+          lastModelCallFailed: lastModelCallFailedSql(otelSpans),
+          experimentName: rankedExperimentPairs.experimentName,
+          experimentArm: rankedExperimentPairs.experimentArm,
+        })
+        .from(otelSpans)
+        .leftJoin(
+          rankedExperimentPairs,
+          and(
+            eq(rankedExperimentPairs.traceId, otelSpans.traceId),
+            eq(rankedExperimentPairs.pairRank, 1),
+          ),
+        )
+        .where(and(eq(otelSpans.projectId, projectId), inArray(otelSpans.traceId, pageTraceIds)))
+        .groupBy(
+          otelSpans.traceId,
+          rankedExperimentPairs.experimentName,
+          rankedExperimentPairs.experimentArm,
+        );
   const aggregateByTrace = new Map(aggregates.map((aggregate) => [aggregate.traceId, aggregate]));
   const items = pageRoots.map((root): TraceSummary => {
     const aggregate = aggregateByTrace.get(root.traceId);
@@ -786,6 +796,11 @@ export async function listSpans(
   db: TraceQueriesDb = getDb(),
 ): Promise<SpanPage> {
   const limit = spanPageSize(options.limit);
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    const rows = await fromClickHouse.listSpanRows(clickHouse, projectId, options, limit);
+    return spanPage(rows.slice(0, limit), rows.length > limit, options.sort ?? "started");
+  }
   const toolName = sql<string | null>`${otelSpans.attributes} ->> 'gen_ai.tool.name'`;
   const sort = options.sort ?? "started";
   const direction = options.direction ?? "desc";
@@ -843,7 +858,6 @@ export async function listSpans(
       order(otelSpans.id),
     )
     .limit(limit + 1);
-  const hasMore = rows.length > limit;
   const items = rows.slice(0, limit).map((row): SpanSummary => {
     const inputTokens = row.inputTokens ?? 0;
     const outputTokens = row.outputTokens ?? 0;
@@ -856,6 +870,11 @@ export async function listSpans(
       unpriced: isUnpricedCall(row),
     };
   });
+  return spanPage(items, rows.length > limit, sort);
+}
+
+/** A page of spans with the cursor of its last row. */
+function spanPage(items: SpanSummary[], hasMore: boolean, sort: RecordSort): SpanPage {
   const last = items.at(-1);
 
   return {
@@ -905,15 +924,42 @@ export async function getTraceFacets(
   ] as const satisfies readonly TraceFacetDimension[];
   const selectedDimensions = dimensions.filter(([facet]) => hasActiveFacetFilter(options, facet));
   const sharedDimensions = dimensions.filter(([facet]) => !hasActiveFacetFilter(options, facet));
+  const clickHouse = await telemetryReadClient();
   const rows = (
-    await Promise.all([
-      ...(sharedDimensions.length > 0
-        ? [countFacetValues(projectId, options, sharedDimensions, db)]
-        : []),
-      ...selectedDimensions.map((dimension) =>
-        countFacetValues(projectId, options, [dimension], db, dimension[0]),
-      ),
-    ])
+    await Promise.all(
+      clickHouse
+        ? [
+            ...(sharedDimensions.length > 0
+              ? [
+                  fromClickHouse.countFacetValues(
+                    clickHouse,
+                    projectId,
+                    options,
+                    sharedDimensions.map(([facet]) => facet),
+                    TRACE_FACET_VALUE_LIMIT,
+                  ),
+                ]
+              : []),
+            ...selectedDimensions.map(([facet]) =>
+              fromClickHouse.countFacetValues(
+                clickHouse,
+                projectId,
+                options,
+                [facet],
+                TRACE_FACET_VALUE_LIMIT,
+                facet,
+              ),
+            ),
+          ]
+        : [
+            ...(sharedDimensions.length > 0
+              ? [countFacetValues(projectId, options, sharedDimensions, db)]
+              : []),
+            ...selectedDimensions.map((dimension) =>
+              countFacetValues(projectId, options, [dimension], db, dimension[0]),
+            ),
+          ],
+    )
   ).flat();
   const facets = structuredClone(EMPTY_TRACE_FACETS);
 
@@ -935,6 +981,8 @@ export async function getSpanAggregates(
   options: TraceFacetOptions & TraceVolumeOptions = {},
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceAggregateSummary> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) return fromClickHouse.getSpanAggregates(clickHouse, projectId, options);
   const count = sql<number>`count(*)::int`;
   const errorCount = sql<number>`count(*) filter (where ${otelSpans.statusCode} = 2)::int`;
   const totalTokens = sql<number>`coalesce(sum(coalesce(${otelSpans.inputTokens}, 0) + coalesce(${otelSpans.outputTokens}, 0)), 0)::float8`;
@@ -1000,6 +1048,8 @@ export async function getTraceAggregates(
   options: ListTracesOptions & TraceWindow & TraceVolumeOptions & RunRuleOptions,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceAggregateSummary> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) return fromClickHouse.getTraceAggregates(clickHouse, projectId, options);
   const rollups = traceRollups(projectId, options, db);
   const {
     dimensionTraceIds,
@@ -1076,6 +1126,10 @@ export async function listOperations(
   options: ListOperationsOptions = {},
   db: TraceQueriesDb = getDb(),
 ): Promise<OperationAggregate[]> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    return fromClickHouse.listOperations(clickHouse, projectId, options, OPERATION_AGGREGATE_LIMIT);
+  }
   const groupBy = options.groupBy ?? "name";
   const groupKey = isAgentDimension(groupBy)
     ? agentDimensionExpression(groupBy)
@@ -1153,6 +1207,8 @@ export async function countToolCalls(
   until?: Date,
   db: TraceQueriesDb = getDb(),
 ): Promise<Map<string, number>> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) return fromClickHouse.countToolCalls(clickHouse, projectId, since, until);
   const tool = rolledUpToolName();
   const rows = await db
     .select({ tool, calls: sql<number>`count(*)::int` })
@@ -1190,12 +1246,20 @@ export async function getTraceSpansWithTruncation(
   traceId: string,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceSpanLoad> {
-  const rows = await db
-    .select()
-    .from(otelSpans)
-    .where(and(eq(otelSpans.projectId, projectId), eq(otelSpans.traceId, traceId)))
-    .orderBy(asc(otelSpans.startedAt), asc(otelSpans.spanId))
-    .limit(TRACE_SPAN_LIMIT + 1);
+  const clickHouse = await telemetryReadClient();
+  // A trace ClickHouse has no span of (a write the reconcile has not repaired yet) reads Postgres.
+  const fromCh = clickHouse
+    ? await fromClickHouse.getTraceSpans(clickHouse, projectId, traceId, TRACE_SPAN_LIMIT + 1)
+    : [];
+  const rows =
+    fromCh.length > 0
+      ? fromCh
+      : await db
+          .select()
+          .from(otelSpans)
+          .where(and(eq(otelSpans.projectId, projectId), eq(otelSpans.traceId, traceId)))
+          .orderBy(asc(otelSpans.startedAt), asc(otelSpans.spanId))
+          .limit(TRACE_SPAN_LIMIT + 1);
 
   return {
     spans: rows.slice(0, TRACE_SPAN_LIMIT),
@@ -1209,6 +1273,17 @@ export async function listTraceLifecycleEvents(
   traceId: string,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceLifecycleEvent[]> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    const events = await fromClickHouse.listTraceLifecycleEvents(
+      clickHouse,
+      projectId,
+      traceId,
+      TRACE_LIFECYCLE_EVENT_NAMES,
+    );
+    // None in ClickHouse can be a write it missed: Postgres is still the record.
+    if (events.length > 0) return events;
+  }
   return db
     .select({
       id: otelLogs.id,
@@ -1238,6 +1313,8 @@ export async function getTraceKpis(
   window: TraceWindow & RunRuleOptions,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceKpis> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) return fromClickHouse.getTraceKpis(clickHouse, projectId, window);
   const rollups = traceRollups(projectId, window, db);
   const [row] = await db
     .select({
@@ -1265,6 +1342,8 @@ export async function getTraceDailyAggregates(
   window: TraceWindow,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceDailyAggregate[]> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) return fromClickHouse.getTraceDailyAggregates(clickHouse, projectId, window);
   const rollups = traceRollups(projectId, window, db);
   const day = sql<string>`to_char(date_trunc('day', ${rollups.startedAt} at time zone 'UTC'), 'YYYY-MM-DD')`;
   const rows = await db
@@ -1300,6 +1379,8 @@ export async function getTraceKpisFromSummaries(
   window: TraceWindow,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceKpis> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) return fromClickHouse.getTraceKpisFromSummaries(clickHouse, projectId, window);
   const [row] = await db
     .select({
       traceCount: sql<number>`count(*)::int`,
@@ -1327,6 +1408,10 @@ export async function getTraceDailyAggregatesFromSummaries(
   window: TraceWindow,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceDailyAggregate[]> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    return fromClickHouse.getTraceDailyAggregatesFromSummaries(clickHouse, projectId, window);
+  }
   const day = sql<string>`to_char(date_trunc('day', ${otelTraceSummaries.startedAt} at time zone 'UTC'), 'YYYY-MM-DD')`;
   const rows = await db
     .select({
@@ -1351,6 +1436,7 @@ export async function getTracesIngestDiagnostics(
   projectId: string,
   db: TraceQueriesDb = getDb(),
 ): Promise<TracesIngestDiagnostics> {
+  const clickHouse = await telemetryReadClient();
   const [eventRows, spanRows] = await Promise.all([
     db
       .select({
@@ -1360,12 +1446,14 @@ export async function getTracesIngestDiagnostics(
       })
       .from(events)
       .where(eq(events.projectId, projectId)),
-    db
-      .select({
-        latest: sql<string | Date | null>`max(${otelSpans.startedAt})`,
-      })
-      .from(otelSpans)
-      .where(eq(otelSpans.projectId, projectId)),
+    clickHouse
+      ? fromClickHouse.latestSpanAt(clickHouse, projectId).then((latest) => [{ latest }])
+      : db
+          .select({
+            latest: sql<string | Date | null>`max(${otelSpans.startedAt})`,
+          })
+          .from(otelSpans)
+          .where(eq(otelSpans.projectId, projectId)),
   ]);
   const latestEventAt = dateOrNull(eventRows[0]?.latest);
   const latestSpanAt = dateOrNull(spanRows[0]?.latest);
@@ -1547,7 +1635,9 @@ function traceMembershipSubqueries(
             eq(otelSpans.projectId, projectId),
             options.since ? gte(otelSpans.startedAt, options.since) : undefined,
             options.until ? lt(otelSpans.startedAt, options.until) : undefined,
-            sql`${otelSpans.attributes} ->> ${GEN_AI.conversationId} = ${options.conversation}`,
+            // Or the id that a key of the project's own mapping gave (ADR-0026).
+            sql`(${otelSpans.attributes} ->> ${GEN_AI.conversationId} = ${options.conversation}
+              or (${otelSpans.sessionKeyRank} is not null and ${otelSpans.sessionId} = ${options.conversation}))`,
           ),
         )
         .groupBy(otelSpans.traceId)

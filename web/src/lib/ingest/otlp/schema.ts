@@ -7,6 +7,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -197,12 +198,18 @@ export const otelSpans = pgTable(
     // only on tool spans, so ingest stores it here. The backfill does not fill it.
     mcpSessionId: text("mcp_session_id"),
     // RTL-321: the conversation and the customer's end user the span ran for, with
-    // the values `trace_events.session_id` / `end_user_id` get (`SESSION_KEYS`, then
-    // `MCP_SESSION_KEYS`, and `USER_KEYS`, read up the span's ancestors and resource).
+    // the values `trace_events.session_id` / `end_user_id` get (the project's own keys, then
+    // `SESSION_KEYS`, then `MCP_SESSION_KEYS`, and `USER_KEYS`, read up the span's ancestors and
+    // resource).
     // Null when the export has none: never the trace id stand-in of `trace_events`.
     // The end user is the raw value, as on `trace_events`. Rows stored before
     // migration 0056 are filled from `trace_events` by `backfill:session-user-ids`.
     sessionId: text("session_id"),
+    // The place in the project's mapping (ADR-0026) of the key that gave `session_id`: 0 is its
+    // first key. Null when a key that Ratel knows gave it. The summary sweep and `run-sessions.ts`
+    // put the spans with a lower place first, so the project's own key wins on the whole trace. Both
+    // read Postgres, so ClickHouse has no copy of it.
+    sessionKeyRank: smallint("session_key_rank"),
     endUserId: text("end_user_id"),
     // AOBS-7: the span's events and links, content-free and bounded
     // (`lib/ingest/otlp/span-events.ts`). Null when the span has none, and on rows

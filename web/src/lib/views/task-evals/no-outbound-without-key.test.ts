@@ -29,7 +29,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  process.env = { ...saved };
+  Object.assign(process.env, saved);
   resetConfigForTests();
   globalThis.fetch = realFetch;
 });

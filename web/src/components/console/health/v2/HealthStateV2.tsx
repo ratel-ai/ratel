@@ -1,5 +1,6 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { DotEmblem, DotLoader, DotMeter } from "@ratel/design-system/dot-matrix";
+import { LinkPending } from "@ratel/design-system/link-pending";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { CalendarRange, Wrench } from "lucide-react";
 import Link from "next/link";
@@ -37,6 +38,8 @@ export interface HealthStateV2Props {
   sourceLabel?: Readonly<Record<string, string>>;
   /** The project has a usable API key (`hasUsableApiKey`): not asked for another. */
   hasApiKey?: boolean;
+  /** A run span makes a run on its own: the words ask for one or for tool calls. */
+  runSpans?: boolean;
   now?: Date;
 }
 
@@ -56,6 +59,7 @@ export function HealthStateV2({
   billingHref,
   sourceLabel,
   hasApiKey = false,
+  runSpans = false,
   now = new Date(),
 }: HealthStateV2Props) {
   // With billing off no plan can be picked, so none is named.
@@ -65,6 +69,7 @@ export function HealthStateV2({
     canImport,
     plans: billingHref !== null,
     sourceLabel,
+    runSpans,
   });
   return (
     <section
@@ -252,6 +257,7 @@ function WindowAction({
         className={buttonVariants({ variant: "primary" })}
       >
         {windowActionLabel(suggestion.days)}
+        <LinkPending reach="body" />
       </Link>
     );
   }

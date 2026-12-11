@@ -62,6 +62,7 @@ export function AgentComposer({
   working = false,
   empty,
   examples,
+  floating = false,
   error,
   placeholder,
   className,
@@ -97,6 +98,11 @@ export function AgentComposer({
   empty: boolean;
   /** Short examples for the page in view (`pageExamples`); a click sends one as Enter does. */
   examples?: readonly PageExample[];
+  /**
+   * Over the page with nothing under it (the floating agent): each example is a chip of glass of
+   * its own under the box, instead of a frame around the box and its examples.
+   */
+  floating?: boolean;
   error?: string | null;
   placeholder?: string;
   className?: string;
@@ -180,7 +186,8 @@ export function AgentComposer({
           }
           aria-label={linked ? `Reply to the agent about ${linked.title}` : "Message the agent"}
           className={cn(
-            "w-full resize-none bg-transparent text-ui text-fg outline-none placeholder:text-fg-subtle focus-visible:outline-none",
+            // 16px on a touch screen: iOS Safari zooms into a smaller field when it takes the focus.
+            "w-full resize-none bg-transparent text-ui pointer-coarse:text-base text-fg outline-none placeholder:text-fg-subtle focus-visible:outline-none",
             compact ? "min-h-6" : "min-h-12",
           )}
         />
@@ -235,7 +242,10 @@ export function AgentComposer({
       ) : null}
       {examples && examples.length > 0 && !linked ? (
         // A little in from the glass's edge, as the box's text is from the box's.
-        <ul className="flex flex-wrap gap-1.5 px-1 pb-1" aria-label="Examples for this page">
+        <ul
+          className={cn("flex flex-wrap gap-1.5", floating ? "justify-center" : "px-1 pb-1")}
+          aria-label="Examples for this page"
+        >
           {examples.map((example) => (
             <li key={example.label}>
               <button
@@ -247,7 +257,12 @@ export function AgentComposer({
                     : example.prompt
                 }
                 onClick={() => void send(example.prompt)}
-                className="inline-flex items-center rounded-full border border-line px-2.5 py-1 text-xs text-fg-muted outline-none transition-colors hover:border-line-active hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 motion-reduce:transition-none"
+                className={cn(
+                  "inline-flex items-center rounded-full text-xs outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 motion-reduce:transition-none",
+                  floating
+                    ? "surface-glass h-8 px-3 text-fg transition-[translate] duration-150 ease-out hover:-translate-y-px"
+                    : "border border-line px-2.5 py-1 text-fg-muted transition-colors hover:border-line-active hover:bg-hover hover:text-fg",
+                )}
               >
                 {example.label}
               </button>

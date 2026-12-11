@@ -1,11 +1,14 @@
 "use client";
 
 import { Button } from "@ratel/design-system/button";
+import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { ConfirmDialog } from "@ratel/design-system/dialog";
 import { Disclosure } from "@ratel/design-system/disclosure";
 import { Field, Input } from "@ratel/design-system/input";
 import { PageBody } from "@ratel/design-system/page-header";
+import { Pending } from "@ratel/design-system/pending";
+import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-reach";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
@@ -108,7 +111,7 @@ export function SlackDestinations({
   ];
 
   return (
-    <PageBody className="*:min-w-0">
+    <PageBody className={cn("*:min-w-0", PENDING_REGION)}>
       {notice && !(notice.ok && done) ? (
         <Callout
           tone={notice.ok ? "info" : "danger"}
@@ -119,7 +122,12 @@ export function SlackDestinations({
       ) : null}
       <SlackConnectionPanel projectId={projectId} canStore={canStore} slack={slack} />
       {cardsChannel}
-      <Section title="Destinations" description="Where your alerts can go.">
+      {/* Dims while a channel or a webhook added above or below is saved. */}
+      <Section
+        title="Destinations"
+        description="Where your alerts can go."
+        className={DIM_FOR_REGION}
+      >
         {destinations.length > 0 ? (
           <DataTable
             caption="Destinations"
@@ -173,6 +181,7 @@ function AddWebhook({ projectId }: { projectId: string }) {
 
   return (
     <Section title="Webhook URL">
+      <Pending when={saving} reach="region" />
       <form noValidate onSubmit={submit} className="flex max-w-xl flex-col gap-4">
         <Field label="Name" description="For example the channel.">
           {(control) => (

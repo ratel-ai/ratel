@@ -6,9 +6,9 @@ import { cn } from "@ratel/design-system/cn";
 import { Input } from "@ratel/design-system/input";
 import { ArrowLeft, CalendarClock } from "lucide-react";
 import Link from "next/link";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { CopyChangeButton } from "@/components/console/fixes/CopyChangeButton";
-import { cardPrompt, cardShortId } from "@/lib/agents/cards/prompt";
+import { cardPrompt } from "@/lib/agents/cards/prompt";
 import { type CardBadgeTone, cardFace } from "@/lib/views/home/card-buttons";
 import { cardTopic } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
@@ -89,6 +89,8 @@ export function AgentCard({
   defaultExpanded = false,
   linkedLabel = "Replying",
   revision,
+  nav,
+  ghost = false,
 }: {
   projectId: string;
   card: NeedsYouCard;
@@ -109,6 +111,13 @@ export function AgentCard({
   linkedLabel?: string;
   /** The setup: a Reply makes the card's next version, which takes its place. */
   revision?: CardRevision;
+  /** At the end of the card's first line: the pile's Previous and Next, in the floating agent. */
+  nav?: ReactNode;
+  /**
+   * Only drawn to be measured (the floating agent's pile takes the height of its tallest card):
+   * not a card of the page, so nothing that looks for cards finds it.
+   */
+  ghost?: boolean;
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [deferOpen, setDeferOpen] = useState(false);
@@ -174,7 +183,8 @@ export function AgentCard({
       // Takes the focus when the card before it leaves the stack.
       tabIndex={-1}
       aria-labelledby={`${summaryId}-title`}
-      data-card={card.id}
+      data-card={ghost ? undefined : card.id}
+      data-card-ghost={ghost ? "" : undefined}
       data-card-status={card.status}
       data-card-expanded={expanded}
       data-lifted={linked}
@@ -183,13 +193,16 @@ export function AgentCard({
       <header className="flex min-w-0 items-center gap-2">
         <TopicTag topic={topic} />
         <OriginLine card={card} />
-        {revision?.revising ? (
-          <p className="agent-shimmer ml-auto shrink-0 text-xs font-medium" role="status">
-            Updating…
-          </p>
-        ) : (
-          <StateWord linked={linked} label={linkedLabel} badge={face.badge} />
-        )}
+        <div className="ml-auto flex shrink-0 items-center gap-2 empty:hidden">
+          {revision?.revising ? (
+            <p className="agent-shimmer shrink-0 text-xs font-medium" role="status">
+              Updating…
+            </p>
+          ) : (
+            <StateWord linked={linked} label={linkedLabel} badge={face.badge} />
+          )}
+          {nav}
+        </div>
       </header>
       {revision?.replaced ? <VersionLine /> : null}
       <h3
@@ -240,7 +253,7 @@ export function AgentCard({
         <fieldset
           key="defer"
           // One row: the presets, or the field for a time of one's own in their place.
-          className={`${barIn}flex min-w-0 items-center justify-end gap-1.5`}
+          className={`${barIn}mt-auto flex min-w-0 items-center justify-end gap-1.5`}
           aria-label="Not now, until"
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
@@ -303,7 +316,11 @@ export function AgentCard({
           )}
         </fieldset>
       ) : (
-        <footer key="actions" className={`${barIn}flex flex-wrap items-center justify-end gap-2`}>
+        // At the bottom, also in a card made taller than its words (the floating agent's pile).
+        <footer
+          key="actions"
+          className={`${barIn}mt-auto flex flex-wrap items-center justify-end gap-2`}
+        >
           <span className="mr-auto" data-card-copy-prompt>
             <CopyChangeButton
               text={cardPrompt({ id: card.id, projectId })}
@@ -405,8 +422,8 @@ function useClamped(
 
 /**
  * Where the card comes from, and when, as one quiet line beside its tag: the member's question or
- * the routine; a card the agent found by itself says only when. Its short id ends the line: the id
- * that the card's prompt and the MCP operations name it by.
+ * the routine; a card the agent found by itself says only when. No id: the card's short id is for
+ * Claude, in the copied prompt and the MCP operations, and a person never matches ids to read it.
  */
 function OriginLine({ card }: { card: NeedsYouCard }) {
   const origin = card.origin;
@@ -425,10 +442,6 @@ function OriginLine({ card }: { card: NeedsYouCard }) {
       <time dateTime={at} className="shrink-0" title={formatWhen(at)} suppressHydrationWarning>
         {formatAgo(at)}
       </time>
-      <span aria-hidden>·</span>
-      <code className="shrink-0 font-mono" title="Card id" data-card-short-id>
-        {cardShortId(card.id)}
-      </code>
     </p>
   );
 }
@@ -454,12 +467,12 @@ function StateWord({
   badge: { label: string; tone: CardBadgeTone };
 }) {
   if (linked) {
-    return <p className="ml-auto shrink-0 text-xs font-medium text-fg">{label}</p>;
+    return <p className="shrink-0 text-xs font-medium text-fg">{label}</p>;
   }
   // A decision is said by the primary button; nothing to decide says nothing.
   if (badge.tone === "decide" || badge.label === "Nothing to decide.") return null;
   return (
-    <p className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-fg-muted" data-card-state>
+    <p className="flex shrink-0 items-center gap-1.5 text-xs text-fg-muted" data-card-state>
       <span aria-hidden className={cn("size-1.5 rounded-full", STATE_DOT[badge.tone])} />
       {badge.label.replace(/\.$/, "")}
     </p>

@@ -1,6 +1,7 @@
 import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
 import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
-import type { SignalKind } from "@/lib/readings/trace-signals/view";
+import type { HealthTile, SignalKind } from "@/lib/readings/trace-signals/view";
+import type { StepReading } from "@/lib/views/run-steps/step-reading";
 
 /**
  * The health card's data (get_agent_health's result, the part it reads) and
@@ -95,6 +96,23 @@ export interface HealthData {
   hiddenIssues: HiddenIssue[];
   href: string;
   score?: ScoreData | null;
+  tiles?: Pick<HealthTile, "key" | "value" | "sub">[];
+  /**
+   * The failed and the slow steps of a project whose runs call no tool, as its page shows them;
+   * null when the reading stored none. Absent on a project with tool calls.
+   */
+  steps?: StepReading | null;
+}
+
+/** What the card draws for runs that call no tool; null on a project with tool calls. */
+export function stepsShown(
+  data: Pick<HealthData, "steps" | "tiles">,
+): { reading: StepReading | null; completed: Pick<HealthTile, "value" | "sub"> | null } | null {
+  if (data.steps === undefined) return null;
+  return {
+    reading: data.steps,
+    completed: data.tiles?.find((tile) => tile.key === "completed") ?? null,
+  };
 }
 
 /** What get_analysis_freshness answers with section "health". */

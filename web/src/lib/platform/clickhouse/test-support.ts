@@ -79,6 +79,7 @@ export function testClickHouseSettings(
     database,
     cluster: undefined,
     requestTimeoutMs: 30_000,
+    reads: "clickhouse",
     rqlUser: "ratel_rql",
     rqlPassword: undefined,
     ...overrides,

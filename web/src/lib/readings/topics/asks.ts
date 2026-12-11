@@ -52,7 +52,7 @@ export interface TopicTurn {
   skillOffered?: boolean;
   /**
    * How the turn's agent run ended (RC-813, `cloud-tool-run-insights`): the
-   * outcome of its `invoke_agent` root span. Absent on a turn that is not an
+   * outcome of its run span. Absent on a turn that is not an
    * agent run, and on every turn while the flag is off.
    */
   agentRun?: "ok" | "error";

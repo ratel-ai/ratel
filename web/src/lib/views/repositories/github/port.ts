@@ -88,12 +88,17 @@ export type UserInstallation = {
   repositoryIds: number[];
 };
 
+/** The kind of GitHub account that owns a repository or holds an installation. */
+export type AccountType = "User" | "Organization";
+
 export type InstallationRepository = {
   /** GitHub's id: it survives a rename. */
   id: number;
   fullName: string;
   defaultBranch: string;
   private: boolean;
+  /** The owner's account type, which is the installation's account. Absent when GitHub sent another. */
+  ownerType?: AccountType;
 };
 
 export type TreeEntryType = "file" | "dir" | "symlink" | "submodule";

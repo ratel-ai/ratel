@@ -65,6 +65,7 @@ HTTP.
 | `database` | `CLICKHOUSE_DATABASE` | `ratel` | The database of the telemetry tables. The runner creates it. |
 | `cluster` | `CLICKHOUSE_CLUSTER` | unset | Set: tables are `Replicated*` and DDL runs `ON CLUSTER`. |
 | `requestTimeoutMs` | `CLICKHOUSE_REQUEST_TIMEOUT_MS` | `30000` | The timeout of one request. |
+| `reads` | `CLICKHOUSE_READS` | `clickhouse` | Where the trace reads take telemetry when `url` is set: `clickhouse`, or `postgres` to go back while Postgres is the record. |
 | `rqlUser` | `CLICKHOUSE_RQL_USER` | `ratel_rql` | The user of RQL: the migration creates it, read-only, one project per query. |
 | `rqlPassword` | `CLICKHOUSE_RQL_PASSWORD` | unset | Its password; the project keys of the row policies come from it. Unset: RQL never runs on ClickHouse. |
 
@@ -102,6 +103,29 @@ without ClickHouse:
   no copy step, the RQL switches are off (RQL answers from Postgres), and
   `get_clickhouse_sync_status` names the missing files.
 
+### The trace reads (stage 5)
+
+The trace list, the trace page, the span list, the facets, the aggregates and the KPIs
+(`web/src/lib/synthesis/traces/queries.ts`) keep their functions and their MCP operations. With a
+ClickHouse URL and `reads` = `clickhouse`, each one runs its twin in `synthesis/traces/clickhouse/`
+on `spans`, `logs` and `traces` (with `FINAL`); otherwise it reads Postgres as before.
+
+- A trace page that finds no span (or no lifecycle log) in ClickHouse reads Postgres: a write the
+  reconcile has not repaired yet.
+- The task filter of the trace filters reads `trace_tasks`, so no read joins back to Postgres. The
+  ingest diagnostics read the newest event from Postgres and the newest span from ClickHouse.
+- `withTelemetryReads(store, work)` picks the store for the reads inside `work`. The test
+  `clickhouse/queries.integration.test.ts` runs each read on both stores and compares them.
+- The widgets of the metric catalog (the metric form, the map, the flows, the step flows, the
+  funnels and the group-by values), the trace-signal facts (roots, tool naming, run steps, partial
+  readings, inferred tools, replies) and the single readers of the views (home counts, a session's
+  runs, a turn's traces) take the same switch (`platform/clickhouse/read-store.ts`). A read that
+  joins a Postgres table (`trace_events`, `events`, `event_metrics`) takes the ids or the rows
+  from ClickHouse and joins in Postgres. An analysis read stays in Postgres while the edition's
+  analysis filter filters the project. The metric form keeps its compiler: dashboards and alerts
+  already store the form as RQL text, and `query_monitoring`, the evals and a stored widget of
+  kind `metric` need the sample counts the text does not give, so it has a ClickHouse twin.
+
 ### Local and CI
 
 `docker-compose.clickhouse.yml` adds a ClickHouse server (`clickhouse/clickhouse-server:25.8`, an
@@ -119,6 +143,14 @@ of `ci-gate`.
 
 Not done. With a two-day deadline, the owner chose the table keys of the plan without a
 measurement (2026-12-10). The gain is measured on staging when RQL runs on ClickHouse (stage 4).
+Staging, 2026-12-11 (one t4g.medium node, 4 GB: production figures are at least these):
+
+- Compression: the telemetry tables take 6.6 GB in Postgres (with indexes) and 4.3 GB on the
+  ClickHouse disk (1.5×). 36% of the ClickHouse rows are versions that the merges have not dropped yet;
+  merged, the ratio is about 2.4×. `spans` takes the most (codec 1.4×: its attributes are kept as a
+  map and as JSON). So a 250 GB production replica holds 375 to 600 GB of Postgres telemetry.
+- Backfill: 2,690,626 rows of 21 projects, about 375 rows/s with the 20 s drain step (349 rows/s
+  in one 6.5-minute drain, about 800 rows/s for one project alone).
 
 ## The tables
 

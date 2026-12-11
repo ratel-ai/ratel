@@ -1,4 +1,6 @@
 import { cn } from "@ratel/design-system/cn";
+import { LinkPending } from "@ratel/design-system/link-pending";
+import { SELECTION_SCOPE, selectionLink } from "@ratel/design-system/link-selection";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import { Lock } from "lucide-react";
 import Link from "next/link";
@@ -30,7 +32,10 @@ export function WindowSwitch({
   return (
     <nav
       aria-label="Time window"
-      className="inline-flex items-center gap-0.5 rounded-md border border-line bg-app p-0.5"
+      className={cn(
+        "inline-flex items-center gap-0.5 rounded-md border border-line bg-app p-0.5",
+        SELECTION_SCOPE,
+      )}
       data-health-window={windowDays}
     >
       {options.map((option) => {
@@ -66,9 +71,14 @@ export function WindowSwitch({
             href={agentHealthHref(projectId, option.days)}
             scroll={false}
             aria-current={active ? "true" : undefined}
-            className={cn(item, active ? "bg-selected text-fg" : "text-fg-muted hover:text-fg")}
+            className={cn(
+              item,
+              active ? "bg-selected text-fg" : "text-fg-muted hover:text-fg",
+              selectionLink(active),
+            )}
           >
             {option.days} days
+            <LinkPending reach="body" />
           </Link>
         );
       })}

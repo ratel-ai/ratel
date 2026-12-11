@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { CURRENT_PRICES, costFor } from "@/lib/ingest/pricing";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
-import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { loadJobPriceBook, loadPriceBook } from "./price-book";
 import { saveModelPrice } from "./store";
 
@@ -13,8 +13,8 @@ import { saveModelPrice } from "./store";
 const ORG = "22222222-2222-4222-8222-222222222221";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 
-async function seeded() {
-  const client = await createMigratedPGlite();
+async function seeded(open = createMigratedPGlite) {
+  const client = await open();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Org', 'org');
     insert into projects (id, organization_id, name, slug) values ('${PROJECT}', '${ORG}', 'A', 'a');
@@ -38,7 +38,7 @@ test("a project's price book is the current prices and its own", async () => {
 });
 
 test("a job's price book falls back to the current built-in prices when the read fails, and logs it", async () => {
-  const { client, db } = await seeded();
+  const { client, db } = await seeded(createFreshPGlite);
   try {
     const errors: string[] = [];
     const log = (message: string) => errors.push(message);

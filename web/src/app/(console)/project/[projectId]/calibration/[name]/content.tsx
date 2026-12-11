@@ -171,6 +171,7 @@ export default async function ExperimentDetailContent({
         }
         actions={
           <DateRangeControl
+            reach="page"
             preset={view.range.preset}
             from={view.range.from}
             to={view.range.to}

@@ -60,11 +60,41 @@ const ENTRY_NAMES = new Set([
   "run",
   "bot",
   "assistant",
+  "runner",
 ]);
 
 /**
- * The files the static rules read: every manifest, then the sources of each project, the likely
- * entry points first, at most {@link SCAN_LIMITS}. A secret file is never in the list.
+ * Words of a path that point to agent code: the general ones and the frameworks' vendors. A
+ * source whose folders and name hold more of them is read first, so an agent deep in a large
+ * repository is still within {@link SCAN_LIMITS}.
+ */
+const AGENT_WORDS = new Set([
+  "agent",
+  "agents",
+  "runtime",
+  "runner",
+  "llm",
+  "llms",
+  "ai",
+  "bot",
+  "assistant",
+  "graph",
+  "crew",
+  "workflow",
+  "workflows",
+  "claude",
+  "anthropic",
+  "openai",
+  "langgraph",
+  "langchain",
+  "mastra",
+  "pydantic",
+  "crewai",
+]);
+
+/**
+ * The files the static rules read: every manifest, then the sources of each project, those with
+ * the most agent words in their path first, then the likely entry points, at most {@link SCAN_LIMITS}. A secret file is never in the list.
  */
 export function filesToScan(files: readonly TreeFile[]): string[] {
   const projects = projectsOf(files);
@@ -73,7 +103,7 @@ export function filesToScan(files: readonly TreeFile[]): string[] {
     .filter((file) => (file.size ?? 0) <= SCAN_LIMITS.fileBytes && !isSecretPath(file.path))
     .filter((file) => LANGUAGES.some((language) => ownerOf(file.path, language, projects)))
     .map((file) => file.path)
-    .sort(byEntryPreference);
+    .sort((a, b) => agentWordCount(b) - agentWordCount(a) || byEntryPreference(a, b));
   return [...new Set([...manifests, ...sources])].slice(0, SCAN_LIMITS.files);
 }
 
@@ -174,6 +204,15 @@ function byEntryPreference(a: string, b: string): number {
 function entryRank(path: string): number {
   const stem = basename(path).replace(/\.[^.]+$/, "");
   return ENTRY_NAMES.has(stem) ? 0 : 1;
+}
+
+/** How many of the path's folder names and name parts are agent words: `agent/runtime/claude/runner.ts` is 4. */
+function agentWordCount(path: string): number {
+  const parts = path
+    .replace(/\.[^./]+$/, "")
+    .toLowerCase()
+    .split(/[/._-]+/);
+  return parts.filter((part) => AGENT_WORDS.has(part)).length;
 }
 
 function depth(path: string): number {

@@ -93,7 +93,7 @@ it. `each(list)` reads a row once per distinct value of the list, as the form gr
 a tool or an agent; every `each` of one list in a query is one value (one join), and under a page
 filter of that list it gives only the values the filter keeps, as the form's group does. A
 widget's text is `metricAsRql` of its form selection, and a parity test runs both on one fixture
-for the whole matrix (`views/dashboards/metric-rql-parity.integration.test.ts`). The code that
+for the whole matrix (`views/dashboards/metric-rql-parity-suite.ts`). The code that
 draws the rows keeps the 10 groups of the highest sum and fills the empty buckets
 (`views/dashboards/sql-chart.ts`): those belong to the chart, not to the language, and it invents
 no total for an average or a percentile. The user cannot write

@@ -25,7 +25,7 @@ src/              the app's code (Next.js src folder)
 public/           static files
 scripts/          dev, seed, migration and build scripts
 Dockerfile        targets `oss` and `cloud`; build context is the repository root
-next.config.ts    Cache Components (Partial Prefetching off), the edition folder (the #ee-composition alias, the build root, the TypeScript project), the browser's `@/config`, /v1 and /v2 rewrites, standalone output
+next.config.ts    Cache Components (Partial Prefetching off), the edition folder (the #ee-composition alias, the build root, the TypeScript project), the browser's `@/config`, /v1 and /v2 rewrites, the default security headers (no page can be framed; set HSTS where you terminate TLS), standalone output
 config.example.json  a sample config file (see Configuration)
 ```
 
@@ -130,12 +130,12 @@ stay outside it (listed at the top of `config.ts`).
 
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
 `toolRunInsights`, `piiRedaction`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
-`unifiedRunStatus`, `healthFixedWindow`, `agentConfig`, `overviewSetup`, `rqlClickhouse`,
-`rqlClickhouseShadow`): in the file
+`unifiedRunStatus`, `healthFixedWindow`, `toollessRunHealth`, `agentConfig`, `overviewSetup`,
+`rqlClickhouse`, `rqlClickhouseShadow`): in the file
 `flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
 `FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS`, `FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
-`FF_AGENT_CONFIG`, `FF_OVERVIEW_SETUP`, `FF_RQL_CLICKHOUSE` and `FF_RQL_CLICKHOUSE_SHADOW`.
+`FF_TOOLLESS_RUN_HEALTH`, `FF_AGENT_CONFIG`, `FF_OVERVIEW_SETUP`, `FF_RQL_CLICKHOUSE` and `FF_RQL_CLICKHOUSE_SHADOW`.
 `rqlClickhouse` runs RQL on ClickHouse and `rqlClickhouseShadow` compares the engines on a sample
 (the RQL README, "Which engine runs a query"); both are off without `CLICKHOUSE_URL` and
 `CLICKHOUSE_RQL_PASSWORD`. `overviewSetup` (with `agents`) takes the
@@ -162,12 +162,14 @@ explicitly rather than leaning on the SDK's hosted default
 `.env.local`, or on the container, when the app runs anywhere else.
 
 `RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on every core switch in the open-source
-edition, 13 in all (`CORE_FLAGS` in `lib/contracts/feature-flags.ts`; `.env.example` explains each
+edition, 18 in all (`CORE_FLAGS` in `lib/contracts/feature-flags.ts`; `.env.example` explains each
 `FF_*` variable): the eval gate, adaptive ranking's catalog drift, MCP Apps (the MCP server's
 interactive `ui://` views, [`lib/mcp/apps`](src/lib/mcp/apps/README.md)), the Agents and MCP servers
 pages, tool-run insights, sandboxes and evals, GitHub repositories, the Project Agent and the User
 Agent ([`lib/agents`](src/lib/agents/README.md)), Sentiment analysis, Hallucination detection, the
-unified run status, Agent health's fixed window, and Prompts and Models. Cloud ignores it and reads
+unified run status, Agent health's fixed window and its runs with no tool call, Prompts and Models,
+PII Redaction, the Overview's agent without a chat, and, where ClickHouse is set up, RQL on
+ClickHouse and its shadow comparison. Cloud ignores it and reads
 each flag on its own. The eval gate's pages live in the
 route group `app/(console)/(eval-gate)`, whose layout calls `notFound()` with the feature off. Evals and Datasets live in `(console)/(evals-gate)`, Sandboxes in
 `(console)/(sandbox-gate)` and Settings › Repositories in `(console)/(repositories-gate)`, each
@@ -188,6 +190,89 @@ mcp-apps:build`, which runs the [`@ratel/mcp-apps`](../mcp-apps/README.md) packa
 git-ignored `mcp-apps/dist/`). The app reads that output only, through the package's `VIEWS_PATH`
 (`src/lib/mcp/apps/load.ts`); `pnpm mcp-apps:dev` serves the views with their fixtures at
 `http://localhost:4180`.
+
+The tests run with `--test-force-exit`, which can drop the end of a test file's report: its last tests
+are then in no count, and the run is still green. CI preloads `scripts/report-before-exit.mjs` to
+prevent that. With it, a test file that ends before all its tests report fails the run. To have the
+same in a local run, set `NODE_OPTIONS=--import=$PWD/web/scripts/report-before-exit.mjs`. `test:ci`
+loads it without that variable.
+
+`pretest` runs before `test`. It applies the migrations to an embedded Postgres once and saves the
+result in `ratel-test-db/` of the system's temporary directory. Each test process loads that file
+once. The file name is a hash of the migrations, so a changed migration gives a
+new file. One test file run alone needs no step: without the file, it runs the migrations and saves
+it (`src/lib/platform/db/test-snapshot.ts`). The log has one `[test-db] ran …` line for each run of
+the migrations.
+
+`createMigratedPGlite()` gives each test an empty, migrated database. To load the file costs about
+0.6 s, so a test gets the database of the test before it, after a reset
+(`src/lib/platform/db/test-databases.ts`). The reset truncates the tables that have rows, and
+restores the sequences and the session. It does not restore the schema. A test that changes the
+schema, runs `analyze` or makes a temporary table opens its database with `createFreshPGlite()`
+instead. When such a test does not, the next test still gets a new database, and the log has a
+`[test-db] a test changed …` line.
+
+### Test shards
+
+CI runs the suite as `test:ci`, in ten shards (`TEST_SHARD=<index>/10`). The code is in
+`scripts/test-shards/`. It reads the globs of the `test` script. `test` runs each file that matches.
+`test:ci` leaves the files of the [nightly lane](#nightly-lane-and-coverage) out.
+
+- **One process for the unit files.** The pure unit files of a shard run one after the other in one
+  process. Each other file has its own process. `plan.mjs` has the rule. A file is isolated when it,
+  or a module that it imports, can load the embedded Postgres or registers test hooks. A file is also
+  isolated when it, or a test helper that it imports, imports a Node module that starts a server, a
+  process or a thread. `isolated.json` lists the other isolated files, with the reason for each one.
+- **A leak fails the run.** A unit file must leave the global state as it found it: the environment,
+  the globals, Node's own modules, the process listeners, OpenTelemetry, the working directory and the
+  open servers. If it does not, the run names the file and the state. Put the state back in the test,
+  or add the file to `isolated.json`. The check does not see the state inside a module of this repo,
+  for example a registry or a cache. Isolate a test that depends on the first load of a module, and a
+  test with a time limit below about half a second: the memory of the other files slows it down.
+- **Equal shards.** `timings.json` has the time of each file. The slowest file goes first, to the shard
+  with the least time. A file without a time gets the median of its kind. `test:timings` writes the
+  file from the logs of green CI runs. The hosted runners differ by up to half, so it finds the speed
+  of each runner first. For that it needs runs from before and after a refresh. A shard cannot end
+  before its longest file.
+- **Time limits.** A case above 20 s or a file above 45 s fails the run. The log also counts what is
+  above the target (2 s and 10 s). `budget.mjs` has the limits and the target. The limits are a third
+  above the slowest case and file of ten runs, because the hosted runners differ. `slow-files.json`
+  has the known slow files, with their own limits. An entry that ends with `*` is also for the parts
+  that the file is split into.
+
+```sh
+pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs src/lib/x/new.test.ts  # check that a file can share a process
+TEST_SHARD=2/10 pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs --list  # the files of a shard
+pnpm --filter @ratel/platform test:timings <run id> <run id> <run id>  # new times, from green CI runs
+```
+
+### Nightly lane and coverage
+
+`.github/workflows/nightly.yml` runs the whole suite each night: the files that `test:ci` runs, and the
+files of the lane (`scripts/test-shards/nightly.json`). It has no time limits. An entry that names no
+file fails each run, so remove the entry when you remove the file.
+
+- **A failure opens an issue.** The issue is `Nightly tests fail`. It names each failed file, its cases
+  and its suite. It also names a shard that did not finish. The next failures are comments on the same
+  issue. Close it when the tests are fixed. A run on a branch opens no issue.
+- **The coverage is an artifact.** Each run stores `coverage.md` (one row for each top-level folder of
+  `src/lib`) and `coverage.json` (the lines of each file) for 90 days. The page of the run shows the
+  same table.
+- **What the figures count.** A line is covered when all the code on it ran. Comments and types are
+  not counted. Compare the covered lines, not the percentage: a file that no test loads is in no
+  report. A process that a test stops with a signal, or starts with its own environment, is not
+  counted. The tests that need Kafka, ClickHouse or a real Postgres do not run here, so their code
+  shows too low a figure. Two runs of the same code can differ by a few lines, for example when
+  a module loads lazily.
+- **Why not the coverage of Node.** tsx puts a module on a few long lines. Node then counts a line as
+  covered when another line of the module ran. `coverage.mjs` reads the reports of V8 itself.
+
+```sh
+pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs src/lib/x/slow.test.ts  # run a file of the lane
+gh workflow run nightly.yml --ref <branch>                 # the coverage of a branch
+gh run download <run id> --name coverage --dir before      # the coverage of a run
+node web/scripts/test-shards/coverage.mjs compare before/coverage.json after/coverage.json
+```
 
 ## API keys and scopes
 

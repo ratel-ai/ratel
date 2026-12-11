@@ -45,7 +45,12 @@ export const CONFIG_DEFAULTS = {
   },
   selfTelemetry: {},
   telemetry: {
-    clickhouse: { database: "ratel", requestTimeoutMs: 30_000, rqlUser: "ratel_rql" },
+    clickhouse: {
+      database: "ratel",
+      requestTimeoutMs: 30_000,
+      reads: "clickhouse",
+      rqlUser: "ratel_rql",
+    },
   },
   ingest: {
     queue: "direct",
