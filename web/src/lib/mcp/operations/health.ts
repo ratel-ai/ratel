@@ -74,7 +74,9 @@ import { foundByAgent } from "@/lib/views/health/issue-judge/found-rows";
 import {
   sessionIssueAgentEnabled,
   sessionIssueJudgeEnabled,
+  sessionIssueReadsEnabled,
 } from "@/lib/views/health/issue-judge/gate";
+import { type ReadIssueRow, readByModel } from "@/lib/views/health/issue-judge/read-questions";
 import {
   checkSentence,
   findingMark,
@@ -208,6 +210,8 @@ export interface HealthOperationDeps extends ContentAccessDeps {
   sessionIssueJudgeEnabled?: (organization: Organization) => Promise<boolean>;
   /** Whether the Project Agent's work shows (`sessionIssueAgent`). Not asked when left out (off). */
   sessionIssueAgentEnabled?: (organization: Organization) => Promise<boolean>;
+  /** Whether the questions a model read over the runs show (`sessionIssueReads`). Not asked when left out (off). */
+  sessionIssueReadsEnabled?: (organization: Organization) => Promise<boolean>;
   /**
    * Whether Agent health lists the session issues itself (`healthOneIssueList`): then the answer's
    * `href` is Agent health, since the Session issues list is gone. Not asked when left out (off).
@@ -277,6 +281,7 @@ export const defaultHealthDeps: HealthOperationDeps = {
   loadSessionIssues: (request) => loadProblemsPage(request),
   sessionIssueJudgeEnabled: (organization) => sessionIssueJudgeEnabled(organization),
   sessionIssueAgentEnabled: (organization) => sessionIssueAgentEnabled(organization),
+  sessionIssueReadsEnabled: (organization) => sessionIssueReadsEnabled(organization),
   issueArchiveEnabled: (organization) => issueArchiveEnabled(organization),
   healthOneIssueListEnabled: (organization) => healthOneIssueListEnabled(organization),
   loadArchivedHealthIssues: (projectId) =>
@@ -398,6 +403,22 @@ function foundIssueView(row: FoundIssueRow, content: boolean, projectId: string)
           ...(row.finding ? { finding: findingView(row.finding, projectId) } : {}),
         }
       : {}),
+  };
+}
+
+/** A question a model read over the runs: Ratel's own words, so it shows without content. */
+function readIssueView(row: ReadIssueRow) {
+  return {
+    id: row.id,
+    group: row.group,
+    statement: row.statement,
+    readBy: readByModel(row.yes, row.asked),
+    runsYes: row.yes,
+    runsAsked: row.asked,
+    countedInCalls: false,
+    tier: "hypothesis",
+    sessionIds: row.sessionIds,
+    lastSeenAt: row.lastSeenAt,
   };
 }
 
@@ -1434,6 +1455,8 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         const findings = (await deps.sessionIssueJudgeEnabled?.(organization)) ?? false;
         // Off, nothing the Project Agent found or checked is read.
         const agentWork = (await deps.sessionIssueAgentEnabled?.(organization)) ?? false;
+        // Off, no question a model read over the runs is read.
+        const reads = (await deps.sessionIssueReadsEnabled?.(organization)) ?? false;
         // On, the Session issues list is gone: the answer links to Agent health, which lists them.
         const oneList = (await deps.healthOneIssueListEnabled?.(organization)) ?? false;
         const [page, content] = await Promise.all([
@@ -1446,6 +1469,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
             ...(archive ? { archive } : {}),
             ...(findings ? { findings } : {}),
             ...(agentWork ? { agentWork } : {}),
+            ...(reads ? { reads } : {}),
           }),
           mayReadContent(ctx, deps),
         ]);
@@ -1480,6 +1504,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
                   ),
                 }
               : {}),
+            ...(page.reads ? { readByModel: page.reads.map(readIssueView) } : {}),
             // What the telemetry lacks for a rule to judge it, and what was left out for want of evidence.
             gaps: page.gaps.map(({ key, missing, send }) => ({ key, missing, send })),
             withheld: page.withheld,
@@ -1501,6 +1526,14 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
                       ...sessionIssueView(issue, content, ctx.projectId),
                       archivedAt: issue.archivedAt,
                     })),
+                    ...(page.archivedReads
+                      ? {
+                          readByModel: page.archivedReads.map((row) => ({
+                            ...readIssueView(row),
+                            archivedAt: row.archivedAt,
+                          })),
+                        }
+                      : {}),
                     healthIssues: archivedHealth.map(({ id, title, subject, archivedAt }) => ({
                       id,
                       title,

@@ -1165,3 +1165,45 @@ test("get_agent_health with healthFixedWindow off: the output from before RP-180
     assert.deepEqual({ ...out, data: rest, hint }, golden);
   }
 });
+
+test("with sessionIssueReads on, get_session_issues asks for the model's reads and lists them; off, it asks for none", async () => {
+  const read = {
+    id: "model_read:ignored_request",
+    kind: "model_read" as const,
+    subjectKey: "ignored_request",
+    statement: "The agent did not do what the user asked, and did not say so.",
+    group: "confusion" as const,
+    yes: 7,
+    asked: 40,
+    sessionIds: ["s1", "s2"],
+    lastSeenAt: "2026-11-04T00:00:00.000Z",
+    archivedAt: null,
+  };
+  const asked: boolean[] = [];
+  const loadSessionIssues: HealthOperationDeps["loadSessionIssues"] = async (request) => {
+    asked.push(request.reads === true);
+    return { ...(await sessionIssuesPage(request)), ...(request.reads ? { reads: [read] } : {}) };
+  };
+  const on = harness({ sessionIssueReadsEnabled: async () => true, loadSessionIssues });
+  const out = data<{ readByModel?: { id: string; readBy: string; statement: string }[] }>(
+    await on.run("get_session_issues", {}),
+  );
+  assert.deepEqual(out.readByModel, [
+    {
+      id: "model_read:ignored_request",
+      group: "confusion",
+      statement: read.statement,
+      readBy: "read by a model in 7 of 40 runs",
+      runsYes: 7,
+      runsAsked: 40,
+      countedInCalls: false,
+      tier: "hypothesis",
+      sessionIds: ["s1", "s2"],
+      lastSeenAt: read.lastSeenAt,
+    },
+  ]);
+  const off = harness({ loadSessionIssues });
+  const plain = data<{ readByModel?: unknown }>(await off.run("get_session_issues", {}));
+  assert.equal(plain.readByModel, undefined);
+  assert.deepEqual(asked, [true, false]);
+});
