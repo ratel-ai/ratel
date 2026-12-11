@@ -11,8 +11,8 @@ import { STEP_CTA_SLOT } from "./step-cta";
 
 /**
  * Under a step, one row: Back on the left, to the step before; on the right Skip for now (it moves
- * to the next step), then the step's own action (`StepCta`), or Continue once the step is done,
- * running or skipped. A skip goes through `skipOnboardingStepAction`, as `onboarding_skip_step`
+ * to the next step), then the step's own action (`StepCta`), or Continue once the step is done or
+ * running. A skipped step shows as one to do: skipping is for now. A skip goes through `skipOnboardingStepAction`, as `onboarding_skip_step`
  * does over MCP.
  */
 export function StepActions({
@@ -51,6 +51,7 @@ export function StepActions({
   }
 
   const forward = nextHref ?? dashboardHref;
+  const open = state === "todo" || state === "skipped";
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-5">
@@ -64,17 +65,17 @@ export function StepActions({
           </Link>
         ) : null}
         <span aria-hidden className="flex-1" />
-        {state === "todo" && skippable ? (
+        {open && skippable ? (
           <QuietButton pending={pending} onClick={skip}>
             {pending ? "Skipping…" : "Skip for now"}
           </QuietButton>
         ) : null}
         <span id={STEP_CTA_SLOT} className="contents" />
-        {state === "done" || state === "running" || state === "skipped" ? (
+        {open ? null : (
           <Link href={forward} className={buttonVariants({ variant: "primary" })}>
             {nextHref ? "Continue" : "Finish"}
           </Link>
-        ) : null}
+        )}
       </div>
       {error ? (
         <p role="alert" className="text-ui text-danger">

@@ -191,7 +191,7 @@ test("GitHub and Slack have their own panels, done in place (panels.test.ts deci
   assert.equal(STEP_PANELS.slack, SlackStepPanel);
 });
 
-test("a done step says so instead of its how-to and links nowhere; a skipped one carries a note, a running one none", async () => {
+test("a done step says so instead of its how-to and links nowhere; a skipped one shows as one to do, a running one has no note", async () => {
   const done = html(
     (await (STEP_PANELS.scorer as (props: StepPanelProps) => Promise<ReactElement>)(
       panelProps("scorer", "done"),
@@ -203,12 +203,13 @@ test("a done step says so instead of its how-to and links nowhere; a skipped one
     createElement(STEP_PANELS.sandbox as never, panelProps("sandbox", "running")),
   );
   assert.doesNotMatch(running, /Running in the background/);
-  // Skipped, the step keeps its title and drops its how-to: what is left is the way on.
+  // Skipped is for now: the step shows as one to do, and doing it makes it done.
   const skipped = html(
     createElement(STEP_PANELS.sandbox as never, panelProps("sandbox", "skipped")),
   );
-  assert.match(skipped, />Skipped\.</);
-  assert.doesNotMatch(skipped, /href=/);
+  const todo = html(createElement(STEP_PANELS.sandbox as never, panelProps("sandbox", "todo")));
+  assert.doesNotMatch(skipped, /Skipped/);
+  assert.equal(skipped, todo);
 });
 
 test("the name step shows the project's name and service name, read-only", () => {
@@ -302,8 +303,14 @@ test("a step to do can be skipped for now, and nothing else competes with the st
   assert.doesNotMatch(out, /href=/, "the arrows and the close button move on, not the footer");
 });
 
-test("a skipped, done or running step goes on; nothing undoes a skip", () => {
-  for (const state of ["skipped", "done", "running"] as const) {
+test("a skipped step shows as one to do; nothing undoes a skip", () => {
+  const out = actions("skipped", "/next");
+  assert.match(out, />Skip for now</);
+  assert.doesNotMatch(out, /Undo skip|type="checkbox"|>Continue</);
+});
+
+test("a done or running step goes on", () => {
+  for (const state of ["done", "running"] as const) {
     const out = actions(state, "/next");
     assert.doesNotMatch(out, /Skip for now|Undo skip|type="checkbox"/);
     assert.match(out, /href="\/next"[^>]*>Continue</);
