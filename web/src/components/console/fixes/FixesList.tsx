@@ -337,7 +337,8 @@ export function FixesList({
     return fix.actions.copy ? (
       <CopyChangeButton
         text={fix.actions.copy.text}
-        label={ROW_ACTION[fix.group]}
+        // Proven fixes: the copy says what it is (`AGENT_INSTRUCTIONS_LABEL`).
+        label={model.provenOnly ? fix.actions.copy.label : ROW_ACTION[fix.group]}
         size="sm"
         variant="ghost"
       />
@@ -392,11 +393,12 @@ export function FixesList({
         </>
       );
     }
-    // A session issue's fix: the prompt, then the two decisions its stored issue keeps.
+    // A session issue's fix: the prompt, then the two decisions its stored issue keeps. Proven
+    // fixes show the instructions in the Panel, with their own copy button.
     if (fix.source === "session") {
       return (
         <>
-          {fix.actions.copy ? (
+          {fix.actions.copy && !model.provenOnly ? (
             <CopyChangeButton
               text={fix.actions.copy.text}
               label={ROW_ACTION[fix.group]}
@@ -464,7 +466,7 @@ export function FixesList({
     }
     return (
       <>
-        {fix.actions.copy ? (
+        {fix.actions.copy && !model.provenOnly ? (
           <CopyChangeButton
             text={fix.actions.copy.text}
             label={ROW_ACTION[fix.group]}

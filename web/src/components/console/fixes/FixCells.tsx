@@ -130,6 +130,46 @@ function EffectIcons({
   );
 }
 
+/**
+ * The effect in the Panel (`provenFixes`): each measure's icon with its figure in words, then the
+ * period once. Without measures, the effect's own words.
+ */
+export function EffectList({
+  effect,
+  gain,
+  className,
+}: {
+  effect: FixEffect | null;
+  gain: FixGain | null;
+  className?: string;
+}) {
+  const [period] = useSavingsPeriod();
+  const parts = fixSavingsParts(gain, period);
+  // A fix measured some other way (a replay of past searches) keeps its own words.
+  if (!parts) return <EffectValue effect={effect} className={cn("text-ui", className)} />;
+  return (
+    <div
+      className={cn("flex flex-wrap items-center gap-x-4 gap-y-1.5 text-ui", className)}
+      data-effect-list=""
+    >
+      {parts.parts.map((part) => {
+        const { icon: Icon, label } = MEASURES[part.measure];
+        return (
+          <span
+            key={part.measure}
+            className="inline-flex items-center gap-1.5 text-fg tabular-nums"
+            data-effect-measure={part.measure}
+          >
+            <Icon aria-label={label} strokeWidth={1.5} className="size-4 shrink-0 text-fg-muted" />
+            {part.text}
+          </span>
+        );
+      })}
+      <span className="text-fg-subtle">{parts.period}</span>
+    </div>
+  );
+}
+
 /** Evidence as status (DESIGN.md, Color): strong is green, solid blue, early gray, always with its word. */
 export const EVIDENCE_TONE: Readonly<Record<EvidenceStrength, Exclude<Tone, "accent">>> = {
   strong: "success",

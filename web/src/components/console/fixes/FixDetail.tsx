@@ -19,8 +19,9 @@ import type {
   RewriteDetail,
   SessionIssueDetail,
 } from "@/lib/views/fixes/types";
+import { AgentInstructions } from "./AgentInstructions";
 import { AffectsLinks } from "./FixAffects";
-import { EffectValue, EvidenceValue } from "./FixCells";
+import { EffectList, EffectValue, EvidenceValue } from "./FixCells";
 import { FixTraces } from "./FixTraces";
 import { KIND_MOTION_STYLES, KindMotion } from "./KindMotion";
 import { FIX_KIND_ICONS } from "./kind-icons";
@@ -44,8 +45,9 @@ export function FixDetail({
   projectId?: string;
   gate?: ReactNode;
   /**
-   * Proven fixes (`provenFixes`): the effect as icons, the issues' traces in the Panel, and the
-   * change in its sentence and steps, with why it holds folded.
+   * Proven fixes (`provenFixes`): the fix's title first and its effect under the actions, the
+   * instructions for a coding agent shown in a box with their copy button, the issues'
+   * traces in the Panel, and the change in its sentence and steps, with why it holds folded.
    */
   proven?: boolean;
   /** Its newest shipment (RC-72); null when it has not shipped. */
@@ -61,8 +63,11 @@ export function FixDetail({
     >
       {/* Where it came from (RC-45). */}
       {projectId ? <FixSource projectId={projectId} fix={fix} /> : null}
-      {/* The Panel reads the effect in words; the list's row shows its icons. */}
-      <Hero fix={fix} actions={actions} />
+      {proven ? (
+        <ProvenHero fix={fix} actions={actions} projectId={projectId} />
+      ) : (
+        <Hero fix={fix} actions={actions} />
+      )}
       {shipped ? <ShippedSection shipped={shipped} /> : null}
       {detail.source === "session" && detail.measured ? (
         <MeasuredSection measured={detail.measured} />
@@ -229,6 +234,78 @@ function Hero({ fix, actions }: { fix: Fix; actions: ReactNode }) {
             </p>
           ) : null}
         </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">{actions}</div>
+    </section>
+  );
+}
+
+/**
+ * Proven fixes (`provenFixes`), one box from top to bottom: the fix itself, the instructions for a
+ * coding agent with their copy button and how to paste them, its effect side by side, then
+ * what to do with it. An applied fix has no instructions; it reads its measurement.
+ */
+function ProvenHero({
+  fix,
+  actions,
+  projectId,
+}: {
+  fix: Fix;
+  actions: ReactNode;
+  projectId?: string;
+}) {
+  const Icon = FIX_KIND_ICONS[fix.kind];
+  const measured = fix.detail.source === "session" ? (fix.detail.measured ?? null) : null;
+  const today =
+    fix.effect || measured
+      ? null
+      : (fix.issues.find((issue) => issue.figure !== null)?.figure ?? null);
+  const instructions =
+    fix.actions.copy && fix.source !== "rewrite" && fix.status !== "applied"
+      ? fix.actions.copy
+      : null;
+  return (
+    <section
+      aria-label="What it does"
+      className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4"
+    >
+      <div className="flex items-start gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-line bg-app">
+          <Icon aria-hidden strokeWidth={1.5} className="size-5 text-fg-muted" />
+          <span className="sr-only">{fix.kindLabel}</span>
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <p className="text-lg font-semibold tracking-tight text-fg" data-fix-title="">
+            {fix.title}
+          </p>
+          {fix.evidence ? (
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-xs">
+              <EvidenceValue evidence={fix.evidence} className="font-medium" />
+              <span className="text-fg-subtle tabular-nums">{fix.evidence.detail}</span>
+            </p>
+          ) : null}
+        </div>
+      </div>
+      {instructions ? (
+        <AgentInstructions
+          text={instructions.text}
+          label={instructions.label}
+          projectId={projectId}
+        />
+      ) : null}
+      <div className="flex flex-col gap-1 border-t border-line pt-3" data-effect-figure="">
+        {measured ? (
+          <p className="text-ui text-fg">{measured.label}</p>
+        ) : today ? (
+          <>
+            <p className="text-ui text-fg tabular-nums" data-today-figure="">
+              {today.display} {today.caption}
+            </p>
+            <p className="text-xs text-fg-subtle">Today, before the fix</p>
+          </>
+        ) : (
+          <EffectList effect={fix.effect} gain={fix.gain} />
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-2">{actions}</div>
     </section>

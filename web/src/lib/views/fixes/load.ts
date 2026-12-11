@@ -8,7 +8,9 @@ import {
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
 import { getAgentHealthLimits, getLimits } from "@/lib/platform/entitlements";
+import { getLogger } from "@/lib/platform/logger";
 import type { Organization } from "@/lib/platform/organizations";
+import { publicBaseUrl } from "@/lib/platform/public-url";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { loadTopicPatterns } from "@/lib/readings/topics/queries";
 import { TOPIC_WINDOW_DAYS } from "@/lib/readings/topics/types";
@@ -330,6 +332,7 @@ export async function loadFixes(input: {
     ),
     issues,
     provenOnly,
+    ...(provenOnly ? { mcpSetupUrl: mcpSetupUrl(projectId) } : {}),
     catalog,
     succeededToolIds,
     tasks: taskInputs(summary?.workflows, names, labels),
@@ -418,4 +421,14 @@ export function taskInputs(
     runs: workflow.runs,
     tools: workflow.coreTools,
   }));
+}
+
+/** The project's MCP setup page, absolute, for a fix's instructions; null without a public origin. */
+function mcpSetupUrl(projectId: string): string | null {
+  try {
+    return `${publicBaseUrl()}/project/${projectId}/mcp-setup`;
+  } catch (error) {
+    getLogger("fixes/load").warn({ err: error }, "mcp setup link left out: no public origin");
+    return null;
+  }
 }

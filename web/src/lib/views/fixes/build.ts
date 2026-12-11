@@ -24,6 +24,8 @@ import {
 import { causeFix } from "./cause-fixes";
 import { type CatalogTool, catalogIndex, codeFreeFix } from "./code-free";
 import {
+  AGENT_INSTRUCTIONS_LABEL,
+  agentInstructions,
   EVIDENCE_LABEL,
   fixShortTitle,
   fixTitle,
@@ -233,6 +235,11 @@ export interface FixesInput {
    * issue of Agent health, and no skill to write. Off, as before.
    */
   provenOnly?: boolean;
+  /**
+   * With `provenOnly`: Ratel's MCP setup page, absolute, named in a fix's instructions so a coding
+   * agent can offer it; absent or null names the page without a link.
+   */
+  mcpSetupUrl?: string | null;
   /** The project's tool catalog, read only with `provenOnly`: what a schema or a description already says. */
   catalog?: readonly CatalogTool[];
   /**
@@ -1167,6 +1174,23 @@ function finish(
               change: detail.changes.join(" "),
               tools: tools.map((tool) => tool.label),
             }),
+    };
+  }
+  // Proven fixes: the prompt becomes instructions, with Ratel's ids and how to read the runs.
+  if (input.provenOnly && copy && seed.source !== "rewrite") {
+    copy = {
+      label: AGENT_INSTRUCTIONS_LABEL,
+      text: agentInstructions(copy.text, {
+        projectId,
+        fixId: seed.id,
+        evidence: evidence ? `${evidence.label}: ${evidence.detail}` : null,
+        effect: fixSavingsText(seed.gain, "month"),
+        sessionIds: [
+          ...new Set(issueRefs.flatMap((ref) => (ref.sessions ?? []).map((session) => session.id))),
+        ],
+        issueIds: issues.map((issue) => issue.id),
+        mcpSetupUrl: input.mcpSetupUrl ?? null,
+      }),
     };
   }
   // A measured effect leads only on solid evidence: "+100 pts" on one search is not the biggest effect.
