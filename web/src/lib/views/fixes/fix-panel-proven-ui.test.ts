@@ -105,7 +105,7 @@ test("effect: one part per measure, and the text reads as before", () => {
   assert.equal(fixSavingsParts(null), null);
 });
 
-test("effect: with icons each figure stands behind its measure's icon, its words kept for a tooltip; off, plain text", () => {
+test("effect: with icons each measure is one icon, its figure in its tooltip and read out; off, plain text", () => {
   const on = render(createElement(EffectValue, { effect: null, gain: GAIN, icons: true }));
   assert.deepEqual(attributeValues(on, "data-effect-measure"), [
     "failed",
@@ -113,13 +113,16 @@ test("effect: with icons each figure stands behind its measure's icon, its words
     "cost",
     "waiting",
   ]);
-  assert.match(on, /lucide-hammer/, "a failed call is a hammer");
+  assert.match(on, /lucide-circle-x/, "a failed call is the circled x");
   assert.match(on, /lucide-clock/, "waiting is a clock");
   assert.match(on, /lucide-circle-dollar-sign/, "cost is a coin");
-  assert.match(on, /title="−64 failed calls, −8.8M tokens, −\$1.80, −12 s waiting per month"/);
-  assert.match(on, />per month</);
+  // No figure is drawn: each icon carries its own, for a screen reader here and in its tooltip.
+  const drawn = on.replace(/<span class="sr-only">[^<]*<\/span>/g, "");
+  assert.doesNotMatch(drawn, /−64|8\.8M|\$1\.80|12 s|per month/);
+  assert.match(on, /class="sr-only">−64 failed calls per month</);
+  assert.match(on, /class="sr-only">−\$1\.80 per month</);
   const off = render(createElement(EffectValue, { effect: null, gain: GAIN }));
-  assert.doesNotMatch(off, /data-effect-icons|lucide-hammer/);
+  assert.doesNotMatch(off, /data-effect-icons|lucide-circle-x/);
   assert.match(off, /−64 failed calls · −8.8M tokens/);
 });
 

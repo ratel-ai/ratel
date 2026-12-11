@@ -2,17 +2,16 @@
 
 import type { Tone } from "@ratel/design-system/badge";
 import { cn } from "@ratel/design-system/cn";
+import { Tooltip } from "@ratel/design-system/tooltip";
 import {
   CircleDollarSign,
+  CircleX,
   Clock,
-  Hammer,
   Hash,
   type LucideIcon,
   Repeat,
   Upload,
-  X,
 } from "lucide-react";
-import type { ReactNode } from "react";
 import { fixSavingsParts, fixSavingsText, type SavingsMeasure } from "@/lib/views/fixes/period";
 import type {
   EvidenceStrength,
@@ -73,27 +72,20 @@ export function EffectValue({
   );
 }
 
-/** Each measure's icon: a failed call is a hammer struck out, waiting a clock, cost a coin. */
-const MEASURE_ICONS: Readonly<Record<Exclude<SavingsMeasure, "failed">, LucideIcon>> = {
-  extra: Repeat,
-  resent: Upload,
-  tokens: Hash,
-  cost: CircleDollarSign,
-  waiting: Clock,
+/**
+ * Each measure as a lucide icon (DESIGN.md, Icons), the ones the console already uses: a failed
+ * call is the circled x of a failing task, waiting a clock, cost a coin.
+ */
+const MEASURES: Readonly<Record<SavingsMeasure, { icon: LucideIcon; label: string }>> = {
+  failed: { icon: CircleX, label: "Failed calls" },
+  extra: { icon: Repeat, label: "Extra calls" },
+  resent: { icon: Upload, label: "Sent again" },
+  tokens: { icon: Hash, label: "Tokens" },
+  cost: { icon: CircleDollarSign, label: "Cost" },
+  waiting: { icon: Clock, label: "Waiting" },
 };
 
-function MeasureIcon({ measure }: { measure: SavingsMeasure }): ReactNode {
-  if (measure === "failed")
-    return (
-      <span aria-hidden className="relative inline-flex size-3.5 shrink-0">
-        <Hammer strokeWidth={1.75} className="size-3.5 text-fg-muted" />
-        <X strokeWidth={3} className="absolute -right-1 -bottom-1 size-2.5 text-danger" />
-      </span>
-    );
-  const Icon = MEASURE_ICONS[measure];
-  return <Icon aria-hidden strokeWidth={1.75} className="size-3.5 shrink-0 text-fg-muted" />;
-}
-
+/** The effect as one icon per measure; its figure is in the icon's tooltip and read out to a screen reader. */
 function EffectIcons({
   parts,
   tone,
@@ -103,29 +95,37 @@ function EffectIcons({
   tone: FixEffect["tone"] | undefined;
   className?: string;
 }) {
-  const words = `${parts.parts.map((part) => part.text).join(", ")} ${parts.period}`;
   return (
     <span
-      className={cn(
-        "inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-fg tabular-nums",
-        className,
-      )}
+      className={cn("inline-flex flex-wrap items-center gap-1", className)}
       data-effect={tone}
       data-effect-icons=""
-      title={words}
     >
-      {parts.parts.map((part) => (
-        <span
-          key={part.measure}
-          className="inline-flex items-center gap-1 whitespace-nowrap"
-          data-effect-measure={part.measure}
-        >
-          <MeasureIcon measure={part.measure} />
-          <span aria-hidden>{part.value}</span>
-          <span className="sr-only">{part.text}</span>
-        </span>
-      ))}
-      <span className="whitespace-nowrap text-fg-subtle">{parts.period}</span>
+      {parts.parts.map((part) => {
+        const { icon: Icon, label } = MEASURES[part.measure];
+        return (
+          <Tooltip
+            key={part.measure}
+            content={
+              <span className="flex items-center gap-2 whitespace-nowrap">
+                <span className="text-fg-muted">{label}</span>
+                <span className="tabular-nums">
+                  {part.value} {parts.period}
+                </span>
+              </span>
+            }
+          >
+            <span
+              tabIndex={0}
+              className="inline-flex size-6 items-center justify-center rounded-md text-fg-muted outline-none transition-colors duration-120 hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+              data-effect-measure={part.measure}
+            >
+              <Icon aria-hidden strokeWidth={1.5} className="size-4" />
+              <span className="sr-only">{`${part.text} ${parts.period}`}</span>
+            </span>
+          </Tooltip>
+        );
+      })}
     </span>
   );
 }
