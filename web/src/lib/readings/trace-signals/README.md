@@ -20,7 +20,9 @@ the next run rewrites it, and nothing stores query text, error text or an end-us
 | root | the view-model vocabulary the signals are stored in (`view.ts`), a turn's calls as the readings walk them (`step-calls.ts`), claims and their templates (with the shared figures, `figures.ts`), the Health score and its pillar math (`health-score.ts`, `health-outcomes.ts`, `health-pillars.ts`), the `healthFixedWindow` switch (`health-fixed-window.ts`: a slow task against the other tasks, calls work as the span tools count failures), setup facts, the sweep policy and service, `schema.ts`, `register.ts` | — |
 
 **How a run happens.** `compute_trace_signals` is enqueued three ways: the daily sweep
-(`trace_signal_sweep`, an after-step of the drain, least-recently-run first), the first reading
+(`trace_signal_sweep`, an after-step of the drain, least-recently-run first; it follows a first
+or thin reading up after 35 minutes, and reads again after 4 hours when the window holds at least
+twice the turns the last reading held, so at most six times in 24 hours; `sweep.ts`), the first reading
 once a project has `FIRST_READING_FLOOR` closed turns (the ledger's `onBacklogDrained` seam),
 and a reading request carried by a turn build (the `enqueueReading` seam; the health page's
 "read now" when it lands). A run reads one window (the organization's limit, up to 90 days,
