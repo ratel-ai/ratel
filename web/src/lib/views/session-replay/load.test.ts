@@ -151,3 +151,103 @@ test("a live session opens: its open turn is listed with the closed ones (AOBS-3
     await client.close();
   }
 });
+
+/** Spans of the trace `tr1` (turn 1): the root, the tool call and what the test adds. */
+async function addSpans(
+  client: PGlite,
+  spans: {
+    n: number;
+    at: string;
+    ms: number;
+    spanClass?: string;
+    operation?: string;
+    parent?: number | null;
+    attributes: Record<string, unknown>;
+    events?: unknown[];
+  }[],
+  project = PROJECT,
+) {
+  for (const span of spans)
+    await client.query(
+      `insert into otel_spans (id, project_id, trace_id, span_id, parent_span_id, name, kind,
+         span_class, operation_name, started_at, ended_at, duration_ms, status_code, attributes, events)
+       values (gen_random_uuid(), $1, 'tr1', $2, $3, 'a span', 1, $4, $5, $6::timestamptz,
+         $6::timestamptz + $7 * interval '1 millisecond', $7, 1, $8, $9)`,
+      [
+        project,
+        `s${span.n}`,
+        span.parent === null ? null : `s${span.parent ?? 1}`,
+        span.spanClass ?? "other",
+        span.operation ?? null,
+        span.at,
+        span.ms,
+        JSON.stringify(span.attributes),
+        span.events ? JSON.stringify(span.events) : null,
+      ],
+    );
+}
+const ROOT_SPAN = {
+  n: 1,
+  at: "2026-10-20T10:00:00Z",
+  ms: 5_000,
+  operation: "invoke_agent",
+  parent: null,
+  attributes: {},
+};
+const TOOL_SPAN = {
+  n: 2,
+  at: "2026-10-20T10:00:04Z",
+  ms: 900,
+  spanClass: "tool",
+  operation: "execute_tool",
+  attributes: { "gen_ai.tool.name": "get_trace" },
+};
+
+test("a decision span is a step of its turn, with its counts, its items and the tool it ran in", async () => {
+  const { client, db } = await setup();
+  try {
+    const decision = {
+      n: 3,
+      at: "2026-10-20T10:00:04.200Z",
+      ms: 650,
+      parent: 2,
+      attributes: {
+        "ratel.decision.name": "book_relevance",
+        "ratel.decision.outcome": "applied",
+        "ratel.decision.input_count": 8,
+        "ratel.decision.removed_count": 3,
+      },
+      events: [
+        {
+          name: "ratel.decision.item",
+          timeUnixMs: 1,
+          attributes: { "ratel.decision.item.id": "a-1", "ratel.decision.item.verdict": "keep" },
+        },
+      ],
+    };
+    const before = await loadSessionTimeline(PROJECT, "s1", db);
+    await addSpans(client, [ROOT_SPAN, TOOL_SPAN]);
+    assert.deepEqual(
+      await loadSessionTimeline(PROJECT, "s1", db),
+      before,
+      "no decision, no change",
+    );
+
+    await addSpans(client, [decision]);
+    await addSpans(client, [decision], OTHER_PROJECT);
+    const timeline = await loadSessionTimeline(PROJECT, "s1", db);
+    assert.deepEqual(
+      timeline?.steps.map((step) => step.kind),
+      ["turn", "model_call", "search", "model_call", "tool_call", "decision", "turn", "tool_call"],
+    );
+    const step = timeline?.steps[5];
+    assert.ok(step?.kind === "decision");
+    assert.deepEqual([step.turnId, step.tookMs], [TURN_1, 650]);
+    assert.deepEqual([step.decision.input, step.decision.kept, step.decision.removed], [8, 5, 3]);
+    assert.equal(step.decision.items.length, 1);
+    assert.equal(step.timing.reported && step.timing.insideTool, "get_trace");
+    assert.deepEqual(timeline?.coverage, before?.coverage);
+  } finally {
+    await client.close();
+  }
+});

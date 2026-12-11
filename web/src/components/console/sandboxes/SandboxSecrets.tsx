@@ -8,7 +8,7 @@ import { Section } from "@ratel/design-system/section";
 import { toast } from "@ratel/design-system/toast";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useOptimistic, useState, useTransition } from "react";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type {
   ProjectSecretRow,
@@ -151,48 +151,55 @@ function SecretsEditor({
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [pending, startTransition] = useTransition();
   const [removing, setRemoving] = useState<string | null>(null);
+  // A secret being saved shows as set at once, a new name as a new row.
+  const [shown, showSet] = useOptimistic(rows, (current: Row[], secret: string) =>
+    current.some((row) => row.name === secret)
+      ? current.map((row) => (row.name === secret ? { ...row, hasValue: true } : row))
+      : [...current, { name: secret, badge: null, detail: null, hasValue: true }],
+  );
 
+  /** Sends one change inside the caller's transition; on success, refreshes within it. */
   async function send(secret: string, init: RequestInit): Promise<boolean> {
-    setPending(true);
     setError(null);
     try {
       const response = await fetch(endpoint(secret), init);
       if (response.ok) {
-        router.refresh();
+        startTransition(() => router.refresh());
         return true;
       }
       const body = (await response.json().catch(() => null)) as { message?: string } | null;
       setError(body?.message ?? "The change was not saved. Try again.");
     } catch {
       setError("The change was not saved. Try again.");
-    } finally {
-      setPending(false);
     }
     return false;
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
+  function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const secret = name.trim();
     if (!secret || !value || pending) return;
-    const saved = await send(secret, {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ value }),
+    startTransition(async () => {
+      showSet(secret);
+      const saved = await send(secret, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ value }),
+      });
+      if (!saved) return;
+      setName("");
+      setValue("");
+      toast({ title: "Secret saved", description: `${secret} is set.`, tone: "success" });
     });
-    if (!saved) return;
-    setName("");
-    setValue("");
-    toast({ title: "Secret saved", description: `${secret} is set.`, tone: "success" });
   }
 
   return (
     <Section title={title} description={description}>
-      {rows.length > 0 ? (
+      {shown.length > 0 ? (
         <ul className="divide-y divide-line rounded-lg border border-line bg-raised">
-          {rows.map((row) => (
+          {shown.map((row) => (
             <li key={row.name} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
               <code className="font-mono text-ui text-fg">{row.name}</code>
               {row.badge}
@@ -244,7 +251,12 @@ function SecretsEditor({
               />
             )}
           </Field>
-          <Button type="submit" className="mt-5" disabled={pending || !name.trim() || !value}>
+          <Button
+            type="submit"
+            className="mt-5"
+            loading={pending}
+            disabled={!name.trim() || !value}
+          >
             Save secret
           </Button>
         </form>
@@ -259,10 +271,16 @@ function SecretsEditor({
         description={removeText}
         confirmLabel="Delete secret"
         pending={pending}
-        onConfirm={async () => {
-          if (removing) await send(removing, { method: "DELETE" });
-          setRemoving(null);
-        }}
+        onConfirm={() =>
+          new Promise<void>((done) => {
+            // The dialog stays open, loading, until the list no longer has the value.
+            startTransition(async () => {
+              if (removing) await send(removing, { method: "DELETE" });
+              startTransition(() => setRemoving(null));
+              done();
+            });
+          })
+        }
       />
     </Section>
   );

@@ -11,7 +11,7 @@ import {
 import { jobs } from "@/lib/jobs/schema";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
-import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
 
 /**
  * The drain's claim bound against real PGlite: a job queued after the drain read
@@ -25,8 +25,8 @@ const JOB_NEW = "88888888-8888-4888-8888-888888888888";
 
 type Db = ReturnType<typeof getDb>;
 
-async function setup(): Promise<Db> {
-  const client = await createMigratedPGlite();
+async function setup(open = createMigratedPGlite): Promise<Db> {
+  const client = await open();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug) values ('${PROJ}', '${ORG}', 'A', 'a');
@@ -127,7 +127,7 @@ test("queue lag still counts a job that a per-project cap holds back: no column 
 // second. So the test pins what stays true, and no planner setting is forced.
 for (const finished of [20_000, 100_000]) {
   test(`the queue lag read reaches the queued rows through an index on status, with ${finished} finished jobs and no planner setting forced`, async () => {
-    const db = await setup();
+    const db = await setup(createFreshPGlite);
     await db.execute(sql`
       insert into jobs (project_id, kind, status, created_at)
       select ${PROJ}, 'explore_tool_usage', 'done', now() - (g || ' seconds')::interval from generate_series(1, ${finished}::int) g`);

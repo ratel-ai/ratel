@@ -2,9 +2,11 @@ import type { SqlQuery } from "@/lib/contracts/query";
 import { loadStoredPropertyNames } from "@/lib/ingest/properties/store";
 import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
 import { metricSeams, QueryError, type SqlResult } from "@/lib/synthesis/metrics/query";
+import { pgsqlAstParser } from "./adapters/pgsql-ast-parser";
 import { compileRql, RQL_VERSION } from "./compile";
 import { RQL_LIMITS } from "./domain/limits";
 import type { RqlProperties } from "./domain/properties";
+import type { RqlParser } from "./ports/parser";
 import {
   busyError,
   placeHeld,
@@ -45,6 +47,8 @@ export interface SqlQueryDeps {
   rqlVersion: number;
   /** The project's trace properties: read only for a text that names `properties`. */
   properties: (projectId: string) => Promise<RqlProperties>;
+  /** The parser of the compile: the worker pool's, with its deadline and budget, by default. */
+  parser: RqlParser;
 }
 
 type SqlRunner = NonNullable<typeof metricSeams.sql>;
@@ -59,16 +63,24 @@ export function sqlQueryRunner(deps: Partial<SqlQueryDeps> = {}): SqlRunner {
     agentGate = rqlAgentGate,
     alertGate = rqlAlertGate,
     properties = (projectId) => loadStoredPropertyNames(projectId),
+    parser = pgsqlAstParser,
   } = deps;
   return (projectId, query, scope) =>
-    runSqlQuery(projectId, query, scope, { run, rqlVersion, agentGate, alertGate, properties });
+    runSqlQuery(projectId, query, scope, {
+      run,
+      rqlVersion,
+      agentGate,
+      alertGate,
+      properties,
+      parser,
+    });
 }
 
 async function runSqlQuery(
   projectId: string,
   query: SqlQuery,
   scope: QueryScope,
-  { run, rqlVersion, agentGate, alertGate, properties }: SqlQueryDeps,
+  { run, rqlVersion, agentGate, alertGate, properties, parser }: SqlQueryDeps,
 ): Promise<SqlResult> {
   if (query.rqlVersion > rqlVersion)
     throw new QueryError(
@@ -96,18 +108,22 @@ async function runSqlQuery(
     const named = /properties|attributes/i.test(query.text)
       ? await properties(projectId)
       : undefined;
-    const compiled = await compileRql(query.text, {
-      project: projectId,
-      ...(named ? { properties: named } : {}),
-      now: scope.until,
-      // The window of the page, by known time for an alert rule, as the metric form reads it.
-      window: { from: scope.since, to: scope.until, ...(scope.by ? { by: scope.by } : {}) },
-      // A console run reads the range of its page: up to `consoleMaxWindowDays`. An agent's
-      // `run_rql` keeps the shorter window of RQL.
-      console: scope.purpose !== "agent",
-      // The page's filter keeps the rows whose trace matches, as it does for the other kinds.
-      ...(scope.filter ? { filter: scope.filter } : {}),
-    });
+    const compiled = await compileRql(
+      query.text,
+      {
+        project: projectId,
+        ...(named ? { properties: named } : {}),
+        now: scope.until,
+        // The window of the page, by known time for an alert rule, as the metric form reads it.
+        window: { from: scope.since, to: scope.until, ...(scope.by ? { by: scope.by } : {}) },
+        // A console run reads the range of its page: up to `consoleMaxWindowDays`. An agent's
+        // `run_rql` keeps the shorter window of RQL.
+        console: scope.purpose !== "agent",
+        // The page's filter keeps the rows whose trace matches, as it does for the other kinds.
+        ...(scope.filter ? { filter: scope.filter } : {}),
+      },
+      parser,
+    );
     if (!compiled.ok) {
       const { code, message, fix, at, property } = compiled.error;
       throw new QueryError(

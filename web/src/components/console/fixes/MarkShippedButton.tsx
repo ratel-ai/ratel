@@ -3,6 +3,7 @@
 import { Button } from "@ratel/design-system/button";
 import { Dialog, DialogClose, DialogContent } from "@ratel/design-system/dialog";
 import { Field, Input, Textarea } from "@ratel/design-system/input";
+import { Pending } from "@ratel/design-system/pending";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState, useTransition } from "react";
@@ -89,8 +90,11 @@ function ShipForm({
           title: shippedLabel({ version: result.version }),
           description: "The shipment is on Ship.",
         });
-        onDone();
-        router.refresh();
+        // Closes when the refreshed page lands, so Save spins until the fix shows its release.
+        startTransition(() => {
+          router.refresh();
+          onDone();
+        });
       } catch {
         setError(FAILED);
       }

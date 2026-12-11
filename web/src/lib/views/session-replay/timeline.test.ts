@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { FoundDecision } from "@/lib/ingest/decisions/decision";
 import {
   buildSessionTimeline,
+  type TimelineDecision,
   type TimelineInput,
   type TimelineLedgerStep,
   type TimelineModelCall,
@@ -254,4 +256,151 @@ test("an empty session has no steps", () => {
     steps: [],
     coverage: { content: 0, tokens_only: 0, expired: 0 },
   });
+});
+
+/* ------------------------------- decisions -------------------------------- */
+
+function decision(
+  turnId: string,
+  timing: FoundDecision["timing"],
+  over: Partial<FoundDecision["decision"]> = {},
+): TimelineDecision {
+  return {
+    turnId,
+    found: {
+      traceId: "tr",
+      spanId: `d-${turnId}`,
+      timing,
+      decision: {
+        name: "book_relevance",
+        outcome: "applied",
+        input: 8,
+        kept: 5,
+        removed: 3,
+        unsure: 1,
+        threshold: 0.1,
+        model: null,
+        items: [],
+        notes: [],
+        ...over,
+      },
+    },
+  };
+}
+const ownTime = (s: number, insideTool: string | null = null): FoundDecision["timing"] => ({
+  reported: true,
+  startedAt: at(s),
+  durationMs: 700,
+  insideTool,
+});
+const noTime = (
+  over: Partial<Extract<FoundDecision["timing"], { reported: false }>> = {},
+): FoundDecision["timing"] => ({
+  reported: false,
+  durationMs: 700,
+  carrier: "run",
+  carrierStartedAt: at(0),
+  afterTool: null,
+  ...over,
+});
+const withDecisions = (
+  turns: TimelineTurn[],
+  calls: TimelineModelCall[],
+  decisions: TimelineDecision[],
+) => buildSessionTimeline({ ...input(turns, calls), decisions });
+const kinds = (timeline: ReturnType<typeof buildSessionTimeline>) =>
+  timeline.steps.map((step) => (step.kind === "tool_call" ? step.targetId : step.kind));
+const decisionIn = (timeline: ReturnType<typeof buildSessionTimeline>) => {
+  const step = timeline.steps.find((item) => item.kind === "decision");
+  assert.ok(step?.kind === "decision");
+  return step;
+};
+
+test("a decision with its own time sits between the tool it ran in and the next model call", () => {
+  const timeline = withDecisions(
+    [turn("t1", 0, [invoke(1, 2, "search_books")])],
+    [call("e1", "t1", 1), call("e2", "t1", 5)],
+    [decision("t1", ownTime(4, "search_books"))],
+  );
+  assert.deepEqual(kinds(timeline), [
+    "turn",
+    "model_call",
+    "search_books",
+    "decision",
+    "model_call",
+  ]);
+  const step = decisionIn(timeline);
+  assert.deepEqual([step.index, step.at, step.tookMs], [4, at(4).toISOString(), 700]);
+  assert.deepEqual(step.placed, { by: "time" });
+});
+
+test("a decision has no text to keep, so it is not in the coverage", () => {
+  const turns = [turn("t1", 0, [invoke(1, 2, "search_books")])];
+  const plain = buildSessionTimeline(input(turns, [call("e1", "t1", 1)]));
+  const timeline = withDecisions(turns, [call("e1", "t1", 1)], [decision("t1", ownTime(4))]);
+  assert.deepEqual(timeline.coverage, plain.coverage);
+  assert.equal(decisionIn(timeline).coverage, null);
+});
+
+test("with no time, it follows the only call of the tool the project named, and gives no start", () => {
+  const timeline = withDecisions(
+    [turn("t1", 0, [invoke(1, 2, "search_books"), invoke(2, 3, "get_weather")])],
+    [call("e1", "t1", 5)],
+    [decision("t1", noTime({ afterTool: "search_books" }))],
+  );
+  assert.deepEqual(kinds(timeline), [
+    "turn",
+    "search_books",
+    "decision",
+    "get_weather",
+    "model_call",
+  ]);
+  const step = decisionIn(timeline);
+  assert.equal(step.at, null);
+  assert.deepEqual(step.placed, { by: "tool", tool: "search_books", calls: 1 });
+});
+
+test("with several calls of that tool, it follows the last one and says how many there were", () => {
+  const timeline = withDecisions(
+    [turn("t1", 0, [invoke(1, 2, "search_books"), invoke(2, 3, "search_books")])],
+    [call("e1", "t1", 5)],
+    [decision("t1", noTime({ afterTool: "search_books" }))],
+  );
+  assert.deepEqual(kinds(timeline), [
+    "turn",
+    "search_books",
+    "search_books",
+    "decision",
+    "model_call",
+  ]);
+  assert.deepEqual(decisionIn(timeline).placed, { by: "tool", tool: "search_books", calls: 2 });
+});
+
+test("with no such call, or no tool named, it goes at the end of its turn and says so", () => {
+  for (const tool of ["search_books", null]) {
+    const timeline = withDecisions(
+      [turn("t1", 0, [invoke(1, 2, "get_weather")]), turn("t2", 100, [invoke(1, 102, "x")])],
+      [call("e1", "t1", 5)],
+      [decision("t1", noTime({ afterTool: tool }))],
+    );
+    assert.deepEqual(kinds(timeline), [
+      "turn",
+      "get_weather",
+      "model_call",
+      "decision",
+      "turn",
+      "x",
+    ]);
+    assert.deepEqual(decisionIn(timeline).placed, { by: "turn_end", tool });
+  }
+});
+
+test("on the span of another step, it follows that step", () => {
+  const timeline = withDecisions(
+    [turn("t1", 0, [invoke(1, 2, "search_books"), invoke(2, 3, "get_weather")])],
+    [],
+    [decision("t1", noTime({ carrier: "step", carrierStartedAt: at(2) }))],
+  );
+  assert.deepEqual(kinds(timeline), ["turn", "search_books", "decision", "get_weather"]);
+  assert.deepEqual(decisionIn(timeline).placed, { by: "step" });
 });

@@ -4,8 +4,8 @@ import { AGENT_RUN_EVENT_TYPE, deriveAgentRuns } from "./derive-agent-runs";
 import type { DecodedSpan } from "./types";
 
 /**
- * RC-742: an `invoke_agent` root span (Ratel's own backend jobs, RC-722)
- * is one agent run: one `agent_run` ledger row that carries the run's ask, so
+ * RC-742: a run's span (an `invoke_*` root such as Ratel's own backend jobs,
+ * RC-722, or a marked outermost invocation) is one agent run: one `agent_run` ledger row that carries the run's ask, so
  * a run of `chat` spans with no tool span still makes a turn.
  */
 
@@ -104,6 +104,24 @@ test("a run without an ask or a conversation id: no prompt, session is the trace
   ]);
   assert.equal(row?.payload.prompt, undefined);
   assert.equal(row?.sessionId, "a".repeat(32));
+  assert.equal(row?.payload.has_session, false, "its trace may name one (run-sessions.ts)");
+});
+
+test("a workflow root, a framework entry point and a marked span are runs, each with its name", () => {
+  const run = (operation: string, overrides: Partial<DecodedSpan> = {}) =>
+    span({
+      name: `${operation} order-sync`,
+      attributes: { "gen_ai.operation.name": operation, "gen_ai.conversation.id": "conv-1" },
+      ...overrides,
+    });
+  const marked = run("invoke_agent", { parentSpanId: "9".repeat(16) });
+  marked.attributes["gen_ai.agent.invocation.root"] = true;
+  for (const one of [run("invoke_workflow"), run("invoke_runner"), marked]) {
+    const [row] = deriveAgentRuns([one]);
+    assert.equal(row?.payload.agent, "order-sync");
+    assert.equal(row?.sessionId, "conv-1");
+    assert.equal(row?.payload.has_session, true);
+  }
 });
 
 test("bare chat spans, a nested invoke_agent and non-agent roots make no row", () => {

@@ -28,6 +28,7 @@ import {
 import type { StepContentSource } from "@/lib/views/session-chat/panel-client";
 import type { ChatPeek } from "@/lib/views/session-chat/peek";
 import { LENS_PARTS, type LensPart } from "@/lib/views/session-replay/composition";
+import { DecisionStep } from "./DecisionStep";
 import { segmentTime } from "./format";
 import type { ChatWhatIf, InspectorActions } from "./SessionChatView";
 import { useStepContentLoader } from "./step-content";
@@ -61,6 +62,7 @@ export interface StepInspectorProps {
 
 const PROBLEM_WORDS: Record<ProblemKind, string> = {
   failed: "Failed",
+  timed_out: "Timed out",
   retry: "Tried again after an error",
   loop: "Went in a loop",
   abandoned: "The person left before an answer",
@@ -119,6 +121,7 @@ function StepBody(props: StepInspectorProps) {
   if (segment.kind === "model_call") return <CallInspector {...props} />;
   if (segment.kind === "tool_call") return <ToolStep {...props} />;
   if (segment.kind === "search") return <SearchStep {...props} />;
+  if (segment.kind === "decision") return <DecisionStep segment={segment} />;
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-ui">
       <dt className="text-fg-subtle">Took</dt>

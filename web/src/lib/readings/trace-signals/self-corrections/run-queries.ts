@@ -1,6 +1,8 @@
 import { and, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { nodeIdOf } from "@/lib/readings/tool-explorer/units";
 import { traceTopics, traceTurnTopics } from "@/lib/readings/topics/schema";
@@ -101,9 +103,23 @@ export async function loadReplyRows(
       from events ev
       cross join lateral (${TRAILING_ASSISTANT}) r
       where ev.project_id = ${projectId} and ev.trace_id in (${idList(ids)}) and jsonb_array_length(r.reply) > 0`);
+    const client = await telemetryReadClient();
+    // On ClickHouse (ADR-0025, stage 5) the spans' ids come from there, and the join to the
+    // events stays in Postgres.
+    const spanIds = client
+      ? await chRows<{ trace_id: string; span_id: string }>(
+          client,
+          ch`SELECT trace_id, span_id FROM spans FINAL
+            WHERE project_id = ${projectId} AND trace_id IN ${ids}`,
+        )
+      : null;
+    const spans = spanIds
+      ? sql`(select x.trace_id, x.span_id, ${projectId}::uuid as project_id
+          from jsonb_to_recordset(${JSON.stringify(spanIds)}::jsonb) as x(trace_id text, span_id text))`
+      : sql`otel_spans`;
     const hashed = await db.execute<RawReplyRow>(sql`
       select ev.id, sp.trace_id, coalesce(ev.occurred_at, ev.received_at) as at, r.reply
-      from otel_spans sp
+      from ${spans} sp
       join events ev
         on ev.project_id = sp.project_id
        and ev.dedupe_hash = encode(sha256(convert_to(sp.span_id, 'UTF8')), 'hex')

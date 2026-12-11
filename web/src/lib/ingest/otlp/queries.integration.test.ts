@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import * as schema from "@/lib/platform/db/tables";
-import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
 import {
   type EventsDb,
   type EventWithMetric,
@@ -23,8 +23,8 @@ const OTHER_PROJECT_ID = "33333333-3333-4333-8333-333333333333";
 
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 
-async function setup(): Promise<{ client: PGlite; db: Db }> {
-  const client = await createMigratedPGlite();
+async function setup(open = createMigratedPGlite): Promise<{ client: PGlite; db: Db }> {
+  const client = await open();
   await client.exec(
     `insert into organizations (id, name, slug) values ('${ORG_ID}', 'Acme', 'acme');
      insert into projects (id, organization_id, name, slug) values
@@ -306,7 +306,7 @@ test("otel ingest tables use fixed-threshold planner maintenance", async () => {
 });
 
 test("a failed metrics insert rolls back events and allows an idempotent retry", async () => {
-  const { client, db } = await setup();
+  const { client, db } = await setup(createFreshPGlite);
   const writeDb = db as unknown as EventsDb;
   try {
     const eventTime = new Date("2026-07-01T10:00:00Z");

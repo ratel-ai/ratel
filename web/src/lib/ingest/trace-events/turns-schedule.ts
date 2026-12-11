@@ -22,7 +22,7 @@ export const TURN_EVENT_TYPES = [
 ] as const;
 
 /**
- * One agent run, an OTLP `invoke_agent` root span (RC-742): a turn of its own
+ * One agent or workflow run (`otlp/agent-run-span.ts`, RC-742): a turn of its own
  * for a run that calls no tool, such as the platform's own backend jobs. Ingest
  * writes it and the build reads it only with `toolRunInsights` on
  * (upstream's `cloud-tool-run-insights`), so it stays out of

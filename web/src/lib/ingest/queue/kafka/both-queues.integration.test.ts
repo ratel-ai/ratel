@@ -8,7 +8,7 @@ import pg from "pg";
 import { loadFixture } from "@/lib/ledger/turns/real-fixtures";
 import { hardenPoolClients } from "@/lib/platform/db/pool";
 import * as tables from "@/lib/platform/db/tables";
-import { MIGRATIONS_DIR } from "@/lib/platform/db/test-support";
+import { MIGRATIONS_DIR, USAGE_FIXTURE_SQL } from "@/lib/platform/db/test-migrations";
 import { reapStaleIngestBatches } from "../queries";
 import {
   type Deployment,
@@ -78,6 +78,7 @@ async function serverDeployment(url: string): Promise<ServerDeployment> {
   await pool.query(
     "create table if not exists organizations (id uuid primary key, name text not null, slug text not null unique)",
   );
+  await pool.query(USAGE_FIXTURE_SQL);
   await pool.query(SEED_SQL);
   const client = {
     query: (text: string, params?: unknown[]) => pool.query(text, params),

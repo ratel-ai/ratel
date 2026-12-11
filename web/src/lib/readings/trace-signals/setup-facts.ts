@@ -294,3 +294,21 @@ export function setupFactsFor(
     !HOST_SETUP_KEYS.has(key) && !(noModelCall && CHAT_ONLY_KEYS.has(key));
   return { ...setup, facts: setup.facts.filter((f) => keep(f.key)) };
 }
+
+/**
+ * The facts read from tool calls alone: the call itself, what it carries and how calls share a
+ * trace. With no tool call every one of them reads as not sent, whatever the project sends.
+ */
+const TOOL_CALL_KEYS: ReadonlySet<SetupKey> = new Set<SetupKey>([
+  "otel_tool_spans",
+  "otel_tool_definitions",
+  "otel_trace_context",
+  "otel_conversation_id",
+  "otel_user_id",
+  "otel_arg_hash",
+]);
+
+/** The facts asked of a project whose runs call no tool: none of the ones a tool call carries. */
+export function setupWithoutToolCalls(setup: StoredSetup | null): StoredSetup | null {
+  return setup && { ...setup, facts: setup.facts.filter((f) => !TOOL_CALL_KEYS.has(f.key)) };
+}

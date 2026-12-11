@@ -62,7 +62,7 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
   },
   {
     key: "toolRunInsights",
-    note: "tool-run insights: Tasks from small projects, derived asks for tool-only runs, agent runs from invoke_agent spans, Agent health from 10 turns",
+    note: "tool-run insights: Tasks from small projects, derived asks for tool-only runs, agent runs from invoke_* root spans, Agent health from 10 turns",
   },
   {
     key: "sentimentAnalysis",
@@ -79,6 +79,10 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
   {
     key: "healthFixedWindow",
     note: "Agent health figures read the window they show: get_agent_health takes since and until, its issues are recomputed on that window, and each figure names its window, turnsScanned and computedAt.",
+  },
+  {
+    key: "toollessRunHealth",
+    note: "Agent health of runs that call no tool, with toolRunInsights on. The Completed tile and the Health score count these runs. When no run calls a tool, get_agent_health gives the failed steps and the slow steps in place of the shapes and the flow map.",
   },
   {
     key: "agentConfig",

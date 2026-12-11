@@ -23,6 +23,9 @@ name: ci
 # ci.yml as a full run. On push to main and workflow_dispatch every leg runs regardless
 # of the classifier.
 #
+# Each job that runs tests has `timeout-minutes`: 3 times the p90 of its time, rounded up to 5 minutes.
+# A job that runs out of time counts as cancelled or failed, and `ci-gate` then fails.
+#
 # The SDKs (Rust core, TS and Python SDKs, adapters, telemetry, rankers, protocol) and
 # their CI live in https://github.com/ratel-ai/ratel-sdk.
 
@@ -53,6 +56,7 @@ jobs:
   changes:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       design_system: ${{ steps.c.outputs.design_system }}
       platform: ${{ steps.c.outputs.platform }}
@@ -112,6 +116,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.design_system == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6
@@ -134,6 +139,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6
@@ -166,9 +172,15 @@ jobs:
         run: pnpm check:boundary && pnpm check:layers
       - name: Check platform migrations match the schema
         run: pnpm --filter @ratel/platform db:check
+      # `report-before-exit.mjs` keeps the report of each test file complete. Each step that uses
+      # `--test-force-exit` needs it.
       - name: Test ee
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
         run: pnpm --filter @ratel/ee test
       - name: Test the MCP Apps views
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
         run: pnpm --filter @ratel/mcp-apps test
       - name: Test platform-owned scripts
         run: >
@@ -184,15 +196,19 @@ jobs:
 
   # @ratel/platform tests (PGlite), sharded like private platform-tests. A WASM crash
   # then hits one shard. Shard names stay off the ruleset; ci-gate needs this job id.
+  # web/scripts/test-shards/ splits the files by measured time. When the shards drift apart, run
+  # `pnpm --filter @ratel/platform test:timings <run id> …` and commit the new times. The slow files
+  # of the nightly lane run in nightly.yml only. A case or a file above its time limit fails here.
   platform-test:
-    name: platform-test (${{ matrix.shard }}/6)
+    name: platform-test (${{ matrix.shard }}/10)
     needs: changes
     if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6
@@ -204,8 +220,9 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
       - name: Test
         env:
-          TEST_SHARD: ${{ matrix.shard }}/6
-        run: pnpm --filter @ratel/platform test
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
+          TEST_SHARD: ${{ matrix.shard }}/10
+        run: pnpm --filter @ratel/platform test:ci
 
   # Kafka ingest on real servers (ADR-0010): the driver's conformance, that what it stores is what a
   # direct send stores, the two ingest queues at once on one database, and a REBUILD racing the
@@ -214,6 +231,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:16-alpine
@@ -248,6 +266,7 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
       - name: Test
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_KAFKA_BROKERS: localhost:9092
           TEST_POSTGRES_URL: postgres://ratel@localhost:5432/ratel
         run: >
@@ -255,13 +274,15 @@ jobs:
           --test-concurrency=1 "src/lib/ingest/queue/kafka/*.integration.test.ts"
           src/lib/ingest/queue/ingest-replay-race.test.ts
 
-  # The ClickHouse telemetry store (ADR-0025): the migration runner, the test helper and the read
-  # side of RQL (views, the user of RQL and its row policies, the executor) against a real server.
+  # The ClickHouse telemetry store (ADR-0025): the migration runner, the test helper, the read
+  # side of RQL (views, the user of RQL and its row policies, the executor) and the telemetry
+  # readers of the console, each compared on both stores, against a real server.
   # The other suites skip their ClickHouse tests without TEST_CLICKHOUSE_URL.
   clickhouse:
     needs: changes
     if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     services:
       clickhouse:
         image: clickhouse/clickhouse-server:25.8-alpine
@@ -284,6 +305,7 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
       - name: Test
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
         run: >
           pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
@@ -291,10 +313,14 @@ jobs:
           "src/lib/synthesis/rql/tests/clickhouse-*.test.ts"
           src/lib/synthesis/rql/tests/executor-conformance.integration.test.ts
           src/lib/views/dashboards/metric-rql-parity-clickhouse.integration.test.ts
+          "src/lib/synthesis/traces/clickhouse/*.test.ts"
+          src/lib/views/dashboards/widget-reads-clickhouse.integration.test.ts
+          src/lib/views/traces/telemetry-readers-clickhouse.integration.test.ts
       # The RQL integration tests of either engine, on ClickHouse: the seed reaches it through the
       # project backfill (`clickhouse-backfill-fixture.ts`).
       - name: RQL integration tests on ClickHouse
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
           TEST_RQL_ENGINE: clickhouse
         run: >

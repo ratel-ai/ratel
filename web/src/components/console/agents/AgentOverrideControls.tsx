@@ -2,6 +2,7 @@
 
 import { Button } from "@ratel/design-system/button";
 import { Input } from "@ratel/design-system/input";
+import { Pending } from "@ratel/design-system/pending";
 import type { SelectProps } from "@ratel/design-system/select";
 import { Select } from "@ratel/design-system/select";
 import { Callout } from "@ratel/design-system/states";
@@ -65,6 +66,7 @@ export function AgentOverrideControls({
       className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0"
       aria-label="Correct this agent"
     >
+      <Pending when={pending} reach="page" />
       <form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(event) => {

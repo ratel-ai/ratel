@@ -94,8 +94,9 @@ App.
 
 1. In **Settings › Repositories**, click **Connect GitHub**.
 2. On GitHub, pick the account and the repositories, then install. GitHub sends you back to Ratel.
-3. Ratel lists the repositories of the installation that you can push to. Click **Link** on each
-   repository of this project.
+3. Ratel opens the **Link repositories** step. It lists the repositories of the installation that
+   you can push to. Click **Link** on each repository of this project. Ratel then opens the
+   repository and finds its agents: reload after a minute or two to see them.
 
 Linking reads the repository's name and default branch, and starts the agent detection. Several
 projects can link the same repository (a monorepo); each link reads its own `ratel.yaml` folder.

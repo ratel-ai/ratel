@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { turn } from "@/lib/ledger/test-support";
+import { createFreshPGlite } from "@/lib/platform/db/test-support";
 import type { AgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadSucceededTools } from "@/lib/readings/trace-signals/signals/analysis-context";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
@@ -128,7 +129,7 @@ test("an SDK project with a few OTLP turns too keeps the SDK page, marked mixed"
 });
 
 test("a broken label read never fails the page: names fall back to the tools", async () => {
-  const { client, db } = await setupDb();
+  const { client, db } = await setupDb(createFreshPGlite);
   await seedLedger(client, db, otelRuns());
   await computeProjectTraceSignals(PROJECT_ID, { trigger: "manual" }, jobDeps(db, NOW));
   await client.exec("drop table trace_workflow_labels");

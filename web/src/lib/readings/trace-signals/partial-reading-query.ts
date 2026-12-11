@@ -1,5 +1,8 @@
+import type { ClickHouseClient } from "@clickhouse/client";
 import { sql } from "drizzle-orm";
 import { andAnalyzedTrace } from "@/lib/platform/analysis-filter";
+import { analysisReadClient } from "@/lib/platform/clickhouse/analyzed";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { getDb } from "@/lib/platform/db/client";
 import type {
   ModelFact,
@@ -29,7 +32,10 @@ export async function loadPartialFacts(
   options: { now: Date; windowDays: WindowDays },
   db: PartialFactsDb = getDb(),
 ): Promise<PartialFacts> {
-  const since = new Date(options.now.getTime() - options.windowDays * DAY_MS).toISOString();
+  const sinceAt = new Date(options.now.getTime() - options.windowDays * DAY_MS);
+  const client = await analysisReadClient(projectId);
+  if (client) return loadPartialFactsCh(client, projectId, sinceAt);
+  const since = sinceAt.toISOString();
   const runs = sql`
     runs as (
       select trace_id, duration_ms, status_code from otel_spans
@@ -87,6 +93,81 @@ export async function loadPartialFacts(
     p95RunMs: numOrNull(t?.p95_run_ms),
     steps: steps.rows.map(toStep),
     models: models.rows.map(toModel),
+  };
+}
+
+/** The same reads on ClickHouse (ADR-0025, stage 5), statement for statement. */
+async function loadPartialFactsCh(
+  client: ClickHouseClient,
+  projectId: string,
+  since: Date,
+): Promise<PartialFacts> {
+  const runs = ch`
+    run_roots AS (
+      SELECT trace_id, duration_ms, status_code FROM spans FINAL
+      WHERE project_id = ${projectId} AND parent_span_id IS NULL AND started_at >= ${since}
+    ),
+    run_spans AS (
+      SELECT * FROM spans FINAL
+      WHERE project_id = ${projectId} AND parent_span_id IS NOT NULL
+        AND trace_id IN (SELECT trace_id FROM run_roots)
+    )`;
+  const [[t], steps, models] = await Promise.all([
+    chRows<Record<string, unknown>>(
+      client,
+      ch`WITH ${runs}
+        SELECT
+          (SELECT count() FROM run_roots) AS runs,
+          (SELECT count() FROM run_roots WHERE status_code <> ${STATUS_ERROR} AND trace_id NOT IN (
+            SELECT trace_id FROM run_spans WHERE status_code = ${STATUS_ERROR})) AS completed_runs,
+          (SELECT quantileExactInclusiveOrNull(0.95)(duration_ms) FROM run_roots) AS p95_run_ms,
+          count() AS calls,
+          countIf(status_code = ${STATUS_ERROR}) AS failed_calls,
+          countIf(span_class = 'llm_call') AS model_calls,
+          sumOrNullIf(toFloat64(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)),
+            span_class = 'llm_call' AND (input_tokens IS NOT NULL OR output_tokens IS NOT NULL)) AS tokens
+        FROM run_spans`,
+    ),
+    chRows<Record<string, unknown>>(
+      client,
+      ch`WITH ${runs},
+        parents AS (SELECT DISTINCT trace_id, parent_span_id AS span_id FROM run_spans)
+        SELECT s.name AS name,
+          count() AS calls,
+          countIf(s.status_code = ${STATUS_ERROR}) AS failed,
+          countIf(p.span_id IS NULL) AS leaf_calls,
+          quantileExactInclusive(0.95)(s.duration_ms) AS p95_ms
+        FROM run_spans AS s
+        LEFT JOIN parents AS p ON p.trace_id = s.trace_id AND p.span_id = s.span_id
+        WHERE s.span_class <> 'llm_call'
+        GROUP BY s.name
+        ORDER BY calls DESC, name ASC
+        LIMIT ${raw(String(STEP_LIMIT))}`,
+    ),
+    chRows<Record<string, unknown>>(
+      client,
+      ch`WITH ${runs}
+        SELECT model,
+          count() AS calls,
+          sumOrNullIf(toFloat64(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)),
+            input_tokens IS NOT NULL OR output_tokens IS NOT NULL) AS tokens
+        FROM run_spans
+        WHERE span_class = 'llm_call' AND model IS NOT NULL
+        GROUP BY model
+        ORDER BY calls DESC, model ASC
+        LIMIT ${raw(String(MODEL_LIMIT))}`,
+    ),
+  ]);
+  return {
+    runs: int(t?.runs),
+    completedRuns: int(t?.completed_runs),
+    calls: int(t?.calls),
+    failedCalls: int(t?.failed_calls),
+    modelCalls: int(t?.model_calls),
+    tokens: numOrNull(t?.tokens),
+    p95RunMs: numOrNull(t?.p95_run_ms),
+    steps: steps.map(toStep),
+    models: models.map(toModel),
   };
 }
 

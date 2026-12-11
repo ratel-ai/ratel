@@ -144,6 +144,8 @@ export interface TracesHandlerDeps extends IngestObservabilityDeps, IntentGraphF
   traceTurns?: TraceTurnsIngestDeps;
   /** The project's SDK invokes near a batch's tool spans, so a call both send is counted once. */
   findRuntimeInvokes?: FindRuntimeInvokes;
+  /** Gives a run the session of its trace (`run-sessions.ts`); absent, it keeps the one of its span. */
+  settleRunSessions?: PersistSpansDeps["settleRunSessions"];
   /** The agent-span dedupe's storage lookup: live ingest always dedupes. */
   agentSpanDedupe: AgentSpanDedupeDeps;
   /** Stored `gen_ai` log records join their spans; absent, none are read. */
@@ -154,6 +156,8 @@ export interface TracesHandlerDeps extends IngestObservabilityDeps, IntentGraphF
   redaction?: PersistSpansDeps["redaction"];
   /** The trace properties (`lib/ingest/properties`); absent, no key is recorded and no value stored. */
   properties?: PersistSpansDeps["properties"];
+  /** The project's own attribute keys (ADR-0026); absent, only the standard ones are read. */
+  attributeMappings?: PersistSpansDeps["attributeMappings"];
   /** The same for an export that is queued: what must not be stored, taken out of its body. */
   redact?: (
     projectId: string,

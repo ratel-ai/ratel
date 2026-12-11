@@ -38,15 +38,22 @@ export function PartialReading({
   reading,
   source,
   canImport,
+  runSpans = false,
 }: {
   reading: PartialReadingModel;
   source: ImportSource;
   canImport: boolean;
+  /** A run span makes a run on its own, so the note does not ask for tool calls alone. */
+  runSpans?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-8" data-health-partial-reading={reading.runs}>
       <Callout
-        title="Partial reading: no tool calls recognised"
+        title={
+          runSpans
+            ? "Partial reading: no run or tool call recognised"
+            : "Partial reading: no tool calls recognised"
+        }
         action={
           <div className="flex items-center gap-2">
             <a
@@ -55,15 +62,17 @@ export function PartialReading({
               rel="noreferrer"
               className="inline-flex items-center gap-1 text-sm font-medium text-fg underline-offset-4 hover:underline"
             >
-              How to send tool calls
+              {runSpans ? "How to mark a run or a tool call" : "How to send tool calls"}
               <ArrowUpRight className="size-3.5" aria-hidden />
             </a>
             {canImport ? <OpenImportButtonV2 /> : null}
           </div>
         }
       >
-        The runs imported from {SOURCE_LABEL[source]} mark no step as a tool call, so issues, tasks
-        and the score cannot be read yet. Here is what their steps, timing, errors and models say.
+        The runs imported from {SOURCE_LABEL[source]} mark{" "}
+        {runSpans ? "no span as a run or as a tool call" : "no step as a tool call"}, so issues,
+        tasks and the score cannot be read yet. Here is what their steps, timing, errors and models
+        say.
       </Callout>
       {reading.runs === 0 ? (
         <div className="rounded-lg border border-line bg-raised">

@@ -28,10 +28,37 @@ const IDENTITY_KEYS: ReadonlySet<string> = new Set<string>([
   ...USER_KEYS,
 ]);
 
-function identities(collector: Collector<unknown>, attributes: Record<string, unknown>): void {
+export interface RedactSpansOptions extends RedactOptions {
+  /**
+   * The project's own session id keys (ADR-0026): the value is a session id, as under a standard
+   * key. Only spans need them: a stored log record keeps no key of the project.
+   */
+  sessionKeys?: readonly string[];
+}
+
+/** Collects the ids, and returns the keys that the walk of the other attributes leaves out. */
+function identities(
+  collector: Collector<unknown>,
+  attributes: Record<string, unknown>,
+  sessionKeys: readonly string[],
+): ReadonlySet<string> {
+  const skip = new Set(IDENTITY_KEYS);
+  for (const key of sessionKeys) {
+    const value = attributes[key];
+    // A list or an object is no session id (`sessionOfSpan`): it is walked as any other value.
+    if (typeof value !== "string" && typeof value !== "number") continue;
+    skip.add(key);
+    collector.value(
+      value,
+      (next) => {
+        attributes[key] = next;
+      },
+      { key, topLevel: true, identity: true },
+    );
+  }
   for (const key of IDENTITY_KEYS) {
     const value = attributes[key];
-    if (typeof value !== "string") continue;
+    if (typeof value !== "string" || sessionKeys.includes(key)) continue;
     collector.text(
       value,
       (text) => {
@@ -40,11 +67,15 @@ function identities(collector: Collector<unknown>, attributes: Record<string, un
       { key, topLevel: true, identity: true },
     );
   }
+  return skip;
 }
 
-function attributesOf(collector: Collector<unknown>, attributes: Record<string, unknown>): void {
-  identities(collector, attributes);
-  collector.map(attributes, { skip: IDENTITY_KEYS });
+function attributesOf(
+  collector: Collector<unknown>,
+  attributes: Record<string, unknown>,
+  sessionKeys: readonly string[] = [],
+): void {
+  collector.map(attributes, { skip: identities(collector, attributes, sessionKeys) });
 }
 
 /**
@@ -55,7 +86,7 @@ function attributesOf(collector: Collector<unknown>, attributes: Record<string, 
 export async function redactSpans(
   spans: readonly DecodedSpan[],
   policy: PiiPolicy,
-  options: RedactOptions = {},
+  options: RedactSpansOptions = {},
 ): Promise<RedactionOutcome> {
   const collector = createCollector<DecodedSpan>();
   // The spans of one resource share its attributes: they are read once.
@@ -65,12 +96,12 @@ export async function redactSpans(
     collector.text(span.name, (text) => {
       span.name = text;
     });
-    attributesOf(collector, span.attributes);
+    attributesOf(collector, span.attributes, options.sessionKeys);
     for (const event of span.events) collector.map(event.attributes);
     for (const link of span.links ?? []) collector.map(link.attributes);
     if (!resources.has(span.resourceAttributes)) {
       resources.add(span.resourceAttributes);
-      attributesOf(collector, span.resourceAttributes);
+      attributesOf(collector, span.resourceAttributes, options.sessionKeys);
     }
   }
   const outcome = await redactCollected(collector, policy, options);

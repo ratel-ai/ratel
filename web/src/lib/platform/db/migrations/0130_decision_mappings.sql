@@ -1,0 +1,1 @@
+ALTER TABLE "project_attribute_mappings" ADD COLUMN "decisions" jsonb;

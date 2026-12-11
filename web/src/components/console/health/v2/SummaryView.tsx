@@ -239,9 +239,16 @@ function NotReady({
   hasApiKey = false,
 }: SummaryViewProps & { state: HealthPageState; canImport: boolean }) {
   if (state.kind === "ready") return null;
-  if (state.kind === "tool_spans") return <ToolSpansBlock />;
+  if (state.kind === "tool_spans") return <ToolSpansBlock runSpans={model.runSpans} />;
   if (state.kind === "imported_no_tools" && partial)
-    return <PartialReading reading={partial} source={state.source} canImport={canImport} />;
+    return (
+      <PartialReading
+        reading={partial}
+        source={state.source}
+        canImport={canImport}
+        runSpans={model.runSpans}
+      />
+    );
   return (
     <HealthStateV2
       projectId={projectId}
@@ -251,6 +258,7 @@ function NotReady({
       billingHref={billingHref}
       sourceLabel={imports?.sourceLabel}
       hasApiKey={hasApiKey}
+      runSpans={model.runSpans}
     />
   );
 }
