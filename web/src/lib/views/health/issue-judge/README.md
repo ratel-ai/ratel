@@ -90,7 +90,9 @@ else is still dropped. An investigation or sweep thread's tool results carry a n
 once the run's next calls may reach its budget (`withInvestigationBudget`,
 `agents/routines/system/investigate.ts`); the runtime and the budget are unchanged. A sweep's end,
 however its run ended (an answer, its budget, the usage limit), queues the count over the runs of
-the proposals it left pending.
+the proposals it left pending. A sweep or investigation still open after `STUCK_AFTER_MS` (6 hours:
+its run never told its end) is closed by the next run, a sweep `done` and an investigation `unclear`
+with no finding, so that run can open them again; their reservations keep their worst case.
 
 RC-2082 shows the agent's work, behind `sessionIssueAgent` (`agentWork` on the page and
 `get_session_issues`; nothing is read with it off, and the judge's own read stays judge-only). A

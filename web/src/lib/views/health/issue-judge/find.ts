@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, count, eq, gte, sql } from "drizzle-orm";
+import { and, count, eq, gte, lt, sql } from "drizzle-orm";
 import type { ClosedQuestionClient } from "@/lib/contracts/closed-questions";
 import type { getDb } from "@/lib/platform/db/client";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
@@ -18,7 +18,7 @@ import {
 } from "@/lib/readings/trace-signals/outcomes/ask-queries";
 import { CHECK_USD_PER_INPUT_TOKEN } from "./check";
 import { FOUND_ISSUE_KIND } from "./found-rows";
-import type { InvestigationAgent } from "./investigate";
+import { type InvestigationAgent, STUCK_AFTER_MS } from "./investigate";
 import { readPasses } from "./read-questions";
 import { listReadRuns, loadReadRuns, READ_MAX_ASKS, READ_MAX_RUNS, READ_MAX_TOKENS } from "./reads";
 import { sessionIssueProposals, sessionIssueSweeps } from "./schema";
@@ -106,8 +106,9 @@ export interface SweepResult {
 
 /**
  * Open the run's sweep: one thread, after the investigations. The caller has checked the flag and
- * that the project allows content. Not while a sweep is still open; refused by the agent's usage
- * limit or the daily budget, nothing is opened.
+ * that the project allows content. Not while a sweep is still open (one open after
+ * {@link STUCK_AFTER_MS} is closed first); refused by the agent's usage limit or the daily budget,
+ * nothing is opened.
  */
 export async function openSweep(
   projectId: string,
@@ -116,6 +117,17 @@ export async function openSweep(
   deps: { db: Db; now: Date; dailyBudgetUsd: number },
 ): Promise<SweepResult> {
   const { db, now } = deps;
+  // A stuck sweep is done; its reservation keeps its worst case.
+  await db
+    .update(sessionIssueSweeps)
+    .set({ status: "done", finishedAt: now })
+    .where(
+      and(
+        eq(sessionIssueSweeps.projectId, projectId),
+        eq(sessionIssueSweeps.status, "open"),
+        lt(sessionIssueSweeps.createdAt, new Date(now.getTime() - STUCK_AFTER_MS)),
+      ),
+    );
   const [open] = await db
     .select({ id: sessionIssueSweeps.id })
     .from(sessionIssueSweeps)

@@ -21,7 +21,7 @@ import {
 import { storeSessionIssues } from "@/lib/views/health/session-issues/store";
 import { AGENT_FOUND_KIND, PROPOSE_MAX, proposeIssue, SWEEP_MAX_RUNS } from "./find";
 import type { InvestigationAgent } from "./investigate";
-import { listInvestigations } from "./investigate";
+import { listInvestigations, STUCK_AFTER_MS } from "./investigate";
 import { judgeSessionIssuesJob } from "./job";
 import { READ_MAX_ASKS } from "./reads";
 import { fillEvalGateSeams } from "./register";
@@ -380,4 +380,61 @@ test("the proof stays under the daily budget: refused, nothing is asked and the 
     (await proposals(client)).map((row) => row.status),
     ["pending"],
   );
+});
+
+test("a sweep or investigation still open after STUCK_AFTER_MS is closed, so a later run opens it again", async () => {
+  const { client, db } = await seeded();
+  const { agent } = scriptedAgent();
+  const rowsOf = async () =>
+    (
+      await client.query<{ key: string; status: string; created: Date }>(
+        `select issue_kind || ':' || subject_key as key, status, created_at as created
+           from session_issue_investigations where project_id = $1 order by created_at, key`,
+        [PROJECT_ID],
+      )
+    ).rows;
+  const sweepsOf = async () =>
+    (
+      await client.query<{ status: string }>(
+        `select status from session_issue_sweeps where project_id = $1 order by created_at`,
+        [PROJECT_ID],
+      )
+    ).rows.map((row) => row.status);
+  const first = await judgeSessionIssuesJob(PROJECT_ID, jobDepsFor(db, agent));
+  assert.equal(first.sweep?.status, "opened");
+  const firstKeys = (await rowsOf()).map((row) => row.key);
+  assert.ok(firstKeys.length > 0, "the run opens investigations");
+  // No thread ends: an hour on, the sweep and the first investigations are still open.
+  const soon = new Date(NOW.getTime() + HOUR);
+  const second = await judgeSessionIssuesJob(
+    PROJECT_ID,
+    jobDepsFor(db, agent, { now: () => soon }),
+  );
+  assert.equal(second.sweep?.status, "open_already");
+  const afterSecond = await rowsOf();
+  for (const key of firstKeys)
+    assert.equal(afterSecond.filter((row) => row.key === key).length, 1, `${key} not opened twice`);
+  // Past the limit, the stuck ones close and the run opens them again.
+  const later = new Date(NOW.getTime() + STUCK_AFTER_MS + HOUR);
+  const third = await judgeSessionIssuesJob(
+    PROJECT_ID,
+    jobDepsFor(db, agent, { now: () => later }),
+  );
+  assert.equal(third.sweep?.status, "opened");
+  assert.deepEqual(await sweepsOf(), ["done", "open"]);
+  const afterThird = await rowsOf();
+  for (const key of firstKeys) {
+    const rows = afterThird.filter((row) => row.key === key);
+    assert.deepEqual(
+      rows.map((row) => row.status),
+      ["unclear", "open"],
+      `${key} closed, then opened again`,
+    );
+  }
+  // An investigation opened within the limit stays open.
+  const secondKeys = afterSecond
+    .filter((row) => !firstKeys.includes(row.key))
+    .map((row) => row.key);
+  for (const key of secondKeys)
+    assert.equal(afterThird.find((row) => row.key === key)?.status, "open");
 });

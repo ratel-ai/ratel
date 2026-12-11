@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import type { Organization } from "@/lib/platform/organizations";
@@ -373,6 +373,30 @@ export function investigationText(
     .join("\n");
 }
 
+/**
+ * How long a sweep or investigation may stay open. A thread whose run never told its end (the
+ * process stopped, the job was lost) would else stay open for good and block the next ones.
+ */
+export const STUCK_AFTER_MS = 6 * 3_600_000;
+
+/**
+ * Close the project's investigations still open after {@link STUCK_AFTER_MS}: `unclear`, with no
+ * finding stored, so a later run investigates the issue again. Their reservations keep their
+ * worst case.
+ */
+async function closeStuckInvestigations(projectId: string, db: Db, now: Date): Promise<void> {
+  await db
+    .update(sessionIssueInvestigations)
+    .set({ status: "unclear", finishedAt: now })
+    .where(
+      and(
+        eq(sessionIssueInvestigations.projectId, projectId),
+        eq(sessionIssueInvestigations.status, "open"),
+        lt(sessionIssueInvestigations.createdAt, new Date(now.getTime() - STUCK_AFTER_MS)),
+      ),
+    );
+}
+
 export interface InvestigateResult {
   status: "done" | "usage_limit" | "budget";
   opened: number;
@@ -391,6 +415,7 @@ export async function openInvestigations(
   deps: { db: Db; now: Date; dailyBudgetUsd: number },
 ): Promise<InvestigateResult> {
   const { db, now } = deps;
+  await closeStuckInvestigations(projectId, db, now);
   const state = await investigationState(projectId, db);
   const picked = pickInvestigations(
     await listInvestigationTargets(projectId, db),
