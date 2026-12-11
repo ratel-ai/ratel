@@ -478,6 +478,17 @@ function examplesFor(seeds: readonly IssueSeed[]) {
 
 const manyScore = scoreOf(MANY, TURNS, [66, 69, 71, 70, 72], PILLARS_OK);
 
+/** A reading of 55 of the 6,055 runs that its window holds. */
+const LOW_COVERAGE = {
+  coverage: {
+    readAt: "2026-11-05T00:00:00.000Z",
+    windowDays: 90,
+    runsRead: 55,
+    runsInWindow: 6_055,
+    low: true,
+  },
+};
+
 const runStep = (label: string, over: Partial<RunStepView> = {}): RunStepView => ({
   key: `step:${label}`,
   kind: "step",
@@ -665,6 +676,22 @@ const fixtures: ViewFixtures = {
         score: healthScoreView([], 154, [], [{ pillar: "ended", good: 0.96, n: 154 }]),
       }),
       ...NO_TOOL_CALLS,
+    }),
+  },
+  // A reading of a small part of the runs: the score gives no verdict.
+  "low-coverage": {
+    tool: "get_agent_health",
+    input: { projectId: PROJECT, windowDays: 7 },
+    result: healthResult({
+      ...health({
+        turns: 55,
+        readiness: "ready",
+        state: READY_STATE,
+        issues: [],
+        score: healthScoreView([], 55, [], [{ pillar: "ended", good: 1, n: 55 }]),
+      }),
+      ...NO_TOOL_CALLS,
+      ...LOW_COVERAGE,
     }),
   },
   loading: { tool: "get_agent_health", input: { projectId: PROJECT, windowDays: 7 } },

@@ -358,3 +358,58 @@ test("runs with no tool call: how many completed, then the failed and the slow s
   assert.match(visibleText(page({ model: model([]) })), /No step inside these runs failed\./);
   assert.doesNotMatch(visibleText(page()), /Runs and their steps/, "not on a project with tools");
 });
+
+test("a reading of a small part of the runs gives no verdict and says when and how many it read", () => {
+  const now = new Date("2026-12-11T09:00:00Z");
+  const coverage = {
+    readAt: "2026-12-11T02:00:00.000Z",
+    windowDays: 90,
+    runsRead: 55,
+    runsInWindow: 30_000,
+    low: true,
+  };
+  const perfect = { ...MODEL, signals: [], score: healthScoreView([], 55) };
+  const low = page({ model: { ...perfect, coverage }, now });
+  assertHouseStyle(low);
+  const text = visibleText(low);
+  assert.doesNotMatch(text, /great shape/);
+  assert.match(low, /aria-label="Health score 100 of 100, Partial"/);
+  assert.match(text, /This score covers a small part of your runs/);
+  assert.match(
+    text.replace(/\s+/g, " "),
+    /The last reading \( ?7 h ago ?\) read 55 of the 30,000 runs in the last 90 days\./,
+  );
+
+  const covered = { ...coverage, runsRead: 30_000, low: false };
+  assert.equal(
+    page({ model: { ...perfect, coverage: covered }, now }),
+    page({ model: perfect, now }),
+    "a reading that covers its window looks as it did",
+  );
+});
+
+test("the steps of a busy window count the same runs as a score of a small part of them", () => {
+  const coverage = {
+    readAt: "2026-12-11T02:00:00.000Z",
+    windowDays: 90,
+    runsRead: 55,
+    runsInWindow: 30_000,
+    low: true,
+  };
+  const steps = { runs: 12_503, steps: 2, truncated: true, failed: [], slow: [] };
+  const text = (low: boolean) =>
+    visibleText(
+      page({
+        model: {
+          ...MODEL,
+          coverage: { ...coverage, low },
+          noToolCalls: { steps, stepsWindowDays: 3 },
+        },
+      }),
+    );
+  assert.match(text(true), /Steps of the newest 12,503 of the 30,000 runs in the last 90 days\./);
+  assert.match(
+    text(false),
+    /Steps of 12,503 traces in the last 3 days\. Only the newest spans of this busy window were read\./,
+  );
+});

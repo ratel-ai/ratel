@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CoverageLine } from "@/components/console/health/v2/CoverageLine";
 import { ScoreRing } from "@/components/console/health/v2/HealthScore";
 import { scoreCopy } from "@/components/console/health/v2/health-score-model";
 import { HealthEmpty } from "@/components/console/home/focused/HealthEmpty";
@@ -21,8 +22,9 @@ export function HealthWidget({ health, at }: { health: FocusedHealth; at: EmptyW
     >
       <span className="sr-only">Open Agent health</span>
       <span data-health-score={card.score.value}>
-        <Gauge score={card.score} early={card.early} />
+        <Gauge score={card.score} early={card.early} coverage={card.lowCoverage ?? null} />
       </span>
+      <CoverageLine coverage={card.lowCoverage} className="text-center text-xs text-fg-subtle" />
       {card.lowConfidence ? (
         <span className="text-center text-xs text-fg-subtle">
           {lowConfidenceCopy(card.lowConfidence)}
@@ -33,8 +35,16 @@ export function HealthWidget({ health, at }: { health: FocusedHealth; at: EmptyW
   );
 }
 
-function Gauge({ score, early }: { score: Parameters<typeof scoreCopy>[0]; early: boolean }) {
-  const copy = scoreCopy(score);
+function Gauge({
+  score,
+  early,
+  coverage,
+}: {
+  score: Parameters<typeof scoreCopy>[0];
+  early: boolean;
+  coverage: Parameters<typeof scoreCopy>[1];
+}) {
+  const copy = scoreCopy(score, coverage);
   return (
     <ScoreRing
       value={score.value}

@@ -410,6 +410,26 @@ test("a reading that failed to load reads as unavailable, not as an empty projec
   assert.equal(calls.pageState[0]!.modelUnavailable, true);
 });
 
+test("get_agent_health says how many runs its reading read, and warns when they are few", async () => {
+  const coverage = {
+    readAt: "2026-11-01T00:00:00.000Z",
+    windowDays: 30,
+    runsRead: 55,
+    runsInWindow: 30_000,
+    low: true,
+  };
+  const read = async (low: boolean) => {
+    const { run } = harness({
+      loadHealthModel: async () => ({ ...model([signal(1)]), coverage: { ...coverage, low } }),
+    });
+    const result = await run("get_agent_health", {});
+    assert.deepEqual(data<{ coverage: unknown }>(result).coverage, { ...coverage, low });
+    return result.ok ? (result.hint ?? "") : "";
+  };
+  assert.match(await read(true), /55 of the 30,000 runs in the last 30 days/);
+  assert.doesNotMatch(await read(false), /30,000/);
+});
+
 test("get_agent_health limits the issue list and marks it truncated", async () => {
   const { run } = harness();
   const result = await run("get_agent_health", { limit: 2 });

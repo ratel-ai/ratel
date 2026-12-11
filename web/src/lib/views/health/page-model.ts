@@ -5,10 +5,16 @@ import {
   hasRunSpansSince,
 } from "@/lib/ledger/closed-turns";
 import { getDb } from "@/lib/platform/db/client";
+import {
+  type BoundReadDb,
+  supplementaryReadTimeoutMs,
+  withStatementTimeout,
+} from "@/lib/platform/db/statement-timeout";
 import { type AgentHealthLimits, getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { reportServerException } from "@/lib/platform/telemetry";
+import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import {
   DISMISSABLE_KINDS,
   type DismissableKind,
@@ -56,6 +62,7 @@ import { loadWorkflowInsights } from "@/lib/readings/trace-signals/workflows/dec
 import { loadWorkflowLabels } from "@/lib/readings/trace-signals/workflows/label-queries";
 import type { WorkflowLabels } from "@/lib/readings/trace-signals/workflows/name";
 import type { WorkflowConfig } from "@/lib/readings/trace-signals/workflows/types";
+import { type CoverageRun, loadReadingCoverage } from "@/lib/views/health/coverage-load";
 import { type EvidenceDb, loadEvidenceTurns } from "@/lib/views/health/evidence";
 import { MOCK_HEALTH_MODEL } from "@/lib/views/health/mock-fixture";
 import type { SignalRecord } from "@/lib/views/health/signals/claims-model";
@@ -214,6 +221,33 @@ async function earlyProgressFor(
     reportServerException(err, `project:${projectId}`, {
       operation: "agent_health_early_progress",
     });
+    return null;
+  }
+}
+
+/** How many of the window's runs the reading read. Supplementary: a failed or slow count says nothing. */
+async function coverageFor(
+  projectId: string,
+  run: CompletedRun,
+  until: Date,
+  db: PageModelDeps["db"],
+): Promise<ReadingCoverage | null> {
+  const facts: CoverageRun = {
+    readAt: run.finishedAt,
+    windowDays: run.windowDays,
+    turnsScanned: run.turnsScanned ?? 0,
+    turnsInWindow: run.summary.turnsInWindow,
+    mix: mixOf(run.turnSourceMix),
+  };
+  try {
+    return await withStatementTimeout((tx) => loadReadingCoverage(projectId, facts, until, tx), {
+      operation: "agent_health_coverage",
+      db: db as BoundReadDb,
+      timeoutMs: supplementaryReadTimeoutMs(),
+    });
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "reading coverage unreadable");
+    reportServerException(err, `project:${projectId}`, { operation: "agent_health_coverage" });
     return null;
   }
 }
@@ -454,15 +488,12 @@ export async function loadHealthPageModel(
     },
     now,
   );
-  const progress = model.earlyReading
-    ? await earlyProgressFor(
-        projectId,
-        run.turnsScanned,
-        limits.agentHealthWindowDays,
-        now,
-        deps.db,
-      )
-    : null;
+  const [progress, coverage] = await Promise.all([
+    model.earlyReading
+      ? earlyProgressFor(projectId, run.turnsScanned, limits.agentHealthWindowDays, now, deps.db)
+      : null,
+    coverageFor(projectId, completed, fixed ? until : now, deps.db),
+  ]);
   return {
     ...model,
     ...runSpans,
@@ -471,6 +502,7 @@ export async function loadHealthPageModel(
     ...(fixedWindow ? { figureBasis: figureBasisOf(completed) } : {}),
     dismissed: dismissedOf(muted, names),
     ...(progress ? { earlyProgress: progress } : {}),
+    ...(coverage ? { coverage } : {}),
   };
 }
 

@@ -1,5 +1,6 @@
 import { TURN_IDLE_CLOSE_MS } from "@/lib/ledger/constants";
 import { dueProjectsInRotation } from "@/lib/readings/match-quality/sweep";
+import { SMALL_PART_FACTOR } from "@/lib/readings/trace-signals/coverage";
 import { FIRST_READING_FLOOR } from "@/lib/readings/trace-signals/view";
 
 /**
@@ -45,8 +46,11 @@ export const THIN_RUN_RETRY_MS = TURN_IDLE_CLOSE_MS + 5 * 60_000;
 export const CLOSED_SINCE_SLACK_MS = TURN_IDLE_CLOSE_MS + 10 * 60_000;
 /** The least time between a reading and the one its project's growth asks for. */
 export const GROWTH_READ_GAP_MS = 4 * 60 * 60_000;
-/** A reading is outgrown when its window holds this many times the turns it held then. */
-export const GROWTH_FACTOR = 2;
+/**
+ * A reading is outgrown when its window holds this many times the turns it held then: the
+ * point where the page says that it covers a small part of the runs.
+ */
+export const GROWTH_FACTOR = SMALL_PART_FACTOR;
 /**
  * When the growth count runs: past the gap, the first `GROWTH_CHECK_SPAN_MS`
  * of each `GROWTH_CHECK_EVERY_MS`. The sweep ticks each minute and a count reads up to

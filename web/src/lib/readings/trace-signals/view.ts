@@ -1,4 +1,5 @@
 import type { PlanLimits } from "@/lib/platform/entitlements";
+import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import type { DismissedSignal } from "@/lib/readings/trace-signals/dismiss";
 import { formatSharePercent } from "@/lib/readings/trace-signals/figures";
 import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
@@ -649,6 +650,11 @@ export interface HealthPageModel {
    * imported, the page says the reading is being built.
    */
   emptyEarlyReading?: true;
+  /**
+   * How many of the window's runs the reading read (`coverage.ts`). Absent before the first run,
+   * on fixtures, and when the count failed: the page then says nothing about it.
+   */
+  coverage?: ReadingCoverage;
   /** How far the early reading has got: runs read of the runs there are. Set only with `earlyReading`. */
   earlyProgress?: EarlyProgress;
   /**
