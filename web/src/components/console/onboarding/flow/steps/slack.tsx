@@ -47,10 +47,7 @@ export async function SlackStepPanel({ project, step }: StepPanelProps) {
     cardChannel,
   });
   return (
-    <StepPanelFrame
-      step={step}
-      description="Install the Ratel Slack app for your organization, so alerts and the agents can post in your channels."
-    >
+    <StepPanelFrame step={step} description="Let alerts and agents post in your Slack channels.">
       <SlackPanelView
         organizationName={scope.organization.name}
         view={view}

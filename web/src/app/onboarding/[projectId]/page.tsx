@@ -24,6 +24,11 @@ import { dbConfigured } from "@/lib/platform/db/request";
 
 export const metadata = { title: "Set up your project" };
 
+// Not validated for instant navigation, like `/onboarding` and the console layout: the root layout
+// blocks above every page (the edition's provider renders there, outside any `<Suspense>`), so
+// Next cannot render this segment to check it. The page still draws its header first.
+export const instant = false;
+
 type Props = {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<{ step?: string | string[] }>;

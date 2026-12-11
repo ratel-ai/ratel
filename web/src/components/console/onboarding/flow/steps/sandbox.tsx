@@ -7,7 +7,7 @@ export function SandboxStep({ project, step, consoleHref, ratelUrl }: StepPanelP
   return (
     <StepPanelFrame
       step={step}
-      description="A sandbox is an image of your agent that Ratel can run, so evals and the playground try it on real cases."
+      description="Package your agent so Ratel can run it on real cases."
       done="This project has a ready sandbox."
       link={step.state === "done" ? { label: "Open sandboxes", href: consoleHref } : undefined}
     >

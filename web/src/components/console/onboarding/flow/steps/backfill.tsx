@@ -23,7 +23,7 @@ export async function BackfillStep({ project, organization, step, consoleHref }:
   return (
     <StepPanelFrame
       step={step}
-      description="Import your agent's past runs from the product that holds them, so Agent health has a history from day one."
+      description="Import past runs so Agent health starts with a history."
       done="The past runs are imported."
       link={!slot || !imports ? { label: "Open the project", href: consoleHref } : undefined}
     >

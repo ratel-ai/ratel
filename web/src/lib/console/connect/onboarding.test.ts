@@ -46,7 +46,9 @@ test("with agentConnect on, the minted code is in the prompt and the key is not"
   assert.ok(code && CONNECT_CODE_PATTERN.test(code));
 
   const prompt = setupPrompt(onboardingTracesTarget({ ...ready, connectCode: code }));
-  assert.ok(prompt.includes(`npx @ratel-ai/cli connect --code ${code}`));
+  assert.ok(
+    prompt.includes(`npx @ratel-ai/cli connect --code ${code} --url http://localhost:3000`),
+  );
   assert.ok(prompt.includes(`curl -fsSL http://localhost:3000/init.sh | sh -s -- ${code}`));
   assert.ok(!prompt.includes(API_KEY), "the key is not in the prompt");
   assert.ok(!prompt.includes(API_KEY.slice(8, 24)), "nor a part of it");

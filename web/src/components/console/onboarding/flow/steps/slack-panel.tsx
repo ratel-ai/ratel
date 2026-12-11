@@ -71,11 +71,7 @@ function Body({
     case "install":
       return (
         <Lead
-          text={
-            view.again
-              ? "Slack stopped accepting the app's token. Connect it again so alerts and the agent reach your channels."
-              : `Install the Slack app for ${organizationName}, so alerts and the project agent can post to your channels.`
-          }
+          text={view.again ? "Slack stopped accepting the app's token. Connect it again." : null}
         >
           {/* A route handler that leaves the site: not a client navigation. */}
           <a href={installHref} className={buttonVariants({ variant: "primary" })}>
@@ -110,10 +106,10 @@ function Note({ children }: { children: ReactNode }) {
   return <p className="text-ui text-fg-muted">{children}</p>;
 }
 
-function Lead({ text, children }: { text: string; children: ReactNode }) {
+function Lead({ text, children }: { text: string | null; children: ReactNode }) {
   return (
     <div className="flex flex-col items-start gap-4">
-      <p className="text-ui text-fg-muted">{text}</p>
+      {text ? <p className="text-ui text-fg-muted">{text}</p> : null}
       {children}
     </div>
   );

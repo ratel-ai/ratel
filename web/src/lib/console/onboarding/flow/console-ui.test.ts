@@ -82,9 +82,9 @@ test("a done step says so instead of its how-to; running and skipped ones carry 
   const running = html(
     createElement(STEP_PANELS.sandbox as never, panelProps("sandbox", "running")),
   );
-  assert.match(running, /working on it in the background/);
+  assert.match(running, /Running in the background/);
   const skipped = html(createElement(STEP_PANELS.alert as never, panelProps("alert", "skipped")));
-  assert.match(skipped, /You skipped this step/);
+  assert.match(skipped, /Skipped\. You can still do it/);
 });
 
 test("the name step shows the project's name and service name, read-only", () => {

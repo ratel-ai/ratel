@@ -50,7 +50,7 @@ export async function GitHubStepPanel({ project, step }: StepPanelProps) {
   return (
     <StepPanelFrame
       step={step}
-      description="Install the Ratel GitHub App on your agent's repository and link it. Ratel then finds the code agents in it."
+      description="Link your agent's repository so Ratel finds the agents in it."
     >
       <GitHubPanelView
         projectId={projectId}

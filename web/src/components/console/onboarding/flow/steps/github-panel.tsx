@@ -70,15 +70,14 @@ function Body({
   switch (view.kind) {
     case "connect":
       return (
-        <Lead text="Install the Ratel GitHub App on the repository that holds your agent. Ratel reads its code to find the agents in it.">
-          <Button
-            variant="primary"
-            disabled={restricted || !installUrl}
-            onClick={() => installUrl && window.location.assign(installUrl)}
-          >
-            Connect GitHub
-          </Button>
-        </Lead>
+        <Button
+          variant="primary"
+          className="self-start"
+          disabled={restricted || !installUrl}
+          onClick={() => installUrl && window.location.assign(installUrl)}
+        >
+          Connect GitHub
+        </Button>
       );
     case "app_missing":
       return (
@@ -184,11 +183,11 @@ function RepositoryPicker({
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-ui text-fg-muted">
-        {repositories.length > 0
-          ? "Pick the repository of your agent. Ratel then reads it for the agents in it."
-          : "The GitHub App reaches no repository yet. Add your agent's repository to it on GitHub."}
-      </p>
+      {repositories.length === 0 ? (
+        <p className="text-ui text-fg-muted">
+          The GitHub App reaches no repository yet. Add yours on GitHub.
+        </p>
+      ) : null}
       {repositories.length > 0 ? (
         <ul className="divide-y divide-line rounded-lg border border-line">
           {repositories.map((repository) => (

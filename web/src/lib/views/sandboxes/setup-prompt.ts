@@ -220,7 +220,7 @@ function tracesPrompt(target: TracesPromptTarget): string {
     ...(code
       ? [
           [
-            `Run this first, in the app's folder: \`npx @ratel-ai/cli connect --code ${code}\`. It saves the project key as ${QUICKSTART_KEY_ENV} in .env, makes sure .env is git-ignored, and prints no key. The code works once.`,
+            `Run this first, in the app's folder: \`npx @ratel-ai/cli connect --code ${code} --url ${base}\`. It saves the project key as ${QUICKSTART_KEY_ENV} in .env, makes sure .env is git-ignored, and prints no key. The code works once.`,
             `   In a project without Node.js, run \`curl -fsSL ${base}/init.sh | sh -s -- ${code}\` instead.`,
           ],
         ]

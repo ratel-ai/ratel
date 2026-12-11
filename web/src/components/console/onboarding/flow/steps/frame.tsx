@@ -8,9 +8,8 @@ import type { StepPanelProps } from "./types";
 
 /** What a step in each state tells the person, above the panel's own content. */
 const STATE_NOTE = {
-  running:
-    "Ratel is working on it in the background. Move on: the result is here when you come back.",
-  skipped: "You skipped this step. You can still do it now, or undo the skip below.",
+  running: "Running in the background. You can move on.",
+  skipped: "Skipped. You can still do it, or undo the skip.",
 } as const;
 
 /**
