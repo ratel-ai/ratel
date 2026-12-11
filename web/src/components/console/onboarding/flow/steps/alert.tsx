@@ -1,5 +1,10 @@
 import { createDrizzleSlackCardStore } from "@/lib/agents/slack/store";
-import { alertStarters, loadAlertStarters } from "@/lib/console/onboarding/flow/alert-starters";
+import { loadAlertBaseline } from "@/lib/console/onboarding/flow/alert-baseline";
+import {
+  type AlertBaseline,
+  alertMetrics,
+  alertStarters,
+} from "@/lib/console/onboarding/flow/alert-starters";
 import { flowHref } from "@/lib/console/onboarding/flow/walk";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { getDb } from "@/lib/platform/db/client";
@@ -11,19 +16,20 @@ import { StepPanelFrame } from "./frame";
 import type { StepPanelProps } from "./types";
 
 /**
- * The alert step: a ready-made alert at about twice what the project does now, added in place. It
- * posts to the project's destinations, or else to the Slack channel the slack step chose.
+ * The alert step, done in place: a ready-made alert at about twice what the project does now
+ * where its last week makes a base, and always the person's own. It posts to the project's
+ * destinations, or else to the Slack channel the slack step chose.
  */
 export async function AlertStep({ project, step }: StepPanelProps) {
   const done = step.state === "done";
-  const [starters, target] = done
-    ? [[], null]
+  const [baseline, target] = done
+    ? [NO_NUMBERS, null]
     : await Promise.all([
         loadOrFallback({
-          operation: "onboarding_alert_starters",
+          operation: "onboarding_alert_baseline",
           distinctId: `project:${project.id}`,
-          fallback: alertStarters({ errorRate: null, dailyCost: null, p95Ms: null }),
-          load: () => loadAlertStarters(project.id),
+          fallback: NO_NUMBERS,
+          load: () => loadAlertBaseline(project.id),
         }),
         loadOrFallback({
           operation: "onboarding_alert_target",
@@ -41,12 +47,15 @@ export async function AlertStep({ project, step }: StepPanelProps) {
       <AlertPicker
         projectId={project.id}
         nextHref={flowHref(project.id)}
-        starters={starters}
+        starters={alertStarters(baseline)}
+        metrics={alertMetrics(baseline)}
         target={target}
       />
     </StepPanelFrame>
   );
 }
+
+const NO_NUMBERS: AlertBaseline = { errorRate: null, dailyCost: null, p95Ms: null };
 
 async function alertTarget(projectId: string): Promise<AlertTarget | null> {
   const destinations = await listDestinations(projectId);

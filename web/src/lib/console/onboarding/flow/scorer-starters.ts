@@ -1,4 +1,5 @@
 import type { ScorerDefinition, ScorerDraft } from "@/lib/views/scorers/types";
+import { roundUp } from "./alert-starters";
 
 export type ScorerStarter = {
   id: string;
@@ -40,6 +41,39 @@ export const SCORER_STARTERS: readonly ScorerStarter[] = [
     sampleRate: 100,
   },
 ];
+
+/** What the step's ready-made scorers depend on in the project's traces. */
+export type ScorerFacts = {
+  /** The traces carry the request and the answer, so a judge can read them. */
+  content: boolean;
+  /** The runs' p95 over the last week, on a base (`project-base.ts`); null without one. */
+  p95Ms: number | null;
+};
+
+/**
+ * The ready-made scorers the project's traces can carry: the judge only when they hold content,
+ * the speed check at about twice the p95 on a base (never under a second), else at 30 seconds.
+ */
+export function scorerStarters(facts: ScorerFacts): ScorerStarter[] {
+  return SCORER_STARTERS.flatMap((starter) => {
+    if (starter.id === "answers" && !facts.content) return [];
+    if (starter.id === "fast" && facts.p95Ms !== null) {
+      const limit = Math.max(1_000, roundUp(facts.p95Ms * 2));
+      const seconds = limit / 1_000;
+      return [
+        {
+          ...starter,
+          name: `Answers in under ${seconds} ${seconds === 1 ? "second" : "seconds"}`,
+          definition: {
+            kind: "check",
+            config: { path: "duration_ms", op: "lt", value: limit },
+          },
+        },
+      ];
+    }
+    return [starter];
+  });
+}
 
 /** The scorer a starter adds: on every trace, switched on. */
 export function starterDraft(starter: ScorerStarter): ScorerDraft {

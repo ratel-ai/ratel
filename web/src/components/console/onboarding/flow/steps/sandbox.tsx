@@ -1,9 +1,9 @@
-import Link from "next/link";
 import { NewSandboxDialog } from "@/components/console/sandboxes/NewSandboxDialog";
 import { StepPanelFrame } from "./frame";
 import type { StepPanelProps } from "./types";
 
-export function SandboxStep({ project, step, consoleHref, ratelUrl }: StepPanelProps) {
+/** The sandbox step: how to push one, in a dialog over the card; the step reads a ready version. */
+export function SandboxStep({ project, step, ratelUrl }: StepPanelProps) {
   return (
     <StepPanelFrame
       step={step}
@@ -12,12 +12,6 @@ export function SandboxStep({ project, step, consoleHref, ratelUrl }: StepPanelP
     >
       <div className="flex flex-wrap items-center gap-3">
         <NewSandboxDialog projectId={project.id} projectName={project.name} ratelUrl={ratelUrl} />
-        <Link
-          href={consoleHref}
-          className="text-ui text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg"
-        >
-          Open sandboxes
-        </Link>
       </div>
     </StepPanelFrame>
   );

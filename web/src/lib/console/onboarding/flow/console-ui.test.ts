@@ -8,13 +8,16 @@ import { OnboardingStepper } from "@/components/console/onboarding/flow/Onboardi
 import { StepActions } from "@/components/console/onboarding/flow/StepActions";
 import { STEP_PANELS, type StepPanelProps } from "@/components/console/onboarding/flow/steps";
 import { AlertPicker } from "@/components/console/onboarding/flow/steps/alert-picker";
+import { DashboardPicker } from "@/components/console/onboarding/flow/steps/dashboard-picker";
 import { GitHubStepPanel } from "@/components/console/onboarding/flow/steps/github";
+import { ScorerPicker } from "@/components/console/onboarding/flow/steps/scorer-picker";
 import { SlackStepPanel } from "@/components/console/onboarding/flow/steps/slack";
 import { resolveConfig } from "@/config";
-import { alertStarters } from "./alert-starters";
+import { alertMetrics, alertStarters } from "./alert-starters";
 import { onboardingFlowEnabled } from "./gate";
 import { flowForMember } from "./member";
 import { readNamingFlow } from "./readers";
+import { scorerStarters } from "./scorer-starters";
 import {
   deriveFlow,
   ONBOARDING_STEPS,
@@ -67,44 +70,85 @@ const READING_PANELS: readonly OnboardingStepId[] = [
   "github",
   "slack",
   "alert",
+  "scorer",
+  "dashboards",
 ];
 const SYNC_PANELS = ONBOARDING_STEPS.filter((id) => !READING_PANELS.includes(id));
 
-/** Steps done in place: their panel to do never sends the person out of the flow. */
-const IN_PLACE = new Set(["name", "scorer"]);
-
-test("each panel names its step and, when the step is done on a console page, links to it", () => {
+test("each panel names its step; evals still links to its console page", () => {
   for (const id of SYNC_PANELS) {
     const out = html(createElement(STEP_PANELS[id] as never, panelProps(id, "todo")));
     assert.match(out, /<h1/, `${id}: the page's title`);
-    if (!IN_PLACE.has(id)) {
-      assert.match(out, new RegExp(`href="/console/${id}"`), `${id}: the link`);
-    }
   }
+  const evals = html(createElement(STEP_PANELS.evals as never, panelProps("evals", "todo")));
+  assert.match(evals, /href="\/console\/evals"/);
 });
 
-test("the scorer step to do is done in the card: ready-made scorers or one's own, no link out", () => {
-  const out = html(createElement(STEP_PANELS.scorer as never, panelProps("scorer", "todo")));
-  assert.match(out, /Answers the request/);
-  assert.match(out, /Write your own/);
-  assert.match(out, />Add scorer</);
-  assert.doesNotMatch(out, /href=/);
+test("the scorer step to do is done in the card: the starters the traces carry, or one's own", () => {
+  const scorer = (content: boolean) =>
+    html(
+      createElement(ScorerPicker, {
+        projectId: PROJECT,
+        nextHref: "/onboarding/next",
+        starters: scorerStarters({ content, p95Ms: 4_300 }),
+      }),
+    );
+  const withContent = scorer(true);
+  assert.match(withContent, /Answers the request/);
+  assert.match(withContent, /Answers in under 9 seconds/);
+  assert.match(withContent, /Write your own/);
+  assert.match(withContent, />Add scorer</);
+  assert.doesNotMatch(withContent, /href=/);
+  assert.doesNotMatch(scorer(false), /Answers the request/, "no content, no judge of it");
 });
 
-test("the alert step to do is done in the card: ready-made alerts at the project's numbers, no link out", () => {
-  const starters = alertStarters({ errorRate: 0.042, dailyCost: null, p95Ms: null });
+test("the dashboards step to do offers the templates that fit, or one's own by name", () => {
+  const picker = (choices: { id: string; name: string; description: string }[]) =>
+    html(createElement(DashboardPicker, { projectId: PROJECT, nextHref: "/next", choices }));
+  const some = picker([{ id: "cost", name: "Cost", description: "Spend by model." }]);
+  assert.match(some, /Cost/);
+  assert.match(some, /Create your own/);
+  assert.match(some, />Add dashboard</);
+  assert.doesNotMatch(some, /href=/);
+  const none = picker([]);
+  assert.doesNotMatch(none, /Create your own/);
+  assert.match(none, /aria-label="Dashboard name"/);
+});
+
+test("the alert step to do is done in the card: ready-made alerts on a base, and one's own", () => {
+  const baseline = { errorRate: 0.042, dailyCost: null, p95Ms: null };
   const out = html(
     createElement(AlertPicker, {
       projectId: PROJECT,
       nextHref: "/onboarding/next",
-      starters,
+      starters: alertStarters(baseline),
+      metrics: alertMetrics(baseline),
       target: { kind: "channel", channelId: "C1", label: "#support" },
     }),
   );
   assert.match(out, /Error rate goes up/);
   assert.match(out, /Above 9% over 1 hour\. Now 4\.2%\./);
-  assert.match(out, /Daily cost goes up/);
+  assert.doesNotMatch(out, /Daily cost goes up/, "no cost numbers, no cost proposal");
+  assert.match(out, /Create your own/);
   assert.match(out, /Ratel posts in #support\./);
+  assert.match(out, />Add alert</);
+  assert.doesNotMatch(out, /href=/);
+});
+
+test("with no base, the alert step is the form alone, started at 5% over 1 hour", () => {
+  const baseline = { errorRate: null, dailyCost: null, p95Ms: null };
+  const out = html(
+    createElement(AlertPicker, {
+      projectId: PROJECT,
+      nextHref: "/onboarding/next",
+      starters: alertStarters(baseline),
+      metrics: alertMetrics(baseline),
+      target: null,
+    }),
+  );
+  assert.doesNotMatch(out, /goes up|Create your own|Now /);
+  assert.match(out, /aria-label="Threshold"[^>]*value="5"|value="5"[^>]*aria-label="Threshold"/);
+  assert.match(out, /1 hour/);
   assert.match(out, />Add alert</);
   assert.doesNotMatch(out, /href=/);
 });
@@ -114,8 +158,12 @@ test("GitHub and Slack have their own panels, done in place (panels.test.ts deci
   assert.equal(STEP_PANELS.slack, SlackStepPanel);
 });
 
-test("a done step says so instead of its how-to and links nowhere; a skipped one carries a note, a running one none", () => {
-  const done = html(createElement(STEP_PANELS.scorer as never, panelProps("scorer", "done")));
+test("a done step says so instead of its how-to and links nowhere; a skipped one carries a note, a running one none", async () => {
+  const done = html(
+    (await (STEP_PANELS.scorer as (props: StepPanelProps) => Promise<ReactElement>)(
+      panelProps("scorer", "done"),
+    )) as ReactElement,
+  );
   assert.match(done, /This project has a scorer/);
   assert.doesNotMatch(done, /href=/, "a done step links nowhere: the flow goes on under the card");
   const running = html(
@@ -123,9 +171,7 @@ test("a done step says so instead of its how-to and links nowhere; a skipped one
   );
   assert.doesNotMatch(running, /Running in the background/);
   // Skipped, the step keeps its title and drops its how-to: what is left is the way on.
-  const skipped = html(
-    createElement(STEP_PANELS.dashboards as never, panelProps("dashboards", "skipped")),
-  );
+  const skipped = html(createElement(STEP_PANELS.evals as never, panelProps("evals", "skipped")));
   assert.match(skipped, />Skipped\.</);
   assert.doesNotMatch(skipped, /href=/);
 });

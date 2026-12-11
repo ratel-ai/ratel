@@ -1,0 +1,106 @@
+"use client";
+
+import { Button } from "@ratel/design-system/button";
+import { Input } from "@ratel/design-system/input";
+import { toast } from "@ratel/design-system/toast";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { changeDashboardAction } from "@/app/(console)/project/[projectId]/dashboards/actions";
+import {
+  type DashboardChoice,
+  ownDashboardName,
+} from "@/lib/console/onboarding/flow/dashboard-choices";
+import { ChoiceOption } from "./choice-option";
+
+/** The choice that opens the name field. */
+const OWN = "own";
+
+/**
+ * The dashboards step done in place: a template the project's data fills, or a dashboard of the
+ * person's own, started empty, made with the dashboards page's own action; then the flow goes on.
+ * With no template that fits, the name field alone.
+ */
+export function DashboardPicker({
+  projectId,
+  nextHref,
+  choices,
+}: {
+  projectId: string;
+  nextHref: string;
+  choices: readonly DashboardChoice[];
+}) {
+  const router = useRouter();
+  const [picked, setPicked] = useState(choices[0]?.id ?? OWN);
+  const [name, setName] = useState("");
+  const [adding, setAdding] = useState(false);
+  const own = picked === OWN ? ownDashboardName(name) : null;
+  const ready = picked === OWN ? own !== null : choices.some((choice) => choice.id === picked);
+
+  async function add() {
+    if (!ready) return;
+    setAdding(true);
+    try {
+      const result = await changeDashboardAction(
+        own !== null
+          ? { projectId, action: "create", name: own }
+          : { projectId, action: "create-template", template: picked },
+      );
+      if (!result.ok) {
+        toast({ title: "Couldn't add the dashboard", description: result.error, tone: "danger" });
+        return;
+      }
+      router.push(nextHref);
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  const nameField = (
+    <Input
+      aria-label="Dashboard name"
+      autoFocus={choices.length > 0}
+      value={name}
+      onChange={(event) => setName(event.currentTarget.value)}
+      placeholder="Support desk"
+      maxLength={80}
+    />
+  );
+  return (
+    <div className="flex flex-col gap-5">
+      <fieldset className="flex flex-col gap-2" disabled={adding}>
+        <legend className="sr-only">Dashboard</legend>
+        {choices.length > 0 ? (
+          <>
+            {choices.map((choice) => (
+              <ChoiceOption
+                key={choice.id}
+                group="dashboard"
+                selected={choice.id === picked}
+                onSelect={() => setPicked(choice.id)}
+                value={choice.id}
+                name={choice.name}
+                detail={choice.description}
+              />
+            ))}
+            <ChoiceOption
+              group="dashboard"
+              selected={picked === OWN}
+              onSelect={() => setPicked(OWN)}
+              value={OWN}
+              name="Create your own"
+              detail="Start empty and add charts later."
+            />
+            {picked === OWN ? <div className="pt-2">{nameField}</div> : null}
+          </>
+        ) : (
+          nameField
+        )}
+      </fieldset>
+      <div className="flex items-center justify-end gap-4">
+        <Button variant="primary" loading={adding} disabled={!ready} onClick={add}>
+          Add dashboard
+        </Button>
+      </div>
+    </div>
+  );
+}

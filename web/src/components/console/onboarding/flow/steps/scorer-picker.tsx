@@ -8,7 +8,7 @@ import { useState } from "react";
 import { changeScorerAction } from "@/app/(console)/project/[projectId]/scorers/actions";
 import {
   customDraft,
-  SCORER_STARTERS as STARTERS,
+  type ScorerStarter,
   starterDraft,
 } from "@/lib/console/onboarding/flow/scorer-starters";
 import { ChoiceOption as Option } from "./choice-option";
@@ -20,12 +20,21 @@ const OWN = "own";
  * The scorer step done in place: pick a ready-made scorer, or write what a good run does, and add
  * it with the scorers page's own action (`changeScorerAction`); then the flow goes on.
  */
-export function ScorerPicker({ projectId, nextHref }: { projectId: string; nextHref: string }) {
+export function ScorerPicker({
+  projectId,
+  nextHref,
+  starters,
+}: {
+  projectId: string;
+  nextHref: string;
+  /** The ready-made scorers the project's traces can carry (`scorerStarters`). */
+  starters: readonly ScorerStarter[];
+}) {
   const router = useRouter();
-  const [picked, setPicked] = useState(STARTERS[0]?.id ?? "");
+  const [picked, setPicked] = useState(starters[0]?.id ?? OWN);
   const [criteria, setCriteria] = useState("");
   const [adding, setAdding] = useState(false);
-  const starter = STARTERS.find((item) => item.id === picked);
+  const starter = starters.find((item) => item.id === picked);
   const draft = picked === OWN ? customDraft(criteria) : starter ? starterDraft(starter) : null;
   async function add() {
     if (!draft) return;
@@ -45,7 +54,7 @@ export function ScorerPicker({ projectId, nextHref }: { projectId: string; nextH
     <div className="flex flex-col gap-5">
       <fieldset className="flex flex-col gap-2" disabled={adding}>
         <legend className="sr-only">Scorer</legend>
-        {STARTERS.map((starter) => {
+        {starters.map((starter) => {
           const selected = starter.id === picked;
           return (
             <Option
