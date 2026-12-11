@@ -32,6 +32,7 @@ test("main push path filtering checks out the repository first", () => {
 test("changes job runs workflow-contracts and ci-filters tests", () => {
   const body = jobBody(ciWorkflow, "changes");
   assert.match(body, /scripts\/workflow-contracts\.test\.mjs/);
+  assert.match(body, /scripts\/passed-legs\.test\.mjs/);
   assert.match(body, /scripts\/ci-filters\.test\.mjs/);
 });
 
@@ -166,7 +167,7 @@ test("the compose jobs build from source through the override", () => {
 test("each image job starts on a compose change, with a time limit", () => {
   for (const job of ["platform-image", ...COMPOSE_JOBS]) {
     const body = jobBody(ciWorkflow, job);
-    assert.match(body, /if: needs\.changes\.outputs\.compose == 'true' \|\| github\.event_name != 'pull_request'\n/, job);
+    assert.ok(body.includes(startsOn("compose", job)), job);
     assert.match(body, /^ {4}timeout-minutes: \d+$/m, job);
   }
 });
@@ -223,7 +224,7 @@ test("each platform check runs in a job that the platform filter starts", () => 
   };
   for (const [job, commands] of Object.entries(checks)) {
     const body = jobBody(ciWorkflow, job);
-    assert.match(body, /if: needs\.changes\.outputs\.platform == 'true' \|\| github\.event_name != 'pull_request'\n/, job);
+    assert.ok(body.includes(startsOn("platform", job)), job);
     assert.match(body, /^ {4}timeout-minutes: \d+$/m, job);
     for (const command of commands) {
       assert.ok(body.split("\n").some((line) => line.trim().replace(/^run: /, "") === command), `${job}: ${command}`);
@@ -383,6 +384,19 @@ test("ci-gate needs every other job", () => {
 });
 
 // A required check that does not run can count as a pass: only a superseded push may drop the gate.
+// A leg that an earlier run passed is skipped, and a skipped job is not a failure.
+test("ci-gate fails on a failed or a cancelled job only, and names the legs that a marker skipped", () => {
+  const body = jobBody(ciWorkflow, "ci-gate");
+  const fail = body.match(/- name: Fail if any required job failed or was cancelled\n {8}if: >-\n((?: {10}.*\n)+)/);
+  assert.ok(fail, "ci-gate must have its failing step");
+  const fails = new Function("needs", "contains", `return Boolean(${fail[1].replace(/needs\.\*\.result/g, "needs")});`);
+  const contains = (list, item) => list.includes(item);
+  assert.equal(fails(["success", "skipped", "skipped"], contains), false);
+  assert.equal(fails(["success", "skipped", "failure"], contains), true);
+  assert.equal(fails(["success", "skipped", "cancelled"], contains), true);
+  assert.match(body, /PASSED: \$\{\{ needs\.passed-legs\.outputs\.passed \|\| '\[\]' \}\}\n/);
+});
+
 test("ci-gate runs except on a cancelled push and a draft pull request", () => {
   const condition = jobBody(ciWorkflow, "ci-gate").match(/\n {4}if: >-\n((?: {6}.*\n)+)/);
   assert.ok(condition, "ci-gate must have a condition");
@@ -505,6 +519,14 @@ function runBlock(job, step) {
   const block = job.match(new RegExp(`- name: ${step}\\n(?:(?! {6}- ).*\\n)*? {8}run: \\|\\n((?: {10}.*\\n|\\n)+)`));
   assert.ok(block, `missing step: ${step}`);
   return block[1].replace(/^ {10}/gm, "");
+}
+
+// The condition of a leg: its path filter on a pull request, and no marker of an earlier run
+// (scripts/passed-legs.mjs).
+function startsOn(output, job) {
+  const filter = `(needs.changes.outputs.${output} == 'true' || github.event_name != 'pull_request')`;
+  const marker = `!contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), '${job}')`;
+  return `\n    if: \${{ ${filter} && ${marker} }}\n`;
 }
 
 function jobBody(workflow, job) {

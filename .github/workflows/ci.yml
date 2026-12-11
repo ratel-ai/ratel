@@ -7,8 +7,8 @@ name: ci
 # other one is `pr-title`, in pr-title.yml); it always
 # runs on a ready PR and aggregates the rest.
 #
-# Draft arming (replaces the old `ready-to-merge` label): `changes` and `ci-gate` carry a
-# non-draft guard, and every other job `needs:` `changes` (so a skipped `changes` cascades),
+# Draft arming (replaces the old `ready-to-merge` label): `changes`, `passed-legs` and `ci-gate`
+# carry a non-draft guard, and every other job `needs:` `changes` (so a skipped `changes` cascades),
 # so a draft PR runs NOTHING and posts NO `ci-gate`. Drafts are unmergeable, so a missing
 # check cannot deadlock a merge; marking the PR ready fires `ready_for_review`, which runs
 # the pipeline and posts `ci-gate`.
@@ -22,6 +22,12 @@ name: ci
 # packages/design-system by name (never a packages catch-all). Every rule treats
 # ci.yml as a full run. On push to main and workflow_dispatch every leg runs regardless
 # of the classifier.
+#
+# Passed legs: `passed-legs` runs scripts/passed-legs.mjs. It gives each leg (a job that costs time)
+# one hash of the tree of the commit and of CACHE_VERSION. A leg is skipped when a run already passed
+# it with the same hash: a marker in S3 says so. A leg that passed, with each shard, gets its marker
+# from its own `<leg>-passed` job. On any doubt the leg runs: no repository variable, a pull request
+# from a fork, no marker, no access. AGENTS.md (CI skips a leg that already passed) has the rules.
 #
 # Each job that runs tests has `timeout-minutes`: 3 times the p90 of its time, rounded up to 5 minutes.
 # A job that runs out of time counts as cancelled or failed, and `ci-gate` then fails.
@@ -48,6 +54,11 @@ defaults:
 permissions:
   contents: read
   pull-requests: read # dorny/paths-filter reads changed files via the API
+
+env:
+  # A leg is skipped when a run already passed it with the same inputs (scripts/passed-legs.mjs). Bump
+  # this number to run every leg again. The script reads it from this file.
+  CACHE_VERSION: "1"
 
 jobs:
   # Emits a boolean per area. Skipped on draft PRs (so its consumers skip too). On push /
@@ -85,8 +96,49 @@ jobs:
           node --test
           scripts/ci-filters.test.mjs
           scripts/workflow-contracts.test.mjs
+          scripts/passed-legs.test.mjs
           scripts/denied-strings/scan.test.mjs
           scripts/denied-strings/check.test.mjs
+
+  # The decision for each leg: the hash of its inputs, and whether that hash has a marker
+  # (scripts/passed-legs.mjs). No step of it can fail the job: without an answer every leg runs. It runs
+  # this script only, never the app or its packages, because it can get the AWS role of the markers.
+  # The bucket, the role and the region are repository variables: this repository is public and names
+  # none of them. With no variable, each leg runs.
+  passed-legs:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write # the AWS role that reads the markers
+    env:
+      # A pull request from a fork gets no bucket: it reads no marker, and no job writes one for it.
+      # GitHub gives it no token for the role either.
+      MARKERS_BUCKET: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_MARKERS_BUCKET || '' }}
+    outputs:
+      # JSON: the hash of each leg, and the list of the legs that have a marker.
+      hashes: ${{ steps.legs.outputs.hashes }}
+      passed: ${{ steps.legs.outputs.passed }}
+    steps:
+      - uses: actions/checkout@v4
+        continue-on-error: true
+      - name: Get the role of the markers
+        if: env.MARKERS_BUCKET != ''
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.CI_MARKERS_ROLE_ARN }}
+          aws-region: ${{ vars.CI_MARKERS_REGION }}
+          retry-max-attempts: 2
+      - name: Find the legs that already passed
+        id: legs
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          MARKERS_REGION: ${{ vars.CI_MARKERS_REGION }}
+        run: node scripts/passed-legs.mjs find .
 
   # Dependency scan: HIGH/CRITICAL advisories with a fix in pnpm-lock.yaml (runtime
   # dependencies) fail the leg; the rest is printed, never gating. Accepted exceptions live
@@ -113,12 +165,13 @@ jobs:
 
   # Brand + design-system packages. A web-only change skips this job.
   design-system:
-    needs: changes
-    if: needs.changes.outputs.design_system == 'true' || github.event_name != 'pull_request'
+    needs: [changes, passed-legs]
+    if: ${{ (needs.changes.outputs.design_system == 'true' || github.event_name != 'pull_request') && !contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), 'design-system') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - run: node scripts/passed-legs.mjs prune design-system .
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -136,12 +189,13 @@ jobs:
   # Open-source platform app: the production build. Its types are checked in platform-typecheck
   # and by the default image build in platform-image. Tests live in platform-test.
   platform-build:
-    needs: changes
-    if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
+    needs: [changes, passed-legs]
+    if: ${{ (needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request') && !contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), 'platform-build') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - run: node scripts/passed-legs.mjs prune platform-build .
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -165,12 +219,13 @@ jobs:
   # The types of the app, its tests and the MCP Apps views. `next typegen` writes the route types
   # that a build would write (.next/types): without them tsc passes and checks no route.
   platform-typecheck:
-    needs: changes
-    if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
+    needs: [changes, passed-legs]
+    if: ${{ (needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request') && !contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), 'platform-typecheck') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - run: node scripts/passed-legs.mjs prune platform-typecheck .
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -188,12 +243,13 @@ jobs:
   # The short platform checks that need no build: lint, boundaries, layers, db:check, the small
   # test suites and the scripts.
   platform-checks:
-    needs: changes
-    if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
+    needs: [changes, passed-legs]
+    if: ${{ (needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request') && !contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), 'platform-checks') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - run: node scripts/passed-legs.mjs prune platform-checks .
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -239,8 +295,8 @@ jobs:
   # of the nightly lane run in nightly.yml only. A case or a file above its time limit fails here.
   platform-test:
     name: platform-test (${{ matrix.shard }}/10)
-    needs: changes
-    if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
+    needs: [changes, passed-legs]
+    if: ${{ (needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request') && !contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), 'platform-test') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -249,6 +305,7 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v4
+      - run: node scripts/passed-legs.mjs prune platform-test .
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -267,8 +324,8 @@ jobs:
   # worker (two connections, which PGlite does not have).
   kafka-ingest:
     name: kafka-ingest (${{ matrix.shard }}/2)
-    needs: changes
-    if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
+    needs: [changes, passed-legs]
+    if: ${{ (needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request') && !contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), 'kafka-ingest') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -300,6 +357,7 @@ jobs:
         ports: ["9092:9092"]
     steps:
       - uses: actions/checkout@v4
+      - run: node scripts/passed-legs.mjs prune kafka-ingest .
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -323,8 +381,8 @@ jobs:
   # The other suites skip their ClickHouse tests without TEST_CLICKHOUSE_URL.
   clickhouse:
     name: clickhouse (${{ matrix.shard }}/2)
-    needs: changes
-    if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
+    needs: [changes, passed-legs]
+    if: ${{ (needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request') && !contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), 'clickhouse') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -344,6 +402,7 @@ jobs:
           --health-cmd "wget -qO- http://127.0.0.1:8123/ping" --health-interval 2s --health-retries 30
     steps:
       - uses: actions/checkout@v4
+      - run: node scripts/passed-legs.mjs prune clickhouse .
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -379,11 +438,12 @@ jobs:
   # The cloud deployer: deploy.sh and the modules under deploy/terraform, checked with both
   # engines (format, init, validate). It logs in to no cloud: nothing is planned or created.
   deploy:
-    needs: changes
-    if: needs.changes.outputs.deploy == 'true' || github.event_name != 'pull_request'
+    needs: [changes, passed-legs]
+    if: ${{ (needs.changes.outputs.deploy == 'true' || github.event_name != 'pull_request') && !contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), 'deploy') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: node scripts/passed-legs.mjs prune deploy .
       - name: Shellcheck deploy.sh
         run: shellcheck -s sh deploy.sh deploy/terraform/check.sh
       - uses: hashicorp/setup-terraform@v4
@@ -422,12 +482,13 @@ jobs:
   # time changes less from run to run (150 to 180 s, and 135 to 210 s on amd64): the types are the
   # same there, and platform-compose builds for amd64.
   platform-image:
-    needs: changes
-    if: needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request'
+    needs: [changes, passed-legs]
+    if: ${{ (needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request') && !contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), 'platform-image') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - run: node scripts/passed-legs.mjs prune platform-image .
       - name: Keep the Docker data in memory
         # The disk of a runner makes a build 10 to 60 s slower, and not by the same time in each run.
         # The images use about 6 GB of the 16 GB. overlay2, because the containerd store compresses
@@ -446,8 +507,8 @@ jobs:
   # Postgres, migrates on boot and serves. Each of the two compose jobs builds its own image: a
   # build job before them would add its time to the run.
   platform-compose:
-    needs: changes
-    if: needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request'
+    needs: [changes, passed-legs]
+    if: ${{ (needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request') && !contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), 'platform-compose') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -455,6 +516,7 @@ jobs:
       TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
     steps:
       - uses: actions/checkout@v4
+      - run: node scripts/passed-legs.mjs prune platform-compose .
       - name: Keep the Docker data in memory
         run: *docker-in-memory
       - name: Build and start
@@ -513,14 +575,15 @@ jobs:
   # queues jobs and the worker runs them. On arm64, the other platform of the published images:
   # with the demo image, the job takes 100 to 150 s there and 160 to 230 s on amd64.
   platform-quick-start:
-    needs: changes
-    if: needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request'
+    needs: [changes, passed-legs]
+    if: ${{ (needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request') && !contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), 'platform-quick-start') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     env:
       COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
     steps:
       - uses: actions/checkout@v4
+      - run: node scripts/passed-legs.mjs prune platform-quick-start .
       - name: Keep the Docker data in memory
         run: *docker-in-memory
       - name: Build and start from .env.example
@@ -584,6 +647,131 @@ jobs:
         if: failure()
         run: docker compose logs
 
+  # One marker for each leg that passed, as soon as it passed: a failed or cancelled leg takes no
+  # marker from another one. A leg with shards succeeds only when each shard did. Without a bucket
+  # (no repository variable, or a pull request from a fork) `passed-legs` gives no hash, and none of
+  # these jobs starts.
+  design-system-passed:
+    needs: [passed-legs, design-system]
+    if: ${{ needs.design-system.result == 'success' && fromJSON(needs.passed-legs.outputs.hashes || '{}').design-system != '' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/mark-passed.yml
+    with:
+      leg: design-system
+      hash: ${{ fromJSON(needs.passed-legs.outputs.hashes || '{}').design-system }}
+
+  platform-build-passed:
+    needs: [passed-legs, platform-build]
+    if: ${{ needs.platform-build.result == 'success' && fromJSON(needs.passed-legs.outputs.hashes || '{}').platform-build != '' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/mark-passed.yml
+    with:
+      leg: platform-build
+      hash: ${{ fromJSON(needs.passed-legs.outputs.hashes || '{}').platform-build }}
+
+  platform-typecheck-passed:
+    needs: [passed-legs, platform-typecheck]
+    if: ${{ needs.platform-typecheck.result == 'success' && fromJSON(needs.passed-legs.outputs.hashes || '{}').platform-typecheck != '' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/mark-passed.yml
+    with:
+      leg: platform-typecheck
+      hash: ${{ fromJSON(needs.passed-legs.outputs.hashes || '{}').platform-typecheck }}
+
+  platform-checks-passed:
+    needs: [passed-legs, platform-checks]
+    if: ${{ needs.platform-checks.result == 'success' && fromJSON(needs.passed-legs.outputs.hashes || '{}').platform-checks != '' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/mark-passed.yml
+    with:
+      leg: platform-checks
+      hash: ${{ fromJSON(needs.passed-legs.outputs.hashes || '{}').platform-checks }}
+
+  platform-test-passed:
+    needs: [passed-legs, platform-test]
+    if: ${{ needs.platform-test.result == 'success' && fromJSON(needs.passed-legs.outputs.hashes || '{}').platform-test != '' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/mark-passed.yml
+    with:
+      leg: platform-test
+      hash: ${{ fromJSON(needs.passed-legs.outputs.hashes || '{}').platform-test }}
+
+  kafka-ingest-passed:
+    needs: [passed-legs, kafka-ingest]
+    if: ${{ needs.kafka-ingest.result == 'success' && fromJSON(needs.passed-legs.outputs.hashes || '{}').kafka-ingest != '' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/mark-passed.yml
+    with:
+      leg: kafka-ingest
+      hash: ${{ fromJSON(needs.passed-legs.outputs.hashes || '{}').kafka-ingest }}
+
+  clickhouse-passed:
+    needs: [passed-legs, clickhouse]
+    if: ${{ needs.clickhouse.result == 'success' && fromJSON(needs.passed-legs.outputs.hashes || '{}').clickhouse != '' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/mark-passed.yml
+    with:
+      leg: clickhouse
+      hash: ${{ fromJSON(needs.passed-legs.outputs.hashes || '{}').clickhouse }}
+
+  deploy-passed:
+    needs: [passed-legs, deploy]
+    if: ${{ needs.deploy.result == 'success' && fromJSON(needs.passed-legs.outputs.hashes || '{}').deploy != '' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/mark-passed.yml
+    with:
+      leg: deploy
+      hash: ${{ fromJSON(needs.passed-legs.outputs.hashes || '{}').deploy }}
+
+  platform-image-passed:
+    needs: [passed-legs, platform-image]
+    if: ${{ needs.platform-image.result == 'success' && fromJSON(needs.passed-legs.outputs.hashes || '{}').platform-image != '' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/mark-passed.yml
+    with:
+      leg: platform-image
+      hash: ${{ fromJSON(needs.passed-legs.outputs.hashes || '{}').platform-image }}
+
+  platform-compose-passed:
+    needs: [passed-legs, platform-compose]
+    if: ${{ needs.platform-compose.result == 'success' && fromJSON(needs.passed-legs.outputs.hashes || '{}').platform-compose != '' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/mark-passed.yml
+    with:
+      leg: platform-compose
+      hash: ${{ fromJSON(needs.passed-legs.outputs.hashes || '{}').platform-compose }}
+
+  platform-quick-start-passed:
+    needs: [passed-legs, platform-quick-start]
+    if: ${{ needs.platform-quick-start.result == 'success' && fromJSON(needs.passed-legs.outputs.hashes || '{}').platform-quick-start != '' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/mark-passed.yml
+    with:
+      leg: platform-quick-start
+      hash: ${{ fromJSON(needs.passed-legs.outputs.hashes || '{}').platform-quick-start }}
+
   # gitleaks on the commits a PR or push adds (not the whole history each time). Triaged
   # false positives live in .gitleaksignore, each with a comment. workflow_dispatch and a
   # new-branch push scan the whole history of the commit under test (HEAD), not every branch
@@ -634,7 +822,9 @@ jobs:
   # `if: always()` (plus the non-draft guard) makes it run regardless of upstream results —
   # including skips — so the ruleset always gets a definitive Success/Failure instead of
   # waiting on per-leg contexts a skipped matrix job never emits. Skipped and successful
-  # upstream jobs both pass; only a real failure or cancellation fails the gate.
+  # upstream jobs both pass; only a real failure or cancellation fails the gate. So a leg that a run
+  # already passed with the same inputs (`passed-legs`) passes here: it is skipped, and the next step
+  # names it. The `<leg>-passed` jobs are not needs: a marker that was not written fails nothing.
   #
   # Do NOT register the per-leg checks (platform-build, `platform-test (…)`) as
   # required directly: a skipped matrix job collapses to one check under the bare job name
@@ -643,7 +833,7 @@ jobs:
   # block the merge.
   ci-gate:
     name: ci-gate
-    needs: [changes, design-system, platform-build, platform-typecheck, platform-checks, platform-test, kafka-ingest, clickhouse, platform-image, platform-compose, platform-quick-start, deploy, dependency-scan, secret-scan, denied-strings]
+    needs: [changes, passed-legs, design-system, platform-build, platform-typecheck, platform-checks, platform-test, kafka-ingest, clickhouse, platform-image, platform-compose, platform-quick-start, deploy, dependency-scan, secret-scan, denied-strings]
     if: >-
       always() &&
       (github.event_name != 'push' || !cancelled()) &&
@@ -652,7 +842,11 @@ jobs:
     steps:
       - name: Summarize upstream results
         run: |
-          echo "changes=${{ needs.changes.result }} design-system=${{ needs.design-system.result }} platform-build=${{ needs.platform-build.result }} platform-typecheck=${{ needs.platform-typecheck.result }} platform-checks=${{ needs.platform-checks.result }} platform-test=${{ needs.platform-test.result }} kafka-ingest=${{ needs.kafka-ingest.result }} clickhouse=${{ needs.clickhouse.result }} platform-image=${{ needs.platform-image.result }} platform-compose=${{ needs.platform-compose.result }} platform-quick-start=${{ needs.platform-quick-start.result }} deploy=${{ needs.deploy.result }} dependency-scan=${{ needs.dependency-scan.result }} secret-scan=${{ needs.secret-scan.result }} denied-strings=${{ needs.denied-strings.result }}"
+          echo "changes=${{ needs.changes.result }} passed-legs=${{ needs.passed-legs.result }} design-system=${{ needs.design-system.result }} platform-build=${{ needs.platform-build.result }} platform-typecheck=${{ needs.platform-typecheck.result }} platform-checks=${{ needs.platform-checks.result }} platform-test=${{ needs.platform-test.result }} kafka-ingest=${{ needs.kafka-ingest.result }} clickhouse=${{ needs.clickhouse.result }} platform-image=${{ needs.platform-image.result }} platform-compose=${{ needs.platform-compose.result }} platform-quick-start=${{ needs.platform-quick-start.result }} deploy=${{ needs.deploy.result }} dependency-scan=${{ needs.dependency-scan.result }} secret-scan=${{ needs.secret-scan.result }} denied-strings=${{ needs.denied-strings.result }}"
+      - name: Name the legs that an earlier run passed
+        env:
+          PASSED: ${{ needs.passed-legs.outputs.passed || '[]' }}
+        run: echo "passed in an earlier run with the same inputs = $PASSED"
       - name: Fail if any required job failed or was cancelled
         if: >-
           contains(needs.*.result, 'failure') ||

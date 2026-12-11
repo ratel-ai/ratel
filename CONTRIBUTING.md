@@ -20,7 +20,7 @@ pnpm -r lint
 pnpm -r test
 ```
 
-CI (`.github/workflows/ci.yml`) runs all of the above on every PR through the single required `ci-gate` check; `pr-title` checks the PR title. PRs are expected to land green.
+CI (`.github/workflows/ci.yml`) runs all of the above on every PR through the single required `ci-gate` check; `pr-title` checks the PR title. PRs are expected to land green. CI skips a job that already passed with the same inputs, and `ci-gate` counts it as a pass: see [CI skips a leg that already passed](AGENTS.md#ci-skips-a-leg-that-already-passed).
 
 ## Branching
 
