@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { SandboxBuildCase, SandboxToolNote } from "@/lib/contracts/sandbox-builder";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { REPOSITORY_SANDBOX_BUILD_JOB } from "@/lib/jobs/kinds";
@@ -80,6 +80,46 @@ export function createDrizzleBuildStore(db: Db): BuildStore {
         )
         .returning({ id: sandboxBuilds.id });
       return claimed.length > 0;
+    },
+
+    async claimReplay(buildId, at, stoppedBefore) {
+      // One statement: two drain runs cannot both start the replay runs of a build.
+      const claimed = await db
+        .update(sandboxBuilds)
+        .set({ phase: "replay", phaseAt: at, replay: null })
+        .where(
+          and(
+            eq(sandboxBuilds.id, buildId),
+            eq(sandboxBuilds.state, "building"),
+            or(
+              eq(sandboxBuilds.phase, "image"),
+              and(
+                eq(sandboxBuilds.phase, "replay"),
+                isNull(sandboxBuilds.replay),
+                lt(sandboxBuilds.phaseAt, stoppedBefore),
+              ),
+            ),
+          ),
+        )
+        .returning({ id: sandboxBuilds.id });
+      return claimed.length > 0;
+    },
+
+    async recordReplay(buildId, claimedAt, replay) {
+      const recorded = await db
+        .update(sandboxBuilds)
+        .set({ replay })
+        .where(
+          and(
+            eq(sandboxBuilds.id, buildId),
+            eq(sandboxBuilds.state, "building"),
+            eq(sandboxBuilds.phase, "replay"),
+            isNull(sandboxBuilds.replay),
+            eq(sandboxBuilds.phaseAt, claimedAt),
+          ),
+        )
+        .returning({ id: sandboxBuilds.id });
+      return recorded.length > 0;
     },
 
     async mark(buildId, patch) {

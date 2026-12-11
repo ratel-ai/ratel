@@ -82,6 +82,7 @@ test("platform-test runs every shard of one total", () => {
   assert.deepEqual(shards, [1, 2, 3, 4, 5, 6]);
   assert.match(body, /name: platform-test \(\$\{\{ matrix\.shard \}\}\/6\)/);
   assert.match(body, /TEST_SHARD: \$\{\{ matrix\.shard \}\}\/6\n/);
+  assert.match(body, /run: pnpm --filter @ratel\/platform test:ci\n/);
 });
 
 // Without the preload, a test file can lose the end of its report, and its tests are in no count.

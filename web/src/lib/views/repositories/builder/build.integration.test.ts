@@ -67,7 +67,7 @@ import {
 import { runSandboxBuild } from "./build";
 import type { BuildDrainDeps, BuildJobDeps, ReplayRunner } from "./build-ports";
 import { type BuildReason, REASON_TEXT } from "./domain/state";
-import { advanceBuilds } from "./drain";
+import { advanceBuilds, REPLAY_START_HOLD_MS } from "./drain";
 import { requestBuild } from "./service";
 import { listSandboxBuilds, startSandboxBuild } from "./view";
 
@@ -1256,3 +1256,79 @@ function remoteBuilder(cloud: FakeRatelCloudServer): SandboxBuilderPort {
     pollMs: 1,
   });
 }
+
+/** A build in phase `image` whose version is ready: the next drain run starts its replay. */
+async function buildAtImage() {
+  await seedTraces(20);
+  const build = await request();
+  await runSandboxBuild(PROJECT_ID, { buildId: build.id }, jobDeps(builder()));
+  await prepare((await buildRow(build.id)).sandbox_version_id);
+  return build;
+}
+
+test("two drain runs at the same time start the replay runs of a build one time", async () => {
+  const build = await buildAtImage();
+  const runner = replay();
+  await Promise.all([advanceBuilds(drainDeps(runner)), advanceBuilds(drainDeps(runner))]);
+  assert.equal(runner.started, 20);
+  const row = await buildRow(build.id);
+  assert.equal(row.phase, "replay");
+  assert.deepEqual(
+    row.replay.map((c: { runId: string }) => c.runId).sort(),
+    Array.from({ length: 20 }, (_, i) => `run-${i + 1}`).sort(),
+  );
+});
+
+test("a drain run that stops after it took the replay: the build waits, then another run starts the replay again", async () => {
+  const build = await buildAtImage();
+  // The worker stops at its third run: it holds the replay and recorded no run.
+  const stopped = replay();
+  const start = stopped.start;
+  stopped.start = async (...args) => {
+    if (stopped.started === 2) throw new Error("the worker stopped");
+    return start(...args);
+  };
+  await advanceBuilds(drainDeps(stopped));
+  const held = await buildRow(build.id);
+  assert.deepEqual([held.state, held.phase, held.replay], ["building", "replay", null]);
+
+  // Before the hold ends, a drain run starts no run and does not end the build.
+  const runner = replay();
+  const at = (ms: number) => ({ ...drainDeps(runner), now: () => new Date(NOW.getTime() + ms) });
+  assert.deepEqual(await advanceBuilds(at(REPLAY_START_HOLD_MS)), {
+    queued: 0,
+    ready: 0,
+    failed: 0,
+  });
+  assert.equal(runner.started, 0);
+  assert.equal((await buildRow(build.id)).state, "building");
+
+  // After it, one of two drain runs takes the replay and starts the runs.
+  await Promise.all([
+    advanceBuilds(at(REPLAY_START_HOLD_MS + 1)),
+    advanceBuilds(at(REPLAY_START_HOLD_MS + 1)),
+  ]);
+  assert.equal(runner.started, 20);
+  assert.equal((await buildRow(build.id)).replay.length, 20);
+  assert.deepEqual(await advanceBuilds(at(REPLAY_START_HOLD_MS + 2)), {
+    queued: 0,
+    ready: 1,
+    failed: 0,
+  });
+  assert.equal((await buildRow(build.id)).faithfulness, 19 / 20);
+});
+
+test("a drain run that lost its hold on the replay does not write its runs over the newer ones", async () => {
+  const build = await buildAtImage();
+  const builds = createDrizzleBuildStore(t.db);
+  const later = new Date(NOW.getTime() + REPLAY_START_HOLD_MS + 1);
+  assert.equal(await builds.claimReplay(build.id, NOW, NOW), true);
+  assert.equal(await builds.claimReplay(build.id, later, NOW), false, "the hold is not over");
+  assert.equal(await builds.claimReplay(build.id, later, later), true);
+  const lost = [{ traceId: "a", input: null, expected: [], runId: "run-lost" }];
+  const kept = [{ traceId: "a", input: null, expected: [], runId: "run-kept" }];
+  assert.equal(await builds.recordReplay(build.id, NOW, lost), false);
+  assert.equal(await builds.recordReplay(build.id, later, kept), true);
+  assert.deepEqual((await buildRow(build.id)).replay, kept);
+  assert.equal(await builds.claimReplay(build.id, later, later), false, "the runs are recorded");
+});
