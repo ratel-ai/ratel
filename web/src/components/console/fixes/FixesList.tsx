@@ -285,6 +285,39 @@ export function FixesList({
     });
   };
 
+  /**
+   * `issueArchive`: how a row archives its fix, as its Panel does; null where it cannot. A session
+   * issue's fix is archived while it is open, a drafted change here (a rewrite on Quality).
+   */
+  const archiveOf = (fix: Fix): (() => void) | null => {
+    if (!archive || !fix.actions.dismiss) return null;
+    if (fix.source === "session") {
+      return fix.status === "applied" ? null : () => decideSessionFix(fix, "dismissed");
+    }
+    return fix.source === "craft" ? () => dismiss(fix) : null;
+  };
+
+  /** The row's action, and beside it the archive box where the fix can be archived. */
+  const rowActions = (fix: Fix) => {
+    const onArchive = archiveOf(fix);
+    return (
+      <span className="flex items-center justify-end gap-1">
+        {rowAction(fix)}
+        {onArchive ? (
+          <ArchiveButton
+            data-fix-row-archive=""
+            disabled={busy.has(fix.id)}
+            onClick={(event) => {
+              // The row opens the fix's Panel: archiving from the row does not open it too.
+              event.stopPropagation();
+              onArchive();
+            }}
+          />
+        ) : null}
+      </span>
+    );
+  };
+
   /** The one action a row shows: the same for every row of its table. */
   const rowAction = (fix: Fix) => {
     if (fix.group === "descriptions") {
@@ -511,7 +544,7 @@ export function FixesList({
       className: "min-w-46",
       // On a phone the row opens the Panel, where the same action leads.
       hiddenBelow: "sm",
-      cell: (fix) => <span className="flex justify-end">{rowAction(fix)}</span>,
+      cell: (fix) => rowActions(fix),
     },
   ];
 

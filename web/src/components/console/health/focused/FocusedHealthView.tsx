@@ -90,6 +90,14 @@ function FocusedReading(props: SummaryViewProps) {
               lockedPlan={lockedPlan}
               dismissed={model.dismissed ?? []}
               calculating={score && model.earlyReading ? { progress } : null}
+              archive={
+                props.oneIssueList.archived
+                  ? {
+                      archived: props.oneIssueList.archived,
+                      now: (props.now ?? new Date()).toISOString(),
+                    }
+                  : null
+              }
             />
           );
         })()

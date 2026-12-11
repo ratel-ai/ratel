@@ -25,6 +25,7 @@ export function useIssuePanel({
   examplesAllowed,
   upgradeHref,
   lockedPlan,
+  actions = null,
 }: {
   projectId: string;
   /** In the order the reader steps through them. */
@@ -32,8 +33,11 @@ export function useIssuePanel({
   examplesAllowed: boolean;
   upgradeHref: string | null;
   lockedPlan: string | null;
+  /** Buttons in the Panel's header for the open row (Archive, `issueArchive`). */
+  actions?: ((row: IssueRow) => ReactNode) | null;
 }): {
   open: (row: IssueRow, turns?: boolean) => void;
+  close: () => void;
   openRow: IssueRow | null;
   /** The open row's place in `rows`; -1 without one. */
   openIndex: number;
@@ -98,6 +102,7 @@ export function useIssuePanel({
       }
       onPrevious={openIndex > 0 ? () => step(-1) : undefined}
       onNext={openIndex >= 0 && openIndex < rows.length - 1 ? () => step(1) : undefined}
+      {...(actions && openRow ? { actions: actions(openRow) } : {})}
     >
       {shownRow ? (
         <IssueDetail
@@ -114,5 +119,5 @@ export function useIssuePanel({
       ) : null}
     </Panel>
   );
-  return { open, openRow, openIndex, panel };
+  return { open, close: peek.close, openRow, openIndex, panel };
 }

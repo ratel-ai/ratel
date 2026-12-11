@@ -10,9 +10,9 @@ import { render } from "@/lib/views/tasks/test-support";
  */
 
 test("Archive is an icon button named Archive, with the archive box and no text", () => {
-  const html = render(
-    createElement(ArchiveButton, { "data-issue-archive": "", onClick: () => {} }),
-  );
+  // A data attribute is not in the props' type; JSX takes it, and so does a spread.
+  const marker = { "data-issue-archive": "" };
+  const html = render(createElement(ArchiveButton, { ...marker, onClick: () => {} }));
   assert.match(html, /aria-label="Archive"/);
   assert.match(html, /data-issue-archive=""/);
   assert.match(html, /data-archive-icon=""/);

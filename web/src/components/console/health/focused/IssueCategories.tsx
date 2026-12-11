@@ -6,10 +6,13 @@ import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { DotMeter } from "@ratel/design-system/dot-matrix";
 import { Section } from "@ratel/design-system/section";
+import { toast } from "@ratel/design-system/toast";
 import { ChevronRight, CircleAlert, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useId, useState, useTransition } from "react";
+import { setIssueArchivedAction } from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
+import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
 import { Calculating } from "@/components/console/health/v2/Calculating";
 import {
   Dismissed,
@@ -19,13 +22,17 @@ import {
 } from "@/components/console/health/v2/issue-list-parts";
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
 import { useIssuePanel } from "@/components/console/health/v2/use-issue-panel";
+import { ArchivedIssues } from "@/components/console/session-issues/ArchivedIssues";
 import { issueTitle } from "@/components/console/session-issues/effects";
 import type { DismissedSignal } from "@/lib/readings/trace-signals/dismiss";
 import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
 import { formatInteger } from "@/lib/synthesis/traces/v2/format";
+import type { IssueRef } from "@/lib/views/fixes/archive";
 import type { SessionFixRow } from "@/lib/views/health/grouped-issues";
 import type { CategoryRate, IssueCategory } from "@/lib/views/health/issue-categories";
 import type { IssueRow } from "@/lib/views/health/issue-rows";
+import type { ArchivedIssues as ArchivedIssuesModel } from "@/lib/views/health/session-issues/one-list";
+import { settle } from "@/lib/views/quality/suggestions";
 
 /**
  * A category as the section draws it: a level of the Health score, or one of Ratel's groups
@@ -59,6 +66,11 @@ interface IssueCategoriesProps {
   dismissed: readonly DismissedSignal[];
   /** The reading is early (RC-225): the list is as of now, more may come. */
   calculating?: { progress: EarlyProgress | null } | null;
+  /**
+   * `issueArchive` (with `healthOneIssueList`): each row and its Panel can archive it, with Undo,
+   * and "Archived (N)" under the list puts it back. Null or left out, nothing of archiving shows.
+   */
+  archive?: { archived: ArchivedIssuesModel; now: string } | null;
 }
 
 /**
@@ -80,14 +92,33 @@ export function IssueCategories({
   dismissed,
   calculating = null,
   sentence = null,
+  archive = null,
 }: IssueCategoriesProps) {
-  const rows = categories.flatMap((category) => category.rows);
-  const { open, openRow, panel } = useIssuePanel({
+  const archiving = useArchiveRows(projectId);
+  const shown = archiving.hidden.size > 0 ? categories.map(archiving.leaveOut) : categories;
+  const rows = shown.flatMap((category) => category.rows);
+  const healthArchive = (row: IssueRow) => {
+    if (openRow?.key === row.key) close();
+    archiving.archive(
+      row.key,
+      row.memberIds.map((signalId): IssueRef => ({ kind: "health_issue", signalId })),
+    );
+  };
+  const sessionArchive = archive
+    ? (row: SessionFixRow) =>
+        archiving.archive(row.id, [
+          { kind: "session_issue", issueKind: row.issue.kind, subjectKey: row.issue.subjectKey },
+        ])
+    : null;
+  const { open, close, openRow, panel } = useIssuePanel({
     projectId,
     rows,
     examplesAllowed,
     upgradeHref,
     lockedPlan,
+    actions: archive
+      ? (row) => <ArchiveButton data-panel-archive="" onClick={() => healthArchive(row)} />
+      : null,
   });
   const [toggled, setToggled] = useState<Partial<Record<string, boolean>>>({});
   const [shownRow, setShownRow] = useState<IssueRow | null>(null);
@@ -98,7 +129,15 @@ export function IssueCategories({
     )?.level;
     if (level) setToggled((previous) => ({ ...previous, [level]: true }));
   }
-  const columns = issueColumns(rows, (row) => open(row, true));
+  const listed = issueColumns(rows, (row) => open(row, true));
+  const columns: readonly Column<IssueRow>[] = archive
+    ? [...listed, archiveColumn<IssueRow>(healthArchive, "data-issue-archive")]
+    : listed;
+  // An issue archived here and hidden as slow by design is listed once, under Archived.
+  const archivedSignals = new Set(archive?.archived.health.map((issue) => issue.signalId));
+  const hiddenSlow = archive
+    ? dismissed.filter((item) => !archivedSignals.has(item.id))
+    : dismissed;
   return (
     <Section
       title={<NounTitle noun="issue">Issues</NounTitle>}
@@ -131,7 +170,7 @@ export function IssueCategories({
             categories.length === 0 && "hidden",
           )}
         >
-          {categories.map((category) => (
+          {shown.map((category) => (
             <Category
               key={category.level}
               category={category}
@@ -143,6 +182,7 @@ export function IssueCategories({
                 setToggled((previous) => ({ ...previous, [category.level]: next }))
               }
               onRowOpen={open}
+              onSessionArchive={sessionArchive}
             />
           ))}
         </div>
@@ -152,7 +192,12 @@ export function IssueCategories({
         {lockedCount > 0 ? (
           <Locked count={lockedCount} upgradeHref={upgradeHref} plan={lockedPlan} />
         ) : null}
-        {dismissed.length > 0 ? <Dismissed projectId={projectId} dismissed={dismissed} /> : null}
+        {hiddenSlow.length > 0 ? <Dismissed projectId={projectId} dismissed={hiddenSlow} /> : null}
+        {archive ? (
+          <div className="mt-3">
+            <ArchivedIssues projectId={projectId} archived={archive.archived} now={archive.now} />
+          </div>
+        ) : null}
       </div>
       {panel}
     </Section>
@@ -172,6 +217,7 @@ function Category({
   open,
   onToggle,
   onRowOpen,
+  onSessionArchive,
 }: {
   category: ShownCategory;
   complete: boolean;
@@ -180,6 +226,7 @@ function Category({
   open: boolean;
   onToggle: (open: boolean) => void;
   onRowOpen: (row: IssueRow) => void;
+  onSessionArchive: ((row: SessionFixRow) => void) | null;
 }) {
   const id = useId();
   const healthy = category.healthy && complete;
@@ -251,7 +298,11 @@ function Category({
             <p className="text-ui text-fg-subtle">{emptyLine(category, complete)}</p>
           ) : null}
           {category.sessionRows && category.sessionRows.length > 0 ? (
-            <SessionFixTable label={category.label} rows={category.sessionRows} />
+            <SessionFixTable
+              label={category.label}
+              rows={category.sessionRows}
+              onArchive={onSessionArchive}
+            />
           ) : null}
         </div>
       </div>
@@ -309,7 +360,15 @@ function Rates({ rates }: { rates: readonly CategoryRate[] }) {
 }
 
 /** Session issues with a proven fix, in the category's own table shape: the issue, Fix now, the calls it wastes, its fix. */
-function SessionFixTable({ label, rows }: { label: string; rows: readonly SessionFixRow[] }) {
+function SessionFixTable({
+  label,
+  rows,
+  onArchive,
+}: {
+  label: string;
+  rows: readonly SessionFixRow[];
+  onArchive: ((row: SessionFixRow) => void) | null;
+}) {
   const router = useRouter();
   const columns: readonly Column<SessionFixRow>[] = [
     {
@@ -361,6 +420,7 @@ function SessionFixTable({ label, rows }: { label: string; rows: readonly Sessio
         </Link>
       ),
     },
+    ...(onArchive ? [archiveColumn(onArchive, "data-session-fix-archive")] : []),
   ];
   return (
     <DataTable
@@ -371,4 +431,99 @@ function SessionFixTable({ label, rows }: { label: string; rows: readonly Sessio
       onRowOpen={(row) => router.push(row.fix.href)}
     />
   );
+}
+
+/** The last column of a list with `issueArchive`: the archive box; on a phone the Panel has it. */
+function archiveColumn<T>(
+  onArchive: (row: T) => void,
+  marker: "data-issue-archive" | "data-session-fix-archive",
+): Column<T> {
+  return {
+    id: "archive",
+    header: <span className="sr-only">Archive</span>,
+    width: "2.5rem",
+    className: "max-sm:hidden",
+    headerClassName: "max-sm:hidden",
+    cell: (row) => (
+      <ArchiveButton
+        {...{ [marker]: "" }}
+        onClick={(event) => {
+          // The row opens its Panel on a click; the button only archives.
+          event.stopPropagation();
+          onArchive(row);
+        }}
+      />
+    ),
+  };
+}
+
+/**
+ * Archive from the list: the row leaves at once, with Undo in a toast; it comes back with the
+ * reason if the server says no. A row that folds several issues archives each of them.
+ */
+function useArchiveRows(projectId: string) {
+  const router = useRouter();
+  const [, startTransition] = useTransition();
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const setOne = (key: string, on: boolean) =>
+    setHidden((previous) => {
+      const next = new Set(previous);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  const setAll = async (refs: readonly IssueRef[], archived: boolean) => {
+    for (const ref of refs) {
+      const outcome = await settle(() => setIssueArchivedAction(projectId, ref, archived));
+      if (!outcome.ok) return outcome;
+    }
+    return { ok: true as const };
+  };
+  const archive = (key: string, refs: readonly IssueRef[]) => {
+    setOne(key, true);
+    startTransition(async () => {
+      const outcome = await setAll(refs, true);
+      if (!outcome.ok) {
+        setOne(key, false);
+        toast({
+          title: "Couldn't archive the issue",
+          description: outcome.message,
+          tone: "danger",
+        });
+        router.refresh();
+        return;
+      }
+      toast({
+        title: "Issue archived",
+        description: "Find it under Archived to put it back.",
+        action: {
+          label: "Undo",
+          onClick: () =>
+            startTransition(async () => {
+              const back = await setAll(refs, false);
+              if (!back.ok) {
+                toast({
+                  title: "Couldn't put the issue back",
+                  description: back.message,
+                  tone: "danger",
+                });
+                return;
+              }
+              setOne(key, false);
+              router.refresh();
+            }),
+        },
+      });
+      router.refresh();
+    });
+  };
+  /** The category without the rows archived here and not yet read again. */
+  const leaveOut = (category: ShownCategory): ShownCategory => ({
+    ...category,
+    rows: category.rows.filter((row) => !hidden.has(row.key)),
+    ...(category.sessionRows
+      ? { sessionRows: category.sessionRows.filter((row) => !hidden.has(row.id)) }
+      : {}),
+  });
+  return { hidden, archive, leaveOut };
 }
