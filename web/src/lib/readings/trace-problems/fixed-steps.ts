@@ -1,5 +1,6 @@
 import { unitsOf } from "./detect-model";
 import type { WindowFindings } from "./detect-window";
+import { halvesByRank } from "./halves";
 import { roundUsd } from "./timeline";
 import type { ModelCall, ProblemInstance, ProblemMetric, SessionTimeline, ToolCall } from "./types";
 import { delegatingTools } from "./waits";
@@ -329,12 +330,7 @@ function chainedCalls(runs: readonly Run[], skip: ReadonlySet<string>): WindowFi
     for (const [second, chained] of followedBy) {
       if (skip.has(second) || chained.length < CHAIN_MIN_SHARE * calls.length) continue;
       // Both halves of the window say the same, so one busy day is not a habit.
-      const ordered = [...calls].sort((a, b) => a.call.at - b.call.at);
-      const middle = ordered[Math.floor(ordered.length / 2)]!.call.at;
-      const halves = [
-        ordered.filter((one) => one.call.at < middle),
-        ordered.filter((one) => one.call.at >= middle),
-      ];
+      const halves = halvesByRank(calls, (one) => one.call.at);
       const inChain = new Set(chained);
       const shares = halves.map((half) =>
         half.length >= CHAIN_HALF_MIN_CALLS

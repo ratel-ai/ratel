@@ -1,5 +1,6 @@
 import { callsByRun, cutOffReader } from "./detect-run";
 import type { WindowFindings } from "./detect-window";
+import { halvesByRank } from "./halves";
 import { roundUsd } from "./timeline";
 import type {
   ModelCall,
@@ -317,8 +318,7 @@ export function detectModelRoute(
   const instances: ProblemInstance[] = [];
   const facts = new Map<string, Record<string, ProblemMetric>>();
   for (const [task, taskRuns] of byTask) {
-    const ordered = [...taskRuns].sort((a, b) => a.run.at - b.run.at);
-    const middle = ordered[Math.floor(ordered.length / 2)]!.run.at;
+    const earlyHalf = new Set(halvesByRank(taskRuns, (run) => run.run.at)[0]);
     const byModel = new Map<string, RouteRun[]>();
     for (const run of taskRuns) {
       const list = byModel.get(run.model) ?? [];
@@ -328,7 +328,7 @@ export function detectModelRoute(
     // Enough runs of the task on the model, priced, in both halves of the window.
     const sides: Side[] = [...byModel].flatMap(([model, list]) => {
       const priced = list.flatMap((run) => (run.costUsd === null ? [] : [run.costUsd]));
-      const early = list.filter((run) => run.run.at < middle).length;
+      const early = list.filter((run) => earlyHalf.has(run)).length;
       return priced.length === list.length &&
         list.length >= ROUTE_MIN_RUNS &&
         early >= ROUTE_HALF_MIN_RUNS &&

@@ -1,3 +1,5 @@
+import { halvesByRank } from "./halves";
+
 /**
  * The cause of an issue, from the traces alone: what the units that have the
  * issue (runs, sessions, calls) have in common, several times as often as the
@@ -167,11 +169,7 @@ export function contrast(
   const tested: Scored[] = [];
   const hits = units.filter((unit) => unit.hit).length;
   if (hits === 0) return { cause: null, tested: [] };
-  const middle = [...units].sort((a, b) => a.at - b.at)[Math.floor(units.length / 2)]?.at ?? 0;
-  const halves = [
-    units.filter((unit) => unit.at < middle),
-    units.filter((unit) => unit.at >= middle),
-  ];
+  const halves = halvesByRank(units, (unit) => unit.at);
   const split = (list: readonly ContrastUnit[], has: (unit: ContrastUnit) => boolean) => {
     const yes: Tally = { hit: 0, runs: 0 };
     const no: Tally = { hit: 0, runs: 0 };

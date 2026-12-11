@@ -195,3 +195,15 @@ test("issues spread at random name time as a cause in few windows", () => {
   }
   assert.ok(named / windows <= 0.02, `${named} of ${windows} random windows named a cause`);
 });
+
+test("units that share one time are split in two halves by rank, so the cause still shows in both", () => {
+  // A batch import: every unit carries the same time.
+  const result = contrast(
+    units(400, (k, random) => {
+      const release = k % 3 === 0 ? "v2" : "v1";
+      return { at: 0, release, hit: random() < (release === "v2" ? 0.4 : 0.02) };
+    }),
+  );
+  assert.equal(result.cause?.kind, "release");
+  assert.equal(result.cause?.value, "v2");
+});
