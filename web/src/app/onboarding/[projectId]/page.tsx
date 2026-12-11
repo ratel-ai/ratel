@@ -75,6 +75,7 @@ async function FlowContent({ params, searchParams }: Props) {
 
   const view = (
     <OnboardingFlowView
+      step={selected}
       eyebrow={project.name}
       closeHref={dashboard}
       place={stepPlace(flow, selected)}

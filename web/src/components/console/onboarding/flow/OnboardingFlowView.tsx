@@ -4,6 +4,7 @@ import { Skeleton } from "@ratel/design-system/states";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { MovingPart, StepContent } from "./StepMotion";
 
 /**
  * From a tablet up the step sits on a dark card, centred on the page, that stands out against the
@@ -22,6 +23,7 @@ const BODY = "flex min-w-0 flex-col gap-8 [&>section>header>h1]:pr-10";
  * its eyebrow is the organization and its arrows lead nowhere.
  */
 export function OnboardingFlowView({
+  step,
   eyebrow,
   closeHref,
   place,
@@ -30,6 +32,8 @@ export function OnboardingFlowView({
   panel,
   actions,
 }: {
+  /** The step shown: a new one crossfades in (`StepMotion`). */
+  step: string;
   /** The project's name (the organization's before it exists). */
   eyebrow: string;
   /** Leaves the flow (the project's dashboard); none on a first project. */
@@ -42,37 +46,47 @@ export function OnboardingFlowView({
   actions?: ReactNode;
 }) {
   return (
-    <div className="card-enter mx-auto flex w-full max-w-xl flex-col">
-      <p className="mb-5 truncate text-xs text-fg-faint sm:mb-3 sm:px-1">{eyebrow}</p>
-      <div className={CARD}>
-        {closeHref ? (
-          <Link
-            href={closeHref}
-            aria-label="Close setup"
-            title="Close setup"
-            className={cn(
-              buttonVariants({ variant: "ghost", size: "sm" }),
-              "absolute -top-1 -right-2 size-8 p-0 text-fg-subtle sm:top-4 sm:right-4",
-            )}
-          >
-            <X aria-hidden className="size-4" />
-          </Link>
-        ) : null}
-        <div className={BODY}>
-          {panel}
-          {actions}
+    <div data-onboarding-flow className="card-enter mx-auto flex w-full max-w-xl flex-col">
+      <MovingPart name="onboarding-eyebrow">
+        <p className="mb-5 truncate text-xs text-fg-faint sm:mb-3 sm:px-1">{eyebrow}</p>
+      </MovingPart>
+      <MovingPart name="onboarding-card">
+        <div className={CARD}>
+          {closeHref ? (
+            <MovingPart name="onboarding-close">
+              <Link
+                href={closeHref}
+                aria-label="Close setup"
+                title="Close setup"
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "sm" }),
+                  "absolute -top-1 -right-2 size-8 p-0 text-fg-subtle sm:top-4 sm:right-4",
+                )}
+              >
+                <X aria-hidden className="size-4" />
+              </Link>
+            </MovingPart>
+          ) : null}
+          <StepContent step={step} index={place.index}>
+            <div className={BODY}>
+              {panel}
+              {actions}
+            </div>
+          </StepContent>
         </div>
-      </div>
-      <nav
-        aria-label="Setup steps"
-        className="mt-6 flex items-center justify-center gap-2 text-fg-faint"
-      >
-        <StepArrow href={prevHref ?? null} label="Previous step" direction="prev" />
-        <span className="text-xs whitespace-nowrap tabular-nums">
-          {place.index} / {place.total}
-        </span>
-        <StepArrow href={nextHref ?? null} label="Next step" direction="next" />
-      </nav>
+      </MovingPart>
+      <MovingPart name="onboarding-steps">
+        <nav
+          aria-label="Setup steps"
+          className="mt-6 flex items-center justify-center gap-2 text-fg-faint"
+        >
+          <StepArrow href={prevHref ?? null} label="Previous step" direction="prev" />
+          <span className="text-xs whitespace-nowrap tabular-nums">
+            {place.index} / {place.total}
+          </span>
+          <StepArrow href={nextHref ?? null} label="Next step" direction="next" />
+        </nav>
+      </MovingPart>
     </div>
   );
 }
