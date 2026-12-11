@@ -103,6 +103,7 @@ import {
   loadArchivedHealthIssues,
 } from "@/lib/views/health/session-issues/archived";
 import {
+  healthOneIssueListEnabled,
   issueArchiveEnabled,
   sessionIssueCoverageEnabled,
   sessionIssuesEnabled,
@@ -207,6 +208,11 @@ export interface HealthOperationDeps extends ContentAccessDeps {
   sessionIssueJudgeEnabled?: (organization: Organization) => Promise<boolean>;
   /** Whether the Project Agent's work shows (`sessionIssueAgent`). Not asked when left out (off). */
   sessionIssueAgentEnabled?: (organization: Organization) => Promise<boolean>;
+  /**
+   * Whether Agent health lists the session issues itself (`healthOneIssueList`): then the answer's
+   * `href` is Agent health, since the Session issues list is gone. Not asked when left out (off).
+   */
+  healthOneIssueListEnabled?: (organization: Organization) => Promise<boolean>;
   /** Agent health's archived issues, for get_session_issues with includeArchived. */
   loadArchivedHealthIssues?: (projectId: string) => Promise<ArchivedHealthIssue[]>;
   trackServerEvent: typeof trackServerEvent;
@@ -272,6 +278,7 @@ export const defaultHealthDeps: HealthOperationDeps = {
   sessionIssueJudgeEnabled: (organization) => sessionIssueJudgeEnabled(organization),
   sessionIssueAgentEnabled: (organization) => sessionIssueAgentEnabled(organization),
   issueArchiveEnabled: (organization) => issueArchiveEnabled(organization),
+  healthOneIssueListEnabled: (organization) => healthOneIssueListEnabled(organization),
   loadArchivedHealthIssues: (projectId) =>
     withStatementTimeout((db) => loadArchivedHealthIssues(projectId, db), {
       operation: "mcp_archived_health_issues",
@@ -1427,6 +1434,8 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         const findings = (await deps.sessionIssueJudgeEnabled?.(organization)) ?? false;
         // Off, nothing the Project Agent found or checked is read.
         const agentWork = (await deps.sessionIssueAgentEnabled?.(organization)) ?? false;
+        // On, the Session issues list is gone: the answer links to Agent health, which lists them.
+        const oneList = (await deps.healthOneIssueListEnabled?.(organization)) ?? false;
         const [page, content] = await Promise.all([
           deps.loadSessionIssues({
             projectId: ctx.projectId,
@@ -1481,7 +1490,9 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
                   rowLimit: page.capped.rowLimit,
                 }
               : {}),
-            href: problemsHref(ctx.projectId, query),
+            href: oneList
+              ? agentHealthHref(ctx.projectId, windowDays)
+              : problemsHref(ctx.projectId, query),
             ...(archive ? { archivedCount: page.archived?.length ?? 0 } : {}),
             ...(params.includeArchived
               ? {

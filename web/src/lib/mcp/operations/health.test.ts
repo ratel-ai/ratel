@@ -953,6 +953,12 @@ test("get_session_issues is the Session issues page: its issues by group, each w
   assert.equal(out.contentWithheld, undefined);
 });
 
+test("with Agent health's one list on, get_session_issues links to Agent health, not the list that is gone", async () => {
+  const { run } = harness({ healthOneIssueListEnabled: async () => true });
+  const out = data<SessionIssuesOut>(await run("get_session_issues", { windowDays: 30 }));
+  assert.equal(out.href, `/project/${PROJECT}/health?days=30`);
+});
+
 test("get_session_issues narrows to one group and caps its rows", async () => {
   const { run } = harness();
   const all = data<SessionIssuesOut>(await run("get_session_issues", {}));
