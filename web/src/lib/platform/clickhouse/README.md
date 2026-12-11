@@ -21,6 +21,11 @@ whose values differ. So a failed write of a change to a stored row (a new cost, 
 properties) needs a backfill of that project (`backfill_project_telemetry`), or the next change of
 the row. The tests of each write site are the check that a change in place reaches ClickHouse.
 
+Each table counts its Postgres days (`pgDays`) by the time its copy writes to the ClickHouse day
+column. A model call is on the day of its metrics' event time, then of its event. In staging on
+2026-12-11, 256 calls had an event time past midnight of their event: the reconcile counted them
+on the event's day, and each of those days differed after every repair.
+
 ## Each drain step has a time budget
 
 A drain runs the steps of `register.ts` one after another, so a step that does not end stops the

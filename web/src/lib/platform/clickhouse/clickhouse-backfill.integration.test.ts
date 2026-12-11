@@ -194,6 +194,49 @@ test("the reconcile logs nothing for equal stores, and logs and repairs a day th
 });
 
 /**
+ * Staging, 2026-12-11 (RTL-2207): 256 model calls whose metrics' event time is past midnight of
+ * their event's day. The copy writes the call on the day of the event time, and the reconcile
+ * counted it on the day of the event: each such day differed, and the repair never ended it.
+ */
+test("the reconcile counts a model call on the day the copy writes it: its metrics' event time", {
+  skip,
+}, async () => {
+  const db = await setup();
+  await seed(db);
+  await insertEventsWithMetrics(
+    P,
+    [
+      {
+        event: {
+          projectId: P,
+          occurredAt: new Date("2026-12-02T23:59:50Z"),
+          model: "gpt-4o",
+          dedupeHash: `${P}-midnight`,
+          traceId: "t2",
+        },
+        metric: {
+          eventTime: new Date("2026-12-03T00:00:05Z"),
+          tokensByCategory: {
+            skills: 0,
+            tools: 0,
+            history: 1,
+            memory: 0,
+            user_input: 1,
+            unattributed: 0,
+          },
+          splits: { history_cached: 0, history_uncached: 1, tools_used: 0, tools_unused: 0 },
+          categorizerVersion: 1,
+        },
+      },
+    ],
+    db,
+  );
+  await backfill(db, P);
+  const window = { from: "2026-11-01", to: "2026-12-05", projectIds: [P], log: () => {} };
+  assert.deepEqual((await reconcile(ch.client, db, window)).differences, []);
+});
+
+/**
  * Staging, 2026-12-11: ClickHouse came on empty, backfills of 21 projects were started, and the
  * first daily `reconcile_all` repaired every missing day of every project inside one drain step,
  * with no time limit (about 20 s a day of 22k spans). No drain finished in 30 minutes, so the
