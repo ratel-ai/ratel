@@ -427,6 +427,17 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Keep the Docker data in memory
+        # The disk of a runner makes a build 10 to 60 s slower, and not by the same time in each run.
+        # The images use about 6 GB of the 16 GB. overlay2, because the containerd store compresses
+        # each layer and unpacks it again at the end of a build.
+        run: &docker-in-memory |
+          config=$(sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
+          jq '.features."containerd-snapshotter" = false' <<<"$config" | sudo tee /etc/docker/daemon.json
+          sudo systemctl stop docker.socket docker
+          sudo mount -t tmpfs -o size=10g tmpfs /var/lib/docker
+          sudo systemctl start docker
+          docker info --format '{{.Driver}}' | grep --line-regexp overlay2
       - name: Build
         run: docker build --file web/Dockerfile --target build-oss --output type=cacheonly .
 
@@ -444,16 +455,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Keep the Docker data in memory
-        # The disk of a runner makes a build 10 to 60 s slower, and not by the same time in each run.
-        # The images use about 6 GB of the 16 GB. overlay2, because the containerd store compresses
-        # each layer and unpacks it again at the end of a build.
-        run: &docker-in-memory |
-          config=$(sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
-          jq '.features."containerd-snapshotter" = false' <<<"$config" | sudo tee /etc/docker/daemon.json
-          sudo systemctl stop docker.socket docker
-          sudo mount -t tmpfs -o size=10g tmpfs /var/lib/docker
-          sudo systemctl start docker
-          docker info --format '{{.Driver}}' | grep --line-regexp overlay2
+        run: *docker-in-memory
       - name: Build and start
         # The database start and the download of the Trivy database overlap the build.
         run: |
