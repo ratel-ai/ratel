@@ -1,5 +1,8 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
+import { LinkPending } from "@ratel/design-system/link-pending";
+import { SELECTION_SCOPE } from "@ratel/design-system/link-selection";
+import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-reach";
 import { EmptyState } from "@ratel/design-system/states";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
@@ -38,6 +41,12 @@ const PART = { one: "Trace", lower: "trace", many: "traces", views: "conversatio
  * trace people know from Traces, for one turn at a time. A turn picker on
  * top; a turn with several runs lists them; a turn without one says so.
  */
+/** A picker's chip takes the current look while its trace loads; the current one lets go of it. */
+const PICKED =
+  "has-[[data-link-pending]]:border-line-active has-[[data-link-pending]]:bg-raised has-[[data-link-pending]]:text-fg";
+const RELEASED =
+  "group-has-[[data-link-pending]]/selection:not-has-[[data-link-pending]]:border-line group-has-[[data-link-pending]]/selection:not-has-[[data-link-pending]]:bg-transparent group-has-[[data-link-pending]]/selection:not-has-[[data-link-pending]]:text-fg-muted";
+
 export function SessionTraceView({
   projectId,
   sessionId,
@@ -48,8 +57,12 @@ export function SessionTraceView({
 }: SessionTraceViewProps) {
   const turn = turns.find((candidate) => candidate.turnIndex === turnIndex) ?? null;
   return (
-    <div className="flex flex-col gap-6">
-      <nav aria-label="Turns" className="flex flex-wrap items-center gap-1.5" data-turn-picker>
+    <div className={cn("flex flex-col gap-6", PENDING_REGION)}>
+      <nav
+        aria-label="Turns"
+        className={cn("flex flex-wrap items-center gap-1.5", SELECTION_SCOPE)}
+        data-turn-picker
+      >
         <span className="mr-1 text-ui text-fg-muted">Turn</span>
         {turns.map((candidate) => (
           <Link
@@ -64,9 +77,12 @@ export function SessionTraceView({
                 ? "border-line-active bg-raised font-medium text-fg"
                 : "border-line text-fg-muted hover:bg-hover",
               candidate.traceIds.length === 0 && "border-dashed",
+              PICKED,
+              candidate.turnIndex === turnIndex && RELEASED,
             )}
           >
             {candidate.turnIndex}
+            <LinkPending reach="region" />
           </Link>
         ))}
         {traceId ? (
@@ -84,7 +100,7 @@ export function SessionTraceView({
       {turn && turn.traceIds.length > 1 ? (
         <nav
           aria-label={`Traces of turn ${turn.turnIndex}`}
-          className="flex flex-wrap items-center gap-1.5"
+          className={cn("flex flex-wrap items-center gap-1.5", SELECTION_SCOPE)}
           data-turn-runs
         >
           <span className="mr-1 text-ui text-fg-muted">
@@ -100,9 +116,12 @@ export function SessionTraceView({
                 id === traceId
                   ? "border-line-active bg-raised text-fg"
                   : "border-line text-fg-muted hover:bg-hover",
+                PICKED,
+                id === traceId && RELEASED,
               )}
             >
               {PART.one} {index + 1} · {id.slice(0, 8)}
+              <LinkPending reach="region" />
             </Link>
           ))}
         </nav>
@@ -110,9 +129,11 @@ export function SessionTraceView({
       {turn === null ? (
         <EmptyState title="This session has no turns" description="There is no trace to show." />
       ) : trace ? (
-        <TraceView {...trace} embedded />
+        <div className={DIM_FOR_REGION}>
+          <TraceView {...trace} embedded />
+        </div>
       ) : (
-        <div data-no-trace={turn.turnIndex}>
+        <div data-no-trace={turn.turnIndex} className={DIM_FOR_REGION}>
           <EmptyState
             title={`Turn ${turn.turnIndex} has no trace`}
             description={

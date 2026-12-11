@@ -1,4 +1,5 @@
 import { cn } from "@ratel/design-system/cn";
+import { LinkPending } from "@ratel/design-system/link-pending";
 import {
   ArrowLeft,
   ArrowRight,
@@ -239,6 +240,7 @@ function NavLink({ href, children }: { href: string; children: ReactNode }) {
       className="inline-flex items-center gap-1.5 rounded-md border border-forest-300 px-2.5 py-1.5 text-cream-dim outline-none transition-colors hover:bg-forest hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60"
     >
       {children}
+      <LinkPending reach="page" />
     </Link>
   );
 }

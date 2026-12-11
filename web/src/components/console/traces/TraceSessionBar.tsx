@@ -1,4 +1,6 @@
 import { cn } from "@ratel/design-system/cn";
+import { LinkPending } from "@ratel/design-system/link-pending";
+import { SELECTION_SCOPE } from "@ratel/design-system/link-selection";
 import { MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { turnWindow } from "@/lib/synthesis/traces/v2/turn-window";
@@ -33,11 +35,12 @@ export function TraceSessionBar({
         <MessagesSquare className="size-3.5 shrink-0" aria-hidden />
         <span className="shrink-0">Part of session ·</span>
         <span className="truncate text-fg">{session.title}</span>
+        <LinkPending reach="page" />
       </Link>
       {session.turns.length > 1 ? (
         <nav
           aria-label="Turns of this session"
-          className="flex flex-wrap items-center gap-1.5"
+          className={cn("flex flex-wrap items-center gap-1.5", SELECTION_SCOPE)}
           data-turn-picker
         >
           <span className="mr-1 text-ui text-fg-muted">Turn</span>
@@ -56,6 +59,7 @@ export function TraceSessionBar({
                   data-turn-gap
                 >
                   …
+                  <LinkPending reach="page" />
                 </Link>
               );
             }
@@ -78,9 +82,14 @@ export function TraceSessionBar({
                     ? "border-line-active bg-raised font-medium text-fg"
                     : "border-line text-fg-muted hover:bg-hover",
                   turn.traceId === null && "border-dashed",
+                  // The turn clicked takes the current look while it loads; the current one lets go.
+                  "has-[[data-link-pending]]:border-line-active has-[[data-link-pending]]:bg-raised has-[[data-link-pending]]:text-fg",
+                  turn.turnIndex === session.turnIndex &&
+                    "group-has-[[data-link-pending]]/selection:not-has-[[data-link-pending]]:border-line group-has-[[data-link-pending]]/selection:not-has-[[data-link-pending]]:bg-transparent group-has-[[data-link-pending]]/selection:not-has-[[data-link-pending]]:text-fg-muted",
                 )}
               >
                 {turn.turnIndex}
+                <LinkPending reach="page" />
               </Link>
             );
           })}

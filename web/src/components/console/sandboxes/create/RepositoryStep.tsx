@@ -5,7 +5,7 @@ import { Input } from "@ratel/design-system/input";
 import { toast } from "@ratel/design-system/toast";
 import { ExternalLink, FolderGit2, GitBranch, GitFork } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { linkRepositoryAction } from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
 import { BuildBranchLine } from "@/components/console/repositories/BuildBranchLine";
 import { wizardHref, type wizardTrail } from "@/lib/console/sandboxes/create-wizard";
@@ -81,16 +81,16 @@ function RepositoryChoice({
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [choice, setChoice] = useState<number | null>(selected);
-  const [busy, setBusy] = useState(false);
+  const [busy, startTransition] = useTransition();
   const shown = repositories.filter((repository) =>
     repository.fullName.toLowerCase().includes(query.trim().toLowerCase()),
   );
   const picked = repositories.find((repository) => repository.repositoryId === choice);
 
-  async function findAgents() {
+  function findAgents() {
     if (!picked) return;
-    setBusy(true);
-    try {
+    // Loading until the next page is on screen.
+    startTransition(async () => {
       if (!picked.linked) {
         const result = await linkRepositoryAction(projectId, picked.repositoryId);
         if (!result.ok) {
@@ -102,15 +102,15 @@ function RepositoryChoice({
           return;
         }
       }
-      router.push(
-        wizardHref(projectId, "agent", {
-          repo: picked.repositoryId,
-          since: picked.linked ? null : Date.now(),
-        }),
+      startTransition(() =>
+        router.push(
+          wizardHref(projectId, "agent", {
+            repo: picked.repositoryId,
+            since: picked.linked ? null : Date.now(),
+          }),
+        ),
       );
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (

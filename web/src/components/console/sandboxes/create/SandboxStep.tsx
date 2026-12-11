@@ -3,10 +3,11 @@
 import { Badge } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { CodeBlock } from "@ratel/design-system/code";
+import { Pending } from "@ratel/design-system/pending";
 import { toast } from "@ratel/design-system/toast";
 import { Box, Cloud, Container, GitPullRequest, Hammer, KeyRound, Workflow } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import {
   openSetupPullRequestAction,
   provisionCiKeyAction,
@@ -92,7 +93,10 @@ export function SandboxStep({
   );
   // After a refresh (Ratel Cloud turned on) a path may no longer be offered.
   const path = options.paths.includes(picked) ? picked : options.proposed;
-  const [pending, setPending] = useState<string | null>(null);
+  // Which action runs; each one's loading lasts until the refresh or the next page lands.
+  const [which, setWhich] = useState<string | null>(null);
+  const [busy, startTransition] = useTransition();
+  const pending = busy ? which : null;
   const [keySet, setKeySet] = useState(repository.ciKeySet);
   const [pullRequest, setPullRequest] = useState(repository.setupPullRequestUrl);
   const [source, setSource] = useState<ImageSource>(
@@ -100,45 +104,55 @@ export function SandboxStep({
   );
   const ratelBuild = path === "image" && agent.dockerfilePath !== null && source === "ratel_build";
 
-  async function run<T extends { ok: boolean }>(id: string, action: () => Promise<T>) {
-    setPending(id);
-    try {
-      const result = await action();
-      if (!result.ok) {
-        const error = (result as { error?: string }).error;
-        toast({ title: "That did not work", description: error, tone: "danger" });
-      }
-      return result;
-    } finally {
-      setPending(null);
+  /** Runs `work` as the action `id`, in one transition with what it refreshes or opens. */
+  function act(id: string, work: () => Promise<void>) {
+    setWhich(id);
+    startTransition(work);
+  }
+
+  async function run<T extends { ok: boolean }>(action: () => Promise<T>) {
+    const result = await action();
+    if (!result.ok) {
+      const error = (result as { error?: string }).error;
+      toast({ title: "That did not work", description: error, tone: "danger" });
     }
+    return result;
   }
 
-  async function provisionKey() {
-    const result = await run("key", () => provisionCiKeyAction(projectId, repository.repositoryId));
-    if (result.ok) setKeySet(true);
+  function provisionKey() {
+    act("key", async () => {
+      const result = await run(() => provisionCiKeyAction(projectId, repository.repositoryId));
+      if (result.ok) setKeySet(true);
+    });
   }
 
-  async function turnOnRatelCloud() {
-    const result = await run("cloud", () => setRatelCloudSimulatedAction(projectId, true));
-    if (result.ok) router.refresh();
+  function turnOnRatelCloud() {
+    act("cloud", async () => {
+      const result = await run(() => setRatelCloudSimulatedAction(projectId, true));
+      if (result.ok) startTransition(() => router.refresh());
+    });
   }
 
   const needsConsent = options.needsConsent.includes(path);
 
-  async function next() {
-    if (path === "image" && agent.dockerfilePath) {
-      const result = await run("path", () => setImageSourceAction(projectId, agent.id, source));
-      if (!result.ok) return;
-      if (source === "ratel_build" && "buildId" in result && result.buildId) {
-        router.push(buildPageHref(projectId, result.buildId));
-        return;
+  function next() {
+    act("path", async () => {
+      if (path === "image" && agent.dockerfilePath) {
+        const result = await run(() => setImageSourceAction(projectId, agent.id, source));
+        if (!result.ok) return;
+        if (source === "ratel_build" && "buildId" in result && result.buildId) {
+          const buildId = result.buildId;
+          startTransition(() => router.push(buildPageHref(projectId, buildId)));
+          return;
+        }
+      } else if (path === "image") {
+        const result = await run(() => setSandboxPathAction(projectId, agent.id, "image"));
+        if (!result.ok) return;
       }
-    } else if (path === "image") {
-      const result = await run("path", () => setSandboxPathAction(projectId, agent.id, "image"));
-      if (!result.ok) return;
-    }
-    router.push(wizardHref(projectId, "build", { repo: choices.repo, agent: agent.id, path }));
+      startTransition(() =>
+        router.push(wizardHref(projectId, "build", { repo: choices.repo, agent: agent.id, path })),
+      );
+    });
   }
 
   const proposed = <Badge tone="info">Proposed</Badge>;
@@ -148,14 +162,17 @@ export function SandboxStep({
       title={`Choose the sandbox of ${agent.name}`}
       line="Ratel proposes one from the code."
       footer={
-        <Button
-          variant="primary"
-          disabled={!canWrite || needsConsent}
-          loading={pending === "path"}
-          onClick={next}
-        >
-          {ratelBuild ? IMAGE_SOURCE_WORDS.startBuild : "Continue"}
-        </Button>
+        <>
+          <Pending when={pending === "path"} reach="page" />
+          <Button
+            variant="primary"
+            disabled={!canWrite || needsConsent}
+            loading={pending === "path"}
+            onClick={next}
+          >
+            {ratelBuild ? IMAGE_SOURCE_WORDS.startBuild : "Continue"}
+          </Button>
+        </>
       }
     >
       <ChoiceList
@@ -273,14 +290,16 @@ export function SandboxStep({
               size="sm"
               disabled={!canWrite || !repository.installed || !keySet}
               loading={pending === "pr"}
-              onClick={async () => {
-                const result = await run("pr", () =>
-                  openSetupPullRequestAction(projectId, repository.repositoryId),
-                );
-                if (result.ok && "pullRequestUrl" in result && result.pullRequestUrl) {
-                  setPullRequest(result.pullRequestUrl);
-                }
-              }}
+              onClick={() =>
+                act("pr", async () => {
+                  const result = await run(() =>
+                    openSetupPullRequestAction(projectId, repository.repositoryId),
+                  );
+                  if (result.ok && "pullRequestUrl" in result && result.pullRequestUrl) {
+                    setPullRequest(result.pullRequestUrl);
+                  }
+                })
+              }
             >
               <GitPullRequest aria-hidden />
               {pullRequest ? WORDS.updateWorkflow : WORDS.openWorkflow}

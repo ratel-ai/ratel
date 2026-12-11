@@ -11,9 +11,11 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@ratel/design-system/menu";
+import { Pending } from "@ratel/design-system/pending";
 import { ListFilter } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { type MouseEvent, useOptimistic, useTransition } from "react";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import type {
   FilterChipView,
@@ -28,7 +30,8 @@ const LINK =
  * The filters on Root cause analysis, right above the table they narrow: each
  * active one as a chip that removes itself, an "Add filter" menu (a status, a
  * reason, a cause or a tool, with how many tasks each holds), and a way to
- * clear them all. Every change is a URL, so back and share work.
+ * clear them all. Every change is a URL, so back and share work. A removed chip
+ * goes at once, and the panel's region dims while it reloads.
  */
 export function RootCauseFilters({
   filters,
@@ -40,7 +43,21 @@ export function RootCauseFilters({
   clearHref: string;
 }) {
   const router = useRouter();
-  const go = (href: string) => router.push(href, { scroll: false });
+  const [pending, startTransition] = useTransition();
+  const [chips, drop] = useOptimistic(filters, (current, field: FilterChipView["field"] | null) =>
+    field === null ? [] : current.filter((filter) => filter.field !== field),
+  );
+  const go = (href: string, removes?: FilterChipView["field"] | null) =>
+    startTransition(() => {
+      if (removes !== undefined) drop(removes);
+      router.push(href, { scroll: false });
+    });
+  function clear(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
+      return;
+    event.preventDefault();
+    go(clearHref, null);
+  }
   const groups: Array<[string, readonly FilterOptionView[]]> = [
     ["Status", options.statuses],
     ["Reason", options.reasons],
@@ -49,55 +66,58 @@ export function RootCauseFilters({
   ];
   const shown = groups.filter(([, items]) => items.length > 0);
   return (
-    <FilterBar
-      className="min-h-8"
-      chips={filters.map((filter) => (
-        <FilterChip
-          key={filter.field}
-          field={filter.label}
-          value={filter.value}
-          onRemove={() => go(filter.removeHref)}
-        />
-      ))}
-      addFilter={
-        <>
-          {shown.length > 0 ? (
-            <Menu>
-              <MenuTrigger
-                className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
-                data-root-cause-add-filter=""
-              >
-                <ListFilter aria-hidden />
-                Add filter
-              </MenuTrigger>
-              <MenuContent className="max-h-96 w-64 overflow-y-auto">
-                {shown.map(([label, items], at) => (
-                  <div key={label}>
-                    {at > 0 ? <MenuSeparator /> : null}
-                    <MenuGroup label={label}>
-                      {items.map((item) => (
-                        <MenuItem key={item.key} onClick={() => go(item.href)}>
-                          <span className="flex w-full items-center justify-between gap-3">
-                            <span className="truncate">{item.label}</span>
-                            <span className="text-xs text-fg-subtle tabular-nums">
-                              {formatCount(item.tasks)}
+    <>
+      <Pending when={pending} reach="region" />
+      <FilterBar
+        className="min-h-8"
+        chips={chips.map((filter) => (
+          <FilterChip
+            key={filter.field}
+            field={filter.label}
+            value={filter.value}
+            onRemove={() => go(filter.removeHref, filter.field)}
+          />
+        ))}
+        addFilter={
+          <>
+            {shown.length > 0 ? (
+              <Menu>
+                <MenuTrigger
+                  className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
+                  data-root-cause-add-filter=""
+                >
+                  <ListFilter aria-hidden />
+                  Add filter
+                </MenuTrigger>
+                <MenuContent className="max-h-96 w-64 overflow-y-auto">
+                  {shown.map(([label, items], at) => (
+                    <div key={label}>
+                      {at > 0 ? <MenuSeparator /> : null}
+                      <MenuGroup label={label}>
+                        {items.map((item) => (
+                          <MenuItem key={item.key} onClick={() => go(item.href)}>
+                            <span className="flex w-full items-center justify-between gap-3">
+                              <span className="truncate">{item.label}</span>
+                              <span className="text-xs text-fg-subtle tabular-nums">
+                                {formatCount(item.tasks)}
+                              </span>
                             </span>
-                          </span>
-                        </MenuItem>
-                      ))}
-                    </MenuGroup>
-                  </div>
-                ))}
-              </MenuContent>
-            </Menu>
-          ) : null}
-          {filters.length > 1 ? (
-            <Link href={clearHref} scroll={false} className={LINK}>
-              Clear filters
-            </Link>
-          ) : null}
-        </>
-      }
-    />
+                          </MenuItem>
+                        ))}
+                      </MenuGroup>
+                    </div>
+                  ))}
+                </MenuContent>
+              </Menu>
+            ) : null}
+            {chips.length > 1 ? (
+              <Link href={clearHref} scroll={false} className={LINK} onClick={clear}>
+                Clear filters
+              </Link>
+            ) : null}
+          </>
+        }
+      />
+    </>
   );
 }

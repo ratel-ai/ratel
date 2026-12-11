@@ -4,6 +4,7 @@ import { Badge } from "@ratel/design-system/badge";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
+import { LinkPending } from "@ratel/design-system/link-pending";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
@@ -177,6 +178,7 @@ function RoleSwitch({ detail }: { detail: McpServerDetailModel }) {
           })}
         >
           {ROLE_LABEL[each.role]}
+          <LinkPending reach="body" />
         </Link>
       ))}
     </nav>

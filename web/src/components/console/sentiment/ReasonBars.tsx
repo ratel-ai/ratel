@@ -1,4 +1,6 @@
 import { cn } from "@ratel/design-system/cn";
+import { LinkPending } from "@ratel/design-system/link-pending";
+import { SELECTION_SCOPE, selectionLink } from "@ratel/design-system/link-selection";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import Link from "next/link";
 import { percent, STATUS_COLOR } from "@/components/console/sentiment/copy";
@@ -12,7 +14,9 @@ const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-focus";
  * completed, or the friction before tasks completed after it (a switch), then
  * one bar per reason, longest first within each result, colored by the
  * result it explains (the colors of Task completion). A bar narrows the
- * root causes below to its reason; picking it again lets it go.
+ * root causes below to its reason; picking it again lets it go. A status or a
+ * bar picked takes the selection at once, and the region around it dims while
+ * it reloads.
  */
 export function ReasonBars({
   statuses,
@@ -28,7 +32,10 @@ export function ReasonBars({
     <div className="flex flex-col gap-4" data-root-cause-reasons="">
       <nav
         aria-label="Reasons of"
-        className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-md border border-line bg-app p-0.5"
+        className={cn(
+          "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-md border border-line bg-app p-0.5",
+          SELECTION_SCOPE,
+        )}
       >
         {statuses.map((status) => (
           <Link
@@ -40,8 +47,10 @@ export function ReasonBars({
               "inline-flex h-6 items-center gap-1.5 rounded-[4px] px-2 text-ui font-medium whitespace-nowrap transition-colors duration-120",
               FOCUS,
               status.active ? "bg-selected text-fg" : "text-fg-muted hover:text-fg",
+              selectionLink(status.active),
             )}
           >
+            <LinkPending reach="region" />
             {status.key === "not_completed" || status.key === "completed_after_friction" ? (
               <span
                 aria-hidden
@@ -53,7 +62,7 @@ export function ReasonBars({
           </Link>
         ))}
       </nav>
-      <ul aria-label="Reasons" className="flex flex-col gap-1">
+      <ul aria-label="Reasons" className={cn("flex flex-col gap-1", SELECTION_SCOPE)}>
         {reasons.map((reason) => (
           <li key={reason.key}>
             <Tooltip content={reason.meaning ?? reason.label}>
@@ -65,8 +74,10 @@ export function ReasonBars({
                   "grid grid-cols-[minmax(8rem,14rem)_1fr_3rem_3rem] items-center gap-3 rounded-md px-2 py-1.5 text-ui transition-colors duration-120 max-sm:grid-cols-[minmax(6rem,9rem)_1fr_2.5rem]",
                   FOCUS,
                   reason.active ? "bg-selected" : "hover:bg-hover",
+                  selectionLink(reason.active),
                 )}
               >
+                <LinkPending reach="region" />
                 <span className={cn("truncate", reason.active ? "font-medium text-fg" : "text-fg")}>
                   {reason.label}
                 </span>

@@ -9,7 +9,7 @@ import { toast } from "@ratel/design-system/toast";
 import { Bell, Check, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import {
   buildAgainAction,
   setBuildNotifyAction,
@@ -67,7 +67,7 @@ export function BuildProgress({
   const router = useRouter();
   const ended = build.state === "ready" || build.state === "failed";
   const [showLog, setShowLog] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, startTransition] = useTransition();
 
   useEffect(() => {
     if (ended) return;
@@ -75,9 +75,9 @@ export function BuildProgress({
     return () => clearInterval(timer);
   }, [ended, router]);
 
-  async function buildAgain() {
-    setBusy(true);
-    try {
+  function buildAgain() {
+    // Loading until the next page is on screen.
+    startTransition(async () => {
       const result =
         build.kind === "source"
           ? await startSourceBuildAction(projectId, build.codeAgentId)
@@ -90,10 +90,9 @@ export function BuildProgress({
         });
         return;
       }
-      router.push(buildPageHref(projectId, result.buildId));
-    } finally {
-      setBusy(false);
-    }
+      const { buildId } = result;
+      startTransition(() => router.push(buildPageHref(projectId, buildId)));
+    });
   }
 
   return (
