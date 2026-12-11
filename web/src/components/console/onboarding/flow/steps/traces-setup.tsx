@@ -13,6 +13,7 @@ import {
 import { onboardingTracesTarget } from "@/lib/console/connect/onboarding";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
 import { tracesKeyShown } from "@/lib/console/onboarding/traces-key";
+import { PushAccessSwitch } from "./push-access-switch";
 
 /**
  * The traces setup of the "is ready" step: the key the naming step just made (while this tab
@@ -38,7 +39,8 @@ export function TracesSetup({
 }) {
   const [view, setView] = useState<SetupView>("agent");
   const [captureContent, setCaptureContent] = useState(false);
-  const connect = useConnectCode(projectId, view === "agent");
+  const [push, setPush] = useState(false);
+  const connect = useConnectCode(projectId, view === "agent", push);
   const keyShown = tracesKeyShown({ view, connect });
   const fresh = useSyncExternalStore(
     freshKeys.subscribe,
@@ -73,6 +75,9 @@ export function TracesSetup({
         />
       )}
       {keyShown && !fresh ? keyNote : null}
+      {view === "agent" && (connect.code || connect.minting) ? (
+        <PushAccessSwitch className="border-t border-line pt-5" on={push} onChange={setPush} />
+      ) : null}
       <CaptureConsentPanel
         className="border-t border-line pt-5"
         captureContent={captureContent}

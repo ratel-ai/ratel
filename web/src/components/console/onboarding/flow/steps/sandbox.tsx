@@ -1,5 +1,5 @@
-import { NewSandboxSteps } from "@/components/console/sandboxes/NewSandboxDialog";
 import { StepPanelFrame } from "./frame";
+import { SandboxSetup } from "./sandbox-setup";
 import { SandboxWait } from "./sandbox-wait";
 import type { StepPanelProps } from "./types";
 
@@ -15,7 +15,7 @@ export function SandboxStep({ project, step, ratelUrl }: StepPanelProps) {
       done="This project already has a ready sandbox."
     >
       <div className="flex flex-col gap-5">
-        <NewSandboxSteps projectId={project.id} projectName={project.name} ratelUrl={ratelUrl} />
+        <SandboxSetup projectId={project.id} projectName={project.name} ratelUrl={ratelUrl} />
         <SandboxWait projectId={project.id} now={step.state === "running" ? "running" : "todo"} />
       </div>
     </StepPanelFrame>

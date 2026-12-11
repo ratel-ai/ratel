@@ -252,11 +252,14 @@ export function NewSandboxSteps({
   projectName,
   ratelUrl,
   defaultView = "agent",
+  connectCode,
 }: {
   projectId: string;
   projectName: string;
   ratelUrl: string;
   defaultView?: SetupView;
+  /** A connect code whose key can push: the prompt's agent saves the key itself. */
+  connectCode?: string;
 }) {
   const [view, setView] = useState<SetupView>(defaultView);
   const push = `export RATEL_BASE_URL=${ratelUrl}/api/v1\nexport RATEL_API_KEY=<a key of ${projectName} with the scopes sandboxes:read and sandboxes:write>\nratel push`;
@@ -266,10 +269,21 @@ export function NewSandboxSteps({
       {view === "agent" ? (
         <section aria-label="Hand it to your coding agent" className="flex flex-col gap-3">
           <p className="text-sm text-fg-muted">
-            Your coding agent runs the steps in your repository. The prompt never carries a key:
-            export <code className="font-mono">RATEL_API_KEY</code> yourself.
+            {connectCode ? (
+              "Your coding agent runs the steps in your repository and gets its own key. It never sees it."
+            ) : (
+              <>
+                Your coding agent runs the steps in your repository. The prompt never carries a key:
+                export <code className="font-mono">RATEL_API_KEY</code> yourself.
+              </>
+            )}
           </p>
-          <SandboxPromptPanel projectName={projectName} projectId={projectId} ratelUrl={ratelUrl} />
+          <SandboxPromptPanel
+            projectName={projectName}
+            projectId={projectId}
+            ratelUrl={ratelUrl}
+            connectCode={connectCode}
+          />
         </section>
       ) : (
         <HumanSteps projectId={projectId} push={push} />

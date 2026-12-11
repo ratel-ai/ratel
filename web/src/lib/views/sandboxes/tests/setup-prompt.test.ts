@@ -68,6 +68,23 @@ test("the push key has only the scopes a push needs, never full access", () => {
   );
 });
 
+test("push with a code: step 1 runs ratel connect, and push loads .env without printing it", () => {
+  const prompt = buildSandboxPrompt({ ...target, connectCode: "RC-7K2M9QXA" });
+  assert.ok(
+    prompt.includes("`npx @ratel-ai/cli connect --code RC-7K2M9QXA --url https://ratel.example`"),
+  );
+  assert.ok(prompt.indexOf("connect --code") < prompt.indexOf("cli init"), "connect comes first");
+  assert.match(prompt, /set -a; \. \.\/\.env; set \+a/);
+  assert.match(prompt, /never echo \$RATEL_API_KEY/);
+  assert.doesNotMatch(prompt, /I set it myself/);
+});
+
+test("push: a code that could break out of a shell command is left out", () => {
+  const prompt = buildSandboxPrompt({ ...target, connectCode: "RC-1; rm -rf /" });
+  assert.doesNotMatch(prompt, /connect --code/);
+  assert.match(prompt, /I set it myself/);
+});
+
 test("it covers every framework that has an adapter, and the safe default for tools", () => {
   const prompt = buildSandboxPrompt(target);
   for (const adapter of FRAMEWORK_ADAPTERS) {

@@ -1,7 +1,7 @@
 import type { ApiKeyRecord, IssueApiKeyInput } from "@/lib/platform/api-key-actions";
-import { presetScopes } from "@/lib/platform/api-keys/scopes";
 import { clientAddress } from "@/lib/platform/http/client-address";
 import type { TokenBucketRateLimiter } from "@/lib/platform/rate-limit";
+import { grantScopes } from "./access";
 import {
   CONNECT_TTL_MS,
   connectKeyName,
@@ -153,7 +153,7 @@ async function issueFor(
       projectId: project.id,
       name: connectKeyName(locked.host ?? input.host, now),
       expiresAt: null,
-      scopes: [...presetScopes("ingest")],
+      scopes: grantScopes(grant.scopes),
       source: grant.kind === "code" ? "connect_code" : "connect_device",
     });
   } catch (err) {

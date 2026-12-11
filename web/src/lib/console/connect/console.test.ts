@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { presetScopes } from "@/lib/platform/api-keys/scopes";
 import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-session-policy";
 import { CONNECT_CODE_PATTERN, hashConnectSecret } from "./codes";
 import {
@@ -76,9 +77,21 @@ test("a code is minted for the project and only its hash is stored", async () =>
       createdBy: "user_1",
       createdAt: NOW,
       expiresAt: new Date("2026-12-10T12:15:00Z"),
+      scopes: [...presetScopes("ingest")],
     },
   ]);
   assert.ok(!JSON.stringify(inserted).includes(result.code));
+});
+
+test("a code minted to push sandboxes keeps the push scopes for its key", async () => {
+  const { d, inserted } = deps();
+  const result = await mintConnectCode(PROJECT.id, d, { sandboxes: true });
+  assert.equal(result.ok, true);
+  assert.deepEqual(inserted[0]?.scopes, [
+    ...presetScopes("ingest"),
+    "sandboxes:read",
+    "sandboxes:write",
+  ]);
 });
 
 test("no code without the project, the switch, a key allowance, or in a support session", async () => {

@@ -40,6 +40,11 @@ export interface SandboxPromptTarget {
   projectId: string;
   /** The public address of this server, with no trailing slash. */
   ratelUrl: string;
+  /**
+   * A single-use code that `ratel connect` trades for a key that can push. Left out when absent or
+   * when it holds a character that could break out of its shell command.
+   */
+  connectCode?: string;
 }
 
 export interface TracesPromptTarget extends SandboxPromptTarget {
@@ -121,6 +126,18 @@ function sharedSteps(folder: string): string[] {
 const REPORT_LINE =
   "- Tell me the names of the secrets to set on Ratel, the tools you set live, and the fakes you wrote.";
 
+/**
+ * Where the push key comes from: with a code, `ratel connect` saves it in .env and push loads .env
+ * without printing it; without one, the person sets RATEL_API_KEY themself.
+ */
+function pushKeyLine(base: string, connectCode: string | undefined): string {
+  const code = connectCode && SAFE_CONNECT_CODE.test(connectCode) ? connectCode : null;
+  if (!code) {
+    return "- API key: the RATEL_API_KEY environment variable, a key of this project with only the scopes Read sandboxes (sandboxes:read) and Push sandboxes (sandboxes:write). I set it myself. Never ask me to paste the key into this chat, never write it in a file, never commit it.";
+  }
+  return `- API key: run \`npx @ratel-ai/cli connect --code ${code} --url ${base}\` first, in the folder of the agent. It saves a key of this project that can push as RATEL_API_KEY in .env, makes sure .env is git-ignored, and prints no key. The code works once. Before doctor and push, load it with \`set -a; . ./.env; set +a\`. Never read or print .env, never echo $RATEL_API_KEY, never commit .env, and never ask me to paste the key into this chat.`;
+}
+
 function pushPrompt(target: SandboxPromptTarget): string {
   const base = target.ratelUrl.replace(/\/+$/, "");
   const sandboxes = `${base}/project/${target.projectId}/sandboxes`;
@@ -130,7 +147,7 @@ function pushPrompt(target: SandboxPromptTarget): string {
     "## What you need",
     "",
     `- Server: run \`export RATEL_BASE_URL=${base}/api/v1\` (with /api/v1) in the shell before doctor and push.`,
-    "- API key: the RATEL_API_KEY environment variable, a key of this project with only the scopes Read sandboxes (sandboxes:read) and Push sandboxes (sandboxes:write). I set it myself. Never ask me to paste the key into this chat, never write it in a file, never commit it.",
+    pushKeyLine(base, target.connectCode),
     ...contractLines(),
     "",
     "## Steps",
