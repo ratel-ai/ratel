@@ -72,12 +72,13 @@ test("platform-compose scans the image it built, pinned by digest", () => {
   assert.match(body, /aquasec\/trivy:[\d.]+@sha256:[0-9a-f]{64}/);
 });
 
-// In one build, the demo image exports while the Next build runs.
-test("platform-quick-start builds the demo image with the app images", () => {
+// Beside the Next build, the export of the demo image slows it by 30 s.
+test("platform-quick-start builds the demo image from this checkout, after the app images", () => {
   const body = jobBody(ciWorkflow, "platform-quick-start");
-  const build = body.indexOf("docker compose --profile demo build");
-  assert.notEqual(build, -1, "one build for web, worker and demo");
-  assert.ok(build < body.indexOf("docker compose up --detach --wait "), "build before the stack starts");
+  const app = body.indexOf("docker compose build --build-arg SKIP_TYPECHECK=1 web worker\n");
+  const demo = body.indexOf("docker compose --profile demo build demo ");
+  assert.notEqual(app, -1);
+  assert.ok(app < demo && demo < body.indexOf("docker compose --profile demo run --rm demo\n"));
 });
 
 // A shard index without a matching total would skip or repeat test files.
@@ -188,7 +189,7 @@ test("platform-image type-checks as an operator's build does, and only the compo
   assert.match(image, /run: docker build --file web\/Dockerfile --target build-oss /);
   assert.doesNotMatch(image, /--build-arg|SKIP_TYPECHECK/);
   for (const job of COMPOSE_JOBS) {
-    assert.match(jobBody(ciWorkflow, job), /docker compose (--profile demo )?build --build-arg SKIP_TYPECHECK=1( web worker)?\n/, job);
+    assert.match(jobBody(ciWorkflow, job), /docker compose build --build-arg SKIP_TYPECHECK=1 web worker\n/, job);
   }
   for (const file of composeFiles) assert.doesNotMatch(file, /SKIP_TYPECHECK/);
 });

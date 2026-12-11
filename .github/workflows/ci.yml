@@ -524,8 +524,9 @@ jobs:
       - name: Use the overlay2 image store
         run: *overlay2-store
       - name: Build and start from .env.example
-        # web, worker and demo in one build: the demo image, with the whole source tree, takes 10 s
-        # or more to export, and here that overlaps the Next build. So does the database start.
+        # The database start overlaps the Next build. The demo image, with the whole source tree,
+        # takes a CPU for 20 s or more to export: beside the Next build it would slow that, so it
+        # overlaps the start of the stack, which waits for health checks.
         run: |
           cp .env.example .env
           sed -i \
@@ -534,9 +535,11 @@ jobs:
             -e "s/^TRACE_SIGNALS_HASH_SALT=.*/TRACE_SIGNALS_HASH_SALT=$(openssl rand -hex 32)/" \
             .env
           docker compose up --detach db & db=$!
-          docker compose --profile demo build --build-arg SKIP_TYPECHECK=1
+          docker compose build --build-arg SKIP_TYPECHECK=1 web worker
           wait $db
+          docker compose --profile demo build demo & demo=$!
           docker compose up --detach --wait --wait-timeout 180
+          wait $demo
       - name: Console and sample project
         run: |
           # `/` streams its redirect to the project (HTTP 200, docs/adr/0023-streamed-not-found.md),
