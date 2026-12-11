@@ -16,7 +16,12 @@ export function SandboxStep({ project, step, ratelUrl }: StepPanelProps) {
     >
       <div className="flex flex-col gap-5">
         <SandboxSetup projectId={project.id} projectName={project.name} ratelUrl={ratelUrl} />
-        <SandboxWait projectId={project.id} now={step.state === "running" ? "running" : "todo"} />
+        {/* Keyed on the state: a refresh that moves it starts the wait again (a failed build, a new push). */}
+        <SandboxWait
+          key={step.state}
+          projectId={project.id}
+          now={step.state === "running" ? "running" : "todo"}
+        />
       </div>
     </StepPanelFrame>
   );

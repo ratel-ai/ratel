@@ -25,3 +25,8 @@ test("a grant without stored scopes (made before them) issues the ingest key", (
     "sandboxes:read",
   ]);
 });
+
+test("a stored scope a connect code can never carry is dropped, so a bad row cannot issue a full key", () => {
+  assert.deepEqual(grantScopes(["*", "projects:write", "sandboxes:write"]), ["sandboxes:write"]);
+  assert.deepEqual(grantScopes(["*"]), [...presetScopes("ingest")]);
+});

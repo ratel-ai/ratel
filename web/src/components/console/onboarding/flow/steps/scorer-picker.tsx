@@ -31,7 +31,9 @@ export function ScorerPicker({
   starters: readonly ScorerStarter[];
 }) {
   const router = useRouter();
-  const [picked, setPicked] = useState<string>(starters[0]?.id ?? OWN);
+  const [chosen, setPicked] = useState<string>(starters[0]?.id ?? OWN);
+  // A refresh can bring a shorter list: a choice no longer on it falls back to the own form.
+  const picked = starters.some((item) => item.id === chosen) ? chosen : OWN;
   const [criteria, setCriteria] = useState("");
   const [adding, setAdding] = useState(false);
   const starter = starters.find((item) => item.id === picked);
@@ -39,6 +41,7 @@ export function ScorerPicker({
   async function add() {
     if (!draft) return;
     setAdding(true);
+    let moved = false;
     try {
       const result = await changeScorerAction({ projectId, action: "create", draft });
       if (!result.ok) {
@@ -46,8 +49,10 @@ export function ScorerPicker({
         return;
       }
       router.push(nextHref);
+      moved = true;
     } finally {
-      setAdding(false);
+      // Kept on after a success: the button stays off until the next step replaces the card.
+      if (!moved) setAdding(false);
     }
   }
   return (

@@ -10,6 +10,7 @@ import { FRAMEWORK_ADAPTERS, OTHER_AGENTS } from "../framework-adapters";
 import {
   buildSandboxPrompt,
   buildTracesPrompt,
+  LOAD_PUSH_KEY,
   RATEL_LLMS_TXT_URL,
   SANDBOX_ADAPTERS_URL,
   setupPrompt,
@@ -74,7 +75,10 @@ test("push with a code: step 1 runs ratel connect, and push loads .env without p
     prompt.includes("`npx @ratel-ai/cli connect --code RC-7K2M9QXA --url https://ratel.example`"),
   );
   assert.ok(prompt.indexOf("connect --code") < prompt.indexOf("cli init"), "connect comes first");
-  assert.match(prompt, /set -a; \. \.\/\.env; set \+a/);
+  // .env is never run as shell code: only the two Ratel lines are read, in the same command as push.
+  assert.ok(prompt.includes(`\`${LOAD_PUSH_KEY}\``));
+  assert.match(prompt, /in the same shell command as doctor and as push/);
+  assert.doesNotMatch(prompt, /set -a|\. \.\/\.env/);
   assert.match(prompt, /never echo \$RATEL_API_KEY/);
   assert.doesNotMatch(prompt, /I set it myself/);
 });

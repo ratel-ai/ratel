@@ -27,7 +27,9 @@ export function BackgroundPill({ work, current }: { work: BackgroundWork[]; curr
   const running = work.length > 0;
   useEffect(() => {
     if (!running) return;
-    const timer = window.setInterval(() => router.refresh(), REFRESH_MS);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") router.refresh();
+    }, REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [running, router]);
 

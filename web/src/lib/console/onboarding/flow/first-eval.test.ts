@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { MAX_EVAL_NAME_CHARS } from "@/lib/views/evals/domain/eval";
 import type { FormContext } from "@/lib/views/evals/eval-form";
 import type { LibraryEntry } from "@/lib/views/evals/scorer-library";
 import { firstEvalBody, firstEvalSetup } from "./first-eval";
@@ -76,4 +77,17 @@ test("a bad number of traces is refused with the console's own message", () => {
   assert.equal(made.ok, false);
   if (made.ok) return;
   assert.match(made.message, /number of traces/);
+});
+
+test("a long sandbox name still makes an eval name within the limit", () => {
+  const long = "s".repeat(128);
+  const ctx: FormContext = {
+    sandboxes: [{ ...SANDBOX, name: long }],
+    library: [entry({ id: "p1" })],
+  };
+  const made = firstEvalBody(ctx, { sandbox: long, scorer: "project:p1", traces: "20" });
+  assert.ok(made.ok, made.ok ? "" : made.message);
+  if (!made.ok) return;
+  assert.ok(made.body.name.length <= MAX_EVAL_NAME_CHARS);
+  assert.ok(made.body.name.startsWith("First eval of sss"));
 });

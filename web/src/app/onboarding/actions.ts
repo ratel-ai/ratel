@@ -24,6 +24,7 @@ import {
 import { getSessionContext } from "@/lib/platform/session";
 import { supportSessionActingAs } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
+import { sandboxesEnabledForProject } from "@/lib/views/sandboxes/gate";
 
 // A declaration, not `export type { … }`: the server-action transform keeps a bare re-export as a
 // runtime binding, which fails at module evaluation.
@@ -107,6 +108,16 @@ export async function sandboxStepFactAction(projectId: string): Promise<{ fact: 
   if (!isDbConfigured()) return { fact: null };
   const scope = typeof projectId === "string" ? await findProjectScope(projectId) : null;
   if (!scope) return { fact: null };
+  const ctx = await getSessionContext();
+  const [flow, sandboxes] = await Promise.all([
+    onboardingFlowEnabled({
+      organizationId: scope.project.organizationId,
+      projectId: scope.project.id,
+      ...(ctx ? { actor: ctx.user.externalId } : {}),
+    }),
+    sandboxesEnabledForProject(scope.project.id),
+  ]);
+  if (!flow || !sandboxes) return { fact: null };
   try {
     return { fact: sandboxFact(await sandboxVersionStatuses(scope.project.id)) };
   } catch {

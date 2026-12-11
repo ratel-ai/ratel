@@ -44,7 +44,9 @@ export async function loadAlertBaseline(
   const [errorRate, weekCost, p95Ms] = await Promise.all(SPECS.map(read));
   return {
     errorRate,
-    dailyCost: weekCost === null ? null : weekCost / 7,
+    // A day's cost over the days the project ran with a cost: a project two days old spends its
+    // week's cost in two days, and dividing by seven would set the line below what it spends.
+    dailyCost: weekCost === null ? null : weekCost / Math.max(1, base.costed.days),
     p95Ms,
   };
 }

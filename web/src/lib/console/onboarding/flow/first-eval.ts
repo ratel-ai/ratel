@@ -1,3 +1,4 @@
+import { MAX_EVAL_NAME_CHARS } from "@/lib/views/evals/domain/eval";
 import {
   checkEvalDraft,
   type FormContext,
@@ -42,7 +43,7 @@ export function firstEvalBody(
 ): { ok: true; body: NewEvalBody } | { ok: false; message: string } {
   const checked = checkEvalDraft(
     {
-      name: `First eval of ${choice.sandbox}`,
+      name: `First eval of ${choice.sandbox}`.slice(0, MAX_EVAL_NAME_CHARS),
       taskId: "",
       runtime: { kind: "sandbox", sandboxName: choice.sandbox, version: "latest" },
       dataset: { kind: "last_traces", limit: choice.traces.trim() },

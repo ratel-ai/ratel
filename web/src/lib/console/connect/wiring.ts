@@ -60,11 +60,11 @@ export function connectRouteDeps(): ConnectRouteDeps {
     release: (grant) => releaseConnectGrant(grant),
     recordKey: (grantId, apiKeyId) => recordConnectKey(grantId, apiKeyId),
     // A machine claims the key, so the event is the project's, as for API-key surfaces.
-    trackKeyCreated: (project, keyPrefix) =>
+    trackKeyCreated: (project, keyPrefix, access) =>
       trackProductEvent(
         "api_key_created",
         { orgId: project.organizationId, projectId: project.id },
-        { key_prefix: keyPrefix, named: true, expires_in: "never", access: "ingest" },
+        { key_prefix: keyPrefix, named: true, expires_in: "never", access },
       ),
     insert: (input) => insertConnectGrant(input),
     getProject: async (id) => {

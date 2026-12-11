@@ -30,7 +30,9 @@ export function DashboardPicker({
   choices: readonly DashboardChoice[];
 }) {
   const router = useRouter();
-  const [picked, setPicked] = useState<string>(choices[0]?.id ?? OWN);
+  const [chosen, setPicked] = useState<string>(choices[0]?.id ?? OWN);
+  // A refresh can bring a shorter list: a choice no longer on it falls back to the own form.
+  const picked = choices.some((item) => item.id === chosen) ? chosen : OWN;
   const [name, setName] = useState("");
   const [adding, setAdding] = useState(false);
   const own = picked === OWN ? ownDashboardName(name) : null;
@@ -39,6 +41,7 @@ export function DashboardPicker({
   async function add() {
     if (!ready) return;
     setAdding(true);
+    let moved = false;
     try {
       const result = await changeDashboardAction(
         own !== null
@@ -50,8 +53,10 @@ export function DashboardPicker({
         return;
       }
       router.push(nextHref);
+      moved = true;
     } finally {
-      setAdding(false);
+      // Kept on after a success: the button stays off until the next step replaces the card.
+      if (!moved) setAdding(false);
     }
   }
 

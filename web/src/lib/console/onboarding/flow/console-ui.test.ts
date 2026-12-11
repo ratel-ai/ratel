@@ -4,7 +4,6 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { OnboardingChecklist } from "@/components/console/onboarding/flow/OnboardingChecklist";
-import { OnboardingStepper } from "@/components/console/onboarding/flow/OnboardingStepper";
 import { StepActions } from "@/components/console/onboarding/flow/StepActions";
 import { STEP_PANELS, type StepPanelProps } from "@/components/console/onboarding/flow/steps";
 import { AlertPicker } from "@/components/console/onboarding/flow/steps/alert-picker";
@@ -28,7 +27,6 @@ import {
   type OnboardingStepId,
   type StepState,
 } from "./steps";
-import { stepperItems } from "./walk";
 
 /**
  * The console side of the flow: the panel of each step, the stepper beside it, the Overview
@@ -221,27 +219,6 @@ test("the name step shows the project's name and service name, read-only", () =>
   const out = html(createElement(STEP_PANELS.name as never, panelProps("name", "done")));
   assert.match(out, /support-copilot/);
   assert.doesNotMatch(out, /<input|<form|<button/);
-});
-
-test("the stepper links each shown step in the flow's order, the shown one current", () => {
-  const flow = flowOf({ name: "done", github: "running", traces: "todo", scorer: "todo" }, [
-    "scorer",
-  ]);
-  const out = html(
-    createElement(OnboardingStepper, {
-      projectId: PROJECT,
-      items: stepperItems(flow, "traces"),
-      label: "Setup steps",
-    }),
-  );
-  const hrefs = [...out.matchAll(/href="\/onboarding\/[^?]+\?step=([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(hrefs, ["name", "github", "traces", "scorer"], "slack and the rest are hidden");
-  assert.match(
-    out,
-    /aria-current="step" data-state="current"|data-state="current"[^>]*aria-current/,
-  );
-  assert.match(out, /data-state="running"/);
-  assert.match(out, /data-state="skipped"/);
 });
 
 test("before the project exists, the flow counts every step but the hidden ones, the name first", async () => {

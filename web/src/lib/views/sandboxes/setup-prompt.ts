@@ -127,6 +127,12 @@ const REPORT_LINE =
   "- Tell me the names of the secrets to set on Ratel, the tools you set live, and the fakes you wrote.";
 
 /**
+ * Puts the Ratel lines of .env in the environment without running .env as shell code and without
+ * printing anything.
+ */
+export const LOAD_PUSH_KEY = "export $(grep -E '^RATEL_(API_KEY|BASE_URL)=' .env | xargs)";
+
+/**
  * Where the push key comes from: with a code, `ratel connect` saves it in .env and push loads .env
  * without printing it; without one, the person sets RATEL_API_KEY themself.
  */
@@ -135,7 +141,7 @@ function pushKeyLine(base: string, connectCode: string | undefined): string {
   if (!code) {
     return "- API key: the RATEL_API_KEY environment variable, a key of this project with only the scopes Read sandboxes (sandboxes:read) and Push sandboxes (sandboxes:write). I set it myself. Never ask me to paste the key into this chat, never write it in a file, never commit it.";
   }
-  return `- API key: run \`npx @ratel-ai/cli connect --code ${code} --url ${base}\` first, in the folder of the agent. It saves a key of this project that can push as RATEL_API_KEY in .env, makes sure .env is git-ignored, and prints no key. The code works once. Before doctor and push, load it with \`set -a; . ./.env; set +a\`. Never read or print .env, never echo $RATEL_API_KEY, never commit .env, and never ask me to paste the key into this chat.`;
+  return `- API key: run \`npx @ratel-ai/cli connect --code ${code} --url ${base}\` first, in the folder of the agent. It saves a key of this project that can push as RATEL_API_KEY in .env, makes sure .env is git-ignored, and prints no key. The code works once. Load it with \`${LOAD_PUSH_KEY}\` in the same shell command as doctor and as push (an export does not outlive one command). Never read or print .env, never echo $RATEL_API_KEY, never commit .env, and never ask me to paste the key into this chat.`;
 }
 
 function pushPrompt(target: SandboxPromptTarget): string {

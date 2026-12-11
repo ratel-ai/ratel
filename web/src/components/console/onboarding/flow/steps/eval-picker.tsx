@@ -79,28 +79,34 @@ function EvalForm({
   const [traces, setTraces] = useState(String(FIRST_EVAL_TRACES));
   const [problem, setProblem] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [madeEvalId, setMadeEvalId] = useState<string | null>(null);
 
   async function run() {
     const made = firstEvalBody(ctx, { sandbox, scorer, traces });
     if (!made.ok) return setProblem(made.message);
     setProblem(null);
     setRunning(true);
+    let moved = false;
     try {
-      const created = await send<{ evalId: string }>(
-        "POST",
-        `${evalsApi(projectId)}/definitions`,
-        made.body,
-      );
-      if (!created.ok) return setProblem(created.message);
-      const started = await send(
-        "POST",
-        `${evalsApi(projectId)}/definitions/${created.data.evalId}/runs`,
-        {},
-      );
+      // An eval made by an earlier try whose run did not start is run again, not made twice.
+      let id = madeEvalId;
+      if (!id) {
+        const created = await send<{ evalId: string }>(
+          "POST",
+          `${evalsApi(projectId)}/definitions`,
+          made.body,
+        );
+        if (!created.ok) return setProblem(created.message);
+        id = created.data.evalId;
+        setMadeEvalId(id);
+      }
+      const started = await send("POST", `${evalsApi(projectId)}/definitions/${id}/runs`, {});
       if (!started.ok) return setProblem(started.message);
       router.push(nextHref);
+      moved = true;
     } finally {
-      setRunning(false);
+      // Kept on after a success: the button stays off until the next step replaces the card.
+      if (!moved) setRunning(false);
     }
   }
 

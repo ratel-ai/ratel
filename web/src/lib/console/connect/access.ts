@@ -16,7 +16,12 @@ export function connectScopes(access: ConnectAccess): string[] {
   return [...presetScopes("ingest"), ...(access.sandboxes ? PUSH_SCOPES : [])];
 }
 
-/** The scopes a grant issues: the ones stored on it, or (a grant made before them) ingest only. */
+/**
+ * The scopes a grant issues: the ones stored on it that a connect code may carry, or (a grant made
+ * before them, or one left with none) ingest only.
+ */
 export function grantScopes(stored: readonly string[] | null): string[] {
-  return stored ? [...stored] : [...presetScopes("ingest")];
+  const allowed = new Set(connectScopes({ sandboxes: true }));
+  const kept = (stored ?? []).filter((scope) => allowed.has(scope));
+  return kept.length > 0 ? kept : [...presetScopes("ingest")];
 }

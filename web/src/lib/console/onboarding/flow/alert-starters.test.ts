@@ -84,7 +84,7 @@ test("the form makes the same draft a starter does, named after its measure", ()
 
 const BASE: ProjectBase = { traces: { traces: 240, days: 6 }, costed: { traces: 240, days: 6 } };
 
-test("the loader reads a measure only on its base; cost is a day's share of the week", async () => {
+test("the loader reads a measure only on its base; cost is a day's share of the days with cost", async () => {
   const asked: string[] = [];
   const baseline = await loadAlertBaseline("p-1", {
     base: async () => BASE,
@@ -96,7 +96,15 @@ test("the loader reads a measure only on its base; cost is a day's share of the 
     },
   });
   assert.deepEqual(asked.sort(), ["cost", "error_rate", "latency"]);
-  assert.deepEqual(baseline, { errorRate: 0.042, dailyCost: 10, p95Ms: 4_300 });
+  assert.deepEqual(baseline, { errorRate: 0.042, dailyCost: 70 / 6, p95Ms: 4_300 });
+});
+
+test("a project two days old gets its cost per day of those two days, not of the week", async () => {
+  const baseline = await loadAlertBaseline("p-1", {
+    base: async () => ({ ...BASE, costed: { traces: 120, days: 2 } }),
+    measure: async (_projectId, query) => (query.form?.measures[0].measure === "cost" ? 20 : null),
+  });
+  assert.equal(baseline.dailyCost, 10);
 });
 
 test("with a few traces, or traces with no cost, those measures stay unread", async () => {
