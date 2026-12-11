@@ -443,3 +443,99 @@ test("the rollup bar offers the tasks by name when the page reads them, and show
     false,
   );
 });
+
+// — RAT-2217: Release and Commit ————————————————————————————————————————————
+
+const SHA_A = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2";
+const SHA_B = "0f9e8d7c6b5a0f9e8d7c6b5a0f9e8d7c6b5a0f9e";
+
+const RELEASE_FACETS = {
+  ...EMPTY_TRACE_FACETS,
+  release: [
+    { value: "3.11.0", count: 4 },
+    { value: "3.10.2", count: 9 },
+  ],
+  commit: [
+    { value: SHA_A, label: "v3.11.0", count: 4 },
+    { value: SHA_B, label: "0f9e8d7", count: 2 },
+  ],
+};
+
+test("the rollup bar offers Release and Commit, with their values in order and counts", () => {
+  const fields = filterFields("rollup", "", RELEASE_FACETS);
+  const ids = fields.map(({ id }) => id);
+  assert.deepEqual(ids.slice(0, 3), ["status", "release", "commit"]);
+  const release = fields.find(({ id }) => id === "release");
+  assert.equal(release?.label, "Release");
+  assert.deepEqual(
+    release?.options.map(({ value, label, count }) => [value, label, count]),
+    [
+      ["3.11.0", "3.11.0", 4],
+      ["3.10.2", "3.10.2", 9],
+    ],
+  );
+  const commit = fields.find(({ id }) => id === "commit");
+  assert.equal(commit?.label, "Commit");
+  assert.deepEqual(
+    commit?.options.map(({ value, label, count }) => [value, label, count]),
+    [
+      [SHA_A, "v3.11.0", 4],
+      [SHA_B, "0f9e8d7", 2],
+    ],
+  );
+  // A page that reads neither offers neither.
+  assert.deepEqual(
+    filterFields("rollup", "", EMPTY_TRACE_FACETS)
+      .map(({ id }) => id)
+      .filter((id) => id === "release" || id === "commit"),
+    [],
+  );
+});
+
+test("picking a release writes prop.release, so an old link and a pick are the same filter", () => {
+  const picked = withFilterToggled("rollup", "?cursor=x", "release", "3.11.0");
+  assert.equal(picked, "?prop.release=3.11.0");
+  assert.deepEqual(traceFilterFromSearch(picked), { properties: { release: ["3.11.0"] } });
+  const both = withFilterToggled("rollup", picked, "release", "3.10.2");
+  assert.equal(both, "?prop.release=3.11.0&prop.release=3.10.2");
+  assert.equal(withFilterToggled("rollup", both, "release", "3.11.0"), "?prop.release=3.10.2");
+  // The old link reads as a Release chip, and the field shows its value picked.
+  const link = "?prop.release=3.11.0";
+  assert.deepEqual(
+    filterChips("rollup", link).map(({ field, value }) => `${field} ${value}`),
+    ["Release is 3.11.0"],
+  );
+  const release = filterFields("rollup", link, RELEASE_FACETS).find(({ id }) => id === "release");
+  assert.deepEqual(
+    release?.options.filter(({ selected }) => selected).map(({ value }) => value),
+    ["3.11.0"],
+  );
+  const [chip] = filterChips("rollup", link);
+  assert.equal(withoutChip(link, chip), "");
+});
+
+test("picking a commit writes facetCommit, reads back as commits, and shows the tag or short sha", () => {
+  const picked = withFilterToggled("rollup", "", "commit", SHA_A);
+  assert.equal(picked, `?facetCommit=${SHA_A}`);
+  const two = withFilterToggled("rollup", picked, "commit", SHA_B);
+  assert.deepEqual(traceFilterFromSearch(two), { commits: [SHA_A, SHA_B] });
+  assert.ok(hasFilters("rollup", picked));
+  assert.equal(withoutFilters("rollup", `${two}&range=7d`), "?range=7d");
+  assert.equal(withoutRollupFilters(`${two}&sort=cost`), "?sort=cost");
+  assert.equal(rollupFilterQuery(`${two}&sort=cost`).toString(), two.slice(1));
+  // With the page's commits the chip says the tag; without, the short sha.
+  const commitNames = { commitNames: { [SHA_A]: "v3.11.0" } };
+  assert.deepEqual(
+    filterChips("rollup", two, commitNames).map(({ field, value }) => `${field} ${value}`),
+    ["Commit is v3.11.0, 0f9e8d7"],
+  );
+  assert.deepEqual(
+    filterChips("rollup", picked).map(({ field, value }) => `${field} ${value}`),
+    ["Commit is a1b2c3d"],
+  );
+  // A commit filter round-trips through the filter and a packed clause.
+  const filter = { commits: [SHA_A], properties: { release: ["3.11.0"] } };
+  const search = searchFromTraceFilter(filter);
+  assert.deepEqual(traceFilterFromSearch(search), filter);
+  assert.deepEqual(traceFilterFromSearch(`?and=${packFilter(filter)}`).and, [filter]);
+});

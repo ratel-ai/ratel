@@ -86,7 +86,18 @@ export function TraceFilterBar({
         : undefined,
     [facets.task],
   );
-  const options = useMemo(() => ({ entities, taskNames }), [entities, taskNames]);
+  // RAT-2217: a Commit chip reads as the commit's tag, when the window's commits name one.
+  const commitNames = useMemo(
+    () =>
+      facets.commit
+        ? Object.fromEntries(facets.commit.map(({ value, label }) => [value, label ?? value]))
+        : undefined,
+    [facets.commit],
+  );
+  const options = useMemo(
+    () => ({ entities, taskNames, commitNames }),
+    [entities, taskNames, commitNames],
+  );
   const chips = useMemo(() => filterChips(tab, search, options), [tab, search, options]);
   const fields = useMemo(
     () => filterFields(tab, search, facets, options).filter(({ id }) => !only || only.includes(id)),
