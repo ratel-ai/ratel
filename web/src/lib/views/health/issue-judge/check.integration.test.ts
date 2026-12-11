@@ -429,3 +429,25 @@ test("with fewer than CHECK_MIN_ANSWERED sessions on a side, nothing is asked or
   // Counts stay empty (none was asked), so it is not shown, and not checked again for these facts.
   assert.deepEqual(stored.rows[0], { tier: "hypothesis", check_counts: {} });
 });
+
+test("the pass rule at its bounds: exactly 70%, exactly a third, and 10 answered pass; one less fails", () => {
+  const pass = (
+    withAnswered: number,
+    withYes: number,
+    withoutAnswered: number,
+    withoutYes: number,
+  ) => checkPasses({ withAnswered, withYes, withoutAnswered, withoutYes });
+  // 70% with the issue: 14 of 20 passes, 13 of 20 does not.
+  assert.equal(pass(20, 14, 20, 0), true);
+  assert.equal(pass(20, 13, 20, 0), false);
+  // A third of that rate without it: 75% with, so 25% without passes, 30% does not.
+  assert.equal(pass(20, 15, 20, 5), true);
+  assert.equal(pass(20, 15, 20, 6), false);
+  // Every session with it: a third without, 10 of 30, passes; 11 of 30 does not.
+  assert.equal(pass(30, 30, 30, 10), true);
+  assert.equal(pass(30, 30, 30, 11), false);
+  // 10 answered on each side: 10 passes, 9 does not, on either side.
+  assert.equal(pass(10, 10, 10, 0), true);
+  assert.equal(pass(9, 9, 10, 0), false);
+  assert.equal(pass(10, 10, 9, 0), false);
+});
