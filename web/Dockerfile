@@ -37,6 +37,9 @@ COPY scripts/link-ee.mjs scripts/
 # tabs from an older deploy reload. Empty = unset (local). Both editions build from here.
 ARG NEXT_DEPLOYMENT_ID=
 ENV NEXT_DEPLOYMENT_ID=$NEXT_DEPLOYMENT_ID
+# No Turbopack cache on disk (next.config.ts): no later build can read it from a layer, and the
+# write makes a build on 4 CPUs about 20 s slower.
+ENV BUILD_CACHE=0
 
 # --- build-oss: strip commercial routes, never had ee/ source -------------
 FROM source AS build-oss
