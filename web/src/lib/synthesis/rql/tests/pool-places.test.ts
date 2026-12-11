@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { RQL_POOL_MAX } from "@/lib/platform/db/rql-pool";
 import { createPgRqlExecutor, type RqlPool } from "../adapters/pg-executor";
 import { RQL_LIMITS, type RqlCompiled } from "../compile";
@@ -10,11 +10,13 @@ import {
   RQL_POOL_PLACES,
   runRql,
 } from "../run";
+import { endsAtOnce, idle, stopClock } from "./test-support";
 
 /**
  * The places of the RQL pool: one organization holds fewer than every connection, on all its
- * projects and paths together, so a query of another organization gets its answer within
- * `poolWaitMs`. The statement timeout of a run counts from its connection, not from its wait.
+ * projects and paths together, so a query of another organization gets its answer with no wait.
+ * The statement timeout of a run counts from its connection, not from its wait. The clock stands
+ * still unless a test moves it: no wait ends because the machine is slow.
  */
 
 const ORG_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -25,7 +27,9 @@ const B1 = "33333333-3333-4333-8333-333333333333";
 const ORGANIZATIONS: Record<string, string> = { [A1]: ORG_A, [A2]: ORG_A, [B1]: ORG_B };
 const NOW = new Date("2026-11-25T12:00:00.000Z");
 
-test("a second organization gets its answer within poolWaitMs while two projects of another hold their places", async () => {
+stopClock();
+
+test("a second organization gets its answer with no wait while two projects of another hold their places", async () => {
   const pool = heldPool(RQL_POOL_MAX, 200);
   const deps = {
     executor: createPgRqlExecutor(pool),
@@ -58,21 +62,21 @@ test("a second organization gets its answer within poolWaitMs while two projects
     ),
   );
   assert.ok(holders.length > RQL_POOL_MAX, "organization A asks for more than the pool has");
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  await idle();
+  assert.equal(
+    pool.most(),
+    RQL_PLACES_PER_ORGANIZATION,
+    `the connections of organization A, of the ${RQL_POOL_MAX} of the pool`,
+  );
 
-  const started = Date.now();
-  const result = await runRql(
-    compiled("select 'quick' limit $1"),
-    { projectId: B1 },
-    { ...deps, gate: createRqlGate() },
+  const result = await endsAtOnce(
+    runRql(
+      compiled("select 'quick' limit $1"),
+      { projectId: B1 },
+      { ...deps, gate: createRqlGate() },
+    ),
   );
-  const waited = Date.now() - started;
   assert.ok(result.ok, `organization B got ${JSON.stringify(result)}`);
-  assert.ok(waited < RQL_LIMITS.poolWaitMs, `organization B waited ${waited} ms`);
-  assert.ok(
-    pool.most() <= RQL_PLACES_PER_ORGANIZATION + 1 && RQL_PLACES_PER_ORGANIZATION < RQL_POOL_MAX,
-    `organization A held ${pool.most() - 1} of ${RQL_POOL_MAX} connections`,
-  );
 
   pool.letGo();
   for (const holder of holders) assert.ok((await holder).ok, "each waiting query ran in its turn");
@@ -83,7 +87,7 @@ test("the statement timeout of a run starts when it has its connection", async (
   const pool: RqlPool = {
     async connect() {
       // The wait for a connection: longer than the timeout of the query.
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      mock.timers.tick(150);
       return {
         query: async ({ text }: { text: string }) => {
           const timeout = /statement_timeout = (\d+)/.exec(text);
@@ -104,7 +108,8 @@ test("the statement timeout of a run starts when it has its connection", async (
     maxHeldBytes: 2 * RQL_LIMITS.maxResultBytes,
   });
   assert.deepEqual(rows, []);
-  assert.equal(timeouts[0], 100, "the whole timeout is left after the wait");
+  // The transaction, then the one fetch.
+  assert.deepEqual(timeouts, [100, 100], "the whole timeout is left after the wait");
 });
 
 /**
