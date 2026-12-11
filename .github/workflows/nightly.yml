@@ -11,8 +11,6 @@ on:
   schedule:
     - cron: "23 1 * * *"
   workflow_dispatch:
-  push: # temporary: proves this workflow before it is on main
-    branches: [beluga/fci-10-add-nightly-lane]
 
 concurrency:
   group: nightly-${{ github.ref }}
