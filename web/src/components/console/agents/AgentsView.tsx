@@ -149,7 +149,7 @@ export function AgentsView({
       id: "errorRate",
       header: "Error rate",
       align: "right",
-      width: "9rem",
+      width: "7.5rem",
       ...sortColumn("errorRate"),
       cell: (row) => (
         <ErrorPill
@@ -163,7 +163,7 @@ export function AgentsView({
       id: "p95",
       header: "p95 run",
       align: "right",
-      width: "7rem",
+      width: "5.5rem",
       hiddenBelow: "lg",
       ...sortColumn("p95"),
       className: "whitespace-nowrap",
@@ -173,7 +173,7 @@ export function AgentsView({
       id: "lastSeen",
       header: "Last seen",
       align: "right",
-      width: "7rem",
+      width: "6rem",
       ...sortColumn("lastSeen"),
       cell: (row) => (
         <span title={`First seen ${formatTimestamp(row.agent.firstSeenAt)}`}>
@@ -209,10 +209,16 @@ export function AgentsView({
               </>
             }
           />
-          <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
-            <div className="min-w-0 flex-1">
+          {/*
+           * The map is beside the table where both fit, else under it: the table is never narrower
+           * than its columns, so the row wraps. Beside it, the table takes the room that is left.
+           */}
+          <div className="flex flex-col gap-6 lg:flex-row lg:flex-wrap lg:items-start">
+            <div className="max-lg:min-w-0 lg:grow-999 lg:basis-0">
               <DataTable
                 caption="Agents"
+                // Under lg the sidebar leaves less than the columns need: the table scrolls.
+                className="max-lg:overflow-x-auto"
                 columns={columns}
                 rows={rows}
                 rowKey={(row) => row.agent.key}
@@ -311,7 +317,10 @@ function AgentsKpis({ tree, handoffs }: { tree: readonly Row[]; handoffs: readon
   );
 }
 
-/** The agent cell: the tree mark, the name, the role chip, and who it comes from or what it reaches. */
+/**
+ * The agent cell: the tree mark, the name, the role chip, and who it comes from or what it
+ * reaches. Its words wrap, so a long name never makes the table wider than its column.
+ */
 function AgentCell({ row }: { row: Row }) {
   const { agent, depth, role, parent, callees } = row;
   const reach = [
@@ -323,7 +332,7 @@ function AgentCell({ row }: { row: Row }) {
   const line = depth > 0 && parent ? `from ${parent.name} ×${parent.count}` : reach.join(" · ");
   return (
     <div
-      className="flex min-w-0 items-start gap-1.5 py-1.5"
+      className="flex min-w-40 items-start gap-1.5 py-1.5"
       style={{ paddingLeft: depth > 0 ? `${(depth - 1) * 1.25 + 0.25}rem` : undefined }}
     >
       {depth > 0 ? (
@@ -332,17 +341,21 @@ function AgentCell({ row }: { row: Row }) {
         </span>
       ) : null}
       <div className="flex min-w-0 flex-col">
-        <span className="flex min-w-0 items-center gap-1.5">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
           <Link
             href={agent.href}
-            className="truncate text-fg outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+            className="min-w-0 wrap-anywhere text-fg outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
           >
             {agent.displayName}
           </Link>
           {role ? <Badge tone={role === "entry" ? "info" : "neutral"}>{role}</Badge> : null}
           {agent.hidden ? <Badge>hidden</Badge> : null}
         </span>
-        {line ? <span className="truncate text-xs text-fg-subtle">{line}</span> : null}
+        {line ? (
+          <span title={line} className="line-clamp-2 text-xs wrap-anywhere text-fg-subtle">
+            {line}
+          </span>
+        ) : null}
       </div>
     </div>
   );

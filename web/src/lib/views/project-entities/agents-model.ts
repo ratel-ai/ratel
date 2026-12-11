@@ -4,6 +4,8 @@
  * order, the error pill, the tool groups and the handoff map's layout.
  */
 
+import { formatInteger } from "@/lib/synthesis/traces/v2/format";
+
 /** An agent's error rate above this shows a red pill in the list and a red box in the map. */
 export const AGENT_ERROR_PILL_RATE = 0.1;
 /** Built-in tools kept as their own rows; the rest fold into one "+n more" row. */
@@ -215,6 +217,8 @@ export function groupAgentTools(
 export interface MapNode {
   key: string;
   name: string;
+  /** The name as the box shows it: whole on up to five lines, else its start and its end. */
+  lines: string[];
   runs: number;
   failing: boolean;
   x: number;
@@ -223,12 +227,21 @@ export interface MapNode {
   height: number;
 }
 
+export interface MapPoint {
+  x: number;
+  y: number;
+}
+
 export interface MapEdge {
   from: string;
   to: string;
   count: number;
   /** Stroke width in px. */
   width: number;
+  /** The arrow, as horizontal and vertical segments from the caller's box to the callee's. */
+  points: MapPoint[];
+  /** The box of the count, over the arrow's last segment. */
+  label: { x: number; y: number; width: number; height: number };
 }
 
 export interface HandoffMapLayout {
@@ -238,22 +251,39 @@ export interface HandoffMapLayout {
   height: number;
 }
 
+/** The height of one line of a name, and of the runs under it. */
+export const MAP_LINE = 13;
+
 const MAP = {
-  columnGap: 36,
   rowGap: 20,
-  minWidth: 60,
-  maxWidth: 100,
-  minHeight: 32,
-  maxHeight: 44,
+  minWidth: 96,
+  maxWidth: 120,
+  /** Between a box's edge and its text. */
+  inset: 6,
+  maxLines: 5,
   minStroke: 1,
   maxStroke: 6,
   padding: 8,
+  /** Between two arrows that reach one box: room for a count. */
+  portGap: 20,
+  labelHeight: 10,
+  /** The room where the arrows turn, at least, and between two turns. */
+  minBend: 24,
+  trunkGap: 7,
+  /** After the count: the arrowhead. */
+  arrow: 12,
+  /** Under the boxes, per arrow that does not go to the next column. */
+  laneGap: 9,
 } as const;
 
 /**
- * The handoff map, left to right: a column per tree depth, an agent's box
- * sized by its runs, an edge's width by its handoffs, a box red past the error
+ * The handoff map, left to right: a column per tree depth, an agent's box as
+ * wide as its runs, an edge's width by its handoffs, a box red past the error
  * pill rate. Empty with no handoff: the page hides the card then.
+ *
+ * Between two columns the arrows first turn, each caller on its own vertical
+ * line, then go straight to their box with the count above: so no arrow crosses
+ * a count. An arrow that skips a column or goes back passes under the boxes.
  */
 export function handoffMapLayout(
   tree: readonly AgentTreeRow[],
@@ -266,59 +296,158 @@ export function handoffMapLayout(
   const rows = tree.filter((row) => linked.has(row.agent.key));
   const maxRuns = Math.max(1, ...rows.map((row) => row.agent.calls));
   const maxCount = Math.max(1, ...edges.map((edge) => edge.count));
-  const columns: AgentTreeRow[][] = [];
-  for (const row of rows) {
-    columns[row.depth] = [...(columns[row.depth] ?? []), row];
-  }
-  const sized = columns.map((column) =>
-    (column ?? []).map((row) => {
-      const share = row.agent.calls / maxRuns;
-      return {
-        row,
-        width: Math.round(MAP.minWidth + (MAP.maxWidth - MAP.minWidth) * share),
-        height: Math.round(MAP.minHeight + (MAP.maxHeight - MAP.minHeight) * share),
-      };
-    }),
+  const depthOf = new Map(rows.map((row) => [row.agent.key, row.depth]));
+  const columnCount = Math.max(...depthOf.values()) + 1;
+
+  const columns = Array.from({ length: columnCount }, (_, depth) =>
+    rows
+      .filter((row) => row.depth === depth)
+      .map(({ agent }) => {
+        const share = agent.calls / maxRuns;
+        const width = Math.round(MAP.minWidth + (MAP.maxWidth - MAP.minWidth) * share);
+        const lines = nameLines(agent.displayName, width - MAP.inset * 2);
+        const callers = edges.filter((edge) => edge.to === agent.key).length;
+        const text = (lines.length + 1) * MAP_LINE + MAP.inset * 2;
+        return { agent, width, lines, height: Math.max(text, callers * MAP.portGap) };
+      }),
   );
-  const columnWidth = sized.map((column) => Math.max(0, ...column.map((cell) => cell.width)));
-  const columnHeight = sized.map(
+  const columnWidth = columns.map((column) => Math.max(0, ...column.map((cell) => cell.width)));
+  const columnHeight = columns.map(
     (column) =>
       column.reduce((sum, cell) => sum + cell.height, 0) + MAP.rowGap * (column.length - 1),
   );
-  const height = Math.max(...columnHeight) + MAP.padding * 2;
-  const nodes: MapNode[] = [];
-  let x = MAP.padding;
-  sized.forEach((column, depth) => {
-    let y = (height - columnHeight[depth]) / 2;
-    for (const cell of column) {
-      nodes.push({
-        key: cell.row.agent.key,
-        name: cell.row.agent.displayName,
-        runs: cell.row.agent.calls,
-        failing: agentErrorPill(cell.row.agent.errorRate),
-        x: x + (columnWidth[depth] - cell.width) / 2,
-        y,
-        width: cell.width,
-        height: cell.height,
-      });
-      y += cell.height + MAP.rowGap;
+  const boxesHeight = Math.max(...columnHeight) + MAP.padding * 2;
+
+  // The gap before each column, and one after the last: the lines its arrows turn on.
+  const toNext = (edge: Handoff) => at(depthOf, edge.to) === at(depthOf, edge.from) + 1;
+  const trunks = Array.from({ length: columnCount + 1 }, () => [] as string[]);
+  const trunkAt = (gap: number, key: string) => {
+    if (!trunks[gap].includes(key)) trunks[gap].push(key);
+  };
+  for (const row of rows) {
+    for (const edge of edges.filter(({ from }) => from === row.agent.key)) {
+      trunkAt(row.depth + 1, outOf(edge));
+      if (!toNext(edge)) trunkAt(at(depthOf, edge.to), into(edge));
     }
-    x += columnWidth[depth] + MAP.columnGap;
+  }
+  const bend = trunks.map((gap) =>
+    gap.length === 0 ? 0 : Math.max(MAP.minBend, (gap.length + 1) * MAP.trunkGap),
+  );
+  const labelRoom = trunks.map((_, gap) =>
+    Math.max(
+      0,
+      ...edges
+        .filter((edge) => at(depthOf, edge.to) === gap)
+        .map((edge) => countWidth(edge.count) + MAP.arrow),
+    ),
+  );
+  const gapX: number[] = [];
+  let x: number = MAP.padding;
+  for (let gap = 0; gap <= columnCount; gap++) {
+    gapX.push(x);
+    x += bend[gap] + labelRoom[gap] + (columnWidth[gap] ?? 0);
+  }
+  const trunkX = (gap: number, key: string) =>
+    gapX[gap] +
+    (bend[gap] - (trunks[gap].length - 1) * MAP.trunkGap) / 2 +
+    trunks[gap].indexOf(key) * MAP.trunkGap;
+
+  const nodes = columns.flatMap((column, depth) => {
+    const left = gapX[depth] + bend[depth] + labelRoom[depth];
+    let y = (boxesHeight - columnHeight[depth]) / 2;
+    return column.map(({ agent, width, height, lines }): MapNode => {
+      const top = y;
+      y += height + MAP.rowGap;
+      return {
+        key: agent.key,
+        name: agent.displayName,
+        lines,
+        runs: agent.calls,
+        failing: agentErrorPill(agent.errorRate),
+        x: left + (columnWidth[depth] - width) / 2,
+        y: top,
+        width,
+        height,
+      };
+    });
   });
+  const nodeOf = new Map(nodes.map((node) => [node.key, node]));
+
+  // The arrows into one box reach it one under the other, in the order of their callers.
+  const portY = (edge: Handoff) => {
+    const to = at(nodeOf, edge.to);
+    const callers = edges
+      .filter((other) => other.to === edge.to)
+      .sort(
+        (a, b) =>
+          Number(toNext(b)) - Number(toNext(a)) ||
+          middle(at(nodeOf, a.from)) - middle(at(nodeOf, b.from)),
+      );
+    return middle(to) + (callers.indexOf(edge) - (callers.length - 1) / 2) * MAP.portGap;
+  };
+  const lanes = edges.filter((edge) => !toNext(edge));
+  const laneY = (edge: Handoff) => boxesHeight + lanes.indexOf(edge) * MAP.laneGap;
+
   return {
     nodes,
-    edges: edges.map((edge) => ({
-      from: edge.from,
-      to: edge.to,
-      count: edge.count,
-      width:
-        Math.round(
-          (MAP.minStroke + (MAP.maxStroke - MAP.minStroke) * (edge.count / maxCount)) * 10,
-        ) / 10,
-    })),
-    width: x - MAP.columnGap + MAP.padding,
-    height,
+    edges: edges.map((edge) => {
+      const from = at(nodeOf, edge.from);
+      const to = at(nodeOf, edge.to);
+      const gap = at(depthOf, edge.to);
+      const exit = at(depthOf, edge.from) + 1;
+      const end = portY(edge);
+      const stroke = MAP.minStroke + (MAP.maxStroke - MAP.minStroke) * (edge.count / maxCount);
+      const width = Math.round(stroke * 10) / 10;
+      const exitX = trunkX(exit, outOf(edge));
+      const points: MapPoint[] = [
+        { x: from.x + from.width, y: middle(from) },
+        { x: exitX, y: middle(from) },
+      ];
+      if (toNext(edge)) {
+        points.push({ x: exitX, y: end });
+      } else {
+        const entryX = trunkX(gap, into(edge));
+        points.push(
+          { x: exitX, y: laneY(edge) },
+          { x: entryX, y: laneY(edge) },
+          { x: entryX, y: end },
+        );
+      }
+      points.push({ x: to.x - 2, y: end });
+      return {
+        from: edge.from,
+        to: edge.to,
+        count: edge.count,
+        width,
+        points,
+        label: {
+          x: gapX[gap] + bend[gap],
+          y: end - width / 2 - 2 - MAP.labelHeight,
+          width: countWidth(edge.count),
+          height: MAP.labelHeight,
+        },
+      };
+    }),
+    width: x + MAP.padding,
+    height: boxesHeight + lanes.length * MAP.laneGap,
   };
+}
+
+/**
+ * About how wide a name is in the map, in px (11px semibold): the layout has no page to measure
+ * in, so each kind of letter counts a little more than it takes.
+ */
+export function mapTextWidth(text: string): number {
+  let width = 0;
+  for (const char of text) {
+    if (/[ iIjl.,:;'|!()[\]]/.test(char)) width += 3.6;
+    else if (/[frt\-/]/.test(char)) width += 4.8;
+    else if (/[mwMW…@%&]/.test(char)) width += 10.4;
+    else if (/[A-Z]/.test(char)) width += 8;
+    else if (/[\x20-\x7e]/.test(char)) width += 6.8;
+    else width += 12;
+  }
+  return width;
 }
 
 // — Helpers ——————————————————————————————————————————————————————————————————
@@ -331,6 +460,69 @@ const SORT_VALUES: Record<AgentSortColumn, (agent: AgentListEntry) => string | n
   p95: (agent) => agent.p95Ms,
   lastSeen: (agent) => Date.parse(agent.lastSeenAt),
 };
+
+/** A key of the map's own rows: always there. */
+function at<V>(map: ReadonlyMap<string, V>, key: string): V {
+  const value = map.get(key);
+  if (value === undefined) throw new Error(`no agent ${key} in the handoff map`);
+  return value;
+}
+
+function middle(node: MapNode): number {
+  return node.y + node.height / 2;
+}
+
+/** The vertical line a caller's arrows leave on, shared by all of them. */
+function outOf(edge: Handoff): string {
+  return JSON.stringify([edge.from]);
+}
+
+/** The vertical line an arrow that passed under the boxes comes up on. */
+function into(edge: Handoff): string {
+  return JSON.stringify([edge.from, edge.to]);
+}
+
+/** About how wide a count is in the map (10px, tabular figures). */
+function countWidth(count: number): number {
+  return formatInteger(count).length * 6.2;
+}
+
+/** A name on as many lines as it needs, up to the box's; a longer one loses its middle. */
+function nameLines(name: string, width: number): string[] {
+  const whole = wrapName(name, width);
+  if (whole.length <= MAP.maxLines) return whole;
+  const chars = [...name];
+  for (let kept = chars.length - 1; kept > 0; kept--) {
+    const head = chars.slice(0, Math.ceil(kept / 2)).join("");
+    const tail = chars.slice(chars.length - Math.floor(kept / 2)).join("");
+    const lines = wrapName(`${head.trimEnd()}… ${tail.trimStart()}`, width);
+    if (lines.length <= MAP.maxLines) return lines;
+  }
+  return ["…"];
+}
+
+/** Breaks between words, and after the _, -, . or / of an id; inside a word only when it must. */
+function wrapName(name: string, width: number): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const part of name.match(/\s+|[^\s_\-./]*[_\-./]+|[^\s_\-./]+/g) ?? []) {
+    if (mapTextWidth(line + part.trimEnd()) <= width) {
+      line += part;
+      continue;
+    }
+    if (line.trim()) lines.push(line.trim());
+    line = "";
+    for (const char of part.trimStart()) {
+      if (mapTextWidth(line + char) > width) {
+        lines.push(line);
+        line = "";
+      }
+      line += char;
+    }
+  }
+  if (line.trim()) lines.push(line.trim());
+  return lines;
+}
 
 /** Each agent's busiest caller, taken busiest handoff first, skipping one that closes a loop. */
 function nestingParents(handoffs: readonly Handoff[]): Map<string, Handoff> {
