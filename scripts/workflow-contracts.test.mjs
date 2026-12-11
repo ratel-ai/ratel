@@ -115,6 +115,15 @@ test("the nightly report runs after any end of the tests, and opens an issue for
   assert.match(jobBody(nightlyWorkflow, "test"), /timeout-minutes: \d+\n/);
 });
 
+test("a failed night on main tells Slack, also when the report itself fails", () => {
+  const body = jobBody(nightlyWorkflow, "report");
+  assert.match(
+    body,
+    /if: always\(\) && github\.ref == 'refs\/heads\/main' && \(needs\.test\.result != 'success' \|\| failure\(\)\)\n/,
+  );
+  assert.match(body, /SLACK_WEBHOOK_URL: \$\{\{ secrets\.SLACK_ALERTS_CLOUD_WEBHOOK_URL \}\}\n/);
+});
+
 // Without the preload, a test file can lose the end of its report, and its tests are in no count.
 test("each step that tests a package keeps the whole report of each test file", () => {
   const steps = `${ciWorkflow}\n${nightlyWorkflow}`

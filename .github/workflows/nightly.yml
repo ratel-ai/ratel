@@ -4,7 +4,7 @@ name: nightly
 # (web/scripts/test-shards/nightly.json), which a pull request leaves out. AGENTS.md (Tests) has the
 # rule of the lane, and web/README.md (Nightly lane and coverage) has the commands.
 #
-# A failed night opens one GitHub issue, or comments on the open one. Each run stores the coverage of
+# A failed night opens one GitHub issue, or comments on the open one, and tells #alerts-cloud in Slack. Each run stores the coverage of
 # web/src/lib. A dispatch on a branch gives the coverage of that branch, and it opens no issue.
 
 on:
@@ -86,6 +86,19 @@ jobs:
           node web/scripts/test-shards/nightly-report.mjs results 10 coverage
           ${{ github.ref == 'refs/heads/main' && '--issue' || '' }}
           | tee -a "$GITHUB_STEP_SUMMARY"
+      # Also after a failed report. Without the secret (a fork), the issue is the only notice.
+      - name: Tell Slack that the night failed
+        if: always() && github.ref == 'refs/heads/main' && (needs.test.result != 'success' || failure())
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_ALERTS_CLOUD_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then
+            echo "::warning::SLACK_ALERTS_CLOUD_WEBHOOK_URL is not set, so Slack gets no notice"
+            exit 0
+          fi
+          jq -n --arg text ":rotating_light: The nightly tests of ratel failed: $RUN_URL" '{$text}' |
+            curl --fail --silent --show-error -H 'content-type: application/json' -d @- "$SLACK_WEBHOOK_URL"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
