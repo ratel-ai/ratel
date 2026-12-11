@@ -81,7 +81,7 @@ function StyledBody({
           <p className="text-ui text-fg-muted">
             Slack stopped accepting the app's token. Connect it again.
           </p>
-        ) : style === "preview" ? (
+        ) : style !== "inline" ? (
           <PanelCard>
             <PreviewHeader label="In your channel" detail="#agent-alerts" />
             <SlackMessage projectName={projectName} />

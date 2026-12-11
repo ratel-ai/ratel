@@ -13,7 +13,7 @@ export type StepPanelProps = {
   ratelUrl: string;
   ingestUrl: string;
   /** Prototype: how the github and slack panels look before and after they connect. */
-  panelStyle?: "preview" | "inline";
+  panelStyle?: "preview" | "inline" | "combo";
 };
 
 /** A step's panel. A server component: it may read (the backfill step reads its imports). */

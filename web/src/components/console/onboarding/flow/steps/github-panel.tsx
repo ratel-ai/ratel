@@ -16,7 +16,7 @@ import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-sessi
 import { AccountRow, PanelCard, PermissionList, PreviewHeader } from "./panel-parts";
 
 /** Prototype: the panel's look before and after GitHub connects. */
-export type PanelStyle = "preview" | "inline";
+export type PanelStyle = "preview" | "inline" | "combo";
 
 /** How often the panel reads the detection again while it runs. */
 const DETECTION_POLL_MS = 4_000;
@@ -121,7 +121,7 @@ function StyledBody({
   if (view.kind === "connect") {
     return (
       <div className="flex flex-col gap-4">
-        {style === "preview" ? (
+        {style !== "inline" ? (
           <PanelCard>
             <PreviewHeader label="What Ratel finds" />
             <ul aria-hidden className="divide-y divide-line">
@@ -159,7 +159,7 @@ function StyledBody({
   }
   if (view.kind === "pick" || view.kind === "agents" || view.kind === "detecting") {
     const header =
-      style === "inline" && account ? (
+      style !== "preview" && account ? (
         <AccountRow
           avatar={`https://github.com/${encodeURIComponent(account.login)}.png?size=64`}
           name={account.login}
@@ -189,7 +189,7 @@ function StyledBody({
             projectId={projectId}
             repositories={view.repositories}
             restricted={restricted}
-            owner={style === "inline" ? (account?.login ?? null) : null}
+            owner={style !== "preview" ? (account?.login ?? null) : null}
           />
         ) : view.kind === "detecting" ? (
           <p role="status" className="flex items-center gap-3 px-4 py-3 text-ui text-fg">

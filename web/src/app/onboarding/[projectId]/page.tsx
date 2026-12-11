@@ -4,6 +4,7 @@ import {
   OnboardingFlowSkeleton,
   OnboardingFlowView,
 } from "@/components/console/onboarding/flow/OnboardingFlowView";
+import { isSoloStyle, SoloStep } from "@/components/console/onboarding/flow/SoloStep";
 import { StepActions } from "@/components/console/onboarding/flow/StepActions";
 import { STEP_PANELS } from "@/components/console/onboarding/flow/steps";
 import { OnboardingBackground } from "@/components/console/onboarding/OnboardingBackground";
@@ -78,43 +79,63 @@ async function FlowContent({ params, searchParams }: Props) {
   const ui = typeof query.ui === "string" ? query.ui : undefined;
   const progressStyle = ui === "bar" || ui === "phases" || ui === "menu" ? ui : undefined;
   const panelStyle =
-    query.panel === "preview" || query.panel === "inline" ? query.panel : undefined;
+    query.panel === "preview" || query.panel === "inline" || query.panel === "combo"
+      ? query.panel
+      : undefined;
   const state = flow.steps.find((step) => step.id === selected)?.state ?? "todo";
   const after = stepAfter(flow, selected);
   const Panel = STEP_PANELS[selected];
   const edition = await composition.ui?.();
   const Gate = edition?.ConsoleAccessGate;
 
-  const view = (
+  const solo = isSoloStyle(ui) ? ui : undefined;
+  const panel = (
+    <Panel
+      project={{ id: project.id, name: project.name, slug: project.slug }}
+      organization={organization}
+      step={{ id: selected, state }}
+      consoleHref={stepHref(selected, {
+        projectId: project.id,
+        organizationSlug: organization.slug,
+      })}
+      ratelUrl={BASE_URL}
+      ingestUrl={apiUrl("/traces")}
+      panelStyle={panelStyle}
+    />
+  );
+  const actions = (
+    <StepActions
+      projectId={project.id}
+      step={selected}
+      state={state}
+      skippable={skippable(selected)}
+      nextHref={after ? flowStepHref(project.id, after) : null}
+      dashboardHref={projectRoot(project.id)}
+      quiet={solo !== undefined}
+    />
+  );
+  const index = flow.steps.findIndex((step) => step.id === selected);
+  const before = index > 0 ? flow.steps[index - 1]?.id : undefined;
+  const view = solo ? (
+    <SoloStep
+      style={solo}
+      projectName={project.name}
+      dashboardHref={projectRoot(project.id)}
+      index={index + 1}
+      total={flow.steps.length}
+      prevHref={before ? flowStepHref(project.id, before) : null}
+      nextHref={after ? flowStepHref(project.id, after) : null}
+      panel={panel}
+      actions={actions}
+    />
+  ) : (
     <OnboardingFlowView
       projectId={project.id}
       projectName={project.name}
       items={stepperItems(flow, selected)}
       progressStyle={progressStyle}
-      panel={
-        <Panel
-          project={{ id: project.id, name: project.name, slug: project.slug }}
-          organization={organization}
-          step={{ id: selected, state }}
-          consoleHref={stepHref(selected, {
-            projectId: project.id,
-            organizationSlug: organization.slug,
-          })}
-          ratelUrl={BASE_URL}
-          ingestUrl={apiUrl("/traces")}
-          panelStyle={panelStyle}
-        />
-      }
-      actions={
-        <StepActions
-          projectId={project.id}
-          step={selected}
-          state={state}
-          skippable={skippable(selected)}
-          nextHref={after ? flowStepHref(project.id, after) : null}
-          dashboardHref={projectRoot(project.id)}
-        />
-      }
+      panel={panel}
+      actions={actions}
     />
   );
   return Gate ? <Gate>{view}</Gate> : view;
