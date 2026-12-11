@@ -1,15 +1,23 @@
+"use client";
+
+import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { ExternalLink } from "lucide-react";
 import Link from "next/link";
-import { releaseRowView } from "@/lib/console/repositories/releases-view";
+import { useState } from "react";
+import { releaseRowView, releasesPage } from "@/lib/console/repositories/releases-view";
+import { releaseVersionOf } from "@/lib/views/repositories/links/release-tags";
 import type { Release } from "@/lib/views/repositories/releases/timeline";
 import { releaseTracesHref } from "@/lib/views/repositories/releases/timeline";
+
+/** How many releases show at first, and how many each Load more adds. */
+export const RELEASES_PAGE = 5;
 
 const LINK =
   "inline-flex items-center gap-1 rounded-sm text-fg underline decoration-line-strong underline-offset-2 outline-none hover:decoration-fg-muted focus-visible:ring-2 focus-visible:ring-focus";
 
 /**
- * The project's releases of the last 30 days, newest first (RAT-2206): when each first showed in
+ * The project's releases of the last 30 days, newest first, 5 at a time with Load more (RAT-2206, RAT-2219): when each first showed in
  * the traces, its traces, its error rate and the change from the release before, its cost per
  * trace, and its commit with the changes on GitHub. Each release opens its traces.
  */
@@ -20,8 +28,9 @@ export function ReleasesTable({
   projectId: string;
   releases: readonly Release[];
 }) {
+  const [shown, setShown] = useState(RELEASES_PAGE);
   if (releases.length === 0) return null;
-  const newestFirst = [...releases].reverse();
+  const { rows: visible, more } = releasesPage(releases, shown);
   return (
     <section aria-label="Releases" className="flex flex-col gap-2">
       <div>
@@ -41,13 +50,15 @@ export function ReleasesTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
-            {newestFirst.map((release) => {
+            {visible.map((release) => {
               const view = releaseRowView(release);
               return (
                 <tr key={release.release} data-release={release.release}>
                   <td className="px-3 py-2">
                     <Link href={releaseTracesHref(projectId, release.release)} className={LINK}>
-                      <span translate="no">{release.release}</span>
+                      <span translate="no" title={release.release}>
+                        {releaseVersionOf(release.release) ?? release.release}
+                      </span>
                     </Link>
                   </td>
                   <td className="px-3 py-2 text-fg-muted">{release.firstSeenAt.slice(0, 10)}</td>
@@ -95,6 +106,16 @@ export function ReleasesTable({
           </tbody>
         </table>
       </div>
+      {more > 0 ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="self-start"
+          onClick={() => setShown((count) => count + RELEASES_PAGE)}
+        >
+          Load more ({more})
+        </Button>
+      ) : null}
     </section>
   );
 }

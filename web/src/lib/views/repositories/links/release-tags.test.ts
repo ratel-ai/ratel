@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { cachedRead, matchReleaseTag, type RepositoryTag, versionOf } from "./release-tags";
+import {
+  cachedRead,
+  matchReleaseTag,
+  type RepositoryTag,
+  releaseVersionOf,
+  versionOf,
+} from "./release-tags";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -121,6 +127,39 @@ describe("matchReleaseTag: the tag-name variants", () => {
 
   test("no version, no match", () => {
     assert.equal(matchReleaseTag("latest", [], [tag("latest")]), null);
+  });
+});
+
+describe("matchReleaseTag: a release inside the version's build metadata (Beluga)", () => {
+  test("0.6.2+mac.3.12.0 is the app release 3.12.0 for mac: it matches v3.12.0-mac", () => {
+    const match = matchReleaseTag(
+      "0.6.2+mac.3.12.0",
+      ["beluga"],
+      [tag("v3.11.0-mac", A), tag("v3.12.0-mac", B)],
+    );
+    assert.deepEqual(match, { sha: B, tag: "v3.12.0-mac", confidence: 0.9 });
+  });
+
+  test("the whole version still wins when a tag names it", () => {
+    const match = matchReleaseTag(
+      "0.6.2+mac.3.12.0",
+      [],
+      [tag("v0.6.2+mac.3.12.0", A), tag("v3.12.0-mac", B)],
+    );
+    assert.equal(match?.sha, A);
+  });
+
+  test("build numbers are not releases, and a different release never matches", () => {
+    assert.equal(matchReleaseTag("1.2.3+build.45", [], [tag("v45", A), tag("v1.2.4", B)]), null);
+    assert.equal(matchReleaseTag("0.6.2+mac.3.12.0", [], [tag("v3.12.1-mac", A)]), null);
+    assert.equal(matchReleaseTag("0.6.2+mac.3.12.0", [], [tag("v3.12.0-rc.1", A)]), null);
+  });
+
+  test("the release a version names, for the advice: the embedded one when there is one", () => {
+    assert.equal(releaseVersionOf("0.6.2+mac.3.12.0"), "3.12.0");
+    assert.equal(releaseVersionOf("v1.4.2"), "1.4.2");
+    assert.equal(releaseVersionOf("1.2.3+build.45"), "1.2.3");
+    assert.equal(releaseVersionOf("latest"), null);
   });
 });
 

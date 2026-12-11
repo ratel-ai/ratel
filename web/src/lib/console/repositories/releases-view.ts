@@ -75,3 +75,12 @@ export function releaseRowView(release: Release): ReleaseRowView {
     commit: release.commit ? (release.commit.ref ?? release.commit.sha.slice(0, 7)) : null,
   };
 }
+
+/** The `shown` newest of releases given oldest first, and how many more there are. */
+export function releasesPage<T>(
+  oldestFirst: readonly T[],
+  shown: number,
+): { rows: T[]; more: number } {
+  const newestFirst = [...oldestFirst].reverse();
+  return { rows: newestFirst.slice(0, shown), more: Math.max(0, newestFirst.length - shown) };
+}
