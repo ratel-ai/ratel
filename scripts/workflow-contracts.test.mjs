@@ -77,7 +77,7 @@ test("platform-demo builds the demo image with the app images", () => {
   const body = jobBody(ciWorkflow, "platform-demo");
   const build = body.indexOf("docker compose --profile demo build");
   assert.notEqual(build, -1, "one build for web, worker and demo");
-  assert.ok(build < body.indexOf("docker compose up "), "build before the stack starts");
+  assert.ok(build < body.indexOf("docker compose up --detach --wait "), "build before the stack starts");
 });
 
 // A shard index without a matching total would skip or repeat test files.

@@ -427,6 +427,14 @@ jobs:
       COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
     steps:
       - uses: actions/checkout@v4
+      - name: Use the overlay2 image store
+        # The containerd store of the runner compresses each layer and unpacks it again at the end
+        # of a build: about 10 s for the app image and 75 s for the demo image.
+        run: &overlay2-store |
+          config=$(sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
+          jq '.features."containerd-snapshotter" = false' <<<"$config" | sudo tee /etc/docker/daemon.json
+          sudo systemctl restart docker
+          docker info --format '{{.Driver}}' | grep --line-regexp overlay2
       - name: Build
         run: docker compose build web
       - name: Scan the image (fixable HIGH and CRITICAL in app dependencies)
@@ -437,6 +445,7 @@ jobs:
         run: |
           scan() {
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src:ro" \
+              -v trivy-cache:/root/.cache/trivy \
               "$TRIVY_IMAGE" image --scanners vuln --severity HIGH,CRITICAL \
               --ignorefile /src/.trivyignore.yaml "$@" ratel-web
           }
@@ -455,9 +464,13 @@ jobs:
       COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
     steps:
       - uses: actions/checkout@v4
+      - name: Use the overlay2 image store
+        run: *overlay2-store
       - name: Build and start
         run: |
+          docker compose up --detach db & # its image pull and its start overlap the build
           docker compose build --build-arg SKIP_TYPECHECK=1 web worker
+          wait $!
           docker compose up --detach --wait --wait-timeout 180
       - name: Health, console and migrated schema
         run: |
@@ -534,6 +547,8 @@ jobs:
       COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
     steps:
       - uses: actions/checkout@v4
+      - name: Use the overlay2 image store
+        run: *overlay2-store
       - name: Build and start
         # web, worker and demo in one build: the demo image, with the whole source tree, takes 45 s
         # to export, and here that overlaps the Next build.
@@ -543,7 +558,9 @@ jobs:
             echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)"
             echo "TRACE_SIGNALS_HASH_SALT=$(openssl rand -hex 32)"
           } > .env
+          docker compose up --detach db & # its image pull and its start overlap the build
           docker compose --profile demo build --build-arg SKIP_TYPECHECK=1
+          wait $!
           docker compose up --detach --wait --wait-timeout 180
       - name: Demo data
         run: |
