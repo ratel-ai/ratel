@@ -116,9 +116,7 @@ export function controlHolds(cause: Cause): boolean {
  * whatever counts it carries. A stored issue keeps its tier in its metrics.
  */
 function unproven(problem: Pick<Problem, "metrics"> & Partial<Pick<Problem, "tier">>): boolean {
-  return (
-    (problem.tier ?? problem.metrics.tier) === "hypothesis" || problem.metrics.lookAt === true
-  );
+  return (problem.tier ?? problem.metrics.tier) === "hypothesis" || problem.metrics.lookAt === true;
 }
 
 /**
