@@ -4,6 +4,8 @@ import { LegacyOnboardingBackground } from "@/components/console/onboarding/Lega
 import { OnboardingBackground } from "@/components/console/onboarding/OnboardingBackground";
 import { composition } from "@/lib/composition";
 import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
+import { readNamingFlow } from "@/lib/console/onboarding/flow/readers";
+import { stepperItems, type WalkItem } from "@/lib/console/onboarding/flow/walk";
 import { requireOrganizationScope } from "@/lib/console/scope/organization-scope";
 import { apiUrl } from "@/lib/platform/app-config";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -44,6 +46,8 @@ export default async function OnboardingPage({
   // The "is ready" step of the onboarding flow (`onboardingFlow`, decided for the organization and
   // the person), else the step from before the switch. Without a session, the step from before.
   let readyStep = false;
+  // The flow's steps beside the naming step, while the project does not exist yet.
+  let namingItems: WalkItem[] = [];
 
   // Guard: this screen only makes sense when the account can actually create a
   // project. If it's already at its plan's project cap, there's nothing to set up
@@ -82,6 +86,10 @@ export default async function OnboardingPage({
         organizationId: organization.id,
         actor: ctx.user.externalId,
       });
+      if (readyStep) {
+        const subject = { organizationId: organization.id, actor: ctx.user.externalId };
+        namingItems = stepperItems(await readNamingFlow(subject), "name");
+      }
       formOrganization = {
         id: organization.id,
         name: organization.name,
@@ -103,10 +111,7 @@ export default async function OnboardingPage({
       {readyStep ? (
         // The naming step; the flow's steps follow at `/onboarding/<projectId>`.
         <div className="relative z-10 w-full">
-          <CreateProjectForm
-            organization={formOrganization}
-            emblem={art ? <art.Emblem /> : undefined}
-          />
+          <CreateProjectForm organization={formOrganization} items={namingItems} />
         </div>
       ) : (
         // The naming step keeps itself to `max-w-lg`; the key reveal spends the full width so its

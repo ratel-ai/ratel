@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { ApiKeyRow } from "@/components/console/onboarding/ApiKeyRow";
 import { CaptureConsentPanel } from "@/components/console/onboarding/CaptureConsentPanel";
 import { SdkQuickstart } from "@/components/console/onboarding/SdkQuickstart";
@@ -12,11 +12,13 @@ import {
 } from "@/components/console/sandboxes/SandboxPromptPanel";
 import { onboardingTracesTarget } from "@/lib/console/connect/onboarding";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
+import { tracesKeyShown } from "@/lib/console/onboarding/traces-key";
 
 /**
  * The traces setup of the "is ready" step: the key the naming step just made (while this tab
  * keeps it), the Agent / Human switch, the prompt for the coding agent (with a connect code under
- * `agentConnect`) or the SDK snippets, and whether the traces carry content.
+ * `agentConnect`) or the SDK snippets, and whether the traces carry content. With a connect code
+ * the prompt saves the key, so the Agent view leaves the key and `keyNote` out.
  */
 export function TracesSetup({
   projectId,
@@ -24,16 +26,20 @@ export function TracesSetup({
   serviceName,
   ratelUrl,
   ingestUrl,
+  keyNote,
 }: {
   projectId: string;
   projectName: string;
   serviceName: string;
   ratelUrl: string;
   ingestUrl: string;
+  /** Where the key goes and how to make one, drawn by the server; the fresh key's row says it too. */
+  keyNote?: ReactNode;
 }) {
   const [view, setView] = useState<SetupView>("agent");
   const [captureContent, setCaptureContent] = useState(false);
-  const connectCode = useConnectCode(projectId, view === "agent");
+  const connect = useConnectCode(projectId, view === "agent");
+  const keyShown = tracesKeyShown({ view, connect });
   const fresh = useSyncExternalStore(
     freshKeys.subscribe,
     () => freshKeys.read(projectId),
@@ -41,8 +47,10 @@ export function TracesSetup({
   );
   return (
     <div className="flex flex-col gap-4">
-      {fresh ? <ApiKeyRow apiKey={fresh.apiKey} keyRevealable={fresh.keyRevealable} /> : null}
       <SetupViewControl value={view} onValueChange={setView} className="self-start" />
+      {keyShown && fresh ? (
+        <ApiKeyRow apiKey={fresh.apiKey} keyRevealable={fresh.keyRevealable} />
+      ) : null}
       {view === "agent" ? (
         <SetupPromptPanel
           target={onboardingTracesTarget({
@@ -52,7 +60,7 @@ export function TracesSetup({
             ratelUrl,
             ingestUrl,
             captureContent,
-            connectCode,
+            connectCode: connect.code,
           })}
         />
       ) : (
@@ -63,6 +71,7 @@ export function TracesSetup({
           captureContent={captureContent}
         />
       )}
+      {keyShown && !fresh ? keyNote : null}
       <CaptureConsentPanel
         className="border-t border-line pt-5"
         captureContent={captureContent}

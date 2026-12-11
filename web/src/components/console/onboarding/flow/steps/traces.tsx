@@ -17,7 +17,7 @@ export async function TracesStep({
   return (
     <StepPanelFrame
       step={step}
-      description="Give this prompt to your coding agent. It wires Ratel in and checks the first trace."
+      description="Connect your agent and check its first trace."
       done="The first trace arrived."
       link={step.state === "done" ? { label: "Open traces", href: consoleHref } : undefined}
     >
@@ -27,16 +27,17 @@ export async function TracesStep({
         serviceName={project.slug}
         ratelUrl={ratelUrl}
         ingestUrl={ingestUrl}
+        keyNote={
+          <p className="text-xs text-fg-subtle">
+            The key goes in <code className="font-mono text-fg-muted">{QUICKSTART_KEY_ENV}</code>.{" "}
+            <ApiKeyCta
+              projectId={project.id}
+              hasApiKey={hasApiKey}
+              className="text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg"
+            />
+          </p>
+        }
       />
-      <p className="text-xs text-fg-subtle">
-        The agent reads the key from{" "}
-        <code className="font-mono text-fg-muted">{QUICKSTART_KEY_ENV}</code>.{" "}
-        <ApiKeyCta
-          projectId={project.id}
-          hasApiKey={hasApiKey}
-          className="text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg"
-        />
-      </p>
     </StepPanelFrame>
   );
 }

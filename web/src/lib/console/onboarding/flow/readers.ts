@@ -32,7 +32,7 @@ export type StepSwitch = "githubRepositories" | "evals";
 export type OnboardingReadDeps = {
   switchOn(
     flag: StepSwitch,
-    subject: { organizationId: string; projectId: string },
+    subject: { organizationId: string; projectId?: string; actor?: string },
   ): Promise<boolean>;
   linkedRepositories(projectId: string): Promise<number>;
   codeAgents(projectId: string): Promise<number>;
@@ -128,4 +128,35 @@ export async function readOnboardingFlow(
     deps.skipped(project.id),
   ]);
   return deriveFlow(facts, new Set(skipped.filter(isOnboardingStep)));
+}
+
+/**
+ * The flow on the naming page, before the project exists: every step to do, the name next. The
+ * steps the organization's switches hide (for the person) and the edition's missing backfill
+ * port are left out, as they will be once the project exists.
+ */
+export async function readNamingFlow(
+  subject: { organizationId: string; actor: string },
+  deps: Pick<OnboardingReadDeps, "switchOn" | "backfill"> = defaultOnboardingReadDeps(),
+): Promise<OnboardingFlow> {
+  const [repositoriesOn, evalsOn] = await Promise.all([
+    deps.switchOn("githubRepositories", subject),
+    deps.switchOn("evals", subject),
+  ]);
+  const todo = (shown: boolean): StepFact | undefined => (shown ? "todo" : undefined);
+  return deriveFlow(
+    {
+      name: "todo",
+      github: todo(repositoriesOn),
+      slack: "todo",
+      traces: "todo",
+      backfill: todo(deps.backfill !== undefined),
+      scorer: "todo",
+      alert: "todo",
+      dashboards: "todo",
+      sandbox: todo(evalsOn),
+      evals: todo(evalsOn),
+    },
+    new Set(),
+  );
 }

@@ -12,6 +12,7 @@ import { SlackStepPanel } from "@/components/console/onboarding/flow/steps/slack
 import { resolveConfig } from "@/config";
 import { onboardingFlowEnabled } from "./gate";
 import { flowForMember } from "./member";
+import { readNamingFlow } from "./readers";
 import {
   deriveFlow,
   ONBOARDING_STEPS,
@@ -111,6 +112,22 @@ test("the stepper links each shown step in the flow's order, the shown one curre
   );
   assert.match(out, /data-state="running"/);
   assert.match(out, /data-state="skipped"/);
+});
+
+test("before the project exists, the stepper names every step, the name current, no links", async () => {
+  const flow = await readNamingFlow(
+    { organizationId: "org-1", actor: "u-1" },
+    { switchOn: async () => true },
+  );
+  const out = html(
+    createElement(OnboardingStepper, { items: stepperItems(flow, "name"), label: "Setup steps" }),
+  );
+  assert.doesNotMatch(out, /href=/);
+  assert.match(out, /Name the project/);
+  assert.match(out, /Run the first eval/);
+  assert.doesNotMatch(out, /Import past runs/, "no backfill port: hidden");
+  assert.equal([...out.matchAll(/data-state="current"/g)].length, 1);
+  assert.equal([...out.matchAll(/data-state="todo"/g)].length, 8);
 });
 
 test("the checklist lists the steps left and continues at the next one", () => {
