@@ -171,6 +171,12 @@ test("each image job starts on a compose change, with a time limit", () => {
   }
 });
 
+// The published images are for both platforms: each one is built and started before a merge.
+test("the compose jobs start the stack on amd64 and on arm64", () => {
+  assert.match(jobBody(ciWorkflow, "platform-compose"), /runs-on: ubuntu-latest\n/);
+  assert.match(jobBody(ciWorkflow, "platform-quick-start"), /runs-on: ubuntu-24\.04-arm\n/);
+});
+
 // The checks of the running stack, each in the job that runs it: a split must not lose one.
 test("the compose jobs keep each check of the running stack", () => {
   const steps = {

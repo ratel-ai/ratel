@@ -418,25 +418,15 @@ jobs:
 
   # The Next build of the image as an operator builds it from source: no build argument, so with the
   # type check, in the build context and with the heap of the Dockerfile. The two compose jobs skip
-  # that type check; they build, scan and run the rest of the image.
+  # that type check; they build, scan and run the rest of the image. On arm64, which compiles in half
+  # the time: the types are the same there, and platform-compose builds for amd64.
   platform-image:
     needs: changes
     if: needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Keep the Docker data in memory
-        # The disk of a runner makes a build 10 to 60 s slower, and not by the same time in each run.
-        # The images use about 6 GB of the 16 GB. overlay2, because the containerd store compresses
-        # each layer and unpacks it again at the end of a build.
-        run: &docker-in-memory |
-          config=$(sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
-          jq '.features."containerd-snapshotter" = false' <<<"$config" | sudo tee /etc/docker/daemon.json
-          sudo systemctl stop docker.socket docker
-          sudo mount -t tmpfs -o size=10g tmpfs /var/lib/docker
-          sudo systemctl start docker
-          docker info --format '{{.Driver}}' | grep --line-regexp overlay2
       - name: Build
         run: docker build --file web/Dockerfile --target build-oss --output type=cacheonly .
 
@@ -454,7 +444,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Keep the Docker data in memory
-        run: *docker-in-memory
+        # The disk of a runner makes a build 10 to 60 s slower, and not by the same time in each run.
+        # The images use about 6 GB of the 16 GB. overlay2, because the containerd store compresses
+        # each layer and unpacks it again at the end of a build.
+        run: &docker-in-memory |
+          config=$(sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
+          jq '.features."containerd-snapshotter" = false' <<<"$config" | sudo tee /etc/docker/daemon.json
+          sudo systemctl stop docker.socket docker
+          sudo mount -t tmpfs -o size=10g tmpfs /var/lib/docker
+          sudo systemctl start docker
+          docker info --format '{{.Driver}}' | grep --line-regexp overlay2
       - name: Build and start
         # The database start and the download of the Trivy database overlap the build.
         run: |
@@ -508,7 +507,8 @@ jobs:
         run: docker compose logs
 
   # The quick start of the README on a server with its own settings, then the demo profile: web only
-  # queues jobs and the worker runs them.
+  # queues jobs and the worker runs them. On arm64, the other platform of the published images:
+  # with the demo image, the job takes 100 s there and up to 250 s on amd64.
   platform-quick-start:
     needs: changes
     if: needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request'
@@ -522,7 +522,7 @@ jobs:
         run: *docker-in-memory
       - name: Build and start from .env.example
         # The database start overlaps the Next build. The demo image, with the whole source tree,
-        # takes a CPU for 20 s or more to export: beside the Next build it would slow that, so it
+        # takes a CPU for 15 s or more to export: beside the Next build it would slow that, so it
         # overlaps the start of the stack, which waits for health checks.
         run: |
           cp .env.example .env
