@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { setIssueArchivedAction } from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
+import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
 import { agentHref } from "@/lib/agents/paths";
 import { PROBLEM_GROUP_LABELS } from "@/lib/readings/trace-problems/groups";
 import { shortId } from "@/lib/synthesis/traces/v2/format";
@@ -93,14 +94,7 @@ export function FoundIssues({
                 <p className="text-ui text-fg-muted">{row.problem}</p>
               </div>
               {archive ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  data-found-archive=""
-                  onClick={() => archiveRow(row)}
-                >
-                  Archive
-                </Button>
+                <ArchiveButton data-found-archive="" onClick={() => archiveRow(row)} />
               ) : null}
             </div>
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted">

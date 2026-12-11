@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useState, useTransition } from "react";
 import { setIssueArchivedAction } from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
+import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
 import { problemLabel, SEVERITY_LABELS } from "@/lib/readings/trace-problems/copy";
 import { PROBLEM_GROUP_LABELS } from "@/lib/readings/trace-problems/groups";
 import { formatInteger, formatPercent, MISSING } from "@/lib/synthesis/traces/v2/format";
@@ -429,17 +430,13 @@ export function IssuesTable({
             // On a phone the row opens the Panel, where Archive is too.
             hiddenBelow: "sm" as const,
             cell: (row: ListRow) => (
-              <Button
-                size="sm"
-                variant="ghost"
+              <ArchiveButton
                 data-issue-archive=""
                 onClick={(event) => {
                   event.stopPropagation();
                   archiveRow(row);
                 }}
-              >
-                Archive
-              </Button>
+              />
             ),
           },
         ]
@@ -488,16 +485,7 @@ export function IssuesTable({
         onNext={panel.onNext}
         {...(archive && shown
           ? {
-              actions: (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  data-panel-archive=""
-                  onClick={() => archiveRow(shown)}
-                >
-                  Archive
-                </Button>
-              ),
+              actions: <ArchiveButton data-panel-archive="" onClick={() => archiveRow(shown)} />,
             }
           : {})}
         title={shown ? (isHealth(shown) ? shown.title : problemLabel(shown)) : ""}

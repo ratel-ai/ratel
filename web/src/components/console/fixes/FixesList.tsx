@@ -21,6 +21,7 @@ import {
   reopenSessionIssueFixAction,
   setFixArchivedAction,
 } from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
+import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
 import { EvalBadgeValue } from "@/components/console/eval-gate/EvalBadge";
 import { EvalGateSection } from "@/components/console/eval-gate/EvalGateSection";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
@@ -379,14 +380,22 @@ export function FixesList({
             </Button>
           ) : null}
           {fix.actions.dismiss ? (
-            <Button
-              size="md"
-              variant="ghost"
-              disabled={busy.has(fix.id)}
-              onClick={() => decideSessionFix(fix, "dismissed")}
-            >
-              {archive ? "Archive" : "Dismiss"}
-            </Button>
+            archive ? (
+              <ArchiveButton
+                size="icon"
+                disabled={busy.has(fix.id)}
+                onClick={() => decideSessionFix(fix, "dismissed")}
+              />
+            ) : (
+              <Button
+                size="md"
+                variant="ghost"
+                disabled={busy.has(fix.id)}
+                onClick={() => decideSessionFix(fix, "dismissed")}
+              >
+                Dismiss
+              </Button>
+            )
           ) : null}
         </>
       );
@@ -396,11 +405,13 @@ export function FixesList({
     const shipButton = (
       <MarkShippedButton projectId={model.projectId} fix={fix} shipped={shippedFor(shipped, fix)} />
     );
-    const dismissButton = dismissable ? (
+    const dismissButton = !dismissable ? null : archive ? (
+      <ArchiveButton size="icon" disabled={busy.has(fix.id)} onClick={() => dismiss(fix)} />
+    ) : (
       <Button size="md" variant="ghost" disabled={busy.has(fix.id)} onClick={() => dismiss(fix)}>
-        {archive ? "Archive" : "Dismiss"}
+        Dismiss
       </Button>
-    ) : null;
+    );
     if (fix.group === "descriptions") {
       return (
         <>

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { setIssueArchivedAction } from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
+import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
 import { PROBLEM_GROUP_LABELS } from "@/lib/readings/trace-problems/groups";
 import { shortId } from "@/lib/synthesis/traces/v2/format";
 import { type ReadIssueRow, readByModel } from "@/lib/views/health/issue-judge/read-questions";
@@ -81,14 +82,7 @@ export function ReadIssues({
             <div className="flex items-start justify-between gap-3">
               <p className="text-sm text-fg">{row.statement}</p>
               {archive ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  data-read-archive=""
-                  onClick={() => archiveRow(row)}
-                >
-                  Archive
-                </Button>
+                <ArchiveButton data-read-archive="" onClick={() => archiveRow(row)} />
               ) : null}
             </div>
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted">
