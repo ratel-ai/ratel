@@ -173,7 +173,11 @@ export async function runClickHouseMigrations({
     for (const migration of pending) {
       const sql = renderClickHouseSql(fillClickHouseSql(migration.sql, replacements), cluster);
       for (const statement of splitStatements(sql)) {
-        await client.command({ query: statement });
+        try {
+          await client.command({ query: statement });
+        } catch (error) {
+          throw new ClickHouseMigrationError(migration.name, journalTable, error);
+        }
       }
       await client.insert({
         table: journalTable,
@@ -186,6 +190,65 @@ export async function runClickHouseMigrations({
   } finally {
     await client.close();
   }
+}
+
+/** A statement of a migration file that ClickHouse refused: the file and the journal it is for. */
+export class ClickHouseMigrationError extends Error {
+  constructor(
+    readonly file: string,
+    readonly journal: string,
+    cause: unknown,
+  ) {
+    super(
+      `ClickHouse migration ${file}: ${cause instanceof Error ? cause.message : String(cause)}`,
+      {
+        cause,
+      },
+    );
+    this.name = "ClickHouseMigrationError";
+  }
+}
+
+/** What `runMigrationStep` logs when a ClickHouse migration fails. */
+export type ClickHouseMigrationFailure = {
+  file: string | null;
+  journal: string | null;
+  error: string;
+};
+
+/**
+ * The migration step of a deploy (`web/scripts/migrate.mts`) and of a boot: the Postgres
+ * migrations, then each ClickHouse migrator in order. A Postgres error throws, so the deploy stops
+ * as before. A ClickHouse error does not: it is logged as `clickhouse_migration_failed` with the
+ * file and the error text, the later ClickHouse migrators do not run, and the step ends. The app
+ * then leaves ClickHouse unused until the journals are complete (`readiness.ts`). Returns the
+ * ClickHouse failure, or null.
+ */
+export async function runMigrationStep({
+  postgres,
+  clickhouse,
+  onClickHouseFailure = (failure) =>
+    getLogger("clickhouse").error(failure, "clickhouse_migration_failed"),
+}: {
+  postgres: () => Promise<unknown>;
+  clickhouse: readonly (() => Promise<unknown>)[];
+  onClickHouseFailure?: (failure: ClickHouseMigrationFailure) => void;
+}): Promise<ClickHouseMigrationFailure | null> {
+  await postgres();
+  for (const migrate of clickhouse) {
+    try {
+      await migrate();
+    } catch (error) {
+      const failure: ClickHouseMigrationFailure = {
+        file: error instanceof ClickHouseMigrationError ? error.file : null,
+        journal: error instanceof ClickHouseMigrationError ? error.journal : null,
+        error: error instanceof Error ? error.message : String(error),
+      };
+      onClickHouseFailure(failure);
+      return failure;
+    }
+  }
+  return null;
 }
 
 async function readJournal(

@@ -2,7 +2,7 @@
 
 import { Switch } from "@ratel/design-system/checkbox";
 import { toast } from "@ratel/design-system/toast";
-import { useState, useTransition } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 import { setContentOptInAction } from "@/app/(console)/(session-replay)/session-replay-actions";
 
 /**
@@ -21,11 +21,14 @@ export function ContentOptIn({
 }) {
   const [on, setOn] = useState(readContent);
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
+  // The switch flips at once; it settles on what the server stored.
+  const [shown, show] = useOptimistic(on);
 
   function change(next: boolean) {
     setError(null);
     startTransition(async () => {
+      show(next);
       const result = await setContentOptInAction(projectId, next);
       if (!result.ok) {
         setError(result.error);
@@ -46,9 +49,9 @@ export function ContentOptIn({
     <div className="flex max-w-xl flex-col gap-2">
       <Switch
         label="Read message content in session replay"
-        checked={on}
+        checked={shown}
         onCheckedChange={change}
-        disabled={!canChange || pending}
+        disabled={!canChange}
       />
       <p className="text-ui text-fg-muted">
         {canChange ? (

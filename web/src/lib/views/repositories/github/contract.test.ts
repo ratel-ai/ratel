@@ -31,6 +31,7 @@ function fakeSubject(): { app: GitHubApp; fixture: Fixture } {
     defaultBranch: "main",
     private: true,
     branches: { main: HEAD },
+    tags: { "v1.0.0": HEAD },
     commits: {
       [BASE]: { "ratel.yaml": "name: support\n", "agent/main.py": "import os\nprint('v1')\n" },
       [HEAD]: { "ratel.yaml": "name: support\n", "agent/main.py": "import os\nprint('v2')\n" },
@@ -164,6 +165,21 @@ for (const [name, make] of subjects) {
           },
         ]);
       }
+    });
+
+    test("lists the tags with the full sha of the commit each points to", async () => {
+      const tags = await app.listTags(repository);
+      for (const tag of tags) {
+        assert.ok(tag.name.length > 0);
+        assert.match(tag.sha, /^[0-9a-f]{40}$/);
+      }
+      if (fixture.writes) assert.deepEqual(tags, [{ name: "v1.0.0", sha: HEAD }]);
+    });
+
+    test("reads the full sha of a commit from its short sha, and null for an unknown one", async () => {
+      assert.equal(await app.commitOf(repository, fixture.sha.slice(0, 7)), fixture.sha);
+      assert.equal(await app.commitOf(repository, fixture.sha), fixture.sha);
+      assert.equal(await app.commitOf(repository, "0".repeat(40)), null);
     });
 
     test("refuses a repository the installation does not have", async () => {

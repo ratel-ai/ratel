@@ -1,1 +1,0 @@
-ALTER TABLE "connect_grants" ADD COLUMN "scopes" text[];

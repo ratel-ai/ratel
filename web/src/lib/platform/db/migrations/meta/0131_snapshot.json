@@ -1,5 +1,5 @@
 {
-  "id": "7301be56-cc63-433b-bd3f-58d2f59a7c61",
+  "id": "a00a112c-013e-462f-a8e3-b69c2b2cddf1",
   "prevId": "abead3de-60e7-48da-8d9e-da5528d72657",
   "version": "7",
   "dialect": "postgresql",
@@ -19161,6 +19161,84 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.code_agent_link_conflicts": {
+      "name": "code_agent_link_conflicts",
+      "schema": "",
+      "columns": {
+        "code_agent_id": {
+          "name": "code_agent_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "candidates": {
+          "name": "candidates",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "code_agent_link_conflicts_code_agent_id_code_agents_id_fk": {
+          "name": "code_agent_link_conflicts_code_agent_id_code_agents_id_fk",
+          "tableFrom": "code_agent_link_conflicts",
+          "tableTo": "code_agents",
+          "columnsFrom": [
+            "code_agent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "code_agent_link_conflicts_project_id_projects_id_fk": {
+          "name": "code_agent_link_conflicts_project_id_projects_id_fk",
+          "tableFrom": "code_agent_link_conflicts",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.code_agent_links": {
       "name": "code_agent_links",
       "schema": "",
@@ -19194,6 +19272,20 @@
           "type": "double precision",
           "primaryKey": false,
           "notNull": true
+        },
+        "reasons": {
+          "name": "reasons",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "sub_agents": {
+          "name": "sub_agents",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
         },
         "decided_at": {
           "name": "decided_at",
@@ -22888,60 +22980,6 @@
           "value": "\"task_scores_daily\".\"scorer_version\" > 0"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.onboarding_skipped_steps": {
-      "name": "onboarding_skipped_steps",
-      "schema": "",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "step": {
-          "name": "step",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "skipped_at": {
-          "name": "skipped_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "onboarding_skipped_steps_project_id_projects_id_fk": {
-          "name": "onboarding_skipped_steps_project_id_projects_id_fk",
-          "tableFrom": "onboarding_skipped_steps",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "onboarding_skipped_steps_project_id_step_pk": {
-          "name": "onboarding_skipped_steps_project_id_step_pk",
-          "columns": [
-            "project_id",
-            "step"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },

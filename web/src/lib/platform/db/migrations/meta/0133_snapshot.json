@@ -1,6 +1,6 @@
 {
-  "id": "bc3626b5-fd7d-4e32-b341-e859fae2ac7d",
-  "prevId": "2d3fafee-9e51-4b5c-85d3-500a605ef649",
+  "id": "1cdc87f0-ebf9-4aed-ae91-00cf51f9258c",
+  "prevId": "8bc5d98c-6c81-4349-b4d9-7194cb29eb8a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -19427,6 +19427,84 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.code_agent_link_conflicts": {
+      "name": "code_agent_link_conflicts",
+      "schema": "",
+      "columns": {
+        "code_agent_id": {
+          "name": "code_agent_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "candidates": {
+          "name": "candidates",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "code_agent_link_conflicts_code_agent_id_code_agents_id_fk": {
+          "name": "code_agent_link_conflicts_code_agent_id_code_agents_id_fk",
+          "tableFrom": "code_agent_link_conflicts",
+          "tableTo": "code_agents",
+          "columnsFrom": [
+            "code_agent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "code_agent_link_conflicts_project_id_projects_id_fk": {
+          "name": "code_agent_link_conflicts_project_id_projects_id_fk",
+          "tableFrom": "code_agent_link_conflicts",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.code_agent_links": {
       "name": "code_agent_links",
       "schema": "",
@@ -19460,6 +19538,20 @@
           "type": "double precision",
           "primaryKey": false,
           "notNull": true
+        },
+        "reasons": {
+          "name": "reasons",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "sub_agents": {
+          "name": "sub_agents",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
         },
         "decided_at": {
           "name": "decided_at",
@@ -19541,6 +19633,12 @@
         "repository_id": {
           "name": "repository_id",
           "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ref": {
+          "name": "ref",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },

@@ -90,6 +90,7 @@ export function RankingCalibrationContent({
               Partner report (PDF)
             </Link>
             <DateRangeControl
+              reach="page"
               preset={view.range.preset}
               from={view.range.from}
               to={view.range.to}

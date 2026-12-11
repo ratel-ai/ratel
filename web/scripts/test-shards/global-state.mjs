@@ -49,6 +49,8 @@ const SET_ON_LOAD = [
   /^awslambda$/,
   // src/lib/ledger/constants.ts
   /^Symbol\(ratel\.platform\.importedSourceIds\)$/,
+  // src/lib/platform/clickhouse/readiness-state.ts
+  /^Symbol\(ratel\.clickHouseReadiness\)$/,
   // tslib
   /^__(extends|assign|rest|decorate|param|metadata|awaiter|generator|exportStar|createBinding|values|read|spread|spreadArrays|spreadArray|await|asyncGenerator|asyncDelegator|asyncValues|makeTemplateObject|importStar|importDefault|esDecorate|runInitializers|propKey|setFunctionName|classPrivateFieldGet|classPrivateFieldSet|classPrivateFieldIn|addDisposableResource|disposeResources|rewriteRelativeImportExtension)$/,
 ];

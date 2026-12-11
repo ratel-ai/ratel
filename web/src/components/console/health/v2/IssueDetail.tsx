@@ -6,6 +6,7 @@ import { cn } from "@ratel/design-system/cn";
 import { Disclosure } from "@ratel/design-system/disclosure";
 import { DotSpark } from "@ratel/design-system/dot-matrix";
 import { NounIcon, TaskPin, ToolPin } from "@ratel/design-system/entity";
+import { Pending } from "@ratel/design-system/pending";
 import { ArrowUpRight, EyeOff, PenLine } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -14,6 +15,7 @@ import { groupFixLead, memberLabel, primaryOf } from "@/components/console/healt
 import { storyDay } from "@/components/console/health/TurnStory";
 import { type ExamplesCache, IssueExamples } from "@/components/console/health/v2/IssueExamples";
 import { InsightSource } from "@/components/console/lineage/InsightSource";
+import { ReleaseContext } from "@/components/console/repositories/ReleaseContext";
 import {
   clampFigures,
   figureCaption,
@@ -89,6 +91,8 @@ export function IssueDetail({
       {/* Where it came from (RC-45). */}
       <InsightSource projectId={projectId} signalId={(selected ?? lead).id} />
       <Subject projectId={projectId} row={row} member={several ? selected : lead} />
+      {/* The release it started with, when the project links a repository (RAT-2206). */}
+      <ReleaseContext projectId={projectId} at={(selected ?? lead).firstSeenAt} />
       <section aria-label="What to do" className="flex flex-col gap-3">
         <p className="text-sm text-fg">{lede}</p>
         {fixes.length > 0 ? (
@@ -277,6 +281,7 @@ function HideSlow({ projectId, signal }: { projectId: string; signal: SignalView
   const tool = signal.subject.chips[0]?.label ?? signal.subject.label;
   return (
     <div className="flex flex-wrap items-center gap-2" data-slow-by-design={signal.id}>
+      <Pending when={pending} reach="body" />
       <Button
         size="sm"
         variant="secondary"

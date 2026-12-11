@@ -27,8 +27,11 @@ export function FirstDataWait({ projectId }: { projectId: string }) {
       const answer = await sendTestTraceAction(projectId).catch(
         (): TestTraceResult => ({ ok: false, message: "The request did not finish. Try again." }),
       );
-      setResult(answer);
-      if (answer.ok) router.refresh();
+      // Still sending until the refreshed page (with the trace) is on screen.
+      startSending(() => {
+        setResult(answer);
+        if (answer.ok) router.refresh();
+      });
     });
 
   return (

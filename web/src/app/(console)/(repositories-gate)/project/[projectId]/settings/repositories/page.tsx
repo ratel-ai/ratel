@@ -4,13 +4,17 @@ import { RepositoriesSettings } from "@/components/console/repositories/Reposito
 import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { getConfig } from "@/config";
-import { offerFirstBuild, selectedPane } from "@/lib/console/repositories/page-model";
+import { COMMIT_DOCS, TRACES_DOCS } from "@/lib/console/docs-links";
+import { projectRoot } from "@/lib/console/navigation";
+import { offerFirstBuild, paneQuery, selectedPane } from "@/lib/console/repositories/page-model";
+import { type ChecklistLine, statusChecklist } from "@/lib/console/repositories/status-checklist";
 import { wizardHref } from "@/lib/console/sandboxes/create-wizard";
 import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import type { SearchParamsRecord } from "@/lib/console/settings/tabs";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import { dbConfigured } from "@/lib/platform/db/request";
+import { getLogger } from "@/lib/platform/logger";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import {
   githubAppSetupView,
@@ -19,12 +23,19 @@ import {
   listDetectionStatuses,
   listProjectRepositories,
   listSandboxBuilds,
+  releaseServiceDeps,
+  releasesFor,
   repositoriesEnabledForProject,
   repositoryLinkDeps,
+  repositoryStatusCounts,
+  type SimulatedAgentView,
   simulatedOffer,
 } from "@/lib/views/repositories";
+import { installationSettingsUrl } from "@/lib/views/repositories/github/installation-url";
 
 export const metadata = { title: "Repositories" };
+
+const logger = getLogger("repositories/status-checklist");
 
 type RepositoriesSettingsPageProps = {
   params: Promise<{ projectId: string }>;
@@ -63,14 +74,17 @@ async function RepositoriesSettingsPageContent({
     );
   }
   const scope = await requireProjectScope(projectId);
-  const [repositories, codeAgents, detections, builds, restricted, offer] = await Promise.all([
-    listProjectRepositories(scope.project.id, repositoryLinkDeps()),
-    listCodeAgents(scope.project.id),
-    listDetectionStatuses(scope.project.id),
-    listSandboxBuilds(scope.project.id),
-    isRestrictedBySupportSession(),
-    simulatedOffer(scope.project.id),
-  ]);
+  const [repositories, codeAgents, detections, releases, builds, restricted, offer] =
+    await Promise.all([
+      listProjectRepositories(scope.project.id, repositoryLinkDeps()),
+      listCodeAgents(scope.project.id),
+      listDetectionStatuses(scope.project.id),
+      // RAT-2206: empty without a linked repository; a failed read hides the table.
+      releasesFor(scope.project.id, releaseServiceDeps()).catch(() => []),
+      listSandboxBuilds(scope.project.id),
+      isRestrictedBySupportSession(),
+      simulatedOffer(scope.project.id),
+    ]);
   const installUrl = await installLink({ projectId: scope.project.id, userId: scope.user.id });
   const appSetup = installUrl
     ? ({ kind: "ready" } as const)
@@ -85,6 +99,18 @@ async function RepositoriesSettingsPageContent({
     repositories.linked.map((repository) => repository.repositoryId),
     repositories.available.map((repository) => repository.repositoryId),
   );
+  const checklist =
+    pane.kind === "repository"
+      ? await repositoryChecklist({
+          projectId: scope.project.id,
+          repositoryId: pane.repositoryId,
+          root: `${projectSettingsRoot(scope.project.id)}/repositories`,
+          repositories,
+          codeAgents,
+          detection: detections[pane.repositoryId] ?? null,
+          builds,
+        })
+      : null;
   const firstBuild = offerFirstBuild({
     linkedRepositories: repositories.linked.length,
     simulatedAgents: builds,
@@ -96,6 +122,8 @@ async function RepositoriesSettingsPageContent({
       repositories={repositories}
       agents={codeAgents}
       detections={detections}
+      releases={releases}
+      checklist={checklist}
       pane={pane}
       installUrl={installUrl}
       appSetup={appSetup}
@@ -113,4 +141,54 @@ async function RepositoriesSettingsPageContent({
       }
     />
   );
+}
+
+/**
+ * The status checklist of the open repository: its counts, read only for this pane, then the
+ * lines. A count that fails to read shows as `unknown` on its lines, never as a false ✗.
+ */
+async function repositoryChecklist(input: {
+  projectId: string;
+  repositoryId: number;
+  root: string;
+  repositories: Awaited<ReturnType<typeof listProjectRepositories>>;
+  codeAgents: Awaited<ReturnType<typeof listCodeAgents>>;
+  detection: Awaited<ReturnType<typeof listDetectionStatuses>>[number] | null;
+  builds: readonly SimulatedAgentView[];
+}): Promise<ChecklistLine[] | null> {
+  const { projectId, repositoryId, repositories, codeAgents } = input;
+  const repository = repositories.linked.find((one) => one.repositoryId === repositoryId);
+  if (!repository) return null;
+  const installation =
+    repositories.installations.find((one) => one.installationId === repository.installationId) ??
+    null;
+  const agents = codeAgents.agents.filter((agent) => agent.repositoryId === repositoryId);
+  const ids = new Set(agents.map((agent) => agent.id));
+  const agentKeys = agents.flatMap((agent) => (agent.link ? [agent.link.agentKey] : []));
+  const counts = await repositoryStatusCounts({ projectId, repositoryId, agentKeys }).catch(
+    (error: unknown) => {
+      logger.error({ err: error, projectId, repositoryId }, "status counts failed");
+      return null;
+    },
+  );
+  return statusChecklist({
+    now: new Date(),
+    installation: installation
+      ? { account: installation.account, reachable: installation.reachable }
+      : null,
+    detection: input.detection,
+    agents,
+    agentKeys: codeAgents.agentKeys.length,
+    counts,
+    versions: input.builds.filter((build) => ids.has(build.codeAgentId) && build.active !== null)
+      .length,
+    links: {
+      manageGitHub: installation ? installationSettingsUrl(installation) : null,
+      connection: `${input.root}${paneQuery({ kind: "connection" })}`,
+      tracesDocs: TRACES_DOCS,
+      commitDocs: COMMIT_DOCS,
+      evals: `${projectRoot(projectId)}/evals`,
+      sandboxes: wizardHref(projectId, "repository"),
+    },
+  });
 }
