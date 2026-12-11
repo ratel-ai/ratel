@@ -1,6 +1,5 @@
 "use client";
 
-import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { cn } from "@ratel/design-system/cn";
 import { usePrefersReducedMotion } from "@ratel/design-system/use-prefers-reduced-motion";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -33,10 +32,9 @@ import { useWorkDock } from "./useWorkDock";
  * one line above its text names the card, and a send goes to the card's thread; the card then
  * becomes its mini card in the working area, the tray between the stack and the composer that
  * shows what the agent works on in the background, a reply or a question, and comes back from it
- * when the agent is done. With no card and no conversation it is small, right under the briefing:
- * the agent's mark, a one-line title, the compact composer and the suggested prompts. Enter works
- * with the member here; Cmd+Enter asks in the background and the answer arrives as a private card
- * on the stack.
+ * when the agent is done. With no card it is one card the page's width: the portrait, a one-line
+ * title, the composer and the suggested prompts. Enter works with the member
+ * here; Cmd+Enter asks in the background and the answer arrives as a private card on the stack.
  * One IntersectionObserver tells the floating pill when the composer leaves the screen, so the
  * pill fades in (while work runs it also shows once the working area is scrolled away, `useWorkDock`); the composer's own move up is a scroll-driven animation (`.scroll-away`).
  */
@@ -131,8 +129,6 @@ export function OverviewAgentPanel({
   const pending = (read?.approvals ?? []).filter((a) => a.status === "pending");
   const shown = currentApprovals(read?.approvals ?? [], sessionMessages);
   const animate = arrive === true;
-  // Nothing to show but the text box: it says who it talks to, and takes little room.
-  const idle = !waits && !session;
 
   const composerBlock = (
     <div
@@ -147,8 +143,7 @@ export function OverviewAgentPanel({
         <AgentComposer
           empty={false}
           // Examples only for an empty conversation: with cards, the cards are what to start from.
-          examples={idle ? pageExamples("overview") : undefined}
-          size={idle ? "compact" : "full"}
+          examples={!waits && !session ? pageExamples("overview") : undefined}
           sending={asks.sending}
           error={asks.error}
           onSend={(text) => asks.ask(text, "background")}
@@ -171,7 +166,7 @@ export function OverviewAgentPanel({
       {briefing ? (
         <OverviewBriefing
           briefing={briefing}
-          className={cn(idle ? "mb-6" : "mb-8", animate && "convo-arrive", focused && "convo-dim")}
+          className={cn("mb-8", animate && "convo-arrive", focused && "convo-dim")}
         />
       ) : null}
       {/*
@@ -236,26 +231,14 @@ export function OverviewAgentPanel({
       ) : null}
       {/*
        * The text box stays at the foot of the screen while the conversation scrolls under it;
-       * with a short conversation it sits at the bottom of the column. With nothing above it but
-       * the briefing it is not a dock: it follows the briefing.
+       * with a short conversation it sits at the bottom of the column.
        */}
-      <div
-        className={cn(idle ? "max-w-2xl" : "sticky bottom-0 z-panel mt-auto pt-10 pb-5")}
-        data-agent-dock
-      >
-        {idle ? null : (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-app from-50% to-transparent"
-          />
-        )}
+      <div className="sticky bottom-0 z-panel mt-auto pt-10 pb-5" data-agent-dock>
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-app from-50% to-transparent"
+        />
         <div className="relative flex w-full flex-col">
-          {idle ? (
-            <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-fg">
-              <BadgerMark className="h-3 w-auto shrink-0" />
-              Ask the project agent
-            </h2>
-          ) : null}
           <AgentWorkingArea
             ref={setTray}
             items={asks.work}
