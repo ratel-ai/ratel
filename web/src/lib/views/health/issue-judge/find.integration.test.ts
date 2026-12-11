@@ -496,3 +496,30 @@ test("proposals sent at once keep to PROPOSE_MAX a sweep", async () => {
   assert.equal(sent.filter((result) => result.status === "fulfilled").length, PROPOSE_MAX);
   assert.equal((await proposals(client)).length, PROPOSE_MAX);
 });
+
+test("a checks-only job queued before the flag went off asks and checks nothing", async () => {
+  const { client, db } = await seeded();
+  const { agent, threads } = scriptedAgent();
+  await judgeSessionIssuesJob(PROJECT_ID, jobDepsFor(db, agent));
+  const sweep = threads.find((thread) => thread.text.startsWith("Find session issues"))!;
+  const { operation } = proposeOperation(db);
+  await propose(operation, sweep.threadId, {
+    question: TRUE_QUESTION,
+    exampleSessions: await sessionsOf(client),
+  });
+  const { client: questions, asks } = engine();
+  const off = await judgeSessionIssuesJob(
+    PROJECT_ID,
+    jobDepsFor(db, agent, {
+      checksOnly: true,
+      readQuestions: questions,
+      agentEnabled: async () => false,
+    }),
+  );
+  assert.equal(off.status, "gate_off");
+  assert.equal(asks(), 0);
+  assert.deepEqual(
+    (await proposals(client)).map((row) => row.status),
+    ["pending"],
+  );
+});

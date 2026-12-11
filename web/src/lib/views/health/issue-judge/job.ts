@@ -170,6 +170,9 @@ export async function judgeSessionIssuesJob(
   const config = deps.config ?? getConfig();
   const organization = await (deps.organization ?? organizationOf)(projectId);
   if (deps.checksOnly) {
+    // Queued by the agent's tools: the flag may have gone off since.
+    const agentOn = deps.agentEnabled ?? ((org) => sessionIssueAgentEnabled(org, { config }));
+    if (!organization || !(await agentOn(organization))) return { ...result, status: "gate_off" };
     const found = await proveStep(projectId, db, deps);
     if (found) result.found = found;
     await checkAfterAgent(projectId, result, db, deps);

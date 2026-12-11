@@ -74,7 +74,7 @@ the investigations, the job opens one sweep thread (`find.ts`, `session_issue_sw
 20 runs, the failed and unanswered first (`listReadRuns`). The agent calls `propose_session_issue` at
 most 5 times (`session_issue_proposals`; the cap holds for calls at once): a proposal whose example sessions are not the project's
 runs is `dropped`, and a question proposed in the last 7 days is refused. A kept proposal queues a
-checks-only run, which asks its question over the runs the reads use (`loadReadRuns`), the runs
+checks-only run (it runs only while `sessionIssueAgent` is still on), which asks its question over the runs the reads use (`loadReadRuns`), the runs
 shared out so the asks stay under `READ_MAX_ASKS`, with one reservation under the daily budget. True
 in at least 5 sessions and 5% of the runs answered (`readPasses`), it is stored as an open
 `agent_found` issue (subject the proposal's id, to look at), which the next run investigates first;
