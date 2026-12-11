@@ -5,6 +5,7 @@ import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 import type { SessionsDb } from "./cursor";
 import { getLogsAggregate, getSessionsAggregate, getSpansAggregate } from "./tab-aggregates";
 
@@ -65,6 +66,40 @@ test("getSessionsAggregate reads an empty window as zeros and never another proj
       { count: 1, failed: 0 },
       "session-x (a child span of its trace 1 failed there, not the run); run 7 has no session",
     );
+  } finally {
+    await client.close();
+  }
+});
+
+test("getSessionsAggregate gives the cost of the spans before, at and after a summary sweep", async () => {
+  const { client, db } = await seeded();
+  const read = async () => {
+    const { costUsd, ...rest } = await getSessionsAggregate(PROJECT_ID, WINDOW, db);
+    return { ...rest, cost: costUsd.toFixed(6) };
+  };
+  try {
+    const unswept = await read();
+    assert.equal(unswept.cost, "0.020000");
+    await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+    assert.deepEqual(await read(), unswept);
+
+    await client.exec(
+      `update otel_trace_summaries set cost_usd = cost_usd + 5 where trace_id = '${traceId(2)}'`,
+    );
+    assert.equal((await read()).cost, "5.020000", "a swept run's cost is read from its summary");
+
+    await insertOtelSpans(
+      PROJECT_ID,
+      [
+        span(14, { traceId: traceId(1), parentSpanId: spanId(10), at: T0 + 4, costUsd: "0.3" }),
+        span(22, { traceId: traceId(2), parentSpanId: spanId(20), at: T0 + 4, costUsd: "0.1" }),
+      ],
+      db,
+    );
+    assert.equal((await read()).cost, "0.420000", "a run with later spans is read from its spans");
+    await client.exec(`delete from otel_trace_summaries where trace_id = '${traceId(4)}'`);
+    await client.exec(`update otel_spans set cost_usd = 1 where trace_id = '${traceId(4)}'`);
+    assert.equal((await read()).cost, "1.420000", "and so is a run without a summary");
   } finally {
     await client.close();
   }
