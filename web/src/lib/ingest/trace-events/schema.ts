@@ -167,12 +167,22 @@ export const traceEvents = pgTable(
       .where(sql`${t.endUserId} is not null`),
     // The turn-ledger builder's cursor scan (Agent health): the searches and
     // invocations of a project in received order, from the build cursor forward.
-    // Partial so it skips churn, auth, catalog and upstream events. Keep the type
-    // list in step with TURN_EVENT_TYPES in turns-schedule.ts.
+    // Partial so it skips churn, auth, catalog and upstream events. The list has no
+    // agent run: `trace_events_project_received_run_turn_idx` below has it, serves the
+    // same reads and replaces this one. Drop this one only when that one is valid on
+    // each database, in a later release.
     index("trace_events_project_received_turn_idx")
       .on(t.projectId, t.receivedAt, t.id)
       .where(
         sql`${t.type} in ('search', 'skill_search', 'gateway_search', 'invoke_start', 'invoke_end', 'invoke_error', 'gateway_invoke', 'gateway_error', 'skill_invoke')`,
+      ),
+    // The same scan with the agent runs (`agent_run`). A query on fewer of these types can use it
+    // too. The migration holds this SQL verbatim: keep the list in step with
+    // TURN_EVENT_TYPES_WITH_AGENT_RUNS in turns-schedule.ts (`event-types.test.ts` checks it).
+    index("trace_events_project_received_run_turn_idx")
+      .on(t.projectId, t.receivedAt, t.id)
+      .where(
+        sql`${t.type} in ('search', 'skill_search', 'gateway_search', 'invoke_start', 'invoke_end', 'invoke_error', 'gateway_invoke', 'gateway_error', 'skill_invoke', 'agent_run')`,
       ),
   ],
 );
