@@ -108,24 +108,22 @@ test("what the caps left out is counted", () => {
   );
 });
 
-test("a long name and a long count line are cut to the box, and the title keeps them whole", () => {
+test("a shortened name is whole for a screen reader and a keyboard, also where the box is no link", () => {
+  const name = `${"Warehouse Restock Priority ".repeat(5)}Selector`;
   const long = topologyModel({
     ...ROWS,
-    agents: [
-      {
-        key: "main",
-        displayName: "A very long agent name that runs past any box",
-        calls: 99_999,
-        errorRate: 1,
-      },
-    ],
+    agents: [{ key: "main", displayName: name, calls: 99_999, errorRate: 1 }],
     handoffs: [],
     calls: [],
   });
-  const text = visibleText(map(long, false));
-  assert.ok(text.includes("99,999 runs, 100% with an error"), "the count line fits whole");
-  assert.match(text, / A very long agent name that r… /, "cut with an ellipsis");
-  assert.ok(text.includes("A very long agent name that runs past any box"), "the title keeps it");
+  const plain = map(long, false);
+  assert.ok(visibleText(plain).includes("99,999 runs, 100% with an error"), "the count line fits");
+  const box = plain.match(/<g[^>]*data-node-id="agent:main"[^>]*>/)?.[0] ?? "";
+  assert.match(box, /tabindex="0"/i);
+  assert.ok(box.includes(`aria-label="Agent ${name}: 99,999 runs`), box);
+  const linked = map(long, true);
+  assert.ok(linked.includes(`aria-label="Open ${name}"`));
+  assert.doesNotMatch(linked, /tabindex="0"/i, "a link has one tab stop");
 });
 
 test("before a hover: handoffs and failing calls carry their counts, a quiet call carries none", () => {
