@@ -214,7 +214,7 @@ instead. When such a test does not, the next test still gets a new database, and
 
 ### Test shards
 
-CI runs the suite as `test:ci`, in nine shards (`TEST_SHARD=<index>/9`). The code is in
+CI runs the suite as `test:ci`, in ten shards (`TEST_SHARD=<index>/10`). The code is in
 `scripts/test-shards/`. It reads the globs of the `test` script. `test` runs each file that matches.
 `test:ci` leaves the files of the [nightly lane](#nightly-lane-and-coverage) out.
 
@@ -242,7 +242,7 @@ CI runs the suite as `test:ci`, in nine shards (`TEST_SHARD=<index>/9`). The cod
 
 ```sh
 pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs src/lib/x/new.test.ts  # check that a file can share a process
-TEST_SHARD=2/9 pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs --list  # the files of a shard
+TEST_SHARD=2/10 pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs --list  # the files of a shard
 pnpm --filter @ratel/platform test:timings <run id> <run id> <run id>  # new times, from green CI runs
 ```
 

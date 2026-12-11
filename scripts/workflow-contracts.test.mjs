@@ -84,9 +84,9 @@ for (const [name, workflow, job] of [
   test(`${name} runs every shard of one total`, () => {
     const body = jobBody(workflow, job);
     const shards = body.match(/shard: \[([\d, ]+)\]/)[1].split(",").map(Number);
-    assert.deepEqual(shards, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    assert.ok(body.includes(`name: ${job} (\${{ matrix.shard }}/9)\n`));
-    assert.match(body, /TEST_SHARD: \$\{\{ matrix\.shard \}\}\/9\n/);
+    assert.deepEqual(shards, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert.ok(body.includes(`name: ${job} (\${{ matrix.shard }}/10)\n`));
+    assert.match(body, /TEST_SHARD: \$\{\{ matrix\.shard \}\}\/10\n/);
     assert.match(body, /run: pnpm --filter @ratel\/platform test:ci\n/);
   });
 }
@@ -108,7 +108,7 @@ test("the nightly report runs after any end of the tests, and opens an issue for
   const body = jobBody(nightlyWorkflow, "report");
   assert.match(body, /\n {4}needs: test\n {4}if: always\(\)\n/);
   assert.match(body, /TEST_RESULT: \$\{\{ needs\.test\.result \}\}\n/);
-  assert.match(body, /nightly-report\.mjs results 9 coverage\n/);
+  assert.match(body, /nightly-report\.mjs results 10 coverage\n/);
   assert.match(body, /\$\{\{ github\.ref == 'refs\/heads\/main' && '--issue' \|\| '' \}\}/);
   assert.match(body, /issues: write\n/);
   assert.equal(nightlyWorkflow.match(/: write/g).length, 1, "one job writes, and only issues");
