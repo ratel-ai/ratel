@@ -80,7 +80,6 @@ const FLAG_ENV = {
   rankingCatalogDrift: "FF_RANKING_CATALOG_DRIFT",
   mcpApps: "FF_MCP_APPS",
   agentsPages: "FF_AGENTS_PAGES",
-  toolRunInsights: "FF_TOOL_RUN_INSIGHTS",
   piiRedaction: "FF_PII_REDACTION",
   sentimentAnalysis: "FF_SENTIMENT_ANALYSIS",
   evals: "FF_EVALS",

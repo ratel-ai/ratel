@@ -161,7 +161,6 @@ To turn on one feature only, set its own variable to `1` in `.env` instead, for 
 | `FF_AGENTS_PAGES` | **Agents** and **MCP servers** under Traces | |
 | `FF_SENTIMENT_ANALYSIS` | **Sentiment analysis** under Traces, and task completion on Agent health | |
 | `FF_HALLUCINATION_DETECTION` | **Hallucinations** under Insights | |
-| `FF_TOOL_RUN_INSIGHTS` | Tasks from tool-only runs and agent runs, and an early Agent health reading | |
 | `FF_MCP_APPS` | Interactive views (MCP Apps) for MCP hosts that show them | |
 | `FF_RANKING_CATALOG_DRIFT` | Adaptive ranking drops tools that the catalog removed and nobody used | |
 | `FF_UNIFIED_RUN_STATUS` | One rule for a failed run on every page and MCP tool | |

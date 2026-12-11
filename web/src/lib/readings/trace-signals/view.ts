@@ -152,8 +152,8 @@ export const FIRST_READING_FLOOR = 50;
 
 /**
  * Closed turns from which a reading shows before {@link FIRST_READING_FLOOR},
- * marked low confidence (RC-828). Only with `cloud-tool-run-insights` on:
- * the page passes it as `lowConfidenceFloor`.
+ * marked low confidence (RC-828). A surface that shows such a reading passes it
+ * as `lowConfidenceFloor`: the Agent health page and the Overview.
  */
 export const LOW_CONFIDENCE_FLOOR = 10;
 
@@ -569,8 +569,8 @@ export interface HealthPageModel {
    */
   waitingOn?: "tool_spans";
   /**
-   * A run span alone makes a run here (`toollessRunHealth`, with the `toolRunInsights` that builds
-   * it), so a page that waits for data asks for a run span or a tool span. Absent, for tool spans.
+   * Agent health reads a run span alone (`toollessRunHealth`), so a page that waits for data asks
+   * for a run span or a tool span. Absent, for tool spans.
    */
   runSpans?: true;
   /** Turns needed for a first reading; below it the page shows the collecting meter. */

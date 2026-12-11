@@ -153,6 +153,13 @@ test("the MCP tool row names its server in trace_events.server; the other derive
      from trace_events where ingest_source = 'otlp' order by type, span_id`,
   );
   assert.deepEqual(rows, [
+    {
+      type: "agent_run",
+      span_id: SUPERVISOR,
+      tool_id: null,
+      server: null,
+      payload_agent: "supervisor",
+    },
     // One row for the call: the client's tool span. The server's row has the same id and is not stored again.
     {
       type: "invoke_end",
@@ -228,6 +235,13 @@ test("a derivation that throws is logged, and the batch is still stored: null di
      from trace_events where ingest_source = 'otlp' order by type, span_id`,
   );
   assert.deepEqual(rows, [
+    {
+      type: "agent_run",
+      span_id: SUPERVISOR,
+      tool_id: null,
+      server: null,
+      payload_agent: "supervisor",
+    },
     {
       type: "invoke_end",
       span_id: TOOL,

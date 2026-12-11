@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { test } from "node:test";
 import { focusedStats } from "@/components/console/home/overview-stats";
-import { resetConfigForTests } from "@/config";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import type { McpAuthContext } from "@/lib/mcp/auth";
@@ -17,8 +16,8 @@ import {
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
 import { fresh, times } from "@/lib/readings/trace-signals/signals/test-fixtures";
-import { LOW_CONFIDENCE_FLOOR } from "@/lib/readings/trace-signals/view";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
+import { loadHealthPageModel } from "@/lib/views/health/page-model";
 import {
   healthCard,
   loadFocusedOverview,
@@ -33,13 +32,6 @@ import { WIDGET_CATALOG } from "@/lib/views/overview-layout/domain/layout";
 const NOW = new Date("2026-09-02T12:00:00Z");
 const ORGANIZATION = { id: ORGANIZATION_ID, name: "Acme", slug: "acme" };
 const PROJECT = { id: PROJECT_ID, name: "Agent", slug: "agent", isDemo: false };
-const INSIGHTS = process.env.FF_TOOL_RUN_INSIGHTS;
-const setInsights = (value: string | undefined) => {
-  if (value === undefined) delete process.env.FF_TOOL_RUN_INSIGHTS;
-  else process.env.FF_TOOL_RUN_INSIGHTS = value;
-  resetConfigForTests();
-};
-afterEach(() => setInsights(INSIGHTS));
 const hex = (value: number, width: number) => value.toString(16).padStart(width, "0");
 
 /** 40 runs over five days, and 25 in the window before; each tenth failed. */
@@ -148,26 +140,16 @@ async function small(runs: boolean): Promise<Db> {
   return db;
 }
 
-test("a small project: toolRunInsights opens Agent health and its Needs attention rows at the low-confidence floor, and changes no stat", async () => {
+test("a small project: Agent health and its Needs attention rows open at the low-confidence floor", async () => {
   for (const runs of [true, false]) {
     const db = await small(runs);
     for (const window of [7, 30] as const) {
       const input = { project: PROJECT, organization: ORGANIZATION, window, now: NOW, db };
-      setInsights("0");
-      const off = await loadFocusedOverview(input);
-      setInsights("1");
-      const on = await loadFocusedOverview(input);
-      assert.ok(off.metrics && off.metrics !== "failed" && on.metrics && on.metrics !== "failed");
-      // 24 turns: Agent health opens at the low-confidence floor with toolRunInsights, else at 50.
-      const issues = (page: typeof on) =>
-        page.attention?.items.some(({ key }) => key.startsWith("issue:"));
-      assert.equal(issues(on), true);
-      assert.equal(on.attention?.healthLock, null);
-      assert.equal(issues(off), false);
-      assert.deepEqual(off.attention?.healthLock, { unlocked: false, turns: 24, floor: 50 });
-      assert.deepEqual(focusedStats(on.metrics), focusedStats(off.metrics));
-      assert.equal(off.health?.card.kind, "state");
-      assert.equal(on.health?.card.kind, "score");
+      const page = await loadFocusedOverview(input);
+      assert.ok(page.metrics && page.metrics !== "failed");
+      assert.ok(page.attention?.items.some(({ key }) => key.startsWith("issue:")));
+      assert.equal(page.attention?.healthLock, null);
+      assert.equal(page.health?.card.kind, "score");
     }
   }
 });
@@ -184,15 +166,18 @@ test("a small project: the gauge is Agent health's reading, and the numbers' rea
       db,
     };
     const limits = getAgentHealthLimits(ORGANIZATION);
-    const early = await readHealth(scope, windowDays, limits, LOW_CONFIDENCE_FLOOR);
-    const usual = await readHealth(scope, windowDays, limits);
+    const early = await readHealth(scope, windowDays, limits);
+    const usual = await loadHealthPageModel({ projectId: PROJECT_ID, windowDays }, "test", {
+      db,
+      now: () => NOW,
+      getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
+    });
     assert.ok(early.lowConfidence && !usual.lowConfidence);
     const derived = withoutLowConfidence(early);
     for (const key of ["signals", "lockedCount", "turns", "floor", "score"] as const)
       assert.deepEqual(derived[key], usual[key], key);
     assert.equal(firstTryTile(derived), firstTryTile(usual));
 
-    setInsights("1");
     const page = await loadFocusedOverview({
       project: PROJECT,
       organization: ORGANIZATION,
@@ -206,48 +191,45 @@ test("a small project: the gauge is Agent health's reading, and the numbers' rea
 
 test("get_overview has the attention rows of the web loader for a small project", async () => {
   const db = await small(true);
-  for (const insights of ["1", "0"]) {
-    setInsights(insights);
-    for (const [range, window] of [
-      ["7d", 7],
-      ["30d", 30],
-    ] as const) {
-      const page = await loadFocusedOverview({
-        project: PROJECT,
-        organization: ORGANIZATION,
-        window,
-        now: NOW,
-        db,
-      });
-      const [getOverview] = overviewOperations({
-        ...defaultOverviewDeps,
-        getProject: (async () => PROJECT) as never,
-        getOrganization: async () => ORGANIZATION,
-        offeredWidgets: async () => WIDGET_CATALOG,
-        loadOverview: (input) => loadFocusedOverview({ ...input, db }),
-        now: () => NOW,
-      });
-      const { data } = await getOverview.execute(
-        {
-          auth: { kind: "api-key" } as McpAuthContext,
-          projectId: PROJECT_ID,
-          organizationId: ORGANIZATION_ID,
-          logger: undefined as never,
-        },
-        { range },
-      );
-      const { attention } = data as {
-        attention: { rows: { key: string; title: string; figure: string }[]; moreIssues: number };
-      };
-      assert.equal(attention.moreIssues, page.attention?.moreIssues);
-      assert.deepEqual(
-        attention.rows.map(({ key, title, figure }) => [key, title, figure]),
-        page.attention?.items.map(({ key, title, figure }) => [
-          key,
-          title,
-          `${figure.value} ${figure.caption}`,
-        ]),
-      );
-    }
+  for (const [range, window] of [
+    ["7d", 7],
+    ["30d", 30],
+  ] as const) {
+    const page = await loadFocusedOverview({
+      project: PROJECT,
+      organization: ORGANIZATION,
+      window,
+      now: NOW,
+      db,
+    });
+    const [getOverview] = overviewOperations({
+      ...defaultOverviewDeps,
+      getProject: (async () => PROJECT) as never,
+      getOrganization: async () => ORGANIZATION,
+      offeredWidgets: async () => WIDGET_CATALOG,
+      loadOverview: (input) => loadFocusedOverview({ ...input, db }),
+      now: () => NOW,
+    });
+    const { data } = await getOverview.execute(
+      {
+        auth: { kind: "api-key" } as McpAuthContext,
+        projectId: PROJECT_ID,
+        organizationId: ORGANIZATION_ID,
+        logger: undefined as never,
+      },
+      { range },
+    );
+    const { attention } = data as {
+      attention: { rows: { key: string; title: string; figure: string }[]; moreIssues: number };
+    };
+    assert.equal(attention.moreIssues, page.attention?.moreIssues);
+    assert.deepEqual(
+      attention.rows.map(({ key, title, figure }) => [key, title, figure]),
+      page.attention?.items.map(({ key, title, figure }) => [
+        key,
+        title,
+        `${figure.value} ${figure.caption}`,
+      ]),
+    );
   }
 });

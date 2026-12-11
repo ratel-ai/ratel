@@ -14,7 +14,6 @@ import {
 import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
 import { WORKFLOW_SIGNAL_KINDS } from "@/lib/readings/trace-signals/signals/workflow-run";
 import { storedHelperTools } from "@/lib/readings/trace-signals/signals/workflow-stored";
-import { TOOL_RUN_MINING } from "@/lib/readings/trace-signals/tool-run-insights";
 import { agentTurn, many, wfTurn } from "@/lib/readings/trace-signals/workflows/test-fixtures";
 
 /**
@@ -96,7 +95,7 @@ test("last run's ids reach the signals through the context", () => {
 
 test("SDK fixtures read exactly as before for every existing kind, with or without a mined workflow", () => {
   for (const [retries, mined] of [
-    [8, 0],
+    [2, 0],
     [12, 1],
   ] as const) {
     const sdk = signalTurns([
@@ -188,9 +187,9 @@ function agentOnly(perAgent: number): SignalTurn[] {
   ];
 }
 
-test("flag on: a run of tool-less agent runs alone stores its agent tasks", () => {
+test("a run of tool-less agent runs alone stores its agent tasks", () => {
   const turns = agentOnly(3);
-  const result = analyzeTurns(turns, contextFor(turns), { workflowMining: TOOL_RUN_MINING });
+  const result = analyzeTurns(turns, contextFor(turns));
   const stored = result.summary.workflows;
   assert.ok(stored, "the reading is stored without a tool call");
   assert.equal(stored.turnsWithTools, 0);
@@ -201,16 +200,9 @@ test("flag on: a run of tool-less agent runs alone stores its agent tasks", () =
   ]);
 });
 
-test("flag on: agent runs under the floor store a reading with no task, not an absent one", () => {
+test("agent runs under the floor store a reading with no task, not an absent one", () => {
   const turns = agentOnly(2);
-  const stored = analyzeTurns(turns, contextFor(turns), { workflowMining: TOOL_RUN_MINING }).summary
-    .workflows;
+  const stored = analyzeTurns(turns, contextFor(turns)).summary.workflows;
   assert.deepEqual(stored?.items, []);
   assert.equal(stored?.basis?.blocked, null);
-});
-
-test("flag off: a run of tool-less agent runs alone stores what it did before", () => {
-  const turns = agentOnly(3);
-  const off = analyzeTurns(turns, contextFor(turns));
-  assert.deepEqual(off.summary, baseline(turns).summary);
 });

@@ -7,7 +7,6 @@ import {
   createWorkflowCollector,
   WORKFLOW_SIGNAL_KINDS,
 } from "@/lib/readings/trace-signals/signals/workflow-run";
-import { TOOL_RUN_MINING } from "@/lib/readings/trace-signals/tool-run-insights";
 import { agentStepId } from "@/lib/readings/trace-signals/workflows/agent-tasks";
 import { workflowDisplayName } from "@/lib/readings/trace-signals/workflows/name";
 import { workflowFingerprint } from "@/lib/readings/trace-signals/workflows/order";
@@ -263,7 +262,7 @@ test("every collected run is placed in one task or none, and each task counts ex
   assert.equal(abcd.reading?.corrections.byKind.gave_up_after_error, 12);
 });
 
-/* RC-747: tool-less agent runs, one task per agent, only with `cloud-tool-run-insights` on. */
+/* RC-747: tool-less agent runs, one task per agent. */
 
 function agentWorld(): SignalTurn[] {
   return [
@@ -273,14 +272,8 @@ function agentWorld(): SignalTurn[] {
   ];
 }
 
-function collectWith(turns: readonly SignalTurn[], mining = TOOL_RUN_MINING) {
-  const collector = createWorkflowCollector(undefined, undefined, undefined, mining);
-  for (const turn of turns) collector.collect(turn);
-  return collector;
-}
-
-test("flag on: tool-less agent runs form one task per agent at the mining floor, its runs placed in it", () => {
-  const { stored, placement, signals } = collectWith(agentWorld()).finish([]);
+test("tool-less agent runs form one task per agent at the mining floor, its runs placed in it", () => {
+  const { stored, placement, signals } = collect(agentWorld()).finish([]);
   assert.equal(stored.basis?.blocked, null, "agent runs are enough to read tasks");
   assert.equal(stored.items.length, 1, "label_workflows has 2 runs, under the floor of 3");
   const task = stored.items[0]!;
@@ -303,18 +296,18 @@ test("flag on: tool-less agent runs form one task per agent at the mining floor,
   );
 });
 
-test("flag on: an agent task keeps last run's id, and tool tasks read as before beside it", () => {
+test("an agent task keeps last run's id, and tool tasks read as before beside it", () => {
   const tools = many(30, () => wfTurn(["x", "y"]));
   const off = collect(tools).finish([]).stored;
   const previous = [{ id: "wf-agent", coreTools: ["agent:draft_fix"] }];
-  const on = collectWith([...tools, ...agentWorld()]).finish(previous).stored;
+  const on = collect([...tools, ...agentWorld()]).finish(previous).stored;
   assert.deepEqual(on.items.map((item) => item.id).sort(), [off.items[0]!.id, "wf-agent"].sort());
   const xy = on.items.find((item) => item.coreTools.includes("x"))!;
   assert.equal(xy.runs, off.items[0]!.runs);
   assert.equal(on.turnsWithTools, off.turnsWithTools);
 });
 
-test("flag on: an agent run that also called tools is a tool run, never an agent task", () => {
+test("an agent run that also called tools is a tool run, never an agent task", () => {
   const withTool = (): SignalTurn => {
     const agent = agentTurn("draft_fix");
     const tool = wfTurn(["search_docs"]);
@@ -324,19 +317,12 @@ test("flag on: an agent run that also called tools is a tool run, never an agent
       steps: [agent.steps[0]!, { ...tool.steps[0]!, ordinal: 1 }],
     };
   };
-  const { stored } = collectWith(many(5, withTool)).finish([]);
+  const { stored } = collect(many(5, withTool)).finish([]);
   assert.deepEqual(stored.items, []);
   assert.equal(stored.singleStepTurns, 5);
 });
 
-test("flag off: agent runs form no task and the basis still reads no tool calls", () => {
-  const { stored, placement } = collectWith(agentWorld(), {}).finish([]);
-  assert.deepEqual(stored.items, []);
-  assert.equal(stored.basis?.blocked, "no_tool_calls");
-  assert.equal(placement.size, 0);
-});
-
-test("flag on: a basis decided before the reading as 'no tool calls' is lifted by agent runs", () => {
+test("a basis decided before the reading as 'no tool calls' is lifted by agent runs", () => {
   const blocked = {
     basis: "none",
     blocked: "no_tool_calls",
@@ -344,7 +330,7 @@ test("flag on: a basis decided before the reading as 'no tool calls' is lifted b
     since: null,
     mixed: false,
   } as const;
-  const collector = createWorkflowCollector(undefined, undefined, blocked, TOOL_RUN_MINING);
+  const collector = createWorkflowCollector(undefined, undefined, blocked);
   for (const turn of agentWorld()) collector.collect(turn);
   const { stored } = collector.finish([]);
   assert.equal(stored.basis?.blocked, null);

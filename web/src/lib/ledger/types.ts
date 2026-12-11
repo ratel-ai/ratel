@@ -1,4 +1,4 @@
-import type { AGENT_RUN_EVENT_TYPE, TURN_EVENT_TYPES } from "@/lib/ledger/constants";
+import type { TURN_EVENT_TYPES } from "@/lib/ledger/constants";
 
 /**
  * Shared shapes of the turn ledger. Three layers:
@@ -15,7 +15,7 @@ import type { AGENT_RUN_EVENT_TYPE, TURN_EVENT_TYPES } from "@/lib/ledger/consta
  */
 
 /** A search, an invocation event, or (OTLP lane, RC-742) one agent run. */
-export type TurnEventType = (typeof TURN_EVENT_TYPES)[number] | typeof AGENT_RUN_EVENT_TYPE;
+export type TurnEventType = (typeof TURN_EVENT_TYPES)[number];
 export type TurnLane = "runtime" | "otlp";
 export type TurnSource = "declared" | "inferred" | "otlp";
 export type TurnStatus = "open" | "closed";

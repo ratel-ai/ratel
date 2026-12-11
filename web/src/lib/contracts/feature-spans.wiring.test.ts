@@ -8,10 +8,8 @@ import {
 } from "@opentelemetry/sdk-trace-base";
 import { resolveAgentsPageContext } from "@/app/(console)/project/[projectId]/agents/context";
 import { resolveMcpPageContext } from "@/app/(console)/project/[projectId]/mcp/context";
-import { resolveConfig } from "@/config";
 import type { Organization } from "@/lib/platform/organizations";
 import type { Project } from "@/lib/platform/projects/schema";
-import { workflowMiningFor } from "@/lib/readings/trace-signals/tool-run-insights";
 
 // The core's feature spans where each feature is wired in, read back from an in-memory exporter.
 // The provider is global, so these cases have their own file (one process).
@@ -65,26 +63,4 @@ test("with the flag off the page's not-found is its outcome, not an error", asyn
   const [span] = featureSpans();
   assert.equal(span?.status.code, SpanStatusCode.UNSET);
   assert.match(String(span?.attributes["feature.outcome"]), /404/);
-});
-
-test("a project's tool-run mining config is decided in a feature.tool_run_insights span", async () => {
-  await workflowMiningFor(
-    "p1",
-    undefined,
-    resolveConfig({ override: { flags: { toolRunInsights: true } } }),
-  );
-  await workflowMiningFor("p2", undefined, resolveConfig());
-  // The flag lookup inside keeps its own timing span.
-  assert.ok(exporter.getFinishedSpans().some((span) => span.name === "flag.enabled"));
-  assert.deepEqual(
-    featureSpans().map((span) => [
-      span.name,
-      span.attributes["project.id"],
-      span.attributes["tool_run_insights.enabled"],
-    ]),
-    [
-      ["feature.tool_run_insights.mining_config", "p1", true],
-      ["feature.tool_run_insights.mining_config", "p2", false],
-    ],
-  );
 });

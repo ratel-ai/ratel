@@ -10,7 +10,6 @@ import {
   MODEL_ONLY_PREFIX,
   type TopicInsights,
 } from "@/lib/readings/topics/types";
-import { toolRunInsightsForProject } from "@/lib/readings/trace-signals/tool-run-insights";
 import { turnTracesHref } from "@/lib/readings/trace-signals/view";
 import {
   type LabelDb,
@@ -93,14 +92,12 @@ function clip(text: string): string {
 
 /**
  * The asks of the given turns, in that order; turns whose ask is gone (pruned, never captured) are left out.
- * With `cloud-tool-run-insights` on (`toolRuns`, never throws), a backend job's machine ask reads as the
- * job in words, as the reading placed it (RC-801, `agent-asks.ts`): no project id shows in an example.
+ * A backend job's machine ask reads as the job in words, as the reading placed it (RC-801, `agent-asks.ts`): no project id shows in an example.
  */
 export async function loadExampleAsks(
   projectId: string,
   ids: readonly string[],
   db: LabelDb = getDb(),
-  toolRuns: (projectId: string) => Promise<boolean> = toolRunInsightsForProject,
 ): Promise<ExampleAsk[]> {
   const ledger = ids.filter((id) => !isModelOnlyTurn(id));
   const traces = ids.filter(isModelOnlyTurn).map((id) => id.slice(MODEL_ONLY_PREFIX.length));
@@ -137,12 +134,6 @@ export async function loadExampleAsks(
         ]
       : [];
   });
-  // The flag is read only when an example is a job's ask.
-  if (
-    !examples.some((example) => agentRunAsk(example.text) !== null) ||
-    !(await toolRuns(projectId))
-  )
-    return examples;
   return examples.map((example) => {
     const text = agentRunAsk(example.text);
     return text ? { ...example, text, source: "derived" } : example;

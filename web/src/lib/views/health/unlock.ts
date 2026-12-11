@@ -8,7 +8,7 @@ import type { HealthPageModel } from "@/lib/readings/trace-signals/view";
  * it, so the Overview never points at a problem Agent health cannot open yet.
  *
  * The floor is the model's own: the usual 50 turns, or the low-confidence
- * floor when `toolRunInsights` lets a reading show early (RC-828). Pure.
+ * floor of a surface that shows a reading early (RC-828). Pure.
  */
 
 /** What the rule reads: the reading's turns and floor, and whether there is a reading. */

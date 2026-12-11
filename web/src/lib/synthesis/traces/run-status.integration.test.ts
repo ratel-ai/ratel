@@ -152,7 +152,6 @@ function ingestDeps(db: Db): PersistSpansDeps {
     insertOtelSpans: (projectId: string, rows: Parameters<typeof insertOtelSpans>[1]) =>
       insertOtelSpans(projectId, rows, db),
     traceTurns: { enqueueBuild: async () => null, scheduleProjectDrain: () => {} },
-    agentRunsEnabled: async () => true,
     agentSpanDedupe: null,
     logError: () => {},
     captureFailure: () => {},
@@ -162,9 +161,8 @@ function ingestDeps(db: Db): PersistSpansDeps {
 function buildDeps(db: Db): Partial<BuildJobDeps> {
   return {
     now: () => LATER,
-    readsAgentRuns: async () => true,
     getCursor: (p) => getTraceTurnsCursor(p, db),
-    listEvents: (p, since, _db, limit, types) => listTurnEventsPage(p, since, db, limit, types),
+    listEvents: (p, since, _db, limit) => listTurnEventsPage(p, since, db, limit),
     listHits: (ids) => listTurnEventHits(ids, db),
     loadTurns: (p, sessions, keys, reach) => loadReloadableTurns(p, sessions, keys, reach, db),
     loadRunTurns: (p, traceIds, runIds) => loadRunTraceTurns(p, traceIds, runIds, db),

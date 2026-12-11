@@ -6,7 +6,7 @@ import type { NormalizedEvent } from "@/lib/ledger/types";
  * and arrives, last. The segmenter groups by session before it groups by trace, so without this step
  * one trace would make two turns. Pure.
  *
- * Only a trace that holds a run (`agent_run`, so `toolRunInsights` on) changes. The tool calls of
+ * Only a trace that holds a run (`agent_run`) changes. The tool calls of
  * any other trace keep the session each of them names.
  */
 

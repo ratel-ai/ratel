@@ -1,7 +1,7 @@
 import type { TopicTurn, TurnAskText } from "@/lib/readings/topics/asks";
 
 /**
- * Derived asks (RC-743, flag `cloud-tool-run-insights`): a tool-only run, such
+ * Derived asks (RC-743): a tool-only run, such
  * as an MCP server's own calls, carries no user message, prompt or search, so
  * it has no ask and no intent. Such a turn reads a stand-in: the name of its
  * labelled task, else its tool path ("task define, task update"). The source

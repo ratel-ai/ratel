@@ -51,7 +51,7 @@ export interface TopicTurn {
   /** A skill search in the turn returned at least one skill, whether or not it ran. */
   skillOffered?: boolean;
   /**
-   * How the turn's agent run ended (RC-813, `cloud-tool-run-insights`): the
+   * How the turn's agent run ended (RC-813): the
    * outcome of its run span. Absent on a turn that is not an
    * agent run, and on every turn while the flag is off.
    */

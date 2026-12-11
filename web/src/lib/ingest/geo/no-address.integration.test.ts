@@ -143,7 +143,6 @@ function deps(lookup: typeof LOOKUP): PersistSpansDeps {
     insertOtelSpans: (id, rows) => insertOtelSpans(id, rows, db),
     insertTraceEvents: (id, rows) => insertTraceEvents(id, rows, db),
     agentSpanDedupe: null,
-    agentRunsEnabled: async () => true,
     locate: (_id, spans) =>
       locateSpans(spans, DEFAULT_GEO_ATTRIBUTES, { address: lookup, reverse: loadReverseLookup }),
     logError: () => {},

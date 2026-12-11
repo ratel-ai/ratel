@@ -91,7 +91,6 @@ export const tool = (session: string | null = null, n = 4) =>
   });
 
 export interface SendOptions {
-  flag?: boolean;
   projectId?: string;
   /** PII Redaction of the export; absent, nothing is redacted. */
   redaction?: PersistSpansDeps["redaction"];
@@ -103,7 +102,7 @@ export interface SendOptions {
 export async function send(
   db: Db,
   spans: DecodedSpan[],
-  { flag = true, projectId = PROJECT_ID, redaction, sessionKeys }: SendOptions = {},
+  { projectId = PROJECT_ID, redaction, sessionKeys }: SendOptions = {},
 ): Promise<number> {
   let builds = 0;
   const deps = {
@@ -124,7 +123,6 @@ export async function send(
       },
       scheduleProjectDrain: () => {},
     },
-    agentRunsEnabled: async () => flag,
     agentSpanDedupe: null,
     redaction,
     attributeMappings: async () => (sessionKeys ? { session: sessionKeys } : {}),
@@ -137,12 +135,11 @@ export async function send(
   return builds;
 }
 
-export async function build(db: Db, { flag = true, projectId = PROJECT_ID }: SendOptions = {}) {
+export async function build(db: Db, { projectId = PROJECT_ID }: SendOptions = {}) {
   const deps: Partial<BuildJobDeps> = {
     now: () => new Date(Date.now() + 10_000),
-    readsAgentRuns: async () => flag,
     getCursor: (p) => getTraceTurnsCursor(p, db),
-    listEvents: (p, since, _db, limit, types) => listTurnEventsPage(p, since, db, limit, types),
+    listEvents: (p, since, _db, limit) => listTurnEventsPage(p, since, db, limit),
     listHits: (ids) => listTurnEventHits(ids, db),
     loadTurns: (p, sessions, keys, reach) => loadReloadableTurns(p, sessions, keys, reach, db),
     loadRunTurns: (p, traceIds, runIds) => loadRunTraceTurns(p, traceIds, runIds, db),
