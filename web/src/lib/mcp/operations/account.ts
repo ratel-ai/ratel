@@ -108,6 +108,10 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "sessionIssueAgent",
     note: "Ratel's Project Agent investigates the stored issues after the signal run, in place of the judge's one model call, and records a finding with record_issue_finding that is checked on the traces. Only where agents is on.",
   },
+  {
+    key: "noAnswerTaskCompletion",
+    note: "Task completion reads a run that ended without an answer (its last model call cut off) as failed, not as completed. Rules only.",
+  },
 ];
 
 export interface AccountOperationDeps {

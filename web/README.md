@@ -72,10 +72,10 @@ Next reads, `next.config.ts`'s build-time variables and the variables a third-pa
 stay outside it (listed at the top of `config.ts`).
 
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
-`toolRunInsights`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`, `healthSessionIssues`, `provenFixes`, `sessionIssueWaits`, `sessionIssueCoverage`, `healthOneIssueList`, `sessionIssueJudge`, `issueArchive`, `sessionIssueReads`, `sessionIssueAgent`): in the file `flags.<key>`, in the
+`toolRunInsights`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`, `healthSessionIssues`, `provenFixes`, `sessionIssueWaits`, `sessionIssueCoverage`, `healthOneIssueList`, `sessionIssueJudge`, `issueArchive`, `sessionIssueReads`, `sessionIssueAgent`, `noAnswerTaskCompletion`): in the file `flags.<key>`, in the
 environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`, `FF_AGENTS_PAGES`,
 `FF_TOOL_RUN_INSIGHTS`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
-`FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_HEALTH_SESSION_ISSUES`, `FF_PROVEN_FIXES`, `FF_SESSION_ISSUE_WAITS`, `FF_SESSION_ISSUE_COVERAGE`, `FF_HEALTH_ONE_ISSUE_LIST`, `FF_SESSION_ISSUE_JUDGE`, `FF_ISSUE_ARCHIVE`, `FF_SESSION_ISSUE_READS` and `FF_SESSION_ISSUE_AGENT`. `evals` gates Ratel
+`FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_HEALTH_SESSION_ISSUES`, `FF_PROVEN_FIXES`, `FF_SESSION_ISSUE_WAITS`, `FF_SESSION_ISSUE_COVERAGE`, `FF_HEALTH_ONE_ISSUE_LIST`, `FF_SESSION_ISSUE_JUDGE`, `FF_ISSUE_ARCHIVE`, `FF_SESSION_ISSUE_READS`, `FF_SESSION_ISSUE_AGENT` and `FF_NO_ANSWER_TASK_COMPLETION`. `evals` gates Ratel
 sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
 the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. `agents` gates
 the Project Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)). A flag
@@ -125,8 +125,11 @@ issues and the session issues together. `sessionIssueJudge` lets a model read th
 stored session issue, and checks the cause it names on the traces. `issueArchive` lets a person
 archive an issue or a fix and put it back. `sessionIssueReads` lists what only reading a run can
 find. `sessionIssueAgent` lets the Project Agent investigate the stored issues in place of the
-judge's one call, only where `agents` is on. Cloud ignores it and reads each flag (`evalGate`,
-`rankingCatalogDrift`, `mcpApps`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection`, `healthSessionIssues`, `provenFixes`, `sessionIssueWaits`, `sessionIssueCoverage`, `healthOneIssueList`, `sessionIssueJudge`, `issueArchive`, `sessionIssueReads`, `sessionIssueAgent`)
+judge's one call, only where `agents` is on. `noAnswerTaskCompletion` makes task completion read
+a run that ended without an answer (`runEndedWithoutAnswer` in
+`readings/trace-signals/signals/cut-off.ts`) as failed, where its rules alone call a run completed
+when one of its tool calls worked. Cloud ignores it and reads each flag (`evalGate`,
+`rankingCatalogDrift`, `mcpApps`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection`, `healthSessionIssues`, `provenFixes`, `sessionIssueWaits`, `sessionIssueCoverage`, `healthOneIssueList`, `sessionIssueJudge`, `issueArchive`, `sessionIssueReads`, `sessionIssueAgent`, `noAnswerTaskCompletion`)
 on its own. The eval gate's pages live in the
 route group `app/(console)/(eval-gate)`, whose layout answers a real 404 with the feature off, above
 the project's loading boundary. Everything else is on for everyone, as upstream retired its flags:

@@ -362,6 +362,7 @@ test("get_flag_status lists every live flag, and still answers when one cannot b
     "healthSessionIssues",
     "issueArchive",
     "mcpApps",
+    "noAnswerTaskCompletion",
     "provenFixes",
     "rankingCatalogDrift",
     "sentimentAnalysis",

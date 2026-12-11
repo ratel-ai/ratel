@@ -111,8 +111,18 @@ export const MODEL_CAUSES = [
 
 export type ModelCause = (typeof MODEL_CAUSES)[number];
 
+/**
+ * Causes the fusion reads from the trace alone (`fusion.ts`): `no_answer`, the
+ * run ended without an answer (its last model call cut off,
+ * `runEndedWithoutAnswer` in `signals/cut-off.ts`), read with
+ * `noAnswerTaskCompletion` on.
+ */
+export const FUSION_CAUSES = ["no_answer"] as const;
+
+export type FusionCause = (typeof FUSION_CAUSES)[number];
+
 /** Every value `trace_turn_outcomes.cause` holds. */
-export type TurnCause = OutcomeCause | ModelCause;
+export type TurnCause = OutcomeCause | ModelCause | FusionCause;
 
 /**
  * What a turn came to (`trace_turn_outcomes.result`), decided in code from
@@ -223,6 +233,7 @@ export const TASK_REASONS = [
   "did_part",
   "goal_missed",
   "unsatisfied",
+  "no_answer",
 ] as const;
 
 export type TaskReason = (typeof TASK_REASONS)[number];

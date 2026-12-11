@@ -95,6 +95,7 @@ const FLAG_ENV = {
   issueArchive: "FF_ISSUE_ARCHIVE",
   sessionIssueReads: "FF_SESSION_ISSUE_READS",
   sessionIssueAgent: "FF_SESSION_ISSUE_AGENT",
+  noAnswerTaskCompletion: "FF_NO_ANSWER_TASK_COMPLETION",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */

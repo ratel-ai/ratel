@@ -61,6 +61,10 @@ export const CORE_FLAGS = [
   // judge's one model call, and records a finding that is checked on the traces. Works only where
   // `agents` is on. Owner: bercaakbayir. Remove once it is on for every organization.
   "sessionIssueAgent",
+  // Task completion reads a run that ended without an answer (its last model call cut off,
+  // `runEndedWithoutAnswer`) as failed, where its rules alone would call it completed. Owner:
+  // bercaakbayir. Remove once it is on for every organization.
+  "noAnswerTaskCompletion",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

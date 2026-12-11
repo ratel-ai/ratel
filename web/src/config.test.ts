@@ -183,6 +183,7 @@ test("each flag has its own env var and file key", () => {
     FF_ISSUE_ARCHIVE: "1",
     FF_SESSION_ISSUE_READS: "1",
     FF_SESSION_ISSUE_AGENT: "1",
+    FF_NO_ANSWER_TASK_COMPLETION: "1",
   };
   const fromEnv = resolveConfig({ env }).flags;
   const fromFile = resolveConfig({
@@ -221,6 +222,7 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "issueArchive",
       "sessionIssueReads",
       "sessionIssueAgent",
+      "noAnswerTaskCompletion",
     ],
   );
   assert.deepEqual(Object.keys(resolveConfig().flags).sort(), [...CORE_FLAGS].sort());
