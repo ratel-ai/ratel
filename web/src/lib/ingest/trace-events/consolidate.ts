@@ -229,11 +229,12 @@ async function deleteSupersededOtlpOverlaps(
 /** `otlp_model_call` (`lib/otlp/derive-model-calls.ts`): Agent health's model round trips. */
 const OTLP_MODEL_CALL_TYPE = "otlp_model_call";
 
-async function withoutSupersededOtlpEvents(
+/** The events without the OTLP rows that a fact of the SDK replaces. Every write goes through it. */
+export async function withoutSupersededOtlpEvents(
   projectId: string,
   events: ParsedTraceEvent[],
-  db: TraceTransaction,
-  factsEraSupersede: boolean,
+  db: Pick<TraceTransaction, "select">,
+  factsEraSupersede = true,
 ): Promise<ParsedTraceEvent[]> {
   const otlp = events.filter((event) => event.ingestSource === "otlp");
   if (otlp.length === 0) return events;
