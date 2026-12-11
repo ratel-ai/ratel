@@ -5,6 +5,7 @@ import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
 import { Spinner } from "@ratel/design-system/spinner";
+import { closeAllToasts, useToastCount } from "@ratel/design-system/toast";
 import { usePrefersReducedMotion } from "@ratel/design-system/use-prefers-reduced-motion";
 import { Check } from "lucide-react";
 import { usePathname } from "next/navigation";
@@ -32,7 +33,7 @@ import { HUD_BOX, HUD_WORK, WORK_TARGET } from "./AgentCardMinimize";
 import { AgentComposer, useIsMac, useModKey } from "./AgentComposer";
 import { AgentSmallChat } from "./AgentSmallChat";
 import { NeedsYouCards } from "./NeedsYouCards";
-import { setToastSlot, useToastDock } from "./toast-dock";
+import { useToastDock } from "./toast-dock";
 
 /**
  * The floating agent (plan decision floating-agent): a small pill at the bottom of each project
@@ -167,8 +168,11 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   // nothing waits, in its own place, and the HUD keeps the box alone.
   const hudCards = view === "cards" && count > 0;
   useCardsFlight(root, hudCards, reducedMotion);
+  useHudExit(root, view, hudCards, reducedMotion);
   // The console's toasts sit on the widget, and follow it.
   useToastDock(root, hidden || !asks);
+  // With the cards open the toasts are the front of their pile: the cards step back as many.
+  const toastsInFront = useToastCount();
   // Only a change moves them: the pill coming back into view does not replay it.
   const wordsBox = useRef<HTMLSpanElement>(null);
   const moreBox = useRef<HTMLSpanElement>(null);
@@ -268,16 +272,10 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
                 : undefined
             }
             bare
+            toastsInFront={toastsInFront}
+            onShowCard={closeAllToasts}
           />
         </section>
-      ) : null}
-      {hudCards ? (
-        // With the cards open, the toasts show here, between the cards and the box, in its glass.
-        <div
-          ref={setToastSlot}
-          data-toast-slot=""
-          className="pointer-events-auto w-full max-w-xl empty:hidden"
-        />
       ) : null}
       {boxShown ? (
         <section
@@ -301,11 +299,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           <AgentComposer
             {...composerProps}
             examples={examples}
-            // The glass holds the box and its examples; a box alone needs no second frame. Its
-            // corners are the box's, out by its padding (20 + 8), so the two curves run together.
-            className={
-              examples?.length && !asks.replyTo ? "surface-glass rounded-[1.75rem]! p-2" : undefined
-            }
+            // The examples are chips of their own under the box: no frame around the two.
+            floating
           />
         </section>
       ) : null}
@@ -505,7 +500,7 @@ function useCardsFlight(
     // recap and arrows, all of which the HUD has while it is open.
     const source = document.querySelector<HTMLElement>("[data-overview-agent] [data-deck]");
     const room = source?.closest<HTMLElement>("[data-card-stack]") ?? source;
-    const target = root.current?.querySelector<HTMLElement>("[data-agent-hud] [data-deck]");
+    const target = root.current?.querySelector<HTMLElement>("[data-agent-hud] [data-hud-deck]");
     // Its room as it is now (it may be opening again), before the flight back stops.
     const roomNow = room
       ? ([room.offsetHeight, getComputedStyle(room).marginBottom] as const)
@@ -845,4 +840,158 @@ function sessionStatus(session: SessionThread | null): string {
     return "Waits for your approval";
   }
   return askStatus(session.messages);
+}
+
+/** Where `node` is laid out in the viewport, without the transforms it or its parents have now. */
+function laidOutRect(node: HTMLElement, root: HTMLElement): DOMRect | null {
+  let top = 0;
+  let left = 0;
+  let at: HTMLElement | null = node;
+  while (at && at !== root) {
+    top += at.offsetTop;
+    left += at.offsetLeft;
+    at = at.offsetParent as HTMLElement | null;
+  }
+  if (at !== root) return null;
+  const frame = root.getBoundingClientRect();
+  return new DOMRect(frame.left + left, frame.top + top, node.offsetWidth, node.offsetHeight);
+}
+
+/** A copy of `nodes` where they were, over the page, which `motion` takes away. */
+function exitCopy(
+  parts: readonly { node: HTMLElement; rect: DOMRect }[],
+  zIndex: string,
+  keyframes: Keyframe[],
+  options: KeyframeAnimationOptions,
+  origin: string,
+) {
+  if (parts.length === 0) return;
+  const top = Math.min(...parts.map(({ rect }) => rect.top));
+  const left = Math.min(...parts.map(({ rect }) => rect.left));
+  const right = Math.max(...parts.map(({ rect }) => rect.right));
+  const bottom = Math.max(...parts.map(({ rect }) => rect.bottom));
+  const ghost = document.createElement("div");
+  ghost.dataset.agentHud = "";
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.inert = true;
+  Object.assign(ghost.style, {
+    position: "fixed",
+    left: `${left}px`,
+    top: `${top}px`,
+    width: `${right - left}px`,
+    height: `${bottom - top}px`,
+    zIndex,
+    pointerEvents: "none",
+    transformOrigin: origin,
+  });
+  for (const { node, rect } of parts) {
+    const copy = node.cloneNode(true) as HTMLElement;
+    // A copy has the text a field was drawn with, not what was typed in it.
+    const typed = node.querySelectorAll("textarea");
+    copy.querySelectorAll("textarea").forEach((field, index) => {
+      field.value = typed[index]?.value ?? "";
+    });
+    copy.classList.remove("pill-grow", "hud-rise");
+    // Nothing that looks for the box or a card finds the copy.
+    copy.removeAttribute(HUD_BOX);
+    for (const card of copy.querySelectorAll("[data-card]")) {
+      card.removeAttribute("data-card");
+      card.setAttribute("data-card-ghost", "");
+    }
+    Object.assign(copy.style, {
+      position: "absolute",
+      left: `${rect.left - left}px`,
+      top: `${rect.top - top}px`,
+      width: `${rect.width}px`,
+      margin: "0",
+    });
+    ghost.append(copy);
+  }
+  document.body.append(ghost);
+  const motion = ghost.animate(keyframes, { ...options, fill: "forwards" });
+  const done = () => ghost.remove();
+  motion.finished.then(done, done);
+}
+
+/**
+ * The HUD leaves the way it came: closed, the box and the cards over it go back into the pill (the
+ * reverse of `pill-grow`) while the pill comes back. When the last card leaves, it sinks and fades
+ * as any card that leaves the pile does. React takes them away at once: a copy of them, where they
+ * were, does it. On the Overview the cards fly back to the page instead (`useCardsFlight`).
+ */
+function useHudExit(
+  root: RefObject<HTMLElement | null>,
+  open: string,
+  hudCards: boolean,
+  reducedMotion: boolean,
+) {
+  // What shows, and where it is laid out: kept up to date while it shows.
+  const seen = useRef<{
+    box: { node: HTMLElement; rect: DOMRect } | null;
+    cards: { node: HTMLElement; rect: DOMRect } | null;
+    front: { node: HTMLElement; rect: DOMRect } | null;
+  }>({ box: null, cards: null, front: null });
+  const last = useRef({ open, hudCards });
+  useLayoutEffect(() => {
+    const element = root.current;
+    const was = last.current;
+    last.current = { open, hudCards };
+    const zIndex = element ? getComputedStyle(element).zIndex : "50";
+    const { box, cards, front } = seen.current;
+    if (!reducedMotion && was.open !== "closed" && open === "closed") {
+      // Closed: back into the pill, from the box's bottom middle, where the pill is.
+      const onOverview = document.querySelector("[data-overview-agent] [data-deck]") !== null;
+      const parts = [box, onOverview ? null : cards].filter((part) => part !== null);
+      exitCopy(
+        parts,
+        zIndex,
+        [
+          { opacity: 1, scale: "1" },
+          { opacity: 0, scale: "0.38 0.3" },
+        ],
+        { duration: 170, easing: "cubic-bezier(0.32, 0.72, 0, 1)" },
+        "50% 100%",
+      );
+    } else if (!reducedMotion && was.hudCards && !hudCards && open !== "closed" && front) {
+      // The last card left: it sinks and fades, as one that leaves the pile does.
+      exitCopy(
+        [front],
+        zIndex,
+        [
+          { opacity: 1, translate: "0 0", scale: "1" },
+          { opacity: 0, translate: "0 16px", scale: "0.96" },
+        ],
+        { duration: 280, easing: "cubic-bezier(0.32, 0.72, 0, 1)" },
+        "50% 0",
+      );
+    }
+    if (!element || open === "closed") {
+      seen.current = { box: null, cards: null, front: null };
+      return;
+    }
+    const measure = () => {
+      const pick = (node: HTMLElement | null) => {
+        const rect = node ? laidOutRect(node, element) : null;
+        return node && rect ? { node, rect } : null;
+      };
+      seen.current = {
+        box: pick(element.querySelector<HTMLElement>(`[${HUD_BOX}]`)),
+        cards: pick(element.querySelector<HTMLElement>("[data-agent-hud]")),
+        front: pick(element.querySelector<HTMLElement>("[data-hud-deck] > [data-front]")),
+      };
+    };
+    measure();
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(element);
+    for (const child of element.children) sizes.observe(child);
+    const deck = element.querySelector("[data-hud-deck]");
+    if (deck) sizes.observe(deck);
+    // A card coming to the front changes nothing's size.
+    const changes = new MutationObserver(measure);
+    changes.observe(element, { subtree: true, attributes: true, attributeFilter: ["data-front"] });
+    return () => {
+      sizes.disconnect();
+      changes.disconnect();
+    };
+  }, [root, open, hudCards, reducedMotion]);
 }
