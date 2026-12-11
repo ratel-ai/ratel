@@ -55,6 +55,7 @@ export function CreateProjectForm({
 
   return (
     <OnboardingFlowView
+      step="name"
       eyebrow={organization?.name ?? APP_NAME}
       closeHref={organization ? `/org/${encodeURIComponent(organization.slug)}` : undefined}
       place={{ index: 1, total }}

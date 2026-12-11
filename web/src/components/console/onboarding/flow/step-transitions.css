@@ -1,0 +1,89 @@
+/*
+ * The motion between two onboarding steps (`StepMotion.tsx`). The card and the parts around it
+ * morph to the new step's size and place; the step's content crossfades with a small shift in
+ * the step's direction (`data-step-way` on <html>). Quick and soft, no bounce.
+ */
+
+/* Only the named parts move: the rest of the page (the backdrop) keeps drawing live. */
+html:has([data-onboarding-flow]) {
+  view-transition-name: none;
+}
+
+/* The page takes clicks while it moves: a click goes to the new step at once. */
+::view-transition {
+  pointer-events: none;
+}
+
+html {
+  --step-shift: 0px;
+}
+
+@media (min-width: 640px) {
+  html[data-step-way="forward"] {
+    --step-shift: 14px;
+  }
+  html[data-step-way="back"] {
+    --step-shift: -14px;
+  }
+}
+
+::view-transition-group(.onboarding-morph) {
+  animation-duration: 260ms;
+  animation-timing-function: var(--ease-enter);
+}
+
+::view-transition-old(.onboarding-morph),
+::view-transition-new(.onboarding-morph) {
+  height: 100%;
+  animation-duration: 260ms;
+  animation-timing-function: var(--ease-enter);
+}
+
+::view-transition-old(.onboarding-step) {
+  animation: onboarding-step-out 150ms var(--ease-exit) both;
+}
+
+::view-transition-new(.onboarding-step) {
+  animation: onboarding-step-in 240ms var(--ease-enter) 40ms both;
+}
+
+@keyframes onboarding-step-out {
+  to {
+    opacity: 0;
+    transform: translateX(calc(var(--step-shift) * -1));
+  }
+}
+
+@keyframes onboarding-step-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--step-shift));
+  }
+}
+
+/* Reduced motion: the new step fades in place, nothing slides or grows. */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(.onboarding-morph),
+  ::view-transition-old(.onboarding-morph),
+  ::view-transition-new(.onboarding-morph) {
+    animation: none;
+  }
+  ::view-transition-old(.onboarding-step) {
+    animation: onboarding-fade-out 120ms linear both;
+  }
+  ::view-transition-new(.onboarding-step) {
+    animation: onboarding-fade-in 160ms linear both;
+  }
+}
+
+@keyframes onboarding-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes onboarding-fade-in {
+  from {
+    opacity: 0;
+  }
+}
