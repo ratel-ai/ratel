@@ -7,8 +7,8 @@ import { StepPanelFrame } from "./frame";
 import type { StepPanelProps } from "./types";
 
 /**
- * The dashboards step, done in place: a template the project's data fills (the templates page's
- * facts), or one of the person's own, started empty.
+ * The dashboards step, done in place: a template of the templates page (the ones the project's data
+ * fills first), or one of the person's own, started empty.
  */
 export async function DashboardsStep({ project, step, nextHref }: StepPanelProps) {
   const choices =

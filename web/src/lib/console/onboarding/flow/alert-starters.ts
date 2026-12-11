@@ -121,69 +121,13 @@ function draftOf(
   return { name, query: queryOf(spec), operator: "above", threshold, windowMinutes };
 }
 
-/** The windows the step's own form offers. */
-export const ALERT_FORM_WINDOWS = [60, 1440] as const satisfies readonly AlertWindow[];
-export type AlertFormWindow = (typeof ALERT_FORM_WINDOWS)[number];
-
-export type AlertMetric = {
-  id: AlertStarter["id"];
-  label: string;
-  /** What the threshold is typed in: a percentage, dollars or seconds. */
-  inputUnit: "%" | "$" | "s";
-  /** Where the form starts, in the stored unit. */
-  threshold: number;
-  windowMinutes: AlertFormWindow;
-  /** What the measure is now; null without a base. */
-  now: string | null;
-};
-
-const INPUT: Record<
-  AlertStarter["id"],
-  { label: string; inputUnit: AlertMetric["inputUnit"]; scale: number }
-> = {
-  errors: { label: "Error rate", inputUnit: "%", scale: 100 },
-  cost: { label: "Cost", inputUnit: "$", scale: 1 },
-  latency: { label: "Latency", inputUnit: "s", scale: 1 / 1000 },
-};
-
-/** The form's measures, each at its starting line, with what it is now where there is a base. */
-export function alertMetrics(baseline: AlertBaseline): AlertMetric[] {
-  return SPECS.map((spec) => {
-    const current = baseline[spec.current];
-    return {
-      id: spec.id,
-      label: INPUT[spec.id].label,
-      inputUnit: INPUT[spec.id].inputUnit,
-      threshold: spec.fallback,
-      windowMinutes: spec.windowMinutes === 1440 ? 1440 : 60,
-      now: current === null ? null : measuredText(current, spec.unit),
-    };
-  });
-}
-
-/** A typed threshold in the stored unit; null when it is not a number of 0 or more. */
-export function thresholdOfInput(metric: AlertStarter["id"], text: string): number | null {
-  if (text.trim() === "") return null;
-  const value = Number(text);
-  if (!Number.isFinite(value) || value < 0) return null;
-  return Number((value / INPUT[metric].scale).toFixed(6));
-}
-
-export function inputOfThreshold(metric: AlertStarter["id"], threshold: number): string {
-  return String(Number((threshold * INPUT[metric].scale).toFixed(6)));
-}
-
-/** The form's alert: the same draft a starter makes, named after its measure and line. */
-export function customAlertDraft({
-  metric,
-  threshold,
-  windowMinutes,
-}: {
-  metric: AlertStarter["id"];
-  threshold: number;
-  windowMinutes: AlertWindow;
-}): Omit<AlertDraft, "destinationIds"> {
-  const spec = SPECS.find((item) => item.id === metric) ?? SPECS[0];
-  const name = `${INPUT[spec.id].label} above ${measuredText(threshold, spec.unit)}`;
-  return draftOf(spec, name, threshold, windowMinutes);
-}
+/**
+ * Where the step's own alert starts: the error-rate starter's query, above 5% over 1 hour. The
+ * person changes it with the alerts page's own fields.
+ */
+export const OWN_ALERT_START = {
+  query: queryOf(SPECS[0]),
+  operator: "above",
+  threshold: SPECS[0].fallback,
+  windowMinutes: SPECS[0].windowMinutes,
+} as const satisfies Omit<AlertDraft, "destinationIds" | "name">;

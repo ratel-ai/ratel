@@ -1,8 +1,6 @@
 "use client";
 
 import { Button } from "@ratel/design-system/button";
-import { Input } from "@ratel/design-system/input";
-import { Select } from "@ratel/design-system/select";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -11,15 +9,14 @@ import {
   changeDestinationAction,
 } from "@/app/(console)/project/[projectId]/alerts/actions";
 import {
-  ALERT_FORM_WINDOWS,
-  type AlertFormWindow,
-  type AlertMetric,
-  type AlertStarter,
-  customAlertDraft,
-  inputOfThreshold,
-  thresholdOfInput,
-} from "@/lib/console/onboarding/flow/alert-starters";
-import { WINDOW_LABELS } from "@/lib/views/alerts/format";
+  AlertConditionRow,
+  AlertMetricFields,
+  alertConditionStart,
+  conditionThreshold,
+} from "@/components/console/alerts/AlertConditionFields";
+import { type AlertStarter, OWN_ALERT_START } from "@/lib/console/onboarding/flow/alert-starters";
+import type { TraceFilterBarFacets } from "@/lib/synthesis/traces/v2/filters";
+import { queryName } from "@/lib/views/dashboards/widget";
 import { StepCta } from "../step-cta";
 import { ChoiceOption } from "./choice-option";
 
@@ -33,43 +30,51 @@ const OWN = "own";
 
 /**
  * The alert step done in place: a ready-made alert where the project's numbers make one (a base),
- * or the person's own (measure, line, window), added with the alerts page's own actions; then the
+ * or the person's own, with the alerts page's own fields (any metric and its filters, or RQL; above
+ * or below a line over a window; a preview), added with the alerts page's own actions; then the
  * flow goes on. With no ready-made alert, the form alone.
  */
 export function AlertPicker({
   projectId,
   nextHref,
   starters,
-  metrics,
+  facets,
   target,
 }: {
   projectId: string;
   nextHref: string;
   starters: readonly AlertStarter[];
-  metrics: readonly AlertMetric[];
+  /** The filter values of the alerts page's metric fields. */
+  facets: TraceFilterBarFacets;
   target: AlertTarget | null;
 }) {
   const router = useRouter();
   const [chosen, setPicked] = useState<string>(starters[0]?.id ?? OWN);
   // A refresh can bring a shorter list: a choice no longer on it falls back to the own form.
   const picked = starters.some((item) => item.id === chosen) ? chosen : OWN;
-  const [own, setOwn] = useState(() => formStart(metrics[0]));
+  const [own, setOwn] = useState(() => alertConditionStart(OWN_ALERT_START, null, 60));
+  const [thresholdMissing, setThresholdMissing] = useState(false);
   const [adding, setAdding] = useState(false);
   const starter = starters.find((item) => item.id === picked);
-  const ownThreshold = thresholdOfInput(own.metric, own.threshold);
+  const ownThreshold = conditionThreshold(own);
   const draft =
     picked === OWN
       ? ownThreshold === null
         ? null
-        : customAlertDraft({
-            metric: own.metric,
+        : {
+            name: queryName(own.query),
+            query: own.query,
+            operator: own.operator,
             threshold: ownThreshold,
             windowMinutes: own.windowMinutes,
-          })
+          }
       : (starter?.draft ?? null);
 
   async function add() {
-    if (!draft) return;
+    if (!draft) {
+      setThresholdMissing(true);
+      return;
+    }
     setAdding(true);
     let moved = false;
     try {
@@ -93,12 +98,15 @@ export function AlertPicker({
   }
 
   const form = (
-    <OwnAlertForm
-      metrics={metrics}
-      value={own}
-      onChange={setOwn}
-      invalid={own.threshold.trim() !== "" && ownThreshold === null}
-    />
+    <div className="flex flex-col gap-4">
+      <AlertMetricFields value={own} onChange={setOwn} facets={facets} />
+      <AlertConditionRow
+        projectId={projectId}
+        value={own}
+        onChange={setOwn}
+        thresholdMissing={thresholdMissing}
+      />
+    </div>
   );
   return (
     <div className="flex flex-col gap-5">
@@ -122,7 +130,7 @@ export function AlertPicker({
             onSelect={() => setPicked(OWN)}
             value={OWN}
             name="Create your own"
-            detail="Pick a measure and the line it crosses."
+            detail="Any metric, the line it crosses and over how long."
           />
           {picked === OWN ? <div className="pt-2">{form}</div> : null}
         </fieldset>
@@ -134,87 +142,10 @@ export function AlertPicker({
       )}
       {target ? <p className="text-xs text-fg-subtle">Ratel posts in {target.label}.</p> : null}
       <StepCta>
-        <Button variant="primary" loading={adding} disabled={!draft} onClick={add}>
+        <Button variant="primary" loading={adding} onClick={add}>
           Add alert
         </Button>
       </StepCta>
-    </div>
-  );
-}
-
-type OwnAlert = { metric: AlertMetric["id"]; threshold: string; windowMinutes: AlertFormWindow };
-
-function formStart(metric: AlertMetric | undefined): OwnAlert {
-  const id = metric?.id ?? "errors";
-  return {
-    metric: id,
-    threshold: inputOfThreshold(id, metric?.threshold ?? 0.05),
-    windowMinutes: metric?.windowMinutes ?? 60,
-  };
-}
-
-/** The measure, "above" a line typed in its unit (with what it is now, on a base), over a window. */
-function OwnAlertForm({
-  metrics,
-  value,
-  onChange,
-  invalid,
-}: {
-  metrics: readonly AlertMetric[];
-  value: OwnAlert;
-  onChange: (next: OwnAlert) => void;
-  invalid: boolean;
-}) {
-  const metric = metrics.find((item) => item.id === value.metric) ?? metrics[0];
-  const unit = metric?.inputUnit ?? "%";
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2 text-ui text-fg-muted">
-        <Select
-          aria-label="Measure"
-          className="w-36"
-          options={metrics.map((item) => ({ value: item.id, label: item.label }))}
-          value={value.metric}
-          onValueChange={(next) =>
-            onChange(formStart(metrics.find((item) => item.id === next) ?? metric))
-          }
-        />
-        <span>above</span>
-        <span className="relative">
-          {unit === "$" ? (
-            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-fg-subtle">
-              $
-            </span>
-          ) : null}
-          <Input
-            aria-label="Threshold"
-            aria-invalid={invalid || undefined}
-            inputMode="decimal"
-            className={unit === "$" ? "w-28 pl-6" : "w-28 pr-7"}
-            value={value.threshold}
-            onChange={(event) => onChange({ ...value, threshold: event.currentTarget.value })}
-          />
-          {unit !== "$" ? (
-            <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-fg-subtle">
-              {unit}
-            </span>
-          ) : null}
-        </span>
-        <span>over</span>
-        <Select
-          aria-label="Window"
-          className="w-32"
-          options={ALERT_FORM_WINDOWS.map((minutes) => ({
-            value: String(minutes),
-            label: WINDOW_LABELS[minutes],
-          }))}
-          value={String(value.windowMinutes)}
-          onValueChange={(next) =>
-            onChange({ ...value, windowMinutes: Number(next) as AlertFormWindow })
-          }
-        />
-      </div>
-      {metric?.now ? <p className="text-xs text-fg-subtle">Now {metric.now}.</p> : null}
     </div>
   );
 }

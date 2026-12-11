@@ -1,13 +1,13 @@
+import { loadAlertForm } from "@/app/(console)/project/[projectId]/alerts/form-data";
+import { PropertyChoicesProvider } from "@/components/console/properties/PropertyChoicesProvider";
+import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerProvider";
 import { createDrizzleSlackCardStore } from "@/lib/agents/slack/store";
 import { loadAlertBaseline } from "@/lib/console/onboarding/flow/alert-baseline";
-import {
-  type AlertBaseline,
-  alertMetrics,
-  alertStarters,
-} from "@/lib/console/onboarding/flow/alert-starters";
+import { type AlertBaseline, alertStarters } from "@/lib/console/onboarding/flow/alert-starters";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { getDb } from "@/lib/platform/db/client";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import { EMPTY_TRACE_FILTER_FACETS } from "@/lib/synthesis/traces/trace-filters";
 import { listDestinations } from "@/lib/views/alerts/destinations";
 import { getSlackConnection } from "@/lib/views/slack/store";
 import { AlertPicker, type AlertTarget } from "./alert-picker";
@@ -16,13 +16,14 @@ import type { StepPanelProps } from "./types";
 
 /**
  * The alert step, done in place: a ready-made alert at about twice what the project does now
- * where its last week makes a base, and always the person's own. It posts to the project's
+ * where its last week makes a base, and always the person's own, with what the alerts page's
+ * fields read (filter values, scorers, properties). It posts to the project's
  * destinations, or else to the Slack channel the slack step chose.
  */
-export async function AlertStep({ project, step, nextHref }: StepPanelProps) {
+export async function AlertStep({ project, organization, step, nextHref }: StepPanelProps) {
   const done = step.state === "done";
-  const [baseline, target] = done
-    ? [NO_NUMBERS, null]
+  const [baseline, target, form] = done
+    ? [NO_NUMBERS, null, null]
     : await Promise.all([
         loadOrFallback({
           operation: "onboarding_alert_baseline",
@@ -36,6 +37,12 @@ export async function AlertStep({ project, step, nextHref }: StepPanelProps) {
           fallback: null,
           load: () => alertTarget(project.id),
         }),
+        loadOrFallback({
+          operation: "onboarding_alert_form",
+          distinctId: `project:${project.id}`,
+          fallback: null,
+          load: () => loadAlertForm({ projectId: project.id, organizationId: organization.id }),
+        }),
       ]);
   return (
     <StepPanelFrame
@@ -43,13 +50,31 @@ export async function AlertStep({ project, step, nextHref }: StepPanelProps) {
       description="Hear when errors, cost or slow runs cross a line."
       done="This project already has an alert."
     >
-      <AlertPicker
-        projectId={project.id}
-        nextHref={nextHref}
-        starters={alertStarters(baseline)}
-        metrics={alertMetrics(baseline)}
-        target={target}
-      />
+      {form ? (
+        <ScorerPickerProvider projectId={project.id} data={form.scorers}>
+          <PropertyChoicesProvider
+            projectId={project.id}
+            choices={form.properties}
+            usage={form.usage}
+          >
+            <AlertPicker
+              projectId={project.id}
+              nextHref={nextHref}
+              starters={alertStarters(baseline)}
+              facets={form.form.facets}
+              target={target}
+            />
+          </PropertyChoicesProvider>
+        </ScorerPickerProvider>
+      ) : (
+        <AlertPicker
+          projectId={project.id}
+          nextHref={nextHref}
+          starters={alertStarters(baseline)}
+          facets={EMPTY_TRACE_FILTER_FACETS}
+          target={target}
+        />
+      )}
     </StepPanelFrame>
   );
 }
