@@ -30,7 +30,7 @@ export function DashboardPicker({
   choices: readonly DashboardChoice[];
 }) {
   const router = useRouter();
-  const [picked, setPicked] = useState(choices[0]?.id ?? OWN);
+  const [picked, setPicked] = useState<string>(choices[0]?.id ?? OWN);
   const [name, setName] = useState("");
   const [adding, setAdding] = useState(false);
   const own = picked === OWN ? ownDashboardName(name) : null;

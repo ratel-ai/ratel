@@ -91,7 +91,8 @@ test("the loader reads a measure only on its base; cost is a day's share of the 
     measure: async (_projectId, query) => {
       const measure = query.form?.measures[0].measure ?? "?";
       asked.push(measure);
-      return { error_rate: 0.042, cost: 70, latency: 4_300 }[measure] ?? null;
+      const values: Record<string, number> = { error_rate: 0.042, cost: 70, latency: 4_300 };
+      return values[measure] ?? null;
     },
   });
   assert.deepEqual(asked.sort(), ["cost", "error_rate", "latency"]);

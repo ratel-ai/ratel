@@ -36,6 +36,7 @@ const DEVICE: ConnectGrant = {
   usedAt: null,
   usedFrom: null,
   apiKeyId: null,
+  scopes: null,
 };
 
 function deps(over: Partial<ConnectConsoleDeps> = {}) {

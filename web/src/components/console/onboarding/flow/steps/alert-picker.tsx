@@ -49,7 +49,7 @@ export function AlertPicker({
   target: AlertTarget | null;
 }) {
   const router = useRouter();
-  const [picked, setPicked] = useState(starters[0]?.id ?? OWN);
+  const [picked, setPicked] = useState<string>(starters[0]?.id ?? OWN);
   const [own, setOwn] = useState(() => formStart(metrics[0]));
   const [adding, setAdding] = useState(false);
   const starter = starters.find((item) => item.id === picked);
