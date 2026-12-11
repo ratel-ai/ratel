@@ -45,9 +45,10 @@ export const CORE_FLAGS = [
   // call; tools that wait or delegate are left out of every rule. Owner: bercaakbayir. Remove once it
   // is on for every organization.
   "sessionIssueCoverage",
-  // Agent health shows one issue list: its own issues and the session issues together, under the
-  // session issue groups, with the share of the calls that go wrong as a sentence and a shorter
-  // Panel. Owner: bercaakbayir. Remove once it is on for every organization.
+  // Agent health shows one issue list under the session issue groups: its own issues, the session
+  // issues with a proven fix, and what a model read or Ratel's agent found, with the share of the
+  // calls that go wrong as a sentence. The Session issues list page is gone; a session told around
+  // an issue stays. Owner: bercaakbayir. Remove once it is on for every organization.
   "healthOneIssueList",
   // A model reads the sessions of a stored session issue after the signal run: it judges the issue,
   // names a cause, and the cause is checked on the traces before it is shown. Nothing runs without a

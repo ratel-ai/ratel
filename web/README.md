@@ -187,8 +187,11 @@ error burst of the last day; rules only, no model called. `sessionIssueWaits` ma
 issues leave a tool that waits for a person or hands the work to a sub-agent out of "got worse
 (slower)". `sessionIssueCoverage` makes Session issues show more, each at the tier its traces
 hold: a tool that never works, failures that send no reason, runs cut at a time limit, a second
-cause of runs without an answer, and repeats of a costly call. `healthOneIssueList` makes Agent health show one issue list, its own
-issues and the session issues together. `sessionIssueJudge` lets a model read the sessions of a
+cause of runs without an answer, and repeats of a costly call. `healthOneIssueList` makes Agent
+health show one issue list under the session issue groups: its own issues, the session issues that
+have a proven fix, and (with their switches) what a model read and what Ratel's agent found. The
+Session issues list page and the Overview's error burst are then gone; a session told around an
+issue stays, as a fix's Panel links to it. `sessionIssueJudge` lets a model read the sessions of a
 stored session issue, and checks the cause it names on the traces. `issueArchive` lets a person
 archive an issue or a fix and put it back. `sessionIssueReads` lists what only reading a run can
 find. `sessionIssueAgent` lets the Project Agent investigate the stored issues in place of the

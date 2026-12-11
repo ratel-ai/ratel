@@ -42,7 +42,10 @@ it resolves at once; every other refusal Next raises still throws.
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `evalGate`,
 `rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `piiRedaction`, `evals`, `githubRepositories`, `agents`,
 `sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`,
-`toollessRunHealth`, `agentConfig`, `overviewSetup`, `rqlClickhouse`, `rqlClickhouseShadow`) and the
+`toollessRunHealth`, `agentConfig`, `overviewSetup`, `rqlClickhouse`, `rqlClickhouseShadow`,
+`healthSessionIssues`, `provenFixes`, `sessionIssueWaits`, `sessionIssueCoverage`,
+`healthOneIssueList`, `sessionIssueJudge`, `issueArchive`, `sessionIssueReads`, `sessionIssueAgent`,
+`noAnswerTaskCompletion`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
