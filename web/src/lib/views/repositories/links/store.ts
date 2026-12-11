@@ -6,7 +6,7 @@ import { codeAgents } from "../code-agents/schema";
 import { githubEvents } from "../events/schema";
 import { projectRepositories, repositoryCommits } from "../schema";
 import type { LinkAgentsDeps } from "./link-agents";
-import { codeAgentLinks, traceCommits } from "./schema";
+import { codeAgentLinkConflicts, codeAgentLinks, traceCommits } from "./schema";
 import type { PendingTrace, TraceCommitDeps, UnattributedTrace } from "./trace-commits";
 
 type Db = Pick<ReturnType<typeof getDb>, "select" | "insert" | "selectDistinct" | "delete">;
@@ -271,11 +271,20 @@ export function codeAgentLinkStore(db: Db = getDb()): Omit<LinkAgentsDeps, "now"
           id: codeAgents.id,
           name: codeAgents.name,
           folder: codeAgents.folder,
+          repository: projectRepositories.fullName,
+          framework: codeAgents.framework,
           model: codeAgents.model,
           tools: codeAgents.tools,
           prompts: codeAgents.prompts,
         })
         .from(codeAgents)
+        .leftJoin(
+          projectRepositories,
+          and(
+            eq(projectRepositories.projectId, codeAgents.projectId),
+            eq(projectRepositories.repositoryId, codeAgents.repositoryId),
+          ),
+        )
         .where(and(eq(codeAgents.projectId, projectId), ne(codeAgents.status, "missing")));
       return rows.map((row) => ({
         ...row,
@@ -297,6 +306,13 @@ export function codeAgentLinkStore(db: Db = getDb()): Omit<LinkAgentsDeps, "now"
           prompts: sql<
             string[]
           >`coalesce(array_remove(array_agg(distinct ${prompt}) filter (where ${otelSpans.startedAt} >= ${promptSince}), null), '{}')`,
+          scopes: sql<string[]>`array_remove(array_agg(distinct ${otelSpans.scopeName}), null)`,
+          providers: sql<
+            string[]
+          >`array_remove(array_agg(distinct ${otelSpans.providerName}), null)`,
+          callers: sql<
+            string[]
+          >`array_remove(array_agg(distinct ${otelSpans.callerAgentKey}), null)`,
         })
         .from(otelSpans)
         .where(
@@ -322,7 +338,7 @@ export function codeAgentLinkStore(db: Db = getDb()): Omit<LinkAgentsDeps, "now"
         .from(codeAgentLinks)
         .where(eq(codeAgentLinks.projectId, projectId)),
 
-    async save(projectId, links, now) {
+    async save(projectId, { links, unlinked }, now) {
       // One code agent per key: a key the scoring gives to another agent leaves its old one.
       for (const link of links) {
         await db
@@ -341,6 +357,8 @@ export function codeAgentLinkStore(db: Db = getDb()): Omit<LinkAgentsDeps, "now"
           agentKey: link.agentKey,
           source: link.source,
           confidence: link.score,
+          reasons: link.reasons,
+          subAgents: link.subAgents,
           decidedAt: now,
         };
         await db
@@ -351,6 +369,22 @@ export function codeAgentLinkStore(db: Db = getDb()): Omit<LinkAgentsDeps, "now"
             set: values,
             setWhere: ne(codeAgentLinks.source, "manual"),
           });
+      }
+      // Why the others have none: this run's answer replaces the last one.
+      await db
+        .delete(codeAgentLinkConflicts)
+        .where(eq(codeAgentLinkConflicts.projectId, projectId));
+      if (unlinked.length > 0) {
+        await db.insert(codeAgentLinkConflicts).values(
+          unlinked.map((u) => ({
+            codeAgentId: u.codeAgentId,
+            projectId,
+            kind: u.kind,
+            text: u.text,
+            candidates: u.candidates,
+            decidedAt: now,
+          })),
+        );
       }
     },
 

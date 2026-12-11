@@ -1,6 +1,7 @@
 import {
   bigint,
   doublePrecision,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -9,7 +10,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { projects } from "@/lib/platform/projects/schema";
 import { codeAgents } from "../code-agents/schema";
-import type { LinkSource } from "./score";
+import type { Candidate, LinkSource, Reason, UnlinkedKind } from "./score";
 
 /**
  * The commit that produced each trace (behind `githubRepositories`). `attribute`: the SDK sent it
@@ -38,8 +39,8 @@ export type TraceCommitRow = typeof traceCommits.$inferSelect;
 
 /**
  * The Ratel agent key of each code agent (behind `githubRepositories`): one per code agent. The
- * scoring (`score.ts`) writes it from the name, the tools, the model or the prompt it matched on,
- * with its confidence; `manual` is the customer's choice, and no scoring replaces it.
+ * scoring (`score.ts`) writes it with the signal that weighed the most (`source`), its confidence
+ * and every reason; `manual` is the customer's choice, and no scoring replaces it.
  */
 export const codeAgentLinks = pgTable("code_agent_links", {
   codeAgentId: uuid("code_agent_id")
@@ -51,6 +52,28 @@ export const codeAgentLinks = pgTable("code_agent_links", {
   agentKey: text("agent_key").notNull(),
   source: text("source").$type<LinkSource>().notNull(),
   confidence: doublePrecision("confidence").notNull(),
+  /** Why the scoring linked it ([] for a manual link). */
+  reasons: jsonb("reasons").$type<Reason[]>().notNull().default([]),
+  /** The keys whose spans sit under its turn (`caller_agent_key`): they follow this link. */
+  subAgents: text("sub_agents").array().notNull().default([]),
+  decidedAt: timestamp("decided_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Why the last scoring run left a code agent unlinked: a tie, a key taken by a better match, a
+ * conflict (another framework), too little evidence or no traces. The run replaces the rows of
+ * its project; a code agent with a link has none.
+ */
+export const codeAgentLinkConflicts = pgTable("code_agent_link_conflicts", {
+  codeAgentId: uuid("code_agent_id")
+    .primaryKey()
+    .references(() => codeAgents.id, { onDelete: "cascade" }),
+  projectId: uuid("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<UnlinkedKind>().notNull(),
+  text: text("text").notNull(),
+  candidates: jsonb("candidates").$type<Candidate[]>().notNull().default([]),
   decidedAt: timestamp("decided_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

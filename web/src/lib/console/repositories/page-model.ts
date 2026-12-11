@@ -1,8 +1,10 @@
 /**
  * Pure logic of Settings > Repositories (two panes): which left item is open, the status line of
- * an agent scan, the tool counts and when the page offers the first simulated agent build.
+ * an agent scan, the tool counts, the agent key line with why, and when the page offers the
+ * first simulated agent build.
  */
 
+import type { CodeAgentView } from "@/lib/views/repositories";
 import type { DetectionStatus } from "@/lib/views/repositories/code-agents/status";
 
 /** What the right pane shows: one repository, the step that links repositories, or the GitHub connection. */
@@ -117,4 +119,45 @@ export function offerFirstBuild(input: {
 /** `n` and the noun, plural when `n` is not 1. */
 export function plural(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+function list(items: readonly string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+/**
+ * The agent key of a code agent and why: the reasons of a scored link (and the sub-agents that
+ * follow it), or what stopped a link (a tie, a conflict, too little evidence). A manual link needs
+ * no why.
+ */
+export function agentKeyLine(agent: Pick<CodeAgentView, "link" | "unlinked">): {
+  value: string;
+  why: string | null;
+} {
+  const { link, unlinked } = agent;
+  if (link?.source === "manual") return { value: `${link.agentKey} (set by you)`, why: null };
+  if (link) {
+    const pro = link.reasons.filter((reason) => reason.weight > 0).map((reason) => reason.text);
+    const con = link.reasons.filter((reason) => reason.weight < 0).map((reason) => reason.text);
+    const parts = [
+      `Linked to ${link.agentKey}${pro.length > 0 ? `: ${list(pro)}` : ""}.`,
+      con.length > 0 ? `Against it: ${list(con)}.` : null,
+      link.subAgents.length > 0
+        ? `${list(link.subAgents)} ${link.subAgents.length === 1 ? "runs" : "run"} under it and follow its link.`
+        : null,
+    ];
+    return {
+      value: `${link.agentKey} (${Math.round(link.confidence * 100)}% sure)`,
+      why: parts.filter(Boolean).join(" "),
+    };
+  }
+  if (unlinked) {
+    return {
+      value: "Not linked",
+      why: `Not linked: ${unlinked.text}. Choose its agent key below.`,
+    };
+  }
+  return { value: "Not linked yet", why: null };
 }
