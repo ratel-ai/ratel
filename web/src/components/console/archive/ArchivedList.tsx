@@ -5,6 +5,7 @@ import { Disclosure } from "@ratel/design-system/disclosure";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useState, useTransition } from "react";
+import { useUntilRead } from "@/components/console/archive/use-until-read";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import { settle } from "@/lib/views/quality/suggestions";
@@ -40,7 +41,11 @@ export function ArchivedList<T extends ArchivedItem>({
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
-  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  // Put back here and not yet read again; a new read (the ids change) says it all.
+  const [gone, setGone] = useUntilRead<ReadonlySet<string>>(
+    items.map((item) => item.id).join("\n"),
+    () => new Set(),
+  );
   const shown = items.filter((item) => !gone.has(item.id));
   if (items.length === 0) return null;
   const at = new Date(now);

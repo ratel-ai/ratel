@@ -6,6 +6,7 @@ import type { IssueInput } from "@/lib/views/fixes/build";
 import type { FoundIssueRow } from "../issue-judge/found-rows";
 import type { ReadIssueRow } from "../issue-judge/read-questions";
 import { type ArchivedHealthIssue, loadArchivedHealthIssues } from "./archived";
+import { archivedHealthGroups } from "./archived-groups";
 import type { IssueFixLink } from "./fix-links";
 import { loadProblemsPage } from "./page-load";
 import {
@@ -166,11 +167,11 @@ export interface ArchivedIssues {
   found?: readonly FoundIssueRow[];
 }
 
-/** How many issues are archived. */
+/** How many issues are archived, as "Archived (N)" lists them: Agent health's one per kind. */
 export const archivedCount = (archived: ArchivedIssues | null | undefined): number =>
   archived
     ? archived.session.length +
-      archived.health.length +
+      archivedHealthGroups(archived.health).length +
       (archived.reads?.length ?? 0) +
       (archived.found?.length ?? 0)
     : 0;
