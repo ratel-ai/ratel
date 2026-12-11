@@ -269,6 +269,7 @@ jobs:
   # The ClickHouse telemetry store (ADR-0025): the migration runner, the test helper and the read
   # side of RQL (views, the user of RQL and its row policies, the executor) against a real server.
   # The other suites skip their ClickHouse tests without TEST_CLICKHOUSE_URL.
+  # Two files at a time: each file makes its own databases, user and row policies.
   clickhouse:
     needs: changes
     if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
@@ -299,7 +300,7 @@ jobs:
           TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
         run: >
           pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
-          --test-concurrency=1 "src/lib/platform/clickhouse/*.test.ts"
+          --test-concurrency=2 "src/lib/platform/clickhouse/*.test.ts"
           "src/lib/synthesis/rql/tests/clickhouse-*.test.ts"
           src/lib/synthesis/rql/tests/executor-conformance.integration.test.ts
           src/lib/views/dashboards/metric-rql-parity-clickhouse.integration.test.ts
