@@ -180,8 +180,13 @@ test("the compose jobs start the stack on amd64 and on arm64", () => {
 // The checks of the running stack, each in the job that runs it: a split must not lose one.
 test("the compose jobs keep each check of the running stack", () => {
   const steps = {
-    "platform-compose": ["Health, console and migrated schema", "Scan the image", "RQL parser starts on half a CPU"],
-    "platform-quick-start": ["Console and sample project", "Demo data", "Jobs ran only in the worker"],
+    "platform-compose": ["Health, console and migrated schema", "Scan the image"],
+    "platform-quick-start": [
+      "Console and sample project",
+      "Demo data",
+      "Jobs ran only in the worker",
+      "RQL parser starts on half a CPU",
+    ],
   };
   for (const [job, names] of Object.entries(steps)) {
     for (const name of names) assert.ok(jobBody(ciWorkflow, job).includes(`- name: ${name}`), `${job}: ${name}`);
