@@ -411,6 +411,7 @@ async function checkSignalCauses(
         },
         deps,
       );
+      if (checked.status === "too_few") continue;
       if (checked.status !== "checked") break;
       result.checked += 1;
       if (checked.tier === "supported") result.supported += 1;
@@ -504,6 +505,7 @@ async function checkCauses(
         );
         break;
       }
+      if (checked.status === "too_few") continue;
       if (checked.status !== "checked") break;
       result.checked += 1;
       if (checked.tier === "supported") result.supported += 1;

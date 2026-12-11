@@ -234,7 +234,8 @@ export interface CheckDeps {
 }
 
 export interface CheckResult {
-  status: "no_client" | "refused" | "checked";
+  /** `too_few`: fewer than {@link CHECK_MIN_ANSWERED} sessions on a side, so nothing was asked. */
+  status: "no_client" | "refused" | "checked" | "too_few";
   counts?: CheckCounts;
   tier?: "supported" | "hypothesis";
   /** The sessions asked, by side. */
@@ -279,6 +280,15 @@ export async function checkFinding(
     if (!session) continue;
     const side = session.hasIssue ? withIssue : without;
     if (side.length < CHECK_PER_SIDE) side.push(session);
+  }
+  // Too few sessions on a side for the pass rule: asking cannot pass, so nothing is spent. Empty
+  // counts store it as checked, a Hypothesis with no counts to show, until a new finding.
+  if (withIssue.length < CHECK_MIN_ANSWERED || without.length < CHECK_MIN_ANSWERED) {
+    await deps.db
+      .update(sessionIssueFindings)
+      .set({ tier: "hypothesis", checkCounts: {}, updatedAt: deps.now })
+      .where(eq(sessionIssueFindings.id, finding.id));
+    return { status: "too_few", tier: "hypothesis", calls: 0 };
   }
   const reservation = await reserveJudgeCall(
     {

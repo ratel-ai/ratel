@@ -384,7 +384,48 @@ test("through the job: with the flag off nothing is asked; on, a judged cause is
   assert.ok(on.checked > 0);
   assert.ok(questions.calls() > 0);
   const { rows } = await client.query<{ n: number }>(
-    "select count(*)::int as n from session_issue_findings where check_counts is not null",
+    "select count(*)::int as n from session_issue_findings where check_counts is not null and check_counts <> '{}'::jsonb",
   );
   assert.equal(rows[0]?.n, on.checked);
+  // A cause with too few sessions on a side is stored with empty counts, and asked nothing.
+  const { rows: empty } = await client.query<{ n: number }>(
+    "select count(*)::int as n from session_issue_findings where check_counts = '{}'::jsonb and tier = 'hypothesis'",
+  );
+  const { rows: all } = await client.query<{ n: number }>(
+    "select count(*)::int as n from session_issue_findings where check_counts is not null",
+  );
+  assert.equal(all[0]?.n, (rows[0]?.n ?? 0) + (empty[0]?.n ?? 0));
+});
+
+test("with fewer than CHECK_MIN_ANSWERED sessions on a side, nothing is asked or reserved, and the cause stays a Hypothesis", async () => {
+  const { client, db, issue, findingId } = await seeded();
+  // Leave 3 sessions with the failure: the rest are recorded as read.
+  const failed = await client.query<{ session_id: string }>(
+    `select distinct session_id from trace_events
+      where project_id = $1 and tool_id = 'get_order' and type like '%error%'`,
+    [PROJECT_ID],
+  );
+  const ids = failed.rows.map((row) => row.session_id);
+  assert.ok(ids.length > 3);
+  const few = engine((content) => (FAILED_LOOKUP.test(content) ? "yes" : "no"));
+  const result = await checkFinding(
+    PROJECT_ID,
+    { id: findingId, checkQuestion: QUESTION },
+    { ...issue, readSessionIds: ids.slice(3) },
+    deps(db, few.client),
+  );
+  assert.equal(result.status, "too_few");
+  assert.equal(result.tier, "hypothesis");
+  assert.equal(few.calls(), 0);
+  const reserved = await client.query<{ n: number }>(
+    `select count(*)::int as n from session_issue_judge_calls where project_id = $1 and purpose = 'check'`,
+    [PROJECT_ID],
+  );
+  assert.equal(reserved.rows[0]?.n, 0);
+  const stored = await client.query<{ tier: string; check_counts: unknown }>(
+    `select tier, check_counts from session_issue_findings where id = $1`,
+    [findingId],
+  );
+  // Counts stay empty (none was asked), so it is not shown, and not checked again for these facts.
+  assert.deepEqual(stored.rows[0], { tier: "hypothesis", check_counts: {} });
 });
