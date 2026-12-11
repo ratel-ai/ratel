@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { before, describe, test } from "node:test";
+import { afterEach, before, describe, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { testDatabases } from "./test-databases";
 
@@ -22,6 +22,12 @@ const ROWS = `insert into parents values (1, 'a'); insert into children (parent_
 
 let snapshot: Blob;
 
+/**
+ * What the running test loaded. Each one holds about 200 MB until it is closed, and this file loads
+ * more than 50: left open, they need more memory than a small CI runner has.
+ */
+const loaded: PGlite[] = [];
+
 before(async () => {
   const client = new PGlite();
   await client.exec(SCHEMA);
@@ -29,12 +35,19 @@ before(async () => {
   await client.close();
 });
 
+afterEach(async () => {
+  const open = loaded.splice(0).filter((client) => !client.closed);
+  await Promise.all(open.map((client) => client.close()));
+});
+
 /** The databases under test, and how many of them were loaded from the snapshot. */
 function counted() {
   const count = { loads: 0 };
   const databases = testDatabases(async () => {
     count.loads++;
-    return new PGlite({ loadDataDir: snapshot });
+    const client = new PGlite({ loadDataDir: snapshot });
+    loaded.push(client);
+    return client;
   });
   return { databases, count };
 }
