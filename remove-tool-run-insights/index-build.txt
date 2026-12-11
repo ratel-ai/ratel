@@ -1,0 +1,23 @@
+== plain CREATE INDEX (the migration with no build before it)
+Timing is on.
+CREATE INDEX
+Time: 2489.107 ms (00:02.489)
+writer: 2550 inserts, longest 2488 ms
+== CREATE INDEX CONCURRENTLY (the statement of the migration comment)
+Timing is on.
+CREATE INDEX
+Time: 4775.185 ms (00:04.775)
+writer: 3182 inserts, longest 88 ms
+== then the migrator
+[migrate] applying pending migrations (env: development)
+[migrate] database is up to date
+Timing is on.
+CREATE INDEX
+Time: 1.135 ms
+NOTICE:  relation "trace_events_project_received_run_turn_idx" already exists, skipping
+                 indexrelid                 | indisvalid | pg_size_pretty 
+--------------------------------------------+------------+----------------
+ trace_events_project_received_turn_idx     | t          | 168 MB
+ trace_events_project_received_run_turn_idx | t          | 225 MB
+(2 rows)
+
