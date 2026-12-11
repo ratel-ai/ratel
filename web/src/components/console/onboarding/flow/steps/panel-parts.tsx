@@ -11,7 +11,7 @@ export function PanelCard({ children }: { children: ReactNode }) {
 export function PreviewHeader({ label, detail }: { label: string; detail?: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3 pb-2">
-      <span className="eyebrow">{label}</span>
+      <span className="text-xs font-medium text-fg-muted">{label}</span>
       {detail ? <span className="min-w-0 truncate text-xs text-fg-subtle">{detail}</span> : null}
     </div>
   );

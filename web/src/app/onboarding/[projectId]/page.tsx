@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { BackgroundPill } from "@/components/console/onboarding/flow/BackgroundPill";
 import {
   OnboardingFlowSkeleton,
   OnboardingFlowView,
@@ -9,7 +10,7 @@ import { STEP_PANELS } from "@/components/console/onboarding/flow/steps";
 import { OnboardingBackground } from "@/components/console/onboarding/OnboardingBackground";
 import { composition } from "@/lib/composition";
 import { projectRoot } from "@/lib/console/navigation";
-import { stepHref } from "@/lib/console/onboarding/flow/guidance";
+import { RUNNING_LABEL, SKIP_REASON, stepHref } from "@/lib/console/onboarding/flow/guidance";
 import { flowForMember } from "@/lib/console/onboarding/flow/member";
 import { skippable } from "@/lib/console/onboarding/flow/steps";
 import {
@@ -76,11 +77,8 @@ async function FlowContent({ params, searchParams }: Props) {
   const view = (
     <OnboardingFlowView
       step={selected}
-      eyebrow={project.name}
       closeHref={dashboard}
       place={stepPlace(flow, selected)}
-      prevHref={before ? flowStepHref(project.id, before) : null}
-      nextHref={after ? flowStepHref(project.id, after) : null}
       panel={
         <Panel
           project={{ id: project.id, name: project.name, slug: project.slug }}
@@ -100,6 +98,8 @@ async function FlowContent({ params, searchParams }: Props) {
           step={selected}
           state={state}
           skippable={skippable(selected)}
+          skipReason={SKIP_REASON[selected]}
+          prevHref={before ? flowStepHref(project.id, before) : null}
           nextHref={after ? flowStepHref(project.id, after) : null}
           dashboardHref={dashboard}
         />
@@ -111,6 +111,15 @@ async function FlowContent({ params, searchParams }: Props) {
       <Backdrop level={flowLevel(flow)} step={selected} />
       {/* Positioned, so it paints above the backdrop's fixed layer. */}
       <div className="relative">{Gate ? <Gate>{view}</Gate> : view}</div>
+      <BackgroundPill
+        current={selected}
+        work={flow.steps.flatMap((step) => {
+          const label = RUNNING_LABEL[step.id];
+          return step.state === "running" && label
+            ? [{ step: step.id, label, href: flowStepHref(project.id, step.id) }]
+            : [];
+        })}
+      />
     </>
   );
 }

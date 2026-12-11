@@ -1,13 +1,68 @@
+import { createDrizzleSlackCardStore } from "@/lib/agents/slack/store";
+import { alertStarters, loadAlertStarters } from "@/lib/console/onboarding/flow/alert-starters";
+import { flowHref } from "@/lib/console/onboarding/flow/walk";
+import { findProjectScope } from "@/lib/console/scope/project-scope";
+import { getDb } from "@/lib/platform/db/client";
+import { loadOrFallback } from "@/lib/platform/resilient-read";
+import { listDestinations } from "@/lib/views/alerts/destinations";
+import { getSlackConnection } from "@/lib/views/slack/store";
+import { AlertPicker, type AlertTarget } from "./alert-picker";
 import { StepPanelFrame } from "./frame";
 import type { StepPanelProps } from "./types";
 
-export function AlertStep({ step, consoleHref }: StepPanelProps) {
+/**
+ * The alert step: a ready-made alert at about twice what the project does now, added in place. It
+ * posts to the project's destinations, or else to the Slack channel the slack step chose.
+ */
+export async function AlertStep({ project, step }: StepPanelProps) {
+  const done = step.state === "done";
+  const [starters, target] = done
+    ? [[], null]
+    : await Promise.all([
+        loadOrFallback({
+          operation: "onboarding_alert_starters",
+          distinctId: `project:${project.id}`,
+          fallback: alertStarters({ errorRate: null, dailyCost: null, p95Ms: null }),
+          load: () => loadAlertStarters(project.id),
+        }),
+        loadOrFallback({
+          operation: "onboarding_alert_target",
+          distinctId: `project:${project.id}`,
+          fallback: null,
+          load: () => alertTarget(project.id),
+        }),
+      ]);
   return (
     <StepPanelFrame
       step={step}
-      description="Hear when errors, cost or a score cross a line."
+      description="Hear when errors, cost or slow runs cross a line."
       done="This project has an alert."
-      link={{ label: step.state === "done" ? "Open alerts" : "Add an alert", href: consoleHref }}
-    />
+    >
+      <AlertPicker
+        projectId={project.id}
+        nextHref={flowHref(project.id)}
+        starters={starters}
+        target={target}
+      />
+    </StepPanelFrame>
   );
+}
+
+async function alertTarget(projectId: string): Promise<AlertTarget | null> {
+  const destinations = await listDestinations(projectId);
+  if (destinations.length > 0) {
+    return {
+      kind: "destinations",
+      ids: destinations.map((destination) => destination.id),
+      label: destinations.map((destination) => destination.name).join(", "),
+    };
+  }
+  const scope = await findProjectScope(projectId);
+  if (!scope) return null;
+  const connection = await getSlackConnection(scope.organization.id);
+  if (!connection || connection.lost) return null;
+  const channel = await createDrizzleSlackCardStore(getDb()).channel(projectId);
+  return channel
+    ? { kind: "channel", channelId: channel.channelId, label: `#${channel.channelName}` }
+    : null;
 }

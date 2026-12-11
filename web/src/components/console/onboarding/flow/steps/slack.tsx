@@ -1,6 +1,7 @@
 import { agentsEnabled } from "@/lib/agents/gate";
 import { createDrizzleSlackCardStore } from "@/lib/agents/slack/store";
 import { slackPanel } from "@/lib/console/onboarding/flow/panels";
+import { flowHref } from "@/lib/console/onboarding/flow/walk";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { organizationSettingsRoot } from "@/lib/console/settings/tabs";
 import { getDb } from "@/lib/platform/db/client";
@@ -8,6 +9,7 @@ import { secretBoxConfigured } from "@/lib/platform/secret-box";
 import { getSessionContext } from "@/lib/platform/session";
 import { slackAppStatus } from "@/lib/views/slack/app";
 import { getSlackConnection } from "@/lib/views/slack/store";
+import { ConnectionMark, SlackLogo } from "./brand-logos";
 import { CardChannelRow } from "./card-channel-row";
 import { StepPanelFrame } from "./frame";
 import { SlackPanelView } from "./slack-panel";
@@ -47,11 +49,19 @@ export async function SlackStepPanel({ project, step }: StepPanelProps) {
     cardChannel,
   });
   return (
-    <StepPanelFrame step={step} description="Let alerts and agents post in your Slack channels.">
+    <StepPanelFrame
+      step={step}
+      description="Let alerts and agents post in your Slack channels."
+      mark={
+        <ConnectionMark>
+          <SlackLogo className="size-5" />
+        </ConnectionMark>
+      }
+    >
       <SlackPanelView
         organizationName={scope.organization.name}
         view={view}
-        projectName={scope.project.name}
+        nextHref={flowHref(projectId)}
         channelPicker={
           view.kind === "connected" && view.cards ? (
             <CardChannelRow

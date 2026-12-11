@@ -23,7 +23,7 @@ export async function BackfillStep({ project, organization, step, consoleHref }:
   return (
     <StepPanelFrame
       step={step}
-      description="Import past runs so Agent health starts with a history."
+      description="Bring the runs you already traced elsewhere, so Agent health starts with a history."
       done="The past runs are imported."
       link={!slot || !imports ? { label: "Open the project", href: consoleHref } : undefined}
     >
@@ -34,7 +34,7 @@ export async function BackfillStep({ project, organization, step, consoleHref }:
             getAgentHealthLimits(organization).agentHealthWindowDays,
           )}
           initialImports={imports.list}
-          variant="history"
+          variant="sources"
           contactUrl={imports.contactUrl}
           readingBuilding={false}
         />

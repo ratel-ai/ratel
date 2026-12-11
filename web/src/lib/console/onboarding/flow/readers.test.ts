@@ -122,8 +122,10 @@ test("a stored skip shows as skipped; an unknown stored step is ignored", async 
 
 test("before a project exists, the naming page's flow has every step to do, name next", async () => {
   const subjects: unknown[] = [];
+  // A caller that still has the person at hand: it is not passed on.
+  const caller = { organizationId: "o-1", actor: "u-1" };
   const flow = await readNamingFlow(
-    { organizationId: "o-1", actor: "u-1" },
+    caller,
     fresh({
       switchOn: async (_flag, subject) => {
         subjects.push(subject);
@@ -147,15 +149,14 @@ test("before a project exists, the naming page's flow has every step to do, name
     ],
   );
   assert.equal(flow.next, "name");
-  assert.deepEqual(subjects, [
-    { organizationId: "o-1", actor: "u-1" },
-    { organizationId: "o-1", actor: "u-1" },
-  ]);
+  // As the steps page and the features' own pages decide them, never for the person: a switch on
+  // for one person only would count steps here that the project then hides.
+  assert.deepEqual(subjects, [{ organizationId: "o-1" }, { organizationId: "o-1" }]);
 });
 
 test("the naming page's flow hides what the organization's switches and the edition hide", async () => {
   const flow = await readNamingFlow(
-    { organizationId: "o-1", actor: "u-1" },
+    { organizationId: "o-1" },
     fresh({ switchOn: async () => false, backfill: undefined }),
   );
   assert.deepEqual(

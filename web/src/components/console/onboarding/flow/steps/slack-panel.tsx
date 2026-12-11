@@ -1,27 +1,28 @@
 "use client";
 
-import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { Callout } from "@ratel/design-system/states";
 import { CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { type ReactNode, Suspense } from "react";
+import { type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import type { SlackPanel } from "@/lib/console/onboarding/flow/panels";
 import { CANNOT_STORE, INSTALL_NOTICES, SLACK_UNAVAILABLE } from "@/lib/views/slack/types";
-import { AccountRow, PanelCard, PreviewHeader } from "./panel-parts";
+import { AccountRow, PanelCard } from "./panel-parts";
+import { SuccessThenNext } from "./success-then-next";
 
 export function SlackPanelView({
   organizationName,
   view,
   installHref,
   settingsHref,
-  projectName,
+  nextHref,
   channelPicker,
 }: {
   organizationName: string;
   view: SlackPanel;
-  projectName: string;
+  /** The flow's next step: back from Add to Slack with nothing to choose, the flow goes on. */
+  nextHref: string;
   /** Once connected, the channel of the project agent's cards, in one row. */
   channelPicker?: ReactNode;
   /** Add to Slack, back to this step. */
@@ -29,18 +30,21 @@ export function SlackPanelView({
   /** The organization's Settings › Slack, where an admin configures the app. */
   settingsHref: string;
 }) {
+  // Back from Add to Slack with nothing to choose: the step says it worked, then goes on.
+  const [connected, setConnected] = useState(false);
   return (
     <div className="flex flex-col gap-4">
       <Suspense fallback={null}>
         <InstallNotice />
-      </Suspense>
-      {view.kind === "install" || view.kind === "connected" ? (
-        <StepBody
-          view={view}
-          installHref={installHref}
-          projectName={projectName}
-          channelPicker={channelPicker}
+        <AdvanceAfterInstall
+          ready={view.kind === "connected" && (!view.cards?.canPick || view.cards.channel !== null)}
+          onReady={() => setConnected(true)}
         />
+      </Suspense>
+      {connected && view.kind === "connected" ? (
+        <SuccessThenNext message={`Slack is connected to ${view.teamName}.`} nextHref={nextHref} />
+      ) : view.kind === "install" || view.kind === "connected" ? (
+        <StepBody view={view} installHref={installHref} channelPicker={channelPicker} />
       ) : (
         <Body organizationName={organizationName} view={view} settingsHref={settingsHref} />
       )}
@@ -48,19 +52,14 @@ export function SlackPanelView({
   );
 }
 
-/**
- * Before Slack connects, an alert as it will read in a channel; after, the workspace and the
- * channel of the agent's cards, in place.
- */
+/** Before Slack connects, the button; after, the workspace and the channel of the agent's cards. */
 function StepBody({
   view,
   installHref,
-  projectName,
   channelPicker,
 }: {
   view: Extract<SlackPanel, { kind: "install" | "connected" }>;
   installHref: string;
-  projectName: string;
   channelPicker: ReactNode;
 }) {
   if (view.kind === "install") {
@@ -70,12 +69,7 @@ function StepBody({
           <p className="text-ui text-fg-muted">
             Slack stopped accepting the app's token. Connect it again.
           </p>
-        ) : (
-          <PanelCard>
-            <PreviewHeader label="In your channel" detail="#agent-alerts" />
-            <SlackMessage projectName={projectName} />
-          </PanelCard>
-        )}
+        ) : null}
         {/* A route handler that leaves the site: not a client navigation. */}
         <a href={installHref} className={buttonVariants({ variant: "primary" })}>
           {view.again ? "Connect again" : "Add to Slack"}
@@ -99,30 +93,19 @@ function StepBody({
   );
 }
 
-/** An alert as it reads in a Slack channel, about this project. */
-function SlackMessage({ projectName }: { projectName: string }) {
-  return (
-    <div className="flex gap-3 py-3.5">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-accent-mark text-on-accent-mark">
-        <BadgerMark aria-hidden className="size-5" />
-      </span>
-      <div className="min-w-0 flex-1 space-y-1">
-        <p className="flex items-baseline gap-1.5 text-ui">
-          <span className="font-semibold text-fg">Ratel</span>
-          <span className="rounded-sm bg-hover px-1 text-xs leading-4 font-medium text-fg-subtle">
-            APP
-          </span>
-          <span className="text-xs text-fg-faint tabular-nums">9:41</span>
-        </p>
-        <div className="border-l-[3px] border-danger pl-3">
-          <p className="text-ui font-medium text-fg">
-            Error rate above 5% on <span className="break-words">{projectName}</span>
-          </p>
-          <p className="text-xs text-fg-subtle">12 of 180 runs failed in the last hour.</p>
-        </div>
-      </div>
-    </div>
-  );
+/**
+ * Back from Add to Slack (`?slack=connected`) with no channel to choose: a Continue would ask for
+ * nothing, so the step says Slack is connected and the flow goes on by itself.
+ */
+function AdvanceAfterInstall({ ready, onReady }: { ready: boolean; onReady: () => void }) {
+  const justInstalled = useSearchParams().get("slack") === "connected";
+  const done = useRef(false);
+  useEffect(() => {
+    if (!ready || !justInstalled || done.current) return;
+    done.current = true;
+    onReady();
+  }, [ready, justInstalled, onReady]);
+  return null;
 }
 
 /** The states where something stands in the way of connecting Slack. */

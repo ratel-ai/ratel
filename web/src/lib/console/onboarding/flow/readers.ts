@@ -132,13 +132,16 @@ export async function readOnboardingFlow(
 
 /**
  * The flow on the naming page, before the project exists: every step to do, the name next. The
- * steps the organization's switches hide (for the person) and the edition's missing backfill
- * port are left out, as they will be once the project exists.
+ * steps the organization's switches hide and the edition's missing backfill port are left out,
+ * as they will be once the project exists. The switches are decided for the organization only,
+ * as the steps page decides them: one on for the person alone would count steps here that the
+ * project then hides.
  */
 export async function readNamingFlow(
-  subject: { organizationId: string; actor: string },
+  organization: { organizationId: string },
   deps: Pick<OnboardingReadDeps, "switchOn" | "backfill"> = defaultOnboardingReadDeps(),
 ): Promise<OnboardingFlow> {
+  const subject = { organizationId: organization.organizationId };
   const [repositoriesOn, evalsOn] = await Promise.all([
     deps.switchOn("githubRepositories", subject),
     deps.switchOn("evals", subject),

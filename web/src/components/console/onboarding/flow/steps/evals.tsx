@@ -7,7 +7,7 @@ export function EvalsStep({ step, consoleHref }: StepPanelProps) {
       step={step}
       description="See what a change does before you ship it."
       done="This project has run an eval."
-      link={{ label: step.state === "done" ? "Open evals" : "Set up evals", href: consoleHref }}
+      link={{ label: "Set up evals", href: consoleHref }}
     />
   );
 }

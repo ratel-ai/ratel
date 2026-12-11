@@ -1,27 +1,12 @@
 "use client";
 
-import { type ReactNode, useLayoutEffect, useRef, ViewTransition } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 /**
- * The motion between two steps of the flow, on the browser's view transitions (React's
- * `ViewTransition`; Next runs each navigation as a transition). The card morphs to the new step's
- * size, and the step's content crossfades with a small shift in the step's direction. The styles
- * are in `step-transitions.css`: quick, no bounce, crossfade only with reduced motion, and the
- * page takes clicks while it moves. A browser without view transitions changes at once.
- */
-
-/** A part of the step's frame that moves with the card instead of jumping: by its name. */
-export function MovingPart({ name, children }: { name: string; children: ReactNode }) {
-  return (
-    <ViewTransition name={name} update="onboarding-morph">
-      {children}
-    </ViewTransition>
-  );
-}
-
-/**
- * The step's own content: a new step leaves and enters, the same step re-read (a refresh while
- * GitHub's detection runs) does not animate. `index` says the way: forward or back.
+ * The motion between two steps of the flow: the new step's content fades in with a slight shift in
+ * the step's direction (`step-transitions.css`), and the card grows or shrinks to it
+ * (`SmoothHeight`). Plain CSS and a measured height, so every browser draws it the same. The same
+ * step re-read (a refresh while GitHub's detection runs) does not fade: only a new step mounts.
  */
 export function StepContent({
   step,
@@ -29,18 +14,47 @@ export function StepContent({
   children,
 }: {
   step: string;
+  /** The step's place in the flow, from one: it says the way, forward or back. */
   index: number;
   children: ReactNode;
 }) {
-  const shown = useRef(index);
-  // Read by the transition's styles as it starts, after this commit.
-  useLayoutEffect(() => {
-    document.documentElement.dataset.stepWay = index < shown.current ? "back" : "forward";
-    shown.current = index;
-  }, [index]);
+  const shown = useRef({ step, index, way: "forward" as "forward" | "back" });
+  if (shown.current.step !== step) {
+    shown.current = { step, index, way: index < shown.current.index ? "back" : "forward" };
+  }
   return (
-    <ViewTransition key={step} enter="onboarding-step" exit="onboarding-step" update="none">
+    <div key={step} className="onboarding-step-enter" data-step-way={shown.current.way}>
       {children}
-    </ViewTransition>
+    </div>
+  );
+}
+
+/**
+ * The card's content at its measured height, so a change of height (a new step, a list that
+ * folds) is a transition instead of a jump. CSS cannot animate to `height: auto` when only the
+ * content changes, and `interpolate-size` is not in Safari: the height is read from the content
+ * and set in pixels. The box clips while it is smaller than the content; its padding, taken back
+ * by a negative margin, keeps focus rings at the edges visible.
+ */
+export function SmoothHeight({ children }: { children: ReactNode }) {
+  const inner = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const element = inner.current;
+    if (!element) return;
+    setHeight(element.offsetHeight);
+    const observer = new ResizeObserver(() => setHeight(element.offsetHeight));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div
+      className="onboarding-height -m-1 overflow-hidden"
+      style={height === null ? undefined : { height }}
+    >
+      <div ref={inner} className="p-1">
+        {children}
+      </div>
+    </div>
   );
 }

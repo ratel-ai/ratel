@@ -2,14 +2,12 @@
 import { Button } from "@ratel/design-system/button";
 import { Input } from "@ratel/design-system/input";
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect } from "react";
+import { type ReactNode, useActionState, useEffect } from "react";
 import { type CreateProjectState, createProjectAction } from "@/app/onboarding/actions";
 import { OnboardingFlowView } from "@/components/console/onboarding/flow/OnboardingFlowView";
-import { OnboardingCard } from "@/components/console/onboarding/OnboardingCard";
 import { STEP_GUIDANCE } from "@/lib/console/onboarding/flow/guidance";
 import { flowHref } from "@/lib/console/onboarding/flow/walk";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
-import { APP_NAME } from "@/lib/platform/app-config";
 
 /**
  * The naming step of the onboarding flow (`onboardingFlow` on), the first of the flow's steps: the
@@ -49,68 +47,83 @@ export function CreateProjectForm({
     router.replace(flowHref(created.id));
   }, [created, router]);
 
-  if (created) {
-    return (
-      <OnboardingCard>
-        <p role="status" className="text-center text-sm text-fg-muted">
-          {created.name} is ready. Opening the setup…
-        </p>
-      </OnboardingCard>
-    );
-  }
+  // Until the next step's page lands, the form stays as it is, its button busy: the card then
+  // turns into that step (`StepMotion`) instead of swapping to a message first.
+  const busy = pending || created !== null;
 
   return (
     <OnboardingFlowView
       step="name"
-      // The made-up name the field is about to replace says nothing: the product's while asked.
-      eyebrow={(workspaceName === null && organization?.name) || APP_NAME}
       closeHref={organization ? `/org/${encodeURIComponent(organization.slug)}` : undefined}
       place={{ index: 1, total }}
       panel={
         <form action={action} className="flex flex-col gap-8">
           {organization && <input type="hidden" name="organizationId" value={organization.id} />}
-          {workspaceName !== null ? (
-            <section className="flex flex-col gap-2">
-              <label htmlFor="workspaceName" className="text-ui font-medium text-fg-muted">
-                Workspace
-              </label>
+          <h1
+            id="step-name"
+            className="pr-10 font-display text-2xl font-semibold tracking-tight text-balance text-fg"
+          >
+            {workspaceName !== null ? "Name your workspace" : STEP_GUIDANCE.name.title}
+          </h1>
+          <div className="flex flex-col gap-5">
+            {workspaceName !== null ? (
+              <Field id="workspaceName" label="Workspace">
+                <Input
+                  id="workspaceName"
+                  name="workspaceName"
+                  required
+                  defaultValue={workspaceName}
+                  maxLength={64}
+                  readOnly={busy}
+                />
+              </Field>
+            ) : null}
+            <Field id="name" label={workspaceName !== null ? "First project" : null}>
               <Input
-                id="workspaceName"
-                name="workspaceName"
+                id="name"
+                name="name"
+                aria-labelledby={workspaceName !== null ? undefined : "step-name"}
                 required
-                defaultValue={workspaceName}
-                maxLength={64}
+                autoFocus
+                placeholder="support-copilot"
+                maxLength={60}
+                readOnly={busy}
               />
-            </section>
-          ) : null}
-          <section className="flex flex-col gap-4">
-            <h1
-              id="step-name"
-              className="pr-10 font-display text-2xl font-bold tracking-tight text-balance text-fg"
-            >
-              {STEP_GUIDANCE.name.title}
-            </h1>
-            <Input
-              id="name"
-              name="name"
-              aria-labelledby="step-name"
-              required
-              autoFocus
-              placeholder="support-copilot"
-              maxLength={60}
-              className="font-mono"
-            />
+            </Field>
             {state && !state.ok ? (
               <p role="alert" className="text-ui text-danger">
                 {state.error}
               </p>
             ) : null}
-          </section>
-          <Button type="submit" variant="primary" disabled={pending} className="self-start">
-            {pending ? "Creating…" : "Create project"}
+          </div>
+          <Button type="submit" variant="primary" loading={busy} className="self-end">
+            Create project
           </Button>
         </form>
       }
     />
+  );
+}
+
+/** A field and its label, one size for every label of the step. */
+function Field({
+  id,
+  label,
+  children,
+}: {
+  id: string;
+  /** None when the step's title names the field. */
+  label: string | null;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      {label ? (
+        <label htmlFor={id} className="text-sm font-medium text-fg-muted">
+          {label}
+        </label>
+      ) : null}
+      {children}
+    </div>
   );
 }

@@ -7,9 +7,11 @@ import { OnboardingChecklist } from "@/components/console/onboarding/flow/Onboar
 import { OnboardingStepper } from "@/components/console/onboarding/flow/OnboardingStepper";
 import { StepActions } from "@/components/console/onboarding/flow/StepActions";
 import { STEP_PANELS, type StepPanelProps } from "@/components/console/onboarding/flow/steps";
+import { AlertPicker } from "@/components/console/onboarding/flow/steps/alert-picker";
 import { GitHubStepPanel } from "@/components/console/onboarding/flow/steps/github";
 import { SlackStepPanel } from "@/components/console/onboarding/flow/steps/slack";
 import { resolveConfig } from "@/config";
+import { alertStarters } from "./alert-starters";
 import { onboardingFlowEnabled } from "./gate";
 import { flowForMember } from "./member";
 import { readNamingFlow } from "./readers";
@@ -57,17 +59,54 @@ test("every step of the flow has a panel, and no panel is for a step the flow la
   assert.deepEqual(Object.keys(STEP_PANELS).sort(), [...ONBOARDING_STEPS].sort());
 });
 
-// Traces, backfill, GitHub and Slack read (a key, the edition's imports, the repositories, the
-// Slack connection): the page renders them on the server.
-const READING_PANELS: readonly OnboardingStepId[] = ["traces", "backfill", "github", "slack"];
+// Traces, backfill, GitHub, Slack and the alert read (a key, the edition's imports, the
+// repositories, the Slack connection, the project's numbers): the page renders them on the server.
+const READING_PANELS: readonly OnboardingStepId[] = [
+  "traces",
+  "backfill",
+  "github",
+  "slack",
+  "alert",
+];
 const SYNC_PANELS = ONBOARDING_STEPS.filter((id) => !READING_PANELS.includes(id));
 
-test("each panel names its step and, when the step has a console page, links to it", () => {
+/** Steps done in place: their panel to do never sends the person out of the flow. */
+const IN_PLACE = new Set(["name", "scorer"]);
+
+test("each panel names its step and, when the step is done on a console page, links to it", () => {
   for (const id of SYNC_PANELS) {
     const out = html(createElement(STEP_PANELS[id] as never, panelProps(id, "todo")));
     assert.match(out, /<h1/, `${id}: the page's title`);
-    if (id !== "name") assert.match(out, new RegExp(`href="/console/${id}"`), `${id}: the link`);
+    if (!IN_PLACE.has(id)) {
+      assert.match(out, new RegExp(`href="/console/${id}"`), `${id}: the link`);
+    }
   }
+});
+
+test("the scorer step to do is done in the card: ready-made scorers or one's own, no link out", () => {
+  const out = html(createElement(STEP_PANELS.scorer as never, panelProps("scorer", "todo")));
+  assert.match(out, /Answers the request/);
+  assert.match(out, /Write your own/);
+  assert.match(out, />Add scorer</);
+  assert.doesNotMatch(out, /href=/);
+});
+
+test("the alert step to do is done in the card: ready-made alerts at the project's numbers, no link out", () => {
+  const starters = alertStarters({ errorRate: 0.042, dailyCost: null, p95Ms: null });
+  const out = html(
+    createElement(AlertPicker, {
+      projectId: PROJECT,
+      nextHref: "/onboarding/next",
+      starters,
+      target: { kind: "channel", channelId: "C1", label: "#support" },
+    }),
+  );
+  assert.match(out, /Error rate goes up/);
+  assert.match(out, /Above 9% over 1 hour\. Now 4\.2%\./);
+  assert.match(out, /Daily cost goes up/);
+  assert.match(out, /Ratel posts in #support\./);
+  assert.match(out, />Add alert</);
+  assert.doesNotMatch(out, /href=/);
 });
 
 test("GitHub and Slack have their own panels, done in place (panels.test.ts decides what they show)", () => {
@@ -75,16 +114,20 @@ test("GitHub and Slack have their own panels, done in place (panels.test.ts deci
   assert.equal(STEP_PANELS.slack, SlackStepPanel);
 });
 
-test("a done step says so instead of its how-to; running and skipped ones carry a note", () => {
+test("a done step says so instead of its how-to and links nowhere; a skipped one carries a note, a running one none", () => {
   const done = html(createElement(STEP_PANELS.scorer as never, panelProps("scorer", "done")));
   assert.match(done, /This project has a scorer/);
-  assert.match(done, />Open scorers</);
+  assert.doesNotMatch(done, /href=/, "a done step links nowhere: the flow goes on under the card");
   const running = html(
     createElement(STEP_PANELS.sandbox as never, panelProps("sandbox", "running")),
   );
-  assert.match(running, /Running in the background/);
-  const skipped = html(createElement(STEP_PANELS.alert as never, panelProps("alert", "skipped")));
-  assert.match(skipped, /Skipped\. You can still do it/);
+  assert.doesNotMatch(running, /Running in the background/);
+  // Skipped, the step keeps its title and drops its how-to: what is left is the way on.
+  const skipped = html(
+    createElement(STEP_PANELS.dashboards as never, panelProps("dashboards", "skipped")),
+  );
+  assert.match(skipped, />Skipped\.</);
+  assert.doesNotMatch(skipped, /href=/);
 });
 
 test("the name step shows the project's name and service name, read-only", () => {
@@ -115,10 +158,7 @@ test("the stepper links each shown step in the flow's order, the shown one curre
 });
 
 test("before the project exists, the flow counts every step but the hidden ones, the name first", async () => {
-  const flow = await readNamingFlow(
-    { organizationId: "org-1", actor: "u-1" },
-    { switchOn: async () => true },
-  );
+  const flow = await readNamingFlow({ organizationId: "org-1" }, { switchOn: async () => true });
   const ids = flow.steps.map((step) => step.id);
   assert.equal(ids[0], "name");
   assert.equal(ids.at(-1), "evals");
@@ -202,13 +242,41 @@ test("a step to do can be skipped for now, and nothing else competes with the st
   assert.doesNotMatch(out, /href=/, "the arrows and the close button move on, not the footer");
 });
 
-test("a skipped step offers to undo the skip; a done or running one goes on", () => {
-  assert.match(actions("skipped", "/next"), />Undo skip</);
+test("a skipped step goes on or undoes the skip; a done or running one goes on", () => {
+  const skipped = actions("skipped", "/next");
+  assert.match(skipped, />Undo skip</);
+  assert.match(skipped, /href="\/next"[^>]*>Continue</);
   for (const state of ["done", "running"] as const) {
     const out = actions(state, "/next");
     assert.doesNotMatch(out, /Skip for now|Undo skip/);
     assert.match(out, /href="\/next"[^>]*>Continue</);
   }
+});
+
+function reasoned(state: StepState): string {
+  return html(
+    createElement(StepActions, {
+      projectId: PROJECT,
+      step: "backfill",
+      state,
+      skippable: true,
+      skipReason: "I don't have past runs",
+      nextHref: "/next",
+      dashboardHref: `/project/${PROJECT}`,
+    }),
+  );
+}
+
+test("a step with a reason to skip it asks with a box: ticked, it is skipped and the flow goes on", () => {
+  const todo = reasoned("todo");
+  assert.match(todo, /type="checkbox"/);
+  assert.match(todo, /I don&#x27;t have past runs/);
+  assert.doesNotMatch(todo, /checked=""/);
+  assert.doesNotMatch(todo, /Skip for now|Continue/);
+  const skipped = reasoned("skipped");
+  assert.match(skipped, /checked=""/);
+  assert.match(skipped, /href="\/next"[^>]*>Continue</);
+  assert.doesNotMatch(skipped, /Undo skip/);
 });
 
 test("the last step finishes at the dashboard, and the name step offers no skip", () => {

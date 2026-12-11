@@ -7,10 +7,7 @@ export function DashboardsStep({ step, consoleHref }: StepPanelProps) {
       step={step}
       description="Keep the figures you check often on one page."
       done="This project has a dashboard."
-      link={{
-        label: step.state === "done" ? "Open dashboards" : "Add a dashboard",
-        href: consoleHref,
-      }}
+      link={{ label: "Add a dashboard", href: consoleHref }}
     />
   );
 }

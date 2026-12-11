@@ -91,7 +91,7 @@ export default async function OnboardingPage({
       });
       if (readyStep) {
         const subject = { organizationId: organization.id, actor: ctx.user.externalId };
-        namingTotal = (await readNamingFlow(subject)).steps.length;
+        namingTotal = (await readNamingFlow({ organizationId: organization.id })).steps.length;
         const port = composition.workspaceName;
         workspaceName = await workspaceNameAsked({
           ownProjects: projects.filter((project) => !project.isDemo).length,

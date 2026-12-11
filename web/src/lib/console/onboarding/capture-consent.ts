@@ -60,12 +60,10 @@ export const CAPTURE_TOGGLE_LABEL = "Include content capture";
 export const LEGACY_CAPTURE_TOGGLE_LABEL = "Include content capture in my snippet";
 
 /**
- * Under the switch. The switch adds the standard capture setting to the prompt and the snippets,
- * but what a span carries is decided by whatever emits it: a framework with its own setting
- * (Eve's tracePolicy) follows that one, so the switch alone is not a promise of content.
+ * Under the switch: what it adds, in plain words. A framework with its own capture setting (Eve's
+ * tracePolicy) follows that one; the agent prompt says so, not this line.
  */
-export const CAPTURE_TOGGLE_NOTE =
-  "Tool inputs and outputs too. Whatever emits your spans has the final say (Eve: tracePolicy).";
+export const CAPTURE_TOGGLE_NOTE = "Also send prompts, replies and tool inputs and outputs.";
 
 /** Said once, so nobody feels they must send everything or nothing. */
 export const KEEP_BACK_NOTE =

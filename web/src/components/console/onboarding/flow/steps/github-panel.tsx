@@ -5,15 +5,16 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { DotLoader } from "@ratel/design-system/dot-matrix";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
-import { Bot, ChevronRight, FolderGit2 } from "lucide-react";
+import { CircleCheck, FolderGit2 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { linkRepositoryAction } from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
 import type { GitHubPanel } from "@/lib/console/onboarding/flow/panels";
-import { paneQuery, plural } from "@/lib/console/repositories/page-model";
+import { plural } from "@/lib/console/repositories/page-model";
 import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-session-policy";
-import { AccountRow, PanelCard, PreviewHeader } from "./panel-parts";
+import { AccountRow, PanelCard } from "./panel-parts";
+import { Finishing, SuccessThenNext } from "./success-then-next";
 
 /** How often the panel reads the detection again while it runs. */
 const DETECTION_POLL_MS = 4_000;
@@ -26,14 +27,15 @@ export function GitHubPanelView({
   repositoriesHref,
   restricted,
   account,
-  projectName,
+  nextHref,
 }: {
   projectId: string;
   organizationName: string;
   view: GitHubPanel;
+  /** The flow's next step: once a repository is linked, the flow goes on there. */
+  nextHref: string;
   /** The GitHub account the App is installed on. */
   account?: { login: string; kind: string | null } | null;
-  projectName: string;
   /** The App's install link, back to this step; null until the App is set up. */
   installUrl: string | null;
   /** Settings › Repositories of the project. */
@@ -43,21 +45,92 @@ export function GitHubPanelView({
 }) {
   const running = view.kind === "detecting" || (view.kind === "agents" && view.detecting);
   useDetectionRefresh(running);
+  // A repository being linked in place, then linked: the step says so, then the flow goes on.
+  const [settling, setSettling] = useState<Settling | null>(null);
+  const owner = account?.login;
   return (
     <div className="flex flex-col gap-4">
       {restricted ? <Callout tone="info">{SUPPORT_SESSION_RESTRICTED_MESSAGE}</Callout> : null}
-      <StepBody
-        projectId={projectId}
-        organizationName={organizationName}
-        view={view}
-        installUrl={installUrl}
-        repositoriesHref={repositoriesHref}
-        restricted={restricted}
-        account={account ?? null}
-        projectName={projectName}
-      />
+      {restricted ? null : (
+        <Suspense fallback={null}>
+          <AdvanceAfterInstall
+            projectId={projectId}
+            view={view}
+            owner={owner}
+            onSettling={setSettling}
+          />
+        </Suspense>
+      )}
+      {settling?.kind === "linking" ? (
+        <Finishing message={`Linking ${settling.name}`} />
+      ) : settling?.kind === "linked" ? (
+        <SuccessThenNext message={settling.message} nextHref={nextHref} />
+      ) : (
+        <StepBody
+          projectId={projectId}
+          organizationName={organizationName}
+          view={view}
+          installUrl={installUrl}
+          repositoriesHref={repositoriesHref}
+          restricted={restricted}
+          account={account ?? null}
+          onSettling={setSettling}
+        />
+      )}
     </div>
   );
+}
+
+type Settling = { kind: "linking"; name: string } | { kind: "linked"; message: string };
+
+/**
+ * Back from installing the App (`?installed=<id>`), the person has nothing left to choose when the
+ * install reaches one repository: it is linked, the step says so, and the flow goes on while the
+ * detection runs in the background. Already linked, the step says GitHub is connected and goes on
+ * too. With several repositories, they pick.
+ */
+function AdvanceAfterInstall({
+  projectId,
+  view,
+  owner,
+  onSettling,
+}: {
+  projectId: string;
+  view: GitHubPanel;
+  owner: string | undefined;
+  onSettling: (settling: Settling | null) => void;
+}) {
+  const router = useRouter();
+  const justInstalled = useSearchParams().has("installed");
+  const started = useRef(false);
+  const only = view.kind === "pick" && view.repositories.length === 1 ? view.repositories[0] : null;
+  const linked = view.kind === "detecting" || view.kind === "agents";
+  useEffect(() => {
+    if (!justInstalled || started.current || !(only || linked)) return;
+    started.current = true;
+    if (!only) {
+      onSettling({ kind: "linked", message: "GitHub is connected." });
+      return;
+    }
+    const name = withoutOwner(only.fullName, owner);
+    onSettling({ kind: "linking", name });
+    linkRepositoryAction(projectId, only.repositoryId).then(
+      (result) => {
+        if (result.ok) {
+          onSettling({ kind: "linked", message: `${name} is linked.` });
+          return;
+        }
+        onSettling(null);
+        toast({ title: "Couldn't link the repository", description: result.error, tone: "danger" });
+        router.refresh();
+      },
+      () => {
+        onSettling(null);
+        router.refresh();
+      },
+    );
+  }, [justInstalled, only, linked, projectId, owner, onSettling, router]);
+  return null;
 }
 
 function ConnectButton({
@@ -92,44 +165,25 @@ function StepBody({
   repositoriesHref,
   restricted,
   account,
-  projectName,
+  onSettling,
 }: {
   projectId: string;
   organizationName: string;
   view: GitHubPanel;
+  onSettling: (settling: Settling | null) => void;
   installUrl: string | null;
   repositoriesHref: string;
   restricted: boolean;
   account: { login: string; kind: string | null } | null;
-  projectName: string;
 }) {
   if (view.kind === "connect") {
     return (
-      <div className="flex flex-col gap-4">
-        <PanelCard>
-          <PreviewHeader label="What Ratel finds" />
-          <ul aria-hidden className="divide-y divide-line">
-            <li className="opacity-80">
-              <AgentRowContent name={projectName} folder="agents/…" chevron={false} />
-            </li>
-            {[40, 28].map((width) => (
-              <li key={width} className="flex items-center gap-3 py-3 opacity-50">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-hover text-fg-faint">
-                  <Bot aria-hidden className="size-4" strokeWidth={1.5} />
-                </span>
-                <span className="flex flex-1 flex-col gap-2">
-                  <span className="h-2.5 rounded-full bg-line" style={{ width: `${width}%` }} />
-                  <span className="h-2 w-1/5 rounded-full bg-line" />
-                </span>
-              </li>
-            ))}
-          </ul>
-        </PanelCard>
+      <div className="flex flex-col items-start gap-3">
         <ConnectButton installUrl={installUrl} restricted={restricted} />
         {/* What the App's permissions are for (GITHUB_APP_PERMISSIONS, docs/github-repositories.md). */}
-        <p className="text-xs text-fg-subtle">
-          It reads your code. It writes only for the setup you start: a pull request, a CI key and
-          the eval comment on your pull requests.
+        <p className="text-xs text-pretty text-fg-subtle">
+          Ratel reads your code. It writes only what you start: a setup pull request, a CI key and
+          eval comments.
         </p>
       </div>
     );
@@ -156,16 +210,14 @@ function StepBody({
     ) : null;
     return (
       <PanelCard>
-        {header ??
-          (view.kind === "agents" ? (
-            <PreviewHeader label={`${plural(view.agents.length, "agent")} found`} />
-          ) : null)}
+        {header}
         {view.kind === "pick" ? (
           <RepositoryRows
             projectId={projectId}
             repositories={view.repositories}
             restricted={restricted}
             owner={account?.login ?? null}
+            onSettling={onSettling}
           />
         ) : view.kind === "detecting" ? (
           <p role="status" className="flex items-center gap-3 py-3 text-ui text-fg">
@@ -177,27 +229,39 @@ function StepBody({
             </span>
           </p>
         ) : (
-          <ul className="divide-y divide-line">
-            {view.detecting ? (
-              <li role="status" className="flex items-center gap-3 py-3 text-ui text-fg-muted">
-                <DotLoader size="sm" />
-                Still reading.
-              </li>
-            ) : null}
-            {view.agents.map((agent) => (
-              <li key={agent.id}>
-                <Link
-                  href={`${repositoriesHref}${paneQuery({ kind: "repository", repositoryId: agent.repositoryId })}`}
-                  className="group block outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          // What Ratel found: a result to read, not a menu. One block under the account, its
+          // agents set under the line that counts them; the flow goes on under the card.
+          <div className="flex flex-col gap-2 pt-4">
+            <p className="flex items-center gap-2 text-ui text-fg">
+              <CircleCheck
+                aria-hidden
+                strokeWidth={1.75}
+                className="size-4 shrink-0 text-success"
+              />
+              {view.agents.length > 0
+                ? `Ratel found ${plural(view.agents.length, "agent")} in your code.`
+                : "Ratel found no agent yet."}
+            </p>
+            <ul className="flex flex-col gap-0.5 pl-6">
+              {view.detecting ? (
+                <li
+                  role="status"
+                  className="flex items-center gap-2.5 py-1.5 text-ui text-fg-muted"
                 >
+                  <DotLoader size="sm" />
+                  Still reading.
+                </li>
+              ) : null}
+              {view.agents.map((agent) => (
+                <li key={agent.id}>
                   <AgentRowContent
                     name={agent.name}
                     folder={`${agent.folder || "/"}${agent.repository ? ` · ${withoutOwner(agent.repository, account?.login)}` : ""}`}
                   />
-                </Link>
-              </li>
-            ))}
-          </ul>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </PanelCard>
     );
@@ -212,27 +276,13 @@ function withoutOwner(fullName: string, owner: string | undefined): string {
   return owner && fullName.startsWith(`${owner}/`) ? fullName.slice(owner.length + 1) : fullName;
 }
 
-function AgentRowContent({
-  name,
-  folder,
-  chevron = true,
-}: {
-  name: string;
-  folder: string;
-  chevron?: boolean;
-}) {
+function AgentRowContent({ name, folder }: { name: string; folder: string }) {
   return (
-    <span className="flex items-center gap-3 py-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-hover text-fg-muted">
-        <Bot aria-hidden className="size-4" strokeWidth={1.5} />
+    <span className="flex min-w-0 flex-col py-1.5">
+      <span className="truncate text-ui font-medium text-fg">{name}</span>
+      <span translate="no" className="truncate text-xs text-fg-subtle">
+        {folder}
       </span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-ui font-medium text-fg">{name}</span>
-        <span translate="no" className="truncate font-mono text-xs text-fg-subtle">
-          {folder}
-        </span>
-      </span>
-      {chevron ? <ChevronRight aria-hidden className="size-4 shrink-0 text-fg-subtle" /> : null}
     </span>
   );
 }
@@ -242,14 +292,16 @@ function RepositoryRows({
   repositories,
   restricted,
   owner,
+  onSettling,
 }: {
   projectId: string;
   repositories: { repositoryId: number; fullName: string }[];
   restricted: boolean;
+  /** Says the repository is linked, then the flow goes on. */
+  onSettling: (settling: Settling | null) => void;
   /** The account named above the list: its repositories show without it. */
   owner: string | null;
 }) {
-  const router = useRouter();
   const [linking, setLinking] = useState<number | null>(null);
   const shown = (fullName: string) =>
     owner && fullName.startsWith(`${owner}/`) ? fullName.slice(owner.length + 1) : fullName;
@@ -261,7 +313,8 @@ function RepositoryRows({
         toast({ title: "Couldn't link the repository", description: result.error, tone: "danger" });
         return;
       }
-      router.refresh();
+      // The detection runs in the background: nothing to wait for here.
+      onSettling({ kind: "linked", message: `${shown(repository.fullName)} is linked.` });
     } finally {
       setLinking(null);
     }
@@ -330,13 +383,10 @@ function Body({
       );
     case "no_agents":
       return (
-        <Lead
-          text={`Ratel found no agent in ${view.repositories.join(", ")}. It reads the default branch again on each push.`}
-        >
-          <Link href={repositoriesHref} className={buttonVariants()}>
-            Open Settings › Repositories
-          </Link>
-        </Lead>
+        <p className="text-ui text-fg-muted">
+          Ratel found no agent in {view.repositories.join(", ")}. It reads the default branch again
+          on each push.
+        </p>
       );
   }
 }
