@@ -21,6 +21,29 @@ whose values differ. So a failed write of a change to a stored row (a new cost, 
 properties) needs a backfill of that project (`backfill_project_telemetry`), or the next change of
 the row. The tests of each write site are the check that a change in place reaches ClickHouse.
 
+## Each drain step has a time budget
+
+A drain runs the steps of `register.ts` one after another, so a step that does not end stops the
+others. The backfill step and the reconcile step each get 20 s (`COPY_STEP_BUDGET_MS`):
+
+- The backfill gives the unfinished projects a day each in turn, and saves the next day after each
+  day. A drain or a worker that stops goes on from that day.
+- The reconcile repairs a differing day at once only while its budget lasts. After that, the
+  project gets a backfill, which the next drains run. It leaves a project with an unfinished
+  backfill to that backfill. One process claims a due reconcile (`claimRun`); another skips it.
+
+In staging on 2026-12-11, the first `reconcile_all` after ClickHouse came on repaired every missing
+day of every project inside one step. No drain ended for 30 minutes, and the backfills stopped.
+
+## A failed migration does not stop a deploy
+
+`runMigrationStep` (`migrate.ts`) runs the Postgres migrations, then the ClickHouse ones. A
+ClickHouse error is logged as `clickhouse_migration_failed` and the step succeeds; a Postgres error
+fails it. The gates (`clickHouseWritesEnabled`, `clickHouseReadyForRql`) read
+`readiness-state.ts`: ClickHouse is used only when each journal holds every file of its folder.
+`readiness.ts` checks at the start of a process, and again at most once a minute while it is not
+complete. The test is `synthesis/rql/tests/clickhouse-readiness.integration.test.ts`.
+
 ## Tests
 
 They need `TEST_CLICKHOUSE_URL` (the CI job `clickhouse` runs `*.test.ts` of this folder against a
@@ -41,6 +64,7 @@ fresh `clickhouse-server:25.8-alpine`); without it they skip.
   during ingest and the repair by the reconcile, and an update on a day that a running backfill has
   done already.
 - `clickhouse-backfill.integration.test.ts`: the backfill, the reconcile, the retention and project
-  deletes.
+  deletes, and drains right after ClickHouse comes on (six projects, a mocked clock): each drain
+  stays in its budget, each backfill goes on from its stored day and reaches `finishedAt`.
 - `write-guard.test.ts`: fails when code writes a written table's Postgres source without a
   ClickHouse write or a `// clickhouse-write: <why>` comment.
