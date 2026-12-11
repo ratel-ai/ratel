@@ -12,6 +12,8 @@
     "lint": "biome check src scripts",
     "pretest": "tsx --no-wasm-code-gc scripts/test-snapshot.mts",
     "test": "pnpm mcp-apps:build && tsx --no-wasm-code-gc --test --test-force-exit --test-concurrency=${TEST_CONCURRENCY:-4} ${TEST_SHARD:+--test-shard=$TEST_SHARD} \"src/lib/**/*.test.ts\" \"src/app/**/*.test.ts\" \"scripts/**/*.test.mjs\"",
+    "test:ci": "pnpm mcp-apps:build && pnpm pretest && tsx --no-wasm-code-gc scripts/test-shards/run.mjs",
+    "test:timings": "node scripts/test-shards/refresh-timings.mjs",
     "mcp-apps:build": "pnpm --filter @ratel/mcp-apps build",
     "mcp-apps:dev": "pnpm --filter @ratel/mcp-apps dev",
     "check:ds-tokens": "node scripts/check-ds-tokens.mjs",
