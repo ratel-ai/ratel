@@ -427,6 +427,19 @@ jobs:
       COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
     steps:
       - uses: actions/checkout@v4
+      # The compile of the Next build starts from the Turbopack cache of platform-build (the newest
+      # one of main): cold, it takes 65 to 90 s. `.dockerignore` keeps `.next` out of the build
+      # context for everyone else.
+      - &next-cache
+        name: Restore the Next.js build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: web/.next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+          restore-keys: next-${{ runner.os }}-
+      - &next-cache-context
+        name: Put the Next.js build cache in the build context
+        run: echo '!web/.next/cache' >> .dockerignore
       - name: Use the overlay2 image store
         # The containerd store of the runner compresses each layer and unpacks it again at the end
         # of a build: about 10 s for the app image and 75 s for the demo image.
@@ -464,6 +477,8 @@ jobs:
       COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
     steps:
       - uses: actions/checkout@v4
+      - *next-cache
+      - *next-cache-context
       - name: Use the overlay2 image store
         run: *overlay2-store
       - name: Build and start
@@ -547,6 +562,8 @@ jobs:
       COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
     steps:
       - uses: actions/checkout@v4
+      - *next-cache
+      - *next-cache-context
       - name: Use the overlay2 image store
         run: *overlay2-store
       - name: Build and start
