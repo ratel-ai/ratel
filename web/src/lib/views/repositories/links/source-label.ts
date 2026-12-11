@@ -4,6 +4,7 @@ import type { TraceCommitSource } from "./schema";
 const SOURCE_LABEL: Record<TraceCommitSource, string> = {
   attribute: "from the trace's attribute",
   release_tag: "from the release tag",
+  deployment: "from a GitHub deployment",
   inferred: "guessed from the time",
   manual: "set by hand",
 };

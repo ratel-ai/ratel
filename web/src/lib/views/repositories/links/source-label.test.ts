@@ -16,6 +16,10 @@ test("each source shows how the commit was found, with what named it and the con
     "from the release tag v3.11.0-mac, 85% confident",
   );
   assert.equal(
+    commitSourceLabel({ source: "deployment", confidence: 0.8, ref: null }),
+    "from a GitHub deployment, 80% confident",
+  );
+  assert.equal(
     commitSourceLabel({ source: "inferred", confidence: 0.4, ref: null }),
     "guessed from the time, 40% confident",
   );

@@ -3,12 +3,15 @@
  * gets the commit of the linked repository's tag for that version. GitHub releases are tags, so
  * the tags cover them. Pure: the tags come from the GitHub port, through {@link cachedTags}.
  *
- * The tag-name variants and their confidence (the best rank wins; two commits at it, no match):
- * - `v1.2.3`, `1.2.3`, `app@1.2.3` / `app-v1.2.3` / `app/v1.2.3` of the service (name or
- *   namespace) `app`: 0.95
- * - a platform or build suffix, `v1.2.3-mac`, `v1.2.3+linux`: 0.85
- * - the prefix of another name, `app@1.2.3` for the service `web` or for no name: 0.7
- * - both, `app@1.2.3-mac` for the service `web`: 0.6
+ * The tag-name variants, best rank first, with their confidence (two commits at the best rank: no
+ * match). The prefixes and suffixes follow the RAT-2202 research on what customers tag.
+ * 1. `v1.2.3`, `1.2.3`, `app@1.2.3` / `@scope/app@1.2.3` / `app-v1.2.3` / `app/v1.2.3` of the
+ *    service (name or namespace) `app`: 0.95
+ * 2. a platform suffix, `v1.2.3-mac`, `-win`, `-linux`, `-darwin-arm64`: 0.95 (a desktop app
+ *    tags each platform build; an exact tag still wins)
+ * 3. another suffix, `v1.2.3-hotfix`: 0.85
+ * 4. the prefix of another name, `app@1.2.3` for the service `web` or for no name: 0.7
+ * 5. both, `app@1.2.3-mac` for the service `web`: 0.6
  * A prerelease suffix (`-rc.1`, `-beta`) is another version, not a match.
  */
 
@@ -30,12 +33,12 @@ const VERSION = /^\d+(?:\.\d+){1,3}(?:[-+][0-9a-z][0-9a-z.\-+_]*)?$/;
 const PRERELEASE =
   /^(?:alpha|beta|rc|pre|preview|dev|canary|next|nightly|snapshot)(?:$|[.\-_]?\d)|^\d/;
 
-const CONFIDENCE = {
-  own: 0.95,
-  ownSuffixed: 0.85,
-  other: 0.7,
-  otherSuffixed: 0.6,
-} as const;
+/** A suffix that names the platform of a build: the same release, built for one platform. */
+const PLATFORM =
+  /^(?:(?:mac|macos|osx|darwin|win|win32|win64|windows|linux|ubuntu|debian|android|ios)(?:$|[-_.]))|^(?:x64|x86|amd64|arm64|aarch64|universal)$/;
+
+/** Each rank's confidence, best rank first (the order of the comment above). */
+const RANKS = [0.95, 0.95, 0.85, 0.7, 0.6] as const;
 
 /** The version a value names, lower case and without a leading `v`; null for anything else. */
 export function versionOf(value: string): string | null {
@@ -55,23 +58,29 @@ export function matchReleaseTag(
   const pattern = new RegExp(`^(?:(.+?)[@/-])?v?${escapeRegExp(wanted)}(?:[-_+](.+))?$`);
   const own = services.map((service) => service.trim().toLowerCase()).filter(Boolean);
   const ranked = tags.flatMap((tag) => {
-    const confidence = confidenceOf(pattern.exec(tag.name.trim().toLowerCase()), own);
-    return confidence === null ? [] : [{ sha: tag.sha, tag: tag.name, confidence }];
+    const rank = rankOf(pattern.exec(tag.name.trim().toLowerCase()), own);
+    return rank === null ? [] : [{ sha: tag.sha, tag: tag.name, rank }];
   });
   if (ranked.length === 0) return null;
-  const best = Math.max(...ranked.map((match) => match.confidence));
-  const top = ranked.filter((match) => match.confidence === best);
-  return new Set(top.map((match) => match.sha)).size === 1 ? top[0] : null;
+  const best = Math.min(...ranked.map((match) => match.rank));
+  const top = ranked.filter((match) => match.rank === best);
+  if (new Set(top.map((match) => match.sha)).size !== 1) return null;
+  return { sha: top[0].sha, tag: top[0].tag, confidence: RANKS[best] };
 }
 
-function confidenceOf(match: RegExpExecArray | null, services: readonly string[]): number | null {
+/** The tag's place in {@link RANKS}, or null when it does not name the version. */
+function rankOf(match: RegExpExecArray | null, services: readonly string[]): number | null {
   if (!match) return null;
   const [, prefix, suffix] = match;
   if (suffix && PRERELEASE.test(suffix)) return null;
   const own =
-    !prefix || services.some((service) => prefix === service || prefix.endsWith(`/${service}`));
-  if (own) return suffix ? CONFIDENCE.ownSuffixed : CONFIDENCE.own;
-  return suffix ? CONFIDENCE.otherSuffixed : CONFIDENCE.other;
+    !prefix ||
+    services.some(
+      (service) => prefix === service || prefix.endsWith(`/${service}`) || prefix === `@${service}`,
+    );
+  if (!own) return suffix ? 4 : 3;
+  if (!suffix) return 0;
+  return PLATFORM.test(suffix) ? 1 : 2;
 }
 
 function escapeRegExp(text: string): string {

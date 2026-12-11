@@ -15,9 +15,11 @@ import type { Candidate, LinkSource, Reason, UnlinkedKind } from "./score";
 /**
  * The commit that produced each trace (behind `githubRepositories`). `attribute`: the SDK sent it
  * as `vcs.ref.head.revision` (confidence 1). `release_tag`: the trace's `service.version` named a
- * tag of the linked repository (`release-tags.ts`), and `ref` is that tag. `inferred`: Ratel
- * guessed it from the time and the deployments. `manual`: the customer set it, and nothing
- * replaces it. An attribute replaces a release tag or a guess; a release tag replaces a guess.
+ * tag of the linked repository (`release-tags.ts`), and `ref` is that tag. `deployment`: the
+ * newest successful GitHub deployment before the trace. `inferred`: Ratel guessed it from the
+ * time (the newest push to the default branch). `manual`: the customer set it, and nothing
+ * replaces it. A stronger source replaces a weaker one: attribute > release_tag > deployment >
+ * inferred.
  * `repository_id` is the linked repository the commit belongs to, when Ratel knows it.
  */
 export const traceCommits = pgTable(
@@ -38,7 +40,7 @@ export const traceCommits = pgTable(
   (t) => [primaryKey({ columns: [t.projectId, t.traceId] })],
 );
 
-export type TraceCommitSource = "attribute" | "release_tag" | "inferred" | "manual";
+export type TraceCommitSource = "attribute" | "release_tag" | "deployment" | "inferred" | "manual";
 export type TraceCommitRow = typeof traceCommits.$inferSelect;
 
 /**
