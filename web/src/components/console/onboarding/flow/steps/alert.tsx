@@ -42,7 +42,7 @@ export async function AlertStep({ project, step }: StepPanelProps) {
     <StepPanelFrame
       step={step}
       description="Hear when errors, cost or slow runs cross a line."
-      done="This project has an alert."
+      done="This project already has an alert."
     >
       <AlertPicker
         projectId={project.id}

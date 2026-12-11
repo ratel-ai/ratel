@@ -9,11 +9,14 @@ import { StepActions } from "@/components/console/onboarding/flow/StepActions";
 import { STEP_PANELS, type StepPanelProps } from "@/components/console/onboarding/flow/steps";
 import { AlertPicker } from "@/components/console/onboarding/flow/steps/alert-picker";
 import { DashboardPicker } from "@/components/console/onboarding/flow/steps/dashboard-picker";
+import { EvalPicker } from "@/components/console/onboarding/flow/steps/eval-picker";
 import { GitHubStepPanel } from "@/components/console/onboarding/flow/steps/github";
 import { ScorerPicker } from "@/components/console/onboarding/flow/steps/scorer-picker";
 import { SlackStepPanel } from "@/components/console/onboarding/flow/steps/slack";
 import { resolveConfig } from "@/config";
+import type { FormContext } from "@/lib/views/evals/eval-form";
 import { alertMetrics, alertStarters } from "./alert-starters";
+import { firstEvalSetup } from "./first-eval";
 import { onboardingFlowEnabled } from "./gate";
 import { flowForMember } from "./member";
 import { readNamingFlow } from "./readers";
@@ -72,16 +75,52 @@ const READING_PANELS: readonly OnboardingStepId[] = [
   "alert",
   "scorer",
   "dashboards",
+  "evals",
 ];
 const SYNC_PANELS = ONBOARDING_STEPS.filter((id) => !READING_PANELS.includes(id));
 
-test("each panel names its step; evals still links to its console page", () => {
+test("each panel names its step", () => {
   for (const id of SYNC_PANELS) {
     const out = html(createElement(STEP_PANELS[id] as never, panelProps(id, "todo")));
     assert.match(out, /<h1/, `${id}: the page's title`);
   }
-  const evals = html(createElement(STEP_PANELS.evals as never, panelProps("evals", "todo")));
-  assert.match(evals, /href="\/console\/evals"/);
+});
+
+test("the evals step runs a first eval in the card, once a sandbox and a scorer exist", () => {
+  const picker = (ctx: FormContext) =>
+    html(
+      createElement(EvalPicker, {
+        projectId: PROJECT,
+        nextHref: "/next",
+        ctx,
+        setup: firstEvalSetup(ctx),
+        sandboxHref: "/onboarding/p?step=sandbox",
+        scorerHref: "/onboarding/p?step=scorer",
+      }),
+    );
+  const noSandbox = picker({ sandboxes: [], library: [] });
+  assert.match(noSandbox, /href="\/onboarding\/p\?step=sandbox"/);
+  assert.doesNotMatch(noSandbox, />Run eval</);
+  const ready = picker({
+    sandboxes: [{ name: "support-bot", versions: [{ id: "v1", label: "v1", params: [] }] }],
+    library: [
+      {
+        source: "predefined",
+        id: "no_error",
+        name: "Runs without errors",
+        description: null,
+        kind: "code" as never,
+        usable: true,
+        why: null,
+        settings: [],
+        evalName: null,
+      },
+    ],
+  });
+  assert.match(ready, /support-bot/);
+  assert.match(ready, /value="20"/);
+  assert.match(ready, />Run eval</);
+  assert.doesNotMatch(ready, /href=/);
 });
 
 test("the scorer step to do is done in the card: the starters the traces carry, or one's own", () => {
@@ -164,14 +203,16 @@ test("a done step says so instead of its how-to and links nowhere; a skipped one
       panelProps("scorer", "done"),
     )) as ReactElement,
   );
-  assert.match(done, /This project has a scorer/);
+  assert.match(done, /This project already has a scorer/);
   assert.doesNotMatch(done, /href=/, "a done step links nowhere: the flow goes on under the card");
   const running = html(
     createElement(STEP_PANELS.sandbox as never, panelProps("sandbox", "running")),
   );
   assert.doesNotMatch(running, /Running in the background/);
   // Skipped, the step keeps its title and drops its how-to: what is left is the way on.
-  const skipped = html(createElement(STEP_PANELS.evals as never, panelProps("evals", "skipped")));
+  const skipped = html(
+    createElement(STEP_PANELS.sandbox as never, panelProps("sandbox", "skipped")),
+  );
   assert.match(skipped, />Skipped\.</);
   assert.doesNotMatch(skipped, /href=/);
 });

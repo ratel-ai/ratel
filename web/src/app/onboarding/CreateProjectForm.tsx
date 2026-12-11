@@ -72,6 +72,11 @@ export function CreateProjectForm({
                   id="workspaceName"
                   name="workspaceName"
                   required
+                  autoComplete="off"
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-bwignore
+                  data-form-type="other"
                   defaultValue={workspaceName}
                   maxLength={64}
                   readOnly={busy}
@@ -82,6 +87,11 @@ export function CreateProjectForm({
               <Input
                 id="name"
                 name="name"
+                autoComplete="off"
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore
+                data-form-type="other"
                 aria-labelledby={workspaceName !== null ? undefined : "step-name"}
                 required
                 autoFocus

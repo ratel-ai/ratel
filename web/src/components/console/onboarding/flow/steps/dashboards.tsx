@@ -26,7 +26,7 @@ export async function DashboardsStep({ project, step }: StepPanelProps) {
     <StepPanelFrame
       step={step}
       description="Keep the figures you check often on one page."
-      done="This project has a dashboard."
+      done="This project already has a dashboard."
     >
       <DashboardPicker projectId={project.id} nextHref={flowHref(project.id)} choices={choices} />
     </StepPanelFrame>

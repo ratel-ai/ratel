@@ -58,6 +58,11 @@ export function DashboardPicker({
   const nameField = (
     <Input
       aria-label="Dashboard name"
+      autoComplete="off"
+      data-1p-ignore
+      data-lpignore="true"
+      data-bwignore
+      data-form-type="other"
       autoFocus={choices.length > 0}
       value={name}
       onChange={(event) => setName(event.currentTarget.value)}

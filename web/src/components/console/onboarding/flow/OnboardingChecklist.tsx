@@ -5,6 +5,7 @@ import Link from "next/link";
 import { STEP_GUIDANCE } from "@/lib/console/onboarding/flow/guidance";
 import type { OnboardingFlow } from "@/lib/console/onboarding/flow/steps";
 import {
+  checklistDone,
   checklistItems,
   checklistVisible,
   dismissedSteps,
@@ -21,6 +22,7 @@ const STATE_LABEL: Partial<Record<WalkState, string>> = {
   next: "Next",
   running: "Running",
   todo: "To do",
+  skipped: "Skipped",
 };
 
 /**
@@ -41,7 +43,7 @@ export function OnboardingChecklist({
   if (!checklistVisible(flow) || !flow.next) return null;
   const items = checklistItems(flow);
   const total = flow.steps.length;
-  const done = total - items.length;
+  const done = checklistDone(flow);
   const more = items.length - CHECKLIST_SHOWN;
   return (
     <section

@@ -8,7 +8,7 @@ export function SandboxStep({ project, step, ratelUrl }: StepPanelProps) {
     <StepPanelFrame
       step={step}
       description="Package your agent so Ratel can run it on real cases."
-      done="This project has a ready sandbox."
+      done="This project already has a ready sandbox."
     >
       <div className="flex flex-wrap items-center gap-3">
         <NewSandboxDialog projectId={project.id} projectName={project.name} ratelUrl={ratelUrl} />

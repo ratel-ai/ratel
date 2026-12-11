@@ -25,7 +25,7 @@ export async function ScorerStep({ project, step }: StepPanelProps) {
     <StepPanelFrame
       step={step}
       description="Grade each run on what matters for this agent."
-      done="This project has a scorer."
+      done="This project already has a scorer."
     >
       <ScorerPicker
         projectId={project.id}
