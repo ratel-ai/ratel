@@ -9,8 +9,10 @@ import { HEALTH_ONE_ISSUE_LIST_FLAG, healthOneIssueListEnabled } from "./gate";
 import {
   archivedCount,
   buildOneIssueList,
+  type OneIssueListModel,
   oneListPareto,
   oneListRows,
+  oneListShown,
   paretoSentence,
 } from "./one-list";
 import type { IssueRow, ProblemsPageModel } from "./page-model";
@@ -353,4 +355,12 @@ test("with archiving on, the questions a model read and the issues Ratel's agent
     buildOneIssueList(withoutArchive as unknown as ProblemsPageModel, [], null).archived,
     undefined,
   );
+});
+
+test("the one list is shown only when it was read and its page is ready: else Agent health reads its Session issues row", () => {
+  const ready = { page: { state: "ready" } } as unknown as OneIssueListModel;
+  const unavailable = { page: { state: "unavailable" } } as unknown as OneIssueListModel;
+  assert.equal(oneListShown(ready), true);
+  assert.equal(oneListShown(unavailable), false);
+  assert.equal(oneListShown(null), false);
 });

@@ -190,6 +190,16 @@ export interface OneIssueListModel {
   archived?: ArchivedIssues | null;
 }
 
+/**
+ * Whether Agent health shows the one list: it was read and its page is ready. Otherwise the page
+ * shows its two sections, the Session issues row among them. Pure.
+ */
+export function oneListShown(
+  list: OneIssueListModel | null,
+): list is OneIssueListModel & { page: { state: "ready" } } {
+  return list !== null && list.page.state === "ready";
+}
+
 /** The list from a read page and Agent health's open issues. Pure. */
 export function buildOneIssueList(
   page: ProblemsPageModel,

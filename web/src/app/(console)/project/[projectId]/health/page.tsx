@@ -74,6 +74,7 @@ import {
 import {
   loadOneIssueList,
   type OneIssueListModel,
+  oneListShown,
 } from "@/lib/views/health/session-issues/one-list";
 import {
   loadSessionIssuesSummary,
@@ -140,6 +141,26 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
   const fixedWindow = await healthFixedWindowOn({
     organizationId: organization.id,
     projectId: project.id,
+  });
+  // Behind `healthOneIssueList` (and `healthSessionIssues`): its own issues and the session issues in one
+  // list, in place of its two sections. Off, nothing is read; a failed read shows the two sections.
+  const oneListRead = loadOrFallback<OneIssueListModel | null>({
+    operation: "agent_health_one_issue_list",
+    distinctId,
+    fallback: null,
+    load: async () =>
+      (await healthOneIssueListEnabled(organization)) && (await sessionIssuesEnabled(organization))
+        ? loadOneIssueList({
+            projectId: project.id,
+            organization,
+            windowDays,
+            skipWaits: await sessionIssueWaitsEnabled(organization),
+            coverage: await sessionIssueCoverageEnabled(organization),
+            archive: await issueArchiveEnabled(organization),
+            reads: await sessionIssueReadsEnabled(organization),
+            agentWork: await sessionIssueAgentEnabled(organization),
+          })
+        : null,
   });
   const [
     loaded,
@@ -211,12 +232,13 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
           : null,
     }),
     // Behind `healthSessionIssues`: off, nothing is read. A failed or timed-out read hides the row, never the Summary.
+    // The one list shown in its place reads the same events: then this row is not read.
     loadOrFallback<SessionIssuesSummaryModel | null>({
       operation: "agent_health_session_issues_row",
       distinctId,
       fallback: null,
       load: async () =>
-        (await sessionIssuesEnabled(organization))
+        (await sessionIssuesEnabled(organization)) && !oneListShown(await oneListRead)
           ? loadSessionIssuesSummary({
               projectId: project.id,
               windowDays,
@@ -252,27 +274,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
               : null,
         })
       : null,
-    // Behind `healthOneIssueList` (and `healthSessionIssues`): its own issues and the session issues in one
-    // list, in place of its two sections. Off, nothing is read; a failed read shows the two sections.
-    loadOrFallback<OneIssueListModel | null>({
-      operation: "agent_health_one_issue_list",
-      distinctId,
-      fallback: null,
-      load: async () =>
-        (await healthOneIssueListEnabled(organization)) &&
-        (await sessionIssuesEnabled(organization))
-          ? loadOneIssueList({
-              projectId: project.id,
-              organization,
-              windowDays,
-              skipWaits: await sessionIssueWaitsEnabled(organization),
-              coverage: await sessionIssueCoverageEnabled(organization),
-              archive: await issueArchiveEnabled(organization),
-              reads: await sessionIssueReadsEnabled(organization),
-              agentWork: await sessionIssueAgentEnabled(organization),
-            })
-          : null,
-    }),
+    oneListRead,
   ]);
   // The example allowance, kept for when an issue is opened (the model carries none).
   const model = {
@@ -366,7 +368,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
       hallucinationRate={hallucinationRate}
       sessionIssues={sessionIssues}
       oneIssueList={
-        oneList && oneList.page.state === "ready"
+        oneListShown(oneList)
           ? { ...oneList, fixLinks: fixes ? issueFixLinks(project.id, fixes.open) : null }
           : null
       }
