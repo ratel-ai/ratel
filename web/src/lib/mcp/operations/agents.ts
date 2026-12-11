@@ -22,8 +22,7 @@ import { projectEntitiesEnabledForActor } from "@/lib/views/project-entities/fla
 export interface AgentsOperationDeps {
   /** `cloud-project-entities` for the caller (`project:<id>` for a key, the identity-provider id for a person) in the project's organization. */
   projectEntitiesEnabled: (projectId: string, actor: string) => Promise<boolean>;
-  listAgents: AgentStore["listAgents"];
-  listHandoffs: AgentStore["listHandoffs"];
+  readActivity: AgentStore["readActivity"];
   getAgent: AgentStore["getAgent"];
   now: () => Date;
 }
@@ -31,13 +30,9 @@ export interface AgentsOperationDeps {
 export const defaultAgentsDeps: AgentsOperationDeps = {
   // Owned (ADR-0004): the core's agentsPages switch, not upstream's flag service.
   projectEntitiesEnabled: (projectId, actor) => projectEntitiesEnabledForActor(projectId, actor),
-  listAgents: (projectId, window) =>
-    withStatementTimeout((db) => createDrizzleAgentStore(db).listAgents(projectId, window), {
+  readActivity: (projectId, window) =>
+    withStatementTimeout((db) => createDrizzleAgentStore(db).readActivity(projectId, window), {
       operation: "mcp_list_agents",
-    }),
-  listHandoffs: (projectId, window) =>
-    withStatementTimeout((db) => createDrizzleAgentStore(db).listHandoffs(projectId, window), {
-      operation: "mcp_list_agent_handoffs",
     }),
   getAgent: (projectId, key, window) =>
     withStatementTimeout((db) => createDrizzleAgentStore(db).getAgent(projectId, key, window), {
@@ -79,21 +74,18 @@ export function agentsOperations(deps: AgentsOperationDeps = defaultAgentsDeps):
           until: resolved.until,
           environment: params.environment ?? null,
         };
-        const [list, handoffs] = await Promise.all([
-          deps.listAgents(ctx.projectId, window),
-          deps.listHandoffs(ctx.projectId, window),
-        ]);
+        const { agents, environments, handoffs } = await deps.readActivity(ctx.projectId, window);
         return {
           data: {
-            agents: list.agents.map((row) => ({
+            agents: agents.map((row) => ({
               ...agentView(row),
               href: agentHref(ctx.projectId, row.key),
             })),
             handoffs,
-            environments: list.environments,
+            environments,
           },
           window: resolved.toJSON(),
-          ...(list.agents.length === 0
+          ...(agents.length === 0
             ? {
                 hint: "No agent span in this window. Widen it with since, or check get_traces_ingest_diagnostics.",
               }

@@ -61,7 +61,7 @@ export interface TopologyRows {
 
 export const MAX_TOPOLOGY_AGENTS = 12;
 export const MAX_TOPOLOGY_SERVERS = 8;
-/** The row limit of `listAgents` and `listMcpServers`. */
+/** The row limit of `readActivity` and `listMcpServers`. */
 const READ_LIMIT = 200;
 const PROJECT_NODE_ID = "project";
 
@@ -73,12 +73,13 @@ export async function readTopology(
   const view = overrideView(await deps.agents.listOverrides(projectId));
   // One after another: `db` is a bounded transaction, and a connection runs one query at a time.
   // Hidden agents count against the read's limit; the model drops them.
-  const list = await deps.agents.listAgents(projectId, window, { showHidden: true });
-  const handoffs = await deps.agents.listHandoffs(projectId, window);
+  const { agents, handoffs } = await deps.agents.readActivity(projectId, window, {
+    showHidden: true,
+  });
   const mcp = await listMcpServers(projectId, window, deps.db);
   const calls = await listAgentMcpCalls(projectId, window, view.merges, deps.db);
   return topologyModel({
-    agents: list.agents,
+    agents,
     handoffs,
     servers: mcp.servers,
     calls,

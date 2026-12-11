@@ -17,12 +17,12 @@ import {
 } from "@/lib/views/agents/domain/overrides";
 import { mcpServerHref } from "@/lib/views/mcp-servers/paths";
 import { listMcpServers, type McpServerList } from "@/lib/views/mcp-servers/queries";
+import { windowDays } from "@/lib/views/project-entities/days";
 import { projectEntitiesEnabledForProject } from "@/lib/views/project-entities/flag";
 import {
   listMcpServerExtras,
   type McpServerExtras,
   mcpServerId,
-  windowDays,
 } from "@/lib/views/project-entities/queries";
 import { type McpSearchParams, resolveMcpPageContext } from "./context";
 

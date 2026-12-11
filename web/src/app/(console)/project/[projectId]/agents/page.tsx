@@ -10,19 +10,16 @@ import { afterOutsideSupportSession } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
 import { createDrizzleAgentStore } from "@/lib/views/agents/adapters/drizzle-store";
 import { overrideView } from "@/lib/views/agents/domain/overrides";
-import type { AgentHandoff, AgentList } from "@/lib/views/agents/domain/types";
+import type { AgentActivity } from "@/lib/views/agents/domain/types";
 import { agentHref } from "@/lib/views/agents/paths";
+import { windowDays } from "@/lib/views/project-entities/days";
 import { projectEntitiesEnabledForProject } from "@/lib/views/project-entities/flag";
-import {
-  type AgentListExtras,
-  listAgentExtras,
-  windowDays,
-} from "@/lib/views/project-entities/queries";
+import { countAgentMcpServers } from "@/lib/views/project-entities/queries";
 import { type AgentsSearchParams, resolveAgentsPageContext } from "./context";
 
 export const metadata = { title: "Agents" };
 
-type Loaded = { list: AgentList; handoffs: AgentHandoff[]; extras: AgentListExtras } | null;
+type Loaded = (AgentActivity & { mcpServers: Map<string, number> }) | null;
 
 type AgentsPageProps = {
   params: Promise<{ projectId: string }>;
@@ -66,23 +63,16 @@ async function AgentsPageContent({ params, searchParams }: AgentsPageProps) {
       withStatementTimeout(
         async (db) => {
           const store = createDrizzleAgentStore(db);
-          const [list, handoffs, overrides] = await Promise.all([
-            store.listAgents(project.id, window, { showHidden: readHidden }),
-            store.listHandoffs(project.id, window, { showHidden: readHidden }),
-            store.listOverrides(project.id),
-          ]);
-          const extras = await listAgentExtras(
-            project.id,
-            window,
-            overrideView(overrides).merges,
-            db,
-          );
-          return { list, handoffs, extras };
+          // One after another: the transaction's connection runs one query at a time.
+          const { merges } = overrideView(await store.listOverrides(project.id));
+          const activity = await store.readActivity(project.id, window, { showHidden: readHidden });
+          const mcpServers = await countAgentMcpServers(project.id, window, merges, db);
+          return { ...activity, mcpServers };
         },
         { operation: "agents_list" },
       ),
   });
-  const all = loaded?.list.agents ?? [];
+  const all = loaded?.agents ?? [];
   const shown = showHidden ? all : all.filter((row) => !row.hidden);
   const shownKeys = new Set(shown.map((row) => row.key));
 
@@ -110,8 +100,8 @@ async function AgentsPageContent({ params, searchParams }: AgentsPageProps) {
               firstSeenAt: row.firstSeenAt.toISOString(),
               lastSeenAt: row.lastSeenAt.toISOString(),
               href: agentHref(project.id, row.key, query),
-              daily: loaded.extras.daily.get(row.key) ?? new Array(days).fill(0),
-              mcpServers: loaded.extras.mcpServers.get(row.key) ?? 0,
+              daily: loaded.dailyRuns.get(row.key) ?? new Array(days).fill(0),
+              mcpServers: loaded.mcpServers.get(row.key) ?? 0,
             }))
           : null
       }
@@ -122,7 +112,7 @@ async function AgentsPageContent({ params, searchParams }: AgentsPageProps) {
       canEdit={canEdit}
       showHidden={showHidden}
       filters={{
-        environments: loaded?.list.environments ?? [],
+        environments: loaded?.environments ?? [],
         environment,
         range: { preset: range.preset, from: range.from, to: range.to },
       }}
