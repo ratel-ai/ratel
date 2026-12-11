@@ -5,6 +5,7 @@ import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { isTypingTarget } from "@ratel/design-system/peek";
 import { TextPlaceholder } from "@ratel/design-system/states";
+import { ToastProvider } from "@ratel/design-system/toast";
 import { TooltipProvider } from "@ratel/design-system/tooltip";
 import { Menu, Search } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
@@ -169,77 +170,80 @@ export function AppFrame({
   };
 
   const frame = (
-    <TooltipProvider>
-      <div className="flex min-h-[calc(100dvh-var(--support-bar,0px))] bg-app text-fg">
-        <aside
-          aria-label="Sidebar"
-          data-collapsed={collapsed || undefined}
-          className={cn(
-            "sticky top-[var(--support-bar,0px)] z-rail hidden h-[calc(100dvh-var(--support-bar,0px))] shrink-0 border-r border-line bg-rail transition-[width] duration-200 ease-enter motion-reduce:transition-none md:block",
-            collapsed ? "w-12" : "w-60",
-          )}
-        >
-          <SidebarContent
-            {...sidebarProps}
-            collapsed={collapsed}
-            onToggleCollapsed={toggleCollapsed}
-          />
-        </aside>
-
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="sticky top-[var(--support-bar,0px)] z-sticky flex h-12 items-center gap-2 border-b border-line bg-rail px-2 md:hidden">
-            <IconButton label="Open menu" icon={<Menu />} onClick={() => setMobileOpen(true)} />
-            <span className="min-w-0 flex-1 truncate text-ui font-semibold">
-              <Suspense fallback={<TextPlaceholder className="w-32" />}>
-                <MobileTitle session={data.session} productName={statics.productName} />
-              </Suspense>
-            </span>
-            <IconButton label="Search" icon={<Search />} onClick={() => setCommandOpen(true)} />
-          </div>
-          <main id="main-content" tabIndex={-1} className={MAIN_CLASS_NAME}>
-            {children}
-          </main>
-        </div>
-      </div>
-
-      <Dialog.Root open={mobileOpen} onOpenChange={setMobileOpen}>
-        <Dialog.Portal>
-          <Dialog.Backdrop className="fixed inset-0 z-dialog bg-scrim transition-opacity duration-160 data-starting-style:opacity-0 data-ending-style:opacity-0 md:hidden" />
-          <Dialog.Popup className="fixed inset-y-0 left-0 z-dialog w-[min(18rem,85vw)] border-r border-line bg-rail outline-none transition-[translate] duration-200 ease-enter data-starting-style:-translate-x-full data-ending-style:-translate-x-full motion-reduce:transition-none md:hidden">
-            <Dialog.Title className="sr-only">Navigation</Dialog.Title>
+    // The toasts' state around the frame: the floating agent counts them, to put them in its pile.
+    <ToastProvider>
+      <TooltipProvider>
+        <div className="flex min-h-[calc(100dvh-var(--support-bar,0px))] bg-app text-fg">
+          <aside
+            aria-label="Sidebar"
+            data-collapsed={collapsed || undefined}
+            className={cn(
+              "sticky top-[var(--support-bar,0px)] z-rail hidden h-[calc(100dvh-var(--support-bar,0px))] shrink-0 border-r border-line bg-rail transition-[width] duration-200 ease-enter motion-reduce:transition-none md:block",
+              collapsed ? "w-12" : "w-60",
+            )}
+          >
             <SidebarContent
               {...sidebarProps}
-              collapsed={false}
-              onNavigate={() => setMobileOpen(false)}
+              collapsed={collapsed}
+              onToggleCollapsed={toggleCollapsed}
             />
-          </Dialog.Popup>
-        </Dialog.Portal>
-      </Dialog.Root>
+          </aside>
 
-      <CommandMenu
-        open={commandOpen}
-        onOpenChange={setCommandOpen}
-        entries={shell?.entries ?? NO_ENTRIES}
-        actions={actions}
-        projectsInSwitcher={Boolean(statics.scopeSwitcher)}
-      />
-      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} items={items} />
-      {/* Mounted once for the project, so it keeps its state from page to page; the Agent page is
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="sticky top-[var(--support-bar,0px)] z-sticky flex h-12 items-center gap-2 border-b border-line bg-rail px-2 md:hidden">
+              <IconButton label="Open menu" icon={<Menu />} onClick={() => setMobileOpen(true)} />
+              <span className="min-w-0 flex-1 truncate text-ui font-semibold">
+                <Suspense fallback={<TextPlaceholder className="w-32" />}>
+                  <MobileTitle session={data.session} productName={statics.productName} />
+                </Suspense>
+              </span>
+              <IconButton label="Search" icon={<Search />} onClick={() => setCommandOpen(true)} />
+            </div>
+            <main id="main-content" tabIndex={-1} className={MAIN_CLASS_NAME}>
+              {children}
+            </main>
+          </div>
+        </div>
+
+        <Dialog.Root open={mobileOpen} onOpenChange={setMobileOpen}>
+          <Dialog.Portal>
+            <Dialog.Backdrop className="fixed inset-0 z-dialog bg-scrim transition-opacity duration-160 data-starting-style:opacity-0 data-ending-style:opacity-0 md:hidden" />
+            <Dialog.Popup className="fixed inset-y-0 left-0 z-dialog w-[min(18rem,85vw)] border-r border-line bg-rail outline-none transition-[translate] duration-200 ease-enter data-starting-style:-translate-x-full data-ending-style:-translate-x-full motion-reduce:transition-none md:hidden">
+              <Dialog.Title className="sr-only">Navigation</Dialog.Title>
+              <SidebarContent
+                {...sidebarProps}
+                collapsed={false}
+                onNavigate={() => setMobileOpen(false)}
+              />
+            </Dialog.Popup>
+          </Dialog.Portal>
+        </Dialog.Root>
+
+        <CommandMenu
+          open={commandOpen}
+          onOpenChange={setCommandOpen}
+          entries={shell?.entries ?? NO_ENTRIES}
+          actions={actions}
+          projectsInSwitcher={Boolean(statics.scopeSwitcher)}
+        />
+        <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} items={items} />
+        {/* Mounted once for the project, so it keeps its state from page to page; the Agent page is
           the chat itself, so there it is out of view. */}
-      {shell?.scope.project && shell.rail.agentPage ? (
-        <FloatingAgent away={onAgentPage(pathname, shell.scope.project.id)} />
-      ) : null}
-      {statics.overlays}
-      {/* Docked on the floating agent where it shows (centred over it, at its width); elsewhere,
+        {shell?.scope.project && shell.rail.agentPage ? (
+          <FloatingAgent away={onAgentPage(pathname, shell.scope.project.id)} />
+        ) : null}
+        {statics.overlays}
+        {/* Docked on the floating agent where it shows (centred over it, at its width); elsewhere,
           and for everyone without `agents`, in their corner as before. */}
-      <ConsoleToaster
-        docked={Boolean(
-          shell?.scope.project &&
-            shell.rail.agentPage &&
-            !onAgentPage(pathname, shell.scope.project.id),
-        )}
-      />
-    </TooltipProvider>
+        <ConsoleToaster
+          docked={Boolean(
+            shell?.scope.project &&
+              shell.rail.agentPage &&
+              !onAgentPage(pathname, shell.scope.project.id),
+          )}
+        />
+      </TooltipProvider>
+    </ToastProvider>
   );
   // The project agent's state, shared by the floating pill and the Overview's panel, and the page
   // in view that an interactive message carries. Mounted around every project page, so the
