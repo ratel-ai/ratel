@@ -93,6 +93,16 @@ test("a unit file that stops the process fails the run: the files after it did n
   assert.match(stderr, /did not finish:\n.*src\/b\.test\.mjs/s);
 });
 
+test("an isolated file that stops its process early fails the run", (t) => {
+  const { status, stdout } = shard(t, {
+    "src/a.test.mjs": `import "node:http";
+      ${pass("first")}
+      test("stops the process", () => process.exit(0));
+      test("never runs", () => {});`,
+  });
+  assert.equal(status, 1, stdout);
+});
+
 test("a unit file cannot load the embedded Postgres", (t) => {
   const { status, stdout } = shard(t, {
     "src/a.test.mjs": `const name = "@electric-sql/pglite";\nawait import(name);`,

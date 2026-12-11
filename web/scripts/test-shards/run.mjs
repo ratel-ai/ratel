@@ -18,6 +18,7 @@ import { classifyFiles, parseShard, planShards, testFiles, testGlobs } from "./p
 
 const UNIT_PROCESS = fileURLToPath(new URL("./unit-process.mjs", import.meta.url));
 const BLOCKING_STDOUT = new URL("./blocking-stdout.mjs", import.meta.url).href;
+const REPORT_BEFORE_EXIT = new URL("../report-before-exit.mjs", import.meta.url).href;
 const DATA = "scripts/test-shards";
 const cwd = process.cwd();
 
@@ -63,7 +64,13 @@ async function runShard({ unit, isolated }) {
       ],
       concurrency: Number(process.env.TEST_CONCURRENCY || 4),
       // Only for the test processes. `forceExit: true` also stops this one, before its report ends.
-      execArgv: ["--test-force-exit", "--import", BLOCKING_STDOUT],
+      // The preloads do not replace each other: one keeps a logger out of the report, and the other
+      // fails a file that stops before its last test.
+      execArgv: [
+        "--test-force-exit",
+        ...["--import", BLOCKING_STDOUT],
+        ...["--import", REPORT_BEFORE_EXIT],
+      ],
     });
 
     const times = new Map();
