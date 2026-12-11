@@ -97,9 +97,6 @@ test("getSessionsAggregate gives the cost of the spans before, at and after a su
       db,
     );
     assert.equal((await read()).cost, "0.420000", "a run with later spans is read from its spans");
-    await client.exec(`delete from otel_trace_summaries where trace_id = '${traceId(4)}'`);
-    await client.exec(`update otel_spans set cost_usd = 1 where trace_id = '${traceId(4)}'`);
-    assert.equal((await read()).cost, "1.420000", "and so is a run without a summary");
   } finally {
     await client.close();
   }

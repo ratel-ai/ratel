@@ -108,6 +108,41 @@ test("spans that came after the last sweep count at once", async () => {
   await assertFigures();
 });
 
+test("a project the planner's statistics do not know: no step runs one time per span", async () => {
+  // Its own database: the statistics are of the other project only, as after a load that no
+  // ANALYZE has seen. The planner then expects one row from each scan of the project.
+  const fresh = await createMigratedPGlite();
+  try {
+    const freshDb = drizzle(fresh, { schema }) as unknown as TestDb;
+    await fresh.exec(`
+      insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
+      insert into projects (id, organization_id, name, slug) values
+        ('${PROJECT_ID}', '${ORGANIZATION_ID}', 'Agent', 'agent'),
+        ('${OTHER_PROJECT_ID}', '${ORGANIZATION_ID}', 'Other', 'other');
+    `);
+    await insertOtelSpans(OTHER_PROJECT_ID, randomRuns(240, 11), freshDb);
+    await refreshTraceSummaries({ visibilityLagMs: 0 }, freshDb);
+    await fresh.exec("vacuum analyze");
+    const rows = randomRuns(240, 7);
+    await insertOtelSpans(PROJECT_ID, rows, freshDb);
+
+    const window = { since: new Date(TODAY - 5 * DAY), until: new Date(TODAY) };
+    for (const state of ["not swept", "swept"]) {
+      const { result, statements } = await recorded(freshDb, (db) =>
+        getTraceAggregates(PROJECT_ID, window, db),
+      );
+      assert.equal(result.count, runsIn(rows, window).length);
+      for (const statement of statements) {
+        const scanned = await rowsScanned(fresh, statement);
+        assert.ok(scanned <= 3 * rows.length, `${state}: ${scanned} rows, ${statement.sql}`);
+      }
+      await refreshTraceSummaries({ visibilityLagMs: 0 }, freshDb);
+    }
+  } finally {
+    await fresh.close();
+  }
+});
+
 async function assertFigures() {
   for (const window of WINDOWS) {
     const actual = await getTraceAggregates(PROJECT_ID, { ...window, volumeBucket: "hour" }, db);
@@ -126,6 +161,40 @@ async function assertFigures() {
     });
     assert.deepEqual(rest(actual), rest(expected), window.since.toISOString());
   }
+}
+
+type Statement = { sql: string; params: unknown[] };
+
+/** The statements that `read` sends. */
+async function recorded<T>(on: TestDb, read: (db: TestDb) => Promise<T>) {
+  const statements: Statement[] = [];
+  const client = (on as unknown as { $client: Parameters<typeof drizzle>[0] }).$client;
+  const logged = drizzle(client as never, {
+    schema,
+    logger: { logQuery: (sql, params) => statements.push({ sql, params }) },
+  }) as unknown as TestDb;
+  return { result: await read(logged), statements };
+}
+
+interface PlanNode {
+  "Node Type": string;
+  "Actual Rows": number;
+  "Actual Loops": number;
+  "Rows Removed by Filter"?: number;
+  Plans?: PlanNode[];
+}
+
+/** The rows that the scans of a statement read, over all of their loops. */
+async function rowsScanned(on: typeof client, { sql: text, params }: Statement) {
+  const { rows } = await on.query<{ "QUERY PLAN": { Plan: PlanNode }[] }>(
+    `explain (analyze, format json) ${text}`,
+    params as never[],
+  );
+  const walk = (node: PlanNode): number =>
+    (node["Node Type"].includes("Scan") && node["Node Type"] !== "Subquery Scan"
+      ? (node["Actual Rows"] + (node["Rows Removed by Filter"] ?? 0)) * node["Actual Loops"]
+      : 0) + (node.Plans ?? []).reduce((total, child) => total + walk(child), 0);
+  return walk(rows[0]["QUERY PLAN"][0].Plan);
 }
 
 /**

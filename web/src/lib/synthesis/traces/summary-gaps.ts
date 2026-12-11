@@ -12,7 +12,7 @@ import type { TraceQueriesDb, TraceWindow } from "./queries";
 
 /** Spans past the sweep's cursor, of every project. More: the sweep is far behind. */
 const MAX_UNSWEPT_SPANS = 20_000;
-/** Traces that started before a window and can reach into it, each tested with one index probe. */
+/** Traces that started before a window and can reach into it. */
 const MAX_EARLIER_TRACES = 5_000;
 /** Traces that the caller then reads from their spans. */
 const MAX_GAPS = 2_000;
@@ -20,7 +20,7 @@ const MAX_GAPS = 2_000;
 const CLOCK_SKEW_MS = 24 * 3_600_000;
 
 /**
- * The traces whose summary cannot stand for them in a window, by the rule of `traceRollups`:
+ * The traces whose summary cannot stand for them in a window, by the rule of `spanRollups`:
  * - spans that the sweep has not folded in;
  * - a summary without `root_error` (last written before migration 0041);
  * - a summary that starts before the window while the trace has a span in it. The rule then takes
@@ -50,17 +50,7 @@ export async function summaryGaps(
   // A trace with a span in the window was received, and so summarized, after the window began.
   const reachedFrom = new Date(since.getTime() - CLOCK_SKEW_MS);
   const earlier = await db
-    .select({
-      traceId: otelTraceSummaries.traceId,
-      // A scalar subquery stays one index probe per trace; `exists` can become a scan of the spans.
-      // Names as text: Drizzle leaves the table out of a column here, and both tables have them.
-      reaches: sql<boolean | null>`(select true from otel_spans s
-        where s.project_id = ${projectId}
-          and s.trace_id = otel_trace_summaries.trace_id
-          and s.started_at >= ${since.toISOString()}::timestamptz
-          and s.started_at < ${until.toISOString()}::timestamptz
-        limit 1)`,
-    })
+    .select({ traceId: otelTraceSummaries.traceId })
     .from(otelTraceSummaries)
     .where(
       and(
@@ -73,11 +63,30 @@ export async function summaryGaps(
     )
     .limit(MAX_EARLIER_TRACES + 1);
   if (earlier.length > MAX_EARLIER_TRACES) return null;
+  // Two steps and not a join: see `spanRollups` on what a join costs with old statistics.
+  const reaching =
+    earlier.length === 0
+      ? []
+      : await db
+          .select({ traceId: otelSpans.traceId })
+          .from(otelSpans)
+          .where(
+            and(
+              eq(otelSpans.projectId, projectId),
+              gte(otelSpans.startedAt, since),
+              lt(otelSpans.startedAt, until),
+              isOneOf(
+                otelSpans.traceId,
+                earlier.map((row) => row.traceId),
+              ),
+            ),
+          )
+          .groupBy(otelSpans.traceId);
 
   const gaps = new Set([
     ...unswept,
     ...old.map((row) => row.traceId),
-    ...earlier.flatMap((row) => (row.reaches ? [row.traceId] : [])),
+    ...reaching.map((row) => row.traceId),
   ]);
   return gaps.size > MAX_GAPS ? null : [...gaps];
 }

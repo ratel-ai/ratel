@@ -67,3 +67,21 @@ test("withStatementTimeout applies primary and supplementary read tiers", async 
   assert.equal(primaryTimeout, "15s");
   assert.equal(supplementaryTimeout, "5s");
 });
+
+test("withStatementTimeout keeps a read from nested loops, with and without a timeout", async () => {
+  const { db } = await setup();
+  const nestedLoops = async (on: BoundReadDb) =>
+    (await on.execute(sql`select current_setting('enable_nestloop') as on`)).rows[0];
+
+  for (const timeoutMs of [5000, null])
+    assert.deepEqual(
+      await withStatementTimeout(nestedLoops, {
+        operation: "sessions",
+        db,
+        timeoutMs,
+        nestedLoops: false,
+      }),
+      { on: "off" },
+    );
+  assert.deepEqual(await nestedLoops(db), { on: "on" });
+});

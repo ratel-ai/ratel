@@ -65,6 +65,8 @@ const MAX_SEVERITY = 24;
 /**
  * Sessions whose last activity falls in the window, by the Sessions list's
  * rule (`sessions-list.ts`): open or closed, with a real session id.
+ *
+ * Run it with `nestedLoops: false` (`withStatementTimeout`): its joins are as large as the window.
  */
 export async function getSessionsAggregate(
   projectId: string,
@@ -112,13 +114,11 @@ export async function getSessionsAggregate(
       left join last_run l on l.session_id = u.session_id
       group by u.session_id
     ),
-    -- Materialized, so the window filters the joined rows. Before the join, the planner expects one
-    -- session from the filter and joins the costs with a nested loop, sessions times sessions.
-    priced as materialized (
+    items as (
       select s.at, s.duration_ms, s.failed, coalesce(p.cost, 0) as cost
       from sessions s left join session_costs p on p.session_id = s.session_id
-    ),
-    items as (select * from priced where ${inWindow(sql`at`)})
+      where ${inWindow(sql`s.at`)}
+    )
     select
       (select count(*)::int from items) as count,
       (select (count(*) filter (where failed))::int from items) as failed,
@@ -221,8 +221,9 @@ export async function getLogsAggregate(
 
 /**
  * `<name> (session_id, cost)`: the cost of every span of a session's traces (`sessionTraces`). A
- * trace's cost is in its summary. A trace of `unswept`, or without a summary, is read from its
- * spans, and every trace is when `unswept` is null (the sweep is far behind).
+ * trace's cost is in its summary. A trace of `unswept` is read from its spans, and every trace is
+ * when `unswept` is null (the sweep is far behind). A swept trace always has a summary: only the
+ * retention job deletes one, after the trace's last span expired.
  */
 function sessionCostsCte(
   name: string,
@@ -230,33 +231,21 @@ function sessionCostsCte(
   sessionTraces: string,
   unswept: readonly string[] | null,
 ): SQL {
-  if (!unswept)
-    return sql`${sql.raw(name)} as (
-      select r.session_id, sum(o.cost_usd) as cost
-      from ${sql.raw(sessionTraces)} r
-      join otel_spans o on o.project_id = ${projectId} and o.trace_id = r.trace_id
-      group by r.session_id
-    )`;
-  return sql`summary_costs as (
-      select r.session_id, r.trace_id, s.cost_usd as cost
-      from ${sql.raw(sessionTraces)} r
-      left join otel_trace_summaries s on s.project_id = ${projectId} and s.trace_id = r.trace_id
-        and not (${isOneOf(sql`s.trace_id`, unswept)})
+  const spanCosts = (where: SQL) => sql`select o.trace_id, sum(o.cost_usd) as cost from otel_spans o
+        where o.project_id = ${projectId} ${where} group by o.trace_id`;
+  const costs = unswept
+    ? sql`select s.trace_id, s.cost_usd as cost from otel_trace_summaries s
+        where s.project_id = ${projectId} and not (${isOneOf(sql`s.trace_id`, unswept)})
+        union all
+        ${spanCosts(sql`and ${isOneOf(sql`o.trace_id`, unswept)}`)}`
+    : spanCosts(sql``);
+  return sql`trace_costs as (
+        ${costs}
     ),
     ${sql.raw(name)} as (
-      select c.session_id, sum(c.cost) as cost
-      from (
-        select session_id, cost from summary_costs where cost is not null
-        union all
-        -- One index probe per trace.
-        select m.session_id, live.cost from summary_costs m
-        cross join lateral (
-          select sum(o.cost_usd) as cost from otel_spans o
-          where o.project_id = ${projectId} and o.trace_id = m.trace_id
-        ) live
-        where m.cost is null
-      ) c
-      group by c.session_id
+      select r.session_id, sum(c.cost) as cost
+      from ${sql.raw(sessionTraces)} r join trace_costs c on c.trace_id = r.trace_id
+      group by r.session_id
     )`;
 }
 
