@@ -35,6 +35,7 @@ import { FOUND_ISSUE_KIND } from "../issue-judge/found-rows";
 import { MODEL_READ_KIND } from "../issue-judge/read-questions";
 import { sessionIssueCoverageEnabled, sessionIssueWaitsEnabled } from "./gate";
 import { readRunSummaries } from "./run-summaries";
+import { APPLIED_SESSION_ISSUES_READ } from "./stored";
 import { WAITS } from "./waits";
 
 /**
@@ -305,7 +306,11 @@ export async function storeSessionIssues(
   return result;
 }
 
-/** Applied fixes measured per run at most, the newest first. */
+/**
+ * Applied fixes measured per run at most. Of the fixes Fixes lists, a run
+ * measures the ones read longest ago, so each listed fix gets fresh figures in
+ * turn and none keeps old ones.
+ */
 export const MEASURED_FIXES_READ = 25;
 const DAY_MS = 86_400_000;
 
@@ -321,14 +326,20 @@ export async function measureAppliedFixes(
   rows: readonly ProblemEventRow[],
   since: number,
   db: Pick<StoreDb, "select" | "update"> = getDb(),
+  limits: { listed: number; measured: number } = {
+    listed: APPLIED_SESSION_ISSUES_READ,
+    measured: MEASURED_FIXES_READ,
+  },
 ): Promise<number> {
-  const fixed = await db
+  // The applied fixes Fixes lists, the newest first.
+  const listed = db
     .select({
       id: traceSessionIssues.id,
       kind: traceSessionIssues.kind,
       subjectKey: traceSessionIssues.subjectKey,
       fixedAt: traceSessionIssues.fixedAt,
       fixBaseline: traceSessionIssues.fixBaseline,
+      readAt: sql<string | null>`${traceSessionIssues.fixAfter}->>'readAt'`.as("read_at"),
     })
     .from(traceSessionIssues)
     .where(
@@ -339,7 +350,20 @@ export async function measureAppliedFixes(
       ),
     )
     .orderBy(desc(traceSessionIssues.fixedAt))
-    .limit(MEASURED_FIXES_READ);
+    .limit(limits.listed)
+    .as("listed");
+  // Of those, the ones read longest ago (never read first).
+  const fixed = await db
+    .select({
+      id: listed.id,
+      kind: listed.kind,
+      subjectKey: listed.subjectKey,
+      fixedAt: listed.fixedAt,
+      fixBaseline: listed.fixBaseline,
+    })
+    .from(listed)
+    .orderBy(sql`${listed.readAt} asc nulls first`, desc(listed.fixedAt))
+    .limit(limits.measured);
   if (fixed.length === 0) return 0;
   const end = input.window.end.getTime();
   const thresholds = { ...(input.thresholds ?? DEFAULT_PROBLEM_THRESHOLDS), minIssueSessions: 1 };

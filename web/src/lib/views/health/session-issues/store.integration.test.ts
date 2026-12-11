@@ -36,6 +36,7 @@ import { loadFixes } from "@/lib/views/fixes/load";
 import { measureFix } from "@/lib/views/fixes/session-effect";
 import { sessionIssueFixKind } from "@/lib/views/fixes/session-issues";
 import {
+  measureAppliedFixes,
   SESSION_ISSUE_MISSES_TO_RESOLVE,
   type StoreSessionIssuesResult,
   storeSessionIssues,
@@ -641,6 +642,34 @@ test("dismissing a session issue's fix archives its fix (the issue stays open) a
     !(await listOpenSessionIssues(PROJECT_ID, db as unknown as BoundReadDb)).some(
       (issue) => issue.id === dismissed.id || issue.id === applied.id,
     ),
+  );
+});
+
+test("each run measures the applied fixes Fixes lists that were read longest ago, so none keeps old figures", async () => {
+  const { client, db } = await seeded();
+  await run(db, runAt(0));
+  const read = db as unknown as BoundReadDb;
+  const ids = (await listOpenSessionIssues(PROJECT_ID, read)).slice(0, 3).map((issue) => issue.id);
+  assert.equal(ids.length, 3);
+  assert.equal(await decideSessionIssues(PROJECT_ID, ids, "applied", runAt(0), db), 3);
+  const input = (now: Date) => ({
+    projectId: PROJECT_ID,
+    runId: "run",
+    window: { start: runAt(0), end: now },
+    windowDays: 7,
+    now,
+  });
+  // One fix measured per run, of the three listed: three runs read each once.
+  const limits = { listed: 3, measured: 1 };
+  for (const day of [1, 2, 3]) {
+    await measureAppliedFixes(input(runAt(day)), [], runAt(0).getTime(), db, limits);
+  }
+  const readAt = await client.query<{ read_at: string | null }>(
+    `select fix_after->>'readAt' as read_at from trace_session_issues where id in (${ids.map((id) => `'${id}'`).join(",")})`,
+  );
+  assert.deepEqual(
+    readAt.rows.map((row) => row.read_at).sort(),
+    [1, 2, 3].map((day) => runAt(day).toISOString()),
   );
 });
 
