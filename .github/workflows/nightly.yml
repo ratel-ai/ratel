@@ -11,8 +11,6 @@ on:
   schedule:
     - cron: "23 1 * * *"
   workflow_dispatch:
-  push: # temporary: proves this workflow before it is on main
-    branches: [beluga/fci-10-add-nightly-lane]
 
 concurrency:
   group: nightly-${{ github.ref }}
@@ -29,7 +27,7 @@ jobs:
   test:
     name: test (${{ matrix.shard }}/9)
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.shard == 1 && 1 || 30 }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
