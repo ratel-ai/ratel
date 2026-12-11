@@ -31,7 +31,11 @@ export const instant = false;
 
 type Props = {
   params: Promise<{ projectId: string }>;
-  searchParams: Promise<{ step?: string | string[] }>;
+  searchParams: Promise<{
+    step?: string | string[];
+    ui?: string | string[];
+    panel?: string | string[];
+  }>;
 };
 
 /**
@@ -69,18 +73,24 @@ async function FlowContent({ params, searchParams }: Props) {
   const flow = await flowForMember(project, user.externalId);
   if (!flow) notFound();
 
-  const selected = selectStep(flow, (await searchParams).step);
+  const query = await searchParams;
+  const selected = selectStep(flow, query.step);
+  const ui = typeof query.ui === "string" ? query.ui : undefined;
+  const progressStyle = ui === "bar" || ui === "phases" || ui === "menu" ? ui : undefined;
+  const panelStyle =
+    query.panel === "preview" || query.panel === "inline" ? query.panel : undefined;
   const state = flow.steps.find((step) => step.id === selected)?.state ?? "todo";
   const after = stepAfter(flow, selected);
   const Panel = STEP_PANELS[selected];
-  const ui = await composition.ui?.();
-  const Gate = ui?.ConsoleAccessGate;
+  const edition = await composition.ui?.();
+  const Gate = edition?.ConsoleAccessGate;
 
   const view = (
     <OnboardingFlowView
       projectId={project.id}
       projectName={project.name}
       items={stepperItems(flow, selected)}
+      progressStyle={progressStyle}
       panel={
         <Panel
           project={{ id: project.id, name: project.name, slug: project.slug }}
@@ -92,6 +102,7 @@ async function FlowContent({ params, searchParams }: Props) {
           })}
           ratelUrl={BASE_URL}
           ingestUrl={apiUrl("/traces")}
+          panelStyle={panelStyle}
         />
       }
       actions={

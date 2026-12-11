@@ -21,7 +21,7 @@ import type { StepPanelProps } from "./types";
  * repositories feature's own install link and `linkRepositoryAction`, then the detection of the
  * code agents as it runs. Nothing with `githubRepositories` off (the flow hides the step too).
  */
-export async function GitHubStepPanel({ project, step }: StepPanelProps) {
+export async function GitHubStepPanel({ project, step, panelStyle }: StepPanelProps) {
   const scope = await findProjectScope(project.id);
   if (!scope || !(await repositoriesEnabledForProject(scope.project.id).catch(() => false))) {
     return null;
@@ -59,6 +59,16 @@ export async function GitHubStepPanel({ project, step }: StepPanelProps) {
         installUrl={installUrl}
         repositoriesHref={`${projectSettingsRoot(projectId)}/repositories`}
         restricted={restricted}
+        style={panelStyle}
+        projectName={scope.project.name}
+        account={
+          repositories.installations[0]
+            ? {
+                login: repositories.installations[0].account,
+                kind: repositories.installations[0].accountType,
+              }
+            : null
+        }
       />
     </StepPanelFrame>
   );

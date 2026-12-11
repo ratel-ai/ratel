@@ -12,6 +12,8 @@ export type StepPanelProps = {
   /** This server's public address, and its OTLP traces endpoint. */
   ratelUrl: string;
   ingestUrl: string;
+  /** Prototype: how the github and slack panels look before and after they connect. */
+  panelStyle?: "preview" | "inline";
 };
 
 /** A step's panel. A server component: it may read (the backfill step reads its imports). */

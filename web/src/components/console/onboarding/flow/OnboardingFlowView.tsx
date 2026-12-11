@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { OnboardingCard } from "@/components/console/onboarding/OnboardingCard";
 import { STEP_GUIDANCE } from "@/lib/console/onboarding/flow/guidance";
 import type { WalkItem } from "@/lib/console/onboarding/flow/walk";
+import { FlowProgress, type ProgressStyle } from "./FlowProgress";
 import { OnboardingStepper } from "./OnboardingStepper";
 
 export const FLOW_TITLE = "Set up your project";
@@ -38,15 +39,32 @@ export function OnboardingFlowView({
   items,
   panel,
   actions,
+  progressStyle,
 }: {
   projectId?: string;
   projectName: string;
   items: readonly WalkItem[];
   panel: ReactNode;
   actions?: ReactNode;
+  /** A compact progress above the step instead of the list beside it. */
+  progressStyle?: ProgressStyle;
 }) {
   const index = items.findIndex((item) => item.selected);
   const selected = items[index];
+  if (progressStyle) {
+    return (
+      <OnboardingCard size="wide">
+        <FlowHeader projectName={projectName} />
+        <div className="mt-5">
+          <FlowProgress style={progressStyle} projectId={projectId} items={items} />
+        </div>
+        <div className="mt-6 flex min-w-0 flex-col gap-6">
+          {panel}
+          {actions}
+        </div>
+      </OnboardingCard>
+    );
+  }
   return (
     <OnboardingCard size="flow">
       <FlowHeader
