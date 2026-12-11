@@ -26,10 +26,7 @@ export function ReleasesTable({
     <section aria-label="Releases" className="flex flex-col gap-2">
       <div>
         <h4 className="text-ui font-medium text-fg">Releases</h4>
-        <p className="text-xs text-fg-subtle">
-          From the version your traces send (service.version), last 30 days. Compare each release
-          with the one before it.
-        </p>
+        <p className="text-xs text-fg-subtle">Last 30 days, from service.version.</p>
       </div>
       <div className="overflow-x-auto rounded-lg border border-line">
         <table className="w-full text-ui">
@@ -39,7 +36,7 @@ export function ReleasesTable({
               <th className="px-3 py-2 font-normal">First seen</th>
               <th className="px-3 py-2 text-right font-normal">Traces</th>
               <th className="px-3 py-2 text-right font-normal">Errors</th>
-              <th className="px-3 py-2 text-right font-normal">Cost</th>
+              <th className="px-3 py-2 text-right font-normal">Cost / trace</th>
               <th className="px-3 py-2 font-normal">Commit</th>
             </tr>
           </thead>
@@ -53,9 +50,7 @@ export function ReleasesTable({
                       <span translate="no">{release.release}</span>
                     </Link>
                   </td>
-                  <td className="px-3 py-2 text-fg-muted">
-                    {release.firstSeenAt.slice(0, 16).replace("T", " ")} UTC
-                  </td>
+                  <td className="px-3 py-2 text-fg-muted">{release.firstSeenAt.slice(0, 10)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">
                     {release.traces.toLocaleString()}
                   </td>
@@ -91,7 +86,7 @@ export function ReleasesTable({
                         </span>
                       )
                     ) : (
-                      <span className="text-fg-subtle">Not found</span>
+                      <span className="text-fg-subtle">—</span>
                     )}
                   </td>
                 </tr>

@@ -14,31 +14,41 @@ export function percent(rate: number): string {
   return value < 1 ? `${Math.round(value * 10) / 10}%` : `${Math.round(value)}%`;
 }
 
-/** Past this many days, the release is only the one in use, not a likely cause. */
-const NEAR_DAYS = 7;
+export type ReleaseContextView = {
+  release: string;
+  /** The error rate of the release before and of this one; null without a release before. */
+  errors: { from: string; to: string; worse: boolean } | null;
+  /** The words a tooltip holds: when the release shipped, its tag, the error rates. */
+  title: string;
+};
 
 /**
- * "Ratel first saw this 1 day after release 3.11.0 (tag v3.11.0-mac). Errors 2% in 3.10.1 → 8% in
- * 3.11.0." An issue's time is when Ratel first saw it, not when it began, so the words never say
- * the release started it; long after a release they only name the release in use.
+ * An Agent health issue's release as one short row (RAT-2206): the release, the error change from
+ * the release before, and the rest in a tooltip. An issue's time is when Ratel first saw it, so the
+ * words say the release was "in use", never that it started the issue.
  */
-export function releaseContextText(context: ReleaseContext, issueAt: string): string {
+export function releaseContextView(context: ReleaseContext, issueAt: string): ReleaseContextView {
   const days = Math.floor(
     (new Date(issueAt).getTime() - new Date(context.releasedAt).getTime()) / DAY,
   );
-  const plural = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
-  const tag = context.ref ? ` (tag ${context.ref})` : "";
   const when =
-    days < 1
-      ? `Ratel first saw this within a day of release ${context.release}${tag}`
-      : days <= NEAR_DAYS
-        ? `Ratel first saw this ${plural(days)} after release ${context.release}${tag}`
-        : `Ratel first saw this while ${context.release} was the newest release${tag} (${plural(days)} after it shipped)`;
-  const errors =
-    context.previous && context.previousErrorRate !== null
-      ? ` Errors ${percent(context.previousErrorRate)} in ${context.previous} → ${percent(context.errorRate)} in ${context.release}.`
-      : "";
-  return `${when}.${errors}`;
+    days < 1 ? "the day it shipped" : `${days} ${days === 1 ? "day" : "days"} after it shipped`;
+  const tag = context.ref ? ` (tag ${context.ref})` : "";
+  const before = context.previous !== null && context.previousErrorRate !== null;
+  const rates = before
+    ? ` Errors ${percent(context.previousErrorRate ?? 0)} in ${context.previous}, ${percent(context.errorRate)} in ${context.release}.`
+    : "";
+  return {
+    release: context.release,
+    errors: before
+      ? {
+          from: percent(context.previousErrorRate ?? 0),
+          to: percent(context.errorRate),
+          worse: context.errorRate > (context.previousErrorRate ?? 0),
+        }
+      : null,
+    title: `In use when Ratel first saw this, ${when}${tag}.${rates}`,
+  };
 }
 
 export type ReleaseRowView = {
@@ -61,7 +71,7 @@ export function releaseRowView(release: Release): ReleaseRowView {
   return {
     errorRate: percent(release.errorRate),
     change,
-    cost: `$${release.avgCostUsd.toFixed(4)} per trace`,
+    cost: `$${release.avgCostUsd.toFixed(4)}`,
     commit: release.commit ? (release.commit.ref ?? release.commit.sha.slice(0, 7)) : null,
   };
 }
