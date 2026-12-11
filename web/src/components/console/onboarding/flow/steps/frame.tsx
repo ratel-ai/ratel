@@ -3,7 +3,7 @@ import { cn } from "@ratel/design-system/cn";
 import { CircleCheck, CircleDashed, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { SKIP_REASON, STEP_GUIDANCE } from "@/lib/console/onboarding/flow/guidance";
+import { STEP_GUIDANCE } from "@/lib/console/onboarding/flow/guidance";
 import type { StepPanelProps } from "./types";
 
 /** What a skipped step says in place of its how-to. A running step says it in the flow's pill. */
@@ -51,7 +51,7 @@ export function StepPanelFrame({
         </h1>
         <p className="text-pretty text-sm text-fg-subtle">{description}</p>
       </header>
-      {skipped && !SKIP_REASON[step.id] ? <Note icon={CircleDashed}>{SKIPPED_NOTE}</Note> : null}
+      {skipped ? <Note icon={CircleDashed}>{SKIPPED_NOTE}</Note> : null}
       {isDone && done ? (
         <Note icon={CircleCheck} tone="success">
           {done}

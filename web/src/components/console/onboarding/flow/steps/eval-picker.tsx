@@ -13,6 +13,7 @@ import {
   firstEvalBody,
 } from "@/lib/console/onboarding/flow/first-eval";
 import type { FormContext } from "@/lib/views/evals/eval-form";
+import { StepCta } from "../step-cta";
 
 const LINK_CLASS =
   "text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg";
@@ -153,11 +154,11 @@ function EvalForm({
           {problem}
         </p>
       ) : null}
-      <div className="flex items-center justify-end gap-4">
+      <StepCta>
         <Button variant="primary" loading={running} onClick={run}>
           Run eval
         </Button>
-      </div>
+      </StepCta>
     </div>
   );
 }

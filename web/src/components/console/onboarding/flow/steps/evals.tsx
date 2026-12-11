@@ -1,5 +1,5 @@
 import { firstEvalSetup } from "@/lib/console/onboarding/flow/first-eval";
-import { flowHref, flowStepHref } from "@/lib/console/onboarding/flow/walk";
+import { flowStepHref } from "@/lib/console/onboarding/flow/walk";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import type { FormContext } from "@/lib/views/evals/eval-form";
 import { dialogData } from "@/lib/views/evals/pages-load";
@@ -13,7 +13,7 @@ const NO_CONTEXT: FormContext = { sandboxes: [], library: [] };
  * The evals step, done in place: a first eval of the ready sandbox, made and run with the evals
  * page's own routes. It reads the sandboxes and scorers as the "New eval" dialog does.
  */
-export async function EvalsStep({ project, step }: StepPanelProps) {
+export async function EvalsStep({ project, step, nextHref }: StepPanelProps) {
   const ctx =
     step.state === "done"
       ? NO_CONTEXT
@@ -34,7 +34,7 @@ export async function EvalsStep({ project, step }: StepPanelProps) {
     >
       <EvalPicker
         projectId={project.id}
-        nextHref={flowHref(project.id)}
+        nextHref={nextHref}
         ctx={ctx}
         setup={firstEvalSetup(ctx)}
         sandboxHref={flowStepHref(project.id, "sandbox")}

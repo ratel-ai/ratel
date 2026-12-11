@@ -11,6 +11,7 @@ import {
   type ScorerStarter,
   starterDraft,
 } from "@/lib/console/onboarding/flow/scorer-starters";
+import { StepCta } from "../step-cta";
 import { ChoiceOption as Option } from "./choice-option";
 
 /** The choice that opens a field for the person's own criteria. */
@@ -93,11 +94,11 @@ export function ScorerPicker({
           />
         ) : null}
       </fieldset>
-      <div className="flex items-center justify-end gap-4">
+      <StepCta>
         <Button variant="primary" loading={adding} disabled={!draft} onClick={add}>
           Add scorer
         </Button>
-      </div>
+      </StepCta>
     </div>
   );
 }

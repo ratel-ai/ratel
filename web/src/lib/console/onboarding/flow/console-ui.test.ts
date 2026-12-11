@@ -53,6 +53,7 @@ function panelProps(id: OnboardingStepId, state: StepState): StepPanelProps {
     project: { id: PROJECT, name: "support-copilot", slug: "support-copilot" },
     organization: { id: "org-1", slug: "acme", plan: "free" } as StepPanelProps["organization"],
     step: { id, state },
+    nextHref: "/onboarding/next",
     consoleHref: `/console/${id}`,
     ratelUrl: "https://ratel.example",
     ingestUrl: "https://ratel.example/v1/traces",
@@ -117,7 +118,6 @@ test("the evals step runs a first eval in the card, once a sandbox and a scorer 
   });
   assert.match(ready, /support-bot/);
   assert.match(ready, /value="20"/);
-  assert.match(ready, />Run eval</);
   assert.doesNotMatch(ready, /href=/);
 });
 
@@ -134,7 +134,6 @@ test("the scorer step to do is done in the card: the starters the traces carry, 
   assert.match(withContent, /Answers the request/);
   assert.match(withContent, /Answers in under 9 seconds/);
   assert.match(withContent, /Write your own/);
-  assert.match(withContent, />Add scorer</);
   assert.doesNotMatch(withContent, /href=/);
   assert.doesNotMatch(scorer(false), /Answers the request/, "no content, no judge of it");
 });
@@ -145,7 +144,6 @@ test("the dashboards step to do offers the templates that fit, or one's own by n
   const some = picker([{ id: "cost", name: "Cost", description: "Spend by model." }]);
   assert.match(some, /Cost/);
   assert.match(some, /Create your own/);
-  assert.match(some, />Add dashboard</);
   assert.doesNotMatch(some, /href=/);
   const none = picker([]);
   assert.doesNotMatch(none, /Create your own/);
@@ -168,7 +166,6 @@ test("the alert step to do is done in the card: ready-made alerts on a base, and
   assert.doesNotMatch(out, /Daily cost goes up/, "no cost numbers, no cost proposal");
   assert.match(out, /Create your own/);
   assert.match(out, /Ratel posts in #support\./);
-  assert.match(out, />Add alert</);
   assert.doesNotMatch(out, /href=/);
 });
 
@@ -186,7 +183,6 @@ test("with no base, the alert step is the form alone, started at 5% over 1 hour"
   assert.doesNotMatch(out, /goes up|Create your own|Now /);
   assert.match(out, /aria-label="Threshold"[^>]*value="5"|value="5"[^>]*aria-label="Threshold"/);
   assert.match(out, /1 hour/);
-  assert.match(out, />Add alert</);
   assert.doesNotMatch(out, /href=/);
 });
 
@@ -306,41 +302,25 @@ test("a step to do can be skipped for now, and nothing else competes with the st
   assert.doesNotMatch(out, /href=/, "the arrows and the close button move on, not the footer");
 });
 
-test("a skipped step goes on or undoes the skip; a done or running one goes on", () => {
-  const skipped = actions("skipped", "/next");
-  assert.match(skipped, />Undo skip</);
-  assert.match(skipped, /href="\/next"[^>]*>Continue</);
-  for (const state of ["done", "running"] as const) {
+test("a skipped, done or running step goes on; nothing undoes a skip", () => {
+  for (const state of ["skipped", "done", "running"] as const) {
     const out = actions(state, "/next");
-    assert.doesNotMatch(out, /Skip for now|Undo skip/);
+    assert.doesNotMatch(out, /Skip for now|Undo skip|type="checkbox"/);
     assert.match(out, /href="\/next"[^>]*>Continue</);
   }
 });
 
-function reasoned(state: StepState): string {
-  return html(
-    createElement(StepActions, {
+test("the step's own action goes in the row under the step, after Skip for now", () => {
+  const out = actions("todo", "/next");
+  assert.match(out, />Skip for now<\/button><span id="onboarding-step-cta"/);
+  const picker = html(
+    createElement(ScorerPicker, {
       projectId: PROJECT,
-      step: "backfill",
-      state,
-      skippable: true,
-      skipReason: "I don't have past runs",
       nextHref: "/next",
-      dashboardHref: `/project/${PROJECT}`,
+      starters: scorerStarters({ content: false, p95Ms: 4_300 }),
     }),
   );
-}
-
-test("a step with a reason to skip it asks with a box: ticked, it is skipped and the flow goes on", () => {
-  const todo = reasoned("todo");
-  assert.match(todo, /type="checkbox"/);
-  assert.match(todo, /I don&#x27;t have past runs/);
-  assert.doesNotMatch(todo, /checked=""/);
-  assert.doesNotMatch(todo, /Skip for now|Continue/);
-  const skipped = reasoned("skipped");
-  assert.match(skipped, /checked=""/);
-  assert.match(skipped, /href="\/next"[^>]*>Continue</);
-  assert.doesNotMatch(skipped, /Undo skip/);
+  assert.doesNotMatch(picker, />Add scorer</, "drawn in the row once the page runs");
 });
 
 test("the last step finishes at the dashboard, and the name step offers no skip", () => {

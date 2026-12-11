@@ -10,10 +10,11 @@ import { STEP_PANELS } from "@/components/console/onboarding/flow/steps";
 import { OnboardingBackground } from "@/components/console/onboarding/OnboardingBackground";
 import { composition } from "@/lib/composition";
 import { projectRoot } from "@/lib/console/navigation";
-import { RUNNING_LABEL, SKIP_REASON, stepHref } from "@/lib/console/onboarding/flow/guidance";
+import { RUNNING_LABEL, stepHref } from "@/lib/console/onboarding/flow/guidance";
 import { flowForMember } from "@/lib/console/onboarding/flow/member";
 import { skippable } from "@/lib/console/onboarding/flow/steps";
 import {
+  flowHref,
   flowLevel,
   flowStepHref,
   selectStep,
@@ -84,6 +85,7 @@ async function FlowContent({ params, searchParams }: Props) {
           project={{ id: project.id, name: project.name, slug: project.slug }}
           organization={organization}
           step={{ id: selected, state }}
+          nextHref={after ? flowStepHref(project.id, after) : flowHref(project.id)}
           consoleHref={stepHref(selected, {
             projectId: project.id,
             organizationSlug: organization.slug,
@@ -98,7 +100,6 @@ async function FlowContent({ params, searchParams }: Props) {
           step={selected}
           state={state}
           skippable={skippable(selected)}
-          skipReason={SKIP_REASON[selected]}
           prevHref={before ? flowStepHref(project.id, before) : null}
           nextHref={after ? flowStepHref(project.id, after) : null}
           dashboardHref={dashboard}

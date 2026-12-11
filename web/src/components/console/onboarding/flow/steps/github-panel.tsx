@@ -13,6 +13,7 @@ import { linkRepositoryAction } from "@/app/(console)/(repositories-gate)/projec
 import type { GitHubPanel } from "@/lib/console/onboarding/flow/panels";
 import { plural } from "@/lib/console/repositories/page-model";
 import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-session-policy";
+import { StepCta } from "../step-cta";
 import { AccountRow, PanelCard } from "./panel-parts";
 import { Finishing, SuccessThenNext } from "./success-then-next";
 
@@ -141,14 +142,15 @@ function ConnectButton({
   restricted: boolean;
 }) {
   return (
-    <Button
-      variant="primary"
-      className="self-start"
-      disabled={restricted || !installUrl}
-      onClick={() => installUrl && window.location.assign(installUrl)}
-    >
-      Connect GitHub
-    </Button>
+    <StepCta>
+      <Button
+        variant="primary"
+        disabled={restricted || !installUrl}
+        onClick={() => installUrl && window.location.assign(installUrl)}
+      >
+        Connect GitHub
+      </Button>
+    </StepCta>
   );
 }
 
