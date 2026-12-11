@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, before, mock, test } from "node:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import "@/lib/ingest/otlp/clickhouse-write";
@@ -22,7 +22,13 @@ import "@/lib/views/scorers/clickhouse-write";
 import { createScorer, insertTraceScores } from "@/lib/views/scorers/store";
 import { checkDraft } from "@/lib/views/scorers/test-support";
 import { backfillState, runBackfills, startBackfill, telemetryTables } from "./backfill";
-import { deleteExpired, deleteRemovedProjects, reconcile } from "./reconcile";
+import {
+  claimRun,
+  deleteExpired,
+  deleteRemovedProjects,
+  reconcile,
+  reconcileDue,
+} from "./reconcile";
 import {
   CLICKHOUSE_SKIP,
   createTestClickHouse,
@@ -41,6 +47,12 @@ import { selectRows } from "./write";
 const ORG = "22222222-2222-4222-8222-222222222222";
 const P = "11111111-1111-4111-8111-111111111111";
 const Q = "33333333-3333-4333-8333-333333333333";
+const R = "44444444-4444-4444-8444-444444444444";
+const S = "55555555-5555-4555-8555-555555555555";
+const T = "66666666-6666-4666-8666-666666666666";
+const U = "77777777-7777-4777-8777-777777777777";
+/** Each project's own ids in the seed: its place here. */
+const TAGS = [P, Q, R, S, T, U];
 /** "Today" of the tests: the backfill goes from here back to the oldest day. */
 const NOW = Date.UTC(2026, 11, 4, 12);
 type Db = ReturnType<typeof getDb>;
@@ -181,6 +193,87 @@ test("the reconcile logs nothing for equal stores, and logs and repairs a day th
   assert.deepEqual((await reconcile(ch.client, db, window)).differences, []);
 });
 
+/**
+ * Staging, 2026-12-11: ClickHouse came on empty, backfills of 21 projects were started, and the
+ * first daily `reconcile_all` repaired every missing day of every project inside one drain step,
+ * with no time limit (about 20 s a day of 22k spans). No drain finished in 30 minutes, so the
+ * backfill step never ran again. Here each ClickHouse insert costs 2 s of a mocked clock, and each
+ * drain runs the copy steps in the order of `register.ts`.
+ */
+test("drains right after ClickHouse comes on stay in their budget, and the backfills of projects started at once all finish", {
+  skip,
+}, async () => {
+  const db = await setup();
+  const more = [R, S, T, U];
+  await db.execute(
+    sql.raw(`insert into projects (id, organization_id, name, slug) values
+      ${more.map((id, n) => `('${id}', '${ORG}', 'More ${n}', 'more-${n}')`).join(", ")}`),
+  );
+  const all = [P, Q, ...more];
+  for (const projectId of all) await seed(db, projectId);
+  mock.timers.enable({ apis: ["Date"], now: NOW });
+  try {
+    const slow = slowInserts(ch.client, 2_000);
+    // Five backfills started at the same moment; U has none: the reconcile finds it.
+    const started = all.filter((projectId) => projectId !== U);
+    for (const projectId of started) await startBackfill(slow, db, projectId, Date.now());
+    const budget = 20_000;
+    let drains = 0;
+    let stored = new Map<string, string | null>();
+    while (drains < 60) {
+      drains += 1;
+      const begin = Date.now();
+      await deleteRemovedProjects(slow, db);
+      await runBackfills(slow, db);
+      await reconcileDue(slow, db);
+      // Each step may pass its budget by the one project-day it was in: 8 tables of 2 s.
+      const took = Date.now() - begin;
+      assert.ok(took <= 2 * (budget + 16_000), `drain ${drains} took ${took / 1000} s`);
+      // A drain goes on from the day each backfill stored, never from its start again.
+      const states = await Promise.all(all.map((projectId) => backfillState(db, projectId)));
+      for (const state of states) {
+        if (!state) continue;
+        const before = stored.get(state.projectId);
+        if (before) assert.ok(!state.nextDay || state.nextDay <= before, state.projectId);
+      }
+      stored = new Map(
+        states.flatMap((state) => (state ? [[state.projectId, state.nextDay]] : [])),
+      );
+      if (states.every((state) => !state || state.finishedAt)) break;
+      mock.timers.tick(60_000);
+    }
+    for (const projectId of started) {
+      assert.ok((await backfillState(db, projectId))?.finishedAt, `${projectId} finished`);
+    }
+    for (const projectId of all) await assertSame(db, projectId);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a reconcile that is due runs in one process: the second claim at once is refused", {
+  skip,
+}, async () => {
+  const db = await setup();
+  assert.equal(await claimRun(db, "reconcile_all", 86_400_000, NOW), true);
+  assert.equal(await claimRun(db, "reconcile_all", 86_400_000, NOW), false);
+  assert.equal(await claimRun(db, "reconcile_all", 86_400_000, NOW + 86_400_000), true);
+});
+
+/** The client, with each insert taking `ms` of the mocked clock: the cost of a copy is its writes. */
+function slowInserts(client: TestClickHouse["client"], ms: number): TestClickHouse["client"] {
+  return new Proxy(client, {
+    get(target, key, receiver) {
+      const value = Reflect.get(target, key, receiver);
+      if (key !== "insert" || typeof value !== "function") return value;
+      return async (...args: unknown[]) => {
+        mock.timers.tick(ms);
+        return value.apply(target, args);
+      };
+    },
+  });
+}
+
 test("the retention deletes expired rows outside held projects; a deleted project loses its rows", {
   skip,
 }, async () => {
@@ -306,14 +399,14 @@ async function seed(db: Db, projectId = P): Promise<void> {
     ].map((row) => ({
       ...row,
       projectId,
-      id: projectId === P ? row.id : `${row.id.slice(0, -3)}f${row.id.slice(-2)}`,
+      id: `${row.id.slice(0, -3)}${TAGS.indexOf(projectId).toString(16)}${row.id.slice(-2)}`,
     })),
     db,
   );
   await insertOtelLogs(
     projectId,
     [1, 2].map((n) => ({
-      id: uuid((projectId === P ? 100 : 200) + n),
+      id: uuid(100 * (TAGS.indexOf(projectId) + 1) + n),
       projectId,
       receivedAt: new Date(Date.UTC(2026, 11, n, 11)),
       occurredAt: new Date(Date.UTC(2026, 11, n, 11)),

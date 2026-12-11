@@ -7,6 +7,7 @@ import {
   openClickHouse,
 } from "@/lib/platform/clickhouse/client";
 import { quoteIdentifier, runClickHouseMigrations } from "@/lib/platform/clickhouse/migrate";
+import { setClickHouseReadinessForTest } from "@/lib/platform/clickhouse/readiness-state";
 
 const CLICKHOUSE_ENV = [
   "CLICKHOUSE_URL",
@@ -38,6 +39,8 @@ export async function setClickHouseForWrites(
     }
     resetConfigForTests();
     await closeClickHouse();
+    // The server of the tests is migrated (`createTestClickHouse`): the gates may use it.
+    setClickHouseReadinessForTest(true);
   };
   await apply(values);
   return () => apply(saved);

@@ -85,8 +85,22 @@ HTTP.
   the server of `TEST_CLICKHOUSE_URL`. Without that variable, the ClickHouse tests skip.
 
 The process that migrates Postgres at boot (`lib/jobs/boot-plan.ts`) also migrates ClickHouse,
-when a URL is set. A failure exits, as for Postgres. `pnpm --filter @ratel/platform migrate` does
-the same for operators who migrate as a separate step.
+when a URL is set. `pnpm --filter @ratel/platform migrate` (`web/scripts/migrate.mts`) does the
+same for operators and deploys that migrate as a separate step.
+
+A failed ClickHouse migration does not stop a deploy (amended 2026-12-11, after a ClickHouse
+fault stopped the staging deploys on 2026-12-10). Postgres is the record, so the app can run
+without ClickHouse:
+
+- A Postgres migration error still exits with an error, and ClickHouse is not migrated.
+- A ClickHouse migration error is logged as `clickhouse_migration_failed`, with the file and the
+  error text. The later ClickHouse migrations wait for the next deploy, and the step succeeds
+  (`runMigrationStep` in `migrate.ts`).
+- The app uses ClickHouse only when the journal of each migration folder holds every file of that
+  folder (`readiness.ts`, `readiness-state.ts`). Each process checks at its start, and checks again
+  at most once a minute while the journals are not complete. Until then, there is no dual write and
+  no copy step, the RQL switches are off (RQL answers from Postgres), and
+  `get_clickhouse_sync_status` names the missing files.
 
 ### Local and CI
 
