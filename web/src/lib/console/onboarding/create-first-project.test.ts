@@ -4,6 +4,7 @@ import type { ActingAs } from "@/lib/contracts/session";
 import {
   type CreateFirstProjectDeps,
   createFirstProject,
+  createProjectWithoutKey,
   SUPPORT_SESSION_RESTRICTED_MESSAGE,
 } from "./create-first-project";
 
@@ -21,6 +22,7 @@ function harness({
   actingAs = null,
   session = { user: USER, organization: ORG },
   dbConfigured = true,
+  rename = { ok: true } as { ok: true } | { ok: false; error: string },
 }: {
   projects?: { slug: string; isDemo?: boolean }[];
   quota?: { ok: true } | { ok: false; plan: string; limit: number; message: string };
@@ -31,7 +33,9 @@ function harness({
     memberships?: { organization: typeof ORG }[];
   } | null;
   dbConfigured?: boolean;
+  rename?: { ok: true } | { ok: false; error: string };
 } = {}) {
+  const renamed: { organizationId: string; name: string; externalId: string }[] = [];
   const created: { organizationId: string; name: string; slug: string }[] = [];
   const keys: { projectId: string; name: string; keyHash: string; keyPrefix: string }[] = [];
   const events: { event: string; context: unknown; properties: unknown }[] = [];
@@ -58,8 +62,12 @@ function harness({
     track: async (event, context, properties) => {
       events.push({ event, context, properties });
     },
+    renameWorkspace: async (input) => {
+      renamed.push(input);
+      return rename;
+    },
   };
-  return { deps, created, keys, events, counted: () => counted };
+  return { deps, created, keys, events, renamed, counted: () => counted };
 }
 
 test("the first project lands with a Default key, revealed once", async () => {
@@ -245,4 +253,76 @@ test("an organization that may not have a new key gets no project either", async
   );
   assert.deepEqual(state, { ok: false, error: `not yet for ${ORG.id}` });
   assert.deepEqual([h.created, h.keys], [[], []]);
+});
+
+test("without a key: the same project, the same cap, and no key minted or returned", async () => {
+  const h = harness({ projects: [{ slug: "support-copilot" }] });
+  const state = await createProjectWithoutKey({ name: "Support Copilot" }, h.deps);
+  assert.deepEqual(state, {
+    ok: true,
+    id: "44444444-4444-4444-8444-444444444444",
+    name: "Support Copilot",
+    slug: "support-copilot-2",
+    organizationId: ORG.id,
+  });
+  assert.deepEqual(h.keys, []);
+  assert.deepEqual(
+    h.events.map((e) => e.event),
+    ["project_created"],
+  );
+  assert.equal(JSON.stringify(state).includes("rtl_"), false);
+});
+
+test("without a key, the refusals are the console's", async () => {
+  const capped = harness({
+    quota: { ok: false, plan: "free", limit: 1, message: "Your plan allows 1 project." },
+  });
+  assert.deepEqual(await createProjectWithoutKey({ name: "Agent" }, capped.deps), {
+    ok: false,
+    error: "Your plan allows 1 project.",
+  });
+  assert.deepEqual(capped.created, []);
+  const support = harness({
+    actingAs: { kind: "organization", targetId: ORG.id, readOnly: false },
+  });
+  assert.deepEqual(await createProjectWithoutKey({ name: "Agent" }, support.deps), {
+    ok: false,
+    error: SUPPORT_SESSION_RESTRICTED_MESSAGE,
+  });
+  const other = harness();
+  assert.deepEqual(
+    await createProjectWithoutKey({ name: "Agent", organizationId: OTHER_ORG.id }, other.deps),
+    { ok: false, error: "Organization not found." },
+  );
+});
+
+test("the first project names the workspace too, before the project; a second project leaves it", async () => {
+  const first = harness({ projects: [{ slug: "sample", isDemo: true }] });
+  const state = await createFirstProject(
+    { name: "Support Copilot", workspaceName: "  Northwind  " },
+    first.deps,
+  );
+  assert.equal(state?.ok, true);
+  assert.deepEqual(first.renamed, [
+    { organizationId: ORG.id, name: "Northwind", externalId: USER.externalId },
+  ]);
+  const second = harness({ projects: [{ slug: "support-copilot" }] });
+  await createFirstProject({ name: "Billing Agent", workspaceName: "Northwind" }, second.deps);
+  assert.deepEqual(second.renamed, []);
+  assert.equal(second.created.length, 1);
+});
+
+test("a workspace name the edition refuses creates no project, and says why", async () => {
+  const h = harness({ rename: { ok: false, error: "Only organization admins can update it." } });
+  assert.deepEqual(
+    await createProjectWithoutKey({ name: "Agent", workspaceName: "Northwind" }, h.deps),
+    { ok: false, error: "Only organization admins can update it." },
+  );
+  assert.deepEqual(h.created, []);
+  const empty = harness();
+  assert.deepEqual(await createFirstProject({ name: "Agent", workspaceName: " " }, empty.deps), {
+    ok: false,
+    error: "Give your workspace a name.",
+  });
+  assert.deepEqual(empty.created, []);
 });

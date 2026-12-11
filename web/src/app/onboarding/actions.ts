@@ -1,9 +1,16 @@
 "use server";
 
+import { composition } from "@/lib/composition";
 import {
   createFirstProject,
   type CreateProjectState as FirstProjectState,
+  SUPPORT_SESSION_RESTRICTED_MESSAGE,
 } from "@/lib/console/onboarding/create-first-project";
+import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
+import { sandboxVersionStatuses } from "@/lib/console/onboarding/flow/queries";
+import { skipOnboardingStep } from "@/lib/console/onboarding/flow/skip";
+import { type StepFact, sandboxFact } from "@/lib/console/onboarding/flow/steps";
+import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { apiKeyCreationRefusal } from "@/lib/platform/api-key-creation";
 import { keepApiKeySecret } from "@/lib/platform/api-key-secrets";
 import { generateApiKey } from "@/lib/platform/api-keys";
@@ -17,6 +24,7 @@ import {
 import { getSessionContext } from "@/lib/platform/session";
 import { supportSessionActingAs } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
+import { sandboxesEnabledForProject } from "@/lib/views/sandboxes/gate";
 
 // A declaration, not `export type { … }`: the server-action transform keeps a bare re-export as a
 // runtime binding, which fails at module evaluation.
@@ -39,8 +47,15 @@ export async function createProjectAction(
   // (now at the cap we just reached) and redirect away before the key is shown.
   // The core stores hash and prefix only; with an edition that keeps keys, the key can be
   // revealed again later on the edition's pages, and `keyRevealable` says so.
+  // Present only when the naming step asked for it (the workspace's maker, its first project).
+  const workspaceName = formData.get("workspaceName");
+  const renameWorkspace = composition.workspaceName?.rename;
   return createFirstProject(
-    { name: String(formData.get("name") ?? ""), organizationId },
+    {
+      name: String(formData.get("name") ?? ""),
+      organizationId,
+      ...(typeof workspaceName === "string" ? { workspaceName } : {}),
+    },
     {
       dbConfigured: isDbConfigured,
       session: async () => (await getSessionContext()) ?? null,
@@ -53,6 +68,71 @@ export async function createProjectAction(
       keepApiKeySecret,
       checkQuota,
       track: trackProductEvent,
+      // The naming step asks for the workspace's name only on the onboarding flow: a posted name
+      // is ignored where the switch is off.
+      ...(renameWorkspace
+        ? {
+            renameWorkspace: async (input) =>
+              (await onboardingFlowEnabled({
+                organizationId: input.organizationId,
+                actor: input.externalId,
+              }))
+                ? renameWorkspace(input)
+                : { ok: true as const },
+          }
+        : {}),
     },
   );
+}
+
+export type SkipOnboardingStepState = { ok: true } | { ok: false; error: string };
+
+/**
+ * Skips an onboarding step of a project, or (skipped false) brings it back. Behind
+ * `onboardingFlow`; the MCP tool `onboarding_skip_step` calls the same `skipOnboardingStep`.
+ */
+export async function skipOnboardingStepAction(
+  projectId: string,
+  step: string,
+  skipped: boolean,
+): Promise<SkipOnboardingStepState> {
+  if (!isDbConfigured()) return { ok: false, error: "Database not connected." };
+  const scope = typeof projectId === "string" ? await findProjectScope(projectId) : null;
+  if (!scope) return { ok: false, error: "Project not found." };
+  if (await supportSessionActingAs()) {
+    return { ok: false, error: SUPPORT_SESSION_RESTRICTED_MESSAGE };
+  }
+  const ctx = await getSessionContext();
+  const on = await onboardingFlowEnabled({
+    organizationId: scope.project.organizationId,
+    projectId: scope.project.id,
+    ...(ctx ? { actor: ctx.user.externalId } : {}),
+  });
+  if (!on) return { ok: false, error: "Project not found." };
+  return skipOnboardingStep(scope.project.id, step, skipped !== false);
+}
+
+/**
+ * What the sandbox step polls: whether a version of the project's sandbox is ready (done) or
+ * building (running). A read only; the MCP tool `sandbox_list` reads the same versions.
+ */
+export async function sandboxStepFactAction(projectId: string): Promise<{ fact: StepFact | null }> {
+  if (!isDbConfigured()) return { fact: null };
+  const scope = typeof projectId === "string" ? await findProjectScope(projectId) : null;
+  if (!scope) return { fact: null };
+  const ctx = await getSessionContext();
+  const [flow, sandboxes] = await Promise.all([
+    onboardingFlowEnabled({
+      organizationId: scope.project.organizationId,
+      projectId: scope.project.id,
+      ...(ctx ? { actor: ctx.user.externalId } : {}),
+    }),
+    sandboxesEnabledForProject(scope.project.id),
+  ]);
+  if (!flow || !sandboxes) return { fact: null };
+  try {
+    return { fact: sandboxFact(await sandboxVersionStatuses(scope.project.id)) };
+  } catch {
+    return { fact: null };
+  }
 }
