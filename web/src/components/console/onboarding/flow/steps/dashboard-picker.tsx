@@ -17,9 +17,9 @@ import { ChoiceOption } from "./choice-option";
 const OWN = "own";
 
 /**
- * The dashboards step done in place: a template the project's data fills, or a dashboard of the
- * person's own, started empty, made with the dashboards page's own action; then the flow goes on.
- * With no template that fits, the name field alone.
+ * The dashboards step done in place: a template of the templates page (the ones the project's data
+ * fills first, the others with what they lack), or a dashboard of the person's own, started empty,
+ * made with the dashboards page's own action; then the flow goes on.
  */
 export function DashboardPicker({
   projectId,
@@ -91,6 +91,11 @@ export function DashboardPicker({
                 value={choice.id}
                 name={choice.name}
                 detail={choice.description}
+                note={
+                  choice.missing.length > 0
+                    ? `${choice.missing.join(". ")}. It fills in once the data arrives.`
+                    : undefined
+                }
               />
             ))}
             <ChoiceOption

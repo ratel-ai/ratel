@@ -13,6 +13,7 @@ import { GitHubStepPanel } from "@/components/console/onboarding/flow/steps/gith
 import { ScorerPicker } from "@/components/console/onboarding/flow/steps/scorer-picker";
 import { SlackStepPanel } from "@/components/console/onboarding/flow/steps/slack";
 import { resolveConfig } from "@/config";
+import type { DashboardChoice } from "@/lib/console/onboarding/flow/dashboard-choices";
 import type { FormContext } from "@/lib/views/evals/eval-form";
 import { alertMetrics, alertStarters } from "./alert-starters";
 import { firstEvalSetup } from "./first-eval";
@@ -139,10 +140,14 @@ test("the scorer step to do is done in the card: the starters the traces carry, 
 });
 
 test("the dashboards step to do offers the templates that fit, or one's own by name", () => {
-  const picker = (choices: { id: string; name: string; description: string }[]) =>
+  const picker = (choices: DashboardChoice[]) =>
     html(createElement(DashboardPicker, { projectId: PROJECT, nextHref: "/next", choices }));
-  const some = picker([{ id: "cost", name: "Cost", description: "Spend by model." }]);
+  const some = picker([
+    { id: "cost", name: "Cost", description: "Spend by model.", missing: [] },
+    { id: "quality", name: "Quality", description: "Scores.", missing: ["No scores yet"] },
+  ]);
   assert.match(some, /Cost/);
+  assert.match(some, /No scores yet\. It fills in once the data arrives\./);
   assert.match(some, /Create your own/);
   assert.doesNotMatch(some, /href=/);
   const none = picker([]);

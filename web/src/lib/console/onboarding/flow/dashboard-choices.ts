@@ -1,19 +1,24 @@
 import type { TemplateCard } from "@/lib/views/dashboards/templates/types";
 
-/** How many templates the step shows: a short choice, not the templates page. */
-const MAX_CHOICES = 4;
-
-export type DashboardChoice = { id: string; name: string; description: string };
+/** A template the step proposes, and what its data lacks (empty when the data fills it). */
+export type DashboardChoice = { id: string; name: string; description: string; missing: string[] };
 
 /**
- * The dashboard templates the onboarding step proposes: the ones the project's data fills (the
- * templates page's `has`), never one that asks for a property first, at most four.
+ * The dashboard templates the onboarding step proposes: the templates page's, but for one that
+ * asks for a property first; the ones the project's data fills first, each other one with what it
+ * lacks (the templates page's `missing`). A template without its data still works: its widgets
+ * fill in once the data arrives.
  */
 export function dashboardChoices(cards: readonly TemplateCard[]): DashboardChoice[] {
-  return cards
-    .filter((card) => card.has && !card.property)
-    .slice(0, MAX_CHOICES)
-    .map(({ id, name, description }) => ({ id, name, description }));
+  const shown = cards.filter((card) => !card.property);
+  return [...shown.filter((card) => card.has), ...shown.filter((card) => !card.has)].map(
+    ({ id, name, description, has, missing }) => ({
+      id,
+      name,
+      description,
+      missing: has ? [] : [...missing],
+    }),
+  );
 }
 
 /** The name of a dashboard the person starts empty; null when there is none. */
