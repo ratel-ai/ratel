@@ -1,19 +1,20 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { firstDataArrivedAction } from "@/app/(console)/project/[projectId]/setup-actions";
 
 /** How often a wait asks whether the first data is in: under the ~5 s a person waits. */
 export const FIRST_DATA_POLL_MS = 2_500;
 
 /**
- * Asks every few seconds whether the project's first data is in, and reads the page again once it
- * is: the setup guide's wait and the onboarding's traces step. A small read, not the page; it
- * pauses while the tab is hidden and stops when `enabled` turns false.
+ * Asks `changed` every few seconds and reads the page again once it answers true. A small read,
+ * not the page; it pauses while the tab is hidden and stops when `enabled` turns false.
  */
-export function useFirstDataPoll(projectId: string, enabled = true) {
+export function usePollRefresh(changed: () => Promise<boolean>, enabled = true) {
   const router = useRouter();
+  const check = useRef(changed);
+  check.current = changed;
   useEffect(() => {
     if (!enabled) return;
     let stopped = false;
@@ -21,10 +22,8 @@ export function useFirstDataPoll(projectId: string, enabled = true) {
     const tick = async () => {
       if (stopped) return;
       if (document.visibilityState === "visible") {
-        const { arrived } = await firstDataArrivedAction(projectId).catch(() => ({
-          arrived: false,
-        }));
-        if (arrived && !stopped) {
+        const yes = await check.current().catch(() => false);
+        if (yes && !stopped) {
           router.refresh();
           return;
         }
@@ -36,5 +35,12 @@ export function useFirstDataPoll(projectId: string, enabled = true) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [projectId, enabled, router]);
+  }, [enabled, router]);
+}
+
+/**
+ * Waits for the project's first data: the setup guide's wait and the onboarding's traces step.
+ */
+export function useFirstDataPoll(projectId: string, enabled = true) {
+  usePollRefresh(async () => (await firstDataArrivedAction(projectId)).arrived, enabled);
 }

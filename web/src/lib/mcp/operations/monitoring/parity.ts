@@ -110,6 +110,7 @@ const PRIVACY: Covered = {
 export const PARITY: Readonly<Record<string, Covered>> = {
   "app/onboarding/actions.ts#createProjectAction": "create_project",
   "app/onboarding/actions.ts#skipOnboardingStepAction": "onboarding_skip_step",
+  "app/onboarding/actions.ts#sandboxStepFactAction": "sandbox_list",
   "app/(console)/project/[projectId]/settings/api-keys/connect-actions.ts#createConnectCodeAction":
     { none: "the code is a credential, shown only to a person in the console" },
   "app/(console)/connect/actions.ts#approveDeviceAction": CONNECT_CONSENT,

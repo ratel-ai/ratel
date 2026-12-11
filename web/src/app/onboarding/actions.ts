@@ -7,7 +7,9 @@ import {
   SUPPORT_SESSION_RESTRICTED_MESSAGE,
 } from "@/lib/console/onboarding/create-first-project";
 import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
+import { sandboxVersionStatuses } from "@/lib/console/onboarding/flow/queries";
 import { skipOnboardingStep } from "@/lib/console/onboarding/flow/skip";
+import { type StepFact, sandboxFact } from "@/lib/console/onboarding/flow/steps";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { apiKeyCreationRefusal } from "@/lib/platform/api-key-creation";
 import { keepApiKeySecret } from "@/lib/platform/api-key-secrets";
@@ -95,4 +97,19 @@ export async function skipOnboardingStepAction(
   });
   if (!on) return { ok: false, error: "Project not found." };
   return skipOnboardingStep(scope.project.id, step, skipped !== false);
+}
+
+/**
+ * What the sandbox step polls: whether a version of the project's sandbox is ready (done) or
+ * building (running). A read only; the MCP tool `sandbox_list` reads the same versions.
+ */
+export async function sandboxStepFactAction(projectId: string): Promise<{ fact: StepFact | null }> {
+  if (!isDbConfigured()) return { fact: null };
+  const scope = typeof projectId === "string" ? await findProjectScope(projectId) : null;
+  if (!scope) return { fact: null };
+  try {
+    return { fact: sandboxFact(await sandboxVersionStatuses(scope.project.id)) };
+  } catch {
+    return { fact: null };
+  }
 }
