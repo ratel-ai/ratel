@@ -487,6 +487,17 @@ test("a result whose text opens with a failure is recorded by its class beside t
     ["Failed to open the file", "failed"],
     ["Unable to connect to the database", "failed"],
     ['"Error: rate limit"', "error"],
+    ["error 500 from upstream", "error"],
+    ["Forbidden", "denied"],
+    ["Forbidden: you cannot read this board", "denied"],
+    ["Unauthorized - token expired", "denied"],
+    ["Not authorized (missing scope)", "denied"],
+    ["Timeout", "timeout"],
+    ["Timeout: the upstream did not answer", "timeout"],
+    ["timed out", "timeout"],
+    ["Failed", "failed"],
+    ["Failed: could not reach the host", "failed"],
+    ["failed to parse the response", "failed"],
     [
       '{"content":[{"type":"text","text":"Error: no access to this board"}],"isError":false}',
       "error",
@@ -497,7 +508,10 @@ test("a result whose text opens with a failure is recorded by its class beside t
     const row = rowFor(said);
     assert.equal(row.type, "invoke_end", said);
     assert.equal(row.payload.result_error, kind, said);
-    assert.ok(!JSON.stringify(row.payload).includes(said.slice(7, 20)), "the text is not kept");
+    // A slice long enough to be the text's own (a short one is in any payload).
+    if (said.length >= 20) {
+      assert.ok(!JSON.stringify(row.payload).includes(said.slice(7, 20)), "the text is not kept");
+    }
   }
   for (const fine of [
     "0 errors found",
@@ -509,6 +523,19 @@ test("a result whose text opens with a failure is recorded by its class beside t
     '{"rows":[{"error_count":0}]}',
     "Done.",
     "",
+    // A tool's own answer that opens with an error word, but is not an error.
+    "timeout: 30s",
+    "Timeout = 45 seconds",
+    "Failed: 0, passed: 12",
+    "failed 0 of 12 tests",
+    "Failed checks: 0",
+    "Error-free: 12 checks passed",
+    "Error rate: 0.2%",
+    "Errors: 0",
+    "Forbidden City is in Beijing",
+    "Forbidden words list updated",
+    "Unauthorized access attempts: 0",
+    "Cannot be empty? no, value ok",
   ]) {
     assert.equal(resultErrorOf(fine), null, fine);
     assert.equal(rowFor(fine).payload.result_error, undefined, fine);

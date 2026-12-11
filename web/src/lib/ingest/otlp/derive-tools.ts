@@ -186,18 +186,29 @@ const ERROR_OPENINGS: readonly (readonly [string, RegExp])[] = [
   ],
   [
     "denied",
-    /^(?:(?:permission|access) denied|forbidden\b|unauthori[sz]ed\b|not authori[sz]ed\b)/i,
+    // "Forbidden" alone or before a reason, never as the first word of a name ("Forbidden City").
+    /^(?:(?:permission|access) denied|(?:forbidden|unauthori[sz]ed|not authori[sz]ed)\s*(?:$|[:.!(-]))/i,
   ],
   ["timeout", /^(?:timed? ?out\b|timeout\b|request timed out\b|deadline exceeded\b)/i],
   [
     "http",
     /^(?:HTTP\/?[\d.]*\s+)?[45]\d\d\s+(?:bad request|unauthorized|forbidden|not found|conflict|too many requests|internal server error|bad gateway|service unavailable|gateway time-?out)\b/i,
   ],
-  ["error", /^(?:\[?error\]?|err|fatal)(?:\s*[:!\]-]|\s+\d{3}\b)/i],
+  // A dash joins a reason ("error - refused"), not a word ("Error-free").
+  ["error", /^(?:\[?error\]?|err|fatal)(?:\s*[:!\]]|\s*-(?![a-z])|\s+\d{3}\b)/i],
   [
     "failed",
     /^(?:failed\b|failure\b|(?:unable to|could not|couldn't|cannot|can't)\s+(?!find\b|locate\b))/i,
   ],
+];
+/**
+ * An opening that is a tool's own answer though it starts with an error word: a setting or a
+ * count ("timeout: 30s", "Failed: 0, passed: 12", "failed 0 of 12 tests"), or a question.
+ */
+const ANSWER_OPENINGS: readonly RegExp[] = [
+  /^[a-z]+(?:[ _-][a-z]+)?\s*[:=]\s*\d+(?:\.\d+)?\s*(?:%|ms|s|secs?|seconds?|m|mins?|minutes?|h|hours?)?\s*(?:$|[,;.]|of\b|and\b|passed\b)/i,
+  /^[a-z]+\s+\d+\s+of\s+\d/i,
+  /^[^.!\n]*\?/,
 ];
 const MAX_OPENING = 200;
 
@@ -223,6 +234,7 @@ function resultOpening(value: unknown): string | null {
 export function resultErrorOf(value: unknown): string | null {
   const opening = resultOpening(value);
   if (!opening || EMPTY_TEXT.test(opening) || NO_SUCH_TOOL.test(opening)) return null;
+  if (ANSWER_OPENINGS.some((answer) => answer.test(opening))) return null;
   for (const [kind, opens] of ERROR_OPENINGS) if (opens.test(opening)) return kind;
   return null;
 }
