@@ -71,6 +71,11 @@ export interface FixIssueRef {
   href: string;
   /** Set on a session issue: its id on Session issues (`<kind>:<subject>`), which is where it opens. Absent on Agent health's own. */
   problemId?: string;
+  /**
+   * Set on a session issue with proven fixes (`provenFixes`): up to five sessions it was seen in,
+   * each opening with the issue's calls marked. Absent otherwise.
+   */
+  sessions?: { id: string; href: string }[];
 }
 
 /** What making the fix would do, from the source's own measurement. */
@@ -346,4 +351,9 @@ export interface FixesModel {
   rewritesOn: boolean;
   /** True only when a runtime fetched the overrides recently, so an applied rewrite reaches the agent. */
   overridesAdopted: boolean | null;
+  /**
+   * Set when proven fixes (`provenFixes`) is on: effects show an icon per measure, a fix's Panel
+   * shows its issues' traces and a shorter change. Absent otherwise.
+   */
+  provenOnly?: true;
 }

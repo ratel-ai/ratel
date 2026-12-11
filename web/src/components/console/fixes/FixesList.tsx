@@ -499,7 +499,7 @@ export function FixesList({
           <ShippedTitle fix={fix} shipped={shippedFor(shipped, fix)} />
           <span className="flex min-w-0 pl-6.5 xl:hidden">{pins(fix)}</span>
           <span className="pl-6.5 sm:hidden">
-            <EffectValue effect={fix.effect} gain={fix.gain} />
+            <EffectValue effect={fix.effect} gain={fix.gain} icons={model.provenOnly} />
           </span>
         </span>
       ),
@@ -517,7 +517,7 @@ export function FixesList({
       header: "Effect",
       hiddenBelow: "sm",
       className: "max-w-64 min-w-52 py-2",
-      cell: (fix) => <EffectValue effect={fix.effect} gain={fix.gain} />,
+      cell: (fix) => <EffectValue effect={fix.effect} gain={fix.gain} icons={model.provenOnly} />,
     },
     {
       id: "evidence",
@@ -732,6 +732,7 @@ export function FixesList({
             fix={showing}
             actions={panelActions(showing)}
             projectId={model.projectId}
+            proven={model.provenOnly}
             shipped={shippedFor(shipped, showing)}
             gate={
               evalBadges ? (

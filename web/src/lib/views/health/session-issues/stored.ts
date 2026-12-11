@@ -82,6 +82,7 @@ export function sessionIssueInput(row: TraceSessionIssueRow): SessionIssueInput 
     ...(hint ? { hint } : {}),
     ...(waste ? { waste } : {}),
     windowDays: row.windowDays,
+    ...(row.exampleSessionIds.length > 0 ? { exampleSessionIds: row.exampleSessionIds } : {}),
     firstSeenAt: row.firstSeenAt.getTime(),
     lastSeenAt: row.lastSeenAt.getTime(),
   };

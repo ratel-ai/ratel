@@ -37,7 +37,8 @@ export function examplesUrl(projectId: string, ids: readonly string[]): string {
   return `/api/projects/${encodeURIComponent(projectId)}/health/examples?issues=${ids.map(encodeURIComponent).join(",")}`;
 }
 
-function useExamples(
+/** Read the examples of `ids` once `enabled`, kept in `cache`; also for a fix's Panel, which shows its issues' turns. */
+export function useExamples(
   projectId: string,
   ids: readonly string[],
   enabled: boolean,

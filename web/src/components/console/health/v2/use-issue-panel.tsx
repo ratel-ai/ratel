@@ -26,6 +26,8 @@ export function useIssuePanel({
   upgradeHref,
   lockedPlan,
   actions = null,
+  memberArchive = null,
+  tracesFirst = false,
 }: {
   projectId: string;
   /** In the order the reader steps through them. */
@@ -35,8 +37,17 @@ export function useIssuePanel({
   lockedPlan: string | null;
   /** Buttons in the Panel's header for the open row (Archive, `issueArchive`). */
   actions?: ((row: IssueRow) => ReactNode) | null;
+  /** Archive one tool of a row of several from its Panel (`issueArchive`); `gone` are those archived and not yet read again. */
+  memberArchive?: {
+    gone: ReadonlySet<string>;
+    onArchive: (row: IssueRow, memberId: string) => void;
+  } | null;
+  /** The issue's traces right under what to do (`healthOneIssueList`). */
+  tracesFirst?: boolean;
 }): {
   open: (row: IssueRow, turns?: boolean) => void;
+  /** Open the Panel on one issue (`trace_signals.id`) of its row. */
+  openIssue: (signalId: string) => void;
   close: () => void;
   openRow: IssueRow | null;
   /** The open row's place in `rows`; -1 without one. */
@@ -115,9 +126,25 @@ export function useIssuePanel({
           lockedPlan={lockedPlan}
           focusExamples={fromTurns === shownRow.key}
           cache={cache}
+          tracesFirst={tracesFirst}
+          archiveMember={
+            memberArchive
+              ? {
+                  gone: memberArchive.gone,
+                  onArchive: (id) => memberArchive.onArchive(shownRow, id),
+                }
+              : null
+          }
         />
       ) : null}
     </Panel>
   );
-  return { open, close: peek.close, openRow, openIndex, panel };
+  return {
+    open,
+    openIssue: (signalId) => openPeek(issuePeek(signalId)),
+    close: peek.close,
+    openRow,
+    openIndex,
+    panel,
+  };
 }

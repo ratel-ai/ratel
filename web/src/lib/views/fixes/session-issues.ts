@@ -55,6 +55,8 @@ export interface SessionIssueInput {
   waste?: StoredWaste;
   /** The window the figures were read over, for the link back to the issue. */
   windowDays: number;
+  /** Sessions the signal run kept as its examples; absent when it kept none. */
+  exampleSessionIds?: readonly string[];
   /** Epoch ms. */
   firstSeenAt: number;
   lastSeenAt: number;

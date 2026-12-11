@@ -75,6 +75,8 @@ interface IssueCategoriesProps {
    * and "Archived (N)" under the list puts it back. Null or left out, nothing of archiving shows.
    */
   archive?: { archived: ArchivedIssuesModel; now: string; count: number } | null;
+  /** An issue's traces right under what to do in its Panel (`healthOneIssueList`); left out, as today. */
+  tracesFirst?: boolean;
 }
 
 /**
@@ -98,6 +100,7 @@ export function IssueCategories({
   sentence = null,
   fixFirst = [],
   archive = null,
+  tracesFirst = false,
 }: IssueCategoriesProps) {
   const first = new Set(fixFirst);
   const archivedTotal = archive?.count ?? 0;
@@ -117,14 +120,38 @@ export function IssueCategories({
           { kind: "session_issue", issueKind: row.issue.kind, subjectKey: row.issue.subjectKey },
         ])
     : null;
-  const { open, close, openRow, panel } = useIssuePanel({
+  // One tool (or pair) of a row archived from its Panel; the last one left archives the row.
+  const memberArchive = (row: IssueRow, memberId: string) => {
+    const left = row.memberIds.filter(
+      (id) => id !== memberId && !archiving.hidden.has(memberKey(id)),
+    );
+    if (left.length === 0) {
+      healthArchive(row);
+      return;
+    }
+    // The Panel names the issue it is open on: move it to one still listed, so it stays open.
+    if (openRow?.key === row.key) openIssue(left[0]!);
+    archiving.archive(memberKey(memberId), [{ kind: "health_issue", signalId: memberId }]);
+  };
+  const { open, openIssue, close, openRow, panel } = useIssuePanel({
     projectId,
     rows,
     examplesAllowed,
     upgradeHref,
     lockedPlan,
+    tracesFirst,
     actions: archive
       ? (row) => <ArchiveButton data-panel-archive="" onClick={() => healthArchive(row)} />
+      : null,
+    memberArchive: archive
+      ? {
+          gone: new Set(
+            [...archiving.hidden].flatMap((key) =>
+              key.startsWith(MEMBER_KEY) ? [key.slice(MEMBER_KEY.length)] : [],
+            ),
+          ),
+          onArchive: memberArchive,
+        }
       : null,
   });
   const [toggled, setToggled] = useState<Partial<Record<string, boolean>>>({});
@@ -500,6 +527,10 @@ function archiveColumn<T>(
     ),
   };
 }
+
+/** A row's member archived on its own, in the set of what was archived here: apart from row keys. */
+const MEMBER_KEY = "member:";
+const memberKey = (signalId: string) => `${MEMBER_KEY}${signalId}`;
 
 /**
  * Archive from the list: the row leaves at once, with Undo in a toast; it comes back with the

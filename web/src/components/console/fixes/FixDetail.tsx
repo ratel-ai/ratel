@@ -21,6 +21,7 @@ import type {
 } from "@/lib/views/fixes/types";
 import { AffectsLinks } from "./FixAffects";
 import { EffectValue, EvidenceValue } from "./FixCells";
+import { FixTraces } from "./FixTraces";
 import { KIND_MOTION_STYLES, KindMotion } from "./KindMotion";
 import { FIX_KIND_ICONS } from "./kind-icons";
 
@@ -36,11 +37,17 @@ export function FixDetail({
   projectId,
   gate,
   shipped = null,
+  proven = false,
 }: {
   fix: Fix;
   actions: ReactNode;
   projectId?: string;
   gate?: ReactNode;
+  /**
+   * Proven fixes (`provenFixes`): the effect as icons, the issues' traces in the Panel, and the
+   * change in its sentence and steps, with why it holds folded.
+   */
+  proven?: boolean;
   /** Its newest shipment (RC-72); null when it has not shipped. */
   shipped?: FixShipped | null;
 }) {
@@ -54,7 +61,7 @@ export function FixDetail({
     >
       {/* Where it came from (RC-45). */}
       {projectId ? <FixSource projectId={projectId} fix={fix} /> : null}
-      <Hero fix={fix} actions={actions} />
+      <Hero fix={fix} actions={actions} icons={proven} />
       {shipped ? <ShippedSection shipped={shipped} /> : null}
       {detail.source === "session" && detail.measured ? (
         <MeasuredSection measured={detail.measured} />
@@ -65,15 +72,16 @@ export function FixDetail({
         <BeforeAfter detail={detail} applied={fix.status === "applied"} />
       ) : null}
       <IssuesSection fix={fix} />
+      {proven && projectId ? <FixTraces projectId={projectId} fix={fix} /> : null}
       {detail.source === "session" ? <SessionFigures figures={detail.figures} /> : null}
       {detail.source === "session" && detail.agent ? <AgentFinding agent={detail.agent} /> : null}
-      {detail.source === "craft" ? <CraftChange fix={fix} detail={detail} /> : null}
+      {detail.source === "craft" ? <CraftChange fix={fix} detail={detail} short={proven} /> : null}
       {detail.source === "session" && detail.suggestions && detail.suggestions.length > 0 ? (
-        <SuggestedChange suggestions={detail.suggestions} caveat={detail.caveat} />
+        <SuggestedChange suggestions={detail.suggestions} caveat={detail.caveat} short={proven} />
       ) : detail.source === "issue" || detail.source === "intent" || detail.source === "session" ? (
         <IssueChange detail={detail} />
       ) : null}
-      {fix.session ? <SessionEvidence session={fix.session} /> : null}
+      {fix.session ? <SessionEvidence session={fix.session} short={proven} /> : null}
       {detail.source === "craft" ? <CraftDetails detail={detail} fix={fix} /> : null}
     </div>
   );
@@ -182,7 +190,7 @@ function effectCaption(fix: Fix): string | null {
 }
 
 /** The kind's mark, the effect as a big figure (else what the issue costs today), the evidence, and what to do. */
-function Hero({ fix, actions }: { fix: Fix; actions: ReactNode }) {
+function Hero({ fix, actions, icons }: { fix: Fix; actions: ReactNode; icons: boolean }) {
   const Icon = FIX_KIND_ICONS[fix.kind];
   const caption = effectCaption(fix);
   // An applied session fix leads with what its measurement says, not with a saving still to come.
@@ -204,7 +212,11 @@ function Hero({ fix, actions }: { fix: Fix; actions: ReactNode }) {
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <p className="text-lg font-semibold tracking-tight" data-effect-figure="">
-            {measured ? measured.label : <EffectValue effect={fix.effect} gain={fix.gain} />}
+            {measured ? (
+              measured.label
+            ) : (
+              <EffectValue effect={fix.effect} gain={fix.gain} icons={icons} />
+            )}
           </p>
           {today ? (
             <p className="text-sm text-fg-muted tabular-nums" data-today-figure="">
@@ -368,7 +380,44 @@ function IssuesSection({ fix }: { fix: Fix }) {
 }
 
 /** A drafted change: its small drawing, the steps on your side, and the code to ship. */
-function CraftChange({ fix, detail }: { fix: Fix; detail: CraftDetail }) {
+function CraftChange({
+  fix,
+  detail,
+  short,
+}: {
+  fix: Fix;
+  detail: CraftDetail;
+  /** The sentence and the steps; the tool's definition waits behind a fold (`provenFixes`). */
+  short: boolean;
+}) {
+  const code = detail.crafted.map((tool) => (
+    <CodeBlock
+      key={tool.name}
+      caption={tool.name}
+      samples={[
+        { label: "JSON", code: tool.json },
+        { label: "TypeScript", code: tool.typescript },
+        { label: "Python", code: tool.python },
+      ]}
+    />
+  ));
+  if (short)
+    return (
+      <DetailSection title="The change">
+        <p className="text-ui font-medium text-fg" data-fix-change-lead="">
+          {detail.plain || `${fix.kindLabel}, as it changes your agent's calls.`}
+        </p>
+        <Steps steps={detail.change} />
+        {code.length > 0 ? (
+          <Disclosure
+            title={code.length === 1 ? "The new tool" : "The new tools"}
+            hint="its definition and code"
+          >
+            <div className="flex flex-col gap-3">{code}</div>
+          </Disclosure>
+        ) : null}
+      </DetailSection>
+    );
   return (
     <DetailSection title="The change">
       <div
@@ -386,17 +435,7 @@ function CraftChange({ fix, detail }: { fix: Fix; detail: CraftDetail }) {
           <li key={step}>{step}</li>
         ))}
       </ol>
-      {detail.crafted.map((tool) => (
-        <CodeBlock
-          key={tool.name}
-          caption={tool.name}
-          samples={[
-            { label: "JSON", code: tool.json },
-            { label: "TypeScript", code: tool.typescript },
-            { label: "Python", code: tool.python },
-          ]}
-        />
-      ))}
+      {code}
     </DetailSection>
   );
 }
@@ -424,6 +463,78 @@ function SessionFigures({
     </dl>
   );
   return bare ? list : <DetailSection title="Its numbers">{list}</DetailSection>;
+}
+
+/** A change's steps, numbered. */
+function Steps({ steps }: { steps: readonly string[] }) {
+  if (steps.length === 0) return null;
+  return (
+    <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-ui text-fg-muted marker:text-fg-subtle">
+      {steps.map((step) => (
+        <li key={step}>{step}</li>
+      ))}
+    </ol>
+  );
+}
+
+/**
+ * One suggestion, short (`provenFixes`): the change in a sentence and its steps. Why it holds (the
+ * rule, the number that should drop, the proof in the traces and what no trace can show) is one
+ * fold, closed.
+ */
+function ShortSuggestion({ suggestion }: { suggestion: SessionSuggestion }) {
+  const unproven = suggestion.unproven ?? [];
+  return (
+    <div className="flex flex-col gap-2" data-fix-suggestion={suggestion.basis}>
+      <p className="text-ui font-medium text-fg" data-fix-change-lead="">
+        {suggestion.what}
+      </p>
+      <Steps steps={suggestion.steps} />
+      <Disclosure title="Why this change" hint="the rule, the proof and what to watch">
+        <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-4 gap-y-2 text-xs">
+          <div className="contents">
+            <dt className="text-fg-subtle">The rule</dt>
+            <dd className="text-fg-muted">{suggestion.rule}</dd>
+          </div>
+          {suggestion.basis === "cause" && suggestion.proof ? (
+            <div className="contents">
+              <dt className="text-fg-subtle">In your traces</dt>
+              <dd className="text-fg-muted tabular-nums" data-fix-proof="">
+                {suggestion.proof}
+              </dd>
+            </div>
+          ) : null}
+          {suggestion.basis === "model" ? (
+            <div className="contents">
+              <dt className="text-fg-subtle">Picked by</dt>
+              <dd className="text-fg-muted">
+                A decision model, from the error&apos;s words: the rules could not tell what kind of
+                error this is.
+              </dd>
+            </div>
+          ) : null}
+          <div className="contents">
+            <dt className="text-fg-subtle">Should drop</dt>
+            <dd className="text-fg-muted tabular-nums" data-fix-watch="">
+              {suggestion.watch}
+            </dd>
+          </div>
+          {unproven.length > 0 ? (
+            <div className="contents" data-fix-unproven="">
+              <dt className="text-fg-subtle">Not in traces</dt>
+              <dd className="text-fg-muted">
+                <ul className="flex list-disc flex-col gap-1 pl-4">
+                  {unproven.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+      </Disclosure>
+    </div>
+  );
 }
 
 /** One suggestion: the change in a sentence, its steps, the rule behind it and the number that should drop. */
@@ -480,12 +591,38 @@ function Suggestion({ suggestion, lead }: { suggestion: SessionSuggestion; lead:
 function SuggestedChange({
   suggestions,
   caveat,
+  short,
 }: {
   suggestions: readonly SessionSuggestion[];
   caveat: string | null;
+  /** The lead suggestion alone, short (`provenFixes`); the others the same change covers are counted, not spelled out. */
+  short: boolean;
 }) {
   const [lead, ...rest] = suggestions;
   if (!lead) return null;
+  if (short)
+    return (
+      <DetailSection title="The change">
+        <ShortSuggestion suggestion={lead} />
+        {rest.length > 0 ? (
+          <Disclosure
+            title={`It also covers ${rest.length} more ${rest.length === 1 ? "issue" : "issues"}`}
+          >
+            <div className="flex flex-col gap-3" data-fix-suggestions-also={rest.length}>
+              {rest.map((suggestion) => (
+                <ShortSuggestion key={suggestion.what} suggestion={suggestion} />
+              ))}
+            </div>
+          </Disclosure>
+        ) : null}
+        {caveat ? (
+          <p className="flex items-start gap-2 text-xs text-fg-muted">
+            <span aria-hidden className="mt-1 size-1.5 shrink-0 rounded-full bg-warning" />
+            {caveat}
+          </p>
+        ) : null}
+      </DetailSection>
+    );
   return (
     <DetailSection title="The change">
       <Suggestion suggestion={lead} lead />
@@ -511,12 +648,19 @@ function SuggestedChange({
 }
 
 /** What Session issues adds to a fix another source opened: the sessions' numbers, and what they ask for. */
-function SessionEvidence({ session }: { session: FixSessionEvidence }) {
+function SessionEvidence({ session, short }: { session: FixSessionEvidence; short: boolean }) {
   const lead = session.suggestions[0];
   return (
     <DetailSection title="What the sessions show">
       <SessionFigures figures={session.figures} bare />
-      {lead ? <Suggestion suggestion={lead} lead={false} /> : null}
+      {/* Short (`provenFixes`): the change above already says what to do; the sessions' own words wait in a fold. */}
+      {lead && short ? (
+        <Disclosure title="What the sessions ask for">
+          <ShortSuggestion suggestion={lead} />
+        </Disclosure>
+      ) : lead ? (
+        <Suggestion suggestion={lead} lead={false} />
+      ) : null}
     </DetailSection>
   );
 }

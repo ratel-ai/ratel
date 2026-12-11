@@ -2,7 +2,18 @@
 
 import type { Tone } from "@ratel/design-system/badge";
 import { cn } from "@ratel/design-system/cn";
-import { fixSavingsText } from "@/lib/views/fixes/period";
+import {
+  CircleDollarSign,
+  Clock,
+  Hammer,
+  Hash,
+  type LucideIcon,
+  Repeat,
+  Upload,
+  X,
+} from "lucide-react";
+import type { ReactNode } from "react";
+import { fixSavingsParts, fixSavingsText, type SavingsMeasure } from "@/lib/views/fixes/period";
 import type {
   EvidenceStrength,
   Fix,
@@ -35,17 +46,22 @@ export function FixTitleCell({ fix }: { fix: Pick<Fix, "kind" | "short"> }) {
   );
 }
 
-/** Show the measured savings as plain text in rows and Panels. */
+/** Show the measured savings as plain text in rows and Panels; with `icons`, each figure behind its measure's icon. */
 export function EffectValue({
   effect,
   gain,
+  icons = false,
   className,
 }: {
   effect: FixEffect | null;
   gain?: FixGain | null;
+  /** Each figure with its icon in place of its words, the words kept for a tooltip (`provenFixes`). */
+  icons?: boolean;
   className?: string;
 }) {
   const [period] = useSavingsPeriod();
+  const parts = icons && gain !== undefined ? fixSavingsParts(gain, period) : null;
+  if (parts) return <EffectIcons parts={parts} tone={effect?.tone} className={className} />;
   const text = gain === undefined ? effect?.value : fixSavingsText(gain, period);
   return (
     <span
@@ -53,6 +69,63 @@ export function EffectValue({
       data-effect={effect?.tone}
     >
       {text ?? "Not measured"}
+    </span>
+  );
+}
+
+/** Each measure's icon: a failed call is a hammer struck out, waiting a clock, cost a coin. */
+const MEASURE_ICONS: Readonly<Record<Exclude<SavingsMeasure, "failed">, LucideIcon>> = {
+  extra: Repeat,
+  resent: Upload,
+  tokens: Hash,
+  cost: CircleDollarSign,
+  waiting: Clock,
+};
+
+function MeasureIcon({ measure }: { measure: SavingsMeasure }): ReactNode {
+  if (measure === "failed")
+    return (
+      <span aria-hidden className="relative inline-flex size-3.5 shrink-0">
+        <Hammer strokeWidth={1.75} className="size-3.5 text-fg-muted" />
+        <X strokeWidth={3} className="absolute -right-1 -bottom-1 size-2.5 text-danger" />
+      </span>
+    );
+  const Icon = MEASURE_ICONS[measure];
+  return <Icon aria-hidden strokeWidth={1.75} className="size-3.5 shrink-0 text-fg-muted" />;
+}
+
+function EffectIcons({
+  parts,
+  tone,
+  className,
+}: {
+  parts: NonNullable<ReturnType<typeof fixSavingsParts>>;
+  tone: FixEffect["tone"] | undefined;
+  className?: string;
+}) {
+  const words = `${parts.parts.map((part) => part.text).join(", ")} ${parts.period}`;
+  return (
+    <span
+      className={cn(
+        "inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-fg tabular-nums",
+        className,
+      )}
+      data-effect={tone}
+      data-effect-icons=""
+      title={words}
+    >
+      {parts.parts.map((part) => (
+        <span
+          key={part.measure}
+          className="inline-flex items-center gap-1 whitespace-nowrap"
+          data-effect-measure={part.measure}
+        >
+          <MeasureIcon measure={part.measure} />
+          <span aria-hidden>{part.value}</span>
+          <span className="sr-only">{part.text}</span>
+        </span>
+      ))}
+      <span className="whitespace-nowrap text-fg-subtle">{parts.period}</span>
     </span>
   );
 }

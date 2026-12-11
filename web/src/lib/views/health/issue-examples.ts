@@ -1,7 +1,7 @@
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import { loadCatalogNames } from "@/lib/readings/trace-signals/signals/analysis-context";
 import { listOpenSignals } from "@/lib/readings/trace-signals/signals/queries";
-import type { EvidenceTurn } from "@/lib/readings/trace-signals/view";
+import type { EvidenceTurn, SignalKind } from "@/lib/readings/trace-signals/view";
 import { loadEvidenceTurns } from "@/lib/views/health/evidence";
 import type { SignalRecord } from "@/lib/views/health/signals/claims-model";
 import { toSignalRecord } from "@/lib/views/health/signals/page-view";
@@ -19,6 +19,9 @@ import { toSignalRecord } from "@/lib/views/health/signals/page-view";
 export interface IssueExamples {
   /** The issue (`trace_signals.id`). */
   id: string;
+  /** Its kind and its tools, so a page that holds no issue of its own (a fix's Panel) can tell its turns. */
+  kind?: SignalKind;
+  subject?: { ids: string[]; names: string[] };
   /** Turns behind the issue in all, of which `turns` is a sample. */
   total: number;
   /** Newest first, cut to the plan. */
@@ -101,6 +104,11 @@ export async function readIssueExamples(
   );
   return wanted.map((record) => ({
     id: record.id,
+    kind: record.kind,
+    subject: {
+      ids: [...record.subjectIds],
+      names: record.subjectIds.map((id) => names.get(id) ?? id),
+    },
     total: record.totalTurns,
     turns: stories.get(record.id) ?? [],
   }));

@@ -91,6 +91,7 @@ function FocusedReading(props: SummaryViewProps) {
               categories={grouped.categories}
               sentence={grouped.sentence}
               fixFirst={grouped.fixFirst}
+              tracesFirst
               complete={model.lockedCount === 0 && gap === null}
               line={groupedLine}
               windowLabel={runLabel}

@@ -16,7 +16,11 @@ import {
   investigationHref,
 } from "@/lib/views/health/issue-judge/shown";
 import type { AgentFixRow } from "@/lib/views/health/issue-judge/store";
-import { problemPeekHref, problemsHref } from "@/lib/views/health/session-issues/paths";
+import {
+  issueSessionHref,
+  problemPeekHref,
+  problemsHref,
+} from "@/lib/views/health/session-issues/paths";
 import { causeFix } from "./cause-fixes";
 import { type CatalogTool, catalogIndex, codeFreeFix } from "./code-free";
 import {
@@ -549,7 +553,7 @@ export function buildFixes(raw: FixesInput): FixesModel {
       ...(kind === "model" ? [issue.subjectKey] : []),
     ].join("~");
     const link = sessionIssueLink(issue, input.sessionIssueWindow);
-    const ref = sessionIssueRef(input.projectId, issue, link);
+    const ref = sessionIssueRef(input.projectId, issue, link, input.provenOnly === true);
     const suggestion = codeFree?.suggestion ?? sessionSuggestion(issue, kind, suggestionContext);
     const same =
       sessionFixes.get(key) ??
@@ -613,7 +617,7 @@ export function buildFixes(raw: FixesInput): FixesModel {
     const seed = sessionIssueSeed(
       applied.issue,
       kind,
-      sessionIssueRef(input.projectId, applied.issue, link),
+      sessionIssueRef(input.projectId, applied.issue, link, input.provenOnly === true),
       link,
       name,
       fromCause?.suggestion ?? sessionSuggestion(applied.issue, kind, suggestionContext),
@@ -653,6 +657,7 @@ export function buildFixes(raw: FixesInput): FixesModel {
     rewritesOn: input.rewrites !== null,
     overridesAdopted: input.overridesAdopted,
     ...(input.sessionApplied ? { measured } : {}),
+    ...(input.provenOnly ? { provenOnly: true } : {}),
   };
 }
 
@@ -910,12 +915,25 @@ function skillGapSeed(gap: SkillGap, name: (id: string) => string, windowDays: n
  * allows. An issue last seen before that window opens the page with no Panel:
  * there would be nothing in it.
  */
+/** Sessions a fix's Panel links to for one session issue, newest kept by the signal run first. */
+const REF_SESSIONS = 5;
+
 function sessionIssueRef(
   projectId: string,
   issue: SessionIssueInput,
   link: SessionIssueLink,
+  /** Proven fixes (`provenFixes`): name the sessions it was seen in, so the Panel shows its traces. */
+  traces = false,
 ): FixIssueRef {
   const words = sessionIssueWords(issue);
+  const problemId = `${issue.kind}:${issue.subjectKey}`;
+  const sessions =
+    traces && issue.exampleSessionIds && issue.exampleSessionIds.length > 0
+      ? issue.exampleSessionIds.slice(0, REF_SESSIONS).map((id) => ({
+          id,
+          href: issueSessionHref(projectId, id, { issue: problemId, days: link.days }),
+        }))
+      : null;
   return {
     id: issue.id,
     kind: issue.kind,
@@ -926,7 +944,8 @@ function sessionIssueRef(
       display: Math.round(issue.sessions).toLocaleString("en-US"),
       caption: issue.sessions === 1 ? "session" : "sessions",
     },
-    problemId: `${issue.kind}:${issue.subjectKey}`,
+    problemId,
+    ...(sessions ? { sessions } : {}),
     href: link.onAgentHealth
       ? agentHealthHref(projectId, link.days)
       : link.visible
