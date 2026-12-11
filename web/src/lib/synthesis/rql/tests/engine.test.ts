@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type ConfigOverride, resolveConfig } from "@/config";
 import { OSS_EDITION } from "@/lib/composition/ports";
+import { setClickHouseReadinessForTest } from "@/lib/platform/clickhouse/readiness-state";
 import { compileRql } from "../compile";
 import { RQL_TABLE_NAMES } from "../domain/catalog";
 import { RQL_CLICKHOUSE_LATER, RQL_CLICKHOUSE_TABLES, rqlEngine, sameRows } from "../domain/engine";
@@ -15,6 +16,9 @@ import {
 } from "../engine";
 import type { RqlExecutor } from "../ports/executor";
 import { createRqlGate, type RqlRunDeps, runRql } from "../run";
+
+// These tests read a migrated ClickHouse: the migration check is `readiness.integration.test.ts`.
+setClickHouseReadinessForTest(true);
 
 /**
  * The switches of RQL on ClickHouse in both states, the engine of each table and of an alert, and
