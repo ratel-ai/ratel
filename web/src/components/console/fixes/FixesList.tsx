@@ -31,8 +31,9 @@ import {
   type FixGroup,
   groupAnchor,
 } from "@/lib/views/fixes/groups";
-import { descriptionHref, type FixFilters, hasFilters } from "@/lib/views/fixes/href";
+import { descriptionHref, type FixFilters, hasFilters, NO_FILTERS } from "@/lib/views/fixes/href";
 import { FIX_KIND_LABELS, FIX_KINDS, type FixKind } from "@/lib/views/fixes/kinds";
+import { type ReleaseMark, releaseOptions } from "@/lib/views/fixes/release";
 import { filterFixes, findFix } from "@/lib/views/fixes/select";
 import { type FixShipped, shippedFor, shippedLabel } from "@/lib/views/fixes/shipped";
 import type { Fix, FixesModel } from "@/lib/views/fixes/types";
@@ -63,8 +64,8 @@ const ROW_ACTION: Readonly<Record<FixGroup, string>> = {
  * tools, skills to add and ranking settings, each biggest effect first. A
  * row is its kind's mark, the verb-first title, what it touches as pins, one
  * effect, the evidence and one action, the same on every row of its table.
- * Filters (kind and task as menus, tool and intent as chips) and the open
- * fix (`?peek=`) live in the URL.
+ * Filters (kind, task and release as menus, tool and intent as chips) and the
+ * open fix (`?peek=`) live in the URL.
  */
 export function FixesList({
   model,
@@ -72,6 +73,7 @@ export function FixesList({
   evalBadges = null,
   shipped = null,
   taskSimulations = false,
+  releases = [],
 }: {
   model: FixesModel;
   now: string;
@@ -80,6 +82,8 @@ export function FixesList({
   /** Each shipped fix's newest shipment, by fix id (RC-72); null when none. */
   shipped?: Readonly<Record<string, FixShipped>> | null;
   taskSimulations?: boolean;
+  /** The project's releases, oldest first; empty shows no release menu. */
+  releases?: readonly ReleaseMark[];
 }) {
   const router = useRouter();
   const peek = usePeek();
@@ -91,8 +95,8 @@ export function FixesList({
   const at = useMemo(() => new Date(now), [now]);
 
   const lists = useMemo(() => withActed(model, acted, new Date().toISOString()), [model, acted]);
-  const open = filterFixes(lists.open, filters);
-  const applied = filterFixes(lists.applied, filters);
+  const open = filterFixes(lists.open, filters, releases);
+  const applied = filterFixes(lists.applied, filters, releases);
   const sections = FIX_GROUPS.map((group) => ({
     group,
     fixes: open.filter((fix) => fix.group === group),
@@ -322,6 +326,7 @@ export function FixesList({
         lists={lists}
         filters={filters}
         setFilters={setFilters}
+        releases={releases}
         shown={open.length}
         total={total}
       />
@@ -333,10 +338,7 @@ export function FixesList({
               title="No fixes match"
               description="Clear the filters to see every fix."
               action={
-                <Button
-                  variant="secondary"
-                  onClick={() => setFilters({ kind: null, task: null, tool: null, topic: null })}
-                >
+                <Button variant="secondary" onClick={() => setFilters(NO_FILTERS)}>
                   Clear filters
                 </Button>
               }
@@ -527,12 +529,13 @@ function ShippedTitle({ fix, shipped }: { fix: Fix; shipped: FixShipped | null }
   );
 }
 
-/** Kind and task as menus, tool and intent as chips, and how many are listed. */
+/** Kind, task and release as menus, tool and intent as chips, and how many are listed. */
 function Filters({
   model,
   lists,
   filters,
   setFilters,
+  releases,
   shown,
   total,
 }: {
@@ -540,6 +543,7 @@ function Filters({
   lists: { open: Fix[]; applied: Fix[] };
   filters: FixFilters;
   setFilters: (changes: Partial<Record<keyof FixFilters, string | null>>) => void;
+  releases: readonly ReleaseMark[];
   shown: number;
   total: number;
 }) {
@@ -557,6 +561,11 @@ function Filters({
   }
   if (filters.task && !tasks.has(filters.task)) tasks.set(filters.task, filters.task);
   const taskOptions = [...tasks].sort((a, b) => a[1].localeCompare(b[1]));
+  const releaseChoices = releaseOptions(releases);
+  // A release the project does not have filters nothing, so the menu reads "All releases".
+  const release = releaseChoices.some((option) => option.value === filters.release)
+    ? filters.release
+    : null;
   return (
     <FilterBar
       search={
@@ -582,6 +591,15 @@ function Filters({
               ]}
               value={filters.task ?? ALL}
               onValueChange={(value) => setFilters({ task: value === ALL ? null : value })}
+              className="w-52"
+            />
+          ) : null}
+          {releaseChoices.length > 0 ? (
+            <Select
+              aria-label="Release"
+              options={[{ value: ALL, label: "All releases" }, ...releaseChoices]}
+              value={release ?? ALL}
+              onValueChange={(value) => setFilters({ release: value === ALL ? null : value })}
               className="w-52"
             />
           ) : null}

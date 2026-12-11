@@ -10,7 +10,7 @@ type FixesRouteProps = { params: Promise<{ projectId: string }> };
 /**
  * Improvements, Fixes: one list of the changes that would make the agent
  * better, whatever found them. Filters (`?kind=`, `?task=`, `?tool=`,
- * `?topic=`) and the open fix (`?peek=`) live in the URL and are read on
+ * `?topic=`, `?release=`) and the open fix (`?peek=`) live in the URL and are read on
  * the client. Owned (ADR-0004): no Cloud flag gate; the task simulation links
  * need `evalGate` (the eval badges).
  *
@@ -37,6 +37,7 @@ async function FixesRouteContent({ params }: FixesRouteProps) {
       shipped={data.shipped}
       taskSimulations={data.evalBadges !== null}
       progress={data.progress}
+      releases={data.releases}
     />
   );
 }
