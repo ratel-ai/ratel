@@ -29,7 +29,7 @@ function spanColumns(version: number): SQL {
     s.experiment_attrs::text as experiment_attrs, ${chMap(sql`s.attributes`)} as attributes,
     s.attributes::text as attributes_json, s.attrs_truncated, s.agent_key, s.agent_source,
     s.caller_agent_key, s.mcp_server, s.mcp_server_source, s.mcp_role, s.mcp_session_id,
-    s.session_id, s.end_user_id, s.events::text as events, s.links::text as links,
+    s.session_id, s.session_key_rank, s.end_user_id, s.events::text as events, s.links::text as links,
     ${chMap(sql`s.properties`)} as properties, ${chTime(sql`s.received_at`)} as received_at,
     ${version}::int8 as version, 0 as is_deleted,
     s.id::text as _key`;

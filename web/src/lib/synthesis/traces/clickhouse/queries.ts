@@ -111,7 +111,12 @@ function traceMemberships(projectId: string, options: ListTracesOptions): ChSql[
     out.push(
       tracesWith(
         projectId,
-        and(window, ch`${attr(GEN_AI.conversationId)} = ${options.conversation}`),
+        and(
+          window,
+          // Or the id that a key of the project's own mapping gave (ADR-0026).
+          ch`(${attr(GEN_AI.conversationId)} = ${options.conversation}
+            OR (session_key_rank IS NOT NULL AND session_id = ${options.conversation}))`,
+        ),
       ),
     );
   }
@@ -957,7 +962,8 @@ export async function getTraceSpans(
         attrs_truncated AS attrsTruncated, agent_key AS agentKey, agent_source AS agentSource,
         caller_agent_key AS callerAgentKey, mcp_server AS mcpServer,
         mcp_server_source AS mcpServerSource, mcp_role AS mcpRole,
-        mcp_session_id AS mcpSessionId, session_id AS sessionId, end_user_id AS endUserId,
+        mcp_session_id AS mcpSessionId, session_id AS sessionId,
+        session_key_rank AS sessionKeyRank, end_user_id AS endUserId,
         events, links, properties
       FROM spans FINAL
       WHERE project_id = ${projectId} AND trace_id = ${traceId}

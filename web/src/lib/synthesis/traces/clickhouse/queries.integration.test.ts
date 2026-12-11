@@ -16,6 +16,7 @@ import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import "@/lib/synthesis/traces/clickhouse-write";
 import "@/lib/ingest/otlp/clickhouse-write";
 import { telemetryReadStore, withTelemetryReads } from "@/lib/platform/clickhouse/read-store";
+import { setClickHouseReadinessForTest } from "@/lib/platform/clickhouse/readiness-state";
 import {
   countToolCalls,
   getSpanAggregates,
@@ -77,6 +78,8 @@ after(async () => {
 
 test("the switch: Postgres without a ClickHouse URL, else CLICKHOUSE_READS", async () => {
   const saved = { url: process.env.CLICKHOUSE_URL, reads: process.env.CLICKHOUSE_READS };
+  // A migrated ClickHouse: before that the reads stay on Postgres (read-store.test.ts).
+  setClickHouseReadinessForTest(true);
   try {
     delete process.env.CLICKHOUSE_URL;
     resetConfigForTests();
@@ -104,6 +107,7 @@ test("the switch: Postgres without a ClickHouse URL, else CLICKHOUSE_READS", asy
       else process.env[name] = value;
     }
     resetConfigForTests();
+    setClickHouseReadinessForTest(!skip);
   }
 });
 
@@ -121,6 +125,7 @@ test("the trace list is the same from both stores", { skip }, async () => {
     { ...WINDOW, model: "m-a" },
     { ...WINDOW, tool: "bash" },
     { ...WINDOW, conversation: "conv-1" },
+    { ...WINDOW, conversation: "conv-mapped" },
     { ...WINDOW, errorOnly: true },
     { ...WINDOW, experiment: "exp", arm: "b" },
     { ...WINDOW, services: ["svc-a"] },
@@ -142,6 +147,14 @@ test("the trace list is the same from both stores", { skip }, async () => {
   for (const options of cases) {
     await same(`listTraces ${JSON.stringify(options)}`, () => listTraces(P, options, db));
   }
+  // The mapped session id finds its trace on both stores (ADR-0026).
+  const mapped = await same("listTraces conv-mapped", () =>
+    listTraces(P, { ...WINDOW, conversation: "conv-mapped" }, db),
+  );
+  assert.deepEqual(
+    mapped.items.map((item) => item.traceId),
+    ["t2"],
+  );
   // Every page of each sort, by its cursor.
   for (const sort of ["started", "duration", "tokens", "cost"] as const) {
     for (const direction of ["asc", "desc"] as const) {
@@ -407,6 +420,9 @@ async function seed(target: Db): Promise<void> {
       }),
       root(5, "t2", {
         serviceName: "svc-a",
+        // A session id that a key of the project's mapping gave (ADR-0026).
+        sessionId: "conv-mapped",
+        sessionKeyRank: 0,
         startedAt: at(1, 11),
         statusCode: 2,
         durationMs: 200,
