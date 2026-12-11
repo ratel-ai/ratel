@@ -14,6 +14,7 @@ import {
   type IssueRef,
   setFixArchived,
   setIssueArchived,
+  setIssuesArchived,
 } from "@/lib/views/fixes/archive";
 import { sessionFixesEnabled } from "@/lib/views/fixes/gate";
 import { type MarkFixShippedResult, markFixShipped } from "@/lib/views/fixes/mark-shipped";
@@ -233,7 +234,7 @@ export type ArchiveActionResult = { ok: true } | { ok: false; message: string };
 async function archiveAction(
   projectId: string,
   object: "issue" | "fix",
-  ref: IssueRef | FixRef,
+  ref: IssueRef | FixRef | readonly IssueRef[],
   archived: boolean,
 ): Promise<ArchiveActionResult> {
   const denied: ArchiveActionResult = {
@@ -245,6 +246,10 @@ async function archiveAction(
   if (typeof projectId !== "string" || typeof archived !== "boolean" || !isDbConfigured())
     return denied;
   if (!ref || typeof ref !== "object") return denied;
+  // The kind the event and the log name: a row of several issues names its first.
+  const kind = Array.isArray(ref)
+    ? ((ref as readonly IssueRef[])[0]?.kind ?? "session_issue")
+    : (ref as IssueRef | FixRef).kind;
   const scope = await findProjectScope(projectId);
   if (!scope) return denied;
   try {
@@ -254,8 +259,9 @@ async function archiveAction(
       archived,
       by: scope.user.externalId,
     };
-    const result: ArchiveResult =
-      object === "issue"
+    const result: ArchiveResult = Array.isArray(ref)
+      ? await setIssuesArchived({ ...input, refs: ref })
+      : object === "issue"
         ? await setIssueArchived({ ...input, ref: ref as IssueRef })
         : await setFixArchived({ ...input, ref: ref as FixRef });
     if (!result.ok)
@@ -268,14 +274,14 @@ async function archiveAction(
         orgId: scope.organization.id,
         projectId: scope.project.id,
       },
-      archiveEventProperties(event, ref.kind, result.changed, "console"),
+      archiveEventProperties(event, kind, result.changed, "console"),
     );
     revalidatePath(`/project/${scope.project.id}/improvement/fixes`);
     revalidatePath(`/project/${scope.project.id}/health`, "layout");
     return { ok: true };
   } catch (err) {
     logger.error(
-      { err, project_id: scope.project.id, object_kind: ref.kind, archived },
+      { err, project_id: scope.project.id, object_kind: kind, archived },
       "archive change failed",
     );
     reportServerException(err, scope.user.externalId, {
@@ -298,6 +304,19 @@ export async function setIssueArchivedAction(
   archived: boolean,
 ): Promise<ArchiveActionResult> {
   return archiveAction(projectId, "issue", ref, archived);
+}
+
+/**
+ * Archive the issues of one row together (`archived: true`), or put them back: all of them or
+ * none (`setIssuesArchived`).
+ */
+export async function setIssuesArchivedAction(
+  projectId: string,
+  refs: readonly IssueRef[],
+  archived: boolean,
+): Promise<ArchiveActionResult> {
+  if (!Array.isArray(refs)) return { ok: false, message: "These issues can't be changed here." };
+  return archiveAction(projectId, "issue", refs, archived);
 }
 
 /** Archive a fix (`archived: true`) or put it back (`false`). */

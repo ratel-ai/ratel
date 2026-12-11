@@ -7,6 +7,7 @@ import {
   archiveEventProperties,
   setFixArchived,
   setIssueArchived,
+  setIssuesArchived,
 } from "./archive";
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -88,4 +89,53 @@ test("the four events carry the action, the object's kind, a count and the surfa
     "object_kind",
     "surface",
   ]);
+});
+
+test("a row of several issues archives all of them or none: one not an issue refuses before any write", async () => {
+  const base = { projectId: ID, enabled: true, by: "u", archived: true };
+  const result = await setIssuesArchived(
+    {
+      ...base,
+      refs: [
+        { kind: "session_issue", issueKind: "error_group", subjectKey: "get_order|x" },
+        { kind: "health_issue", signalId: "x" },
+      ],
+    },
+    untouched,
+  );
+  assert.equal(result.ok ? null : result.reason, "invalid");
+  const none = await setIssuesArchived({ ...base, refs: [] }, untouched);
+  assert.equal(none.ok ? null : none.reason, "invalid");
+});
+
+test("a row of several issues: a write that fails puts back the ones archived before it", async () => {
+  const calls: string[] = [];
+  const deps = {
+    setSessionIssueArchivedBySubject: async (
+      _projectId: string,
+      subject: { kind: string; subjectKey: string },
+      archived: boolean,
+    ) => {
+      calls.push(`${archived ? "archive" : "put back"} ${subject.subjectKey}`);
+      if (subject.subjectKey === "b|1" && archived) throw new Error("db down");
+      return true;
+    },
+  } as unknown as ArchiveDeps;
+  const refs = ["a|1", "b|1", "c|1"].map((subjectKey) => ({
+    kind: "session_issue" as const,
+    issueKind: "error_group",
+    subjectKey,
+  }));
+  await assert.rejects(
+    setIssuesArchived({ projectId: ID, enabled: true, by: "u", archived: true, refs }, deps),
+    /db down/,
+  );
+  assert.deepEqual(calls, ["archive a|1", "archive b|1", "put back a|1"]);
+  // All written: one result for the row, its count the sum.
+  calls.length = 0;
+  const ok = await setIssuesArchived(
+    { projectId: ID, enabled: true, by: "u", archived: false, refs },
+    deps,
+  );
+  assert.deepEqual(ok, { ok: true, changed: 3 });
 });

@@ -11,7 +11,7 @@ import { ChevronRight, CircleAlert, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
-import { setIssueArchivedAction } from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
+import { setIssuesArchivedAction } from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
 import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
 import { useUntilRead } from "@/components/console/archive/use-until-read";
 import { Calculating } from "@/components/console/health/v2/Calculating";
@@ -573,7 +573,7 @@ const memberKey = (signalId: string) => `${MEMBER_KEY}${signalId}`;
 
 /**
  * Archive from the list: the row leaves at once, with Undo in a toast; it comes back with the
- * reason if the server says no. A row that folds several issues archives each of them.
+ * reason if the server says no. A row that folds several issues archives all of them or none.
  */
 function useArchiveRows(projectId: string, source: unknown) {
   const router = useRouter();
@@ -587,18 +587,10 @@ function useArchiveRows(projectId: string, source: unknown) {
       else next.delete(key);
       return next;
     });
-  // Each issue of a row in turn. One already in the asked state (archived elsewhere a moment ago)
-  // refuses as unchanged: the row still counts as done when any of its issues changed.
-  const setAll = async (refs: readonly IssueRef[], archived: boolean) => {
-    let failed: { ok: false; message: string } | null = null;
-    let changed = 0;
-    for (const ref of refs) {
-      const outcome = await settle(() => setIssueArchivedAction(projectId, ref, archived));
-      if (outcome.ok) changed += 1;
-      else failed ??= outcome;
-    }
-    return failed && changed === 0 ? failed : { ok: true as const };
-  };
+  // The issues of a row in one call: all of them change or none. One already in the asked state
+  // (archived elsewhere a moment ago) is left as it is.
+  const setAll = (refs: readonly IssueRef[], archived: boolean) =>
+    settle(() => setIssuesArchivedAction(projectId, refs, archived));
   const archive = (key: string, refs: readonly IssueRef[]) => {
     setOne(key, true);
     startTransition(async () => {

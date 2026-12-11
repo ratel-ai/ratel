@@ -127,20 +127,8 @@ export async function setIssueArchived(
   if (!input.enabled) return FORBIDDEN;
   const now = input.now ?? new Date();
   const { ref } = input;
+  if (!issueRefValid(ref)) return INVALID;
   if (ref.kind === "session_issue" && "issueKind" in ref) {
-    // A rule's kind, a question a model read (`issue-judge/reads.ts`) by its id, or an issue
-    // Ratel's agent found (`issue-judge/find.ts`) by its proposal's id.
-    const known =
-      PROBLEM_KINDS.some((kind) => kind === ref.issueKind) ||
-      (ref.issueKind === MODEL_READ_KIND && readQuestion(String(ref.subjectKey)) !== null) ||
-      (ref.issueKind === FOUND_ISSUE_KIND && isId(ref.subjectKey));
-    if (
-      !known ||
-      typeof ref.subjectKey !== "string" ||
-      ref.subjectKey.length === 0 ||
-      ref.subjectKey.length > MAX_SUBJECT_KEY
-    )
-      return INVALID;
     const changed = await deps.setSessionIssueArchivedBySubject(
       input.projectId,
       { kind: ref.issueKind, subjectKey: ref.subjectKey },
@@ -151,7 +139,6 @@ export async function setIssueArchived(
     return changed ? { ok: true, changed: 1 } : unchanged(input.archived, "issue");
   }
   if (ref.kind === "session_issue") {
-    if (!validIds(ref.issueIds)) return INVALID;
     const changed = await deps.setSessionIssuesArchived(
       input.projectId,
       ref.issueIds,
@@ -164,7 +151,6 @@ export async function setIssueArchived(
       : unchanged(input.archived, "issue");
   }
   if (ref.kind === "health_issue") {
-    if (!isId(ref.signalId)) return INVALID;
     const changed = await deps.setSignalDismissed({
       projectId: input.projectId,
       signalId: ref.signalId,
@@ -176,6 +162,74 @@ export async function setIssueArchived(
     return changed ? { ok: true, changed: 1 } : unchanged(input.archived, "issue");
   }
   return INVALID;
+}
+
+/** Whether an issue's ref names something archiving can find, before anything is written. */
+function issueRefValid(ref: IssueRef): boolean {
+  if (!ref || typeof ref !== "object") return false;
+  if (ref.kind === "session_issue" && "issueKind" in ref) {
+    // A rule's kind, a question a model read (`issue-judge/reads.ts`) by its id, or an issue
+    // Ratel's agent found (`issue-judge/find.ts`) by its proposal's id.
+    const known =
+      PROBLEM_KINDS.some((kind) => kind === ref.issueKind) ||
+      (ref.issueKind === MODEL_READ_KIND && readQuestion(String(ref.subjectKey)) !== null) ||
+      (ref.issueKind === FOUND_ISSUE_KIND && isId(ref.subjectKey));
+    return (
+      known &&
+      typeof ref.subjectKey === "string" &&
+      ref.subjectKey.length > 0 &&
+      ref.subjectKey.length <= MAX_SUBJECT_KEY
+    );
+  }
+  if (ref.kind === "session_issue") return validIds(ref.issueIds);
+  if (ref.kind === "health_issue") return isId(ref.signalId);
+  return false;
+}
+
+/**
+ * Archive the issues of one row together, or put them back: all of them or none. Every ref is
+ * checked before anything is written. One already in the asked state is left as it is; a write
+ * that fails puts back the ones done before it, then fails. Refused with the switch off.
+ */
+export async function setIssuesArchived(
+  input: Omit<ArchiveInput<IssueRef>, "ref"> & { refs: readonly IssueRef[] },
+  deps: ArchiveDeps = liveArchiveDeps(),
+): Promise<ArchiveResult> {
+  if (!input.enabled) return FORBIDDEN;
+  const { refs, ...rest } = input;
+  if (
+    !Array.isArray(refs) ||
+    refs.length === 0 ||
+    refs.length > MAX_SESSION_ISSUES ||
+    !refs.every(issueRefValid)
+  )
+    return INVALID;
+  const now = input.now ?? new Date();
+  const done: IssueRef[] = [];
+  const undo = async () => {
+    for (const ref of done.reverse())
+      await setIssueArchived({ ...rest, now, ref, archived: !input.archived }, deps).catch(
+        () => undefined,
+      );
+  };
+  let changed = 0;
+  for (const ref of refs) {
+    let result: ArchiveResult;
+    try {
+      result = await setIssueArchived({ ...rest, now, ref }, deps);
+    } catch (err) {
+      await undo();
+      throw err;
+    }
+    if (result.ok) {
+      done.push(ref);
+      changed += result.changed;
+    } else if (result.reason !== "unchanged") {
+      await undo();
+      return result;
+    }
+  }
+  return changed > 0 ? { ok: true, changed } : unchanged(input.archived, "issue");
 }
 
 /** Archive a fix, or put it back. Refused with the switch off: "Dismiss" archives without it. */
