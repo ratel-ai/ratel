@@ -166,9 +166,15 @@ jobs:
         run: pnpm check:boundary && pnpm check:layers
       - name: Check platform migrations match the schema
         run: pnpm --filter @ratel/platform db:check
+      # `report-before-exit.mjs` keeps the report of each test file complete. Each step that uses
+      # `--test-force-exit` needs it.
       - name: Test ee
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
         run: pnpm --filter @ratel/ee test
       - name: Test the MCP Apps views
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
         run: pnpm --filter @ratel/mcp-apps test
       - name: Test platform-owned scripts
         run: >
@@ -206,6 +212,7 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
       - name: Test
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_SHARD: ${{ matrix.shard }}/6
         run: pnpm --filter @ratel/platform test:ci
 
@@ -250,6 +257,7 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
       - name: Test
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_KAFKA_BROKERS: localhost:9092
           TEST_POSTGRES_URL: postgres://ratel@localhost:5432/ratel
         run: >
@@ -286,6 +294,7 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
       - name: Test
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
         run: >
           pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
@@ -297,6 +306,7 @@ jobs:
       # project backfill (`clickhouse-backfill-fixture.ts`).
       - name: RQL integration tests on ClickHouse
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
           TEST_RQL_ENGINE: clickhouse
         run: >

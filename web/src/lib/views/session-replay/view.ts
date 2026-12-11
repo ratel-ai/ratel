@@ -1,8 +1,9 @@
 import { UNATTRIBUTED_LABEL } from "@/lib/ingest/context";
+import { decisionCounts, decisionTitle } from "@/lib/ingest/decisions/words";
 import type { Annotation } from "./annotations";
 import type { SessionLens } from "./annotations-load";
 import { type CompositionGap, LENS_PARTS, type LensPart } from "./composition";
-import type { Coverage, SessionTimeline, StepMark, TimelineStep } from "./timeline";
+import type { Coverage, DecisionStep, SessionTimeline, StepMark, TimelineStep } from "./timeline";
 
 /**
  * What the session page draws (RC-144): one row per timeline step with its
@@ -38,8 +39,12 @@ export interface ViewRow {
   turnIndex: number;
   title: string;
   detail: string | null;
-  at: string;
-  coverage: Coverage;
+  /** Null for a decision whose start the trace does not give. */
+  at: string | null;
+  /** Null for a decision: it has no text to keep. */
+  coverage: Coverage | null;
+  /** On a decision only. */
+  decision?: Pick<DecisionStep, "decision" | "timing" | "placed">;
   marks: { code: StepMark; label: string }[];
   /** The stacked context bar, on model calls only. */
   bar: { total: number; segments: BarSegment[] } | null;
@@ -118,6 +123,9 @@ export function buildSessionView(timeline: SessionTimeline, lens: SessionLens): 
       markers: markersAt.get(step.index) ?? [],
       chips: chipsAt.get(step.index) ?? [],
       lensStep: step.kind === "turn" ? null : lensStep,
+      ...(step.kind === "decision"
+        ? { decision: { decision: step.decision, timing: step.timing, placed: step.placed } }
+        : {}),
     };
   });
 
@@ -193,6 +201,8 @@ function stepTitle(step: TimelineStep): string {
       return `Search · ${step.hitCount ?? step.hitIds.length} ${(step.hitCount ?? step.hitIds.length) === 1 ? "hit" : "hits"}`;
     case "tool_call":
       return `${step.targetId ?? "Unknown tool"} · ${OUTCOME_LABEL[step.outcome ?? "unknown"] ?? step.outcome}`;
+    case "decision":
+      return decisionTitle(step.decision);
   }
 }
 
@@ -210,6 +220,15 @@ function stepDetail(step: TimelineStep): string | null {
   if (step.kind === "search")
     return step.hitIds.length > 0 ? `Top: ${step.hitIds.slice(0, 3).join(", ")}` : null;
   if (step.kind === "tool_call") return step.tookMs !== null ? `${n(step.tookMs)} ms` : null;
+  if (step.kind === "decision")
+    return (
+      [
+        decisionCounts(step.decision),
+        step.tookMs !== null ? `${n(Math.round(step.tookMs))} ms` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ") || null
+    );
   return step.endedBy ? `Ended by ${step.endedBy.replace(/_/g, " ")}` : null;
 }
 

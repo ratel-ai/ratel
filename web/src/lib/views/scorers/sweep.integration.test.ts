@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
-import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { scorerSweepStep } from "./register";
 import { attachScorer, createScorer, detachScorer, getScorer, latestScores } from "./store";
 import { type SweepOptions, sweepScorers } from "./sweep";
@@ -218,7 +218,7 @@ test("with the scorer disabled, nothing is written and no cursor moves", async (
 });
 
 test("one scorer that fails does not stop the others", async () => {
-  const { client, db, add, scored } = await setup();
+  const { client, db, add, scored } = await setup(createFreshPGlite);
   try {
     const bad = await scorer(client, db, { name: "bad" });
     const good = await scorer(client, db);
@@ -279,8 +279,8 @@ async function scorer(
   return id;
 }
 
-async function setup() {
-  const client = await createMigratedPGlite();
+async function setup(open = createMigratedPGlite) {
+  const client = await open();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Test', 'test');
     insert into projects (id, organization_id, name, slug) values

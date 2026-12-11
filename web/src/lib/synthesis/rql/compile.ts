@@ -4,6 +4,7 @@ import { compileQuery, type RqlCompileOptions, type RqlCompileResult } from "./d
 import { passesGuard } from "./domain/guard";
 import { RQL_LIMITS } from "./domain/limits";
 import { type RqlCompletionUsage, savedQueryUsage } from "./domain/usage";
+import type { RqlParser } from "./ports/parser";
 
 /**
  * The entry point of RQL: query text to Postgres SQL with bound parameters, or to an error with
@@ -26,11 +27,16 @@ export type { RqlWindow } from "./domain/window";
 
 /**
  * Compiles one RQL query with the `pgsql-ast-parser` adapter. The parse runs in a worker, and the
- * server's thread runs other work meanwhile. Its time counts against `options.project`.
+ * server's thread runs other work meanwhile. Its time counts against `options.project`. A test can
+ * give another parser.
  */
-export function compileRql(text: string, options: RqlCompileOptions): Promise<RqlCompileResult> {
+export function compileRql(
+  text: string,
+  options: RqlCompileOptions,
+  parser: RqlParser = pgsqlAstParser,
+): Promise<RqlCompileResult> {
   const project = options.project ?? NO_PROJECT;
-  return compileQuery(text, (query) => pgsqlAstParser.parse(query, project), options);
+  return compileQuery(text, (query) => parser.parse(query, project), options);
 }
 
 /**

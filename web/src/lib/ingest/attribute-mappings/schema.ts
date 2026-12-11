@@ -1,7 +1,8 @@
 import { sql } from "drizzle-orm";
-import { check, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { check, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { projects } from "@/lib/platform/projects/schema";
 import type { AttributeConcept } from "./concepts";
+import type { DecisionMapping } from "./decision";
 
 /**
  * The attribute keys a project sends a concept under (ADR-0026): one row per project and concept.
@@ -17,6 +18,8 @@ export const projectAttributeMappings = pgTable(
     concept: text("concept").$type<AttributeConcept>().notNull(),
     // Span or resource attribute keys, the first key first. Names only, never a value.
     keys: text("keys").array().notNull(),
+    // What each key of the concept `decision` holds. Null for a concept that is a list of keys.
+    decisions: jsonb("decisions").$type<DecisionMapping[]>(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

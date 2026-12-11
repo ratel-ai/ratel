@@ -1269,8 +1269,10 @@ export function attributeMapping(keys: string[], preview = false) {
     concept: "session",
     keys: preview ? [] : keys,
     rows: keys.map((key, index) => ({
+      id: key,
       key,
       order: index + 1,
+      holds: "Session id",
       state: preview ? "preview" : "active",
       ...(preview ? { traces: 480 - index * 300, share: 0.96 - index * 0.6 } : {}),
     })),

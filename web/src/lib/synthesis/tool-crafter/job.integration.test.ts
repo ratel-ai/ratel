@@ -5,7 +5,7 @@ import { upsertRuntimeCatalogEntries } from "@/lib/ingest/runtime-catalog/querie
 import { runtimeCatalogEntries } from "@/lib/ingest/runtime-catalog/schema";
 import { listClosedTurnsPage } from "@/lib/ledger/closed-turns";
 import * as schema from "@/lib/platform/db/tables";
-import { organizations } from "@/lib/platform/db/test-support";
+import { createFreshPGlite, organizations } from "@/lib/platform/db/test-support";
 import { computeToolExplorer } from "@/lib/readings/tool-explorer/compute";
 import { exploreProjectToolUsage } from "@/lib/readings/tool-explorer/job";
 import {
@@ -410,7 +410,7 @@ test("a craft run merges an intent's own two-tool pattern, read from the stored 
 });
 
 test("a topic reading that cannot be read costs the intents' merges, never the run", async () => {
-  const { client, db } = await setupDb();
+  const { client, db } = await setupDb(createFreshPGlite);
   await seedCatalog(db);
   await seedIntentReading(client);
   await client.exec("drop table trace_topic_insights cascade");

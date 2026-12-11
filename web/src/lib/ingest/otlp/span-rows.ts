@@ -23,6 +23,7 @@ import {
   storedSpanEvents,
   storedSpanLinks,
 } from "./span-events";
+import { isOwnDecisionSpan } from "./step-kind";
 import type { AttrMap, DecodedSpan } from "./types";
 
 export type SpanClass = "llm_call" | "tool" | "ratel_search" | "other";
@@ -143,8 +144,13 @@ export function toOtelSpanRows(
     // A deduped agent span stores no usage or cost, so every SUM over
     // otel_spans counts the run once; its raw usage stays in `attributes`.
     const deduped = isDedupedAgentSpan(span, dedupe);
+    const spanClass = deduped ? "other" : classifySpan(span);
+    const operation = attrString(span.attributes, GEN_AI.operationName);
+    // Nor does a decision: what it reports is not the run's model usage.
+    const uncounted =
+      deduped || (spanClass === "other" && isOwnDecisionSpan(span.attributes, operation));
     const usage = (key: string): number | null =>
-      deduped ? null : intColumn(attrNumber(span.attributes, key));
+      uncounted ? null : intColumn(attrNumber(span.attributes, key));
     const text = (
       value: string | null | undefined,
       maxBytes = MAX_METADATA_BYTES,
@@ -159,7 +165,7 @@ export function toOtelSpanRows(
     const serviceName = text(attrString(span.resourceAttributes, "service.name"));
     const eventId = text(attrString(span.attributes, RATEL.eventId));
     const scopeName = text(span.scopeName);
-    const operationName = text(attrString(span.attributes, GEN_AI.operationName));
+    const operationName = text(operation);
     const providerName = text(attrString(span.attributes, GEN_AI.providerName));
     const model = text(
       attrString(span.attributes, GEN_AI.responseModel) ??
@@ -203,7 +209,6 @@ export function toOtelSpanRows(
     // Each span's events and links (AOBS-7).
     const events = storedSpanEvents(span);
     const links = storedSpanLinks(span);
-    const spanClass = deduped ? "other" : classifySpan(span);
 
     return {
       id: otelSpanRowId(projectId, span),

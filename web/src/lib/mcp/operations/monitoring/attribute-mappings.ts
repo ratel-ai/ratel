@@ -2,10 +2,19 @@ import { z } from "zod";
 import { ADMINS_ONLY, changeAttributeMapping } from "@/lib/ingest/attribute-mappings/actions";
 import {
   ATTRIBUTE_CONCEPTS,
-  type AttributeConcept,
   MAX_MAPPED_KEYS,
   parseMappedKeys,
 } from "@/lib/ingest/attribute-mappings/concepts";
+import {
+  DECISION_FIELDS,
+  type DecisionMapping,
+  decisionKeys,
+  parseDecisionMapping,
+} from "@/lib/ingest/attribute-mappings/decision";
+import {
+  type DecisionPreview,
+  previewDecisionMapping,
+} from "@/lib/ingest/attribute-mappings/decision-preview";
 import { MAPPINGS_MS } from "@/lib/ingest/attribute-mappings/ingest";
 import {
   type PreviewKey,
@@ -17,7 +26,8 @@ import {
 import {
   deleteAttributeMapping,
   loadAttributeMappings,
-  saveAttributeMapping,
+  saveDecisionMappings,
+  saveSessionKeys,
 } from "@/lib/ingest/attribute-mappings/store";
 import { forbidden, invalidParams } from "@/lib/mcp/errors";
 import { projectScoped } from "@/lib/mcp/operations/params";
@@ -38,10 +48,45 @@ import { defaultMonitoringDeps, type MonitoringDeps, observeChange } from "./dep
 
 const concept = z
   .enum(ATTRIBUTE_CONCEPTS)
-  .describe("What the keys hold. session: the session id of a trace.");
+  .describe(
+    "What the keys hold. session: the session id of a trace. decision: what a filter, a rerank or a guardrail of the agent removed and kept, which the session replay shows as a step.",
+  );
 const keyList = z.array(z.string().max(200)).max(20);
+const key = (holds: string) => z.string().max(200).optional().describe(`The key of ${holds}.`);
+const decision = z.object({
+  name: z
+    .string()
+    .max(200)
+    .describe(
+      "What the surfaces call the decision, for example Book relevance. A set with the name of an existing mapping replaces it.",
+    ),
+  input: key("how many items came in"),
+  kept: key("how many items stayed"),
+  removed: key("how many items were taken out"),
+  unsure: key("how many kept items the check was not sure about"),
+  threshold: key("the cut-off"),
+  duration_ms: key("how long it took, in milliseconds"),
+  skipped: key("a count or a boolean: the decision did not run"),
+  timeout: key("a count or a boolean: the decision ran out of time"),
+  error: key("a count or a boolean: the decision failed"),
+  after_tool: z
+    .string()
+    .max(200)
+    .optional()
+    .describe(
+      "The tool whose results it filters. Keys on the root span have no start, so the step goes after the call of this tool.",
+    ),
+});
 
-/** When a change applies, as each answer says it. */
+/** When a change of a decision applies: the replay reads the stored spans at each view. */
+const DECISION_APPLIES = {
+  withinSeconds: 0,
+  storedTraces: "included",
+  message:
+    "The change applies at once, to the stored traces too. Ratel reads the keys each time it shows a session.",
+} as const;
+
+/** When a change of the session id applies, as each answer says it. */
 const APPLIES = {
   withinSeconds: MAPPINGS_MS / 1_000,
   storedTraces: "unchanged",
@@ -64,8 +109,15 @@ export function attributeMappingReadOperations(
       domain: "observability",
       title: "Get or preview an attribute mapping",
       description:
-        "The attribute keys that this project uses as the session id. Ratel reads them before gen_ai.conversation.id. With keys, the tool also previews them on stored traces of the last 7 days: the share of traces that have them, the number of sessions, the traces per session, the current sessions and warnings. It changes nothing. change_attribute_mapping sets the keys.",
-      keywords: ["session id attribute", "session key", "preview session key", "attribute mapping"],
+        "The project's own attribute keys of a concept. session: the session id, read before gen_ai.conversation.id. decision: what a filter of the agent removed and kept, when the spans have no ratel.decision.*. With keys (session) or decision, it previews them on the stored traces of the last 7 days, with warnings. It changes nothing. change_attribute_mapping sets them.",
+      keywords: [
+        "session id attribute",
+        "session key",
+        "preview session key",
+        "attribute mapping",
+        "decision attributes",
+        "filter or rerank in the replay",
+      ],
       scope: "project",
       mutates: false,
       params: z.object({
@@ -74,16 +126,25 @@ export function attributeMappingReadOperations(
         keys: keyList
           .optional()
           .describe(
-            `The attribute keys to preview, the first key first. At most ${MAX_MAPPED_KEYS}. Omit them to read the active mapping only.`,
+            `With session: the attribute keys to preview, the first key first. At most ${MAX_MAPPED_KEYS}. Omit them to read the active mapping only.`,
+          ),
+        decision: decision
+          .optional()
+          .describe(
+            "With decision: the mapping to preview, with the attribute key of each field that the spans have. Omit it to read the active mappings only.",
           ),
       }),
       async execute(ctx, params) {
         const { projectId } = ctx;
-        const active = (await loadAttributeMappings(projectId, deps.db()))[params.concept] ?? [];
+        onlyOf(params);
+        const mappings = await loadAttributeMappings(projectId, deps.db());
+        if (params.concept === "decision")
+          return readDecisions(projectId, mappings.decision ?? [], params.decision, deps);
+        const active = mappings.session ?? [];
         if (!params.keys)
           return {
             data: {
-              summary: activeText(params.concept, active),
+              summary: activeText(active),
               concept: params.concept,
               keys: active,
               rows: rowsOf(active, active),
@@ -99,7 +160,7 @@ export function attributeMappingReadOperations(
         });
         return {
           data: {
-            summary: `${previewText(parsed.keys, preview)} ${activeText(params.concept, active)}`,
+            summary: `${previewText(parsed.keys, preview)} ${activeText(active)}`,
             concept: params.concept,
             keys: active,
             rows: rowsOf(parsed.keys, active, preview.keys),
@@ -124,8 +185,13 @@ export function attributeMappingWriteOperations(
       domain: "writes",
       title: "Change an attribute mapping",
       description:
-        "Set or remove the attribute keys that this project uses as the session id (organization admins only). Ratel reads them before gen_ai.conversation.id and the other known keys. A set replaces all the keys. The change applies to the traces that arrive after it, and can take 1 minute. Stored traces do not change. First preview the keys with get_attribute_mapping.",
-      keywords: ["set session id", "use attribute as session id", "remove attribute mapping"],
+        "Set or remove the project's own attribute keys of a concept (organization admins only). session: the session id. A set replaces all the keys, for the traces that arrive after it (up to 1 minute). decision: what a filter of the agent removed and kept. A set adds it or replaces the one of the same name, at once and for stored traces too. First preview with get_attribute_mapping.",
+      keywords: [
+        "set session id",
+        "use attribute as session id",
+        "remove attribute mapping",
+        "show filter decisions in the replay",
+      ],
       scope: "project",
       mutates: true,
       params: z.object({
@@ -135,8 +201,18 @@ export function attributeMappingWriteOperations(
         keys: keyList
           .optional()
           .describe(
-            `With set: the span or resource attribute keys, the first key first. At most ${MAX_MAPPED_KEYS}. Example: ["order_ref"].`,
+            `With session and set: the span or resource attribute keys, the first key first. At most ${MAX_MAPPED_KEYS}. Example: ["order_ref"].`,
           ),
+        decision: decision
+          .optional()
+          .describe(
+            "With decision and set: the attribute key of each field that the spans have. Map only the fields that they have.",
+          ),
+        name: z
+          .string()
+          .max(200)
+          .optional()
+          .describe("With decision and remove: the name of the mapping to remove."),
       }),
       // Dispatch asks it for a caller, and the Ratel agent for the person who approves its call.
       async authorize(ctx) {
@@ -144,38 +220,35 @@ export function attributeMappingWriteOperations(
       },
       async execute(ctx, params) {
         const { projectId } = ctx;
-        if (params.action === "remove" && params.keys)
-          throw invalidParams("keys goes with action set only.");
+        const change = changeOf(params);
         const db = deps.db();
-        const result = await changeAttributeMapping(
-          projectId,
-          params.action === "set"
-            ? { action: "set", concept: params.concept, keys: params.keys ?? [] }
-            : { action: "remove", concept: params.concept },
-          {
-            findProjectScope: async () => ({
-              project: { id: projectId },
-              organization: { id: ctx.organizationId ?? "" },
-              role: await roleOf(ctx),
-            }),
-            // A support session is a browser's.
-            isRestricted: async () => false,
-            load: (id) => loadAttributeMappings(id, db),
-            save: (id, of, keys) => saveAttributeMapping(id, of, keys, db),
-            remove: (id, of) => deleteAttributeMapping(id, of, db),
-            observe: observeChange(deps, ctx, "project_settings_updated"),
-          },
-        );
+        const result = await changeAttributeMapping(projectId, change, {
+          findProjectScope: async () => ({
+            project: { id: projectId },
+            organization: { id: ctx.organizationId ?? "" },
+            role: await roleOf(ctx),
+          }),
+          // A support session is a browser's.
+          isRestricted: async () => false,
+          load: (id) => loadAttributeMappings(id, db),
+          saveSession: (id, keys) => saveSessionKeys(id, keys, db),
+          saveDecisions: (id, decisions) => saveDecisionMappings(id, decisions, db),
+          remove: (id, of) => deleteAttributeMapping(id, of, db),
+          observe: observeChange(deps, ctx, "project_settings_updated"),
+        });
         if (!result.ok)
           throw result.reason === "forbidden"
             ? forbidden(result.error)
             : invalidParams(result.error);
-        const { keys, previousKeys } = result;
+        if (change.concept === "decision")
+          return changedDecisions(ctx, result.mappings.decision ?? [], change, deps);
+        const keys = result.mappings.session ?? [];
+        const previousKeys = result.previous.session ?? [];
         const warnings = keys.length > 0 ? await warningsOf(ctx, keys, deps) : [];
         return {
           data: {
             summary: [
-              activeText(params.concept, keys),
+              activeText(keys),
               APPLIES.message,
               ...warnings.map(({ message }) => `Warning: ${message}`),
             ].join(" "),
@@ -193,10 +266,166 @@ export function attributeMappingWriteOperations(
 }
 
 /** The mapping as a sentence. */
-function activeText(of: AttributeConcept, keys: readonly string[]): string {
+function activeText(keys: readonly string[]): string {
   return keys.length > 0
-    ? `Active ${of} mapping: ${keys.join(", then ")}, then the standard keys.`
-    : `No ${of} mapping is active. Ratel reads the standard keys.`;
+    ? `Active session mapping: ${keys.join(", then ")}, then the standard keys.`
+    : "No session mapping is active. Ratel reads the standard keys.";
+}
+
+/* ------------------------------- decisions -------------------------------- */
+
+type DecisionParam = z.infer<typeof decision>;
+interface MappingParams {
+  concept: (typeof ATTRIBUTE_CONCEPTS)[number];
+  keys?: readonly string[];
+  decision?: DecisionParam;
+  name?: string;
+}
+
+/** Refuses a param of the other concept: it would be ignored without a word. */
+function onlyOf({ concept: of, keys, decision: mapping, name }: MappingParams): void {
+  if (of === "session" && (mapping || name !== undefined))
+    throw invalidParams("decision and name go with the concept decision only.");
+  if (of === "decision" && keys) throw invalidParams("keys goes with the concept session only.");
+}
+
+function changeOf(
+  params: MappingParams & { action: "set" | "remove" },
+): Parameters<typeof changeAttributeMapping>[1] {
+  onlyOf(params);
+  const { action, concept: of } = params;
+  if (action === "set" && params.name !== undefined)
+    throw invalidParams("name goes with action remove only. A set takes the name in decision.");
+  if (action === "remove" && (params.keys || params.decision))
+    throw invalidParams("keys and decision go with action set only.");
+  if (of === "session")
+    return action === "set"
+      ? { action, concept: of, keys: params.keys ?? [] }
+      : { action, concept: of };
+  if (action === "remove") {
+    if (!params.name) throw invalidParams("Pass the name of the decision mapping to remove.");
+    return { action, concept: of, name: params.name };
+  }
+  if (!params.decision) throw invalidParams("Pass decision with the keys of its fields.");
+  return { action, concept: of, decision: rawMapping(params.decision) };
+}
+
+function rawMapping({ name, after_tool, ...fields }: DecisionParam) {
+  return { name, fields, afterTool: after_tool ?? null };
+}
+
+async function readDecisions(
+  projectId: string,
+  active: readonly DecisionMapping[],
+  param: DecisionParam | undefined,
+  deps: MonitoringDeps,
+) {
+  const read = {
+    concept: "decision",
+    decisions: active.map(shownMapping),
+    applies: DECISION_APPLIES,
+  };
+  if (!param)
+    return {
+      data: {
+        ...read,
+        summary: activeDecisions(active),
+        rows: active.flatMap((mapping) => decisionRows(mapping, "active")),
+      },
+      hint: "Pass decision to preview a mapping. list_attribute_keys shows the keys of the spans. An organization admin sets or removes a mapping with change_attribute_mapping.",
+    };
+  const parsed = parseDecisionMapping(rawMapping(param));
+  if (!parsed.ok) throw invalidParams(parsed.error);
+  const preview = await previewDecisionMapping(projectId, parsed.mapping, {
+    db: deps.db(),
+    now: deps.now(),
+  });
+  return {
+    data: {
+      ...read,
+      summary: `${decisionPreviewText(parsed.mapping, preview)} ${activeDecisions(active)}`,
+      rows: decisionRows(parsed.mapping, "preview", preview),
+      preview: { decision: shownMapping(parsed.mapping), ...preview },
+    },
+    hint: preview.warnings.length > 0 ? HINT_WITH_WARNINGS : HINT,
+  };
+}
+
+async function changedDecisions(
+  ctx: OperationContext,
+  active: readonly DecisionMapping[],
+  change: Extract<Parameters<typeof changeAttributeMapping>[1], { concept: "decision" }>,
+  deps: MonitoringDeps,
+) {
+  const name = (change.action === "set" ? change.decision.name : change.name).trim();
+  const set = change.action === "set" ? active.find((item) => item.name === name) : undefined;
+  const warnings = set
+    ? await checked(ctx, async () => {
+        const options = { db: deps.db(), now: deps.now() };
+        return (await previewDecisionMapping(ctx.projectId, set, options)).warnings;
+      })
+    : [];
+  return {
+    data: {
+      summary: [
+        activeDecisions(active),
+        DECISION_APPLIES.message,
+        ...warnings.map(({ message }) => `Warning: ${message}`),
+      ].join(" "),
+      concept: "decision",
+      decisions: active.map(shownMapping),
+      applies: DECISION_APPLIES,
+      warnings,
+    },
+    hint: "get_session shows the decision as a step of its turn. get_attribute_mapping shows the active mappings.",
+  };
+}
+
+function shownMapping({ name, fields, afterTool }: DecisionMapping) {
+  return { name, ...fields, after_tool: afterTool };
+}
+
+function activeDecisions(active: readonly DecisionMapping[]): string {
+  if (active.length === 0)
+    return "No decision mapping is active. Ratel reads the ratel.decision.* keys.";
+  const each = active.map((mapping) => {
+    const keys = decisionKeys(mapping).map(({ field, key: from }) => `${field} from ${from}`);
+    const place = mapping.afterTool ? `, after ${mapping.afterTool}` : "";
+    return `${mapping.name} (${keys.join(", ")}${place})`;
+  });
+  return `Active decision mappings: ${each.join("; ")}. Ratel reads the ratel.decision.* keys too.`;
+}
+
+function decisionPreviewText(
+  mapping: DecisionMapping,
+  { decisions, tracesRead, sampled, warnings }: DecisionPreview,
+): string {
+  const read = sampled ? `a sample of ${tracesRead} recent traces` : `${tracesRead} recent traces`;
+  const ended = (["applied", "skipped", "timeout", "error", "unknown"] as const)
+    .filter((outcome) => decisions[outcome] > 0)
+    .map((outcome) => `${decisions[outcome]} ${outcome}`);
+  return [
+    `Preview of ${mapping.name} on ${read}: ${decisions.traces} ${decisions.traces === 1 ? "trace" : "traces"} would show the step (${Math.round(decisions.share * 100)}%)${ended.length > 0 ? `: ${ended.join(", ")}` : ""}.`,
+    ...warnings.map(({ message }) => `Warning: ${message}`),
+  ].join(" ");
+}
+
+function decisionRows(
+  mapping: DecisionMapping,
+  state: "active" | "preview",
+  preview?: DecisionPreview,
+) {
+  return decisionKeys(mapping).map(({ field, key: name }) => {
+    const found = preview?.keys.find((item) => item.field === field);
+    return {
+      id: `${mapping.name}:${field}`,
+      key: name,
+      order: DECISION_FIELDS.indexOf(field) + 1,
+      holds: `${mapping.name}: ${field}`,
+      state,
+      ...(found ? { traces: found.traces, share: found.share } : {}),
+    };
+  });
 }
 
 /** The warnings of the preview. The mapping is stored already, so a failed read is one more warning. */
@@ -205,9 +434,18 @@ async function warningsOf(
   keys: readonly string[],
   deps: MonitoringDeps,
 ): Promise<PreviewWarning[]> {
-  try {
+  return checked(ctx, async () => {
     const options = { db: deps.db(), now: deps.now() };
     return (await previewSessionKeys(ctx.projectId, keys, options)).warnings;
+  });
+}
+
+async function checked<W extends { code: string; message: string }>(
+  ctx: OperationContext,
+  check: () => Promise<W[]>,
+): Promise<(W | { code: "not_checked"; message: string })[]> {
+  try {
+    return await check();
   } catch (err) {
     ctx.logger.error({ err, project_id: ctx.projectId }, "attribute mapping check failed");
     return [
@@ -247,8 +485,10 @@ function rowsOf(
   return keys.map((key, index) => {
     const found = seen.find((item) => item.key === key);
     return {
+      id: key,
       key,
       order: index + 1,
+      holds: "Session id",
       state: active.includes(key) ? "active" : "preview",
       ...(found ? { traces: found.traces, share: found.share } : {}),
     };

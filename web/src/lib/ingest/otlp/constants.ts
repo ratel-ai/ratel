@@ -137,3 +137,23 @@ export const RATEL_EXPERIMENT = {
   arm: "ratel.experiment.arm",
   role: "ratel.experiment.role",
 } as const;
+
+/**
+ * `ratel.decision.*`: one decision of the agent over a list of items (a relevance filter, a rerank
+ * with a cut-off, a guardrail), read by `lib/ingest/decisions`. `name` is what makes a span a
+ * decision. Counts and codes only, never the text of an item.
+ */
+export const RATEL_DECISION = {
+  name: "ratel.decision.name",
+  outcome: "ratel.decision.outcome",
+  inputCount: "ratel.decision.input_count",
+  keptCount: "ratel.decision.kept_count",
+  removedCount: "ratel.decision.removed_count",
+  unsureCount: "ratel.decision.unsure_count",
+  threshold: "ratel.decision.threshold",
+  /** The span event of one item, and its attributes. */
+  item: "ratel.decision.item",
+  itemId: "ratel.decision.item.id",
+  itemVerdict: "ratel.decision.item.verdict",
+  itemProbability: "ratel.decision.item.probability",
+} as const;

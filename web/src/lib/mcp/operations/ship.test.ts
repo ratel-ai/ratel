@@ -351,6 +351,65 @@ test("get_session returns the timeline without text unless asked", async () => {
   );
 });
 
+test("get_session gives a decision with its counts, its words and how it was placed", async () => {
+  const view = sessionView(2);
+  view.rows.push({
+    ...view.rows[1]!,
+    index: 2,
+    kind: "decision",
+    title: "Timed out deciding book_relevance",
+    at: null,
+    coverage: null,
+    bar: null,
+    chips: [],
+    decision: {
+      decision: {
+        name: "book_relevance",
+        outcome: "timeout",
+        input: 6,
+        kept: null,
+        removed: null,
+        unsure: null,
+        threshold: null,
+        model: null,
+        items: [],
+        notes: [],
+      },
+      timing: {
+        reported: false,
+        durationMs: null,
+        carrier: "run",
+        carrierStartedAt: new Date(0),
+        afterTool: null,
+      },
+      placed: { by: "turn_end", tool: null },
+    },
+  });
+  const { run } = harness({ loadSession: async () => ({ ...loaded(false, 2), view }) });
+  const { steps } = data<{ steps: { at: unknown; decision?: Record<string, unknown> }[] }>(
+    await run("get_session", { sessionId: "sess-1" }),
+  );
+  assert.equal("decision" in steps[1]!, false);
+  assert.equal(steps[2]!.at, null);
+  assert.deepEqual(steps[2]!.decision, {
+    name: "book_relevance",
+    outcome: "timeout",
+    input: 6,
+    kept: null,
+    removed: null,
+    unsure: null,
+    threshold: null,
+    model: null,
+    items: [],
+    result: "It ran out of time. The trace does not say if anything was removed.",
+    tookMs: null,
+    startReported: false,
+    position:
+      "The trace does not say when it ran. It is at the end of the turn because nothing gives its position.",
+    notes: [],
+  });
+});
+
 test("get_session shows message text only with the content opt-in, cut short", async () => {
   const on = harness();
   const result = await on.run("get_session", { sessionId: "sess-1", includeText: true });

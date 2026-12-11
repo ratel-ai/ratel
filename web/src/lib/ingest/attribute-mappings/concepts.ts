@@ -9,6 +9,7 @@ import {
   isKeptAttributeKey,
   MAX_KEY_LENGTH,
 } from "@/lib/ingest/properties/keys";
+import type { DecisionMapping } from "./decision";
 
 /**
  * A mapping names the attribute keys that a project sends one concept under (ADR-0026). It names
@@ -16,13 +17,18 @@ import {
  */
 
 /** What Ratel finds in spans and a project can name its own keys for. */
-export const ATTRIBUTE_CONCEPTS = ["session"] as const;
+export const ATTRIBUTE_CONCEPTS = ["session", "decision"] as const;
 export type AttributeConcept = (typeof ATTRIBUTE_CONCEPTS)[number];
 
-/** A project's own keys of each concept it maps, the first key first. */
-export type AttributeMappings = Readonly<Partial<Record<AttributeConcept, readonly string[]>>>;
+/** What a project maps. */
+export interface AttributeMappings {
+  /** The keys of the session id, the first key first. */
+  readonly session?: readonly string[];
+  /** The project's own decisions, each with a key per field. */
+  readonly decision?: readonly DecisionMapping[];
+}
 
-/** The most keys one concept has. */
+/** The most keys that the session id has. */
 export const MAX_MAPPED_KEYS = 3;
 
 /**
@@ -46,7 +52,8 @@ export function parseMappedKeys(
   return { ok: true, keys };
 }
 
-function mappedKeyProblem(key: string): string | null {
+/** Why a mapping cannot name the key, or null. `holds` is what a good key holds. */
+export function mappedKeyProblem(key: string, holds = "an id"): string | null {
   if (key.length === 0) return "A key cannot be empty.";
   if (key.length > MAX_KEY_LENGTH) return `A key has at most ${MAX_KEY_LENGTH} characters.`;
   if (!PROPERTY_NAME_PATTERN.test(key))
@@ -55,10 +62,11 @@ function mappedKeyProblem(key: string): string | null {
     return `The key ${key} is reserved. Do not use ${RESERVED_PROPERTY_NAMES.join(", ")}.`;
   if (key.startsWith("gen_ai.") || key.startsWith("ratel."))
     return `The key ${key} cannot be mapped. Ratel reads the gen_ai.* and ratel.* keys with its own rules.`;
-  if (isCredentialKey(key)) return `The key ${key} names a credential. Use a key that holds an id.`;
+  if (isCredentialKey(key))
+    return `The key ${key} names a credential. Use a key that holds ${holds}.`;
   if (isContentNamedKey(key))
-    return `The key ${key} names message content. Use a key that holds an id.`;
+    return `The key ${key} names message content. Use a key that holds ${holds}.`;
   if (!isKeptAttributeKey(key))
-    return `The key ${key} names a location or an address. Use a key that holds an id.`;
+    return `The key ${key} names a location or an address. Use a key that holds ${holds}.`;
   return null;
 }

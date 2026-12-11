@@ -191,12 +191,25 @@ git-ignored `mcp-apps/dist/`). The app reads that output only, through the packa
 (`src/lib/mcp/apps/load.ts`); `pnpm mcp-apps:dev` serves the views with their fixtures at
 `http://localhost:4180`.
 
+The tests run with `--test-force-exit`, which can drop the end of a test file's report: its last tests
+are then in no count, and the run is still green. CI preloads `scripts/report-before-exit.mjs` to
+prevent that. With it, a test file that ends before all its tests report fails the run. To have the
+same in a local run, set `NODE_OPTIONS=--import=$PWD/web/scripts/report-before-exit.mjs`.
+
 `pretest` runs before `test`. It applies the migrations to an embedded Postgres once and saves the
-result in `ratel-test-db/` of the system's temporary directory. `createMigratedPGlite()` loads that
-file in each test process. The file name is a hash of the migrations, so a changed migration gives a
+result in `ratel-test-db/` of the system's temporary directory. Each test process loads that file
+once. The file name is a hash of the migrations, so a changed migration gives a
 new file. One test file run alone needs no step: without the file, it runs the migrations and saves
 it (`src/lib/platform/db/test-snapshot.ts`). The log has one `[test-db] ran …` line for each run of
 the migrations.
+
+`createMigratedPGlite()` gives each test an empty, migrated database. To load the file costs about
+0.6 s, so a test gets the database of the test before it, after a reset
+(`src/lib/platform/db/test-databases.ts`). The reset truncates the tables that have rows, and
+restores the sequences and the session. It does not restore the schema. A test that changes the
+schema, runs `analyze` or makes a temporary table opens its database with `createFreshPGlite()`
+instead. When such a test does not, the next test still gets a new database, and the log has a
+`[test-db] a test changed …` line.
 
 ### Test shards
 

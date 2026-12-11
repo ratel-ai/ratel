@@ -67,6 +67,7 @@ const SEGMENT_CLASS: Record<TrackSegment["kind"], string> = {
   model_call: "bg-line-active",
   tool_call: "bg-fg-faint",
   search: "bg-line-strong",
+  decision: "bg-info/50",
   ask: "bg-success",
   wait: "bg-[repeating-linear-gradient(-45deg,var(--color-line-strong)_0_2px,transparent_2px_6px)]",
 };
@@ -78,6 +79,8 @@ const LEGEND = [
   { label: "Their message", className: SEGMENT_CLASS.ask },
   { label: "Waiting for them, shortened", className: SEGMENT_CLASS.wait },
 ];
+/** Shown only for a session that has one. */
+const DECISION_LEGEND = { label: "Decision", className: SEGMENT_CLASS.decision };
 
 /**
  * The track's blocks for one view window. Memo'd (RTL-368): at Fit the window never moves,
@@ -200,6 +203,9 @@ export function SessionTrack({
   const here = segmentAt(chat, t);
   const problem = here?.problem ? chat.problems.find((p) => p.stepIndex === here.stepIndex) : null;
   const next = nextProblem(chat, t);
+  const legend = chat.segments.some((segment) => segment.kind === "decision")
+    ? [...LEGEND.slice(0, 3), DECISION_LEGEND, ...LEGEND.slice(3)]
+    : LEGEND;
   const ticks = axisTicks(view.startMs, view.endMs);
   const markerAt = marker
     ? chat.segments.find((s) => s.stepIndex === marker.stepIndex)?.trackStartMs
@@ -376,7 +382,7 @@ export function SessionTrack({
         ))}
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-subtle">
-        {LEGEND.map((item) => (
+        {legend.map((item) => (
           <span key={item.label} className="inline-flex items-center gap-1.5">
             <span aria-hidden className={cn("size-2.5 rounded-sm", item.className)} />
             {item.label}

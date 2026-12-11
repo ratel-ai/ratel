@@ -153,6 +153,19 @@ export const pgsqlAstParser: RqlParser = {
 };
 
 /**
+ * The same parser on the caller's thread: no worker, no deadline and no parse budget, so its answer
+ * never depends on how busy the machine is. For the tests of what a query gives. The server parses
+ * with `pgsqlAstParser`.
+ */
+export const inProcessAstParser: RqlParser = {
+  async parse(text) {
+    const parsed = parseSqlInProcess(text);
+    if (parsed.ok) return { ok: true, statements: parsed.value.map(mapStatement) };
+    return { ok: false, message: "message" in parsed ? firstLine(parsed.message) : "" };
+  },
+};
+
+/**
  * Starts the parser's workers, one after the other, so that the next deadline counts the parse
  * alone. Waits at most `waitMs` for each. False when a worker is not ready.
  */
