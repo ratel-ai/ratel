@@ -262,7 +262,8 @@ file fails each run, so remove the entry when you remove the file.
   not counted. Compare the covered lines, not the percentage: a file that no test loads is in no
   report. A process that a test stops with a signal, or starts with its own environment, is not
   counted. The tests that need Kafka, ClickHouse or a real Postgres do not run here, so their code
-  shows too low a figure.
+  shows too low a figure. Two runs of the same code can differ by a few lines, for example when
+  a module loads lazily.
 - **Why not the coverage of Node.** tsx puts a module on a few long lines. Node then counts a line as
   covered when another line of the module ran. `coverage.mjs` reads the reports of V8 itself.
 
