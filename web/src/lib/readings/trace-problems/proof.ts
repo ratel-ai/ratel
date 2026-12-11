@@ -112,14 +112,25 @@ export function controlHolds(cause: Cause): boolean {
 }
 
 /**
+ * A Hypothesis, or an error listed to look at: nothing names its cause, so nothing proves a fix,
+ * whatever counts it carries. A stored issue keeps its tier in its metrics.
+ */
+function unproven(problem: Pick<Problem, "metrics"> & Partial<Pick<Problem, "tier">>): boolean {
+  return (
+    (problem.tier ?? problem.metrics.tier) === "hypothesis" || problem.metrics.lookAt === true
+  );
+}
+
+/**
  * The proof of a fix named from an issue's cause (`views/fixes/cause-fixes.ts`):
  * the control of the contrast that found the cause, or, for an error hidden in
  * an ok result, what the agent does after a failure that is marked as one.
  * "Ended without an answer" is read here only: its Panel shows what it showed.
  */
 export function causeProof(
-  problem: Pick<Problem, "kind" | "toolIds" | "metrics"> & Partial<Pick<Problem, "cause">>,
+  problem: Pick<Problem, "kind" | "toolIds" | "metrics"> & Partial<Pick<Problem, "cause" | "tier">>,
 ): FixProof | null {
+  if (unproven(problem)) return null;
   const m = problem.metrics;
   const tool = problem.toolIds[0] ?? "the tool";
   switch (problem.kind) {
@@ -230,8 +241,9 @@ function firstAnswerText(m: Readonly<Record<string, ProblemMetric>>): string {
 /** The proof of a fix's result in the traces, or null: then it is not shown as a fix. */
 export function fixProof(
   problem: Pick<Problem, "kind" | "toolIds" | "calls" | "metrics" | "hint" | "error"> &
-    Partial<Pick<Problem, "cause">>,
+    Partial<Pick<Problem, "cause" | "tier">>,
 ): FixProof | null {
+  if (unproven(problem)) return null;
   const m = problem.metrics;
   const tool = problem.toolIds[0] ?? "the tool";
   switch (problem.kind) {

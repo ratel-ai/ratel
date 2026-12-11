@@ -9,7 +9,7 @@ const problem = (
   kind: ProblemKind,
   metrics: Problem["metrics"],
   over: Partial<Problem> = {},
-): Pick<Problem, "kind" | "toolIds" | "calls" | "metrics" | "hint" | "error"> => ({
+): Pick<Problem, "kind" | "toolIds" | "calls" | "metrics" | "hint" | "error" | "tier"> => ({
   kind,
   toolIds: ["t"],
   calls: 40,
@@ -108,6 +108,39 @@ test("the days before a change, sessions that did the step first, a limit kept, 
     null,
     "the next call rarely worked",
   );
+});
+
+test("a Hypothesis, or an issue listed to look at, has no proof even with the counts of one", () => {
+  const proven = { rejectedAtOnceShare: 0.6, recovered: 12 };
+  assert.equal(fixProof(problem("error_group", proven, { calls: 20 }))?.kind, "corrected_call");
+  assert.equal(
+    fixProof(problem("error_group", proven, { calls: 20, tier: "hypothesis" })),
+    null,
+    "its tier",
+  );
+  assert.equal(
+    fixProof(problem("error_group", { ...proven, tier: "hypothesis" }, { calls: 20 })),
+    null,
+    "its tier, as a stored issue keeps it",
+  );
+  assert.equal(
+    fixProof(problem("error_group", { ...proven, lookAt: true }, { calls: 20 })),
+    null,
+    "listed to look at",
+  );
+  const metrics = {
+    driverKind: "tool_calls",
+    driverTool: "search_logs",
+    driverCalls: 5,
+    driverHit: 96,
+    driverRuns: 120,
+    otherHit: 24,
+    otherRuns: 780,
+  };
+  const stopped = { kind: "run_no_answer" as const, toolIds: [], calls: 400, metrics };
+  assert.equal(causeProof(stopped)?.kind, "without_cause");
+  assert.equal(causeProof({ ...stopped, tier: "hypothesis" as const }), null);
+  assert.equal(causeProof({ ...stopped, metrics: { ...metrics, lookAt: true } }), null);
 });
 
 test("what nothing in the traces can show is never proven", () => {
