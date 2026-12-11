@@ -22,7 +22,7 @@ github-repositories.md            Guide: connect a project to its GitHub reposit
 
 ## Guides
 
-[Sending data](self-hosting/sending-data.md) — how a self-hosted install takes traces, logs, SDK events, the tool catalog and skills. It covers keys, endpoints and limits, the OpenTelemetry Collector for gRPC and fan-out (`deploy/otel-collector.yaml`), loading past traces with `otlp:replay`, which attributes unlock which pages, and how many of your own attributes a project may index (`MAX_INDEXED_PROPERTIES_PER_PROJECT`).
+[Sending data](self-hosting/sending-data.md) — how a self-hosted install takes traces, logs, SDK events, the tool catalog and skills. It covers keys, endpoints and limits, the OpenTelemetry Collector for gRPC and fan-out (`deploy/otel-collector.yaml`), loading past traces with `otlp:replay`, which attributes unlock which pages, how to tie each trace to its commit (`vcs.ref.head.revision`, or `service.version` with release tags), and how many of your own attributes a project may index (`MAX_INDEXED_PROPERTIES_PER_PROJECT`).
 
 [Choose how ingest is stored](self-hosting/ingest-queue.md) — direct ingest, the Postgres queue (`EXPERIMENTAL_INGEST_QUEUE`) or Kafka: what each needs, order, retry, what happens when a queue is down, the settings, both switches on, and how to switch without losing queued data.
 
