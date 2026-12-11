@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { diagnoseEngine } from "@/lib/readings/intent-engine/diagnose";
 import { type EngineEventRow, foldAsks, MEMBER_CAP } from "@/lib/readings/intent-engine/engine";
-import { MEMBER_TEXT_MAX } from "@/lib/readings/intent-engine/text";
+import { scoreClustering } from "@/lib/readings/intent-engine/eval";
+import { MEMBER_TEXT_MAX, VerbLexicon } from "@/lib/readings/intent-engine/text";
 import type { EngineState } from "@/lib/readings/intent-types/engine-types";
 
 let seq = 0;
@@ -353,4 +355,57 @@ test("the member a split part adds never holds half an emoji", () => {
   );
   assert.equal(out.stats.split, 1);
   assertNoHalfEmoji(out.state, part.slice(0, MEMBER_TEXT_MAX - 1));
+});
+
+test("perfect clustering scores 1 everywhere", () => {
+  const s = scoreClustering(["a", "a", "b"], ["x", "x", "y"]);
+  assert.deepEqual([s.purity, s.inversePurity, s.precision, s.recall, s.f1], [1, 1, 1, 1, 1]);
+});
+
+test("over-splitting keeps precision, loses recall; over-merging the reverse", () => {
+  const split = scoreClustering(["a", "b", "c"], ["x", "x", "x"]);
+  assert.equal(split.precision, 1);
+  assert.equal(split.recall, 0);
+  const merged = scoreClustering(["a", "a", "a", "a"], ["x", "x", "y", "y"]);
+  assert.equal(merged.recall, 1);
+  assert.equal(merged.precision, 2 / 6);
+  assert.equal(merged.purity, 0.5);
+});
+
+test("diagnosis counts singletons, mixed-action intents, multi-action members and splits", () => {
+  const clusters = [
+    { uuid: "cr", members: ["create task", "create a task in project"] },
+    { uuid: "cm", members: ["add comment on task"] },
+    { uuid: "ls", members: ["list tasks", "create task comment on task list tasks in project"] },
+    { uuid: "ck", members: ["check the CI tests"] },
+  ];
+  const nodes = [
+    { uuid: "l1-mixed", level: 1, children: ["cr", "cm"] },
+    { uuid: "l1-list", level: 1, children: ["ls"] },
+    { uuid: "l1-ci", level: 1, children: ["ck"] },
+    { uuid: "l2", level: 2, children: ["l1-mixed", "l1-list"] },
+  ];
+  const assignments = [
+    { eventId: "e1", askIndex: 0 },
+    { eventId: "e2", askIndex: 0 },
+    { eventId: "e2", askIndex: 1 },
+    { eventId: "e3", askIndex: 0 },
+  ];
+  const d = diagnoseEngine(clusters, nodes, assignments, new VerbLexicon());
+  assert.equal(d.clusters, 4);
+  assert.equal(d.singletonShare0, 0.5);
+  assert.equal(d.intents, 3, "only level 1 counts as intents");
+  assert.equal(d.singletonShare1, 2 / 3);
+  assert.deepEqual(d.mixedActionIntents, [{ uuid: "l1-mixed", verbs: ["add", "create"] }]);
+  assert.equal(d.members, 6);
+  assert.equal(d.multiActionMembers, 1);
+  assert.equal(d.asks, 3);
+  assert.equal(d.splitShare, 1 / 3);
+});
+
+test("an empty project diagnoses to zeros", () => {
+  const d = diagnoseEngine([], [], [], new VerbLexicon());
+  assert.equal(d.singletonShare0, 0);
+  assert.equal(d.splitShare, 0);
+  assert.deepEqual(d.mixedActionIntents, []);
 });

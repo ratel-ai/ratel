@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
+import { HALLUCINATIONS_DESCRIPTION } from "@/components/console/hallucinations/copy";
 import { GroupDonut } from "@/components/console/hallucinations/GroupDonut";
+import { HallucinationsSkeleton } from "@/components/console/hallucinations/HallucinationsSkeleton";
 import { ringArcs } from "@/components/console/health/v2/ring";
 import { StatusRing } from "@/components/console/health/v2/StatusRing";
 import { hallucinationsLinks } from "@/lib/views/health/hallucinations/page-links";
@@ -138,4 +140,18 @@ test("the rings' arcs: each starts where the ones before it end, less a gap betw
   // One slice has no gap to leave; a sliver still shows.
   assert.ok(Math.abs(ringArcs([1], (share) => share)[0]!.length - CIRCUMFERENCE) < 0.01);
   assert.equal(ringArcs([0.0001, 0.9999], (share) => share)[0]!.length, 0.5);
+});
+
+// First: lets node load the components' stylesheet imports, and gives the router contexts.
+
+test("the page's skeleton has its shape: three numbers, the ring beside its groups, then the table", () => {
+  const html = render(createElement(HallucinationsSkeleton), {
+    pathname: "/project/p1/health/hallucinations",
+  });
+  assert.match(html, />Hallucinations</);
+  assert.ok(html.includes(HALLUCINATIONS_DESCRIPTION.replaceAll("'", "&#x27;")));
+  assert.equal((html.match(/data-skeleton-stat=""/g) ?? []).length, 3);
+  assert.match(html, /data-skeleton-ring=""/);
+  assert.equal((html.match(/data-skeleton-group=""/g) ?? []).length, 3);
+  assert.match(html, /data-skeleton-table=""/);
 });

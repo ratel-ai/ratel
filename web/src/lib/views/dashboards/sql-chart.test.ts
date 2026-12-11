@@ -10,6 +10,7 @@ import {
   sqlAsMetric,
 } from "@/lib/views/dashboards/sql-chart";
 import { formOf } from "@/lib/views/dashboards/widget";
+import { formatMetric } from "./chart-model";
 
 const H1 = "2026-11-02T09:00:00.000Z";
 const H2 = "2026-11-02T10:00:00.000Z";
@@ -285,4 +286,16 @@ test("rows with no value are an empty result: no rows, or one row of nulls of an
   );
   assert.equal(hasNoValue(table([["n", "integer"]], [[0]])), false, "0 is a value");
   assert.equal(hasNoValue(table([["id", "text"]], [["t1"]])), false, "a row of text is a value");
+});
+
+test("a number of an RQL column keeps the digits of a small value", () => {
+  assert.equal(formatMetric(0.12, "number"), "0.12");
+  assert.equal(formatMetric(0.04, "number"), "0.04");
+  assert.equal(formatMetric(0.123456, "number"), "0.1235");
+  assert.equal(formatMetric(2.236, "number"), "2.24");
+  assert.equal(formatMetric(9412.2612, "number"), "9,412.26");
+  assert.equal(formatMetric(12_400, "number"), "12.4K");
+  assert.equal(formatMetric(0, "number"), "0");
+  // A count stays whole.
+  assert.equal(formatMetric(3, "count"), "3");
 });
