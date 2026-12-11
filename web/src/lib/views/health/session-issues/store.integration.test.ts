@@ -644,6 +644,23 @@ test("dismissing a session issue's fix archives its fix (the issue stays open) a
   );
 });
 
+test("a fix marked applied on an issue read over fewer days than its window keeps those days as its rate before", async () => {
+  const { client, db } = await seeded();
+  await run(db, runAt(0));
+  const read = db as unknown as BoundReadDb;
+  const target = (await listOpenSessionIssues(PROJECT_ID, read)).find(
+    (issue) => issue.kind === "error_group" && sessionIssueFixKind(issue) !== null,
+  )!;
+  assert.ok(target);
+  // A run cut by the row limit read only the newest 2 days of the window.
+  await client.query(
+    `update trace_session_issues set metrics = metrics || '{"coveredDays": 2}'::jsonb where id = '${target.id}'`,
+  );
+  assert.equal(await decideSessionIssues(PROJECT_ID, [target.id], "applied", runAt(0), db), 1);
+  const [applied] = await listAppliedSessionIssues(PROJECT_ID, read);
+  assert.equal(applied?.baseline?.windowDays, 2);
+});
+
 test("each issue is stored with what it wastes and what its error says to change; a fix marked applied is measured by the next readings and can be reopened", async () => {
   const { client, db } = await seeded();
   await run(db, runAt(0));

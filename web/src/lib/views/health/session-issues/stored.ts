@@ -129,11 +129,13 @@ export async function setSessionIssueStatus(
 ): Promise<boolean> {
   // Marked applied: when, and how often it happened up to then, so later runs can say before and since.
   // The days are those since it was first seen, within the window: a rate over days with no sessions yet would read too low.
+  // A run cut by the row limit read fewer days than its window (`coveredDays`, as Fixes reads it): its counts are of those days.
+  const covered = sql`coalesce(nullif((${traceSessionIssues.metrics}->>'coveredDays')::numeric, 0), ${traceSessionIssues.windowDays})`;
   const applied =
     status === "fixed"
       ? {
           fixedAt: now,
-          fixBaseline: sql`jsonb_build_object('times', ${traceSessionIssues.occurrences}, 'calls', ${traceSessionIssues.calls}, 'sessions', ${traceSessionIssues.sessions}, 'windowDays', least(${traceSessionIssues.windowDays}, greatest(1, ceil(extract(epoch from (${now.toISOString()}::timestamptz - ${traceSessionIssues.firstSeenAt})) / 86400))))`,
+          fixBaseline: sql`jsonb_build_object('times', ${traceSessionIssues.occurrences}, 'calls', ${traceSessionIssues.calls}, 'sessions', ${traceSessionIssues.sessions}, 'windowDays', least(${traceSessionIssues.windowDays}, ${covered}, greatest(1, ceil(extract(epoch from (${now.toISOString()}::timestamptz - ${traceSessionIssues.firstSeenAt})) / 86400))))`,
           fixAfter: null,
         }
       : {};
