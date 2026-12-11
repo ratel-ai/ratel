@@ -25,6 +25,7 @@ import type { TelemetryPort } from "@/lib/contracts/telemetry";
 import type { ToolCorpusPort } from "@/lib/contracts/tool-corpus";
 import type { TraceMeteringPort } from "@/lib/contracts/trace-metering";
 import type { UsageLimitsPort } from "@/lib/contracts/usage-limits";
+import type { WorkspaceNamePort } from "@/lib/contracts/workspace-name";
 
 /**
  * The port set a composition supplies (ADR-0004). It lives among the contracts because both
@@ -333,6 +334,11 @@ export type CompositionPorts = {
    * it, an MCP client may sign in through a browser and send the identity provider's token.
    */
   mcpOAuth?: McpOAuthPort;
+  /**
+   * Absent in the open-source edition, whose organization is named by `RATEL_ORG_NAME`. With it,
+   * the person who made a workspace names it with its first project, on the naming step.
+   */
+  workspaceName?: WorkspaceNamePort;
   /**
    * Absent in the open-source edition, where a key is stored as hash and prefix only and shown
    * once. With it, the core hands every key it issues to the edition, which keeps it (sealed) for

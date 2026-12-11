@@ -18,6 +18,7 @@ import { APP_NAME } from "@/lib/platform/app-config";
 export function CreateProjectForm({
   total,
   organization,
+  workspaceName = null,
 }: {
   /** How many steps the flow has before the project exists (`readNamingFlow`); naming is the first. */
   total: number;
@@ -27,6 +28,11 @@ export function CreateProjectForm({
     slug: string;
     isFirstProject: boolean;
   };
+  /**
+   * The workspace's name, prefilled, when this person names it with its first project
+   * (`workspaceNameAsked`); null hides the field.
+   */
+  workspaceName?: string | null;
 }) {
   const router = useRouter();
   const [state, action, pending] = useActionState<CreateProjectState, FormData>(
@@ -56,12 +62,27 @@ export function CreateProjectForm({
   return (
     <OnboardingFlowView
       step="name"
-      eyebrow={organization?.name ?? APP_NAME}
+      // The made-up name the field is about to replace says nothing: the product's while asked.
+      eyebrow={(workspaceName === null && organization?.name) || APP_NAME}
       closeHref={organization ? `/org/${encodeURIComponent(organization.slug)}` : undefined}
       place={{ index: 1, total }}
       panel={
         <form action={action} className="flex flex-col gap-8">
           {organization && <input type="hidden" name="organizationId" value={organization.id} />}
+          {workspaceName !== null ? (
+            <section className="flex flex-col gap-2">
+              <label htmlFor="workspaceName" className="text-ui font-medium text-fg-muted">
+                Workspace
+              </label>
+              <Input
+                id="workspaceName"
+                name="workspaceName"
+                required
+                defaultValue={workspaceName}
+                maxLength={64}
+              />
+            </section>
+          ) : null}
           <section className="flex flex-col gap-4">
             <h1
               id="step-name"

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { composition } from "@/lib/composition";
 import { createProjectWithoutKey } from "@/lib/console/onboarding/create-first-project";
 import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
 import {
@@ -51,6 +52,8 @@ export interface OnboardingOperationDeps {
     name: string;
     organizationId: string;
     externalId: string;
+    /** The workspace's name, for its first project: the naming step's field. */
+    workspaceName?: string;
   }): Promise<ProjectCreation>;
   project(projectId: string): Promise<{ id: string; name: string; organizationId: string } | null>;
   organizationSlug(organizationId: string): Promise<string | null>;
@@ -66,10 +69,11 @@ export interface OnboardingOperationDeps {
 
 export const defaultOnboardingOperationDeps: OnboardingOperationDeps = {
   enabled: (subject) => onboardingFlowEnabled(subject),
-  createProject: async ({ name, organizationId, externalId }) => {
+  createProject: async ({ name, organizationId, externalId, workspaceName }) => {
     const organization = await getOrganizationById(organizationId);
+    const renameWorkspace = composition.workspaceName?.rename;
     return createProjectWithoutKey(
-      { name },
+      { name, ...(workspaceName !== undefined ? { workspaceName } : {}) },
       {
         dbConfigured: isDbConfigured,
         // The tool checked the membership; there is no support session over MCP.
@@ -80,6 +84,7 @@ export const defaultOnboardingOperationDeps: OnboardingOperationDeps = {
         keyCreationRefusal: (id) => apiKeyCreationRefusal(id),
         checkQuota,
         track: trackProductEvent,
+        ...(renameWorkspace ? { renameWorkspace } : {}),
       },
     );
   },
@@ -228,6 +233,13 @@ export function onboardingOperations(
         organizationId: uuidParam()
           .optional()
           .describe("The organization. Optional when you belong to one only."),
+        workspaceName: z
+          .string()
+          .max(200)
+          .optional()
+          .describe(
+            "The workspace's name, for its first project, as the console's naming step asks the person who made it. Ignored once the workspace has a project; the edition may refuse it.",
+          ),
       }),
       async execute(ctx, params) {
         if (ctx.auth.kind !== "oauth") {
@@ -254,6 +266,7 @@ export function onboardingOperations(
           name: params.name,
           organizationId,
           externalId: externalUserId,
+          ...(params.workspaceName !== undefined ? { workspaceName: params.workspaceName } : {}),
         });
         if (!created.ok) throw new McpOperationError("invalid_params", created.error);
         return {

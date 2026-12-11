@@ -176,6 +176,11 @@ for a later reveal. The core hands it every key it issues (`store`, after the ke
 its copy says "reveal it later" when `revealable()`; the reveal itself is on the edition's pages. The
 open-source edition has none: keys are stored as hash and prefix only and shown once.
 
+`workspaceName` (`workspace-name.ts`) is an optional port: the onboarding's naming step asks the
+person who made a workspace for its name, prefilled from the edition's `proposal`, and the first
+project renames it through `rename` (the edition's settings rules). The open-source edition has none:
+its organization is named by `RATEL_ORG_NAME`, and the step never asks.
+
 `closedQuestions` (`closed-questions.ts`) is an optional port: an edition's question engine, which
 answers closed questions (yes/no, choice) about one piece of content with a probability. The file
 holds the request, answer and usage types, the failure (`ClosedQuestionError`, one class on both
