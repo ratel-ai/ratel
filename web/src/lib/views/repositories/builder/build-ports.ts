@@ -80,6 +80,17 @@ export interface BuildStore {
    * build of its code agent is `building`. False otherwise.
    */
   claim(buildId: string, at: Date): Promise<boolean>;
+  /**
+   * Takes the replay of a `building` build in one statement: phase `replay` from `at`, with no run
+   * recorded. True for a build in phase `image`, and for a build whose replay was taken before
+   * `stoppedBefore` and has no run recorded (the drain run that took it stopped). False otherwise.
+   */
+  claimReplay(buildId: string, at: Date, stoppedBefore: Date): Promise<boolean>;
+  /**
+   * Records the replay runs of the build whose replay was taken at `claimedAt`. False when another
+   * drain run took the replay since, or the runs are recorded: nothing is written then.
+   */
+  recordReplay(buildId: string, claimedAt: Date, replay: ReplayCase[]): Promise<boolean>;
   /** Keeps when a `queued` build was last queued. */
   mark(buildId: string, patch: Pick<BuildPatch, "phaseAt">): Promise<void>;
   /** The builds the drain step moves: `building` first, then `queued`, then `waiting_for_traces`. */

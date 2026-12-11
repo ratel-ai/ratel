@@ -107,6 +107,58 @@ test("reads a raw file, as text or as bytes, and null for a missing path", async
   assert.equal(await app.readFile(REPOSITORY, SHA, "missing.txt"), null);
 });
 
+test("lists an installation's repositories with the type of their owner", async () => {
+  const { app } = stubGitHub([
+    mintToken,
+    (url) => {
+      if (url.pathname !== "/installation/repositories") return undefined;
+      const response = json(200, {
+        total_count: 3,
+        repositories: [
+          {
+            id: 1,
+            full_name: "acme/support-agent",
+            default_branch: "main",
+            private: true,
+            owner: { login: "acme", type: "Organization" },
+          },
+          {
+            id: 2,
+            full_name: "ana/agent",
+            default_branch: "dev",
+            private: false,
+            owner: { login: "ana", type: "User" },
+          },
+          {
+            id: 3,
+            full_name: "bot/agent",
+            default_branch: "main",
+            private: false,
+            owner: { login: "bot", type: "Bot" },
+          },
+        ],
+      });
+      // Octokit's paginate reads the response URL.
+      Object.defineProperty(response, "url", { value: url.toString() });
+      return response;
+    },
+  ]);
+
+  const repositories = await app.listInstallationRepositories(77);
+
+  assert.deepEqual(repositories, [
+    {
+      id: 1,
+      fullName: "acme/support-agent",
+      defaultBranch: "main",
+      private: true,
+      ownerType: "Organization",
+    },
+    { id: 2, fullName: "ana/agent", defaultBranch: "dev", private: false, ownerType: "User" },
+    { id: 3, fullName: "bot/agent", defaultBranch: "main", private: false },
+  ]);
+});
+
 test("keeps a token until 5 minutes before it expires", async () => {
   let clock = new Date("2026-11-30T10:00:00Z");
   let minted = 0;

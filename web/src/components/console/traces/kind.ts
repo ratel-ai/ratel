@@ -11,7 +11,15 @@ export const KIND_DOT: Readonly<Record<StepKind, string>> = {
   tool: "bg-chart-2",
   search: "bg-chart-3",
   agent: "bg-chart-4",
+  decision: "bg-chart-5",
   step: "bg-fg-faint",
 };
 
-export const KIND_ORDER: readonly StepKind[] = ["model", "tool", "search", "agent", "step"];
+export const KIND_ORDER: readonly StepKind[] = [
+  "model",
+  "tool",
+  "search",
+  "decision",
+  "agent",
+  "step",
+];

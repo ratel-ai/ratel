@@ -14,6 +14,7 @@ import {
 } from "@/components/console/session-chat/SessionChatView";
 import { CallSections, RawRequest } from "@/components/console/session-chat/StepInspector";
 import { SessionTimeline } from "@/components/console/session-replay/SessionTimeline";
+import type { Decision, FoundDecision } from "@/lib/ingest/decisions/decision";
 import {
   buildSessionTimeline,
   type TimelineLedgerStep,
@@ -583,4 +584,104 @@ test("inspector actions: the page's actions show under the open step; Traces pas
   assert.ok(html.includes("Set the answer of get_seat_map"));
   assert.deepEqual(seen, ["get_seat_map"]);
   assert.equal(renderV3("?peek=step:5").includes("data-inspector-actions"), false);
+});
+
+/* ------------------------------- decisions -------------------------------- */
+
+const DECISION: Decision = {
+  name: "book_relevance",
+  outcome: "applied",
+  input: 8,
+  kept: 5,
+  removed: 3,
+  unsure: 1,
+  threshold: 0.1,
+  model: "sieve-1",
+  items: [
+    { id: "a-1", verdict: "keep", probability: 0.97 },
+    { id: "a-2", verdict: "remove", probability: 0.04 },
+  ],
+  notes: [],
+};
+
+/** Step 5 is the decision: after find_booking (step 4), where it ran. */
+function renderDecision(
+  over: Partial<Decision> = {},
+  timing: FoundDecision["timing"] = {
+    reported: true,
+    startedAt: at(3_100),
+    durationMs: 600,
+    insideTool: "find_booking",
+  },
+  search = "?peek=step:5",
+): string {
+  const found = { traceId: "tr", spanId: "d", timing, decision: { ...DECISION, ...over } };
+  const timeline = buildSessionTimeline({
+    sessionId: "s1",
+    turns: TURNS,
+    modelCalls: CALLS,
+    selfCorrections: [],
+    decisions: [{ turnId: "t1", found }],
+  });
+  const chat = buildSessionChat({ timeline, turns: TURNS, texts: TEXTS });
+  return renderToStaticMarkup(
+    inRouter(
+      search,
+      createElement(SessionChatView, { projectId: "p1", chat, settingsHref: "/settings" }),
+    ),
+  );
+}
+const words = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+test("a decision has its block, its legend entry, its line in the steps and its inspector", () => {
+  const html = renderDecision();
+  assert.equal(count(html, 'data-segment="decision"'), 1);
+  assert.match(words(html), /Tool search Decision Their message/);
+  assert.ok(html.includes("Decided book_relevance: removed 3 of 8"));
+  const panel = words(html.slice(html.indexOf("data-decision-step")));
+  assert.match(panel, /Of the 8 that came in, 3 were removed and 5 kept\. 1 of the kept ones was/);
+  assert.match(panel, /Came in 8 Removed 3 Kept 5 of these, unsure 1/);
+  assert.match(panel, /Cut-off 0\.1 Model sieve-1/);
+  assert.match(panel, /ran inside the call to find_booking/);
+  assert.match(panel, /2 of 8 sent/);
+  assert.match(panel, /a-1 Kept 0\.97 a-2 Removed 0\.04/);
+  assert.ok(renderDecision({}, undefined, "?peek=work:1").includes("removed 3 of 8"));
+});
+
+test("a decision that timed out is to check, and no missing number reads as 0", () => {
+  const html = renderDecision({
+    outcome: "timeout",
+    kept: null,
+    removed: null,
+    unsure: null,
+    items: [],
+  });
+  const panel = words(html.slice(html.indexOf("data-decision-step")));
+  assert.match(panel, /It ran out of time\. The trace does not say if anything was removed\./);
+  assert.match(panel, /Came in 8 Removed Not sent Kept Not sent/);
+  assert.match(panel, /Timed out/);
+  assert.match(html, /3 to check/);
+});
+
+test("a session with no decision has no Decision in its legend", () => {
+  assert.doesNotMatch(words(render("")), /Decision/);
+});
+
+test("a decision with no start in the trace shows no start in its panel", () => {
+  const panelOf = (html: string) => words(html.slice(html.indexOf("data-chat-panel")));
+  assert.match(panelOf(renderDecision()), /600 ms · turn 1 · at /);
+  const unknown = panelOf(
+    renderDecision(
+      {},
+      {
+        reported: false,
+        durationMs: 655,
+        carrier: "run",
+        carrierStartedAt: at(0),
+        afterTool: "find_booking",
+      },
+    ),
+  );
+  assert.match(unknown, /655 ms · turn 1 · start not in the trace/);
+  assert.doesNotMatch(unknown, /turn 1 · at /);
 });

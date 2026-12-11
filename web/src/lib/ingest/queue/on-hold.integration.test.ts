@@ -4,6 +4,7 @@ import { metricQuery } from "@/lib/contracts/query";
 import { claimNextQueuedJob, enqueueJob, oldestQueuedJobAgeQuery } from "@/lib/jobs/queries";
 import { listProjectsDueTraceTurnBuild } from "@/lib/ledger/turns/queries";
 import { loadFixture } from "@/lib/ledger/turns/real-fixtures";
+import { createFreshPGlite } from "@/lib/platform/db/test-support";
 import { clearHold, setHold } from "@/lib/platform/org-hold/store";
 import { listProjectsWithUnfoldedEvents } from "@/lib/readings/intent-graph/queries";
 import { enqueueDueQueryCategorizations } from "@/lib/readings/query-intents/queries";
@@ -111,7 +112,7 @@ test("ADR-0009's lane stores a held organization's batches too, and their jobs w
 });
 
 test("the scheduled sweeps skip a held project and take the other", async () => {
-  const deployment = await setupDeployment();
+  const deployment = await setupDeployment(createFreshPGlite);
   const { client, db } = deployment;
   const bodies = loadFixture("vercel-ai");
   await ingestTraces(deployment, bodies);

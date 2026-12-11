@@ -7,6 +7,7 @@ import {
   type ScoredIssue,
 } from "@/lib/readings/trace-signals/health-score";
 import type { SignalKind } from "@/lib/readings/trace-signals/view";
+import type { RunStepView } from "@/lib/views/run-steps/step-view";
 import { errorResult, okResult, type ViewFixtures } from "../../shell/types";
 
 /**
@@ -354,7 +355,7 @@ function health(options: {
     captureLevel: "content",
     captureUnlocks: [],
     setup: null,
-    tiles: [],
+    tiles: [] as { key: string; value: number; sub: string }[],
     shapes: options.shapes ?? [],
     tasks: null,
     openIssueCount: options.issues.length,
@@ -476,6 +477,38 @@ function examplesFor(seeds: readonly IssueSeed[]) {
 }
 
 const manyScore = scoreOf(MANY, TURNS, [66, 69, 71, 70, 72], PILLARS_OK);
+
+const runStep = (label: string, over: Partial<RunStepView> = {}): RunStepView => ({
+  key: `step:${label}`,
+  kind: "step",
+  kindLabel: "Step",
+  label,
+  calls: 154,
+  failures: 0,
+  failureShare: 0,
+  retries: 0,
+  medianMs: 400,
+  ownMs: null,
+  ...over,
+});
+
+const NO_TOOL_CALLS = {
+  sourceMode: "otel",
+  tiles: [{ key: "completed", value: 0.961, sub: "148 of 154 runs completed." }],
+  steps: {
+    runs: 154,
+    windowDays: 30,
+    stepCount: 3,
+    truncated: false,
+    failed: [runStep("price_order", { failures: 6, failureShare: 0.039, medianMs: 3200 })],
+    slow: [
+      runStep("price_order", { failures: 6, failureShare: 0.039, medianMs: 3200, ownMs: 2100 }),
+      runStep("test-model", { key: "model:test-model", kind: "model", kindLabel: "Model call" }),
+      runStep("load_order", { medianMs: 180 }),
+    ],
+    href: `/project/${PROJECT}/tasks?view=steps`,
+  },
+};
 
 const READY_STATE = { kind: "ready", title: "", body: "" };
 
@@ -618,6 +651,21 @@ const fixtures: ViewFixtures = {
       }),
     ),
     calls: MANY_CALLS,
+  },
+  // Runs that call no tool: how many completed, and the steps in place of the tool figures.
+  "no-tool-calls": {
+    tool: "get_agent_health",
+    input: { projectId: PROJECT, windowDays: 7 },
+    result: healthResult({
+      ...health({
+        turns: 154,
+        readiness: "ready",
+        state: READY_STATE,
+        issues: [],
+        score: healthScoreView([], 154, [], [{ pillar: "ended", good: 0.96, n: 154 }]),
+      }),
+      ...NO_TOOL_CALLS,
+    }),
   },
   loading: { tool: "get_agent_health", input: { projectId: PROJECT, windowDays: 7 } },
   error: {

@@ -32,7 +32,7 @@ export interface WhatIfSetup {
 }
 
 const COVERAGE_BADGE: Record<
-  ViewRow["coverage"],
+  NonNullable<ViewRow["coverage"]>,
   { label: string; tone: "neutral" | "warning" } | null
 > = {
   content: null,
@@ -225,7 +225,7 @@ function StepRow({
   selected: boolean;
   onPick: () => void;
 }) {
-  const coverage = COVERAGE_BADGE[row.coverage];
+  const coverage = row.coverage ? COVERAGE_BADGE[row.coverage] : null;
   return (
     <li
       data-step={row.index}

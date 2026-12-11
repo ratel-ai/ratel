@@ -1,11 +1,11 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { isInvokeSpan } from "@/lib/ingest/otlp/agent-run-span";
 import { promptOf } from "@/lib/ingest/otlp/prompt-text";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
 import type { AttrMap } from "@/lib/ingest/otlp/types";
 import { getDb } from "@/lib/platform/db/client";
 import { listCapturedAsks } from "./payload-content";
 import type { TraceQueriesDb } from "./queries";
-import { isAgentRunRoot } from "./v2/run-summary";
 import { toolNameFromSpanName } from "./v2/span-kind";
 
 /**
@@ -129,10 +129,10 @@ export async function listRunAsks(
   const modelCallByRun = new Map(modelCalls.map((row) => [row.traceId, row]));
   const rootByRun = new Map(roots.map((row) => [row.traceId, row]));
   // The first model call wins; the top-level span is the fallback. An
-  // invoke_agent root's own ask wins over both (RC-740).
+  // agent or workflow root's own ask (invoke_*) wins over both (RC-740).
   const rootIsAgentRun = (id: string) => {
     const row = rootByRun.get(id);
-    return isAgentRunRoot(
+    return isInvokeSpan(
       row ? (attributesById.get(row.id) as Record<string, unknown> | undefined) : undefined,
     );
   };

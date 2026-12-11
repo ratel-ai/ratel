@@ -742,6 +742,27 @@ test("model calls arrive with no tool spans: what to send, with the guide in pla
   assert.match(html, /data-setup-guide="otel_tool_spans"/);
 });
 
+test("where a run span makes a run, the same state asks for one and shows its guide", () => {
+  const html = page({
+    model: { ...pendingHealthModel(7), waitingOn: "tool_spans", runSpans: true },
+    state: { kind: "tool_spans" },
+  });
+  assertHouseStyle(html, "run spans");
+  assert.match(html, /Model calls arrive, but no runs/);
+  assert.match(html, /invoke_agent order-sync/);
+  assert.doesNotMatch(html, /built from the tools/);
+});
+
+test("imported runs with no run span and no tool call: the note does not ask for tool calls alone", () => {
+  const state = { kind: "imported_no_tools", runs: 12, source: "langsmith" } as const;
+  const asked = (runSpans?: true) =>
+    visibleText(
+      page({ model: { ...pendingHealthModel(7), ...(runSpans && { runSpans }) }, state }),
+    );
+  assert.match(asked(), /Your imported runs have no tool calls/);
+  assert.match(asked(true), /no run span and no tool call/);
+});
+
 test("without a decided state, the model's own count decides: the collecting meter", () => {
   const html = page({ model: { ...pendingHealthModel(7), turns: 14 }, state: null });
   assert.match(html, /data-health-page-state="too_few"/);

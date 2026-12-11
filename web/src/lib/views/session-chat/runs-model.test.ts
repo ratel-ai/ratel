@@ -147,3 +147,39 @@ test("runs past the cap are counted, not shown", () => {
     ["r0", "r1", "r2"],
   );
 });
+
+test("a workflow run is named by its workflow, not by an agent that its calls name", () => {
+  const root = span("w", {
+    at: 0,
+    ms: 1_000,
+    name: "invoke_workflow order-sync",
+    operation: "invoke_workflow",
+  });
+  const call = tool("w", root.spanId, "get_order", 10, 5, {
+    attributes: { "gen_ai.agent.name": "pricing" },
+  });
+  assert.equal(sessionRuns([root, call]).runs[0]!.caller, "order-sync");
+});
+
+test("a marked invocation below an HTTP root says who ran and whether the run failed", () => {
+  const server = span("h", {
+    at: 0,
+    ms: 1_000,
+    name: "POST /orders",
+    operation: null,
+    agentKey: "order-service",
+  });
+  const run = span("h", {
+    at: 10,
+    ms: 900,
+    parentSpanId: server.spanId,
+    name: "invoke_agent pricing",
+    statusCode: 2,
+    attributes: { "gen_ai.agent.invocation.root": true, "error.type": "timeout" },
+  });
+  const [read] = sessionRuns([server, run]).runs;
+  assert.equal(read!.caller, "pricing");
+  assert.equal(read!.failed, true);
+  assert.equal(read!.errorType, "timeout");
+  assert.equal(read!.durationMs, 1_000);
+});

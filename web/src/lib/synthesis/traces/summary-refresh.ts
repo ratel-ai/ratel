@@ -91,9 +91,10 @@ const LOCATED = sql`${GEO_COUNTRY} ~ '^[A-Z]{2}$'`;
 const CANONICAL = sql.raw("(s.parent_span_id is null) desc, s.started_at, s.span_id");
 /**
  * A trace's session and end user (RTL-321): the first non-null value of its
- * spans in canonical order. Aggregates over the span rows aliased `s`.
+ * spans in canonical order. A session that a key of the project's own mapping gave comes before
+ * any other one (ADR-0026). Aggregates over the span rows aliased `s`.
  */
-export const TRACE_SESSION_ID = sql`(array_agg(s.session_id order by ${CANONICAL})
+export const TRACE_SESSION_ID = sql`(array_agg(s.session_id order by s.session_key_rank nulls last, ${CANONICAL})
           filter (where s.session_id is not null))[1]`;
 export const TRACE_END_USER_ID = sql`(array_agg(s.end_user_id order by ${CANONICAL})
           filter (where s.end_user_id is not null))[1]`;

@@ -6,3 +6,6 @@ packages:
 
 overrides:
   cross-spawn@7: ^7.1.0
+  # drizzle-kit 0.31 pulls in the deprecated @esbuild-kit/core-utils, which pins esbuild ~0.18.20.
+  # Remove when drizzle-kit no longer depends on @esbuild-kit/esm-loader.
+  '@esbuild-kit/core-utils>esbuild': ^0.25.0

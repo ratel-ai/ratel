@@ -210,3 +210,18 @@ test("a run whose enclosing step failed did not finish, though its last call wor
     "the step that ended last is the agent, and it failed",
   );
 });
+
+test("a decision is a step by its span's name, as it was before decisions had a kind", () => {
+  const steps = (attributes: Record<string, unknown>) =>
+    foldRunSteps([
+      model("t1", { spanId: "m", startedAt: new Date(T0) }),
+      span({
+        traceId: "t1",
+        spanId: "d",
+        name: "decide book_relevance",
+        startedAt: new Date(T0 + 1000),
+        attributes,
+      }),
+    ]);
+  assert.deepEqual(steps({ "ratel.decision.name": "book_relevance" }), steps({}));
+});

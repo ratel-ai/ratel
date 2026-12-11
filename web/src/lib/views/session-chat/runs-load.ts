@@ -1,4 +1,5 @@
-import { and, asc, eq, isNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { GEN_AI } from "@/lib/ingest/otlp/constants";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { ch, chRows, fromChDateTime, raw } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
@@ -11,14 +12,16 @@ import {
 } from "@/lib/views/session-chat/runs-model";
 
 /**
- * The read behind a conversation's runs (RTL-410, `runs-model.ts`): its root
- * spans and tool spans from `otel_spans`, by the conversation id ingest stored
- * (`otel_spans_project_session_started_idx`), or by trace id when the session
- * is a trace standing in for one (a tool server without a session). Bounded.
+ * The read behind a conversation's runs (RTL-410, `runs-model.ts`). First the
+ * traces with a span in the session, by the conversation id ingest stored
+ * (`otel_spans_project_session_started_idx`): often only some spans of a run
+ * carry it, not its root. Then the root, run and tool spans of those traces,
+ * and of the trace with that id when the session is a trace standing in for
+ * one (a tool server without a session). One project's spans only. Bounded.
  * Only the content-free columns and attributes ingest kept are read.
  */
 
-export type RunsDb = Pick<ReturnType<typeof getDb>, "select">;
+export type RunsDb = Pick<ReturnType<typeof getDb>, "select" | "selectDistinct">;
 
 /** Spans read at most for one session. */
 export const MAX_SESSION_RUN_SPANS = 5_000;
@@ -45,8 +48,12 @@ export async function loadSessionRuns(
           attributes_json, agent_key AS agentKey
         FROM spans FINAL
         WHERE project_id = ${projectId}
-          AND (session_id = ${sessionId} OR trace_id = ${sessionId})
-          AND (parent_span_id IS NULL OR operation_name = 'execute_tool')
+          AND (trace_id = ${sessionId} OR trace_id IN (
+            SELECT DISTINCT trace_id FROM spans FINAL
+            WHERE project_id = ${projectId} AND session_id = ${sessionId}
+            LIMIT ${raw(String(Math.trunc(maxSpans)))}))
+          AND (parent_span_id IS NULL OR operation_name = 'execute_tool'
+            OR JSONExtractRaw(attributes_json, ${GEN_AI.agentInvocationRoot}) = 'true')
         ORDER BY started_at, span_id
         LIMIT ${raw(String(Math.trunc(maxSpans)))}`,
     );
@@ -60,6 +67,11 @@ export async function loadSessionRuns(
       { maxRuns: MAX_SESSION_RUNS },
     );
   }
+  const traces = await db
+    .selectDistinct({ traceId: otelSpans.traceId })
+    .from(otelSpans)
+    .where(and(eq(otelSpans.projectId, projectId), eq(otelSpans.sessionId, sessionId)))
+    .limit(maxSpans);
   const rows = await db
     .select({
       traceId: otelSpans.traceId,
@@ -78,8 +90,12 @@ export async function loadSessionRuns(
     .where(
       and(
         eq(otelSpans.projectId, projectId),
-        or(eq(otelSpans.sessionId, sessionId), eq(otelSpans.traceId, sessionId)),
-        or(isNull(otelSpans.parentSpanId), eq(otelSpans.operationName, "execute_tool")),
+        inArray(otelSpans.traceId, [...traces.map((trace) => trace.traceId), sessionId]),
+        or(
+          isNull(otelSpans.parentSpanId),
+          eq(otelSpans.operationName, "execute_tool"),
+          sql`${otelSpans.attributes} @> ${JSON.stringify({ [GEN_AI.agentInvocationRoot]: true })}::jsonb`,
+        ),
       ),
     )
     .orderBy(asc(otelSpans.startedAt), asc(otelSpans.spanId))

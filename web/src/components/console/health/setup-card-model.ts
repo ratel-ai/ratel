@@ -1,4 +1,8 @@
-import { type SetupGuide, setupGuides } from "@/components/console/health/setup-guides";
+import {
+  RUN_SPAN_GUIDES,
+  type SetupGuide,
+  setupGuides,
+} from "@/components/console/health/setup-guides";
 import { formatSharePercent } from "@/lib/readings/trace-signals/claims";
 import type {
   SetupFact,
@@ -151,6 +155,20 @@ export function setupPill(fact: SetupFact): SetupPill {
     unlocks: copy.unlocks,
     guides: setupGuides(fact.key),
   };
+}
+
+/** The tool span pill, or the run span one where a run span makes a run on its own. */
+export function runSourcePill(runSpans = false): SetupPill {
+  const pill = setupPill({ key: "otel_tool_spans", status: "off", share: 0 });
+  return runSpans
+    ? {
+        ...pill,
+        label: "Run spans",
+        unlocks:
+          "A run, with or without tool calls: whether it completed, its tasks and its steps.",
+        guides: RUN_SPAN_GUIDES,
+      }
+    : pill;
 }
 
 const GROUP_TITLE: Readonly<Record<SetupSource, string>> = { otel: "OpenTelemetry", sdk: "SDK" };

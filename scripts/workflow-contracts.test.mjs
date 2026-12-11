@@ -7,6 +7,7 @@ import { test } from "node:test";
 
 const ciWorkflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 const imageWorkflow = readFileSync(new URL("../.github/workflows/image.yml", import.meta.url), "utf8");
+const dockerfile = readFileSync(new URL("../web/Dockerfile", import.meta.url), "utf8");
 const prTitleWorkflow = readFileSync(
   new URL("../.github/workflows/pr-title.yml", import.meta.url),
   "utf8",
@@ -81,6 +82,18 @@ test("platform-test runs every shard of one total", () => {
   assert.deepEqual(shards, [1, 2, 3, 4, 5, 6]);
   assert.match(body, /name: platform-test \(\$\{\{ matrix\.shard \}\}\/6\)/);
   assert.match(body, /TEST_SHARD: \$\{\{ matrix\.shard \}\}\/6\n/);
+  assert.match(body, /run: pnpm --filter @ratel\/platform test:ci\n/);
+});
+
+// Without the preload, a test file can lose the end of its report, and its tests are in no count.
+test("each step that tests a package keeps the whole report of each test file", () => {
+  const steps = ciWorkflow
+    .split(/^ {6}- /m)
+    .filter((step) => /--test-force-exit|pnpm --filter \S+ test(:ci)?$/m.test(step.replace(/^ *#.*$/gm, "")));
+  assert.ok(steps.length > 0);
+  for (const step of steps) {
+    assert.match(step, /NODE_OPTIONS: --import=\$\{\{ github\.workspace \}\}\/web\/scripts\/report-before-exit\.mjs\n/);
+  }
 });
 
 test("platform-compose builds from source through the override", () => {
@@ -175,9 +188,31 @@ for (const [name, digests, ok] of [
   });
 }
 
+// The published images skip Next's type check, so platform-build must keep both of its own.
+test("image.yml skips the type check that platform-build does", () => {
+  assert.match(jobBody(imageWorkflow, "build"), /build-args: \|\n(?: {12}.*\n)*? {12}SKIP_TYPECHECK=1\n/);
+  const platformBuild = jobBody(ciWorkflow, "platform-build");
+  assert.match(platformBuild, /pnpm --filter @ratel\/platform\.\.\. build\n/);
+  assert.match(platformBuild, /pnpm --filter @ratel\/platform typecheck\n/);
+  assert.doesNotMatch(ciWorkflow, /SKIP_TYPECHECK|RATEL_PERF_BUILD/);
+});
+
+test("web/Dockerfile checks types by default, in both editions", () => {
+  for (const stage of ["build-oss", "build-cloud"]) {
+    const body = dockerfile.split(/^FROM /m).find((part) => part.startsWith(`source AS ${stage}\n`));
+    assert.match(body, /^ARG SKIP_TYPECHECK=\n[\s\S]*@ratel\/platform build\n/m, stage);
+  }
+});
+
+// The runner is deleted after the job, and `imagetools create` needs no builder.
+test("image.yml spends no time on a builder that it does not need", () => {
+  assert.match(jobBody(imageWorkflow, "build"), /setup-buildx-action@v3\n {8}with:\n(?: {10}.*\n)*? {10}cleanup: false\n/);
+  assert.doesNotMatch(jobBody(imageWorkflow, "merge"), /setup-buildx-action/);
+});
+
 // Next accepts only letters, digits, - and _ in a deployment id: `0.3.0` fails the build.
 test("image.yml makes a valid Next deployment id from any image version", () => {
-  assert.match(imageWorkflow, /build-args: NEXT_DEPLOYMENT_ID=\$\{\{ steps\.deployment\.outputs\.id \}\}/);
+  assert.match(imageWorkflow, /build-args: \|\n(?: {12}.*\n)*? {12}NEXT_DEPLOYMENT_ID=\$\{\{ steps\.deployment\.outputs\.id \}\}\n/);
   const script = imageWorkflow.match(/- id: deployment\n(?: {8}.*\n)*? {8}run: (.*)\n/);
   assert.ok(script, "image.yml must have a deployment step");
   for (const [version, id] of [["0.3.1", "0-3-1"], ["1.0.0-rc.1", "1-0-0-rc-1"], ["edge", "edge"]]) {

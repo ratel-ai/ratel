@@ -841,3 +841,57 @@ test("the size bound drops the sender's content-named keys before its other keys
   assert.ok(!("input.value" in row.attributes), "an instrumentation content key is dropped first");
   assert.equal(row.attrsTruncated, true);
 });
+
+test("a decision span is never a model call, whatever model and usage it reports", () => {
+  const [row] = toOtelSpanRows("project-1", [
+    span({
+      name: "decide book_relevance",
+      parentSpanId: "0000000000000009",
+      attributes: {
+        "ratel.decision.name": "book_relevance",
+        "ratel.decision.input_count": 8,
+        "gen_ai.request.model": "claude-haiku-5-5",
+        "gen_ai.usage.input_tokens": 1_000,
+        "gen_ai.usage.output_tokens": 10,
+      },
+    }),
+  ]);
+  assert.equal(row.spanClass, "other");
+  // Every SUM over otel_spans reads these columns, so a decision adds nothing to a run's totals.
+  assert.deepEqual([row.inputTokens, row.outputTokens, row.costUsd], [null, null, null]);
+  assert.equal(row.model, "claude-haiku-5-5");
+  assert.equal(row.attributes["ratel.decision.input_count"], 8);
+});
+
+test("an agent root that carries a decision and the run's only usage still counts as the call", () => {
+  const usage = {
+    "gen_ai.operation.name": "invoke_agent",
+    "gen_ai.request.model": "claude-haiku-5-5",
+    "gen_ai.usage.input_tokens": 1_000,
+    "gen_ai.usage.output_tokens": 10,
+  };
+  const [plain] = toOtelSpanRows("project-1", [span({ attributes: usage })]);
+  const [row] = toOtelSpanRows("project-1", [
+    span({ attributes: { ...usage, "ratel.decision.name": "book_relevance" } }),
+  ]);
+  assert.deepEqual(
+    [row.spanClass, row.inputTokens, row.costUsd],
+    [plain.spanClass, plain.inputTokens, plain.costUsd],
+  );
+});
+
+test("a model call that also names a decision stays a model call, with its cost", () => {
+  const [row] = toOtelSpanRows("project-1", [
+    span({
+      attributes: {
+        "ratel.decision.name": "book_relevance",
+        "gen_ai.operation.name": "chat",
+        "gen_ai.request.model": "claude-haiku-5-5",
+        "gen_ai.usage.input_tokens": 1_000,
+        "gen_ai.usage.output_tokens": 10,
+      },
+    }),
+  ]);
+  assert.equal(row.spanClass, "llm_call");
+  assert.notEqual(row.costUsd, null);
+});

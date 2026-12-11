@@ -14,6 +14,7 @@ import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { hallucinationDetectionEnabled } from "@/lib/readings/trace-signals/hallucinations/gate";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import { firstParam } from "@/lib/synthesis/traces/v2/filters";
 import { runsListPath, sessionPageTitle } from "@/lib/synthesis/traces/v2/run-noun";
 import { loadFixes } from "@/lib/views/fixes/load";
@@ -31,6 +32,7 @@ import {
   traceViewTurn,
 } from "@/lib/views/session-chat/peek";
 import { loadSessionRuns } from "@/lib/views/session-chat/runs-load";
+import type { SessionRuns } from "@/lib/views/session-chat/runs-model";
 import { loadTurnTraceIds } from "@/lib/views/session-chat/turn-traces";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
 import {
@@ -114,7 +116,7 @@ async function SessionReplayPageContent({
       },
       { operation: "session_trace_page" },
     );
-    if (!loaded) notFound();
+    if (!loaded) return <StoredRuns projectId={project.id} sessionId={sessionId} crumbs={crumbs} />;
     const turns = loaded.chat.turns.map((turn) => ({
       turnIndex: turn.turnIndex,
       ask: turn.ask,
@@ -167,23 +169,17 @@ async function SessionReplayPageContent({
   const profile = await projectProfileFor(project.id);
   // An agent host or a tool server: the conversation's runs, no person or reply bubbles.
   // With no stored spans for it, the chat below reads the session as before.
-  const runs = readsAsRuns(profile)
-    ? await withStatementTimeout((db) => loadSessionRuns(project.id, sessionId, db), {
-        operation: "session_runs_page",
-      })
-    : null;
+  const runs = readsAsRuns(profile) ? await readRuns(project.id, sessionId) : null;
   if (runs && runs.runs.length > 0) {
     return (
-      <Page>
-        <PageHeader
-          title={`Conversation ${sessionId}`}
-          description={`${runs.runs.length + runs.hiddenRuns} runs of an agent calling your tools`}
-          crumbs={crumbs}
-        />
-        <PageBody wide>
-          <SessionRunsView projectId={project.id} runs={runs} note={askCopy(profile)} />
-        </PageBody>
-      </Page>
+      <RunsPage
+        projectId={project.id}
+        sessionId={sessionId}
+        crumbs={crumbs}
+        runs={runs}
+        profile={profile}
+        what="of an agent calling your tools"
+      />
     );
   }
   const loaded = await withStatementTimeout(
@@ -195,7 +191,7 @@ async function SessionReplayPageContent({
     },
     { operation: "session_chat_page" },
   );
-  if (!loaded) notFound();
+  if (!loaded) return <StoredRuns projectId={project.id} sessionId={sessionId} crumbs={crumbs} />;
   const { chat } = loaded;
   // Behind `hallucinationDetection`: the session's hallucinations on the replay bar. A failed read leaves the replay as it was.
   const findings = (await hallucinationDetectionEnabled(organization).catch(() => false))
@@ -249,6 +245,60 @@ async function SessionReplayPageContent({
       </PageBody>
     </Page>
   );
+}
+
+interface SessionRunsPageProps {
+  projectId: string;
+  sessionId: string;
+  crumbs: { label: string; href: string }[];
+}
+
+/** A session that no turn holds: its stored runs, as `get_session` answers. Not found with none. */
+async function StoredRuns(props: SessionRunsPageProps) {
+  const runs = await readRuns(props.projectId, props.sessionId);
+  if (runs.runs.length === 0) notFound();
+  return (
+    <RunsPage
+      {...props}
+      runs={runs}
+      profile={await projectProfileFor(props.projectId)}
+      what="in this session"
+    />
+  );
+}
+
+function RunsPage({
+  projectId,
+  sessionId,
+  crumbs,
+  runs,
+  profile,
+  what,
+}: SessionRunsPageProps & {
+  runs: SessionRuns;
+  profile: ReadProfile | null;
+  /** What the runs are, after their count. */
+  what: string;
+}) {
+  const total = runs.runs.length + runs.hiddenRuns;
+  return (
+    <Page>
+      <PageHeader
+        title={`Conversation ${sessionId}`}
+        description={`${total} ${total === 1 ? "run" : "runs"} ${what}`}
+        crumbs={crumbs}
+      />
+      <PageBody wide>
+        <SessionRunsView projectId={projectId} runs={runs} note={askCopy(profile)} />
+      </PageBody>
+    </Page>
+  );
+}
+
+function readRuns(projectId: string, sessionId: string): Promise<SessionRuns> {
+  return withStatementTimeout((db) => loadSessionRuns(projectId, sessionId, db), {
+    operation: "session_runs_page",
+  });
 }
 
 /** The page's views; the current one is not a link. There is no step list (RC-524). */

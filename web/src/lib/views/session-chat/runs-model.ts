@@ -1,3 +1,4 @@
+import { agentRunName, isAgentRunSpan } from "@/lib/ingest/otlp/agent-run-span";
 import { rootFailed } from "@/lib/readings/trace-signals/signals/run-outcome";
 
 /**
@@ -8,9 +9,10 @@ import { rootFailed } from "@/lib/readings/trace-signals/signals/run-outcome";
  * failed, run 3 ok, each with the agent that called, how it ended, how long it
  * took, and the tool calls it made on its own time axis.
  *
- * A run is one trace. It failed when its root span errored, its
- * `ratel.run.outcome` says so (`rootFailed`), or its last call failed: the
- * same rule as the Completed tile. Pure: the read is `runs-load.ts`. Names,
+ * A run is one trace. Its span is the root, or the span marked as the outermost
+ * invocation below an HTTP server root (`agent-run-span.ts`). It failed when
+ * that span errored, its `ratel.run.outcome` says so (`rootFailed`), or its
+ * last call failed: the same rule as the Completed tile. Pure: the read is `runs-load.ts`. Names,
  * times and error types only, never content.
  */
 
@@ -45,10 +47,10 @@ export interface SessionRun {
   /** 1-based, in start order. */
   index: number;
   traceId: string;
-  /** The agent that called: `gen_ai.agent.name`, else the `invoke_agent` root's name; null when none says. */
+  /** The agent or workflow that ran: the run's own name (`agentRunName`), else the agent its calls name; null when none says. */
   caller: string | null;
   failed: boolean;
-  /** The root's error type, else the last failed call's. */
+  /** The run's error type, else the last failed call's. */
   errorType: string | null;
   /** `ratel.run.outcome` as sent, when sent. */
   outcome: string | null;
@@ -91,17 +93,21 @@ function errorTypeOf(row: RunSpanRow): string | null {
   return str(row.attributes, "error.type") ?? (row.statusCode === 2 ? "error" : null);
 }
 
-function callerOf(root: RunSpanRow | null, calls: readonly RunSpanRow[]): string | null {
-  const named =
-    (root && str(root.attributes, "gen_ai.agent.name")) ??
+/** The run's attributes with its operation, which the row also keeps in its own column. */
+const runFields = (row: RunSpanRow) => ({
+  ...row,
+  attributes: { ...row.attributes, "gen_ai.operation.name": row.operation },
+});
+
+function callerOf(run: RunSpanRow | null, calls: readonly RunSpanRow[]): string | null {
+  const fields = run && runFields(run);
+  return (
+    (fields && isAgentRunSpan(fields) ? agentRunName(fields) : null) ??
+    (run && str(run.attributes, "gen_ai.agent.name")) ??
     calls.map((c) => str(c.attributes, "gen_ai.agent.name")).find((name) => name !== null) ??
-    null;
-  if (named) return named;
-  if (root?.operation === "invoke_agent") {
-    const fromName = root.name.replace(/^invoke_agent\s*/i, "").trim();
-    if (fromName) return fromName;
-  }
-  return root?.agentKey ?? null;
+    run?.agentKey ??
+    null
+  );
 }
 
 const at = (iso: string): number => Date.parse(iso);
@@ -126,21 +132,22 @@ function runOf(spans: readonly RunSpanRow[], index: number): SessionRun {
         row.statusCode === 2 || str(row.attributes, "error.type") ? errorTypeOf(row) : null,
     }),
   );
-  const outcome = root ? str(root.attributes, "ratel.run.outcome") : null;
+  const run = ordered.find((s) => isAgentRunSpan(runFields(s))) ?? root;
+  const outcome = run ? str(run.attributes, "ratel.run.outcome") : null;
   const lastFailed = calls.at(-1)?.failed ?? false;
-  const failed = lastFailed || (root ? rootFailed(root.statusCode, outcome) : false);
+  const failed = lastFailed || (run ? rootFailed(run.statusCode, outcome) : false);
   const lastFailedCall = calls.findLast((c) => c.failed);
-  const rootError = root && !isTool(root) ? errorTypeOf(root) : null;
+  const runError = run && !isTool(run) ? errorTypeOf(run) : null;
   const durationMs = Math.max(root?.durationMs ?? 0, end - start);
   const toolMs = calls.reduce((sum, c) => sum + c.durationMs, 0);
   return {
     index,
     traceId: anchor.traceId,
-    caller: callerOf(root, toolSpans),
+    caller: callerOf(run, toolSpans),
     failed,
-    errorType: failed ? (rootError ?? lastFailedCall?.errorType ?? null) : null,
+    errorType: failed ? (runError ?? lastFailedCall?.errorType ?? null) : null,
     outcome,
-    version: root ? str(root.attributes, "service.version") : null,
+    version: run ? str(run.attributes, "service.version") : null,
     startedAt: anchor.startedAt,
     durationMs,
     calls,

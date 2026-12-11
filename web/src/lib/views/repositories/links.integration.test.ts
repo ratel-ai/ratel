@@ -87,7 +87,7 @@ test("a project links 2 repositories, listed with their installation and default
   );
   assert.deepEqual(listed.available, []);
   assert.deepEqual(listed.installations, [
-    { installationId: 77, account: "acme", reachable: true },
+    { installationId: 77, account: "acme", accountType: null, reachable: true },
   ]);
 });
 
