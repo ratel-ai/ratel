@@ -178,6 +178,16 @@ test("Tidying is last and closed, whatever its points; the rest keep most points
       ["tidying", true],
     ],
   );
+  // The group of the first issue to fix leads, ahead of more points.
+  const led = groupedIssues(
+    [row("loop", "error_loop", 1), row("slow", "latency_outlier", 3)],
+    { pillars: [] },
+    list([], [{ signalId: "loop", calls: 5 }]),
+  );
+  assert.deepEqual(
+    led.categories.map((category) => category.level),
+    ["errors", "latency"],
+  );
   const tidying = grouped.categories.at(-1)!;
   assert.equal(tidying.label, "Tidying");
   assert.deepEqual(
@@ -210,6 +220,14 @@ test("a title names its tools; a folded chain is named by its first and last ste
       tools: tools([]),
     }),
     "3 chains from search to wait_for_run",
+  );
+  // A tool's MCP server is left out.
+  assert.equal(
+    shownTitle({
+      title: "Two tools always run together",
+      tools: tools([["mcp__board__open_task", "mcp__board__close_task"]]),
+    }),
+    "Two tools always run together · open_task + close_task",
   );
   // A task's own name stays as it is.
   assert.equal(

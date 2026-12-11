@@ -87,7 +87,7 @@ const issues = (archive: boolean) =>
       lockedCount: 0,
       upgradeHref: null,
       dismissed: [],
-      archive: archive ? { archived: NOTHING_ARCHIVED, now: NOW } : null,
+      archive: archive ? { archived: NOTHING_ARCHIVED, now: NOW, count: 0 } : null,
     }),
   );
 

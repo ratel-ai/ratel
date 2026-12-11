@@ -105,6 +105,7 @@ function FocusedReading(props: SummaryViewProps) {
                   ? {
                       archived: props.oneIssueList.archived,
                       now: (props.now ?? new Date()).toISOString(),
+                      count: archived,
                     }
                   : null
               }

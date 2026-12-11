@@ -30,10 +30,7 @@ import type { IssueRef } from "@/lib/views/fixes/archive";
 import type { SessionFixRow } from "@/lib/views/health/grouped-issues";
 import type { CategoryRate, IssueCategory } from "@/lib/views/health/issue-categories";
 import type { IssueRow } from "@/lib/views/health/issue-rows";
-import {
-  type ArchivedIssues as ArchivedIssuesModel,
-  archivedCount,
-} from "@/lib/views/health/session-issues/one-list";
+import type { ArchivedIssues as ArchivedIssuesModel } from "@/lib/views/health/session-issues/one-list";
 import { settle } from "@/lib/views/quality/suggestions";
 
 /**
@@ -76,7 +73,7 @@ interface IssueCategoriesProps {
    * `issueArchive` (with `healthOneIssueList`): each row and its Panel can archive it, with Undo,
    * and "Archived (N)" under the list puts it back. Null or left out, nothing of archiving shows.
    */
-  archive?: { archived: ArchivedIssuesModel; now: string } | null;
+  archive?: { archived: ArchivedIssuesModel; now: string; count: number } | null;
 }
 
 /**
@@ -102,7 +99,7 @@ export function IssueCategories({
   archive = null,
 }: IssueCategoriesProps) {
   const first = new Set(fixFirst);
-  const archivedTotal = archive ? archivedCount(archive.archived) : 0;
+  const archivedTotal = archive?.count ?? 0;
   const archiving = useArchiveRows(projectId);
   const shown = archiving.hidden.size > 0 ? categories.map(archiving.leaveOut) : categories;
   const rows = shown.flatMap((category) => category.rows);

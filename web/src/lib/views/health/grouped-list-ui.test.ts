@@ -120,6 +120,7 @@ test("with every issue archived, the list says how many and lists them, never 0 
         ],
       },
       now: "2026-12-11T12:00:00.000Z",
+      count: 1,
     },
   );
   assert.doesNotMatch(html, /No issues in the latest reading/);

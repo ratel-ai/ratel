@@ -115,20 +115,24 @@ export function shownTitle(row: Pick<IssueRow, "title" | "tools">): string {
       ? `${chains[1]} chains from ${steps[0]} to ${steps.at(-1)}`
       : row.title;
   }
-  const names = row.tools.shown.map((member) =>
-    member.length <= 2 ? member.join(" + ") : `${member[0]} to ${member.at(-1)}`,
-  );
+  const names = row.tools.shown.map((member) => {
+    const tools = member.map(shortTool);
+    return tools.length <= 2 ? tools.join(" + ") : `${tools[0]} to ${tools.at(-1)}`;
+  });
   if (names.length === 0) return row.tools.count ? `${row.title} · ${row.tools.count}` : row.title;
   if (names.some((name) => row.title.includes(name))) return row.title;
   const more = row.tools.more > 0 ? ` and ${row.tools.more} more` : "";
   return `${row.title} · ${names.join(", ")}${more}`;
 }
 
-/** A session issue's name and the tool it is about, without its MCP server. */
+/** A tool's own name, without its MCP server: `task_update` for `mcp__board__task_update`. */
+const shortTool = (toolId: string): string => toolId.replace(/^mcp__.+?__/, "");
+
+/** A session issue's name and the tool it is about. */
 function sessionTitle(issue: SessionIssueRow): string {
   const label = problemLabel(issue);
   const tool = issue.toolIds[0];
-  return tool ? `${label} · ${tool.replace(/^mcp__.+?__/, "")}` : label;
+  return tool ? `${label} · ${shortTool(tool)}` : label;
 }
 
 /** Each measured rate under the group it speaks for. */
@@ -207,6 +211,14 @@ export function groupedIssues(
     ...sessionRows.map(({ one }): [string, string] => [one.id, one.title]),
   ]);
 
+  const fixFirst = [...pareto.fixFirst.entries()].sort((a, b) => a[1] - b[1]).map(([id]) => id);
+  /** 1 when the group holds the first issue to fix. */
+  const leads = (category: GroupCategory): number =>
+    fixFirst[0] !== undefined &&
+    (category.rows.some((one) => one.key === fixFirst[0]) ||
+      category.sessionRows.some((one) => one.id === fixFirst[0]))
+      ? 1
+      : 0;
   const levels: readonly ShownGroup[] = [...PROBLEM_GROUPS, "tidying"];
   const categories = levels
     .map((level): GroupCategory => {
@@ -234,12 +246,15 @@ export function groupedIssues(
     })
     // Only the groups with something to show: the list never fills with empty headings.
     .filter((category) => !category.healthy)
-    // Tidying last, whatever it costs; the rest most points first.
+    // Tidying last, whatever it costs; the group of the first issue to fix leads the rest; then
+    // most points first.
     .sort(
       (a, b) =>
-        Number(a.quiet) - Number(b.quiet) || (b.lost ?? 0) - (a.lost ?? 0) || b.issues - a.issues,
+        Number(a.quiet) - Number(b.quiet) ||
+        leads(b) - leads(a) ||
+        (b.lost ?? 0) - (a.lost ?? 0) ||
+        b.issues - a.issues,
     );
 
-  const fixFirst = [...pareto.fixFirst.entries()].sort((a, b) => a[1] - b[1]).map(([id]) => id);
   return { categories, pareto, fixFirst, sentence: groupedParetoSentence(pareto, titles) };
 }
