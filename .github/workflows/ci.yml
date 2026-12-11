@@ -512,7 +512,7 @@ jobs:
   platform-quick-start:
     needs: changes
     if: needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     env:
       COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
