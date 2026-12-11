@@ -6,8 +6,15 @@ import { codeAgents } from "../code-agents/schema";
 import { githubEvents } from "../events/schema";
 import { projectRepositories, repositoryCommits } from "../schema";
 import type { LinkAgentsDeps } from "./link-agents";
+import { USABLE_VERSION_SQL } from "./release-tags";
 import { codeAgentLinkConflicts, codeAgentLinks, traceCommits } from "./schema";
-import type { PendingTrace, TraceCommitDeps, UnattributedTrace } from "./trace-commits";
+import type {
+  LinkedRepository,
+  PendingTrace,
+  TraceCommitDeps,
+  UnattributedTrace,
+  VersionedTrace,
+} from "./trace-commits";
 
 type Db = Pick<ReturnType<typeof getDb>, "select" | "insert" | "selectDistinct" | "delete">;
 
@@ -17,6 +24,10 @@ const MAX_AGENT_KEYS = 200;
 const MAX_COMMIT_EVENTS = 200;
 /** OpenTelemetry's VCS key, which the SDKs set on each span or on the resource. */
 const COMMIT_ATTRIBUTE = "vcs.ref.head.revision";
+/** OpenTelemetry's release key, on the resource: ingest keeps it in each span's `attributes`. */
+const VERSION_ATTRIBUTE = "service.version";
+/** The namespace of the service, which can name a monorepo's tags as the service name does. */
+const NAMESPACE_ATTRIBUTE = "service.namespace";
 
 /** The commit of one trace, with the repository it belongs to when Ratel knows it. */
 export type TraceCommit = {
@@ -25,10 +36,14 @@ export type TraceCommit = {
   confidence: number;
   /** `owner/name` of the linked repository, or null. */
   repository: string | null;
+  /** The tag that named the commit (source `release_tag`), or null. */
+  ref: string | null;
 };
 
-/** The Postgres side of {@link TraceCommitDeps}, without the flag and the clock. */
-export function traceCommitStore(db: Db = getDb()): Omit<TraceCommitDeps, "enabled" | "now"> {
+/** The Postgres side of {@link TraceCommitDeps}, without the flag, the GitHub reads and the clock. */
+export function traceCommitStore(
+  db: Db = getDb(),
+): Omit<TraceCommitDeps, "enabled" | "tags" | "commit" | "now"> {
   return {
     async projectsWithLinks() {
       const rows = await db
@@ -63,12 +78,104 @@ export function traceCommitStore(db: Db = getDb()): Omit<TraceCommitDeps, "enabl
             eq(otelTraceSummaries.projectId, projectId),
             gte(otelTraceSummaries.updatedAt, since),
             sql`${commit} ~* '^[0-9a-f]{7,40}$'`,
-            // An attribute replaces an inferred commit.
-            sql`(${traceCommits.traceId} is null or ${traceCommits.source} = 'inferred')`,
+            // An attribute replaces an inferred commit or a release tag.
+            sql`(${traceCommits.traceId} is null or ${traceCommits.source} in ('inferred', 'release_tag'))`,
           ),
         )
         .orderBy(otelTraceSummaries.updatedAt)
         .limit(limit);
+    },
+
+    async versionedTraces(projectId, since, limit): Promise<VersionedTrace[]> {
+      // The root span's version first, as the commit above; only a release or a sha.
+      const release = sql<{
+        version: string;
+        service: string | null;
+        namespace: string | null;
+      } | null>`(
+        select jsonb_build_object(
+          'version', trim(${otelSpans.attributes}->>${VERSION_ATTRIBUTE}),
+          'service', ${otelSpans.serviceName},
+          'namespace', ${otelSpans.attributes}->>${NAMESPACE_ATTRIBUTE}
+        ) from ${otelSpans}
+        where ${otelSpans.projectId} = ${otelTraceSummaries.projectId}
+          and ${otelSpans.traceId} = ${otelTraceSummaries.traceId}
+          and ${otelSpans.attributes} ? ${VERSION_ATTRIBUTE}
+          and trim(${otelSpans.attributes}->>${VERSION_ATTRIBUTE}) ~* ${USABLE_VERSION_SQL}
+        order by (${otelSpans.parentSpanId} is null) desc, ${otelSpans.startedAt}
+        limit 1
+      )`;
+      const rows = await db
+        .select({
+          traceId: otelTraceSummaries.traceId,
+          agents: otelTraceSummaries.agents,
+          release,
+        })
+        .from(otelTraceSummaries)
+        .leftJoin(
+          traceCommits,
+          and(
+            eq(traceCommits.projectId, otelTraceSummaries.projectId),
+            eq(traceCommits.traceId, otelTraceSummaries.traceId),
+          ),
+        )
+        .where(
+          and(
+            eq(otelTraceSummaries.projectId, projectId),
+            gte(otelTraceSummaries.updatedAt, since),
+            sql`${release} is not null`,
+            // A release tag replaces an inferred commit.
+            sql`(${traceCommits.traceId} is null or ${traceCommits.source} = 'inferred')`,
+          ),
+        )
+        // Newest first: a version no tag names stays in the window for an hour, and must not keep
+        // the newer traces out.
+        .orderBy(desc(otelTraceSummaries.updatedAt))
+        .limit(limit);
+      return rows.flatMap((row) =>
+        row.release?.version
+          ? [
+              {
+                traceId: row.traceId,
+                version: row.release.version,
+                services: [row.release.service, row.release.namespace].filter(
+                  (name): name is string => Boolean(name),
+                ),
+                agents: row.agents ?? [],
+              },
+            ]
+          : [],
+      );
+    },
+
+    async linkedRepositories(projectId): Promise<LinkedRepository[]> {
+      const repositories = await db
+        .select({
+          repositoryId: projectRepositories.repositoryId,
+          installationId: sql<number>`${projectRepositories.installationId}`,
+          fullName: projectRepositories.fullName,
+        })
+        .from(projectRepositories)
+        .where(
+          and(
+            eq(projectRepositories.projectId, projectId),
+            isNotNull(projectRepositories.installationId),
+          ),
+        )
+        .orderBy(projectRepositories.repositoryId);
+      if (repositories.length === 0) return [];
+      const links = await db
+        .select({ repositoryId: codeAgents.repositoryId, agentKey: codeAgentLinks.agentKey })
+        .from(codeAgentLinks)
+        .innerJoin(codeAgents, eq(codeAgents.id, codeAgentLinks.codeAgentId))
+        .where(eq(codeAgentLinks.projectId, projectId));
+      return repositories.map((repository) => ({
+        ...repository,
+        installationId: Number(repository.installationId),
+        agentKeys: links
+          .filter((link) => link.repositoryId === repository.repositoryId)
+          .map((link) => link.agentKey),
+      }));
     },
 
     async unattributedTraces(projectId, since, limit): Promise<UnattributedTrace[]> {
@@ -107,6 +214,14 @@ export function traceCommitStore(db: Db = getDb()): Omit<TraceCommitDeps, "enabl
             eq(otelTraceSummaries.projectId, projectId),
             gte(otelTraceSummaries.updatedAt, since),
             isNull(traceCommits.traceId),
+            // A trace that names its release gets the release's commit or none, never a guess.
+            sql`not exists (
+              select 1 from ${otelSpans}
+              where ${otelSpans.projectId} = ${otelTraceSummaries.projectId}
+                and ${otelSpans.traceId} = ${otelTraceSummaries.traceId}
+                and ${otelSpans.attributes} ? ${VERSION_ATTRIBUTE}
+                and trim(${otelSpans.attributes}->>${VERSION_ATTRIBUTE}) ~* ${USABLE_VERSION_SQL}
+            )`,
             // Only traces that `inferCommit` answers: a trace with nothing before it never leaves
             // this set, and 500 of them would keep the newer ones out.
             sql`exists (
@@ -223,10 +338,12 @@ export function traceCommitStore(db: Db = getDb()): Omit<TraceCommitDeps, "enabl
             source: sql`excluded.source`,
             confidence: sql`excluded.confidence`,
             repositoryId: sql`excluded.repository_id`,
+            ref: sql`excluded.ref`,
             decidedAt: sql`excluded.decided_at`,
           },
-          // Only an attribute replaces, and only an inferred commit.
-          setWhere: sql`${traceCommits.source} = 'inferred' and excluded.source = 'attribute'`,
+          // Only a stronger source replaces: attribute > release_tag > inferred. Never a manual one.
+          setWhere: sql`(${traceCommits.source} = 'inferred' and excluded.source in ('attribute', 'release_tag'))
+            or (${traceCommits.source} = 'release_tag' and excluded.source = 'attribute')`,
         })
         .returning({ traceId: traceCommits.traceId });
       return written.length;
@@ -246,6 +363,7 @@ export async function traceCommitOf(
       source: traceCommits.source,
       confidence: traceCommits.confidence,
       repository: projectRepositories.fullName,
+      ref: traceCommits.ref,
     })
     .from(traceCommits)
     .leftJoin(
