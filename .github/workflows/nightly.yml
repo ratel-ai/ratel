@@ -27,13 +27,13 @@ permissions:
 
 jobs:
   test:
-    name: test (${{ matrix.shard }}/8)
+    name: test (${{ matrix.shard }}/9)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6
@@ -46,8 +46,11 @@ jobs:
       - name: Test
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
-          TEST_SHARD: ${{ matrix.shard }}/8
+          TEST_SHARD: ${{ matrix.shard }}/9
           TEST_NIGHTLY_DIR: ${{ runner.temp }}/nightly
+          # Two files at a time, not four. The coverage makes code up to two times slower, and the
+          # RQL tests use a parser that has 15 s of parse time per minute.
+          TEST_CONCURRENCY: 2
         run: pnpm --filter @ratel/platform test:ci
       - uses: actions/upload-artifact@v4
         if: always()
@@ -82,7 +85,7 @@ jobs:
           TEST_RESULT: ${{ needs.test.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: >
-          node web/scripts/test-shards/nightly-report.mjs results 8 coverage
+          node web/scripts/test-shards/nightly-report.mjs results 9 coverage
           ${{ github.ref == 'refs/heads/main' && '--issue' || '' }}
           | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
