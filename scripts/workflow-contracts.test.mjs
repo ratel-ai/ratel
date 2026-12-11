@@ -66,15 +66,15 @@ test("dependency-scan runs on lockfile changes and gates ci-gate", () => {
   assert.ok(jobBody(ciWorkflow, "ci-gate").includes("dependency-scan"));
 });
 
-test("platform-image scans the image it built, pinned by digest", () => {
-  const body = jobBody(ciWorkflow, "platform-image");
+test("platform-compose scans the image it built, pinned by digest", () => {
+  const body = jobBody(ciWorkflow, "platform-compose");
   assert.match(body, /image --scanners vuln/);
   assert.match(body, /aquasec\/trivy:[\d.]+@sha256:[0-9a-f]{64}/);
 });
 
-// The demo image exports for 45 s: in the same build it does that while the Next build runs.
-test("platform-demo builds the demo image with the app images", () => {
-  const body = jobBody(ciWorkflow, "platform-demo");
+// In one build, the demo image exports while the Next build runs.
+test("platform-quick-start builds the demo image with the app images", () => {
+  const body = jobBody(ciWorkflow, "platform-quick-start");
   const build = body.indexOf("docker compose --profile demo build");
   assert.notEqual(build, -1, "one build for web, worker and demo");
   assert.ok(build < body.indexOf("docker compose up --detach --wait "), "build before the stack starts");
@@ -154,24 +154,42 @@ test("each job that runs tests has a time limit of 30 minutes or less", () => {
   }
 });
 
-const COMPOSE_JOBS = ["platform-image", "platform-compose", "platform-demo"];
+const COMPOSE_JOBS = ["platform-compose", "platform-quick-start"];
 
-test("the compose jobs build from source through the override, and start on a compose change", () => {
+test("the compose jobs build from source through the override", () => {
   for (const job of COMPOSE_JOBS) {
+    assert.match(jobBody(ciWorkflow, job), /COMPOSE_FILE: docker-compose\.yml:docker-compose\.build\.yml\n/, job);
+  }
+});
+
+test("each image job starts on a compose change, with a time limit", () => {
+  for (const job of ["platform-image", ...COMPOSE_JOBS]) {
     const body = jobBody(ciWorkflow, job);
-    assert.match(body, /COMPOSE_FILE: docker-compose\.yml:docker-compose\.build\.yml\n/, job);
     assert.match(body, /if: needs\.changes\.outputs\.compose == 'true' \|\| github\.event_name != 'pull_request'\n/, job);
     assert.match(body, /^ {4}timeout-minutes: \d+$/m, job);
   }
 });
 
+// The checks of the running stack, each in the job that runs it: a split must not lose one.
+test("the compose jobs keep each check of the running stack", () => {
+  const steps = {
+    "platform-compose": ["Health, console and migrated schema", "Scan the image", "RQL parser starts on half a CPU"],
+    "platform-quick-start": ["Console and sample project", "Demo data", "Jobs ran only in the worker"],
+  };
+  for (const [job, names] of Object.entries(steps)) {
+    for (const name of names) assert.ok(jobBody(ciWorkflow, job).includes(`- name: ${name}`), `${job}: ${name}`);
+  }
+});
+
 // An operator builds with the defaults, type check included (heap limit, files missing from the build
 // context): one job must do the same. The argument is in no compose file, so only CI passes it.
-test("platform-image builds as an operator does, and only the other compose jobs skip the type check", () => {
-  assert.match(jobBody(ciWorkflow, "platform-image"), /run: docker compose build web\n/);
-  assert.doesNotMatch(jobBody(ciWorkflow, "platform-image"), /--build-arg|SKIP_TYPECHECK/);
-  assert.match(jobBody(ciWorkflow, "platform-compose"), /docker compose build --build-arg SKIP_TYPECHECK=1 web worker\n/);
-  assert.match(jobBody(ciWorkflow, "platform-demo"), /docker compose --profile demo build --build-arg SKIP_TYPECHECK=1\n/);
+test("platform-image type-checks as an operator's build does, and only the compose jobs skip that", () => {
+  const image = jobBody(ciWorkflow, "platform-image");
+  assert.match(image, /run: docker build --file web\/Dockerfile --target build-oss /);
+  assert.doesNotMatch(image, /--build-arg|SKIP_TYPECHECK/);
+  for (const job of COMPOSE_JOBS) {
+    assert.match(jobBody(ciWorkflow, job), /docker compose (--profile demo )?build --build-arg SKIP_TYPECHECK=1( web worker)?\n/, job);
+  }
   for (const file of composeFiles) assert.doesNotMatch(file, /SKIP_TYPECHECK/);
 });
 

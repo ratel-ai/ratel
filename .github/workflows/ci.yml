@@ -416,15 +416,30 @@ jobs:
           az bicep decompile --file "$RUNNER_TEMP/arm/main.json" --force
           az bicep build --file "$RUNNER_TEMP/arm/main.bicep" --stdout > /dev/null
 
-  # The image as an operator builds it from source: no build argument, so with Next's type check in
-  # the build context and the heap of the Dockerfile. The other compose jobs skip that type check.
+  # The Next build of the image as an operator builds it from source: no build argument, so with the
+  # type check, in the build context and with the heap of the Dockerfile. The two compose jobs skip
+  # that type check; they build, scan and run the rest of the image.
   platform-image:
+    needs: changes
+    if: needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build --file web/Dockerfile --target build-oss --output type=cacheonly .
+
+  # The OSS edition as an operator runs it: built from source (the override), it starts
+  # Postgres, migrates on boot and serves. Each of the two compose jobs builds its own image: a
+  # build job before them would add its time to the run.
+  platform-compose:
     needs: changes
     if: needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
+      TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
     steps:
       - uses: actions/checkout@v4
       - name: Use the overlay2 image store
@@ -435,13 +450,25 @@ jobs:
           jq '.features."containerd-snapshotter" = false' <<<"$config" | sudo tee /etc/docker/daemon.json
           sudo systemctl restart docker
           docker info --format '{{.Driver}}' | grep --line-regexp overlay2
-      - name: Build
-        run: docker compose build web
+      - name: Build and start
+        # The database start and the download of the Trivy database overlap the build.
+        run: |
+          docker compose up --detach db & db=$!
+          docker run --rm -v trivy-cache:/root/.cache/trivy "$TRIVY_IMAGE" image --download-db-only --no-progress & trivy=$!
+          docker compose build --build-arg SKIP_TYPECHECK=1 web worker
+          wait $db
+          wait $trivy
+          docker compose up --detach --wait --wait-timeout 180
+      - name: Health, console and migrated schema
+        run: |
+          curl --fail --silent --show-error http://127.0.0.1:3000/api/health
+          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:3000/
+          tables=$(docker compose exec -T db psql -U ratel -d ratel -Atc \
+            "select count(*) from information_schema.tables where table_schema = 'public'")
+          test "$tables" -gt 0
       - name: Scan the image (fixable HIGH and CRITICAL in app dependencies)
         # Same build as above, no second one. Operating-system packages are listed but do not
         # gate: the base tag moves under us and a Debian fix lands before the Node image does.
-        env:
-          TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
         run: |
           scan() {
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src:ro" \
@@ -451,64 +478,6 @@ jobs:
           }
           scan --exit-code 0
           scan --pkg-types library --ignore-unfixed --exit-code 1
-
-  # The OSS edition as an operator runs it: built from source (the override), it starts
-  # Postgres, migrates on boot and serves. Its own image build, because a build and a transfer of
-  # the image from another job would run one after the other.
-  platform-compose:
-    needs: changes
-    if: needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
-    steps:
-      - uses: actions/checkout@v4
-      - name: Use the overlay2 image store
-        run: *overlay2-store
-      - name: Build and start
-        run: |
-          docker compose up --detach db & # its image pull and its start overlap the build
-          docker compose build --build-arg SKIP_TYPECHECK=1 web worker
-          wait $!
-          docker compose up --detach --wait --wait-timeout 180
-      - name: Health, console and migrated schema
-        run: |
-          curl --fail --silent --show-error http://127.0.0.1:3000/api/health
-          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:3000/
-          tables=$(docker compose exec -T db psql -U ratel -d ratel -Atc \
-            "select count(*) from information_schema.tables where table_schema = 'public'")
-          test "$tables" -gt 0
-      - name: Quick start from .env.example
-        run: |
-          docker compose down --volumes
-          cp .env.example .env
-          sed -i \
-            -e 's/^RATEL_ORG_NAME=.*/RATEL_ORG_NAME=CI \& Co/' \
-            -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" \
-            -e "s/^TRACE_SIGNALS_HASH_SALT=.*/TRACE_SIGNALS_HASH_SALT=$(openssl rand -hex 32)/" \
-            .env
-          docker compose up --detach --wait --wait-timeout 120
-          # `/` streams its redirect to the project (HTTP 200, docs/adr/0023-streamed-not-found.md),
-          # so curl follows it as the browser does: the target is in the page's NEXT_REDIRECT.
-          root=$(curl --fail --silent --show-error http://127.0.0.1:3000/)
-          target=$(grep -o -m1 'NEXT_REDIRECT;[a-z]*;/[^;]*' <<<"$root" | cut -d';' -f3)
-          test -n "$target"
-          # Read the whole page before matching: the console streams, and grep --quiet stops
-          # reading at the first match, which fails curl's next write under pipefail.
-          grep --quiet 'CI &amp; Co' <<<"$(curl --fail --silent --show-error --location "http://127.0.0.1:3000$target")"
-          # The operator and the organization are constants: a visit writes no identity row, and
-          # the open-source schema has no identity table. The first visit seeds the sample
-          # project (one project, one seed mark), and only once: a restart and a second visit
-          # add nothing.
-          counts() {
-            docker compose exec -T db psql -U ratel -d ratel -Atc \
-              "select (select count(*) from information_schema.tables where table_schema = 'public' and table_name in ('organizations', 'users', 'memberships')), (select count(*) from projects), (select count(*) from sample_project_seeds)"
-          }
-          test "$(counts)" = "0|1|1"
-          docker compose up --detach --wait --wait-timeout 120
-          curl --fail --silent --show-error --location --output /dev/null http://127.0.0.1:3000/
-          test "$(counts)" = "0|1|1"
       - name: RQL parser starts on half a CPU
         # Production runs the web task on 0.5 vCPU. The web container starts again with that
         # limit: its boot starts the RQL parse workers, and each one must log that it is ready,
@@ -532,13 +501,10 @@ jobs:
       - name: Logs
         if: failure()
         run: docker compose logs
-      - name: Stop
-        if: always()
-        run: docker compose down --volumes
 
-  # The demo profile on a server with its own settings (`.env`): web only queues jobs and the
-  # worker runs them.
-  platform-demo:
+  # The quick start of the README on a server with its own settings, then the demo profile: web only
+  # queues jobs and the worker runs them.
+  platform-quick-start:
     needs: changes
     if: needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -549,19 +515,42 @@ jobs:
       - uses: actions/checkout@v4
       - name: Use the overlay2 image store
         run: *overlay2-store
-      - name: Build and start
-        # web, worker and demo in one build: the demo image, with the whole source tree, takes 45 s
-        # to export, and here that overlaps the Next build.
+      - name: Build and start from .env.example
+        # web, worker and demo in one build: the demo image, with the whole source tree, takes 10 s
+        # or more to export, and here that overlaps the Next build. So does the database start.
         run: |
-          {
-            echo 'RATEL_ORG_NAME=CI & Co'
-            echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)"
-            echo "TRACE_SIGNALS_HASH_SALT=$(openssl rand -hex 32)"
-          } > .env
-          docker compose up --detach db & # its image pull and its start overlap the build
+          cp .env.example .env
+          sed -i \
+            -e 's/^RATEL_ORG_NAME=.*/RATEL_ORG_NAME=CI \& Co/' \
+            -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" \
+            -e "s/^TRACE_SIGNALS_HASH_SALT=.*/TRACE_SIGNALS_HASH_SALT=$(openssl rand -hex 32)/" \
+            .env
+          docker compose up --detach db & db=$!
           docker compose --profile demo build --build-arg SKIP_TYPECHECK=1
-          wait $!
+          wait $db
           docker compose up --detach --wait --wait-timeout 180
+      - name: Console and sample project
+        run: |
+          # `/` streams its redirect to the project (HTTP 200, docs/adr/0023-streamed-not-found.md),
+          # so curl follows it as the browser does: the target is in the page's NEXT_REDIRECT.
+          root=$(curl --fail --silent --show-error http://127.0.0.1:3000/)
+          target=$(grep -o -m1 'NEXT_REDIRECT;[a-z]*;/[^;]*' <<<"$root" | cut -d';' -f3)
+          test -n "$target"
+          # Read the whole page before matching: the console streams, and grep --quiet stops
+          # reading at the first match, which fails curl's next write under pipefail.
+          grep --quiet 'CI &amp; Co' <<<"$(curl --fail --silent --show-error --location "http://127.0.0.1:3000$target")"
+          # The operator and the organization are constants: a visit writes no identity row, and
+          # the open-source schema has no identity table. The first visit seeds the sample
+          # project (one project, one seed mark), and only once: a restart and a second visit
+          # add nothing.
+          counts() {
+            docker compose exec -T db psql -U ratel -d ratel -Atc \
+              "select (select count(*) from information_schema.tables where table_schema = 'public' and table_name in ('organizations', 'users', 'memberships')), (select count(*) from projects), (select count(*) from sample_project_seeds)"
+          }
+          test "$(counts)" = "0|1|1"
+          docker compose up --detach --wait --wait-timeout 120
+          curl --fail --silent --show-error --location --output /dev/null http://127.0.0.1:3000/
+          test "$(counts)" = "0|1|1"
       - name: Demo data
         run: |
           docker compose --profile demo run --rm demo
@@ -583,9 +572,6 @@ jobs:
       - name: Logs
         if: failure()
         run: docker compose logs
-      - name: Stop
-        if: always()
-        run: docker compose --profile demo down --volumes
 
   # gitleaks on the commits a PR or push adds (not the whole history each time). Triaged
   # false positives live in .gitleaksignore, each with a comment. workflow_dispatch and a
@@ -646,7 +632,7 @@ jobs:
   # block the merge.
   ci-gate:
     name: ci-gate
-    needs: [changes, design-system, platform-build, platform-typecheck, platform-checks, platform-test, kafka-ingest, clickhouse, platform-image, platform-compose, platform-demo, deploy, dependency-scan, secret-scan, denied-strings]
+    needs: [changes, design-system, platform-build, platform-typecheck, platform-checks, platform-test, kafka-ingest, clickhouse, platform-image, platform-compose, platform-quick-start, deploy, dependency-scan, secret-scan, denied-strings]
     if: >-
       always() &&
       (github.event_name != 'push' || !cancelled()) &&
@@ -655,7 +641,7 @@ jobs:
     steps:
       - name: Summarize upstream results
         run: |
-          echo "changes=${{ needs.changes.result }} design-system=${{ needs.design-system.result }} platform-build=${{ needs.platform-build.result }} platform-typecheck=${{ needs.platform-typecheck.result }} platform-checks=${{ needs.platform-checks.result }} platform-test=${{ needs.platform-test.result }} kafka-ingest=${{ needs.kafka-ingest.result }} clickhouse=${{ needs.clickhouse.result }} platform-image=${{ needs.platform-image.result }} platform-compose=${{ needs.platform-compose.result }} platform-demo=${{ needs.platform-demo.result }} deploy=${{ needs.deploy.result }} dependency-scan=${{ needs.dependency-scan.result }} secret-scan=${{ needs.secret-scan.result }} denied-strings=${{ needs.denied-strings.result }}"
+          echo "changes=${{ needs.changes.result }} design-system=${{ needs.design-system.result }} platform-build=${{ needs.platform-build.result }} platform-typecheck=${{ needs.platform-typecheck.result }} platform-checks=${{ needs.platform-checks.result }} platform-test=${{ needs.platform-test.result }} kafka-ingest=${{ needs.kafka-ingest.result }} clickhouse=${{ needs.clickhouse.result }} platform-image=${{ needs.platform-image.result }} platform-compose=${{ needs.platform-compose.result }} platform-quick-start=${{ needs.platform-quick-start.result }} deploy=${{ needs.deploy.result }} dependency-scan=${{ needs.dependency-scan.result }} secret-scan=${{ needs.secret-scan.result }} denied-strings=${{ needs.denied-strings.result }}"
       - name: Fail if any required job failed or was cancelled
         if: >-
           contains(needs.*.result, 'failure') ||
