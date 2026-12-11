@@ -1,4 +1,3 @@
-import { AgentCardChannel } from "@/components/console/agent/AgentCardChannel";
 import { agentsEnabled } from "@/lib/agents/gate";
 import { createDrizzleSlackCardStore } from "@/lib/agents/slack/store";
 import { slackPanel } from "@/lib/console/onboarding/flow/panels";
@@ -9,6 +8,7 @@ import { secretBoxConfigured } from "@/lib/platform/secret-box";
 import { getSessionContext } from "@/lib/platform/session";
 import { slackAppStatus } from "@/lib/views/slack/app";
 import { getSlackConnection } from "@/lib/views/slack/store";
+import { CardChannelRow } from "./card-channel-row";
 import { StepPanelFrame } from "./frame";
 import { SlackPanelView } from "./slack-panel";
 import type { StepPanelProps } from "./types";
@@ -51,17 +51,18 @@ export async function SlackStepPanel({ project, step }: StepPanelProps) {
       <SlackPanelView
         organizationName={scope.organization.name}
         view={view}
-        installHref={`/api/integrations/slack/start?${new URLSearchParams({ projectId, returnTo: "onboarding" })}`}
-        settingsHref={`${organizationSettingsRoot(scope.organization.slug)}/slack`}
-        cards={
+        projectName={scope.project.name}
+        channelPicker={
           view.kind === "connected" && view.cards ? (
-            <AgentCardChannel
+            <CardChannelRow
               projectId={projectId}
               channel={view.cards.channel}
-              isAdmin={view.cards.canPick}
+              canPick={view.cards.canPick}
             />
           ) : null
         }
+        installHref={`/api/integrations/slack/start?${new URLSearchParams({ projectId, returnTo: "onboarding" })}`}
+        settingsHref={`${organizationSettingsRoot(scope.organization.slug)}/slack`}
       />
     </StepPanelFrame>
   );

@@ -59,6 +59,15 @@ export async function GitHubStepPanel({ project, step }: StepPanelProps) {
         installUrl={installUrl}
         repositoriesHref={`${projectSettingsRoot(projectId)}/repositories`}
         restricted={restricted}
+        projectName={scope.project.name}
+        account={
+          repositories.installations[0]
+            ? {
+                login: repositories.installations[0].account,
+                kind: repositories.installations[0].accountType,
+              }
+            : null
+        }
       />
     </StepPanelFrame>
   );

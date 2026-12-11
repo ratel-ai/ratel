@@ -1,17 +1,17 @@
 "use client";
 
-import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
-import { cn } from "@ratel/design-system/cn";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { type ReactNode, useState, useTransition } from "react";
 import { skipOnboardingStepAction } from "@/app/onboarding/actions";
 import type { OnboardingStepId, StepState } from "@/lib/console/onboarding/flow/steps";
 
 /**
- * Under a step: skip it (or undo the skip), leave it for later, go on, or leave for the dashboard.
- * A skip goes through `skipOnboardingStepAction`, as `onboarding_skip_step` does over MCP.
+ * Under a step, one quiet way on: skip a step to do (it moves to the next one), undo a skip, or
+ * continue once the step is done or running. The arrows under the card move without skipping,
+ * and the close button leaves for the dashboard. A skip goes through `skipOnboardingStepAction`,
+ * as `onboarding_skip_step` does over MCP.
  */
 export function StepActions({
   projectId,
@@ -47,37 +47,24 @@ export function StepActions({
   }
 
   const forward = nextHref ?? dashboardHref;
-  const forwardLabel = nextHref ? "Continue" : "Finish";
   return (
-    <div className="flex flex-col gap-2 border-t border-line pt-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {/* On a phone the step's own buttons come first, the way out under them. */}
-        <Link
-          href={dashboardHref}
-          className={cn(buttonVariants({ variant: "ghost" }), "-ml-3 max-sm:order-last")}
-        >
-          Go to dashboard
-        </Link>
-        <span className="flex-1 max-sm:hidden" />
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-5">
+        {state === "done" || state === "running" ? (
+          <Link href={forward} className={buttonVariants({ variant: "primary" })}>
+            {nextHref ? "Continue" : "Finish"}
+          </Link>
+        ) : null}
         {state === "todo" && skippable ? (
-          <Button variant="ghost" disabled={pending} onClick={() => setSkipped(true)}>
-            {pending ? "Skipping…" : "Skip this step"}
-          </Button>
+          <QuietButton pending={pending} onClick={() => setSkipped(true)}>
+            {pending ? "Skipping…" : nextHref ? "Skip for now" : "Skip"}
+          </QuietButton>
         ) : null}
         {state === "skipped" ? (
-          <Button variant="ghost" disabled={pending} onClick={() => setSkipped(false)}>
+          <QuietButton pending={pending} onClick={() => setSkipped(false)}>
             {pending ? "Undoing…" : "Undo skip"}
-          </Button>
+          </QuietButton>
         ) : null}
-        {state === "todo" ? (
-          <Link href={forward} className={buttonVariants({ variant: "secondary" })}>
-            {nextHref ? "Do it later" : "Finish later"}
-          </Link>
-        ) : (
-          <Link href={forward} className={buttonVariants({ variant: "primary" })}>
-            {forwardLabel}
-          </Link>
-        )}
       </div>
       {error ? (
         <p role="alert" className="text-ui text-danger">
@@ -85,5 +72,27 @@ export function StepActions({
         </p>
       ) : null}
     </div>
+  );
+}
+
+/** A text button: the way on that does not compete with the step's own action. */
+function QuietButton({
+  children,
+  pending,
+  onClick,
+}: {
+  children: ReactNode;
+  pending: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-busy={pending || undefined}
+      className="self-start text-ui text-fg-subtle underline-offset-4 transition-colors duration-120 hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none aria-busy:opacity-60"
+    >
+      {children}
+    </button>
   );
 }

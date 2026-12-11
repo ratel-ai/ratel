@@ -1,29 +1,26 @@
 "use client";
 import { Button } from "@ratel/design-system/button";
-import { buttonVariants } from "@ratel/design-system/button-variants";
-import { cn } from "@ratel/design-system/cn";
 import { Input } from "@ratel/design-system/input";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect } from "react";
 import { type CreateProjectState, createProjectAction } from "@/app/onboarding/actions";
 import { OnboardingFlowView } from "@/components/console/onboarding/flow/OnboardingFlowView";
 import { OnboardingCard } from "@/components/console/onboarding/OnboardingCard";
 import { STEP_GUIDANCE } from "@/lib/console/onboarding/flow/guidance";
-import { flowHref, type WalkItem } from "@/lib/console/onboarding/flow/walk";
+import { flowHref } from "@/lib/console/onboarding/flow/walk";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
 import { APP_NAME } from "@/lib/platform/app-config";
 
 /**
- * The naming step of the onboarding flow (`onboardingFlow` on), beside the flow's stepper: the
- * project and its key in one step, then the flow's steps at `/onboarding/<projectId>`.
+ * The naming step of the onboarding flow (`onboardingFlow` on), the first of the flow's steps: the
+ * project and its key in one step, then the others at `/onboarding/<projectId>`.
  */
 export function CreateProjectForm({
-  items,
+  total,
   organization,
 }: {
-  /** The flow's steps before the project exists (`readNamingFlow`), the name current. */
-  items: readonly WalkItem[];
+  /** How many steps the flow has before the project exists (`readNamingFlow`); naming is the first. */
+  total: number;
   organization?: {
     id: string;
     name: string;
@@ -58,18 +55,19 @@ export function CreateProjectForm({
 
   return (
     <OnboardingFlowView
-      projectName={organization?.name ?? APP_NAME}
-      items={items}
+      eyebrow={organization?.name ?? APP_NAME}
+      closeHref={organization ? `/org/${encodeURIComponent(organization.slug)}` : undefined}
+      place={{ index: 1, total }}
       panel={
-        <form action={action} className="flex flex-col gap-6">
+        <form action={action} className="flex flex-col gap-8">
           {organization && <input type="hidden" name="organizationId" value={organization.id} />}
           <section className="flex flex-col gap-4">
-            <h2
+            <h1
               id="step-name"
-              className="font-display text-xl font-semibold tracking-tight text-fg"
+              className="pr-10 font-display text-2xl font-bold tracking-tight text-balance text-fg"
             >
               {STEP_GUIDANCE.name.title}
-            </h2>
+            </h1>
             <Input
               id="name"
               name="name"
@@ -86,20 +84,9 @@ export function CreateProjectForm({
               </p>
             ) : null}
           </section>
-          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
-            {organization ? (
-              <Link
-                href={`/org/${encodeURIComponent(organization.slug)}`}
-                className={cn(buttonVariants({ variant: "ghost" }), "-ml-3 max-sm:order-last")}
-              >
-                Cancel
-              </Link>
-            ) : null}
-            <span className="flex-1 max-sm:hidden" />
-            <Button type="submit" variant="primary" disabled={pending}>
-              {pending ? "Creating…" : "Create project"}
-            </Button>
-          </div>
+          <Button type="submit" variant="primary" disabled={pending} className="self-start">
+            {pending ? "Creating…" : "Create project"}
+          </Button>
         </form>
       }
     />
