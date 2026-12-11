@@ -20,7 +20,7 @@ import type { MetricChartKind } from "@/lib/views/dashboards/types";
  * The RQL text of the metric form: a metric widget is RQL, and the form is a quick way to write
  * it. Pure and safe for the browser. Every selection of the form has a text: it reads the same
  * rows over the same window, and gives the same numbers as the form compiler
- * (`metric-rql-parity.integration.test.ts`). A line or a bar gives one row per bucket and group,
+ * (`metric-rql-parity-suite.ts`). A line or a bar gives one row per bucket and group,
  * a number one row, a table one row per group. The text keeps every group, where the form keeps
  * the 10 highest: the code that draws the rows keeps them (`sql-chart.ts`), and fills the empty
  * buckets. A text is the form's while it is the text of its selection; an edit makes it Custom.

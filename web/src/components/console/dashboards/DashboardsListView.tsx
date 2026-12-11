@@ -4,11 +4,12 @@ import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { DataTable } from "@ratel/design-system/data-table";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { Pending } from "@ratel/design-system/pending";
 import { EmptyState } from "@ratel/design-system/states";
 import { LayoutDashboard, LayoutTemplate, Plus, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { formatInteger, formatRelativeTime, MISSING } from "@/lib/synthesis/traces/v2/format";
 import { BUILT_BY_ASK_PARAM } from "@/lib/views/ask/outcome";
 import { dashboardHref, dashboardTemplatesHref } from "@/lib/views/dashboards/links";
@@ -41,14 +42,22 @@ export function DashboardsListView({
   const { change, saving } = useDashboardAction(projectId);
   const [naming, setNaming] = useState(false);
   const [importing, setImporting] = useState(false);
+  // Opening a new dashboard: the dialog and its button stay loading until its page is on screen.
+  const [opening, startOpening] = useTransition();
+  const busy = saving || opening;
+  const openDashboard = (href: string) =>
+    startOpening(() => {
+      setNaming(false);
+      setImporting(false);
+      router.push(href);
+    });
 
   async function create(
     input: { action: "create"; name: string } | { action: "create-starter" },
   ): Promise<boolean> {
     const id = await change(input);
     if (!id) return false;
-    setNaming(false);
-    router.push(dashboardHref(projectId, id));
+    openDashboard(dashboardHref(projectId, id));
     return true;
   }
 
@@ -104,7 +113,7 @@ export function DashboardsListView({
             secondary={
               <Button
                 variant="secondary"
-                loading={saving && !naming}
+                loading={busy && !naming}
                 onClick={() => void create({ action: "create-starter" })}
               >
                 Start from the traces overview
@@ -159,15 +168,16 @@ export function DashboardsListView({
           />
         )}
       </PageBody>
+      <Pending when={opening} reach="page" />
       <CreateDashboardDialog
         open={naming}
         onOpenChange={setNaming}
         projectId={projectId}
         ask={ask}
-        saving={saving}
+        saving={busy}
         onCreateBlank={(name) => void create({ action: "create", name })}
         onBuilt={(id, askId) =>
-          router.push(
+          openDashboard(
             `${dashboardHref(projectId, id)}?${new URLSearchParams({ [BUILT_BY_ASK_PARAM]: askId })}`,
           )
         }
@@ -176,10 +186,7 @@ export function DashboardsListView({
         open={importing}
         onOpenChange={setImporting}
         projectId={projectId}
-        onImported={(id) => {
-          setImporting(false);
-          router.push(dashboardHref(projectId, id));
-        }}
+        onImported={(id) => openDashboard(dashboardHref(projectId, id))}
       />
     </Page>
   );

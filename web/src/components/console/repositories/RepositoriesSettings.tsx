@@ -6,12 +6,16 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { ConfirmDialog } from "@ratel/design-system/dialog";
 import { DotLoader } from "@ratel/design-system/dot-matrix";
+import { LinkPending } from "@ratel/design-system/link-pending";
+import { SELECTION_SCOPE, selectionLink } from "@ratel/design-system/link-selection";
+import { Pending } from "@ratel/design-system/pending";
+import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-reach";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { Check, ExternalLink, FolderGit2, GitFork, Plus, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import {
   linkRepositoryAction,
   redetectCodeAgentsAction,
@@ -182,11 +186,14 @@ function TwoPanes({
   firstBuild: FirstBuild;
 }) {
   const router = useRouter();
-  const [linking, setLinking] = useState<number | null>(null);
+  const [clicked, setClicked] = useState<number | null>(null);
+  const [pending, startTransition] = useTransition();
+  // Linking lasts until the linked repository's pane is on screen.
+  const linking = pending ? clicked : null;
 
-  async function link(repository: AvailableRepository) {
-    setLinking(repository.repositoryId);
-    try {
+  function link(repository: AvailableRepository) {
+    setClicked(repository.repositoryId);
+    startTransition(async () => {
       const result = await linkRepositoryAction(projectId, repository.repositoryId);
       if (!result.ok) {
         toast({ title: "Couldn't link the repository", description: result.error, tone: "danger" });
@@ -198,12 +205,12 @@ function TwoPanes({
         tone: "success",
       });
       // Open the linked repository: its agents show there once Ratel has read the code.
-      router.push(
-        `${root}${paneQuery({ kind: "repository", repositoryId: repository.repositoryId })}`,
+      startTransition(() =>
+        router.push(
+          `${root}${paneQuery({ kind: "repository", repositoryId: repository.repositoryId })}`,
+        ),
       );
-    } finally {
-      setLinking(null);
-    }
+    });
   }
 
   const selected =
@@ -217,12 +224,14 @@ function TwoPanes({
       LEFT_ITEM,
       "text-fg-muted hover:text-fg",
       current && "bg-selected font-medium text-fg hover:bg-selected",
+      selectionLink(current),
     ),
   });
 
   return (
-    <div className="grid gap-6 md:grid-cols-[16rem_minmax(0,1fr)] lg:gap-8">
-      <nav aria-label="Repositories" className="flex min-w-0 flex-col gap-1">
+    <div className={cn("grid gap-6 md:grid-cols-[16rem_minmax(0,1fr)] lg:gap-8", PENDING_REGION)}>
+      <Pending when={linking !== null} reach="region" />
+      <nav aria-label="Repositories" className={cn("flex min-w-0 flex-col gap-1", SELECTION_SCOPE)}>
         {repositories.linked.map((repository) => (
           <Link
             key={repository.repositoryId}
@@ -235,12 +244,14 @@ function TwoPanes({
             <span translate="no" className="truncate">
               {repository.fullName}
             </span>
+            <LinkPending reach="region" />
           </Link>
         ))}
         {repositories.available.length > 0 ? (
           <Link {...leftLink({ kind: "link" }, pane.kind === "link")}>
             <Plus aria-hidden strokeWidth={1.5} />
             Link repositories
+            <LinkPending reach="region" />
           </Link>
         ) : null}
         {repositories.available.map((repository) => (
@@ -274,9 +285,10 @@ function TwoPanes({
         >
           <GitFork aria-hidden strokeWidth={1.5} />
           GitHub connection
+          <LinkPending reach="region" />
         </Link>
       </nav>
-      <div className="min-w-0">
+      <div className={cn("min-w-0", DIM_FOR_REGION)}>
         {pane.kind === "link" && !selected ? (
           <LinkStep
             root={root}

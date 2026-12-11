@@ -1,6 +1,8 @@
 "use client";
 
 import { cn } from "@ratel/design-system/cn";
+import { LinkPending } from "@ratel/design-system/link-pending";
+import { SELECTION_SCOPE, selectionLink } from "@ratel/design-system/link-selection";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
@@ -25,7 +27,8 @@ const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-focus";
  * Beside the ring, the same groups as a list with their occurrences and
  * share. A slice or a row narrows the table below to its group and opens the
  * group's kinds to the right of its row; a kind narrows the table to itself.
- * Picking the active one again lets go, as does "All groups".
+ * Picking the active one again lets go, as does "All groups". While the
+ * table reloads, its region dims.
  */
 export function GroupDonut({ links, total }: { links: HallucinationsLinks; total: number }) {
   const slices = ringArcs(
@@ -56,7 +59,10 @@ export function GroupDonut({ links, total }: { links: HallucinationsLinks; total
     <div className="@container flex flex-col gap-4" data-hallucination-groups="">
       <nav
         aria-label="Group"
-        className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-md border border-line bg-app p-0.5"
+        className={cn(
+          "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-md border border-line bg-app p-0.5",
+          SELECTION_SCOPE,
+        )}
       >
         {[
           { key: "all", label: "All groups", href: links.allHref, active: !picked, count: total },
@@ -78,8 +84,10 @@ export function GroupDonut({ links, total }: { links: HallucinationsLinks; total
               "inline-flex h-6 items-center gap-1.5 rounded-[4px] px-2 text-ui font-medium whitespace-nowrap transition-colors duration-120",
               FOCUS,
               choice.active ? "bg-selected text-fg" : "text-fg-muted hover:text-fg",
+              selectionLink(choice.active),
             )}
           >
+            <LinkPending reach="region" />
             {choice.label}
             <span className="text-xs text-fg-subtle tabular-nums">{formatCount(choice.count)}</span>
           </Link>
@@ -181,6 +189,7 @@ export function GroupDonut({ links, total }: { links: HallucinationsLinks; total
                         {...point(group.group)}
                       >
                         <GroupCells group={group} open={isOpen} />
+                        <LinkPending reach="region" />
                       </Link>
                     ) : (
                       <div className={ROW} data-hallucination-group={group.group}>
@@ -264,7 +273,10 @@ function Kinds({ group }: { group: GroupView }) {
     >
       {/* From the row to the branch. */}
       <span aria-hidden className="h-px w-4 shrink-0 bg-line-strong @max-5xl:hidden" />
-      <ul aria-label={`Kinds of ${group.label}`} className="flex min-w-0 flex-col @max-5xl:flex-1">
+      <ul
+        aria-label={`Kinds of ${group.label}`}
+        className={cn("flex min-w-0 flex-col @max-5xl:flex-1", SELECTION_SCOPE)}
+      >
         {group.kinds.map((kind, index) => (
           <li key={kind.kind} className="relative flex min-w-0 items-center py-0.5">
             {/* The branch's spine, from the first kind's arrow to the last one's. */}
@@ -302,9 +314,11 @@ function KindChoice({ kind }: { kind: KindView }) {
           "ml-1 grid min-w-0 grid-cols-[minmax(0,1fr)_3rem_3rem] items-center gap-3 rounded-md px-2 py-1 text-ui transition-colors duration-120 @max-5xl:flex-1 @5xl:w-[22rem]",
           FOCUS,
           kind.active ? "bg-selected font-medium" : "hover:bg-hover",
+          selectionLink(kind.active),
         )}
         data-hallucination-kind-choice={kind.kind}
       >
+        <LinkPending reach="region" />
         <span className="text-fg">{kind.label}</span>
         <span className="text-right text-fg tabular-nums">{formatCount(kind.occurrences)}</span>
         <span className="text-right text-fg-muted tabular-nums">{percent(kind.share)}</span>

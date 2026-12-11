@@ -57,7 +57,17 @@ TDD sets the order of work. It does not set the number of test files. These rule
 7. In CI, the pure unit files of `web/` share one process. Put each global that a test changes back, for example an environment variable or `fetch`. CI fails for a file that does not. Add a file that cannot do this to `web/scripts/test-shards/isolated.json`, with the reason. See [Test shards](web/README.md#test-shards).
 8. Keep a case below 2 s and a file below 10 s. Fix a slower test, or move it to the nightly lane.
 
-The nightly lane and the coverage tool are planned. They do not exist yet. Until the nightly lane exists, fix a slow test: use a smaller fixture, or share one database between the cases that only read.
+Fix a slow test first: use a smaller fixture, or share one database between the cases that only read. If you cannot fix it, move its file to the nightly lane.
+
+### The nightly lane and the time limits
+
+- The lane is the list in `web/scripts/test-shards/nightly.json`. A pull request does not run these files. The `nightly` workflow runs them each night with the main suite, and it opens a GitHub issue and tells `#alerts-cloud` in Slack when a test fails.
+- To move a file, add its path to the list, with the date and the reason.
+- Read each case of a file before you move the file. The path does not show a tenant isolation case in a page test.
+- Never move a high-risk test to the lane: ingest correctness, tenant isolation, billing, auth, migrations and RQL. Make it faster. If a file has one high-risk case, the file stays, or you split it.
+- Never move the test of a tool that other tests depend on, for example the database reset between tests. If the tool breaks, the other tests pass or fail for a wrong reason, and the pull request run must show that.
+- CI fails for a case above 20 s or a file above 45 s that is not in the lane. These are the first limits. The target is 2 s and 10 s. `web/scripts/test-shards/budget.mjs` has both.
+- `web/scripts/test-shards/slow-files.json` has the known slow files that stay in the main suite, each with its own limits. Do not add a new test to it.
 
 ### Allowed source scans
 
@@ -108,13 +118,15 @@ Remove a test when one of these statements is true:
 
 ### How to remove tests safely
 
-1. Move a batch of tests to the nightly lane for two weeks.
+1. Move a batch of tests to the nightly lane for two weeks. `since` in `nightly.json` has the first day.
 2. Remove the batch only if both of these statements are true:
-   - The batch caught nothing that the main suite missed.
+   - The batch caught nothing that the main suite missed. The nightly issue gives the suite of each failed file.
    - The coverage of the high-risk areas did not decrease.
 3. Never remove tests in batches in the high-risk areas: ingest correctness, tenant isolation, billing, auth, migrations and RQL. Remove one test at a time there. In the PR description, give the reason for each test.
 
-Until the nightly lane and the coverage tool exist, do not remove a batch. You can remove a test in the same PR as its code or its flag.
+To compare the coverage, run the `nightly` workflow on the branch that removes the batch. Compare its `coverage` artifact with the one of the last night on `main`. Put the comparison in the PR description. [Nightly lane and coverage](web/README.md#nightly-lane-and-coverage) has the commands and the limits of the figures.
+
+You can remove a test in the same PR as its code or its flag, without a comparison.
 
 ## Calling a model in the platform
 

@@ -5,12 +5,13 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable, type SortDirection } from "@ratel/design-system/data-table";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { Pending } from "@ratel/design-system/pending";
 import { StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { Bot } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useOptimistic, useState, useTransition } from "react";
 import {
   formatDuration,
   formatInteger,
@@ -348,26 +349,37 @@ function AgentCell({ row }: { row: Row }) {
   );
 }
 
-/** "Hidden (n)": an admin's filter, in the filter row with its count (RC-776). */
-function HiddenToggle({ count, on }: { count: number; on: boolean }) {
+/**
+ * "Hidden (n)": an admin's filter, in the filter row with its count (RC-776). It flips at once,
+ * and the page's body dims while the list reloads.
+ */
+function HiddenToggle({ count, on: saved }: { count: number; on: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
+  const [pending, startTransition] = useTransition();
+  const [on, show] = useOptimistic(saved);
   function toggle() {
     const query = new URLSearchParams(params.toString());
     if (on) query.delete(AGENTS_SHOW_HIDDEN_PARAM);
     else query.set(AGENTS_SHOW_HIDDEN_PARAM, "1");
     const search = query.toString();
-    router.push(search ? `${pathname}?${search}` : pathname);
+    startTransition(() => {
+      show(!on);
+      router.push(search ? `${pathname}?${search}` : pathname);
+    });
   }
   return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={toggle}
-      className={cn(buttonVariants({ variant: "secondary", size: "sm" }), on && "bg-selected")}
-    >
-      Hidden ({count})
-    </button>
+    <>
+      <Pending when={pending} reach="body" />
+      <button
+        type="button"
+        aria-pressed={on}
+        onClick={toggle}
+        className={cn(buttonVariants({ variant: "secondary", size: "sm" }), on && "bg-selected")}
+      >
+        Hidden ({count})
+      </button>
+    </>
   );
 }

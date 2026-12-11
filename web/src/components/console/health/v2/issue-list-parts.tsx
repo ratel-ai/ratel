@@ -6,6 +6,7 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import type { Column } from "@ratel/design-system/data-table";
 import { DotLoader } from "@ratel/design-system/dot-matrix";
+import { Pending } from "@ratel/design-system/pending";
 import { Skeleton } from "@ratel/design-system/states";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import { ArrowUpRight, PenLine, RotateCcw } from "lucide-react";
@@ -207,6 +208,7 @@ export function Dismissed({
       data-signals-dismissed={dismissed.length}
       className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-ui text-fg-muted"
     >
+      <Pending when={pending} reach="body" />
       <span>Hidden as slow by design:</span>
       {dismissed.map((item) => (
         <span key={item.id} className="inline-flex items-center gap-1.5">

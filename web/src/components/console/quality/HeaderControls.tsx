@@ -9,10 +9,11 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@ratel/design-system/menu";
+import { Pending } from "@ratel/design-system/pending";
 import { toast } from "@ratel/design-system/toast";
 import { CalendarRange, Check, ChevronDown } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useTransition } from "react";
+import { useEffect, useOptimistic, useTransition } from "react";
 import { runMatchQualityAction } from "@/app/(console)/project/[projectId]/improvement/match-quality/actions";
 import type { RunMenuModel } from "@/lib/views/quality/run-menu";
 
@@ -26,17 +27,27 @@ export interface WindowOption {
   active: boolean;
 }
 
-/** The time window as a menu of presets; each is a URL, so refresh and share keep it. */
+/**
+ * The time window as a menu of presets; each is a URL, so refresh and share keep it. The window
+ * picked shows at once, and the page's body dims while it reloads.
+ */
 export function WindowMenu({
-  label,
-  options,
+  label: savedLabel,
+  options: saved,
 }: {
   label: string;
   options: readonly WindowOption[];
 }) {
   const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [picked, pick] = useOptimistic<string | null>(null);
+  const options = picked
+    ? saved.map((option) => ({ ...option, active: option.id === picked }))
+    : saved;
+  const label = options.find((option) => option.id === picked)?.label ?? savedLabel;
   return (
     <Menu>
+      <Pending when={pending} reach="body" />
       <MenuTrigger
         render={<Button variant="secondary" size="md" aria-label={`Time window: ${label}`} />}
       >
@@ -49,7 +60,12 @@ export function WindowMenu({
           <MenuItem
             key={option.id}
             icon={option.active ? <Check /> : <span aria-hidden className="size-4" />}
-            onClick={() => router.push(option.href, { scroll: false })}
+            onClick={() =>
+              startTransition(() => {
+                pick(option.id);
+                router.push(option.href, { scroll: false });
+              })
+            }
           >
             {option.label}
           </MenuItem>
