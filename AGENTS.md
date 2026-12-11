@@ -65,6 +65,7 @@ Fix a slow test first: use a smaller fixture, or share one database between the 
 - To move a file, add its path to the list, with the date and the reason.
 - Read each case of a file before you move the file. The path does not show a tenant isolation case in a page test.
 - Never move a high-risk test to the lane: ingest correctness, tenant isolation, billing, auth, migrations and RQL. Make it faster. If a file has one high-risk case, the file stays, or you split it.
+- Never move the test of a tool that other tests depend on, for example the database reset between tests. If the tool breaks, the other tests pass or fail for a wrong reason, and the pull request run must show that.
 - CI fails for a case above 20 s or a file above 45 s that is not in the lane. These are the first limits. The target is 2 s and 10 s. `web/scripts/test-shards/budget.mjs` has both.
 - `web/scripts/test-shards/slow-files.json` has the known slow files that stay in the main suite, each with its own limits. Do not add a new test to it.
 

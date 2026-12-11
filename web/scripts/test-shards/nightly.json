@@ -7,14 +7,6 @@
     "since": "2026-12-11",
     "why": "demo data: the task loop seed"
   },
-  "src/lib/platform/db/test-databases.test.ts": {
-    "since": "2026-12-11",
-    "why": "test tool: the reuse of a PGlite database between tests"
-  },
-  "src/lib/platform/db/test-snapshot.test.ts": {
-    "since": "2026-12-11",
-    "why": "test tool: the cached snapshot of the migrated PGlite database"
-  },
   "src/lib/views/health/page-model-fixed-window.integration.test.ts": {
     "since": "2026-12-11",
     "why": "Agent health: the window that the issues of the page read"
