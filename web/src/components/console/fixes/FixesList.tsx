@@ -22,6 +22,7 @@ import {
   setFixArchivedAction,
 } from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
 import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
+import { useUntilRead } from "@/components/console/archive/use-until-read";
 import { EvalBadgeValue } from "@/components/console/eval-gate/EvalBadge";
 import { EvalGateSection } from "@/components/console/eval-gate/EvalGateSection";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
@@ -105,7 +106,8 @@ export function FixesList({
   const peek = usePeek();
   const [filters, setFilters, hrefWith] = useFixFilters();
   const [, startTransition] = useTransition();
-  const [acted, setActed] = useState<ReadonlyMap<string, Acted>>(new Map());
+  // What was done here and not yet read again; a new read (after Put back, too) says it all.
+  const [acted, setActed] = useUntilRead<ReadonlyMap<string, Acted>>(model, () => new Map());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [lastId, setLastId] = useState<string | null>(null);
   const at = useMemo(() => new Date(now), [now]);

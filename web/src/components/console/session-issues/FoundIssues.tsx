@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { setIssueArchivedAction } from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
 import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
+import { useUntilRead } from "@/components/console/archive/use-until-read";
 import { agentHref } from "@/lib/agents/paths";
 import { PROBLEM_GROUP_LABELS } from "@/lib/readings/trace-problems/groups";
 import { shortId } from "@/lib/synthesis/traces/v2/format";
@@ -44,7 +45,8 @@ export function FoundIssues({
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
-  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  // Until the list is read again: a Put back under Archived then shows its row at once.
+  const [gone, setGone] = useUntilRead<ReadonlySet<string>>(rows, () => new Set());
   const shown = rows.filter((row) => !gone.has(row.id));
   if (shown.length === 0) return null;
   const archiveRow = (row: FoundIssueRow) => {

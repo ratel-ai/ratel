@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useState, useTransition } from "react";
 import { setIssueArchivedAction } from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
 import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
+import { useUntilRead } from "@/components/console/archive/use-until-read";
 import { problemLabel, SEVERITY_LABELS } from "@/lib/readings/trace-problems/copy";
 import { PROBLEM_GROUP_LABELS } from "@/lib/readings/trace-problems/groups";
 import { formatInteger, formatPercent, MISSING } from "@/lib/synthesis/traces/v2/format";
@@ -194,8 +195,11 @@ export function IssuesTable({
   const { projectId, query, sent, now } = props;
   const router = useRouter();
   const [, startTransition] = useTransition();
-  // Archived here and not yet read again: out of the list at once.
-  const [archivedIds, setArchivedIds] = useState<ReadonlySet<string>>(new Set());
+  // Archived here and not yet read again: out of the list at once, back with the next read.
+  const [archivedIds, setArchivedIds] = useUntilRead<ReadonlySet<string>>(
+    oneList ?? rows,
+    () => new Set(),
+  );
   const all: readonly ListRow[] =
     oneList ?? (healthRows.length > 0 ? [...rows, ...healthRows] : rows);
   const listed = archivedIds.size > 0 ? all.filter((row) => !archivedIds.has(row.id)) : all;

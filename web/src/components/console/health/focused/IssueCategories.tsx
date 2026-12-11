@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 import { setIssueArchivedAction } from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
 import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
+import { useUntilRead } from "@/components/console/archive/use-until-read";
 import { Calculating } from "@/components/console/health/v2/Calculating";
 import {
   Dismissed,
@@ -100,7 +101,7 @@ export function IssueCategories({
 }: IssueCategoriesProps) {
   const first = new Set(fixFirst);
   const archivedTotal = archive?.count ?? 0;
-  const archiving = useArchiveRows(projectId);
+  const archiving = useArchiveRows(projectId, categories);
   const shown = archiving.hidden.size > 0 ? categories.map(archiving.leaveOut) : categories;
   const rows = shown.flatMap((category) => category.rows);
   const healthArchive = (row: IssueRow) => {
@@ -504,10 +505,11 @@ function archiveColumn<T>(
  * Archive from the list: the row leaves at once, with Undo in a toast; it comes back with the
  * reason if the server says no. A row that folds several issues archives each of them.
  */
-function useArchiveRows(projectId: string) {
+function useArchiveRows(projectId: string, source: unknown) {
   const router = useRouter();
   const [, startTransition] = useTransition();
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  // Until the list is read again: a Put back further down then shows its row at once.
+  const [hidden, setHidden] = useUntilRead<ReadonlySet<string>>(source, () => new Set());
   const setOne = (key: string, on: boolean) =>
     setHidden((previous) => {
       const next = new Set(previous);
