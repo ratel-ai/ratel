@@ -214,8 +214,9 @@ instead. When such a test does not, the next test still gets a new database, and
 
 ### Test shards
 
-CI runs the suite as `test:ci`, in six shards (`TEST_SHARD=<index>/6`). The code is in
-`scripts/test-shards/`. It reads the globs of the `test` script, so both run the same files.
+CI runs the suite as `test:ci`, in eight shards (`TEST_SHARD=<index>/8`). The code is in
+`scripts/test-shards/`. It reads the globs of the `test` script. `test` runs each file that matches.
+`test:ci` leaves the files of the [nightly lane](#nightly-lane-and-coverage) out.
 
 - **One process for the unit files.** The pure unit files of a shard run one after the other in one
   process. Each other file has its own process. `plan.mjs` has the rule. A file is isolated when it,
@@ -233,11 +234,43 @@ CI runs the suite as `test:ci`, in six shards (`TEST_SHARD=<index>/6`). The code
   file from the logs of green CI runs. The hosted runners differ by up to half, so it finds the speed
   of each runner first. For that it needs runs from before and after a refresh. A shard cannot end
   before its longest file.
+- **Time limits.** A case above 20 s or a file above 45 s fails the run. The log also counts what is
+  above the target (2 s and 10 s). `budget.mjs` has the limits and the target. The limits are a third
+  above the slowest case and file of ten runs, because the hosted runners differ. `slow-files.json`
+  has the known slow files, with their own limits. An entry that ends with `*` is also for the parts
+  that the file is split into.
 
 ```sh
 pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs src/lib/x/new.test.ts  # check that a file can share a process
-TEST_SHARD=2/6 pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs --list  # the files of a shard
+TEST_SHARD=2/8 pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs --list  # the files of a shard
 pnpm --filter @ratel/platform test:timings <run id> <run id> <run id>  # new times, from green CI runs
+```
+
+### Nightly lane and coverage
+
+`.github/workflows/nightly.yml` runs the whole suite each night: the files that `test:ci` runs, and the
+files of the lane (`scripts/test-shards/nightly.json`). It has no time limits. An entry that names no
+file fails each run, so remove the entry when you remove the file.
+
+- **A failure opens an issue.** The issue is `Nightly tests fail`. It names each failed file, its cases
+  and its suite. It also names a shard that did not finish. The next failures are comments on the same
+  issue. Close it when the tests are fixed. A run on a branch opens no issue.
+- **The coverage is an artifact.** Each run stores `coverage.md` (one row for each top-level folder of
+  `src/lib`) and `coverage.json` (the lines of each file) for 90 days. The page of the run shows the
+  same table.
+- **What the figures count.** A line is covered when all the code on it ran. Comments and types are
+  not counted. Compare the covered lines, not the percentage: a file that no test loads is in no
+  report. A process that a test stops with a signal, or starts with its own environment, is not
+  counted. The tests that need Kafka, ClickHouse or a real Postgres do not run here, so their code
+  shows too low a figure.
+- **Why not the coverage of Node.** tsx puts a module on a few long lines. Node then counts a line as
+  covered when another line of the module ran. `coverage.mjs` reads the reports of V8 itself.
+
+```sh
+pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs src/lib/x/slow.test.ts  # run a file of the lane
+gh workflow run nightly.yml --ref <branch>                 # the coverage of a branch
+gh run download <run id> --name coverage --dir before      # the coverage of a run
+node web/scripts/test-shards/coverage.mjs compare before/coverage.json after/coverage.json
 ```
 
 ## API keys and scopes

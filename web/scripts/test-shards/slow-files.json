@@ -1,0 +1,20 @@
+{
+  "src/lib/ingest/queue/duplicate-safety*": {
+    "file": 80,
+    "why": "ingest correctness: a stop at each statement, then a second delivery"
+  },
+  "src/lib/views/dashboards/metric-rql-parity*": {
+    "file": 120,
+    "case": 75,
+    "why": "RQL: the form compiler and the text of the form agree for each measure"
+  },
+  "src/lib/views/dashboards/property-rql-parity*": {
+    "file": 85,
+    "why": "RQL: the form compiler and the text of the form agree for each property"
+  },
+  "src/lib/views/sandboxes/tests/local-docker*": {
+    "file": 95,
+    "case": 60,
+    "why": "shell injection: real Docker VMs run values with shell characters"
+  }
+}

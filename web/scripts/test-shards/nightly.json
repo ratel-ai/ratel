@@ -1,0 +1,34 @@
+{
+  "src/lib/console/seed/profile-shapes-seed.integration.test.ts": {
+    "since": "2026-12-11",
+    "why": "demo data: which content two seeded projects hold"
+  },
+  "src/lib/console/seed/task-loop.integration.test.ts": {
+    "since": "2026-12-11",
+    "why": "demo data: the task loop seed"
+  },
+  "src/lib/platform/db/test-databases.test.ts": {
+    "since": "2026-12-11",
+    "why": "test tool: the reuse of a PGlite database between tests"
+  },
+  "src/lib/platform/db/test-snapshot.test.ts": {
+    "since": "2026-12-11",
+    "why": "test tool: the cached snapshot of the migrated PGlite database"
+  },
+  "src/lib/views/health/page-model-fixed-window.integration.test.ts": {
+    "since": "2026-12-11",
+    "why": "Agent health: the window that the issues of the page read"
+  },
+  "src/lib/views/home/focused-load.integration.test.ts": {
+    "since": "2026-12-11",
+    "why": "Overview: the values of the page and of get_overview for one project"
+  },
+  "src/lib/views/project-entities/call-pairing.integration.test.ts": {
+    "since": "2026-12-11",
+    "why": "MCP call counts of 1,500 random cases; queries.integration.test.ts has the named cases"
+  },
+  "src/lib/views/sandboxes/tests/provider-contract-docker.test.ts": {
+    "since": "2026-12-11",
+    "why": "the provider contract on real Docker VMs; local-docker.integration.test.ts also runs them"
+  }
+}
