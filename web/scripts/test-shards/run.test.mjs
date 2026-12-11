@@ -1,14 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
-
-const RUN = fileURLToPath(new URL("./run.mjs", import.meta.url));
-const pass = (name, body = "") =>
-  `import { test } from "node:test";\ntest("${name}", () => { ${body} });`;
+import { pass, shard } from "./run-fixture.mjs";
 
 test("the unit files share one process, and each isolated file has its own", (t) => {
   const pid = 'console.log("pid", process.pid);';
@@ -118,7 +110,9 @@ test("the shards together run each file one time", (t) => {
       pass(name, `console.log("ran ${name}")`),
     ]),
   );
-  const ran = [1, 2, 3].flatMap((index) => shard(t, files, `${index}/3`).stdout.match(/ran \w/g));
+  const ran = [1, 2, 3].flatMap((index) =>
+    shard(t, files, { env: { TEST_SHARD: `${index}/3` } }).stdout.match(/ran \w/g),
+  );
   assert.deepEqual(
     ran.sort(),
     [..."abcdefg"].map((name) => `ran ${name}`),
@@ -152,24 +146,3 @@ test("a log line that skips the stream of stdout does not damage the report", (t
   assert.equal(status, 0, stderr);
   assert.equal(stdout.match(/✔ case/g).length, 4000);
 });
-
-function shard(t, files, shard = "1/1") {
-  const cwd = mkdtempSync(join(tmpdir(), "test-shards-run-"));
-  t.after(() => rmSync(cwd, { recursive: true }));
-  const all = {
-    "package.json": JSON.stringify({ type: "module", scripts: { test: '"src/**/*.test.mjs"' } }),
-    "scripts/test-shards/isolated.json": "{}",
-    "scripts/test-shards/timings.json": "{}",
-    ...files,
-  };
-  for (const [file, text] of Object.entries(all)) {
-    mkdirSync(dirname(join(cwd, file)), { recursive: true });
-    writeFileSync(join(cwd, file), text);
-  }
-  return spawnSync(process.execPath, [RUN], {
-    cwd,
-    encoding: "utf8",
-    maxBuffer: 2 ** 26,
-    env: { PATH: process.env.PATH, TEST_SHARD: shard },
-  });
-}
