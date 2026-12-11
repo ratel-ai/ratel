@@ -133,13 +133,13 @@ jobs:
       - name: Test
         run: pnpm --filter @ratel/design-system... --if-present test
 
-  # Open-source platform app: production build, typecheck, lint, db:check, boundary
-  # checks. Tests live in platform-test.
+  # Open-source platform app: the production build. Its types are checked in platform-typecheck
+  # and by the default image build in platform-image. Tests live in platform-test.
   platform-build:
     needs: changes
     if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6
@@ -158,11 +158,49 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
       - name: Build
+        env:
+          SKIP_TYPECHECK: "1"
         run: pnpm --filter @ratel/platform... build
+
+  # The types of the app, its tests and the MCP Apps views. `next typegen` writes the route types
+  # that a build would write (.next/types): without them tsc passes and checks no route.
+  platform-typecheck:
+    needs: changes
+    if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
+      - name: Route types
+        run: pnpm --filter @ratel/platform exec next typegen
       - name: Typecheck
         run: |
           pnpm --filter @ratel/platform typecheck
           pnpm --filter @ratel/mcp-apps typecheck
+
+  # The short platform checks that need no build: lint, boundaries, layers, db:check, the small
+  # test suites and the scripts.
+  platform-checks:
+    needs: changes
+    if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
       - name: Lint
         run: |
           pnpm --filter @ratel/platform lint
@@ -228,10 +266,15 @@ jobs:
   # direct send stores, the two ingest queues at once on one database, and a REBUILD racing the
   # worker (two connections, which PGlite does not have).
   kafka-ingest:
+    name: kafka-ingest (${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     services:
       postgres:
         image: postgres:16-alpine
@@ -271,6 +314,7 @@ jobs:
           TEST_POSTGRES_URL: postgres://ratel@localhost:5432/ratel
         run: >
           pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
+          --test-shard=${{ matrix.shard }}/2
           --test-concurrency=1 "src/lib/ingest/queue/kafka/*.integration.test.ts"
           src/lib/ingest/queue/ingest-replay-race.test.ts
 
@@ -278,10 +322,15 @@ jobs:
   # side of RQL (views, the user of RQL and its row policies, the executor) against a real server.
   # The other suites skip their ClickHouse tests without TEST_CLICKHOUSE_URL.
   clickhouse:
+    name: clickhouse (${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     services:
       clickhouse:
         image: clickhouse/clickhouse-server:25.8-alpine
@@ -308,6 +357,7 @@ jobs:
           TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
         run: >
           pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
+          --test-shard=${{ matrix.shard }}/2
           --test-concurrency=1 "src/lib/platform/clickhouse/*.test.ts"
           "src/lib/synthesis/rql/tests/clickhouse-*.test.ts"
           src/lib/synthesis/rql/tests/executor-conformance.integration.test.ts
@@ -321,6 +371,7 @@ jobs:
           TEST_RQL_ENGINE: clickhouse
         run: >
           pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
+          --test-shard=${{ matrix.shard }}/2
           --test-concurrency=1 src/lib/synthesis/rql/tests/count-if.integration.test.ts
           src/lib/synthesis/rql/tests/pick-functions.integration.test.ts
           src/lib/synthesis/rql/tests/subquery.integration.test.ts
@@ -365,22 +416,19 @@ jobs:
           az bicep decompile --file "$RUNNER_TEMP/arm/main.json" --force
           az bicep build --file "$RUNNER_TEMP/arm/main.bicep" --stdout > /dev/null
 
-  # The OSS edition as an operator runs it: built from source (the override), it starts
-  # Postgres, migrates on boot and serves; web only queues jobs and the worker runs them.
-  platform-compose:
+  # The image as an operator builds it from source: no build argument, so with Next's type check in
+  # the build context and the heap of the Dockerfile. The other compose jobs skip that type check.
+  platform-image:
     needs: changes
     if: needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
     steps:
       - uses: actions/checkout@v4
-      - name: Build and start
-        # web, worker and demo in one build: the demo image, with the whole source tree, takes 45 s
-        # to export, and here that overlaps the Next build.
-        run: |
-          docker compose --profile demo build
-          docker compose up --detach --wait --wait-timeout 180
+      - name: Build
+        run: docker compose build web
       - name: Scan the image (fixable HIGH and CRITICAL in app dependencies)
         # Same build as above, no second one. Operating-system packages are listed but do not
         # gate: the base tag moves under us and a Debian fix lands before the Node image does.
@@ -394,6 +442,23 @@ jobs:
           }
           scan --exit-code 0
           scan --pkg-types library --ignore-unfixed --exit-code 1
+
+  # The OSS edition as an operator runs it: built from source (the override), it starts
+  # Postgres, migrates on boot and serves. Its own image build, because a build and a transfer of
+  # the image from another job would run one after the other.
+  platform-compose:
+    needs: changes
+    if: needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start
+        run: |
+          docker compose build --build-arg SKIP_TYPECHECK=1 web worker
+          docker compose up --detach --wait --wait-timeout 180
       - name: Health, console and migrated schema
         run: |
           curl --fail --silent --show-error http://127.0.0.1:3000/api/health
@@ -431,24 +496,6 @@ jobs:
           docker compose up --detach --wait --wait-timeout 120
           curl --fail --silent --show-error --location --output /dev/null http://127.0.0.1:3000/
           test "$(counts)" = "0|1|1"
-      - name: Demo data
-        run: |
-          docker compose --profile demo run --rm demo
-          turns=$(docker compose exec -T db psql -U ratel -d ratel -Atc \
-            "select count(*) from trace_turns t join projects p on p.id = t.project_id where p.is_demo and t.status = 'closed'")
-          test "$turns" -gt 0
-      - name: Jobs ran only in the worker
-        # Logs are read whole first: a grep that stops early would end `docker compose logs` on a
-        # closed pipe, and pipefail fails the step.
-        run: |
-          web_logs=$(docker compose logs --no-log-prefix web)
-          worker_logs=$(docker compose logs --no-log-prefix worker)
-          web=$(grep -c '"msg":"job_finished"' <<<"$web_logs" || true)
-          worker=$(grep -c '"msg":"job_finished"' <<<"$worker_logs" || true)
-          echo "job_finished: web $web, worker $worker"
-          test "$web" -eq 0
-          test "$worker" -gt 0
-          grep --quiet 'the worker never migrates' <<<"$worker_logs"
       - name: RQL parser starts on half a CPU
         # Production runs the web task on 0.5 vCPU. The web container starts again with that
         # limit: its boot starts the RQL parse workers, and each one must log that it is ready,
@@ -469,6 +516,53 @@ jobs:
           grep '"msg":"rql_parse' <<<"$web_logs" || true
           if grep --quiet '"msg":"rql_parser_start_failed"' <<<"$web_logs"; then exit 1; fi
           test "$ready" -ge 2
+      - name: Logs
+        if: failure()
+        run: docker compose logs
+      - name: Stop
+        if: always()
+        run: docker compose down --volumes
+
+  # The demo profile on a server with its own settings (`.env`): web only queues jobs and the
+  # worker runs them.
+  platform-demo:
+    needs: changes
+    if: needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start
+        # web, worker and demo in one build: the demo image, with the whole source tree, takes 45 s
+        # to export, and here that overlaps the Next build.
+        run: |
+          {
+            echo 'RATEL_ORG_NAME=CI & Co'
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)"
+            echo "TRACE_SIGNALS_HASH_SALT=$(openssl rand -hex 32)"
+          } > .env
+          docker compose --profile demo build --build-arg SKIP_TYPECHECK=1
+          docker compose up --detach --wait --wait-timeout 180
+      - name: Demo data
+        run: |
+          docker compose --profile demo run --rm demo
+          turns=$(docker compose exec -T db psql -U ratel -d ratel -Atc \
+            "select count(*) from trace_turns t join projects p on p.id = t.project_id where p.is_demo and t.status = 'closed'")
+          test "$turns" -gt 0
+      - name: Jobs ran only in the worker
+        # Logs are read whole first: a grep that stops early would end `docker compose logs` on a
+        # closed pipe, and pipefail fails the step.
+        run: |
+          web_logs=$(docker compose logs --no-log-prefix web)
+          worker_logs=$(docker compose logs --no-log-prefix worker)
+          web=$(grep -c '"msg":"job_finished"' <<<"$web_logs" || true)
+          worker=$(grep -c '"msg":"job_finished"' <<<"$worker_logs" || true)
+          echo "job_finished: web $web, worker $worker"
+          test "$web" -eq 0
+          test "$worker" -gt 0
+          grep --quiet 'the worker never migrates' <<<"$worker_logs"
       - name: Logs
         if: failure()
         run: docker compose logs
@@ -535,7 +629,7 @@ jobs:
   # block the merge.
   ci-gate:
     name: ci-gate
-    needs: [changes, design-system, platform-build, platform-test, kafka-ingest, clickhouse, platform-compose, deploy, dependency-scan, secret-scan, denied-strings]
+    needs: [changes, design-system, platform-build, platform-typecheck, platform-checks, platform-test, kafka-ingest, clickhouse, platform-image, platform-compose, platform-demo, deploy, dependency-scan, secret-scan, denied-strings]
     if: >-
       always() &&
       (github.event_name != 'push' || !cancelled()) &&
@@ -544,7 +638,7 @@ jobs:
     steps:
       - name: Summarize upstream results
         run: |
-          echo "changes=${{ needs.changes.result }} design-system=${{ needs.design-system.result }} platform-build=${{ needs.platform-build.result }} platform-test=${{ needs.platform-test.result }} kafka-ingest=${{ needs.kafka-ingest.result }} clickhouse=${{ needs.clickhouse.result }} platform-compose=${{ needs.platform-compose.result }} deploy=${{ needs.deploy.result }} dependency-scan=${{ needs.dependency-scan.result }} secret-scan=${{ needs.secret-scan.result }} denied-strings=${{ needs.denied-strings.result }}"
+          echo "changes=${{ needs.changes.result }} design-system=${{ needs.design-system.result }} platform-build=${{ needs.platform-build.result }} platform-typecheck=${{ needs.platform-typecheck.result }} platform-checks=${{ needs.platform-checks.result }} platform-test=${{ needs.platform-test.result }} kafka-ingest=${{ needs.kafka-ingest.result }} clickhouse=${{ needs.clickhouse.result }} platform-image=${{ needs.platform-image.result }} platform-compose=${{ needs.platform-compose.result }} platform-demo=${{ needs.platform-demo.result }} deploy=${{ needs.deploy.result }} dependency-scan=${{ needs.dependency-scan.result }} secret-scan=${{ needs.secret-scan.result }} denied-strings=${{ needs.denied-strings.result }}"
       - name: Fail if any required job failed or was cancelled
         if: >-
           contains(needs.*.result, 'failure') ||

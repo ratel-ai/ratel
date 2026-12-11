@@ -114,7 +114,7 @@ test("RATEL_PERF_BUILD=1 builds skip Next's type check; every other build checks
   assert.deepEqual(typescriptConfig({ RATEL_PERF_BUILD: "true" }), { ignoreBuildErrors: false });
 });
 
-// The image's build argument (web/Dockerfile): CI sets it where platform-build checked the types.
+// The image's build argument (web/Dockerfile): CI sets it where platform-typecheck checks the types.
 test("SKIP_TYPECHECK=1 skips Next's type check, and no other value does", () => {
   assert.deepEqual(typescriptConfig({ SKIP_TYPECHECK: "1" }), { ignoreBuildErrors: true });
   for (const value of ["", "0", "true"])

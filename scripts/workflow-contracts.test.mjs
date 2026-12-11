@@ -4,11 +4,15 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { scriptsForOwner } from "./ci-filters.mjs";
 
 const ciWorkflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 const nightlyWorkflow = readFileSync(new URL("../.github/workflows/nightly.yml", import.meta.url), "utf8");
 const imageWorkflow = readFileSync(new URL("../.github/workflows/image.yml", import.meta.url), "utf8");
 const dockerfile = readFileSync(new URL("../web/Dockerfile", import.meta.url), "utf8");
+const composeFiles = ["docker-compose.yml", "docker-compose.build.yml"].map((file) =>
+  readFileSync(new URL(`../${file}`, import.meta.url), "utf8"),
+);
 const prTitleWorkflow = readFileSync(
   new URL("../.github/workflows/pr-title.yml", import.meta.url),
   "utf8",
@@ -62,15 +66,15 @@ test("dependency-scan runs on lockfile changes and gates ci-gate", () => {
   assert.ok(jobBody(ciWorkflow, "ci-gate").includes("dependency-scan"));
 });
 
-test("platform-compose scans the image it built, pinned by digest", () => {
-  const body = jobBody(ciWorkflow, "platform-compose");
+test("platform-image scans the image it built, pinned by digest", () => {
+  const body = jobBody(ciWorkflow, "platform-image");
   assert.match(body, /image --scanners vuln/);
   assert.match(body, /aquasec\/trivy:[\d.]+@sha256:[0-9a-f]{64}/);
 });
 
 // The demo image exports for 45 s: in the same build it does that while the Next build runs.
-test("platform-compose builds the demo image with the app images", () => {
-  const body = jobBody(ciWorkflow, "platform-compose");
+test("platform-demo builds the demo image with the app images", () => {
+  const body = jobBody(ciWorkflow, "platform-demo");
   const build = body.indexOf("docker compose --profile demo build");
   assert.notEqual(build, -1, "one build for web, worker and demo");
   assert.ok(build < body.indexOf("docker compose up "), "build before the stack starts");
@@ -150,8 +154,66 @@ test("each job that runs tests has a time limit of 30 minutes or less", () => {
   }
 });
 
-test("platform-compose builds from source through the override", () => {
-  assert.match(jobBody(ciWorkflow, "platform-compose"), /COMPOSE_FILE: docker-compose\.yml:docker-compose\.build\.yml/);
+const COMPOSE_JOBS = ["platform-image", "platform-compose", "platform-demo"];
+
+test("the compose jobs build from source through the override, and start on a compose change", () => {
+  for (const job of COMPOSE_JOBS) {
+    const body = jobBody(ciWorkflow, job);
+    assert.match(body, /COMPOSE_FILE: docker-compose\.yml:docker-compose\.build\.yml\n/, job);
+    assert.match(body, /if: needs\.changes\.outputs\.compose == 'true' \|\| github\.event_name != 'pull_request'\n/, job);
+    assert.match(body, /^ {4}timeout-minutes: \d+$/m, job);
+  }
+});
+
+// An operator builds with the defaults, type check included (heap limit, files missing from the build
+// context): one job must do the same. The argument is in no compose file, so only CI passes it.
+test("platform-image builds as an operator does, and only the other compose jobs skip the type check", () => {
+  assert.match(jobBody(ciWorkflow, "platform-image"), /run: docker compose build web\n/);
+  assert.doesNotMatch(jobBody(ciWorkflow, "platform-image"), /--build-arg|SKIP_TYPECHECK/);
+  assert.match(jobBody(ciWorkflow, "platform-compose"), /docker compose build --build-arg SKIP_TYPECHECK=1 web worker\n/);
+  assert.match(jobBody(ciWorkflow, "platform-demo"), /docker compose --profile demo build --build-arg SKIP_TYPECHECK=1\n/);
+  for (const file of composeFiles) assert.doesNotMatch(file, /SKIP_TYPECHECK/);
+});
+
+// The steps of the platform jobs, each in the job that runs it: a split must not lose one.
+test("each platform check runs in a job that the platform filter starts", () => {
+  const checks = {
+    "platform-build": ["pnpm --filter @ratel/platform... build"],
+    "platform-typecheck": [
+      "pnpm --filter @ratel/platform exec next typegen",
+      "pnpm --filter @ratel/platform typecheck",
+      "pnpm --filter @ratel/mcp-apps typecheck",
+    ],
+    "platform-checks": [
+      "pnpm --filter @ratel/platform lint",
+      "pnpm --filter @ratel/mcp-apps lint",
+      "pnpm --filter @ratel/ee lint",
+      "pnpm check:boundary && pnpm check:layers",
+      "pnpm --filter @ratel/platform db:check",
+      "pnpm --filter @ratel/ee test",
+      "pnpm --filter @ratel/mcp-apps test",
+      ...scriptsForOwner("platform"),
+      "shellcheck -s sh install.sh",
+    ],
+  };
+  for (const [job, commands] of Object.entries(checks)) {
+    const body = jobBody(ciWorkflow, job);
+    assert.match(body, /if: needs\.changes\.outputs\.platform == 'true' \|\| github\.event_name != 'pull_request'\n/, job);
+    assert.match(body, /^ {4}timeout-minutes: \d+$/m, job);
+    for (const command of commands) {
+      assert.ok(body.split("\n").some((line) => line.trim().replace(/^run: /, "") === command), `${job}: ${command}`);
+    }
+  }
+});
+
+// Both legs run the same command, and Node gives each test file to one of them.
+test("kafka-ingest and clickhouse run both halves of their test files", () => {
+  for (const job of ["kafka-ingest", "clickhouse"]) {
+    const body = jobBody(ciWorkflow, job);
+    assert.match(body, /shard: \[1, 2\]\n/, job);
+    const runs = body.match(/--test --test-force-exit\n/g);
+    assert.equal(body.match(/--test-shard=\$\{\{ matrix\.shard \}\}\/2\n/g)?.length, runs.length, job);
+  }
 });
 
 test("image.yml publishes the app image and the demo image with the same tags", () => {
@@ -242,13 +304,17 @@ for (const [name, digests, ok] of [
   });
 }
 
-// The published images skip Next's type check, so platform-build must keep both of its own.
-test("image.yml skips the type check that platform-build does", () => {
+// The published images skip Next's type check, so platform-typecheck must check the same files. The
+// route types (a wrong page or route export) are in files that `next typegen` writes: without them
+// tsc passes and checks no route.
+test("image.yml skips the type check that platform-typecheck does", () => {
   assert.match(jobBody(imageWorkflow, "build"), /build-args: \|\n(?: {12}.*\n)*? {12}SKIP_TYPECHECK=1\n/);
-  const platformBuild = jobBody(ciWorkflow, "platform-build");
-  assert.match(platformBuild, /pnpm --filter @ratel\/platform\.\.\. build\n/);
-  assert.match(platformBuild, /pnpm --filter @ratel\/platform typecheck\n/);
-  assert.doesNotMatch(ciWorkflow, /SKIP_TYPECHECK|RATEL_PERF_BUILD/);
+  const typecheck = jobBody(ciWorkflow, "platform-typecheck");
+  const typegen = typecheck.indexOf("pnpm --filter @ratel/platform exec next typegen\n");
+  assert.notEqual(typegen, -1, "platform-typecheck must write the route types");
+  assert.ok(typegen < typecheck.indexOf("pnpm --filter @ratel/platform typecheck\n"), "route types before tsc");
+  assert.doesNotMatch(typecheck, /SKIP_TYPECHECK/);
+  assert.doesNotMatch(ciWorkflow, /RATEL_PERF_BUILD/);
 });
 
 test("web/Dockerfile checks types by default, in both editions", () => {
@@ -287,6 +353,8 @@ test("ci-gate needs every other job", () => {
   assert.ok(needs, "ci-gate must list its needs");
   const listed = needs[1].split(",").map((s) => s.trim());
   assert.deepEqual([...listed].sort(), [...jobs].sort());
+  const summary = jobBody(ciWorkflow, "ci-gate").match(/run: \|\n {10}echo "(.*)"\n/)[1];
+  assert.equal(summary, listed.map((job) => `${job}=\${{ needs.${job}.result }}`).join(" "));
 });
 
 // A required check that does not run can count as a pass: only a superseded push may drop the gate.
