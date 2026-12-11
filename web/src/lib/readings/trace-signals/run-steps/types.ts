@@ -25,6 +25,8 @@ export interface StoredRunStep {
   medianMs: number;
   /** Median time less the steps inside it (RAT-1921). Absent on readings stored before it. */
   medianOwnMs?: number;
+  /** Calls that were the top-level span of their trace, the run itself. Absent when none, and on older readings. */
+  rootCalls?: number;
 }
 
 /** How many runs went from one step to the next, back-to-back repeats collapsed. */

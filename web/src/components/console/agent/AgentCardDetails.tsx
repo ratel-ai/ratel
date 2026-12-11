@@ -2,7 +2,7 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import Link from "next/link";
 import { evalHref, runHref } from "@/lib/views/evals/paths";
-import { operationLabel } from "@/lib/views/home/card-buttons";
+import { callText } from "@/lib/views/home/card-buttons";
 import type { NeedsYouCard, NeedsYouVisual } from "@/lib/views/home/needs-you";
 import { traceHref } from "@/lib/views/scorers/paths";
 
@@ -107,16 +107,17 @@ function VisualRef({ projectId, visual }: { projectId: string; visual: NeedsYouV
 
 /** A proposal's operation call as a diff: what it adds. */
 function ActionDiff({ action }: { action: NonNullable<NeedsYouCard["action"]> }) {
+  const { label, effect } = callText(action);
   const lines = Object.entries(action.params).map(
     ([key, value]) => `+ ${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
   );
   return (
     <figure className="flex flex-col gap-1.5">
       <figcaption className="text-ui text-fg-muted">
-        <span className="font-medium text-fg">What will change</span>{" "}
-        {operationLabel(action.operationId)}{" "}
+        <span className="font-medium text-fg">What will change</span> {label}{" "}
         <span className="font-mono text-xs text-fg-subtle">{action.operationId}</span>
       </figcaption>
+      {effect ? <p className="text-ui text-fg-muted">{effect}</p> : null}
       <pre className="overflow-x-auto rounded-md bg-app/70 px-2.5 py-1.5 font-mono text-xs text-success">
         {lines.join("\n") || "(no params)"}
       </pre>

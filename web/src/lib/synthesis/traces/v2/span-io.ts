@@ -1,4 +1,5 @@
 import type { CloudMessage } from "@/lib/ingest/cloud-schema";
+import { isInvokeSpan } from "@/lib/ingest/otlp/agent-run-span";
 import { GEN_AI } from "@/lib/ingest/otlp/constants";
 import { mapMessages, systemFromInstructions } from "@/lib/ingest/otlp/content";
 import type { TraceContentView, TraceMessageView } from "@/lib/ingest/otlp/content-view";
@@ -14,7 +15,7 @@ import type { AttrValue } from "@/lib/ingest/otlp/types";
  * `events.payload` content fills in when they carry none. A wrapper step
  * (Mastra's `agent_step`, `model_generation`) shows its own `mastra.*`
  * input and output, else its nearest child model call's (RC-501). An
- * `invoke_agent` step shows its own gen_ai messages first (RC-740).
+ * agent or workflow step (`invoke_*`) shows its own gen_ai messages first (RC-740).
  */
 export type SpanIO =
   | {
@@ -143,11 +144,11 @@ function mastraMessages(
   return null;
 }
 
-/** An `invoke_agent` span's own gen_ai messages: the run's ask (RC-740), kept by ingest for Ratel's own jobs. */
+/** An agent or workflow span's own gen_ai messages (`invoke_*`): the run's ask (RC-740), kept by ingest on a root. */
 function agentRunMessages(
   attributes: Readonly<Record<string, unknown>>,
 ): { input: SpanMessage[]; output: SpanMessage[] } | null {
-  if (attributes[GEN_AI.operationName] !== "invoke_agent") return null;
+  if (!isInvokeSpan(attributes)) return null;
   const io = spanMessages(attributes);
   return io.input.length > 0 || io.output.length > 0 ? io : null;
 }

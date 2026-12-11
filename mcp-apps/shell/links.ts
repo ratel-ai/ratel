@@ -48,6 +48,17 @@ export function webUrl(url: string): string | null {
   }
 }
 
+/** The address of a `mailto:` link, to show as text: only http(s) leaves a view. Null for another. */
+export function mailAddress(href: string): string | null {
+  const address = /^mailto:([^?]+)/i.exec(href)?.[1];
+  if (!address) return null;
+  try {
+    return decodeURIComponent(address);
+  } catch {
+    return null;
+  }
+}
+
 export function openExternal(url: string): void {
   const safe = webUrl(url);
   if (!safe) return;

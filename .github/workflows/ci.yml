@@ -166,9 +166,15 @@ jobs:
         run: pnpm check:boundary && pnpm check:layers
       - name: Check platform migrations match the schema
         run: pnpm --filter @ratel/platform db:check
+      # `report-before-exit.mjs` keeps the report of each test file complete. Each step that uses
+      # `--test-force-exit` needs it.
       - name: Test ee
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
         run: pnpm --filter @ratel/ee test
       - name: Test the MCP Apps views
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
         run: pnpm --filter @ratel/mcp-apps test
       - name: Test platform-owned scripts
         run: >
@@ -184,6 +190,8 @@ jobs:
 
   # @ratel/platform tests (PGlite), sharded like private platform-tests. A WASM crash
   # then hits one shard. Shard names stay off the ruleset; ci-gate needs this job id.
+  # web/scripts/test-shards/ splits the files by measured time. When the shards drift apart, run
+  # `pnpm --filter @ratel/platform test:timings <run id> …` and commit the new times.
   platform-test:
     name: platform-test (${{ matrix.shard }}/6)
     needs: changes
@@ -204,8 +212,9 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
       - name: Test
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_SHARD: ${{ matrix.shard }}/6
-        run: pnpm --filter @ratel/platform test
+        run: pnpm --filter @ratel/platform test:ci
 
   # Kafka ingest on real servers (ADR-0010): the driver's conformance, that what it stores is what a
   # direct send stores, the two ingest queues at once on one database, and a REBUILD racing the
@@ -248,12 +257,63 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
       - name: Test
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_KAFKA_BROKERS: localhost:9092
           TEST_POSTGRES_URL: postgres://ratel@localhost:5432/ratel
         run: >
           pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
           --test-concurrency=1 "src/lib/ingest/queue/kafka/*.integration.test.ts"
           src/lib/ingest/queue/ingest-replay-race.test.ts
+
+  # The ClickHouse telemetry store (ADR-0025): the migration runner, the test helper and the read
+  # side of RQL (views, the user of RQL and its row policies, the executor) against a real server.
+  # The other suites skip their ClickHouse tests without TEST_CLICKHOUSE_URL.
+  clickhouse:
+    needs: changes
+    if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8-alpine
+        env:
+          CLICKHOUSE_USER: ratel
+          CLICKHOUSE_PASSWORD: ratel
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+        ports: ["8123:8123"]
+        options: >-
+          --ulimit nofile=262144:262144
+          --health-cmd "wget -qO- http://127.0.0.1:8123/ping" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
+      - name: Test
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
+          TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
+        run: >
+          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
+          --test-concurrency=1 "src/lib/platform/clickhouse/*.test.ts"
+          "src/lib/synthesis/rql/tests/clickhouse-*.test.ts"
+          src/lib/synthesis/rql/tests/executor-conformance.integration.test.ts
+          src/lib/views/dashboards/metric-rql-parity-clickhouse.integration.test.ts
+      # The RQL integration tests of either engine, on ClickHouse: the seed reaches it through the
+      # project backfill (`clickhouse-backfill-fixture.ts`).
+      - name: RQL integration tests on ClickHouse
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
+          TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
+          TEST_RQL_ENGINE: clickhouse
+        run: >
+          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
+          --test-concurrency=1 src/lib/synthesis/rql/tests/count-if.integration.test.ts
+          src/lib/synthesis/rql/tests/pick-functions.integration.test.ts
+          src/lib/synthesis/rql/tests/subquery.integration.test.ts
 
   # The cloud deployer: deploy.sh and the modules under deploy/terraform, checked with both
   # engines (format, init, validate). It logs in to no cloud: nothing is planned or created.
@@ -465,7 +525,7 @@ jobs:
   # block the merge.
   ci-gate:
     name: ci-gate
-    needs: [changes, design-system, platform-build, platform-test, kafka-ingest, platform-compose, deploy, dependency-scan, secret-scan, denied-strings]
+    needs: [changes, design-system, platform-build, platform-test, kafka-ingest, clickhouse, platform-compose, deploy, dependency-scan, secret-scan, denied-strings]
     if: >-
       always() &&
       (github.event_name != 'push' || !cancelled()) &&
@@ -474,7 +534,7 @@ jobs:
     steps:
       - name: Summarize upstream results
         run: |
-          echo "changes=${{ needs.changes.result }} design-system=${{ needs.design-system.result }} platform-build=${{ needs.platform-build.result }} platform-test=${{ needs.platform-test.result }} kafka-ingest=${{ needs.kafka-ingest.result }} platform-compose=${{ needs.platform-compose.result }} deploy=${{ needs.deploy.result }} dependency-scan=${{ needs.dependency-scan.result }} secret-scan=${{ needs.secret-scan.result }} denied-strings=${{ needs.denied-strings.result }}"
+          echo "changes=${{ needs.changes.result }} design-system=${{ needs.design-system.result }} platform-build=${{ needs.platform-build.result }} platform-test=${{ needs.platform-test.result }} kafka-ingest=${{ needs.kafka-ingest.result }} clickhouse=${{ needs.clickhouse.result }} platform-compose=${{ needs.platform-compose.result }} deploy=${{ needs.deploy.result }} dependency-scan=${{ needs.dependency-scan.result }} secret-scan=${{ needs.secret-scan.result }} denied-strings=${{ needs.denied-strings.result }}"
       - name: Fail if any required job failed or was cancelled
         if: >-
           contains(needs.*.result, 'failure') ||

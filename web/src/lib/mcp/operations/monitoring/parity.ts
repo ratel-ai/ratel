@@ -33,8 +33,11 @@ export const ACTION_FILES = {
     "lib/agents/memory/actions.ts",
     "lib/agents/slack/actions.ts",
     "lib/agents/user-agent/actions.ts",
+    "lib/agents/overview/actions.ts",
   ],
   properties: ["lib/ingest/properties/actions.ts"],
+  attributeMappings: ["lib/ingest/attribute-mappings/actions.ts"],
+  privacy: ["lib/ingest/pii/actions.ts"],
   // The Datasets and Evals pages call session routes, and `/api/v1/evals` the key routes; these
   // are their handlers.
   evals: [
@@ -69,6 +72,7 @@ export const ACTION_FILES = {
     "app/(console)/project/[projectId]/agent/*actions.ts",
     "app/(console)/project/[projectId]/settings/geo-actions.ts",
     "app/(console)/project/[projectId]/settings/property-actions.ts",
+    "app/(console)/project/[projectId]/settings/privacy/*actions.ts",
     "app/(console)/project/[projectId]/settings/notifications/*actions.ts",
     "app/(console)/org/[orgSlug]/settings/slack/*actions.ts",
     "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts",
@@ -99,6 +103,10 @@ const CONNECT_CONSENT: Covered = {
   none: "approving or denying a device hands a machine a project key: only a person signed in to the console may consent",
 };
 
+const PRIVACY: Covered = {
+  none: "what a project redacts decides what personal data is stored: a project admin changes it on the Privacy page, signed in, and no API key does (ADR-0024)",
+};
+
 export const PARITY: Readonly<Record<string, Covered>> = {
   "app/onboarding/actions.ts#createProjectAction": "create_project",
   "app/onboarding/actions.ts#skipOnboardingStepAction": "onboarding_skip_step",
@@ -106,6 +114,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     { none: "the code is a credential, shown only to a person in the console" },
   "app/(console)/connect/actions.ts#approveDeviceAction": CONNECT_CONSENT,
   "app/(console)/connect/actions.ts#denyDeviceAction": CONNECT_CONSENT,
+  "lib/ingest/pii/actions.ts#changePiiSettings": PRIVACY,
+  "app/(console)/project/[projectId]/settings/privacy/actions.ts#savePiiSettingsAction": PRIVACY,
   "lib/views/sandboxes/ratel-cloud-status.ts#ratelCloudStatus": "get_ratel_cloud_status",
   "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#linkRepositoryAction":
     "repository_link",
@@ -290,6 +300,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/(console)/project/[projectId]/agent/actions.ts#sendAgentMessageAction": "send_agent_message",
   "app/(console)/project/[projectId]/agent/actions.ts#askAgentInBackgroundAction":
     "ask_agent_in_background",
+  "lib/agents/overview/actions.ts#askOverview": "ask_overview",
+  "app/(console)/project/[projectId]/agent/overview-actions.ts#askOverviewAction": "ask_overview",
   "app/(console)/project/[projectId]/agent/actions.ts#listAgentThreadsAction": "list_agent_threads",
   "app/(console)/project/[projectId]/agent/actions.ts#askAgentInteractivelyAction":
     "ask_agent_interactively",
@@ -338,6 +350,7 @@ export const PARITY: Readonly<Record<string, Covered>> = {
 
   "lib/ingest/geo/actions.ts#changeGeoAttributes": "change_location_attributes",
   "lib/ingest/properties/actions.ts#changeTraceProperty": "change_trace_property",
+  "lib/ingest/attribute-mappings/actions.ts#changeAttributeMapping": "change_attribute_mapping",
 
   "app/(console)/project/[projectId]/settings/geo-actions.ts#saveGeoAttributesAction":
     "change_location_attributes",
@@ -391,7 +404,12 @@ export const PARITY: Readonly<Record<string, Covered>> = {
  * entry here goes.
  */
 export const MCP_ONLY: Readonly<Record<string, string>> = {
+  backfill_project_telemetry:
+    "an operator's repair of the ClickHouse copy; the console has no page for the telemetry store",
   describe_rql_schema: "the console has no RQL page yet",
+  get_attribute_mapping: "an attribute mapping is for agents only: the console has no page for it",
+  get_clickhouse_sync_status:
+    "an operator's view of the ClickHouse copy; the console has no page for the telemetry store",
   github_commit_get:
     "the console shows no commit page; the Project Agent reads a change through it",
   run_rql: "the console has no RQL page yet",
@@ -418,6 +436,10 @@ export const CHANGES: Readonly<
   "lib/ingest/properties/actions.ts": {
     operation: "change_trace_property",
     actions: { index: "index", stop: "stop", erase: "erase" },
+  },
+  "lib/ingest/attribute-mappings/actions.ts": {
+    operation: "change_attribute_mapping",
+    actions: { set: "set", remove: "remove" },
   },
   "lib/views/alerts/actions.ts": {
     operation: "change_alert",

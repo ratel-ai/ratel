@@ -315,6 +315,7 @@ function otelSpan(overrides: Partial<OtelSpan> & { spanId: string; at?: number }
     mcpRole: null,
     mcpSessionId: null,
     sessionId: null,
+    sessionKeyRank: null,
     endUserId: null,
     events: null,
     links: null,

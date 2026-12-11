@@ -7,6 +7,7 @@ import {
   NON_ROUND_TRIP_OPERATIONS,
   USAGE_PREFIX,
 } from "./constants";
+import { isOwnDecisionSpan } from "./step-kind";
 import type { DecodedSpan, GroupedCall } from "./types";
 
 /**
@@ -42,8 +43,9 @@ export function isAnchor(span: DecodedSpan): boolean {
   if (op === EXECUTE_TOOL) return false;
   if (op && LLM_OPERATIONS.has(op)) return true;
   // Fallback for instrumentations that omit operation.name: a non-ratel span that
-  // reports a request model or any token usage is an LLM call.
-  if (span.name.startsWith("ratel.")) return false;
+  // reports a request model or any token usage is an LLM call. A decision names the
+  // model that decided, and is not a call of it.
+  if (span.name.startsWith("ratel.") || isOwnDecisionSpan(span.attributes, op)) return false;
   if (attrString(span.attributes, GEN_AI.requestModel) !== undefined) return true;
   return Object.keys(span.attributes).some(isTokenUsageKey);
 }

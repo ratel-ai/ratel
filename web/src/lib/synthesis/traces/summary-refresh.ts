@@ -1,15 +1,21 @@
 import { and, asc, eq, lt, sql } from "drizzle-orm";
 import { GEO_COUNTRY_KEY, GEO_REGION_KEY } from "@/lib/ingest/geo/locate";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
+import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
+import { settledBefore } from "@/lib/platform/db/settled-before";
+import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
 import { lastModelCallFailedSql, rootFailedSql } from "@/lib/synthesis/traces/run-status-sql";
 import { traceSummaryCursor } from "@/lib/synthesis/traces/schema";
 
+export { settledBefore };
+
 /**
  * The sweep only ever works inside its own transaction, so the injectable
- * surface is just `transaction` — everything else runs on the handed-out `tx`.
+ * surface is `transaction` (and `execute`, which reads the summaries it wrote for ClickHouse once
+ * it commits) — everything else runs on the handed-out `tx`.
  */
-export type TraceSummaryRefreshDb = Pick<ReturnType<typeof getDb>, "transaction">;
+export type TraceSummaryRefreshDb = Pick<ReturnType<typeof getDb>, "transaction" | "execute">;
 
 type SweepTransaction = Parameters<Parameters<TraceSummaryRefreshDb["transaction"]>[0]>[0];
 
@@ -85,9 +91,10 @@ const LOCATED = sql`${GEO_COUNTRY} ~ '^[A-Z]{2}$'`;
 const CANONICAL = sql.raw("(s.parent_span_id is null) desc, s.started_at, s.span_id");
 /**
  * A trace's session and end user (RTL-321): the first non-null value of its
- * spans in canonical order. Aggregates over the span rows aliased `s`.
+ * spans in canonical order. A session that a key of the project's own mapping gave comes before
+ * any other one (ADR-0026). Aggregates over the span rows aliased `s`.
  */
-export const TRACE_SESSION_ID = sql`(array_agg(s.session_id order by ${CANONICAL})
+export const TRACE_SESSION_ID = sql`(array_agg(s.session_id order by s.session_key_rank nulls last, ${CANONICAL})
           filter (where s.session_id is not null))[1]`;
 export const TRACE_END_USER_ID = sql`(array_agg(s.end_user_id order by ${CANONICAL})
           filter (where s.end_user_id is not null))[1]`;
@@ -213,7 +220,9 @@ export async function refreshTraceSummaries(
   };
 
   while (now() - startedAt < timeBudgetMs) {
-    const batch = await db.transaction((tx) => sweepOneBatch(tx, batchSize, visibilityLagMs));
+    const batch = await withClickHouseWrites(db, () =>
+      db.transaction((tx) => sweepOneBatch(tx, batchSize, visibilityLagMs)),
+    );
     // An overlapping tick owns the stream; duplicating its work would be
     // harmless but wasteful, so stand down until the next minute.
     if (batch === null) {
@@ -249,6 +258,12 @@ export async function recomputeTraceSummaries(
       changed.slice(offset, offset + TRACE_SUMMARY_RECOMPUTE_CHUNK_SIZE),
     );
   }
+  // These summaries, to ClickHouse (ADR-0025): after the commit inside `withClickHouseWrites`.
+  await writeClickHouse(
+    db,
+    tracesReader,
+    changed.map((trace) => ({ projectId: trace.projectId, key: trace.traceId })),
+  );
   return changed.length;
 }
 
@@ -373,6 +388,7 @@ async function recomputeSummaries(tx: TraceSummaryExecutor, traces: ChangedTrace
     ),
     ${TRACE_PROPERTIES},
     ${RUN_GAPS}
+    -- clickhouse-write: recomputeTraceSummaries, the only caller, writes the traces.
     insert into otel_trace_summaries (
       project_id, trace_id, started_at, duration_ms, has_error,
       input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at,
@@ -494,43 +510,6 @@ function distinctTraces(spans: ReadonlyArray<ChangedTrace>): ChangedTrace[] {
     if (!byKey.has(key)) byKey.set(key, { projectId, traceId });
   }
   return [...byKey.values()];
-}
-
-/**
- * The newest receipt time this sweep may consume — the crux of never losing a
- * span.
- *
- * `received_at` defaults to `now()`, which Postgres evaluates at *transaction
- * start*, and `insertOtelSpans` wraps a whole export in one transaction. So a
- * slow export commits rows stamped with its `BEGIN`, which a watermark that had
- * meanwhile advanced past that instant would skip permanently — a fixed lag only
- * narrows that window to "exports slower than the lag", it does not close it.
- *
- * The oldest in-flight transaction's `xact_start` closes it exactly: nothing
- * still uncommitted anywhere can later produce a row older than that. Our own
- * transaction is in that set and its `xact_start` *is* `now()`, so the clamp
- * only ever tightens, never loosens.
- *
- * The lag stays as the floor for the one case the clamp can't see: if the app's
- * role ever loses visibility of other backends' `xact_start` (it has it today —
- * every connection uses the same role), those rows read NULL and drop out of the
- * `min`, leaving the lag as the bound.
- */
-export function settledBefore(visibilityLagMs: number) {
-  // Lag inlined rather than bound: an integer we just validated, and a literal
-  // keeps the interval's type unambiguous.
-  return sql`least(
-    now() - ${sql.raw(String(visibilityLagMs))} * interval '1 millisecond',
-    coalesce(
-      (
-        select min(activity.xact_start)
-        from pg_stat_activity as activity
-        where activity.datname = current_database()
-          and activity.xact_start is not null
-      ),
-      now()
-    )
-  )`;
 }
 
 function boundedCount(value: number | undefined, fallback: number): number {

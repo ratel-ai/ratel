@@ -7,6 +7,7 @@
  * the trace's `events.payload` content, read when the spans carry none.
  */
 
+import { isInvokeSpan } from "@/lib/ingest/otlp/agent-run-span";
 import { buildTraceContentView, preferSpanContent } from "@/lib/ingest/otlp/content-view";
 import { promptOf } from "@/lib/ingest/otlp/prompt-text";
 import { reportedOutcomeOf } from "@/lib/ingest/otlp/reported-outcome";
@@ -48,7 +49,7 @@ export interface RunSpan {
 export interface RunStep {
   id: string;
   kind: StepKind;
-  /** "Model call", "Tool call", "Search", "Agent step", "Step". */
+  /** "Model call", "Tool call", "Search", "Decision", "Agent step", "Step". */
   label: string;
   /** The model, the tool, the query or the agent. */
   title: string;
@@ -102,7 +103,7 @@ export const MAX_SUMMARY_STEPS = 100;
 /** The ask and the answer are previews; the Conversation tab has the rest. */
 export const MAX_SUMMARY_TEXT = 600;
 
-const STEP_KINDS: ReadonlySet<StepKind> = new Set(["model", "tool", "search"]);
+const STEP_KINDS: ReadonlySet<StepKind> = new Set(["model", "tool", "search", "decision"]);
 
 export interface RunSummaryOptions {
   /** The `unifiedRunStatus` switch: the status follows the shared failed-run rule ({@link summaryStatus}). */
@@ -130,7 +131,7 @@ export function buildRunSummary(
   const allSteps = ordered.flatMap((span): RunStep[] => {
     const kind = stepKind(span);
     const failed = span.statusCode === 2;
-    // Model calls, tool calls and searches are the story. Anything else shows
+    // Model calls, tool calls, searches and decisions are the story. Anything else shows
     // up only when it failed, and the root's failure is the run's own.
     if (!STEP_KINDS.has(kind) && (!failed || span === root)) return [];
     return [
@@ -242,7 +243,7 @@ export function lastModelCallCutOff(ordered: readonly RunSpan[]): boolean {
 /**
  * What the person asked: the last user message going into the run's first
  * model call (earlier messages are history), else the root span's own prompt.
- * An `invoke_agent` root's own ask comes first (RC-740): there the model calls'
+ * An agent or workflow root's own ask (`invoke_*`) comes first (RC-740): there the model calls'
  * prompts are the agent's work, not the ask. Null when content isn't captured.
  */
 export function runAsk(
@@ -255,22 +256,13 @@ export function runAsk(
   const firstModelCall = ordered.find((span) => span.spanClass === "llm_call");
   const root = ordered.find((span) => span.parentSpanId === null);
   const order =
-    root && isAgentRunRoot(root.attributes as AttrMap)
-      ? [root, firstModelCall]
-      : [firstModelCall, root];
+    root && isInvokeSpan(root.attributes) ? [root, firstModelCall] : [firstModelCall, root];
   for (const span of order) {
     if (!span) continue;
     const prompt = promptOf(span.attributes as AttrMap);
     if (prompt?.trim()) return prompt.trim();
   }
   return null;
-}
-
-/** An `invoke_agent` root: its own ask, when it carries one, names the run (RC-740). */
-export function isAgentRunRoot(
-  attributes: Readonly<Record<string, unknown>> | null | undefined,
-): boolean {
-  return attributes?.["gen_ai.operation.name"] === "invoke_agent";
 }
 
 /** A one-line preview, cut at a word near the limit. */

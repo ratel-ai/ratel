@@ -17,6 +17,7 @@ import {
   insertOtelSpans,
 } from "@/lib/ingest/otlp/queries";
 import { handleTracesRequest, type TracesHandlerDeps } from "@/lib/ingest/otlp/route-handler";
+import { settleRunSessions } from "@/lib/ingest/otlp/run-sessions";
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
 import { createGenAiLogStore } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
 import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
@@ -49,6 +50,7 @@ import { enqueueBuildTraceTurnsJob } from "@/lib/ledger/turns/queries";
 import { resolveProjectFromBearer } from "@/lib/platform/api-key-bearer";
 import type { getDb } from "@/lib/platform/db/client";
 import * as tables from "@/lib/platform/db/tables";
+import { USAGE_TABLE } from "@/lib/platform/db/test-migrations";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { touchApiKeyAt } from "@/lib/platform/projects/queries";
 import { apiKeys } from "@/lib/platform/projects/schema";
@@ -72,8 +74,6 @@ export const SHARED_KEY = "rtl_shared";
 
 export type Db = ReturnType<typeof getDb>;
 
-/** Stands for the edition's counter (`incrementEventUsage`), which the core does not store. */
-const USAGE_TABLE = "test_event_usage";
 const ORGANIZATION = { id: ORGANIZATION_ID, name: "Acme", slug: "acme" };
 export const FAST_POLICY: RetryPolicy = {
   waitsMs: [5, 5, 5, 5],
@@ -82,7 +82,6 @@ export const FAST_POLICY: RetryPolicy = {
 
 /** An organization with one project and its two keys, over a migrated database. */
 export const SEED_SQL = `
-    create table ${USAGE_TABLE} (n integer not null);
     insert into ${USAGE_TABLE} values (0);
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug)
@@ -99,8 +98,8 @@ export interface Deployment {
   logs: { message: string; fields?: Record<string, unknown> }[];
 }
 
-export async function setupDeployment(): Promise<Deployment> {
-  const client = await createMigratedPGlite();
+export async function setupDeployment(open = createMigratedPGlite): Promise<Deployment> {
+  const client = await open();
   await client.exec(SEED_SQL);
   return deploymentOver(client);
 }
@@ -132,6 +131,7 @@ function storeDeps({ client, db }: Deployment) {
     },
     findRuntimeInvokes: (projectId, probe) => findRuntimeInvokes(projectId, probe, db),
     agentRunsEnabled: async () => true,
+    settleRunSessions: (projectId, request) => settleRunSessions(projectId, request, db),
     agentSpanDedupe: {
       findTracesWithModelCalls: (projectId, traceIds) =>
         findTracesWithModelCalls(projectId, traceIds, db),

@@ -121,7 +121,13 @@ export async function storeTraceExport(
   );
   if (!persisted.ok)
     return { ok: false, stage: persisted.stage === "refused" ? "refused" : "storage" };
-  await logTracesIngested(context.projectId, spans, persisted.rows, deps.ingestLog);
+  await logTracesIngested(
+    context.projectId,
+    spans,
+    persisted.rows,
+    deps.ingestLog,
+    persisted.sessionKeys,
+  );
   if (!persisted.refused)
     await captureOtlpRawExport(
       {
@@ -135,8 +141,9 @@ export async function storeTraceExport(
         traceIds: [...new Set(spans.map((span) => span.traceId))],
       },
       context.organization,
-      // An address is resolved and let go, so a body that holds one is not kept either.
-      persisted.addressed ? undefined : deps.otlpRawCapture,
+      // An address is resolved and let go, so a body that holds one is not kept either. Nor is
+      // the body of a project that redacts: it holds what the rows no longer do.
+      persisted.addressed || persisted.redacted ? undefined : deps.otlpRawCapture,
       {
         logError: observers.logError,
         logWarn: observers.logWarn,

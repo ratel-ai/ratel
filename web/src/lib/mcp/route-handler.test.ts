@@ -363,9 +363,14 @@ test("get_flag_status lists every live flag, and still answers when one cannot b
     "healthFixedWindow",
     "mcpApps",
     "onboardingFlow",
+    "overviewSetup",
+    "piiRedaction",
     "rankingCatalogDrift",
+    "rqlClickhouse",
+    "rqlClickhouseShadow",
     "sentimentAnalysis",
     "toolRunInsights",
+    "toollessRunHealth",
     "unifiedRunStatus",
   ]);
 });

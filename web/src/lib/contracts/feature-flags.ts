@@ -15,6 +15,9 @@ export const CORE_FLAGS = [
   "mcpApps",
   "agentsPages",
   "toolRunInsights",
+  // PII Redaction (ADR-0024): the Privacy tab of a project's Settings, and redaction in ingest for
+  // the projects that turned it on there. Owner: berca. Remove once it is on for every organization.
+  "piiRedaction",
   // Ratel sandboxes and evals on them, together. Owner: rstagi. Remove once `evals` is on for every
   // organization.
   "evals",
@@ -33,6 +36,10 @@ export const CORE_FLAGS = [
   // the shown window, a slow task compared with the other tasks, Calls work as the span tools count
   // failures. Remove once on for every organization.
   "healthFixedWindow",
+  // Owner: rstagi. Agent health reads the runs that call no tool: Completed and the Health score
+  // count them, the failed and the slow steps stand in for the empty tool figures, and the page
+  // asks for tool spans only where a run span would not do. Remove once on for every organization.
+  "toollessRunHealth",
   // Owner: kayra (RAT-1918). Prompts and models in the Catalog, their MCP operations and the
   // `GET /v1/agent-config` pull the SDK reads them from. Remove once on for every organization.
   "agentConfig",
@@ -44,6 +51,17 @@ export const CORE_FLAGS = [
   // without the key passing through the model (connect codes, the device flow, `/init.sh`). Remove
   // once on for every organization.
   "agentConnect",
+  // Owner: marcelloghiozzi. The Overview's agent without a chat: the page shows the cards and no
+  // text box, asks in the HUD come back as cards or rearrange the member's own layout (Undo),
+  // Edit on a card makes a card that replaces it, Accept applies the card as read. Needs `agents`. Remove once on for every organization.
+  "overviewSetup",
+  // Owner: berca (RTL-2168, ADR-0025 stage 4). RQL runs on ClickHouse for the tables of
+  // `synthesis/rql/domain/engine.ts`; alert runs stay on Postgres. Needs a ClickHouse URL and the RQL
+  // password. Remove with the Postgres side of RQL (stage 6).
+  "rqlClickhouse",
+  // Owner: berca (RTL-2168). A sample of RQL runs also runs on the other engine and logs a
+  // difference in rows; the answer never changes. Remove with `rqlClickhouse`.
+  "rqlClickhouseShadow",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

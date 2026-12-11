@@ -258,7 +258,7 @@ export const runFilterParams = {
     .max(256)
     .optional()
     .describe(
-      "Keep the runs of one conversation: the exact gen_ai.conversation.id, which is also the session id get_session takes.",
+      "Keep the runs of one conversation: the exact gen_ai.conversation.id, or the exact id under the project's own session key (get_attribute_mapping). It is also the session id get_session takes.",
     ),
 };
 

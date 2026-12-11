@@ -276,7 +276,10 @@ export interface ListTracesOptions extends TraceFacetFilters, RunRuleOptions {
   spanName?: string;
   model?: string;
   tool?: string;
-  /** Keep the runs of one conversation: a span of the run carries this exact `gen_ai.conversation.id` (AOBS-3). */
+  /**
+   * Keep the runs of one conversation: a span of the run carries this exact `gen_ai.conversation.id`
+   * (AOBS-3), or this id under a key of the project's own mapping (ADR-0026).
+   */
   conversation?: string;
   errorOnly?: boolean;
   experiment?: string;
@@ -1399,6 +1402,7 @@ export async function pruneExpiredOtelSpans(
     .where(and(lt(otelSpans.receivedAt, cutoff), notOnHold(otelSpans.projectId)))
     .orderBy(asc(otelSpans.receivedAt), asc(otelSpans.id))
     .limit(OTEL_SPAN_PRUNE_BATCH_SIZE);
+  // clickhouse-write: a retention prune; the ClickHouse retention job deletes the same rows.
   const deleted = await db
     .delete(otelSpans)
     .where(inArray(otelSpans.id, expiredIds))
@@ -1427,6 +1431,7 @@ export async function pruneExpiredOtelLogs(
     .where(and(lt(otelLogs.receivedAt, cutoff), notOnHold(otelLogs.projectId)))
     .orderBy(asc(otelLogs.receivedAt), asc(otelLogs.id))
     .limit(OTEL_LOG_PRUNE_BATCH_SIZE);
+  // clickhouse-write: a retention prune; the ClickHouse retention job deletes the same rows.
   const deleted = await db
     .delete(otelLogs)
     .where(inArray(otelLogs.id, expiredIds))
@@ -1497,6 +1502,7 @@ export async function pruneExpiredTraceSummaries(
       asc(otelTraceSummaries.traceId),
     )
     .limit(TRACE_SUMMARY_PRUNE_BATCH_SIZE);
+  // clickhouse-write: a retention prune; the ClickHouse retention job deletes the same rows.
   const deleted = await db
     .delete(otelTraceSummaries)
     // Composite key, so the batch is matched row-wise rather than by an id list.
@@ -1544,7 +1550,9 @@ function traceMembershipSubqueries(
             eq(otelSpans.projectId, projectId),
             options.since ? gte(otelSpans.startedAt, options.since) : undefined,
             options.until ? lt(otelSpans.startedAt, options.until) : undefined,
-            sql`${otelSpans.attributes} ->> ${GEN_AI.conversationId} = ${options.conversation}`,
+            // Or the id that a key of the project's own mapping gave (ADR-0026).
+            sql`(${otelSpans.attributes} ->> ${GEN_AI.conversationId} = ${options.conversation}
+              or (${otelSpans.sessionKeyRank} is not null and ${otelSpans.sessionId} = ${options.conversation}))`,
           ),
         )
         .groupBy(otelSpans.traceId)

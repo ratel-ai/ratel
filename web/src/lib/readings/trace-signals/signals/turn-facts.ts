@@ -259,6 +259,19 @@ export function usesOtelShapes(turn: Pick<SignalTurn, "steps" | "lane">): boolea
 }
 
 /**
+ * Whether a turn is a run that calls no tool: an OTLP-lane turn made by its run span alone (the
+ * `agent` step), with no tool call and no search. A pipeline or an agent of model calls has no
+ * tool call to send, so how it went is read from the run itself.
+ */
+export function isToollessRun(turn: Pick<SignalTurn, "steps" | "lane">): boolean {
+  return (
+    turn.lane === "otlp" &&
+    turn.steps.some((step) => step.kind === "agent") &&
+    !turn.steps.some((step) => step.kind === "invoke" || step.kind === "search")
+  );
+}
+
+/**
  * The shape of an OpenTelemetry turn ({@link usesOtelShapes}), or null for a
  * turn that called nothing. First match wins, so every turn lands in one:
  * 1. `otel_aborted`  the last model call was cut off (`modelCallCutOff` in

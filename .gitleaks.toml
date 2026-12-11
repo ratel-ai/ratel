@@ -32,3 +32,20 @@ paths = [
   '''^((apps/web|src|web/src)/)?mcp-apps/views/[^/]+/bindings\.ts$''',
   '''^((apps/web|src|web/src)/)?mcp-apps/shell/config\.test\.ts$''',
 ]
+
+# PII Redaction (ADR-0024). Each entry is one reviewed value in one file (condition AND), so a
+# real key anywhere else, or another value in the same file, is still a finding.
+
+[[allowlists]]
+description = "PII redaction test: a made-up paging token, to show that a page token is kept and an access token is masked"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^web/src/lib/ingest/pii/redact\.test\.ts$''']
+regexes = ['''^abc123def456ghi789$''']
+
+[[allowlists]]
+description = "PII redaction rules: the Bedrock key regex holds the public prefix every Bedrock key starts with, not a key"
+targetRules = ["aws-amazon-bedrock-api-key-short-lived"]
+condition = "AND"
+paths = ['''^web/src/lib/ingest/pii/rules/vendor-keys\.ts$''']
+regexes = ['''^bedrock-api-key-YmVkcm9jay5hbWF6b25hd3MuY29t$''']

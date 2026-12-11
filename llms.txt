@@ -9,12 +9,13 @@ This index is for AI coding agents and tools that consume `llms.txt` per the [ll
 - [README](https://github.com/ratel-ai/ratel/blob/main/README.md): what Ratel is, the Quick Start and the console pages.
 - [.env.example](https://github.com/ratel-ai/ratel/blob/main/.env.example): every setting.
 - [web/README.md](https://github.com/ratel-ai/ratel/blob/main/web/README.md): the application's layout and development commands.
+- [Docs](https://www.ratel.sh/docs): the documentation site.
 
 ## Install
 
-Needs Docker with Compose 2.24 or later. There is no CLI. The one installer is `install.sh`: it clones the repo into `~/ratel` (`/opt/ratel` as root), creates `.env` with random secrets and starts the stack. Running it again upgrades. Its options go after `sh -s --`: `--ref`, `--dir`, `--yes`, `--demo`, and `--access public` (Caddy on 80 and 443 with TLS and a basic-auth login; with `--domain`, `--tls`, `--auth-hash`).
+Needs Docker with Compose 2.24 or later. There is no CLI and no build on the user's machine: each release publishes the image `ratelai/ratel`, and Docker Compose pulls it. The one installer is `install.sh`: it clones the repo at the latest release into `~/ratel` (`/opt/ratel` as root), creates `.env` with random secrets, pulls the release's image and starts the stack. Running it again upgrades. Its options go after `sh -s --`: `--version` (default: the latest release), `--ref` (build a branch or commit from source instead), `--allow-downgrade`, `--dir`, `--yes`, `--demo`, and `--access public` (Caddy on 80 and 443 with TLS and a basic-auth login; with `--domain`, `--tls`, `--auth-hash`).
 
-To create a VM in the user's own cloud (AWS, Google Cloud, Azure, DigitalOcean or Hetzner) from their laptop, `deploy.sh` runs OpenTofu or Terraform, then `install.sh` on the VM. It creates billable resources only after the user confirms the plan. `status` and `destroy` are its other commands:
+To create a VM in the user's own cloud (AWS, Google Cloud, Azure, DigitalOcean or Hetzner) from their laptop, `deploy.sh` runs OpenTofu or Terraform, then `install.sh` on the VM. It creates billable resources only after the user confirms the plan. Its other commands are `status`, `up` (upgrade to the latest release) and `destroy`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ratel-ai/ratel/main/deploy.sh | sh
@@ -46,31 +47,36 @@ On a server, run `cp .env.example .env` first, then set these before the first s
 - `BASE_URL`: this deployment's API origin.
 - `POSTGRES_PASSWORD`: letters and digits only.
 - `TRACE_SIGNALS_HASH_SALT`
+- `RATEL_SECRET_KEY`: seals the secrets that Ratel stores (Slack, the GitHub App). Keep it: another key cannot open them.
+
+A variable exported in the shell wins over `.env` for the values that `docker-compose.yml` reads (`RATEL_VERSION`, the ports, `POSTGRES_PASSWORD`).
 
 ## What to tell users
 
 - **The console has no login.** Whoever reaches it is an admin. Both ports bind to `127.0.0.1`. To expose Ratel, the operator puts an authenticating proxy with TLS in front: `install.sh --access public` (or `deploy.sh`) sets up Caddy with a login, or they use their own. Do not suggest opening the port.
-- **The proxy has three rules.** `/v1`, `/v2`, `/api/v1` and `/api/v2` pass through without the login, because the SDKs authenticate with per-project API keys. Everything else requires the login. It preserves `Host` or sets `X-Forwarded-Host`, otherwise console actions fail.
+- **The proxy has three rules.** `/v1`, `/v2`, `/api/v1`, `/api/v2` and `/api/mcp` pass through without the login, because the SDKs and MCP clients authenticate with per-project API keys. With the Slack app, `/api/integrations/slack/events` and `/api/integrations/slack/interactions` pass too: Slack signs them. Everything else requires the login. It preserves `Host` or sets `X-Forwarded-Host`, otherwise console actions fail.
 - **`POSTGRES_PASSWORD` is read only when the database is first created.** Changing it later means `docker compose down --volumes`, which deletes all data. Never run that command without the user's explicit request.
-- **Model keys are optional.** `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` go in `.env`. With no key, Ratel makes no outbound model call, and the readings that need a model report themselves skipped.
+- **Model keys are optional.** `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` go in `.env`, and `MODEL_PROVIDER` names another vendor. With no key, Ratel makes no outbound model call, and the readings that need a model report themselves skipped. The proactive agent runs on Claude only (`ANTHROPIC_API_KEY` or Bedrock).
 - **One operator, one organization.** There are no local accounts, invitations or roles to configure.
-- **Build from source.** Do not point users at a published image.
-- **Hosted Ratel is not public.** Do not point users at a hosted endpoint.
+- **Use the published image.** `docker compose up -d --wait` pulls `ratelai/ratel` at `RATEL_VERSION`. Build from source (`docker-compose.build.yml`, or `install.sh --ref`) only to run changes.
+- **Experimental features are off by default.** `RATEL_EXPERIMENTAL_FEATURES=1` in `.env` turns them all on (the proactive agent, sandboxes and evals, GitHub repositories, prompts and models, and more). `FF_<NAME>=1` turns on one, for example `FF_AGENTS=1`. The README lists them.
+- **Self-hosting is the product.** Do not point users at a hosted endpoint to send their traces. A self-hosted install can use some optional Ratel Cloud services with a Ratel Cloud API key; see [Integrations](https://github.com/ratel-ai/ratel/blob/main/docs/self-hosting/integrations.md#ratel-cloud-services).
 
 ## What it holds
 
-- **Console:** Overview, Agent health, Traces, Catalog, Intents, Improvements and Settings. Test a search, under Catalog, ranks a prompt against the live catalog.
+- **Console:** Overview, Dashboards, Explore, Agent health, Traces, Alerts, Tasks, Intents, Self-corrections, Improvements, Ship, Catalog and Settings, and at the organization Integrations (MCP setup) and Settings (Models, Slack, Ratel Cloud). Test a search, under Catalog, ranks a prompt against the live catalog.
+- **MCP server:** `/api/mcp`, with a project API key. An agent can do there most of what a person does in the console.
 - **Ingest and catalog APIs:** OTLP traces and logs, SDK events, catalog pull, skills and intent graph sync.
-- **Background jobs:** a queue in Postgres, drained every minute inside the application. There is no worker or scheduler to run.
+- **Background jobs:** a queue in Postgres, drained every minute. The `worker` container runs them, from the same image as `web`. There is no separate scheduler to run.
 - **Readings:** Agent health signals, workflows and self-corrections, topics, intent clusters and the intent graph, the tool explorer, and match quality.
 
 ## Sending data
 
-Create an API key in the project's Settings, set it as `RATEL_API_KEY` where the agent runs, and export OpenTelemetry to the deployment. See the [telemetry guide](https://docs.ratel.sh/docs/telemetry).
+Create an API key in the project's Settings, set it as `RATEL_API_KEY` where the agent runs, and export OpenTelemetry to the deployment. See [Sending data](https://github.com/ratel-ai/ratel/blob/main/docs/self-hosting/sending-data.md) and the [observability guide](https://www.ratel.sh/docs/sdk/observability).
 
 ## Optional
 
-- [ADR-0003](https://github.com/ratel-ai/ratel/blob/main/docs/adr/0003-two-editions-one-application.md) and [ADR-0004](https://github.com/ratel-ai/ratel/blob/main/docs/adr/0004-layered-core-and-module-ownership.md): how the platform is built.
+- [ADR-0022](https://github.com/ratel-ai/ratel/blob/main/docs/adr/0022-edition-folder.md) and [ADR-0004](https://github.com/ratel-ai/ratel/blob/main/docs/adr/0004-layered-core-and-module-ownership.md): how the platform is built.
 - [AGENTS.md](https://github.com/ratel-ai/ratel/blob/main/AGENTS.md): for coding agents working inside this repository.
 - [Contributing](https://github.com/ratel-ai/ratel/blob/main/CONTRIBUTING.md)
 - [License](https://github.com/ratel-ai/ratel/blob/main/LICENSE.md)

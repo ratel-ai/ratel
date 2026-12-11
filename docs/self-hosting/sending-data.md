@@ -15,6 +15,7 @@ example `http://localhost:3000`) and `$RATEL_API_KEY` is a project key.
 - [6. SDK events](#6-sdk-events)
 - [7. Catalog and skills](#7-catalog-and-skills)
 - [Attributes each reading needs](#attributes-each-reading-needs)
+- [Filter and group by your own attributes](#filter-and-group-by-your-own-attributes)
 - [8. Load past traces from a file](#8-load-past-traces-from-a-file)
 - [9. Examples](#9-examples)
 - [10. When something does not arrive](#10-when-something-does-not-arrive)
@@ -243,16 +244,117 @@ project, which of these it receives and how to send the ones that are missing.
 | --- | --- | --- |
 | A model call: `gen_ai.operation.name` = `chat` (or another model operation), with `gen_ai.request.model`, `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` | One span per model call | Model calls, tokens and cost. Without it the Overview says that spans arrived but none is a model call |
 | A tool call: `gen_ai.operation.name` = `execute_tool`, with `gen_ai.tool.name` | One span per tool call, under the model call | Agent health, tasks and issues: everything there starts from tool calls |
-| Session: `gen_ai.conversation.id` (also read: `session.id`, `langfuse.session.id`, AI SDK and Mastra metadata `sessionId`, Traceloop `session_id`) | Any span of the run, or the resource | Which runs belong to one conversation, and sessions in Traces |
+| Session: `gen_ai.conversation.id` (also read: `session.id`, `langfuse.session.id`, AI SDK and Mastra metadata `sessionId`, Traceloop `session_id`). Your own key, for example `order_ref`, works too: see [Use your own session key](#use-your-own-session-key) | Any span of the run, or the resource. The root is best: its id wins. Else the first span of the trace that has one gives the run its session, in whichever order the spans arrive | Which runs belong to one conversation, and sessions in Traces |
 | End user: `user.id` (also read: `enduser.id`, `langfuse.user.id`, AI SDK and Mastra metadata `userId`, Mastra `resourceId`, Traceloop `user_id`) | Any span of the run, or the resource | Patterns per user, and the user filter |
 | Content capture: `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_AND_EVENT` (or `true`). AI SDK: `recordInputs` and `recordOutputs`. OpenInference: leave `OPENINFERENCE_HIDE_INPUTS` and `OPENINFERENCE_HIDE_OUTPUTS` unset | The instrumentation sets it on model and tool spans | Intents, empty tool results, and the user's ask behind task names and missing tools |
 | Tool definitions: `gen_ai.tool.definitions` (the tools offered, as JSON) | Each model call span | Tools offered to the model but never used |
-| One trace per request: a root span (for example `invoke_agent`) around each request | The root of each run | Exact runs. Without it, calls that share a session are grouped by quiet gaps |
-| Agent name: `gen_ai.agent.name` | The `invoke_agent` root, or every tool span | Which agent made each call, and the agent pages |
+| One trace per request: a root span around each request, with `gen_ai.operation.name` = `invoke_agent`, `invoke_workflow` or another `invoke_*` entry point (for example `invoke_runner`). Below an HTTP server span, mark the outermost invocation with `gen_ai.agent.invocation.root` = `true` | The root of each run | Exact runs. Without it, calls that share a session are grouped by quiet gaps. With `FF_TOOL_RUN_INSIGHTS`, a run that calls no tool is in Sessions and Tasks too |
+| Agent or workflow name: `gen_ai.agent.name` (also read for a run: `gen_ai.workflow.name`) | The `invoke_*` root, or every tool span | Which agent made each call, the agent pages, and the task of a run that calls no tool |
 | Run outcome: `ratel.run.outcome` = `ok` or `error` (an error status counts too) | The root of each run | Failed runs, and failures per release |
+| Decision: `ratel.decision.name`, with counts: see [Show what a filter decided](#show-what-a-filter-decided) | A span of its own for each decision | A Decision step in the session replay: what came in, what was removed and what was kept |
 | Argument hash: `ratel.tool.arg_hash` (or send `gen_ai.tool.call.arguments`: Ratel hashes them at ingest and does not store them) | Each tool span | Repeated identical calls |
 
 Location on the map widget comes from other attributes: see [Geography](../geography.md).
+
+### Show what a filter decided
+
+An agent often filters a list before the model sees it: a relevance check, a rerank with a cut-off, a
+guardrail. Send one span for each of these decisions, with its real start and end. The session replay
+then shows it as a step, between the tool call and the next model call.
+
+| Attribute | Type | Meaning |
+| --- | --- | --- |
+| `ratel.decision.name` | string, required | What was decided, for example `book_relevance`. This attribute makes the span a decision |
+| `ratel.decision.outcome` | string | `applied`, `skipped`, `timeout` or `error`. A span with an error status and no outcome is an `error` |
+| `ratel.decision.input_count` | int | The items that came in |
+| `ratel.decision.kept_count` | int | The items that stayed, the unsure ones included |
+| `ratel.decision.removed_count` | int | The items that were taken out |
+| `ratel.decision.unsure_count` | int | The kept items that the check was not sure about |
+| `ratel.decision.threshold` | double | The cut-off |
+| `gen_ai.request.model`, `gen_ai.provider.name` | string | The model that decided |
+
+- Name the span `decide <name>`. Put it under the `execute_tool` span whose results it filters, or
+  under the run's root.
+- Do not set `gen_ai.operation.name` on it. A decision is not a model call, so Ratel does not count its
+  tokens or its cost. When a language model decides, send that call as a `chat` span under the decision.
+- Leave out a number that you do not have. Ratel shows it as not sent, never as 0.
+- To show each item, add a span event `ratel.decision.item` for each one, with
+  `ratel.decision.item.id` (your own id), `ratel.decision.item.verdict` (`keep`, `remove` or `unsure`)
+  and `ratel.decision.item.probability` (0 to 1). Ratel shows at most 100. Never send the text of an
+  item.
+
+#### Use your own decision attributes
+
+When your spans already say what a filter did, under names of your own, you do not have to change
+them. Tell an agent that is connected to the Ratel MCP server, or the Ratel agent, which key holds
+what: "show our relevance filter in the replay: `desk.seen` came in, `desk.out` was removed, after the
+tool `search_books`". The agent previews the mapping on your stored traces
+(`get_attribute_mapping`), then sets it (`change_attribute_mapping`). Only an organization admin can set
+it, as for [a session key](#use-your-own-session-key).
+
+| Field | The key holds |
+| --- | --- |
+| `input`, `kept`, `removed`, `unsure` | A count of items |
+| `skipped`, `timeout`, `error` | How many times the decision ended that way, or a boolean |
+| `threshold` | The cut-off |
+| `duration_ms` | How long it took, in milliseconds |
+| `after_tool` | Not a key: the name of the tool whose results the decision filters |
+
+- Map only the fields that you send. At least one must be a count, or `skipped`, `timeout` or `error`.
+- The keys can be on a span of their own. Then the step has the span's real time.
+- The keys can be on the root span of the run. A root does not say when the decision ran, so the step
+  goes after the call of `after_tool`, and the inspector says so. With no such call, it goes at the end
+  of the turn. With several, it goes after the last one. To get the real time, send a span of its own.
+- A change applies at once, to the stored traces too. A project maps up to five decisions.
+- A key of the mapping is an attribute of a span, not of the resource.
+
+### Use your own session key
+
+When your spans carry the session id under an attribute of your own, tell an agent that is connected
+to the Ratel MCP server, or the Ratel agent: "use `order_ref` as the session id". The agent previews
+the key on your stored traces (`get_attribute_mapping`), then sets it (`change_attribute_mapping`).
+Only an organization admin can set it. On a self-hosted install, a project API key with full access
+acts as the admin. The Ratel agent asks for your approval first.
+
+- Your key wins over `gen_ai.conversation.id` and the other keys in the table, on the whole trace.
+  Traces without your key keep the standard ones. You can name up to three keys, in priority order.
+- The key can be on any span of the run, or on the resource. A number or a boolean is read as text.
+  Send an id of more than 15 digits as text.
+- A change applies to the traces that arrive after it, and can take one minute. Stored traces do not
+  change.
+- Events that the Ratel SDK sends keep the session id of the SDK.
+- With [PII Redaction](../pii-redaction.md) on, a value that holds personal data becomes one token for
+  each value. Each session stays its own session.
+
+## Filter and group by your own attributes
+
+Ratel records the name of each scalar attribute that your spans and resources carry, such as
+`app.tier`. It calls them trace properties. To filter and group traces by one, index it in
+**Settings › General › Trace properties**. Ratel then keeps its value on each trace and fills the
+stored traces.
+
+Ratel indexes the standard properties (user, session, environment, model, service, organization and
+release) by itself. They do not count to the limit below.
+
+`MAX_INDEXED_PROPERTIES_PER_PROJECT` sets how many properties of its own each project may index. The
+default is 20. To change it, set it in the install's `.env` and run `docker compose up -d --wait`:
+
+```sh
+MAX_INDEXED_PROPERTIES_PER_PROJECT=40
+```
+
+- It is a whole number of 0 or more. With another value the app does not start.
+- `0` turns the indexing of your own properties off.
+- If you lower it below what a project indexes, the indexed ones keep working. The project can index
+  a new one only after it stops enough of them.
+- In a config file (`CONFIG_PATH`), the key is `ingest.maxIndexedPropertiesPerProject`.
+
+Each indexed property adds its values to one shared database index. A property with a new value on
+almost every trace, such as a request id, makes that index grow the most.
+
+The Trace properties section shows how many are used, for example "12 of 20 indexed". At the limit
+it says what to do before you try, and so do the dashboard forms, Explore and the MCP tool
+`list_trace_properties`.
 
 ## 8. Load past traces from a file
 

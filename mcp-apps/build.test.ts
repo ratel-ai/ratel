@@ -54,16 +54,25 @@ test("every view is built", () => {
  * are copied, so the allowance lives here. The design system's `scroll-fade-x` (shadcn's scroll
  * fade on the code block's sample switch) adds about 2.5 KB of CSS to every view: dashboard and
  * replay were within 2 KB of their limits. With the eval views' shell config and formats
- * next to main's later pages, both went about 0.6 KB over: 4 KB leaves room.
+ * next to main's later pages, both went about 0.6 KB over: 4 KB leaves room. The replay's
+ * Decision step (its inspector and its words) is about 5 KB more.
  */
-const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35, dashboard: 4, replay: 4 };
+const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35, dashboard: 4, replay: 9 };
+
+/**
+ * globals.css carries the Overview agent's conversation.css (about 15 KB of plain CSS), which
+ * every view inherits though none renders it. The MCP App views are being retired, so every
+ * view gets the room instead of splitting the console's stylesheet.
+ */
+const SHARED_EXTRA_KB = 20;
 
 /** A view's own budget from its bindings.ts, or the default, plus this edition's allowance. */
 function budgetOf(view: string): number {
   const source = readFileSync(path.join(VIEWS, view, "bindings.ts"), "utf8");
   const declared = source.match(/budgetKb:\s*(\d+)/);
   return (
-    (declared ? Number(declared[1]) * 1024 : BUDGET_BYTES) + (EDITION_EXTRA_KB[view] ?? 0) * 1024
+    (declared ? Number(declared[1]) * 1024 : BUDGET_BYTES) +
+    ((EDITION_EXTRA_KB[view] ?? 0) + SHARED_EXTRA_KB) * 1024
   );
 }
 
@@ -196,6 +205,7 @@ test("the server loads the built views and links the generic views' tools", () =
     "list_alert_destinations",
     "list_slack_channels",
     "get_location_attributes",
+    "get_attribute_mapping",
     "list_dashboards",
   ])
     assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/list");

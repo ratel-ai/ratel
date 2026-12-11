@@ -187,7 +187,10 @@ export function projectPagePath(raw: string, projectId: string): string | null {
   // A dot segment or anything else the parser rewrote: the path is not what the text says.
   if (url.origin !== PARSE_ORIGIN || url.pathname !== rawPathname) return null;
   if (!pageIdentity(url.pathname, projectId)) return null;
-  return `${url.pathname}${url.search}${url.hash}`;
+  // The Overview's page id is "overview", and an agent may write it as a path: its route is the root.
+  const root = `/project/${projectId}`;
+  const pathname = url.pathname.replace(/\/+$/, "") === `${root}/overview` ? root : url.pathname;
+  return `${pathname}${url.search}${url.hash}`;
 }
 
 const PARSE_ORIGIN = "https://console.invalid";

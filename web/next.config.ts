@@ -26,6 +26,8 @@ const tsconfigPath =
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // No `X-Powered-By: Next.js`.
+  poweredByHeader: false,
   // Cache Components: a page renders its static shell at build and streams what reads the request
   // or the database behind <Suspense>. Routes not converted yet export `instant = false`.
   cacheComponents: true,
@@ -63,9 +65,12 @@ const nextConfig: NextConfig = {
   // upload to `PUT /api/v1/sandboxes/versions/[id]/bundle` must not go through the proxy.
   experimental: { useTypeScriptCli: false },
   // The perf scripts' builds (web/scripts/perf, RATEL_PERF_BUILD=1) skip the type check: on a
-  // busy machine it is most of a build, and `pnpm typecheck` and CI check the same code. Every
-  // other build checks types as before.
-  typescript: { tsconfigPath, ignoreBuildErrors: process.env.RATEL_PERF_BUILD === "1" },
+  // busy machine it is most of a build, and `pnpm typecheck` and CI check the same code. So do image
+  // builds with the build argument SKIP_TYPECHECK=1 (web/Dockerfile). Every other build checks types.
+  typescript: {
+    tsconfigPath,
+    ignoreBuildErrors: process.env.RATEL_PERF_BUILD === "1" || process.env.SKIP_TYPECHECK === "1",
+  },
   // A self-contained server bundle for the image: `node web/server.js`, no pnpm at runtime.
   // The tracing root is the monorepo root so the workspace packages and the native
   // `@ratel-ai/sdk` addon are copied into .next/standalone. With an edition folder outside this
@@ -101,17 +106,29 @@ const nextConfig: NextConfig = {
       { source: "/v1/agent-config", destination: "/api/v1/agent-config" },
     ];
   },
-  // Shared Agent health pages are bearer links: keep them out of indexes, referers, caches and frames.
+  // Every matching rule applies, and the last value of a header wins. The CSP has no script-src: it
+  // stops framing, a foreign <base> and plugins, not an injected script. HSTS is not here: whoever
+  // terminates TLS decides it for the host.
   async headers() {
     return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "DENY" },
+          {
+            key: "Content-Security-Policy",
+            value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+          },
+        ],
+      },
+      // Shared Agent health pages are bearer links: keep them out of indexes, referers and caches too.
       {
         source: "/share/:path*",
         headers: [
           { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "Cache-Control", value: "private, no-store" },
-          { key: "X-Frame-Options", value: "DENY" },
-          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
         ],
       },
     ];
@@ -131,6 +148,7 @@ const nextConfig: NextConfig = {
     "aws-msk-iam-sasl-signer-js",
     "pgsql-ast-parser",
     "kafkajs",
+    "@clickhouse/client",
     "@opentelemetry/context-async-hooks",
     "@opentelemetry/core",
     "@opentelemetry/exporter-logs-otlp-http",

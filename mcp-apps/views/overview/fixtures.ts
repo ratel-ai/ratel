@@ -198,6 +198,8 @@ const DATA: Omit<FocusedOverviewData, "lastEventAt"> = {
         },
         createdAt: "2026-11-24T09:00:00.000Z",
         updatedAt: "2026-11-24T09:00:00.000Z",
+        seen: "k1",
+        effects: [],
       },
       {
         id: "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f",
@@ -229,6 +231,8 @@ const DATA: Omit<FocusedOverviewData, "lastEventAt"> = {
         },
         createdAt: "2026-11-23T15:00:00.000Z",
         updatedAt: "2026-11-23T15:00:00.000Z",
+        seen: "k2",
+        effects: [],
       },
     ],
     settings: { showResolvedByOthers: true },
@@ -254,7 +258,8 @@ function fixture(
 
 /** One widget, as the server sends it: the others are not read. */
 function single(
-  widget: OverviewWidgetId,
+  // The agent's block (`overviewSetup`) is not drawn by this view.
+  widget: Exclude<OverviewWidgetId, "agent">,
   over: Partial<Omit<FocusedOverviewData, "lastEventAt">> = {},
 ): ViewFixture {
   const entry = WIDGET_CATALOG.find(({ id }) => id === widget);

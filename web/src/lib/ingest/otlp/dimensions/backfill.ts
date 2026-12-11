@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
+import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { deriveSpanDimensions, type SpanDimensions } from "@/lib/ingest/otlp/dimensions";
+import { executeAndWrite } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import { indexSpans } from "../attr-resolve";
 import type { AttrMap, DecodedSpan } from "../types";
@@ -225,16 +227,20 @@ async function writeUpdates(
       sql`, `,
     );
     // Still empty: a span ingest filled since the read keeps its value.
-    await db.execute(sql`
-      update otel_spans as s set
-        agent_key = v.agent_key,
-        agent_source = v.agent_source,
-        caller_agent_key = v.caller_agent_key,
-        mcp_server = v.mcp_server,
-        mcp_server_source = v.mcp_server_source,
-        mcp_role = v.mcp_role
-      from (values ${values}) as v(id, agent_key, agent_source, caller_agent_key, mcp_server, mcp_server_source, mcp_role)
-      where s.id = v.id and s.agent_key is null and s.mcp_server is null and s.mcp_role is null`);
+    await executeAndWrite(
+      db,
+      spansReader,
+      sql`update otel_spans as s set
+          agent_key = v.agent_key,
+          agent_source = v.agent_source,
+          caller_agent_key = v.caller_agent_key,
+          mcp_server = v.mcp_server,
+          mcp_server_source = v.mcp_server_source,
+          mcp_role = v.mcp_role
+        from (values ${values}) as v(id, agent_key, agent_source, caller_agent_key, mcp_server, mcp_server_source, mcp_role)
+        where s.id = v.id and s.agent_key is null and s.mcp_server is null and s.mcp_role is null
+        returning s.project_id, s.id::text as row_key`,
+    );
   }
 }
 

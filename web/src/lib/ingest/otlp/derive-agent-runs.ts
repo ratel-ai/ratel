@@ -1,32 +1,32 @@
 import type { ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
 import { AGENT_RUN_EVENT_TYPE } from "@/lib/ingest/trace-events/turns-schedule";
+import { agentRunName, isAgentRunSpan } from "./agent-run-span";
 import { attrString } from "./anyvalue";
-import {
-  AGENT_KEYS,
-  firstString,
-  indexSpans,
-  resolveUp,
-  SESSION_KEYS,
-  USER_KEYS,
-} from "./attr-resolve";
-import { GEN_AI } from "./constants";
+import { indexSpans, resolveUp, sessionOfSpan, USER_KEYS } from "./attr-resolve";
 import { promptOf } from "./prompt-text";
 import { plausibleOccurredAt } from "./reconstruct";
 import { type ReportedOutcome, reportedOutcomeOf } from "./reported-outcome";
 import type { DecodedSpan } from "./types";
 
 /**
- * One `agent_run` ledger row per `invoke_agent` root span (RC-742), so a run
- * that calls no tool still makes a turn. Ratel's own backend jobs export
- * this shape (`lib/observability/agent-run.ts`): one `invoke_agent <job kind>`
- * root with the job's ask, and its `chat` model calls as children. Only tool
- * and search rows made turns before, so these runs made none.
+ * One `agent_run` ledger row per run (RC-742): an `invoke_*` root span, or a
+ * span marked as the outermost invocation (`agent-run-span.ts`). A run that
+ * calls no tool makes a turn this way. Ratel's own backend jobs export this
+ * shape (`lib/platform/agent-run.ts`): one `invoke_agent <job kind>` root with
+ * the job's ask, and its `chat` model calls as children. Only tool and search
+ * rows made turns before, so these runs made none.
  *
- * Only a root span counts: a nested `invoke_agent` (a sub-agent) is part of
- * its parent's run. The row is the root alone: the root ends last, so its
+ * A nested `invoke_agent` (a sub-agent) without the mark is part of its
+ * parent's run. The row is the run's span alone: a root ends last, so its
  * children often arrive in an earlier export, and the turn is keyed by the
- * trace either way. A bare `chat` span with no `invoke_agent` root makes no
- * row and no turn.
+ * trace either way. A trace can give two rows (a run that calls a marked one
+ * in another process); the turn build keeps the one that started first.
+ *
+ * `payload.has_session` says whether the span itself (its ancestors and
+ * resource included) names the session. When it does not, the row starts with
+ * the trace id, and `run-sessions.ts` gives it the session of its trace.
+ * `payload.session_key_rank` is there only when a key of the project's own
+ * mapping gave the session: its place in the mapping.
  *
  * The row carries the run's ask (`prompt`, the root's last user message) and
  * the agent's name; the turn's ask is read from it (`label-queries.ts`).
@@ -39,34 +39,32 @@ const MAX_ID = 256;
 const INT4_MAX = 2_147_483_647;
 const STATUS_ERROR = 2;
 
-/** Every `invoke_agent` root span of the export as an `agent_run` row. */
+/** Every run of the export as an `agent_run` row. */
 export function deriveAgentRuns(
   spans: readonly DecodedSpan[],
   receivedAt?: Date,
+  /** The project's own session id keys (`sessionOfSpan`). */
+  sessionKeys: readonly string[] = [],
 ): ParsedTraceEvent[] {
   const byId = indexSpans(spans);
-  return spans.filter(isAgentRunRoot).map((span) => agentRunRow(span, byId, receivedAt));
-}
-
-function isAgentRunRoot(span: DecodedSpan): boolean {
-  return (
-    !span.parentSpanId &&
-    Boolean(span.spanId && span.traceId) &&
-    attrString(span.attributes, GEN_AI.operationName) === "invoke_agent"
-  );
+  return spans
+    .filter((span) => span.spanId && span.traceId && isAgentRunSpan(span))
+    .map((span) => agentRunRow(span, byId, receivedAt, sessionKeys));
 }
 
 function agentRunRow(
   span: DecodedSpan,
   byId: ReadonlyMap<string, DecodedSpan>,
   receivedAt: Date | undefined,
+  sessionKeys: readonly string[],
 ): ParsedTraceEvent {
   const startOk = plausibleOccurredAt(span.startUnixMs, receivedAt);
   const tookMs = startOk ? Math.max(0, Math.round(span.endUnixMs - span.startUnixMs)) : null;
   const reported = reportedOutcomeOf(span);
   const errorType = runErrorType(span, reported);
   const ask = promptOf(span.attributes);
-  const agent = firstString(span.attributes, AGENT_KEYS)?.slice(0, MAX_ID);
+  const agent = agentRunName(span)?.slice(0, MAX_ID);
+  const session = sessionOfSpan(span, byId, sessionKeys);
   return {
     ingestSource: "otlp",
     clientEventId: `otlp:agent:${span.traceId}:${span.spanId}`,
@@ -78,7 +76,7 @@ function agentRunRow(
     spanId: span.spanId,
     type: AGENT_RUN_EVENT_TYPE,
     schemaVersion: 1,
-    sessionId: (resolveUp(span, byId, SESSION_KEYS) ?? span.traceId).slice(0, MAX_ID),
+    sessionId: session?.id ?? span.traceId.slice(0, MAX_ID),
     occurredAt: startOk ?? receivedAt ?? new Date(),
     toolId: null,
     skillId: null,
@@ -101,6 +99,9 @@ function agentRunRow(
     payload: {
       type: AGENT_RUN_EVENT_TYPE,
       derived_from: "otlp",
+      has_session: session !== undefined,
+      // `run-sessions.ts` reads it: a key of the mapping on another span can come before this one.
+      ...(session && session.keyRank !== null ? { session_key_rank: session.keyRank } : {}),
       ...(agent ? { agent } : {}),
       ...(ask ? { prompt: ask } : {}),
       ...(errorType ? { error_type: errorType } : {}),

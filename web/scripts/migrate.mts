@@ -6,9 +6,12 @@
  * The settings come from src/config.ts (env and/or the CONFIG_PATH file). In the image the server
  * can do the same at boot with `database.migrateOnBoot` (DATABASE_MIGRATE_ON_BOOT=1); this script
  * is for operators who migrate as a separate step. A failure exits non-zero so a deploy never
- * serves against a mismatched schema.
+ * serves against a mismatched schema. With `telemetry.clickhouse.url` (CLICKHOUSE_URL) it also
+ * applies the ClickHouse telemetry migrations (ADR-0025).
  */
 import { getConfig } from "../src/config";
+import { runClickHouseMigrations } from "../src/lib/platform/clickhouse/migrate";
+import { migrateRqlClickHouse } from "../src/lib/synthesis/rql/clickhouse/migrate";
 import { runMigrations } from "../src/lib/platform/db/migrate";
 
 async function main() {
@@ -21,6 +24,11 @@ async function main() {
   console.log(`[migrate] applying pending migrations (env: ${config.app.environment})`);
   await runMigrations({ url });
   console.log("[migrate] database is up to date");
+  if (config.telemetry.clickhouse.url) {
+    await runClickHouseMigrations({ settings: config.telemetry.clickhouse });
+    await migrateRqlClickHouse({ settings: config.telemetry.clickhouse });
+    console.log("[clickhouse] telemetry tables and RQL views are up to date");
+  }
 }
 
 main()

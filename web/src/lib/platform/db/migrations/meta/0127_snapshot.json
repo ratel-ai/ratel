@@ -1,5 +1,5 @@
 {
-  "id": "193d4696-64d8-44e3-9a18-48aa15101b32",
+  "id": "14f6d70b-277d-42e3-8c8f-59b2d4b45679",
   "prevId": "d40bc7b8-15d6-4fec-8514-9e366b3dbdf6",
   "version": "7",
   "dialect": "postgresql",
@@ -3369,60 +3369,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.onboarding_skipped_steps": {
-      "name": "onboarding_skipped_steps",
-      "schema": "",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "step": {
-          "name": "step",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "skipped_at": {
-          "name": "skipped_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "onboarding_skipped_steps_project_id_projects_id_fk": {
-          "name": "onboarding_skipped_steps_project_id_projects_id_fk",
-          "tableFrom": "onboarding_skipped_steps",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "onboarding_skipped_steps_project_id_step_pk": {
-          "name": "onboarding_skipped_steps_project_id_step_pk",
-          "columns": [
-            "project_id",
-            "step"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.sample_project_seeds": {
       "name": "sample_project_seeds",
       "schema": "",
@@ -5358,6 +5304,93 @@
         "tool_count_backfill_backups_project_id_projects_id_fk": {
           "name": "tool_count_backfill_backups_project_id_projects_id_fk",
           "tableFrom": "tool_count_backfill_backups",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.pii_redaction_settings": {
+      "name": "pii_redaction_settings",
+      "schema": "",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "preset": {
+          "name": "preset",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'standard'"
+        },
+        "overrides": {
+          "name": "overrides",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "mask_style": {
+          "name": "mask_style",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'label'"
+        },
+        "custom_rules": {
+          "name": "custom_rules",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "hash_salt": {
+          "name": "hash_salt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "pii_redaction_settings_project_id_projects_id_fk": {
+          "name": "pii_redaction_settings_project_id_projects_id_fk",
+          "tableFrom": "pii_redaction_settings",
           "tableTo": "projects",
           "columnsFrom": [
             "project_id"

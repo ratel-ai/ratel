@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { attributeMappingIngest } from "@/lib/ingest/attribute-mappings/ingest";
 import { propertyIngest } from "@/lib/ingest/properties/ingest";
 import { isImportedSourceId } from "@/lib/ledger/constants";
 import { createImportedRuns, type ImportedRunsDeps } from "@/lib/ledger/imported-runs";
@@ -11,7 +12,7 @@ function fakes(runsJobs: boolean) {
   const deps: ImportedRunsDeps = {
     persistDecodedSpans: async (spans, context, persistDeps) => {
       calls.push(["persist", spans, context, persistDeps]);
-      return { ok: true, accepted: 1, calls: 1, rows: [], addressed: false };
+      return { ok: true, accepted: 1, calls: 1, rows: [], addressed: false, redacted: false };
     },
     enqueueBuildTraceTurnsJob: async (projectId, _db, request) => {
       calls.push(["build", projectId, request]);
@@ -41,6 +42,7 @@ describe("createImportedRuns", () => {
       calls: 1,
       rows: [],
       addressed: false,
+      redacted: false,
     });
     const [, , context, persistDeps] = calls[0] as [
       string,
@@ -81,6 +83,13 @@ describe("createImportedRuns", () => {
     await port.persist("p", ORG, [], { logError: () => {}, captureFailure: () => {} });
     const [, , , persistDeps] = calls[0] as [string, unknown, unknown, { properties?: unknown }];
     assert.equal(persistDeps.properties, propertyIngest.capture);
+  });
+
+  it("reads the project's own attribute keys, as live ingest does", async () => {
+    const { calls, port } = fakes(true);
+    await port.persist("p", ORG, [], { logError: () => {}, captureFailure: () => {} });
+    const [, , , persistDeps] = calls[0] as [string, unknown, unknown, Record<string, unknown>];
+    assert.equal(persistDeps.attributeMappings, attributeMappingIngest.mappings);
   });
 
   it("asks for a manual reading, and drains only where this process runs jobs", async () => {

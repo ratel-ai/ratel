@@ -76,7 +76,8 @@ async function handlePost(req: Request) {
       findTracesWithModelCalls: (projectId, traceIds) =>
         findTracesWithModelCalls(projectId, traceIds),
     },
-    // The gen_ai log join, the raw capture, the location, the trace properties and the prices.
+    // The gen_ai log join, the raw capture, the location, PII redaction, the trace properties and
+    // the prices.
     ...spanEnrichment().traces,
     // The same location before a batch is queued, so that no address waits in the queue.
     redact: geoIngest.redact,

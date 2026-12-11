@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { deleteModelPrice, saveModelPrice } from "@/lib/ingest/model-pricing/store";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
-import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 import { traceFilterMatch } from "@/lib/synthesis/traces/trace-filters";
 import { repriceProjectModel, repriceStored, repriceUnpriced } from "./reprice";
@@ -25,8 +25,8 @@ const ELSEWHERE = "11111111-1111-4111-8111-111111111113";
 
 type Db = ReturnType<typeof getDb>;
 
-async function setup(): Promise<{ client: PGlite; db: Db }> {
-  const client = await createMigratedPGlite();
+async function setup(open = createMigratedPGlite): Promise<{ client: PGlite; db: Db }> {
+  const client = await open();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Org', 'org'), ('${OTHER_ORG}', 'Other', 'other');
     insert into projects (id, organization_id, name, slug) values
@@ -465,7 +465,7 @@ test("re-pricing stored costs repairs an event whose metric cost differs, in eve
 });
 
 test("re-pricing writes an event and its metric together or not at all", async () => {
-  const { client, db } = await setup();
+  const { client, db } = await setup(createFreshPGlite);
   try {
     const row = await event(client, PROJECT, "gpt-5.5", 100_000, 0, null, "0.250000");
     // The metric write fails after the event write.

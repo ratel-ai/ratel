@@ -4,6 +4,10 @@
 I/O beyond logging and environment reads. The Cloud implementations live in the private checkout
 at `ee/src`, never here.
 
+`oss/entitlements.ts` has no plans and no caps, except the trace properties of its own a project may
+index: the setting `MAX_INDEXED_PROPERTIES_PER_PROJECT` (20 by default), under an organization's
+`limit_overrides`. Its `limitNotice` names the one of the two to raise.
+
 `oss/embedding-provider.ts` reads its own variables (ADR-0018); a refused call carries its `status` for the model status: `EMBEDDING_BASE_URL` (any server
 that speaks `/embeddings`; alone, a server that asks for no key), `EMBEDDING_API_KEY` and
 `EMBEDDING_MODEL`. Without the first two it follows `OPENAI_API_KEY` as before. The OpenAI key,

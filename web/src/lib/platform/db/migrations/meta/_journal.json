@@ -894,15 +894,43 @@
     {
       "idx": 127,
       "version": "7",
-      "when": 1796911151362,
-      "tag": "0127_onboarding_skipped_steps",
+      "when": 1796919881717,
+      "tag": "0127_pii_redaction_settings",
       "breakpoints": true
     },
     {
       "idx": 128,
       "version": "7",
-      "when": 1796913949146,
-      "tag": "0128_connect_grants",
+      "when": 1796925415875,
+      "tag": "0128_telemetry_clickhouse",
+      "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1796927453029,
+      "tag": "0129_attribute_mappings",
+      "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1796934272318,
+      "tag": "0130_decision_mappings",
+      "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1796978630088,
+      "tag": "0131_onboarding_skipped_steps",
+      "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1796978631088,
+      "tag": "0132_connect_grants",
       "breakpoints": true
     }
   ]

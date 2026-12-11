@@ -4,13 +4,14 @@ import {
   ChartNoAxesColumn,
   HeartPulse,
   type LucideIcon,
+  Sparkles,
   Waypoints,
 } from "lucide-react";
 import {
   type OfferedWidgets,
   type OverviewLayout,
   type OverviewWidgetId,
-  WIDGET_CATALOG,
+  offeredWidgets,
   WIDGET_TITLES,
 } from "@/lib/views/overview-layout/domain/layout";
 
@@ -43,10 +44,16 @@ export const WIDGETS: Readonly<
     description: "Alert rules that fire now.",
     icon: BellRing,
   },
+  agent: {
+    title: WIDGET_TITLES.agent,
+    description: "The agent's briefing and the cards that wait for you.",
+    icon: Sparkles,
+  },
 };
 
 /** The widgets of a layout: it holds every one the server offers. */
 export function offeredTo(layout: OverviewLayout): OfferedWidgets {
   const ids = new Set(layout.map(({ id }) => id));
-  return WIDGET_CATALOG.filter(({ id }) => ids.has(id));
+  // A layout with the agent's block is the setup's (`overviewSetup`).
+  return offeredWidgets(ids.has("agent")).filter(({ id }) => ids.has(id));
 }

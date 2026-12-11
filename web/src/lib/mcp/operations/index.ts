@@ -1,3 +1,4 @@
+import type { CoreFlag, FlagSubject } from "@/lib/contracts/feature-flags";
 import type { Registration } from "@/lib/contracts/registry";
 import { accountOperations } from "@/lib/mcp/operations/account";
 import { agentApprovalOperations } from "@/lib/mcp/operations/agent-approvals";
@@ -32,6 +33,11 @@ import { mcpServersOperations } from "@/lib/mcp/operations/mcp-servers";
 import { alertReadOperations, alertWriteOperations } from "@/lib/mcp/operations/monitoring/alerts";
 import { askOperations } from "@/lib/mcp/operations/monitoring/ask";
 import {
+  attributeMappingReadOperations,
+  attributeMappingWriteOperations,
+} from "@/lib/mcp/operations/monitoring/attribute-mappings";
+import { clickHouseOperations } from "@/lib/mcp/operations/monitoring/clickhouse";
+import {
   dashboardReadOperations,
   dashboardTemplateOperations,
   dashboardWriteOperations,
@@ -52,6 +58,7 @@ import {
 import { observabilityOperations } from "@/lib/mcp/operations/observability";
 import { onboardingOperations } from "@/lib/mcp/operations/onboarding";
 import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
+import { overviewSetupOperations } from "@/lib/mcp/operations/overview-setup";
 import { playgroundOperations } from "@/lib/mcp/operations/playground";
 import { projectAgentOperations } from "@/lib/mcp/operations/project-agent";
 import { qualityOperations } from "@/lib/mcp/operations/quality";
@@ -75,6 +82,8 @@ import { userAgentOperations } from "@/lib/mcp/operations/user-agent";
 import { writeOperations } from "@/lib/mcp/operations/writes";
 import { runtimeWriteOperations } from "@/lib/mcp/operations/writes-runtime";
 import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/registry";
+import { clickHouseEnabled } from "@/lib/platform/clickhouse/client";
+import { type FeatureFlagDeps, featureEnabled } from "@/lib/platform/experimental-features";
 
 export interface AssembleOptions {
   /** Omit write operations, for a read-only deployment or a read-only test. */
@@ -90,6 +99,16 @@ export interface AssembleOptions {
   agents?: boolean;
   /** List the prompt and model tools (`agentConfig` of the caller). Off, they do not exist. */
   agentConfig?: boolean;
+  /**
+   * List the ClickHouse copy tools (`get_clickhouse_sync_status`, `backfill_project_telemetry`).
+   * By default on exactly when the deployment has a ClickHouse URL; without one they do not exist.
+   */
+  clickhouse?: boolean;
+  /**
+   * List the Overview setup tools (`overviewSetup` of the caller, on top of `agents`). Off, they
+   * do not exist.
+   */
+  overviewSetup?: boolean;
   /**
    * List the routine tools without the other agent tools: the Project Agent's own toolset, so it
    * reads the routines and proposes one (`create_agent_routine`). Implied by `agents`.
@@ -152,6 +171,7 @@ export function assembleOperations(
           ...agentMemoryOperations(),
           ...agentSlackOperations(),
           ...userAgentOperations(),
+          ...(options.overviewSetup ? overviewSetupOperations() : []),
         ]
       : []),
     ...(options.agents || options.agentRoutines ? agentRoutineOperations() : []),
@@ -166,6 +186,7 @@ export function assembleOperations(
     ...dashboardTemplateOperations(),
     ...locationReadOperations(),
     ...propertyReadOperations(),
+    ...attributeMappingReadOperations(),
     ...writeOperations(),
     ...overviewWriteOperations(),
     ...runtimeWriteOperations(),
@@ -178,19 +199,47 @@ export function assembleOperations(
     ...dashboardWriteOperations(),
     ...locationWriteOperations(),
     ...propertyWriteOperations(),
+    ...attributeMappingWriteOperations(),
+    ...((options.clickhouse ?? clickHouseEnabled()) ? clickHouseOperations() : []),
   ];
   const operations = placeEditionOperations(core, adaptEditionOperations(registrations, core));
   return includeWrites ? operations : operations.filter((operation) => !operation.mutates);
 }
 
 /**
- * How many tools an agent is offered with `mcpApps` off: every
- * operation but the app-only ones (registered for MCP Apps views alone), plus
- * `whoami`. The Integrations page states it; flag-off.test.ts pins it to the
+ * How many tools an agent is offered with these switches: every operation but
+ * the app-only ones (registered for MCP Apps views alone), plus `whoami`. With
+ * no switches it is the flag-off count, which flag-off.test.ts pins to the
  * server's own tools/list.
  */
-export function agentToolCount(): number {
-  return assembleOperations().filter((operation) => !operation.appOnly).length + 1;
+export function agentToolCount(options: AssembleOptions = {}): number {
+  return assembleOperations(options).filter((operation) => !operation.appOnly).length + 1;
+}
+
+/** The switches that add tools to an agent's list, as the MCP route decides them. */
+const TOOL_SWITCHES = {
+  evals: "evals",
+  repositories: "githubRepositories",
+  agents: "agents",
+  agentConfig: "agentConfig",
+} as const satisfies Partial<Record<keyof AssembleOptions, CoreFlag>>;
+
+/**
+ * How many tools an agent gets in this organization or project, with the switches decided for it
+ * (`RATEL_EXPERIMENTAL_FEATURES=1` turns them all on in the open-source edition). The Integrations
+ * and MCP pages state it. A failed decision counts the switch as off, as the route does.
+ */
+export async function agentToolCountFor(
+  subject: FlagSubject,
+  deps: Partial<FeatureFlagDeps> = {},
+): Promise<number> {
+  const decided = await Promise.all(
+    Object.entries(TOOL_SWITCHES).map(async ([option, flag]) => {
+      const on = await featureEnabled(flag, subject, deps).catch(() => false);
+      return [option, on] as const;
+    }),
+  );
+  return agentToolCount(Object.fromEntries(decided) as AssembleOptions);
 }
 
 /** Build a registry for one request. */

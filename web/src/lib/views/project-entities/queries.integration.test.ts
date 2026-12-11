@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import * as schema from "@/lib/platform/db/tables";
-import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
 import {
   agentDailyRunsQuery,
   agentMcpCallsQuery,
@@ -252,7 +252,7 @@ test("the environment narrows the reads to that environment's calls and traces",
 });
 
 test("read budget: every query reads otel_spans through an entity index, bounded by project and window", async () => {
-  const { client, db } = await seeded();
+  const { client, db } = await seeded(createFreshPGlite);
   try {
     const filler = Array.from({ length: 4_000 }, (_, index) =>
       span(1_000 + index, { at: index * 10 }),
@@ -300,8 +300,8 @@ async function explain(client: PGlite, query: SQL): Promise<string> {
 
 // — Seed ———————————————————————————————————————————————————————————————————
 
-async function seeded(): Promise<{ client: PGlite; db: TestDb }> {
-  const client = await createMigratedPGlite();
+async function seeded(open = createMigratedPGlite): Promise<{ client: PGlite; db: TestDb }> {
+  const client = await open();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug) values
