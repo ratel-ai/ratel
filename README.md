@@ -99,7 +99,7 @@ Some of the fixes Ratel finds, and the pattern behind each:
 curl -fsSL https://raw.githubusercontent.com/ratel-ai/ratel/main/install.sh | sh
 ```
 
-Then open **http://localhost:3000**. The installer works on macOS and Linux. It checks Docker, makes the secrets, starts Ratel and waits until it is healthy. Run it again to upgrade.
+Then open **http://localhost:3000** and sign in with the admin email and password that the installer prints at the end. The installer works on macOS and Linux. It checks Docker, makes the secrets, starts Ratel and waits until it is healthy. Run it again to upgrade.
 
 | Where | How |
 |---|---|
@@ -111,7 +111,7 @@ Then open **http://localhost:3000**. The installer works on macOS and Linux. It 
 Every option, the server setup, backups and upgrades are in **[Install and run Ratel](docs/self-hosting/install.md)**.
 
 > [!IMPORTANT]
-> The console has no login: anyone who reaches it is an admin. Ratel listens on `127.0.0.1` only. On a server, keep it behind a proxy with a login, or use the installer's `--access public`, which sets one up. See [On a server](docs/self-hosting/install.md#on-a-server).
+> Ratel listens on `127.0.0.1` only, and the console has its own login. On a server, put a proxy with TLS in front of it, or use the installer's `--access public`, which sets one up. See [On a server](docs/self-hosting/install.md#on-a-server) and [Sign in](docs/self-hosting/install.md#sign-in).
 
 ### Send your first trace
 
@@ -186,7 +186,7 @@ The console's **Integrations** page has the setup for each client. [How the MCP 
   <tr>
     <td width="33%" valign="top">
       <h3>Your data stays home</h3>
-      One app and one Postgres, on your own machines. A model sees your traces only if you give Ratel its key.
+      One app and one Postgres, on your own machines. The install sends nothing to Ratel, and a model sees your traces only if you give Ratel its key.
     </td>
     <td width="33%" valign="top">
       <h3>Any model, or none</h3>

@@ -1,6 +1,6 @@
 # The console
 
-What each page of the console shows, the features that are off by default, the proactive agent,
+What each page of the console shows, the features and their flags, the proactive agent,
 and the GitHub and Slack integrations. To install Ratel, see
 [Install and run Ratel](self-hosting/install.md).
 
@@ -25,7 +25,7 @@ An organization holds projects, and each project is one agent's view. The projec
 
 The organization has **Projects**, **Integrations** (MCP setup for Claude Code, Claude Desktop, Cursor and VS Code) and **Settings**, with **Models** (which vendor serves each kind of model), **Slack**, **Ratel Cloud** and a danger zone.
 
-These pages appear only with their [experimental feature](#experimental-features) on:
+These pages appear only with their [feature](#features-and-flags) on:
 
 | Page | Where | Feature |
 |---|---|---|
@@ -37,30 +37,38 @@ These pages appear only with their [experimental feature](#experimental-features
 | **Prompts**, **Models** | Under Catalog | `FF_AGENT_CONFIG` |
 | **Repositories** | Project settings | `FF_GITHUB_REPOSITORIES` |
 
-## Experimental features
-Tasks, Ship, session replay and the improvement-loop MCP tools are on for every install. The features below are off by default. Add `RATEL_EXPERIMENTAL_FEATURES=1` to `.env` and run `docker compose up -d --wait` to turn them all on. Remove the line (or set `0`) and run it again to turn them off.
+## Features and flags
 
-To turn on one feature only, set its own variable to `1` in `.env` instead, for example `FF_AGENTS=1`. [`web/.env.example`](../web/.env.example) explains each one.
+Tasks, Ship, session replay and the improvement-loop MCP tools are on for every install. Each feature behind a flag has an `FF_*` variable: `1` (or `true`) turns it on, `0` (or `false`) turns it off, and unset keeps the default below. Set it in `.env` and run `docker compose up -d --wait`. The config file key is `flags.<key>` ([web/README.md](../web/README.md#configuration)).
 
-| Variable | What it turns on | Also needs |
-|---|---|---|
-| `FF_AGENTS` | The [proactive agent](#proactive-agent): the Agent page, cards, routines and the agent's MCP tools | A Claude key or Bedrock |
-| `FF_EVALS` | **Sandboxes**, **Evals** and **Datasets** | A VM service ([Sandboxes](self-hosting/integrations.md#sandboxes)) |
-| `FF_GITHUB_REPOSITORIES` | **Settings > Repositories**: linked GitHub repositories, commits as versions, pull request checks | A GitHub App ([GitHub and Slack](#github-and-slack)) |
-| `FF_AGENT_CONFIG` | **Prompts** and **Models** under Catalog, and `GET /v1/agent-config` for the SDK | |
-| `FF_EVAL_GATE` | Testing a fix on the project's past runs before it ships | A Claude key for the fixes that replay runs |
-| `FF_AGENTS_PAGES` | **Agents** and **MCP servers** under Traces | |
-| `FF_SENTIMENT_ANALYSIS` | **Sentiment analysis** under Traces, and task completion on Agent health | |
-| `FF_HALLUCINATION_DETECTION` | **Hallucinations** under Insights | |
-| `FF_TOOL_RUN_INSIGHTS` | Tasks from tool-only runs and agent runs, and an early Agent health reading | |
-| `FF_MCP_APPS` | Interactive views (MCP Apps) for MCP hosts that show them | |
-| `FF_RANKING_CATALOG_DRIFT` | Adaptive ranking drops tools that the catalog removed and nobody used | |
-| `FF_UNIFIED_RUN_STATUS` | One rule for a failed run on every page and MCP tool | |
-| `FF_HEALTH_FIXED_WINDOW` | Agent health figures computed on the window they show | |
+`RATEL_EXPERIMENTAL_FEATURES=1` turns on every feature marked **experimental** at once. It does not turn on the opt-in features, which need settings of their own, and a feature's own `FF_*` value always comes first.
+
+| Feature | Variable | Default | What it needs |
+| --- | --- | --- | --- |
+| Sentiment analysis (`sentimentAnalysis`) | `FF_SENTIMENT_ANALYSIS` | on | Nothing. Its closed questions about people's words use the decision model (`DECISION_PROVIDER`, or `OPENAI_API_KEY`); without one, the reading is rules and the sentiment lexicon only |
+| Hallucination detection (`hallucinationDetection`) | `FF_HALLUCINATION_DETECTION` | on | Nothing. One of its seven kinds needs Sentiment analysis's model answers |
+| Tool-run insights (`toolRunInsights`) | `FF_TOOL_RUN_INSIGHTS` | on | Nothing |
+| MCP Apps (`mcpApps`) | `FF_MCP_APPS` | on | An MCP host that shows interactive views |
+| GitHub repositories (`githubRepositories`) | `FF_GITHUB_REPOSITORIES` | opt-in | A GitHub App: the `GITHUB_*` settings ([guide](github-repositories.md)) |
+| Agents (`agents`) | `FF_AGENTS` | opt-in | Claude: `ANTHROPIC_API_KEY`, or `ANTHROPIC_BACKEND=bedrock` |
+| Sandboxes and evals (`evals`) | `FF_EVALS` | opt-in | A VM service: `RATEL_CLOUD_API_KEY` or `BOAT_API_KEY` ([guide](self-hosting/integrations.md)) |
+| Eval gate (`evalGate`) | `FF_EVAL_GATE` | experimental | A text model for replays and judged criteria (`ANTHROPIC_API_KEY` or `MODEL_PROVIDER`) |
+| Catalog drift (`rankingCatalogDrift`) | `FF_RANKING_CATALOG_DRIFT` | experimental | Nothing |
+| Agents and MCP servers pages (`agentsPages`) | `FF_AGENTS_PAGES` | experimental | Nothing |
+| One failed-run rule (`unifiedRunStatus`) | `FF_UNIFIED_RUN_STATUS` | experimental | Nothing |
+| Health on the shown window (`healthFixedWindow`) | `FF_HEALTH_FIXED_WINDOW` | experimental | Nothing |
+| Prompts and models in the Catalog (`agentConfig`) | `FF_AGENT_CONFIG` | experimental | Nothing |
+| PII Redaction (`piiRedaction`) | `FF_PII_REDACTION` | experimental | `TRACE_SIGNALS_HASH_SALT`, which keys the hashed tokens ([guide](pii-redaction.md)) |
+| Runs with no tool calls on Agent health (`toollessRunHealth`) | `FF_TOOLLESS_RUN_HEALTH` | experimental | Nothing |
+| Onboarding flow (`onboardingFlow`) | `FF_ONBOARDING_FLOW` | experimental | Nothing |
+| `ratel connect` (`agentConnect`) | `FF_AGENT_CONNECT` | experimental | Nothing |
+| The Overview's agent without a chat (`overviewSetup`) | `FF_OVERVIEW_SETUP` | experimental | Agents (`FF_AGENTS`) |
+| RQL on ClickHouse (`rqlClickhouse`) | `FF_RQL_CLICKHOUSE` | experimental | ClickHouse: `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`; off without them, whatever is set |
+| RQL shadow runs on the other engine (`rqlClickhouseShadow`) | `FF_RQL_CLICKHOUSE_SHADOW` | experimental | The same as RQL on ClickHouse |
+
+An opt-in feature that is off shows what to set on its page. [docs/settings.md](settings.md#feature-flags-one-by-one) describes each flag.
 
 The MCP server lists about 130 tools by default, and about 90 more with all the features on (the agent, sandboxes and evals, GitHub repositories, prompts and models). For the exact list, call `tools/list` on `<BASE_URL>/api/mcp` with a project key.
-
-They also include PII Redaction: a project's Settings get a **Privacy** tab, where an admin turns on masking of personal data before it is stored. To make only PII Redaction available, add `FF_PII_REDACTION=1` instead. Keep `TRACE_SIGNALS_HASH_SALT` set, because it keys the hashed tokens. See [docs/pii-redaction.md](pii-redaction.md).
 
 ## Proactive agent
 

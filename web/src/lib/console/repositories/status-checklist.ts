@@ -1,28 +1,44 @@
 /**
  * The status checklist of one linked repository on Settings > Repositories (RAT-2205): what of the
- * GitHub integration works, from real counts, and for each line that does not, one action or a
- * short reason. Pure: the page reads the counts (`views/repositories/status`) and passes them in.
+ * GitHub integration works, from real counts. Lean (RAT-2218): a line that works is one line, a line
+ * that does not is one short sentence and one action, the rest is in a tooltip. Pure: the page reads
+ * the counts (`views/repositories/status`) and passes them in.
  */
 
 import type { DetectionStatus } from "@/lib/views/repositories/code-agents/status";
 import type { RepositoryCounts } from "@/lib/views/repositories/status/counts";
-import { agentsFoundLine, detectionLine, plural } from "./page-model";
+import { commitPrompt, percent } from "./commit-prompt";
+import { detectionLine, plural } from "./page-model";
 
 export type { RepositoryCounts };
 
 /** `ok` ✓, `partial` some of it, `missing` ✗, `waiting` an earlier line first, `unknown` not read. */
 export type ChecklistState = "ok" | "partial" | "missing" | "waiting" | "unknown";
 
-/** A link to follow, or `Find agents`, which the pane runs itself. */
+/**
+ * A link to follow; `Find agents`, which the pane runs itself; or `Fix`, which opens a dialog with
+ * a prompt to copy into the customer's coding agent, and the docs as a secondary link.
+ */
 export type ChecklistAction =
   | { label: string; href: string }
-  | { label: string; run: "find-agents" };
+  | { label: string; run: "find-agents" }
+  | { label: string; prompt: string; docs: string };
 
+/**
+ * One line, lean (RAT-2218): a line that works is its mark, its label and at most a tiny `fact` on
+ * the same line; a line that does not is one short `detail` sentence and its action. The longer
+ * explanation, for either, is the `hint` of a tooltip.
+ */
 export type ChecklistLine = {
   id: "github" | "events" | "agents" | "traces" | "commits" | "checks";
   label: string;
   state: ChecklistState;
-  detail: string;
+  /** One short sentence when the line does not work; null when it does. */
+  detail: string | null;
+  /** A few words after the label of a line that works ("push, 2 hours ago"); else null. */
+  fact: string | null;
+  /** The longer explanation, in a tooltip. */
+  hint: string | null;
   action: ChecklistAction | null;
 };
 
@@ -58,7 +74,13 @@ export type ChecklistInput = {
 const STALE_EVENT_DAYS = 30;
 const DAY_MS = 24 * 60 * 60_000;
 
-const UNREAD = "Ratel couldn't read the counts. Reload the page to try again.";
+const UNREAD = {
+  state: "unknown",
+  detail: "Couldn't read the counts.",
+  fact: null,
+  hint: "Reload the page to try again.",
+  action: null,
+} as const;
 
 /** What each `trace_commits.source` is called; a source not named here shows as it is. */
 const SOURCE_WORDS: Record<string, string> = {
@@ -69,234 +91,233 @@ const SOURCE_WORDS: Record<string, string> = {
   manual: "set by hand",
 };
 
+type Body = Omit<ChecklistLine, "id" | "label">;
+
+/** A line that works: no sentence, no action, at most a tiny fact. */
+function ok(fact: string | null, hint: string | null = null): Body {
+  return { state: "ok", detail: null, fact, hint, action: null };
+}
+
+/** A line that does not work: one short sentence, a tooltip, an action. */
+function notOk(
+  state: Exclude<ChecklistState, "ok">,
+  detail: string,
+  hint: string | null = null,
+  action: ChecklistAction | null = null,
+): Body {
+  return { state, detail, fact: null, hint, action };
+}
+
 /** The checklist lines, in the order of the setup. */
 export function statusChecklist(input: ChecklistInput): ChecklistLine[] {
   const agents = input.agents.filter((agent) => agent.status !== "missing");
   return [
-    githubLine(input),
-    eventsLine(input),
-    agentsLine(input, agents),
-    tracesLine(input, agents),
-    commitsLine(input, agents),
-    checksLine(input, agents),
+    { id: "github", label: "GitHub connected", ...githubLine(input) },
+    { id: "events", label: "GitHub events received", ...eventsLine(input) },
+    { id: "agents", label: "Agents found", ...agentsLine(input, agents) },
+    { id: "traces", label: "Agents linked", ...tracesLine(input, agents) },
+    { id: "commits", label: "Traces with a commit", ...commitsLine(input, agents) },
+    { id: "checks", label: "Pull request checks", ...checksLine(input, agents) },
   ];
 }
 
 type Agents = ChecklistInput["agents"];
 
-function githubLine({ installation, links }: ChecklistInput): ChecklistLine {
-  const base = { id: "github", label: "GitHub connected" } as const;
+function githubLine({ installation, links }: ChecklistInput): Body {
   if (!installation) {
-    return {
-      ...base,
-      state: "missing",
-      detail:
-        "The project has no GitHub installation that covers this repository. Install the App on it again, or unlink it.",
-      action: { label: "Open GitHub connection", href: links.connection },
-    };
+    return notOk(
+      "missing",
+      "No installation covers this repository.",
+      "Install the GitHub App on it again, or unlink it.",
+      { label: "Open connection", href: links.connection },
+    );
   }
   if (!installation.reachable) {
-    return {
-      ...base,
-      state: "missing",
-      detail: `GitHub doesn't answer for the installation on ${installation.account}: it may be suspended or removed.`,
-      action: links.manageGitHub ? { label: "Manage on GitHub", href: links.manageGitHub } : null,
-    };
+    return notOk(
+      "missing",
+      `GitHub doesn't answer for ${installation.account}.`,
+      `The installation on ${installation.account} may be suspended or removed.`,
+      links.manageGitHub ? { label: "Manage on GitHub", href: links.manageGitHub } : null,
+    );
   }
-  return {
-    ...base,
-    state: "ok",
-    detail: `Through the installation on ${installation.account}.`,
-    action: null,
-  };
+  return ok(installation.account);
 }
 
-function eventsLine({ counts, links, now }: ChecklistInput): ChecklistLine {
-  const base = { id: "events", label: "GitHub events received" } as const;
-  if (!counts) return { ...base, state: "unknown", detail: UNREAD, action: null };
+function eventsLine({ counts, links, now }: ChecklistInput): Body {
+  if (!counts) return UNREAD;
   const manage = links.manageGitHub
     ? { label: "Manage on GitHub", href: links.manageGitHub }
     : null;
   if (!counts.lastEvent) {
-    return {
-      ...base,
-      state: "missing",
-      detail:
-        "GitHub sent no event for this repository yet. It sends one on each push, pull request and deployment: push a commit, and if none arrives, check the App's webhook on GitHub.",
-      action: manage,
-    };
+    return notOk(
+      "missing",
+      "No event yet: push a commit.",
+      "GitHub sends an event on each push, pull request and deployment. If none arrives after a push, check the App's webhook on GitHub.",
+      manage,
+    );
   }
   const ageMs = now.getTime() - Date.parse(counts.lastEvent.at);
-  const last = `Last event: ${counts.lastEvent.type}, ${ago(ageMs)}.`;
+  const last = `${counts.lastEvent.type}, ${ago(ageMs)}`;
   if (ageMs > STALE_EVENT_DAYS * DAY_MS) {
-    return {
-      ...base,
-      state: "partial",
-      detail: `${last} Push a commit to check that events still arrive.`,
-      action: manage,
-    };
+    return notOk(
+      "partial",
+      `Last event ${ago(ageMs)}: push a commit to check.`,
+      `Last event: ${last}. Push a commit to check that events still arrive.`,
+      manage,
+    );
   }
-  return { ...base, state: "ok", detail: last, action: null };
+  return ok(last);
 }
 
-function agentsLine(input: ChecklistInput, agents: Agents): ChecklistLine {
-  const base = { id: "agents", label: "Agents found" } as const;
+function agentsLine(input: ChecklistInput, agents: Agents): Body {
   const line = detectionLine(input.detection, agents);
-  if (line.busy) return { ...base, state: "waiting", detail: line.text, action: null };
+  if (line.busy) return notOk("waiting", "Ratel is reading the code.", line.text);
   const find = { label: "Find agents", run: "find-agents" } as const;
+  const state = input.detection?.state;
   if (agents.length > 0) {
     // Agents of an earlier read: the line says the last one did not end well.
-    const found = agentsFoundLine(agents);
-    if (input.detection?.state === "failed") {
-      return {
-        ...base,
-        state: "partial",
-        detail: `${found} The last read failed: click Find agents to read the code again.`,
-        action: find,
-      };
+    const found = `${plural(agents.length, "agent")} found`;
+    if (state === "failed") {
+      return notOk("partial", `${found}; the last read failed.`, line.text, find);
     }
     if (input.detection?.state === "skipped") {
-      return {
-        ...base,
-        state: "partial",
-        detail: `${found} The last read didn't run: ${input.detection.reason}.`,
-        action: find,
-      };
+      const why = `The last read didn't run: ${input.detection.reason}.`;
+      return notOk("partial", `${found}; the last read didn't run.`, why, find);
     }
-    return { ...base, state: "ok", detail: line.text, action: null };
+    return ok(`${plural(agents.length, "agent")} at ${newestSha(agents)}`);
   }
-  return {
-    ...base,
-    state: "missing",
-    detail: line.text,
-    action: find,
-  };
+  if (input.detection?.state === "done") {
+    return notOk("missing", `No agent in ${input.detection.sha.slice(0, 7)}.`, line.text, find);
+  }
+  if (state === "failed") return notOk("missing", "Ratel couldn't read the code.", null, find);
+  if (state === "skipped") return notOk("missing", "Ratel didn't read the code.", line.text, find);
+  return notOk(
+    "missing",
+    "No agents found yet.",
+    "Ratel reads the code after a link: reload in a minute or two.",
+    find,
+  );
 }
 
-function tracesLine(input: ChecklistInput, agents: Agents): ChecklistLine {
-  const base = { id: "traces", label: "Agents linked to traces" } as const;
-  if (agents.length === 0) return { ...base, ...needs("Needs agents found first.") };
+function newestSha(agents: Agents): string {
+  const newest = [...agents].sort((a, b) => b.detectedAt.localeCompare(a.detectedAt))[0];
+  return newest?.detectedAtSha.slice(0, 7) ?? "";
+}
+
+function tracesLine(input: ChecklistInput, agents: Agents): Body {
+  if (agents.length === 0) return notOk("waiting", "Needs agents found first.");
   if (input.agentKeys === 0) {
-    return {
-      ...base,
-      state: "missing",
-      detail:
-        "No trace of the last 30 days names an agent, so Ratel has no agent key to link. Send traces with the SDK and give each agent a name.",
-      action: { label: "How to send traces", href: input.links.tracesDocs },
-    };
+    return notOk(
+      "missing",
+      "No trace names an agent yet.",
+      "No trace of the last 30 days names an agent, so Ratel has no agent key to link. Send traces with the SDK and give each agent a name.",
+      { label: "How to send traces", href: input.links.tracesDocs },
+    );
   }
-  if (!input.counts) return { ...base, state: "unknown", detail: UNREAD, action: null };
+  if (!input.counts) return UNREAD;
   const keys = [...new Set(agents.flatMap((agent) => (agent.link ? [agent.link.agentKey] : [])))];
   const unlinked = agents.filter((agent) => !agent.link).length;
-  const choose = `${unlinked} of ${plural(agents.length, "agent")} ${unlinked === 1 ? "has" : "have"} no agent key. Choose ${unlinked === 1 ? "its key" : "their keys"} below, from the agent keys of your traces.`;
-  if (keys.length === 0) return { ...base, state: "missing", detail: choose, action: null };
+  const choose = `${unlinked} of ${plural(agents.length, "agent")} ${unlinked === 1 ? "has" : "have"} no key: choose ${unlinked === 1 ? "it" : "them"} below.`;
+  const why = "Choose each key from the agent keys of your traces.";
+  if (keys.length === 0) return notOk("missing", choose, why);
   if (input.counts.traces === 0) {
     const named = `${keys.length === 1 ? "The linked agent key" : "The linked agent keys"} (${keys.join(", ")})`;
-    return {
-      ...base,
-      state: "missing",
-      detail: `${named} sent no trace in 7 days. Check that the agent runs and sends traces.`,
-      action: null,
-    };
+    return notOk(
+      "missing",
+      "No trace in 7 days.",
+      `${named} sent no trace in 7 days. Check that the agent runs and sends traces.`,
+    );
   }
-  const linked = `${plural(agents.length - unlinked, "agent")} linked · ${traceCount(input.counts)} in 7 days.`;
-  if (unlinked > 0) return { ...base, state: "partial", detail: choose, action: null };
-  return { ...base, state: "ok", detail: linked, action: null };
+  if (unlinked > 0) return notOk("partial", choose, why);
+  return ok(`${traceCount(input.counts)} / 7 d`, `${plural(agents.length, "agent")} linked.`);
 }
 
-function commitsLine(input: ChecklistInput, agents: Agents): ChecklistLine {
-  const base = { id: "commits", label: "Traces with a commit" } as const;
-  if (agents.length === 0) return { ...base, ...needs("Needs agents found first.") };
-  if (!input.counts) return { ...base, state: "unknown", detail: UNREAD, action: null };
-  const { traces, withCommit } = input.counts;
-  if (traces === 0) return { ...base, ...needs("Needs traces of a linked agent first.") };
+function commitsLine(input: ChecklistInput, agents: Agents): Body {
+  if (agents.length === 0) return notOk("waiting", "Needs agents found first.");
+  if (!input.counts) return UNREAD;
+  const { traces, withCommit, uncommitted } = input.counts;
+  if (traces === 0) return notOk("waiting", "Needs traces of a linked agent first.");
   const sources = Object.entries(withCommit).filter(([, n]) => n > 0);
   const committed = sources.reduce((sum, [, n]) => sum + n, 0);
   const guessed = withCommit.inferred ?? 0;
-  const action = { label: "How to send the commit", href: input.links.commitDocs };
-  const fix = commitFix(input.counts.uncommitted);
-  if (committed === 0) {
-    return {
-      ...base,
-      state: "missing",
-      detail: `None of ${traceCount(input.counts)} has a commit. ${fix}`,
-      action,
-    };
-  }
-  const bySource = sources.map(([source, n]) => `${n} ${SOURCE_WORDS[source] ?? source}`);
-  // 100% only when every trace has one: 199 of 200 shows 99%.
-  const percent = committed >= traces ? 100 : Math.min(99, Math.round((committed / traces) * 100));
-  const share = `${percent}% of ${traceCount(input.counts)}: ${bySource.join(", ")}.`;
-  // A guess from time is a commit, but not a sure one: the line says how to make it exact.
-  if (committed < traces || guessed > 0) {
-    return { ...base, state: "partial", detail: `${share} ${fix}`, action };
-  }
-  return { ...base, state: "ok", detail: share, action: null };
+  const bySource = `${sources.map(([source, n]) => `${n.toLocaleString("en-US")} ${SOURCE_WORDS[source] ?? source}`).join(", ")}.`;
+  const prompt = commitPrompt({ traces, committed, guessed, uncommitted });
+  // A guess from time is a commit, but not a sure one: the line offers the fix for it too.
+  if (!prompt) return ok(`${percent(committed, traces)}%`, bySource);
+  const fix = { label: "Fix", prompt, docs: input.links.commitDocs };
+  const explain = commitFix(uncommitted);
+  if (committed === 0) return notOk("missing", "No trace has a commit.", explain, fix);
+  const share = percent(committed, traces);
+  const fromTime =
+    guessed === 0
+      ? ""
+      : guessed >= committed
+        ? " (from time)"
+        : ` (${percent(guessed, traces)}% from time)`;
+  return notOk(
+    "partial",
+    `${share}% have a commit${fromTime}.`,
+    `${share}% of ${traceCount(input.counts)}: ${bySource} ${explain}`,
+    fix,
+  );
 }
 
 const SEND_REVISION =
   "send vcs.ref.head.revision (for example OTEL_RESOURCE_ATTRIBUTES=vcs.ref.head.revision=$GIT_SHA)";
 
 /**
- * The fix for the traces with no sure commit, by what they send (RAT-2202 shapes): a version with
- * no tag (B, D) has an unknown commit until the release is tagged; no version (C) leaves the GitHub
- * deployment before each trace (source `deployment`), else a guess from the time of a push.
+ * Why the traces have no sure commit, by what they send (RAT-2202 shapes), for the tooltip: a
+ * version with no tag (B, D) has an unknown commit until the release is tagged; no version (C)
+ * leaves the GitHub deployment before each trace (source `deployment`), else a guess from the time
+ * of a push.
  */
 function commitFix(uncommitted: RepositoryCounts["uncommitted"]): string {
   const version = uncommitted?.version;
   if (version) {
-    const tag = `v${version.replace(/^v/i, "")}`;
-    return `Your traces send service.version ${version}, but the repository has no tag ${tag}, so their commit is unknown: tag your releases ${tag}, or ${SEND_REVISION}.`;
+    return `Your traces send service.version ${version}, but no release tag of the repository matches it, so their commit is unknown: tag your releases, or ${SEND_REVISION}.`;
   }
   if (uncommitted) {
     return `No version or commit in your traces: their commit comes from the GitHub deployment before each trace, else it is guessed from the time of a push. Tag your releases and send service.version, or ${SEND_REVISION}.`;
   }
-  // The share already counts the guesses.
   return `For sure commits, tag your releases and send service.version, or ${SEND_REVISION}.`;
 }
 
 /** A check in one of these states says the setup works, even when it ran nothing. */
 const WORKING_CHECK_STATES = ["done", "running", "waiting_image", "skipped"];
 
-function checksLine(input: ChecklistInput, agents: Agents): ChecklistLine {
-  const base = { id: "checks", label: "Pull request checks" } as const;
-  if (agents.length === 0) return { ...base, ...needs("Needs agents found first.") };
-  if (!input.counts) return { ...base, state: "unknown", detail: UNREAD, action: null };
+function checksLine(input: ChecklistInput, agents: Agents): Body {
+  if (agents.length === 0) return notOk("waiting", "Needs agents found first.");
+  if (!input.counts) return UNREAD;
   if (input.counts.evals === 0) {
-    return {
-      ...base,
-      state: "missing",
-      detail:
-        "Needs evals: a check runs the project's evals on the version before and after a pull request. Create one from your traces.",
-      action: { label: "Create an eval", href: input.links.evals },
-    };
+    return notOk(
+      "missing",
+      "Needs an eval.",
+      "A check runs the project's evals on the version before and after a pull request. Create one from your traces.",
+      { label: "Create an eval", href: input.links.evals },
+    );
   }
   if (input.versions === 0) {
-    return {
-      ...base,
-      state: "missing",
-      detail:
-        "Needs a version: a check runs the evals on built versions of the agent. Build its sandbox first.",
-      action: { label: "Build a version", href: input.links.sandboxes },
-    };
+    return notOk(
+      "missing",
+      "Needs a built version.",
+      "A check runs the evals on built versions of the agent. Build its sandbox first.",
+      { label: "Build a version", href: input.links.sandboxes },
+    );
   }
   const check = input.counts.latestCheck;
   if (!check) {
-    return {
-      ...base,
-      ...needs(
-        "No pull request checked yet. Ratel checks the next pull request that changes an agent.",
-      ),
-    };
+    return notOk(
+      "waiting",
+      "Waits for the next pull request.",
+      "Ratel checks the next pull request that changes an agent.",
+    );
   }
+  const said = check.state.replace("_", " ");
   const reason = check.reason ? `: ${check.reason}` : "";
-  const detail = `Last check: #${check.pullRequest} at ${check.headSha.slice(0, 7)}, ${check.state.replace("_", " ")}${reason}.`;
-  const state = WORKING_CHECK_STATES.includes(check.state) ? "ok" : "missing";
-  return { ...base, state, detail, action: null };
-}
-
-function needs(detail: string): Pick<ChecklistLine, "state" | "detail" | "action"> {
-  return { state: "waiting", detail, action: null };
+  const hint = `Last check: #${check.pullRequest} at ${check.headSha.slice(0, 7)}, ${said}${reason}.`;
+  const fact = `#${check.pullRequest} ${said}`;
+  if (WORKING_CHECK_STATES.includes(check.state)) return ok(fact, check.reason ? hint : null);
+  return notOk("missing", `${fact}.`, hint);
 }
 
 /** "200 traces", "10,000+ traces" at the cap. */

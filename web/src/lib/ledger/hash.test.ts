@@ -58,3 +58,16 @@ test("a deployed environment never falls back to the committed salt", () => {
     );
   }
 });
+
+test("RATEL_INSECURE_DEFAULTS=1 lets a deployed environment use the development salt", () => {
+  assert.equal(
+    traceSignalsHashSalt(cfg({ APP_ENV: "production", RATEL_INSECURE_DEFAULTS: "1" })),
+    DEV_TRACE_SIGNALS_HASH_SALT,
+  );
+  assert.equal(
+    traceSignalsHashSalt(
+      cfg({ APP_ENV: "production", RATEL_INSECURE_DEFAULTS: "1", TRACE_SIGNALS_HASH_SALT: "mine" }),
+    ),
+    "mine",
+  );
+});

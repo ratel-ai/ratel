@@ -38,7 +38,7 @@ const auth: McpAuthContext = {
   organization: { id: "org-1", slug: "acme", effectivePlan: "pro" },
 };
 
-function fakes(enabled = true) {
+function fakes(enabled = true, keysActAsAdmin = true) {
   const app = new FakeGitHubApp()
     .addRepository(77, {
       id: 4242,
@@ -75,7 +75,7 @@ function fakes(enabled = true) {
   const commitCalls: unknown[] = [];
   const deps: RepositoryOperationDeps = {
     enabled: async () => enabled,
-    keysActAsAdmin: async () => true,
+    keysActAsAdmin: async () => keysActAsAdmin,
     codeAgents: {
       list: async (_projectId, repositoryId) => ({
         agents: agents.filter(
@@ -326,6 +326,15 @@ test("only an organization admin links or unlinks a repository", async () => {
   const unlink = await call("repository_unlink", { repositoryId: 4242 }, member);
   assert.deepEqual([unlink.ok, (unlink as { error?: string }).error], [false, "forbidden"]);
   assert.equal(rows.length, 1, "a member's unlink removes nothing");
+});
+
+test("a full-access project key is refused for link and unlink where keys are no admins (ADR-0027)", async () => {
+  const { call, rows } = fakes(true, false);
+  for (const id of ["repository_link", "repository_unlink"]) {
+    const refused = await call(id, { repositoryId: 4242 });
+    assert.deepEqual([refused.ok, (refused as { error?: string }).error], [false, "forbidden"], id);
+  }
+  assert.equal(rows.length, 0, "a key's link writes nothing");
 });
 
 test("a repository outside the project's installations is not found", async () => {

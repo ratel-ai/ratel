@@ -18,9 +18,9 @@ export function withParams(
 }
 
 /**
- * The list's filters from the URL (`?kind=`, `?task=`, `?tool=`, `?topic=`),
- * and a setter that writes them back. Each change is a history entry, so Back
- * undoes a filter; the History API keeps `useSearchParams` in sync without a
+ * The list's filters from the URL (`?kind=`, `?task=`, `?tool=`, `?topic=`,
+ * `?release=`), and a setter that writes them back. Each change is a history
+ * entry, so Back undoes a filter; the History API keeps `useSearchParams` in sync without a
  * server round trip (the rows are already here).
  */
 export function useFixFilters(): [

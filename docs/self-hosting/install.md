@@ -28,7 +28,7 @@ Options, after `sh -s --`: `--version <X.Y.Z>` (default: the latest release; `ed
 curl -fsSL https://raw.githubusercontent.com/ratel-ai/ratel/main/install.sh | sh -s -- --yes --demo
 ```
 
-On a server with a public IP, `--access public` puts [Caddy](https://caddyserver.com) in front of the console, on ports 80 and 443, with a Let's Encrypt certificate and a login (basic auth, user `ratel`). The password is new and printed once. `--domain <name>` sets the site name (default `<public-ip>.sslip.io`), `--tls internal` uses Caddy's own CA in place of Let's Encrypt, and `--auth-hash <bcrypt>` sets the password's hash. The routes that SDKs and MCP clients call with project API keys (`/v1`, `/v2`, `/api/v1`, `/api/v2`, `/api/mcp`), the two routes that Slack calls with signed requests (`/api/integrations/slack/events` and `/api/integrations/slack/interactions`) and `/api/health` pass without the login. A rerun keeps the mode, and `--access private` turns Caddy off. The installer writes `Caddyfile` and adds `docker-compose.caddy.yml` to `COMPOSE_FILE` in `.env`, so every `docker compose` command in the directory includes Caddy. The containers restart after a reboot.
+On a server with a public IP, `--access public` puts [Caddy](https://caddyserver.com) in front of the console, on ports 80 and 443, with a Let's Encrypt certificate and a login of its own (basic auth, user `ratel`), in front of the console's [sign-in](#sign-in). The password is new and printed once. `--domain <name>` sets the site name (default `<public-ip>.sslip.io`), `--tls internal` uses Caddy's own CA in place of Let's Encrypt, and `--auth-hash <bcrypt>` sets the password's hash. The routes that SDKs and MCP clients call with project API keys (`/v1`, `/v2`, `/api/v1`, `/api/v2`, `/api/mcp`), Slack's two signed callbacks (`/api/integrations/slack/events` and `/api/integrations/slack/interactions`) and `/api/health` pass without the login. A rerun keeps the mode, and `--access private` turns Caddy off. The installer writes `Caddyfile` and adds `docker-compose.caddy.yml` to `COMPOSE_FILE` in `.env`, so every `docker compose` command in the directory includes Caddy. The containers restart after a reboot.
 
 ## Deploy to your cloud
 
@@ -86,7 +86,7 @@ With no configuration, the console, ingest, the MCP server and the sample projec
 | Model-backed readings (names, fix drafts, the analyst) | A model key, such as `ANTHROPIC_API_KEY` (see [`.env.example`](../../.env.example)) |
 | Slack alerts | `RATEL_SECRET_KEY` |
 | The Slack app, GitHub repositories | `RATEL_SECRET_KEY` and an `https` address. See [GitHub and Slack](../console.md#github-and-slack). |
-| The proactive agent, sandboxes and the other experimental features | A switch. See [Experimental features](../console.md#experimental-features). |
+| The proactive agent, sandboxes and the other experimental features | A switch. See [Features and flags](../console.md#features-and-flags). |
 
 A variable exported in your shell wins over `.env` for the values that `docker-compose.yml` reads: `RATEL_VERSION`, `RATEL_PORT`, `RATEL_DB_PORT`, `POSTGRES_PASSWORD`, `RATEL_ORG_NAME` and `TRACE_SIGNALS_HASH_SALT`. Check with `docker compose config` when the version or a port is not the one you expect.
 
@@ -114,6 +114,37 @@ docker run -d -p 127.0.0.1:3000:3000 \
 
 Without `APP_ROLE`, the one container serves the console and runs the jobs. `GET /api/health` answers `200` when it is ready. [RELEASING.md](../../RELEASING.md) tells how releases and images are made.
 
+## Sign in
+
+The console asks for an email and a password ([ADR 0027](../adr/0027-open-source-login.md)). The first admin is made in one of two ways:
+
+- **The installer** puts `RATEL_ADMIN_EMAIL` (default `admin@localhost`) and a new `RATEL_ADMIN_PASSWORD` in `.env`, and prints the password once at the end. The first start makes the admin from them. Set `RATEL_ADMIN_EMAIL` in your shell before you run it to choose the email.
+- **The setup page**, when those two settings are empty (`docker compose up` without a `.env`, the image alone, an upgrade from a release without a login): the first start prints a one-time link to the log. Find it with `docker compose logs web | grep setup`, open it, and choose the admin's name, email and password. The token works once, for 24 hours; a restart prints a new one.
+
+Both are used only while the install has no account. The SDKs, MCP clients and webhooks never sign in: `/v1`, `/v2`, `/api/v1`, `/api/v2`, `/api/mcp`, `/api/health`, `/api/integrations/slack/**`, `/api/cron/**`, `/api/internal/**` and `/share/**` check their own credential (a project API key, a signature or a secret). Every other page, route and console action needs a signed-in account, and **Sign out** is in the account menu. An upgrade keeps all data and API keys.
+
+To add people, an admin opens **Organization › Members** and makes an invite link, for a member or an admin. No email is sent: copy the link and send it yourself. It works once, within 7 days; the new person chooses their name, email and password. With `--access public`, the link opens only after the proxy's login (user `ratel`), as every console page does: send that user and password with the link, on a private channel. On the same page an admin changes a person's role or removes them. The last admin always stays. A project API key is never an admin over MCP.
+
+**A lost password.** No email is sent, so the console has no "forgot password" link. The operator gives the account a new password from the install directory (with `sudo` when Docker needs it):
+
+```sh
+cd ~/ratel && sh scripts/reset-password.sh ada@example.com
+```
+
+It prints a new password once, stores only its hash, and ends that account's sessions. It works for any account, an admin too, and needs only the running `web` and `db` containers.
+
+To sign in with your identity provider (Google, Okta, Microsoft Entra ID, Keycloak, Authentik, or any OpenID Connect issuer), register the console as a web app client at the provider, with the redirect URL `<APP_PUBLIC_URL or BASE_URL>/login/oidc/callback`. Then set these in `.env` and restart:
+
+| Setting | What it is |
+| --- | --- |
+| `RATEL_OIDC_ISSUER` | The provider's issuer URL, for example `https://accounts.google.com`. |
+| `RATEL_OIDC_CLIENT_ID`, `RATEL_OIDC_CLIENT_SECRET` | The client you registered. |
+| `RATEL_OIDC_ALLOWED_DOMAINS` | Email domains that may sign in, comma-separated (`acme.com`). |
+| `RATEL_OIDC_ALLOWED_EMAILS` | Single addresses that may sign in, comma-separated. |
+| `RATEL_OIDC_NAME` | The name on the button (optional). |
+
+The sign-in page then shows **Sign in with …**. Set at least one allowed list; without one, the console does not start. A person with an allowed, provider-verified email signs in to the account with that email, or joins as a member when there is none. Make the first admin as above; an admin then promotes others on **Organization › Members**. Email and password sign-in stays on. A removed person whose domain is allowed can sign in again as a new member: take them out of the provider, or use `RATEL_OIDC_ALLOWED_EMAILS`. GitHub is not an OpenID Connect provider: use it through a broker such as Dex.
+
 ## Models
 
 Model keys are optional. With no key, Ratel makes no outbound model call. The readings that need a model report themselves skipped, workflows keep their tool-order names, and topics are named from their own asks.
@@ -122,9 +153,22 @@ You choose who serves the models, in the environment. `MODEL_PROVIDER` names the
 
 ## First steps
 
-1. In the console, open **Settings > API keys** and create a key. It is shown once.
+1. In the console, open **Settings > API keys** and create a key. It is shown once. With no browser (a CI job, a script), choose the key yourself instead: put `RATEL_BOOTSTRAP_API_KEY=rtl_<32 or more letters, digits, - or _>` in `.env` (for example `printf 'rtl_%s\n' "$(openssl rand -hex 24)"`) and start or restart. The start stores its hash in your oldest project, or in a new **Default** project when there is none, and logs the project, never the key. Later starts find it and change nothing, and a key you revoke stays revoked.
 2. Send a first trace. The same page has a snippet for each way in: **Existing OTel exporter**, **TypeScript**, **Python** and **curl**, each with your endpoint. Set `RATEL_API_KEY` to the key. On a new project's **Overview**, until the first data arrives, **Send a test trace** checks the key, `BASE_URL` and your proxy from the server. [Sending data](sending-data.md) covers the endpoints, the limits, the OpenTelemetry Collector and which attributes fill which pages.
 3. To let an agent query Ratel, connect it over MCP: `POST <BASE_URL>/api/mcp` with `Authorization: Bearer <project key>`. The console's **Integrations** page has copy-paste setup for Claude Code, Claude Desktop, Cursor and VS Code, for example `claude mcp add --transport http ratel <BASE_URL>/api/mcp --header "Authorization: Bearer $RATEL_API_KEY"`. Details are in [web/src/lib/mcp/README.md](../../web/src/lib/mcp/README.md).
+
+## Integrations
+
+[Integrations on a self-hosted install](integrations.md) tells what each integration needs and what works on `localhost`:
+
+- **MCP clients** (Claude Code, Claude Desktop, Cursor, VS Code): the organization's **Integrations** page has their setup. They use a project API key, as in [First steps](#first-steps).
+- **Slack alerts** with an incoming webhook: `RATEL_SECRET_KEY`. The **Slack app**, with channels and buttons, also needs an https `APP_PUBLIC_URL`.
+- **GitHub repositories**: [their own guide](../github-repositories.md).
+- **Sandboxes** and the optional **Ratel Cloud services**: a VM service or a `RATEL_CLOUD_API_KEY`. The install calls Ratel Cloud, never the other way.
+
+## Data retention
+
+A new install deletes spans and logs older than 90 days, so its disk does not fill up. An install upgraded with data in it, from a release that had no default, deletes nothing until you choose: **Organization settings** says which, and `DATA_RETENTION_ENABLED=1` (delete) or `0` (keep everything) decides. `OTEL_SPAN_RETENTION_DAYS` and `OTEL_LOG_RETENTION_DAYS` set the days ([settings](../settings.md#background-jobs-and-data-retention)).
 
 ## Explore with demo data (optional)
 
@@ -136,7 +180,7 @@ A fresh install seeds this sample project, Site Copilot, by itself the first tim
 
 ## On a server
 
-> **The console has no login.** Anyone who reaches it is an admin. Ratel binds to `127.0.0.1` only: keep it behind your own proxy with authentication and TLS.
+> **Keep the console behind TLS.** It has its own login ([Sign in](#sign-in)), and it binds to `127.0.0.1` only: put your own proxy with TLS in front of it.
 
 The [one-command installer](#one-command) does the steps below for you, with random secrets. With `--access public` it also sets up the proxy (Caddy). Then set `RATEL_ORG_NAME` and `BASE_URL` in `.env` and run it again. By hand:
 
@@ -151,15 +195,20 @@ Set these in `.env` **before the first start**. Generate each secret with `opens
 ```sh
 RATEL_ORG_NAME=Acme
 BASE_URL=https://ratel.example.com
+RATEL_ADMIN_EMAIL=you@example.com
+RATEL_ADMIN_PASSWORD=<generated, 12 characters or more>
 POSTGRES_PASSWORD=<generated>
 TRACE_SIGNALS_HASH_SALT=<generated>
 RATEL_SECRET_KEY=<generated>
+CRON_SECRET=<generated>
+SANDBOX_SECRETS_KEY=<generated with openssl rand -base64 32>
 ```
 
-Then start it with `docker compose up -d --wait`. Point your proxy at `127.0.0.1:3000`, and configure it so that:
+With `RATEL_INSECURE_DEFAULTS=0` in `.env` (the installer and `.env.example` set it), the app refuses to start while `POSTGRES_PASSWORD` or `TRACE_SIGNALS_HASH_SALT` is a public default, and the log names each one. `RATEL_INSECURE_DEFAULTS=1` starts anyway, with a banner in the log: use it only on your own machine. When `.env` does not set it, `docker compose up` sets it to 1: that is the case with no `.env`, and with a `.env` written before this release, so add `RATEL_INSECURE_DEFAULTS=0` to an older one.
 
-- `/v1`, `/v2`, `/api/v1`, `/api/v2` and `/api/mcp` pass through without your login, because the SDKs and MCP clients authenticate with API keys (bearer project keys). `/api/health` can pass too, for your monitor.
-- `/api/integrations/slack/events` and `/api/integrations/slack/interactions` pass through without your login when you use the Slack app. Slack signs each request, and Ratel checks the signature. GitHub's webhook is under `/api/v1`, so it passes already.
+Then start it with `docker compose up -d --wait`, and sign in as `RATEL_ADMIN_EMAIL`. Point your proxy at `127.0.0.1:3000`, and configure it so that:
+
+- It passes every route: the console's login guards the console, and the SDK, MCP and webhook routes check their own credential ([Sign in](#sign-in)). If your proxy adds a login of its own, as the installer's `--access public` does, let `/v1`, `/v2`, `/api/v1`, `/api/v2`, `/api/mcp`, `/api/health` and Slack's two signed callbacks (`/api/integrations/slack/events` and `/api/integrations/slack/interactions`) pass without it.
 - Everything else requires your login. That includes `/api/cron/drain`, which only matters if you set `RATEL_CRON=external`; it takes `CRON_SECRET` as a bearer, so give your scheduler that route and nothing else.
 - It preserves `Host` or sets `X-Forwarded-Host`, otherwise console actions fail.
 
@@ -170,6 +219,10 @@ Model keys are optional, and so is the vendor of each kind of model (`MODEL_PROV
 **Backups.** All state is in the Postgres volume (`ratel_pgdata`). Dump it with `docker compose exec -T db pg_dump -U ratel ratel > ratel.sql`, and restore into an empty database with `docker compose exec -T db psql -U ratel ratel < ratel.sql`. Keep `.env` too: a lost `TRACE_SIGNALS_HASH_SALT` splits old hashes from new, and a lost `RATEL_SECRET_KEY` cannot open the stored Slack secrets.
 
 **Upgrades.** Rerun the installer. By hand: check out the release's tag, set `RATEL_VERSION` in `.env` to the same version and run `docker compose up -d --wait`. The volume stays, also when the running version was built from source: its old `ratel-web` and `ratel-worker` images can then be deleted. Migrations run on boot and only add to the schema, so a rollback means restoring the dump you took before the upgrade and running the earlier version.
+
+**Supported versions.** Fixes, security fixes included, ship as a patch of the newest minor release (`X.Y`). An older minor gets no patch: upgrade to the newest release to get the fix. Each release is installed and used by a smoke test before its image is tagged ([RELEASING.md](../../RELEASING.md#smoke-test)). [SECURITY.md](../../SECURITY.md) tells how to report a vulnerability.
+
+**What the install sends.** Nothing to Ratel: no usage ping, no install count and no error reports. It calls an outside service only when you set one up: your model providers with their keys, Slack, the [Ratel Cloud services](integrations.md#ratel-cloud-services) with `RATEL_CLOUD_API_KEY`, and `RATEL_SELF_TELEMETRY_*` when you set both its key and its endpoint.
 
 ## Everyday commands
 

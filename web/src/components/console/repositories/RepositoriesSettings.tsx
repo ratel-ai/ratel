@@ -46,14 +46,15 @@ import { StatusChecklist } from "./StatusChecklist";
 /** The wizard's address and its button's words (`sandboxEntryWords`), or null: no button. */
 export type FirstBuild = { href: string; label: string } | null;
 
-const LEFT_ITEM =
-  "flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-ui outline-none transition-colors duration-120 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus [&_svg]:size-4 [&_svg]:shrink-0";
+/** A tab of the row above the content: a linked repository, Link repositories, GitHub connection. */
+const TAB =
+  "flex h-8 min-w-0 max-w-full items-center gap-2 rounded-md px-2.5 text-ui outline-none transition-colors duration-120 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus [&_svg]:size-4 [&_svg]:shrink-0";
 
 /**
  * Settings > Repositories, inside the settings panel. With nothing connected: one card that
- * connects GitHub. Connected: two panes. The left lists the linked repositories, the ones the
- * installations can still link (muted, with `Link`), a rule and `GitHub connection`. The right shows
- * the selected item, which the URL holds (`?repo=<id>` or `?view=connection`). Nothing here builds
+ * connects GitHub. Connected: a row of tabs (each linked repository, `Link repositories` while
+ * the installations can still link one, and `GitHub connection` at the end) above the selected
+ * item at the full width, which the URL holds (`?repo=<id>`, `?view=link` or `?view=connection`). Nothing here builds
  * a sandbox: the page offers the Sandboxes wizard once, before the first build.
  */
 export function RepositoriesSettings({
@@ -236,7 +237,7 @@ function TwoPanes({
     href: `${root}${paneQuery(target)}`,
     "aria-current": current ? ("page" as const) : undefined,
     className: cn(
-      LEFT_ITEM,
+      TAB,
       "text-fg-muted hover:text-fg",
       current && "bg-selected font-medium text-fg hover:bg-selected",
       selectionLink(current),
@@ -244,9 +245,15 @@ function TwoPanes({
   });
 
   return (
-    <div className={cn("grid gap-6 md:grid-cols-[16rem_minmax(0,1fr)] lg:gap-8", PENDING_REGION)}>
+    <div className={cn("flex flex-col gap-5", PENDING_REGION)}>
       <Pending when={linking !== null} reach="region" />
-      <nav aria-label="Repositories" className={cn("flex min-w-0 flex-col gap-1", SELECTION_SCOPE)}>
+      <nav
+        aria-label="Repositories"
+        className={cn(
+          "flex min-w-0 flex-wrap items-center gap-1 border-b border-line pb-2",
+          SELECTION_SCOPE,
+        )}
+      >
         {repositories.linked.map((repository) => (
           <Link
             key={repository.repositoryId}
@@ -266,32 +273,11 @@ function TwoPanes({
           <Link {...leftLink({ kind: "link" }, pane.kind === "link")}>
             <Plus aria-hidden strokeWidth={1.5} />
             Link repositories
+            <span className="text-xs text-fg-subtle">{repositories.available.length}</span>
             <LinkPending reach="region" />
           </Link>
         ) : null}
-        {repositories.available.map((repository) => (
-          <div
-            key={repository.repositoryId}
-            className={cn(LEFT_ITEM, "justify-between pr-1 text-fg-faint hover:bg-transparent")}
-          >
-            <span className="flex min-w-0 items-center gap-2.5">
-              <FolderGit2 aria-hidden strokeWidth={1.5} />
-              <span translate="no" className="truncate">
-                {repository.fullName}
-              </span>
-            </span>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={restricted || linking !== null}
-              onClick={() => link(repository)}
-              aria-label={`Link ${repository.fullName}`}
-            >
-              {linking === repository.repositoryId ? "Linking…" : "Link"}
-            </Button>
-          </div>
-        ))}
-        <hr className="my-2 border-line" />
+        <span className="ml-auto" />
         <Link
           {...leftLink(
             { kind: "connection" },
@@ -510,15 +496,9 @@ function RepositoryDetail({
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-start justify-between gap-4">
+        {/* The tab above names the repository: no heading here. */}
         <div className="min-w-0">
-          <h3 translate="no" className="truncate text-sm font-semibold text-fg">
-            {repository.fullName}
-          </h3>
-          <BuildBranchLine
-            branch={repository.defaultBranch}
-            builds={own.some(ratelBuilds)}
-            className="mt-1"
-          />
+          <BuildBranchLine branch={repository.defaultBranch} builds={own.some(ratelBuilds)} />
         </div>
         <Button size="sm" disabled={restricted} onClick={() => setUnlinkOpen(true)}>
           Unlink

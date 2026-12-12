@@ -1,10 +1,19 @@
 import { PageBody } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
+import { RetentionSection } from "@/components/console/org/RetentionSection";
+import { getConfig } from "@/config";
 import { requireOrganizationScope } from "@/lib/console/scope/organization-scope";
+import { dataRetention, spanRetentionDays } from "@/lib/jobs/retention";
 
-/** Organization settings > General: the name and the address, read-only (the edition owns them). */
+/**
+ * Organization settings > General: the name and the address, read-only (the edition owns them),
+ * and what the install deletes (data retention, D11).
+ */
 export async function OrgGeneralSettings({ slug }: { slug: string }) {
   const { organization } = await requireOrganizationScope(slug);
+  const spans = spanRetentionDays();
+  const retention = await dataRetention();
+  const logs = getConfig().otel.logRetentionDays ?? spans;
   return (
     <PageBody className="*:min-w-0">
       <Section title="Organization">
@@ -17,6 +26,7 @@ export async function OrgGeneralSettings({ slug }: { slug: string }) {
           </dd>
         </dl>
       </Section>
+      <RetentionSection decision={retention} days={{ spans, logs }} />
     </PageBody>
   );
 }

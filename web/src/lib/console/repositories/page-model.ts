@@ -1,5 +1,5 @@
 /**
- * Pure logic of Settings > Repositories (two panes): which left item is open, the status line of
+ * Pure logic of Settings > Repositories (a row of tabs above the content): which tab is open, the status line of
  * an agent scan, the tool counts, the agent key line with why, and when the page offers the
  * first simulated agent build.
  */

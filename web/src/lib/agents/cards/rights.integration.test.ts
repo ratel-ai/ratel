@@ -196,6 +196,30 @@ test("an admin disables the same system routine by accepting the card", async ()
   assert.equal((await systemRoutine()).enabled, false);
 });
 
+const FULL_KEY: McpAuthContext = {
+  kind: "api-key",
+  projectId: PROJECT,
+  apiKeyId: "key-1",
+  scopes: ["*"],
+  organization,
+};
+
+test("a full-access project key cannot disable a system routine, directly or through a card (ADR-0027)", async () => {
+  const routine = await systemRoutine();
+  const direct = await dispatchOperation(
+    "disable_agent_routine",
+    { routineId: routine.id },
+    { registry: registry(), auth: FULL_KEY, onHold: async () => false },
+  );
+  assert.equal(direct.ok, false);
+  assert.equal((await systemRoutine()).enabled, true, "the system routine stays enabled");
+
+  const { cardId } = await propose("disable_agent_routine", { routineId: routine.id });
+  const accepted = await accept(cardId, `project:${PROJECT}`, { kind: "api-key", scopes: ["*"] });
+  assert.equal(accepted.ok, false);
+  assert.equal((await systemRoutine()).enabled, true);
+});
+
 test("an API key without the scope of the card's operation cannot accept it", async () => {
   const { cardId } = await propose("run_eval", { name: "through-card" });
 

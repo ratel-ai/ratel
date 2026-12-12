@@ -108,33 +108,22 @@ export function createOpenAiEmbeddingProvider(
   };
 }
 
-function isHttpUrl(value: string): boolean {
-  try {
-    const { protocol } = new URL(value);
-    return protocol === "http:" || protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
 /**
  * The endpoint the settings select, or why there is none. `server`: `embeddings.baseUrl`, with
  * its own key and model only, since nothing of OpenAI's goes to another server. `openai`:
- * OpenAI's endpoint, or `openai.baseUrl` when only the OpenAI key is set. `invalid`: a base URL
- * that is no http or https address, which is the local hash.
+ * OpenAI's endpoint, or `openai.baseUrl` when only the OpenAI key is set. `config.ts` refuses a
+ * base URL that is no http or https address, and one without a model unless it is OpenAI's.
  */
 export type EmbeddingEndpoint =
   | { kind: "server"; baseUrl: string; apiKey?: string; model: string }
   | { kind: "openai"; baseUrl?: string; apiKey: string; model: string }
-  | { kind: "local" }
-  | { kind: "invalid" };
+  | { kind: "local" };
 
 export function embeddingEndpoint(
   config: Pick<Config, "openai" | "embeddings"> = getConfig(),
 ): EmbeddingEndpoint {
   const { embeddings, openai } = config;
   if (embeddings.baseUrl) {
-    if (!isHttpUrl(embeddings.baseUrl)) return { kind: "invalid" };
     return {
       kind: "server",
       baseUrl: embeddings.baseUrl,
@@ -155,7 +144,7 @@ export function embeddingProviderFromConfig(
   fetchImpl?: typeof fetch,
 ): EmbeddingProviderPort {
   const endpoint = embeddingEndpoint(config);
-  if (endpoint.kind === "local" || endpoint.kind === "invalid") return localEmbeddingProvider;
+  if (endpoint.kind === "local") return localEmbeddingProvider;
   const { apiKey, baseUrl, model } = endpoint;
   return createOpenAiEmbeddingProvider({ apiKey, baseUrl, model, fetch: fetchImpl });
 }

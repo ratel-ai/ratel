@@ -97,6 +97,7 @@ function fixOf(over: Partial<Fix> & Pick<Fix, "id" | "source" | "sourceId">): Fi
     detail: { source: "issue", changes: ["Merge them."], caveat: null },
     rank: { tier: 3, score: 0, count: 0 },
     appliedAt: null,
+    foundAt: null,
     ...over,
   };
 }

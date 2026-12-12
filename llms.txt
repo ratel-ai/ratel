@@ -9,6 +9,8 @@ This index is for AI coding agents and tools that consume `llms.txt` per the [ll
 - [README](https://github.com/ratel-ai/ratel/blob/main/README.md): what Ratel is, the Quick Start and the console pages.
 - [.env.example](https://github.com/ratel-ai/ratel/blob/main/.env.example): every setting.
 - [web/README.md](https://github.com/ratel-ai/ratel/blob/main/web/README.md): the application's layout and development commands.
+- [Sending data](https://github.com/ratel-ai/ratel/blob/main/docs/self-hosting/sending-data.md): API keys, endpoints, traces, logs, SDK events and catalogs for a self-hosted install, and which attributes each reading needs.
+- [Integrations](https://github.com/ratel-ai/ratel/blob/main/docs/self-hosting/integrations.md): Slack, sandboxes and the optional Ratel Cloud services on a self-hosted install.
 - [Docs](https://www.ratel.sh/docs): the documentation site.
 
 ## Install
@@ -25,7 +27,7 @@ curl -fsSL https://raw.githubusercontent.com/ratel-ai/ratel/main/deploy.sh | sh
 curl -fsSL https://raw.githubusercontent.com/ratel-ai/ratel/main/install.sh | sh
 ```
 
-By hand, the same without the secrets:
+By hand, the same without the secrets. Compose pulls the published image `ratelai/ratel` at `RATEL_VERSION`:
 
 ```sh
 git clone https://github.com/ratel-ai/ratel.git
@@ -53,13 +55,13 @@ A variable exported in the shell wins over `.env` for the values that `docker-co
 
 ## What to tell users
 
-- **The console has no login.** Whoever reaches it is an admin. Both ports bind to `127.0.0.1`. To expose Ratel, the operator puts an authenticating proxy with TLS in front: `install.sh --access public` (or `deploy.sh`) sets up Caddy with a login, or they use their own. Do not suggest opening the port.
-- **The proxy has three rules.** `/v1`, `/v2`, `/api/v1`, `/api/v2` and `/api/mcp` pass through without the login, because the SDKs and MCP clients authenticate with per-project API keys. With the Slack app, `/api/integrations/slack/events` and `/api/integrations/slack/interactions` pass too: Slack signs them. Everything else requires the login. It preserves `Host` or sets `X-Forwarded-Host`, otherwise console actions fail.
+- **The console has its own login** (email and password, ADR 0027). The first admin comes from `RATEL_ADMIN_EMAIL` and `RATEL_ADMIN_PASSWORD` (the installer sets them and prints the password once), or from the one-time `/setup` link in the server log. Both ports bind to `127.0.0.1`. To expose Ratel, the operator puts a proxy with TLS in front: `install.sh --access public` (or `deploy.sh`) sets up Caddy, or they use their own. Do not suggest opening the port.
+- **SDKs and MCP clients never sign in.** `/v1`, `/v2`, `/api/v1`, `/api/v2` and `/api/mcp` take per-project API keys, past the login. A proxy with a login of its own must let them pass, and Slack's two signed callbacks too (`/api/integrations/slack/events` and `/api/integrations/slack/interactions`). It preserves `Host` or sets `X-Forwarded-Host`, otherwise console actions fail.
 - **`POSTGRES_PASSWORD` is read only when the database is first created.** Changing it later means `docker compose down --volumes`, which deletes all data. Never run that command without the user's explicit request.
 - **Model keys are optional.** `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` go in `.env`, and `MODEL_PROVIDER` names another vendor. With no key, Ratel makes no outbound model call, and the readings that need a model report themselves skipped. The proactive agent runs on Claude only (`ANTHROPIC_API_KEY` or Bedrock).
-- **One operator, one organization.** There are no local accounts, invitations or roles to configure.
+- **One organization, named accounts.** Each account is an admin or a member. An admin invites people with a link on **Organization › Members** (no email is sent). OpenID Connect sign-in (`RATEL_OIDC_*`) is optional.
 - **Use the published image.** `docker compose up -d --wait` pulls `ratelai/ratel` at `RATEL_VERSION`. Build from source (`docker-compose.build.yml`, or `install.sh --ref`) only to run changes.
-- **Experimental features are off by default.** `RATEL_EXPERIMENTAL_FEATURES=1` in `.env` turns them all on (the proactive agent, sandboxes and evals, GitHub repositories, prompts and models, and more). `FF_<NAME>=1` turns on one, for example `FF_AGENTS=1`. The README lists them.
+- **Feature flags.** Sentiment analysis, Hallucination detection, tool-run insights and MCP Apps are on by default. Every other feature is off: `FF_<NAME>=1` in `.env` turns on one, for example `FF_AGENTS=1`. `RATEL_EXPERIMENTAL_FEATURES=1` turns on the experimental ones at once, but not GitHub repositories, agents, or sandboxes and evals, which need settings of their own. The README lists them.
 - **Self-hosting is the product.** Do not point users at a hosted endpoint to send their traces. A self-hosted install can use some optional Ratel Cloud services with a Ratel Cloud API key; see [Integrations](https://github.com/ratel-ai/ratel/blob/main/docs/self-hosting/integrations.md#ratel-cloud-services).
 
 ## What it holds
@@ -72,7 +74,7 @@ A variable exported in the shell wins over `.env` for the values that `docker-co
 
 ## Sending data
 
-Create an API key in the project's Settings, set it as `RATEL_API_KEY` where the agent runs, and export OpenTelemetry to the deployment. See [Sending data](https://github.com/ratel-ai/ratel/blob/main/docs/self-hosting/sending-data.md) and the [observability guide](https://www.ratel.sh/docs/sdk/observability).
+Create an API key in the project's **Settings › API keys**, set it as `RATEL_API_KEY` where the agent runs, and export OpenTelemetry to the deployment: `POST /v1/traces` answers `202`. With no browser (a CI job, a script), set `RATEL_BOOTSTRAP_API_KEY` in `.env` to a key you choose (`rtl_` and 32 or more letters, digits, `-` or `_`); the next start stores it once. The [sending-data guide](https://github.com/ratel-ai/ratel/blob/main/docs/self-hosting/sending-data.md) has every endpoint and the attributes each reading needs, and the [integrations guide](https://github.com/ratel-ai/ratel/blob/main/docs/self-hosting/integrations.md) connects Slack, sandboxes and Ratel Cloud services. The [observability guide](https://www.ratel.sh/docs/sdk/observability) covers the SDK side.
 
 ## Optional
 

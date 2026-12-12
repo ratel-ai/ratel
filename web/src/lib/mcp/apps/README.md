@@ -2,8 +2,9 @@
 
 Interactive views for MCP hosts (Claude, ChatGPT, VS Code…), per the MCP Apps
 extension (SEP-1865). Behind the `mcpApps` flag (`flag.ts`; `flags.mcpApps` in `web/src/config.ts`), one switch
-for the whole deployment and off by default (`RATEL_EXPERIMENTAL_FEATURES`
-turns it on too in the open-source edition). With it off the server is exactly
+for the whole deployment: on by default in the open-source edition
+(`OSS_DEFAULT_ON` in `lib/contracts/feature-flags.ts`) and off by default in the others.
+`FF_MCP_APPS=0` turns it off. With it off the server is exactly
 what it was: `route-handler.apps.test.ts` pins initialize, tools/list and
 resources/list against `../__fixtures__/flag-off-protocol.json`.
 

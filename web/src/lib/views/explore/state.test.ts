@@ -276,6 +276,16 @@ test("from the Traces page the bar takes its filters and the panel keeps the oth
   ]);
 });
 
+test("from the Traces page a commit filter stays behind: a metric has none, the release goes as its property (RAT-2217)", () => {
+  const search = `?facetCommit=${"a".repeat(40)}&prop.release=3.11.0&facetTool=search`;
+  const href = exploreTracesHref("p1", search, { preset: "24h", from: "", to: "" });
+  const [panel] = opened(href);
+  assert.deepEqual(queryFilter(panel.query), {
+    tools: ["search"],
+    properties: { release: ["3.11.0"] },
+  });
+});
+
 test("a large trace filter is carried whole", () => {
   const tools = Array.from({ length: 60 }, (_, i) => `tool-${noise(20, i)}`);
   const agents = Array.from({ length: 60 }, (_, i) => `agent-${noise(6, i)}`);

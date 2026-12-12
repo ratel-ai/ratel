@@ -16,7 +16,7 @@ import { MiniVolume } from "@/components/console/traces-sessions/MiniVolume";
 import { SummaryFigure, SummaryNumbers } from "@/components/console/traces-sessions/TabSummary";
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
-import type { TraceFacets } from "@/lib/synthesis/traces/queries";
+import type { TraceFacets, TraceFacetValue } from "@/lib/synthesis/traces/queries";
 import {
   withCursor,
   withoutCursor,
@@ -70,7 +70,9 @@ export interface RunsViewProps {
   facets: Pick<
     TraceFacets,
     "model" | "tool" | "service" | "environment" | "experiment" | "arm" | "name"
-  >;
+  > &
+    /** The window's releases and commits, newest first: the rollup bar's Release and Commit filters (RAT-2217). */
+    Partial<Record<"release" | "commit", readonly TraceFacetValue[]>>;
   /** `rollup` (RC-506): the property bar on the trace rollup. */
   filterTab?: "runs" | "rollup";
   /** `cloud-project-entities`: the rollup bar offers the Agent and MCP server filters (RC-790). */

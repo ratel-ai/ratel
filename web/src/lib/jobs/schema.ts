@@ -80,3 +80,14 @@ export const jobs = pgTable(
 export type Job = typeof jobs.$inferSelect;
 export type NewJob = typeof jobs.$inferInsert;
 export type JobStatus = "queued" | "running" | "done" | "error";
+
+/**
+ * Defaults this install decided once, when its migration ran (D11, RTL-1081). `data_retention`:
+ * `on` for an install whose database had no project yet, `off` for one upgraded with data, so an
+ * upgrade never starts deleting without the operator asking. `DATA_RETENTION_ENABLED` overrides it.
+ */
+export const installDefaults = pgTable("install_defaults", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  decidedAt: timestamp("decided_at", { withTimezone: true }).defaultNow().notNull(),
+});
