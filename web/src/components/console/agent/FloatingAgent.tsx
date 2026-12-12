@@ -6,12 +6,25 @@ import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
 import { Spinner } from "@ratel/design-system/spinner";
 import { closeAllToasts, useToastCount } from "@ratel/design-system/toast";
+import { Tooltip } from "@ratel/design-system/tooltip";
 import { usePrefersReducedMotion } from "@ratel/design-system/use-prefers-reduced-motion";
-import { Check } from "lucide-react";
+import { Check, Minus } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type FocusEvent,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { readStoredFlag, writeStoredFlag } from "@/components/console/health/use-stored-flag";
 import { pageIdentity } from "@/lib/agents/page/context";
 import { pageExamples, pagePlaceholder } from "@/lib/views/agent-chat/examples";
+import { edgeLook, edgeRises, HIDE_HINT_KEY, hideHint } from "@/lib/views/agent-widget/edge";
 import {
   type Answered,
   type Ask,
@@ -31,6 +44,7 @@ import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import { type SessionThread, useAgentAsks } from "./AgentAsks";
 import { HUD_BOX, HUD_WORK, WORK_TARGET } from "./AgentCardMinimize";
 import { AgentComposer, useIsMac, useModKey } from "./AgentComposer";
+import { AgentEdge } from "./AgentEdge";
 import { AgentSmallChat } from "./AgentSmallChat";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { useToastDock } from "./toast-dock";
@@ -49,6 +63,10 @@ import { useToastDock } from "./toast-dock";
  * pill fades out while the page's own composer is on screen: the panel's working area shows the
  * background work there, and the pill takes it over when the member scrolls that area away
  * (`pillHidden`, `useWorkDock`). While that composer is on screen Cmd+E goes to it. The state is `AgentAsks`'s.
+ * On hover or keyboard focus the pill grows a little and a round Hide badge shows on its corner
+ * (always, on a touch screen): Hide tucks the widget away under the bottom edge of the window, and
+ * only a thin edge stays (`AgentEdge`). A click on the edge shows the pill; Cmd+E shows it and
+ * opens the box in one motion, out of the edge. The member's Hide lasts (`AgentAsks`).
  */
 export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const mac = useIsMac();
@@ -82,6 +100,10 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
       : false;
 
   const pageComposer = asks?.overviewComposer === true && !asks.state.session;
+  // Hide: the widget is tucked away, and its edge shows where the pill would.
+  const tucked = asks?.state.tucked ?? false;
+  const edgeShown = tucked && !hidden;
+  const edge = useRef<HTMLButtonElement>(null);
 
   // Work that starts (a question sent, a reply's card that lands) shows on the pill: one beat.
   const reducedMotion = usePrefersReducedMotion();
@@ -169,8 +191,10 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const hudCards = view === "cards" && count > 0;
   useCardsFlight(root, hudCards, reducedMotion);
   useHudExit(root, view, hudCards, reducedMotion);
-  // The console's toasts sit on the widget, and follow it.
-  useToastDock(root, hidden || !asks);
+  // The console's toasts sit on the widget, and follow it; on its edge while it is tucked away.
+  useToastDock(root, hidden || !asks, edgeShown ? edge : null);
+  const tuck = useTuck({ asks, tucked, edge, pill, modKey, count });
+  useGrowFromEdge(root, tucked, view, reducedMotion);
   // With the cards open the toasts are the front of their pile: the cards step back as many.
   const toastsInFront = useToastCount();
   // Only a change moves them: the pill coming back into view does not replay it.
@@ -223,175 +247,236 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
     hint: { send: "ask in the background", here: "work with me here" },
     ...replyProps,
   };
+  // Away by Hide, or in the box's place: the pill and its badge are not there.
+  const pillAway = boxShown || view === "chat";
   return (
-    <div
-      ref={root}
-      className={cn(
-        // Centered on the page, beside the rail: it moves with the rail as it folds.
-        "pointer-events-none fixed inset-x-0 bottom-4 z-panel flex flex-col items-center gap-2 px-4 md:left-60 md:[[data-rail=collapsed]_&]:left-12",
-        "transition-[left,opacity,translate] duration-200 ease-enter motion-reduce:transition-none",
-        hidden && "translate-y-3 opacity-0",
-      )}
-      data-floating-agent={state.view}
-      data-hidden={hidden || undefined}
-      inert={hidden}
-    >
-      {hudCards ? (
-        <section
-          aria-label="Waiting cards"
-          className="hud-rise pointer-events-auto flex w-full max-w-xl flex-col gap-2"
-          // The Overview's cards, with their look and their drag: one pile, no bar of badges.
-          data-agent-hud=""
-          // The pile unfolds once, when the HUD opens: a card that joins it later does not.
-          onAnimationEnd={(event) => {
-            if (event.animationName === "hud-pile-unfold") event.currentTarget.dataset.risen = "";
-          }}
-        >
-          <NeedsYouCards
-            // A card's next version opens the pile again, on top.
-            key={asks.revisions.pinned ?? state.arrived ?? "stack"}
+    <>
+      <div
+        ref={root}
+        className={cn(
+          // Centered on the page, beside the rail: it moves with the rail as it folds.
+          "pointer-events-none fixed inset-x-0 bottom-4 z-panel flex flex-col items-center gap-2 px-4 md:left-60 md:[[data-rail=collapsed]_&]:left-12",
+          "transition-[left,opacity,translate] duration-200 ease-enter motion-reduce:transition-none",
+          hidden && "translate-y-3 opacity-0",
+        )}
+        data-floating-agent={state.view}
+        data-hidden={hidden || undefined}
+        inert={hidden}
+      >
+        {hudCards ? (
+          <section
+            aria-label="Waiting cards"
+            className="hud-rise pointer-events-auto flex w-full max-w-xl flex-col gap-2"
+            // The Overview's cards, with their look and their drag: one pile, no bar of badges.
+            data-agent-hud=""
+            // The pile unfolds once, when the HUD opens: a card that joins it later does not.
+            onAnimationEnd={(event) => {
+              if (event.animationName === "hud-pile-unfold") event.currentTarget.dataset.risen = "";
+            }}
+          >
+            <NeedsYouCards
+              // A card's next version opens the pile again, on top.
+              key={asks.revisions.pinned ?? state.arrived ?? "stack"}
+              projectId={projectId}
+              cards={waiting}
+              front={asks.pileFront}
+              onFront={asks.setPileFront}
+              onAct={asks.act}
+              onDismiss={asks.dismiss}
+              onReply={(card) => {
+                asks.linkReply(card);
+                // The focus goes to the box under the cards.
+                requestAnimationFrame(() => root.current?.querySelector("textarea")?.focus());
+              }}
+              linkedId={asks.replyTo?.id ?? null}
+              dismissErrors={asks.dismissErrors}
+              revisionFor={
+                asks.cardVersions
+                  ? (card) => ({
+                      revising: card.id in asks.revisions.working,
+                      replaced: asks.revisions.replaced.includes(card.id),
+                    })
+                  : undefined
+              }
+              bare
+              toastsInFront={toastsInFront}
+              onShowCard={closeAllToasts}
+            />
+          </section>
+        ) : null}
+        {boxShown ? (
+          <section
+            aria-label="Ask the agent"
+            className={cn(
+              "pointer-events-auto w-full max-w-xl",
+              // Opened from the pill, the box grows out of it, where it was.
+              "pill-grow",
+            )}
+            // A card answered from here goes to its chip over the box, and comes back from it.
+            {...{ [HUD_BOX]: "" }}
+          >
+            {state.asks.length > 0 || answered.length > 0 ? (
+              <WorkRow
+                asks={state.asks}
+                answered={answered}
+                onReopen={(threadId) => asks.dispatch({ type: "reopen", threadId, at: Date.now() })}
+                onPeek={(threadId) => asks.dispatch({ type: "peek", threadId })}
+              />
+            ) : null}
+            <AgentComposer
+              {...composerProps}
+              examples={examples}
+              // The examples are chips of their own under the box: no frame around the two.
+              floating
+            />
+          </section>
+        ) : null}
+        {/* On the Overview the session is the page's own conversation: the small chat waits. */}
+        {/* Background work opened from its chip shows here too, on any page. */}
+        {state.view === "chat" && state.peek ? (
+          <AgentSmallChat
+            background
             projectId={projectId}
-            cards={waiting}
-            front={asks.pileFront}
-            onFront={asks.setPileFront}
+            session={asks.session?.threadId === state.peek.threadId ? asks.session : null}
+            question={state.peek.question}
+            working={
+              asks.session?.threadId === state.peek.threadId
+                ? asks.session.open
+                : state.asks.some((item) => item.threadId === state.peek?.threadId)
+            }
+            sending={sending}
+            error={error}
+            onSend={(text) => asks.ask(text, "interactive")}
+            onDecide={asks.decide}
+            onClose={() => asks.dispatch({ type: "escape" })}
+            onNew={() => asks.dispatch({ type: "new", cards: stackCards, at: Date.now() })}
+          />
+        ) : state.view === "chat" && state.session && asks.overviewComposer !== true ? (
+          <AgentSmallChat
+            projectId={projectId}
+            session={asks.session?.threadId === state.session.threadId ? asks.session : null}
+            question={state.session.question}
+            working={state.session.working}
+            sending={sending}
+            error={error}
+            onSend={(text) => asks.ask(text, "interactive")}
+            onDecide={asks.decide}
+            cards={waiting.filter((card) => card.threadId === state.session?.threadId)}
             onAct={asks.act}
             onDismiss={asks.dismiss}
-            onReply={(card) => {
-              asks.linkReply(card);
-              // The focus goes to the box under the cards.
-              requestAnimationFrame(() => root.current?.querySelector("textarea")?.focus());
-            }}
-            linkedId={asks.replyTo?.id ?? null}
-            dismissErrors={asks.dismissErrors}
-            revisionFor={
-              asks.cardVersions
-                ? (card) => ({
-                    revising: card.id in asks.revisions.working,
-                    replaced: asks.revisions.replaced.includes(card.id),
-                  })
-                : undefined
-            }
-            bare
-            toastsInFront={toastsInFront}
-            onShowCard={closeAllToasts}
+            onClose={() => asks.dispatch({ type: "escape" })}
+            onNew={() => asks.dispatch({ type: "new", cards: stackCards, at: Date.now() })}
           />
-        </section>
-      ) : null}
-      {boxShown ? (
-        <section
-          aria-label="Ask the agent"
-          className={cn(
-            "pointer-events-auto w-full max-w-xl",
-            // Opened from the pill, the box grows out of it, where it was.
-            "pill-grow",
-          )}
-          // A card answered from here goes to its chip over the box, and comes back from it.
-          {...{ [HUD_BOX]: "" }}
-        >
-          {state.asks.length > 0 || answered.length > 0 ? (
-            <WorkRow
-              asks={state.asks}
-              answered={answered}
-              onReopen={(threadId) => asks.dispatch({ type: "reopen", threadId, at: Date.now() })}
-              onPeek={(threadId) => asks.dispatch({ type: "peek", threadId })}
-            />
-          ) : null}
-          <AgentComposer
-            {...composerProps}
-            examples={examples}
-            // The examples are chips of their own under the box: no frame around the two.
-            floating
-          />
-        </section>
-      ) : null}
-      {/* On the Overview the session is the page's own conversation: the small chat waits. */}
-      {/* Background work opened from its chip shows here too, on any page. */}
-      {state.view === "chat" && state.peek ? (
-        <AgentSmallChat
-          background
-          projectId={projectId}
-          session={asks.session?.threadId === state.peek.threadId ? asks.session : null}
-          question={state.peek.question}
-          working={
-            asks.session?.threadId === state.peek.threadId
-              ? asks.session.open
-              : state.asks.some((item) => item.threadId === state.peek?.threadId)
-          }
-          sending={sending}
-          error={error}
-          onSend={(text) => asks.ask(text, "interactive")}
-          onDecide={asks.decide}
-          onClose={() => asks.dispatch({ type: "escape" })}
-          onNew={() => asks.dispatch({ type: "new", cards: stackCards, at: Date.now() })}
-        />
-      ) : state.view === "chat" && state.session && asks.overviewComposer !== true ? (
-        <AgentSmallChat
-          projectId={projectId}
-          session={asks.session?.threadId === state.session.threadId ? asks.session : null}
-          question={state.session.question}
-          working={state.session.working}
-          sending={sending}
-          error={error}
-          onSend={(text) => asks.ask(text, "interactive")}
-          onDecide={asks.decide}
-          cards={waiting.filter((card) => card.threadId === state.session?.threadId)}
-          onAct={asks.act}
-          onDismiss={asks.dismiss}
-          onClose={() => asks.dispatch({ type: "escape" })}
-          onNew={() => asks.dispatch({ type: "new", cards: stackCards, at: Date.now() })}
-        />
-      ) : null}
-      <button
-        ref={pill}
-        type="button"
-        // The box, or the small chat, takes the pill's place while it is open; the pill comes
-        // back when it closes.
-        hidden={boxShown || view === "chat"}
-        // The pill opens the waiting cards with the box under them, or the box alone.
-        onClick={() => asks.dispatch({ type: "click", cards: stackCards })}
-        aria-expanded={state.view !== "closed"}
-        aria-label={`${words}. Open the agent.`}
-        // Where the background work shows: a reply's card lands here, from any surface.
-        {...{ [WORK_TARGET]: "" }}
-        className={cn(
-          // As wide as its words, between two bounds, and it eases to a new width. The key sits
-          // as far from the right edge as from the top: the right padding is half the room left
-          // around it; the mark, lighter, gets a little more on the left.
-          "pill-in surface-glass pointer-events-auto flex h-10 w-max max-w-[min(22rem,100%)] min-w-56 items-center gap-2.5 rounded-full pr-2.5 pl-3.5 text-sm text-fg outline-none [interpolate-size:allow-keywords] focus-visible:ring-2 focus-visible:ring-focus",
-          // It answers the pointer: up a little under it, down a little when pressed, on an
-          // ease-out. A new width is a change of shape on the screen: it eases in and out.
-          "[transition:translate_200ms_var(--ease-enter),scale_160ms_var(--ease-enter),width_220ms_cubic-bezier(0.77,0,0.175,1)] hover:-translate-y-px active:scale-[0.97] motion-reduce:transition-none",
-        )}
-      >
-        {phase === "working" ? (
-          <Spinner />
-        ) : (
-          // Ratel's mark, in its own cream: whose agent it is, never a state.
-          <BadgerMark className="h-3 w-auto shrink-0 text-brand-cream" />
-        )}
-        {/* One thing at a time, the most pressing; a new one fades in (`useChangeMotion`). */}
-        <span ref={wordsBox} className="min-w-0 flex-1 truncate text-left" aria-live="polite">
-          {words}
-        </span>
-        {more > 0 ? (
-          // The other cards that wait, after the one the pill names; a new count pops.
-          <span ref={moreBox} className="inline-flex shrink-0">
-            <Badge tone="accent" className="rounded-full px-1.5">
-              +{more}
-            </Badge>
-          </span>
         ) : null}
-        <Kbd
+        <div
+          // The pill and its Hide badge: one place for the pointer, so the way to the badge keeps
+          // the hover (`usePillActive`).
+          hidden={pillAway}
+          inert={tucked}
+          {...tuck.active.bind}
           className={cn(
-            // Round as the pill, and quiet: a hint, not a second control.
-            "ml-auto shrink-0 rounded-full border-transparent bg-fg/[0.07] px-2 tracking-wide",
-            modKey ? undefined : "invisible",
+            "relative pointer-events-auto",
+            // Hide: down through the bottom edge of the window, as fast as things leave; back up
+            // with the system's ease-out.
+            tucked
+              ? "invisible translate-y-[72px] [transition:translate_240ms_var(--ease-exit),visibility_0s_240ms]"
+              : "[transition:translate_280ms_var(--ease-enter),visibility_0s]",
+            // Shown from the edge: a second click of the same press does not open it.
+            tuck.settling && "pointer-events-none",
+            "motion-reduce:transition-none",
           )}
         >
-          {modKey ?? "⌘"}E
-        </Kbd>
-      </button>
-    </div>
+          <button
+            ref={pill}
+            type="button"
+            // The box, or the small chat, takes the pill's place while it is open; the pill comes
+            // back when it closes.
+            hidden={pillAway}
+            // The pill opens the waiting cards with the box under them, or the box alone.
+            onClick={() => asks.dispatch({ type: "click", cards: stackCards })}
+            aria-expanded={state.view !== "closed"}
+            aria-label={`${words}. Open the agent.`}
+            // Where the background work shows: a reply's card lands here, from any surface; on the
+            // edge while the widget is tucked away.
+            {...(tucked ? {} : { [WORK_TARGET]: "" })}
+            data-active={tuck.active.on || undefined}
+            className={cn(
+              // As wide as its words, between two bounds, and it eases to a new width. The key sits
+              // as far from the right edge as from the top: the right padding is half the room left
+              // around it; the mark, lighter, gets a little more on the left. Under the pointer or
+              // the keyboard's focus it is 4 px higher, up from its bottom; its words stay put.
+              "pill-in surface-glass pointer-events-auto flex h-10 w-max max-w-[min(22rem,100%)] min-w-56 items-center gap-2.5 rounded-full pr-2.5 pl-3.5 text-sm text-fg outline-none [interpolate-size:allow-keywords] focus-visible:ring-2 focus-visible:ring-focus data-active:h-11",
+              // It answers the pointer: down a little when pressed, on an ease-out. A new width or
+              // height is a change of shape on the screen: it eases in and out.
+              "[transition:translate_200ms_var(--ease-enter),scale_160ms_var(--ease-enter),width_220ms_cubic-bezier(0.77,0,0.175,1),height_240ms_var(--ease-enter)] active:scale-[0.97] motion-reduce:transition-none",
+            )}
+          >
+            {phase === "working" ? (
+              <Spinner />
+            ) : (
+              // Ratel's mark, in its own cream: whose agent it is, never a state.
+              <BadgerMark className="h-3 w-auto shrink-0 text-brand-cream" />
+            )}
+            {/* One thing at a time, the most pressing; a new one fades in (`useChangeMotion`). */}
+            <span ref={wordsBox} className="min-w-0 flex-1 truncate text-left" aria-live="polite">
+              {words}
+            </span>
+            {more > 0 ? (
+              // The other cards that wait, after the one the pill names; a new count pops.
+              <span ref={moreBox} className="inline-flex shrink-0">
+                <Badge tone="accent" className="rounded-full px-1.5">
+                  +{more}
+                </Badge>
+              </span>
+            ) : null}
+            <Kbd
+              className={cn(
+                // Round as the pill, and quiet: a hint, not a second control.
+                "ml-auto shrink-0 rounded-full border-transparent bg-fg/[0.07] px-2 tracking-wide",
+                modKey ? undefined : "invisible",
+              )}
+            >
+              {modKey ?? "⌘"}E
+            </Kbd>
+          </button>
+          <Tooltip content="Hide">
+            <button
+              type="button"
+              aria-label="Hide the agent"
+              onClick={(event) => tuck.hide(event.detail === 0)}
+              data-shown={tuck.active.on || undefined}
+              className={cn(
+                // A round badge on the pill's top-right corner, half over its border, as a window's
+                // close badge. It takes no room at rest and comes in, small to full, when the pill
+                // is active; a touch screen has no hover, so there it always shows.
+                "absolute -top-[7px] -right-[3px] z-1 grid size-[22px] place-items-center rounded-full border border-fg/20 bg-overlay/90 text-fg-muted shadow-overlay backdrop-blur-md outline-none",
+                // Its target is larger than what it draws: 32 px.
+                "before:absolute before:-inset-[5px] before:rounded-full before:content-['']",
+                "pointer-events-none scale-60 opacity-0 [transition:opacity_120ms_ease-out,scale_180ms_var(--ease-enter),background-color_120ms,color_120ms]",
+                "data-shown:pointer-events-auto data-shown:scale-100 data-shown:opacity-100 data-shown:[transition:opacity_140ms_ease-out_40ms,scale_200ms_var(--ease-enter)_40ms,background-color_120ms,color_120ms]",
+                "[@media(hover:none)]:pointer-events-auto [@media(hover:none)]:scale-100 [@media(hover:none)]:opacity-100",
+                "hover:border-fg/30 hover:bg-selected hover:text-fg focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none",
+              )}
+            >
+              <Minus aria-hidden className="size-[13px]" strokeWidth={2.5} />
+            </button>
+          </Tooltip>
+        </div>
+      </div>
+      <AgentEdge
+        ref={edge}
+        shown={edgeShown}
+        look={edgeLook({ cards: count, modKey })}
+        hint={tuck.hint}
+        modKey={modKey}
+        rises={tuck.rises}
+        onShow={tuck.show}
+      />
+      {/* What Hide did, said once to a screen reader. */}
+      <span role="status" aria-live="polite" className="sr-only">
+        {tuck.said}
+      </span>
+    </>
   );
 }
 
@@ -994,4 +1079,227 @@ function useHudExit(
       changes.disconnect();
     };
   }, [root, open, hudCards, reducedMotion]);
+}
+
+/** How long the first-hide hint shows. */
+const HINT_MS = 6_000;
+/** A pointer that slips off the pill for a moment does not shrink it. */
+const GRACE_MS = 180;
+/** After the edge showed the pill: the rest of a double click does not press the pill. */
+const SETTLE_MS = 300;
+/** The box that opens out of the edge: from the edge's line, to its own size. */
+const EDGE_LINE = { width: 176, height: 20 };
+const FROM_EDGE_MS = 280;
+const FROM_EDGE_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+
+/**
+ * Hide and its edge: the hover of the pill (`usePillActive`), Hide with its first-time hint, the
+ * edge's click that shows the pill, and the edge's rise when a new card lands while tucked away.
+ */
+function useTuck({
+  asks,
+  tucked,
+  edge,
+  pill,
+  modKey,
+  count,
+}: {
+  asks: ReturnType<typeof useAgentAsks>;
+  tucked: boolean;
+  edge: RefObject<HTMLButtonElement | null>;
+  pill: RefObject<HTMLButtonElement | null>;
+  modKey: string | null;
+  count: number;
+}) {
+  const dispatch = asks?.dispatch;
+  const active = usePillActive(tucked);
+  const touch = useHoverNone();
+  const [hinting, setHinting] = useState(false);
+  const [said, setSaid] = useState("");
+  const [settling, setSettling] = useState(false);
+  const focusEdge = useRef(false);
+
+  // The hint goes after a while, or when the widget shows again. Hide sets it before the shared
+  // state is tucked, so only a widget that was tucked and shows again ends it.
+  useEffect(() => {
+    if (!hinting) return;
+    const timer = window.setTimeout(() => setHinting(false), HINT_MS);
+    return () => window.clearTimeout(timer);
+  }, [hinting]);
+  const wasTucked = useRef(tucked);
+  useEffect(() => {
+    if (wasTucked.current && !tucked) setHinting(false);
+    wasTucked.current = tucked;
+  }, [tucked]);
+
+  // Hidden with the keyboard: the focus goes to the edge, once it shows.
+  useEffect(() => {
+    if (!tucked || !focusEdge.current) return;
+    focusEdge.current = false;
+    edge.current?.focus({ preventScroll: true });
+  }, [tucked, edge]);
+
+  useEffect(() => {
+    if (!settling) return;
+    const timer = window.setTimeout(() => setSettling(false), SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [settling]);
+
+  // A new card while tucked away: the edge rises once (`edgeRises`).
+  const loaded = asks?.loaded ?? false;
+  const moment = useRef({ cards: count, tucked, loaded });
+  const [rises, setRises] = useState(0);
+  useEffect(() => {
+    const now = { cards: count, tucked, loaded };
+    if (edgeRises(moment.current, now)) setRises((value) => value + 1);
+    moment.current = now;
+  }, [count, tucked, loaded]);
+
+  const hide = useCallback(
+    (withKeyboard: boolean) => {
+      // The hint shows the first time only, in this browser.
+      if (!readStoredFlag(HIDE_HINT_KEY)) {
+        writeStoredFlag(HIDE_HINT_KEY, true);
+        setHinting(true);
+      }
+      focusEdge.current = withKeyboard;
+      setSaid(touch ? "Agent hidden." : `Agent hidden. Press ${modKey ?? "⌘"}E to show it again.`);
+      active.reset();
+      dispatch?.({ type: "tuck" });
+    },
+    [dispatch, active, touch, modKey],
+  );
+
+  const show = useCallback(() => {
+    const byKeyboard = edge.current?.matches(":focus-visible") ?? false;
+    setSettling(true);
+    setSaid("Agent shown.");
+    dispatch?.({ type: "untuck" });
+    // The focus goes with the member, to the pill, without growing it.
+    if (byKeyboard) requestAnimationFrame(() => pill.current?.focus({ preventScroll: true }));
+  }, [dispatch, edge, pill]);
+
+  return {
+    active,
+    hide,
+    show,
+    settling,
+    rises,
+    said,
+    hint: hinting && tucked ? hideHint({ touch, modKey }) : null,
+  };
+}
+
+/**
+ * Whether the pill is active: under a mouse pointer, or with the keyboard's focus in it. The way
+ * from the pill to its Hide badge keeps it: it ends `GRACE_MS` after the pointer leaves both.
+ * Tucked away, it is never active.
+ */
+function usePillActive(tucked: boolean) {
+  const [on, setOn] = useState(false);
+  const grace = useRef<number | undefined>(undefined);
+  const keyboard = useRef(false);
+  const hovered = useRef(false);
+  useEffect(() => () => window.clearTimeout(grace.current), []);
+  useEffect(() => {
+    if (tucked) setOn(false);
+  }, [tucked]);
+  const activate = useCallback(() => {
+    window.clearTimeout(grace.current);
+    if (!tucked) setOn(true);
+  }, [tucked]);
+  const release = useCallback(() => {
+    window.clearTimeout(grace.current);
+    grace.current = window.setTimeout(() => {
+      if (!hovered.current && !keyboard.current) setOn(false);
+    }, GRACE_MS);
+  }, []);
+  const reset = useCallback(() => {
+    window.clearTimeout(grace.current);
+    hovered.current = false;
+    keyboard.current = false;
+    setOn(false);
+  }, []);
+  const bind = {
+    onPointerEnter: (event: ReactPointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      hovered.current = true;
+      activate();
+    },
+    // A pill that shows again under a still pointer gets no enter: the first move counts.
+    onPointerMove: (event: ReactPointerEvent) => {
+      if (event.pointerType !== "mouse" || hovered.current) return;
+      hovered.current = true;
+      activate();
+    },
+    onPointerLeave: () => {
+      hovered.current = false;
+      release();
+    },
+    onFocus: (event: FocusEvent) => {
+      keyboard.current = (event.target as HTMLElement).matches(":focus-visible");
+      if (keyboard.current) activate();
+    },
+    onBlur: () => {
+      keyboard.current = false;
+      release();
+    },
+  };
+  return { on: on && !tucked, bind, reset };
+}
+
+/** A screen with no hover (touch): the Hide badge always shows, and the hint says tap. */
+function useHoverNone(): boolean {
+  return useSyncExternalStore(subscribeHoverNone, readHoverNone, () => false);
+}
+
+function subscribeHoverNone(onChange: () => void): () => void {
+  const query = window.matchMedia("(hover: none)");
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+function readHoverNone(): boolean {
+  return window.matchMedia("(hover: none)").matches;
+}
+
+/**
+ * Cmd+E from tucked away: the box grows straight out of the edge's line, in its place, to its own
+ * size, and its contents come in as it gets there. The pill is not drawn on the way.
+ */
+function useGrowFromEdge(
+  root: RefObject<HTMLElement | null>,
+  tucked: boolean,
+  view: string,
+  reducedMotion: boolean,
+) {
+  const wasTucked = useRef(tucked);
+  useLayoutEffect(() => {
+    const was = wasTucked.current;
+    wasTucked.current = tucked;
+    if (!was || tucked || view === "closed" || reducedMotion) return;
+    const box = root.current?.querySelector<HTMLElement>(`[${HUD_BOX}]`);
+    if (!box) return;
+    // Its own growth out of the pill would fight this one.
+    for (const motion of box.getAnimations()) motion.cancel();
+    const to = box.getBoundingClientRect();
+    if (to.width === 0 || to.height === 0) return;
+    box.animate(
+      [
+        {
+          transformOrigin: "50% 100%",
+          translate: `0 ${window.innerHeight - to.bottom}px`,
+          scale: `${EDGE_LINE.width / to.width} ${EDGE_LINE.height / to.height}`,
+        },
+        { transformOrigin: "50% 100%", translate: "0 0", scale: "1 1" },
+      ],
+      { duration: FROM_EDGE_MS, easing: FROM_EDGE_EASE },
+    );
+    // Nobody reads squeezed words.
+    for (const part of box.children) {
+      part.animate([{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }], {
+        duration: FROM_EDGE_MS,
+      });
+    }
+  }, [root, tucked, view, reducedMotion]);
 }

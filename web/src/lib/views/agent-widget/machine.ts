@@ -6,7 +6,9 @@
  * on. A page load restores the session from the member's open interactive thread. A click on the
  * pill and Cmd+E (Ctrl+E outside macOS) do the same: they open, or close what is open. They open
  * the small chat while there is a session, else the box with the waiting cards over it; New in
- * the small chat leaves the session for the box.
+ * the small chat leaves the session for the box. Hide tucks the widget away under the bottom edge
+ * of the window, closed: a click on the edge shows the pill again, and Cmd+E shows it and opens it
+ * in one press. Tucked away, it opens only at the member's own gesture.
  */
 
 export type WidgetView = "closed" | "cards" | "composer" | "chat";
@@ -47,6 +49,8 @@ export type WidgetState = {
    * background work, and the member's own session stays as it is.
    */
   peek: { threadId: string; question: string } | null;
+  /** The member hid the widget: only a thin edge shows at the bottom of the window, and it is closed. */
+  tucked: boolean;
 };
 
 export type WidgetEvent =
@@ -59,6 +63,10 @@ export type WidgetEvent =
   /** A click on background work: its thread in the small chat. */
   | { type: "peek"; threadId: string }
   | { type: "escape" }
+  /** Hide: the widget closes and goes under the bottom edge of the window. */
+  | { type: "tuck" }
+  /** A click on the edge: the pill is back, closed. */
+  | { type: "untuck" }
   | {
       type: "sent";
       how: "background" | "interactive";
@@ -90,12 +98,31 @@ export const CLOSED: WidgetState = {
   arrived: null,
   session: null,
   peek: null,
+  tucked: false,
 };
 
 const THINKING = "Thinking…";
 const STATUS_LENGTH = 60;
 
+/** The events that are the member's own gesture: they may open the widget while it is tucked away. */
+const BY_MEMBER: ReadonlySet<WidgetEvent["type"]> = new Set([
+  "toggle",
+  "click",
+  "new",
+  "reopen",
+  "peek",
+  "sent",
+]);
+
 export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetState {
+  const next = step(state, event);
+  if (!next.tucked || next.view === "closed") return next;
+  // Tucked away, the widget opens only at the member's own gesture, and that shows it too.
+  return BY_MEMBER.has(event.type) ? { ...next, tucked: false } : { ...next, view: "closed" };
+}
+
+/** Each event on its own; `widgetReducer` keeps a tucked widget closed. */
+function step(state: WidgetState, event: WidgetEvent): WidgetState {
   switch (event.type) {
     // A click on the pill and Cmd+E are one gesture: open, or close what is open.
     case "toggle":
@@ -158,6 +185,10 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
     }
     case "escape":
       return { ...state, view: "closed", arrived: null, peek: null };
+    case "tuck":
+      return { ...state, view: "closed", arrived: null, peek: null, tucked: true };
+    case "untuck":
+      return state.tucked ? { ...state, tucked: false } : state;
     case "sent":
       if (event.how === "interactive") {
         // Working here opens the small chat at once, so the member sees the run start; a
