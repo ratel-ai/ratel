@@ -1,4 +1,5 @@
-"""Draws the README's images: the hero and the story panels (story.py), the loop on cream paper,
+"""Draws the README's images, each for GitHub's dark and light themes: the hero (hero.py), the
+loop, the concept animations of Agent health, Intents and Fixes (concepts.py, concept_fixes.py),
 and the link buttons. The fonts (Geist, Geist Mono, Geist Pixel Square) are subset to the glyphs each
 image uses and embedded, so an image looks the same everywhere GitHub shows it.
 
@@ -14,12 +15,11 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from brand import CORAL, CORAL_DEEP, CREAM, FOREST, GREEN, INK, close_panel, panel
+from brand import shaped
+from concept_fixes import fixes
+from concepts import health, intents
+from hero import hero
 from kit import BADGER, BRANDS, DARK, LIGHT, OUT, Svg, Theme, icon, measure
-from story import STORY
-
-# The loop is drawn on cream paper, like the flow animation of ratel.sh.
-PAPER = Theme("paper", INK, "#566a60", "#bdb196", "#f6eedf", "#d3c6a9", CORAL, CORAL_DEEP, FOREST, good=GREEN)
 
 # ---------------------------------------------------------------------------------------------
 # The loop: traces in, find, fix, test, ship, and back to production.
@@ -112,7 +112,6 @@ SOURCES = (
 def loop(t: Theme) -> str:
     w, h = 960, 488
     svg = Svg(w, h, "How Ratel works: traces come in; Ratel finds, fixes, tests and ships; new runs feed the next round")
-    panel(svg, w, h, "lp", fill=CREAM)
     dur = 10
     out, run = 0.62, 0.84  # the pulse reaches Ship at `out` and is home at `run`; then the loop holds
     track_y = 202
@@ -197,7 +196,8 @@ def loop(t: Theme) -> str:
         )
         svg.add(icon(s.key, s.x, track_y, 26, t.fg).replace("</g>", anim + "</g>"))
         svg.text(s.x, 256, s.number, "M", 12, t.accent_text, "middle")
-        svg.text(s.x, 283, s.title, "GM", 22, t.fg, "middle", -0.4)
+        tw = shaped(s.title, "AG", 25, 0, 0, -0.75)[1]
+        svg.add(f'<path d="{shaped(s.title, "AG", 25, s.x - tw / 2, 284, -0.75)[0]}" fill="{t.fg}"/>')
         svg.text(s.x, 306, s.lines[0], "G", 14, t.muted, "middle")
         svg.text(s.x, 324, s.lines[1], "G", 14, t.muted, "middle")
 
@@ -221,7 +221,6 @@ def loop(t: Theme) -> str:
     svg.add(f'<circle cx="{bx}" cy="438" r="17" fill="{t.card}" stroke="{t.border}"/>')
     svg.add(icon("agent", bx, 438, 20, t.fg))
     svg.text(bx, 476, "Your agent, in production. Every new run feeds the next round.", "G", 13, t.muted, "middle")
-    close_panel(svg, w, h, "lp", border=INK, border_opacity=0.08)
     return svg.render()
 
 
@@ -274,13 +273,12 @@ def mark(t: Theme) -> str:
 
 
 def main() -> None:
-    for old in [*OUT.glob("scene-*.svg"), *OUT.glob("hero-*.svg"), *OUT.glob("loop-*.svg")]:
+    for old in OUT.glob("*.svg"):
         old.unlink()
     for theme in (DARK, LIGHT):
+        for name, draw in (("hero", hero), ("loop", loop), ("health", health), ("intents", intents), ("fixes", fixes)):
+            (OUT / f"{name}-{theme.name}.svg").write_text(draw(theme))
         (OUT / f"mark-{theme.name}.svg").write_text(mark(theme))
-    (OUT / "loop.svg").write_text(loop(PAPER))
-    for name, draw in STORY.items():
-        (OUT / f"{name}.svg").write_text(draw())
     for b in BUTTONS:
         (OUT / f"{b.file}.svg").write_text(button(b))
     for f in sorted(OUT.glob("*.svg")):

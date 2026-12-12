@@ -1,4 +1,10 @@
-<a href="https://www.ratel.sh"><img src="docs/assets/readme/hero.svg" width="100%" alt="Ratel, the continuous improvement layer for AI agents. From real runs to better agents. Ratel reads your agent's traces, finds what breaks, and hands you the fix, tested on your own runs."></a>
+<a href="https://www.ratel.sh">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/hero-light.svg">
+  <img alt="Ratel, the continuous improvement layer for AI agents. From real runs to better agents: see what your agent gets wrong in production, and the exact change that fixes it, found in the traces you already send." src="docs/assets/readme/hero-light.svg" width="100%">
+</picture>
+</a>
 
 <p align="center">
   <a href="#get-started"><img src="docs/assets/readme/btn-get-started.svg" height="40" alt="Get started"></a>
@@ -20,21 +26,76 @@
 
 <br>
 
-<p><img src="docs/assets/readme/story-quiet.svg" width="100%" alt="Agents fail quietly. A tool times out, a user asks twice, the agent says sorry and gives up. It's all in your traces, and nobody has time to read them."></p>
-
-<p><img src="docs/assets/readme/story-find.svg" width="100%" alt="01, Find: Ratel sniffs out what breaks. It reads the traces your agent already sends, finds the failures, and ranks them by what they cost you, worst first. In the console: Agent health."></p>
-
-<p><img src="docs/assets/readme/story-fix.svg" width="100%" alt="02, Fix: it builds the fix, and tests it on your real runs. A sharper tool description, a retry, a tool to retire. Replayed on 48 past runs, 34 passed before and 46 after. In the console: Fixes and Evals."></p>
-
-<p><img src="docs/assets/readme/story-better.svg" width="100%" alt="03, Better: every run makes your agent better. Ship the fix, new runs come in, Ratel reads them again, and the health score climbs from 64 to 91."></p>
-
-<p align="center"><sub>The panels are illustrations: the runs, the tools and the numbers are examples. Replaying a fix on past runs is experimental.</sub></p>
+**Observability that ends in a fix.** Traces tell you what your agent did. Ratel reads them for you: what goes wrong, what people actually ask for, and the exact change that would make your agent find and finish more. Then it checks that the change worked.
 
 ## How it works
 
-<p><img src="docs/assets/readme/loop.svg" width="100%" alt="Traces from OpenTelemetry, the Vercel AI SDK, Mastra, LangGraph, the OpenAI Agents SDK, Pydantic AI, the Claude Agent SDK, Langfuse or LangSmith flow into Ratel. Ratel finds what goes wrong, drafts the fix, tests it on past runs and ships it after you approve. New runs from production feed the next round."></p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/loop-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/loop-light.svg">
+  <img alt="Traces from OpenTelemetry, the Vercel AI SDK, Mastra, LangGraph, the OpenAI Agents SDK, Pydantic AI, the Claude Agent SDK, Langfuse or LangSmith flow into Ratel. Ratel finds what goes wrong, drafts the fix, tests it on past runs and ships it after you approve. New runs from production feed the next round." src="docs/assets/readme/loop-light.svg" width="100%">
+</picture>
 
 Ratel sits beside your agent, not in its path. It reads the traces you already send, so it never slows a request down.
+
+## What you see in your traces
+
+### Agent health: one score, and what pulls it down
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/health-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/health-light.svg">
+  <img alt="Agent health: a score of 82 out of 100 over the last 30 days. The readings behind it: runs end well 91%, no self-corrections 86%, calls work 93%. The issues, most points first: retries after errors, gives up after a failure, slow tool calls, a tool nobody calls." src="docs/assets/readme/health-light.svg" width="100%">
+</picture>
+
+Every turn is read for failing calls, retries, detours, apologies and give-ups. Each issue says what fixing it is worth, and links to the runs behind it.
+
+### Intents: what people actually ask your agent
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/intents-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/intents-light.svg">
+  <img alt="Asks such as where is my order, I want a refund and can I get a copy of my invoice group into intents: order status, refunds, address change, cancellations and invoices, each with the tools it uses and what people ask next. Invoices go mostly unanswered, because no tool answers them." src="docs/assets/readme/intents-light.svg" width="100%">
+</picture>
+
+Asks group into intents, with the tools each one uses, how often it gets answered, and what people ask next. An intent that no tool answers becomes a fix.
+
+### Fixes: the change that makes your agent better
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/fixes-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/fixes-light.svg">
+  <img alt="A run's spans: the same get_order call fails three times with a timeout. Ratel drafts the fix, make a tool fail clearly, with its evidence (41 runs) and its worth (+4 points), and a prompt to copy into a coding agent. A wall of the 16 kinds of fixes lights up as each is found: retire a tool, tell two tools apart, combine steps, run in parallel, build a tool and more." src="docs/assets/readme/fixes-light.svg" width="100%">
+</picture>
+
+Each fix comes from a pattern in your spans, with its evidence, what it's worth, and a prompt to paste into your coding agent. Before it ships, Ratel can replay it on your past runs *(experimental)*.
+
+<details>
+<summary><b>All 16 kinds of fixes</b>, and the pattern each one is found from</summary>
+<br>
+
+| Fix | Found when |
+|---|---|
+| **Rewrite a description** | People ask for a tool in words its description doesn't use, so search misses it. |
+| **Retire a tool** | Nobody called the tool in the window, yet every prompt carries it. |
+| **Merge tools** | Two tools are always used together. |
+| **Combine steps** | The agent calls the same tools in the same order, every time, for an ask. |
+| **Build a tool** | An ask takes a different detour every time, because no tool answers it. |
+| **Add a skill** | A multi-step task the agent works out again on each run. |
+| **Make a tool fail clearly** | The same call is retried with the same error. |
+| **Tighten a schema** | The first call often fails on its arguments, and the retry works. |
+| **Fold a lookup in** | One tool only ever looks something up for the next. |
+| **Run in parallel** | Two independent calls run one after the other. |
+| **Return more in one call** | After one tool answers, the agent always calls another for one more thing. |
+| **Pre-load context** | Every run of an ask starts with the same lookup. |
+| **Split a tool** | One tool's output is used two different ways. |
+| **Run a prerequisite first** | A tool fails when another tool didn't run first. |
+| **Tell two tools apart** | Two tools are picked for the same ask. |
+| **Return fewer results** | Searches return more tools than the agent uses. |
+
+</details>
+
+<p align="center"><sub>The animations are illustrations: the runs, tools and numbers are examples. The fixes, readings and views are the product's own.</sub></p>
 
 <details>
 <summary><b>Peek at the console</b>: the sample project that every new install loads</summary>
