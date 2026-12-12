@@ -38,14 +38,43 @@
   <img alt="Traces from OpenTelemetry, the Vercel AI SDK, Mastra, LangGraph, the OpenAI Agents SDK, Pydantic AI, the Claude Agent SDK, Langfuse or LangSmith flow into Ratel. Ratel finds what goes wrong, drafts the fix, tests it on past runs and ships it after you approve. New runs from production feed the next round." src="docs/assets/readme/loop-light.svg" width="100%">
 </picture>
 
-| Step | What you get |
-|---|---|
-| **01&nbsp;Find** | **Agent health** scores your agent out of 100 and lists what pulls the score down: failing turns, retries after errors, detours, tools that nobody calls. Each issue shows what fixing it is worth, and the turns behind it. |
-| **02&nbsp;Fix** | **Fixes** is one list of the changes that would help, such as a sharper tool description or a tool to retire. Each one has a prompt to paste into your coding agent. |
-| **03&nbsp;Test** | Replay a fix on your project's own past runs before it ships *(experimental)*. |
-| **04&nbsp;Ship** | **Ship** shows what went live and the fix each change came from. Linked to GitHub, Ratel ties each trace to its commit and comments a before and after on pull requests *(experimental)*. |
+Ratel sits beside your agent, not in its path. It reads the traces you already send, so it never slows a request down.
 
-## See it
+### 1. It finds what goes wrong
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/scene-find-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/scene-find-light.svg">
+  <img alt="Nine runs of an agent stream in. A scan finds the failed tool calls, and they group into three issues, worst first: lookup_order times out, users have to ask twice, and a tool nobody calls. Agent health is 82 today, and 92 if these are fixed." src="docs/assets/readme/scene-find-light.svg" width="100%">
+</picture>
+
+**Agent health** scores your agent out of 100 and ranks what pulls the score down: tool calls that fail, users who have to ask twice, tools that nobody calls. Each issue shows what fixing it is worth, and the runs behind it.
+
+### 2. It hands you the fix, tested on your own runs
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/scene-fix-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/scene-fix-light.svg">
+  <img alt="The fix for lookup_order writes itself: a clearer tool description and a retry on timeout. The prompt is copied for Claude Code. Replayed on 48 past runs, the passing runs go from 34 to 46, and the pull request shows the result." src="docs/assets/readme/scene-fix-light.svg" width="100%">
+</picture>
+
+**Fixes** lists the changes that would help, each with a prompt for your coding agent. Before a fix ships, Ratel replays it on your past runs and checks its pull request, before and after *(experimental)*.
+
+### 3. Your agent gets better every round
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/scene-improve-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/scene-improve-light.svg">
+  <img alt="A chart of agent health over eight weeks climbs from 64 to 91, with a step up after each fix that shipped." src="docs/assets/readme/scene-improve-light.svg" width="100%">
+</picture>
+
+**Ship** records what went live and the fix each change came from. New runs come in, Ratel reads them again, and the next round starts.
+
+<p align="center"><sub>These scenes are illustrations: the runs, the tools and the numbers are examples.</sub></p>
+
+<details>
+<summary><b>Peek at the console</b>: the sample project that every new install loads</summary>
+<br>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/console-tour-dark.gif">
@@ -53,7 +82,9 @@
   <img alt="A tour of the Ratel console: Agent health with a score of 90, a trace step by step, the map of what people ask, the flow of what they ask next, and the list of fixes" src="docs/assets/readme/console-tour-light.gif" width="100%">
 </picture>
 
-<p align="center"><sub>Site Copilot, the sample project that every new install loads by itself. Explore it before you send a single trace.</sub></p>
+Site Copilot loads by itself the first time the console opens, so you can explore before you send a single trace.
+
+</details>
 
 ## Get started
 
