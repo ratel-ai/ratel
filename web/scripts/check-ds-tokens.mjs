@@ -2,6 +2,8 @@
 // DESIGN.md token check for the design system and the v2 views: class strings use the semantic
 // tokens (bg-app, text-fg-muted, border-line, bg-accent, ...) and nothing else. Ported from the
 // ESLint rule the Cloud app used; biome has no custom rules, so this runs as a test.
+// Stylesheets are held to the raw color rule as well: a declaration reads a `--ds-*` token (or a
+// color-mix of tokens), never a hex, rgb(), hsl() or oklch() literal.
 //   node scripts/check-ds-tokens.mjs            from web; raw colors anywhere in src, every rule in the scoped folders
 // `findDsViolations(value)` is exported on its own so it can be tested without a file tree.
 
@@ -80,6 +82,25 @@ export function scanSource(text) {
   return out;
 }
 
+// A declaration's value, ended by `;` or `}` so a selector's pseudo-class (`a:hover {`) is not one.
+const DECLARATION_RE = /[-\w]+\s*:\s*([^;{}]+)(?=[;}])/g;
+const CSS_COLOR_RE = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\(/g;
+
+/** Raw colors in one stylesheet: `[{ line, kind: "raw" }]`, once per line. */
+export function scanCss(text) {
+  // Comments become spaces, so the offsets (and the line numbers) stay where they were.
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "));
+  const lines = new Set();
+  for (const decl of code.matchAll(DECLARATION_RE)) {
+    const value = decl[1].replace(/url\([^)]*\)/g, (u) => " ".repeat(u.length));
+    const start = decl.index + decl[0].length - decl[1].length;
+    for (const color of value.matchAll(CSS_COLOR_RE)) {
+      lines.add(code.slice(0, start + color.index).split("\n").length);
+    }
+  }
+  return [...lines].sort((a, b) => a - b).map((line) => ({ line, kind: "raw" }));
+}
+
 export function scanTree(root = APP_ROOT) {
   const hits = [];
   const visit = (dir) => {
@@ -87,7 +108,11 @@ export function scanTree(root = APP_ROOT) {
       if (entry === "node_modules" || entry === ".next") continue;
       const full = join(dir, entry);
       if (statSync(full).isDirectory()) visit(full);
-      else if (/\.tsx?$/.test(entry) && !/\.test\.tsx?$/.test(entry)) {
+      else if (/\.css$/.test(entry)) {
+        const rel = relative(root, full).split("\\").join("/");
+        if (kindsFor(rel) === null) continue;
+        for (const h of scanCss(readFileSync(full, "utf8"))) hits.push({ path: rel, ...h });
+      } else if (/\.tsx?$/.test(entry) && !/\.test\.tsx?$/.test(entry)) {
         const rel = relative(root, full).split("\\").join("/");
         const kinds = kindsFor(rel);
         if (kinds === null) continue;
@@ -114,5 +139,7 @@ if (process.argv[1] != null && resolve(process.argv[1]) === fileURLToPath(import
   const hits = scanTree();
   for (const h of hits) console.error(`${h.path}:${h.line}  ${MESSAGES[h.kind]}`);
   if (hits.length > 0) process.exit(1);
-  console.log("design tokens clean: no raw colors in src, every rule in the scoped folders");
+  console.log(
+    "design tokens clean: no raw colors in src (scripts and stylesheets), every rule in the scoped folders",
+  );
 }

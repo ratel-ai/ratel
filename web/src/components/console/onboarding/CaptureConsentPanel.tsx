@@ -59,14 +59,14 @@ export function CaptureConsentPanel({
           onClick={() => onCaptureContentChange(!captureContent)}
           className={cn(
             "relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-120 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
-            captureContent ? "bg-accent" : "bg-line-strong",
+            captureContent ? "bg-switch-on" : "bg-line-strong",
           )}
         >
           <span
             aria-hidden
             className={cn(
-              "inline-block size-4 rounded-full bg-fg transition-transform duration-200 ease-out motion-reduce:transition-none",
-              captureContent ? "translate-x-[18px]" : "translate-x-0.5",
+              "inline-block size-4 rounded-full transition-transform duration-200 ease-out motion-reduce:transition-none",
+              captureContent ? "translate-x-[18px] bg-switch-thumb-on" : "translate-x-0.5 bg-fg",
             )}
           />
         </button>

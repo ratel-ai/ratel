@@ -6,9 +6,10 @@ Every UI change in the platform, in both editions, follows this document and is 
 ## Character
 
 - **Sentence case everywhere**, buttons and titles included.
-- **Coral is the accent** and the brand. Blue is for charts and info.
+- **Green and cream act, coral signals.** Evergreen (light) and cream (dark) fill the primary
+  action; coral marks what needs a look.
 - **Dark first.** Dark is the default. Light is a second set of values for the same semantic
-  tokens, built from the brand palette (see Color, Light).
+  tokens, on neutral surfaces (see Color, Light).
 - **Pixel and dot-matrix are the signature** (see Brand).
 
 ## Principles
@@ -18,7 +19,8 @@ Every UI change in the platform, in both editions, follows this document and is 
 3. **Plain language over engine names.** No engine names, metrics, snake_case types or formulas
    on default views; they go behind "Details" (see Glossary).
 4. **Show, don't explain.** At most one sentence under a title.
-5. **Color is meaning.** The UI is gray; coral marks the primary action, selection and focus.
+5. **Color is meaning.** The UI is gray; green or cream marks the primary action, coral the
+   signal, green the focus.
 6. **No page ships with only its happy path.** The first visit, the busy day and the failure
    are designed too.
 7. **Everything is a URL.** A copied link reopens the same view, panel and window.
@@ -76,45 +78,62 @@ defined on `:root` so portalled overlays resolve them too.
 
 ### Color
 
+Three rules (Gian's revamp, 2026-12): surfaces sit on three clear levels, text is neutral in four
+grades, and **green and cream act, coral signals**. A color never decorates: everything else is
+neutral, so a color is seen when it shows.
+
 Geist step semantics: 100 to 300 backgrounds, 400 to 600 borders, 700 and 800 solid fills, 900
-and 1000 text. Grays carry a faint forest tint.
+and 1000 text. Dark surfaces keep a faint forest tint; text grays are neutral. Contrast is on the
+card (raised) unless the cell says more.
 
 | Step | Value | Token | Use |
 |---|---|---|---|
 | background-200 | `#060908` | `bg-rail` | Sidebar |
-| background-100 | `#0b0e0d` | `bg-app` | Page, inputs |
-| gray-100 | `#121614` | `bg-raised` | Section surfaces, table frames |
-| gray-100 + border | `#121614` | `bg-overlay` | Popover, menu, dialog, panel |
-| gray-200 | `#181c1a` | `bg-hover` | Row and item hover |
-| gray-300 | `#1e2321` | `bg-selected` | Selected row, active item |
-| gray-400 | `#272b29` | `border-line` | Default hairline |
-| gray-500 | `#343937` | `border-line-strong` | Inputs, hover borders |
-| gray-600 | `#4c514f` | `border-line-active` | Pressed, dragged |
-| gray-700 | `#797d7b` | `text-fg-faint` | Placeholder, disabled (4.65:1, never body copy) |
-| gray-800 | `#898d8b` | `text-fg-subtle` | Meta, axis labels, timestamps (5.8:1) |
-| gray-900 | `#a9acaa` | `text-fg-muted` | Secondary text (8.5:1) |
-| gray-1000 | `#eef1ef` | `text-fg` | Primary text (17:1) |
+| background-100 | `#0b0e0d` | `bg-app` | Page |
+| gray-100 | `#181c1a` | `bg-raised` | Cards, section surfaces, table frames |
+| gray-100 + border | `#181c1a` | `bg-overlay` | Popover, menu, dialog, panel |
+| gray-150 | `#202523` | `bg-band` | Table header band, segmented-control track |
+| well | `#101412` | `bg-field` | Inputs: a well below the card |
+| gray-200 | `#1f2421` | `bg-hover` | Row and item hover |
+| gray-300 | `#252a28` | `bg-selected` | Selected row, active item |
+| gray-400 | `#3a423d` | `bg-segment` | The selected segment of a segmented control |
+| gray-400 | `#303331` | `border-line` | Default hairline (1.35:1) |
+| gray-500 | `#363a37` | `border-line-strong` | Field borders, hover borders (1.5:1) |
+| gray-600 | `#555a57` | `border-line-active` | Pressed, dragged (2.45:1) |
+| gray-700 | `#8c918d` | `text-fg-faint` | Hints, placeholders, disabled (5.4:1, 4.6 on selected) |
+| gray-800 | `#9ba09c` | `text-fg-subtle` | Labels, meta, axis labels, timestamps (6.5:1) |
+| gray-900 | `#b7bbb7` | `text-fg-muted` | Secondary text (8.9:1) |
+| gray-1000 | `#f0f1ee` | `text-fg` | Primary text (15.2:1) |
+
+Lines are the text color at low strength: about 1.3, 1.6 and 2.2 to 1 on each surface. The hex
+values are that result on the card.
 
 | Token | Value | Use | Contrast |
 |---|---|---|---|
-| `bg-accent` | `#c4431f` | Primary button fill | white text 5.0:1 |
-| `bg-accent-hover` | `#b83c1a` | Primary button hover | white text 5.7:1 |
-| `bg-switch-thumb-on` | `#eef1ef` (`--ds-fg`) | Thumb of a checked switch | |
-| `bg-accent-mark`, `text-accent-glyph`, `ring-focus` | `#ed5126` | Focus ring, selection mark, accent icon or dot | 5.4:1 on app |
-| `text-accent-mark` | `#ed5126` (`--ds-accent-text`) | Orange text: a link, a required asterisk | 5.4:1 on app |
-| `bg-accent-subtle` | coral at 12% | Selected item tint | |
-| `text-success`, `bg-success-subtle` | `#5ac576`, 12% | Healthy, passed, applied | 9.0:1 |
-| `text-warning`, `bg-warning-subtle` | `#edb345`, 12% | Worth a look, degraded | 10.3:1 |
-| `text-danger`, `bg-danger-subtle` | `#f75b6b`, 12% | Failed, error, destructive | 6.2:1 |
+| `bg-accent` | `#eee3ce` (cream) | Primary button fill: one per screen | `text-accent-fg` `#10201a` 13.3:1 |
+| `bg-accent-hover` | `#ddcfb3` | Primary button hover | 11.0:1 |
+| `bg-switch-on` | `#ed5126` (coral, both themes) | A checked switch | |
+| `bg-switch-thumb-on` | `#ffffff` | Thumb of a checked switch | |
+| `bg-accent-mark`, `text-accent-glyph` | `#ed5126` | Signal: a selection mark, a new badge, an icon or dot | 4.8:1 on the card |
+| `text-accent-mark`, `text-accent` | `#f36a44` (`--ds-accent-text`) | Orange text: a required asterisk, a signal word | 5.2:1 on the band, 4.8 on selected |
+| `bg-accent-subtle` | coral at 12% | Signal chip, selected item tint | |
+| `ring-focus` | `#409978` (green) | A field in focus, keyboard focus | 5.0:1 on the card |
+| `text-success`, `bg-success-subtle` | `#5dbf82`, 12% | Healthy, passed, applied | 7.6:1 |
+| `text-warning`, `bg-warning-subtle` | `#e0ae4f`, 12% | Worth a look, degraded | 8.5:1 |
+| `text-danger`, `bg-danger-subtle` | `#f2667a`, 12% | Failed, error, destructive | 5.7:1 |
 | `bg-danger` | `#d73246` | Destructive button fill | white text 4.7:1 |
-| `text-info`, `bg-info-subtle` | `#5eaceb`, 12% | Neutral notices | 7.9:1 |
+| `text-info`, `bg-info-subtle` | `#8fbcbc`, 12% | Neutral notices | 8.3:1 |
 | `bg-scrim` | black at 60% | Behind dialogs | |
 | `text-brand-cream` | `#eee3ce` | The badger mark only | |
 
+- Green (light) and cream (dark) act: the primary button, a checkbox, a progress fill. Coral
+  signals: a checked switch, a mark on what changed, a new badge. Coral is never the primary
+  button.
 - Coral is never a status color or a chart series; danger is a rose red, away from coral.
 - Status is never color alone: a dot or icon plus a word.
 - Numbers stay `text-fg`; a colored mark beside them carries the meaning.
-- Semantic names only: no raw hex, no palette utilities (`white`, `black`, `amber-*`).
+- Semantic names only: no raw hex, no palette utilities (`white`, `black`, `amber-*`). The check
+  (`pnpm check:ds-tokens`) reads stylesheets too: a declaration reads a token, never a literal.
 
 #### Light
 
@@ -122,38 +141,37 @@ and 1000 text. Grays carry a faint forest tint.
 attribute from the reader's choice (System, Light or Dark in the account menu); without the
 attribute the page is dark. Components do not change: they use the same token names.
 
-The light surfaces are neutral and near white: a page `#fafaf9`, white cards, and a light gray rail
-`#f2f1ef`. Dust Gray `#d2cfcf` is the base of the lines. The brand palette gives the rest:
-Evergreen `#023a2e` is the text. Ratel Orange `#f6572c` is the mark and the accent tint. Orange
-text uses its darker step `#ab2800`, so it is readable. Contrast is on the page / raised / rail.
+The light surfaces are neutral, with no warm tint: a page `#f6f7f6`, white cards, a band
+`#f3f4f3` for table headers and white fields. Text is near black in four grades. Evergreen
+`#023a2e` is the primary action. Ratel Orange `#f6572c` is the signal mark; orange text uses its
+darker step `#ab2800`. Contrast is on the page / card / band / rail / hover.
 
 | Token | Light value | Contrast |
 |---|---|---|
-| `bg-rail`, `bg-app`, `bg-raised` | `#f2f1ef`, `#fafaf9`, `#ffffff` | |
-| `bg-hover`, `bg-selected` | `#eae9e6`, `#e3e2df` | |
-| `border-line`, `-strong`, `-active` | `#e0dedc`, `#d0cdcc`, `#b3b0ae` | line 1.3:1 on the page and cards, so a white card has an edge |
-| `text-fg` | `#023a2e` | 12.2 / 12.8 / 11.3 |
-| `text-fg-muted` | `#1e4838` | 9.9 / 10.3 / 9.1 |
-| `text-fg-subtle` | `#405f49` | 6.8 / 7.1 / 6.3 |
-| `text-fg-faint` | `#586b52` | 5.5 / 5.8 / 5.1, 4.7 on hover |
-| `bg-accent`, `bg-accent-hover` | `#d93a01`, `#cd2c00` | white text 4.6:1, 5.3:1 |
-| `bg-switch-thumb-on` | `#ffffff` | the checked switch thumb on the accent |
-| `bg-accent-mark`, `text-accent-glyph` | `#f6572c` | 3.2 / 3.3 / 2.9, 2.7 / 2.6 on hover / selected (marks only) |
-| `text-accent-mark`, `text-accent` | `#ab2800` (`--ds-accent-text`) | 6.6 / 6.9 / 6.1, 5.7 / 5.3 on hover / selected; 4.5 or more on its subtle chip |
-| `ring-focus` | `#db3c05` | 4.3 / 4.5 / 4.0 |
-| `text-success`, `-warning`, `-danger`, `-info` | `#00671e`, `#7a4900`, `#aa1134`, `#005990` | 6.8:1 or more on the page; 4.5 or more on its subtle chip on a selected row |
+| `bg-rail`, `bg-app`, `bg-raised` | `#f1f2f1`, `#f6f7f6`, `#ffffff` | |
+| `bg-band`, `bg-field`, `bg-segment` | `#f3f4f3`, `#ffffff`, `#ffffff` | |
+| `bg-hover`, `bg-selected` | `#f0f2f0`, `#e8eae8` | |
+| `border-line`, `-strong`, `-active` | `#e0e1e1`, `#cecece`, `#a9acaa` | 1.3, 1.6, 2.3:1 on the card |
+| `text-fg` | `#151716` | 16.8 / 18.0 / 16.3 / 16.0 / 15.6 |
+| `text-fg-muted` | `#434744` | 8.8 / 9.4 / 8.6 / 8.4 / 8.2 |
+| `text-fg-subtle` | `#585c59` | 6.3 / 6.8 / 6.2 / 6.0 / 5.9 |
+| `text-fg-faint` | `#6b6f6c` | 4.8 / 5.1 / 4.6 / 4.6 / 4.5; 4.2 on selected, so a selected row uses `text-fg-subtle` or more |
+| `bg-accent`, `bg-accent-hover` | `#023a2e`, `#0d4d3e` | white text 12.8:1, 9.8:1 |
+| `bg-switch-on`, `bg-switch-thumb-on` | `#ed5126`, `#ffffff` | |
+| `bg-accent-mark`, `text-accent-glyph` | `#f6572c` | 3.1 / 3.3 (marks only) |
+| `text-accent-mark`, `text-accent` | `#ab2800` (`--ds-accent-text`) | 6.4 / 6.9, 5.5 on selected; 4.5 or more on its subtle chip |
+| `ring-focus` | `#12805f` | 4.6 / 4.9 / 4.5, 3.9 on selected |
+| `text-success`, `-warning`, `-danger`, `-info` | `#17683a`, `#7c4f00`, `#b01c3c`, `#285f60` | 6.0:1 or more on the rail; 4.5 or more on its subtle chip on a selected row |
 | `bg-danger` | `#d63045` | white text 4.8:1 |
 | `text-brand-cream` | `#023a2e` | the badger mark in Evergreen |
 
-- Ratel Orange carries white text at 3.3:1 only, so the filled accent is a darker step of it.
-- Focus is a step darker than Ratel Orange, so the ring reaches 3:1 on every surface.
-- Orange text is `text-accent-mark`: it reads `--ds-accent-text` (Tailwind's `--text-color-*`
-  namespace), so in light the letters are darker than the marks. An icon or a dot drawn in
-  `currentColor` uses `text-accent-glyph`, the mark's own orange.
-- `text-accent` (a link in the fill's tone) reads `--ds-accent-link`: the fill in dark, the orange
-  text tone in light, where the fill is under 4.5:1 on the page.
-- Chart and context-source colors have their own light steps, checked with the dataviz validator
-  against `#f5f5f3`, a step darker than the page (see Data visualization).
+- Orange text is `text-accent-mark` or `text-accent`: both read `--ds-accent-text` (Tailwind's
+  `--text-color-*` namespace), so the letters are a readable step of the mark. An icon or a dot
+  drawn in `currentColor` uses `text-accent-glyph`, the mark's own orange.
+- Charts use a family near the brand (green, ochre, plum, cyan and two grays), with no red, so a
+  series never reads as an error. `--ds-chart-mark`, `--ds-chart-mark-faint` and
+  `--ds-chart-track` are the grays of a chart: a mark that is not the point, a fainter one, and
+  the track under a meter (see Data visualization).
 - Shadows and the scrim are neutral black at lower strength (`--ds-shadow-overlay`,
   `--ds-shadow-dialog`; `--ds-scrim` is `rgb(0 0 0 / 0.24)`). A one-off shadow mixes
   `--ds-shadow-ink` toward transparent instead of a raw black, so it follows the theme. A label halo (the intent map) uses `--ds-halo`: black in dark, the page in light.
@@ -399,13 +417,14 @@ A headline is a stat, a trend is a line or bars, a share is a `ShareBar`. No pie
 
 | Slot | `chart-1` | `chart-2` | `chart-3` | `chart-4` | `chart-5` | `chart-6` |
 |---|---|---|---|---|---|---|
-| Hue | blue | aqua | violet | yellow | magenta | green |
-| Value | `#3987e5` | `#199e70` | `#9085e9` | `#c98500` | `#d55181` | `#008300` |
-| Light | `#3684e2` | `#019668` | `#8377da` | `#b87500` | `#d55181` | `#008300` |
+| Hue | green | ochre | plum | cyan | gray | light gray |
+| Value | `#35ad86` | `#c28a26` | `#a5588a` | `#14a0b8` | `#6f7a74` | `#b4b8b4` |
+| Light | `#12805f` | `#b97a10` | `#7f4a86` | `#1797ab` | `#7d827f` | `#4d524f` |
 
-In light, each slot is the same hue darkened to 3.5:1 or more on the page `#fafaf9` (validated on `#f5f5f3`). The context sources (skills,
-tools, history, memory, user input) are `#ea4e23`, `#934f00`, `#886de9`, `#197cb3`, `#239452`.
-Both sets pass every check of the dataviz validator on that surface.
+A family near the brand, with no red, so a series never reads as an error. The grays of a chart
+are tokens too: `chart-mark` (a mark that is not the point: `#646f69` dark, `#979b98` light),
+`chart-mark-faint` and `chart-track` (the band). The context sources (skills, tools, history,
+memory, user input) are `#ea4e23`, `#934f00`, `#886de9`, `#197cb3`, `#239452` in light.
 
 - Slots in order, never cycled; a seventh series is "Other"; color follows the entity.
 - Tool families (tool journey, step flow) have their own eight slots, `--ds-family-1` to
