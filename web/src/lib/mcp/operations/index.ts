@@ -56,6 +56,7 @@ import {
   scorerWriteOperations,
 } from "@/lib/mcp/operations/monitoring/scorers";
 import { observabilityOperations } from "@/lib/mcp/operations/observability";
+import { onboardingOperations } from "@/lib/mcp/operations/onboarding";
 import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
 import { overviewSetupOperations } from "@/lib/mcp/operations/overview-setup";
 import { playgroundOperations } from "@/lib/mcp/operations/playground";
@@ -124,6 +125,8 @@ export interface AssembleOptions {
    * `agentRoutines`: only the Project Agent's own toolset may call them. Off, they do not exist.
    */
   sessionIssueAgent?: boolean;
+  /** List the onboarding tools (`onboardingFlow` of the caller). Off, they do not exist. */
+  onboarding?: boolean;
 }
 
 /** The session issues tool `healthSessionIssues` lists; the rest of Agent health's tools are always listed. */
@@ -145,6 +148,7 @@ export function assembleOperations(
   const includeWrites = options.includeWrites ?? true;
   const core = [
     ...scopeOperations(),
+    ...(options.onboarding ? onboardingOperations() : []),
     ...overviewOperations(),
     ...catalogOperations(),
     ...(options.agentConfig ? agentConfigOperations() : []),

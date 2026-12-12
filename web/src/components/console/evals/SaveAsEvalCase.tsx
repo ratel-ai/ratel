@@ -8,7 +8,7 @@ import { Select } from "@ratel/design-system/select";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import type { CheckOperator } from "@/lib/contracts/check";
 import type { EvalScorer } from "@/lib/views/evals/domain/eval";
 import type { SaveTarget } from "@/lib/views/evals/domain/eval-target";
@@ -73,7 +73,7 @@ export function SaveAsEvalCase({
   const [chosenEval, setChosenEval] = useState<string>(NEW_EVAL);
   const [newName, setNewName] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [pending, startTransition] = useTransition();
 
   async function start() {
     setOpen(true);
@@ -103,46 +103,50 @@ export function SaveAsEvalCase({
       })
     : null;
 
-  async function save() {
+  /** Saves; the dialog stays open, loading, until the dataset (or the refreshed page) shows. */
+  function save() {
     if (!targets) return;
-    setPending(true);
     setProblem(null);
     const content =
       "turnId" in source
         ? { turnId: source.turnId }
         : { name: source.name, labels: [], content: source.content };
-    try {
-      const response = await fetch(`/api/projects/${projectId}/evals/cases`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...content, targets }),
-      });
-      const body = (await response.json().catch(() => ({}))) as {
-        cases?: Array<{ caseId: string; datasetId: string }>;
-        message?: string;
-      };
-      const [only, ...more] = body.cases ?? [];
-      if (response.ok && only) {
-        if (more.length === 0) {
+    startTransition(async () => {
+      try {
+        const response = await fetch(`/api/projects/${projectId}/evals/cases`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ...content, targets }),
+        });
+        const body = (await response.json().catch(() => ({}))) as {
+          cases?: Array<{ caseId: string; datasetId: string }>;
+          message?: string;
+        };
+        const [only, ...more] = body.cases ?? [];
+        if (response.ok && only) {
+          if (more.length === 0) {
+            startTransition(() => router.push(datasetHref(projectId, only.datasetId)));
+            toast({
+              title: "Saved as a row of the dataset. It counts in the next run.",
+              tone: "success",
+            });
+            return;
+          }
+          startTransition(() => {
+            setOpen(false);
+            router.refresh();
+          });
           toast({
-            title: "Saved as a row of the dataset. It counts in the next run.",
+            title: `Saved as ${more.length + 1} rows, one in the dataset of each eval.`,
             tone: "success",
           });
-          return router.push(datasetHref(projectId, only.datasetId));
+          return;
         }
-        toast({
-          title: `Saved as ${more.length + 1} rows, one in the dataset of each eval.`,
-          tone: "success",
-        });
-        setOpen(false);
-        setPending(false);
-        return router.refresh();
+        setProblem(body.message ?? "Try again.");
+      } catch {
+        setProblem("Try again.");
       }
-      setProblem(body.message ?? "Try again.");
-    } catch {
-      setProblem("Try again.");
-    }
-    setPending(false);
+    });
   }
 
   const isNew = options && taskIds.some((id) => options.targets[id]?.kind === "new");

@@ -251,7 +251,7 @@ Built on Base UI where it has the part, styled with the tokens, merged with `cn`
 | `Skeleton`, `TextPlaceholder`, `Spinner` | Loading; `TextPlaceholder` sits inside text (a title, a crumb); a spinner only inside a pending button |
 | `Callout` | One important notice per page at most |
 | `Disclosure` | Detail on demand |
-| `Steps` | An ordered sequence |
+| `Steps` | An ordered sequence: done, next, waiting, running, skipped or needing a change; `compact` for a stepper beside a page or a checklist in a card |
 | `CodeBlock`, `CopyButton`, `KeyReveal` | Snippets, API keys shown once |
 | `ScrollArea` | A row that must not wrap: it scrolls sideways, and an edge fades while there is more past it |
 | `ShareBar` | A share of a whole as one stacked bar |

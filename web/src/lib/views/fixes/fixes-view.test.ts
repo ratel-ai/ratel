@@ -85,21 +85,16 @@ function rows(html: string): string[] {
   return body.split("<tr").slice(1);
 }
 
-test("one h1 under its crumb, one sentence, the numbers as marks, then the tables", () => {
+test("one h1 under its crumb, one sentence, the savings, then the tables", () => {
   const html = page();
   assert.equal(html.match(/<h1/g)?.length, 1);
   assert.match(html, /<h1[^>]*>Fixes<\/h1>/);
   assert.match(html, /<a[^>]*href="\/project\/p1\/improvement"[^>]*>Improvements<\/a>/);
   assert.match(html, /Changes that would make your agent find and finish more\./);
   const text = visibleText(html);
-  // Open fixes, with a jump to each table by its mark and count.
-  assert.match(text, /Open fixes 8 2 update descriptions 5 change your tools 1 ranking settings/);
-  assert.match(html, /href="#fixes-descriptions"/);
-  assert.match(html, /href="#fixes-tools"/);
-  // Evidence as pixels in its colors, the count of the strong ones leading.
-  assert.match(text, /Strong evidence 5 2 solid 1 early/);
-  assert.match(html, /role="img" aria-label="Evidence: 5 strong, 2 solid, 1 early"/);
-  assert.match(text, /Issues they resolve 8 On Agent health/);
+  // No row of numbers above the savings (RAT-2221).
+  assert.doesNotMatch(text, /Open fixes|Strong evidence|Issues they resolve/);
+  assert.doesNotMatch(html, /aria-label="Evidence:/);
   assert.match(text, /Potential savings/);
   assert.doesNotMatch(text, /Model calls saved/);
   assert.match(text, /8 open fixes/);
@@ -197,6 +192,39 @@ test("filters from the URL: kind as a menu, tool and intent as chips", () => {
   assert.match(intent, /aria-label="Remove Intent filter"/);
   const nothing = visibleText(page({}, "?topic=nowhere"));
   assert.match(nothing, /No fixes match Clear the filters to see every fix\. Clear filters/);
+});
+
+test("a release menu beside kind and task keeps the fixes found after or before it", () => {
+  const releases = [
+    { release: "0.9.0", firstSeenAt: "2026-10-01T00:00:00.000Z" },
+    { release: "0.6.2+mac.1.0.0", firstSeenAt: "2026-10-15T00:00:00.000Z" },
+  ];
+  const withReleases = (search: string) =>
+    render(
+      createElement(FixesPage, { projectId: "p1", model, now: NOW.toISOString(), releases }),
+      search,
+    );
+  const all = withReleases("");
+  assert.match(all, /aria-label="Release"/);
+  assert.match(visibleText(all), /All releases/);
+  // The drafted changes were found on 19 October, the issues first seen on 10 October.
+  const count = (side: "after" | "before") =>
+    model.open.filter((fix) =>
+      side === "after"
+        ? fix.foundAt !== null && fix.foundAt >= "2026-10-15"
+        : fix.foundAt !== null && fix.foundAt < "2026-10-15",
+    ).length;
+  assert.ok(count("after") > 0 && count("before") > 0);
+  assert.match(
+    visibleText(withReleases("?release=after%3A0.6.2%2Bmac.1.0.0")),
+    new RegExp(`${count("after")} of 8 open fixes`),
+  );
+  assert.match(
+    visibleText(withReleases("?release=before%3A0.6.2%2Bmac.1.0.0")),
+    new RegExp(`${count("before")} of 8 open fixes`),
+  );
+  // Without a release (no linked repository, or the flag off), no menu at all.
+  assert.doesNotMatch(page(), /aria-label="Release"/);
 });
 
 test("with nothing to fix, the empty state says what fills it", () => {

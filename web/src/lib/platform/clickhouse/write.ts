@@ -3,6 +3,7 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import { type SQL, sql } from "drizzle-orm";
 import { clickHouse, clickHouseEnabled } from "@/lib/platform/clickhouse/client";
 import { quoteIdentifier } from "@/lib/platform/clickhouse/migrate";
+import { clickHouseMigrated } from "@/lib/platform/clickhouse/readiness-state";
 import type { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 
@@ -60,9 +61,13 @@ export type ReadDb = Pick<Db, "execute">;
 /** What the backfill and the reconcile use. */
 export type CopyDb = Pick<Db, "execute" | "select" | "insert" | "update" | "delete">;
 
-/** Whether the dual write runs: the deployment has a ClickHouse URL (`telemetry.clickhouse.url`). */
+/**
+ * Whether the dual write and the copy steps run: the deployment has a ClickHouse URL
+ * (`telemetry.clickhouse.url`) and the migrations of the telemetry tables are complete
+ * (`readiness-state.ts`). A half-migrated ClickHouse gets no write.
+ */
 export function clickHouseWritesEnabled(): boolean {
-  return clickHouseEnabled();
+  return clickHouseEnabled() && clickHouseMigrated();
 }
 
 /** A Postgres timestamp as ClickHouse `DateTime64(6, 'UTC')` text, with its microseconds. */
@@ -145,32 +150,75 @@ export async function deleteClickHouseRows(
 }
 
 /**
- * Deletes the older rows of these keys that sit under another sorting key: a row whose
- * `column` (a time in the sorting key, such as a span's start) moved in Postgres is a new row in
- * ClickHouse, and the one under its old time must go.
+ * The sorting key of a table after `project_id`, when it can change in Postgres: the UTC day of
+ * `day` (a span's start), then `columns`. A row whose key changed is a new row in ClickHouse.
+ */
+export type SortKey = { day: string; columns: readonly string[] };
+
+/** A sorting key as ClickHouse SQL: an `Array(String)` of the day and the columns. */
+function sortKeySql(sortKey: SortKey): string {
+  const columns = sortKey.columns.map((column) => `toString(${quoteIdentifier(column)})`);
+  return `[toString(toDate(${quoteIdentifier(sortKey.day)})), ${columns.join(", ")}]`;
+}
+
+/** The sorting key of a row read from Postgres: its day column is ClickHouse text (`chTime`). */
+function rowSortKey(row: CopyRow, sortKey: SortKey): string[] {
+  return [
+    String(row[sortKey.day]).slice(0, 10),
+    ...sortKey.columns.map((column) => String(row[column] ?? "")),
+  ];
+}
+
+/**
+ * Deletes the live rows of these keys that sit under an older sorting key: a row whose key moved in
+ * Postgres (a span's start on another day) is a new row in ClickHouse, and the one under its old key
+ * must go. It reads without `FINAL`: the stored versions of these keys only (the `id` skip index
+ * finds them, migration `0009_id_index`), grouped by sorting key. It writes a delete row only for a
+ * live sorting key that differs from the row's key now; most writes moved nothing and write none.
  */
 export async function deleteMovedClickHouseRows(
   client: ClickHouseClient,
   table: string,
   projectId: string,
   keyExpr: string,
-  column: string,
+  sortKey: SortKey,
   rows: readonly CopyRow[],
   version: number,
 ): Promise<void> {
   if (rows.length === 0) return;
   const name = quoteIdentifier(table);
+  const current = new Map(rows.map((row) => [row._key, JSON.stringify(rowSortKey(row, sortKey))]));
+  const result = await client.query({
+    query: `SELECT toString(${keyExpr}) AS _k, ${sortKeySql(sortKey)} AS _sort
+      FROM ${name}
+      WHERE project_id = {projectId:String} AND (${keyExpr}) IN {keys:Array(String)}
+      GROUP BY _k, _sort
+      HAVING argMax(is_deleted, version) = 0`,
+    query_params: { projectId, keys: [...current.keys()] },
+    format: "JSONEachRow",
+  });
+  const stored = (await result.json()) as { _k: string; _sort: string[] }[];
+  const moved = stored
+    .filter((row) => {
+      const now = current.get(row._k);
+      return now !== undefined && now !== JSON.stringify(row._sort);
+    })
+    .map((row) => [row._k, ...row._sort]);
+  if (moved.length === 0) return;
+  // One delete row per old key: its newest stored version, written again as deleted.
   await client.command({
     query: `INSERT INTO ${name}
       SELECT * REPLACE ({version:UInt64} AS version, toUInt8(1) AS is_deleted)
-      FROM ${name} FINAL
+      FROM ${name}
       WHERE project_id = {projectId:String} AND (${keyExpr}) IN {keys:Array(String)}
-        AND concat(${keyExpr}, '|', toString(${quoteIdentifier(column)})) NOT IN {current:Array(String)}`,
+        AND arrayConcat([toString(${keyExpr})], ${sortKeySql(sortKey)}) IN {moved:Array(Array(String))}
+      ORDER BY version DESC
+      LIMIT 1 BY ${keyExpr}, ${sortKeySql(sortKey)}`,
     query_params: {
       version,
       projectId,
-      keys: rows.map((row) => row._key),
-      current: rows.map((row) => `${row._key}|${String(row[column])}`),
+      keys: [...new Set(moved.map((row) => row[0] as string))],
+      moved,
     },
   });
 }
@@ -183,10 +231,10 @@ export type TableReader = {
   /** The rows of these keys that Postgres has, with `_key` set. */
   read(db: ReadDb, projectId: string, keys: readonly string[], version: number): Promise<CopyRow[]>;
   /**
-   * A time of the sorting key that can change in Postgres (a span's start): a row that moved is
-   * deleted under its old time.
+   * The sorting key after `project_id`, when it can change in Postgres (a span's start): a row
+   * whose key moved is deleted under its old key (`deleteMovedClickHouseRows`).
    */
-  movedColumn?: string;
+  sortKey?: SortKey;
   /** Tables whose rows go with a deleted row (a scorer's scores): `column` holds the deleted key. */
   cascade?: ReadonlyArray<{ table: string; column: string }>;
 };
@@ -208,13 +256,13 @@ export async function syncKeys(
   if (keys.length === 0) return { copied: 0, deleted: 0 };
   const rows = await copy.read(db, projectId, keys, version);
   await insertClickHouseRows(client, copy.table, rows);
-  if (copy.movedColumn) {
+  if (copy.sortKey) {
     await deleteMovedClickHouseRows(
       client,
       copy.table,
       projectId,
       copy.keyExpr,
-      copy.movedColumn,
+      copy.sortKey,
       rows,
       version,
     );

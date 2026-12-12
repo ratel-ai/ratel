@@ -3,6 +3,8 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { ToolPin } from "@ratel/design-system/entity";
+import { LinkPending } from "@ratel/design-system/link-pending";
+import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { percent, plural, STATUS_COLOR } from "@/components/console/sentiment/copy";
@@ -38,7 +40,7 @@ export function RootCauseDetail({
 }) {
   const share = group.tasks === 0 ? 0 : row.tasks / group.tasks;
   return (
-    <div className="flex flex-col gap-6" data-root-cause-panel={row.key}>
+    <div className={cn("flex flex-col gap-6", DIMMING_REGION)} data-root-cause-panel={row.key}>
       {/* What it is. */}
       <section className="flex flex-col gap-3" aria-label="What it is">
         <p className="text-sm text-fg">
@@ -122,6 +124,7 @@ export function RootCauseDetail({
         {row.causeHref ? (
           <Link href={row.causeHref} scroll={false} className={cn(LINK, "self-start")}>
             Show only this cause
+            <LinkPending reach="region" />
           </Link>
         ) : null}
       </section>

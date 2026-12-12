@@ -10,7 +10,7 @@ import { Tooltip } from "@ratel/design-system/tooltip";
 import { FlaskConical, Pin } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { RunDefaults } from "@/lib/views/evals/eval-form";
 import type { EvalPageModel, EvalRunView } from "@/lib/views/evals/eval-page";
@@ -143,23 +143,36 @@ function RunsTable({
   onOpen: (href: string) => void;
 }) {
   const router = useRouter();
-  const [pending, setPending] = useState<string | null>(null);
-  async function baseline(run: EvalRunView) {
-    setPending(run.runId);
-    const path = `${evalsApi(model.projectId)}/baseline`;
-    const answer = run.isBaseline
-      ? await send("DELETE", `${path}?experimentId=${run.runId}`)
-      : await send("PUT", path, { experimentId: run.runId });
-    setPending(null);
-    if (!answer.ok) {
-      toast({ title: "The baseline did not change.", description: answer.message, tone: "danger" });
-      return;
-    }
-    toast({
-      title: run.isBaseline ? "Baseline unpinned." : "Pinned as the baseline.",
-      tone: "success",
+  const [pending, startTransition] = useTransition();
+  const [clicked, setClicked] = useState<string | null>(null);
+  // The baseline picked shows at once (null: none); the deltas follow with the refresh.
+  const [pinned, pin] = useOptimistic<string | null | undefined>(undefined);
+  const runs =
+    pinned === undefined
+      ? model.runs
+      : model.runs.map((run) => ({ ...run, isBaseline: run.runId === pinned }));
+  function baseline(run: EvalRunView) {
+    setClicked(run.runId);
+    startTransition(async () => {
+      pin(run.isBaseline ? null : run.runId);
+      const path = `${evalsApi(model.projectId)}/baseline`;
+      const answer = run.isBaseline
+        ? await send("DELETE", `${path}?experimentId=${run.runId}`)
+        : await send("PUT", path, { experimentId: run.runId });
+      if (!answer.ok) {
+        toast({
+          title: "The baseline did not change.",
+          description: answer.message,
+          tone: "danger",
+        });
+        return;
+      }
+      startTransition(() => router.refresh());
+      toast({
+        title: run.isBaseline ? "Baseline unpinned." : "Pinned as the baseline.",
+        tone: "success",
+      });
     });
-    router.refresh();
   }
   const columns: Column<EvalRunView>[] = [
     {
@@ -303,7 +316,7 @@ function RunsTable({
                 <Button
                   size="sm"
                   variant="ghost"
-                  loading={pending === run.runId}
+                  loading={pending && clicked === run.runId}
                   onClick={() => baseline(run)}
                 >
                   {run.isBaseline ? "Unpin" : "Pin"}
@@ -321,7 +334,7 @@ function RunsTable({
       <DataTable
         caption={`Runs of ${model.name}`}
         columns={columns}
-        rows={model.runs}
+        rows={runs}
         rowKey={(run) => run.runId}
         onRowOpen={(run) => onOpen(run.href)}
         empty={

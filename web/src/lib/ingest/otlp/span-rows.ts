@@ -114,6 +114,17 @@ const SERVICE_VERSION_KEY = "service.version";
  * span or on the resource. The repositories module reads it from `attributes` (`trace_commits`).
  */
 const COMMIT_KEY = "vcs.ref.head.revision";
+/**
+ * The other keys that tell which release ran (RAT-2203): the repository, the branch, the deployment
+ * and the service namespace, which picks a monorepo's `<namespace>@1.2.3` tag. Kept before the
+ * customer's own keys, so the size bound never drops them.
+ */
+const RELEASE_KEYS = [
+  "vcs.repository.name",
+  "vcs.ref.head.name",
+  "deployment.id",
+  "service.namespace",
+] as const;
 
 export interface OtelSpanRowOptions {
   /** The project's price book (RC-482); absent, the current built-in prices; unknown, no cost. */
@@ -411,7 +422,10 @@ function stripContentAttributes(attributes: AttrMap): AttrMap {
   );
 }
 
-/** The environment, service version and commit, a span attribute winning over the resource's. */
+/**
+ * The environment, service version, commit and the other release keys, a span attribute winning
+ * over the resource's.
+ */
 function environmentAttributes(span: DecodedSpan): AttrMap {
   const read = (key: string) =>
     attrString(span.attributes, key) ?? attrString(span.resourceAttributes, key);
@@ -424,6 +438,10 @@ function environmentAttributes(span: DecodedSpan): AttrMap {
   if (version !== undefined) out[SERVICE_VERSION_KEY] = version;
   const commit = read(COMMIT_KEY);
   if (commit !== undefined) out[COMMIT_KEY] = commit;
+  for (const key of RELEASE_KEYS) {
+    const value = read(key);
+    if (value !== undefined) out[key] = value;
+  }
   return out;
 }
 

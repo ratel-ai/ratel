@@ -1,4 +1,6 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
+import { LinkPending } from "@ratel/design-system/link-pending";
+import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { Section } from "@ratel/design-system/section";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
@@ -102,8 +104,9 @@ function Body({
       />
     );
   }
+  // One region: a filter, a reason or a sort picked anywhere in it reloads all of it.
   return (
-    <div className="flex flex-col gap-8">
+    <div className={`flex flex-col gap-8 ${DIMMING_REGION}`}>
       <StatRow stats={headline(model, links)} className="lg:grid-cols-2" />
       <Section title={<NounTitle icon={ChartBarBig}>Reasons</NounTitle>}>
         {overview.failure.tasks + overview.friction.tasks === 0 ? (
@@ -204,6 +207,7 @@ function NoMatch({ links, span }: { links: SentimentLinks; span: string }) {
           className={buttonVariants({ variant: "secondary" })}
         >
           Clear filters
+          <LinkPending reach="region" />
         </Link>
       }
     />

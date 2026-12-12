@@ -1,5 +1,10 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { type Config, getConfig } from "@/config";
+import {
+  clickHouseMigrated,
+  RQL_JOURNAL_TABLE,
+  TELEMETRY_JOURNAL,
+} from "@/lib/platform/clickhouse/readiness-state";
 
 /** The ClickHouse settings (`telemetry.clickhouse`, ADR-0025). */
 export type ClickHouseSettings = Config["telemetry"]["clickhouse"];
@@ -32,15 +37,17 @@ export async function openClickHouse(
 }
 
 /**
- * Whether this deployment can run RQL on ClickHouse: a ClickHouse URL and the password of the
- * user of RQL (`CLICKHOUSE_RQL_PASSWORD`). The switches `rqlClickhouse` and `rqlClickhouseShadow`
- * are off without it (`experimental-features.ts`).
+ * Whether this deployment can run RQL on ClickHouse: a ClickHouse URL, the password of the user
+ * of RQL (`CLICKHOUSE_RQL_PASSWORD`), and complete migrations of the telemetry tables and the RQL
+ * views (`readiness-state.ts`). The switches `rqlClickhouse` and `rqlClickhouseShadow` are off
+ * without it (`experimental-features.ts`), so RQL answers from Postgres.
  */
 export function clickHouseReadyForRql(
   config: Partial<Pick<Config, "telemetry">> = getConfig(),
 ): boolean {
   const settings = config.telemetry?.clickhouse;
-  return Boolean(settings?.url && settings.rqlPassword);
+  if (!settings?.url || !settings.rqlPassword) return false;
+  return clickHouseMigrated([TELEMETRY_JOURNAL, RQL_JOURNAL_TABLE]);
 }
 
 let shared: Promise<ClickHouseClient> | undefined;

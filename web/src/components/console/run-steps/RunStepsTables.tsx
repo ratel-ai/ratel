@@ -1,7 +1,9 @@
 "use client";
 
 import { type Column, DataTable } from "@ratel/design-system/data-table";
+import { Pending } from "@ratel/design-system/pending";
 import { useRouter } from "next/navigation";
+import { useOptimistic, useTransition } from "react";
 import { positioned } from "@/components/console/run-steps/RunStepsStrip";
 import { StepPin } from "@/components/console/run-steps/StepPin";
 import type { RunStepView, SequenceView } from "@/lib/views/run-steps/model";
@@ -88,17 +90,28 @@ export function SequencesTable({
   selected: number;
 }) {
   const router = useRouter();
+  // The sequence opened takes the selection at once; its steps dim while they load.
+  const [pending, startTransition] = useTransition();
+  const [shown, show] = useOptimistic(selected);
   const rows = shapes.map((shape, index) => ({ ...shape, index }));
   return (
-    <DataTable
-      caption="Common sequences"
-      columns={FLOW_COLUMNS}
-      rows={rows}
-      rowKey={(row) => String(row.index)}
-      selectedKey={String(selected)}
-      onRowOpen={(row) => router.push(sequenceHref(projectId, row.index), { scroll: false })}
-      density="compact"
-    />
+    <>
+      <Pending when={pending} reach="region" />
+      <DataTable
+        caption="Common sequences"
+        columns={FLOW_COLUMNS}
+        rows={rows}
+        rowKey={(row) => String(row.index)}
+        selectedKey={String(shown)}
+        onRowOpen={(row) =>
+          startTransition(() => {
+            show(row.index);
+            router.push(sequenceHref(projectId, row.index), { scroll: false });
+          })
+        }
+        density="compact"
+      />
+    </>
   );
 }
 

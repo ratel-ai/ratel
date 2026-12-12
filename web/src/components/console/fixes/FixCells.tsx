@@ -19,7 +19,6 @@ import type {
   FixEffect,
   FixEvidence,
   FixGain,
-  FixStats,
 } from "@/lib/views/fixes/types";
 import { FIX_KIND_ICONS } from "./kind-icons";
 import { useSavingsPeriod } from "./url";
@@ -212,97 +211,6 @@ export function EvidenceValue({
         className={cn("size-1.5 shrink-0 rounded-full", EVIDENCE_DOT[evidence.strength])}
       />
       {evidence.label}
-    </span>
-  );
-}
-
-const METER_CELLS = 24;
-const STRENGTHS: readonly EvidenceStrength[] = ["strong", "solid", "early"];
-const STRENGTH_WORD: Readonly<Record<EvidenceStrength, string>> = {
-  strong: "strong",
-  solid: "solid",
-  early: "early",
-};
-
-/**
- * Every open fix's evidence as one row of pixels, strongest first: the share
- * of the list each strength holds, in its color (DESIGN.md, Brand: a share
- * as square pixels, its numbers beside it in text).
- */
-export function EvidenceMeter({
-  counts,
-  className,
-}: {
-  counts: FixStats["evidence"];
-  className?: string;
-}) {
-  const total = counts.strong + counts.solid + counts.early + counts.none;
-  const cells = cellsOf(counts, total);
-  const label = STRENGTHS.filter((strength) => counts[strength] > 0)
-    .map((strength) => `${counts[strength]} ${STRENGTH_WORD[strength]}`)
-    .join(", ");
-  return (
-    <span
-      role="img"
-      aria-label={`Evidence: ${label || "none yet"}`}
-      className={cn("inline-flex flex-wrap items-center gap-[2px]", className)}
-    >
-      {cells.map((strength, index) => (
-        <span
-          key={index}
-          aria-hidden
-          className={cn(
-            "size-1.5 rounded-[1px]",
-            strength ? EVIDENCE_DOT[strength] : "bg-line-strong",
-          )}
-        />
-      ))}
-    </span>
-  );
-}
-
-/** One cell per fix when they fit, else each strength's share of the cells (largest remainder), strongest first. */
-function cellsOf(counts: FixStats["evidence"], total: number): (EvidenceStrength | null)[] {
-  if (total === 0) return Array.from({ length: METER_CELLS }, () => null);
-  const size = Math.min(total, METER_CELLS);
-  const keys = [...STRENGTHS, "none"] as const;
-  const exact = keys.map((key) => (counts[key] / total) * size);
-  const floors = exact.map(Math.floor);
-  let left = size - floors.reduce((sum, value) => sum + value, 0);
-  const order = exact
-    .map((value, index) => ({ index, remainder: value - floors[index]! }))
-    .sort((a, b) => b.remainder - a.remainder || a.index - b.index);
-  for (const { index } of order) {
-    if (left <= 0) break;
-    floors[index] = (floors[index] ?? 0) + 1;
-    left -= 1;
-  }
-  return keys.flatMap((key, index) =>
-    Array.from({ length: floors[index]! }, () => (key === "none" ? null : key)),
-  );
-}
-
-/** The meter's words: each strength present, as a dot and its count. */
-export function EvidenceLegend({
-  counts,
-  skip,
-}: {
-  counts: FixStats["evidence"];
-  skip?: EvidenceStrength;
-}) {
-  const shown = STRENGTHS.filter((strength) => strength !== skip && counts[strength] > 0);
-  if (shown.length === 0) return null;
-  return (
-    <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-      {shown.map((strength) => (
-        <span key={strength} className="inline-flex items-center gap-1.5 tabular-nums">
-          <span
-            aria-hidden
-            className={cn("size-1.5 shrink-0 rounded-full", EVIDENCE_DOT[strength])}
-          />
-          {counts[strength]} {STRENGTH_WORD[strength]}
-        </span>
-      ))}
     </span>
   );
 }

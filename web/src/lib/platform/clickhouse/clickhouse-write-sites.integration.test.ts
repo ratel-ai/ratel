@@ -43,7 +43,7 @@ import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 import { linkRunTasks } from "@/lib/views/sandboxes/run-tasks";
 import "@/lib/views/scorers/clickhouse-write";
 import { backfillState, dayOf, runBackfills, startBackfill } from "./backfill";
-import { reconcile } from "./reconcile";
+import { RECONCILE_SETTLE_MS, reconcile } from "./reconcile";
 import {
   CLICKHOUSE_SKIP,
   createTestClickHouse,
@@ -495,12 +495,16 @@ async function loadOldRows(db: Db): Promise<void> {
   assert.equal((await backfillState(db, P))?.nextDay, null, "the backfill is done");
 }
 
-/** The days the hourly reconcile compares. */
+/**
+ * The days the hourly reconcile compares, as a run after the rows settled: its clock is past the
+ * time it waits for rows just received (`RECONCILE_SETTLE_MS`).
+ */
 const recentDays = () => ({
   from: dayOf(Date.now() - 86_400_000),
   to: dayOf(Date.now() + 86_400_000),
   projectIds: [P],
   log: () => {},
+  now: () => Date.now() + RECONCILE_SETTLE_MS,
 });
 
 const WINDOW = { start: new Date(Date.UTC(2000, 0, 1)), end: new Date(Date.UTC(2100, 0, 1)) };

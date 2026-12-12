@@ -4,12 +4,13 @@ import { Badge } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { Dialog, DialogClose, DialogContent } from "@ratel/design-system/dialog";
 import { Field, Input } from "@ratel/design-system/input";
+import { Pending } from "@ratel/design-system/pending";
 import { Select } from "@ratel/design-system/select";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useState, useTransition } from "react";
 import {
   checkEvalDraft,
   type DatasetDraft,
@@ -62,7 +63,7 @@ export function EvalDialog({
   const [draft, setDraft] = useState<EvalDraft>(() => initialDraft(dialog, edit));
   const [errors, setErrors] = useState<Errors>({});
   const [problem, setProblem] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [pending, startTransition] = useTransition();
   const params = runtimeParams(dialog, draft.runtime);
   const sandbox =
     draft.runtime.kind === "sandbox"
@@ -71,7 +72,8 @@ export function EvalDialog({
         )
       : undefined;
 
-  async function save() {
+  /** Saves; the dialog stays open, loading, until the eval or its new page is on screen. */
+  function save() {
     const checked = checkEvalDraft(draft, dialog);
     if (!checked.ok) {
       setErrors(checked.errors);
@@ -80,22 +82,32 @@ export function EvalDialog({
     }
     setErrors({});
     setProblem(null);
-    setPending(true);
-    const answer = edit
-      ? await send<{ evalId: string }>("PUT", `${evalsApi(projectId)}/definitions/${edit.evalId}`, {
-          ...checked.body,
-          base: edit.base,
-        })
-      : await send<{ evalId: string }>("POST", `${evalsApi(projectId)}/definitions`, checked.body);
-    setPending(false);
-    if (!answer.ok) return setProblem(answer.message);
-    toast({
-      title: edit ? "Eval saved. The next run uses it." : `Eval "${checked.body.name}" created.`,
-      tone: "success",
+    startTransition(async () => {
+      const answer = edit
+        ? await send<{ evalId: string }>(
+            "PUT",
+            `${evalsApi(projectId)}/definitions/${edit.evalId}`,
+            { ...checked.body, base: edit.base },
+          )
+        : await send<{ evalId: string }>(
+            "POST",
+            `${evalsApi(projectId)}/definitions`,
+            checked.body,
+          );
+      if (!answer.ok) {
+        setProblem(answer.message);
+        return;
+      }
+      startTransition(() => {
+        onOpenChange(false);
+        if (edit) router.refresh();
+        else router.push(evalHref(projectId, answer.data.evalId));
+      });
+      toast({
+        title: edit ? "Eval saved. The next run uses it." : `Eval "${checked.body.name}" created.`,
+        tone: "success",
+      });
     });
-    onOpenChange(false);
-    if (edit) router.refresh();
-    else router.push(evalHref(projectId, answer.data.evalId));
   }
 
   const datasetKind = draft.dataset.kind;
@@ -103,6 +115,7 @@ export function EvalDialog({
     datasetKind === "existing" ? null : (draft.dataset as QueryDraft);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      <Pending when={pending} reach={edit ? "body" : "page"} />
       <DialogContent
         title={edit ? `Edit ${edit.name}` : "New eval"}
         description={

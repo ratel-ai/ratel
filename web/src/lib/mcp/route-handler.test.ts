@@ -356,6 +356,7 @@ test("get_flag_status lists every live flag, and still answers when one cannot b
   // Owned: the deployment's configured switches, not upstream's flag service.
   assert.deepEqual(keys, [
     "agentConfig",
+    "agentConnect",
     "agentsPages",
     "evalGate",
     "hallucinationDetection",
@@ -365,6 +366,7 @@ test("get_flag_status lists every live flag, and still answers when one cannot b
     "issueArchive",
     "mcpApps",
     "noAnswerTaskCompletion",
+    "onboardingFlow",
     "overviewSetup",
     "piiRedaction",
     "provenFixes",

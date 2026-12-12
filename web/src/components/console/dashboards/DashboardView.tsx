@@ -5,6 +5,8 @@ import { cn } from "@ratel/design-system/cn";
 import { ConfirmDialog } from "@ratel/design-system/dialog";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ratel/design-system/menu";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { Pending } from "@ratel/design-system/pending";
+import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { EmptyState } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import {
@@ -607,7 +609,8 @@ export function DashboardView({
             }
           />
         ) : (
-          <div className={cn("transition-opacity duration-160", pending && "opacity-60")}>
+          <div className={DIMMING_REGION}>
+            <Pending when={pending} reach="region" />
             <CardGrid cards={cards} onArrange={arranging ? (items) => place(items) : undefined}>
               {({ widget }) => {
                 if (isBroken(widget))

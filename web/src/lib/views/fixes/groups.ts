@@ -65,21 +65,11 @@ export const FIX_GROUP_LINES: Readonly<Record<FixGroup, string>> = {
 export const PROVEN_TOOLS_LINE =
   "Changes in your tool server. Open one for the instructions for your coding agent.";
 
-/** Each table's anchor on Fixes (`#fixes-tools`), so the numbers above can jump to it. */
+/** Each table's anchor on Fixes (`#fixes-tools`). */
 export function groupAnchor(group: FixGroup): string {
   return `fixes-${group}`;
 }
 
 export function fixGroup(kind: FixKind): FixGroup {
   return FIX_KIND_GROUP[kind];
-}
-
-/** The fixes of each group, in their list order; groups in table order, empty ones left out. */
-export function groupFixes<T extends { group: FixGroup }>(
-  fixes: readonly T[],
-): { group: FixGroup; fixes: T[] }[] {
-  return FIX_GROUPS.map((group) => ({
-    group,
-    fixes: fixes.filter((fix) => fix.group === group),
-  })).filter((entry) => entry.fixes.length > 0);
 }

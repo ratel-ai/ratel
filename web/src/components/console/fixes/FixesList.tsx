@@ -11,6 +11,7 @@ import { stepIndex } from "@ratel/design-system/peek";
 import { Section } from "@ratel/design-system/section";
 import { Select } from "@ratel/design-system/select";
 import { EmptyState } from "@ratel/design-system/states";
+import { SegmentedControl } from "@ratel/design-system/tabs";
 import { toast } from "@ratel/design-system/toast";
 import { ArrowUpRight, CircleCheck, SearchX } from "lucide-react";
 import Link from "next/link";
@@ -41,8 +42,16 @@ import {
   groupAnchor,
   PROVEN_TOOLS_LINE,
 } from "@/lib/views/fixes/groups";
-import { descriptionHref, type FixFilters, hasFilters } from "@/lib/views/fixes/href";
+import { descriptionHref, type FixFilters, hasFilters, NO_FILTERS } from "@/lib/views/fixes/href";
 import { FIX_KIND_LABELS, FIX_KINDS, type FixKind } from "@/lib/views/fixes/kinds";
+import {
+  parseReleaseFilter,
+  pickRelease,
+  pickSide,
+  type ReleaseMark,
+  type ReleaseSide,
+  releaseOptions,
+} from "@/lib/views/fixes/release";
 import { filterFixes, findFix } from "@/lib/views/fixes/select";
 import { type FixVerdict, weekly } from "@/lib/views/fixes/session-effect";
 import { type FixShipped, shippedFor, shippedLabel } from "@/lib/views/fixes/shipped";
@@ -58,6 +67,13 @@ import { MarkShippedButton } from "./MarkShippedButton";
 import { useFixFilters } from "./url";
 
 /** The value the "everything" option carries; the URL leaves the filter out. */
+/** The Before · During · After switch beside a picked release (RAT-2221). */
+const RELEASE_SIDES: { value: ReleaseSide; label: string }[] = [
+  { value: "before", label: "Before" },
+  { value: "during", label: "During" },
+  { value: "after", label: "After" },
+];
+
 const ALL = "all";
 
 /** An applied fix's verdict as status: working is green, still happening a warning, the rest neutral. */
@@ -83,8 +99,8 @@ const ROW_ACTION: Readonly<Record<FixGroup, string>> = {
  * tools, skills to add and ranking settings, each biggest effect first. A
  * row is its kind's mark, the verb-first title, what it touches as pins, one
  * effect, the evidence and one action, the same on every row of its table.
- * Filters (kind and task as menus, tool and intent as chips) and the open
- * fix (`?peek=`) live in the URL.
+ * Filters (kind, task and release as menus, tool and intent as chips) and the
+ * open fix (`?peek=`) live in the URL.
  */
 export function FixesList({
   model,
@@ -93,6 +109,7 @@ export function FixesList({
   shipped = null,
   taskSimulations = false,
   archive = false,
+  releases = [],
 }: {
   model: FixesModel;
   now: string;
@@ -103,6 +120,8 @@ export function FixesList({
   taskSimulations?: boolean;
   /** `issueArchive`: "Dismiss" reads "Archive", and its toast offers Undo. Off, as before. */
   archive?: boolean;
+  /** The project's releases, oldest first; empty shows no release menu. */
+  releases?: readonly ReleaseMark[];
 }) {
   const router = useRouter();
   const peek = usePeek();
@@ -115,8 +134,8 @@ export function FixesList({
   const at = useMemo(() => new Date(now), [now]);
 
   const lists = useMemo(() => withActed(model, acted, new Date().toISOString()), [model, acted]);
-  const open = filterFixes(lists.open, filters);
-  const applied = filterFixes(lists.applied, filters);
+  const open = filterFixes(lists.open, filters, releases);
+  const applied = filterFixes(lists.applied, filters, releases);
   const sections = FIX_GROUPS.map((group) => ({
     group,
     fixes: open.filter((fix) => fix.group === group),
@@ -660,6 +679,7 @@ export function FixesList({
         lists={lists}
         filters={filters}
         setFilters={setFilters}
+        releases={releases}
         shown={open.length}
         total={total}
       />
@@ -671,10 +691,7 @@ export function FixesList({
               title="No fixes match"
               description="Clear the filters to see every fix."
               action={
-                <Button
-                  variant="secondary"
-                  onClick={() => setFilters({ kind: null, task: null, tool: null, topic: null })}
-                >
+                <Button variant="secondary" onClick={() => setFilters(NO_FILTERS)}>
                   Clear filters
                 </Button>
               }
@@ -909,12 +926,13 @@ function ShippedTitle({
   );
 }
 
-/** Kind and task as menus, tool and intent as chips, and how many are listed. */
+/** Kind, task and release as menus, tool and intent as chips, and how many are listed. */
 function Filters({
   model,
   lists,
   filters,
   setFilters,
+  releases,
   shown,
   total,
 }: {
@@ -922,6 +940,7 @@ function Filters({
   lists: { open: Fix[]; applied: Fix[] };
   filters: FixFilters;
   setFilters: (changes: Partial<Record<keyof FixFilters, string | null>>) => void;
+  releases: readonly ReleaseMark[];
   shown: number;
   total: number;
 }) {
@@ -939,6 +958,11 @@ function Filters({
   }
   if (filters.task && !tasks.has(filters.task)) tasks.set(filters.task, filters.task);
   const taskOptions = [...tasks].sort((a, b) => a[1].localeCompare(b[1]));
+  const releaseChoices = releaseOptions(releases);
+  // A release the project does not have filters nothing, so the list reads "All releases".
+  const picked = parseReleaseFilter(filters.release);
+  const release =
+    picked && releaseChoices.some((option) => option.value === picked.release) ? picked : null;
   return (
     <FilterBar
       search={
@@ -965,6 +989,27 @@ function Filters({
               value={filters.task ?? ALL}
               onValueChange={(value) => setFilters({ task: value === ALL ? null : value })}
               className="w-52"
+            />
+          ) : null}
+          {releaseChoices.length > 0 ? (
+            <Select
+              aria-label="Release"
+              options={[{ value: ALL, label: "All releases" }, ...releaseChoices]}
+              value={release?.release ?? ALL}
+              onValueChange={(value) =>
+                setFilters({ release: pickRelease(filters.release, value === ALL ? null : value) })
+              }
+              className="w-44"
+            />
+          ) : null}
+          {release ? (
+            <SegmentedControl
+              label="Before, during or after the release"
+              options={RELEASE_SIDES}
+              value={release.side}
+              onValueChange={(side: ReleaseSide) =>
+                setFilters({ release: pickSide(filters.release, side) })
+              }
             />
           ) : null}
           {filters.tool ? (

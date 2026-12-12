@@ -10,6 +10,7 @@ import {
 } from "@/lib/mcp/operations/developer";
 import { buildRegistry } from "@/lib/mcp/registry";
 import type { ApiKeyRecord } from "@/lib/platform/api-key-actions";
+import { buildTracesPrompt } from "@/lib/views/sandboxes/setup-prompt";
 
 /**
  * Settings › Developer, Settings › API keys and Models › Tool Picker over MCP.
@@ -99,7 +100,8 @@ function deps(overrides: Partial<DeveloperOperationDeps> = {}): DeveloperOperati
     }),
     getRuntimeEvent: async () => null,
     listApiKeysForProject: async () => [],
-    getProject: async () => ({ id: PROJECT, slug: "support-bot" }),
+    connectOriginsForKeys: async () => [],
+    getProject: async () => ({ id: PROJECT, slug: "support-bot", name: "Support bot" }),
     publicUrl: (path) => `https://cloud.example.test${path}`,
     now: () => NOW,
     contentOptIn: async () => true,
@@ -456,6 +458,38 @@ test("list_api_keys lists keys as the page does, never the hash or the key", asy
   }
 });
 
+test("list_api_keys says how a key ratel connect made was made, and nothing for the others", async () => {
+  const asked: string[][] = [];
+  const { data } = await run(
+    "list_api_keys",
+    {},
+    {
+      listApiKeysForProject: async () => [storedKey(), storedKey({ id: "key-2" })],
+      connectOriginsForKeys: async (ids) => {
+        asked.push([...ids]);
+        return [
+          {
+            apiKeyId: "key-2",
+            kind: "device",
+            host: "build-box",
+            usedAt: new Date("2026-11-05T10:00:00.000Z"),
+            usedFrom: "203.0.113.9",
+          },
+        ];
+      },
+    },
+  );
+  const keys = data.keys as Array<Record<string, unknown>>;
+  assert.deepEqual(asked, [["key-1", "key-2"]]);
+  assert.equal("madeWith" in (keys[0] ?? {}), false);
+  assert.deepEqual(keys[1]?.madeWith, {
+    via: "connect_device",
+    host: "build-box",
+    at: "2026-11-05T10:00:00.000Z",
+    from: "203.0.113.9",
+  });
+});
+
 /* ------------------------------ get_sdk_setup ------------------------------ */
 
 test("get_sdk_setup hands out the page's snippets with the key read from the environment", async () => {
@@ -495,6 +529,25 @@ test("get_sdk_setup with captureContent adds the capture lines", async () => {
     envVar: "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
     value: "SPAN_AND_EVENT",
   });
+});
+
+test("get_sdk_setup carries the prompt the onboarding's Agent view copies", async () => {
+  const { data } = await run("get_sdk_setup", {});
+  const prompt = data.agentPrompt as string;
+  assert.equal(
+    prompt,
+    buildTracesPrompt({
+      projectName: "Support bot",
+      projectId: PROJECT,
+      ratelUrl: "https://cloud.example.test",
+      serviceName: "support-bot",
+      endpoint: "https://cloud.example.test/v1/traces",
+    }),
+  );
+  assert.match(prompt, /the Ratel project "Support bot"/);
+  assert.doesNotMatch(prompt, /rtl_[A-Za-z0-9]/);
+  const captured = await run("get_sdk_setup", { captureContent: true });
+  assert.match(captured.data.agentPrompt as string, /Content capture is on/);
 });
 
 /* ---------------------------- captured text ---------------------------- */

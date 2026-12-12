@@ -3306,7 +3306,7 @@
   {
     "name": "list_api_keys",
     "title": "API keys",
-    "description": "The project's API keys as Settings › API keys lists them: name, prefix, access (full, read_only, ingest or custom, with its scopes; publishable keys are safe to ship in an app), status, created, last used and expiry. Never the key itself. Keys are created and revoked in the console; get_sdk_setup shows how to use one.",
+    "description": "The project's API keys as Settings › API keys lists them: name, prefix, access (full, read_only, ingest or custom, with its scopes; publishable keys are safe to ship in an app), status, created, last used and expiry; madeWith for a key ratel connect issued. Never the key itself. Keys are created and revoked in the console; get_sdk_setup shows how to use one.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3330,7 +3330,7 @@
   {
     "name": "get_sdk_setup",
     "title": "SDK setup",
-    "description": "The quickstart Settings › API keys shows: the traces endpoint, the env var the key is read from, the install line and a snippet per tab (existing OTel exporter env vars, TypeScript, Python, curl). Set captureContent to include the content capture lines. No key is inlined; list_api_keys shows the project's keys.",
+    "description": "The quickstart Settings › API keys shows: the traces endpoint, the key's env var, an install line and snippet per tab (OTel exporter env vars, TypeScript, Python, curl), and agentPrompt, the onboarding's prompt for a coding agent. captureContent adds the capture lines. No key is inlined; list_api_keys shows the keys.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

@@ -15,6 +15,18 @@ export function selectionLink(_current: boolean): string {
   return "";
 }
 
+export function selectionBorder(_current: boolean): string {
+  return "";
+}
+
+export function selectionChip(_current: boolean): string {
+  return "";
+}
+
+export function pendingMarker(): Record<string, string> {
+  return {};
+}
+
 export function selectionMark(
   _kind: "icon" | "dot",
   _current: boolean,

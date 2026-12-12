@@ -22,6 +22,7 @@ import {
   loopEvalSetWriteOperations,
 } from "@/lib/mcp/operations/loop/eval-sets";
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
+import { onboardingForCaller } from "@/lib/mcp/operations/onboarding";
 import { overviewSetupForCaller } from "@/lib/mcp/operations/overview-setup";
 import { agentsForCaller } from "@/lib/mcp/operations/project-agent";
 import { repositoriesForCaller } from "@/lib/mcp/operations/repositories";
@@ -145,6 +146,8 @@ export interface McpRouteDeps {
   agents?: (auth: McpAuthContext) => Promise<boolean>;
   /** `agentConfig`, for this caller: whether the prompt and model tools exist. */
   agentConfig?: (auth: McpAuthContext) => Promise<boolean>;
+  /** `onboardingFlow`, for this caller: whether the onboarding tools exist. */
+  onboarding?: (auth: McpAuthContext) => Promise<boolean>;
   /** `overviewSetup`, for this caller: whether the Overview setup tools exist. */
   overviewSetup?: (auth: McpAuthContext) => Promise<boolean>;
   /** `healthSessionIssues`, `issueArchive` and `sessionIssueAgent`, for this caller: which session issue tools exist. */
@@ -505,12 +508,13 @@ async function runMessages(
   /** The client shows views: the model is told the person already sees the data. */
   clientRendersViews: boolean,
 ): Promise<JSONRPCMessage[]> {
-  const [evals, repositories, agents, agentConfig, overviewSetup, sessionIssueTools] =
+  const [evals, repositories, agents, agentConfig, onboarding, overviewSetup, sessionIssueTools] =
     await Promise.all([
       (deps.evals ?? evalsForCaller)(auth),
       (deps.repositories ?? repositoriesForCaller)(auth),
       (deps.agents ?? agentsForCaller)(auth),
       (deps.agentConfig ?? agentConfigForCaller)(auth),
+      (deps.onboarding ?? ((caller) => onboardingForCaller(caller)))(auth),
       (deps.overviewSetup ?? overviewSetupForCaller)(auth),
       (deps.sessionIssueTools ?? sessionIssueToolsForCaller)(auth),
     ]);
@@ -519,6 +523,7 @@ async function runMessages(
     repositories,
     agents,
     agentConfig,
+    onboarding,
     overviewSetup,
     sessionIssues: sessionIssueTools.sessionIssues,
     issueArchive: sessionIssueTools.issueArchive,

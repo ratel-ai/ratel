@@ -312,6 +312,12 @@ export interface Fix {
   appliedAt: string | null;
   /** Set when session issues joined a fix of another source: what they add to it. */
   session?: FixSessionEvidence;
+  /**
+   * ISO time the fix was found, for the release filter: a rewrite or drafted change when it was
+   * proposed, an issue's fix when its earliest issue was first seen. Null when the source keeps
+   * no time (a skill for an intent is derived on every read).
+   */
+  foundAt: string | null;
 }
 
 export interface FixStats {

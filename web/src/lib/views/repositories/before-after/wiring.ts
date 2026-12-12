@@ -14,7 +14,7 @@ import type { BeforeAfterDeps, VersionFacts } from "./check";
 import type { DrainDeps } from "./drain";
 import { compareRun, evalRuns, evalTargets } from "./evals";
 import { type PostDeps, postComment } from "./post";
-import { checkStore, commitFacts, queueBeforeAfter } from "./store";
+import { agentFacts, checkStore, commitFacts, queueBeforeAfter } from "./store";
 
 /** The before/after on the database, the eval core and the deployment's GitHub App. */
 export function beforeAfterDeps(): BeforeAfterDeps {
@@ -28,6 +28,7 @@ export function beforeAfterDeps(): BeforeAfterDeps {
     commits: commitFacts(db),
     versions: { get: versionFacts },
     evals: { targets: (projectId) => evalTargets(projectId, experiments) },
+    agents: agentFacts(db),
     classify: engineClassifier(),
     runs: evalRuns(experiments, {
       organizationOf: async (projectId) =>

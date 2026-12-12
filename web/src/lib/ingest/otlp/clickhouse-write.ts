@@ -51,7 +51,7 @@ function logColumns(version: number): SQL {
 export const spansReader: TableReader = {
   table: "spans",
   keyExpr: "id",
-  movedColumn: "started_at",
+  sortKey: { day: "started_at", columns: ["trace_id", "span_id"] },
   read: (db: ReadDb, projectId, keys, version) =>
     selectRows<CopyRow>(
       db,
@@ -64,7 +64,7 @@ export const spansReader: TableReader = {
 export const logsReader: TableReader = {
   table: "logs",
   keyExpr: "id",
-  movedColumn: "occurred_at",
+  sortKey: { day: "occurred_at", columns: ["trace_id", "id"] },
   read: (db: ReadDb, projectId, keys, version) =>
     selectRows<CopyRow>(
       db,
@@ -115,10 +115,22 @@ export const modelCallsReader: TableReader = {
 const spanDays = () => getConfig().otel.spanRetentionDays;
 const logDays = () => getConfig().otel.logRetentionDays ?? getConfig().otel.spanRetentionDays;
 
-/** The rows of a project whose time `column` (of alias `a`) is in `[from, to)`, by UTC day. */
-function inDays(a: string, key: string, time: string, from: string, to: string, more = sql``): SQL {
+/**
+ * The rows of a project whose `time` (of alias `a`) is in `[from, to)`, by UTC day, with the time
+ * each was received (`received`, the reconcile's cutoff column).
+ */
+function inDays(
+  a: string,
+  key: string,
+  time: string,
+  received: string,
+  from: string,
+  to: string,
+  more = sql``,
+): SQL {
   const t = sql.raw(time);
-  return sql`select ${sql.raw(key)} as row_key, ((${t}) at time zone 'UTC')::date as day
+  return sql`select ${sql.raw(key)} as row_key, ((${t}) at time zone 'UTC')::date as day,
+      ${sql.raw(received)} as received
     from ${sql.raw(a)} where ${t} >= ${from}::timestamptz and ${t} < ${to}::timestamptz ${more}`;
 }
 
@@ -130,11 +142,13 @@ registerTelemetryTable({
       "otel_spans s",
       "s.id::text",
       "s.started_at",
+      "s.received_at",
       from,
       to,
       sql`and s.project_id = ${projectId}::uuid`,
     ),
   reconcile: true,
+  receivedColumn: "received_at",
   retention: { column: "received_at", days: spanDays },
 });
 
@@ -146,25 +160,31 @@ registerTelemetryTable({
       "otel_logs l",
       "l.id::text",
       "l.occurred_at",
+      "l.received_at",
       from,
       to,
       sql`and l.project_id = ${projectId}::uuid`,
     ),
   reconcile: true,
+  receivedColumn: "received_at",
   retention: { column: "received_at", days: logDays },
 });
 
 registerTelemetryTable({
   copy: modelCallsReader,
   chDay: "occurred_at",
+  // The day of the time the copy writes (`modelCallsReader`): the metrics' event time first. A
+  // call whose event time is past midnight of its event is on the next day in ClickHouse.
   pgDays: (projectId, from, to) =>
     inDays(
-      "events e",
+      "events e left join event_metrics m on m.event_id = e.id",
       "e.id::text",
-      "coalesce(e.occurred_at, e.received_at)",
+      "coalesce(m.event_time, e.occurred_at, e.received_at)",
+      "e.received_at",
       from,
       to,
       sql`and e.project_id = ${projectId}::uuid`,
     ),
   reconcile: true,
+  receivedColumn: "received_at",
 });

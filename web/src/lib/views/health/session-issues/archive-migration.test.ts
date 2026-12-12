@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { MIGRATIONS_DIR } from "@/lib/platform/db/test-support";
 
-/** Migration 0133 (archive marks on `trace_session_issues`): on a database at 0132 with data in it. */
+/** Migration 0136 (archive marks on `trace_session_issues`): on a database at 0135 with data in it. */
 
 /** The migrations folder as it was at `tag`: its files, and a journal that ends there. */
 function folderUpTo(tag: string): string {
@@ -23,20 +23,20 @@ function folderUpTo(tag: string): string {
   return dir;
 }
 
-test("0133 follows 0132 in the journal", () => {
+test("0136 follows 0135 in the journal", () => {
   const journal = JSON.parse(readFileSync(join(MIGRATIONS_DIR, "meta", "_journal.json"), "utf8"));
   const tags = journal.entries.map((entry: { tag: string }) => entry.tag);
   assert.equal(
-    tags.indexOf("0133_session_issue_archive"),
-    tags.indexOf("0132_session_issue_findings") + 1,
+    tags.indexOf("0136_session_issue_archive"),
+    tags.indexOf("0135_session_issue_findings") + 1,
   );
 });
 
-test("0133 applies on a database at 0132: a muted row becomes open with its fix archived, the others are unchanged", async () => {
-  const at0132 = folderUpTo("0132_session_issue_findings");
+test("0136 applies on a database at 0135: a muted row becomes open with its fix archived, the others are unchanged", async () => {
+  const at0135 = folderUpTo("0135_session_issue_findings");
   const client = new PGlite();
   try {
-    await migrate(drizzle(client), { migrationsFolder: at0132 });
+    await migrate(drizzle(client), { migrationsFolder: at0135 });
     await client.exec(`
       insert into projects (id, organization_id, name, slug) values ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', 'Test', 'test');
       insert into trace_session_issues (project_id, kind, subject_key, status, severity, occurrences, calls, sessions, tool_ms, args_bytes, window_days, first_seen_at, last_seen_at, updated_at)
@@ -73,6 +73,6 @@ test("0133 applies on a database at 0132: a muted row becomes open with its fix 
     );
   } finally {
     await client.close();
-    rmSync(at0132, { recursive: true, force: true });
+    rmSync(at0135, { recursive: true, force: true });
   }
 });

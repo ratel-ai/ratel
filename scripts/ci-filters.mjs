@@ -196,6 +196,7 @@ function isUnclaimed(file) {
 /** Every glob that claims a path (so the catch-all can detect unknowns). */
 const CLAIMS = [
   ".github/workflows/ci.yml",
+  ".github/workflows/nightly.yml",
   "scripts/setup-branch-ruleset.sh",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
@@ -244,8 +245,9 @@ function applyFile(result, file) {
     merge(result, ["lockfiles"]);
   }
 
-  // Dependabot config: a bot setting, no leg to run.
-  if (file === ".github/dependabot.yml") return result;
+  // Dependabot config: a bot setting, no leg to run. The nightly run: the contract tests of the
+  // changes job read it, and no leg uses it.
+  if (file === ".github/dependabot.yml" || file === ".github/workflows/nightly.yml") return result;
 
   if (
     file === "pnpm-lock.yaml" ||

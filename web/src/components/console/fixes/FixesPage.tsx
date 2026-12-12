@@ -1,6 +1,5 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
-import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import Link from "next/link";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
@@ -8,22 +7,17 @@ import { improvementsCrumbs } from "@/lib/console/crumbs";
 import { APP_NAME } from "@/lib/platform/app-config";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import type { ArchivedFix } from "@/lib/views/fixes/archived";
-import { FIX_GROUP_TITLES, groupAnchor, groupFixes } from "@/lib/views/fixes/groups";
+import type { ReleaseMark } from "@/lib/views/fixes/release";
 import type { FixShipped } from "@/lib/views/fixes/shipped";
 import type { FixesModel, FixSource } from "@/lib/views/fixes/types";
 import { analysisPending, type SectionProgress } from "@/lib/views/freshness/model";
-import { compactCount } from "@/lib/views/home/overview-model";
 import { ArchivedFixes } from "./ArchivedFixes";
-import { EvidenceLegend, EvidenceMeter } from "./FixCells";
 import { FixesList } from "./FixesList";
-import { FIX_GROUP_ICONS } from "./kind-icons";
 import { SavingsSummary } from "./SavingsSummary";
 
 /**
  * Fixes (DESIGN.md, One question per page): what should I change? The
- * numbers lead, as marks: the open fixes by what you do, their evidence in
- * color, the issues they resolve and the savings. Then one
- * table per thing you do, and the Panel.
+ * savings lead, then the filters, one table per thing you do, and the Panel.
  */
 
 export const FIXES_DESCRIPTION = "Changes that would make your agent find and finish more.";
@@ -45,6 +39,7 @@ export function FixesPage({
   taskSimulations = false,
   progress = null,
   archived = null,
+  releases = [],
 }: {
   projectId: string;
   model: FixesModel;
@@ -59,6 +54,8 @@ export function FixesPage({
   progress?: SectionProgress | null;
   /** The archived fixes with "Unarchive" (`issueArchive`); null when the switch is off: nothing of archiving shows. */
   archived?: readonly ArchivedFix[] | null;
+  /** The project's releases, oldest first, for the release filter; empty shows none. */
+  releases?: readonly ReleaseMark[];
 }) {
   const root = `/project/${encodeURIComponent(projectId)}`;
   const empty = model.open.length === 0 && model.applied.length === 0;
@@ -114,7 +111,6 @@ export function FixesPage({
           </div>
         ) : (
           <>
-            <StatRow stats={fixStatProps(model, root)} />
             <SavingsSummary savings={model.stats.savings} />
             <FixesList
               model={model}
@@ -123,77 +119,13 @@ export function FixesPage({
               shipped={shipped}
               taskSimulations={taskSimulations}
               archive={archived !== null}
+              releases={releases}
             />
           </>
         )}
         {archived ? <ArchivedFixes projectId={projectId} archived={archived} now={now} /> : null}
       </PageBody>
     </Page>
-  );
-}
-
-/**
- * The numbers, each with a mark: the open fixes with a jump to each table,
- * how many stand on strong evidence (every strength as pixels), the issues
- * they resolve. The savings follow in their own table.
- */
-function issuesHint(model: FixesModel, root: string): Pick<StatProps, "hint" | "href"> {
-  const fromSessions = model.open.some(
-    (fix) =>
-      (fix.source === "session" && fix.issues.length === 0) ||
-      fix.issues.some((issue) => issue.href.includes("/health/session-issues")),
-  );
-  const fromHealth = model.open.some((fix) =>
-    fix.issues.some((issue) => !issue.href.includes("/health/session-issues")),
-  );
-  if (fromSessions && !fromHealth)
-    return { hint: "On Session issues", href: `${root}/health/session-issues` };
-  if (fromSessions && fromHealth)
-    return { hint: "On Agent health and Session issues", href: `${root}/health` };
-  return { hint: "On Agent health", href: `${root}/health` };
-}
-
-export function fixStatProps(model: FixesModel, root: string): StatProps[] {
-  const { stats } = model;
-  const out: StatProps[] = [
-    { label: "Open fixes", value: compactCount(stats.open), trend: <GroupMarks model={model} /> },
-    {
-      label: "Strong evidence",
-      value: compactCount(stats.evidence.strong),
-      trend: <EvidenceMeter counts={stats.evidence} />,
-      hint: <EvidenceLegend counts={stats.evidence} skip="strong" />,
-    },
-    {
-      label: "Issues they resolve",
-      value: compactCount(stats.issues),
-      // Where those issues are listed: Agent health's own, Session issues', or both.
-      ...issuesHint(model, root),
-    },
-  ];
-  return out;
-}
-
-/** The open fixes by what you do: each table's mark and count, a jump to the table. */
-function GroupMarks({ model }: { model: FixesModel }) {
-  const groups = groupFixes(model.open);
-  if (groups.length === 0) return null;
-  return (
-    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      {groups.map(({ group, fixes }) => {
-        const Icon = FIX_GROUP_ICONS[group];
-        return (
-          <a
-            key={group}
-            href={`#${groupAnchor(group)}`}
-            className="inline-flex items-center gap-1 rounded-md text-xs text-fg-muted tabular-nums outline-none transition-colors duration-120 hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
-          >
-            <Icon aria-hidden strokeWidth={1.5} className="size-3.5" />
-            {fixes.length}
-            <span className="sr-only"> {FIX_GROUP_TITLES[group].toLowerCase()}</span>
-          </a>
-        );
-      })}
-    </span>
   );
 }
 

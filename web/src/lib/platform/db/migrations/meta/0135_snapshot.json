@@ -1,6 +1,6 @@
 {
-  "id": "bed78fe2-2413-4ed6-b387-52bb190ce844",
-  "prevId": "ce4fe121-4efb-4748-a4ef-a152b468265d",
+  "id": "d8106d2f-589b-4aa1-8a43-82aa83c64c77",
+  "prevId": "65fc4a59-81e8-4df0-8013-838ce0032ce8",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -19195,6 +19195,20 @@
           "primaryKey": false,
           "notNull": true
         },
+        "reasons": {
+          "name": "reasons",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "sub_agents": {
+          "name": "sub_agents",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
         "decided_at": {
           "name": "decided_at",
           "type": "timestamp with time zone",
@@ -19275,6 +19289,12 @@
         "repository_id": {
           "name": "repository_id",
           "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ref": {
+          "name": "ref",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -22933,24 +22953,6 @@
           "notNull": true,
           "default": "'open'"
         },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "archived_by": {
-          "name": "archived_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fix_archived_at": {
-          "name": "fix_archived_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "severity": {
           "name": "severity",
           "type": "text",
@@ -23307,37 +23309,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'judge'"
-        },
-        "thread_id": {
-          "name": "thread_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "agent_group": {
-          "name": "agent_group",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fixed_group": {
-          "name": "fixed_group",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "signal_id": {
-          "name": "signal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -23401,10 +23372,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "session_issue_findings_source_check": {
-          "name": "session_issue_findings_source_check",
-          "value": "\"session_issue_findings\".\"source\" in ('judge', 'agent')"
-        },
         "session_issue_findings_verdict_check": {
           "name": "session_issue_findings_verdict_check",
           "value": "\"session_issue_findings\".\"verdict\" in ('real', 'normal', 'unclear')"
@@ -23522,7 +23489,7 @@
       "checkConstraints": {
         "session_issue_judge_calls_purpose_check": {
           "name": "session_issue_judge_calls_purpose_check",
-          "value": "\"session_issue_judge_calls\".\"purpose\" in ('judge', 'check', 'investigate')"
+          "value": "\"session_issue_judge_calls\".\"purpose\" in ('judge', 'check')"
         },
         "session_issue_judge_calls_status_check": {
           "name": "session_issue_judge_calls_status_check",
@@ -23531,8 +23498,8 @@
       },
       "isRLSEnabled": false
     },
-    "public.session_issue_investigations": {
-      "name": "session_issue_investigations",
+    "public.connect_grants": {
+      "name": "connect_grants",
       "schema": "",
       "columns": {
         "id": {
@@ -23542,66 +23509,53 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "secret_hash": {
+          "name": "secret_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_code": {
+          "name": "user_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "project_id": {
           "name": "project_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
-        },
-        "issue_kind": {
-          "name": "issue_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "subject_key": {
-          "name": "subject_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "signal_id": {
-          "name": "signal_id",
-          "type": "uuid",
-          "primaryKey": false,
           "notNull": false
         },
-        "facts_hash": {
-          "name": "facts_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rank": {
-          "name": "rank",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fixed_group": {
-          "name": "fixed_group",
+        "client": {
+          "name": "client",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "thread_id": {
-          "name": "thread_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reservation_id": {
-          "name": "reservation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
+        "host": {
+          "name": "host",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'open'"
+          "notNull": false
+        },
+        "requested_from": {
+          "name": "requested_from",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -23610,19 +23564,62 @@
           "notNull": true,
           "default": "now()"
         },
-        "finished_at": {
-          "name": "finished_at",
+        "expires_at": {
+          "name": "expires_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "used_at": {
+          "name": "used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "used_from": {
+          "name": "used_from",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "api_key_id": {
+          "name": "api_key_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scopes": {
+          "name": "scopes",
+          "type": "text[]",
           "primaryKey": false,
           "notNull": false
         }
       },
       "indexes": {
-        "session_issue_investigations_thread_idx": {
-          "name": "session_issue_investigations_thread_idx",
+        "connect_grants_secret_hash_idx": {
+          "name": "connect_grants_secret_hash_idx",
           "columns": [
             {
-              "expression": "thread_id",
+              "expression": "secret_hash",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -23633,17 +23630,41 @@
           "method": "btree",
           "with": {}
         },
-        "session_issue_investigations_project_idx": {
-          "name": "session_issue_investigations_project_idx",
+        "connect_grants_user_code_idx": {
+          "name": "connect_grants_user_code_idx",
           "columns": [
             {
-              "expression": "project_id",
+              "expression": "user_code",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
-            },
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "connect_grants_api_key_id_idx": {
+          "name": "connect_grants_api_key_id_idx",
+          "columns": [
             {
-              "expression": "created_at",
+              "expression": "api_key_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "connect_grants_project_id_idx": {
+          "name": "connect_grants_project_id_idx",
+          "columns": [
+            {
+              "expression": "project_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -23656,184 +23677,9 @@
         }
       },
       "foreignKeys": {
-        "session_issue_investigations_project_id_projects_id_fk": {
-          "name": "session_issue_investigations_project_id_projects_id_fk",
-          "tableFrom": "session_issue_investigations",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "session_issue_investigations_status_check": {
-          "name": "session_issue_investigations_status_check",
-          "value": "\"session_issue_investigations\".\"status\" in ('open', 'recorded', 'unclear')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.session_issue_proposals": {
-      "name": "session_issue_proposals",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sweep_id": {
-          "name": "sweep_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "thread_id": {
-          "name": "thread_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "problem": {
-          "name": "problem",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "question": {
-          "name": "question",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "question_hash": {
-          "name": "question_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "group_name": {
-          "name": "group_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "example_session_ids": {
-          "name": "example_session_ids",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'"
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "asked": {
-          "name": "asked",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "yes_session_ids": {
-          "name": "yes_session_ids",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "decided_at": {
-          "name": "decided_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "session_issue_proposals_project_idx": {
-          "name": "session_issue_proposals_project_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "session_issue_proposals_question_idx": {
-          "name": "session_issue_proposals_question_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "question_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "session_issue_proposals_project_id_projects_id_fk": {
-          "name": "session_issue_proposals_project_id_projects_id_fk",
-          "tableFrom": "session_issue_proposals",
+        "connect_grants_project_id_projects_id_fk": {
+          "name": "connect_grants_project_id_projects_id_fk",
+          "tableFrom": "connect_grants",
           "tableTo": "projects",
           "columnsFrom": [
             "project_id"
@@ -23844,12 +23690,12 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "session_issue_proposals_sweep_id_session_issue_sweeps_id_fk": {
-          "name": "session_issue_proposals_sweep_id_session_issue_sweeps_id_fk",
-          "tableFrom": "session_issue_proposals",
-          "tableTo": "session_issue_sweeps",
+        "connect_grants_api_key_id_api_keys_id_fk": {
+          "name": "connect_grants_api_key_id_api_keys_id_fk",
+          "tableFrom": "connect_grants",
+          "tableTo": "api_keys",
           "columnsFrom": [
-            "sweep_id"
+            "api_key_id"
           ],
           "columnsTo": [
             "id"
@@ -23861,24 +23707,72 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "session_issue_proposals_status_check": {
-          "name": "session_issue_proposals_status_check",
-          "value": "\"session_issue_proposals\".\"status\" in ('pending', 'stored', 'rejected', 'dropped')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.session_issue_sweeps": {
-      "name": "session_issue_sweeps",
+    "public.onboarding_skipped_steps": {
+      "name": "onboarding_skipped_steps",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "step": {
+          "name": "step",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "skipped_at": {
+          "name": "skipped_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "onboarding_skipped_steps_project_id_projects_id_fk": {
+          "name": "onboarding_skipped_steps_project_id_projects_id_fk",
+          "tableFrom": "onboarding_skipped_steps",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "onboarding_skipped_steps_project_id_step_pk": {
+          "name": "onboarding_skipped_steps_project_id_step_pk",
+          "columns": [
+            "project_id",
+            "step"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.code_agent_link_conflicts": {
+      "name": "code_agent_link_conflicts",
+      "schema": "",
+      "columns": {
+        "code_agent_id": {
+          "name": "code_agent_id",
           "type": "uuid",
           "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
+          "notNull": true
         },
         "project_id": {
           "name": "project_id",
@@ -23886,81 +23780,51 @@
           "primaryKey": false,
           "notNull": true
         },
-        "thread_id": {
-          "name": "thread_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reservation_id": {
-          "name": "reservation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
+        "kind": {
+          "name": "kind",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'open'"
+          "notNull": true
         },
-        "created_at": {
-          "name": "created_at",
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "candidates": {
+          "name": "candidates",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "decided_at": {
+          "name": "decided_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "finished_at": {
-          "name": "finished_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
-      "indexes": {
-        "session_issue_sweeps_thread_idx": {
-          "name": "session_issue_sweeps_thread_idx",
-          "columns": [
-            {
-              "expression": "thread_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "session_issue_sweeps_project_idx": {
-          "name": "session_issue_sweeps_project_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
-        "session_issue_sweeps_project_id_projects_id_fk": {
-          "name": "session_issue_sweeps_project_id_projects_id_fk",
-          "tableFrom": "session_issue_sweeps",
+        "code_agent_link_conflicts_code_agent_id_code_agents_id_fk": {
+          "name": "code_agent_link_conflicts_code_agent_id_code_agents_id_fk",
+          "tableFrom": "code_agent_link_conflicts",
+          "tableTo": "code_agents",
+          "columnsFrom": [
+            "code_agent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "code_agent_link_conflicts_project_id_projects_id_fk": {
+          "name": "code_agent_link_conflicts_project_id_projects_id_fk",
+          "tableFrom": "code_agent_link_conflicts",
           "tableTo": "projects",
           "columnsFrom": [
             "project_id"
@@ -23975,12 +23839,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "session_issue_sweeps_status_check": {
-          "name": "session_issue_sweeps_status_check",
-          "value": "\"session_issue_sweeps\".\"status\" in ('open', 'done')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },

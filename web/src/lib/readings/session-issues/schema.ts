@@ -36,7 +36,7 @@ export const traceSessionIssues = pgTable(
     subjectKey: text("subject_key").notNull(),
     toolIds: text("tool_ids").array().notNull().default([]),
     // "open" | "resolved" | "fixed", as trace_signals uses them. `muted` (a dismissed fix) is no
-    // longer written: migration 0133 moved such rows to `open` with `fix_archived_at` set.
+    // longer written: migration 0136 moved such rows to `open` with `fix_archived_at` set.
     status: text("status").notNull().default("open"),
     // When a person archived the issue, and who (a user's external id): the one mark of an archived
     // issue. Signal runs keep both, never reopen the row and never delete it.

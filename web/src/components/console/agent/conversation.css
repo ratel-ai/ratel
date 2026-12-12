@@ -106,6 +106,88 @@
   box-shadow: none;
   outline: none;
 }
+/*
+ * The HUD's pile (`HudDeck`). A card's place (`--place`, 0 in front) alone says where it stands, a
+ * step higher and smaller for each place back, as the toasts that join it in front. A new place
+ * moves it from where it is, so presses as fast as they come keep the pile moving. Only the front
+ * card shows its words; the open card behind toasts shows them dimmed; the others are bare
+ * surfaces, darker further back.
+ */
+[data-hud-deck] > [data-hud-card] {
+  /* Where it stands now: its place, less what a drag of the front card has lifted the pile. */
+  --at: var(--place);
+  transform-origin: 50% 0;
+  /* Past the third place a card rests under the third one: it shows again by moving, never by a fade. */
+  --shown: min(var(--at), 2);
+  transform: translateY(calc(var(--shown) * var(--pile-step) * -1))
+    scale(calc(1 - var(--shown) * var(--pile-scale)));
+  transition:
+    transform 300ms cubic-bezier(0.32, 0.72, 0, 1),
+    translate 300ms cubic-bezier(0.32, 0.72, 0, 1),
+    scale 300ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 300ms ease-out;
+}
+[data-hud-deck] > [data-hud-card]:not([data-front]) {
+  --at: max(0, calc(var(--place) - var(--reveal, 0)));
+}
+[data-hud-deck][data-dragging] > [data-hud-card],
+[data-hud-deck][data-dragging] > [data-hud-card]::after,
+[data-hud-deck][data-dragging] > [data-hud-card] [data-card] > * {
+  transition: none;
+}
+[data-hud-deck] > [data-hud-card]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: 1rem;
+  background: var(--ds-shadow-ink);
+  opacity: calc(var(--shown) * 0.14);
+  pointer-events: none;
+  transition: opacity 300ms ease-out;
+}
+[data-hud-deck] > [data-hud-card] [data-card] > * {
+  transition: opacity 200ms ease-out;
+}
+[data-hud-deck] > [data-hud-card]:not([data-front]) [data-card] > * {
+  opacity: clamp(0, calc(1 - var(--at)), 1);
+}
+[data-hud-deck] > [data-hud-card][data-open]:not([data-front]) [data-card] > * {
+  opacity: 0.3;
+}
+/* A card that left (accepted, put off, dismissed) sinks and fades while the others step forward. */
+[data-hud-deck] > [data-leaving] {
+  animation: hud-card-leave 280ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+@keyframes hud-card-leave {
+  to {
+    opacity: 0;
+    translate: 0 16px;
+    scale: 0.96;
+  }
+}
+/* A card that comes into the open HUD (Undo) comes up from under the box. */
+@starting-style {
+  .hud-rise[data-risen] [data-hud-deck] > [data-hud-card] {
+    opacity: 0;
+    translate: 0 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-hud-deck] > [data-hud-card],
+  [data-hud-deck] > [data-hud-card]::after,
+  [data-hud-deck] > [data-hud-card] [data-card] > * {
+    transition: opacity 150ms ease-out;
+  }
+  [data-hud-deck] > [data-leaving] {
+    animation-name: hud-card-fade;
+  }
+}
+@keyframes hud-card-fade {
+  to {
+    opacity: 0;
+  }
+}
 /* Held by a drag, or put in place after a move: the deck follows at once. */
 [data-deck][data-instant] :is([data-pile], [data-pile-face]) {
   transition: none;
@@ -367,8 +449,11 @@
   }
 }
 
-/* In the HUD a card floats over the page: it never grows past the window, its own words scroll. */
-[data-agent-hud] [data-card] {
+/*
+ * In the HUD a card floats over the page: it never grows past the window, its own words scroll.
+ * So do the unseen copies the pile measures its height by.
+ */
+[data-agent-hud] :is([data-card], [data-card-ghost]) {
   max-height: min(60vh, 32rem);
   overflow-y: auto;
 }
@@ -400,7 +485,11 @@
     scale: 0.94;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
+/*
+ * Not on a touch screen: the box's text field takes the focus as it opens, and iOS Safari brings a
+ * field above the keyboard only if it is full size and opaque then. Mid-grow it stays under it.
+ */
+@media (prefers-reduced-motion: no-preference) and (pointer: fine) {
   .pill-grow {
     transform-origin: 50% 100%;
     animation: pill-grow 170ms cubic-bezier(0.32, 0.72, 0, 1);
@@ -408,6 +497,8 @@
   .pill-grow > * > * {
     animation: pill-grow-content 150ms ease-out 50ms backwards;
   }
+}
+@media (prefers-reduced-motion: no-preference) {
   .pill-in {
     animation: pill-in 160ms ease-out;
   }
@@ -437,10 +528,11 @@ html[data-card-drag] * {
     scale: 0.94;
   }
 }
+/* The HUD's pile grows up: its edges come out from behind the first card. */
 @keyframes hud-pile-unfold {
   from {
     opacity: 0;
-    translate: 0 -10px;
+    translate: 0 10px;
   }
 }
 @keyframes hud-step-in {
@@ -454,7 +546,7 @@ html[data-card-drag] * {
     transform-origin: 50% 100%;
     animation: hud-rise 210ms cubic-bezier(0.32, 0.72, 0, 1) 40ms backwards;
   }
-  .hud-rise:not([data-risen]) [data-pile] {
+  .hud-rise:not([data-risen]) [data-hud-card]:not([data-front]) {
     animation: hud-pile-unfold 210ms cubic-bezier(0.32, 0.72, 0, 1) 110ms backwards;
   }
   [data-agent-small-chat] ol > li {

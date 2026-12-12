@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type ConfigOverride, resolveConfig } from "@/config";
+import { setClickHouseReadinessForTest } from "@/lib/platform/clickhouse/readiness-state";
 import { experimentalFeatureEnabled } from "@/lib/platform/experimental-features";
+
+// These tests read a migrated ClickHouse: the migration check is `readiness.integration.test.ts`.
+setClickHouseReadinessForTest(true);
 
 const OSS = "Ratel OSS";
 const CLOUD = "Ratel";
