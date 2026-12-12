@@ -14,7 +14,7 @@ const MILLISECONDS_PER_DAY = 86_400_000;
 /** Raw runtime-event retention. Also the window the intent-graph fold seeds
  * from on its first run for a project, since older evidence is already gone. */
 export const RUNTIME_EVENT_RETENTION_DAYS = 30;
-const RUNTIME_EVENT_REJECT_RETENTION_DAYS = 7;
+export const RUNTIME_EVENT_REJECT_RETENTION_DAYS = 7;
 const PRUNE_BATCH_SIZE = 5_000;
 
 /** Delete one bounded batch of expired native runtime facts by receipt time. */

@@ -56,6 +56,8 @@ const ONE_PER_TRACE: readonly (keyof TraceFilter)[] = [
   "environments",
   "users",
   "sessions",
+  // `trace_commits` has one row per trace.
+  "commits",
 ];
 
 function mergedValue(name: keyof TraceFilter, a: unknown, b: unknown): unknown {

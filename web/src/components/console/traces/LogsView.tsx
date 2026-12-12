@@ -8,6 +8,8 @@ import { CodeBlock } from "@ratel/design-system/code";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Panel, usePeek } from "@ratel/design-system/panel";
+import { Pending } from "@ratel/design-system/pending";
+import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { EmptyState } from "@ratel/design-system/states";
 import { BookOpen } from "lucide-react";
 import Link from "next/link";
@@ -154,12 +156,10 @@ export function LogsView(props: LogsViewProps) {
         />
         <section
           aria-label="Logs"
-          className={cn(
-            "flex flex-col gap-3 transition-opacity duration-160",
-            pending && "opacity-60",
-          )}
+          className={cn("flex flex-col gap-3", DIMMING_REGION)}
           aria-busy={pending || undefined}
         >
+          <Pending when={pending} reach="region" />
           {logs.length === 0 ? (
             <div className="rounded-lg border border-line">
               {props.filtered ? (

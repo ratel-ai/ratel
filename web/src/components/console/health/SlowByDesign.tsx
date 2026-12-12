@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "@ratel/design-system/cn";
+import { Pending } from "@ratel/design-system/pending";
 import { EyeOff, RotateCcw } from "lucide-react";
 import { useState, useTransition } from "react";
 import {
@@ -63,6 +64,7 @@ function HideButton({
       className={cn("flex flex-wrap items-center gap-2 pb-3", className)}
       data-slow-by-design={signal.id}
     >
+      <Pending when={pending} reach="body" />
       <button
         type="button"
         className={BUTTON}
@@ -99,6 +101,7 @@ function Dismissed({
       data-signals-dismissed={dismissed.length}
       className="mx-3 flex flex-wrap items-center gap-x-3 gap-y-2 px-4 text-[13px] text-warm-muted sm:mx-4"
     >
+      <Pending when={pending} reach="body" />
       <span>Hidden as slow by design:</span>
       {dismissed.map((item) => (
         <span key={item.id} className="inline-flex items-center gap-1.5">

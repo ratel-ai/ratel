@@ -68,6 +68,7 @@ const fix: Fix = {
   detail: { source: "issue", changes: [], caveat: null },
   rank: { tier: 1, score: 1, count: 1 },
   appliedAt: null,
+  foundAt: null,
 };
 const issueFix: Fix = {
   ...fix,

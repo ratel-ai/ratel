@@ -107,6 +107,8 @@ export interface RewriteInput {
   row: SuggestionRow;
   /** How the right answer of its missed searches was known: the agent ran it, or a judge read the ask. */
   howWeKnow: "seen" | "judged" | null;
+  /** ISO time the rewrite was proposed, for `Fix.foundAt`; absent reads as unknown. */
+  createdAt?: string | null;
 }
 
 /** One open issue of Agent health, told in its own words. */
@@ -250,6 +252,8 @@ interface Seed {
   /** How often it applies, for ranking measured fixes. */
   score: number;
   appliedAt: string | null;
+  /** When the source found it (`Fix.foundAt`); an issue's fix takes its issues' earliest. */
+  foundAt: string | null;
   issues: IssueInput[];
 }
 
@@ -425,7 +429,10 @@ function linkedSeed(seeds: readonly Seed[], proposal: { kind: string; id: string
 
 /* - Sources ------------------------------------------------------------------ */
 
-function rewriteSeed({ row, howWeKnow }: RewriteInput, overridesAdopted: boolean | null): Seed {
+function rewriteSeed(
+  { row, howWeKnow, createdAt }: RewriteInput,
+  overridesAdopted: boolean | null,
+): Seed {
   const tone =
     row.effect?.direction === "up" ? "good" : row.effect?.direction === "down" ? "bad" : "neutral";
   const pending = row.status === "pending";
@@ -468,6 +475,7 @@ function rewriteSeed({ row, howWeKnow }: RewriteInput, overridesAdopted: boolean
     worse: tone === "bad",
     score: row.missed,
     appliedAt: row.appliedAt,
+    foundAt: createdAt ?? null,
     issues: [],
   };
 }
@@ -522,6 +530,7 @@ function draftSeed(draft: DraftFixInput): Seed {
     worse: draft.worse,
     score: draft.score,
     appliedAt: null,
+    foundAt: draft.createdAt,
     issues: [],
   };
 }
@@ -567,6 +576,7 @@ function issueSeed(issue: IssueInput, kind: FixKind, toolIds: string[], covered:
     measured: false,
     score: 0,
     appliedAt: null,
+    foundAt: issue.firstSeenAt,
     issues: [issue],
   };
 }
@@ -624,11 +634,18 @@ function skillGapSeed(gap: SkillGap, name: (id: string) => string, windowDays: n
     measured: false,
     score: gap.runs,
     appliedAt: null,
+    foundAt: null,
     issues: [],
   };
 }
 
 /* - Finishing ---------------------------------------------------------------- */
+
+/** The earliest of some ISO times, or null when none parses. */
+function earliest(times: readonly string[]): string | null {
+  const parsed = times.map((time) => Date.parse(time)).filter((time) => !Number.isNaN(time));
+  return parsed.length > 0 ? new Date(Math.min(...parsed)).toISOString() : null;
+}
 
 function finish(
   seed: Seed,
@@ -757,6 +774,8 @@ function finish(
       count: tier === 1 ? leadCount : 0,
     },
     appliedAt: seed.appliedAt,
+    foundAt:
+      seed.source === "issue" ? earliest(issues.map((issue) => issue.firstSeenAt)) : seed.foundAt,
   };
 }
 

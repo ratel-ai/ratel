@@ -39,15 +39,21 @@ open-source session and the database gate (`platform/db/request.ts`) wait on it,
 Components nothing they answer is prerendered into the build. Outside Next (a unit test, a script)
 it resolves at once; every other refusal Next raises still throws.
 
+`release-version.ts` reads the release a `service.version` names (`versionOf`,
+`releaseVersionOf`): `0.6.2+mac.3.12.0` is `3.12.0`. The trace filters show it on a chip, and
+`views/repositories/links/release-tags.ts` matches it to a repository tag.
+
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `evalGate`,
 `rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `piiRedaction`, `evals`, `githubRepositories`, `agents`,
 `sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`,
-`toollessRunHealth`, `agentConfig`, `overviewSetup`, `rqlClickhouse`, `rqlClickhouseShadow`) and the
+`toollessRunHealth`, `agentConfig`, `onboardingFlow`, `agentConnect`, `overviewSetup`, `rqlClickhouse`,
+`rqlClickhouseShadow`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
-each switch is its configured value for the deployment, off when unset (in the open-source
-edition also `experimentalFeatures`). With it, the edition decides each switch per organization,
+each switch is its configured value for the deployment. Unset, it is off, except in the
+open-source edition: there `OSS_DEFAULT_ON` (`feature-flags.ts`) is on, `experimentalFeatures` turns
+on the rest, and `OSS_OPT_IN` stays off until its own `FF_*` is set. A value of 0 always wins. With it, the edition decides each switch per organization,
 project and person; a forced value still comes first, and a failed read is off. The core reads switches through `featureEnabled` (`lib/platform/experimental-features.ts`),
 and `get_flag_status` reports what it returns. How to add or remove a switch: [Feature flags in AGENTS.md](../../../../AGENTS.md#feature-flags).
 
@@ -174,6 +180,11 @@ nobody with an account. Its optional `launchAccess` is the console's allowlist f
 for a later reveal. The core hands it every key it issues (`store`, after the key's row exists) and
 its copy says "reveal it later" when `revealable()`; the reveal itself is on the edition's pages. The
 open-source edition has none: keys are stored as hash and prefix only and shown once.
+
+`workspaceName` (`workspace-name.ts`) is an optional port: the onboarding's naming step asks the
+person who made a workspace for its name, prefilled from the edition's `proposal`, and the first
+project renames it through `rename` (the edition's settings rules). The open-source edition has none:
+its organization is named by `RATEL_ORG_NAME`, and the step never asks.
 
 `closedQuestions` (`closed-questions.ts`) is an optional port: an edition's question engine, which
 answers closed questions (yes/no, choice) about one piece of content with a probability. The file

@@ -35,14 +35,17 @@ test("filters are read strictly from the query", () => {
     task: "wf_1",
     tool: "a",
     topic: null,
+    release: null,
   });
   assert.deepEqual(parseFixFilters({ kind: "rewrite_tool" }), {
     kind: null,
     task: null,
     tool: null,
     topic: null,
+    release: null,
   });
   assert.equal(hasFilters(parseFixFilters({})), false);
+  assert.equal(hasFilters(parseFixFilters({ release: "after:3.11.0" })), true);
   assert.equal(hasFilters(parseFixFilters({ topic: "t1" })), true);
 });
 

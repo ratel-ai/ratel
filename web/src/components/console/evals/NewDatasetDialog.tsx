@@ -3,10 +3,11 @@
 import { Button } from "@ratel/design-system/button";
 import { Dialog, DialogClose, DialogContent } from "@ratel/design-system/dialog";
 import { Field, Input } from "@ratel/design-system/input";
+import { Pending } from "@ratel/design-system/pending";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import {
   checkDatasetDraft,
   type Errors,
@@ -45,7 +46,7 @@ export function NewDatasetDialog({
   const [draft, setDraft] = useState<NewDatasetDraft>(emptyDatasetDraft);
   const [errors, setErrors] = useState<Errors>({});
   const [problem, setProblem] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [pending, startTransition] = useTransition();
   const query = queryDraftOf(draft);
 
   function onQuery(next: QueryDraft) {
@@ -57,23 +58,29 @@ export function NewDatasetDialog({
     });
   }
 
-  async function create() {
+  /** Creates the dataset; the dialog stays open, loading, until its page is on screen. */
+  function create() {
     const checked = checkDatasetDraft(draft);
     if (!checked.ok) return setErrors(checked.errors);
     setErrors({});
-    setPending(true);
     setProblem(null);
-    const answer = await send<{ datasetId: string; rows: number }>(
-      "POST",
-      `${evalsApi(projectId)}/datasets`,
-      checked.body,
-    );
-    setPending(false);
-    if (!answer.ok) return setProblem(answer.message);
-    toast({ title: `Dataset "${checked.body.name}" created.`, tone: "success" });
-    setOpen(false);
-    setDraft(emptyDatasetDraft());
-    router.push(datasetHref(projectId, answer.data.datasetId));
+    startTransition(async () => {
+      const answer = await send<{ datasetId: string; rows: number }>(
+        "POST",
+        `${evalsApi(projectId)}/datasets`,
+        checked.body,
+      );
+      if (!answer.ok) {
+        setProblem(answer.message);
+        return;
+      }
+      startTransition(() => {
+        setOpen(false);
+        setDraft(emptyDatasetDraft());
+        router.push(datasetHref(projectId, answer.data.datasetId));
+      });
+      toast({ title: `Dataset "${checked.body.name}" created.`, tone: "success" });
+    });
   }
 
   return (
@@ -81,6 +88,7 @@ export function NewDatasetDialog({
       <Button variant="primary" onClick={() => setOpen(true)}>
         New dataset
       </Button>
+      <Pending when={pending} reach="page" />
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           title="New dataset"

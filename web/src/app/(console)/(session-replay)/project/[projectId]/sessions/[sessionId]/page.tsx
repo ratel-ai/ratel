@@ -1,4 +1,5 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
+import { LinkPending } from "@ratel/design-system/link-pending";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { ChartGantt, MessagesSquare } from "lucide-react";
 import Link from "next/link";
@@ -328,6 +329,7 @@ function ViewLinks({
           >
             <item.icon aria-hidden />
             {item.label}
+            <LinkPending reach="body" />
           </Link>
         ))}
     </>

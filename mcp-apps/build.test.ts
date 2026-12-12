@@ -60,11 +60,12 @@ test("every view is built", () => {
 const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35, dashboard: 4, replay: 9 };
 
 /**
- * globals.css carries the Overview agent's conversation.css (about 15 KB of plain CSS), which
- * every view inherits though none renders it. The MCP App views are being retired, so every
- * view gets the room instead of splitting the console's stylesheet.
+ * globals.css carries the Overview agent's conversation.css (about 18 KB of plain CSS, with the
+ * floating agent's card pile), which every view inherits though none renders it. The MCP App
+ * views are being retired, so every view gets the room instead of splitting the console's
+ * stylesheet.
  */
-const SHARED_EXTRA_KB = 20;
+const SHARED_EXTRA_KB = 24;
 
 /** A view's own budget from its bindings.ts, or the default, plus this edition's allowance. */
 function budgetOf(view: string): number {

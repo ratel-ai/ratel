@@ -16,7 +16,7 @@ import {
 } from "./app";
 import { changeSlackApp, type SlackAppDeps } from "./app-actions";
 import { forgetOrganization } from "./forget";
-import { finishInstall, type InstallDeps, startInstall } from "./install";
+import { finishInstall, type InstallDeps, installLanding, startInstall } from "./install";
 import { makeState } from "./state";
 import * as store from "./store";
 import { fakeSlack } from "./test-support";
@@ -193,6 +193,38 @@ test("start refuses without an app, without a key, and over a live connection on
   assert.ok(sealed);
   await store.markSlackLost(sealed, db);
   assert.ok((await startInstall(PROJECT, deps())).ok);
+});
+
+test("an install started from the onboarding flow comes back to it; any other return is dropped", async () => {
+  await saveApp();
+  const stateOf = async (returnTo: unknown) => {
+    const started = await startInstall(PROJECT, deps(), { returnTo });
+    assert.ok(started.ok);
+    return new URL(started.location).searchParams.get("state");
+  };
+  const fromOnboarding = await finishInstall(
+    { state: await stateOf("onboarding"), code: CODE, error: null },
+    deps(),
+  );
+  assert.deepEqual(fromOnboarding, {
+    ok: true,
+    projectId: PROJECT,
+    notice: "connected",
+    returnTo: "onboarding",
+  });
+  assert.ok(fromOnboarding.ok);
+  assert.equal(installLanding(fromOnboarding), `/onboarding/${PROJECT}?step=slack&slack=connected`);
+  await client.exec("delete from slack_connections");
+  const elsewhere = await finishInstall(
+    { state: await stateOf("https://evil.example"), code: CODE, error: null },
+    deps(),
+  );
+  assert.deepEqual(elsewhere, { ok: true, projectId: PROJECT, notice: "connected" });
+  assert.ok(elsewhere.ok);
+  assert.equal(
+    installLanding({ ...elsewhere, notice: "failed", code: "invalid_code" }),
+    `/project/${PROJECT}/settings/notifications?slack=failed&reason=invalid_code`,
+  );
 });
 
 test("F447-1: a member cannot start or finish an install, and an admin can", async () => {

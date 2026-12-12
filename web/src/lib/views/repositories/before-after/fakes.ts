@@ -1,4 +1,5 @@
 import type { EvalTarget } from "../selection/select";
+import type { AgentFacts } from "./agents";
 import type {
   BeforeAfterDeps,
   Check,
@@ -139,9 +140,11 @@ export type FakeWorld = {
   commits: Map<string, CommitFacts & { branch?: string }>;
   versions: Map<string, VersionFacts>;
   evals: EvalTarget[];
+  /** The repository's code agents; none when absent. */
+  agents?: AgentFacts[];
 };
 
-/** Deps over a fake world: commits by sha, versions by id, the project's evals. */
+/** Deps over a fake world: commits by sha, versions by id, the project's evals and agents. */
 export function fakeDeps(
   world: FakeWorld,
   over: Partial<BeforeAfterDeps> = {},
@@ -171,6 +174,7 @@ export function fakeDeps(
     },
     versions: { get: async (_p, id) => world.versions.get(id) ?? null },
     evals: { targets: async () => world.evals },
+    agents: async () => world.agents ?? [],
     classify: null,
     runs: fakeRuns(),
     now,

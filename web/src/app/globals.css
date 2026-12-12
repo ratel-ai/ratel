@@ -3,5 +3,6 @@
 @import "../components/console/grid/card-grid.css";
 @import "../components/console/agent/conversation.css";
 @import "../components/console/settings/pii-preview.css";
+@import "../components/console/onboarding/flow/step-transitions.css";
 /* The edition folder is outside the app, so Tailwind skips it unless named:
    postcss-console-sources.cjs names it for the console's build. Nothing to scan in OSS. */
