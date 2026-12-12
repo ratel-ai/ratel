@@ -261,7 +261,8 @@ pnpm --filter @ratel/platform test:timings <run id> <run id> <run id>  # new tim
 
 `.github/workflows/nightly.yml` runs the whole suite each night: the files that `test:ci` runs, and the
 files of the lane (`scripts/test-shards/nightly.json`). It has no time limits. An entry that names no
-file fails each run, so remove the entry when you remove the file.
+file fails each run, so remove the entry when you remove the file. A file named `*.covered.test.ts` has
+the cases of its neighbor that a higher-level test covers: they wait there for their removal.
 
 - **A failure opens an issue.** The issue is `Nightly tests fail`. It names each failed file, its cases
   and its suite. It also names a shard that did not finish. The next failures are comments on the same
@@ -275,6 +276,8 @@ file fails each run, so remove the entry when you remove the file.
   counted. The tests that need Kafka, ClickHouse or a real Postgres do not run here, so their code
   shows too low a figure. Two runs of the same code can differ by a few lines, for example when
   a module loads lazily.
+- **The lane counts too.** To see what the coverage is without a batch, run the workflow on a temporary
+  branch that does not have the files of the batch.
 - **Why not the coverage of Node.** tsx puts a module on a few long lines. Node then counts a line as
   covered when another line of the module ran. `coverage.mjs` reads the reports of V8 itself.
 

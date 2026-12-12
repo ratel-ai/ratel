@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { initialTabOf } from "@/lib/views/traces/trace-view-props";
 import { parseTurnPeek, peekedTurnId, withTurnPeek } from "@/lib/views/traces/turn-peek";
 
 const TURN = "d092d6f1-072a-4416-93b2-1ccf73585ac8";
@@ -30,4 +31,12 @@ test("the Panel reads the address's turn as the server does: an id that is not o
     assert.equal(peekedTurnId(raw), null, String(raw));
   assert.equal(peekedTurnId(TURN), TURN);
   assert.equal(peekedTurnId(TURN), parseTurnPeek({ turn: TURN })?.turnId);
+});
+
+test("?tab=run is a tab only with a project profile; without one it reads as Timeline, as before", () => {
+  assert.equal(initialTabOf("run", false), "timeline");
+  assert.equal(initialTabOf("run", true), "run");
+  assert.equal(initialTabOf("conversation", false), "conversation");
+  assert.equal(initialTabOf("bogus", true), "timeline");
+  assert.equal(initialTabOf(undefined, false), "timeline");
 });

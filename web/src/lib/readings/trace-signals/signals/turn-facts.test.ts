@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { ClosedTurn } from "@/lib/ledger/closed-turns";
 import { detectInTurn } from "@/lib/readings/trace-signals/self-corrections/detect";
 import { fresh, signalTurns, statsOf } from "@/lib/readings/trace-signals/signals/test-fixtures";
 import {
@@ -9,6 +10,7 @@ import {
   isInvoke,
   turnWaste,
 } from "@/lib/readings/trace-signals/signals/turn-facts";
+import type { SignalTurn } from "./types";
 
 /**
  * The per-turn readings that count retries read them from the
@@ -145,4 +147,16 @@ test("a turn whose search went out as experiment events is not blind (RP-1801)",
     null,
     "a shadow arm searched without a search event: its shape is not measured",
   );
+});
+
+/**
+ * The ledger's closed-turn reader (owned, L3) and the detectors' turn shape (mirrored from
+ * upstream, L4) are two declarations of one thing. That every closed turn is a signal turn
+ * is checked at compile time here, so a drift in either file fails typecheck instead of a
+ * job. (The detectors also accept drafts without `endedBy`, so the reverse need not hold.)
+ */
+test("a closed turn from the ledger is a signal turn", () => {
+  const closed = {} as ClosedTurn;
+  const signal: SignalTurn = closed;
+  assert.equal(signal, closed);
 });
