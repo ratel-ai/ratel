@@ -2,14 +2,14 @@ import { releaseVersionOf } from "@/lib/views/repositories/links/release-tags";
 
 /**
  * Fixes by release (RAT-2221): the fixes found after, or before, a release first showed in the
- * traces. The URL keeps `?release=after:<release>` (or `before:`), with the release's full value;
+ * traces. The URL keeps `?release=during:<release>` (or `before:`, `after:`), with the release's full value;
  * the page shows a plain release list (`0.6.2+mac.3.12.0` → `3.12.0`) and, once one is picked, a
- * Before | After switch. Found is the fix's `foundAt`: a
+ * Before · During · After switch (During by default: found from that release until the next one). Found is the fix's `foundAt`: a
  * fix with no known time, or a release the project does not have, is left to the other filters.
  * Pure and client-safe.
  */
 
-export type ReleaseSide = "after" | "before";
+export type ReleaseSide = "before" | "during" | "after";
 
 export interface ReleaseFilter {
   side: ReleaseSide;
@@ -24,7 +24,7 @@ export interface ReleaseMark {
   firstSeenAt: string;
 }
 
-const SIDES: readonly ReleaseSide[] = ["after", "before"];
+const SIDES: readonly ReleaseSide[] = ["before", "during", "after"];
 
 export function parseReleaseFilter(raw: string | null | undefined): ReleaseFilter | null {
   if (!raw) return null;
@@ -49,10 +49,10 @@ export function releaseOptions(
     .map(({ release }) => ({ value: release, label: releaseVersionOf(release) ?? release }));
 }
 
-/** The URL value after picking a release (null: all releases); a new pick keeps the side, else After. */
+/** The URL value after picking a release (null: all releases); a new pick keeps the side, else During. */
 export function pickRelease(current: string | null, release: string | null): string | null {
   if (!release) return null;
-  const side = parseReleaseFilter(current)?.side ?? "after";
+  const side = parseReleaseFilter(current)?.side ?? "during";
   return releaseFilterParam({ side, release });
 }
 
@@ -69,12 +69,17 @@ export function filterByRelease<T extends { foundAt: string | null }>(
   releases: readonly ReleaseMark[],
 ): T[] {
   const filter = parseReleaseFilter(raw);
-  const mark = filter ? releases.find((entry) => entry.release === filter.release) : undefined;
-  const at = mark ? Date.parse(mark.firstSeenAt) : Number.NaN;
+  const index = filter ? releases.findIndex((entry) => entry.release === filter.release) : -1;
+  const at = index >= 0 ? Date.parse(releases[index].firstSeenAt) : Number.NaN;
   if (!filter || Number.isNaN(at)) return [...fixes];
+  // During a release: until the next one first showed (`releases` is oldest first); the newest runs to now.
+  const next = releases[index + 1];
+  const until = next ? Date.parse(next.firstSeenAt) : Number.POSITIVE_INFINITY;
   return fixes.filter((fix) => {
     const found = fix.foundAt === null ? Number.NaN : Date.parse(fix.foundAt);
     if (Number.isNaN(found)) return false;
-    return filter.side === "after" ? found >= at : found < at;
+    if (filter.side === "before") return found < at;
+    if (filter.side === "after") return found >= at;
+    return found >= at && found < until;
   });
 }

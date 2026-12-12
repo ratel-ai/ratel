@@ -56,9 +56,10 @@ import { MarkShippedButton } from "./MarkShippedButton";
 import { useFixFilters } from "./url";
 
 /** The value the "everything" option carries; the URL leaves the filter out. */
-/** The Before | After switch beside a picked release (RAT-2221). */
+/** The Before · During · After switch beside a picked release (RAT-2221). */
 const RELEASE_SIDES: { value: ReleaseSide; label: string }[] = [
   { value: "before", label: "Before" },
+  { value: "during", label: "During" },
   { value: "after", label: "After" },
 ];
 
@@ -621,7 +622,7 @@ function Filters({
           ) : null}
           {release ? (
             <SegmentedControl
-              label="Before or after the release"
+              label="Before, during or after the release"
               options={RELEASE_SIDES}
               value={release.side}
               onValueChange={(side: ReleaseSide) =>

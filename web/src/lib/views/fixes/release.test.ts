@@ -35,7 +35,7 @@ test("the URL value is a side and the release's full value", () => {
   });
   // A release may hold a colon: only the first one splits.
   assert.deepEqual(parseReleaseFilter("after:a:b"), { side: "after", release: "a:b" });
-  for (const raw of [null, "", "3.11.0", "during:3.11.0", "after:", ":3.11.0"]) {
+  for (const raw of [null, "", "3.11.0", "between:3.11.0", "after:", ":3.11.0"]) {
     assert.equal(parseReleaseFilter(raw), null, String(raw));
   }
 });
@@ -63,6 +63,13 @@ test("the URL keeps the release next to the other filters", () => {
 test("after a release keeps the fixes found at or after it first showed", () => {
   assert.deepEqual(ids(filterByRelease(FIXES, "after:3.11.0", RELEASES)), ["at", "new"]);
   assert.deepEqual(ids(filterByRelease(FIXES, "after:0.6.2+mac.3.12.0", RELEASES)), ["new"]);
+});
+
+test("during a release keeps the fixes found from it until the next release; the newest runs to now", () => {
+  assert.deepEqual(ids(filterByRelease(FIXES, "during:3.11.0", RELEASES)), ["at"]);
+  assert.deepEqual(ids(filterByRelease(FIXES, "during:0.6.2+mac.3.12.0", RELEASES)), ["new"]);
+  assert.deepEqual(ids(filterByRelease(FIXES, "during:3.10.0", RELEASES)), ["old"]);
+  assert.deepEqual(parseReleaseFilter("during:3.11.0"), { side: "during", release: "3.11.0" });
 });
 
 test("before a release keeps the fixes found before it first showed", () => {
@@ -100,8 +107,8 @@ test("the release list holds each release once, newest first, by its short versi
   assert.deepEqual(releaseOptions([]), []);
 });
 
-test("picking a release starts at After it; the switch keeps the release and changes the side", () => {
-  assert.equal(pickRelease(null, "3.11.0"), "after:3.11.0");
+test("picking a release starts at During it; the switch keeps the release and changes the side", () => {
+  assert.equal(pickRelease(null, "3.11.0"), "during:3.11.0");
   assert.equal(pickRelease("before:3.10.0", "3.11.0"), "before:3.11.0");
   assert.equal(pickRelease("after:3.11.0", null), null);
   assert.equal(pickSide("after:3.11.0", "before"), "before:3.11.0");
