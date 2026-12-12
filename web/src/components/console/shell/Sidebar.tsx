@@ -8,6 +8,7 @@ import {
   selectionLink,
   selectionMark,
 } from "@ratel/design-system/link-selection";
+import { DIM_FOR_SCOPE } from "@ratel/design-system/pending-reach";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import { ChevronRight, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import Link from "next/link";
@@ -256,7 +257,10 @@ export function RailView({
   onNavigate?: () => void;
 }) {
   return (
-    <nav aria-label={railLandmark(inProject)} className={railClassName(collapsed)}>
+    <nav
+      aria-label={railLandmark(inProject)}
+      className={cn(railClassName(collapsed), DIM_FOR_SCOPE)}
+    >
       {railSections(items).map(({ id, items: sectionItems }) => (
         <div key={id} className={cn("flex flex-col gap-0.5", collapsed && "items-center")}>
           {sectionItems[0]?.sectionLabel && !collapsed ? (
@@ -314,7 +318,7 @@ function Foot({
       {footer.length > 0 ? (
         <nav
           aria-label={`${railLandmark(Boolean(project))} footer`}
-          className={cn("flex flex-col gap-0.5 pb-2", collapsed && "items-center")}
+          className={cn("flex flex-col gap-0.5 pb-2", collapsed && "items-center", DIM_FOR_SCOPE)}
         >
           {footer.map((item) => (
             <RailLink
@@ -391,7 +395,7 @@ function RailLink({
         )}
       />
       {collapsed ? null : <span className="truncate">{item.label}</span>}
-      <LinkPending />
+      <LinkPending reach="page" />
     </Link>
   );
   if (!collapsed) return link;
@@ -454,7 +458,7 @@ function RailGroup({
             )}
           />
           <span className="truncate">{item.label}</span>
-          <LinkPending />
+          <LinkPending reach="page" />
         </Link>
         <button
           type="button"
@@ -508,7 +512,7 @@ function RailGroup({
                       )}
                     />
                     <span className="truncate">{child.label}</span>
-                    <LinkPending />
+                    <LinkPending reach="page" />
                   </Link>
                 </li>
               );

@@ -1,4 +1,3 @@
-import { type Config, getConfig } from "@/config";
 import { drainSteps } from "@/lib/composition/registry";
 import type { DrainStep } from "@/lib/contracts/registry";
 import { LONG_JOB_KINDS, RUN_IMPORT_JOB } from "./kinds";
@@ -8,6 +7,7 @@ import {
   createBackgroundObservability,
   defaultBackgroundObservabilityDeps,
 } from "./observability";
+import { dataRetention } from "./retention";
 import { appRole } from "./role";
 import { drainProjectJobs } from "./store";
 
@@ -30,8 +30,11 @@ export interface DrainCronDeps {
   steps: DrainStep[];
   /** `onJobFinished` runs after each finished job: the sign the worker's watchdog reads. */
   drainProjectJobs: (onJobFinished?: () => void) => Promise<{ done: number; failed: number }>;
-  /** Whether this tick may delete anything. Steps marked `retentionOnly` are skipped otherwise. */
-  retentionEnabled?: boolean;
+  /**
+   * Whether this tick may delete anything; steps marked `retentionOnly` are skipped otherwise. A
+   * function is asked once per tick, and a failed answer is off.
+   */
+  retentionEnabled?: boolean | (() => Promise<boolean>);
   observability?: BackgroundObservabilityDeps;
 }
 
@@ -46,9 +49,11 @@ export type DrainSummary = {
   duration_ms: number;
 };
 
-/** Retention deletion is opt-in by the operator (`jobs.dataRetention`, DATA_RETENTION_ENABLED=1). */
-export function dataRetentionEnabled(config: Pick<Config, "jobs"> = getConfig()): boolean {
-  return config.jobs.dataRetention;
+/** Whether this tick deletes past retention (`retention.ts`: the setting, else the install's default). */
+export async function dataRetentionEnabled(
+  deps: Parameters<typeof dataRetention>[0] = {},
+): Promise<boolean> {
+  return (await dataRetention(deps)).enabled;
 }
 
 const defaultDeps = (): DrainCronDeps => ({
@@ -60,7 +65,7 @@ const defaultDeps = (): DrainCronDeps => ({
       kinds: { except: appRole() === "worker" ? LONG_JOB_KINDS : [RUN_IMPORT_JOB] },
       onJobFinished,
     }),
-  retentionEnabled: dataRetentionEnabled(),
+  retentionEnabled: () => dataRetentionEnabled(),
   observability: defaultBackgroundObservabilityDeps,
 });
 
@@ -76,7 +81,10 @@ export async function runDrainTick(
     deps.observability ?? defaultBackgroundObservabilityDeps,
   );
   const startedAt = observability.now();
-  const retention = deps.retentionEnabled !== false;
+  const retention =
+    typeof deps.retentionEnabled === "function"
+      ? await deps.retentionEnabled().catch(() => false)
+      : deps.retentionEnabled !== false;
   const summary: Record<string, unknown> = {};
   const errors: Record<string, string> = {};
   let done = 0;

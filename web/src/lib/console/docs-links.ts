@@ -7,3 +7,7 @@ export const TRACES_DOCS = "https://docs.ratel.sh/observability";
  */
 export const ATTRIBUTES_DOCS =
   "https://github.com/ratel-ai/ratel/blob/main/docs/self-hosting/sending-data.md#attributes-each-reading-needs";
+
+/** How a trace gets its commit (docs/self-hosting/sending-data.md), for Settings > Repositories. */
+export const COMMIT_DOCS =
+  "https://github.com/ratel-ai/ratel/blob/main/docs/self-hosting/sending-data.md#tie-each-trace-to-its-commit";

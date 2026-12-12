@@ -1,8 +1,18 @@
 "use client";
 
 import { cn } from "@ratel/design-system/cn";
+import { Pending } from "@ratel/design-system/pending";
+import type { PendingReach } from "@ratel/design-system/pending-reach";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useOptimistic,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { type PopoverPosition, placePopover } from "@/lib/console/popover-position";
 import { RANGE_PRESETS, type RangePreset } from "@/lib/synthesis/dashboard";
 
@@ -10,7 +20,8 @@ import { RANGE_PRESETS, type RangePreset } from "@/lib/synthesis/dashboard";
  * The dashboard's time-range control: a preset selector ("Last 30 days", …) paired
  * with the resolved date span and a calendar popover for a custom start/end range.
  * Selection is driven entirely through the URL (`range`, `from`, `to`), matching
- * the `?project=` pattern, so the server component re-resolves and re-queries.
+ * the `?project=` pattern, so the server component re-resolves and re-queries. The range picked
+ * shows at once, and what it reloads dims meanwhile (`reach`: the page's body by default).
  */
 export function DateRangeControl({
   preset,
@@ -19,6 +30,7 @@ export function DateRangeControl({
   alignPicker = "start",
   unified = false,
   preserveLiveParams = false,
+  reach = "body",
 }: {
   preset: RangePreset | "custom";
   from: string;
@@ -32,12 +44,16 @@ export function DateRangeControl({
   unified?: boolean;
   /** Preserve params written through native history after the last navigation. */
   preserveLiveParams?: boolean;
+  /** What the range reloads: the page's body for a control in a PageHeader. */
+  reach?: PendingReach;
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
+  const [pending, startTransition] = useTransition();
+  const [shown, show] = useOptimistic(preset);
 
-  const apply = (updates: Record<string, string | null>) => {
+  const apply = (nextPreset: RangePreset | "custom", updates: Record<string, string | null>) => {
     const next = new URLSearchParams(
       preserveLiveParams ? window.location.search : params.toString(),
     );
@@ -46,7 +62,10 @@ export function DateRangeControl({
       else next.set(k, v);
     }
     const qs = next.toString();
-    router.push(qs ? `${pathname}?${qs}` : pathname);
+    startTransition(() => {
+      show(nextPreset);
+      router.push(qs ? `${pathname}?${qs}` : pathname);
+    });
   };
 
   // One control, not two. A preset button beside a calendar button asked the
@@ -56,17 +75,19 @@ export function DateRangeControl({
   // single trigger states the resolved span underneath whichever mode is active.
   const [pickerOpen, setPickerOpen] = useState(false);
   const activeLabel =
-    preset === "custom"
+    shown === "custom"
       ? "Custom range"
-      : (RANGE_PRESETS.find((p) => p.id === preset)?.label ?? "Last 30 days");
+      : (RANGE_PRESETS.find((p) => p.id === shown)?.label ?? "Last 30 days");
 
   return (
     <div className="relative flex flex-wrap items-center gap-3">
+      <Pending when={pending} reach={reach} />
       <PresetSelector
-        active={preset}
+        active={shown}
         label={activeLabel}
-        detail={unified ? `${fmtShort(from)} – ${fmtShort(to)}` : undefined}
-        onSelect={(id) => apply({ range: id, from: null, to: null })}
+        // The span of a new preset is resolved by the server: no stale dates meanwhile.
+        detail={unified && !pending ? `${fmtShort(from)} – ${fmtShort(to)}` : undefined}
+        onSelect={(id) => apply(id, { range: id, from: null, to: null })}
         onCustom={unified ? () => setPickerOpen(true) : undefined}
       />
       <DateRangePicker
@@ -78,7 +99,7 @@ export function DateRangeControl({
         showTrigger={!unified}
         open={pickerOpen}
         onOpenChange={setPickerOpen}
-        onApply={(f, t) => apply({ range: "custom", from: f, to: t })}
+        onApply={(f, t) => apply("custom", { range: "custom", from: f, to: t })}
       />
     </div>
   );

@@ -498,6 +498,26 @@ test("the commit of the span or of its resource is stored, the span's first (A5-
   assert.equal(fromSpan.attributes["vcs.ref.head.revision"], sha);
 });
 
+test("the release keys of the resource are stored: repository, branch, deployment, namespace (RAT-2203)", () => {
+  const release = {
+    "vcs.repository.name": "support-agent",
+    "vcs.ref.head.name": "main",
+    "deployment.id": "dep-42",
+    "service.namespace": "acme",
+  };
+  // The customer's own keys fill the size bound: these keys are kept before them.
+  const custom = Object.fromEntries(
+    Array.from({ length: 2000 }, (_, i) => [`aaa.custom_${i}`, "x".repeat(20)]),
+  );
+  const [row] = toOtelSpanRows("project-1", [
+    span({ resourceAttributes: { ...custom, ...PROD_RESOURCE, ...release } }),
+  ]);
+  assert.equal(row.attrsTruncated, true);
+  for (const [key, value] of Object.entries(release)) assert.equal(row.attributes[key], value);
+  const [bare] = toOtelSpanRows("project-1", [span({ resourceAttributes: PROD_RESOURCE })]);
+  for (const key of Object.keys(release)) assert.equal(bare.attributes[key], undefined);
+});
+
 test("the legacy deployment.environment is kept when .name is absent", () => {
   const [row] = toOtelSpanRows("project-1", [
     span({ resourceAttributes: { "deployment.environment": "staging" } }),

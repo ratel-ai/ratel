@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { MessagePart } from "@/lib/agents/threads/types";
+import { sendTarget } from "./keys";
 import { chatItems, currentApprovals, elapsedLabel, orderThreads } from "./turns";
 
 type Msg = { id: string; author: string; parts: MessagePart[]; createdAt: string };
@@ -201,4 +202,14 @@ test("the approvals in view: those that wait, and those asked since the member's
   assert.deepEqual(currentApprovals([approval("x", "approved", 1)], []), [
     approval("x", "approved", 1),
   ]);
+});
+
+test("with a here action, Enter works with the member and Cmd/Ctrl+Enter asks in the background", () => {
+  assert.equal(sendTarget({ modifier: false, hasHere: true }), "here");
+  assert.equal(sendTarget({ modifier: true, hasHere: true }), "background");
+});
+
+test("without a here action, every send is the one send", () => {
+  assert.equal(sendTarget({ modifier: false, hasHere: false }), "background");
+  assert.equal(sendTarget({ modifier: true, hasHere: false }), "background");
 });

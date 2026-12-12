@@ -2,6 +2,7 @@
 
 import { Badge, StatusDot, type Tone } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
+import { Pending } from "@ratel/design-system/pending";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
 import { useEffect, useTransition } from "react";
@@ -50,15 +51,18 @@ export function RunTaskSimulationButton({
 }) {
   const { busy, submit } = useSimulationAction(scope);
   return (
-    <Button
-      variant={compact ? "secondary" : "primary"}
-      size={compact ? "sm" : "md"}
-      loading={busy}
-      disabled={running || disabled}
-      onClick={() => void submit({ action: "run" })}
-    >
-      {running ? "Running…" : compact ? "Simulate" : "Run"}
-    </Button>
+    <>
+      <Pending when={busy} reach="body" />
+      <Button
+        variant={compact ? "secondary" : "primary"}
+        size={compact ? "sm" : "md"}
+        loading={busy}
+        disabled={running || disabled}
+        onClick={() => void submit({ action: "run" })}
+      >
+        {running || busy ? "Running…" : compact ? "Simulate" : "Run"}
+      </Button>
+    </>
   );
 }
 

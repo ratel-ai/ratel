@@ -248,6 +248,15 @@ The user of `CLICKHOUSE_USER` needs access management to create them (`CLICKHOUS
 in the compose overlay and in CI). Without `CLICKHOUSE_RQL_PASSWORD` the views are made, the user
 is not, and RQL never runs on ClickHouse.
 
+ClickHouse prints the text of a row policy in some errors (for example `UNKNOWN_SETTING`), and
+that text holds the secret of the keys. So no ClickHouse error leaves RQL as the server wrote it:
+the executor and the migrate of the access clean its message of the password, the secret and the
+key of the project (`cleanClickHouseError` in `clickhouse/access.ts`, which also cuts a secret cut
+off in the text), and the cleaned error, never the original, is the cause of what they throw.
+`tests/clickhouse-error-secret.integration.test.ts` makes the server fail on a project's query
+(no project setting, a syntax error, a missing column, a refused setting) and finds no part of a
+secret in the executor's error, the answer of `run_rql` or the shadow log.
+
 `tests/clickhouse-isolation.integration.test.ts` proves the wall on the database alone (no setting,
 another project, a forged `SETTINGS`, a write, another setting, another table), runs every column
 of every table, and checks the lookups. `tests/executor-conformance.integration.test.ts` runs the

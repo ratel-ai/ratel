@@ -9,7 +9,7 @@ import {
 import { registerClickHouseMigrations } from "@/lib/platform/clickhouse/readiness";
 import { RQL_JOURNAL_TABLE } from "@/lib/platform/clickhouse/readiness-state";
 import { getLogger } from "@/lib/platform/logger";
-import { rqlAccessStatements } from "./access";
+import { cleanClickHouseError, rqlAccessStatements, rqlSecrets } from "./access";
 
 /**
  * The read side of RQL in ClickHouse: the views of `migrations/` (their own journal), then the
@@ -66,6 +66,10 @@ export async function migrateRqlClickHouse({
     for (const statement of statements) {
       await client.command({ query: renderClickHouseSql(statement, settings.cluster) });
     }
+  } catch (error) {
+    // The statements hold the password and the secret of the keys, and ClickHouse can print a
+    // statement in its error: the error that goes on to the log of the migrate is cleaned of both.
+    throw cleanClickHouseError(error, rqlSecrets(settings.rqlPassword));
   } finally {
     await client.close();
   }

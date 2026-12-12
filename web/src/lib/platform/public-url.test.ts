@@ -5,8 +5,14 @@ import { isOwnOrigin, publicBaseUrl, redirectUrl } from "@/lib/platform/public-u
 
 const saved = process.env.APP_PUBLIC_URL;
 const savedEnv = process.env.APP_ENV;
+const savedComposition = process.env.RATEL_COMPOSITION;
+const savedBaseUrl = process.env.BASE_URL;
 
 function restore() {
+  if (savedComposition === undefined) delete process.env.RATEL_COMPOSITION;
+  else process.env.RATEL_COMPOSITION = savedComposition;
+  if (savedBaseUrl === undefined) delete process.env.BASE_URL;
+  else process.env.BASE_URL = savedBaseUrl;
   if (saved === undefined) delete process.env.APP_PUBLIC_URL;
   else process.env.APP_PUBLIC_URL = saved;
   if (savedEnv === undefined) delete process.env.APP_ENV;
@@ -24,8 +30,9 @@ describe("publicBaseUrl", () => {
     assert.equal(publicBaseUrl(), "http://localhost:3000");
   });
 
-  it("throws in a deployed environment rather than hand out localhost links", () => {
+  it("throws in a deployed Cloud environment rather than hand out localhost links", () => {
     delete process.env.APP_PUBLIC_URL;
+    process.env.RATEL_COMPOSITION = "cloud";
     resetConfigForTests();
     for (const env of ["production", "staging"]) {
       process.env.APP_ENV = env;
@@ -33,6 +40,25 @@ describe("publicBaseUrl", () => {
       assert.throws(() => publicBaseUrl(), /APP_PUBLIC_URL/);
       assert.throws(() => redirectUrl("/admin", "https://ip-10-0-1-5:3000/x"), /APP_PUBLIC_URL/);
     }
+  });
+});
+
+describe("publicBaseUrl in the open-source edition", () => {
+  afterEach(restore);
+
+  it("reads BASE_URL when APP_PUBLIC_URL is unset, as its image runs as production", () => {
+    delete process.env.APP_PUBLIC_URL;
+    delete process.env.RATEL_COMPOSITION;
+    process.env.APP_ENV = "production";
+    delete process.env.BASE_URL;
+    resetConfigForTests();
+    assert.equal(publicBaseUrl(), "http://localhost:3000");
+    process.env.BASE_URL = "https://ratel.example.com/";
+    resetConfigForTests();
+    assert.equal(publicBaseUrl(), "https://ratel.example.com");
+    process.env.APP_PUBLIC_URL = "https://other.example.com";
+    resetConfigForTests();
+    assert.equal(publicBaseUrl(), "https://other.example.com");
   });
 });
 

@@ -76,10 +76,13 @@ export function RunToTest({
         setError(result.error);
         return;
       }
-      setSaved(true);
-      setOpen(false);
       toast({ title: "Test added to the eval set", tone: "success" });
-      router.refresh();
+      // Closes when the refreshed eval set lands, so Save spins until the test is in the table.
+      startTransition(() => {
+        router.refresh();
+        setSaved(true);
+        setOpen(false);
+      });
     });
   }
 

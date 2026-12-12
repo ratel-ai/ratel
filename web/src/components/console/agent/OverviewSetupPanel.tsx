@@ -68,7 +68,8 @@ export function OverviewSetupPanel({
   const actAndSay = useCallback<NonNullable<typeof act>>(
     async (cardId, input) => {
       if (!act) return { ok: false, error: "The agent is not here." };
-      const result = await act(cardId, input);
+      // The done line over the cards says what it came to: no toast as well.
+      const result = await act(cardId, input, { quiet: true });
       const said = result.ok ? doneNote(result.card) : null;
       if (said) {
         setNote(said);

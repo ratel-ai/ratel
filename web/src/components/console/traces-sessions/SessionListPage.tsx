@@ -74,7 +74,8 @@ export async function SessionListPage({
                 defaultTraceFilterFacetWindow(now),
                 db,
                 undefined,
-                filterOptions,
+                // RAT-2217: the Release and Commit filters offer the window's releases and commits.
+                { ...filterOptions, releases: true },
               ),
             {
               operation: "trace_filter_facets",

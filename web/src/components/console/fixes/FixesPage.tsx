@@ -1,27 +1,21 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
-import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import Link from "next/link";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
 import { improvementsCrumbs } from "@/lib/console/crumbs";
 import { APP_NAME } from "@/lib/platform/app-config";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
-import { FIX_GROUP_TITLES, groupAnchor, groupFixes } from "@/lib/views/fixes/groups";
+import type { ReleaseMark } from "@/lib/views/fixes/release";
 import type { FixShipped } from "@/lib/views/fixes/shipped";
 import type { FixesModel, FixSource } from "@/lib/views/fixes/types";
 import { analysisPending, type SectionProgress } from "@/lib/views/freshness/model";
-import { compactCount } from "@/lib/views/home/overview-model";
-import { EvidenceLegend, EvidenceMeter } from "./FixCells";
 import { FixesList } from "./FixesList";
-import { FIX_GROUP_ICONS } from "./kind-icons";
 import { SavingsSummary } from "./SavingsSummary";
 
 /**
  * Fixes (DESIGN.md, One question per page): what should I change? The
- * numbers lead, as marks: the open fixes by what you do, their evidence in
- * color, the issues they resolve and the savings. Then one
- * table per thing you do, and the Panel.
+ * savings lead, then the filters, one table per thing you do, and the Panel.
  */
 
 export const FIXES_DESCRIPTION = "Changes that would make your agent find and finish more.";
@@ -41,6 +35,7 @@ export function FixesPage({
   shipped = null,
   taskSimulations = false,
   progress = null,
+  releases = [],
 }: {
   projectId: string;
   model: FixesModel;
@@ -53,6 +48,8 @@ export function FixesPage({
   taskSimulations?: boolean;
   /** Where the jobs that find fixes stand; null reads as idle. */
   progress?: SectionProgress | null;
+  /** The project's releases, oldest first, for the release filter; empty shows none. */
+  releases?: readonly ReleaseMark[];
 }) {
   const root = `/project/${encodeURIComponent(projectId)}`;
   const empty = model.open.length === 0 && model.applied.length === 0;
@@ -108,7 +105,6 @@ export function FixesPage({
           </div>
         ) : (
           <>
-            <StatRow stats={fixStatProps(model, root)} />
             <SavingsSummary savings={model.stats.savings} />
             <FixesList
               model={model}
@@ -116,60 +112,12 @@ export function FixesPage({
               evalBadges={evalBadges}
               shipped={shipped}
               taskSimulations={taskSimulations}
+              releases={releases}
             />
           </>
         )}
       </PageBody>
     </Page>
-  );
-}
-
-/**
- * The numbers, each with a mark: the open fixes with a jump to each table,
- * how many stand on strong evidence (every strength as pixels), the issues
- * they resolve. The savings follow in their own table.
- */
-export function fixStatProps(model: FixesModel, root: string): StatProps[] {
-  const { stats } = model;
-  const out: StatProps[] = [
-    { label: "Open fixes", value: compactCount(stats.open), trend: <GroupMarks model={model} /> },
-    {
-      label: "Strong evidence",
-      value: compactCount(stats.evidence.strong),
-      trend: <EvidenceMeter counts={stats.evidence} />,
-      hint: <EvidenceLegend counts={stats.evidence} skip="strong" />,
-    },
-    {
-      label: "Issues they resolve",
-      value: compactCount(stats.issues),
-      hint: "On Agent health",
-      href: `${root}/health`,
-    },
-  ];
-  return out;
-}
-
-/** The open fixes by what you do: each table's mark and count, a jump to the table. */
-function GroupMarks({ model }: { model: FixesModel }) {
-  const groups = groupFixes(model.open);
-  if (groups.length === 0) return null;
-  return (
-    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      {groups.map(({ group, fixes }) => {
-        const Icon = FIX_GROUP_ICONS[group];
-        return (
-          <a
-            key={group}
-            href={`#${groupAnchor(group)}`}
-            className="inline-flex items-center gap-1 rounded-md text-xs text-fg-muted tabular-nums outline-none transition-colors duration-120 hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
-          >
-            <Icon aria-hidden strokeWidth={1.5} className="size-3.5" />
-            {fixes.length}
-            <span className="sr-only"> {FIX_GROUP_TITLES[group].toLowerCase()}</span>
-          </a>
-        );
-      })}
-    </span>
   );
 }
 

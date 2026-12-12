@@ -90,7 +90,11 @@ async function rowsStored(deployment: Deployment): Promise<number> {
   const tables = await dumpTables(deployment);
   return Object.entries(tables)
     .filter(
-      ([name]) => !["organizations", "projects", "api_keys", "test_event_usage"].includes(name),
+      // install_defaults holds what a migration decides once for the install, not what ingest stores.
+      ([name]) =>
+        !["organizations", "projects", "api_keys", "test_event_usage", "install_defaults"].includes(
+          name,
+        ),
     )
     .reduce((n, [, rows]) => n + rows.length, 0);
 }

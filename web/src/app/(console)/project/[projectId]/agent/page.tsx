@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { AgentChatSkeleton } from "@/components/console/agent/AgentSkeletons";
 import { AgentTab } from "@/components/console/agent/AgentTab";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentModelNotice } from "@/lib/agents/config";
@@ -15,6 +16,7 @@ import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { getDb } from "@/lib/platform/db/client";
 import { dbConfigured } from "@/lib/platform/db/request";
+import { showsTurnOnState } from "@/lib/platform/experimental-features";
 
 export const metadata = { title: "Agent" };
 
@@ -52,7 +54,10 @@ async function AgentPageContent({ params, searchParams }: AgentPageProps) {
     organizationId: scope.organization.id,
     actor: scope.user.externalId,
   };
-  if (!(await agentsEnabled(subject))) notFound();
+  if (!(await agentsEnabled(subject))) {
+    if (showsTurnOnState("agents")) return <FeatureOff flag="agents" />;
+    notFound();
+  }
 
   const deps = {
     getSession: async () => ({ user: scope.user }),

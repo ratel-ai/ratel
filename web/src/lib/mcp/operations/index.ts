@@ -1,3 +1,5 @@
+import { OSS_EDITION } from "@/lib/composition";
+import { composition } from "@/lib/composition/ports";
 import type { CoreFlag, FlagSubject } from "@/lib/contracts/feature-flags";
 import type { Registration } from "@/lib/contracts/registry";
 import { accountOperations } from "@/lib/mcp/operations/account";
@@ -30,6 +32,7 @@ import {
 } from "@/lib/mcp/operations/loop/eval-sets";
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
 import { mcpServersOperations } from "@/lib/mcp/operations/mcp-servers";
+import { memberOperations } from "@/lib/mcp/operations/members";
 import { alertReadOperations, alertWriteOperations } from "@/lib/mcp/operations/monitoring/alerts";
 import { askOperations } from "@/lib/mcp/operations/monitoring/ask";
 import {
@@ -56,6 +59,7 @@ import {
   scorerWriteOperations,
 } from "@/lib/mcp/operations/monitoring/scorers";
 import { observabilityOperations } from "@/lib/mcp/operations/observability";
+import { onboardingOperations } from "@/lib/mcp/operations/onboarding";
 import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
 import { overviewSetupOperations } from "@/lib/mcp/operations/overview-setup";
 import { playgroundOperations } from "@/lib/mcp/operations/playground";
@@ -96,8 +100,6 @@ export interface AssembleOptions {
   repositories?: boolean;
   /** List the project agent's tools (`agents` flag of the caller). Off, they do not exist. */
   agents?: boolean;
-  /** List the prompt and model tools (`agentConfig` of the caller). Off, they do not exist. */
-  agentConfig?: boolean;
   /**
    * List the ClickHouse copy tools (`get_clickhouse_sync_status`, `backfill_project_telemetry`).
    * By default on exactly when the deployment has a ClickHouse URL; without one they do not exist.
@@ -113,6 +115,8 @@ export interface AssembleOptions {
    * reads the routines and proposes one (`create_agent_routine`). Implied by `agents`.
    */
   agentRoutines?: boolean;
+  /** List the onboarding tools (`onboardingFlow` of the caller). Off, they do not exist. */
+  onboarding?: boolean;
 }
 
 /**
@@ -131,9 +135,10 @@ export function assembleOperations(
   const includeWrites = options.includeWrites ?? true;
   const core = [
     ...scopeOperations(),
+    ...(options.onboarding ? onboardingOperations() : []),
     ...overviewOperations(),
     ...catalogOperations(),
-    ...(options.agentConfig ? agentConfigOperations() : []),
+    ...agentConfigOperations(),
     ...observabilityOperations(),
     ...runsOperations(),
     ...mcpServersOperations(),
@@ -148,6 +153,8 @@ export function assembleOperations(
     ...toolExplorerOperations(),
     ...toolCrafterOperations(),
     ...accountOperations(),
+    // The open-source edition's Members (ADR-0027); the Cloud edition has its own.
+    ...(composition.edition === OSS_EDITION ? memberOperations() : []),
     ...ratelCloudOperations(),
     ...(options.repositories ? ratelCloudSimulatedOperations() : []),
     ...developerOperations(),
@@ -217,7 +224,6 @@ const TOOL_SWITCHES = {
   evals: "evals",
   repositories: "githubRepositories",
   agents: "agents",
-  agentConfig: "agentConfig",
 } as const satisfies Partial<Record<keyof AssembleOptions, CoreFlag>>;
 
 /**

@@ -1,5 +1,6 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { DotEmblem, DotLoader, DotMeter } from "@ratel/design-system/dot-matrix";
+import { LinkPending } from "@ratel/design-system/link-pending";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { CalendarRange, Wrench } from "lucide-react";
 import Link from "next/link";
@@ -256,6 +257,7 @@ function WindowAction({
         className={buttonVariants({ variant: "primary" })}
       >
         {windowActionLabel(suggestion.days)}
+        <LinkPending reach="body" />
       </Link>
     );
   }

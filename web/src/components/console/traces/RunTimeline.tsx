@@ -24,50 +24,60 @@ export function RunTimeline({
   timeline,
   onSelect,
   selectedSpanId,
+  compact = false,
 }: {
   timeline: RunTimelineModel;
   onSelect?: (spanId: string) => void;
   selectedSpanId?: string | null;
+  /** Only the summary and the calls, for a narrow preview (the onboarding's traces step). */
+  compact?: boolean;
 }) {
   const failed = timeline.outcome === "failed";
   return (
     <div className="flex max-w-5xl flex-col gap-5" data-run-timeline>
-      <StatRow
-        stats={[
-          {
-            label: "Caller",
-            value: timeline.caller ?? "Not named",
-            hint: timeline.caller ? undefined : "Send gen_ai.agent.name to name the calling agent",
-          },
-          {
-            label: "Outcome",
-            value: (
-              <StatusDot tone={failed ? "danger" : "success"} label={failed ? "Failed" : "Ended"} />
-            ),
-            hint: timeline.outcomeSource
-              ? OUTCOME_HINT[timeline.outcomeSource]
-              : "No failure reported by the run",
-          },
-          ...(timeline.version ? [{ label: "Release", value: timeline.version }] : []),
-          {
-            label: "Calls to your tools",
-            value: formatInteger(timeline.calls.length),
-            hint:
-              timeline.failedCalls > 0
-                ? `${formatInteger(timeline.failedCalls)} failed`
-                : undefined,
-          },
-          ...(timeline.toolShare !== null
-            ? [
-                {
-                  label: "Time in your tools",
-                  value: shareLabel(timeline.toolShare),
-                  hint: `${formatDuration(timeline.toolMs)} of ${formatDuration(timeline.runMs)}`,
-                },
-              ]
-            : []),
-        ]}
-      />
+      {compact ? null : (
+        <StatRow
+          stats={[
+            {
+              label: "Caller",
+              value: timeline.caller ?? "Not named",
+              hint: timeline.caller
+                ? undefined
+                : "Send gen_ai.agent.name to name the calling agent",
+            },
+            {
+              label: "Outcome",
+              value: (
+                <StatusDot
+                  tone={failed ? "danger" : "success"}
+                  label={failed ? "Failed" : "Ended"}
+                />
+              ),
+              hint: timeline.outcomeSource
+                ? OUTCOME_HINT[timeline.outcomeSource]
+                : "No failure reported by the run",
+            },
+            ...(timeline.version ? [{ label: "Release", value: timeline.version }] : []),
+            {
+              label: "Calls to your tools",
+              value: formatInteger(timeline.calls.length),
+              hint:
+                timeline.failedCalls > 0
+                  ? `${formatInteger(timeline.failedCalls)} failed`
+                  : undefined,
+            },
+            ...(timeline.toolShare !== null
+              ? [
+                  {
+                    label: "Time in your tools",
+                    value: shareLabel(timeline.toolShare),
+                    hint: `${formatDuration(timeline.toolMs)} of ${formatDuration(timeline.runMs)}`,
+                  },
+                ]
+              : []),
+          ]}
+        />
+      )}
       <p className="text-ui text-fg-muted" data-run-timeline-summary>
         {timeline.summary}
       </p>

@@ -68,11 +68,13 @@ async function seeded(): Promise<{ client: PGlite; db: Db }> {
 }
 
 /** The switch as the job reads it, for a deployment with this environment and no edition. */
-const switchFor = (env: Record<string, string>) => (projectId: string) =>
-  hallucinationReadingEnabled(projectId, {
-    getOrganization: async () => ({ id: ORGANIZATION_ID }),
-    flags: { config: resolveConfig({ env }), edition: "Ratel OSS", port: undefined },
-  });
+const switchFor =
+  (env: Record<string, string>, edition = "Ratel OSS") =>
+  (projectId: string) =>
+    hallucinationReadingEnabled(projectId, {
+      getOrganization: async () => ({ id: ORGANIZATION_ID }),
+      flags: { config: resolveConfig({ env }), edition, port: undefined },
+    });
 
 /** The job's own reading against the test database, behind `enabled`. */
 function reading(
@@ -96,12 +98,12 @@ function reading(
 const rowCount = (client: PGlite) =>
   count(client, `select count(*)::int as n from trace_hallucinations`);
 
-test("FF_HALLUCINATION_DETECTION unset: the run completes and writes no hallucination row", async () => {
+test("FF_HALLUCINATION_DETECTION unset where it is off by default (Cloud without a port): the run completes and writes no hallucination row", async () => {
   const { client, db } = await seeded();
   const result = await computeProjectTraceSignals(
     PROJECT_ID,
     { trigger: "manual" },
-    jobDeps(db, NOW, [], { recordHallucinations: reading(db, switchFor({})) }),
+    jobDeps(db, NOW, [], { recordHallucinations: reading(db, switchFor({}, "Ratel")) }),
   );
   assert.equal(result.outcome, "completed");
   assert.equal(await rowCount(client), 0);
