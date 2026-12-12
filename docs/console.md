@@ -62,6 +62,7 @@ Tasks, Ship, session replay and the improvement-loop MCP tools are on for every 
 | The Overview's agent without a chat (`overviewSetup`) | `FF_OVERVIEW_SETUP` | experimental | Agents (`FF_AGENTS`) |
 | RQL on ClickHouse (`rqlClickhouse`) | `FF_RQL_CLICKHOUSE` | experimental | ClickHouse: `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`; off without them, whatever is set |
 | RQL shadow runs on the other engine (`rqlClickhouseShadow`) | `FF_RQL_CLICKHOUSE_SHADOW` | experimental | The same as RQL on ClickHouse |
+| Console revamp: grouped sidebar, renames, page layouts (`consoleRevamp`) | `FF_CONSOLE_REVAMP` | experimental | Nothing. In Cloud, Admin › Flags turns it on per organization (`cloud-console-revamp`) |
 
 An opt-in feature that is off shows what to set on its page. [docs/settings.md](settings.md#feature-flags-one-by-one) describes each flag.
 
