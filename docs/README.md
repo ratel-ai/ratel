@@ -8,7 +8,10 @@ Project documentation that doesn't belong in a code folder.
 adr/                              Architecture decision records
 perf/                             How the console's speed is measured, and main's local baseline
 assets/                           Images and other static assets
+assets/readme/                    The README's images: build.py draws the SVGs; the console tours are the Site Copilot seed
+console.md                        The console: every page, the experimental features, the agent, GitHub and Slack
 schemas/                          JSON Schemas of the platform's documents
+self-hosting/install.md           Install and run Ratel: every install path, models, servers, upgrades
 self-hosting/sending-data.md      Sending traces, logs, events and catalogs to a self-hosted install
 self-hosting/integrations.md      Self-hosting: feature switches, Slack, sandboxes and the Ratel Cloud services
 self-hosting/kafka.md             Self-hosting: Kafka as the ingest queue (INGEST_KAFKA_WRITE)
@@ -21,6 +24,10 @@ github-repositories.md            Guide: connect a project to its GitHub reposit
 ```
 
 ## Guides
+
+[Install and run Ratel](self-hosting/install.md) — every way to install Ratel (the one-command installer, a VM in your cloud, one-click templates, Docker Compose, the image alone), the model settings, the first steps, the demo data, running it on a server behind a proxy, backups, upgrades and the everyday commands.
+
+[The console](console.md) — what each page shows, the experimental features and their switches, the proactive agent, and the GitHub and Slack integrations.
 
 [Sending data](self-hosting/sending-data.md) — how a self-hosted install takes traces, logs, SDK events, the tool catalog and skills. It covers keys, endpoints and limits, the OpenTelemetry Collector for gRPC and fan-out (`deploy/otel-collector.yaml`), loading past traces with `otlp:replay`, which attributes unlock which pages, how to tie each trace to its commit (`vcs.ref.head.revision`, or `service.version` with release tags), and how many of your own attributes a project may index (`MAX_INDEXED_PROPERTIES_PER_PROJECT`).
 
