@@ -104,11 +104,6 @@ export interface AssembleOptions {
    */
   clickhouse?: boolean;
   /**
-   * List the Overview setup tools (`overviewSetup` of the caller). Off, they do not exist. Never
-   * in the Project Agent's own toolset.
-   */
-  overviewSetup?: boolean;
-  /**
    * The Project Agent's own toolset: of the agent tools, only the routine tools, so it reads the
    * routines and proposes one (`create_agent_routine`). Without it, every agent tool is listed.
    */
@@ -173,7 +168,7 @@ export function assembleOperations(
           ...agentMemoryOperations(),
           ...agentSlackOperations(),
           ...userAgentOperations(),
-          ...(options.overviewSetup ? overviewSetupOperations() : []),
+          ...overviewSetupOperations(),
         ]),
     ...agentRoutineOperations(),
     ...loopReadOperations(),

@@ -67,7 +67,7 @@ export function FocusedOverviewView({
   contextPanel?: ReactNode;
   /**
    * The project agent's panel: above the widgets, or in the grid's agent cell
-   * when the layout has one (`overviewSetup`).
+   * when the layout has one.
    */
   agentPanel?: ReactNode;
   /** Shown above the widgets once data is in, e.g. spans that carry no model call. */
@@ -187,7 +187,7 @@ export function OverviewStatus({ data, now }: { data: FocusedOverviewBase; now: 
 }
 
 /**
- * Whether the layout holds the agent's block (`overviewSetup`): the agent's panel is then a cell
+ * Whether the layout holds the agent's block: the agent's panel is then a cell
  * of the grid, which the member and the agent arrange like any widget.
  */
 export function agentInGrid(layout: FocusedOverviewData["layout"]): boolean {

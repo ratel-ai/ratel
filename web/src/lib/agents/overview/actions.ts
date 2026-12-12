@@ -8,18 +8,16 @@ import {
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
 
 /**
- * Ask the agent from the Overview (`overviewSetup`): an ask in the HUD, or an edit of one card. Each
+ * Ask the agent from the Overview: an ask in the HUD, or an edit of one card. Each
  * is a background ask (a private thread whose run ends with cards for the member) that knows the
  * cards the member has in view; a reply's run replaces its card (`overview/prompt.ts`). The
- * console's server action and the MCP operation call it; `enabled` is the `overviewSetup` gate.
+ * console's server action and the MCP operation call it.
  */
 
 /** The most cards in view a run is told about. */
 export const MAX_CARDS_IN_VIEW = 20;
 
 export interface OverviewActionDeps extends AgentActionDeps {
-  /** The `overviewSetup` switch for the member. */
-  enabled(subject: { projectId: string; organizationId: string; actor: string }): Promise<boolean>;
   cards: Pick<CardStore, "getCard">;
 }
 
@@ -27,7 +25,6 @@ export async function askOverview(raw: unknown, deps: OverviewActionDeps): Promi
   const input = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
   const access = await authorizeAgent(input.projectId, deps, { write: true });
   if (!access.ok) return access;
-  if (!(await deps.enabled(access.subject))) return { ok: false, error: "The agent is not on." };
   const text = typeof input.text === "string" ? input.text.trim() : "";
   if (!text) return { ok: false, error: "Write a message first." };
   if (text.length > MAX_MESSAGE_LENGTH) {

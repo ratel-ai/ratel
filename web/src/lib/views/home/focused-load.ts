@@ -240,7 +240,7 @@ export interface FocusedReads {
   tasks: (at: OverviewReadScope) => Promise<TasksRead | null>;
   dailyAggregates: (at: OverviewReadScope) => Promise<DailyAggregateRow[]>;
   alerting: (at: OverviewReadScope) => Promise<AlertingRule[]>;
-  /** The rules added since `since` that do not alert now (`overviewSetup`). */
+  /** The rules added since `since` that do not alert now. */
   addedAlerts: (at: OverviewReadScope, since: Date) => Promise<AddedAlertRule[]>;
   /** Read only when no rule alerts. */
   alertRules: (at: OverviewReadScope) => Promise<AlertRuleCounts>;
@@ -288,7 +288,7 @@ export type FocusedOverviewParams = {
   /** The viewer's cards; absent (not a project member), Needs you reads nothing. */
   needsYou?: NeedsYouLoader;
   /**
-   * `overviewSetup`: the Alerts widget also lists the rules added this week that do not fire, so a
+   * With the agents on: the Alerts widget also lists the rules added this week that do not fire, so a
    * rule an accepted card made stays in view.
    */
   recentAlerts?: boolean;

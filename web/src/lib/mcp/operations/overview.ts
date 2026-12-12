@@ -64,7 +64,6 @@ import {
   WIDGET_CATALOG,
 } from "@/lib/views/overview-layout/domain/layout";
 import type { OverviewLayoutStore } from "@/lib/views/overview-layout/ports/store";
-import { overviewSetupEnabled } from "@/lib/views/overview-layout/setup-gate";
 import { projectEntitiesEnabled } from "@/lib/views/project-entities/flag";
 import type { Topology } from "@/lib/views/project-entities/topology";
 
@@ -110,7 +109,7 @@ export const WIDGET_DATA: Readonly<Record<OverviewWidgetId, WidgetData>> = {
   health: ({ health }) => health && healthView(health),
   attention: ({ attention, root }) => attention && attentionView(attention, root),
   alerts: ({ alerts }) => alerts && alertsView(alerts),
-  // The agent's block (`overviewSetup`) holds the caller's cards.
+  // The agent's block holds the caller's cards.
   agent: ({ needs_you }) => needs_you && needsYouView(needs_you),
 };
 
@@ -868,13 +867,7 @@ function attentionRow(item: AttentionItem, root: string) {
   };
 }
 
-/** A person with the Overview's setup on (`overviewSetup`) has the agent's block in their layout. */
-async function setupForCaller(projectId: string, auth: McpAuthContext): Promise<boolean> {
-  if (isProjectBound(auth)) return false;
-  const organization = await getOrganizationByProjectId(projectId).catch(() => null);
-  return overviewSetupEnabled({
-    projectId,
-    ...(organization ? { organizationId: organization.id } : {}),
-    actor: auth.externalUserId,
-  }).catch(() => false);
+/** A person (not a project key) has the agent's block in their layout. */
+async function setupForCaller(_projectId: string, auth: McpAuthContext): Promise<boolean> {
+  return !isProjectBound(auth);
 }

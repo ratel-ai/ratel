@@ -33,7 +33,6 @@ import {
   isNewChatKey,
   isToggleKey,
   ownsShortcut,
-  pillHidden,
   pillMore,
   pillPhase,
   pillText,
@@ -60,11 +59,8 @@ import { useEdgeNotes } from "./useEdgeNotes";
  * chat opens at once with its steps and its answer. Cmd+Enter asks in the background: the pill shows
  * the run's latest step, and the answer arrives as a private card on top of the stack. Escape
  * closes what is open; a click outside closes all but the small chat. Reply on a card of the stack opens the composer under the
- * stack, linked to the card: a send goes to the card's thread and the card becomes the pill, which
- * then shows the work, and comes back from it when the agent is done; Escape in the linked composer removes only the link. On the Overview the
- * pill fades out while the page's own composer is on screen: the panel's working area shows the
- * background work there, and the pill takes it over when the member scrolls that area away
- * (`pillHidden`, `useWorkDock`). While that composer is on screen Cmd+E goes to it. The state is `AgentAsks`'s.
+ * stack, linked to the card: a send asks for the card's next version, which takes its place; Escape
+ * in the linked composer removes only the link. The state is `AgentAsks`'s.
  * On hover or keyboard focus the pill grows a little and a round Hide badge shows on its corner
  * (always, on a touch screen): Hide tucks the widget away under the bottom edge of the window, and
  * only a thin edge stays (`AgentEdge`). A click on the edge shows the pill; Cmd+E shows it and
@@ -89,19 +85,9 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   }, [boxShown, unlinkReply]);
   // The waiting cards open with the box on every page; on the Overview they fly from its pile.
   const count = asks?.waiting.length ?? 0;
-  // On the Overview the page's own composer takes the pill's place, and the panel's working area
-  // shows the background work. The pill takes the work over once that area is scrolled away.
   // On the Agent page the page is the chat: the widget stays mounted, with its state, out of view.
-  const hidden = away
-    ? true
-    : asks
-      ? pillHidden(asks.state, {
-          overviewComposer: asks.overviewComposer,
-          workArea: asks.overviewWorkArea,
-        })
-      : false;
+  const hidden = away;
 
-  const pageComposer = asks?.overviewComposer === true && !asks.state.session;
   // Hide: the widget is tucked away, and its edge shows where the pill would.
   const tucked = asks?.state.tucked ?? false;
   const edgeShown = tucked && !hidden;
@@ -140,12 +126,6 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
         : null;
       if (isToggleKey(event, mac) && ownsShortcut(focusInfo)) {
         event.preventDefault();
-        // The Overview's own composer is on the screen: the key goes to it, also while the
-        // pill shows background work. An interactive session keeps the key, as before.
-        if (pageComposer) {
-          document.querySelector<HTMLElement>("[data-overview-composer] textarea")?.focus();
-          return;
-        }
         if (tucked) openFromEdge.current?.();
         dispatch?.({ type: "toggle", cards: count });
         return;
@@ -166,7 +146,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mac, count, view, pageComposer, dispatch, away, tucked]);
+  }, [mac, count, view, dispatch, away, tucked]);
 
   // A click outside closes the cards and the box, as a popover does. A dialog of the page keeps its
   // clicks. The small chat is work in progress: it stays across clicks and pages, until Hide or
@@ -252,15 +232,10 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const examples = state.view === "composer" ? pageExamples(pageId) : undefined;
   const replyProps = {
     replyTo: asks.replyTo ? { topic: cardTopic(asks.replyTo), title: asks.replyTo.title } : null,
-    onReply: (text: string) =>
-      asks.sendReply(
-        text,
-        // The card as it shows in the widget's pile.
-        root.current?.querySelector(`[data-card="${asks.replyTo?.id}"]`) ?? null,
-      ),
+    onReply: (text: string) => asks.sendReply(text),
     onClearReply: asks.unlinkReply,
-    // With the setup, a reply makes the card's next version, here, in its place.
-    ...(asks.cardVersions ? { replyHint: "reply, the agent makes a new version of the card" } : {}),
+    // A reply makes the card's next version, here, in its place.
+    replyHint: "reply, the agent makes a new version of the card",
   };
   const composerProps = {
     size: "compact" as const,
@@ -318,14 +293,10 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
               }}
               linkedId={asks.replyTo?.id ?? null}
               dismissErrors={asks.dismissErrors}
-              revisionFor={
-                asks.cardVersions
-                  ? (card) => ({
-                      revising: card.id in asks.revisions.working,
-                      replaced: asks.revisions.replaced.includes(card.id),
-                    })
-                  : undefined
-              }
+              revisionFor={(card) => ({
+                revising: card.id in asks.revisions.working,
+                replaced: asks.revisions.replaced.includes(card.id),
+              })}
               bare
               toastsInFront={toastsInFront}
               onShowCard={closeAllToasts}
@@ -381,7 +352,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             onClose={() => asks.dispatch({ type: "escape" })}
             onNew={() => asks.dispatch({ type: "new", cards: stackCards, at: Date.now() })}
           />
-        ) : state.view === "chat" && state.session && asks.overviewComposer !== true ? (
+        ) : state.view === "chat" && state.session ? (
           <AgentSmallChat
             projectId={projectId}
             session={asks.session?.threadId === state.session.threadId ? asks.session : null}

@@ -301,7 +301,6 @@ test("get_flag_status reports each switch as the flags port decides it for this 
       ["onboardingFlow", false],
       ["agentConnect", false],
       ["piiRedaction", false],
-      ["overviewSetup", false],
       ["rqlClickhouse", false],
       ["rqlClickhouseShadow", false],
     ],
@@ -320,7 +319,6 @@ test("get_flag_status reports each switch as the flags port decides it for this 
     ["onboardingFlow", subject],
     ["agentConnect", subject],
     ["piiRedaction", subject],
-    ["overviewSetup", subject],
     ["rqlClickhouse", subject],
     ["rqlClickhouseShadow", subject],
   ]);

@@ -50,7 +50,6 @@ import { getProjectById } from "@/lib/platform/projects/queries";
 import { createDrizzleOverviewLayoutStore } from "@/lib/views/overview-layout/adapters/drizzle-store";
 import { findDashboardWidget } from "@/lib/views/overview-layout/dashboard-widgets";
 import { SETUP_CATALOG } from "@/lib/views/overview-layout/domain/layout";
-import { overviewSetupEnabled } from "@/lib/views/overview-layout/setup-gate";
 import { approvalWaitDeps, interactiveRunDeps, latestPage, uiWaitDeps } from "./interactive";
 import { aiSdkAgentModel } from "./model";
 import { projectAgentSystemPrompt } from "./prompt";
@@ -69,7 +68,7 @@ import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
  * otherwise; its `act` calls wait for the member's approval in the thread.
  */
 
-/** The most proposal cards one turn of a chat makes (`overviewSetup`). */
+/** The most proposal cards one turn of a chat makes. */
 const CHAT_MAX_CARDS = 5;
 
 export const NO_MODEL_TEXT =
@@ -108,19 +107,12 @@ export async function agentRunJob(
     runThread && !interactive ? await overviewRunOf(overview, runThread, cards.store) : null;
   // A change of the member's own Overview is the run's answer too: it needs no card after it.
   const layoutChanges = { count: 0 };
-  // With the setup on, a member who works with the agent here may have it arrange their own
-  // Overview too, at once, with Undo: the MCP layout operations are a person's, never the agent's.
-  const layoutHere =
-    interactive && runThread?.privateTo
-      ? await overviewSetupEnabled({
-          organizationId: runThread.organizationId,
-          projectId: runThread.projectId,
-          actor: runThread.privateTo,
-        })
-      : false;
+  // A member who works with the agent here may have it arrange their own Overview too, at once,
+  // with Undo: the MCP layout operations are a person's, never the agent's.
+  const layoutHere = interactive && Boolean(runThread?.privateTo);
   const layoutDeps = (db: ReturnType<typeof getDb>) => ({
     store: () => createDrizzleOverviewLayoutStore(db),
-    // The setup is on: its block is offered.
+    // The setup's block is offered.
     offered: async () => SETUP_CATALOG,
     dashboardWidget: findDashboardWidget,
   });
@@ -217,7 +209,7 @@ export async function agentRunJob(
       if (routine && !routine.toolClasses.includes("propose")) return base;
       // An ask from the Overview rearranges the member's own layout at once; they Undo it.
       const withLayout = onOverview?.layout
-        ? // An Overview ask runs only with the setup on.
+        ? // An ask from the Overview.
           withOverviewLayoutTools(base, { thread, changes: layoutChanges, deps: layoutDeps(db) })
         : base;
       return withCardTools(withLayout, {

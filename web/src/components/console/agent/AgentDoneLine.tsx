@@ -11,7 +11,7 @@ import { entityRows, lightUp } from "./page-effects";
 const DONE_MS = 9_000;
 
 /**
- * What the member's last Accept or Ok came to, over the cards (`overviewSetup`): a check and the
+ * What the member's last Accept or Ok came to, over the cards: a check and the
  * words ("Applied", "Alert created"), the card's title, and Show, which lights up what it touched
  * on the page, or its thread when the page does not show it. It goes after a few seconds.
  */
