@@ -181,8 +181,13 @@ test("the compose jobs start the stack on amd64 and on arm64", () => {
 // The checks of the running stack, each in the job that runs it: a split must not lose one.
 test("the compose jobs keep each check of the running stack", () => {
   const steps = {
-    "platform-compose": ["Health, console and migrated schema", "Scan the image", "RQL parser starts on half a CPU"],
-    "platform-quick-start": ["Console and sample project", "Demo data", "Jobs ran only in the worker"],
+    "platform-compose": ["Health, console and migrated schema", "Scan the image"],
+    "platform-quick-start": [
+      "Console and sample project",
+      "Demo data",
+      "Jobs ran only in the worker",
+      "RQL parser starts on half a CPU",
+    ],
   };
   for (const [job, names] of Object.entries(steps)) {
     for (const name of names) assert.ok(jobBody(ciWorkflow, job).includes(`- name: ${name}`), `${job}: ${name}`);
@@ -219,7 +224,7 @@ test("each platform check runs in a job that the platform filter starts", () => 
       "pnpm --filter @ratel/ee test",
       "pnpm --filter @ratel/mcp-apps test",
       ...scriptsForOwner("platform"),
-      "shellcheck -s sh install.sh",
+      "shellcheck -s sh install.sh scripts/reset-password.sh",
     ],
   };
   for (const [job, commands] of Object.entries(checks)) {
@@ -240,6 +245,23 @@ test("kafka-ingest and clickhouse run both halves of their test files", () => {
     const runs = body.match(/--test --test-force-exit\n/g);
     assert.equal(body.match(/--test-shard=\$\{\{ matrix\.shard \}\}\/2\n/g)?.length, runs.length, job);
   }
+});
+
+// The console needs a session (ADR-0027): the quick start proves the redirect, the headless
+// admin and the seed on a signed-in visit, with a password that is new, masked and never echoed.
+test("the quick start signs in as the headless admin", () => {
+  const body = jobBody(ciWorkflow, "platform-quick-start");
+  const step = body.slice(body.indexOf("name: Build and start from .env.example"), body.indexOf("name: Demo data"));
+  assert.match(step, /admin_password=\$\(openssl rand -hex \d+\)/);
+  assert.match(step, /echo "::add-mask::\$admin_password"/);
+  assert.match(step, /s\/\^RATEL_ADMIN_PASSWORD=\.\*\/RATEL_ADMIN_PASSWORD=\$admin_password\//);
+  assert.match(step, /== http:\/\/127\.0\.0\.1:3000\/login\*/);
+  assert.doesNotMatch(step, /echo[^\n]*\$\{?admin_password\}?(?!")/);
+  assert.doesNotMatch(step, /set -x/);
+  const signIn = step.indexOf("ratel_session");
+  assert.notEqual(signIn, -1, "the step signs in");
+  assert.ok(signIn < step.indexOf("CI &amp; Co"), "it signs in before it reads the console");
+  assert.ok(step.indexOf("--cookie \"$jar\" http://127.0.0.1:3000/") > signIn);
 });
 
 test("image.yml publishes the app image and the demo image with the same tags", () => {
@@ -270,9 +292,29 @@ test("image.yml builds each platform of each image on a native runner", () => {
 // A tag must never name one platform only: the builds push by digest, and only `merge` tags.
 test("image.yml tags an image only after both platforms are pushed", () => {
   assert.match(jobBody(imageWorkflow, "build"), /outputs: .*push-by-digest=true/);
-  assert.match(jobBody(imageWorkflow, "merge"), /needs: build\n/);
+  assert.match(jobBody(imageWorkflow, "merge"), /needs: \[build, release-smoke\]\n/);
   assert.match(jobBody(imageWorkflow, "merge"), /imagetools create/);
   assert.match(jobBody(imageWorkflow, "smoke"), /needs: merge\n/);
+});
+
+// The image runs as production and refuses the public default secrets. This job starts it on a
+// throwaway database with the default password and no salt, so it must say so, or it never starts.
+test("image.yml starts the pushed image on the default secrets by choice", () => {
+  const smoke = jobBody(imageWorkflow, "smoke");
+  assert.match(smoke, /POSTGRES_PASSWORD: ratel\n/);
+  assert.match(smoke, /-e RATEL_INSECURE_DEFAULTS=1 /);
+});
+
+// A release whose image fails the smoke test gets no tag: merge, the only job that tags, needs it.
+test("image.yml runs the release smoke test on the pushed digest before any tag", () => {
+  const smoke = jobBody(imageWorkflow, "release-smoke");
+  assert.match(smoke, /needs: build\n/);
+  assert.match(smoke, /name: digests-oss-\$\{\{ matrix\.arch\.platform \}\}\n/);
+  assert.match(smoke, /platform: amd64, runner: ubuntu-24\.04 \}/);
+  assert.match(smoke, /platform: arm64, runner: ubuntu-24\.04-arm \}/);
+  assert.match(smoke, /scripts\/release-smoke\.sh "docker\.io\/ratelai\/ratel@sha256:\$digest"/);
+  assert.doesNotMatch(smoke, /continue-on-error|imagetools create/);
+  assert.match(jobBody(imageWorkflow, "merge"), /needs: \[build, release-smoke\]\n/);
 });
 
 test("image.yml keeps labels, annotations, provenance and SBOM on each platform", () => {

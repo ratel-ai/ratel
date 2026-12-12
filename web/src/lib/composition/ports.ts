@@ -150,6 +150,16 @@ export function createComposition(
     base = OSS_PORTS;
     edition = OSS_EDITION;
     nav = [];
+    // The open-source login's Members (ADR-0027): an admin's page, as Cloud's is.
+    organizationNav = [
+      {
+        path: "team",
+        label: "Members",
+        icon: "members",
+        shortcut: "m",
+        keywords: ["team", "invite", "people"],
+      },
+    ];
   } else if (editionKey === "cloud") {
     if (ee == null) {
       throw new Error(

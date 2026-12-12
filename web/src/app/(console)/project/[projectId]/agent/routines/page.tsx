@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { AgentRoutinesView } from "@/components/console/agent/AgentRoutines";
 import { AgentSectionSkeleton } from "@/components/console/agent/AgentSkeletons";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import { agentsEnabled } from "@/lib/agents/gate";
 import { routineDto, routineRunDto } from "@/lib/agents/routines/dto";
 import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
@@ -11,6 +12,7 @@ import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { selfTelemetryProjectId } from "@/lib/contracts/self-telemetry";
 import { getDb } from "@/lib/platform/db/client";
 import { dbConfigured } from "@/lib/platform/db/request";
+import { showsTurnOnState } from "@/lib/platform/experimental-features";
 
 export const metadata = { title: "Agent routines" };
 
@@ -49,7 +51,10 @@ async function AgentRoutinesPageContent({ params }: AgentRoutinesPageProps) {
     organizationId: scope.organization.id,
     actor: scope.user.externalId,
   };
-  if (!(await agentsEnabled(subject))) notFound();
+  if (!(await agentsEnabled(subject))) {
+    if (showsTurnOnState("agents")) return <FeatureOff flag="agents" />;
+    notFound();
+  }
 
   const store = createDrizzleRoutineStore(getDb());
   const routines = await store.list(scope.project.id, scope.user.externalId);

@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import Link from "next/link";
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useRef, useState } from "react";
 import { cn } from "../cn";
+import { LinkPending } from "./link-pending";
 import { eventFromInside, isTypingTarget, stepIndex } from "./peek";
 import { Skeleton } from "./states";
 import {
@@ -188,6 +189,8 @@ export function DataTable<T>({
                       {column.header}
                       {sorted === "asc" ? <ArrowUp className="size-3" aria-hidden /> : null}
                       {sorted === "desc" ? <ArrowDown className="size-3" aria-hidden /> : null}
+                      {/* A sort that navigates reloads the rows: they dim in the table's region. */}
+                      <LinkPending reach="region" />
                     </Link>
                   ) : (
                     column.header

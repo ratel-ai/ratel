@@ -34,6 +34,16 @@ const SELECTION: CheckSelection = {
   skipped: [{ id: "e2", name: "Greeting" }],
   untestedTools: ["issue_voucher"],
   traces: [],
+  agents: [
+    {
+      name: "Support agent",
+      folder: "agents/support",
+      files: ["agents/support/agent.py"],
+      prompts: [],
+      tools: ["refund_order"],
+      model: null,
+    },
+  ],
 };
 
 function check(over: Partial<Check> = {}): Check {
@@ -77,14 +87,29 @@ const REGRESSED: Comparison = {
   excludedMessage: null,
 };
 
-const FOOTER = "<sub>Ratel compares the evals this change touches. PR #12, check `check-1`.</sub>";
+const FOOTER =
+  "<sub>Ratel comments on pull requests that change an agent. PR #12, check `check-1`.</sub>";
+const NEXT =
+  "**What Ratel does next:** after this pull request merges and deploys, Ratel tags the traces of the new version and compares them with the previous version (errors, cost, quality) in [Agent health](https://app.ratel.sh/project/p1/health).";
+/** The top of every comment of `SELECTION`: the agent it changes, what Ratel does next, the evals. */
+const TOP = [
+  "### Ratel before/after · `aaaaaaa`",
+  "",
+  "**This pull request changes 1 agent.**",
+  "",
+  "- **Support agent** in `agents/support`: tool `refund_order` changed; code changed in `agents/support/agent.py`",
+  "",
+  NEXT,
+  "",
+  "#### Evals before/after",
+];
 const LINK = "https://app.ratel.sh/project/p1/evals/experiments/x-a/compare?against=x-b";
 
 test("waiting for the image names the commit and the selected evals", () => {
   assert.equal(
     renderComment(check({ state: "waiting_image", runs: [] }), {}, LINKS),
     [
-      "### Ratel before/after · `aaaaaaa`",
+      ...TOP,
       "",
       "⏳ Ratel waits for the image of `aaaaaaa`. It runs the evals when `ratel push --ci` sends that commit.",
       "",
@@ -101,7 +126,7 @@ test("running links each eval to its comparison", () => {
   assert.equal(
     renderComment(check(), { e1: null }, LINKS),
     [
-      "### Ratel before/after · `aaaaaaa`",
+      ...TOP,
       "",
       "▶️ Ratel runs 1 eval on `bbbbbbb` (before) and `aaaaaaa` (after).",
       "",
@@ -118,7 +143,7 @@ test("done gives the verdict, the scores, the changed cases and the untested too
   assert.equal(
     renderComment(check({ state: "done" }), { e1: REGRESSED }, LINKS),
     [
-      "### Ratel before/after · `aaaaaaa`",
+      ...TOP,
       "",
       "**Verdict: regressed** · 1 eval on this change, `bbbbbbb` → `aaaaaaa`",
       "",
@@ -171,18 +196,12 @@ test("skipped, timed out and failed say why", () => {
       {},
       LINKS,
     ),
-    [
-      "### Ratel before/after · `aaaaaaa`",
-      "",
-      "⏭️ Skipped: the change touches nothing the agent runs.",
-      "",
-      FOOTER,
-    ].join("\n"),
+    [...TOP, "", "⏭️ Skipped: the change touches nothing the agent runs.", "", FOOTER].join("\n"),
   );
   assert.equal(
     renderComment(check({ state: "timed_out", runs: [] }), {}, LINKS),
     [
-      "### Ratel before/after · `aaaaaaa`",
+      ...TOP,
       "",
       "⌛ No image of `aaaaaaa` arrived in 30 minutes, so Ratel ran nothing.",
       "Make your CI run `ratel push --ci` on each commit: [set it up](https://app.ratel.sh/project/p1/settings/repositories).",
@@ -197,7 +216,7 @@ test("skipped, timed out and failed say why", () => {
       LINKS,
     ),
     [
-      "### Ratel before/after · `aaaaaaa`",
+      ...TOP,
       "",
       "❌ Ratel could not run the before/after: no ready version of bbbbbbb or of main.",
       "",
@@ -259,4 +278,91 @@ test("bare URLs, www addresses and GH-<n> references in names stay plain text", 
   assert.ok(body.includes("https:​//evil.example"), body);
   assert.ok(body.includes("www​.evil.example"), body);
   assert.ok(body.includes("GH​-12"), body);
+});
+
+test("an agent with no evals gets its changes and what Ratel does next, and no evals section", () => {
+  const noEvals: CheckSelection = {
+    ...SELECTION,
+    mode: "none",
+    reason: "the change touches no eval",
+    evals: [],
+    untestedTools: [],
+    agents: [
+      {
+        name: "Support agent",
+        folder: "agents/support",
+        files: [],
+        prompts: ["system", "agents/support/prompts/greeting.txt"],
+        tools: ["refund_order", "lookup_order"],
+        model: { from: "claude-sonnet-4", to: "claude-opus-4" },
+      },
+      {
+        name: "Root agent",
+        folder: "",
+        files: ["a.py", "b.py", "c.py", "d.py", "e.py"],
+        prompts: [],
+        tools: [],
+        model: { from: "gpt-4o", to: null },
+      },
+    ],
+  };
+  assert.equal(
+    renderComment(
+      check({
+        state: "skipped",
+        reason: "the change touches no eval",
+        selection: noEvals,
+        runs: [],
+      }),
+      {},
+      LINKS,
+    ),
+    [
+      "### Ratel before/after · `aaaaaaa`",
+      "",
+      "**This pull request changes 2 agents.**",
+      "",
+      "- **Support agent** in `agents/support`: prompt `system` changed; prompt `agents/support/prompts/greeting.txt` changed; tools `refund_order`, `lookup_order` changed; model `claude-sonnet-4` → `claude-opus-4`",
+      "- **Root agent** at the repository's root: the line that sets model `gpt-4o` changed; code changed in `a.py`, `b.py`, `c.py` and 2 more files",
+      "",
+      NEXT,
+      "",
+      FOOTER,
+    ].join("\n"),
+  );
+});
+
+test("a comment with evals keeps the before/after section; one without has no evals text", () => {
+  const withEvals = renderComment(check({ state: "done" }), { e1: REGRESSED }, LINKS);
+  assert.match(withEvals, /#### Evals before\/after/);
+  assert.match(withEvals, /\*\*Verdict: regressed\*\*/);
+  const without = renderComment(
+    check({
+      state: "skipped",
+      reason: "No eval runs: refund_order changed, and no eval uses it.",
+      selection: { ...SELECTION, mode: "none", evals: [], untestedTools: ["refund_order"] },
+      runs: [],
+    }),
+    {},
+    LINKS,
+  );
+  assert.doesNotMatch(without, /[Ee]val/);
+  assert.doesNotMatch(without, /Skipped/);
+  assert.doesNotMatch(without, /Untested/);
+  assert.match(without, /Support agent/);
+});
+
+test("an agent name cannot add Markdown or a mention", () => {
+  const [agent] = SELECTION.agents ?? [];
+  const body = renderComment(
+    check({
+      selection: {
+        ...SELECTION,
+        agents: [{ ...agent, name: "**@octo** <b>", folder: "a`b", files: [] }],
+      },
+    }),
+    { e1: null },
+    LINKS,
+  );
+  assert.ok(body.includes("- **\\*\\*@​octo\\*\\* &lt;b&gt;** in `a'b`"), body);
 });

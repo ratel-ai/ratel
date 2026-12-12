@@ -320,13 +320,6 @@ export function explainEmbeddingSetup(config: Config = getConfig()): KindSetup {
         where: shown(endpoint.baseUrl ?? OPENAI_EMBEDDINGS_URL),
         model: endpoint.model,
       };
-    case "invalid":
-      return {
-        on: true,
-        asked: true,
-        vendor: local,
-        reason: "EMBEDDING_BASE_URL is not an address: write it with http:// or https://.",
-      };
     case "local":
       return { on: true, asked: false, vendor: local };
   }

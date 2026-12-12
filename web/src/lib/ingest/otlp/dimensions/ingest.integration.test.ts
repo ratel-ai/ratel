@@ -43,7 +43,8 @@ const KEY: ApiKey = {
   rateLimitPerMinute: null,
 };
 
-type RouteDeps = TracesHandlerDeps & Pick<PersistSpansDeps, "deriveSpanDimensions">;
+type RouteDeps = TracesHandlerDeps &
+  Pick<PersistSpansDeps, "deriveSpanDimensions" | "agentRunsEnabled">;
 
 function routeDeps(db: Db, overrides: Partial<RouteDeps> = {}): TracesHandlerDeps {
   // The route hands its deps to `persistDecodedSpans` whole, so a test's derivation reaches it.
@@ -63,6 +64,9 @@ function routeDeps(db: Db, overrides: Partial<RouteDeps> = {}): TracesHandlerDep
       enqueueBuild: async () => null,
       scheduleProjectDrain: () => {},
     },
+    // These tests are about span dimensions, not agent runs: pin `toolRunInsights` off
+    // (on by default in open source, D4) so no agent_run row joins the trace events.
+    agentRunsEnabled: async () => false,
     agentSpanDedupe: {
       findTracesWithModelCalls: (projectId, traceIds) =>
         findTracesWithModelCalls(projectId, traceIds, db),

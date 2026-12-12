@@ -283,10 +283,11 @@ jobs:
           scripts/link-ee.test.mjs
           scripts/quick-start.test.mjs
           scripts/install.test.mjs
+          scripts/reset-password.test.mjs
           scripts/deploy.test.mjs
           scripts/deploy-buttons.test.mjs
-      - name: Shellcheck install.sh
-        run: shellcheck -s sh install.sh
+      - name: Shellcheck install.sh and reset-password.sh
+        run: shellcheck -s sh install.sh scripts/reset-password.sh
 
   # @ratel/platform tests (PGlite), sharded like private platform-tests. A WASM crash
   # then hits one shard. Shard names stay off the ruleset; ci-gate needs this job id.
@@ -547,6 +548,132 @@ jobs:
           }
           scan --exit-code 0
           scan --pkg-types library --ignore-unfixed --exit-code 1
+      - name: Logs
+        if: failure()
+        run: docker compose logs
+
+  # The quick start of the README on a server with its own settings, then the demo profile: web only
+  # queues jobs and the worker runs them. On arm64, the other platform of the published images:
+  # with the demo image, the job takes about 60 s less there than on amd64.
+  platform-quick-start:
+    needs: [changes, passed-legs]
+    if: ${{ (needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request') && !contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), 'platform-quick-start') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/passed-legs.mjs prune platform-quick-start .
+      - name: Keep the Docker data in memory
+        run: *docker-in-memory
+      - name: Build and start from .env.example
+        # The database start overlaps the Next build. The demo image, with the whole source tree,
+        # takes a CPU for 15 s or more to export: beside the Next build it would slow that, so it
+        # overlaps the start of the stack, which waits for health checks.
+        run: |
+          cp .env.example .env
+          # The first admin is made at boot from the headless settings (ADR-0027). The password
+          # is new for this run, masked, and never printed.
+          admin_email=ci@example.com
+          admin_password=$(openssl rand -hex 24)
+          echo "::add-mask::$admin_password"
+          sed -i \
+            -e 's/^RATEL_ORG_NAME=.*/RATEL_ORG_NAME=CI \& Co/' \
+            -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" \
+            -e "s/^TRACE_SIGNALS_HASH_SALT=.*/TRACE_SIGNALS_HASH_SALT=$(openssl rand -hex 32)/" \
+            -e "s/^RATEL_ADMIN_EMAIL=.*/RATEL_ADMIN_EMAIL=$admin_email/" \
+            -e "s/^RATEL_ADMIN_PASSWORD=.*/RATEL_ADMIN_PASSWORD=$admin_password/" \
+            .env
+          docker compose up --detach db & db=$!
+          docker compose build --build-arg SKIP_TYPECHECK=1 web worker
+          wait $db
+          docker compose --profile demo build demo & demo=$!
+          docker compose up --detach --wait --wait-timeout 180
+          wait $demo
+      - name: Console and sample project
+        run: |
+          # The admin of the step before, from .env: a step does not see the variables of another one.
+          # The password is masked there.
+          admin_email=$(sed -n 's/^RATEL_ADMIN_EMAIL=//p' .env)
+          admin_password=$(sed -n 's/^RATEL_ADMIN_PASSWORD=//p' .env)
+          # Without a session, a console page goes to the sign-in, and the visit seeds nothing.
+          location=$(curl --silent --show-error --output /dev/null --write-out '%{redirect_url}' http://127.0.0.1:3000/)
+          echo "/ without a session: $location"
+          [[ "$location" == http://127.0.0.1:3000/login* ]]
+          # Sign in as a browser without JavaScript does: the sign-in form's own hidden fields
+          # (its server action) with the email and password, posted to /login. The session
+          # cookie lands in a jar that curl reads from then on.
+          jar=$(mktemp)
+          ADMIN_EMAIL="$admin_email" ADMIN_PASSWORD="$admin_password" python3 - "$jar" <<'PY'
+          import http.cookiejar, os, sys, urllib.request, uuid
+          from html.parser import HTMLParser
+
+          base = "http://127.0.0.1:3000"
+          jar = http.cookiejar.MozillaCookieJar(sys.argv[1])
+          opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+
+          class Hidden(HTMLParser):
+              fields = {}
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  if tag == "input" and a.get("type") == "hidden" and a.get("name"):
+                      self.fields[a["name"]] = a.get("value") or ""
+
+          form = Hidden()
+          form.feed(opener.open(f"{base}/login").read().decode())
+          fields = {**form.fields, "email": os.environ["ADMIN_EMAIL"], "password": os.environ["ADMIN_PASSWORD"]}
+          boundary = uuid.uuid4().hex
+          body = "".join(
+              f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'
+              for k, v in fields.items()
+          ) + f"--{boundary}--\r\n"
+          opener.open(urllib.request.Request(
+              f"{base}/login", body.encode(), {"Content-Type": f"multipart/form-data; boundary={boundary}"}
+          ))
+          if not any(c.name == "ratel_session" and c.value for c in jar):
+              sys.exit("the sign-in set no session cookie")
+          jar.save(ignore_discard=True)
+          print("signed in")
+          PY
+          # `/` streams its redirect to the project (HTTP 200, docs/adr/0023-streamed-not-found.md),
+          # so curl follows it as the browser does: the target is in the page's NEXT_REDIRECT.
+          root=$(curl --fail --silent --show-error --cookie "$jar" http://127.0.0.1:3000/)
+          target=$(grep -o -m1 'NEXT_REDIRECT;[a-z]*;/[^;]*' <<<"$root" | cut -d';' -f3)
+          test -n "$target"
+          # Read the whole page before matching: the console streams, and grep --quiet stops
+          # reading at the first match, which fails curl's next write under pipefail.
+          grep --quiet 'CI &amp; Co' <<<"$(curl --fail --silent --show-error --location --cookie "$jar" "http://127.0.0.1:3000$target")"
+          # The organization is a constant and the accounts are the login's own `local_*`
+          # tables: the open-source schema has none of Cloud's identity tables. The first signed-in
+          # visit seeds the sample project (one project, one seed mark), and only once: a restart
+          # and a second visit add nothing.
+          counts() {
+            docker compose exec -T db psql -U ratel -d ratel -Atc \
+              "select (select count(*) from information_schema.tables where table_schema = 'public' and table_name in ('organizations', 'users', 'memberships')), (select count(*) from projects), (select count(*) from sample_project_seeds)"
+          }
+          test "$(counts)" = "0|1|1"
+          docker compose up --detach --wait --wait-timeout 120
+          curl --fail --silent --show-error --location --output /dev/null --cookie "$jar" http://127.0.0.1:3000/
+          test "$(counts)" = "0|1|1"
+      - name: Demo data
+        run: |
+          docker compose --profile demo run --rm demo
+          turns=$(docker compose exec -T db psql -U ratel -d ratel -Atc \
+            "select count(*) from trace_turns t join projects p on p.id = t.project_id where p.is_demo and t.status = 'closed'")
+          test "$turns" -gt 0
+      - name: Jobs ran only in the worker
+        # Logs are read whole first: a grep that stops early would end `docker compose logs` on a
+        # closed pipe, and pipefail fails the step.
+        run: |
+          web_logs=$(docker compose logs --no-log-prefix web)
+          worker_logs=$(docker compose logs --no-log-prefix worker)
+          web=$(grep -c '"msg":"job_finished"' <<<"$web_logs" || true)
+          worker=$(grep -c '"msg":"job_finished"' <<<"$worker_logs" || true)
+          echo "job_finished: web $web, worker $worker"
+          test "$web" -eq 0
+          test "$worker" -gt 0
+          grep --quiet 'the worker never migrates' <<<"$worker_logs"
       - name: RQL parser starts on half a CPU
         # Production runs the web task on 0.5 vCPU. The web container starts again with that
         # limit: its boot starts the RQL parse workers, and each one must log that it is ready,
@@ -567,82 +694,6 @@ jobs:
           grep '"msg":"rql_parse' <<<"$web_logs" || true
           if grep --quiet '"msg":"rql_parser_start_failed"' <<<"$web_logs"; then exit 1; fi
           test "$ready" -ge 2
-      - name: Logs
-        if: failure()
-        run: docker compose logs
-
-  # The quick start of the README on a server with its own settings, then the demo profile: web only
-  # queues jobs and the worker runs them. On arm64, the other platform of the published images:
-  # with the demo image, the job takes 100 to 150 s there and 160 to 230 s on amd64.
-  platform-quick-start:
-    needs: [changes, passed-legs]
-    if: ${{ (needs.changes.outputs.compose == 'true' || github.event_name != 'pull_request') && !contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), 'platform-quick-start') }}
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    env:
-      COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
-    steps:
-      - uses: actions/checkout@v4
-      - run: node scripts/passed-legs.mjs prune platform-quick-start .
-      - name: Keep the Docker data in memory
-        run: *docker-in-memory
-      - name: Build and start from .env.example
-        # The database start overlaps the Next build. The demo image, with the whole source tree,
-        # takes a CPU for 15 s or more to export: beside the Next build it would slow that, so it
-        # overlaps the start of the stack, which waits for health checks.
-        run: |
-          cp .env.example .env
-          sed -i \
-            -e 's/^RATEL_ORG_NAME=.*/RATEL_ORG_NAME=CI \& Co/' \
-            -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" \
-            -e "s/^TRACE_SIGNALS_HASH_SALT=.*/TRACE_SIGNALS_HASH_SALT=$(openssl rand -hex 32)/" \
-            .env
-          docker compose up --detach db & db=$!
-          docker compose build --build-arg SKIP_TYPECHECK=1 web worker
-          wait $db
-          docker compose --profile demo build demo & demo=$!
-          docker compose up --detach --wait --wait-timeout 180
-          wait $demo
-      - name: Console and sample project
-        run: |
-          # `/` streams its redirect to the project (HTTP 200, docs/adr/0023-streamed-not-found.md),
-          # so curl follows it as the browser does: the target is in the page's NEXT_REDIRECT.
-          root=$(curl --fail --silent --show-error http://127.0.0.1:3000/)
-          target=$(grep -o -m1 'NEXT_REDIRECT;[a-z]*;/[^;]*' <<<"$root" | cut -d';' -f3)
-          test -n "$target"
-          # Read the whole page before matching: the console streams, and grep --quiet stops
-          # reading at the first match, which fails curl's next write under pipefail.
-          grep --quiet 'CI &amp; Co' <<<"$(curl --fail --silent --show-error --location "http://127.0.0.1:3000$target")"
-          # The operator and the organization are constants: a visit writes no identity row, and
-          # the open-source schema has no identity table. The first visit seeds the sample
-          # project (one project, one seed mark), and only once: a restart and a second visit
-          # add nothing.
-          counts() {
-            docker compose exec -T db psql -U ratel -d ratel -Atc \
-              "select (select count(*) from information_schema.tables where table_schema = 'public' and table_name in ('organizations', 'users', 'memberships')), (select count(*) from projects), (select count(*) from sample_project_seeds)"
-          }
-          test "$(counts)" = "0|1|1"
-          docker compose up --detach --wait --wait-timeout 120
-          curl --fail --silent --show-error --location --output /dev/null http://127.0.0.1:3000/
-          test "$(counts)" = "0|1|1"
-      - name: Demo data
-        run: |
-          docker compose --profile demo run --rm demo
-          turns=$(docker compose exec -T db psql -U ratel -d ratel -Atc \
-            "select count(*) from trace_turns t join projects p on p.id = t.project_id where p.is_demo and t.status = 'closed'")
-          test "$turns" -gt 0
-      - name: Jobs ran only in the worker
-        # Logs are read whole first: a grep that stops early would end `docker compose logs` on a
-        # closed pipe, and pipefail fails the step.
-        run: |
-          web_logs=$(docker compose logs --no-log-prefix web)
-          worker_logs=$(docker compose logs --no-log-prefix worker)
-          web=$(grep -c '"msg":"job_finished"' <<<"$web_logs" || true)
-          worker=$(grep -c '"msg":"job_finished"' <<<"$worker_logs" || true)
-          echo "job_finished: web $web, worker $worker"
-          test "$web" -eq 0
-          test "$worker" -gt 0
-          grep --quiet 'the worker never migrates' <<<"$worker_logs"
       - name: Logs
         if: failure()
         run: docker compose logs

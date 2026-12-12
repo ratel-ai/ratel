@@ -58,7 +58,10 @@ export function exploreTracesHref(
   search: string,
   range: DashboardRange | null,
 ): string {
-  const all: TraceFilter = traceFilterFromSearch(search, { entities: true });
+  // RAT-2217: a metric has no commit filter, so the Traces page's Commit filter stays behind.
+  const { commits: _commits, ...all }: TraceFilter = traceFilterFromSearch(search, {
+    entities: true,
+  });
   const { environments, services, models, agents, ...own } = all;
   const bar = Object.fromEntries(
     Object.entries({ environments, services, models, agents }).filter(([, values]) => values),

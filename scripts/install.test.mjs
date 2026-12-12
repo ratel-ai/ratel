@@ -370,15 +370,22 @@ test("write_env fills every server secret with a fresh random value and prints n
   const dir = checkout();
   const { stdout } = await sh(`write_env "${dir}"`);
   const text = envFile(dir);
-  const secrets = ["POSTGRES_PASSWORD", "TRACE_SIGNALS_HASH_SALT", "RATEL_SECRET_KEY", "CRON_SECRET"].map((name) => {
+  const secrets = ["POSTGRES_PASSWORD", "TRACE_SIGNALS_HASH_SALT", "RATEL_SECRET_KEY", "CRON_SECRET", "SANDBOX_SECRETS_KEY"].map((name) => {
     const secret = value(text, name);
-    assert.match(secret ?? "", /^[0-9a-f]{64}$/, name);
+    if (name === "SANDBOX_SECRETS_KEY") {
+      // lib/platform/sealed-secrets.ts: 32 bytes in base64, read back exactly.
+      assert.equal(Buffer.from(secret ?? "", "base64").length, 32, name);
+      assert.equal(Buffer.from(secret, "base64").toString("base64"), secret, name);
+    } else {
+      assert.match(secret ?? "", /^[0-9a-f]{64}$/, name);
+    }
     assert.ok(!stdout.includes(secret), `${name} is not printed`);
     return secret;
   });
   assert.equal(new Set(secrets).size, secrets.length);
   assert.equal(statSync(join(dir, ".env")).mode & 0o777, 0o600, "only the owner reads .env");
   assert.equal(value(text, "BASE_URL"), "http://localhost:3000", "the rest of .env.example stays");
+  assert.equal(value(text, "RATEL_INSECURE_DEFAULTS"), "0", "a public default secret stops the start");
 
   const other = checkout();
   await sh(`write_env "${other}"`);
@@ -387,10 +394,65 @@ test("write_env fills every server secret with a fresh random value and prints n
 
 test("write_env never overwrites an existing .env", async () => {
   const dir = checkout();
-  writeFileSync(join(dir, ".env"), "POSTGRES_PASSWORD=mine\n");
+  const mine = "POSTGRES_PASSWORD=mine\nSANDBOX_SECRETS_KEY=also-mine\n";
+  writeFileSync(join(dir, ".env"), mine);
   const { code } = await sh(`write_env "${dir}"`);
   assert.equal(code, 0);
-  assert.equal(envFile(dir), "POSTGRES_PASSWORD=mine\n");
+  assert.equal(envFile(dir), mine);
+});
+
+test(".env.example sets no API key: each one stays commented until the operator sets it", () => {
+  const set = readFileSync(EXAMPLE, "utf8")
+    .split("\n")
+    .filter((line) => /^\s*[A-Z0-9_]*_API_KEY\s*=\s*\S/.test(line));
+  assert.deepEqual(set, []);
+});
+
+test("write_env removes a placeholder key an older .env.example left, and keeps real keys", async () => {
+  const dir = checkout();
+  const kept = "POSTGRES_PASSWORD=mine\nOPENAI_API_KEY=sk-proj-real123\nSANDBOX_SECRETS_KEY=mine\n";
+  writeFileSync(join(dir, ".env"), `ANTHROPIC_API_KEY=sk-ant-…\n${kept}RATEL_API_KEY=rtl_…\n`, { mode: 0o600 });
+  const { code, stdout } = await sh(`write_env "${dir}"`);
+  assert.equal(code, 0);
+  assert.equal(envFile(dir), kept);
+  assert.match(stdout, /Removed a placeholder model key/);
+  assert.equal(statSync(join(dir, ".env")).mode & 0o777, 0o600, "only the owner reads .env");
+
+  const { stdout: again } = await sh(`write_env "${dir}"`, { env: { LC_ALL: "C" } });
+  assert.equal(envFile(dir), kept);
+  assert.doesNotMatch(again, /Removed/);
+});
+
+test("write_env gives an existing .env a SANDBOX_SECRETS_KEY once, and keeps one that is set", async () => {
+  const dir = checkout();
+  writeFileSync(join(dir, ".env"), "POSTGRES_PASSWORD=mine\nSANDBOX_SECRETS_KEY=\n", { mode: 0o600 });
+  const { stdout } = await sh(`write_env "${dir}"`);
+  const key = value(envFile(dir), "SANDBOX_SECRETS_KEY");
+  assert.equal(Buffer.from(key ?? "", "base64").length, 32);
+  assert.equal(envFile(dir), `POSTGRES_PASSWORD=mine\nSANDBOX_SECRETS_KEY=${key}\n`);
+  assert.ok(!stdout.includes(key), "the key is not printed");
+  await sh(`write_env "${dir}"`);
+  assert.equal(value(envFile(dir), "SANDBOX_SECRETS_KEY"), key, "a rerun keeps it");
+
+  const without = checkout();
+  writeFileSync(join(without, ".env"), "POSTGRES_PASSWORD=mine\n");
+  await sh(`write_env "${without}"`);
+  assert.equal(Buffer.from(value(envFile(without), "SANDBOX_SECRETS_KEY") ?? "", "base64").length, 32);
+});
+
+// A quoted empty value is empty to the app too; a quoted real key is kept, or its secrets are lost.
+test("write_env treats a quoted empty SANDBOX_SECRETS_KEY as unset, and keeps a quoted one", async () => {
+  for (const empty of ['""', "''"]) {
+    const dir = checkout();
+    writeFileSync(join(dir, ".env"), `SANDBOX_SECRETS_KEY=${empty}\n`, { mode: 0o600 });
+    await sh(`write_env "${dir}"`);
+    const key = value(envFile(dir), "SANDBOX_SECRETS_KEY");
+    assert.equal(Buffer.from(key ?? "", "base64").length, 32, empty);
+  }
+  const quoted = checkout();
+  writeFileSync(join(quoted, ".env"), 'SANDBOX_SECRETS_KEY="mine"\n', { mode: 0o600 });
+  await sh(`write_env "${quoted}"`);
+  assert.equal(envFile(quoted), 'SANDBOX_SECRETS_KEY="mine"\n');
 });
 
 test("default_dir is ~/ratel for a user", async () => {
@@ -402,6 +464,18 @@ test("default_dir is ~/ratel for a user", async () => {
 const HASH = "$2a$14$kM8gAcZngmeTKUfqyUYLq.3Q5QhNjZzwZYLJy0KOFd.dKMODiAy7e";
 const caddyfile = (domain, hash, tls) => sh(`write_caddyfile '${domain}' '${hash}' '${tls}'`);
 const OPEN_ROUTES = ["/v1", "/v2", "/api/v1", "/api/v2", "/api/mcp", "/api/health"];
+
+test("the Dockerfile's build stages send no Next telemetry", () => {
+  const dockerfile = readFileSync(fileURLToPath(new URL("../web/Dockerfile", import.meta.url)), "utf8");
+  assert.match(dockerfile, /FROM node:\S+ AS base\n(?:(?!FROM ).*\n)*ENV NEXT_TELEMETRY_DISABLED=1\n/);
+});
+
+test("print_public_access says that an invited person needs the proxy login too", async () => {
+  const { stdout } = await sh('DOMAIN=ratel.example.com TLS=acme INSTALL_DIR=/srv/ratel\nprint_public_access');
+  assert.match(stdout, /Open: +https:\/\/ratel\.example\.com/);
+  assert.match(stdout, /Invites: +an invite link opens only after this login/);
+  assert.match(stdout, /send\s+this user and password with each invite link/);
+});
 
 test("write_caddyfile lets the API-key routes and /api/health pass without the login", async () => {
   const { stdout } = await caddyfile("ratel.example.com", HASH, "acme");
@@ -492,4 +566,31 @@ test("the Caddy overlay mounts the generated Caddyfile and publishes only 80 and
   assert.equal(ports, '"80:80", "443:443"');
   const image = overlay.match(/image: (caddy:\S+)/)?.[1];
   assert.ok(readFileSync(SCRIPT, "utf8").includes(`CADDY_IMAGE=${image}`), "install.sh hashes with the same image");
+});
+
+test("write_env gives a new .env the console's first admin, and prints no password", async () => {
+  const dir = checkout();
+  const { stdout } = await sh(`write_env "${dir}"`);
+  const text = envFile(dir);
+  assert.equal(value(text, "RATEL_ADMIN_EMAIL"), "admin@localhost");
+  const password = value(text, "RATEL_ADMIN_PASSWORD") ?? "";
+  // config.ts and accounts/store.ts: 12 characters or more.
+  assert.match(password, /^[0-9a-f]{24}$/);
+  assert.ok(!stdout.includes(password), "write_env does not print it; the summary does, once");
+  const other = checkout();
+  await sh(`write_env "${other}"`, { env: { RATEL_ADMIN_EMAIL: "ops@example.com" } });
+  assert.equal(value(envFile(other), "RATEL_ADMIN_EMAIL"), "ops@example.com");
+  assert.notEqual(value(envFile(other), "RATEL_ADMIN_PASSWORD"), password);
+});
+
+test("print_console_login prints a new admin password once, else where to sign in", async () => {
+  const dir = checkout();
+  await sh(`write_env "${dir}"`);
+  const password = value(envFile(dir), "RATEL_ADMIN_PASSWORD");
+  const fresh = await sh(`cd "${dir}" && INSTALL_DIR="${dir}" NEW_ADMIN_PASSWORD=${password} print_console_login http://x`);
+  assert.match(fresh.stdout, new RegExp(`sign in as admin@localhost with the password ${password}`));
+  const rerun = await sh(`cd "${dir}" && INSTALL_DIR="${dir}" print_console_login http://x`);
+  assert.ok(!rerun.stdout.includes(password ?? "-"), "a rerun never prints it again");
+  const upgraded = await sh(`cd "$(mktemp -d)" && print_console_login http://x`);
+  assert.match(upgraded.stdout, /setup page/);
 });

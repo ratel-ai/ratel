@@ -64,6 +64,12 @@ test("markdown under src and docs sets no output", () => {
   assertFalse(r, ["design_system", "platform", "compose", "lockfiles"]);
 });
 
+test("the generated settings reference runs the platform job, which checks it", () => {
+  const r = on(["docs/settings.md"]);
+  assertTrue(r, ["platform"]);
+  assertFalse(r, ["design_system", "compose", "deploy", "lockfiles"]);
+});
+
 test("unclaimed top-level file sets every output", () => {
   const r = on(["NEW_TOP_LEVEL_FILE.txt"]);
   assertTrue(r, OUTPUTS);

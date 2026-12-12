@@ -29,6 +29,11 @@ export interface TraceFilter {
    * them (`views/scorers/traces.ts#taskTraces`).
    */
   tasks?: readonly string[];
+  /**
+   * Commits of the trace, by full sha (RAT-2217): its `trace_commits` row (one per trace, behind
+   * `githubRepositories`) names one of them. A trace with no row has no commit.
+   */
+  commits?: readonly string[];
   /** "failed": any span reported an error; "ok": none did. */
   status?: "failed" | "ok";
   minCostUsd?: number;
@@ -55,13 +60,20 @@ export interface TraceFilter {
 export type TraceFilterFacetKey = "model" | "tool" | "service" | "environment";
 /** The facets `cloud-project-entities` adds (RC-790). */
 export type TraceEntityFacetKey = "agent" | "server";
-/** `agent` and `server` are present only when the entity filters are on. */
+/** The facets of a trace's code (RAT-2217): the `release` property and the commit. */
+export type TraceReleaseFacetKey = "release" | "commit";
+/** `agent` and `server` are present only when the entity filters are on; `release` and `commit` only when asked. */
 export type TraceFilterFacets = Record<TraceFilterFacetKey, TraceFacetValue[]> &
-  Partial<Record<TraceEntityFacetKey, TraceFacetValue[]>>;
+  Partial<Record<TraceEntityFacetKey | TraceReleaseFacetKey, TraceFacetValue[]>>;
 
 export interface TraceFilterFacetOptions {
   /** `cloud-project-entities`: also read the agent and MCP server values. Off, the query is as before. */
   entities?: boolean;
+  /**
+   * Also read the releases (the `release` property) and the commits (`trace_commits`), newest
+   * first; a commit's label is its tag (`ref`), else its short sha. Off, the query is as before.
+   */
+  releases?: boolean;
 }
 
 export interface TraceFilterWindow {
@@ -81,6 +93,9 @@ export const EMPTY_TRACE_FILTER_FACETS: TraceFilterFacets = {
 };
 const FACET_KEYS: readonly TraceFilterFacetKey[] = ["model", "tool", "service", "environment"];
 const ENTITY_FACET_KEYS: readonly TraceEntityFacetKey[] = ["agent", "server"];
+const RELEASE_FACET_KEYS: readonly TraceReleaseFacetKey[] = ["release", "commit"];
+/** How long a commit's label is when no tag names it. */
+const SHORT_SHA = 7;
 
 /**
  * The rollup condition for a filter on the summary row aliased `s` of the project, or null when it
@@ -104,6 +119,7 @@ export function traceFilterCondition(
     oneOf(sql`s.end_user_id`, filter.users),
     oneOf(sql`s.session_id`, filter.sessions),
     inTasks(projectId, filter.tasks),
+    inCommits(filter.commits),
     filter.status === "failed"
       ? sql`s.has_error`
       : filter.status === "ok"
@@ -176,15 +192,27 @@ export async function getTraceFilterFacets(
   const result = await db.execute(traceFacetsQuery(projectId, window, limit, options));
   const rows = ((result as unknown as { rows?: unknown[] }).rows ??
     (result as unknown as unknown[])) as Array<{
-    facet: TraceFilterFacetKey | TraceEntityFacetKey;
+    facet: TraceFilterFacetKey | TraceEntityFacetKey | TraceReleaseFacetKey;
     value: string;
+    label?: string | null;
     count: number | string;
   }>;
-  const keys = options.entities ? [...FACET_KEYS, ...ENTITY_FACET_KEYS] : FACET_KEYS;
+  const keys = [
+    ...FACET_KEYS,
+    ...(options.entities ? ENTITY_FACET_KEYS : []),
+    ...(options.releases ? RELEASE_FACET_KEYS : []),
+  ];
   const facets = Object.fromEntries(
     keys.map((key) => [key, [] as TraceFacetValue[]]),
   ) as TraceFilterFacets;
-  for (const row of rows) facets[row.facet]?.push({ value: row.value, count: Number(row.count) });
+  for (const row of rows) {
+    const count = Number(row.count);
+    facets[row.facet]?.push(
+      row.facet === "commit"
+        ? { value: row.value, label: row.label ?? row.value.slice(0, SHORT_SHA), count }
+        : { value: row.value, count },
+    );
+  }
   return facets;
 }
 
@@ -204,11 +232,11 @@ export function traceFacetsQuery(
   projectId: string,
   window: TraceFilterWindow,
   limit: number,
-  { entities = false }: TraceFilterFacetOptions = {},
+  { entities = false, releases = false }: TraceFilterFacetOptions = {},
 ): SQL {
   return sql`
     with w as (
-      select s.models, s.tools, s.service_name, s.environment${entities ? sql`, s.agents, s.mcp_servers` : sql``}
+      select s.models, s.tools, s.service_name, s.environment${entities ? sql`, s.agents, s.mcp_servers` : sql``}${releases ? sql`, s.trace_id, s.started_at, s.properties ->> 'release' as release` : sql``}
       from otel_trace_summaries s
       where s.project_id = ${projectId}
         ${window.since ? sql`and s.started_at >= ${window.since.toISOString()}::timestamptz` : sql``}
@@ -234,8 +262,36 @@ export function traceFacetsQuery(
     ranked as (
       select facet, value, count, row_number() over (partition by facet order by count desc, value collate "C") as rank
       from counted
+    )${
+      releases
+        ? releaseFacets(projectId, limit)
+        : sql`
+    select facet, value, count from ranked where rank <= ${limit} order by facet, rank`
+    }`;
+}
+
+/**
+ * The tail of the facet query with the releases and the commits of the window's rows, newest
+ * first (by their latest trace): a release is a version, so the newest is the one looked for. A
+ * commit is the `trace_commits` row of the trace, by its primary key; its label is its tag.
+ */
+function releaseFacets(projectId: string, limit: number): SQL {
+  return sql`,
+    versions as (
+      select 'release' as facet, w.release as value, null::text as label, count(*)::int as count, max(w.started_at) as latest
+      from w where w.release is not null group by w.release
+      union all
+      select 'commit', c.sha, max(c.ref), count(*)::int, max(w.started_at)
+      from w join trace_commits c on c.project_id = ${projectId} and c.trace_id = w.trace_id group by c.sha
+    ),
+    versions_ranked as (
+      select facet, value, label, count, row_number() over (partition by facet order by latest desc, value collate "C") as rank
+      from versions
     )
-    select facet, value, count from ranked where rank <= ${limit} order by facet, rank`;
+    select facet, value, null::text as label, count, rank from ranked where rank <= ${limit}
+    union all
+    select facet, value, label, count, rank from versions_ranked where rank <= ${limit}
+    order by facet, rank`;
 }
 
 /** One of the values of a property: a containment the GIN index of `properties` answers. */
@@ -265,6 +321,16 @@ function inTasks(projectId: string, tasks: readonly string[] | undefined): SQL |
     join trace_events e on e.project_id = st.project_id and e.id = st.trace_event_id
     where t.project_id = ${projectId} and t.workflow_id = any(${textArray(list)})
       and e.trace_id is not null)`;
+}
+
+/**
+ * The trace's commit is one of the shas: a probe of its `trace_commits` row, by the primary key
+ * (project, trace).
+ */
+function inCommits(shas: readonly string[] | undefined): SQL | null {
+  const list = cleanValues(shas);
+  if (list.length === 0) return null;
+  return sql`exists (select 1 from trace_commits c where c.project_id = s.project_id and c.trace_id = s.trace_id and c.sha = any(${textArray(list)}))`;
 }
 
 function anyOf(column: SQL, values: readonly string[] | undefined): SQL | null {

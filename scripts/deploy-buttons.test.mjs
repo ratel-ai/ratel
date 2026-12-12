@@ -38,6 +38,14 @@ test("Open in Cloud Shell clones the repo and opens the tutorial, which exists",
   assert.match(read(params.get("cloudshell_tutorial")), /\.\/deploy\.sh up --cloud gcp/);
 });
 
+test("each one-click deploy is a plain link with its cloud's logo, a file in the repository", () => {
+  for (const { logo, label, markdown } of BUTTONS) {
+    assert.match(logo, /^docs\/assets\/readme\/logo-[a-z]+\.svg$/, logo);
+    assert.ok(existsSync(repo(logo)), `${logo} exists`);
+    assert.match(markdown, /^<img src="[^"]+" height="16" alt="" align="absmiddle"> \[[^\]]+\]\(https:\/\/[^)]+\)$/, label);
+  }
+});
+
 test("the README shows each button with its generated link", () => {
   const readme = read("README.md");
   for (const { markdown } of BUTTONS) assert.ok(readme.includes(markdown), markdown);

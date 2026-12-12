@@ -4,14 +4,22 @@ import { Badge } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { SearchInput } from "@ratel/design-system/filter-bar";
+import { LinkPending } from "@ratel/design-system/link-pending";
+import {
+  SELECTION_SCOPE,
+  selectionBorder,
+  selectionLink,
+} from "@ratel/design-system/link-selection";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Panel, usePeek } from "@ratel/design-system/panel";
+import { Pending } from "@ratel/design-system/pending";
+import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-reach";
 import { Select } from "@ratel/design-system/select";
 import { EmptyState } from "@ratel/design-system/states";
 import { ChevronLeft, ChevronRight, CircleAlert, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useOptimistic, useRef, useState, useTransition } from "react";
 import { dashboardsCrumbs } from "@/lib/console/crumbs";
 import { dashboardHref, dashboardTemplatesHref } from "@/lib/views/dashboards/links";
 import {
@@ -65,6 +73,13 @@ export function TemplatesPage({
   // A state update lands after the click: the ref stops a second dashboard before it does.
   const making = useRef(false);
   const [text, setText] = useState(query.search);
+  // A search, a category, a page or a page size reloads the grid, which dims meanwhile.
+  const [browsing, startBrowsing] = useTransition();
+  const [pageSize, showPageSize] = useOptimistic(result.pageSize);
+  // A dashboard made from a template opens: its Use button stays loading until it has; the
+  // cards stay usable, since only a second save would make a second dashboard.
+  const [opening, startOpening] = useTransition();
+  const busy = saving || opening;
 
   const href = (next: Partial<BrowseUrlQuery>) =>
     dashboardTemplatesHref(projectId, browseSearchParams({ ...query, page: 1, ...next }));
@@ -84,7 +99,10 @@ export function TemplatesPage({
     // A typed search replaces the address: Back goes to the page before the typing.
     const timer = setTimeout(() => {
       const next = searchedUrlQuery(window.location.search, text);
-      if (next !== null) router.replace(dashboardTemplatesHref(projectId, next), { scroll: false });
+      if (next !== null)
+        startBrowsing(() =>
+          router.replace(dashboardTemplatesHref(projectId, next), { scroll: false }),
+        );
     }, SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
   }, [text, router, projectId]);
@@ -102,7 +120,7 @@ export function TemplatesPage({
       ...(property ? { property } : {}),
     });
     // Once made, the dashboard opens: no click makes a second one. After a refusal one may try again.
-    if (id) router.push(dashboardHref(projectId, id));
+    if (id) startOpening(() => router.push(dashboardHref(projectId, id)));
     else making.current = false;
   }
 
@@ -121,7 +139,9 @@ export function TemplatesPage({
         crumbs={dashboardsCrumbs(projectId)}
         description={TEMPLATES_DESCRIPTION}
       />
-      <PageBody className="gap-5">
+      <PageBody className={cn("gap-5", PENDING_REGION)}>
+        <Pending when={browsing} reach="region" />
+        <Pending when={opening} reach="page" />
         <div className="flex flex-col gap-3">
           <SearchInput
             value={text}
@@ -130,7 +150,7 @@ export function TemplatesPage({
             placeholder="Search by name, widget or topic"
             className="max-w-md"
           />
-          <nav aria-label="Categories" className="flex flex-wrap gap-1.5">
+          <nav aria-label="Categories" className={cn("flex flex-wrap gap-1.5", SELECTION_SCOPE)}>
             <CategoryChip
               href={href({ category: null })}
               label="All"
@@ -159,18 +179,20 @@ export function TemplatesPage({
                 variant="primary"
                 onClick={() => {
                   setText("");
-                  router.push(href({ search: "", category: null }), { scroll: false });
+                  startBrowsing(() =>
+                    router.push(href({ search: "", category: null }), { scroll: false }),
+                  );
                 }}
               >
                 Clear filters
               </Button>
             }
-            className="rounded-lg border border-dashed border-line"
+            className={cn("rounded-lg border border-dashed border-line", DIM_FOR_REGION)}
           />
         ) : (
           <ul
             aria-label="Templates"
-            className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+            className={cn("grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3", DIM_FOR_REGION)}
           >
             {result.items.map((template) => (
               <li key={template.id} className="flex">
@@ -199,9 +221,12 @@ export function TemplatesPage({
                   value: String(size),
                   label: `${size} per page`,
                 }))}
-                value={String(result.pageSize)}
+                value={String(pageSize)}
                 onValueChange={(size) =>
-                  router.push(href({ pageSize: Number(size) }), { scroll: false })
+                  startBrowsing(() => {
+                    showPageSize(Number(size));
+                    router.push(href({ pageSize: Number(size) }), { scroll: false });
+                  })
                 }
               />
               <nav aria-label="Pages" className="flex items-center gap-1">
@@ -245,7 +270,7 @@ export function TemplatesPage({
             template={open}
             properties={properties}
             canUse={canUse}
-            busy={saving}
+            busy={busy}
             onUse={(property) => void use(open, property)}
           />
         ) : null}
@@ -275,8 +300,12 @@ function CategoryChip({
         current
           ? "border-line-active bg-selected font-medium text-fg"
           : "border-line text-fg-muted hover:border-line-strong hover:bg-hover hover:text-fg",
+        selectionLink(current),
+        // The chip clicked takes the current border at once; the current one lets go of it.
+        selectionBorder(current),
       )}
     >
+      <LinkPending reach="region" />
       {label}
       <span className={cn("tabular-nums", current ? "text-fg-muted" : "text-fg-faint")}>
         {count}
@@ -464,6 +493,7 @@ function PageLink({
       )}
     >
       {children}
+      <LinkPending reach="region" />
     </Link>
   );
 }

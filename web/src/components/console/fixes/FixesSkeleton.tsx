@@ -4,9 +4,8 @@ import { improvementsCrumbs } from "@/lib/console/crumbs";
 import { FIXES_DESCRIPTION } from "./FixesPage";
 
 /**
- * Fixes while it loads: the real header, the numbers with their marks, the
- * filters and two tables in their final places, so nothing moves when the
- * data lands (DESIGN.md, Loading).
+ * Fixes while it loads: the real header, the savings, the filters and two
+ * tables in their final places, so nothing moves when the data lands (DESIGN.md, Loading).
  */
 export function FixesSkeleton() {
   return (
@@ -15,15 +14,6 @@ export function FixesSkeleton() {
       {/* The header is the page's own: nothing in it waits on data. */}
       <PageHeader title="Fixes" crumbs={improvementsCrumbs()} description={FIXES_DESCRIPTION} />
       <div aria-hidden className="flex flex-col gap-8 px-6 py-6 lg:px-8">
-        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-3 max-lg:[&>*:last-child]:col-span-2">
-          {Array.from({ length: 3 }, (_, cell) => (
-            <div key={cell} className="flex flex-col gap-2 bg-app p-4">
-              <Skeleton className="h-3 w-20" />
-              <Skeleton className="h-7 w-12" />
-              <Skeleton className="mt-1 h-2 w-32" />
-            </div>
-          ))}
-        </div>
         <div className="flex flex-col gap-3">
           <Skeleton className="h-4 w-32" />
           <Skeleton className="h-3 w-96 max-w-full" />

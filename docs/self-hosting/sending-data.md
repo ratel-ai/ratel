@@ -356,6 +356,22 @@ The Trace properties section shows how many are used, for example "12 of 20 inde
 it says what to do before you try, and so do the dashboard forms, Explore and the MCP tool
 `list_trace_properties`.
 
+## Tie each trace to its commit
+
+With a linked GitHub repository, Ratel records the commit that produced each trace. Settings ›
+Repositories shows, for each repository, how many traces of the last 7 days have one and where it
+came from. Ratel takes the first of these that a trace gives:
+
+1. **The commit itself.** Send `vcs.ref.head.revision` (7 to 40 hex characters) on the resource,
+   for example `OTEL_RESOURCE_ATTRIBUTES=vcs.ref.head.revision=$GIT_SHA`. This is sure.
+2. **A release tag.** Send `service.version` (for example `1.4.2`) and tag each release in the
+   repository (`v1.4.2`, `1.4.2` or `app@1.4.2`). Ratel takes the tag's commit. Use this for a
+   desktop or CLI app: its users run old builds, so a version with no tag stays unknown.
+3. **A GitHub deployment.** A successful deployment of the same environment
+   (`deployment.environment.name`) before the trace.
+4. **A guess from time.** The newest push to the default branch before the trace. The page marks
+   these as guessed.
+
 ## 8. Load past traces from a file
 
 `otlp:replay` sends OTLP files to any install over HTTP, as an app's exporter would. Use it to

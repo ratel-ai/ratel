@@ -36,15 +36,18 @@ function deps(env: Record<string, string>, over: { dbConfigured?: boolean } = {}
   };
 }
 
-test("FF_SENTIMENT_ANALYSIS unset: no scope, so the pages are not found", async () => {
-  const off = deps({});
+test("FF_SENTIMENT_ANALYSIS=0: no scope, so the pages are not found", async () => {
+  const off = deps({ FF_SENTIMENT_ANALYSIS: "0" });
   assert.equal(await sentimentPageScope("p1", off.deps), null);
   assert.deepEqual(
     off.asked,
     ["p1"],
     "the project is still scoped first: a non-member never learns more",
   );
-  assert.equal(await sentimentPageScope("p1", deps({ FF_SENTIMENT_ANALYSIS: "0" }).deps), null);
+});
+
+test("FF_SENTIMENT_ANALYSIS unset on an open-source install: the page is on (D4)", async () => {
+  assert.equal(await sentimentPageScope("p1", deps({}).deps), SCOPE);
 });
 
 test("FF_SENTIMENT_ANALYSIS on: the project's scope", async () => {
