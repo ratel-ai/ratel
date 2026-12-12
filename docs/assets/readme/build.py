@@ -242,6 +242,10 @@ BUTTONS = (
     Button("btn-discord", "Discord", "brand:discord"),
     Button("btn-x", "Follow on X", "brand:x"),
     Button("btn-linkedin", "LinkedIn", "brand:linkedin"),
+    # One-click deploys (scripts/deploy-buttons.mjs links them): one look for every cloud.
+    Button("btn-deploy-aws", "Deploy on AWS", "brand:aws"),
+    Button("btn-deploy-azure", "Deploy on Azure", "brand:azure"),
+    Button("btn-deploy-gcp", "Deploy on Google Cloud", "brand:gcp"),
 )
 
 
