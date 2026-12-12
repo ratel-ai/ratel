@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
 import { StepPin } from "@/components/console/run-steps/StepPin";
+import { coverageRuns, type ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import type { HealthTile } from "@/lib/readings/trace-signals/view";
 import type { StepReading } from "@/lib/views/run-steps/step-reading";
 import type { RunStepView } from "@/lib/views/run-steps/step-view";
@@ -18,11 +19,14 @@ import { formatCount, formatMs, formatShare, plural } from "@/lib/views/tasks/fo
 export function StepReadingSection({
   reading,
   completed,
+  coverage = null,
 }: {
   /** Null when the last reading stored no steps. */
   reading: StepReading | null;
   /** The Completed tile of the window. */
   completed: Pick<HealthTile, "value" | "sub"> | null;
+  /** The score's coverage: while it is low, the steps name the same runs as their total. */
+  coverage?: ReadingCoverage | null;
 }) {
   return (
     <Section
@@ -53,13 +57,37 @@ export function StepReadingSection({
             {completed.sub}
           </p>
         ) : null}
-        <Steps reading={reading} />
+        <Steps reading={reading} coverage={coverage} />
       </div>
     </Section>
   );
 }
 
-function Steps({ reading }: { reading: StepReading | null }) {
+/**
+ * What the steps were read from. Beside a score that says how few runs it read, the steps of a
+ * busy window give their own share of the same runs: they come from the spans, not the score's runs.
+ */
+function stepsBasis(reading: StepReading, coverage: ReadingCoverage | null): string {
+  if (
+    reading.truncated &&
+    coverage?.low &&
+    // The steps name the days that hold runs, inside the reading's window.
+    coverage.windowDays >= reading.windowDays &&
+    reading.runs <= coverage.runsInWindow
+  )
+    return `Steps of the newest ${coverageRuns({ ...coverage, runsRead: reading.runs })}.`;
+  return `Steps of ${plural(reading.runs, "trace", "traces")} in the last ${plural(reading.windowDays, "day", "days")}.${
+    reading.truncated ? " Only the newest spans of this busy window were read." : ""
+  }`;
+}
+
+function Steps({
+  reading,
+  coverage,
+}: {
+  reading: StepReading | null;
+  coverage: ReadingCoverage | null;
+}) {
   if (!reading)
     return <Note>The last reading stored no steps. They show up after the next one.</Note>;
   if (reading.stepCount === 0)
@@ -100,10 +128,7 @@ function Steps({ reading }: { reading: StepReading | null }) {
           </StepList>
         ) : null}
       </div>
-      <p className="text-xs text-fg-subtle">
-        {`Steps of ${plural(reading.runs, "trace", "traces")} in the last ${plural(reading.windowDays, "day", "days")}.`}
-        {reading.truncated ? " Only the newest spans of this busy window were read." : ""}
-      </p>
+      <p className="text-xs text-fg-subtle">{stepsBasis(reading, coverage)}</p>
     </>
   );
 }

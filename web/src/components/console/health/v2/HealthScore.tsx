@@ -6,12 +6,14 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronRight } from "lucide-r
 import type { CSSProperties } from "react";
 import { SIGNAL_KIND_ICONS } from "@/components/console/health/kinds";
 import { Calculating } from "@/components/console/health/v2/Calculating";
+import { CoverageLine } from "@/components/console/health/v2/CoverageLine";
 import {
   type RingCell,
   ringCells,
   type ScoreTone,
   scoreCopy,
 } from "@/components/console/health/v2/health-score-model";
+import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import type { HealthScoreView, IssueHarm } from "@/lib/readings/trace-signals/health-score";
 import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
 import type { SignalKind } from "@/lib/readings/trace-signals/view";
@@ -60,6 +62,7 @@ export function HealthScore({
   progress = null,
   shared = false,
   inferredTools = false,
+  coverage = null,
 }: {
   score: HealthScoreView;
   next?: readonly ScoreFix[];
@@ -70,8 +73,10 @@ export function HealthScore({
   shared?: boolean;
   /** The reading's tool calls were inferred from span shape (an importer in privacy mode): the score could not check asks or answers. */
   inferredTools?: boolean;
+  /** How many of the window's runs the reading read; low, the card says so in place of a verdict. */
+  coverage?: ReadingCoverage | null;
 }) {
-  const copy = scoreCopy(score);
+  const copy = scoreCopy(score, coverage);
   return (
     <section
       aria-label="Health score"
@@ -107,6 +112,7 @@ export function HealthScore({
           </div>
           <div className="flex flex-col gap-1">
             <p className="text-xl font-semibold tracking-tight text-fg">{copy.headline}</p>
+            <CoverageLine coverage={coverage} />
             <p className="text-sm text-fg-muted">
               {copy.goalLead !== null && copy.target !== null ? (
                 <>

@@ -39,7 +39,13 @@ function FocusedReading(props: SummaryViewProps) {
         importIssues={props.importIssues ?? null}
       />
       {score ? (
-        <FocusedScore score={score} early={!!model.earlyReading} progress={progress} />
+        <FocusedScore
+          score={score}
+          early={!!model.earlyReading}
+          progress={progress}
+          coverage={model.coverage ?? null}
+          now={props.now}
+        />
       ) : gap ? (
         <FocusedGap gap={gap} lane={lane} />
       ) : null}
@@ -60,6 +66,7 @@ function FocusedReading(props: SummaryViewProps) {
       {model.noToolCalls ? (
         <StepReadingSection
           reading={stepReading(projectId, model.noToolCalls)}
+          coverage={model.coverage ?? null}
           completed={model.tiles.find((tile) => tile.key === "completed") ?? null}
         />
       ) : null}

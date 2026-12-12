@@ -213,6 +213,13 @@ function taskList(rows: TaskRow[]): TaskListModel {
     },
     readingSince: null,
     excludedRuns: 0,
+    coverage: {
+      readAt: "2026-11-01T00:00:00.000Z",
+      windowDays: 30,
+      runsRead: 60,
+      runsInWindow: 400,
+      low: true,
+    },
   };
 }
 
@@ -1551,6 +1558,7 @@ test("list_tasks returns the Tasks page's state, totals and unserved asks beside
     state: string;
     windowDays: number;
     readAt: string;
+    coverage: { runsRead: number; runsInWindow: number; low: boolean };
     stats: { tasks: number; allRuns: number };
     unserved: {
       measured: boolean;
@@ -1562,6 +1570,10 @@ test("list_tasks returns the Tasks page's state, totals and unserved asks beside
   assert.equal(out.windowDays, 30);
   assert.equal(out.readAt, "2026-11-01T00:00:00.000Z");
   assert.equal(out.stats.allRuns, 60);
+  assert.deepEqual(
+    [out.coverage.runsRead, out.coverage.runsInWindow, out.coverage.low],
+    [60, 400, true],
+  );
   assert.deepEqual(out.unserved.asks, [
     { title: "Refund a ticket", runs: 3, reason: "no_tool", others: 1 },
   ]);

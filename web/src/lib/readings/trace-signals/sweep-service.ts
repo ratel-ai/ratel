@@ -2,12 +2,15 @@ import { getLogger } from "@/lib/platform/logger";
 import {
   enqueueComputeJob as enqueueComputeJobFn,
   latestRunByProject as latestRunByProjectFn,
+  listOutgrownReadings as listOutgrownReadingsFn,
   listSweepCandidates as listSweepCandidatesFn,
   reapAllStaleSignalRuns as reapAllStaleSignalRunsFn,
   STALE_RUN_MS,
 } from "@/lib/readings/trace-signals/signals/queries";
 import {
   dueSignalProjects,
+  GROWTH_FACTOR,
+  growthChecks,
   IDLE_SIGNAL_SWEEP,
   MAX_SIGNAL_RUNS_PER_TICK,
   type SignalSweepResult,
@@ -17,7 +20,8 @@ import {
 /**
  * The daily signal sweep, run as a registered step inside the per-minute cron drain.
  * Self-throttling: on almost every tick nothing is due and it returns the idle sentinel
- * after two cheap reads. It enqueues `compute_trace_signals` jobs (coalesced) and
+ * after two cheap reads, and for ten minutes of each hour a third that counts the turns of
+ * the readings that may be outgrown. It enqueues `compute_trace_signals` jobs (coalesced) and
  * returns; the drain runs them.
  *
  * Each tick first fails live runs older than the stale threshold, across all projects: a
@@ -34,6 +38,8 @@ const DAY_MS = 86_400_000;
 export interface SignalSweepDeps {
   listCandidates: typeof listSweepCandidatesFn;
   latestRuns: typeof latestRunByProjectFn;
+  /** The projects of the given runs whose window now holds `GROWTH_FACTOR` times the turns. */
+  listOutgrown: (runIds: readonly string[], now: Date) => Promise<string[]>;
   enqueue: typeof enqueueComputeJobFn;
   /** Fail every live run that started before the given time; returns how many. */
   reapStale: (before: Date, now: Date) => Promise<number>;
@@ -46,6 +52,7 @@ export async function sweepTraceSignals(
   const deps: SignalSweepDeps = {
     listCandidates: listSweepCandidatesFn,
     latestRuns: latestRunByProjectFn,
+    listOutgrown: (runIds, now) => listOutgrownReadingsFn(runIds, GROWTH_FACTOR, now),
     enqueue: enqueueComputeJobFn,
     reapStale: (before, now) => reapAllStaleSignalRunsFn(before, undefined, now),
     now: () => new Date(),
@@ -63,12 +70,12 @@ export async function sweepTraceSignals(
     new Date(now.getTime() - SWEEP_CANDIDATE_DAYS * DAY_MS),
   );
   if (candidates.length === 0) return IDLE_SIGNAL_SWEEP;
-  const due = dueSignalProjects(
-    candidates.map((c) => c.projectId),
-    await deps.latestRuns(),
-    now,
-    { builtThrough: new Map(candidates.map((c) => [c.projectId, c.builtThrough])) },
-  );
+  const projectIds = candidates.map((c) => c.projectId);
+  const builtThrough = new Map(candidates.map((c) => [c.projectId, c.builtThrough]));
+  const latest = await deps.latestRuns();
+  const checks = growthChecks(projectIds, latest, now, { builtThrough });
+  const outgrown = new Set(checks.length > 0 ? await deps.listOutgrown(checks, now) : []);
+  const due = dueSignalProjects(projectIds, latest, now, { builtThrough, outgrown });
   if (due.length === 0) return IDLE_SIGNAL_SWEEP;
 
   let runsEnqueued = 0;

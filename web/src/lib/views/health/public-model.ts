@@ -82,6 +82,8 @@ const MODEL_RULES: Rules<HealthPageModel> = {
   // Whether the reading is still early: the member page says so and asks for the full one.
   earlyReading: () => undefined,
   earlyProgress: () => undefined,
+  // Counts and a time: without them a public score would speak for runs it did not read.
+  coverage: same("coverage"),
   emptyEarlyReading: () => undefined,
   // The Health score: numbers and issue ids only, no text from a run (RC-226). The loader drops it where its flag is off.
   score: (m) => m.score ?? undefined,

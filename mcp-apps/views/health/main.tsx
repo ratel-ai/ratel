@@ -17,9 +17,11 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SIGNAL_KIND_ICONS } from "@/components/console/health/kinds";
 import { Calculating } from "@/components/console/health/v2/Calculating";
+import { CoverageLine } from "@/components/console/health/v2/CoverageLine";
 import { HealthScore, type ScoreFix } from "@/components/console/health/v2/HealthScore";
 import { scoreCopy } from "@/components/console/health/v2/health-score-model";
 import { StepReadingSection } from "@/components/console/health/v2/StepReadingSection";
+import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
 import { type RatelView, useRatelView } from "../../shell/bridge";
 import { mountView } from "../../shell/mount";
@@ -332,12 +334,14 @@ function ScoreStrip({
   score,
   early,
   progress,
+  coverage,
 }: {
   score: ScoreData;
   early: boolean;
   progress: HealthData["progress"];
+  coverage: ReadingCoverage | null;
 }) {
-  const copy = scoreCopy(asView(score));
+  const copy = scoreCopy(asView(score), coverage);
   const tone =
     copy.tone === "success"
       ? "text-success"
@@ -368,6 +372,7 @@ function ScoreStrip({
           />
           {early ? <Calculating progress={progress} /> : null}
         </p>
+        <CoverageLine coverage={coverage} className="text-xs" />
         <p className="text-xs text-fg-muted">
           {copy.goal}
           {copy.change && !early ? (
@@ -911,9 +916,10 @@ function Card({ result }: { result: ToolSuccess<HealthData> }) {
               next={next}
               early={data.early === true}
               progress={data.progress ?? null}
+              coverage={data.coverage ?? null}
             />
           ) : null}
-          {steps ? <StepReadingSection {...steps} /> : null}
+          {steps ? <StepReadingSection {...steps} coverage={data.coverage ?? null} /> : null}
           <Section
             title="Issues"
             description={rows.length > 0 && line ? `${line}${locked}` : undefined}
@@ -934,9 +940,10 @@ function Card({ result }: { result: ToolSuccess<HealthData> }) {
               score={score}
               early={data.early === true}
               progress={data.progress ?? null}
+              coverage={data.coverage ?? null}
             />
           ) : null}
-          {steps ? <StepReadingSection {...steps} /> : null}
+          {steps ? <StepReadingSection {...steps} coverage={data.coverage ?? null} /> : null}
           {top.length === 0 ? <Healthy /> : <RowList rows={top} onOpen={open} />}
           <Button variant="ghost" size="sm" className="self-start" onClick={() => setFull(true)}>
             {sure.length > COMPACT

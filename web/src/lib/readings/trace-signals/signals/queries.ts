@@ -229,6 +229,7 @@ export async function latestSignalRun(
 }
 
 export interface LatestRunFacts {
+  id: string;
   at: Date;
   startedAt: Date | null;
   status: string;
@@ -243,6 +244,7 @@ export async function latestRunByProject(
   const rows = await db
     .selectDistinctOn([traceSignalRuns.projectId], {
       projectId: traceSignalRuns.projectId,
+      id: traceSignalRuns.id,
       at: traceSignalRuns.createdAt,
       startedAt: traceSignalRuns.startedAt,
       status: traceSignalRuns.status,
@@ -255,6 +257,7 @@ export async function latestRunByProject(
     rows.map((r) => [
       r.projectId,
       {
+        id: r.id,
         at: r.at,
         startedAt: r.startedAt,
         status: r.status,
@@ -263,6 +266,39 @@ export async function latestRunByProject(
       },
     ]),
   );
+}
+
+/**
+ * The projects of these runs whose window, moved to `now`, holds at least `factor` times the
+ * closed turns it held when the run read it. Each count stops at that number, an index-only
+ * walk of `trace_turns_closed_ended_idx`. A run that left turns out on purpose says how many
+ * its window held (`summary.turnsInWindow`), so those turns never read as growth.
+ */
+export async function listOutgrownReadings(
+  runIds: readonly string[],
+  factor: number,
+  now: Date,
+  db: Pick<SignalsQueryDb, "select"> = getDb(),
+): Promise<string[]> {
+  if (runIds.length === 0) return [];
+  // Spelled out, as in listSweepCandidates: the subquery's columns are the turn's.
+  const run = sql`${traceSignalRuns}`;
+  const held = sql`greatest(${run}.turns_scanned, coalesce((${run}.summary ->> 'turnsInWindow')::int, 0), 1)`;
+  const rows = await db
+    .select({ projectId: traceSignalRuns.projectId })
+    .from(traceSignalRuns)
+    .where(
+      and(
+        inArray(traceSignalRuns.id, [...runIds]),
+        sql`exists (
+          select 1 from trace_turns t
+          where t.project_id = ${run}.project_id and t.status = 'closed'
+            and t.ended_at >= ${now.toISOString()}::timestamptz - make_interval(days => ${run}.window_days)
+            and t.ended_at < ${now.toISOString()}::timestamptz
+          offset ${held} * ${factor}::int - 1 limit 1)`,
+      ),
+    );
+  return rows.map((r) => r.projectId);
 }
 
 /** A sweep candidate, when its latest closed turn ended, and how far its turns are built (receipt time). */

@@ -106,6 +106,8 @@ export interface RunSummary {
   /** True when the per-query-hash counters hit their cap and low-count hashes
    * were evicted. Absent on runs stored before the cap existed. */
   queriesTruncated?: boolean;
+  /** Closed turns the window held, when the run left some out (guessed turns beside exact ones). */
+  turnsInWindow?: number;
   /** True when the run read a window cut short by an earlier time-budget
    * failure, so the next run climbs back toward the plan's window instead of
    * jumping to it. Set by the compute job; absent means the plan's window. */
@@ -232,6 +234,7 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
     turn.endedAt.getTime() >= context.windowStart.getTime() &&
     turn.endedAt.getTime() < context.windowEnd.getTime();
   const linking: LinkingCounts = { sdkRuns: 0, linkedRuns: 0 };
+  let turnsInWindow = 0;
   let pairs: PairStats | null = null;
   // Whether pass two ran at all. When it was skipped (fewer than two busy
   // tools), the pair kinds were not measured: their open signals must not
@@ -245,6 +248,7 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
 
   return {
     feed(fed) {
+      if (inWindow(fed)) turnsInWindow += 1;
       if (!read(fed)) return;
       // RP-1801: a turn an experiment arm searched for is not blind.
       const turn: SignalTurn = withExperimentSearch(fed, context.experimentSearches);
@@ -323,6 +327,7 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
             ...(needs ? { prerequisites: needs } : {}),
           },
           queriesTruncated: stats.queriesEvicted > 0,
+          ...(turnsInWindow > stats.turns ? { turnsInWindow } : {}),
           // Stored when a tool was called, when tool-less agent runs were read (RC-805; they are not
           // tool runs, so their tasks were dropped here), or when the basis says why workflows are hidden.
           ...(mined.stored.turnsWithTools > 0 || mined.agentRuns > 0 || mined.stored.basis?.blocked

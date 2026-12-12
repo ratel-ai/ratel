@@ -1862,7 +1862,7 @@
   {
     "name": "get_agent_health",
     "title": "Get agent health",
-    "description": "Read Agent health over 7, 30 or 90 days. It returns the tiles, turn shapes, flow map, capture level, setup, page state, issues and recent imports. When no run calls a tool, it can return steps in place of shapes. The plan limits the open issues. The Aborted shape counts runs whose last model call was cut off. The Completed tile does not count them. Call list_issue_examples for an issue's turns.",
+    "description": "Read Agent health over 7, 30 or 90 days. It returns the tiles, turn shapes, flow map, setup, page state, issues, imports, and coverage (runs read of runs held). When no run calls a tool, steps can replace shapes. The plan limits the open issues. The Aborted shape counts runs whose last model call was cut off. The Completed tile does not count them. Call list_issue_examples for an issue's turns.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3974,7 +3974,7 @@
   {
     "name": "list_tasks",
     "title": "List tasks",
-    "description": "List the project's tasks with their runs, status, finish rate and fix counts, plus the reading's totals, its state and the asks no task serves. Call get_task with a taskId for its steps, issues, scorers and eval set.",
+    "description": "List the project's tasks with their runs, status, finish rate and fix counts, plus the reading's totals, its state, its coverage (the runs it read of the runs its window holds now) and the asks no task serves. Call get_task with a taskId for its steps, issues, scorers and eval set.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
