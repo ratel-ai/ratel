@@ -47,8 +47,6 @@ export type ShellSwitches = {
   sandboxOrganizations?: readonly string[];
   /** The organizations with `evals` on: their rail shows Evals. */
   evalsOrganizations?: readonly string[];
-  /** The organizations with `agents` on: their rail shows the Agent tab. */
-  agentOrganizations?: readonly string[];
   /** `overviewSetup`: the organizations where a Reply on a card asks for its next version. */
   overviewSetupOrganizations?: readonly string[];
 };
@@ -104,8 +102,6 @@ export type ShellRail = {
   activeId: string | null;
   /** Inside a project ⌘K reaches the organization's pages too. */
   organizationItems: NavItem[];
-  /** The `agents` switch for the shown organization: the Agent tab and the floating agent. */
-  agentPage: boolean;
   /** `overviewSetup` for the shown organization: a Reply on a card asks for its next version. */
   cardVersions: boolean;
 };
@@ -132,7 +128,6 @@ export function shellRail(
   const hallucinations = Boolean(
     organization && switches.hallucinationOrganizations?.includes(organization.id),
   );
-  const agentPage = on(switches.agentOrganizations);
   const items = consoleNav({
     projectId: project?.id,
     organizationSlug: organizationSlug ?? undefined,
@@ -144,7 +139,6 @@ export function shellRail(
     hallucinations,
     sandboxPage: on(switches.sandboxOrganizations),
     evalsPage: on(switches.evalsOrganizations),
-    agentPage,
   });
   const organizationItems = project
     ? consoleNav({
@@ -158,7 +152,6 @@ export function shellRail(
     items,
     activeId: activeNavItemId(pathname, items),
     organizationItems,
-    agentPage,
     cardVersions: on(switches.overviewSetupOrganizations),
   };
 }

@@ -234,31 +234,27 @@ export function AppFrame({
         <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} items={items} />
         {/* Mounted once for the project, so it keeps its state from page to page; the Agent page is
           the chat itself, so there it is out of view. */}
-        {shell?.scope.project && shell.rail.agentPage ? (
+        {shell?.scope.project ? (
           <FloatingAgent away={onAgentPage(pathname, shell.scope.project.id)} />
         ) : null}
         {statics.overlays}
         {/* Docked on the floating agent where it shows (centred over it, at its width); elsewhere,
-          and for everyone without `agents`, in their corner as before. */}
+          in their corner as before. */}
         <ConsoleToaster
-          docked={Boolean(
-            shell?.scope.project &&
-              shell.rail.agentPage &&
-              !onAgentPage(pathname, shell.scope.project.id),
-          )}
+          docked={Boolean(shell?.scope.project && !onAgentPage(pathname, shell.scope.project.id))}
         />
       </TooltipProvider>
     </ToastProvider>
   );
   // The project agent's state, shared by the floating pill and the Overview's panel, and the page
-  // in view that an interactive message carries. Mounted around every project page, so the
-  // `agents` switch landing after the page turns the agent on without mounting the page again.
+  // in view that an interactive message carries. Mounted around every project page; it starts
+  // once the shell knows the project.
   return projectId ? (
     <AgentPageProvider projectId={projectId}>
       <AgentAsksProvider
         projectId={projectId}
         userId={settled?.session.account?.id ?? null}
-        enabled={Boolean(shell?.scope.project && shell.rail.agentPage)}
+        enabled={Boolean(shell?.scope.project)}
         cardVersions={shell?.rail.cardVersions === true}
       >
         {frame}

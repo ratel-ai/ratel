@@ -23,9 +23,6 @@ export const CORE_FLAGS = [
   // Owner: marcelloghiozzi (RTL-408). A project links its GitHub repository: each new commit is a
   // version, and only the evals a change touches run. See docs/github-repositories.md.
   "githubRepositories",
-  // The Project Agent and the User Agent: the Agent tab, threads, cards and the agent operations
-  // (ADR-0016). Owner: rstagi. Remove once `agents` is on for every organization.
-  "agents",
   "sentimentAnalysis",
   "hallucinationDetection",
   // One failed-run rule on every surface (RP-1797): list_traces, get_run_stats, the Runs page and
@@ -49,7 +46,7 @@ export const CORE_FLAGS = [
   "agentConnect",
   // Owner: marcelloghiozzi. The Overview's agent without a chat: the page shows the cards and no
   // text box, asks in the HUD come back as cards or rearrange the member's own layout (Undo),
-  // Edit on a card makes a card that replaces it, Accept applies the card as read. Needs `agents`. Remove once on for every organization.
+  // Edit on a card makes a card that replaces it, Accept applies the card as read. Remove once on for every organization.
   "overviewSetup",
   // Owner: berca (RTL-2168, ADR-0025 stage 4). RQL runs on ClickHouse for the tables of
   // `synthesis/rql/domain/engine.ts`; alert runs stay on Postgres. Needs a ClickHouse URL and the RQL
@@ -76,7 +73,7 @@ export const OSS_DEFAULT_ON: readonly CoreFlag[] = [
  * The switches that need settings of their own, each named by its own `FF_*` only:
  * `experimentalFeatures` leaves them off, and their pages say what to set.
  */
-export const OSS_OPT_IN: readonly CoreFlag[] = ["githubRepositories", "agents", "evals"];
+export const OSS_OPT_IN: readonly CoreFlag[] = ["githubRepositories", "evals"];
 
 /** Who asks. Each part is optional: a background job knows its project only. */
 export type FlagSubject = {

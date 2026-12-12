@@ -23,7 +23,6 @@ import {
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
 import { onboardingForCaller } from "@/lib/mcp/operations/onboarding";
 import { overviewSetupForCaller } from "@/lib/mcp/operations/overview-setup";
-import { agentsForCaller } from "@/lib/mcp/operations/project-agent";
 import { repositoriesForCaller } from "@/lib/mcp/operations/repositories";
 import { describeCaller } from "@/lib/mcp/operations/scope";
 import { mcpOrigin, mcpResourceMetadataUrl } from "@/lib/mcp/public-origin";
@@ -137,8 +136,6 @@ export interface McpRouteDeps {
   evals?: (auth: McpAuthContext) => Promise<boolean>;
   /** `githubRepositories`, for this caller: whether the linked repository tools exist. */
   repositories?: (auth: McpAuthContext) => Promise<boolean>;
-  /** `agents`, for this caller: whether the project agent's tools exist. */
-  agents?: (auth: McpAuthContext) => Promise<boolean>;
   /** `onboardingFlow`, for this caller: whether the onboarding tools exist. */
   onboarding?: (auth: McpAuthContext) => Promise<boolean>;
   /** `overviewSetup`, for this caller: whether the Overview setup tools exist. */
@@ -499,17 +496,15 @@ async function runMessages(
   /** The client shows views: the model is told the person already sees the data. */
   clientRendersViews: boolean,
 ): Promise<JSONRPCMessage[]> {
-  const [evals, repositories, agents, onboarding, overviewSetup] = await Promise.all([
+  const [evals, repositories, onboarding, overviewSetup] = await Promise.all([
     (deps.evals ?? evalsForCaller)(auth),
     (deps.repositories ?? repositoriesForCaller)(auth),
-    (deps.agents ?? agentsForCaller)(auth),
     (deps.onboarding ?? ((caller) => onboardingForCaller(caller)))(auth),
     (deps.overviewSetup ?? overviewSetupForCaller)(auth),
   ]);
   const registry = buildRequestRegistry({
     evals,
     repositories,
-    agents,
     onboarding,
     overviewSetup,
   });

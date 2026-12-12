@@ -41,7 +41,6 @@ function dmEvent(over: Record<string, unknown> = {}) {
 function setup(
   options: {
     signed?: boolean;
-    on?: boolean;
     linked?: boolean;
     memberships?: (typeof MEMBERSHIP)[];
     /** The stored links: team and Slack user of each linked Ratel user. */
@@ -52,7 +51,7 @@ function setup(
     sendError?: string;
   } = {},
 ) {
-  const { signed = true, on = true, linked = true, postCode, sendError } = options;
+  const { signed = true, linked = true, postCode, sendError } = options;
   const logs: Array<{ event: string; fields: Record<string, unknown> }> = [];
   const posted: Array<{ target: SlackTarget; message: SlackMessage }> = [];
   const sent: Array<{ input: { text: string; threadId?: string }; caller: UserAgentCaller }> = [];
@@ -62,7 +61,6 @@ function setup(
   const deps: SlackDmDeps = {
     verify: async () =>
       signed ? { ok: true, teamId: "T1", organizationIds: [ORG] } : { ok: false, status: 401 },
-    enabled: async () => on,
     actor: async (who) =>
       linked &&
       (options.links ?? [{ organizationId: ORG, teamId: "T1", slackUserId: "U1" }]).some(
@@ -123,13 +121,6 @@ test("an unsigned event is refused, and nothing runs", async () => {
   assert.equal((await handleSlackEvent(dmEvent(), new Headers(), deps)).status, 401);
   await drain();
   assert.equal(sent.length, 0);
-});
-
-test("with the flag off, the endpoint refuses", async () => {
-  const { deps, sent, posted, drain } = setup({ on: false });
-  assert.equal((await handleSlackEvent(dmEvent(), new Headers(), deps)).status, 403);
-  await drain();
-  assert.equal(sent.length + posted.length, 0);
 });
 
 test("an unlinked Slack user gets the connect prompt in the DM, and the agent does not run", async () => {

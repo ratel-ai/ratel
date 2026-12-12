@@ -71,7 +71,8 @@ export function overviewSetupOperations(
         const asked = await askOverview(
           { ...params, projectId: ctx.projectId },
           {
-            ...mcpAgentAccess(ctx, deps.enabled),
+            ...mcpAgentAccess(ctx),
+            enabled: deps.enabled,
             store: deps.store(),
             approvals: deps.approvals(),
             cards: deps.cards(),

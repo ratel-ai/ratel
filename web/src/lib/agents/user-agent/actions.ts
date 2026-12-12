@@ -7,7 +7,7 @@ import type { UserAgentMembership } from "./identity";
  * What a user does with their own agent (spec 3.2, 9.4): send it a message, list its threads,
  * read one. No console page exists for it (D13): MCP calls these, and Slack's DMs. A User Agent
  * thread is its user's only. A new one goes into the user's home project, the first project of
- * the organizations with the agents on: only its run job queues there.
+ * the user's organizations: only its run job queues there.
  */
 
 export type UserAgentCaller = {
@@ -26,8 +26,6 @@ export type UserAgentCaller = {
 
 export interface UserAgentActionDeps {
   store: Pick<ThreadStore, "postMessage" | "getThread" | "listUserThreads" | "listMessages">;
-  /** The caller's memberships with the `agents` flag on. */
-  enabledMemberships(caller: UserAgentCaller): Promise<UserAgentMembership[]>;
   /** The oldest project of these organizations, or null when they have none. */
   homeProject(
     organizationIds: readonly string[],
@@ -49,7 +47,7 @@ export type UserAgentReadResult =
   | { ok: false; error: string };
 
 const THREAD_LIMIT = 50;
-const OFF = { ok: false, error: "Your agent is not on in any of your organizations." } as const;
+const NO_ORGANIZATION = { ok: false, error: "You are not a member of an organization." } as const;
 const MISSING = { ok: false, error: "This thread does not exist." } as const;
 
 /** Send a message to the caller's own agent: a new thread without `threadId`. */
@@ -63,8 +61,8 @@ export async function sendUserAgentMessage(
   if (text.length > MAX_MESSAGE_LENGTH) {
     return { ok: false, error: `A message can have ${MAX_MESSAGE_LENGTH} characters.` };
   }
-  const memberships = await deps.enabledMemberships(caller);
-  if (memberships.length === 0) return OFF;
+  const { memberships } = caller;
+  if (memberships.length === 0) return NO_ORGANIZATION;
 
   let place: { projectId: string; organizationId: string } | null;
   if (input.threadId) {
@@ -111,7 +109,7 @@ export async function listUserAgentThreads(
   caller: UserAgentCaller,
   deps: UserAgentActionDeps,
 ): Promise<UserAgentListResult> {
-  if ((await deps.enabledMemberships(caller)).length === 0) return OFF;
+  if (caller.memberships.length === 0) return NO_ORGANIZATION;
   const threads = (await deps.store.listUserThreads(caller.userId, THREAD_LIMIT))
     .map(threadSummary)
     .filter((thread) => input.status === "all" || thread.open === (input.status === "open"));
@@ -124,7 +122,7 @@ export async function readUserAgentThread(
   caller: UserAgentCaller,
   deps: UserAgentActionDeps,
 ): Promise<UserAgentReadResult> {
-  if ((await deps.enabledMemberships(caller)).length === 0) return OFF;
+  if (caller.memberships.length === 0) return NO_ORGANIZATION;
   const thread = await deps.store.getThread(input.threadId);
   if (!thread || thread.agent !== "user" || thread.userId !== caller.userId) return MISSING;
   return {

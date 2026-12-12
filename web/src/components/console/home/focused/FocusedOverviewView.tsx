@@ -66,7 +66,7 @@ export function FocusedOverviewView({
   /** The `?peek=context` panel, rendered by the page. */
   contextPanel?: ReactNode;
   /**
-   * The project agent's panel (the `agents` flag): above the widgets, or in the grid's agent cell
+   * The project agent's panel: above the widgets, or in the grid's agent cell
    * when the layout has one (`overviewSetup`).
    */
   agentPanel?: ReactNode;

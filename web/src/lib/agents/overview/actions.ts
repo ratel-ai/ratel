@@ -18,6 +18,8 @@ import { parseProjectUuid } from "@/lib/console/scope/cookie";
 export const MAX_CARDS_IN_VIEW = 20;
 
 export interface OverviewActionDeps extends AgentActionDeps {
+  /** The `overviewSetup` switch for the member. */
+  enabled(subject: { projectId: string; organizationId: string; actor: string }): Promise<boolean>;
   cards: Pick<CardStore, "getCard">;
 }
 
@@ -25,6 +27,7 @@ export async function askOverview(raw: unknown, deps: OverviewActionDeps): Promi
   const input = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
   const access = await authorizeAgent(input.projectId, deps, { write: true });
   if (!access.ok) return access;
+  if (!(await deps.enabled(access.subject))) return { ok: false, error: "The agent is not on." };
   const text = typeof input.text === "string" ? input.text.trim() : "";
   if (!text) return { ok: false, error: "Write a message first." };
   if (text.length > MAX_MESSAGE_LENGTH) {

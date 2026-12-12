@@ -16,7 +16,6 @@ import { OPERATION_DOMAINS } from "@/lib/mcp/registry";
 const operations = assembleOperations({
   evals: true,
   repositories: true,
-  agents: true,
   onboarding: true,
 });
 
