@@ -10,8 +10,8 @@ import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { EmptyState, Skeleton } from "@ratel/design-system/states";
 import { ChevronDown, Compass, Plus } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { useAgentPageView } from "@/components/console/agent/PageContext";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useAgentHintOffer, useAgentPageView } from "@/components/console/agent/PageContext";
 import { filterAction, timeRangeAction } from "@/components/console/agent/page-actions";
 import { previewKey } from "@/components/console/dashboards/use-widget-preview";
 import { PropertyFilterFields } from "@/components/console/properties/PropertyFilterFields";
@@ -20,6 +20,7 @@ import { type TimeWindow, TimeWindowMenu } from "@/components/console/traces/Tra
 import { explorePageView } from "@/lib/agents/page/context";
 import { type TraceFilterBarFacets, withRangePreset } from "@/lib/synthesis/traces/v2/filters";
 import { withSelectedDays } from "@/lib/synthesis/traces/v2/volume";
+import { type ExploreRuns, exploreRun } from "@/lib/views/agent-widget/notes";
 import {
   barChange,
   barSearch,
@@ -70,6 +71,7 @@ export function ExploreView({
   const [saving, setSaving] = useState(false);
   const [filtersRefused, setFiltersRefused] = useState<string | null>(null);
   const { preset, from, to } = range;
+  useQueryRunHint(panels.map(({ widget }) => widget.query));
   // What the agent reads of this page and may do on it, as the member does.
   useAgentPageView(
     explorePageView({
@@ -276,4 +278,28 @@ export function ExploreView({
 /** "2026-11-24 12:00": seconds only where there are some. */
 function instant(iso: string): string {
   return iso.slice(0, 19).replace("T", " ").replace(/:00$/, "");
+}
+
+/** A query change counts as a run once the panels rest this long: not each key typed. */
+const RUN_SETTLE_MS = 800;
+
+/**
+ * The member runs a changed query a second time: the tucked-away agent may offer its help with
+ * the query (`exploreRun`).
+ */
+function useQueryRunHint(queries: readonly WidgetInput["query"][]) {
+  const offer = useAgentHintOffer();
+  const runs = useRef<ExploreRuns>({ last: null, runs: 0 });
+  const key = JSON.stringify(queries);
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => {
+        const step = exploreRun(runs.current, key);
+        runs.current = step.next;
+        if (step.offer) offer("explore");
+      },
+      runs.current.last === null ? 0 : RUN_SETTLE_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [key, offer]);
 }

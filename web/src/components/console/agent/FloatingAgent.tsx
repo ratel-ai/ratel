@@ -45,9 +45,11 @@ import { type SessionThread, useAgentAsks } from "./AgentAsks";
 import { HUD_BOX, HUD_WORK, WORK_TARGET } from "./AgentCardMinimize";
 import { AgentComposer, useIsMac, useModKey } from "./AgentComposer";
 import { AgentEdge } from "./AgentEdge";
+import { CardToast, ContextHint } from "./AgentEdgeNotes";
 import { AgentSmallChat } from "./AgentSmallChat";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { useToastDock } from "./toast-dock";
+import { useEdgeNotes } from "./useEdgeNotes";
 
 /**
  * The floating agent (plan decision floating-agent): a small pill at the bottom of each project
@@ -119,6 +121,9 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
     );
   }, [work, reducedMotion]);
   const dispatch = asks?.dispatch;
+  const setPileFront = asks?.setPileFront;
+  // Opening from the edge takes what its note shows (`useEdgeNotes`): set once the notes are read.
+  const openFromEdge = useRef<(() => void) | null>(null);
 
   // Cmd+E toggles; Cmd+Shift+O is New in the small chat; Escape closes. A text field of the page
   // keeps its own keys.
@@ -141,6 +146,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           document.querySelector<HTMLElement>("[data-overview-composer] textarea")?.focus();
           return;
         }
+        if (tucked) openFromEdge.current?.();
         dispatch?.({ type: "toggle", cards: count });
         return;
       }
@@ -160,7 +166,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mac, count, view, pageComposer, dispatch, away]);
+  }, [mac, count, view, pageComposer, dispatch, away, tucked]);
 
   // A click outside closes the cards and the box, as a popover does. A dialog of the page keeps its
   // clicks. The small chat is work in progress: it stays across clicks and pages, until Hide or
@@ -194,7 +200,29 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   // The console's toasts sit on the widget, and follow it; on its edge while it is tucked away.
   useToastDock(root, hidden || !asks, edgeShown ? edge : null);
   const tuck = useTuck({ asks, tucked, edge, pill, modKey, count });
-  useGrowFromEdge(root, tucked, view, reducedMotion);
+  const notes = useEdgeNotes({
+    tucked,
+    open: view !== "closed",
+    waiting: asks?.waiting ?? NO_CARDS,
+    loaded: asks?.loaded ?? false,
+    firstHide: tuck.hint !== null,
+    modKey,
+    pathname,
+    onFront: setPileFront ?? ignore,
+    say: tuck.say,
+  });
+  // The text the box opens with (a hint's prompt), and where it grows from (the card toast).
+  const [draft, setDraft] = useState("");
+  const growOrigin = useRef<DOMRect | null>(null);
+  openFromEdge.current = () => {
+    const opening = notes.opening();
+    setDraft(opening.draft);
+    growOrigin.current = opening.origin;
+  };
+  useEffect(() => {
+    if (!boxShown) setDraft("");
+  }, [boxShown]);
+  useGrowFromEdge(root, tucked, view, reducedMotion, growOrigin);
   // With the cards open the toasts are the front of their pile: the cards step back as many.
   const toastsInFront = useToastCount();
   // Only a change moves them: the pill coming back into view does not replay it.
@@ -325,6 +353,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             ) : null}
             <AgentComposer
               {...composerProps}
+              // A hint's prompt, when Cmd+E opened the box from it: in the box, not sent.
+              initialDraft={draft}
               examples={examples}
               // The examples are chips of their own under the box: no frame around the two.
               floating
@@ -471,6 +501,23 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
         modKey={modKey}
         rises={tuck.rises}
         onShow={tuck.show}
+        noted={notes.noted}
+        notes={
+          <>
+            <CardToast
+              ref={notes.toast.ref}
+              card={notes.toast.title}
+              modKey={modKey}
+              onOpen={() => {
+                openFromEdge.current?.();
+                asks.dispatch({ type: "click", cards: stackCards });
+              }}
+              onHold={notes.toast.hold}
+              onRelease={notes.toast.release}
+            />
+            <ContextHint words={notes.hint} onDismiss={notes.dismissHint} />
+          </>
+        }
       />
       {/* What Hide did, said once to a screen reader. */}
       <span role="status" aria-live="polite" className="sr-only">
@@ -1186,6 +1233,7 @@ function useTuck({
     settling,
     rises,
     said,
+    say: setSaid,
     hint: hinting && tucked ? hideHint({ touch, modKey }) : null,
   };
 }
@@ -1264,7 +1312,7 @@ function readHoverNone(): boolean {
 }
 
 /**
- * Cmd+E from tucked away: the box grows straight out of the edge's line, in its place, to its own
+ * Cmd+E from tucked away: the box grows straight out of the edge's line (or the card toast), in its place, to its own
  * size, and its contents come in as it gets there. The pill is not drawn on the way.
  */
 function useGrowFromEdge(
@@ -1272,11 +1320,15 @@ function useGrowFromEdge(
   tucked: boolean,
   view: string,
   reducedMotion: boolean,
+  /** Where it grows from instead of the edge's line (the card toast); used once. */
+  origin: RefObject<DOMRect | null>,
 ) {
   const wasTucked = useRef(tucked);
   useLayoutEffect(() => {
     const was = wasTucked.current;
     wasTucked.current = tucked;
+    const from = origin.current;
+    origin.current = null;
     if (!was || tucked || view === "closed" || reducedMotion) return;
     const box = root.current?.querySelector<HTMLElement>(`[${HUD_BOX}]`);
     if (!box) return;
@@ -1288,8 +1340,8 @@ function useGrowFromEdge(
       [
         {
           transformOrigin: "50% 100%",
-          translate: `0 ${window.innerHeight - to.bottom}px`,
-          scale: `${EDGE_LINE.width / to.width} ${EDGE_LINE.height / to.height}`,
+          translate: `0 ${(from?.bottom ?? window.innerHeight) - to.bottom}px`,
+          scale: `${(from?.width ?? EDGE_LINE.width) / to.width} ${(from?.height ?? EDGE_LINE.height) / to.height}`,
         },
         { transformOrigin: "50% 100%", translate: "0 0", scale: "1 1" },
       ],
@@ -1301,5 +1353,7 @@ function useGrowFromEdge(
         duration: FROM_EDGE_MS,
       });
     }
-  }, [root, tucked, view, reducedMotion]);
+  }, [root, tucked, view, reducedMotion, origin]);
 }
+
+function ignore() {}

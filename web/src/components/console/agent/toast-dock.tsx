@@ -125,23 +125,39 @@ export function useToastDock(
 
 /**
  * The toasts over the edge of the tucked-away widget, at their own width; a move there eases in.
- * Returns the cleanup.
+ * A note that shows over the edge (the card toast, a hint: `data-edge-note`) keeps its room: the
+ * toasts stand over it. Returns the cleanup.
  */
 function dockOnEdge(edge: HTMLElement, style: CSSStyleDeclaration, clear: () => void): () => void {
+  const strip = edge.parentElement ?? edge;
   const place = (ms: number) => {
     const box = edge.getBoundingClientRect();
+    const notes = [...strip.querySelectorAll<HTMLElement>("[data-edge-note][data-on]")];
+    // Laid out, without the rise they may be in the middle of.
+    const top = Math.min(
+      box.top,
+      ...notes.map((note) => box.bottom - note.offsetHeight - noteBottom(note)),
+    );
     style.setProperty("--toast-dock-ms", `${ms}ms`);
-    style.setProperty("--toast-dock-bottom", `${window.innerHeight - box.top + GAP_PX}px`);
+    style.setProperty("--toast-dock-bottom", `${window.innerHeight - top + GAP_PX}px`);
     style.setProperty("--toast-dock-x", `${box.left + box.width / 2}px`);
     style.removeProperty("--toast-dock-width");
   };
   place(JUMP_MS);
   const resized = () => place(0);
   window.addEventListener("resize", resized);
+  const notes = new MutationObserver(() => place(JUMP_MS));
+  notes.observe(strip, { subtree: true, attributes: true, attributeFilter: ["data-on"] });
   return () => {
     window.removeEventListener("resize", resized);
+    notes.disconnect();
     clear();
   };
+}
+
+/** How far over the bottom of the window a note stands. */
+function noteBottom(note: HTMLElement): number {
+  return Number.parseFloat(getComputedStyle(note).bottom) || 0;
 }
 
 /**

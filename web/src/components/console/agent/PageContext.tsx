@@ -27,6 +27,7 @@ import {
   projectPagePath,
 } from "@/lib/agents/page/context";
 import { pagePollDelay } from "@/lib/agents/page/poll";
+import type { HintKind } from "@/lib/views/agent-widget/notes";
 
 /**
  * The page in view, for the agent. The project frame
@@ -57,7 +58,11 @@ type Registry = {
   context(): PageContext | null;
   action(id: string): PageAction | undefined;
   pin(anchor: string, text: string): void;
+  /** A page's moment for a hint of the floating agent; the listeners hear it with its path. */
+  offerHint(kind: HintKind): void;
+  onHint(listener: HintListener): () => void;
 };
+type HintListener = (kind: HintKind, path: string) => void;
 
 const PageRegistryContext = createContext<Registry | null>(null);
 const ANCHOR_ATTR = "data-agent-anchor";
@@ -79,6 +84,9 @@ export function AgentPageProvider({
   const entries = useRef(new Map<number, Entry>());
   const next = useRef(0);
   const [pins, setPins] = useState<Pin[]>([]);
+  const hintListeners = useRef(new Set<HintListener>());
+  // The latest offer, for a listener that comes after it on the same page (the agent mounts late).
+  const lastHint = useRef<{ kind: HintKind; path: string } | null>(null);
   const registry = useMemo<Registry>(() => {
     // The latest view of the page in the address: a page that is gone may unmount late.
     const latest = () =>
@@ -113,6 +121,19 @@ export function AgentPageProvider({
       action: (id) => latest()?.actions[id],
       pin(anchor, text) {
         setPins((current) => [...current, { id: `${Date.now()}-${current.length}`, anchor, text }]);
+      },
+      offerHint(kind) {
+        const path = window.location.pathname;
+        lastHint.current = { kind, path };
+        for (const listener of hintListeners.current) listener(kind, path);
+      },
+      onHint(listener) {
+        hintListeners.current.add(listener);
+        const last = lastHint.current;
+        if (last && last.path === window.location.pathname) listener(last.kind, last.path);
+        return () => {
+          hintListeners.current.delete(listener);
+        };
       },
     };
   }, [projectId]);
@@ -153,6 +174,31 @@ export function useAgentPageView(
     );
     return registry.register({ view, actions: proxied });
   }, [registry, key]);
+}
+
+/**
+ * A page offers a hint of the floating agent when its moment comes (Explore: the second run of a
+ * changed query). The floating agent decides whether it shows (`hintAllowed`).
+ */
+export function useAgentHintOffer(): (kind: HintKind) => void {
+  const registry = useContext(PageRegistryContext);
+  return useCallback((kind: HintKind) => registry?.offerHint(kind), [registry]);
+}
+
+/** A page whose state on open calls for a hint (a failed trace): `kind`, or null for none. */
+export function useAgentHintOnOpen(kind: HintKind | null): void {
+  const offer = useAgentHintOffer();
+  useEffect(() => {
+    if (kind) offer(kind);
+  }, [kind, offer]);
+}
+
+/** The floating agent hears the pages' hints, with the path each was offered on. */
+export function useAgentHintOffers(listener: HintListener): void {
+  const registry = useContext(PageRegistryContext);
+  const latest = useRef(listener);
+  latest.current = listener;
+  useEffect(() => registry?.onHint((kind, path) => latest.current(kind, path)), [registry]);
 }
 
 /** Read the page context now, for a message: null outside a project page. */

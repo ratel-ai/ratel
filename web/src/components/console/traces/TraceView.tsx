@@ -10,6 +10,7 @@ import { Tabs } from "@ratel/design-system/tabs";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { useAgentHintOnOpen } from "@/components/console/agent/PageContext";
 import { tracesCrumbs } from "@/lib/console/crumbs";
 import {
   buildTraceContentView,
@@ -121,6 +122,8 @@ export function TraceView(props: TraceViewProps) {
     [rows, payloadContent],
   );
   const runMetrics = props.runMetrics ?? null;
+  // A failed run: the tucked-away agent may offer to say why.
+  useAgentHintOnOpen(props.status === "failed" ? "trace-failed" : null);
   // Each step's events, for its markers on the time axis and its inspector.
   const eventsBySpan = useMemo(() => {
     const bySpan = new Map<string, RunEvent[]>();

@@ -7,6 +7,7 @@ import { Callout, EmptyState } from "@ratel/design-system/states";
 import { Rows3 } from "lucide-react";
 import Link from "next/link";
 import { Fragment } from "react";
+import { useAgentHintOnOpen } from "@/components/console/agent/PageContext";
 import type { Trial } from "@/lib/views/evals/domain/experiment";
 import { evalHref, evalsHref } from "@/lib/views/evals/paths";
 import type { RunComparisonModel } from "@/lib/views/evals/run-comparison";
@@ -44,6 +45,8 @@ export function RunView({
   playgroundHref?: string | null;
 }) {
   const matrix = model.variants.length > 1;
+  // A finished run with failed trials: the tucked-away agent may offer to say what broke.
+  useAgentHintOnOpen(model.state !== "running" && model.counts.fail > 0 ? "eval-failed" : null);
   const title = model.name ?? `Run of ${model.at.slice(0, 16).replace("T", " ")}`;
   return (
     <Page>

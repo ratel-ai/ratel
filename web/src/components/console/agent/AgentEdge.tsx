@@ -3,7 +3,7 @@
 import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
 import { usePrefersReducedMotion } from "@ratel/design-system/use-prefers-reduced-motion";
-import { type Ref, useEffect, useRef, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import type { EdgeLook, HideHint } from "@/lib/views/agent-widget/edge";
 import { WORK_TARGET } from "./AgentCardMinimize";
 
@@ -30,6 +30,8 @@ export function AgentEdge({
   modKey,
   rises,
   onShow,
+  notes,
+  noted = false,
 }: {
   ref: Ref<HTMLButtonElement>;
   /** The widget is tucked away and the page shows it: the edge is there. */
@@ -42,6 +44,10 @@ export function AgentEdge({
   /** Grows by one for each new card that lands while tucked away: the edge rises once. */
   rises: number;
   onShow: () => void;
+  /** What the edge says over it for a while: the card toast, a context hint (`AgentEdgeNotes`). */
+  notes?: ReactNode;
+  /** A note shows now: it says more than the bubble, so the bubble waits. */
+  noted?: boolean;
 }) {
   const reducedMotion = usePrefersReducedMotion();
   const [hovered, setHovered] = useState(false);
@@ -66,6 +72,7 @@ export function AgentEdge({
         "transition-[left] duration-200 ease-enter motion-reduce:transition-none",
       )}
     >
+      {notes}
       <button
         ref={ref}
         type="button"
@@ -119,7 +126,7 @@ export function AgentEdge({
             // The key that opens the agent, while the pointer or the focus is on the edge.
             "absolute bottom-[11px] left-1/2 flex h-[26px] origin-bottom -translate-x-1/2 items-center gap-1.5 rounded-full border border-line-strong bg-overlay px-2.5 text-xs whitespace-nowrap text-fg shadow-overlay",
             "transition-[opacity,translate,scale] duration-220 ease-enter motion-reduce:transition-none",
-            peek && !hint && modKey
+            peek && !hint && !noted && modKey
               ? "translate-y-0 scale-100 opacity-100"
               : "pointer-events-none translate-y-1.5 scale-90 opacity-0",
           )}
