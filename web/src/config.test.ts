@@ -262,6 +262,7 @@ test("each flag has its own env var and file key", () => {
     FF_OVERVIEW_SETUP: "1",
     FF_RQL_CLICKHOUSE: "1",
     FF_RQL_CLICKHOUSE_SHADOW: "1",
+    FF_CONSOLE_REVAMP: "1",
   };
   const fromEnv = resolveConfig({ env }).flags;
   const fromFile = resolveConfig({
@@ -300,6 +301,8 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "overviewSetup",
       "rqlClickhouse",
       "rqlClickhouseShadow",
+      // Gian's console revamp: the sidebar and the layout changes, per organization.
+      "consoleRevamp",
     ],
   );
   assert.deepEqual(Object.keys(resolveConfig().flags).sort(), [...CORE_FLAGS].sort());

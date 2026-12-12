@@ -304,6 +304,7 @@ test("get_flag_status reports each switch as the flags port decides it for this 
       ["overviewSetup", false],
       ["rqlClickhouse", false],
       ["rqlClickhouseShadow", false],
+      ["consoleRevamp", false],
     ],
   );
   const subject = { organizationId: "org-1", projectId: PROJECT, actor: `project:${PROJECT}` };
@@ -323,6 +324,7 @@ test("get_flag_status reports each switch as the flags port decides it for this 
     ["overviewSetup", subject],
     ["rqlClickhouse", subject],
     ["rqlClickhouseShadow", subject],
+    ["consoleRevamp", subject],
   ]);
 });
 

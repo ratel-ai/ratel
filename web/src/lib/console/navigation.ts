@@ -129,6 +129,11 @@ export function consoleNav({
    * destination, not the head of the rail.
    */
   agentPage?: boolean;
+  /**
+   * `consoleRevamp` on for the shown organization: Gian's sidebar of grouped entries and their new
+   * names. Carried here for the sidebar task (FCI-39); the rail does not read it yet.
+   */
+  revamp?: boolean;
 }): NavItem[] {
   const root = projectId ? projectRoot(projectId) : null;
   const projectPage = (item: ProjectNavGroup["items"][number]): NavItem => ({

@@ -62,7 +62,7 @@
   background-color: color-mix(in oklab, var(--ds-fg) 4%, var(--ds-app));
   background-image: none;
   box-shadow:
-    0 1px 2px rgb(0 0 0 / 0.2),
+    0 1px 2px color-mix(in srgb, var(--ds-shadow-ink) 20%, transparent),
     0 16px 32px -20px color-mix(in oklab, var(--ds-shadow-ink) 70%, transparent);
   outline: 1px solid color-mix(in oklab, var(--ds-fg) 8%, transparent);
   outline-offset: -1px;
@@ -72,7 +72,7 @@
   &[data-lifted="true"] {
     transform: none;
     box-shadow:
-      0 1px 2px rgb(0 0 0 / 0.2),
+      0 1px 2px color-mix(in srgb, var(--ds-shadow-ink) 20%, transparent),
       0 16px 32px -20px color-mix(in oklab, var(--ds-shadow-ink) 70%, transparent);
     outline-color: color-mix(in oklab, var(--ds-fg) 13%, transparent);
   }

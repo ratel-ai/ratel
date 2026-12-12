@@ -130,6 +130,8 @@ const FLAG_ENV = {
   rqlClickhouse: "FF_RQL_CLICKHOUSE",
   /** A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. */
   rqlClickhouseShadow: "FF_RQL_CLICKHOUSE_SHADOW",
+  /** Gian's console revamp: the grouped sidebar, its renames and the page layout changes. */
+  consoleRevamp: "FF_CONSOLE_REVAMP",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */

@@ -51,6 +51,8 @@ export type ShellSwitches = {
   agentOrganizations?: readonly string[];
   /** `overviewSetup`: the organizations where a Reply on a card asks for its next version. */
   overviewSetupOrganizations?: readonly string[];
+  /** `consoleRevamp`: the organizations whose console has Gian's sidebar and layout. */
+  consoleRevampOrganizations?: readonly string[];
 };
 
 /** The edition's pages in the rail: known before anything is read. */
@@ -108,6 +110,8 @@ export type ShellRail = {
   agentPage: boolean;
   /** `overviewSetup` for the shown organization: a Reply on a card asks for its next version. */
   cardVersions: boolean;
+  /** `consoleRevamp` for the shown organization: the grouped sidebar and the new layouts. */
+  revamp: boolean;
 };
 
 export function shellRail(
@@ -133,6 +137,7 @@ export function shellRail(
     organization && switches.hallucinationOrganizations?.includes(organization.id),
   );
   const agentPage = on(switches.agentOrganizations);
+  const revamp = on(switches.consoleRevampOrganizations);
   const items = consoleNav({
     projectId: project?.id,
     organizationSlug: organizationSlug ?? undefined,
@@ -145,6 +150,7 @@ export function shellRail(
     sandboxPage: on(switches.sandboxOrganizations),
     evalsPage: on(switches.evalsOrganizations),
     agentPage,
+    revamp,
   });
   const organizationItems = project
     ? consoleNav({
@@ -160,6 +166,7 @@ export function shellRail(
     organizationItems,
     agentPage,
     cardVersions: on(switches.overviewSetupOrganizations),
+    revamp,
   };
 }
 

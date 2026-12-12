@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
-import { findDsViolations, scanSource, scanTree } from "./check-ds-tokens.mjs";
+import { findDsViolations, scanCss, scanSource, scanTree } from "./check-ds-tokens.mjs";
 
 describe("findDsViolations", () => {
   it("accepts semantic tokens", () => {
@@ -48,6 +48,41 @@ describe("scanSource", () => {
   });
 });
 
+describe("scanCss", () => {
+  it("reports each raw color in a stylesheet with its line", () => {
+    const css = [
+      ".a {",
+      "  color: #fff;",
+      "  box-shadow: 0 1px 2px rgb(0 0 0 / 0.2), 0 0 0 1px hsl(0 0% 0%);",
+      "  background: oklch(70% 0.1 160);",
+      "}",
+    ].join("\n");
+    assert.deepEqual(scanCss(css), [
+      { line: 2, kind: "raw" },
+      { line: 3, kind: "raw" },
+      { line: 4, kind: "raw" },
+    ]);
+  });
+
+  it("accepts tokens, mixes of tokens and colors named in comments", () => {
+    const css = [
+      "/* was #fafaf9, rgb(0 0 0) */",
+      ".a {",
+      "  color: var(--ds-fg);",
+      "  box-shadow: 0 1px 2px color-mix(in srgb, var(--ds-shadow-ink) 20%, transparent);",
+      "  /* a comment",
+      "     over #123456 lines */",
+      "  border-color: transparent;",
+      "}",
+    ].join("\n");
+    assert.deepEqual(scanCss(css), []);
+  });
+
+  it("does not read an id selector or a url fragment as a color", () => {
+    assert.deepEqual(scanCss("#face .b { mask: url(#fade); }"), []);
+  });
+});
+
 describe("scanTree", () => {
   /** A throwaway src tree: `{ "rel/path.tsx": "source" }`. */
   function tree(files) {
@@ -80,6 +115,17 @@ describe("scanTree", () => {
       "components/shell/B.tsx": 'const b = "text-cream";',
     });
     assert.deepEqual(scanTree(root), [{ path: "components/shell/B.tsx", line: 1, kind: "legacy" }]);
+  });
+
+  it("scans stylesheets for raw colors too", () => {
+    const root = tree({
+      "components/console/agent/a.css": ".a { color: #c4431f; }",
+      "app/globals.css": ".b { color: var(--ds-fg); }",
+      "components/console/health/report/r.css": ".c { color: #000; }",
+    });
+    assert.deepEqual(scanTree(root), [
+      { path: "components/console/agent/a.css", line: 1, kind: "raw" },
+    ]);
   });
 
   it("leaves the print reports out", () => {
