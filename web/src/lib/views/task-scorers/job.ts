@@ -9,12 +9,10 @@ import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
 import { projects } from "@/lib/platform/projects/schema";
-import { evalGateEnabledForActor } from "@/lib/views/eval-gate/gate";
 import { type EvalDb, loadRuns } from "@/lib/views/eval-gate/runs";
 import { recordedView } from "@/lib/views/eval-gate/simulate";
 import type { RunRecord } from "@/lib/views/eval-gate/types";
 import { enqueueDueTaskEvalSets } from "@/lib/views/task-evals/job";
-import type { OrganizationFlagDeps } from "@/lib/views/task-evals/store";
 import { SCORER_VERSION, scoreRun } from "@/lib/views/task-scorers/engine";
 import { judgeTaskSample, type TaskJudgeDeps } from "@/lib/views/task-scorers/judge";
 import { taskScorers, taskScoresDaily } from "@/lib/views/task-scorers/schema";
@@ -40,7 +38,6 @@ interface ReportDeps {
 
 export interface ScoreTasksJobDeps extends TaskJudgeDeps, ReportDeps {
   db?: ReturnType<typeof getDb>;
-  flagDeps?: OrganizationFlagDeps;
   now?: () => Date;
   /** Whether the top-level scorers (`views/scorers`) do a project's live scoring instead. */
   scorersOn?: (projectId: string) => Promise<boolean>;
@@ -51,7 +48,6 @@ type QueueDb = EvalDb & Pick<ReturnType<typeof getDb>, "transaction">;
 
 export interface EnqueueScoreTasksDeps extends ReportDeps {
   db?: QueueDb;
-  flagDeps?: OrganizationFlagDeps;
   now?: () => Date;
   /** Whether the top-level scorers (`views/scorers`) do a project's live scoring instead. */
   scorersOn?: (projectId: string) => Promise<boolean>;
@@ -62,10 +58,6 @@ export interface EnqueueScoreTasksDeps extends ReportDeps {
 /** Score closed task runs by UTC day. Repeated jobs replace the current day's counts. */
 export async function scoreTasksJob(projectId: string, deps: ScoreTasksJobDeps = {}) {
   const db = deps.db ?? getDb();
-  if (!(await evalGateEnabledForActor(projectId, SYSTEM_ACTOR, db, deps.flagDeps))) {
-    await reportSkip(projectId, "gate_off", "job", deps);
-    return { scored: false, reason: "gate_off" };
-  }
   // A job queued before the flag turned on writes nothing: the scorers' sweep scores the project.
   if (await deps.scorersOn?.(projectId)) {
     await reportSkip(projectId, "trace_scorers", "job", deps);
@@ -190,7 +182,7 @@ export async function scoreTasksJob(projectId: string, deps: ScoreTasksJobDeps =
       ...fields,
     },
   );
-  await enqueueDueTaskEvalSets(projectId, { db, flagDeps: deps.flagDeps, now: () => now });
+  await enqueueDueTaskEvalSets(projectId, { db, now: () => now });
   return { scored: true, ...counts, orphaned: orphans.length };
 }
 
@@ -210,10 +202,10 @@ async function seedPresetsSafely(
 
 /**
  * Queue live scoring for one project. The signal run calls it when it completes, and the daily sweep
- * calls it for each project with task runs. A gate refusal is logged, tracked and recorded as a
- * finished job, so the sweep refuses a project at most once a UTC day. A project whose top-level
- * scorers do its live scoring is skipped the same way; its due eval sets are queued here, because
- * the job that queues them does not run.
+ * calls it for each project with task runs. A project whose top-level scorers do its live scoring
+ * is skipped: the skip is logged, tracked and recorded as a finished job, so the sweep skips a
+ * project at most once a UTC day. Its tasks get their presets, and its due eval sets are queued
+ * here, because the job that queues them does not run.
  */
 export async function enqueueScoreTasksJob(
   projectId: string,
@@ -222,26 +214,18 @@ export async function enqueueScoreTasksJob(
 ): Promise<{ id: string } | null> {
   const db = deps.db ?? getDb();
   const now = deps.now?.() ?? new Date();
-  const skipped = !(await evalGateEnabledForActor(projectId, SYSTEM_ACTOR, db, deps.flagDeps))
-    ? "gate_off"
-    : (await deps.scorersOn?.(projectId))
-      ? "trace_scorers"
-      : null;
-  if (skipped) {
+  if (await deps.scorersOn?.(projectId)) {
     await db.insert(jobs).values({
       projectId,
       kind: "score_tasks",
       status: "done",
-      result: { scored: false, reason: skipped, trigger },
+      result: { scored: false, reason: "trace_scorers", trigger },
       createdAt: now,
       finishedAt: now,
     });
-    await reportSkip(projectId, skipped, trigger, deps);
-    // The tasks get their presets whenever the top-level scorers are on, the eval gate on or off.
-    const live = skipped === "trace_scorers" || (await deps.scorersOn?.(projectId)) === true;
-    if (live) await seedPresetsSafely(projectId, now, db, deps);
-    if (skipped === "trace_scorers")
-      await enqueueDueTaskEvalSets(projectId, { db, flagDeps: deps.flagDeps, now: () => now });
+    await reportSkip(projectId, "trace_scorers", trigger, deps);
+    await seedPresetsSafely(projectId, now, db, deps);
+    await enqueueDueTaskEvalSets(projectId, { db, now: () => now });
     return null;
   }
   const [job] = await db
@@ -337,7 +321,7 @@ function dailyScores(runs: readonly RunRecord[], scorers: readonly Scorer[]): Da
 
 async function reportSkip(
   projectId: string,
-  reason: "gate_off" | "trace_scorers",
+  reason: "trace_scorers",
   trigger: ScoreTrigger,
   deps: ReportDeps,
 ): Promise<void> {

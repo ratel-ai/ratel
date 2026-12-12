@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { resolveConfig } from "@/config";
 import { type DrainCronDeps, runDrainTick } from "@/lib/jobs/drain";
 import type { BackgroundObservabilityDeps } from "@/lib/jobs/observability";
 import {
@@ -16,17 +14,13 @@ import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { traceSignalRuns } from "@/lib/readings/trace-signals/schema";
-import type { OrganizationFlagDeps } from "@/lib/views/task-evals/store";
 import { enqueueDueTaskScores, scoreTasksJob } from "@/lib/views/task-scorers/job";
 import { taskScoresEnqueueStep } from "@/lib/views/task-scorers/register";
 import { dailyScoresFor } from "@/lib/views/task-scorers/store";
 
 /**
  * RC-622: one cron drain, with no signal run, fills `task_scores_daily` for each task with runs.
- *
- * Owned (ADR-0004): upstream turns the gate on for one organization and shows the other stays
- * unscored in the same drain. Here the gate is one switch for the deployment (`evalGate`),
- * so the on and off cases are two drains, and the sweep is the registered drain step.
+ * The sweep is the registered drain step.
  */
 
 type Db = ReturnType<typeof getDb>;
@@ -34,8 +28,6 @@ type Db = ReturnType<typeof getDb>;
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-11-01T12:00:00Z");
-const GATE_ON: OrganizationFlagDeps = resolveConfig({ override: { flags: { evalGate: true } } });
-const GATE_OFF: OrganizationFlagDeps = resolveConfig({ override: { flags: { evalGate: false } } });
 const SILENT = { trackSystemEvent: async () => undefined };
 
 test("one cron drain writes task_scores_daily rows, overall included, for each task with runs", async () => {
@@ -45,7 +37,7 @@ test("one cron drain writes task_scores_daily rows, overall included, for each t
     await seedRun(client, { n: 2, task: "task-a", day: "2026-11-01" });
     await seedRun(client, { n: 3, task: "task-b", day: "2026-11-01" });
 
-    const body = await runDrainTick(drainDeps(db, GATE_ON));
+    const body = await runDrainTick(drainDeps(db));
     assert.deepEqual(body.steps.task_scores_enqueue, { taskScoresEnqueued: 1 });
     assert.equal(body.done, 1, "the same drain ran the score job it queued");
     assert.equal((await db.select().from(traceSignalRuns)).length, 0, "no signal run was involved");
@@ -73,33 +65,8 @@ test("one cron drain writes task_scores_daily rows, overall included, for each t
   }
 });
 
-test("with the gate off, the drain records the refusal and scores nothing", async () => {
-  const { client, db } = await setup();
-  try {
-    await seedRun(client, { n: 1, task: "task-a", day: "2026-11-01" });
-
-    const body = await runDrainTick(drainDeps(db, GATE_OFF));
-    assert.deepEqual(body.steps.task_scores_enqueue, { taskScoresEnqueued: 0 });
-    assert.equal(body.done, 0, "a refusal is never queued");
-    assert.deepEqual(
-      await db
-        .select({ status: schema.jobs.status, result: schema.jobs.result })
-        .from(schema.jobs)
-        .where(eq(schema.jobs.kind, "score_tasks")),
-      [{ status: "done", result: { scored: false, reason: "gate_off", trigger: "daily_sweep" } }],
-    );
-    assert.deepEqual(
-      await dailyScoresFor(PROJECT, "task-a", db),
-      [],
-      "the gate keeps the project unscored",
-    );
-  } finally {
-    await client.close();
-  }
-});
-
 /** The drain with the real sweep step, the real job runner and the real score handler, all on this database. */
-function drainDeps(db: Db, flagDeps: OrganizationFlagDeps): DrainCronDeps {
+function drainDeps(db: Db): DrainCronDeps {
   const observability: BackgroundObservabilityDeps = {
     trackServerEvent: async () => undefined,
     reportServerException: (error) => {
@@ -131,7 +98,7 @@ function drainDeps(db: Db, flagDeps: OrganizationFlagDeps): DrainCronDeps {
   return {
     steps: [
       taskScoresEnqueueStep(() =>
-        enqueueDueTaskScores({ db, flagDeps, now: () => NOW, observability: SILENT }),
+        enqueueDueTaskScores({ db, now: () => NOW, observability: SILENT }),
       ),
     ],
     drainProjectJobs: (onJobFinished) =>
@@ -139,7 +106,7 @@ function drainDeps(db: Db, flagDeps: OrganizationFlagDeps): DrainCronDeps {
         jobStore,
         {
           score_tasks: (job) =>
-            scoreTasksJob(job.projectId, { db, flagDeps, now: () => NOW, observability: SILENT }),
+            scoreTasksJob(job.projectId, { db, now: () => NOW, observability: SILENT }),
         },
         { ...(onJobFinished ? { onJobFinished } : {}) },
       ),

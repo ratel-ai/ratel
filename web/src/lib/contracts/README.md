@@ -43,7 +43,7 @@ it resolves at once; every other refusal Next raises still throws.
 `releaseVersionOf`): `0.6.2+mac.3.12.0` is `3.12.0`. The trace filters show it on a chip, and
 `views/repositories/links/release-tags.ts` matches it to a repository tag.
 
-`feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `evalGate`,
+`feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`:
 `rankingCatalogDrift`, `mcpApps`, `piiRedaction`, `evals`, `githubRepositories`,
 `sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`,
 `toollessRunHealth`, `onboardingFlow`, `agentConnect`, `rqlClickhouse`,

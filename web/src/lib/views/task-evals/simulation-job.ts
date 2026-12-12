@@ -7,7 +7,6 @@ import { getLogger, runWithLogContext } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { loadModelCalls } from "@/lib/views/eval-gate/calls";
 import { parseExpected } from "@/lib/views/eval-gate/defaults";
-import { EVAL_GATE_OFF_ERROR, evalGateEnabledForActor } from "@/lib/views/eval-gate/gate";
 import { parseSimulatePayload } from "@/lib/views/eval-gate/job";
 import { methodForKind } from "@/lib/views/eval-gate/method";
 import {
@@ -50,13 +49,6 @@ export async function simulateTaskEvalJob(
   if (!queued) return { simulated: false, reason: "run_not_found" };
   if (queued.status !== "queued")
     return { simulated: queued.status === "completed", status: queued.status };
-  if (!(await evalGateEnabledForActor(projectId, queued.createdBy, db, deps.flagDeps))) {
-    await db
-      .update(taskEvalRuns)
-      .set({ status: "failed", error: EVAL_GATE_OFF_ERROR, finishedAt: new Date() })
-      .where(and(eq(taskEvalRuns.id, queued.id), eq(taskEvalRuns.status, "queued")));
-    return { simulated: false, reason: "gate_off" };
-  }
   if (queued.kind === "post_ship")
     return measurePostShip(queued, db, deps.now?.() ?? new Date(), deps);
   if (queued.kind !== "simulation") return { simulated: false, reason: "unsupported_kind" };

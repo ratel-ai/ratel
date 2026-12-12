@@ -2,40 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { resolveConfig } from "@/config";
 import { jobs } from "@/lib/jobs/schema";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { enqueueTaskEvalRefreshJob, refreshTaskEvalSetJob } from "@/lib/views/task-evals/job";
-import type { OrganizationFlagDeps } from "@/lib/views/task-evals/store";
-import { taskEvalSetFor } from "@/lib/views/task-evals/store";
 import { scoreTasksJob } from "@/lib/views/task-scorers/job";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-11-01T12:00:00Z");
-// Owned (ADR-0004): the gate is the evalGate flag in the configuration, not an organization flag.
-const FLAGS_ON: OrganizationFlagDeps = resolveConfig({ override: { flags: { evalGate: true } } });
 const observability = { trackSystemEvent: async () => undefined };
-
-test("refresh jobs and enqueue requests write nothing when the eval gate is off", async () => {
-  const { client, db } = await setup();
-  try {
-    const flagDeps: OrganizationFlagDeps = resolveConfig({
-      override: { flags: { evalGate: false } },
-    });
-    assert.deepEqual(await refreshTaskEvalSetJob(PROJECT, { taskId: "task-a" }, { db, flagDeps }), {
-      refreshed: false,
-      reason: "gate_off",
-    });
-    assert.equal(await enqueueTaskEvalRefreshJob(PROJECT, "task-a", { db, flagDeps }), null);
-    assert.deepEqual(await taskEvalSetFor(PROJECT, "task-a", db), { set: null, cases: [] });
-    assert.deepEqual(await db.select().from(jobs), []);
-  } finally {
-    await client.close();
-  }
-});
 
 test("scoring queues a weekly refresh and explicit requests bypass the weekly limit", async () => {
   const { client, db } = await setup();
@@ -43,7 +20,6 @@ test("scoring queues a weekly refresh and explicit requests bypass the weekly li
     const events: Record<string, unknown>[] = [];
     const deps = {
       db,
-      flagDeps: FLAGS_ON,
       now: () => NOW,
       observability: {
         trackSystemEvent: async (

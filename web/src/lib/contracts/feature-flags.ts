@@ -10,7 +10,6 @@
 
 /** Every switch the core reads, by its semantic key. */
 export const CORE_FLAGS = [
-  "evalGate",
   "rankingCatalogDrift",
   "mcpApps",
   // PII Redaction (ADR-0024): the Privacy tab of a project's Settings, and redaction in ingest for

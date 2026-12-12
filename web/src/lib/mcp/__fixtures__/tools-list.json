@@ -6065,7 +6065,7 @@
   {
     "name": "get_task",
     "title": "Get task",
-    "description": "Read one task as its page shows it: steps, flow, order stability, self-corrections, issues, fixes, cost, example runs, its scorers (the ones attached to the task, each with its 7-day result and 14-day trend), and with the evalGate flag on its eval set and shipments with post-ship results. Use list_fixes for the task's fixes.",
+    "description": "Read one task as its page shows it: steps, flow, order stability, self-corrections, issues, fixes, cost, example runs, its scorers (the ones attached to the task, each with its 7-day result and 14-day trend), its eval set, and its shipments with post-ship results. Use list_fixes for the task's fixes.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -6240,7 +6240,7 @@
   {
     "name": "get_fix",
     "title": "Get fix",
-    "description": "Read one fix with its change, taskIds, draft, evidence, experiments and shipments. The chain lists its sources in order. A ready draft supplies the change when the eval gate is on. Pass fixId or insightId. Call run_eval to simulate the fix.",
+    "description": "Read one fix with its change, taskIds, draft, evidence, experiments and shipments. The chain lists its sources in order. A ready draft supplies the change. Pass fixId or insightId. Call run_eval to simulate the fix.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -8023,7 +8023,7 @@
   {
     "name": "run_eval",
     "title": "Run eval on a fix",
-    "description": "Eval gate on a fix, not the evals_* sandbox evals: check a fix before it ships by queueing one simulation per affected task (evalGate flag). A fix without tasks uses the per-fix eval. Poll get_eval while runs are pending. If the status is drafting, read get_fix. Call run_eval when the draft is ready. Call mark_fix_shipped when the fix is live.",
+    "description": "Eval gate on a fix, not the evals_* sandbox evals: check a fix before it ships by queueing one simulation per affected task. A fix without tasks uses the per-fix eval. Poll get_eval while runs are pending. If the status is drafting, read get_fix. Call run_eval when the draft is ready. Call mark_fix_shipped when the fix is live.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

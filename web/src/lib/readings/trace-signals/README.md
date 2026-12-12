@@ -117,9 +117,7 @@ after itself, and a failed enqueue never fails the run.
 seams, and the outcome reading runs only with `sentimentAnalysis` on (`outcomesEnabled`).
 `signals/analysis-context.ts` is the L4 half of the signals ledger; the closed-turn readers are
 `lib/ledger/closed-turns.ts`. `sweep-service.ts` has no gate and reads no organization.
-`workflows/decide-job.ts` uses OpenAI only, with the corpus from the runtime catalog. In
-`signals/task-scores.integration.test.ts` the gate is the `evalGate` flag, set through the
-config. The page read models (`page-model*`, `page-state*`, `tiles`, `flow-*`, `issue-examples`,
+`workflows/decide-job.ts` uses OpenAI only, with the corpus from the runtime catalog. The page read models (`page-model*`, `page-state*`, `tiles`, `flow-*`, `issue-examples`,
 `ledger-facts*`, `signals/claims-*`, `signals/story`, the self-corrections page files) are
 `lib/views/health`; `turn-detail*`, `turn-linked` and `linked-copy.test` (the turn page of
 Traces) are `lib/views/traces`.

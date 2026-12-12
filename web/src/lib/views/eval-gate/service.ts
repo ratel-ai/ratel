@@ -94,8 +94,7 @@ import { parseLineageRef } from "@/lib/views/lineage/types";
  * A simulation reads stored runs and the catalog and calls nothing in the
  * customer's environment. Retrieval fixes are re-ranked in-process with the
  * SDK's BM25 (`simulate.ts`); behavioral fixes are replayed by a model and the
- * person's criteria judged by one (RC-61), all under `cloud-eval-gate`, within
- * a per-eval cap and the organization's daily budget (`DAILY_ORG_BUDGET_USD`).
+ * person's criteria judged by one (RC-61), within a per-eval cap and the organization's daily budget (`DAILY_ORG_BUDGET_USD`).
  */
 
 const logger = getLogger("eval-gate/service");

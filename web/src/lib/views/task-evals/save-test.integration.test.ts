@@ -30,7 +30,6 @@ test("Save stores the edited proposal as a user case and refuses duplicate saves
     db,
     getSession: async () => ({ user: { id: "member", externalId: "user_test" } }),
     findProjectScope: async () => ({ project: { id: PROJECT }, organization: { id: "org-test" } }),
-    enabled: async () => true,
     enqueue: async () => null,
     observe: async (fields) => {
       events.push(fields);
@@ -66,11 +65,10 @@ test("Save stores the edited proposal as a user case and refuses duplicate saves
     );
     assert.equal(events.length, 1);
     assert.equal((await save(proposal, "task-b")).ok, false);
-    for (const refusal of ["session", "membership", "flag"]) {
+    for (const refusal of ["session", "membership"]) {
       const denied = { ...deps };
       if (refusal === "session") denied.getSession = async () => null;
       if (refusal === "membership") denied.findProjectScope = async () => null;
-      if (refusal === "flag") denied.enabled = async () => false;
       assert.equal(
         (
           await changeTaskEval(

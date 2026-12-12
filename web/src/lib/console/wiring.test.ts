@@ -40,10 +40,9 @@ test("Settings › API keys renders the quickstart under the key list", () => {
   assert.match(source("components/console/settings/ApiKeysSettings.tsx"), /<SdkQuickstart\b/);
 });
 
-test('a turn page offers "run to test" behind the eval gate', () => {
+test('a turn page offers "run to test"', () => {
   const page = source("app/(console)/project/[projectId]/traces/turns/[turnId]/page.tsx");
   assert.match(page, /<RunToTest\b/);
-  assert.match(page, /\bevalGateEnabledFor\(/);
 });
 
 test("the trace span inspector is given the SDK events page to link to", () => {
