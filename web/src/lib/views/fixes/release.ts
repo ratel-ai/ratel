@@ -3,7 +3,8 @@ import { releaseVersionOf } from "@/lib/views/repositories/links/release-tags";
 /**
  * Fixes by release (RAT-2221): the fixes found after, or before, a release first showed in the
  * traces. The URL keeps `?release=after:<release>` (or `before:`), with the release's full value;
- * the select shows its version (`0.6.2+mac.3.12.0` → `3.12.0`). Found is the fix's `foundAt`: a
+ * the page shows a plain release list (`0.6.2+mac.3.12.0` → `3.12.0`) and, once one is picked, a
+ * Before | After switch. Found is the fix's `foundAt`: a
  * fix with no known time, or a release the project does not have, is left to the other filters.
  * Pure and client-safe.
  */
@@ -24,7 +25,6 @@ export interface ReleaseMark {
 }
 
 const SIDES: readonly ReleaseSide[] = ["after", "before"];
-const SIDE_WORD: Readonly<Record<ReleaseSide, string>> = { after: "After", before: "Before" };
 
 export function parseReleaseFilter(raw: string | null | undefined): ReleaseFilter | null {
   if (!raw) return null;
@@ -40,17 +40,26 @@ export function releaseFilterParam(filter: ReleaseFilter | null): string | null 
   return filter ? `${filter.side}:${filter.release}` : null;
 }
 
-/** The select's options after "All releases": after and before each release, newest first. */
+/** The release list after "All releases": each release once, newest first, by its short version. */
 export function releaseOptions(
   releases: readonly ReleaseMark[],
 ): { value: string; label: string }[] {
-  return [...releases].reverse().flatMap(({ release }) => {
-    const label = releaseVersionOf(release) ?? release;
-    return SIDES.map((side) => ({
-      value: releaseFilterParam({ side, release })!,
-      label: `${SIDE_WORD[side]} ${label}`,
-    }));
-  });
+  return [...releases]
+    .reverse()
+    .map(({ release }) => ({ value: release, label: releaseVersionOf(release) ?? release }));
+}
+
+/** The URL value after picking a release (null: all releases); a new pick keeps the side, else After. */
+export function pickRelease(current: string | null, release: string | null): string | null {
+  if (!release) return null;
+  const side = parseReleaseFilter(current)?.side ?? "after";
+  return releaseFilterParam({ side, release });
+}
+
+/** The URL value after the Before | After switch: the same release on the other side. */
+export function pickSide(current: string | null, side: ReleaseSide): string | null {
+  const filter = parseReleaseFilter(current);
+  return filter ? releaseFilterParam({ ...filter, side }) : null;
 }
 
 /** The fixes the URL's release keeps; every fix when it names no release of the project. */

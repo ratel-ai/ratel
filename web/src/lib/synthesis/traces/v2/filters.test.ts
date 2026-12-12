@@ -539,3 +539,12 @@ test("picking a commit writes facetCommit, reads back as commits, and shows the 
   assert.deepEqual(traceFilterFromSearch(search), filter);
   assert.deepEqual(traceFilterFromSearch(`?and=${packFilter(filter)}`).and, [filter]);
 });
+
+test("a release reads as its app release in its chip (0.6.2+mac.3.12.0 → 3.12.0)", () => {
+  assert.deepEqual(
+    filterChips("rollup", "?prop.release=0.6.2%2Bmac.3.12.0").map(
+      (chip) => `${chip.field} ${chip.value}`,
+    ),
+    ["Release is 3.12.0"],
+  );
+});

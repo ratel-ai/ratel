@@ -4,6 +4,8 @@ import { parseFixFilters } from "@/lib/views/fixes/href";
 import {
   filterByRelease,
   parseReleaseFilter,
+  pickRelease,
+  pickSide,
   releaseFilterParam,
   releaseOptions,
 } from "@/lib/views/fixes/release";
@@ -89,14 +91,19 @@ test("the list's filters apply the release with the others", () => {
   assert.deepEqual(ids(filterFixes(fixes, filters)), ["old", "at", "unknown"]);
 });
 
-test("the options: all releases, then after and before each one, newest first, by its release", () => {
+test("the release list holds each release once, newest first, by its short version", () => {
   assert.deepEqual(releaseOptions(RELEASES), [
-    { value: "after:0.6.2+mac.3.12.0", label: "After 3.12.0" },
-    { value: "before:0.6.2+mac.3.12.0", label: "Before 3.12.0" },
-    { value: "after:3.11.0", label: "After 3.11.0" },
-    { value: "before:3.11.0", label: "Before 3.11.0" },
-    { value: "after:3.10.0", label: "After 3.10.0" },
-    { value: "before:3.10.0", label: "Before 3.10.0" },
+    { value: "0.6.2+mac.3.12.0", label: "3.12.0" },
+    { value: "3.11.0", label: "3.11.0" },
+    { value: "3.10.0", label: "3.10.0" },
   ]);
   assert.deepEqual(releaseOptions([]), []);
+});
+
+test("picking a release starts at After it; the switch keeps the release and changes the side", () => {
+  assert.equal(pickRelease(null, "3.11.0"), "after:3.11.0");
+  assert.equal(pickRelease("before:3.10.0", "3.11.0"), "before:3.11.0");
+  assert.equal(pickRelease("after:3.11.0", null), null);
+  assert.equal(pickSide("after:3.11.0", "before"), "before:3.11.0");
+  assert.equal(pickSide(null, "before"), null);
 });

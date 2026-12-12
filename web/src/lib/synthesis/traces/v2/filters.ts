@@ -1,4 +1,5 @@
 import { z } from "zod";
+
 /**
  * One filter model for every Traces tab (DESIGN.md, Lists): the active filters
  * are chips derived from the URL, the "Add filter" popover offers the values
@@ -19,6 +20,7 @@ import type {
   TraceFacetValue,
 } from "@/lib/synthesis/traces/queries";
 import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
+import { releaseVersionOf } from "@/lib/views/repositories/links/release-tags";
 import { pack, unpack } from "../compact-json";
 import { formatDuration, formatInteger, formatMoney } from "./format";
 
@@ -298,11 +300,9 @@ export function filterChips(
         (sha) => options.commitNames?.[sha] ?? sha.slice(0, SHORT_SHA),
       ),
       ...propertyParams(params).map((param) =>
-        multi(
-          params,
-          param,
-          param === RELEASE_PARAM ? "Release is" : `${param.slice(PROPERTY_PREFIX.length)} is`,
-        ),
+        param === RELEASE_PARAM
+          ? multi(params, param, "Release is", shortRelease)
+          : multi(params, param, `${param.slice(PROPERTY_PREFIX.length)} is`),
       ),
       multi(params, NO_PROPERTY, "No value of"),
       measure(params, "Cost", "minCostUsd", "maxCostUsd", (value) => formatMoney(value)),
@@ -454,7 +454,18 @@ export function filterFields(
         true,
       ),
       facets.release
-        ? field("release", "Release", facets.release, new Set(params.getAll(RELEASE_PARAM)), true)
+        ? field(
+            "release",
+            "Release",
+            // The short release (`0.6.2+mac.3.12.0` → `3.12.0`), as the Releases table and Fixes show it.
+            facets.release.map((item) => ({
+              ...item,
+              label: item.label ?? shortRelease(item.value),
+            })),
+            new Set(params.getAll(RELEASE_PARAM)),
+            true,
+            shortRelease,
+          )
         : null,
       facets.commit
         ? field(
@@ -993,4 +1004,9 @@ export function unpackFilter(value: string): TraceFilter | null {
     unpack(value.slice(PACKED_CLAUSE.length), MAX_PACKED_BYTES),
   );
   return parsed.success ? parsed.data : {};
+}
+
+/** A release as people read it: the app release inside the version, else the value itself. */
+function shortRelease(value: string): string {
+  return releaseVersionOf(value) ?? value;
 }

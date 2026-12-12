@@ -10,6 +10,7 @@ import { stepIndex } from "@ratel/design-system/peek";
 import { Section } from "@ratel/design-system/section";
 import { Select } from "@ratel/design-system/select";
 import { EmptyState } from "@ratel/design-system/states";
+import { SegmentedControl } from "@ratel/design-system/tabs";
 import { toast } from "@ratel/design-system/toast";
 import { ArrowUpRight, CircleCheck, SearchX } from "lucide-react";
 import Link from "next/link";
@@ -33,7 +34,14 @@ import {
 } from "@/lib/views/fixes/groups";
 import { descriptionHref, type FixFilters, hasFilters, NO_FILTERS } from "@/lib/views/fixes/href";
 import { FIX_KIND_LABELS, FIX_KINDS, type FixKind } from "@/lib/views/fixes/kinds";
-import { type ReleaseMark, releaseOptions } from "@/lib/views/fixes/release";
+import {
+  parseReleaseFilter,
+  pickRelease,
+  pickSide,
+  type ReleaseMark,
+  type ReleaseSide,
+  releaseOptions,
+} from "@/lib/views/fixes/release";
 import { filterFixes, findFix } from "@/lib/views/fixes/select";
 import { type FixShipped, shippedFor, shippedLabel } from "@/lib/views/fixes/shipped";
 import type { Fix, FixesModel } from "@/lib/views/fixes/types";
@@ -48,6 +56,12 @@ import { MarkShippedButton } from "./MarkShippedButton";
 import { useFixFilters } from "./url";
 
 /** The value the "everything" option carries; the URL leaves the filter out. */
+/** The Before | After switch beside a picked release (RAT-2221). */
+const RELEASE_SIDES: { value: ReleaseSide; label: string }[] = [
+  { value: "before", label: "Before" },
+  { value: "after", label: "After" },
+];
+
 const ALL = "all";
 
 /** What a row's one action says, per table: the same on every row of it. */
@@ -562,10 +576,10 @@ function Filters({
   if (filters.task && !tasks.has(filters.task)) tasks.set(filters.task, filters.task);
   const taskOptions = [...tasks].sort((a, b) => a[1].localeCompare(b[1]));
   const releaseChoices = releaseOptions(releases);
-  // A release the project does not have filters nothing, so the menu reads "All releases".
-  const release = releaseChoices.some((option) => option.value === filters.release)
-    ? filters.release
-    : null;
+  // A release the project does not have filters nothing, so the list reads "All releases".
+  const picked = parseReleaseFilter(filters.release);
+  const release =
+    picked && releaseChoices.some((option) => option.value === picked.release) ? picked : null;
   return (
     <FilterBar
       search={
@@ -598,9 +612,21 @@ function Filters({
             <Select
               aria-label="Release"
               options={[{ value: ALL, label: "All releases" }, ...releaseChoices]}
-              value={release ?? ALL}
-              onValueChange={(value) => setFilters({ release: value === ALL ? null : value })}
-              className="w-52"
+              value={release?.release ?? ALL}
+              onValueChange={(value) =>
+                setFilters({ release: pickRelease(filters.release, value === ALL ? null : value) })
+              }
+              className="w-44"
+            />
+          ) : null}
+          {release ? (
+            <SegmentedControl
+              label="Before or after the release"
+              options={RELEASE_SIDES}
+              value={release.side}
+              onValueChange={(side: ReleaseSide) =>
+                setFilters({ release: pickSide(filters.release, side) })
+              }
             />
           ) : null}
           {filters.tool ? (
