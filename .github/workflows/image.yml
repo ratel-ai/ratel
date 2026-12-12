@@ -67,7 +67,7 @@ jobs:
           - { target: demo, image: ratelai/ratel-demo, title: Ratel demo data, description: "One-shot demo data for Ratel" }
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
         with:
           # The runner is deleted after the job: do not spend time to remove the builder.
           cleanup: false
