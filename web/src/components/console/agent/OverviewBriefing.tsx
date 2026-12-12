@@ -7,24 +7,10 @@ import type { ReactNode } from "react";
 import type { RecentWorkRow } from "@/lib/agents/cards/recent-work";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 
-/**
- * The agent's briefing at the top of the Overview's conversation: one sentence on the window's
- * runs (`overviewBriefing`). And under the cards, what the agent's cards came to lately
- * (`recentWork`).
- */
+/** Under the Overview's cards: what the agent's cards came to lately (`recentWork`). */
 
 const ROW =
   "group flex min-w-0 items-start gap-3 rounded-lg px-2 py-1.5 outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus";
-
-export function OverviewBriefing({
-  briefing,
-  className,
-}: {
-  briefing: string;
-  className?: string;
-}) {
-  return <p className={cn("text-base text-pretty text-fg", className)}>{briefing}</p>;
-}
 
 const CAME_ICON: Record<RecentWorkRow["came"], ReactNode> = {
   applied: <Check aria-hidden className="size-3.5 text-success" />,

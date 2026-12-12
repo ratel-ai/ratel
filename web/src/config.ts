@@ -122,8 +122,6 @@ const FLAG_ENV = {
   onboardingFlow: "FF_ONBOARDING_FLOW",
   /** `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. */
   agentConnect: "FF_AGENT_CONNECT",
-  /** The Overview's agent without a chat: cards and no text box. */
-  overviewSetup: "FF_OVERVIEW_SETUP",
   /** RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. */
   rqlClickhouse: "FF_RQL_CLICKHOUSE",
   /** A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. */

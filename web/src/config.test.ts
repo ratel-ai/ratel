@@ -258,7 +258,6 @@ test("each flag has its own env var and file key", () => {
     FF_TOOLLESS_RUN_HEALTH: "1",
     FF_ONBOARDING_FLOW: "1",
     FF_AGENT_CONNECT: "1",
-    FF_OVERVIEW_SETUP: "1",
     FF_RQL_CLICKHOUSE: "1",
     FF_RQL_CLICKHOUSE_SHADOW: "1",
   };
@@ -294,8 +293,6 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "toollessRunHealth",
       "onboardingFlow",
       "agentConnect",
-      // The Overview's agent as a setup, not a chat.
-      "overviewSetup",
       "rqlClickhouse",
       "rqlClickhouseShadow",
     ],

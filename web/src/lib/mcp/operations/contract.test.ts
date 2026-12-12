@@ -206,6 +206,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["send_agent_message", true],
   ["ask_agent_in_background", true],
   ["ask_agent_interactively", true],
+  ["ask_overview", true],
   ["approve_agent_action", true],
   ["deny_agent_action", true],
   ["list_agent_threads", false],

@@ -5348,6 +5348,57 @@
     }
   },
   {
+    "name": "ask_overview",
+    "title": "Ask from the Overview",
+    "description": "Ask the project's agent from the Overview: it answers with cards, not a chat. With replace, it makes that card's next version (the card must be open). Without, it answers with up to 3 cards, new or replacing those in cardIds, and may rearrange your Overview (undo_overview_change takes it back). It runs in the background in a private thread; read the cards with list_agent_cards.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000,
+          "description": "What to ask or change."
+        },
+        "replace": {
+          "description": "A card to change: its run makes the card's next version, which replaces it.",
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "cardIds": {
+          "description": "The cards you have in view, from list_agent_cards: the run may replace them.",
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "annotations": {
+      "title": "Ask from the Overview",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "list_agent_routines",
     "title": "List the agent's routines",
     "description": "The project agent's routines and your own: what each does, its kind (periodic on a cron, triggered by events, or manual), schedule or triggers, origin (system, agent, user), whether it is on, its budget per run, and its next and last run.",

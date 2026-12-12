@@ -66,7 +66,7 @@ export type CardToolsContext = {
   /** The most cards this run makes; past it a card is refused. No cap by default. */
   maxCards?: number;
   /**
-   * A chat with a member (`overviewSetup`): only `propose_action`, so a change they asked to see
+   * A chat with a member: only `propose_action`, so a change they asked to see
    * is a card they accept; an answer stays in the chat.
    */
   proposeOnly?: boolean;

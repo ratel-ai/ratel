@@ -255,7 +255,6 @@ export function AppFrame({
         projectId={projectId}
         userId={settled?.session.account?.id ?? null}
         enabled={Boolean(shell?.scope.project)}
-        cardVersions={shell?.rail.cardVersions === true}
       >
         {frame}
       </AgentAsksProvider>

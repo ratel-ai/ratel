@@ -47,8 +47,6 @@ export type ShellSwitches = {
   sandboxOrganizations?: readonly string[];
   /** The organizations with `evals` on: their rail shows Evals. */
   evalsOrganizations?: readonly string[];
-  /** `overviewSetup`: the organizations where a Reply on a card asks for its next version. */
-  overviewSetupOrganizations?: readonly string[];
 };
 
 /** The edition's pages in the rail: known before anything is read. */
@@ -102,8 +100,6 @@ export type ShellRail = {
   activeId: string | null;
   /** Inside a project ⌘K reaches the organization's pages too. */
   organizationItems: NavItem[];
-  /** `overviewSetup` for the shown organization: a Reply on a card asks for its next version. */
-  cardVersions: boolean;
 };
 
 export function shellRail(
@@ -152,7 +148,6 @@ export function shellRail(
     items,
     activeId: activeNavItemId(pathname, items),
     organizationItems,
-    cardVersions: on(switches.overviewSetupOrganizations),
   };
 }
 
