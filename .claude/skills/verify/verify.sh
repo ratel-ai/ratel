@@ -6,7 +6,8 @@
 #   4. a project API key for MCP
 #   5. `next dev` on a free port
 #   6. two MCP tools over HTTP: get_cost_by_day and run_rql
-#   7. screenshots of the Agent health page and of one trace page
+#   7. the first-run login (the /setup page, as a new install's admin), then screenshots of the
+#      Agent health page and of one trace page
 # Ends with PASS or FAIL and stops what it started. Never runs a test suite.
 #
 #   .claude/skills/verify/verify.sh [--keep] [--turns N]
@@ -40,6 +41,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)" # absolute: the steps run in web/
 
 # ---- output helpers ---------------------------------------------------------------------------
 
@@ -189,8 +191,32 @@ ok "run_rql"
 
 # ---- 7. browser -------------------------------------------------------------------------------
 
-step 7/7 "Browser: Agent health and a trace page"
+step 7/7 "Browser: first-run login, Agent health and a trace page"
+# The OSS console sends each page to /setup while no account exists (ADR-0027). The boot prints a
+# one-time setup link to the log; the script makes the first admin there, as a new install's user.
+# Every account of the OSS edition is in the local organization, so it sees the seeded project.
+# The password is generated here, used once, and never printed or written to $OUT.
+wait_until 60 grep -q 'Login: this install has no admin yet' "$OUT/dev.log" ||
+  fail "no setup link in the log (see $OUT/dev.log)"
+SETUP_TOKEN=$(sed -n 's/.*\/setup?token=\([A-Za-z0-9_-]*\).*/\1/p' "$OUT/dev.log" | tail -1)
+[[ -n $SETUP_TOKEN ]] || fail "no setup token in the log (see $OUT/dev.log)"
+ADMIN_EMAIL="verify@example.com"
+ADMIN_PASSWORD=$(openssl rand -base64 24)
 ab set viewport 1440 900 >/dev/null
+ab open "http://localhost:$WEB_PORT/setup?token=$SETUP_TOKEN" >/dev/null || fail "open setup"
+ab wait 'input[name="password"]' >/dev/null || fail "setup page shows no form"
+ab fill 'input[name="name"]' -- "Verify" >/dev/null
+ab fill 'input[name="email"]' -- "$ADMIN_EMAIL" >/dev/null
+ab fill 'input[name="password"]' -- "$ADMIN_PASSWORD" >/dev/null
+ab fill 'input[name="confirm"]' -- "$ADMIN_PASSWORD" >/dev/null
+unset ADMIN_PASSWORD
+ab click 'button[type="submit"]' >/dev/null || fail "submit setup"
+ab wait --fn '!location.pathname.startsWith("/setup")' >/dev/null || fail "setup did not sign in"
+ACCOUNTS=$(docker exec "$DB_CONTAINER" psql -U ratel -d ratel -Atc \
+  "select count(*) from local_accounts where email = '$ADMIN_EMAIL' and role = 'admin'")
+[[ $ACCOUNTS == 1 ]] || fail "no admin account after setup"
+ok "signed in as the first admin, $ADMIN_EMAIL ($(elapsed))"
+
 ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/health?days=30" >/dev/null || fail "open health"
 ab wait --text "Health score" >/dev/null || fail "health page shows no score"
 ab screenshot "$OUT/agent-health.png" >/dev/null || fail "health screenshot"
