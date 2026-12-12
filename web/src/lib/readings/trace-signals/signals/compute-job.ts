@@ -100,7 +100,7 @@ import {
   startSignalRun as startSignalRunFn,
 } from "@/lib/readings/trace-signals/signals/queries";
 import { withStoredToolStandings } from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
-import { dailyFor, toollessRunHealthOn } from "@/lib/readings/trace-signals/toolless-run-health";
+import { dailyFor } from "@/lib/readings/trace-signals/toolless-run-health";
 import {
   FIRST_READING_FLOOR,
   SIGNAL_KINDS,
@@ -219,11 +219,6 @@ export interface ComputeJobDeps {
   ) => Promise<unknown>;
   /** `healthFixedWindow` for the project (RP-1800): a slow task against the others, calls work as the span tools count. */
   fixedWindow?: (projectId: string) => Promise<boolean>;
-  /**
-   * `toollessRunHealth` for the project: the stored Health score counts the runs that call no
-   * tool. Absent (a test's deps), off.
-   */
-  toollessRuns?: (projectId: string) => Promise<boolean>;
   /** The window's spans folded into step sequences (ADR-0020), stored as `summary.runSteps`. */
   readRunSteps?: (projectId: string, window: { start: Date; end: Date }) => Promise<StoredRunSteps>;
   now: () => Date;
@@ -284,7 +279,6 @@ function defaultDeps(config: Config): ComputeJobDeps {
     enqueueFullReading: (projectId) => enqueueComputeJobFn(projectId, "full_reading"),
     unifiedRunStatus: readUnifiedRunStatus,
     fixedWindow: (projectId) => healthFixedWindowOn({ projectId }),
-    toollessRuns: (projectId) => toollessRunHealthOn({ projectId }),
     readRunSteps: (projectId, window) => readRunSteps(projectId, window),
     storeHealthScore: async (projectId, runId, turnsRead, pillars, basis = {}) => {
       const records = (await listOpenSignalsFn(projectId)).flatMap(scoredRecordOf);
@@ -545,8 +539,7 @@ export async function computeProjectTraceSignals(
     // An early reading's score is provisional: the change and the trend compare full readings only.
     if (!earlyReading) {
       // The measured half reads what this run stored, over its own window, as the page does.
-      const toolless = (await deps.toollessRuns?.(projectId)) ?? false;
-      const daily = dailyFor(result.summary.daily, toolless);
+      const daily = dailyFor(result.summary.daily);
       const scoreWindow = { end: window.end, days };
       const pillars = outcomePillars(
         {

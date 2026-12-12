@@ -301,7 +301,7 @@ export interface StoredHealthScore extends ScoreBasis {
  * ones that counted the same.
  */
 export interface ScoreBasis {
-  /** The "runs end well" rate counted runs with no tool call (`toollessRunHealth`). Absent: it did not. */
+  /** The "runs end well" rate counted runs with no tool call. Absent: it did not (a reading stored before it, or one with no such run). */
   toolless?: true;
 }
 

@@ -869,7 +869,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
               count: shape.count,
             })),
             flow: flowView(model.flow, tracker),
-            // `toollessRunHealth`: no run calls a tool, so the page shows these steps instead.
+            // No run calls a tool, so the page shows these steps instead.
             ...(model.noToolCalls ? { steps: stepsData(ctx.projectId, model.noToolCalls) } : {}),
             tasks: model.workflows
               ? tracker.take(capRows(model.workflows.items, SECTION_ROWS)).map((row) =>

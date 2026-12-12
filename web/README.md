@@ -135,12 +135,12 @@ setting needs a comment there, unless it is a tuning threshold.
 
 Feature flags have semantic keys (`rankingCatalogDrift`, `mcpApps`,
 `piiRedaction`, `evals`, `githubRepositories`, `sentimentAnalysis`, `hallucinationDetection`,
-`unifiedRunStatus`, `healthFixedWindow`, `toollessRunHealth`, `onboardingFlow`, `agentConnect`,
+`unifiedRunStatus`, `healthFixedWindow`, `onboardingFlow`, `agentConnect`,
 `rqlClickhouse`, `rqlClickhouseShadow`): in the file
 `flags.<key>`, in the environment `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
 `FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
-`FF_TOOLLESS_RUN_HEALTH`, `FF_ONBOARDING_FLOW`, `FF_AGENT_CONNECT`,
+`FF_ONBOARDING_FLOW`, `FF_AGENT_CONNECT`,
 `FF_RQL_CLICKHOUSE` and `FF_RQL_CLICKHOUSE_SHADOW`. `onboardingFlow` gates the onboarding steps and their MCP
 operations, and sends an empty organization to `/onboarding` instead of seeding the sample project.
 `agentConnect` gates `ratel connect`: connect codes, the device flow, `/connect` and `GET /init.sh`.
