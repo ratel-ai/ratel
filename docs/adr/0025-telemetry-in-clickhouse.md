@@ -130,7 +130,8 @@ Staging, 2026-12-11 (one t4g.medium node, 4 GB: production figures are at least 
 
 ## The tables
 
-`web/src/lib/platform/clickhouse/migrations/0001` to `0008` create them, empty. Each one is
+`web/src/lib/platform/clickhouse/migrations/0001` to `0008` create them, empty; `0009` adds the
+skip index on the row id of `spans` and `logs`. Each one is
 `ReplacingMergeTree(version, is_deleted)` with `version UInt64` and `is_deleted UInt8`.
 
 - Times are `DateTime64(6, 'UTC')`, integers are `Int64`, and lists are `Array(String)`.
@@ -143,9 +144,9 @@ Staging, 2026-12-11 (one t4g.medium node, 4 GB: production figures are at least 
 
 | Table | From (Postgres) | Order key | Partition | Skip index |
 | --- | --- | --- | --- | --- |
-| `spans` | `otel_spans` | `(project_id, toDate(started_at), trace_id, span_id)` | month of `started_at` | – |
+| `spans` | `otel_spans` | `(project_id, toDate(started_at), trace_id, span_id)` | month of `started_at` | bloom filter `id` |
 | `traces` | `otel_trace_summaries` | `(project_id, trace_id)` | none: a late root span moves the start | minmax `started_at` |
-| `logs` | `otel_logs` | `(project_id, toDate(occurred_at), trace_id, id)` | month of `occurred_at` | – |
+| `logs` | `otel_logs` | `(project_id, toDate(occurred_at), trace_id, id)` | month of `occurred_at` | bloom filter `id` |
 | `scores` | `trace_scores` | `(project_id, toDate(trace_started_at), scorer_id, trace_id)` | month of `trace_started_at` | – |
 | `scorers` | `trace_scorers` | `(project_id, scorer_id)` | none | minmax `updated_at` |
 | `model_calls` | `events` joined to `event_metrics` | `(project_id, dedupe_hash)` | none | minmax `occurred_at` |
@@ -155,6 +156,21 @@ Staging, 2026-12-11 (one t4g.medium node, 4 GB: production figures are at least 
 A row whose key changes (a span whose start moves to another day) is a new row: the writer
 deletes the old one (`is_deleted = 1`). `model_calls.dedupe_hash` is the event id when the call
 has no hash.
+
+Amended 2026-12-12 (RTL-2227), after production measured the cleanup and the reconcile on
+2026-12-11:
+
+- The cleanup of moved rows read the whole project with `FINAL` on each write: `id` is not in the
+  sorting key. In the backfill it ran 11,372 times and used 53,662 s of query time. Now a
+  bloom-filter skip index on `spans.id` and `logs.id` (`0009_id_index`, false-positive rate
+  0.0001, because one lookup holds up to 1,000 ids) finds the stored rows of a write's ids, read
+  without `FINAL`. A delete row is written only for a sorting key that really moved; a write that
+  moved nothing writes none. A start that moves inside its day keeps its sorting key.
+- The reconcile counted Postgres first. A project that sends data all the time had more rows in
+  ClickHouse by the time it was counted, and each hourly run copied that day again. Now it counts
+  ClickHouse first, compares only rows received more than 5 minutes ago where the table has a
+  receipt column (`spans`, `logs`, `model_calls`, `tool_calls`), and counts a differing day
+  once more before it repairs it.
 
 ### Where each RQL column comes from
 
