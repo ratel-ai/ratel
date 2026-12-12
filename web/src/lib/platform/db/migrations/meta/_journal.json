@@ -960,6 +960,13 @@
       "when": 1797062173882,
       "tag": "0136_local_invites",
       "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1797095719856,
+      "tag": "0137_span_errors_index",
+      "breakpoints": true
     }
   ]
 }
