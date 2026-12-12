@@ -11,7 +11,11 @@ import { EmptyState, Skeleton } from "@ratel/design-system/states";
 import { ChevronDown, Compass, Plus } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAgentHintOffer, useAgentPageView } from "@/components/console/agent/PageContext";
+import {
+  useAgentHintOffer,
+  useAgentHintOnOpen,
+  useAgentPageView,
+} from "@/components/console/agent/PageContext";
 import { filterAction, timeRangeAction } from "@/components/console/agent/page-actions";
 import { previewKey } from "@/components/console/dashboards/use-widget-preview";
 import { PropertyFilterFields } from "@/components/console/properties/PropertyFilterFields";
@@ -71,6 +75,8 @@ export function ExploreView({
   const [saving, setSaving] = useState(false);
   const [filtersRefused, setFiltersRefused] = useState<string | null>(null);
   const { preset, from, to } = range;
+  // Each view of Explore: the tucked-away agent may offer to help write a query.
+  useAgentHintOnOpen("explore-open");
   useQueryRunHint(panels.map(({ widget }) => widget.query));
   // What the agent reads of this page and may do on it, as the member does.
   useAgentPageView(

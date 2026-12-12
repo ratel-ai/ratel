@@ -25,6 +25,7 @@ const NOTE_ON =
 export function CardToast({
   ref,
   card,
+  heading,
   modKey,
   onOpen,
   onHold,
@@ -33,6 +34,8 @@ export function CardToast({
   ref: Ref<HTMLButtonElement>;
   /** The card's title; null when the toast does not show. */
   card: string | null;
+  /** How many cards wait: "A card waits", or "2 cards wait" (`toastHeading`). */
+  heading: string;
   modKey: string | null;
   onOpen: () => void;
   onHold: () => void;
@@ -46,7 +49,7 @@ export function CardToast({
       data-on={card !== null || undefined}
       // The live region of the widget says it; the toast itself is for the eye and the pointer.
       aria-hidden={card === null || undefined}
-      aria-label={card ? `A card waits: ${card}. Open it.` : undefined}
+      aria-label={card ? `${heading}: ${card}. Open it.` : undefined}
       tabIndex={card === null ? -1 : 0}
       onClick={onOpen}
       onPointerEnter={onHold}
@@ -61,7 +64,7 @@ export function CardToast({
     >
       <BadgerMark className="h-[13px] w-auto shrink-0 text-brand-cream" />
       <span className="flex min-w-0 flex-col">
-        <span className="text-xs font-medium text-accent-mark">A card waits</span>
+        <span className="text-xs font-medium text-accent-mark">{heading}</span>
         <span className="truncate text-ui text-fg">{card}</span>
       </span>
       <span className="ml-1 shrink-0 rounded-[10px] bg-fg/[0.06] px-2.5 py-1.5 text-xs whitespace-nowrap text-fg-muted transition-colors duration-120 group-hover:bg-fg/[0.11] group-hover:text-fg">

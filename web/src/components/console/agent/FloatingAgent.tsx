@@ -507,6 +507,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             <CardToast
               ref={notes.toast.ref}
               card={notes.toast.title}
+              heading={notes.toast.heading}
               modKey={modKey}
               onOpen={() => {
                 openFromEdge.current?.();

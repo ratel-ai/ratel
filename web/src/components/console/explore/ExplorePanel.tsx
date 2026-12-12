@@ -6,6 +6,8 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ratel/
 import { Skeleton } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { Braces, ChevronDown, Copy, Ellipsis, LayoutDashboard, Trash2 } from "lucide-react";
+import { useEffect } from "react";
+import { useAgentHintOffer } from "@/components/console/agent/PageContext";
 import {
   type ServedResults,
   useWidgetPreview,
@@ -58,6 +60,14 @@ export function ExplorePanel({
   onSave: () => void;
 }) {
   const { preview, pending } = useWidgetPreview(projectId, widget, range, filters, served);
+  // A query that fails (not read, or refused by RQL): the tucked-away agent may offer to fix it.
+  const failed = preview
+    ? !preview.ok || ("kind" in preview.result && preview.result.kind === "refused")
+    : false;
+  const offerHint = useAgentHintOffer();
+  useEffect(() => {
+    if (failed) offerHint("explore-failed");
+  }, [failed, offerHint]);
   const name = widgetName(widget);
   const complete = parseWidget(widget).ok;
 

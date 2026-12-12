@@ -10,13 +10,16 @@ import {
   HINT_MS,
   HINTS,
   type HintKind,
+  type HintView,
   hintAllowed,
+  hintOnce,
   hintSeenKey,
   hintWords,
   pauseClock,
   resumeClock,
   startClock,
   TOAST_MS,
+  toastHeading,
 } from "@/lib/views/agent-widget/notes";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { useAgentHintOffers } from "./PageContext";
@@ -60,11 +63,13 @@ export function useEdgeNotes({
   // The hint the page offered, on its path, until it shows or the page changes.
   const [offer, setOffer] = useState<{ kind: HintKind; path: string } | null>(null);
   const [hint, setHint] = useState<HintKind | null>(null);
-  const shownOn = useRef<string | null>(null);
+  // The hints of this page view (`hintAllowed`): a new path is a new view.
+  const view = useRef<HintView & { path: string }>({ path: pathname, shown: [], dismissed: false });
   useAgentHintOffers((kind, path) => setOffer({ kind, path }));
   useEffect(() => {
     setOffer((current) => (current && current.path !== pathname ? null : current));
     setHint(null);
+    view.current = { path: pathname, shown: [], dismissed: false };
   }, [pathname]);
   const gate = {
     tucked,
@@ -79,18 +84,20 @@ export function useEdgeNotes({
     if (!offer || offer.path !== pathname) return;
     const timer = window.setTimeout(() => {
       setOffer(null);
-      const seen = readStoredFlag(hintSeenKey(offer.kind));
-      if (!hintAllowed({ ...gateNow.current, seen, shownThisView: shownOn.current === pathname }))
-        return;
-      writeStoredFlag(hintSeenKey(offer.kind), true);
-      shownOn.current = pathname;
+      const once = hintOnce(offer.kind);
+      const seen = once && readStoredFlag(hintSeenKey(offer.kind));
+      if (!hintAllowed(offer.kind, { ...gateNow.current, seen, view: view.current })) return;
+      if (once) writeStoredFlag(hintSeenKey(offer.kind), true);
+      view.current = { ...view.current, shown: [...view.current.shown, offer.kind] };
+      // A new hint takes the place of one that still shows.
       setHint(offer.kind);
       const words = hintWords(offer.kind, modKey);
       say([words.before, words.key, words.after].filter(Boolean).join(" "));
     }, HINT_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [offer, pathname, modKey, say]);
-  // It goes after a while, and at once when a card, the toast or the widget comes.
+  // It goes after a while (from when it showed), and at once when a card, the toast or the widget
+  // comes.
   const hintGoes = !tucked || open || waiting.length > 0 || toast.cardId !== null;
   useEffect(() => {
     if (!hint) return;
@@ -115,9 +122,19 @@ export function useEdgeNotes({
 
   const card = waiting.find((item) => item.id === cardId) ?? null;
   return {
-    toast: { ref: toastRef, title: card?.title ?? null, hold: toast.hold, release: toast.release },
+    toast: {
+      ref: toastRef,
+      title: card?.title ?? null,
+      heading: toastHeading(waiting.length),
+      hold: toast.hold,
+      release: toast.release,
+    },
     hint: hint ? hintWords(hint, modKey) : null,
-    dismissHint: () => setHint(null),
+    // x: no more of Explore's hints on this page view.
+    dismissHint: () => {
+      view.current = { ...view.current, dismissed: true };
+      setHint(null);
+    },
     noted: card !== null || hint !== null,
     opening,
   };
@@ -155,7 +172,7 @@ function useCardToast({
     setCardId(arrived);
     setClock(startClock(TOAST_MS, performance.now()));
     const title = waiting.find((card) => card.id === arrived)?.title ?? "";
-    say(`A card waits: ${title}. Press ${modKey ?? "⌘"}E to open it.`);
+    say(`${toastHeading(waiting.length)}: ${title}. Press ${modKey ?? "⌘"}E to open it.`);
   }, [key, tucked, loaded]);
 
   // The toast goes when its time is up, when its card goes, or when the widget shows.
