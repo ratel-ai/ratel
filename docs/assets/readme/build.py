@@ -19,7 +19,7 @@ from brand import shaped
 from concept_fixes import fixes
 from concepts import health, intents
 from hero import hero
-from kit import BADGER, BRANDS, DARK, ICONS, LIGHT, OUT, Svg, Theme, icon
+from kit import BADGER, BRANDS, DARK, ICONS, LIGHT, OUT, Svg, Theme, icon, measure
 
 # ---------------------------------------------------------------------------------------------
 # The loop: traces in, find, fix, test, ship, and back to production.
@@ -234,7 +234,6 @@ LOGOS = {
     "discord": ("brand", "discord", "#5865f2"),
     "linkedin": ("brand", "linkedin", "#0a66c2"),
     "docs": ("icon", "book", "#ed5126"),
-    "start": ("icon", "arrow", "#ed5126"),
 }
 
 
@@ -258,6 +257,18 @@ def mark(t: Theme) -> str:
     )
 
 
+def get_started() -> str:
+    """The one filled button of the README: its first step, in Ratel coral. Flat, as the console
+    draws a primary button."""
+    h, pad, gap, size, label = 40, 16, 9, 16, "Get started"
+    w = math.ceil(pad + size + gap + measure(label, "GM", 15, -0.1) + pad)
+    svg = Svg(w, h, label)
+    svg.add(f'<rect width="{w}" height="{h}" rx="10" fill="#ed5126"/>')
+    svg.add(icon("arrow", pad + size / 2, h / 2, size + 1, "#ffffff"))
+    svg.text(pad + size + gap, h / 2 + 5.2, label, "GM", 15, "#ffffff", ls=-0.1)
+    return svg.render()
+
+
 def main() -> None:
     for old in OUT.glob("*.svg"):
         old.unlink()
@@ -265,6 +276,7 @@ def main() -> None:
         for name, draw in (("hero", hero), ("loop", loop), ("health", health), ("intents", intents), ("fixes", fixes)):
             (OUT / f"{name}-{theme.name}.svg").write_text(draw(theme))
         (OUT / f"mark-{theme.name}.svg").write_text(mark(theme))
+    (OUT / "btn-get-started.svg").write_text(get_started())
     for file, (kind, name, color) in LOGOS.items():
         (OUT / f"logo-{file}.svg").write_text(logo(kind, name, color))
     # X is black or white: one for each theme.

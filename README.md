@@ -7,7 +7,7 @@
 </a>
 
 <p align="center">
-  <a href="#get-started"><img src="docs/assets/readme/logo-start.svg" height="16" alt="" align="absmiddle"> <b>Get started</b></a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="#get-started"><img src="docs/assets/readme/btn-get-started.svg" height="40" alt="Get started" align="absmiddle"></a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
   <a href="https://www.ratel.sh/docs"><img src="docs/assets/readme/logo-docs.svg" height="16" alt="" align="absmiddle"> Docs</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
   <a href="https://discord.gg/75vAPdjYqT"><img src="docs/assets/readme/logo-discord.svg" height="16" alt="" align="absmiddle"> Discord</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
   <a href="https://x.com/ratelai"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/logo-x-dark.svg"><img src="docs/assets/readme/logo-x-light.svg" height="15" alt="" align="absmiddle"></picture> Follow on X</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
