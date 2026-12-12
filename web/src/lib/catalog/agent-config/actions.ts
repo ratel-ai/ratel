@@ -18,8 +18,7 @@ import { type ModelRecord, type PromptRecord, serializeModel, serializePrompt } 
  * The agent-config actions: list, read, create, edit, publish and archive a prompt or a model.
  * The console's session routes (`lib/views/agent-config/console-api.ts`) and the MCP operations
  * (`lib/mcp/operations/agent-config.ts`) call these and nothing else, so both surfaces validate,
- * cap and word a refusal the same way. Who may call, and the `agentConfig` switch, are the
- * caller's check.
+ * cap and word a refusal the same way. Who may call is the caller's check.
  */
 
 export type Refusal = "invalid" | "not_found" | "version_conflict" | "name_conflict" | "limit";

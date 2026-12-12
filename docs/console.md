@@ -34,7 +34,6 @@ These pages appear only with their [feature](#features-and-flags) on:
 | **Agents**, **MCP servers** | Under Traces | `FF_AGENTS_PAGES` |
 | **Sentiment analysis** | Under Traces | `FF_SENTIMENT_ANALYSIS` |
 | **Hallucinations** | Under Insights | `FF_HALLUCINATION_DETECTION` |
-| **Prompts**, **Models** | Under Catalog | `FF_AGENT_CONFIG` |
 | **Repositories** | Project settings | `FF_GITHUB_REPOSITORIES` |
 
 ## Features and flags
@@ -57,7 +56,6 @@ Tasks, Ship, session replay and the improvement-loop MCP tools are on for every 
 | Agents and MCP servers pages (`agentsPages`) | `FF_AGENTS_PAGES` | experimental | Nothing |
 | One failed-run rule (`unifiedRunStatus`) | `FF_UNIFIED_RUN_STATUS` | experimental | Nothing |
 | Health on the shown window (`healthFixedWindow`) | `FF_HEALTH_FIXED_WINDOW` | experimental | Nothing |
-| Prompts and models in the Catalog (`agentConfig`) | `FF_AGENT_CONFIG` | experimental | Nothing |
 | PII Redaction (`piiRedaction`) | `FF_PII_REDACTION` | experimental | `TRACE_SIGNALS_HASH_SALT`, which keys the hashed tokens ([guide](pii-redaction.md)) |
 | Runs with no tool calls on Agent health (`toollessRunHealth`) | `FF_TOOLLESS_RUN_HEALTH` | experimental | Nothing |
 | Onboarding flow (`onboardingFlow`) | `FF_ONBOARDING_FLOW` | experimental | Nothing |

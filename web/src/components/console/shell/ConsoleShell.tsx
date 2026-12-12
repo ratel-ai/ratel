@@ -5,7 +5,6 @@ import { ProjectSwitcher } from "@/components/console/shell/ProjectSwitcher";
 import { SignOutItem } from "@/components/console/shell/SignOutItem";
 import type { ShellSession, ShellSwitches } from "@/components/console/shell/types";
 import { agentsOrganizationIds } from "@/lib/agents/gate";
-import { agentConfigOrganizationIds } from "@/lib/catalog/agent-config/gate";
 import { composition, OSS_EDITION } from "@/lib/composition";
 import { type ConsoleProject, getConsoleScope } from "@/lib/console/shell-data";
 import {
@@ -113,7 +112,6 @@ async function readSwitches(
     sentimentOrganizations,
     hallucinationOrganizations,
     hiddenOrganizationNav,
-    agentConfigOrganizations,
     overviewSetupOrganizations,
   ] = await Promise.all([
     entityPagesOrganizationIds(organizations),
@@ -123,7 +121,6 @@ async function readSwitches(
     sentimentOrganizationIds(organizations).catch(() => []),
     hallucinationOrganizationIds(organizations).catch(() => []),
     hiddenNavByOrganization(ui?.hiddenOrganizationNav, organizations),
-    agentConfigOrganizationIds(organizations).catch(() => []),
     overviewSetupOrganizationIds(organizations).catch(() => []),
   ]);
   return {
@@ -134,7 +131,6 @@ async function readSwitches(
     agentOrganizations,
     sentimentOrganizations,
     hallucinationOrganizations,
-    agentConfigOrganizations,
     overviewSetupOrganizations,
   };
 }

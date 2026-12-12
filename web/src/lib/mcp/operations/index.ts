@@ -100,8 +100,6 @@ export interface AssembleOptions {
   repositories?: boolean;
   /** List the project agent's tools (`agents` flag of the caller). Off, they do not exist. */
   agents?: boolean;
-  /** List the prompt and model tools (`agentConfig` of the caller). Off, they do not exist. */
-  agentConfig?: boolean;
   /**
    * List the ClickHouse copy tools (`get_clickhouse_sync_status`, `backfill_project_telemetry`).
    * By default on exactly when the deployment has a ClickHouse URL; without one they do not exist.
@@ -140,7 +138,7 @@ export function assembleOperations(
     ...(options.onboarding ? onboardingOperations() : []),
     ...overviewOperations(),
     ...catalogOperations(),
-    ...(options.agentConfig ? agentConfigOperations() : []),
+    ...agentConfigOperations(),
     ...observabilityOperations(),
     ...runsOperations(),
     ...mcpServersOperations(),
@@ -226,7 +224,6 @@ const TOOL_SWITCHES = {
   evals: "evals",
   repositories: "githubRepositories",
   agents: "agents",
-  agentConfig: "agentConfig",
 } as const satisfies Partial<Record<keyof AssembleOptions, CoreFlag>>;
 
 /**

@@ -135,12 +135,12 @@ setting needs a comment there, unless it is a tuning threshold.
 
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
 `toolRunInsights`, `piiRedaction`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
-`unifiedRunStatus`, `healthFixedWindow`, `toollessRunHealth`, `agentConfig`, `onboardingFlow`, `agentConnect`,
+`unifiedRunStatus`, `healthFixedWindow`, `toollessRunHealth`, `onboardingFlow`, `agentConnect`,
 `overviewSetup`, `rqlClickhouse`, `rqlClickhouseShadow`): in the file
 `flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
 `FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS`, `FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
-`FF_TOOLLESS_RUN_HEALTH`, `FF_AGENT_CONFIG`, `FF_ONBOARDING_FLOW`, `FF_AGENT_CONNECT`, `FF_OVERVIEW_SETUP`,
+`FF_TOOLLESS_RUN_HEALTH`, `FF_ONBOARDING_FLOW`, `FF_AGENT_CONNECT`, `FF_OVERVIEW_SETUP`,
 `FF_RQL_CLICKHOUSE` and `FF_RQL_CLICKHOUSE_SHADOW`. `onboardingFlow` gates the onboarding steps and their MCP
 operations, and sends an empty organization to `/onboarding` instead of seeding the sample project.
 `agentConnect` gates `ratel connect`: connect codes, the device flow, `/connect` and `GET /init.sh`.
@@ -149,9 +149,7 @@ operations, and sends an empty organization to `/onboarding` instead of seeding 
 `CLICKHOUSE_RQL_PASSWORD`. `overviewSetup` (with `agents`) takes the
 chat out of the Overview: the page shows the agent's cards and no text box, an ask in the agent's HUD
 comes back as cards or rearranges your own Overview (with Undo), Reply on a card makes a card that replaces it, and Accept applies the card as it
-was read. `agentConfig` gates Prompts and Models in the
-Catalog and the `GET /v1/agent-config` pull ([ADR-0019](../docs/adr/0019-prompts-and-models-in-the-catalog.md)).
-`evals` gates Ratel
+was read. `evals` gates Ratel
 sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
 the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. `agents` gates
 the Project Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)). A flag

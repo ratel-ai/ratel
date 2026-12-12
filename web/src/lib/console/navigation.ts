@@ -98,7 +98,6 @@ export function consoleNav({
   sandboxPage = false,
   evalsPage = false,
   agentPage = false,
-  agentConfigPages = false,
 }: {
   projectId: string | undefined;
   organizationSlug?: string;
@@ -130,8 +129,6 @@ export function consoleNav({
    * destination, not the head of the rail.
    */
   agentPage?: boolean;
-  /** `agentConfig` on for the shown organization: Prompts and Models under Catalog (ADR-0019). */
-  agentConfigPages?: boolean;
 }): NavItem[] {
   const root = projectId ? projectRoot(projectId) : null;
   const projectPage = (item: ProjectNavGroup["items"][number]): NavItem => ({
@@ -233,30 +230,20 @@ export function consoleNav({
               icon: "catalog",
               keywords: ["instructions", "prompts"],
             },
-            ...(agentConfigPages
-              ? [
-                  {
-                    id: "catalog-prompts",
-                    label: "Prompts",
-                    href: `${root}/catalogs/prompts`,
-                    icon: "catalog" as const,
-                    keywords: ["system prompt", "instructions", "agent config", "templates"],
-                  },
-                  {
-                    id: "catalog-models",
-                    label: "Models",
-                    href: `${root}/catalogs/models`,
-                    icon: "catalog" as const,
-                    keywords: [
-                      "llm",
-                      "model settings",
-                      "temperature",
-                      "switch model",
-                      "agent config",
-                    ],
-                  },
-                ]
-              : []),
+            {
+              id: "catalog-prompts",
+              label: "Prompts",
+              href: `${root}/catalogs/prompts`,
+              icon: "catalog",
+              keywords: ["system prompt", "instructions", "agent config", "templates"],
+            },
+            {
+              id: "catalog-models",
+              label: "Models",
+              href: `${root}/catalogs/models`,
+              icon: "catalog",
+              keywords: ["llm", "model settings", "temperature", "switch model", "agent config"],
+            },
             {
               id: "catalog-test",
               label: "Test a search",

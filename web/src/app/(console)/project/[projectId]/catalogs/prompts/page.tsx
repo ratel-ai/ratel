@@ -4,7 +4,6 @@ import { Suspense } from "react";
 import { PromptsCatalog } from "@/components/console/catalog/agent-config/ConfigPages";
 import { CatalogSkeleton } from "@/components/console/catalog/CatalogSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { agentConfigEnabledForProject } from "@/lib/catalog/agent-config/gate";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { getProjectById } from "@/lib/platform/projects/queries";
 import { getSessionContext } from "@/lib/platform/session";
@@ -17,7 +16,7 @@ type PromptsCatalogPageProps = {
 };
 
 /**
- * `/catalogs/prompts`: the project's prompts, behind `agentConfig` (ADR-0019).
+ * `/catalogs/prompts`: the project's prompts (ADR-0019).
  *
  * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
@@ -41,7 +40,7 @@ async function PromptsCatalogPageContent({ params }: PromptsCatalogPageProps) {
   if (!(await getSessionContext())) notFound();
   // The project layout already checked the reader may see the project (a member of its organization).
   const project = await getProjectById(projectId);
-  if (!project || !(await agentConfigEnabledForProject(project.id))) notFound();
+  if (!project) notFound();
   const prompts = await loadPrompts(project.id);
   return (
     <Page>

@@ -49,8 +49,6 @@ export type ShellSwitches = {
   evalsOrganizations?: readonly string[];
   /** The organizations with `agents` on: their rail shows the Agent tab. */
   agentOrganizations?: readonly string[];
-  /** The organizations with `agentConfig` on: their rail shows Prompts and Models under Catalog. */
-  agentConfigOrganizations?: readonly string[];
   /** `overviewSetup`: the organizations where a Reply on a card asks for its next version. */
   overviewSetupOrganizations?: readonly string[];
 };
@@ -147,7 +145,6 @@ export function shellRail(
     sandboxPage: on(switches.sandboxOrganizations),
     evalsPage: on(switches.evalsOrganizations),
     agentPage,
-    agentConfigPages: on(switches.agentConfigOrganizations),
   });
   const organizationItems = project
     ? consoleNav({

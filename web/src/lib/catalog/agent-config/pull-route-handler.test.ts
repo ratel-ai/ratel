@@ -48,8 +48,6 @@ function deps(over: Partial<AgentConfigPullDeps> = {}) {
   const seen = { configReads: 0, touched: 0 };
   const value: AgentConfigPullDeps = {
     scope: "catalog:read",
-    offForAll: () => false,
-    enabled: async () => true,
     isDbConfigured: () => true,
     hashApiKey: (key: string) => (key === KEY ? HASH : "wrong"),
     findActiveApiKeyByHash: async (hash: string) => (hash === HASH ? apiKeyRow : null),
@@ -129,17 +127,6 @@ test("no key, a wrong key and a key without the scope are refused", async () => 
   });
   const forbidden = await handleAgentConfigPull(req(), ingestOnly.value);
   assert.equal(forbidden.status, 403);
-});
-
-test("the switch off answers 404, for everyone or for this project", async () => {
-  const offEverywhere = deps({ offForAll: () => true });
-  const first = await handleAgentConfigPull(req(), offEverywhere.value);
-  assert.equal(first.status, 404);
-  const offHere = deps({ enabled: async () => false });
-  const second = await handleAgentConfigPull(req(), offHere.value);
-  assert.equal(second.status, 404);
-  assert.equal(offHere.seen.configReads, 0);
-  assert.deepEqual((await second.json()).error.code, "not_found");
 });
 
 test("no database answers 503", async () => {

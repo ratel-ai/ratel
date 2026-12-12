@@ -45,7 +45,7 @@ export function CatalogHome({
   now: string;
   tools: ToolsCatalogData;
   skills: SkillsCatalogData;
-  /** Prompts and Models (`agentConfig` on): two more branches of the tree. */
+  /** Prompts and Models: two more branches of the tree (null when their read failed). */
   agentConfig?: AgentConfigData | null;
 }) {
   const store = useCatalogStore({ projectId, tools, skills });
