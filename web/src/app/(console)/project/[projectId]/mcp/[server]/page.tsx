@@ -1,4 +1,3 @@
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { EntityDetailSkeleton } from "@/components/console/agents/AgentsSkeletons";
 import {
@@ -34,7 +33,6 @@ import {
   listMcpEnvironments,
   type McpServerDetail,
 } from "@/lib/views/mcp-servers/queries";
-import { projectEntitiesEnabledForProject } from "@/lib/views/project-entities/flag";
 import {
   getMcpServerDetailExtras,
   type McpServerDetailExtras,
@@ -74,7 +72,6 @@ export default function McpServerPage(props: McpServerPageProps) {
 
 async function McpServerPageContent({ params, searchParams }: McpServerPageProps) {
   const { projectId, server: segment } = await params;
-  if (!(await projectEntitiesEnabledForProject(projectId))) notFound();
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="MCP server">

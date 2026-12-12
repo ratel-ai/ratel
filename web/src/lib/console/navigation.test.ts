@@ -440,7 +440,8 @@ test("the active item matches exact index pages and nested paths", () => {
   assert.equal(activeNavItemId(`/project/${P1}`, items), "overview");
   assert.equal(activeNavItemId(`/project/${P1}/settings`, items), "settings");
   assert.equal(activeNavItemId(`/project/${P1}/settings/general`, items), "settings");
-  assert.equal(activeNavItemId(`/project/${P1}/traces/abc`, items), "traces");
+  // One trace is All traces, the first page of the Traces group.
+  assert.equal(activeNavItemId(`/project/${P1}/traces/abc`, items), "traces-all");
   // Agent health is lit as one item in the stage rail, and Tasks has absorbed its Tasks pages.
   assert.equal(activeNavItemId(`/project/${P1}/health`, items), "health");
   assert.equal(activeNavItemId(`/project/${P1}/health/tasks/t1`, items), "tasks");
@@ -585,6 +586,8 @@ test("the command menu lists the project's pages, the organization's, then every
       `Project|Explore|/project/${P1}/explore`,
       `Project|Agent health|/project/${P1}/health`,
       `Project|Traces|/project/${P1}/traces`,
+      `Project|Agents|/project/${P1}/agents`,
+      `Project|MCP servers|/project/${P1}/mcp`,
       `Project|Alerts|/project/${P1}/alerts`,
       `Project|Tasks|/project/${P1}/tasks`,
       `Project|Intents|/project/${P1}/intents`,
@@ -664,7 +667,14 @@ test("the command menu finds a page by its keywords, not only its name", () => {
   assert.equal(first("retries"), "Self-corrections");
   // Inside a project its own MCP page comes first; the organization's Integrations stays reachable.
   assert.equal(first("cursor"), "MCP");
-  assert.equal(first("model context protocol"), "MCP");
+  // The MCP servers page shares the words; both are found.
+  assert.deepEqual(
+    searchCommands(entries, "model context protocol")
+      .map(({ label }) => label)
+      .filter((label) => label.startsWith("MCP"))
+      .sort(),
+    ["MCP", "MCP servers"],
+  );
   assert.deepEqual(searchCommands(entries, "zzz"), []);
 });
 
@@ -847,10 +857,10 @@ test("Sentiment analysis sits under Traces only with sentimentAnalysis on, and R
     pathname: root,
   });
   assert.ok(!commandsOff.some((entry) => entry.href.endsWith("/sentiment")), "and nothing in ⌘K");
-  assert.equal(
-    off.find((item) => item.id === "traces")?.children,
-    undefined,
-    "Traces stays one row",
+  assert.deepEqual(
+    off.find((item) => item.id === "traces")?.children?.map((child) => child.label),
+    ["All traces", "Agents", "MCP servers"],
+    "Traces holds the entity pages only",
   );
 
   const nav = consoleNav({ projectId: P1, additions: [], sentiment: true });
@@ -859,10 +869,12 @@ test("Sentiment analysis sits under Traces only with sentimentAnalysis on, and R
     [
       ["All traces", `${root}/traces`],
       ["Sentiment analysis", `${root}/traces/sentiment`],
+      ["Agents", `${root}/agents`],
+      ["MCP servers", `${root}/mcp`],
     ],
   );
   assert.equal(activeNavItemId(`${root}/traces/sentiment`, nav), "traces-sentiment");
-  // All traces is the current item on the Traces list, as beside Agents and MCP servers.
+  // All traces is the current item on the Traces list.
   assert.equal(activeNavItemId(`${root}/traces`, nav), "traces-all");
   assert.equal(
     activeNavItemId(`${root}/traces/abc`, nav),
@@ -884,13 +896,6 @@ test("Sentiment analysis sits under Traces only with sentimentAnalysis on, and R
   assert.ok(!commands.some((entry) => entry.href.includes("root-causes")));
   assert.equal(activeNavItemId(`${root}/health/root-causes`, nav), "health");
   assert.notEqual(activeNavItemId(`${root}/health/root-causes`, off), "health");
-
-  // Beside the entity pages: Sentiment analysis right after All traces.
-  const both = consoleNav({ projectId: P1, additions: [], sentiment: true, entityPages: true });
-  assert.deepEqual(
-    both.find((item) => item.id === "traces")?.children?.map((child) => child.label),
-    ["All traces", "Sentiment analysis", "Agents", "MCP servers"],
-  );
 });
 
 test("Hallucinations follows Self-corrections under Insights only with hallucinationDetection on", () => {
@@ -1052,8 +1057,8 @@ test("with evals on, Evals, Datasets and Sandboxes come before Catalog, within D
   assert.equal(new Set(icons).size, icons.length, "no two items share an icon");
 });
 
-test("with entity pages, All traces is the current item on the Traces list, like any group's first page", () => {
-  const items = consoleNav({ projectId: P1, additions: [], entityPages: true });
+test("Traces holds All traces, Agents and MCP servers; All traces is lit like any group's first page (RP-28)", () => {
+  const items = consoleNav({ projectId: P1, additions: [] });
   assert.deepEqual(
     items.find(({ id }) => id === "traces")?.children?.map(({ id }) => id),
     ["traces-all", "agents", "mcp-servers"],
@@ -1061,4 +1066,14 @@ test("with entity pages, All traces is the current item on the Traces list, like
   assert.equal(activeNavItemId(`/project/${P1}/traces`, items), "traces-all");
   assert.equal(activeNavItemId(`/project/${P1}/traces/abc`, items), "traces-all");
   assert.equal(activeNavItemId(`/project/${P1}/agents/a1`, items), "agents");
+  assert.equal(activeNavItemId(`/project/${P1}/mcp/slack`, items), "mcp-servers");
+  assert.equal(activeNavItemId(`/project/${P1}/traces/turns`, items), "traces-all");
+  assert.deepEqual(
+    items.find(({ id }) => id === "traces")?.children?.map(({ label, href }) => ({ label, href })),
+    [
+      { label: "All traces", href: `/project/${P1}/traces` },
+      { label: "Agents", href: `/project/${P1}/agents` },
+      { label: "MCP servers", href: `/project/${P1}/mcp` },
+    ],
+  );
 });

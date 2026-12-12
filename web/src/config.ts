@@ -100,8 +100,6 @@ const FLAG_ENV = {
   rankingCatalogDrift: "FF_RANKING_CATALOG_DRIFT",
   /** MCP Apps: the MCP server publishes interactive `ui://` views for hosts that show them. */
   mcpApps: "FF_MCP_APPS",
-  /** The Agents and MCP servers pages and their MCP tools. */
-  agentsPages: "FF_AGENTS_PAGES",
   /** PII Redaction (ADR-0024): a Privacy tab in a project's Settings, and masking of personal data before it is stored. */
   piiRedaction: "FF_PII_REDACTION",
   /** Sentiment analysis: its page under Traces, task completion on Agent health, and the outcome reading. */

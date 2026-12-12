@@ -19,7 +19,7 @@ lower layer and nothing imports it.
 | `operations/agent-config.ts` | prompts and models (ADR-0019): `list_prompts`, `get_prompt`, `create_prompt`, `edit_prompt`, `publish_prompt`, `archive_prompt` and the same six for models, the actions of the Prompts and Models pages; listed for every caller |
 | `operations/observability.ts`, `calibration.ts` | traces, spans, cost by day and by tool, ingest diagnostics; experiments and their mismatches |
 | `operations/improvement.ts`, `joins.ts`, `tool-explorer.ts`, `tool-crafter.ts` | match quality runs and proposals, the improvement signals, tool co-usage and transitions, the drafted fixes and `generate_tool_crafts` |
-| `operations/account.ts` | `get_flag_status` (the deployment's core flags, by key: `evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`, `sentimentAnalysis`, `hallucinationDetection`, `healthFixedWindow`, `toollessRunHealth` and `piiRedaction`), `get_quota_status` (the entitlements port: limits with `"unlimited"` for no cap, the match quality run budget, and a `plan` block when the edition has plans; the demo project is free; its hint names `get_embedding_usage` only when the edition lists it), `get_job_status` (owned) |
+| `operations/account.ts` | `get_flag_status` (the deployment's core flags, by key: `evalGate`, `rankingCatalogDrift`, `mcpApps`, `sentimentAnalysis`, `hallucinationDetection`, `healthFixedWindow`, `toollessRunHealth` and `piiRedaction`), `get_quota_status` (the entitlements port: limits with `"unlimited"` for no cap, the match quality run budget, and a `plan` block when the edition has plans; the demo project is free; its hint names `get_embedding_usage` only when the edition lists it), `get_job_status` (owned) |
 | `operations/runs.ts`, `health.ts`, `intents.ts`, `quality.ts`, `ranking.ts`, `experiments.ts`, `developer.ts`, `ship.ts` | the console's other pages as tools: runs, spans, logs, turns, sessions and trace comparisons; Agent health, issue examples and self-corrections; intents; Quality and its description rewrites; the adaptive-ranking graphs; experiments and selections; SDK events, API keys and setup; shipments and lineage |
 | `operations/content-access.ts` | which tools may show captured content, and the marker for what is withheld |
 | `telemetry/` | each tool call as an `execute_tool` span with its arguments and result (`trace-tool-call.ts`, owned for one comment; `session.ts`: the client, credential and session ids), sent only to a Ratel project of its own (`export.ts`, owned: off unless `RATEL_SELF_TELEMETRY_MCP_API_KEY` and `RATEL_SELF_TELEMETRY_ENDPOINT` are both set, no default destination) |
@@ -140,9 +140,8 @@ Notes on the files marked owned above, and a few others.
   and `get_quota_status` gives its hint pointing at it only then.
   `operations/contract.test.ts` and `compatibility.test.ts` pin the core's surface, without it.
 - `operations/index.ts`: also places the edition's tools (`operations/edition.ts`).
-- `operations/agents.ts` and `operations/mcp-servers.ts`: the default gate is the core's
-  `agentsPages` (`views/project-entities/flag.ts`); off, the four
-  tools refuse as forbidden. `operations/entities-gate.test.ts` pins it.
+- `operations/agents.ts` and `operations/mcp-servers.ts`: no gate. The four tools are on for
+  every project, as their pages are.
 - `operations/overview.ts`: `get_overview` and `change_overview_layout`, the
   Overview and its layout through the web's own loader and action. `get_overview` with `widget` reads and draws one widget alone, with only its own reads, also when the person removed it.
   A dashboard widget is named by `dashboardId` and `widgetId` in place of `widget`, in both operations:

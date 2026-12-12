@@ -72,7 +72,6 @@ import {
   placementTitle,
   visibleWidgets,
 } from "@/lib/views/overview-layout/domain/layout";
-import { projectEntitiesEnabled } from "@/lib/views/project-entities/flag";
 
 type AgentLimitUpsellComponent = NonNullable<
   NonNullable<Awaited<ReturnType<NonNullable<typeof composition.ui>>>>["AgentLimitUpsell"]
@@ -107,9 +106,8 @@ export async function FocusedOverviewPage({
   const at = { projectId: project.id, window };
   const layoutRead = getOverviewLayout(project.id);
   const agentRead = readAgent(project.id, now);
-  const linkedRead = projectEntitiesEnabled(organization);
-  // Each read is awaited by a section; none may reject unseen before its section runs.
-  for (const read of [agentRead, linkedRead]) read.catch(() => {});
+  // The read is awaited by a section; it may not reject unseen before its section runs.
+  agentRead.catch(() => {});
 
   const { layout, revision, undo, read } = await layoutRead;
   preloadOverview(
@@ -185,7 +183,6 @@ export async function FocusedOverviewPage({
             {...at}
             project={project}
             layout={layout}
-            linked={linkedRead}
             {...(inGrid ? { agentBlock: agentPanel } : {})}
           />
         </Suspense>
@@ -301,12 +298,10 @@ async function BodySection({
   window,
   project,
   layout,
-  linked,
   agentBlock,
 }: At & {
   project: OverviewProject;
   layout: OverviewLayout;
-  linked: Promise<boolean>;
   /** The agent's panel, for the grid's agent cell. */
   agentBlock?: ReactNode;
 }) {
@@ -330,7 +325,7 @@ async function BodySection({
             key={id}
             fallback={<WidgetSkeleton label={`Loading ${placementTitle(card)}`} />}
           >
-            <WidgetSection id={id} projectId={projectId} window={window} linked={linked} />
+            <WidgetSection id={id} projectId={projectId} window={window} />
           </Suspense>
         ) : null,
       ];
@@ -357,18 +352,13 @@ async function BodySection({
 }
 
 /** One widget: its own read, then its body. */
-async function WidgetSection({
-  id,
-  projectId,
-  window,
-  linked,
-}: At & { id: ReadWidgetId; linked: Promise<boolean> }) {
-  const [base, data, isLinked] = await Promise.all([
+async function WidgetSection({ id, projectId, window }: At & { id: ReadWidgetId }) {
+  const [base, data] = await Promise.all([
     getOverviewBase(projectId, window),
     WIDGET_READS[id](projectId, window),
-    id === "topology" ? linked : false,
   ]);
-  return widgetBody(id, { ...base, [id]: data } as WidgetData, isLinked);
+  // The Agents and MCP servers pages always exist: the map links to them.
+  return widgetBody(id, { ...base, [id]: data } as WidgetData, true);
 }
 
 async function ContextSection({ projectId, window, subtitle }: At & { subtitle: string }) {

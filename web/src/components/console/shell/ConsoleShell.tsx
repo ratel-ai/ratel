@@ -16,7 +16,6 @@ import { productName } from "@/lib/platform/product-name";
 import { hallucinationOrganizationIds } from "@/lib/readings/trace-signals/hallucinations/gate";
 import { sentimentOrganizationIds } from "@/lib/readings/trace-signals/outcomes/gate";
 import { evalsOrganizationIds } from "@/lib/views/evals/gate";
-import { entityPagesOrganizationIds } from "@/lib/views/project-entities/nav";
 import { sandboxOrganizationIds } from "@/lib/views/sandboxes/gate";
 
 /**
@@ -103,14 +102,12 @@ async function readSwitches(
   organizations: ShellSession["organizations"],
 ): Promise<ShellSwitches> {
   const [
-    entityPagesOrganizations,
     sandboxOrganizations,
     evalsOrganizations,
     sentimentOrganizations,
     hallucinationOrganizations,
     hiddenOrganizationNav,
   ] = await Promise.all([
-    entityPagesOrganizationIds(organizations),
     sandboxOrganizationIds(organizations),
     evalsOrganizationIds(organizations),
     sentimentOrganizationIds(organizations).catch(() => []),
@@ -119,7 +116,6 @@ async function readSwitches(
   ]);
   return {
     hiddenOrganizationNav,
-    entityPagesOrganizations,
     sandboxOrganizations,
     evalsOrganizations,
     sentimentOrganizations,
