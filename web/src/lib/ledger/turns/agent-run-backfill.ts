@@ -13,13 +13,12 @@ import { AGENT_RUN_EVENT_TYPE } from "@/lib/ledger/constants";
 import { analyzedTraceCondition, andAnalyzedTrace } from "@/lib/platform/analysis-filter";
 import type { getDb } from "@/lib/platform/db/client";
 import { storableRow } from "@/lib/platform/storable";
-import { toolRunInsightsOn } from "@/lib/platform/tool-run-insights-flag";
 import { enqueueBuildTraceTurnsJob } from "./queries";
 
 /**
- * One-off backfill of the `agent_run` rows of one project (RTL-9). Ingest writes the row of a run
- * only while `toolRunInsights` is on, so a run stored before that has spans and no row, and with no
- * tool call it makes no turn.
+ * One-off backfill of the `agent_run` rows of one project (RTL-9). Ingest writes the row of each run
+ * since the `toolRunInsights` switch was removed, so a run stored before that can have spans and no
+ * row, and with no tool call it makes no turn.
  *
  * It walks the project's `otel_spans` in start order, finds the runs with no row and gives each
  * one's stored span to `deriveAgentRuns`, the derivation of ingest. Then it stores the rows and
@@ -65,7 +64,6 @@ export interface AgentRunBackfillOptions {
 }
 
 export interface AgentRunBackfillDeps {
-  agentRunsEnabled: (projectId: string) => Promise<boolean>;
   redaction: NonNullable<PersistSpansDeps["redaction"]>;
   sleep: (ms: number) => Promise<void>;
 }
@@ -114,7 +112,6 @@ const MAX_REDATE_ROUNDS = 5;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const DEFAULT_DEPS: AgentRunBackfillDeps = {
-  agentRunsEnabled: (projectId) => toolRunInsightsOn({ projectId }),
   redaction: piiIngest,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
@@ -132,10 +129,6 @@ export async function backfillAgentRuns(
     pauseMs = AGENT_RUN_BACKFILL_PAUSE_MS,
     onProgress,
   } = options;
-  if (apply && !(await deps.agentRunsEnabled(projectId)))
-    throw new Error(
-      "toolRunInsights is off for this project: the turn build would not read the rows",
-    );
 
   const result = emptyResult();
   const pause = async () => {
@@ -524,8 +517,9 @@ async function passedRuns(
 }
 
 /**
- * Queues a build when the cursor has runs in front of it. The safety net of the drain does not look
- * for runs (`listProjectsDueTraceTurnBuild`), so a project with no live traffic needs this.
+ * Queues a build when the cursor has runs in front of it, so that a project with no live traffic
+ * builds the rows now and not at the next round of the drain's safety net
+ * (`listProjectsDueTraceTurnBuild`).
  */
 async function queueBuild(db: Db, projectId: string): Promise<boolean> {
   const [row] = rowsOf<{ unbuilt: boolean }>(
