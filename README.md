@@ -65,35 +65,21 @@ Asks group into intents, with the tools each one uses, how often it gets answere
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/fixes-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/fixes-light.svg">
-  <img alt="A run's spans: the same get_order call fails three times with a timeout. Ratel drafts the fix, make a tool fail clearly, with its evidence (41 runs) and its worth (+4 points), and a prompt to copy into a coding agent. A wall of the 16 kinds of fixes lights up as each is found: retire a tool, tell two tools apart, combine steps, run in parallel, build a tool and more." src="docs/assets/readme/fixes-light.svg" width="100%">
+  <img alt="A run's spans: the same get_order call fails three times with a timeout. Ratel drafts the fix, make a tool fail clearly, with its evidence (41 runs) and its worth (+4 points), and a prompt to copy into a coding agent. Below it, the fixes it finds light up one by one: make a tool fail clearly, tell two tools apart, retire a tool, combine steps, run in parallel and build a tool." src="docs/assets/readme/fixes-light.svg" width="100%">
 </picture>
 
 Each fix comes from a pattern in your spans, with its evidence, what it's worth, and a prompt to paste into your coding agent. Before it ships, Ratel can replay it on your past runs *(experimental)*.
 
-<details>
-<summary><b>All 16 kinds of fixes</b>, and the pattern each one is found from</summary>
-<br>
+Some of the fixes Ratel finds, and the pattern behind each:
 
 | Fix | Found when |
 |---|---|
-| **Rewrite a description** | People ask for a tool in words its description doesn't use, so search misses it. |
-| **Retire a tool** | Nobody called the tool in the window, yet every prompt carries it. |
-| **Merge tools** | Two tools are always used together. |
 | **Combine steps** | The agent calls the same tools in the same order, every time, for an ask. |
 | **Build a tool** | An ask takes a different detour every time, because no tool answers it. |
-| **Add a skill** | A multi-step task the agent works out again on each run. |
 | **Make a tool fail clearly** | The same call is retried with the same error. |
-| **Tighten a schema** | The first call often fails on its arguments, and the retry works. |
-| **Fold a lookup in** | One tool only ever looks something up for the next. |
-| **Run in parallel** | Two independent calls run one after the other. |
-| **Return more in one call** | After one tool answers, the agent always calls another for one more thing. |
-| **Pre-load context** | Every run of an ask starts with the same lookup. |
-| **Split a tool** | One tool's output is used two different ways. |
-| **Run a prerequisite first** | A tool fails when another tool didn't run first. |
 | **Tell two tools apart** | Two tools are picked for the same ask. |
-| **Return fewer results** | Searches return more tools than the agent uses. |
-
-</details>
+| **Retire a tool** | Nobody called the tool in weeks, yet every prompt carries it. |
+| **Run in parallel** | Two independent calls run one after the other. |
 
 <p align="center"><sub>The animations are illustrations: the runs, tools and numbers are examples. The fixes, readings and views are the product's own.</sub></p>
 

@@ -1,7 +1,7 @@
 """Fixes, the README's centerpiece: a run's spans, the pattern Ratel spots in them, the fix it
-drafts, and the wall of the 16 kinds of fixes, each lighting up as it is found.
+drafts, and a few of the fixes Ratel finds, each lighting up as it is found.
 
-The kinds and their names are the product's (web/src/lib/views/fixes/kinds.ts); each example's
+The fixes' names are the product's (web/src/lib/views/fixes/kinds.ts); each example's
 pattern is the signal that kind is drafted from (web/src/lib/synthesis/tool-crafter/kinds.ts and
 the trace signals). The runs, tools and numbers are examples.
 """
@@ -12,12 +12,8 @@ from dataclasses import dataclass
 
 from kit import Svg, Theme, icon, measure, shown, tl, tl_move
 
-KINDS = (
-    "Rewrite a description", "Retire a tool", "Merge tools", "Combine steps",
-    "Build a tool", "Add a skill", "Make a tool fail clearly", "Tighten a schema",
-    "Fold a lookup in", "Run in parallel", "Return more in one call", "Pre-load context",
-    "Split a tool", "Run a prerequisite first", "Tell two tools apart", "Return fewer results",
-)
+# The wall shows examples, not the whole list: the fixes that pay most and read at a glance.
+# They are the kinds the examples below play, in the order they light up.
 
 
 @dataclass(frozen=True)
@@ -97,7 +93,7 @@ EXAMPLES = (
     ),
 )
 
-W, H = 960, 556
+W, H = 960, 476
 SLOT = 2.6
 DUR = SLOT * len(EXAMPLES)
 
@@ -115,7 +111,7 @@ def _wrap(s: str, font: str, size: float, width: float) -> list[str]:
 
 
 def fixes(t: Theme) -> str:
-    svg = Svg(W, H, "Ratel spots patterns in your agent's spans and drafts the fix: 16 kinds, from retiring a "
+    svg = Svg(W, H, "Ratel spots patterns in your agent's spans and drafts the fix: from retiring a "
                     "tool nobody calls to running independent calls in parallel")
     last = len(EXAMPLES) - 1
 
@@ -189,28 +185,29 @@ def fixes(t: Theme) -> str:
 
     # The wall of kinds
     wy = 352
-    svg.text(24, wy, "16 KINDS OF FIXES, EACH FROM A PATTERN IN YOUR TRACES", "MM", 12, t.muted, ls=1.4)
+    svg.text(24, wy, "SOME OF THE FIXES RATEL FINDS IN YOUR TRACES", "MM", 12, t.muted, ls=1.4)
     found = {ex.fix: i for i, ex in enumerate(EXAMPLES)}
-    chip_w, chip_h, gap = 222, 32, 8
-    for n, kind in enumerate(KINDS):
-        r, c = divmod(n, 4)
+    kinds = [ex.fix for ex in EXAMPLES]
+    chip_w, chip_h, gap = (W - 48 - 16) / 3, 34, 8
+    for n, kind in enumerate(kinds):
+        r, c = divmod(n, 3)
         x, y = 24 + c * (chip_w + gap), wy + 14 + r * (chip_h + gap)
         svg.add(f'<rect x="{x}" y="{y}" width="{chip_w}" height="{chip_h}" rx="9" fill="{t.card}" stroke="{t.border}"/>')
-        svg.add(f'<rect x="{x + 12}" y="{y + 13}" width="6" height="6" rx="1.5" fill="{t.line}"/>')
+        svg.add(f'<rect x="{x + 12}" y="{y + 14}" width="6" height="6" rx="1.5" fill="{t.line}"/>')
         if kind not in found:
-            svg.text(x + 28, y + 21, kind, "G", 13, t.muted)
+            svg.text(x + 28, y + 22, kind, "G", 13, t.muted)
             continue
         at = found[kind] * SLOT + 1.0
         # Not found yet: the quiet label; found: the lit chip takes its place.
         svg.add(f'<g opacity="0">{tl("opacity", [(0, 1), (at, 1), (at + 0.2, 0), (DUR - 0.3, 0), (DUR, 1)], DUR)}')
-        svg.text(x + 28, y + 21, kind, "G", 13, t.muted)
+        svg.text(x + 28, y + 22, kind, "G", 13, t.muted)
         svg.add("</g>")
         svg.add(f"<g>{tl('opacity', [(0, 0), (at, 0), (at + 0.25, 1), (DUR - 0.3, 1), (DUR, 0)], DUR)}")
         svg.add(
             f'<rect x="{x}" y="{y}" width="{chip_w}" height="{chip_h}" rx="9" fill="{t.accent}" fill-opacity=".1"'
             f' stroke="{t.accent}" stroke-opacity=".5"/>'
         )
-        svg.add(f'<rect x="{x + 12}" y="{y + 13}" width="6" height="6" rx="1.5" fill="{t.accent}"/>')
-        svg.text(x + 28, y + 21, kind, "GM", 13, t.accent_text)
+        svg.add(f'<rect x="{x + 12}" y="{y + 14}" width="6" height="6" rx="1.5" fill="{t.accent}"/>')
+        svg.text(x + 28, y + 22, kind, "GM", 13, t.accent_text)
         svg.add("</g>")
     return svg.render()
