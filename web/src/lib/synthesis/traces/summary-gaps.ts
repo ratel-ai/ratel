@@ -14,6 +14,8 @@ import type { TraceQueriesDb, TraceWindow } from "./queries";
 const MAX_UNSWEPT_SPANS = 20_000;
 /** Traces that started before a window and can reach into it. */
 const MAX_EARLIER_TRACES = 5_000;
+/** Traces with spans on both sides of a window's edge. */
+const MAX_CROSSING_TRACES = 20_000;
 /** Traces that the caller then reads from their spans. */
 const MAX_GAPS = 2_000;
 /** How far a sender's clock may run ahead of the receipt time. */
@@ -47,22 +49,8 @@ export async function summaryGaps(
     )
     .limit(MAX_GAPS + 1);
 
-  // A trace with a span in the window was received, and so summarized, after the window began.
-  const reachedFrom = new Date(since.getTime() - CLOCK_SKEW_MS);
-  const earlier = await db
-    .select({ traceId: otelTraceSummaries.traceId })
-    .from(otelTraceSummaries)
-    .where(
-      and(
-        eq(otelTraceSummaries.projectId, projectId),
-        lt(otelTraceSummaries.startedAt, since),
-        // Implied by the next line. It is here for its (project_id, updated_at) index.
-        gte(otelTraceSummaries.updatedAt, reachedFrom),
-        gte(otelTraceSummaries.spansMaxReceivedAt, reachedFrom),
-      ),
-    )
-    .limit(MAX_EARLIER_TRACES + 1);
-  if (earlier.length > MAX_EARLIER_TRACES) return null;
+  const earlier = await earlierTraces(projectId, since, db);
+  if (!earlier) return null;
   // Two steps and not a join: see `spanRollups` on what a join costs with old statistics.
   const reaching =
     earlier.length === 0
@@ -89,6 +77,76 @@ export async function summaryGaps(
     ...reaching.map((row) => row.traceId),
   ]);
   return gaps.size > MAX_GAPS ? null : [...gaps];
+}
+
+/**
+ * A superset of the traces with spans both in the window and outside it, so that a read of the
+ * window's spans and of these traces' other spans gives the figures of a read of every span:
+ * - the traces of `unsweptTraces`, which may have no summary yet;
+ * - the summarized traces that started before the window and can reach into it (`earlierTraces`);
+ * - the traces with a span in the day before the window: a span that starts before its root;
+ * - the traces with a span after the window.
+ * It assumes what `summaryGaps` does: a sender's clock runs at most a day ahead, and a span starts
+ * at most a day before its root. Null when there are too many.
+ */
+export async function crossingTraces(
+  projectId: string,
+  { since, until }: TraceWindow,
+  db: TraceQueriesDb,
+): Promise<string[] | null> {
+  const unswept = await unsweptTraces(projectId, db);
+  if (!unswept) return null;
+  const earlier = await earlierTraces(projectId, since, db);
+  if (!earlier) return null;
+  const spansIn = (from: Date, to: Date | null) =>
+    db
+      .select({ traceId: otelSpans.traceId })
+      .from(otelSpans)
+      .where(
+        and(
+          eq(otelSpans.projectId, projectId),
+          gte(otelSpans.startedAt, from),
+          to ? lt(otelSpans.startedAt, to) : undefined,
+        ),
+      )
+      .groupBy(otelSpans.traceId)
+      .limit(MAX_CROSSING_TRACES + 1);
+  const dayBefore = await spansIn(new Date(since.getTime() - CLOCK_SKEW_MS), since);
+  const after = await spansIn(until, null);
+  const crossing = new Set([
+    ...unswept,
+    ...earlier.map((row) => row.traceId),
+    ...dayBefore.map((row) => row.traceId),
+    ...after.map((row) => row.traceId),
+  ]);
+  return crossing.size > MAX_CROSSING_TRACES ? null : [...crossing];
+}
+
+/**
+ * The summarized traces that started before `since` and can have a span after it. Null when
+ * there are too many.
+ */
+async function earlierTraces(
+  projectId: string,
+  since: Date,
+  db: TraceQueriesDb,
+): Promise<{ traceId: string }[] | null> {
+  // A trace with a span in the window was received, and so summarized, after the window began.
+  const reachedFrom = new Date(since.getTime() - CLOCK_SKEW_MS);
+  const earlier = await db
+    .select({ traceId: otelTraceSummaries.traceId })
+    .from(otelTraceSummaries)
+    .where(
+      and(
+        eq(otelTraceSummaries.projectId, projectId),
+        lt(otelTraceSummaries.startedAt, since),
+        // Implied by the next line. It is here for its (project_id, updated_at) index.
+        gte(otelTraceSummaries.updatedAt, reachedFrom),
+        gte(otelTraceSummaries.spansMaxReceivedAt, reachedFrom),
+      ),
+    )
+    .limit(MAX_EARLIER_TRACES + 1);
+  return earlier.length > MAX_EARLIER_TRACES ? null : earlier;
 }
 
 /** A project's traces with spans that the summary sweep has not folded in yet. */
