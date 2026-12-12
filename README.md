@@ -7,11 +7,11 @@
 </a>
 
 <p align="center">
-  <a href="#get-started"><img src="docs/assets/readme/btn-get-started.svg" height="40" alt="Get started"></a>
-  <a href="https://www.ratel.sh/docs"><img src="docs/assets/readme/btn-docs.svg" height="40" alt="Docs"></a>
-  <a href="https://discord.gg/75vAPdjYqT"><img src="docs/assets/readme/btn-discord.svg" height="40" alt="Discord"></a>
-  <a href="https://x.com/ratelai"><img src="docs/assets/readme/btn-x.svg" height="40" alt="Follow on X"></a>
-  <a href="https://www.linkedin.com/company/110589471/"><img src="docs/assets/readme/btn-linkedin.svg" height="40" alt="LinkedIn"></a>
+  <a href="#get-started"><img src="docs/assets/readme/logo-start.svg" height="16" alt="" align="absmiddle"> <b>Get started</b></a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://www.ratel.sh/docs"><img src="docs/assets/readme/logo-docs.svg" height="16" alt="" align="absmiddle"> Docs</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://discord.gg/75vAPdjYqT"><img src="docs/assets/readme/logo-discord.svg" height="16" alt="" align="absmiddle"> Discord</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://x.com/ratelai"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/logo-x-dark.svg"><img src="docs/assets/readme/logo-x-light.svg" height="15" alt="" align="absmiddle"></picture> Follow on X</a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://www.linkedin.com/company/110589471/"><img src="docs/assets/readme/logo-linkedin.svg" height="16" alt="" align="absmiddle"> LinkedIn</a>
 </p>
 
 <p align="center">
@@ -104,7 +104,7 @@ Then open **http://localhost:3000**. The installer works on macOS and Linux. It 
 | Where | How |
 |---|---|
 | **A VM in your cloud** | `curl -fsSL https://raw.githubusercontent.com/ratel-ai/ratel/main/deploy.sh \| sh` finds your AWS, Google Cloud, Azure, DigitalOcean or Hetzner login and sets up a VM with TLS and a login. |
-| **One click** | [![Deploy on AWS](docs/assets/readme/btn-deploy-aws.svg)](https://console.aws.amazon.com/cloudformation/home#/stacks/quickcreate?templateURL=https%3A%2F%2Fratel-public-templates.s3.amazonaws.com%2Fcloudformation%2Fratel.yaml&stackName=ratel) [![Deploy on Azure](docs/assets/readme/btn-deploy-azure.svg)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fratel-ai%2Fratel%2Fmain%2Fdeploy%2Fazure%2Fazuredeploy.json) [![Deploy on Google Cloud](docs/assets/readme/btn-deploy-gcp.svg)](https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https%3A%2F%2Fgithub.com%2Fratel-ai%2Fratel&cloudshell_git_branch=main&cloudshell_tutorial=deploy%2Fcloudshell%2Ftutorial.md&show=terminal) |
+| **One click** | <img src="docs/assets/readme/logo-aws.svg" height="16" alt="" align="absmiddle"> [Deploy on AWS](https://console.aws.amazon.com/cloudformation/home#/stacks/quickcreate?templateURL=https%3A%2F%2Fratel-public-templates.s3.amazonaws.com%2Fcloudformation%2Fratel.yaml&stackName=ratel)&nbsp;&nbsp;&nbsp;&nbsp;<img src="docs/assets/readme/logo-azure.svg" height="16" alt="" align="absmiddle"> [Deploy on Azure](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fratel-ai%2Fratel%2Fmain%2Fdeploy%2Fazure%2Fazuredeploy.json)&nbsp;&nbsp;&nbsp;&nbsp;<img src="docs/assets/readme/logo-gcp.svg" height="16" alt="" align="absmiddle"> [Deploy on Google Cloud](https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https%3A%2F%2Fgithub.com%2Fratel-ai%2Fratel&cloudshell_git_branch=main&cloudshell_tutorial=deploy%2Fcloudshell%2Ftutorial.md&show=terminal) |
 | **By hand** | `git clone https://github.com/ratel-ai/ratel.git && cd ratel && docker compose up -d --wait` |
 | **Only the image** | `ratelai/ratel` on Docker Hub, for linux/amd64 and linux/arm64, with any Postgres 16. |
 

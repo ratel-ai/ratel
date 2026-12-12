@@ -1,6 +1,6 @@
 """Draws the README's images, each for GitHub's dark and light themes: the hero (hero.py), the
 loop, the concept animations of Agent health, Intents and Fixes (concepts.py, concept_fixes.py),
-and the link buttons. The fonts (Geist, Geist Mono, Geist Pixel Square) are subset to the glyphs each
+and the logos of the links. The fonts (Geist, Geist Mono, Geist Pixel Square) are subset to the glyphs each
 image uses and embedded, so an image looks the same everywhere GitHub shows it.
 
 Run from the repository root, after `pnpm install` (the fonts come from the `geist` package):
@@ -19,7 +19,7 @@ from brand import shaped
 from concept_fixes import fixes
 from concepts import health, intents
 from hero import hero
-from kit import BADGER, BRANDS, DARK, LIGHT, OUT, Svg, Theme, icon, measure
+from kit import BADGER, BRANDS, DARK, ICONS, LIGHT, OUT, Svg, Theme, icon
 
 # ---------------------------------------------------------------------------------------------
 # The loop: traces in, find, fix, test, ship, and back to production.
@@ -225,47 +225,29 @@ def loop(t: Theme) -> str:
 
 
 # ---------------------------------------------------------------------------------------------
-# Link buttons: one look on both themes (filled), so no <picture> is needed for them.
+# Link logos: the README's links are plain text with a small logo in the color of what it stands for.
+
+LOGOS = {
+    "aws": ("brand", "aws", "#ff9900"),
+    "azure": ("brand", "azure", "#0078d4"),
+    "gcp": ("brand", "gcp", "#4285f4"),
+    "discord": ("brand", "discord", "#5865f2"),
+    "linkedin": ("brand", "linkedin", "#0a66c2"),
+    "docs": ("icon", "book", "#ed5126"),
+    "start": ("icon", "arrow", "#ed5126"),
+}
 
 
-@dataclass(frozen=True)
-class Button:
-    file: str
-    label: str
-    glyph: str  # an ICONS key, or "brand:<BRANDS key>"
-    primary: bool = False
-
-
-BUTTONS = (
-    Button("btn-get-started", "Get started", "arrow", primary=True),
-    Button("btn-docs", "Docs", "book"),
-    Button("btn-discord", "Discord", "brand:discord"),
-    Button("btn-x", "Follow on X", "brand:x"),
-    Button("btn-linkedin", "LinkedIn", "brand:linkedin"),
-    # One-click deploys (scripts/deploy-buttons.mjs links them): one look for every cloud.
-    Button("btn-deploy-aws", "Deploy on AWS", "brand:aws"),
-    Button("btn-deploy-azure", "Deploy on Azure", "brand:azure"),
-    Button("btn-deploy-gcp", "Deploy on Google Cloud", "brand:gcp"),
-)
-
-
-def button(b: Button) -> str:
-    h, pad, gap, size = 40, 16, 9, 16
-    fg = "#ffffff" if b.primary else "#eee3ce"
-    bg = "#ed5126" if b.primary else "#023a2e"
-    tw = measure(b.label, "GM", 15, -0.1)
-    w = math.ceil(pad + size + gap + tw + pad)
-    svg = Svg(w, h, b.label)
-    svg.add(f'<rect x=".5" y=".5" width="{w - 1}" height="{h - 1}" rx="10" fill="{bg}" stroke="#ffffff" stroke-opacity=".14"/>')
-    if b.glyph.startswith("brand:"):
-        k = size / 24
-        svg.add(
-            f'<path transform="translate({pad} {(h - size) / 2}) scale({k:.4f})" d="{BRANDS[b.glyph[6:]]}" fill="{fg}"/>'
-        )
+def logo(kind: str, name: str, color: str) -> str:
+    """A 24 x 24 logo; a filled brand mark, or one of the line icons."""
+    if kind == "brand":
+        art = f'<path d="{BRANDS[name]}" fill="{color}"/>'
     else:
-        svg.add(icon(b.glyph, pad + size / 2, h / 2, size + 1, fg))
-    svg.text(pad + size + gap, h / 2 + 5.2, b.label, "GM", 15, fg, ls=-0.1)
-    return svg.render()
+        art = (
+            f'<g stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">'
+            f"{ICONS[name]}</g>"
+        )
+    return f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">{art}</svg>\n'
 
 
 def mark(t: Theme) -> str:
@@ -283,8 +265,11 @@ def main() -> None:
         for name, draw in (("hero", hero), ("loop", loop), ("health", health), ("intents", intents), ("fixes", fixes)):
             (OUT / f"{name}-{theme.name}.svg").write_text(draw(theme))
         (OUT / f"mark-{theme.name}.svg").write_text(mark(theme))
-    for b in BUTTONS:
-        (OUT / f"{b.file}.svg").write_text(button(b))
+    for file, (kind, name, color) in LOGOS.items():
+        (OUT / f"logo-{file}.svg").write_text(logo(kind, name, color))
+    # X is black or white: one for each theme.
+    for theme in (DARK, LIGHT):
+        (OUT / f"logo-x-{theme.name}.svg").write_text(logo("brand", "x", theme.fg))
     for f in sorted(OUT.glob("*.svg")):
         print(f"{f.name:28} {f.stat().st_size / 1024:6.1f} KB")
 
