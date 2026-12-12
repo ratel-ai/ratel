@@ -3,6 +3,7 @@
 import { Select as BaseSelect } from "@base-ui/react/select";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { cn } from "../cn";
+import { FIELD_DISABLED, FIELD_SURFACE } from "./field-style";
 import { FLOATING_SURFACE } from "./popover";
 
 export type SelectOption = {
@@ -57,7 +58,9 @@ export function Select({
         id={id}
         aria-label={aria["aria-label"]}
         className={cn(
-          "inline-flex h-8 min-w-36 items-center justify-between gap-2 rounded-md border border-line-strong bg-app px-2.5 text-ui text-fg outline-none hover:border-line-active focus-visible:ring-2 focus-visible:ring-focus/40 data-disabled:opacity-50",
+          "inline-flex h-8 min-w-36 items-center justify-between gap-2 px-2.5 data-popup-open:border-focus",
+          FIELD_SURFACE,
+          FIELD_DISABLED,
           className,
         )}
       >

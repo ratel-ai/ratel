@@ -7,11 +7,15 @@ import { FilterBar, FilterChip, SearchInput } from "@ratel/design-system/filter-
 import { Field, Input, Textarea } from "@ratel/design-system/input";
 import { Select } from "@ratel/design-system/select";
 import { SegmentedControl, Tabs } from "@ratel/design-system/tabs";
-import { Plus, RefreshCw, Settings } from "lucide-react";
+import { Copy, Ellipsis, Plus, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { GallerySection, Specimen, State } from "./specimen";
 
 const BUTTON_VARIANTS = ["primary", "secondary", "ghost", "outline", "danger"] as const;
+/** Hover and focus forced with classes, so a still shot shows them (labels say which). */
+const HOVER = { primary: "bg-accent-hover", secondary: "border-line-active bg-hover" } as const;
+const FOCUS_RING = "ring-3 ring-focus/40";
+const FOCUS_FIELD = "border-focus ring-3 ring-focus/20";
 const TONES: readonly Tone[] = ["neutral", "success", "warning", "danger", "info", "accent"];
 type Window = "24h" | "7d" | "30d" | "90d";
 const WINDOWS: readonly { value: Window; label: string }[] = [
@@ -42,34 +46,56 @@ export function ControlsGallery() {
 
 function Buttons() {
   return (
-    <Specimen name="Button">
-      {BUTTON_VARIANTS.map((variant) => (
-        <State key={variant} label={variant}>
-          <Button variant={variant}>
-            <Plus /> Add rule
+    <>
+      <Specimen name="Button">
+        {BUTTON_VARIANTS.map((variant) => (
+          <State key={variant} label={variant}>
+            <Button variant={variant}>
+              <Copy /> Copy prompt
+            </Button>
+          </State>
+        ))}
+        <State label="sm (header)">
+          <Button size="sm">See all</Button>
+        </State>
+        <State label="loading">
+          <Button variant="primary" loading>
+            Saving
           </Button>
         </State>
-      ))}
-      <State label="sm">
-        <Button size="sm">Small</Button>
-      </State>
-      <State label="loading">
-        <Button variant="primary" loading>
-          Saving
-        </Button>
-      </State>
-      <State label="disabled">
-        <Button variant="primary" disabled>
-          Disabled
-        </Button>
-      </State>
-      <State label="IconButton">
-        <div className="flex gap-1">
-          <IconButton label="Refresh" icon={<RefreshCw />} />
-          <IconButton label="Settings" icon={<Settings />} size="icon-sm" variant="secondary" />
-        </div>
-      </State>
-    </Specimen>
+        <State label="disabled">
+          <Button variant="primary" disabled>
+            Saving
+          </Button>
+        </State>
+        <State label="IconButton">
+          <div className="flex gap-1">
+            <IconButton label="Refresh" icon={<RefreshCw />} />
+            <IconButton label="More" icon={<Ellipsis />} variant="secondary" />
+          </div>
+        </State>
+      </Specimen>
+      <Specimen name="Button states">
+        <State label="hover">
+          <Button variant="primary" className={HOVER.primary}>
+            Review the fix
+          </Button>
+        </State>
+        <State label="secondary hover">
+          <Button className={HOVER.secondary}>Copy prompt</Button>
+        </State>
+        <State label="pressed">
+          <Button variant="primary" className={`${HOVER.primary} translate-y-px`}>
+            Review the fix
+          </Button>
+        </State>
+        <State label="focus">
+          <Button variant="primary" className={FOCUS_RING}>
+            Review the fix
+          </Button>
+        </State>
+      </Specimen>
+    </>
   );
 }
 
@@ -78,16 +104,30 @@ function Fields() {
     <>
       <Specimen name="Input">
         <State label="empty">
-          <Input aria-label="Empty" placeholder="Search tools…" className="w-56" />
+          <Input aria-label="Empty" placeholder="support-copilot" className="w-56" />
         </State>
         <State label="filled">
-          <Input aria-label="Filled" defaultValue="search_docs" className="w-56" />
+          <Input aria-label="Filled" defaultValue="Site Copilot" className="w-56" />
+        </State>
+        <State label="hover">
+          <Input
+            aria-label="Hover"
+            defaultValue="Site Copilot"
+            className="w-56 border-line-active"
+          />
+        </State>
+        <State label="focus">
+          <Input
+            aria-label="Focus"
+            placeholder="support-copilot"
+            className={`w-56 ${FOCUS_FIELD}`}
+          />
         </State>
         <State label="disabled">
-          <Input aria-label="Disabled" defaultValue="Read only" disabled className="w-56" />
+          <Input aria-label="Disabled" placeholder="Read only" disabled className="w-56" />
         </State>
         <State label="error">
-          <Input aria-label="Error" aria-invalid defaultValue="not a url" className="w-56" />
+          <Input aria-label="Error" aria-invalid defaultValue="192.168" className="w-56" />
         </State>
         <State label="Textarea">
           <Textarea aria-label="Textarea" placeholder="Describe the fix…" className="w-72" />
@@ -97,8 +137,8 @@ function Fields() {
         <Field label="Project name" description="Shown in the sidebar." className="w-64">
           {(control) => <Input {...control} defaultValue="Site Copilot" />}
         </Field>
-        <Field label="Endpoint" error="Enter a URL that starts with https://." className="w-64">
-          {(control) => <Input {...control} defaultValue="http://localhost" />}
+        <Field label="IP address" error="Use a full IP address." className="w-64">
+          {(control) => <Input {...control} defaultValue="192.168" />}
         </Field>
       </Specimen>
     </>
@@ -114,6 +154,14 @@ function Selects() {
       </State>
       <State label="placeholder">
         <Select aria-label="Model, none chosen" options={MODELS} placeholder="Pick a model…" />
+      </State>
+      <State label="focus">
+        <Select
+          aria-label="Model, focus"
+          options={MODELS}
+          defaultValue="sonnet"
+          className={FOCUS_FIELD}
+        />
       </State>
       <State label="disabled">
         <Select aria-label="Model, disabled" options={MODELS} defaultValue="haiku" disabled />

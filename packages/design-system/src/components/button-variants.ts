@@ -1,8 +1,8 @@
 import { cva } from "class-variance-authority";
 
 /**
- * The one button (DESIGN.md, Components). `primary` is coral and appears once
- * per view, for the action the view exists for; `secondary` is the default;
+ * The one button (DESIGN.md, Components). `primary` is green in light and cream in dark, and
+ * appears once per view, for the action the view exists for; `secondary` is the default;
  * `ghost` is for toolbars and rows; `danger` is only for the confirming button
  * of a destructive dialog. `outline` belongs to the Micro style (DESIGN.md,
  * Declared exceptions).
@@ -10,18 +10,23 @@ import { cva } from "class-variance-authority";
 export const buttonVariants = cva(
   [
     "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border font-medium whitespace-nowrap select-none",
-    "transition-[background-color,border-color,color] duration-120 ease-enter",
-    "outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-app",
-    "disabled:pointer-events-none disabled:opacity-50 data-disabled:pointer-events-none data-disabled:opacity-50",
-    "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+    "transition-[background-color,border-color,color,translate] duration-120 ease-enter active:translate-y-px",
+    "outline-none focus-visible:ring-3 focus-visible:ring-focus/40",
+    // Disabled reads as a flat gray block with quiet text, not a faded color (the action is not there).
+    "disabled:pointer-events-none disabled:border-transparent disabled:bg-selected disabled:text-fg-subtle data-disabled:pointer-events-none data-disabled:border-transparent data-disabled:bg-selected data-disabled:text-fg-subtle",
+    "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
   ],
   {
     variants: {
       variant: {
-        primary: "border-transparent bg-accent text-accent-fg hover:bg-accent-hover",
-        secondary: "border-line-strong bg-raised text-fg hover:border-line-active hover:bg-hover",
-        ghost: "border-transparent bg-transparent text-fg-muted hover:bg-hover hover:text-fg",
-        danger: "border-transparent bg-danger-fill text-accent-fg hover:bg-danger-fill/90",
+        primary:
+          "border-transparent bg-accent text-accent-fg shadow-control hover:bg-accent-hover active:bg-accent-hover",
+        secondary:
+          "border-line-strong bg-raised text-fg shadow-control hover:border-line-active hover:bg-hover active:bg-selected",
+        ghost:
+          "border-transparent bg-transparent text-fg-muted hover:bg-hover hover:text-fg active:bg-selected",
+        danger:
+          "border-transparent bg-danger-fill text-on-danger hover:bg-danger-fill/90 active:bg-danger-fill/80",
         outline: "border-line bg-transparent text-fg-muted hover:bg-selected/40 hover:text-fg",
       },
       size: {
