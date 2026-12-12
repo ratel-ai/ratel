@@ -92,7 +92,6 @@ export function consoleNav({
   additions,
   organizationAdditions = [],
   projectGroups = [],
-  entityPages = false,
   sentiment = false,
   hallucinations = false,
   sandboxPage = false,
@@ -108,12 +107,6 @@ export function consoleNav({
    * Catalog and Settings, or a group with `row` as one collapsible row between them.
    */
   projectGroups?: readonly ProjectNavGroup[];
-  /**
-   * `agentsPages` on for the shown organization (RP-28): Agents and MCP servers under Traces.
-   * Upstream also needs the project's data for each (`lib/agents/navigation.ts`); here both show
-   * whenever the flag is on, and each page has its own empty state.
-   */
-  entityPages?: boolean;
   /** `sentimentAnalysis` on for the shown organization (RC-357): Sentiment analysis under Traces. */
   sentiment?: boolean;
   /** `hallucinationDetection` on for the shown organization: Hallucinations under Insights. */
@@ -398,7 +391,6 @@ export function consoleNav({
   return [
     ...(root
       ? stageRailNav(root, core, setupRows, {
-          entityPages,
           sentiment,
           sandboxPage,
           evalsPage,
@@ -430,13 +422,11 @@ function stageRailNav(
   classic: readonly NavItem[],
   setupRows: readonly NavItem[],
   {
-    entityPages,
     sentiment,
     sandboxPage,
     evalsPage,
     hallucinations,
   }: {
-    entityPages: boolean;
     sentiment: boolean;
     sandboxPage: boolean;
     evalsPage: boolean;
@@ -485,23 +475,22 @@ function stageRailNav(
     keywords: ["shipped", "live", "released", "deployed", "applied", "shipments"],
   };
   // Upstream's entities (RC-775, RC-777) fold under Traces, so the rail keeps its budget.
+  // Upstream also needs the project's data for each (`lib/agents/navigation.ts`); here both
+  // always show, and each page has its own empty state (RP-28).
   const classicTraces = pick("traces");
-  const traces: NavItem =
-    entityPages || sentiment
-      ? {
-          ...classicTraces,
-          children: [
-            {
-              id: "traces-all",
-              label: "All traces",
-              href: classicTraces.href,
-              icon: "traces",
-            },
-            ...(sentiment ? [sentimentItem(root)] : []),
-            ...(entityPages ? entityItems(root) : []),
-          ],
-        }
-      : classicTraces;
+  const traces: NavItem = {
+    ...classicTraces,
+    children: [
+      {
+        id: "traces-all",
+        label: "All traces",
+        href: classicTraces.href,
+        icon: "traces",
+      },
+      ...(sentiment ? [sentimentItem(root)] : []),
+      ...entityItems(root),
+    ],
+  };
   const overview = pick("overview");
   const agent: NavItem = {
     id: "agent",

@@ -12,7 +12,7 @@ An organization holds projects, and each project is one agent's view. The projec
 | | **Dashboards** | Your own charts and widgets, and scorers. A dashboard exports and imports as JSON. |
 | | **Explore** | Ad hoc queries and charts over the project's data. |
 | | **Agent health** | What your agent gets wrong: the issues, and a report that prints. |
-| | **Traces** | Every run step by step, with spans, operations and logs, a session replayed as a chat, and two traces side by side. |
+| | **Traces** | Every run step by step, with spans, operations and logs, a session replayed as a chat, and two traces side by side. **Agents** and **MCP servers** under it show each agent and each MCP server the spans name. |
 | | **Alerts** | Rules on the project's figures, with destinations such as Slack. |
 | Insights | **Tasks** | What people tried to do, down to each session, by tools or by steps. |
 | | **Intents** | What people ask for. **All intents** lists the topics, **Flows** shows what people want next, ask after ask, and **Map** lays the intents out. |
@@ -30,7 +30,6 @@ These pages appear only with their [feature](#features-and-flags) on:
 | Page | Where | Feature |
 |---|---|---|
 | **Evals**, **Datasets**, **Sandboxes** | Project rail | `FF_EVALS` |
-| **Agents**, **MCP servers** | Under Traces | `FF_AGENTS_PAGES` |
 | **Sentiment analysis** | Under Traces | `FF_SENTIMENT_ANALYSIS` |
 | **Hallucinations** | Under Insights | `FF_HALLUCINATION_DETECTION` |
 | **Repositories** | Project settings | `FF_GITHUB_REPOSITORIES` |
@@ -50,7 +49,6 @@ Tasks, Ship, session replay and the improvement-loop MCP tools are on for every 
 | Sandboxes and evals (`evals`) | `FF_EVALS` | opt-in | A VM service: `RATEL_CLOUD_API_KEY` or `BOAT_API_KEY` ([guide](self-hosting/integrations.md)) |
 | Eval gate (`evalGate`) | `FF_EVAL_GATE` | experimental | A text model for replays and judged criteria (`ANTHROPIC_API_KEY` or `MODEL_PROVIDER`) |
 | Catalog drift (`rankingCatalogDrift`) | `FF_RANKING_CATALOG_DRIFT` | experimental | Nothing |
-| Agents and MCP servers pages (`agentsPages`) | `FF_AGENTS_PAGES` | experimental | Nothing |
 | One failed-run rule (`unifiedRunStatus`) | `FF_UNIFIED_RUN_STATUS` | experimental | Nothing |
 | Health on the shown window (`healthFixedWindow`) | `FF_HEALTH_FIXED_WINDOW` | experimental | Nothing |
 | PII Redaction (`piiRedaction`) | `FF_PII_REDACTION` | experimental | `TRACE_SIGNALS_HASH_SALT`, which keys the hashed tokens ([guide](pii-redaction.md)) |

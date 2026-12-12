@@ -37,8 +37,6 @@ export type ShellSession = {
 export type ShellSwitches = {
   /** The edition's `hiddenOrganizationNav` paths, per organization slug. */
   hiddenOrganizationNav: Record<string, readonly string[]>;
-  /** The organizations with `agentsPages` on: their rail shows Agents and MCP servers under Traces. */
-  entityPagesOrganizations?: readonly string[];
   /** `sentimentAnalysis` (RC-357): the organizations whose projects show Sentiment analysis under Traces. */
   sentimentOrganizations?: readonly string[];
   /** `hallucinationDetection`: the organizations whose projects show Hallucinations under Agent health. */
@@ -115,9 +113,6 @@ export function shellRail(
     nav.organizationNav,
     (organizationSlug && switches.hiddenOrganizationNav[organizationSlug]) || [],
   );
-  const entityPages = Boolean(
-    organization && switches.entityPagesOrganizations?.includes(organization.id),
-  );
   const sentiment = Boolean(
     organization && switches.sentimentOrganizations?.includes(organization.id),
   );
@@ -130,7 +125,6 @@ export function shellRail(
     additions: nav.editionNav,
     organizationAdditions: organizationNav,
     projectGroups: nav.projectNav,
-    entityPages,
     sentiment,
     hallucinations,
     sandboxPage: on(switches.sandboxOrganizations),

@@ -247,7 +247,6 @@ test("each flag has its own env var and file key", () => {
     FF_EVAL_GATE: "1",
     FF_RANKING_CATALOG_DRIFT: "1",
     FF_MCP_APPS: "1",
-    FF_AGENTS_PAGES: "1",
     FF_PII_REDACTION: "1",
     FF_SENTIMENT_ANALYSIS: "1",
     FF_EVALS: "1",
@@ -280,7 +279,6 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "evalGate",
       "rankingCatalogDrift",
       "mcpApps",
-      "agentsPages",
       "piiRedaction",
       "evals",
       // Linked GitHub repositories (RTL-408): commits recorded on top of evals' versions, not a

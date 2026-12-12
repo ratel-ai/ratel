@@ -64,7 +64,6 @@ import {
   WIDGET_CATALOG,
 } from "@/lib/views/overview-layout/domain/layout";
 import type { OverviewLayoutStore } from "@/lib/views/overview-layout/ports/store";
-import { projectEntitiesEnabled } from "@/lib/views/project-entities/flag";
 import type { Topology } from "@/lib/views/project-entities/topology";
 
 /**
@@ -95,8 +94,6 @@ export interface OverviewOperationDeps {
   restricted: () => Promise<boolean>;
   /** The MCP client's name, as it gave it; null when it gave none. */
   clientName: () => Promise<string | null>;
-  /** The Agents and MCP servers pages exist, so the map can link to them. */
-  entitiesLinked: (organization: Pick<Organization, "id">) => Promise<boolean>;
   now: () => Date;
 }
 
@@ -126,7 +123,6 @@ export const defaultOverviewDeps: OverviewOperationDeps = {
   widgetData: WIDGET_DATA,
   restricted: isRestrictedBySupportSession,
   clientName: requestClientName,
-  entitiesLinked: (organization) => projectEntitiesEnabled(organization),
   now: () => new Date(),
 };
 
@@ -185,9 +181,7 @@ export function overviewOperations(
           : await savedLayout(project.id, layoutDeps(deps, ctx.auth));
         const { layout } = saved;
         const data = await load(deps, { project, organization }, layout, params.range, ctx.auth);
-        const view = ctx.forView
-          ? { view: await overviewView(deps, organization, data, alone?.[0].id) }
-          : {};
+        const view = ctx.forView ? { view: overviewView(data, alone?.[0].id) } : {};
         const tracker = new TruncationTracker();
         if (alone) {
           const [{ id }] = alone;
@@ -499,9 +493,7 @@ async function load(
 }
 
 /** What the overview view draws (mcp-apps/views/overview). `widget`: that one alone. */
-async function overviewView(
-  deps: OverviewOperationDeps,
-  organization: Pick<Organization, "id">,
+function overviewView(
   overview: FocusedOverviewData,
   /** The entry that was asked for alone. */
   widget: OverviewItemId | null = null,
@@ -509,7 +501,8 @@ async function overviewView(
   return {
     kind: "overview",
     overview,
-    linked: await deps.entitiesLinked(organization),
+    // The Agents and MCP servers pages always exist: the map links to them.
+    linked: true,
     ...(widget ? { widget } : {}),
   };
 }
@@ -593,12 +586,7 @@ async function changedResult(
         operation: "overview_mcp_changed_view",
         distinctId: `project:${overview.project.id}`,
         fallback: null,
-        load: async () =>
-          overviewView(
-            deps,
-            overview.organization,
-            await load(deps, overview, changed.layout, "7d", auth),
-          ),
+        load: async () => overviewView(await load(deps, overview, changed.layout, "7d", auth)),
       })
     : null;
   return {

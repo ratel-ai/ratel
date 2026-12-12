@@ -1,4 +1,3 @@
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { EntityListSkeleton } from "@/components/console/agents/AgentsSkeletons";
 import { AgentsView } from "@/components/console/agents/AgentsView";
@@ -12,7 +11,6 @@ import { createDrizzleAgentStore } from "@/lib/views/agents/adapters/drizzle-sto
 import { overrideView } from "@/lib/views/agents/domain/overrides";
 import type { AgentHandoff, AgentList } from "@/lib/views/agents/domain/types";
 import { agentHref } from "@/lib/views/agents/paths";
-import { projectEntitiesEnabledForProject } from "@/lib/views/project-entities/flag";
 import {
   type AgentListExtras,
   listAgentExtras,
@@ -30,7 +28,7 @@ type AgentsPageProps = {
 };
 
 /**
- * The project's agents and their handoffs (RC-775), behind `agentsPages`, in the approved
+ * The project's agents and their handoffs (RC-775), in the approved
  * RP-25 design: an admin's list always reads the hidden agents too, to count them for
  * "Hidden (n)", and shows them only with `?showHidden=1`.
  *
@@ -46,7 +44,6 @@ export default function AgentsPage(props: AgentsPageProps) {
 
 async function AgentsPageContent({ params, searchParams }: AgentsPageProps) {
   const { projectId } = await params;
-  if (!(await projectEntitiesEnabledForProject(projectId))) notFound();
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Agents">

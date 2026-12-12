@@ -133,12 +133,12 @@ default and the comment above it in `config.ts`. It is generated: after a change
 `pnpm settings:generate`; `src/config-reference.test.ts` fails until you do. A new
 setting needs a comment there, unless it is a tuning threshold.
 
-Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
+Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`,
 `piiRedaction`, `evals`, `githubRepositories`, `sentimentAnalysis`, `hallucinationDetection`,
 `unifiedRunStatus`, `healthFixedWindow`, `toollessRunHealth`, `onboardingFlow`, `agentConnect`,
 `rqlClickhouse`, `rqlClickhouseShadow`): in the file
 `flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
-`FF_AGENTS_PAGES`, `FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`,
+`FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
 `FF_TOOLLESS_RUN_HEALTH`, `FF_ONBOARDING_FLOW`, `FF_AGENT_CONNECT`,
 `FF_RQL_CLICKHOUSE` and `FF_RQL_CLICKHOUSE_SHADOW`. `onboardingFlow` gates the onboarding steps and their MCP

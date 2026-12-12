@@ -293,12 +293,11 @@ test("organizationIdsWithFeature shares the request's decisions", async () => {
 });
 
 // RTL-1770: a helper that passes the request's own getConfig() still shares the request's decisions.
-test("the rail's check and the page's projectEntitiesEnabled ask the port once in one request", async (t) => {
-  const { setRequestFlagDecisionsForTests } = await import("@/lib/platform/experimental-features");
+test("the rail's check and a page's check with getConfig() ask the port once in one request", async (t) => {
+  const { featureEnabled, organizationIdsWithFeature, setRequestFlagDecisionsForTests } =
+    await import("@/lib/platform/experimental-features");
   const { composition } = await import("@/lib/composition/ports");
   const { getConfig } = await import("@/config");
-  const { projectEntitiesEnabled } = await import("@/lib/views/project-entities/flag");
-  const { entityPagesOrganizationIds } = await import("@/lib/views/project-entities/nav");
   const asked: unknown[] = [];
   const ports = composition as { featureFlags?: unknown };
   const previous = ports.featureFlags;
@@ -313,16 +312,20 @@ test("the rail's check and the page's projectEntitiesEnabled ask the port once i
     ports.featureFlags = previous;
     restore();
   });
-  if (getConfig().flags.agentsPages !== undefined) return t.skip("agentsPages is forced here");
+  if (getConfig().flags.sentimentAnalysis !== undefined) {
+    return t.skip("sentimentAnalysis is forced here");
+  }
 
-  const organization = { id: "org-1" };
-  assert.deepEqual(await entityPagesOrganizationIds([organization]), ["org-1"]);
-  assert.equal(await projectEntitiesEnabled(organization), true);
-  assert.equal(await projectEntitiesEnabled(organization, getConfig()), true);
-  assert.deepEqual(asked, [["agentsPages", { organizationId: "org-1" }]]);
+  const subject = { organizationId: "org-1" };
+  assert.deepEqual(await organizationIdsWithFeature("sentimentAnalysis", [{ id: "org-1" }]), [
+    "org-1",
+  ]);
+  assert.equal(await featureEnabled("sentimentAnalysis", subject), true);
+  assert.equal(await featureEnabled("sentimentAnalysis", subject, { config: getConfig() }), true);
+  assert.deepEqual(asked, [["sentimentAnalysis", subject]]);
 
   // Another config is not the request's: it asks for itself.
-  await projectEntitiesEnabled(organization, settings());
+  await featureEnabled("sentimentAnalysis", subject, { config: settings() });
   assert.equal(asked.length, 2);
 });
 

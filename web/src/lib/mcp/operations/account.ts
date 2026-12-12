@@ -57,10 +57,6 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     note: "this MCP server publishes interactive ui:// views (MCP Apps) and points its tools at them",
   },
   {
-    key: "agentsPages",
-    note: "the Agents and MCP servers pages, their tools (list_agents, get_agent, list_mcp_servers, get_mcp_server) and agent overrides",
-  },
-  {
     key: "sentimentAnalysis",
     note: "The console's Sentiment analysis page under Traces, and task completion with its root causes on Agent health. No tool reads them yet.",
   },

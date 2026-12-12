@@ -1048,7 +1048,6 @@
         "!web/src/lib/mcp/operations/index.ts",
         "!web/src/lib/mcp/operations/agents.ts",
         "!web/src/lib/mcp/operations/mcp-servers.ts",
-        "!web/src/lib/mcp/operations/entities-gate.test.ts",
         "mcp-apps/**",
         "!mcp-apps/views/list/bindings.ts",
         "!mcp-apps/views/list/fixtures.ts",
