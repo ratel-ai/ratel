@@ -158,7 +158,7 @@ export function outcomeTestDeps(
     writeReplyReactions: (p, rows) => writeReplyReactions(p, rows, db),
     writeTurnResults: (p, rows) => writeTurnResults(p, rows, db),
     loadRunEndings: (p, ids) => loadRunEndings(p, ids, db),
-    // Off unless a test turns it on: the reading as it was before `noAnswerTaskCompletion`.
+    // Off unless a test turns it on: the reading as it was before `sessionIssues`.
     noAnswerSwitch: async () => false,
     ...over,
   };

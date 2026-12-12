@@ -121,10 +121,10 @@ export const readDailyAggregates = (at: OverviewReadScope): Promise<DailyAggrega
 
 /**
  * The errors that hit several sessions at once in the last day, for the row that leads Needs
- * attention. Behind `provenFixes` with `healthSessionIssues` (`sessionFixesEnabled`): off,
+ * attention. Behind `sessionIssues` (`sessionFixesEnabled`): off,
  * nothing is read and the list is as it was.
  */
-// With `healthOneIssueList` on, the Session issues page a burst opens is gone: Overview lists none.
+// With `sessionIssues` on, the Session issues page a burst opens is gone: Overview lists none.
 export const readBursts = async (at: OverviewReadScope): Promise<RecentBurst[]> =>
   (await sessionFixesEnabled(at.organization)) &&
   !(await healthOneIssueListEnabled(at.organization))

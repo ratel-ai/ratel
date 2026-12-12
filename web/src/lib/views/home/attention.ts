@@ -78,7 +78,7 @@ export interface AttentionIssue {
   fixRoute: SignalFixRoute;
 }
 
-/** An error that hit several sessions at once in the last day (`provenFixes` with `healthSessionIssues`), as much of it as a row needs. */
+/** An error that hit several sessions at once in the last day (`sessionIssues`), as much of it as a row needs. */
 export interface AttentionBurst {
   /** The error's id on the Session issues Errors list. */
   id: string;

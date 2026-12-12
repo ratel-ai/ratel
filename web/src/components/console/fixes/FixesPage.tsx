@@ -52,7 +52,7 @@ export function FixesPage({
   taskSimulations?: boolean;
   /** Where the jobs that find fixes stand; null reads as idle. */
   progress?: SectionProgress | null;
-  /** The archived fixes with "Unarchive" (`issueArchive`); null when the switch is off: nothing of archiving shows. */
+  /** The archived fixes with "Unarchive" (`sessionIssues`); null when the switch is off: nothing of archiving shows. */
   archived?: readonly ArchivedFix[] | null;
   /** The project's releases, oldest first, for the release filter; empty shows none. */
   releases?: readonly ReleaseMark[];

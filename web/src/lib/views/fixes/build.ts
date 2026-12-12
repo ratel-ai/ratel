@@ -225,13 +225,13 @@ export interface FixesInput {
    */
   succeededToolIds?: ReadonlySet<string>;
   /**
-   * The open stored session issues (`provenFixes` with `healthSessionIssues`), the widest
+   * The open stored session issues (`sessionIssues`), the widest
    * first; absent or null reads none (the flag is off, or the read failed).
    */
   sessionIssues?: readonly SessionIssueInput[] | null;
   /**
    * Only fixes whose whole change is known without the customer's code
-   * (`provenFixes`): a session issue's fix read in its error's own words
+   * (`sessionIssues`): a session issue's fix read in its error's own words
    * (`code-free.ts`), a description rewrite that replays better for an open
    * issue (`craft-proof.ts`), and Quality's rewrites. No fix of its own for an
    * issue of Agent health, and no skill to write. Off, as before.
@@ -256,7 +256,7 @@ export interface FixesInput {
    */
   sessionApplied?: readonly AppliedSessionFixInput[] | null;
   /**
-   * Open issues whose Project Agent finding passed its check and names a fix (`sessionIssueAgent`),
+   * Open issues whose Project Agent finding passed its check and names a fix (`sessionIssueModel`),
    * the widest first; absent or null reads none. A rule's own fix for the same issue comes first.
    */
   agentFixes?: readonly AgentFixRow[] | null;
@@ -544,7 +544,7 @@ export function buildFixes(raw: FixesInput): FixesModel {
   };
   const catalog = input.catalog && input.catalog.length > 0 ? catalogIndex(input.catalog) : null;
   for (const issue of input.sessionIssues ?? []) {
-    // An error listed to look at (`sessionIssueCoverage`): nothing names its cause, so nothing names a fix.
+    // An error listed to look at (`sessionIssues`): nothing names its cause, so nothing names a fix.
     if (issue.metrics.lookAt === true) continue;
     // Only a change that can be stated without the customer's code, for an issue large enough for a row of its own
     // (a stored issue stays open for two runs after it stops being listed). The rest stay issues, with their evidence.
@@ -940,7 +940,7 @@ function sessionIssueRef(
   projectId: string,
   issue: SessionIssueInput,
   link: SessionIssueLink,
-  /** Proven fixes (`provenFixes`): name the sessions it was seen in, so the Panel shows its traces. */
+  /** Proven fixes (`sessionIssues`): name the sessions it was seen in, so the Panel shows its traces. */
   traces = false,
 ): FixIssueRef {
   const words = sessionIssueWords(issue);

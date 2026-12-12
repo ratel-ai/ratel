@@ -22,7 +22,7 @@ export function checkSentence(counts: CheckCounts): string {
 /** The mark on every word a model wrote that the page shows. */
 export const FINDING_MARK = "Written by Ratel's agent, checked on your traces";
 
-/** The mark on what a Project Agent investigation found and the check passed (`sessionIssueAgent`). */
+/** The mark on what a Project Agent investigation found and the check passed (`sessionIssueModel`). */
 export const AGENT_FINDING_MARK = "Found by Ratel's agent, checked on your traces";
 /** The link from an agent finding to its thread. */
 export const INVESTIGATION_LINK = "See the investigation";

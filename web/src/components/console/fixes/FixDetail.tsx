@@ -45,7 +45,7 @@ export function FixDetail({
   projectId?: string;
   gate?: ReactNode;
   /**
-   * Proven fixes (`provenFixes`): the fix's title first and its effect under the actions, the
+   * Proven fixes (`sessionIssues`): the fix's title first and its effect under the actions, the
    * instructions for a coding agent shown in a box with their copy button, the issues'
    * traces in the Panel, and the change in its sentence and steps, with why it holds folded.
    */
@@ -241,7 +241,7 @@ function Hero({ fix, actions }: { fix: Fix; actions: ReactNode }) {
 }
 
 /**
- * Proven fixes (`provenFixes`), one box from top to bottom: the fix itself, the instructions for a
+ * Proven fixes (`sessionIssues`), one box from top to bottom: the fix itself, the instructions for a
  * coding agent with their copy button and how to paste them, its effect side by side, then
  * what to do with it. An applied fix has no instructions; it reads its measurement.
  */
@@ -461,7 +461,7 @@ function CraftChange({
 }: {
   fix: Fix;
   detail: CraftDetail;
-  /** The sentence and the steps; the tool's definition waits behind a fold (`provenFixes`). */
+  /** The sentence and the steps; the tool's definition waits behind a fold (`sessionIssues`). */
   short: boolean;
 }) {
   const code = detail.crafted.map((tool) => (
@@ -552,7 +552,7 @@ function Steps({ steps }: { steps: readonly string[] }) {
 }
 
 /**
- * One suggestion, short (`provenFixes`): the change in a sentence and its steps. Why it holds (the
+ * One suggestion, short (`sessionIssues`): the change in a sentence and its steps. Why it holds (the
  * rule, the number that should drop, the proof in the traces and what no trace can show) is one
  * fold, closed.
  */
@@ -669,7 +669,7 @@ function SuggestedChange({
 }: {
   suggestions: readonly SessionSuggestion[];
   caveat: string | null;
-  /** The lead suggestion alone, short (`provenFixes`); the others the same change covers are counted, not spelled out. */
+  /** The lead suggestion alone, short (`sessionIssues`); the others the same change covers are counted, not spelled out. */
   short: boolean;
 }) {
   const [lead, ...rest] = suggestions;
@@ -727,7 +727,7 @@ function SessionEvidence({ session, short }: { session: FixSessionEvidence; shor
   return (
     <DetailSection title="What the sessions show">
       <SessionFigures figures={session.figures} bare />
-      {/* Short (`provenFixes`): the change above already says what to do; the sessions' own words wait in a fold. */}
+      {/* Short (`sessionIssues`): the change above already says what to do; the sessions' own words wait in a fold. */}
       {lead && short ? (
         <Disclosure title="What the sessions ask for">
           <ShortSuggestion suggestion={lead} />

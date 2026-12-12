@@ -17,7 +17,7 @@ import { projects } from "@/lib/platform/projects/schema";
  * What a model said about one stored session issue (`trace_session_issues`), one row per issue
  * (its kind and subject): whether it is real, what causes it, a yes or no question that is true in
  * a session where the cause holds, and what fixes it, with the steps of the sessions it cites. A
- * new finding for the same issue replaces the old one. Written only with `sessionIssueJudge` on.
+ * new finding for the same issue replaces the old one. Written only with `sessionIssueModel` on.
  *
  * PRIVACY: no prompt text and no message text. The model's own words (problem, cause, check, fix)
  * and ids (sessions, events) only.
@@ -55,7 +55,7 @@ export const sessionIssueFindings = pgTable(
     // What the check found, once it ran: answered and yes, with the issue and without it.
     checkCounts: jsonb("check_counts").$type<Record<string, number> | null>(),
     judgedAt: timestamp("judged_at", { withTimezone: true }).notNull(),
-    // Who wrote it: "judge" (one model call) or "agent" (a Project Agent investigation, `sessionIssueAgent`).
+    // Who wrote it: "judge" (one model call) or "agent" (a Project Agent investigation, `sessionIssueModel`).
     source: text("source").notNull().default("judge"),
     // The agent's investigation thread, for an agent finding.
     threadId: uuid("thread_id"),
@@ -119,7 +119,7 @@ export const sessionIssueJudgeCalls = pgTable(
 );
 
 /**
- * One Project Agent investigation of a stored issue (`sessionIssueAgent`): the issue, the facts
+ * One Project Agent investigation of a stored issue (`sessionIssueModel`): the issue, the facts
  * it was opened on, its thread, and how it ended: `open` while the thread runs, `recorded` once
  * `record_issue_finding` stored a finding, `unclear` when the run ended without one. Ids only.
  */
@@ -161,7 +161,7 @@ export const sessionIssueInvestigations = pgTable(
 );
 
 /**
- * One sweep of the Project Agent over a sample of runs (`sessionIssueAgent`, projects that allow
+ * One sweep of the Project Agent over a sample of runs (`sessionIssueModel`, projects that allow
  * content): its thread, open while it runs, `done` once it ended. Ids only.
  */
 export const sessionIssueSweeps = pgTable(

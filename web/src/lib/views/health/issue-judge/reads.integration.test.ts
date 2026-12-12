@@ -23,7 +23,7 @@ import { listReadRuns, READ_MAX_ASKS, READ_MAX_RUNS } from "./reads";
 
 /**
  * The reads of runs (RC-2069) over the session issues demo, with a fake question engine: behind
- * `sessionIssueReads` and the project's content rule, failed runs first, under the cap, answers
+ * `sessionIssueModel` and the project's content rule, failed runs first, under the cap, answers
  * cached, a question stored only past both bounds, listed from storage outside the Pareto, and
  * archived and put back like any stored issue. No live model is called.
  */

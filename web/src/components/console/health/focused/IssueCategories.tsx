@@ -41,7 +41,7 @@ import { settle } from "@/lib/views/quality/suggestions";
 
 /**
  * A category as the section draws it: a level of the Health score, or one of Ratel's groups
- * (`healthOneIssueList`), which may also list session issues that have a proven fix.
+ * (`sessionIssues`), which may also list session issues that have a proven fix.
  */
 export type ShownCategory = Omit<IssueCategory, "level"> & {
   level: string;
@@ -53,11 +53,11 @@ export type ShownCategory = Omit<IssueCategory, "level"> & {
 interface IssueCategoriesProps {
   projectId: string;
   categories: readonly ShownCategory[];
-  /** The Pareto in one sentence above the list (`healthOneIssueList`); absent today. */
+  /** The Pareto in one sentence above the list (`sessionIssues`); absent today. */
   sentence?: string | null;
-  /** The Pareto as a callout, in place of the sentence when given (`healthOneIssueList`). */
+  /** The Pareto as a callout, in place of the sentence when given (`sessionIssues`). */
   lead?: ParetoLead | null;
-  /** The rows the sentence names, by row key, marked "Fix first" (`healthOneIssueList`). */
+  /** The rows the sentence names, by row key, marked "Fix first" (`sessionIssues`). */
   fixFirst?: readonly string[];
   /** Every issue that counts is known, so an empty category is a healthy one. */
   complete: boolean;
@@ -78,17 +78,17 @@ interface IssueCategoriesProps {
   /** The reading is early (RC-225): the list is as of now, more may come. */
   calculating?: { progress: EarlyProgress | null } | null;
   /**
-   * `issueArchive` (with `healthOneIssueList`): each row and its Panel can archive it, with Undo,
+   * `sessionIssues`: each row and its Panel can archive it, with Undo,
    * and "Archived (N)" under the list puts it back. Null or left out, nothing of archiving shows.
    */
   archive?: { archived: ArchivedIssuesModel; now: string; count: number } | null;
-  /** An issue's traces right under what to do in its Panel (`healthOneIssueList`); left out, as today. */
+  /** An issue's traces right under what to do in its Panel (`sessionIssues`); left out, as today. */
   tracesFirst?: boolean;
-  /** The Panel closes on a click on the page outside it (`healthOneIssueList`); left out, only its close button does. */
+  /** The Panel closes on a click on the page outside it (`sessionIssues`); left out, only its close button does. */
   closeOnOutsideClick?: boolean;
   /**
-   * With `healthOneIssueList`, what only a model can find, under the groups: the questions a model
-   * read (`sessionIssueReads`) and the issues Ratel's agent found (`sessionIssueAgent`), as the
+   * With `sessionIssues`, what only a model can find, under the groups: the questions a model
+   * read and the issues Ratel's agent found (`sessionIssueModel`), as the
    * Session issues page listed them. Null or left out, neither shows.
    */
   byModels?: {
@@ -553,7 +553,7 @@ function SessionFixTable({
   );
 }
 
-/** The last column of a list with `issueArchive`: the archive box; on a phone the Panel has it. */
+/** The last column of a list with `sessionIssues`: the archive box; on a phone the Panel has it. */
 function archiveColumn<T>(
   onArchive: (row: T) => void,
   marker: "data-issue-archive" | "data-session-fix-archive",

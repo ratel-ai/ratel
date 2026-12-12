@@ -73,44 +73,12 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     note: "The console's Hallucinations page under Agent health, its rate on the Summary, its markers in Traces and its bookmarks in session replay. No tool reads it yet.",
   },
   {
-    key: "healthSessionIssues",
-    note: "The console's Session issues page under Agent health and its row on the Summary: what goes wrong inside sessions, read by rules. get_session_issues reads it.",
+    key: "sessionIssues",
+    note: "Session issues, read from stored traces by rules: Agent health lists its issues and the session issues with a proven fix in Ratel's groups; Fixes lists only changes with proof in the traces, and a fix marked applied is measured before and since; a person can archive an issue or a fix and put it back; task completion reads a run that ended without an answer as failed. get_session_issues, list_fixes, get_fix, set_issue_archived and set_fix_archived read it. No model call.",
   },
   {
-    key: "provenFixes",
-    note: "Fixes lists only changes that can be stated without the customer's code, and, with healthSessionIssues, the fixes of session issues: the signal run stores the issues, and a fix marked applied is measured before and since. list_fixes and get_fix read them.",
-  },
-  {
-    key: "sessionIssueWaits",
-    note: "Session issues does not read a tool as slower when its time is a wait for a person or a sub-agent's work. get_session_issues reads it.",
-  },
-  {
-    key: "sessionIssueCoverage",
-    note: "Session issues shows more: a tool that never works, failures without a reason at the Hypothesis tier, runs cut at a time limit, a second cause of runs without an answer, and repeats of a costly call. get_session_issues reads it.",
-  },
-  {
-    key: "healthOneIssueList",
-    note: "Agent health shows one issue list: its own issues and the session issues together, under the session issue groups, with the share of the calls that go wrong as a sentence.",
-  },
-  {
-    key: "sessionIssueJudge",
-    note: "A model reads the sessions of a stored session issue after the signal run, and a cause it names is checked on the traces before it is shown. Nothing runs without a model.",
-  },
-  {
-    key: "issueArchive",
-    note: "A person can archive an issue or a fix and put it back; an archived one is kept and left out of the lists. Over MCP: set_issue_archived, set_fix_archived, and includeArchived on get_session_issues and list_fixes.",
-  },
-  {
-    key: "sessionIssueReads",
-    note: "Session issues lists what only reading a run can find, from a fixed set of yes or no questions asked of a model, on projects that allow content.",
-  },
-  {
-    key: "sessionIssueAgent",
-    note: "Ratel's Project Agent investigates the stored issues after the signal run, in place of the judge's one model call, and records a finding with record_issue_finding that is checked on the traces. Only where agents is on.",
-  },
-  {
-    key: "noAnswerTaskCompletion",
-    note: "Task completion reads a run that ended without an answer (its last model call cut off) as failed, not as completed. Rules only.",
+    key: "sessionIssueModel",
+    note: "A model supports the session issues after the signal run: Ratel's Project Agent investigates them where agents is on (record_issue_finding, propose_session_issue), one model call judges them elsewhere, and both ask yes or no questions of runs on projects that allow content. A cause shows only after its check on the traces passes. Nothing runs without a model.",
   },
   {
     key: "unifiedRunStatus",

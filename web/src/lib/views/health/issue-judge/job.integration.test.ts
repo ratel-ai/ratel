@@ -40,11 +40,11 @@ const ANCHOR_MS = Date.UTC(2026, 10, 9, 12);
 const runAt = (day: number) => new Date(ANCHOR_MS + HOUR + day * DAY);
 const demo = buildProblemsDemo({ anchorMs: ANCHOR_MS });
 const SHOW_ALL = { ...resolveProblemThresholds({}), minIssueSessions: 1 };
-const ON = resolveConfig({ override: { flags: { sessionIssueJudge: true } } });
-const OFF = resolveConfig({ override: { flags: { sessionIssueJudge: false } } });
+const ON = resolveConfig({ override: { flags: { sessionIssueModel: true } } });
+const OFF = resolveConfig({ override: { flags: { sessionIssueModel: false } } });
 const FAKE = resolveConfig({
   env: { MODEL_PROVIDER: "fake" },
-  override: { flags: { sessionIssueJudge: true } },
+  override: { flags: { sessionIssueModel: true } },
 });
 const ORG = { id: "22222222-2222-4222-8222-222222222222" };
 

@@ -82,7 +82,7 @@ seed()
         (kind) =>
           `   ${kind.padEnd(22)}${analysis.problems.filter((problem) => problem.kind === kind).length}`,
       ),
-      `   open ${problemsHref(project.id, { days: 30 })} with healthSessionIssues on (FF_HEALTH_SESSION_ISSUES=1)`,
+      `   open ${problemsHref(project.id, { days: 30 })} with sessionIssues on (FF_SESSION_ISSUES=1)`,
       "",
     ];
     process.stdout.write(`${lines.join("\n")}\n`);

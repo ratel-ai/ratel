@@ -3,7 +3,7 @@ import type { DraftFixInput } from "./seams";
 
 /**
  * Which drafted changes (Tool Craft) Fixes lists when it shows only changes
- * that can be stated without the customer's code (`provenFixes`): a
+ * that can be stated without the customer's code (`sessionIssues`): a
  * rewrite of a tool's searchable description, when replaying the project's
  * stored searches finds the tool better, breaks no search for another tool,
  * and an open issue says the tool is not found. The draft then is that issue's

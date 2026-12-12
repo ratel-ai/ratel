@@ -20,7 +20,7 @@ import { mcpActor, mcpEventContext } from "./health";
 import { loadProjectFixes } from "./loop/read";
 
 /**
- * Archive and put back over MCP (`issueArchive`): what a person does with "Archive" and "Put back"
+ * Archive and put back over MCP (`sessionIssues`): what a person does with "Archive" and "Put back"
  * on the issue list and on Fixes. Both tools go through the same writes as the console
  * (`lib/views/fixes/archive.ts`), and refuse with "forbidden", naming the flag, while it is off.
  * `get_session_issues` and `list_fixes` list the archived items with `includeArchived`.

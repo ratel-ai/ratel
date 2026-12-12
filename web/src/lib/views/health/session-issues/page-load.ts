@@ -31,17 +31,17 @@ export interface ProblemsPageRequest {
   thresholds?: ProblemThresholds;
   /** List only issues whose cause the traces hold (`evidence.ts`). On unless a caller turns it off. */
   requireEvidence?: boolean;
-  /** Leave tools that wait or delegate out of "got worse (slower)" (`sessionIssueWaits`). Off unless a caller turns it on. */
+  /** Leave tools that wait or delegate out of "got worse (slower)" (`sessionIssues`). Off unless a caller turns it on. */
   skipWaits?: boolean;
-  /** Show more, each at the tier its traces hold (`sessionIssueCoverage`). Off unless a caller turns it on. */
+  /** Show more, each at the tier its traces hold (`sessionIssues`). Off unless a caller turns it on. */
   coverage?: boolean;
-  /** Leave the archived issues out and list them apart (`issueArchive`). Off unless a caller turns it on. */
+  /** Leave the archived issues out and list them apart (`sessionIssues`). Off unless a caller turns it on. */
   archive?: boolean;
-  /** Read the issue judge's findings of the listed issues (`sessionIssueJudge`). Off unless a caller turns it on: then none is read. */
+  /** Read the issue judge's findings of the listed issues (`sessionIssueModel`). Off unless a caller turns it on: then none is read. */
   findings?: boolean;
-  /** List the questions a model read, from storage (`sessionIssueReads`). Off unless a caller turns it on. */
+  /** List the questions a model read, from storage (`sessionIssueModel`). Off unless a caller turns it on. */
   reads?: boolean;
-  /** Show the Project Agent's work (`sessionIssueAgent`): its checked findings and the issues it found. Off unless a caller turns it on. */
+  /** Show the Project Agent's work (`sessionIssueModel`): its checked findings and the issues it found. Off unless a caller turns it on. */
   agentWork?: boolean;
 }
 

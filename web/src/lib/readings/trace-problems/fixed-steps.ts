@@ -184,7 +184,7 @@ export function detectFixedSteps(
   /** Tools that wait (`waits.ts`), named by the caller; tools that delegate are read here. */
   untimed?: ReadonlySet<string>,
   /**
-   * With coverage (`sessionIssueCoverage`), a tool whose one-call runs are a
+   * With coverage (`sessionIssues`), a tool whose one-call runs are a
    * tenth of the project's runs is read even where other tools also make
    * one-call runs: listed at the tier its arguments hold.
    */

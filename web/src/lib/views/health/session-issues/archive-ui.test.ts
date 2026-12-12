@@ -21,7 +21,7 @@ import { buildProblemsPage, type IssueRow } from "./page-model";
 import { DEFAULT_PROBLEMS_QUERY } from "./paths";
 
 /**
- * Archive in the issue list, the Panel and Fixes (`issueArchive`, RC-2065), over the demo's
+ * Archive in the issue list, the Panel and Fixes (`sessionIssues`, RC-2065), over the demo's
  * reading: with the switch on an archived issue leaves the list and the Pareto, which says how
  * many are archived, and is under "Archived (N)"; put back returns it to its place; with the switch
  * off nothing of archiving is in the markup.

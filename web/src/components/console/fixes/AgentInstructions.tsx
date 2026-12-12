@@ -9,7 +9,7 @@ const LINK =
   "inline-flex items-center gap-1 rounded-sm text-fg-muted underline-offset-2 transition-colors duration-120 hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none";
 
 /**
- * Proven fixes (`provenFixes`), in the fix's top box: what the copy button puts on the clipboard,
+ * Proven fixes (`sessionIssues`), in the fix's top box: what the copy button puts on the clipboard,
  * shown before it is copied. The instructions scroll in a short frame whose lower edge blurs while
  * there is more to read, with the copy button, primary, on the frame's bar. Under it, that a coding
  * agent reads the runs itself once Ratel's MCP is connected, with the setup page.

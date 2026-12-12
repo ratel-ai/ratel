@@ -254,7 +254,7 @@ export function detectNoAnswerRuns(
   /** Tools whose time is a wait or a sub-agent's work (`waits.ts`): said so where a cause of time names one. */
   untimed?: ReadonlySet<string>,
   /**
-   * Read more carefully (`sessionIssueCoverage`): a run whose last model call
+   * Read more carefully (`sessionIssues`): a run whose last model call
    * sent no output count is not known to have no answer, and a run idle in its
    * second half was closed, not cut; both are counted apart. A second search
    * looks for the cause of the runs the first cause does not cover.

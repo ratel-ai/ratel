@@ -18,10 +18,10 @@ import { fixesInput } from "./test-fixtures";
 import type { Fix, FixGain } from "./types";
 
 /**
- * Proven fixes (`provenFixes`) in the Fixes Panel: the fix's title first, its effect under the
+ * Proven fixes (`sessionIssues`) in the Fixes Panel: the fix's title first, its effect under the
  * actions as one icon per measure with its words (the list's rows: icons alone), the issues'
  * traces in the Panel, and the change in its sentence and steps with why it holds folded. And
- * archiving one tool of an Agent health row from its Panel (`issueArchive`). Off, all as before.
+ * archiving one tool of an Agent health row from its Panel (`sessionIssues`). Off, all as before.
  */
 
 const PROJECT = "22222222-2222-4222-8222-222222222222";

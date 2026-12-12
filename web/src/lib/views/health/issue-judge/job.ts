@@ -91,11 +91,11 @@ export interface JudgeDeps {
   /** The question engine the check asks through; null, none. Unset: the deployment's, when configured. */
   questions?: ClosedQuestionClient | null;
   dailyBudgetUsd?: number;
-  /** Whether the reads run (`sessionIssueReads`). Unset: the switch, for the project's organization. */
+  /** Whether the reads run (`sessionIssueModel`). Unset: the switch, for the project's organization. */
   readsEnabled?: (organization: Pick<Organization, "id"> | null) => Promise<boolean>;
   /** The engine the reads ask through; null, none. Unset: the deployment's, when configured. */
   readQuestions?: ClosedQuestionClient | null;
-  /** Whether the Project Agent investigates (`sessionIssueAgent`). Unset: the switch. */
+  /** Whether the Project Agent investigates (`sessionIssueModel`). Unset: the switch. */
   agentEnabled?: (organization: Pick<Organization, "id">) => Promise<boolean>;
   /** The agents layer's investigation seam; null, none. Unset: {@link investigationSeams}. */
   agent?: InvestigationAgent | null;
@@ -139,9 +139,9 @@ export interface JudgeRunResult {
   /** Causes checked on the traces in this run, and how many passed. */
   checked: number;
   supported: number;
-  /** The reads of runs (`sessionIssueReads`), when they ran. */
+  /** The reads of runs (`sessionIssueModel`), when they ran. */
   reads?: Pick<ReadResult, "status" | "runs" | "flagged" | "fresh" | "cached" | "stored">;
-  /** The Project Agent's investigations (`sessionIssueAgent`), when they ran in place of the judge. */
+  /** The Project Agent's investigations (`sessionIssueModel`), when they ran in place of the judge. */
   investigations?: InvestigateResult;
   /** The proposals of the agent's sweeps asked over the runs, and this run's sweep (content allowed only). */
   found?: Pick<ProveResult, "status" | "stored" | "rejected" | "fresh">;
@@ -151,7 +151,7 @@ export interface JudgeRunResult {
 /**
  * Judge the project's stored session issues: at most ten, in the stated order (`pickIssues`), each
  * with one model call reserved under the organization's daily budget. A refused call is not made
- * and nothing is stored for its issue, so a later run judges it. Behind `sessionIssueJudge`.
+ * and nothing is stored for its issue, so a later run judges it. Behind `sessionIssueModel`.
  */
 export async function judgeSessionIssuesJob(
   projectId: string,
@@ -325,7 +325,7 @@ export async function judgeSessionIssuesJob(
 }
 
 /**
- * The agents layer's seam when the Project Agent investigates here: `sessionIssueAgent` on for the
+ * The agents layer's seam when the Project Agent investigates here: `sessionIssueModel` on for the
  * organization, the seam filled, and `agents` on with a model. Null otherwise: the judge runs.
  */
 async function investigationAgent(
@@ -425,7 +425,7 @@ async function checkSignalCauses(
 }
 
 /**
- * The reads of runs (`reads.ts`): only with `sessionIssueReads` on and on a project that allows
+ * The reads of runs (`reads.ts`): only with `sessionIssueModel` on and on a project that allows
  * content; else nothing is read, asked or stored. Best-effort: a failure is logged and the judge
  * goes on.
  */
@@ -563,15 +563,15 @@ export interface EnqueueJudgeDeps {
   environment?: string;
   enabled?: (organization: Pick<Organization, "id"> | null) => Promise<boolean>;
   modelAvailable?: () => boolean;
-  /** Whether the reads are on (`sessionIssueReads`), and whether a question engine is configured. */
+  /** Whether the reads are on (`sessionIssueModel`), and whether a question engine is configured. */
   readsEnabled?: (organization: Pick<Organization, "id"> | null) => Promise<boolean>;
   questionsAvailable?: () => boolean;
-  /** Whether the Project Agent investigates (`sessionIssueAgent`, `agents` and a model). */
+  /** Whether the Project Agent investigates (`sessionIssueModel`, `agents` and a model). */
   agentAvailable?: (organization: Pick<Organization, "id"> | null) => Promise<boolean>;
 }
 
 /**
- * Queue one judge run after a signal run stored the issues: only with `sessionIssueJudge` on and a
+ * Queue one judge run after a signal run stored the issues: only with `sessionIssueModel` on and a
  * model configured, and not while one is already waiting or running for the project.
  */
 export async function enqueueIssueJudge(

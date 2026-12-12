@@ -132,13 +132,13 @@ export interface IssuesTableProps extends ListProps {
   matched?: Readonly<Record<string, readonly HealthMatch[]>>;
   /** Issues whose fix was marked applied, by issue id, with what the readings since say. */
   applied?: Readonly<Record<string, string>>;
-  /** The one list (`healthOneIssueList`): both sources already in one order; `rows` and `healthRows` are then not listed. */
+  /** The one list (`sessionIssues`): both sources already in one order; `rows` and `healthRows` are then not listed. */
   oneList?: readonly ListRow[];
   /** The one list's shares of the calls that go wrong, by row id; a row without one is not counted in calls. */
   shares?: ReadonlyMap<string, number>;
   /** "If fixed" Health score points by row id (Agent health's rows, on Agent health): shown in the Panel. */
   points?: Readonly<Record<string, number>>;
-  /** `issueArchive`: each row and its Panel can archive it, with Undo. Off, nothing of archiving shows. */
+  /** `sessionIssues`: each row and its Panel can archive it, with Undo. Off, nothing of archiving shows. */
   archive?: boolean;
 }
 

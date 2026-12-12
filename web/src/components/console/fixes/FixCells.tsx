@@ -53,7 +53,7 @@ export function EffectValue({
 }: {
   effect: FixEffect | null;
   gain?: FixGain | null;
-  /** Each figure with its icon in place of its words, the words kept for a tooltip (`provenFixes`). */
+  /** Each figure with its icon in place of its words, the words kept for a tooltip (`sessionIssues`). */
   icons?: boolean;
   className?: string;
 }) {
@@ -130,7 +130,7 @@ function EffectIcons({
 }
 
 /**
- * The effect in the Panel (`provenFixes`): each measure's icon with its figure in words, then the
+ * The effect in the Panel (`sessionIssues`): each measure's icon with its figure in words, then the
  * period once. Without measures, the effect's own words.
  */
 export function EffectList({

@@ -113,9 +113,9 @@ export interface SummaryViewProps {
   taskCompletion?: TaskCompletionCard | null;
   /** `hallucinationDetection`: the hallucination rate beside task completion; null hides it. */
   hallucinationRate?: HallucinationRateCard | null;
-  /** `healthSessionIssues`: the Session issues row under the issues; null or left out (off, or its read failed), there is none. */
+  /** `sessionIssues`: the Session issues row under the issues; null or left out (off, or its read failed), there is none. */
   sessionIssues?: SessionIssuesSummaryModel | null;
-  /** `healthOneIssueList`: its own issues and the session issues in one list, in place of both sections; null or left out, the two sections. */
+  /** `sessionIssues`: its own issues and the session issues in one list, in place of both sections; null or left out, the two sections. */
   oneIssueList?: OneIssueListModel | null;
   /** Root cause analysis, opened from task completion; null while closed. */
   rootCauses?: SummaryRootCauses | null;

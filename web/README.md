@@ -137,13 +137,13 @@ Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, 
 `toolRunInsights`, `piiRedaction`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
 `unifiedRunStatus`, `healthFixedWindow`, `toollessRunHealth`, `agentConfig`, `onboardingFlow`, `agentConnect`,
 `overviewSetup`, `rqlClickhouse`, `rqlClickhouseShadow`,
-`healthSessionIssues`, `provenFixes`, `sessionIssueWaits`, `sessionIssueCoverage`, `healthOneIssueList`, `sessionIssueJudge`, `issueArchive`, `sessionIssueReads`, `sessionIssueAgent`, `noAnswerTaskCompletion`): in the file
+`sessionIssues`, `sessionIssueModel`): in the file
 `flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
 `FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS`, `FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
 `FF_TOOLLESS_RUN_HEALTH`, `FF_AGENT_CONFIG`, `FF_ONBOARDING_FLOW`, `FF_AGENT_CONNECT`, `FF_OVERVIEW_SETUP`,
 `FF_RQL_CLICKHOUSE`, `FF_RQL_CLICKHOUSE_SHADOW`,
-`FF_HEALTH_SESSION_ISSUES`, `FF_PROVEN_FIXES`, `FF_SESSION_ISSUE_WAITS`, `FF_SESSION_ISSUE_COVERAGE`, `FF_HEALTH_ONE_ISSUE_LIST`, `FF_SESSION_ISSUE_JUDGE`, `FF_ISSUE_ARCHIVE`, `FF_SESSION_ISSUE_READS`, `FF_SESSION_ISSUE_AGENT` and `FF_NO_ANSWER_TASK_COMPLETION`. `onboardingFlow` gates the onboarding steps and their MCP
+`FF_SESSION_ISSUES` and `FF_SESSION_ISSUE_MODEL`. `onboardingFlow` gates the onboarding steps and their MCP
 operations, and sends an empty organization to `/onboarding` instead of seeding the sample project.
 `agentConnect` gates `ratel connect`: connect codes, the device flow, `/connect` and `GET /init.sh`.
 `rqlClickhouse` runs RQL on ClickHouse and `rqlClickhouseShadow` compares the engines on a sample
@@ -183,33 +183,20 @@ Agent ([`lib/agents`](src/lib/agents/README.md)), Sentiment analysis, Hallucinat
 unified run status, Agent health's fixed window and its runs with no tool call, Prompts and Models,
 PII Redaction, the Overview's agent without a chat, Session issues and their
 fixes, and, where ClickHouse is set up, RQL on
-ClickHouse and its shadow comparison. `healthSessionIssues` gates Session issues (the page under Agent
-health and its row on the Summary: what goes wrong inside sessions, read by rules over the
-window's events on every load, with nothing stored and no model called; runs that ended without
-an answer and without an error are read from the run alone, not from task completion;
-`get_session_issues` over
-MCP). `provenFixes` makes Fixes list only changes with proof (a drafted tool whose replay was
-better and that resolves an open issue, and changes stated without the customer's code), over
-the console and `list_fixes` / `get_fix` alike; with `healthSessionIssues` on as well, each
-signal run stores the session issues (`trace_session_issues`), the ones that name a change are
-fixes a person can dismiss, mark applied and reopen, an applied one is measured by the next
-readings, the Session issues page links each issue to its fix, and the Overview leads with an
-error burst of the last day; rules only, no model called. `sessionIssueWaits` makes Session
-issues leave a tool that waits for a person or hands the work to a sub-agent out of "got worse
-(slower)". `sessionIssueCoverage` makes Session issues show more, each at the tier its traces
-hold: a tool that never works, failures that send no reason, runs cut at a time limit, a second
-cause of runs without an answer, and repeats of a costly call. `healthOneIssueList` makes Agent
-health show one issue list under the session issue groups: its own issues, the session issues that
-have a proven fix, and (with their switches) what a model read and what Ratel's agent found. The
-Session issues list page and the Overview's error burst are then gone; a session told around an
-issue stays, as a fix's Panel links to it. `sessionIssueJudge` lets a model read the sessions of a
-stored session issue, and checks the cause it names on the traces. `issueArchive` lets a person
-archive an issue or a fix and put it back. `sessionIssueReads` lists what only reading a run can
-find. `sessionIssueAgent` lets the Project Agent investigate the stored issues in place of the
-judge's one call, only where `agents` is on. `noAnswerTaskCompletion` makes task completion read
-a run that ended without an answer (`runEndedWithoutAnswer` in
-`readings/trace-signals/signals/cut-off.ts`) as failed, where its rules alone call a run completed
-when one of its tool calls worked.
+ClickHouse and its shadow comparison. `sessionIssues` gates Session issues, read by rules from
+stored traces with no model called: Agent health lists its issues and the session issues that have a
+proven fix in Ratel's groups, with one sentence naming the issues behind most failed calls; each
+signal run stores the session issues (`trace_session_issues`); Fixes lists only changes with proof
+(a drafted tool whose replay was better and that resolves an open issue, and changes stated without
+the customer's code) over the console and `list_fixes` / `get_fix` alike, and an applied one is
+measured by the next readings; a person can archive an issue or a fix and put it back; a tool that
+waits for a person or hands the work to a sub-agent is left out of the speed rules; more issues show,
+each at the tier its traces hold; and task completion reads a run that ended without an answer
+(`runEndedWithoutAnswer` in `readings/trace-signals/signals/cut-off.ts`) as failed.
+`get_session_issues` serves them over MCP. `sessionIssueModel` lets a model support the session
+issues: the Project Agent investigates them where `agents` is on, one model call judges them
+elsewhere, and both ask a fixed set of yes or no questions on projects that allow content; a cause
+shows only after its check on the traces passes.
 Cloud ignores it and reads
 each flag on its own. The eval gate's pages live in the
 route group `app/(console)/(eval-gate)`, whose layout calls `notFound()` with the feature off. Evals and Datasets live in `(console)/(evals-gate)`, Sandboxes in

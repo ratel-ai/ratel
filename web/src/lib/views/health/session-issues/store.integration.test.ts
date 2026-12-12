@@ -544,11 +544,11 @@ test("Fixes reads the stored issues, never the events: with the flag on each iss
   await client.exec(`alter table trace_session_issues_gone rename to trace_session_issues`);
 });
 
-test("Fixes decides the switch itself: with nothing set no session issue is a fix, with provenFixes and healthSessionIssues both on they are", async () => {
+test("Fixes decides the switch itself: with nothing set no session issue is a fix, with sessionIssues on they are", async () => {
   const { db } = await seeded();
   await run(db, runAt(0));
   const organization = await organizationOf(db);
-  const flags = (on: { provenFixes?: boolean; healthSessionIssues?: boolean }) => ({
+  const flags = (on: { sessionIssues?: boolean; sessionIssueModel?: boolean }) => ({
     config: resolveConfig({ override: { flags: on } }),
     edition: "Ratel",
     port: undefined,
@@ -573,10 +573,10 @@ test("Fixes decides the switch itself: with nothing set no session issue is a fi
   );
   assert.deepEqual(unset.failed, []);
   assert.equal(unset.measured, undefined);
-  for (const one of [{ provenFixes: true }, { healthSessionIssues: true }]) {
+  for (const one of [{ sessionIssueModel: true }]) {
     assert.deepEqual((await load(one)).open, unset.open, JSON.stringify(one));
   }
-  const both = await load({ provenFixes: true, healthSessionIssues: true });
+  const both = await load({ sessionIssues: true });
   assert.ok(both.open.some((fix) => fix.source === "session"));
   assert.deepEqual(
     both.open.filter((fix) => fix.source !== "session"),

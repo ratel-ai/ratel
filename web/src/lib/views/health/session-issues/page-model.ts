@@ -60,7 +60,7 @@ export type IssueRow = Omit<Problem, "incidents"> & {
    */
   waste: IssueWaste | null;
   /**
-   * What the issue judge found and proved (`sessionIssueJudge`): set only on a real issue whose
+   * What the issue judge found and proved (`sessionIssueModel`): set only on a real issue whose
    * cause passed its check on the traces. Absent with the switch off, and on any other finding.
    */
   finding?: ShownFinding;
@@ -148,7 +148,7 @@ export const MAX_PARETO_BARS = 40;
 /** The share of all waste the few must reach: as many issues as it takes, however many that is. */
 export const FOCUS_TARGET = 0.8;
 
-/** An issue a person archived (`issueArchive`): out of the list and the Pareto, listed under "Archived". */
+/** An issue a person archived (`sessionIssues`): out of the list and the Pareto, listed under "Archived". */
 export type ArchivedIssueRow = IssueRow & {
   /** ISO time it was archived. */
   archivedAt: string;
@@ -179,27 +179,27 @@ export interface ProblemsPageModel {
   withheld: readonly WithheldCount[];
   /** Issues with evidence that are too small for a row, by kind; empty when there are none. */
   minor: readonly MinorCount[];
-  /** Archived issues the window holds (`issueArchive`), left out of everything above; absent with the switch off. */
+  /** Archived issues the window holds (`sessionIssues`), left out of everything above; absent with the switch off. */
   archived?: readonly ArchivedIssueRow[];
   /**
-   * Rows "To look at" the issue judge read as the agent's usual way of working (`sessionIssueJudge`):
+   * Rows "To look at" the issue judge read as the agent's usual way of working (`sessionIssueModel`):
    * out of the list and the Pareto, counted with the held-back patterns (`withheld`, reason
    * `judged_normal`) and listed there. Absent with the switch off.
    */
   judgedNormal?: readonly IssueRow[];
   /**
-   * Questions a model read in enough runs (`sessionIssueReads`), from storage: at tier Hypothesis,
+   * Questions a model read in enough runs (`sessionIssueModel`), from storage: at tier Hypothesis,
    * not counted in calls, outside the Pareto. The group and kind filters apply. Absent with the switch off.
    */
   reads?: readonly ReadIssueRow[];
-  /** Of those, the archived ones (`issueArchive`), for "Archived (N)". */
+  /** Of those, the archived ones (`sessionIssues`), for "Archived (N)". */
   archivedReads?: readonly ReadIssueRow[];
   /**
-   * Issues Ratel's agent found and a count over the runs proved (`sessionIssueAgent`), from
+   * Issues Ratel's agent found and a count over the runs proved (`sessionIssueModel`), from
    * storage: not counted in calls, outside the Pareto. Absent with the switch off.
    */
   found?: readonly FoundIssueRow[];
-  /** Of those, the archived ones (`issueArchive`). */
+  /** Of those, the archived ones (`sessionIssues`). */
   archivedFound?: readonly FoundIssueRow[];
 }
 
@@ -442,13 +442,13 @@ export interface ProblemsPageInput {
   query: ProblemsQuery;
   analysis: ProblemAnalysis;
   capped?: ProblemsCap | null;
-  /** The archived issues' ids (`kind:subject`) with when each was archived (`issueArchive`): left out of the page and listed apart. */
+  /** The archived issues' ids (`kind:subject`) with when each was archived (`sessionIssues`): left out of the page and listed apart. */
   archived?: ReadonlyMap<string, string>;
-  /** The issue judge's findings by issue id (`sessionIssueJudge`); left out with the switch off. */
+  /** The issue judge's findings by issue id (`sessionIssueModel`); left out with the switch off. */
   findings?: ReadonlyMap<string, IssueFinding>;
-  /** The stored questions a model read (`sessionIssueReads`); left out with the switch off. */
+  /** The stored questions a model read (`sessionIssueModel`); left out with the switch off. */
   reads?: readonly ReadIssueRow[];
-  /** The issues Ratel's agent found (`sessionIssueAgent`); left out with the switch off. */
+  /** The issues Ratel's agent found (`sessionIssueModel`); left out with the switch off. */
   found?: readonly FoundIssueRow[];
 }
 

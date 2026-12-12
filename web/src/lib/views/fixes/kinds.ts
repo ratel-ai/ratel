@@ -35,7 +35,7 @@ export const FIX_KINDS = [
   "limit",
   "direct",
   "model",
-  // The fix a Project Agent investigation wrote, once its cause passed its check (`sessionIssueAgent`).
+  // The fix a Project Agent investigation wrote, once its cause passed its check (`sessionIssueModel`).
   "agent_fix",
 ] as const;
 

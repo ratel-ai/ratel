@@ -114,8 +114,8 @@ const validIssueIds = (issueIds: unknown): issueIds is string[] =>
  * the project may, as with a drafted change. The decision is written to the stored issues the
  * fix stands for (its fix archived, or `fixed`), which later readings keep. The project is re-resolved
  * here; the client posts only the project, the stored issue ids and the decision. Refused
- * unless the session fixes are on for the project's organization (`provenFixes` with
- * `healthSessionIssues`).
+ * unless the session fixes are on for the project's organization (`sessionIssues` with
+ * `sessionIssues`).
  */
 export async function decideSessionIssueFixAction(
   projectId: string,
@@ -225,7 +225,7 @@ export async function reopenSessionIssueFixAction(
 export type ArchiveActionResult = { ok: true } | { ok: false; message: string };
 
 /**
- * Archive an issue or a fix, or put it back (`issueArchive`): a session issue, an Agent health
+ * Archive an issue or a fix, or put it back (`sessionIssues`): a session issue, an Agent health
  * issue, a session issue's fix, a drafted fix or a rewrite. Any member of the project may, as
  * with "Dismiss": it changes what the team's lists show, and the object is kept. The project is
  * re-resolved here; the client posts only the project, the object's ids and the direction.

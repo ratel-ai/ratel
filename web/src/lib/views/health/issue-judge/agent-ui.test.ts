@@ -38,7 +38,7 @@ import {
 import type { IssueFinding } from "./store";
 
 /**
- * The Project Agent's work on the pages (RC-2082, `sessionIssueAgent`): a checked agent finding
+ * The Project Agent's work on the pages (RC-2082, `sessionIssueModel`): a checked agent finding
  * shows in the Panel marked "Found by Ratel's agent, checked on your traces" with "See the
  * investigation" opening its thread, within 3 blocks and 60 words; a found issue shows "Found by
  * Ratel's agent in N of M runs", not counted in calls, with no cause until it passes; and

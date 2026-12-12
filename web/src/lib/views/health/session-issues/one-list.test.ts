@@ -29,7 +29,7 @@ import {
 } from "./signal-rows";
 
 /**
- * The one issue list (`healthOneIssueList`): every kind of Agent health issue is under one of
+ * The one issue list (`sessionIssues`): every kind of Agent health issue is under one of
  * the 7 groups or out for a stated reason, each open issue is in the list once (a row, or folded
  * into the session issue that tells it), and both sources sort together.
  */
@@ -175,7 +175,7 @@ test("a group narrows both sources, a kind leaves Agent health's rows out", () =
 });
 
 test("the one list is off without an organization or with the switch off, on when the switch is", async () => {
-  assert.equal(HEALTH_ONE_ISSUE_LIST_FLAG, "healthOneIssueList");
+  assert.equal(HEALTH_ONE_ISSUE_LIST_FLAG, "sessionIssues");
   assert.equal(await healthOneIssueListEnabled(null), false);
   const config = resolveConfig();
   const port = (on: boolean): Partial<FeatureFlagDeps> => ({

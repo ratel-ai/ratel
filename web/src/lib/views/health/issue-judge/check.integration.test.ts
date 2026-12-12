@@ -371,14 +371,14 @@ test("through the job: with the flag off nothing is asked; on, a judged cause is
   };
   const off = await judgeSessionIssuesJob(PROJECT_ID, {
     ...common,
-    config: resolveConfig({ override: { flags: { sessionIssueJudge: false } } }),
+    config: resolveConfig({ override: { flags: { sessionIssueModel: false } } }),
   });
   assert.equal(off.status, "gate_off");
   assert.equal(questions.calls(), 0);
 
   const on = await judgeSessionIssuesJob(PROJECT_ID, {
     ...common,
-    config: resolveConfig({ override: { flags: { sessionIssueJudge: true } } }),
+    config: resolveConfig({ override: { flags: { sessionIssueModel: true } } }),
   });
   assert.ok(on.judged > 0);
   assert.ok(on.checked > 0);

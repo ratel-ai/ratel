@@ -17,7 +17,7 @@ import { buildProblemsPage } from "./page-model";
 import { DEFAULT_PROBLEMS_QUERY } from "./paths";
 
 /**
- * The one issue list (`healthOneIssueList`) on both pages, over the demo's reading and a few of
+ * The one issue list (`sessionIssues`) on both pages, over the demo's reading and a few of
  * Agent health's own issues: each in it once, the three kinds that stay out never, and
  * `?peek=<id>` opens the Panel on a session issue and on one of Agent health's.
  */

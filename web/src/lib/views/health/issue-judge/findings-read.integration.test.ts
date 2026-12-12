@@ -9,7 +9,7 @@ import { sessionIssueFindings } from "./schema";
 import { readIssueFindings } from "./store";
 
 /**
- * The page's read of the issue judge's findings (RC-2068): with `sessionIssueJudge` off no finding
+ * The page's read of the issue judge's findings (RC-2068): with `sessionIssueModel` off no finding
  * is read and no row carries one; on, the listed issues' findings come in one query, and only a
  * finding whose cause passed its check is shown.
  */

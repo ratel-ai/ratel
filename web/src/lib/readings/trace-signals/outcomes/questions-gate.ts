@@ -54,10 +54,10 @@ export async function sentimentQuestionsEnabled(
 /**
  * The switch of the no-answer reading (`run.ts`, NO ANSWER): a run that ended
  * without an answer is read as failed only for a project whose organization
- * has `noAnswerTaskCompletion` on. Decided as the questions are: for the
+ * has `sessionIssues` on. Decided as the questions are: for the
  * project, with no person. Rules only: on or off, no call is made.
  */
-export const NO_ANSWER_COMPLETION_FLAG = "noAnswerTaskCompletion" as const;
+export const NO_ANSWER_COMPLETION_FLAG = "sessionIssues" as const;
 
 /** Whether the no-answer reading is on for the project's organization. A project with no organization is off. */
 export async function noAnswerCompletionEnabled(

@@ -229,13 +229,13 @@ export interface IssueFinding {
   showCause: boolean;
   /** The model read it as the agent's usual way of working: a row to leave out and count with the held-back patterns. */
   normal: boolean;
-  /** Who wrote it: the judge's one call, or a Project Agent investigation (`sessionIssueAgent`). */
+  /** Who wrote it: the judge's one call, or a Project Agent investigation (`sessionIssueModel`). */
   source?: "judge" | "agent";
   /** The investigation's thread, for an agent finding. */
   threadId?: string | null;
 }
 
-/** Which findings a reader asks for: the judge's (`sessionIssueJudge`), the agent's (`sessionIssueAgent`). */
+/** Which findings a reader asks for: the judge's or the agent's (`sessionIssueModel`). */
 export interface FindingSources {
   judge: boolean;
   agent: boolean;
@@ -291,7 +291,7 @@ function findingOf(row: SessionIssueFindingRow): IssueFinding {
 
 /**
  * The findings of the listed issues (`kind:subject`), in one query, by key. Read only with
- * `sessionIssueJudge` on: the page asks for them then and never otherwise.
+ * `sessionIssueModel` on: the page asks for them then and never otherwise.
  */
 export async function readIssueFindings(
   projectId: string,
@@ -321,7 +321,7 @@ export async function readIssueFindings(
 
 /**
  * The questions a model read that are stored as open issues (`reads.ts`), archived ones included
- * (the page splits them), the widest first. Read only with `sessionIssueReads` on.
+ * (the page splits them), the widest first. Read only with `sessionIssueModel` on.
  */
 export async function readModelReadRows(
   projectId: string,
@@ -372,7 +372,7 @@ const FOUND_KIND = "agent_found";
 /**
  * The issues Ratel's agent found and a count proved (`agent_found`), archived ones included (the
  * page splits them), the widest first, each with its investigation's finding once it passed. Read
- * only with `sessionIssueAgent` on.
+ * only with `sessionIssueModel` on.
  */
 export async function readAgentFoundRows(
   projectId: string,
@@ -425,7 +425,7 @@ export async function readAgentFoundRows(
   });
 }
 
-/** A stored issue whose Project Agent finding passed its check and names a fix (`sessionIssueAgent`). */
+/** A stored issue whose Project Agent finding passed its check and names a fix (`sessionIssueModel`). */
 export interface AgentFixRow {
   /** The `trace_session_issues` row: the fix archives and comes back through it. */
   rowId: string;
@@ -449,7 +449,7 @@ export const AGENT_FIXES_READ = 50;
 /**
  * The open issues whose Project Agent finding passed its check and names a fix, the widest
  * first: those listed on Fixes, or with `archived` those whose fix was archived. Read only with
- * `sessionIssueAgent` on.
+ * `sessionIssueModel` on.
  */
 export async function readAgentFixes(
   projectId: string,

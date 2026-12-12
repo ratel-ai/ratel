@@ -17,7 +17,7 @@ import { contentOptIn } from "@/lib/views/session-replay/runs";
 import { credentialMayReadContent } from "./content-access";
 
 /**
- * `record_issue_finding` (`sessionIssueAgent`): how Ratel's Project Agent ends an investigation of
+ * `record_issue_finding` (`sessionIssueModel`): how Ratel's Project Agent ends an investigation of
  * a stored issue. Only the Project Agent's own identity, in the run of an open investigation
  * thread, may call it, once; every other caller is refused as forbidden. The answer is the issue
  * judge's schema plus the group the agent names; code drops a citation outside the issue, stores

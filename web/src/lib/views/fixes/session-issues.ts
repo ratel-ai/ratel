@@ -395,7 +395,7 @@ export interface SessionIssueWindow {
   planDays: number;
   /** Epoch ms. */
   now: number;
-  /** Agent health lists the session issues itself (`healthOneIssueList`): links open it, not Session issues. */
+  /** Agent health lists the session issues itself (`sessionIssues`): links open it, not Session issues. */
   onAgentHealth?: boolean;
 }
 
@@ -404,7 +404,7 @@ export interface SessionIssueLink {
   days: WindowDays;
   /** Whether the issue's last sighting is inside a window the plan allows, so its Panel can open. */
   visible: boolean;
-  /** Open Agent health, where the issue is listed (`healthOneIssueList`), not the Session issues page. */
+  /** Open Agent health, where the issue is listed (`sessionIssues`), not the Session issues page. */
   onAgentHealth?: boolean;
 }
 

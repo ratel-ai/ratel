@@ -2,7 +2,7 @@
  * The rule that says a model call was cut off: Agent health's "Aborted" turn
  * (`otel-facts.ts`) reads a run with it. Session issues' "Ended without an
  * answer" (`readings/trace-problems/detect-run.ts`) and task completion
- * (`outcomes/run.ts`, behind `noAnswerTaskCompletion`) read a run with
+ * (`outcomes/run.ts`, behind `sessionIssues`) read a run with
  * {@link runEndedWithoutAnswer}, so both say the same of the same run. Pure,
  * with no import, so the rules that run in the browser bundle can share it.
  */

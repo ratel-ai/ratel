@@ -5,7 +5,7 @@ import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
 import { render } from "@/lib/views/tasks/test-support";
 
 /**
- * The archive icon button (`issueArchive`): the archive box with no text, named "Archive" for a
+ * The archive icon button (`sessionIssues`): the archive box with no text, named "Archive" for a
  * screen reader and in its tooltip, and a lid that moves only where motion is allowed.
  */
 

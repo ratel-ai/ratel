@@ -275,7 +275,7 @@ export function skillGapPrompt(input: {
   ].join("\n");
 }
 
-/** The label of a fix's copy action with proven fixes (`provenFixes`): it says what is copied. */
+/** The label of a fix's copy action with proven fixes (`sessionIssues`): it says what is copied. */
 export const AGENT_INSTRUCTIONS_LABEL = "Copy instructions";
 
 /** What a coding agent can look up in Ratel for one fix, and where to connect Ratel's MCP. */
@@ -295,7 +295,7 @@ export interface AgentHandoff {
 }
 
 /**
- * The instructions with proven fixes (`provenFixes`): the fix's own prompt, then what it stands
+ * The instructions with proven fixes (`sessionIssues`): the fix's own prompt, then what it stands
  * on with Ratel's ids, how to read those runs through Ratel's MCP when it is connected (and to
  * offer it once when it is not), and the steps to follow. Deterministic: no model writes it.
  */

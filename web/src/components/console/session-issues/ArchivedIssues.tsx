@@ -11,7 +11,7 @@ import { issueTitle, shortToolName } from "./effects";
 /** `ref` is the first of `refs`; Put back puts every one of `refs` back. */
 type Item = ArchivedItem & { ref: IssueRef; refs: readonly IssueRef[] };
 
-/** The issues archived from the list, session issues and Agent health's, each with "Put back" (`issueArchive`). */
+/** The issues archived from the list, session issues and Agent health's, each with "Put back" (`sessionIssues`). */
 export function archivedIssueItems(archived: Archived): Item[] {
   const one = (ref: IssueRef) => ({ ref, refs: [ref] });
   const session = archived.session.map(

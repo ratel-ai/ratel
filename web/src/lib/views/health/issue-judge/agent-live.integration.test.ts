@@ -56,7 +56,7 @@ const ANCHOR_MS = Date.UTC(2026, 10, 9, 12);
 const NOW = new Date(ANCHOR_MS + HOUR);
 const demo = buildProblemsDemo({ anchorMs: ANCHOR_MS });
 const SHOW_ALL = { ...resolveProblemThresholds({}), minIssueSessions: 1 };
-const CONFIG = resolveConfig({ override: { flags: { sessionIssueJudge: true } } });
+const CONFIG = resolveConfig({ override: { flags: { sessionIssueModel: true } } });
 const ORG = { id: "22222222-2222-4222-8222-222222222222" };
 const USAGE = { inputTokens: 100, outputTokens: 20, cachedTokens: 0 };
 

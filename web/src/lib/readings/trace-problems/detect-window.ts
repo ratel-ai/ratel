@@ -456,7 +456,7 @@ export function detectChangePoints(
   /** Tools whose time is a wait or a sub-agent's work (`waits.ts`): never read as slower. Their failures are read as before. */
   untimed?: ReadonlySet<string>,
   /**
-   * With coverage (`sessionIssueCoverage`), a tool that became slower is also
+   * With coverage (`sessionIssues`), a tool that became slower is also
    * read on fewer calls: the medians before and after differ by a rank test,
    * with no floor of calls a day. Failures are read as before.
    */

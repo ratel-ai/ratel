@@ -405,7 +405,7 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 
 /**
  * Who wrote the words above it: a model, whose cause was checked on the project's own traces.
- * A Project Agent finding (`sessionIssueAgent`) links to the investigation that found it.
+ * A Project Agent finding (`sessionIssueModel`) links to the investigation that found it.
  */
 function FindingMark({ projectId, finding }: { projectId: string; finding: ShownFinding }) {
   return (
@@ -528,7 +528,7 @@ export function IssuePanelBody({
   fix?: IssueFixLink | null;
   /** Issues of Agent health that tell the same thing: named here, not listed as rows of their own. */
   also?: readonly HealthMatch[];
-  /** The one list (`healthOneIssueList`): open on the problem, its importance and the next step; the rest in "Details". */
+  /** The one list (`sessionIssues`): open on the problem, its importance and the next step; the rest in "Details". */
   short?: PanelImportance;
 }) {
   const reading = issueErrorReading(issue);
@@ -910,7 +910,7 @@ export function HealthPanelBody({
   projectId: string;
   issue: HealthIssueRow;
   fix?: IssueFixLink | null;
-  /** The one list (`healthOneIssueList`): open on the problem, its importance and the next step; the rest in "Details". */
+  /** The one list (`sessionIssues`): open on the problem, its importance and the next step; the rest in "Details". */
   short?: PanelImportance;
 }) {
   const errorsOnly = issue.group === "errors";

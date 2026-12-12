@@ -19,7 +19,7 @@ import { DEFAULT_PROBLEMS_QUERY } from "./paths";
 import { healthIssueRows, oneListGroup } from "./signal-rows";
 
 /**
- * The Panel of the one list (`healthOneIssueList`): at most three blocks and 60 words before the
+ * The Panel of the one list (`sessionIssues`): at most three blocks and 60 words before the
  * "Details" fold, for every kind of session issue and of Agent health issue; every block of the
  * old Panel inside the fold; a Hypothesis shows "To look at", with no cause and no fix above it.
  */

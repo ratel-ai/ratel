@@ -23,7 +23,7 @@ export interface ArchivedItem {
 type Outcome = { ok: true } | { ok: false; message: string };
 
 /**
- * "Archived (N)" under a list (`issueArchive`), closed by default: what a person archived, each
+ * "Archived (N)" under a list (`sessionIssues`), closed by default: what a person archived, each
  * with "Unarchive". Unarchive runs at once; the row leaves, and comes back with the reason if the
  * server says no. Nothing shows when nothing is archived.
  */

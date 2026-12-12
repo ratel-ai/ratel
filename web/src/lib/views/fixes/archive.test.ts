@@ -50,7 +50,7 @@ test("with the switch off, every archive and put back is refused before anything
         message: ARCHIVE_FORBIDDEN_MESSAGE,
       });
   }
-  assert.match(ARCHIVE_FORBIDDEN_MESSAGE, /issueArchive/);
+  assert.match(ARCHIVE_FORBIDDEN_MESSAGE, /sessionIssues/);
 });
 
 test("ids that are not ids are refused before anything is written", async () => {

@@ -8,7 +8,7 @@ import { type StoreSessionIssuesInput, storeSessionIssuesWhenEnabled } from "./s
 import { WAITS } from "./waits";
 
 /**
- * `sessionIssueWaits`: off by default and off when it cannot be read, so every
+ * `sessionIssues`: off by default and off when it cannot be read, so every
  * tool's speed is judged as before. On, the page, the summary, the stored
  * issues and `get_session_issues` leave the same tools out.
  */
@@ -30,16 +30,13 @@ const INPUT: StoreSessionIssuesInput = {
 };
 
 test("the switch is off unless set, off without an organization, and off when it cannot be read", async () => {
-  assert.equal(SESSION_ISSUE_WAITS_FLAG, "sessionIssueWaits");
+  assert.equal(SESSION_ISSUE_WAITS_FLAG, "sessionIssues");
   assert.equal(await sessionIssueWaitsEnabled(ORGANIZATION, configured({})), false);
   assert.equal(
-    await sessionIssueWaitsEnabled(ORGANIZATION, configured({ sessionIssueWaits: true })),
+    await sessionIssueWaitsEnabled(ORGANIZATION, configured({ sessionIssues: true })),
     true,
   );
-  assert.equal(
-    await sessionIssueWaitsEnabled(null, configured({ sessionIssueWaits: true })),
-    false,
-  );
+  assert.equal(await sessionIssueWaitsEnabled(null, configured({ sessionIssues: true })), false);
   const failing: Partial<FeatureFlagDeps> = {
     config: resolveConfig(),
     edition: "Ratel",

@@ -85,7 +85,7 @@ export const SIGNAL_SESSION_GROUP: Readonly<Record<SignalKind, ProblemGroup | nu
   telemetry_gap: null,
 };
 
-/** Why a kind of Agent health issue stays out of the one list (`healthOneIssueList`). */
+/** Why a kind of Agent health issue stays out of the one list (`sessionIssues`). */
 export type OneListOut = "not_an_issue" | "on_intents";
 
 export const ONE_LIST_OUT_REASONS: Readonly<Record<OneListOut, string>> = {
@@ -122,7 +122,7 @@ const metric = (issue: Pick<IssueInput, "metrics">, key: string): number => {
 };
 
 /**
- * The calls each kind of Agent health issue counts, as its detector counts them (`healthOneIssueList`):
+ * The calls each kind of Agent health issue counts, as its detector counts them (`sessionIssues`):
  * failed, blocked, extra or slow calls. Null is a kind that counts no calls (turns, runs, tools,
  * listings or tokens): it is listed after the ranked rows, outside the Pareto. No figure is made up.
  */
@@ -205,7 +205,7 @@ export interface HealthIssueRow {
   toolIds: readonly string[];
   /** The issue on Agent health. */
   href: string;
-  /** Set in the one list only (`healthOneIssueList`), so both sources sort together. */
+  /** Set in the one list only (`sessionIssues`), so both sources sort together. */
   severity?: number;
   impact?: number;
   n?: number;
@@ -334,7 +334,7 @@ export function healthIssueRows(
 export type OneListRow<S extends { id: string }> = S | HealthIssueRow;
 
 /**
- * Both sources in one order (`healthOneIssueList`), by one figure: calls affected for the
+ * Both sources in one order (`sessionIssues`), by one figure: calls affected for the
  * default order (share), times, or sessions. Agent health's rows read their calls and times; they
  * have no sessions. Rows without the figure come last, whichever way: the session rows first in
  * the order they came, then Agent health's, worst first as it orders them. Pure.

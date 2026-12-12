@@ -77,9 +77,9 @@ export function SessionIssuesView({
   showHealth?: boolean;
   /** Issues whose fix was marked applied, by issue id, with what the readings since say ("Working", "Too early to say"). */
   applied?: Readonly<Record<string, string>>;
-  /** The one list (`healthOneIssueList`): Agent health's own issues sorted in with the session issues, always listed. */
+  /** The one list (`sessionIssues`): Agent health's own issues sorted in with the session issues, always listed. */
   oneList?: boolean;
-  /** Agent health's archived issues (`issueArchive`); with the page's own archived issues they make "Archived (N)". */
+  /** Agent health's archived issues (`sessionIssues`); with the page's own archived issues they make "Archived (N)". */
   archivedHealth?: readonly ArchivedHealthIssue[] | null;
 }) {
   return (
@@ -132,7 +132,7 @@ function Body({
   showHealth: boolean;
   applied: Readonly<Record<string, string>>;
   oneList: boolean;
-  /** What is archived (`issueArchive`); null with the switch off. */
+  /** What is archived (`sessionIssues`); null with the switch off. */
   archived: ArchivedIssuesModel | null;
 }) {
   if (model.state === "unavailable") {

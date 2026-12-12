@@ -66,7 +66,7 @@ import { loadTaskUsage, storedTaskUsage } from "./usage";
  * Owned (ADR-0004): the issue and intent sources and the task usage are read here; the tool
  * crafter's drafts with their windows, quality's rewrites and the override adoption arrive
  * through `fixSeams`, each in a read of its own. Unset, a seam contributes nothing and is not a
- * failed source. With `provenFixes` on (`gate.ts`), Fixes lists only changes stated without the
+ * failed source. With `sessionIssues` on (`gate.ts`), Fixes lists only changes stated without the
  * customer's code, and, where Session issues is on too, the stored session issues are read as
  * fixes with the ones a person marked applied. Off, neither is read and the model is as before.
  */
@@ -75,14 +75,14 @@ export interface LoadFixesDeps {
   /** The database the reads run on; the pool by default. */
   db?: BoundReadDb;
   /**
-   * `provenFixes` with `healthSessionIssues` for the project's organization, as the signal run
+   * `sessionIssues` for the project's organization, as the signal run
    * decides whether to store the session issues (`sessionFixesEnabled`). Off, the stored session
    * issues are not read.
    */
   sessionIssuesEnabled?: (organization: Organization) => Promise<boolean>;
-  /** `provenFixes` for the project's organization: only fixes stated without the customer's code. */
+  /** `sessionIssues` for the project's organization: only fixes stated without the customer's code. */
   provenFixesEnabled?: (organization: Organization) => Promise<boolean>;
-  /** `sessionIssueAgent` for the project's organization: the Project Agent's checked fixes. Off, none is read. */
+  /** `sessionIssueModel` for the project's organization: the Project Agent's checked fixes. Off, none is read. */
   agentFixesEnabled?: (organization: Organization) => Promise<boolean>;
 }
 
@@ -243,7 +243,7 @@ export async function loadFixes(input: {
       : Promise.resolve(null),
   ]);
 
-  // The Project Agent's checked fixes (`sessionIssueAgent`). Not read, the rest are still listed.
+  // The Project Agent's checked fixes (`sessionIssueModel`). Not read, the rest are still listed.
   const agentFixes = agentFixesOn
     ? await read<AgentFixRow[]>(
         "fixes_agent_fixes",
@@ -355,7 +355,7 @@ export async function loadFixes(input: {
     sessionIssueWindow: {
       planDays: getAgentHealthLimits(organization).agentHealthWindowDays,
       now: now.getTime(),
-      // With `healthOneIssueList` on, Agent health lists the session issues and their page is gone.
+      // With `sessionIssues` on, Agent health lists the session issues and their page is gone.
       ...((await healthOneIssueListEnabled(organization)) ? { onAgentHealth: true } : {}),
     },
   });

@@ -135,7 +135,7 @@ export interface LoopOperationDeps {
    * API key as `project:<id>` with the organization's properties.
    */
   evalGateEnabled: (projectId: string, actor: string) => Promise<boolean>;
-  /** Whether archiving is on for the project (`issueArchive`); not asked when left out (off). */
+  /** Whether archiving is on for the project (`sessionIssues`); not asked when left out (off). */
   issueArchiveEnabled?: (projectId: string) => Promise<boolean>;
   /** The archived fixes of every kind, for list_fixes with includeArchived. */
   loadArchivedFixes?: (projectId: string) => Promise<ArchivedFix[]>;
@@ -364,7 +364,7 @@ function changeOf(fix: Fix, tracker: TruncationTracker) {
         type: "agent_change",
         steps: detail.changes,
         caveat: detail.caveat,
-        // A Project Agent's fix (`sessionIssueAgent`): the cause it proved and its investigation.
+        // A Project Agent's fix (`sessionIssueModel`): the cause it proved and its investigation.
         ...(detail.source === "session" && detail.agent
           ? {
               writtenBy: detail.agent.mark,
@@ -701,7 +701,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
           .boolean()
           .default(false)
           .describe(
-            "Also list the archived fixes of every kind (issueArchive), apart from the list, each with the id set_fix_archived puts back.",
+            "Also list the archived fixes of every kind (sessionIssues), apart from the list, each with the id set_fix_archived puts back.",
           ),
       }),
       async execute(ctx, params) {
@@ -709,7 +709,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
         if (params.includeArchived && !((await deps.issueArchiveEnabled?.(ctx.projectId)) ?? false))
           throw new McpOperationError(
             "forbidden",
-            "Archiving is not on for this project (issueArchive).",
+            "Archiving is not on for this project (sessionIssues).",
             {
               reason: "issue_archive_off",
             },

@@ -18,7 +18,7 @@ import { buildProblemsPage } from "@/lib/views/health/session-issues/page-model"
 import { type ArchiveOperationDeps, archiveOperations, fixRefOf, issueRefOf } from "./archive";
 import { defaultHealthDeps, type HealthOperationDeps, healthOperations } from "./health";
 
-/** set_issue_archived and set_fix_archived (RC-2066): behind `issueArchive`, through the console's writes, with the four events. */
+/** set_issue_archived and set_fix_archived (RC-2066): behind `sessionIssues`, through the console's writes, with the four events. */
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const ID = "22222222-2222-4222-8222-222222222222";
@@ -95,7 +95,7 @@ test("with the switch off both refuse with forbidden, name the flag and write no
     assert.equal(result.ok, false);
     const body = result as unknown as { error: string; message: string };
     assert.equal(body.error, "forbidden");
-    assert.match(body.message, /issueArchive/);
+    assert.match(body.message, /sessionIssues/);
   }
   assert.deepEqual(calls, fresh());
 });
@@ -267,7 +267,7 @@ const ok = <T>(result: Awaited<ReturnType<typeof dispatchOperation>>): T => {
 const refusedForFlag = (result: Awaited<ReturnType<typeof dispatchOperation>>) => {
   const body = result as unknown as { ok: boolean; error: string; message: string };
   assert.deepEqual([body.ok, body.error], [false, "forbidden"]);
-  assert.match(body.message, /issueArchive/);
+  assert.match(body.message, /sessionIssues/);
 };
 
 test("get_session_issues leaves an archived issue out by default, and lists it apart with includeArchived", async () => {

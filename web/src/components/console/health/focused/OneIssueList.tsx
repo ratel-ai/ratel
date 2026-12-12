@@ -16,7 +16,7 @@ import {
 } from "@/lib/views/health/session-issues/one-list";
 
 /**
- * Agent health's issues and the Session issues as one list (`healthOneIssueList`), in place of
+ * Agent health's issues and the Session issues as one list (`sessionIssues`), in place of
  * the issue categories and the Session issues summary. Each row names its group; every row opens
  * the Panel (`?peek=<id>`), and `j` and `k` step through the whole list. The Health score and its
  * harm levels above it are not changed.

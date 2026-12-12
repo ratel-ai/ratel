@@ -31,7 +31,7 @@ export type FixesPageData =
       shipped: Record<string, FixShipped>;
       /** Where the jobs that find fixes stand (RC-210); null when the read failed. */
       progress: SectionProgress | null;
-      /** The archived fixes with "Unarchive" (`issueArchive`); null when the switch is off. Empty when the read failed. */
+      /** The archived fixes with "Unarchive" (`sessionIssues`); null when the switch is off. Empty when the read failed. */
       archived: ArchivedFix[] | null;
       /** The project's releases, oldest first, for the release filter; empty when none shows. */
       releases: ReleaseMark[];
@@ -69,7 +69,7 @@ export async function loadFixesPage(projectId: string): Promise<FixesPageData> {
   };
 }
 
-/** The archived fixes, behind `issueArchive` (null when off). A failed read costs the list, never the page. */
+/** The archived fixes, behind `sessionIssues` (null when off). A failed read costs the list, never the page. */
 async function loadArchived(
   projectId: string,
   organization: Organization,

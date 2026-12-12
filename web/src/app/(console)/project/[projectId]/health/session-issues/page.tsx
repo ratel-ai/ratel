@@ -42,13 +42,13 @@ export const metadata = { title: "Session issues" };
  * Agent health, Session issues: what goes wrong inside sessions, found by
  * rules over the window's events on every load. The page stores nothing and
  * no model is called. The list, its order, the kind and the window all live
- * in the URL. 404 unless `healthSessionIssues` is on for the project's
+ * in the URL. 404 unless `sessionIssues` is on for the project's
  * organization.
  *
  * Owned (ADR-0004): the project comes from the console scope, and the switch
- * is the core's `healthSessionIssues` (`FF_HEALTH_SESSION_ISSUES`), off by
+ * is the core's `sessionIssues` (`FF_SESSION_ISSUES`), off by
  * default. Each issue's fix, Agent health's own issues in the list and the
- * state of an applied fix are read only with `provenFixes` on as well
+ * state of an applied fix are read only with `sessionIssues` on as well
  * (`sessionFixesEnabled`); off, the page lists the session issues alone and
  * makes none of those reads.
  *
@@ -145,7 +145,7 @@ async function SessionIssuesPageContent({ params, searchParams }: SessionIssuesP
         }),
       ])
     : ([await loadModel(), null, null, {}] as const);
-  // Behind `healthOneIssueList`: Agent health's own issues are sorted in with the session issues and
+  // Behind `sessionIssues`: Agent health's own issues are sorted in with the session issues and
   // always listed, read even without the session fixes. Off, the page is as before.
   const oneList = await healthOneIssueListEnabled(organization);
   const listedHealth =

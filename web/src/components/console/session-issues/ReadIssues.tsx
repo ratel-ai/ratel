@@ -18,7 +18,7 @@ const LINK =
   "rounded-sm font-mono text-fg-muted outline-none underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus";
 
 /**
- * Issues only reading a run can find (`sessionIssueReads`): a fixed yes or no question a model
+ * Issues only reading a run can find (`sessionIssueModel`): a fixed yes or no question a model
  * answered yes to in enough runs. Each is a Hypothesis with no cause and no fix, not counted in
  * calls and outside the Pareto sentence; it opens its sessions, and can be archived.
  */
@@ -31,7 +31,7 @@ export function ReadIssues({
   projectId: string;
   rows: readonly ReadIssueRow[];
   days: number;
-  /** Archiving is on (`issueArchive`). */
+  /** Archiving is on (`sessionIssues`). */
   archive: boolean;
 }) {
   const router = useRouter();

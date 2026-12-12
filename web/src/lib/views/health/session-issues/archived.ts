@@ -6,7 +6,7 @@ import { traceSignals } from "@/lib/readings/trace-signals/schema";
 import { SIGNAL_KINDS, type SignalKind } from "@/lib/readings/trace-signals/view";
 
 /**
- * Agent health's archived issues (`issueArchive`): the signals a person hid (`muted`), of every
+ * Agent health's archived issues (`sessionIssues`): the signals a person hid (`muted`), of every
  * kind, for "Archived (N)" under the one list. A signal run keeps them muted.
  */
 

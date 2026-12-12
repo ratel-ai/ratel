@@ -150,7 +150,7 @@ export interface McpRouteDeps {
   onboarding?: (auth: McpAuthContext) => Promise<boolean>;
   /** `overviewSetup`, for this caller: whether the Overview setup tools exist. */
   overviewSetup?: (auth: McpAuthContext) => Promise<boolean>;
-  /** `healthSessionIssues`, `issueArchive` and `sessionIssueAgent`, for this caller: which session issue tools exist. */
+  /** `sessionIssues` and `sessionIssueModel`, for this caller: which session issue tools exist. */
   sessionIssueTools?: (auth: McpAuthContext) => Promise<SessionIssueTools>;
   /** The built views, checked against the registry (lib/mcp/apps/load.ts). */
   appCatalog?: () => McpAppCatalog;

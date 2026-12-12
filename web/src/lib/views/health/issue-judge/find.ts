@@ -25,7 +25,7 @@ import { sessionIssueProposals, sessionIssueSweeps } from "./schema";
 import { reserveJudgeCall, settleJudgeCall } from "./store";
 
 /**
- * What the rules and the four fixed questions miss (RC-2081, `sessionIssueAgent`, projects that
+ * What the rules and the four fixed questions miss (RC-2081, `sessionIssueModel`, projects that
  * allow content only). Once per signal run, after the investigations, the Project Agent reads up
  * to 20 runs in one thread (the failed and unanswered first, then a sample) and proposes at most 5
  * new issues with `propose_session_issue`: a title, one problem sentence, one yes or no question

@@ -38,7 +38,7 @@ import { fillEvalGateSeams } from "./register";
 import { sessionsOf } from "./sessions";
 
 /**
- * The Project Agent's investigations (RC-2080, `sessionIssueAgent`) over the session issues demo
+ * The Project Agent's investigations (RC-2080, `sessionIssueModel`) over the session issues demo
  * and one Agent health issue planted on its `get_order` errors. The agent is scripted: its seam
  * opens no real thread, and its `record_issue_finding` calls go through the MCP operation. The
  * cause check asks a fake question engine. No live model is called.
@@ -52,7 +52,7 @@ const ANCHOR_MS = Date.UTC(2026, 10, 9, 12);
 const NOW = new Date(ANCHOR_MS + HOUR);
 const demo = buildProblemsDemo({ anchorMs: ANCHOR_MS });
 const SHOW_ALL = { ...resolveProblemThresholds({}), minIssueSessions: 1 };
-const CONFIG = resolveConfig({ override: { flags: { sessionIssueJudge: true } } });
+const CONFIG = resolveConfig({ override: { flags: { sessionIssueModel: true } } });
 const ORG = { id: "22222222-2222-4222-8222-222222222222" };
 const QUESTION = "Does the order lookup fail?";
 
@@ -280,7 +280,7 @@ test("with the flag off, or agents off, no investigation starts and the judge ru
   assert.deepEqual([...sources], ["judge"]);
 
   // Queueing: off, nothing is queued for the agent (the judge's flag off too).
-  const OFF = resolveConfig({ override: { flags: { sessionIssueJudge: false } } });
+  const OFF = resolveConfig({ override: { flags: { sessionIssueModel: false } } });
   assert.equal(
     await enqueueIssueJudge(PROJECT_ID, ORG, {
       db,

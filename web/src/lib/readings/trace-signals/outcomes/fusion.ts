@@ -63,7 +63,7 @@ export interface FusionTurnFacts {
   failures: readonly Pick<StoredFailureStreak, "followed" | "recovered">[];
   /**
    * The turn's run ended without an answer: its last model call was cut off
-   * (`runEndedWithoutAnswer`). Read only with `noAnswerTaskCompletion` on;
+   * (`runEndedWithoutAnswer`). Read only with `sessionIssues` on;
    * absent, the turn is read by its calls alone.
    */
   aborted?: boolean;

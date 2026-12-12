@@ -39,7 +39,7 @@ import { AGENT_FINDING_MARK, findingMark } from "./shown";
 import { readAgentFixes, readAgentFoundRows } from "./store";
 
 /**
- * What the Project Agent found, as the pages read it (RC-2082, `sessionIssueAgent`): with the
+ * What the Project Agent found, as the pages read it (RC-2082, `sessionIssueModel`): with the
  * switch off no agent finding, no found issue and no agent fix is read; on, a checked agent
  * finding carries its thread, a found issue its "N of M runs" and no cause until it passes, and
  * a checked agent fix is on Fixes, archives and comes back, after a rule's own fix.

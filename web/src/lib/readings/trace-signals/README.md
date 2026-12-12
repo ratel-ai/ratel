@@ -113,7 +113,7 @@ reading), `enqueueFixDrafts` (fix drafts, `views/fix-drafts`) and `enqueueTaskSc
 scores, `views/task-scorers`); unset, a run queues nothing
 after itself, and a failed enqueue never fails the run. `storeSessionIssues`
 (`views/health/session-issues`) is a step and not a queue: after the run is persisted it writes
-the run's window as session issues, behind `provenFixes` and `healthSessionIssues`; unset or
+the run's window as session issues, behind `sessionIssues`; unset or
 off nothing is read or written, a failure is logged and the run stands, and a run over its time
 budget skips it.
 

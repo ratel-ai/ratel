@@ -65,9 +65,9 @@ export interface SessionIssuesSummaryRequest {
   now?: Date;
   /** The most rows the read takes; the page's own limit when left out. */
   rowLimit?: number;
-  /** As the page reads it (`sessionIssueWaits`). */
+  /** As the page reads it (`sessionIssues`). */
   skipWaits?: boolean;
-  /** As the page reads it (`sessionIssueCoverage`). */
+  /** As the page reads it (`sessionIssues`). */
   coverage?: boolean;
 }
 

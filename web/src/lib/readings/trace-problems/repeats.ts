@@ -3,7 +3,7 @@ import type { ProblemInstance, ProblemMetric, SessionTimeline, ToolCall } from "
 
 /**
  * Calls sent again with the same arguments after the first had answered
- * (`sessionIssueCoverage`). The waste needs no comparison to be proven: the
+ * (`sessionIssues`). The waste needs no comparison to be proven: the
  * agent already had the result. Two readings:
  *
  * - the facts of a repeated call the rules already found: how many of its

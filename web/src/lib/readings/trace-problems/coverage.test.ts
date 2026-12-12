@@ -8,7 +8,7 @@ import { TEST_T0, testSession } from "./testing";
 import type { ProblemEventRow } from "./types";
 
 /**
- * Showing more (`sessionIssueCoverage`): a tool that never works, failures
+ * Showing more (`sessionIssues`): a tool that never works, failures
  * whose reason no rule can read listed to look at, and no tool that waits
  * counted as repeated. Off, the reading is as before.
  */

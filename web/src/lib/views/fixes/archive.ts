@@ -19,7 +19,7 @@ import {
 const logger = getLogger("fixes/archive");
 
 /**
- * Archive an issue or a fix, and put it back (`issueArchive`). One way for every object a person
+ * Archive an issue or a fix, and put it back (`sessionIssues`). One way for every object a person
  * can see no benefit in: a session issue (`trace_session_issues.archived_at`), an Agent health
  * issue (`trace_signals.status = muted`, any kind), a session issue's fix (`fix_archived_at`, what
  * "Dismiss" writes), a drafted fix (`tool_craft_proposals.status = dismissed`) and a rewrite
@@ -56,7 +56,7 @@ export type ArchiveResult =
 
 export interface ArchiveInput<R> {
   projectId: string;
-  /** Whether `issueArchive` is on for the project's organization. */
+  /** Whether `sessionIssues` is on for the project's organization. */
   enabled: boolean;
   ref: R;
   /** True archives, false puts back. */
@@ -100,7 +100,7 @@ const validIds = (ids: unknown): ids is string[] =>
   Array.isArray(ids) && ids.length > 0 && ids.length <= MAX_SESSION_ISSUES && ids.every(isId);
 
 export const ARCHIVE_FORBIDDEN_MESSAGE =
-  "Archiving is not turned on for this project (issueArchive).";
+  "Archiving is not turned on for this project (sessionIssues).";
 
 const FORBIDDEN: ArchiveResult = {
   ok: false,

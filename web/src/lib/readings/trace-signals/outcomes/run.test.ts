@@ -400,7 +400,7 @@ test("the stored counts read back and print as lines, counts only", async () => 
   });
 });
 
-// ---- Runs that ended without an answer (noAnswerTaskCompletion) ------------
+// ---- Runs that ended without an answer (sessionIssues) ------------
 
 /** Two OpenTelemetry runs whose one call worked: the first was cut off before the model answered. */
 function twoRuns(): SignalTurn[] {

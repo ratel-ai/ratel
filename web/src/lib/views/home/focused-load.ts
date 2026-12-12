@@ -239,7 +239,7 @@ export interface FocusedReads {
   topology: (at: OverviewReadScope) => Promise<Topology>;
   fixes: (at: OverviewReadScope) => Promise<FixesSlice>;
   pendingRewrites: (at: OverviewReadScope) => Promise<number>;
-  /** The day's error bursts, behind `provenFixes`; left out, none are read. */
+  /** The day's error bursts, behind `sessionIssues`; left out, none are read. */
   bursts?: (at: OverviewReadScope) => Promise<readonly RecentBurst[]>;
   intents: (at: OverviewReadScope) => Promise<IntentsRead | null>;
   tasks: (at: OverviewReadScope) => Promise<TasksRead | null>;

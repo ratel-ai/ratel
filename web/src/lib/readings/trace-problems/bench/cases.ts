@@ -70,7 +70,7 @@ export interface BenchWindow {
   resembles?: ProblemKind;
   /** Read with waiting and delegating tools left out of the rules that judge a tool's speed (`waits.ts`). */
   waits?: boolean;
-  /** Read with more shown, each at the tier its traces hold (`sessionIssueCoverage`). */
+  /** Read with more shown, each at the tier its traces hold (`sessionIssues`). */
   coverage?: boolean;
 }
 
@@ -1384,7 +1384,7 @@ export function buildBench(anchor: number = BENCH_ANCHOR): BenchWindow[] {
         "ended_on_failure",
         null,
       ),
-      // Read with more shown (`sessionIssueCoverage`): a tool that never works, and runs cut at a time limit.
+      // Read with more shown (`sessionIssues`): a tool that never works, and runs cut at a time limit.
       {
         ...scenario(d, "never-works", neverWorksWindow(d, anchor, seed + 50, false), {
           kind: "never_works",

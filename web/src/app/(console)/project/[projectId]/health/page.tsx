@@ -142,7 +142,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
     organizationId: organization.id,
     projectId: project.id,
   });
-  // Behind `healthOneIssueList` (and `healthSessionIssues`): its own issues and the session issues in one
+  // Behind `sessionIssues`: its own issues and the session issues in one
   // list, in place of its two sections. Off, nothing is read; a failed read shows the two sections.
   const oneListRead = loadOrFallback<OneIssueListModel | null>({
     operation: "agent_health_one_issue_list",
@@ -231,7 +231,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
           ? loadHallucinationRateCard(project.id, windowDays)
           : null,
     }),
-    // Behind `healthSessionIssues`: off, nothing is read. A failed or timed-out read hides the row, never the Summary.
+    // Behind `sessionIssues`: off, nothing is read. A failed or timed-out read hides the row, never the Summary.
     // The one list shown in its place reads the same events: then this row is not read.
     loadOrFallback<SessionIssuesSummaryModel | null>({
       operation: "agent_health_session_issues_row",

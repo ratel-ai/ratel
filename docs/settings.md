@@ -147,16 +147,8 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | `FF_GITHUB_REPOSITORIES` | `flags.githubRepositories` | unset | Linked GitHub repositories (`docs/github-repositories.md`). Needs the `GITHUB_*` settings. Values: `true`, `1`, `false` or `0`. |
 | `FF_AGENTS` | `flags.agents` | unset | The Project Agent and the User Agent (ADR-0016). Needs Claude (`ANTHROPIC_API_KEY` or `ANTHROPIC_BACKEND`). Values: `true`, `1`, `false` or `0`. |
 | `FF_HALLUCINATION_DETECTION` | `flags.hallucinationDetection` | unset | Hallucination detection: the Hallucinations page under Agent health and the hallucination rate. Values: `true`, `1`, `false` or `0`. |
-| `FF_HEALTH_SESSION_ISSUES` | `flags.healthSessionIssues` | unset | Session issues: what goes wrong inside sessions, read from stored traces by rules. Values: `true`, `1`, `false` or `0`. |
-| `FF_PROVEN_FIXES` | `flags.provenFixes` | unset | Fixes lists only changes with proof in the traces, and session issues that name a change. Values: `true`, `1`, `false` or `0`. |
-| `FF_SESSION_ISSUE_WAITS` | `flags.sessionIssueWaits` | unset | Session issues leave tools that wait for a person or hand work to a sub-agent out of "got slower". Values: `true`, `1`, `false` or `0`. |
-| `FF_SESSION_ISSUE_COVERAGE` | `flags.sessionIssueCoverage` | unset | Session issues show more, each at the tier its traces hold. Values: `true`, `1`, `false` or `0`. |
-| `FF_HEALTH_ONE_ISSUE_LIST` | `flags.healthOneIssueList` | unset | Agent health lists its issues and the session issues with a proven fix in one list, in groups. Values: `true`, `1`, `false` or `0`. |
-| `FF_SESSION_ISSUE_JUDGE` | `flags.sessionIssueJudge` | unset | A model reads a stored session issue; its cause is checked on the traces before it shows. Values: `true`, `1`, `false` or `0`. |
-| `FF_ISSUE_ARCHIVE` | `flags.issueArchive` | unset | Archive an issue or a fix, and unarchive it. Values: `true`, `1`, `false` or `0`. |
-| `FF_SESSION_ISSUE_READS` | `flags.sessionIssueReads` | unset | Yes or no questions a model asks of runs, on projects that allow content. Values: `true`, `1`, `false` or `0`. |
-| `FF_SESSION_ISSUE_AGENT` | `flags.sessionIssueAgent` | unset | The Project Agent investigates stored issues and proposes new ones. Needs `agents`. Values: `true`, `1`, `false` or `0`. |
-| `FF_NO_ANSWER_TASK_COMPLETION` | `flags.noAnswerTaskCompletion` | unset | Task completion reads a run that ended without an answer as failed. Values: `true`, `1`, `false` or `0`. |
+| `FF_SESSION_ISSUES` | `flags.sessionIssues` | unset | Session issues: what goes wrong inside sessions, read from stored traces by rules, with fixes that have proof in the traces. Values: `true`, `1`, `false` or `0`. |
+| `FF_SESSION_ISSUE_MODEL` | `flags.sessionIssueModel` | unset | A model supports the session issues; its cause shows only after a check on the traces. Needs `sessionIssues` and a model. Values: `true`, `1`, `false` or `0`. |
 | `FF_UNIFIED_RUN_STATUS` | `flags.unifiedRunStatus` | unset | One failed-run rule for `list_traces`, `get_run_stats`, the Runs page and Agent health. Values: `true`, `1`, `false` or `0`. |
 | `FF_HEALTH_FIXED_WINDOW` | `flags.healthFixedWindow` | unset | Agent health figures read the window they show. Values: `true`, `1`, `false` or `0`. |
 | `FF_TOOLLESS_RUN_HEALTH` | `flags.toollessRunHealth` | unset | Agent health reads the runs that call no tool. Values: `true`, `1`, `false` or `0`. |

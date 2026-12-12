@@ -404,7 +404,7 @@ export interface AnalyzeOptions {
    */
   waits?: { check?: WaitCheck };
   /**
-   * Show more, each at the tier its traces hold (`sessionIssueCoverage`): a
+   * Show more, each at the tier its traces hold (`sessionIssues`): a
    * tool that never works, runs cut at a time limit, failures with no reason a
    * rule can read at the Hypothesis tier ("to look at", no cause and no fix),
    * and no tool that waits or delegates counted as repeated or slow. Needs the

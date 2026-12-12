@@ -6,9 +6,9 @@ import { sessionIssuesEnabled } from "@/lib/views/health/session-issues/gate";
 
 /**
  * The switch's gate, above this route's loading skeleton: with
- * `healthSessionIssues` off for the project's organization nothing of the
+ * `sessionIssues` off for the project's organization nothing of the
  * page is sent, not even the skeleton that carries its name. The page checks
- * again for itself. With `healthOneIssueList` on, Agent health lists the issues itself: the list
+ * again for itself. With `sessionIssues` on, Agent health lists the issues itself: the list
  * page is gone (its own gate), and a session opened from an issue still opens here.
  */
 export default async function SessionIssuesLayout({

@@ -12,7 +12,7 @@ import type { OneIssueListModel } from "./session-issues/one-list";
 import { paretoOfCalls } from "./session-issues/one-list";
 
 /**
- * Agent health's Issues under Ratel's groups (`healthOneIssueList`): today's rows, each once,
+ * Agent health's Issues under Ratel's groups (`sessionIssues`): today's rows, each once,
  * under the group its kind belongs to; session issues only with a proven fix; one sentence.
  */
 

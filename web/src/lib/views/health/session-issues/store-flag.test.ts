@@ -9,7 +9,7 @@ import { computeSeamFills, fillComputeSeams, sessionIssuesRegistration } from ".
 import { sessionIssuesStoreEnabled, storeSessionIssuesWhenEnabled } from "./store";
 
 /**
- * `provenFixes` where there is no signed-in person: the signal run's store step and the Fixes
+ * `sessionIssues` where there is no signed-in person: the signal run's store step and the Fixes
  * source read it for the project's organization. Off by default, off when it cannot be read,
  * and the session issues are stored and read only where Session issues itself is on too, so
  * the store and Fixes never run ahead of the page.
@@ -51,42 +51,32 @@ const INPUT = {
 };
 
 test("nothing set: proven fixes and the session fixes are off", async () => {
-  assert.equal(PROVEN_FIXES_FLAG, "provenFixes");
-  assert.equal(NOTHING_SET.flags.provenFixes, undefined);
+  assert.equal(PROVEN_FIXES_FLAG, "sessionIssues");
+  assert.equal(NOTHING_SET.flags.sessionIssues, undefined);
   assert.equal(await provenFixesEnabled(ORGANIZATION, configured({})), false);
   assert.equal(await sessionFixesEnabled(ORGANIZATION, configured({})), false);
 });
 
-test("the deployment's switch turns proven fixes on; the session fixes need Session issues on as well", async () => {
-  assert.equal(await provenFixesEnabled(ORGANIZATION, configured({ provenFixes: true })), true);
-  assert.equal(await sessionFixesEnabled(ORGANIZATION, configured({ provenFixes: true })), false);
+test("the deployment's one switch turns proven fixes and the session fixes on", async () => {
+  assert.equal(await provenFixesEnabled(ORGANIZATION, configured({ sessionIssues: true })), true);
+  assert.equal(await sessionFixesEnabled(ORGANIZATION, configured({ sessionIssues: true })), true);
   assert.equal(
-    await sessionFixesEnabled(ORGANIZATION, configured({ healthSessionIssues: true })),
+    await sessionFixesEnabled(ORGANIZATION, configured({ sessionIssueModel: true })),
     false,
-    "Session issues alone stores nothing",
-  );
-  assert.equal(
-    await sessionFixesEnabled(
-      ORGANIZATION,
-      configured({ provenFixes: true, healthSessionIssues: true }),
-    ),
-    true,
+    "the model's switch alone stores nothing",
   );
 });
 
 test("with an edition's flags port, its answer for the organization decides, a forced value comes first, and a failure is off", async () => {
   const asked: [CoreFlag, FlagSubject][] = [];
-  assert.equal(await provenFixesEnabled(ORGANIZATION, port(["provenFixes"], asked)), true);
-  assert.deepEqual(asked, [["provenFixes", { organizationId: ORGANIZATION.id }]]);
+  assert.equal(await provenFixesEnabled(ORGANIZATION, port(["sessionIssues"], asked)), true);
+  assert.deepEqual(asked, [["sessionIssues", { organizationId: ORGANIZATION.id }]]);
   assert.equal(await provenFixesEnabled(ORGANIZATION, port([])), false);
-  assert.equal(await sessionFixesEnabled(ORGANIZATION, port(["provenFixes"])), false);
-  assert.equal(
-    await sessionFixesEnabled(ORGANIZATION, port(["provenFixes", "healthSessionIssues"])),
-    true,
-  );
+  assert.equal(await sessionFixesEnabled(ORGANIZATION, port(["sessionIssueModel"])), false);
+  assert.equal(await sessionFixesEnabled(ORGANIZATION, port(["sessionIssues"])), true);
   const forcedOff = {
-    ...port(["provenFixes"]),
-    config: resolveConfig({ override: { flags: { provenFixes: false } } }),
+    ...port(["sessionIssues"]),
+    config: resolveConfig({ override: { flags: { sessionIssues: false } } }),
   };
   assert.equal(await provenFixesEnabled(ORGANIZATION, forcedOff), false);
   const failing: Partial<FeatureFlagDeps> = {
@@ -112,7 +102,7 @@ test("the store step behind the switch: off or with no organization, nothing is 
     sessionIssuesStoreEnabled(organization, (org) => sessionFixesEnabled(org, configured({})));
   const on = (organization: { id: string } | null | undefined) =>
     sessionIssuesStoreEnabled(organization, (org) =>
-      sessionFixesEnabled(org, configured({ provenFixes: true, healthSessionIssues: true })),
+      sessionFixesEnabled(org, configured({ sessionIssues: true })),
     );
   assert.equal(
     await storeSessionIssuesWhenEnabled(ORGANIZATION, INPUT, { enabled: off, store }),

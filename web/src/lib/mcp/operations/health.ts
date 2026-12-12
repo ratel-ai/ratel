@@ -131,7 +131,7 @@ import type { RunStepView } from "@/lib/views/run-steps/step-view";
  * example turns (`list_issue_examples`), hiding a slow tool as slow by design
  * (`set_health_signal_hidden`), asking for a fresh reading of health or intents
  * (`request_analysis`), the Self-corrections page (`get_self_corrections`) and
- * the Session issues page (`get_session_issues`, behind `healthSessionIssues`).
+ * the Session issues page (`get_session_issues`, behind `sessionIssues`).
  *
  * Each reads through the same `lib/**` functions as its console page and
  * applies the same gates and plan limits: `agentHealthEnabled`, the window cut
@@ -200,20 +200,20 @@ export interface HealthOperationDeps extends ContentAccessDeps {
   sessionIssuesEnabled: (organization: Organization) => Promise<boolean>;
   /** Whether Session issues leaves waiting and delegating tools out, as its page decides; not asked when left out. */
   sessionIssueWaitsEnabled?: (organization: Organization) => Promise<boolean>;
-  /** Whether get_session_issues shows more, as the page does (`sessionIssueCoverage`). */
+  /** Whether get_session_issues shows more, as the page does (`sessionIssues`). */
   sessionIssueCoverageEnabled?: (organization: Organization) => Promise<boolean>;
   /** The Session issues page's own read; it throws when the window could not be read. */
   loadSessionIssues: (request: ProblemsPageRequest) => Promise<ProblemsPageModel>;
-  /** Whether archiving is on (`issueArchive`): archived issues leave the list. Not asked when left out (off). */
+  /** Whether archiving is on (`sessionIssues`): archived issues leave the list. Not asked when left out (off). */
   issueArchiveEnabled?: (organization: Organization) => Promise<boolean>;
-  /** Whether the issue judge's findings show (`sessionIssueJudge`). Not asked when left out (off). */
+  /** Whether the issue judge's findings show (`sessionIssueModel`). Not asked when left out (off). */
   sessionIssueJudgeEnabled?: (organization: Organization) => Promise<boolean>;
-  /** Whether the Project Agent's work shows (`sessionIssueAgent`). Not asked when left out (off). */
+  /** Whether the Project Agent's work shows (`sessionIssueModel`). Not asked when left out (off). */
   sessionIssueAgentEnabled?: (organization: Organization) => Promise<boolean>;
-  /** Whether the questions a model read over the runs show (`sessionIssueReads`). Not asked when left out (off). */
+  /** Whether the questions a model read over the runs show (`sessionIssueModel`). Not asked when left out (off). */
   sessionIssueReadsEnabled?: (organization: Organization) => Promise<boolean>;
   /**
-   * Whether Agent health lists the session issues itself (`healthOneIssueList`): then the answer's
+   * Whether Agent health lists the session issues itself (`sessionIssues`): then the answer's
    * `href` is Agent health, since the Session issues list is gone. Not asked when left out (off).
    */
   healthOneIssueListEnabled?: (organization: Organization) => Promise<boolean>;
@@ -384,7 +384,7 @@ function findingView(finding: ShownFinding, projectId: string) {
   };
 }
 
-/** An issue Ratel's agent found (`sessionIssueAgent`): not counted in calls; its words only with content allowed. */
+/** An issue Ratel's agent found (`sessionIssueModel`): not counted in calls; its words only with content allowed. */
 function foundIssueView(row: FoundIssueRow, content: boolean, projectId: string) {
   return {
     id: row.id,
@@ -448,7 +448,7 @@ function sessionIssueView(issue: SessionIssueRow, content: boolean, projectId: s
                 ruledOut: issue.cause.ruledOut.map((entry) => ruledOutSentence(issue, entry)),
               }
             : {}),
-          // What the issue judge found and proved (sessionIssueJudge), marked as a model's words.
+          // What the issue judge found and proved (sessionIssueModel), marked as a model's words.
           ...(issue.finding ? { finding: findingView(issue.finding, projectId) } : {}),
           ...(issue.evidence
             ? {
@@ -1431,7 +1431,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
           .boolean()
           .default(false)
           .describe(
-            "Also list the archived issues (issueArchive), apart from the list. They are left out of it either way.",
+            "Also list the archived issues (sessionIssues), apart from the list. They are left out of it either way.",
           ),
       }),
       async execute(ctx, params) {
@@ -1441,7 +1441,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         if (params.includeArchived && !archive)
           throw new McpOperationError(
             "forbidden",
-            "Archiving is not on for this project (issueArchive).",
+            "Archiving is not on for this project (sessionIssues).",
             {
               reason: "issue_archive_off",
             },

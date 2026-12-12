@@ -47,7 +47,7 @@ export type AgentToolsetDeps = {
   evalsEnabled: (auth: McpAuthContext) => Promise<boolean>;
   /** Whether the repository tools exist for this caller (the `githubRepositories` flag). */
   repositoriesEnabled: (auth: McpAuthContext) => Promise<boolean>;
-  /** Which session issue tools exist for this caller (`healthSessionIssues`, `issueArchive`, `sessionIssueAgent`). */
+  /** Which session issue tools exist for this caller (`sessionIssues`, `sessionIssueModel`). */
   sessionIssueTools: (auth: McpAuthContext) => Promise<SessionIssueTools>;
   dispatch: (
     operationId: string,

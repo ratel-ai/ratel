@@ -327,7 +327,7 @@ const NO_CHANGE: readonly SessionIssueInput[] = [
     toolIds: [],
     metrics: { model: "large-model", cheaperModel: "light-model", modelRuns: 240 },
   }),
-  // A tool that never works, and runs cut at a time limit (`sessionIssueCoverage`): a fix comes from the cause, with proven fixes only.
+  // A tool that never works, and runs cut at a time limit (`sessionIssues`): a fix comes from the cause, with proven fixes only.
   issue("never_works", "sync_files", { metrics: { failures: 15, toolCalls: 15 } }),
   issue("time_limit_cut", "", {
     subjectKey: "runs",

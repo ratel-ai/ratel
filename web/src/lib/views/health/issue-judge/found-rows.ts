@@ -3,7 +3,7 @@ import type { ShownFinding } from "./shown";
 
 /**
  * An issue Ratel's agent found in a sweep and a count over the runs proved (RC-2081), as the
- * Session issues list shows it (`sessionIssueAgent`): from storage, under its group, not counted
+ * Session issues list shows it (`sessionIssueModel`): from storage, under its group, not counted
  * in calls and outside the Pareto sentence, with no cause and no fix until its investigation's
  * cause passes its check. Pure, and safe in a client bundle.
  */

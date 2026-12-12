@@ -6,8 +6,8 @@ import { ISSUE_ARCHIVE_FLAG, SESSION_ISSUES_FLAG } from "@/lib/views/health/sess
 
 /**
  * The session issue tools a caller is offered, each behind its switch: `get_session_issues`
- * (`healthSessionIssues`), `set_issue_archived` and `set_fix_archived` (`issueArchive`), and the
- * Project Agent's `record_issue_finding` and `propose_session_issue` (`sessionIssueAgent`). Off,
+ * (`sessionIssues`), `set_issue_archived` and `set_fix_archived` (`sessionIssues`), and the
+ * Project Agent's `record_issue_finding` and `propose_session_issue` (`sessionIssueModel`). Off,
  * they do not exist.
  */
 export type SessionIssueTools = {

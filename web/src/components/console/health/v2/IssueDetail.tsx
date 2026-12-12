@@ -67,11 +67,11 @@ export function IssueDetail({
   focusExamples: boolean;
   cache: ExamplesCache;
   /**
-   * Archive one tool (or pair) of a row of several (`issueArchive`): each in the Tools list gets
+   * Archive one tool (or pair) of a row of several (`sessionIssues`): each in the Tools list gets
    * the archive box. `gone` are those archived here and not yet read again; the Panel leaves them out.
    */
   archiveMember?: { gone: ReadonlySet<string>; onArchive: (memberId: string) => void } | null;
-  /** The example turns right under what to do, as "Traces" (`healthOneIssueList`): the evidence before the numbers. */
+  /** The example turns right under what to do, as "Traces" (`sessionIssues`): the evidence before the numbers. */
   tracesFirst?: boolean;
 }) {
   const live = archiveMember

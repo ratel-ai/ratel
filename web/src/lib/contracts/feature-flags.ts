@@ -29,46 +29,17 @@ export const CORE_FLAGS = [
   "agents",
   "sentimentAnalysis",
   "hallucinationDetection",
-  // Agent health's Session issues page: what goes wrong inside sessions, read from the events by
-  // rules (`readings/trace-problems`). Owner: bercaakbayir. Remove once it is on for every organization.
-  "healthSessionIssues",
-  // Fixes from session issues, and Fixes cut to changes stated without the customer's code: the
-  // signal run stores the session issues (`trace_session_issues`) so a fix keeps its status and is
-  // measured once applied. Owner: bercaakbayir. Remove once it is on for every organization.
-  "provenFixes",
-  // Session issues leaves tools that wait for a person or hand the work to a sub-agent out of the
-  // rules that judge a tool's speed (`readings/trace-problems/waits.ts`). Owner: bercaakbayir.
+  // Session issues, read from stored traces by rules (`readings/trace-problems`): the issues on
+  // Agent health in Ratel's groups with the Pareto sentence, the fixes with proof in the traces,
+  // archive and put back, the waits left out of speed rules, the wider coverage, and a run that ended
+  // without an answer counted as failed by task completion. No model call. Owner: bercaakbayir.
   // Remove once it is on for every organization.
-  "sessionIssueWaits",
-  // Session issues shows more: a tool that never works, failures without a reason at the Hypothesis
-  // tier, runs cut at a time limit, a second cause of runs without an answer, and repeats of a costly
-  // call; tools that wait or delegate are left out of every rule. Owner: bercaakbayir. Remove once it
-  // is on for every organization.
-  "sessionIssueCoverage",
-  // Agent health shows one issue list under the session issue groups: its own issues, the session
-  // issues with a proven fix, and what a model read or Ratel's agent found, with the share of the
-  // calls that go wrong as a sentence. The Session issues list page is gone; a session told around
-  // an issue stays. Owner: bercaakbayir. Remove once it is on for every organization.
-  "healthOneIssueList",
-  // A model reads the sessions of a stored session issue after the signal run: it judges the issue,
-  // names a cause, and the cause is checked on the traces before it is shown. Nothing runs without a
+  "sessionIssues",
+  // A model supports the session issues: Ratel's Project Agent investigates them where `agents` is
+  // on, the single-call judge does elsewhere, and both ask the yes or no reads on projects that allow
+  // content. A cause shows only after its check on the traces passes. Needs `sessionIssues` and a
   // model. Owner: bercaakbayir. Remove once it is on for every organization.
-  "sessionIssueJudge",
-  // A person can archive an issue or a fix and put it back; an archived one is kept and left out of
-  // the lists. Owner: bercaakbayir. Remove once it is on for every organization.
-  "issueArchive",
-  // Session issues lists what only reading a run can find: a fixed set of yes or no questions asked
-  // of a model, on projects that allow content. Owner: bercaakbayir. Remove once it is on for every
-  // organization.
-  "sessionIssueReads",
-  // Ratel's Project Agent investigates the stored issues after the signal run, in place of the
-  // judge's one model call, and records a finding that is checked on the traces. Works only where
-  // `agents` is on. Owner: bercaakbayir. Remove once it is on for every organization.
-  "sessionIssueAgent",
-  // Task completion reads a run that ended without an answer (its last model call cut off,
-  // `runEndedWithoutAnswer`) as failed, where its rules alone would call it completed. Owner:
-  // bercaakbayir. Remove once it is on for every organization.
-  "noAnswerTaskCompletion",
+  "sessionIssueModel",
   // One failed-run rule on every surface (RP-1797): list_traces, get_run_stats, the Runs page and
   // Agent health. Owner: rstagi. Remove once `unifiedRunStatus` is on for every organization.
   "unifiedRunStatus",

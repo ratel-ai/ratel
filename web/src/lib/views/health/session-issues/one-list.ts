@@ -26,7 +26,7 @@ import {
 } from "./signal-rows";
 
 /**
- * The one issue list (`healthOneIssueList`): Agent health's own issues and the session issues
+ * The one issue list (`sessionIssues`): Agent health's own issues and the session issues
  * as rows of one shape, each under one of the 7 groups, in one order. An issue of Agent health
  * that a session issue already tells is folded into it (named in its Panel), not a second row.
  * Agent health shows it in place of its two sections; the Session issues page shows it in full.
@@ -106,7 +106,7 @@ const issues = (count: number) => `${count} ${count === 1 ? "issue" : "issues"}`
  */
 export function paretoSentence(
   pareto: OneListPareto,
-  /** Archived issues (`issueArchive`): not counted, and the sentence says how many. */
+  /** Archived issues (`sessionIssues`): not counted, and the sentence says how many. */
   archived = 0,
 ): string | null {
   const sentence = paretoCore(pareto);
@@ -157,13 +157,13 @@ export function oneListRows(
   });
 }
 
-/** What is archived (`issueArchive`), for "Archived (N)" under the list. */
+/** What is archived (`sessionIssues`), for "Archived (N)" under the list. */
 export interface ArchivedIssues {
   session: readonly ArchivedIssueRow[];
   health: readonly ArchivedHealthIssue[];
-  /** Questions a model read (`sessionIssueReads`), archived. */
+  /** Questions a model read (`sessionIssueModel`), archived. */
   reads?: readonly ReadIssueRow[];
-  /** Issues Ratel's agent found (`sessionIssueAgent`), archived. */
+  /** Issues Ratel's agent found (`sessionIssueModel`), archived. */
   found?: readonly FoundIssueRow[];
 }
 
@@ -186,7 +186,7 @@ export interface OneIssueListModel {
   fixLinks: Readonly<Record<string, IssueFixLink>> | null;
   /** The Session issues page on the same window. */
   href: string;
-  /** What is archived; null with `issueArchive` off (nothing of archiving shows). */
+  /** What is archived; null with `sessionIssues` off (nothing of archiving shows). */
   archived?: ArchivedIssues | null;
 }
 
@@ -237,14 +237,14 @@ export interface OneIssueListRequest {
   skipWaits?: boolean;
   coverage?: boolean;
   fixLinks?: Readonly<Record<string, IssueFixLink>> | null;
-  /** Leave archived issues out and list them apart (`issueArchive`). */
+  /** Leave archived issues out and list them apart (`sessionIssues`). */
   archive?: boolean;
   /**
-   * List the questions a model read (`sessionIssueReads`). The issue judge's findings are not
+   * List the questions a model read (`sessionIssueModel`). The issue judge's findings are not
    * read: Agent health lists a session issue only with its fix, and has no place for them.
    */
   reads?: boolean;
-  /** List the issues Ratel's agent found (`sessionIssueAgent`). */
+  /** List the issues Ratel's agent found (`sessionIssueModel`). */
   agentWork?: boolean;
 }
 

@@ -45,7 +45,7 @@ import { WAITS } from "./waits";
  * dismissed, marked applied and measured. The page still reads the events on load; this table is
  * what Fixes reads.
  *
- * Owned (ADR-0004): the step runs only with `provenFixes` and `healthSessionIssues` both on for
+ * Owned (ADR-0004): the step runs only with `sessionIssues` on for
  * the project's organization (`sessionFixesEnabled`), off by default and off when the switch
  * cannot be read, so the store and Fixes never run ahead of the Session issues page. Upstream
  * decides it on its own `cloud-health-session-issues`, and asks a decision model about the
@@ -80,9 +80,9 @@ export interface StoreSessionIssuesInput {
   thresholds?: ProblemThresholds;
   /** Store only issues whose cause the traces hold (`evidence.ts`). On unless a caller turns it off. */
   requireEvidence?: boolean;
-  /** Leave tools that wait or delegate out of "got worse (slower)" (`sessionIssueWaits`), as the page does. */
+  /** Leave tools that wait or delegate out of "got worse (slower)" (`sessionIssues`), as the page does. */
   skipWaits?: boolean;
-  /** Show more, each at the tier its traces hold (`sessionIssueCoverage`), as the page does. */
+  /** Show more, each at the tier its traces hold (`sessionIssues`), as the page does. */
   coverage?: boolean;
 }
 
@@ -420,9 +420,9 @@ export async function measureAppliedFixes(
 export interface StoreWhenEnabledDeps {
   enabled: (organization: Pick<Organization, "id"> | null | undefined) => Promise<boolean>;
   store: (input: StoreSessionIssuesInput) => Promise<StoreSessionIssuesResult>;
-  /** Whether the reading leaves waiting and delegating tools out (`sessionIssueWaits`); not asked when left out. */
+  /** Whether the reading leaves waiting and delegating tools out (`sessionIssues`); not asked when left out. */
   skipWaits?: (organization: Pick<Organization, "id"> | null | undefined) => Promise<boolean>;
-  /** Whether the reading shows more (`sessionIssueCoverage`); not asked when left out. */
+  /** Whether the reading shows more (`sessionIssues`); not asked when left out. */
   coverage?: (organization: Pick<Organization, "id"> | null | undefined) => Promise<boolean>;
 }
 

@@ -210,7 +210,7 @@ export interface ComputeJobDeps {
   enqueueTaskScores?: (projectId: string) => Promise<unknown>;
   /**
    * Store the window's session issues once the run is persisted; a seam Session issues'
-   * registration fills (`views/health/session-issues/register.ts`). Null when `provenFixes` is
+   * registration fills (`views/health/session-issues/register.ts`). Null when `sessionIssues` is
    * off for the project's organization: nothing is read or written then.
    */
   storeSessionIssues?: (
@@ -219,7 +219,7 @@ export interface ComputeJobDeps {
   ) => Promise<SessionIssuesStored | null>;
   /**
    * Queue the issue judge once the session issues are stored; a seam the issue judge's
-   * registration fills (`views/health/issue-judge/register.ts`). It checks `sessionIssueJudge` and
+   * registration fills (`views/health/issue-judge/register.ts`). It checks `sessionIssueModel` and
    * whether a model is configured: with either missing, nothing is queued.
    */
   enqueueIssueJudge?: (projectId: string, organization: { id: string } | null) => Promise<unknown>;

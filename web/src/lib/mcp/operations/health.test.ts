@@ -1166,7 +1166,7 @@ test("get_agent_health with healthFixedWindow off: the output from before RP-180
   }
 });
 
-test("with sessionIssueReads on, get_session_issues asks for the model's reads and lists them; off, it asks for none", async () => {
+test("with sessionIssueModel on, get_session_issues asks for the model's reads and lists them; off, it asks for none", async () => {
   const read = {
     id: "model_read:ignored_request",
     kind: "model_read" as const,

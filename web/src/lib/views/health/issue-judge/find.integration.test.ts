@@ -27,7 +27,7 @@ import { READ_MAX_ASKS } from "./reads";
 import { fillEvalGateSeams } from "./register";
 
 /**
- * The Project Agent's sweep for what the rules miss (RC-2081, `sessionIssueAgent`, content
+ * The Project Agent's sweep for what the rules miss (RC-2081, `sessionIssueModel`, content
  * allowed only) over the session issues demo: a scripted agent proposes through
  * `propose_session_issue`, and a fake question engine answers each question from a run's steps.
  * No live model is called.
@@ -41,7 +41,7 @@ const ANCHOR_MS = Date.UTC(2026, 10, 9, 12);
 const NOW = new Date(ANCHOR_MS + HOUR);
 const demo = buildProblemsDemo({ anchorMs: ANCHOR_MS });
 const SHOW_ALL = { ...resolveProblemThresholds({}), minIssueSessions: 1 };
-const CONFIG = resolveConfig({ override: { flags: { sessionIssueJudge: true } } });
+const CONFIG = resolveConfig({ override: { flags: { sessionIssueModel: true } } });
 const ORG = { id: "22222222-2222-4222-8222-222222222222" };
 const FAILED_LOOKUP = /"tool":"get_order","outcome":"error"/;
 const TRUE_QUESTION = "Did a lookup of an order fail in this run?";

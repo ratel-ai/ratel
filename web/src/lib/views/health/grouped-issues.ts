@@ -18,7 +18,7 @@ import type { IssueRow as SessionIssueRow } from "@/lib/views/health/session-iss
 import { oneListGroup } from "@/lib/views/health/session-issues/signal-rows";
 
 /**
- * Agent health's Issues in the layout it has today, under Ratel's own groups (`healthOneIssueList`):
+ * Agent health's Issues in the layout it has today, under Ratel's own groups (`sessionIssues`):
  * Errors, Outages, Latency, Cost, Agent confusion, Repeated work, Tool related, then Tidying. The
  * rows are the ones the page lists today, one per kind, chains folded under their task. What the
  * Health score calls tidying (chains, steps that always run in order, tools nobody uses) is not a

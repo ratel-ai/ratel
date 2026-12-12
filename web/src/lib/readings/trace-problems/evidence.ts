@@ -57,7 +57,7 @@ export const WITHHELD_REASONS = [
   "name_resolves",
   /** The change would be to a tool the project's catalog does not hold: it comes with the harness. */
   "not_owned",
-  /** A pattern to look at that the issue judge read as the agent's usual way of working (`sessionIssueJudge`). */
+  /** A pattern to look at that the issue judge read as the agent's usual way of working (`sessionIssueModel`). */
   "judged_normal",
 ] as const;
 export type WithheldReason = (typeof WITHHELD_REASONS)[number];
@@ -714,7 +714,7 @@ function stepEffect(m: Readonly<Record<string, ProblemMetric>>): string {
 
 /**
  * The reasons a pattern held back for want of a cause is still listed to look
- * at (`sessionIssueCoverage`), where it stands out from the agent's own way of
+ * at (`sessionIssues`), where it stands out from the agent's own way of
  * working (`analyze.ts`): failures in several sessions at once, and a loop
  * whose rounds fail.
  */

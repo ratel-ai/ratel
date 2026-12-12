@@ -14,7 +14,7 @@ import type { Fix, FixIssueRef } from "@/lib/views/fixes/types";
 import type { IssueExamples as IssueExamplesModel } from "@/lib/views/health/issue-examples";
 
 /**
- * The traces behind a fix, in its Panel (`provenFixes`), so nobody has to go back to Agent health
+ * The traces behind a fix, in its Panel (`sessionIssues`), so nobody has to go back to Agent health
  * to see them: an Agent health issue's example turns, read when the Panel opens (a turn can hold
  * what a user typed, so never with the page), and a session issue's sessions, each opening with
  * the issue's calls marked.

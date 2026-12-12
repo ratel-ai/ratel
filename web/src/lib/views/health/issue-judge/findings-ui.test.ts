@@ -32,7 +32,7 @@ import type { IssueFinding } from "./store";
 
 /**
  * The issue judge's findings in the list and the Panel (RC-2068): nothing a model wrote shows
- * without `sessionIssueJudge`; a finding that passed its check shows its problem, its cause with
+ * without `sessionIssueModel`; a finding that passed its check shows its problem, its cause with
  * the counts and its fix, marked; a rule's own next step comes first; a Hypothesis shows nothing;
  * a row to look at read as usual leaves the list for the held-back patterns; and "Ask the agent
  * about this issue" shows only with the agent.

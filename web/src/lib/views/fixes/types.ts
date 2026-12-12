@@ -21,7 +21,7 @@ import type { SuggestionRow } from "@/lib/views/quality/suggestions";
  * Which engine the fix came from. Never shown; it decides the actions that
  * exist. `intent`: an intent's own numbers (a skill for an intent no skill
  * covers, `skill-gaps.ts`). `session`: a stored session issue that names a
- * change (`session-issues.ts`, behind `provenFixes`).
+ * change (`session-issues.ts`, behind `sessionIssues`).
  */
 export type FixSource = "rewrite" | "craft" | "issue" | "intent" | "session";
 
@@ -72,7 +72,7 @@ export interface FixIssueRef {
   /** Set on a session issue: its id on Session issues (`<kind>:<subject>`), which is where it opens. Absent on Agent health's own. */
   problemId?: string;
   /**
-   * Set on a session issue with proven fixes (`provenFixes`): up to five sessions it was seen in,
+   * Set on a session issue with proven fixes (`sessionIssues`): up to five sessions it was seen in,
    * each opening with the issue's calls marked. Absent otherwise.
    */
   sessions?: { id: string; href: string }[];
@@ -358,7 +358,7 @@ export interface FixesModel {
   /** True only when a runtime fetched the overrides recently, so an applied rewrite reaches the agent. */
   overridesAdopted: boolean | null;
   /**
-   * Set when proven fixes (`provenFixes`) is on: effects show an icon per measure, a fix's Panel
+   * Set when proven fixes (`sessionIssues`) is on: effects show an icon per measure, a fix's Panel
    * shows its issues' traces and a shorter change. Absent otherwise.
    */
   provenOnly?: true;

@@ -116,26 +116,10 @@ const FLAG_ENV = {
   agents: "FF_AGENTS",
   /** Hallucination detection: the Hallucinations page under Agent health and the hallucination rate. */
   hallucinationDetection: "FF_HALLUCINATION_DETECTION",
-  /** Session issues: what goes wrong inside sessions, read from stored traces by rules. */
-  healthSessionIssues: "FF_HEALTH_SESSION_ISSUES",
-  /** Fixes lists only changes with proof in the traces, and session issues that name a change. */
-  provenFixes: "FF_PROVEN_FIXES",
-  /** Session issues leave tools that wait for a person or hand work to a sub-agent out of "got slower". */
-  sessionIssueWaits: "FF_SESSION_ISSUE_WAITS",
-  /** Session issues show more, each at the tier its traces hold. */
-  sessionIssueCoverage: "FF_SESSION_ISSUE_COVERAGE",
-  /** Agent health lists its issues and the session issues with a proven fix in one list, in groups. */
-  healthOneIssueList: "FF_HEALTH_ONE_ISSUE_LIST",
-  /** A model reads a stored session issue; its cause is checked on the traces before it shows. */
-  sessionIssueJudge: "FF_SESSION_ISSUE_JUDGE",
-  /** Archive an issue or a fix, and unarchive it. */
-  issueArchive: "FF_ISSUE_ARCHIVE",
-  /** Yes or no questions a model asks of runs, on projects that allow content. */
-  sessionIssueReads: "FF_SESSION_ISSUE_READS",
-  /** The Project Agent investigates stored issues and proposes new ones. Needs `agents`. */
-  sessionIssueAgent: "FF_SESSION_ISSUE_AGENT",
-  /** Task completion reads a run that ended without an answer as failed. */
-  noAnswerTaskCompletion: "FF_NO_ANSWER_TASK_COMPLETION",
+  /** Session issues: what goes wrong inside sessions, read from stored traces by rules, with fixes that have proof in the traces. */
+  sessionIssues: "FF_SESSION_ISSUES",
+  /** A model supports the session issues; its cause shows only after a check on the traces. Needs `sessionIssues` and a model. */
+  sessionIssueModel: "FF_SESSION_ISSUE_MODEL",
   /** One failed-run rule for `list_traces`, `get_run_stats`, the Runs page and Agent health. */
   unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
   /** Agent health figures read the window they show. */

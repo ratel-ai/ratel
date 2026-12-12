@@ -66,7 +66,7 @@ function FocusedReading(props: SummaryViewProps) {
           completed={model.tiles.find((tile) => tile.key === "completed") ?? null}
         />
       ) : null}
-      {/* Behind `healthOneIssueList`: the same Issues, under Ratel's groups, with the Pareto in one sentence and
+      {/* Behind `sessionIssues`: the same Issues, under Ratel's groups, with the Pareto in one sentence and
           the session issues that have a proven fix; no Session issues section or page. Off, as today. */}
       {props.oneIssueList ? (
         (() => {
@@ -140,7 +140,7 @@ function FocusedReading(props: SummaryViewProps) {
             dismissed={model.dismissed ?? []}
             calculating={score && model.earlyReading ? { progress } : null}
           />
-          {/* Behind `healthSessionIssues`: what goes wrong inside sessions, under the issues, with the way to its page. */}
+          {/* Behind `sessionIssues`: what goes wrong inside sessions, under the issues, with the way to its page. */}
           {props.sessionIssues ? <SessionIssuesSummary model={props.sessionIssues} /> : null}
         </>
       )}

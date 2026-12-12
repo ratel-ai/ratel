@@ -53,15 +53,21 @@ const projectKey: McpAuthContext = {
 
 test("a project-bound caller gets its organization's switches", async () => {
   const asked: string[] = [];
-  assert.deepEqual(
-    await sessionIssueToolsForCaller(projectKey, port(["healthSessionIssues"], asked)),
-    { sessionIssues: true, issueArchive: false, sessionIssueAgent: false },
-  );
+  assert.deepEqual(await sessionIssueToolsForCaller(projectKey, port(["sessionIssues"], asked)), {
+    sessionIssues: true,
+    issueArchive: true,
+    sessionIssueAgent: false,
+  });
+  assert.deepEqual(await sessionIssueToolsForCaller(projectKey, port(["sessionIssueModel"])), {
+    sessionIssues: false,
+    issueArchive: false,
+    sessionIssueAgent: true,
+  });
   assert.ok(asked.every((one) => one.endsWith("@org-1")));
   assert.deepEqual(
     await sessionIssueToolsForCaller(
       { ...projectKey, organization: null },
-      port(["healthSessionIssues"]),
+      port(["sessionIssues"]),
     ),
     NO_SESSION_ISSUE_TOOLS,
   );

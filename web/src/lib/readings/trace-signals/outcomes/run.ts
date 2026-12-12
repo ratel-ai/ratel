@@ -105,7 +105,7 @@ import type { RunBasis } from "@/lib/readings/trace-signals/workflows/run-basis"
  * The answer goes on the turn's row as `reply_reaction`, and the session and
  * task folds read it where the person's own reaction is missing.
  *
- * NO ANSWER. With `noAnswerTaskCompletion` on (`noAnswerSwitch`), the
+ * NO ANSWER. With `sessionIssues` on (`noAnswerSwitch`), the
  * OpenTelemetry turns' runs are read for how they ended, after the walk and in
  * one pass, so the window decides once how its runs are read
  * (`endingsReadOf`). A turn whose run ended without an answer
@@ -239,7 +239,7 @@ export interface OutcomeRunDeps {
     traceIds: readonly string[],
   ) => Promise<ReadonlyMap<string, RunEndings>>;
   /**
-   * The switch of that reading: `noAnswerTaskCompletion` for the project's
+   * The switch of that reading: `sessionIssues` for the project's
    * organization, asked once per reading. A switch that cannot be read is
    * off. Absent: on.
    */

@@ -20,7 +20,7 @@ import { buildProblemsPage } from "./page-model";
 import { DEFAULT_PROBLEMS_QUERY } from "./paths";
 
 /**
- * Archive on the main lists (`issueArchive`): each row of Agent health's grouped Issues, its own
+ * Archive on the main lists (`sessionIssues`): each row of Agent health's grouped Issues, its own
  * issues and the session issues with a fix, has the archive box, and so has each Fixes row that
  * can be archived, beside its action. With the switch off, none of it is in the markup.
  */

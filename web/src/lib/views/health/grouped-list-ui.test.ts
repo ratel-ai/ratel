@@ -14,7 +14,7 @@ import { render } from "@/lib/views/tasks/test-support";
 import type { OneIssueListModel } from "./session-issues/one-list";
 
 /**
- * Agent health's grouped Issues as drawn (`healthOneIssueList`): the rows the sentence names carry
+ * Agent health's grouped Issues as drawn (`sessionIssues`): the rows the sentence names carry
  * "Fix first", Tidying is last and closed, and a list whose issues were all archived says so.
  */
 

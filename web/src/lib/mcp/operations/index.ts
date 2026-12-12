@@ -119,12 +119,12 @@ export interface AssembleOptions {
    * reads the routines and proposes one (`create_agent_routine`). Implied by `agents`.
    */
   agentRoutines?: boolean;
-  /** List `get_session_issues` (`healthSessionIssues` of the caller). Off, it does not exist. */
+  /** List `get_session_issues` (`sessionIssues` of the caller). Off, it does not exist. */
   sessionIssues?: boolean;
-  /** List `set_issue_archived` and `set_fix_archived` (`issueArchive` of the caller). Off, they do not exist. */
+  /** List `set_issue_archived` and `set_fix_archived` (`sessionIssues` of the caller). Off, they do not exist. */
   issueArchive?: boolean;
   /**
-   * List `record_issue_finding` and `propose_session_issue` (`sessionIssueAgent`), on top of
+   * List `record_issue_finding` and `propose_session_issue` (`sessionIssueModel`), on top of
    * `agentRoutines`: only the Project Agent's own toolset may call them. Off, they do not exist.
    */
   sessionIssueAgent?: boolean;
@@ -132,7 +132,7 @@ export interface AssembleOptions {
   onboarding?: boolean;
 }
 
-/** The session issues tool `healthSessionIssues` lists; the rest of Agent health's tools are always listed. */
+/** The session issues tool `sessionIssues` lists; the rest of Agent health's tools are always listed. */
 const SESSION_ISSUES_OPERATION = "get_session_issues";
 
 /**
@@ -245,8 +245,8 @@ const TOOL_SWITCHES = {
   repositories: "githubRepositories",
   agents: "agents",
   agentConfig: "agentConfig",
-  sessionIssues: "healthSessionIssues",
-  issueArchive: "issueArchive",
+  sessionIssues: "sessionIssues",
+  issueArchive: "sessionIssues",
 } as const satisfies Partial<Record<keyof AssembleOptions, CoreFlag>>;
 
 /**
