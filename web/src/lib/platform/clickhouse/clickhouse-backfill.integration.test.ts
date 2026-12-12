@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, mock, test } from "node:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import "@/lib/ingest/otlp/clickhouse-write";
+import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import {
   insertEventsWithMetrics,
   insertOtelLogs,
@@ -35,7 +35,7 @@ import {
   setClickHouseForWrites,
   type TestClickHouse,
 } from "./test-support";
-import { selectRows } from "./write";
+import { readVersion, selectRows, syncKeys } from "./write";
 
 /**
  * The backfill, the reconcile and the deletes beside the dual write to ClickHouse (ADR-0025), with
@@ -235,6 +235,132 @@ test("the reconcile counts a model call on the day the copy writes it: its metri
   const window = { from: "2026-11-01", to: "2026-12-05", projectIds: [P], log: () => {} };
   assert.deepEqual((await reconcile(ch.client, db, window)).differences, []);
 });
+
+/**
+ * Production, 2026-12-11 (RTL-2227): the reconcile counted Postgres, then ClickHouse. A project
+ * that sends spans all the time had 26 to 49 more spans in ClickHouse by then, and each hourly run
+ * copied that day again. Here a span arrives (Postgres, then the dual write) right before and right
+ * after each ClickHouse count.
+ */
+test("the reconcile reports no difference for a project that receives rows between the two counts", {
+  skip,
+}, async () => {
+  const db = await setup();
+  await seed(db);
+  await backfill(db, P);
+  let arrived = 0;
+  const arrive = async () => {
+    arrived += 1;
+    const now = new Date();
+    const row = span(200 + arrived, "t-live", "2026-12-03T11:00:00Z", { receivedAt: now });
+    await insertOtelSpans(P, [row], db);
+    await syncKeys(ch.client, db, spansReader, P, [row.id], await readVersion(db));
+  };
+  const busy = withQueryHook(ch.client, async (query, run) => {
+    if (!/count\(\) AS n/.test(query)) return run();
+    await arrive();
+    const result = await run();
+    await arrive();
+    return result;
+  });
+  const window = { from: "2026-11-01", to: "2026-12-05", projectIds: [P], log: () => {} };
+  const result = await reconcile(busy, db, window);
+  assert.ok(arrived > 0, "spans arrived during the reconcile");
+  assert.deepEqual(result.differences, []);
+  assert.equal(result.repaired, 0, "no day is copied again");
+});
+
+test("a day that differs only until the dual write lands is counted again and not repaired", {
+  skip,
+}, async () => {
+  const db = await setup();
+  await seed(db);
+  await backfill(db, P);
+  // The score of t2 is in Postgres; its ClickHouse write lands right after the first count.
+  await ch.client.command({ query: `DELETE FROM scores WHERE trace_id = 't2'` });
+  let landed = false;
+  const late = withQueryHook(ch.client, async (query, run) => {
+    const result = await run();
+    if (!landed && /FROM `scores`/.test(query) && /count\(\) AS n/.test(query)) {
+      landed = true;
+      const keys = await selectRows<{ k: string }>(
+        db,
+        sql`select scorer_id::text || ':' || trace_id as k from trace_scores where trace_id = 't2'`,
+      );
+      const scores = telemetryTables().find((table) => table.copy.table === "scores");
+      assert.ok(scores);
+      await syncKeys(
+        ch.client,
+        db,
+        scores.copy,
+        P,
+        keys.map((row) => row.k),
+        await readVersion(db),
+      );
+    }
+    return result;
+  });
+  const window = { from: "2026-11-01", to: "2026-12-05", projectIds: [P], log: () => {} };
+  const result = await reconcile(late, db, window);
+  assert.ok(landed);
+  assert.deepEqual(result.differences, []);
+  assert.equal(result.repaired, 0);
+});
+
+test("the reconcile still finds and repairs a real missing span while rows arrive", {
+  skip,
+}, async () => {
+  const db = await setup();
+  await seed(db);
+  await backfill(db, P);
+  await ch.client.command({ query: `DELETE FROM spans WHERE span_id = '${spanId(3)}'` });
+  let arrived = 0;
+  const busy = withQueryHook(ch.client, async (query, run) => {
+    if (/count\(\) AS n/.test(query)) {
+      arrived += 1;
+      const row = span(300 + arrived, "t-live", "2026-12-02T11:00:00Z", { receivedAt: new Date() });
+      await insertOtelSpans(P, [row], db);
+      await syncKeys(ch.client, db, spansReader, P, [row.id], await readVersion(db));
+    }
+    return run();
+  });
+  const logged: Record<string, unknown>[] = [];
+  const window = {
+    from: "2026-11-01",
+    to: "2026-12-05",
+    projectIds: [P],
+    log: (_: string, fields: Record<string, unknown>) => {
+      logged.push(fields);
+    },
+  };
+  const found = await reconcile(busy, db, window);
+  assert.deepEqual(logged, [
+    { projectId: P, table: "spans", day: "2026-12-02", postgres: 1, clickhouse: 0 },
+  ]);
+  assert.equal(found.repaired, 1);
+  assert.equal(await chCount("spans", P), 4 + arrived, "the missing span is back");
+  assert.deepEqual((await reconcile(ch.client, db, window)).differences, []);
+});
+
+/**
+ * The ClickHouse client with `hook` around each read: `run` sends the read. The writes go through
+ * as they are.
+ */
+function withQueryHook(
+  client: TestClickHouse["client"],
+  hook: (query: string, run: () => ReturnType<TestClickHouse["client"]["query"]>) => unknown,
+): TestClickHouse["client"] {
+  return new Proxy(client, {
+    get(target, name) {
+      if (name === "query") {
+        return (params: Parameters<TestClickHouse["client"]["query"]>[0]) =>
+          hook(params.query, () => target.query(params));
+      }
+      const value = Reflect.get(target, name);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
 
 /**
  * Staging, 2026-12-11: ClickHouse came on empty, backfills of 21 projects were started, and the
@@ -485,6 +611,8 @@ async function seed(db: Db, projectId = P): Promise<void> {
         event: {
           projectId,
           occurredAt: at,
+          // The fixture's own clock: received when it happened, long settled for the reconcile.
+          receivedAt: at,
           model: "gpt-4o",
           dedupeHash: `${projectId}-h1`,
           traceId: "t2",
@@ -522,6 +650,10 @@ async function seed(db: Db, projectId = P): Promise<void> {
     projectId,
     valid.map((event) => ({ ...event, ingestSource: "runtime" as const })),
     db as never,
+  );
+  // The fixture's own clock: received when it happened, long settled for the reconcile.
+  await db.execute(
+    sql`update trace_events set received_at = occurred_at where project_id = ${projectId}::uuid`,
   );
   await db.execute(sql`insert into trace_turns (project_id, session_id, turn_key, turn_source, lane,
       status, started_at, ended_at, last_received_at, workflow_id)

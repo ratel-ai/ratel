@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
-import { readClickHouseMigrations, renderClickHouseSql } from "./migrate";
-import { CLICKHOUSE_SKIP, createTestClickHouse, type TestClickHouse } from "./test-support";
+import { openClickHouse } from "./client";
+import {
+  quoteIdentifier,
+  readClickHouseMigrations,
+  renderClickHouseSql,
+  runClickHouseMigrations,
+  splitStatements,
+} from "./migrate";
+import {
+  CLICKHOUSE_SKIP,
+  createTestClickHouse,
+  type TestClickHouse,
+  testClickHouseSettings,
+} from "./test-support";
 
 /**
  * The eight telemetry tables (ADR-0025, "The tables"), on a database migrated with the real files.
@@ -128,10 +141,108 @@ test("with a cluster, each table is Replicated and created ON CLUSTER", () => {
   for (const migration of readClickHouseMigrations()) {
     const sql = renderClickHouseSql(migration.sql, "ratel");
     assert.match(sql, /ON CLUSTER `ratel`/, migration.name);
+    if (!/CREATE TABLE/.test(sql)) continue;
     assert.match(
       sql,
       /ENGINE = ReplicatedReplacingMergeTree\('[^']+', '\{replica\}', version, is_deleted\)/,
       migration.name,
     );
+  }
+});
+
+/** The migration of the skip index on the row id of spans and logs (RTL-2227). */
+const ID_INDEX = "0009_id_index";
+
+/** The bloom-filter skip indexes on `id` of the current database: `<table>.<index>`. */
+async function idIndexes(client: TestClickHouse["client"]): Promise<string[]> {
+  const result = await client.query({
+    query: `SELECT table, name, type, expr FROM system.data_skipping_indices
+      WHERE database = currentDatabase() AND expr = 'id' ORDER BY table`,
+    format: "JSONEachRow",
+  });
+  const found = await result.json<{ table: string; name: string; type: string; expr: string }>();
+  return found.map((row) => `${row.table}.${row.name}:${row.type}`);
+}
+
+/** Each statement of the index migration, run on the database of `client` once more. */
+async function applyIdIndexAgain(
+  client: TestClickHouse["client"],
+  cluster?: string,
+): Promise<void> {
+  const migration = readClickHouseMigrations().find((file) => file.name === ID_INDEX);
+  assert.ok(migration, `${ID_INDEX}.sql exists`);
+  for (const statement of splitStatements(renderClickHouseSql(migration.sql, cluster))) {
+    await client.command({ query: statement });
+  }
+}
+
+test("the migrated spans and logs have a bloom-filter index on id; the migration runs twice", {
+  skip: CLICKHOUSE_SKIP,
+}, async () => {
+  assert.ok(db);
+  assert.deepEqual(await idIndexes(db.client), [
+    "logs.id_bloom_filter:bloom_filter",
+    "spans.id_bloom_filter:bloom_filter",
+  ]);
+  await applyIdIndexAgain(db.client);
+  assert.deepEqual(await idIndexes(db.client), [
+    "logs.id_bloom_filter:bloom_filter",
+    "spans.id_bloom_filter:bloom_filter",
+  ]);
+});
+
+test("the index migration only adds: the rows stay and a lookup by id reads them", {
+  skip: CLICKHOUSE_SKIP,
+}, async () => {
+  assert.ok(db);
+  // A row stored before the index (as in production) is found by id after it runs again.
+  await db.client.insert({
+    table: "spans",
+    values: [{ ...TABLES.spans?.row, id: "before-index", version: 1 }],
+    format: "JSONEachRow",
+  });
+  await applyIdIndexAgain(db.client);
+  const found = await rows<{ id: string }>("SELECT id FROM spans WHERE id = {id:String}", {
+    id: "before-index",
+  });
+  assert.deepEqual(found, [{ id: "before-index" }]);
+});
+
+/**
+ * A cluster with Keeper and the `{shard}` and `{replica}` macros, named in
+ * `TEST_CLICKHOUSE_CLUSTER` (the CI server has none, so this runs where one is set up).
+ */
+const TEST_CLUSTER = process.env.TEST_CLICKHOUSE_CLUSTER?.trim() || undefined;
+
+test("with a cluster, every migration runs and the index migration runs twice", {
+  skip: CLICKHOUSE_SKIP || (TEST_CLUSTER ? false : "TEST_CLICKHOUSE_CLUSTER is not set"),
+}, async () => {
+  const settings = testClickHouseSettings(`ratel_test_${randomBytes(6).toString("hex")}`, {
+    cluster: TEST_CLUSTER,
+  });
+  await runClickHouseMigrations({ settings, log: () => undefined });
+  const client = await openClickHouse(settings);
+  try {
+    await applyIdIndexAgain(client, TEST_CLUSTER);
+    assert.deepEqual(await idIndexes(client), [
+      "logs.id_bloom_filter:bloom_filter",
+      "spans.id_bloom_filter:bloom_filter",
+    ]);
+    const engines = await (
+      await client.query({
+        query: `SELECT engine FROM system.tables WHERE database = currentDatabase()
+          AND name IN ('spans', 'logs')`,
+        format: "JSONEachRow",
+      })
+    ).json<{ engine: string }>();
+    assert.deepEqual(
+      engines.map((row) => row.engine),
+      ["ReplicatedReplacingMergeTree", "ReplicatedReplacingMergeTree"],
+    );
+  } finally {
+    await client.command({
+      query: `DROP DATABASE IF EXISTS ${quoteIdentifier(settings.database)} ON CLUSTER ${quoteIdentifier(TEST_CLUSTER ?? "")} SYNC`,
+    });
+    await client.close();
   }
 });

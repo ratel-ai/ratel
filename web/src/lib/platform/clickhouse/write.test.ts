@@ -9,6 +9,7 @@ import {
   clickHouseWritesEnabled,
   executeAndWrite,
   type ReadDb,
+  syncKeys,
   type TableReader,
   withClickHouseWrites,
   writeClickHouse,
@@ -121,4 +122,84 @@ test("a ClickHouse write that fails is tried three times, logged and counted; it
     const counted = statements.filter((text) => text.includes("telemetry_write_failures"));
     assert.equal(counted.length, 1, "one failure counted for the table");
   });
+});
+
+/** A ClickHouse client that records each request and answers each read with `stored`. */
+function recordingClient(stored: Record<string, unknown>[]) {
+  const reads: string[] = [];
+  const commands: string[] = [];
+  const inserts: { table: string; rows: number }[] = [];
+  const client = {
+    query: async ({ query }: { query: string }) => {
+      reads.push(query);
+      return { json: async () => stored };
+    },
+    command: async ({ query }: { query: string }) => {
+      commands.push(query);
+    },
+    insert: async ({ table, values }: { table: string; values: unknown[] }) => {
+      inserts.push({ table, rows: values.length });
+    },
+  } as unknown as Parameters<typeof syncKeys>[0];
+  return { client, reads, commands, inserts };
+}
+
+/** Spans as Postgres holds them now: span `a` starts on 2026-12-03. */
+const spans: TableReader = {
+  table: "spans",
+  keyExpr: "id",
+  sortKey: { day: "started_at", columns: ["trace_id", "span_id"] },
+  read: async (_db, projectId, keys, version) =>
+    keys.map((key) => ({
+      project_id: projectId,
+      id: key,
+      trace_id: "t1",
+      span_id: `s-${key}`,
+      started_at: "2026-12-03 10:00:00.000000",
+      version,
+      is_deleted: 0,
+      _key: key,
+    })),
+};
+
+test("the cleanup of a write with no moved row writes no row to ClickHouse and never reads with FINAL", async () => {
+  const { db } = recordingDb();
+  // ClickHouse holds span `a` under the key it has now: the same day, trace and span id.
+  const { client, reads, commands, inserts } = recordingClient([
+    { _k: "a", _sort: ["2026-12-03", "t1", "s-a"] },
+  ]);
+  await syncKeys(client, db, spans, P, ["a"], 7);
+  assert.deepEqual(inserts, [{ table: "spans", rows: 1 }], "only the row itself is written");
+  assert.deepEqual(commands, [], "no delete row is written");
+  assert.ok(reads.length > 0, "the cleanup looks the stored keys up");
+  for (const query of [...reads, ...commands]) assert.doesNotMatch(query, /\bFINAL\b/);
+});
+
+test("the cleanup deletes the row under its old sorting key, without FINAL, only for the key that moved", async () => {
+  const { db } = recordingDb();
+  const { client, reads, commands } = recordingClient([
+    // `a` moved: ClickHouse still holds it under 2026-12-01. `b` did not move.
+    { _k: "a", _sort: ["2026-12-01", "t1", "s-a"] },
+    { _k: "a", _sort: ["2026-12-03", "t1", "s-a"] },
+    { _k: "b", _sort: ["2026-12-03", "t1", "s-b"] },
+  ]);
+  await syncKeys(client, db, spans, P, ["a", "b"], 7);
+  assert.equal(commands.length, 1, "one insert of delete rows");
+  assert.match(commands[0] ?? "", /is_deleted/);
+  for (const query of [...reads, ...commands]) assert.doesNotMatch(query, /\bFINAL\b/);
+});
+
+test("a start that moves inside its day keeps its sorting key: no delete row", async () => {
+  const { db } = recordingDb();
+  const { client, commands } = recordingClient([{ _k: "a", _sort: ["2026-12-03", "t1", "s-a"] }]);
+  const moved: TableReader = {
+    ...spans,
+    read: async (...args) =>
+      (await spans.read(...args)).map((row) => ({
+        ...row,
+        started_at: "2026-12-03 23:59:59.999999",
+      })),
+  };
+  await syncKeys(client, db, moved, P, ["a"], 7);
+  assert.deepEqual(commands, []);
 });
