@@ -168,7 +168,7 @@ export type AgentAsks = {
 
 const Context = createContext<AgentAsks | null>(null);
 
-/** The agent asks of the open project, if the `agents` flag shows the agent here. */
+/** The agent asks of the open project; null outside a project. */
 export function useAgentAsks(): AgentAsks | null {
   return useContext(Context);
 }
@@ -196,9 +196,9 @@ export function AgentAsksProvider({
   /** The member: a dismiss kept for the next page is theirs alone. Null: nothing is kept. */
   userId: string | null;
   /**
-   * The `agents` switch for the project's organization. The shell learns it after the page has
-   * started, so the provider is always mounted around the page and only its engine, a sibling of
-   * the page, comes and goes: turning it on never mounts the page again.
+   * Whether the shell knows the project yet. It learns it after the page has started, so the
+   * provider is always mounted around the page and only its engine, a sibling of the page, comes
+   * and goes: turning it on never mounts the page again.
    */
   enabled: boolean;
   /** The `overviewSetup` switch for this organization: a Reply asks for the card's next version. */

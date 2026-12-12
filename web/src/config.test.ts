@@ -252,7 +252,6 @@ test("each flag has its own env var and file key", () => {
     FF_SENTIMENT_ANALYSIS: "1",
     FF_EVALS: "1",
     FF_GITHUB_REPOSITORIES: "1",
-    FF_AGENTS: "1",
     FF_HALLUCINATION_DETECTION: "1",
     FF_UNIFIED_RUN_STATUS: "1",
     FF_HEALTH_FIXED_WINDOW: "1",
@@ -288,7 +287,6 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       // Linked GitHub repositories (RTL-408): commits recorded on top of evals' versions, not a
       // switch for sandboxes or evals themselves.
       "githubRepositories",
-      "agents",
       "sentimentAnalysis",
       "hallucinationDetection",
       "unifiedRunStatus",
@@ -296,7 +294,7 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "toollessRunHealth",
       "onboardingFlow",
       "agentConnect",
-      // The Overview's agent as a setup, not a chat: on top of `agents`.
+      // The Overview's agent as a setup, not a chat.
       "overviewSetup",
       "rqlClickhouse",
       "rqlClickhouseShadow",

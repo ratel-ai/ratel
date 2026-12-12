@@ -71,7 +71,7 @@ test("the edition decides each switch for the page's subject", async () => {
   const port: FeatureFlagsPort = {
     enabled: async (flag, subject) => {
       asked.push({ flag, ...subject });
-      return flag === "agents";
+      return flag === "githubRepositories";
     },
   };
   const count = await agentToolCountFor(SUBJECT, {
@@ -79,7 +79,7 @@ test("the edition decides each switch for the page's subject", async () => {
     edition: "Ratel",
     port,
   });
-  assert.equal(count, await listedTools({ agents: true }));
+  assert.equal(count, await listedTools({ repositories: true }));
   assert.ok(asked.every((call) => call.organizationId === "org-1" && call.projectId === PROJECT));
 });
 

@@ -266,7 +266,7 @@ Answer these questions in this order. The first "yes" decides.
 
 **Force a switch locally**
 
-- Set `FF_<KEY>=true` (or `1`) in `web/.env.local`, for example `FF_AGENTS=true`. Use `false` (or
+- Set `FF_<KEY>=true` (or `1`) in `web/.env.local`, for example `FF_EVALS=true`. Use `false` (or
   `0`) to force it off.
 - Or set `{ "flags": { "<key>": true } }` in the JSON file that `CONFIG_PATH` names. The
   environment wins over the file.

@@ -211,7 +211,7 @@ export interface FocusedOverviewData {
   health: FocusedHealth | null;
   attention: FocusedAttention | null;
   alerts: FocusedAlerts | Failed | null;
-  /** The agent's cards for the viewer, for the panel above the grid; null without the `agents` flag. */
+  /** The agent's cards for the viewer, for the panel above the grid; null without a loader. */
   needs_you: NeedsYou | Failed | null;
   /** The dashboard widgets on the Overview, by entry. Null when there is none. */
   dashboards: DashboardItems | Failed | null;
@@ -285,7 +285,7 @@ export type FocusedOverviewParams = {
   limits?: AgentHealthPlanLimits;
   /** Another database than the pool's, in tests. */
   db?: OverviewReadScope["db"];
-  /** The viewer's cards, with the `agents` flag on for them; absent, Needs you reads nothing. */
+  /** The viewer's cards; absent (not a project member), Needs you reads nothing. */
   needsYou?: NeedsYouLoader;
   /**
    * `overviewSetup`: the Alerts widget also lists the rules added this week that do not fire, so a

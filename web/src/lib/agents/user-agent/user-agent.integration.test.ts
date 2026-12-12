@@ -87,10 +87,9 @@ after(async () => {
   await client.close();
 });
 
-function actionDeps(on = true): UserAgentActionDeps {
+function actionDeps(): UserAgentActionDeps {
   return {
     store: threads,
-    enabledMemberships: async (who) => (on ? [...who.memberships] : []),
     homeProject: async (organizationIds) => {
       const id = [HOME, SHOP, FOREIGN].find((p) => organizationIds.includes(PROJECT_ORG[p] ?? ""));
       return id ? { projectId: id, organizationId: PROJECT_ORG[id] ?? "" } : null;
@@ -165,7 +164,7 @@ test("a message opens a thread of the caller's own agent, outside every project'
   assert.equal(messageText(read.messages[0] ?? { parts: [] }), "how are my projects?");
 });
 
-test("another user cannot read or write a user agent's thread, and the flag off refuses", async () => {
+test("another user cannot read or write a user agent's thread, and a user of no organization is refused", async () => {
   const thread = await newUserThread();
   const other = { ...caller, userId: "user_2" };
   const read = await readUserAgentThread({ threadId: thread.id }, other, actionDeps());
@@ -176,8 +175,12 @@ test("another user cannot read or write a user agent's thread, and the flag off 
     actionDeps(),
   );
   assert.equal(write.ok, false);
-  const off = await sendUserAgentMessage({ text: "hi" }, caller, actionDeps(false));
-  assert.equal(off.ok, false);
+  const alone = await sendUserAgentMessage(
+    { text: "hi" },
+    { ...caller, memberships: [] },
+    actionDeps(),
+  );
+  assert.equal(alone.ok, false);
 });
 
 test("the user agent's tools reach every project of its user's organizations and nothing else", async () => {
@@ -304,7 +307,7 @@ test("a routine the user asked for runs on schedule in the user agent's thread, 
   assert.equal(routine?.userId, "user_1");
   assert.ok(!(await routines.list(HOME, "user_1")).some((r) => r.id === routine?.id));
 
-  const started = await routines.enqueueDue(new Date(), async (ids) => ids);
+  const started = await routines.enqueueDue(new Date());
   const run = started.find((entry) => entry.runId);
   assert.ok(run, "the due slot starts a run");
   const runThread = await threads.getThread(run.threadId);

@@ -110,8 +110,6 @@ const FLAG_ENV = {
   evals: "FF_EVALS",
   /** Linked GitHub repositories (`docs/github-repositories.md`). Needs the `GITHUB_*` settings. */
   githubRepositories: "FF_GITHUB_REPOSITORIES",
-  /** The Project Agent and the User Agent (ADR-0016). Needs Claude (`ANTHROPIC_API_KEY` or `ANTHROPIC_BACKEND`). */
-  agents: "FF_AGENTS",
   /** Hallucination detection: the Hallucinations page under Agent health and the hallucination rate. */
   hallucinationDetection: "FF_HALLUCINATION_DETECTION",
   /** One failed-run rule for `list_traces`, `get_run_stats`, the Runs page and Agent health. */
@@ -124,7 +122,7 @@ const FLAG_ENV = {
   onboardingFlow: "FF_ONBOARDING_FLOW",
   /** `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. */
   agentConnect: "FF_AGENT_CONNECT",
-  /** The Overview's agent without a chat: cards and no text box. Needs `agents`. */
+  /** The Overview's agent without a chat: cards and no text box. */
   overviewSetup: "FF_OVERVIEW_SETUP",
   /** RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. */
   rqlClickhouse: "FF_RQL_CLICKHOUSE",
@@ -214,7 +212,7 @@ export const CONFIG_SCHEMA = schema({
   },
   /**
    * Open-source edition only: every flag the flag table of docs/console.md marks experimental on. Never the
-   * opt-in ones (`githubRepositories`, `agents`, `evals`); a flag's own value comes first.
+   * opt-in ones (`githubRepositories`, `evals`); a flag's own value comes first.
    */
   experimentalFeatures: setting("RATEL_EXPERIMENTAL_FEATURES", flagValue, D.experimentalFeatures),
   /**

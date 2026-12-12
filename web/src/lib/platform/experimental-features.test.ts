@@ -114,13 +114,13 @@ test("Cloud ignores experimentalFeatures", () => {
 test("a page behind a switch that is off says what to set only on an open-source install that left it unset", () => {
   const port = { enabled: async () => false };
   const config = settings();
-  assert.equal(showsTurnOnState("agents", { config, edition: OSS, port: undefined }), true);
-  assert.equal(showsTurnOnState("agents", { config, edition: CLOUD, port: undefined }), false);
-  assert.equal(showsTurnOnState("agents", { config, edition: OSS, port }), false);
-  assert.equal(showsTurnOnState("agents", { config, edition: CLOUD, port }), false);
-  const forcedOff = settings({ flags: { agents: false } });
+  assert.equal(showsTurnOnState("evals", { config, edition: OSS, port: undefined }), true);
+  assert.equal(showsTurnOnState("evals", { config, edition: CLOUD, port: undefined }), false);
+  assert.equal(showsTurnOnState("evals", { config, edition: OSS, port }), false);
+  assert.equal(showsTurnOnState("evals", { config, edition: CLOUD, port }), false);
+  const forcedOff = settings({ flags: { evals: false } });
   assert.equal(
-    showsTurnOnState("agents", { config: forcedOff, edition: OSS, port: undefined }),
+    showsTurnOnState("evals", { config: forcedOff, edition: OSS, port: undefined }),
     false,
   );
 });

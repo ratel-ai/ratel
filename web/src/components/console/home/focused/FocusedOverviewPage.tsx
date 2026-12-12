@@ -35,7 +35,6 @@ import { cardDto } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
 import { type RecentWorkRow, recentWork } from "@/lib/agents/cards/recent-work";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
-import { agentsEnabled } from "@/lib/agents/gate";
 import { budgetMeter } from "@/lib/agents/usage/meter";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
@@ -126,7 +125,7 @@ export async function FocusedOverviewPage({
       .filter(hasOwnRead),
     { context: contextOpen },
   );
-  // No skeleton: the panel shows only with the `agents` flag, and most people have none.
+  // No skeleton: the panel streams in after the widgets, with no placeholder.
   const agentPanel = (
     <Suspense fallback={null}>
       <AgentPanelSection
@@ -446,9 +445,9 @@ async function spansCarryNoModelCall(
 }
 
 /**
- * The project agent on the Overview, with the `agents` flag on for the signed-in member: their
- * cards and their limit state (the Free budget), and whether it works as a setup
- * (`overviewSetup`). Undefined otherwise.
+ * The project agent on the Overview for the signed-in member: their cards and their limit state
+ * (the Free budget), and whether it works as a setup (`overviewSetup`). Undefined when they are
+ * not a member of the project.
  */
 async function agentOnOverview(
   projectId: string,
@@ -465,12 +464,6 @@ async function agentOnOverview(
   const scope = await findProjectScope(projectId);
   if (!scope) return undefined;
   const actor = scope.user.externalId;
-  const on = await agentsEnabled({
-    projectId: scope.project.id,
-    organizationId: scope.organization.id,
-    actor,
-  }).catch(() => false);
-  if (!on) return undefined;
   const subject = { projectId: scope.project.id, organizationId: scope.organization.id, actor };
   const [limit, setup] = await Promise.all([
     checkAgentBudget({ organizationId: scope.organization.id, userId: actor }),

@@ -97,7 +97,6 @@ export function consoleNav({
   hallucinations = false,
   sandboxPage = false,
   evalsPage = false,
-  agentPage = false,
 }: {
   projectId: string | undefined;
   organizationSlug?: string;
@@ -123,12 +122,6 @@ export function consoleNav({
   sandboxPage?: boolean;
   /** `evals` on for the shown organization: Evals before Sandboxes. */
   evalsPage?: boolean;
-  /**
-   * `agents` on for the shown organization: the Agent item at the foot of the list, right before
-   * Settings (ADR-0016). The agent reaches the member on the Overview first; its page is a quiet
-   * destination, not the head of the rail.
-   */
-  agentPage?: boolean;
 }): NavItem[] {
   const root = projectId ? projectRoot(projectId) : null;
   const projectPage = (item: ProjectNavGroup["items"][number]): NavItem => ({
@@ -409,7 +402,6 @@ export function consoleNav({
           sentiment,
           sandboxPage,
           evalsPage,
-          agentPage,
           hallucinations,
         })
       : core),
@@ -429,7 +421,7 @@ export function consoleNav({
  * labelled section). Monitor contains Agent health, without sub-pages, and also has Dashboards,
  * Explore and Alerts. Insights contains Tasks (`/tasks`) and Self-corrections
  * (`/self-corrections`), top-level pages that absorb their Agent health paths. Ship is new.
- * Catalog, the edition's setup rows, Agent (with the `agents` flag) and Settings close the list,
+ * Catalog, the edition's setup rows, Agent and Settings close the list,
  * unlabelled; MCP sits in the footer. With `hallucinationDetection`, Hallucinations follows
  * Self-corrections under Insights.
  */
@@ -442,14 +434,12 @@ function stageRailNav(
     sentiment,
     sandboxPage,
     evalsPage,
-    agentPage,
     hallucinations,
   }: {
     entityPages: boolean;
     sentiment: boolean;
     sandboxPage: boolean;
     evalsPage: boolean;
-    agentPage: boolean;
     hallucinations: boolean;
   },
 ): NavItem[] {
@@ -568,7 +558,7 @@ function stageRailNav(
     { ...pick("catalog"), section: "settings" },
     ...setupRows.map((item) => ({ ...item, section: "settings" as const })),
     pick("mcp-setup"),
-    ...(agentPage ? [agent] : []),
+    agent,
     pick("settings"),
   ];
 }

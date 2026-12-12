@@ -4,7 +4,6 @@ import { AppFrame } from "@/components/console/shell/AppFrame";
 import { ProjectSwitcher } from "@/components/console/shell/ProjectSwitcher";
 import { SignOutItem } from "@/components/console/shell/SignOutItem";
 import type { ShellSession, ShellSwitches } from "@/components/console/shell/types";
-import { agentsOrganizationIds } from "@/lib/agents/gate";
 import { composition, OSS_EDITION } from "@/lib/composition";
 import { type ConsoleProject, getConsoleScope } from "@/lib/console/shell-data";
 import {
@@ -108,7 +107,6 @@ async function readSwitches(
     entityPagesOrganizations,
     sandboxOrganizations,
     evalsOrganizations,
-    agentOrganizations,
     sentimentOrganizations,
     hallucinationOrganizations,
     hiddenOrganizationNav,
@@ -117,7 +115,6 @@ async function readSwitches(
     entityPagesOrganizationIds(organizations),
     sandboxOrganizationIds(organizations),
     evalsOrganizationIds(organizations),
-    agentsOrganizationIds(organizations),
     sentimentOrganizationIds(organizations).catch(() => []),
     hallucinationOrganizationIds(organizations).catch(() => []),
     hiddenNavByOrganization(ui?.hiddenOrganizationNav, organizations),
@@ -128,7 +125,6 @@ async function readSwitches(
     entityPagesOrganizations,
     sandboxOrganizations,
     evalsOrganizations,
-    agentOrganizations,
     sentimentOrganizations,
     hallucinationOrganizations,
     overviewSetupOrganizations,
