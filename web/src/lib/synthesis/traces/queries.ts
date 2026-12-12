@@ -25,6 +25,11 @@ import { GEN_AI } from "@/lib/ingest/otlp/constants";
 import { events, type OtelSpan, otelLogs, otelSpans } from "@/lib/ingest/otlp/schema";
 import { OTLP_RAW_PRUNE_BATCH_SIZE, otlpRawRetentionDays } from "@/lib/ingest/otlp-raw/domain";
 import { otlpRawExports } from "@/lib/ingest/otlp-raw/schema";
+import {
+  DEFAULT_SPAN_RETENTION_DAYS,
+  defaultSpanRetentionDays,
+  spanRetentionDays,
+} from "@/lib/jobs/retention";
 import { getDb } from "@/lib/platform/db/client";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
 import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
@@ -444,7 +449,8 @@ export const TRACE_FACET_VALUE_LIMIT = 50;
 export const OPERATION_AGGREGATE_LIMIT = 200;
 /** More ids than this: a read of the whole project is no slower than a probe per trace. */
 const MAX_WINDOW_TRACE_IDS = 50_000;
-export const DEFAULT_OTEL_SPAN_RETENTION_DAYS = CONFIG_DEFAULTS.otel.spanRetentionDays;
+/** The days of spans kept with `OTEL_SPAN_RETENTION_DAYS` unset, by edition (`lib/jobs/retention.ts`). */
+export const DEFAULT_OTEL_SPAN_RETENTION_DAYS = DEFAULT_SPAN_RETENTION_DAYS;
 export const OTEL_SPAN_PRUNE_BATCH_SIZE = 5_000;
 export const OTEL_LOG_PRUNE_BATCH_SIZE = 5_000;
 export const TRACE_SUMMARY_PRUNE_BATCH_SIZE = 5_000;
@@ -2201,11 +2207,11 @@ function operationSortExpression(
   }
 }
 
-/** `otel.spanRetentionDays` (OTEL_SPAN_RETENTION_DAYS), unless the caller overrides it. */
+/** `otel.spanRetentionDays` (OTEL_SPAN_RETENTION_DAYS) or the edition's default, unless the caller overrides it. */
 function retentionDays(override?: number): number {
   if (isValidRetentionDays(override)) return override;
-  const configured = getConfig().otel.spanRetentionDays;
-  return isValidRetentionDays(configured) ? configured : DEFAULT_OTEL_SPAN_RETENTION_DAYS;
+  const configured = spanRetentionDays();
+  return isValidRetentionDays(configured) ? configured : defaultSpanRetentionDays();
 }
 
 /** `otel.logRetentionDays` (OTEL_LOG_RETENTION_DAYS), else the span retention. */

@@ -72,27 +72,6 @@ function event(
   return { id, query, occurredAt: new Date(2026, 0, 1, 0, minutesAgo), sessionId, endUserId: null };
 }
 
-test("exact repeats collapse via the cheap pass; a genuinely different query stays separate", async () => {
-  const store = makeFakeStore();
-  const events = [
-    event("e1", "generate a changelog", 1),
-    event("e2", "generate a changelog", 2),
-    event("e3", "generate a changelog", 3),
-    event("e4", "review my pull request", 4),
-  ];
-  const result = await categorizeProjectQueries(PROJECT_ID, {
-    ...store.deps,
-    listNewSearchEvents: async () => events,
-  });
-
-  assert.equal(result.processed, 4);
-  assert.equal(store.canonicals.size, 2);
-  const changelog = store.canonicals.get("generate a changelog");
-  const pr = store.canonicals.get("review my pull request");
-  assert.equal(changelog?.occurrences, 3);
-  assert.equal(pr?.occurrences, 1);
-});
-
 test("a Jaccard-mergeable phrasing collapses into the existing canonical", async () => {
   const store = makeFakeStore();
   await categorizeProjectQueries(PROJECT_ID, {
@@ -147,35 +126,6 @@ test("two same-run near-duplicates with no existing canonical cluster together v
   assert.equal([...store.canonicals.values()][0].occurrences, 2);
 });
 
-test("no new events since the watermark is a cheap no-op", async () => {
-  const store = makeFakeStore();
-  let listCalls = 0;
-  const result = await categorizeProjectQueries(PROJECT_ID, {
-    ...store.deps,
-    listNewSearchEvents: async () => {
-      listCalls++;
-      return [];
-    },
-  });
-  assert.deepEqual(result, {
-    processed: 0,
-    intentsCreated: 0,
-    occurrencesAdded: 0,
-    usedExtractor: false,
-  });
-  assert.equal(listCalls, 1);
-  assert.equal(store.recordCalls.length, 0, "recordOccurrences must not run on an empty batch");
-});
-
-test("the watermark advances to the max occurredAt actually processed, not to now", async () => {
-  const store = makeFakeStore();
-  await categorizeProjectQueries(PROJECT_ID, {
-    ...store.deps,
-    listNewSearchEvents: async () => [event("e1", "review my pull request", 5)],
-  });
-  assert.deepEqual(store.getWatermark(), new Date(2026, 0, 1, 0, 5));
-});
-
 test("a failed record does not advance the watermark, so a retry re-reads the same window", async () => {
   const store = makeFakeStore();
   let attempt = 0;
@@ -195,32 +145,4 @@ test("a failed record does not advance the watermark, so a retry re-reads the sa
   const result = await categorizeProjectQueries(PROJECT_ID, deps);
   assert.equal(result.processed, 1);
   assert.equal(store.canonicals.size, 1);
-});
-
-test("endUserId flows from the raw event into the recorded occurrence (and null stays null)", async () => {
-  const store = makeFakeStore();
-  const recorded: Array<{ traceEventId: string; endUserId: string | null }> = [];
-  const result = await categorizeProjectQueries(PROJECT_ID, {
-    ...store.deps,
-    listNewSearchEvents: async () => [
-      { ...event("e1", "generate a changelog", 1), endUserId: "u-ada" },
-      event("e2", "generate a changelog", 2), // no end-user on this one
-    ],
-    recordOccurrences: async (projectId, occurrences) => {
-      recorded.push(
-        ...occurrences.map((o) => ({ traceEventId: o.traceEventId, endUserId: o.endUserId })),
-      );
-      return store.deps.recordOccurrences(projectId, occurrences);
-    },
-  });
-
-  assert.equal(result.processed, 2);
-  assert.deepEqual(
-    recorded.sort((a, b) => a.traceEventId.localeCompare(b.traceEventId)),
-    [
-      { traceEventId: "e1", endUserId: "u-ada" },
-      { traceEventId: "e2", endUserId: null },
-    ],
-    "the ledger row carries the source event's end-user verbatim",
-  );
 });

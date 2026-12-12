@@ -38,6 +38,7 @@ import {
   widgetReducer,
 } from "@/lib/views/agent-widget/machine";
 import { type DismissItem, dismissStore } from "@/lib/views/home/dismiss-storage";
+import { doneNote } from "@/lib/views/home/done-note";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { createDismissQueue, type DismissSnapshot } from "@/lib/views/home/pending-dismiss";
 import { AgentCardMinimize, type CardMinimizePath, isCompact, workSpot } from "./AgentCardMinimize";
@@ -93,7 +94,12 @@ export type AgentAsks = {
   session: SessionThread | null;
   /** Approve or deny a change that the session's run waits on. */
   decide(approvalId: string, decision: "approve" | "deny"): Promise<string | null>;
-  act(cardId: string, input: CardActInput): Promise<CardActResult>;
+  /**
+   * Accept, Ok or Not now on a card. A toast then says what it came to ("Alert created", "Marked
+   * as read"), with the card's thread; `quiet` for a surface that says it itself (the Overview's
+   * done line).
+   */
+  act(cardId: string, input: CardActInput, options?: { quiet?: boolean }): Promise<CardActResult>;
   /**
    * Dismiss a card with Undo: it leaves `waiting` at once, and its action (reject or skip) is
    * sent when the Undo toast closes, or when the page goes away.
@@ -516,7 +522,7 @@ function AgentAsksEngine({
   );
 
   const act = useCallback(
-    async (cardId: string, input: CardActInput) => {
+    async (cardId: string, input: CardActInput, options?: { quiet?: boolean }) => {
       dismissals.clearError(cardId);
       try {
         // On the Overview's setup an accept carries the card as the member read it: a card
@@ -530,13 +536,23 @@ function AgentAsksEngine({
         });
         await loadCards();
         if (overviewSetup && result.ok) lightUp(result.card.effects);
+        const note = result.ok && !options?.quiet ? doneNote(result.card) : null;
+        if (note) {
+          toast({
+            source: "agent",
+            tone: note.kind === "applying" ? "neutral" : "success",
+            title: note.word,
+            description: note.title,
+            action: { label: "Open thread", onClick: () => router.push(note.href) },
+          });
+        }
         return result;
       } catch {
         // The request itself failed (offline): the card stays, with why.
         return { ok: false as const, error: REQUEST_FAILED };
       }
     },
-    [projectId, loadCards, dismissals, overviewSetup, cards],
+    [projectId, loadCards, dismissals, overviewSetup, cards, router],
   );
 
   const dismiss = useCallback(

@@ -130,21 +130,11 @@ test("embeddings on another server name their own model, never OpenAI's", () => 
   const setup = explainEmbeddingSetup(
     cfg({
       EMBEDDING_BASE_URL: "http://ollama:11434/v1",
+      EMBEDDING_MODEL: "nomic-embed-text",
       OPENAI_EMBEDDING_MODEL: "text-embedding-3-large",
     }),
   );
-  assert.equal(setup.model, "text-embedding-3-small");
-});
-
-test("an EMBEDDING_BASE_URL that is no address: the local hash, and the startup log says why", () => {
-  const config = cfg({ EMBEDDING_BASE_URL: "ollama:11434" });
-  const setup = explainEmbeddingSetup(config);
-  assert.equal(setup.vendor, "Local hashing (no outbound call)");
-  assert.match(setup.reason ?? "", /EMBEDDING_BASE_URL is not an address/);
-  const line = setupLines(config, "production").find((row) => row.message.startsWith("embeddings"));
-  assert.equal(line?.level, "warn");
-  assert.match(line?.message ?? "", /EMBEDDING_BASE_URL is not an address/);
-  assert.ok(!line?.message.includes("ollama:11434"));
+  assert.equal(setup.model, "nomic-embed-text");
 });
 
 test("an address shown never carries its query or fragment, where a gateway may take its key", () => {
@@ -155,6 +145,7 @@ test("an address shown never carries its query or fragment, where a gateway may 
     DECISION_PROVIDER: "custom",
     DECISION_BASE_URL: `https://decide.test/v1?key=${KEY}`,
     EMBEDDING_BASE_URL: `https://embed.test/v1?token=${KEY}`,
+    EMBEDDING_MODEL: "all-minilm",
   });
   assert.equal(explainTextSetup(config, "production").where, "https://gw.test/v1");
   const shownAnywhere = JSON.stringify([
@@ -434,7 +425,7 @@ test("a sentence starts with a capital, whoever it names", () => {
       error: new TypeError("fetch failed"),
       kind: "embedding",
     },
-    at({ EMBEDDING_BASE_URL: "http://box:11434/v1" }),
+    at({ EMBEDDING_BASE_URL: "http://box:11434/v1", EMBEDDING_MODEL: "all-minilm" }),
   );
   assert.match(
     sentence,
@@ -448,7 +439,11 @@ test("a sentence starts with a capital, whoever it names", () => {
         error: new ModelHttpError(401, "x"),
         kind: "embedding",
       },
-      at({ EMBEDDING_BASE_URL: "http://box:11434/v1", EMBEDDING_API_KEY: "k" }),
+      at({
+        EMBEDDING_BASE_URL: "http://box:11434/v1",
+        EMBEDDING_API_KEY: "k",
+        EMBEDDING_MODEL: "all-minilm",
+      }),
     ),
     /^The embedding server refused the key in EMBEDDING_API_KEY \(401\)/,
   );

@@ -2784,7 +2784,7 @@ test("pruneExpiredOtelSpans deletes at most 5000 rows per tick", async () => {
   await client.close();
 });
 
-test("pruneExpiredOtelSpans falls back when retention config exceeds the date range", async () => {
+test("pruneExpiredOtelSpans falls back to the edition default (90 days here) when retention config exceeds the date range", async () => {
   const { client, db } = await setup();
   const previousRetention = process.env.OTEL_SPAN_RETENTION_DAYS;
   await insertOtelSpans(
@@ -2806,7 +2806,7 @@ test("pruneExpiredOtelSpans falls back when retention config exceeds the date ra
   resetConfigForTests();
 
   try {
-    assert.equal(await pruneExpiredOtelSpans({ now: new Date("2026-07-30T00:00:00.000Z") }, db), 1);
+    assert.equal(await pruneExpiredOtelSpans({ now: new Date("2026-09-30T00:00:00.000Z") }, db), 1);
   } finally {
     restoreEnv("OTEL_SPAN_RETENTION_DAYS", previousRetention);
     await client.close();
@@ -2988,7 +2988,7 @@ test("log pruning falls back to OTEL_SPAN_RETENTION_DAYS", async () => {
   }
 });
 
-test("log pruning defaults to 30 days when span retention exceeds the date range", async () => {
+test("log pruning falls back to the edition's default (90 days here) when span retention exceeds the date range", async () => {
   const { client, db } = await setup();
   const previousLogRetention = process.env.OTEL_LOG_RETENTION_DAYS;
   const previousSpanRetention = process.env.OTEL_SPAN_RETENTION_DAYS;
@@ -3002,7 +3002,7 @@ test("log pruning defaults to 30 days when span retention exceeds the date range
   resetConfigForTests();
 
   try {
-    assert.equal(await pruneExpiredOtelLogs({ now: new Date("2026-07-30T00:00:00.000Z") }, db), 1);
+    assert.equal(await pruneExpiredOtelLogs({ now: new Date("2026-09-30T00:00:00.000Z") }, db), 1);
   } finally {
     restoreEnv("OTEL_LOG_RETENTION_DAYS", previousLogRetention);
     restoreEnv("OTEL_SPAN_RETENTION_DAYS", previousSpanRetention);

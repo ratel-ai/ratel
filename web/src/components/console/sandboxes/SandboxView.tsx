@@ -1,10 +1,12 @@
 "use client";
 
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { Pending } from "@ratel/design-system/pending";
+import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-reach";
 import { Section } from "@ratel/design-system/section";
 import { TabNav } from "@ratel/design-system/tabs";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useOptimistic, useTransition } from "react";
 import { PullRequestChecks } from "@/components/console/repositories/PullRequestChecks";
 import { SandboxBuilds } from "@/components/console/repositories/SandboxBuilds";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
@@ -132,11 +134,15 @@ function Configuration({
   now: string;
 }) {
   const router = useRouter();
-  const version = model.versions.find((row) => row.id === versionId) ?? model.versions[0];
+  // The version picked shows at once, from the versions already here; it dims until its page lands.
+  const [pending, startTransition] = useTransition();
+  const [chosen, choose] = useOptimistic(versionId);
+  const version = model.versions.find((row) => row.id === chosen) ?? model.versions[0];
   if (!version) return null;
   const href = sandboxHref(model.projectId, model.name, "configuration");
   return (
     <Section
+      className={PENDING_REGION}
       title="Configuration"
       description={
         <>
@@ -150,17 +156,25 @@ function Configuration({
           versions={model.versions}
           version={version}
           now={now}
-          onChoose={(id) => router.push(`${href}?version=${id}`)}
+          onChoose={(id) =>
+            startTransition(() => {
+              choose(id);
+              router.push(`${href}?version=${id}`);
+            })
+          }
         />
       }
     >
-      <VersionConfiguration
-        projectId={model.projectId}
-        sandbox={model.name}
-        spec={version.spec}
-        secrets={model.secrets}
-        undeclared={model.undeclared}
-      />
+      <Pending when={pending} reach="region" />
+      <div className={DIM_FOR_REGION}>
+        <VersionConfiguration
+          projectId={model.projectId}
+          sandbox={model.name}
+          spec={version.spec}
+          secrets={model.secrets}
+          undeclared={model.undeclared}
+        />
+      </div>
     </Section>
   );
 }

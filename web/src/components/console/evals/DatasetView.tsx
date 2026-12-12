@@ -12,7 +12,7 @@ import { toast } from "@ratel/design-system/toast";
 import { Rows3, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { DatasetPageModel, DatasetRowView } from "@/lib/views/evals/datasets-page";
 import { datasetsHref } from "@/lib/views/evals/paths";
@@ -110,15 +110,32 @@ function Query({ model }: { model: DatasetPageModel }) {
 function Rows({ model, canEdit, now }: { model: DatasetPageModel; canEdit: boolean; now: string }) {
   const router = useRouter();
   const [removing, setRemoving] = useState<DatasetRowView | null>(null);
-  async function remove(row: DatasetRowView) {
-    const answer = await send(
-      "DELETE",
-      `${evalsApi(model.projectId)}/datasets/${model.datasetId}/rows/${row.rowId}`,
-    );
-    if (!answer.ok) throw new Error(answer.message);
-    toast({ title: `"${row.name}" removed. Runs that read it keep their copy.`, tone: "success" });
+  const [, startTransition] = useTransition();
+  // Rows being removed leave the table at once; one comes back if the server refuses.
+  const [gone, hide] = useOptimistic<readonly string[], string>([], (ids, id) => [...ids, id]);
+  const rows = model.rows.filter((row) => !gone.includes(row.rowId));
+  function remove(row: DatasetRowView) {
     setRemoving(null);
-    router.refresh();
+    startTransition(async () => {
+      hide(row.rowId);
+      const answer = await send(
+        "DELETE",
+        `${evalsApi(model.projectId)}/datasets/${model.datasetId}/rows/${row.rowId}`,
+      );
+      if (!answer.ok) {
+        toast({
+          title: `Couldn't remove "${row.name}"`,
+          description: answer.message,
+          tone: "danger",
+        });
+        return;
+      }
+      startTransition(() => router.refresh());
+      toast({
+        title: `"${row.name}" removed. Runs that read it keep their copy.`,
+        tone: "success",
+      });
+    });
   }
   const columns: Column<DatasetRowView>[] = [
     {
@@ -210,7 +227,7 @@ function Rows({ model, canEdit, now }: { model: DatasetPageModel; canEdit: boole
       <DataTable
         caption={`Rows of ${model.name}`}
         columns={columns}
-        rows={model.rows}
+        rows={rows}
         rowKey={(row) => row.rowId}
         empty={
           <EmptyState

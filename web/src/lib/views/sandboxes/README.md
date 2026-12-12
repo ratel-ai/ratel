@@ -33,7 +33,8 @@ organization do not run the server.
    deployment apart (`deploymentId`, `domain/snapshot-name.ts`).
 2. Pass the contract test: add a `contract(...)` entry in `tests/provider-contract.test.ts` that runs
    the adapter against a fake of the service (see `tests/fake-boat-server.ts` and
-   `tests/fake-ratel-cloud-server.ts`).
+   `tests/fake-ratel-cloud-server.ts`). `tests/provider-contract.ts` is the contract.
+   `tests/provider-contract-docker.test.ts` runs it on real Docker VMs, in the nightly lane.
 3. Register the name in `adapters/provider-from-env.ts` (`ProviderKind`, `sandboxProviderKind`,
    `createProvider`), add it to `SANDBOX_PROVIDER` in `web/src/config.ts` and `web/.env.example`,
    and add a test of the choice to `tests/provider-from-env.test.ts`.

@@ -31,7 +31,9 @@ export type OperationDomain =
   /** Eval cases, eval runs and comparisons on Ratel sandbox (`evals_*`). */
   | "evals"
   /** A project's linked GitHub repositories (`repository_*`), behind `githubRepositories`. */
-  | "repositories";
+  | "repositories"
+  /** The onboarding flow (`onboarding_*`, `create_project`), behind `onboardingFlow`. */
+  | "onboarding";
 
 export const OPERATION_DOMAINS: readonly OperationDomain[] = [
   "scope",
@@ -44,6 +46,7 @@ export const OPERATION_DOMAINS: readonly OperationDomain[] = [
   "sandboxes",
   "evals",
   "repositories",
+  "onboarding",
 ];
 
 /** What the operation needs resolved and authorized before it runs. */

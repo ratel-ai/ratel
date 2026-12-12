@@ -21,15 +21,68 @@ whose values differ. So a failed write of a change to a stored row (a new cost, 
 properties) needs a backfill of that project (`backfill_project_telemetry`), or the next change of
 the row. The tests of each write site are the check that a change in place reaches ClickHouse.
 
+The counts must not differ only because rows arrive while the reconcile counts (RTL-2227: in
+production on 2026-12-11 a busy project had 26 to 49 more spans in ClickHouse each hour, and each
+run copied that day again). So it counts ClickHouse first: the dual write follows the Postgres
+commit, so a row that arrives between the counts is in Postgres, never only in ClickHouse. A table
+with a `receivedColumn` (`spans`, `logs`, `model_calls`, `tool_calls`) compares only rows
+received more than 5 minutes ago (`RECONCILE_SETTLE_MS`). A day that differs is counted once more
+before the repair; a difference that is gone then (a dual write that landed, a span written again)
+is none. `traces`, `scores` and `scorers` have no receipt time that stays, so they rely on the
+order and the second count.
+
+Each table counts its Postgres days (`pgDays`) by the time its copy writes to the ClickHouse day
+column. A model call is on the day of its metrics' event time, then of its event. In staging on
+2026-12-11, 256 calls had an event time past midnight of their event: the reconcile counted them
+on the event's day, and each of those days differed after every repair.
+
+## The cleanup of moved rows
+
+A span or a log whose sorting key moves (its start on another day) is a new row in ClickHouse;
+the write deletes the one under the old key (`deleteMovedClickHouseRows`). `id` is not in the
+sorting key, so before RTL-2227 this read the whole project with `FINAL` on each write (in the
+production backfill of 2026-12-11: 11,372 calls, 53,662 s, a median of 2.5 s). Now a bloom-filter
+skip index on `id` (`migrations/0009_id_index.sql`) finds the stored versions of the write's ids,
+read without `FINAL` and grouped by sorting key. A delete row is written only for a live key that
+differs from the row's key now; a write that moved nothing writes none, and a start that moves
+inside its day keeps its key. The index has a false-positive rate of 0.0001 because one lookup
+holds up to 1,000 ids: at 0.01 nearly every granule matched one of them. On 2 M spans of one
+project, a lookup of 1,000 ids of one day read 246 k rows (2.1 M with `FINAL` before), and a
+lookup of 10 ids read 10 granules.
+
+## Each drain step has a time budget
+
+A drain runs the steps of `register.ts` one after another, so a step that does not end stops the
+others. The backfill step and the reconcile step each get 20 s (`COPY_STEP_BUDGET_MS`):
+
+- The backfill gives the unfinished projects a day each in turn, and saves the next day after each
+  day. A drain or a worker that stops goes on from that day.
+- The reconcile repairs a differing day at once only while its budget lasts. After that, the
+  project gets a backfill, which the next drains run. It leaves a project with an unfinished
+  backfill to that backfill. One process claims a due reconcile (`claimRun`); another skips it.
+
+In staging on 2026-12-11, the first `reconcile_all` after ClickHouse came on repaired every missing
+day of every project inside one step. No drain ended for 30 minutes, and the backfills stopped.
+
+## A failed migration does not stop a deploy
+
+`runMigrationStep` (`migrate.ts`) runs the Postgres migrations, then the ClickHouse ones. A
+ClickHouse error is logged as `clickhouse_migration_failed` and the step succeeds; a Postgres error
+fails it. The gates (`clickHouseWritesEnabled`, `clickHouseReadyForRql`) read
+`readiness-state.ts`: ClickHouse is used only when each journal holds every file of its folder.
+`readiness.ts` checks at the start of a process, and again at most once a minute while it is not
+complete. The test is `synthesis/rql/tests/clickhouse-readiness.integration.test.ts`.
+
 ## Tests
 
 They need `TEST_CLICKHOUSE_URL` (the CI job `clickhouse` runs `*.test.ts` of this folder against a
 fresh `clickhouse-server:25.8-alpine`); without it they skip.
 
-- `write.test.ts`: the write itself without a server (no URL, the wait for the commit, the retries).
+- `write.test.ts`: the write itself without a server (no URL, the wait for the commit, the retries,
+  and the cleanup of moved rows: no `FINAL`, no delete row when nothing moved).
 - `clickhouse-write.integration.test.ts`: the five ingest tables after inserts, changes and deletes,
   each ingest way (direct, Postgres queue, Kafka), a rollback, ClickHouse stopped and the repair by
-  the reconcile, and no URL.
+  the reconcile, no URL, and a span or log whose day changed (exactly one live row).
 - `clickhouse-write-calls.integration.test.ts`: model calls, tool calls and task lists through their
   ingest and ledger writes, a replay delete and the consolidation of tool calls.
 - `clickhouse-write-sites.integration.test.ts`: each write site that changes telemetry in place, run
@@ -40,7 +93,12 @@ fresh `clickhouse-server:25.8-alpine`); without it they skip.
   seeded with raw SQL (old rows) are loaded by the backfill. It also covers ClickHouse stopped
   during ingest and the repair by the reconcile, and an update on a day that a running backfill has
   done already.
-- `clickhouse-backfill.integration.test.ts`: the backfill, the reconcile, the retention and project
-  deletes.
+- `clickhouse-backfill.integration.test.ts`: the backfill, the reconcile (also with rows arriving
+  between its counts, a dual write that lands late, and a real missing span), the retention and
+  project deletes, and drains right after ClickHouse comes on (six projects, a mocked clock): each drain
+  stays in its budget, each backfill goes on from its stored day and reaches `finishedAt`.
+- `tables.integration.test.ts`: the tables of the migrations, and the `id` index (run twice; with
+  a cluster when `TEST_CLICKHOUSE_CLUSTER` names one with Keeper and the `{shard}` and `{replica}`
+  macros, which the CI server has not).
 - `write-guard.test.ts`: fails when code writes a written table's Postgres source without a
   ClickHouse write or a `// clickhouse-write: <why>` comment.

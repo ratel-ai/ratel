@@ -256,6 +256,81 @@ test("without a filter the list queries are unchanged", () => {
   assert.equal(JSON.stringify(sessionListPageQuery(PROJECT_ID, "all", null, 51, undefined)), plain);
 });
 
+// — RAT-2217: releases and commits ——————————————————————————————————————————
+
+const SHA_A = "a".repeat(40);
+const SHA_B = "b".repeat(40);
+
+/**
+ * The seeded traces with a release and a commit: trace 1 release 3.10.2, commit A (tag v3.10.2);
+ * trace 2 release 3.11.0, commit B (no tag); trace 3 release 3.11.0, no commit.
+ */
+async function seededWithReleases() {
+  const { client, db } = await seeded();
+  await client.exec(`
+    update otel_trace_summaries set properties = '{"release": "3.10.2"}'::jsonb where trace_id = '${traceId(1)}';
+    update otel_trace_summaries set properties = '{"release": "3.11.0"}'::jsonb where trace_id in ('${traceId(2)}', '${traceId(3)}');
+    insert into trace_commits (project_id, trace_id, sha, source, confidence, ref) values
+      ('${PROJECT_ID}', '${traceId(1)}', '${SHA_A}', 'release_tag', 0.9, 'v3.10.2'),
+      ('${PROJECT_ID}', '${traceId(2)}', '${SHA_B}', 'attribute', 1, null);
+  `);
+  return { client, db };
+}
+
+test("filter by release and by commit narrows the Turns list, its totals and Sessions", async () => {
+  const { client, db } = await seededWithReleases();
+  try {
+    const turns = async (traces: ListTracesOptions["traces"]) =>
+      (await listTraces(PROJECT_ID, { ...WINDOW, traces }, db)).items
+        .map((item) => item.traceId)
+        .sort();
+    assert.deepEqual(await turns({ properties: { release: ["3.11.0"] } }), [
+      traceId(2),
+      traceId(3),
+    ]);
+    assert.deepEqual(await turns({ commits: [SHA_A] }), [traceId(1)]);
+    assert.deepEqual(await turns({ commits: [SHA_A, SHA_B] }), [traceId(1), traceId(2)]);
+    assert.deepEqual(await turns({ commits: ["c".repeat(40)] }), []);
+    assert.deepEqual(
+      await turns({ commits: [SHA_A, SHA_B], properties: { release: ["3.11.0"] } }),
+      [traceId(2)],
+    );
+    const totals = await getTraceAggregates(
+      PROJECT_ID,
+      { ...WINDOW, traces: { commits: [SHA_B] } },
+      db,
+    );
+    assert.equal(totals.count, 1);
+    const sessions = async (traces: ListSessionListOptions["traces"]) =>
+      (await listSessionList(PROJECT_ID, { filter: "all", now: NOW, traces }, db)).items
+        .map((row) => row.id)
+        .sort();
+    assert.deepEqual(await sessions({ commits: [SHA_B] }), ["session-a"]);
+  } finally {
+    await client.close();
+  }
+});
+
+test("the release and commit facet values are newest first, with counts, and only when asked", async () => {
+  const { client, db } = await seededWithReleases();
+  try {
+    const facets = await getTraceFilterFacets(PROJECT_ID, WINDOW, db, 50, { releases: true });
+    assert.deepEqual(facets.release, [
+      { value: "3.11.0", count: 2 },
+      { value: "3.10.2", count: 1 },
+    ]);
+    // Trace 2 (commit B) started after trace 1 (commit A). No tag: the short sha.
+    assert.deepEqual(facets.commit, [
+      { value: SHA_B, label: "bbbbbbb", count: 1 },
+      { value: SHA_A, label: "v3.10.2", count: 1 },
+    ]);
+    const off = await getTraceFilterFacets(PROJECT_ID, WINDOW, db);
+    assert.deepEqual(Object.keys(off).sort(), ["environment", "model", "service", "tool"]);
+  } finally {
+    await client.close();
+  }
+});
+
 async function seeded(): Promise<{
   client: Awaited<ReturnType<typeof createMigratedPGlite>>;
   db: TestDb;

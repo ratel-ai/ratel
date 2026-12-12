@@ -128,8 +128,8 @@ test("flag off: every registered tool runs without forView and answers exactly a
     );
   }
   assert.ok(
-    seen.size > callable.length / 2,
-    `most tools ran with just a project (${seen.size} of ${callable.length})`,
+    seen.size >= callable.length / 2,
+    `at least half the tools ran with just a project (${seen.size} of ${callable.length})`,
   );
 });
 

@@ -8,10 +8,12 @@ import { listEvalBadges } from "@/lib/views/eval-gate/service";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { listProjectShipments } from "@/lib/views/fixes/loop-queries";
+import type { ReleaseMark } from "@/lib/views/fixes/release";
 import { type FixShipped, shippedByFix } from "@/lib/views/fixes/shipped";
 import type { FixesModel } from "@/lib/views/fixes/types";
 import type { SectionProgress } from "@/lib/views/freshness/model";
 import { loadPageProgress } from "@/lib/views/freshness/page";
+import { releaseServiceDeps, releasesFor } from "@/lib/views/repositories";
 
 export type FixesPageData =
   | { kind: "no-db" }
@@ -26,6 +28,8 @@ export type FixesPageData =
       shipped: Record<string, FixShipped>;
       /** Where the jobs that find fixes stand (RC-210); null when the read failed. */
       progress: SectionProgress | null;
+      /** The project's releases, oldest first, for the release filter; empty when none shows. */
+      releases: ReleaseMark[];
     };
 
 const logger = getLogger("fixes/data");
@@ -39,11 +43,12 @@ export async function loadFixesPage(projectId: string): Promise<FixesPageData> {
   if (!(await dbConfigured())) return { kind: "no-db" };
   const { project, organization, user } = await requireProjectScope(projectId);
   const now = new Date();
-  const [model, evalBadges, shipped, progress] = await Promise.all([
+  const [model, evalBadges, shipped, progress, releases] = await Promise.all([
     loadFixes({ projectId: project.id, organization, now }),
     loadEvalBadges(project.id, organization, user.externalId),
     loadShipped(project.id, user.externalId),
     loadPageProgress(project.id, "fixes"),
+    loadReleases(project.id),
   ]);
   return {
     kind: "ready",
@@ -53,7 +58,22 @@ export async function loadFixesPage(projectId: string): Promise<FixesPageData> {
     evalBadges,
     shipped,
     progress,
+    releases,
   };
+}
+
+/**
+ * The releases the filter offers (RAT-2206's timeline, behind `githubRepositories` and a linked
+ * repository). A failed read costs the filter, never the page.
+ */
+async function loadReleases(projectId: string): Promise<ReleaseMark[]> {
+  try {
+    const releases = await releasesFor(projectId, releaseServiceDeps());
+    return releases.map(({ release, firstSeenAt }) => ({ release, firstSeenAt }));
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "fix releases read failed");
+    return [];
+  }
 }
 
 /**

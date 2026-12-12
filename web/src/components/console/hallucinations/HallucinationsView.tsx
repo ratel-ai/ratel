@@ -1,5 +1,7 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
+import { cn } from "@ratel/design-system/cn";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-reach";
 import { Section } from "@ratel/design-system/section";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
@@ -126,7 +128,7 @@ function Body({
       {totals.occurrences === 0 ? (
         <NothingFound model={model} span={span} />
       ) : (
-        <>
+        <div className={cn("flex flex-col gap-8", PENDING_REGION)}>
           <Section
             title={<NounTitle icon={ChartBarBig}>Groups</NounTitle>}
             description="Each group's share of every hallucination in this window. Point at a slice for its share. Pick a group to see its kinds, and a kind to narrow the table."
@@ -138,15 +140,17 @@ function Body({
             description="Each group, then its kinds. Several failed tries in a row count once. Click a group to open it, a kind to see its tools and where it happened."
           >
             {/* A new filter is a new table, so a group listed alone starts open. */}
-            <KindTable
-              key={links.activeKind ?? links.activeGroup ?? "all"}
-              groups={links.listed}
-              now={now}
-            />
+            <div className={DIM_FOR_REGION}>
+              <KindTable
+                key={links.activeKind ?? links.activeGroup ?? "all"}
+                groups={links.listed}
+                now={now}
+              />
+            </div>
             <Footnotes model={model} now={now} />
           </Section>
           <KindPanel groups={links.listed} now={now} turn={turn} />
-        </>
+        </div>
       )}
     </>
   );

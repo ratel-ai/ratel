@@ -5,6 +5,8 @@ import { cn } from "@ratel/design-system/cn";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ratel/design-system/menu";
 import { Page, PageBody } from "@ratel/design-system/page-header";
 import { usePeek } from "@ratel/design-system/panel";
+import { Pending } from "@ratel/design-system/pending";
+import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { Callout } from "@ratel/design-system/states";
 import type { SortDirection } from "@ratel/design-system/table-model";
 import { Check, SlidersHorizontal } from "lucide-react";
@@ -14,7 +16,7 @@ import { MiniVolume } from "@/components/console/traces-sessions/MiniVolume";
 import { SummaryFigure, SummaryNumbers } from "@/components/console/traces-sessions/TabSummary";
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
-import type { TraceFacets } from "@/lib/synthesis/traces/queries";
+import type { TraceFacets, TraceFacetValue } from "@/lib/synthesis/traces/queries";
 import {
   withCursor,
   withoutCursor,
@@ -68,7 +70,9 @@ export interface RunsViewProps {
   facets: Pick<
     TraceFacets,
     "model" | "tool" | "service" | "environment" | "experiment" | "arm" | "name"
-  >;
+  > &
+    /** The window's releases and commits, newest first: the rollup bar's Release and Commit filters (RAT-2217). */
+    Partial<Record<"release" | "commit", readonly TraceFacetValue[]>>;
   /** `rollup` (RC-506): the property bar on the trace rollup. */
   filterTab?: "runs" | "rollup";
   /** `cloud-project-entities`: the rollup bar offers the Agent and MCP server filters (RC-790). */
@@ -212,12 +216,10 @@ export function RunsView(props: RunsViewProps) {
           </div>
         ) : (
           <div
-            className={cn(
-              "flex flex-col gap-8 transition-opacity duration-160",
-              pending && "opacity-60",
-            )}
+            className={cn("flex flex-col gap-8", DIMMING_REGION)}
             aria-busy={pending || undefined}
           >
+            <Pending when={pending} reach="region" />
             {stats && volume ? (
               // RC-752: the same summary card as the Sessions tab (TabSummaryView): numbers beside a small volume chart.
               <section

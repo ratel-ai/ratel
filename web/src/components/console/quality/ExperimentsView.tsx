@@ -1,4 +1,6 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
+import { cn } from "@ratel/design-system/cn";
+import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-reach";
 import { Section } from "@ratel/design-system/section";
 import { StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
@@ -56,7 +58,7 @@ export function ExperimentsView({
   }
   const iso = now.toISOString();
   return (
-    <div className="flex flex-col gap-8" data-tab="experiments">
+    <div className={cn("flex flex-col gap-8", PENDING_REGION)} data-tab="experiments">
       <ExperimentsTable
         rows={data.rows}
         hrefs={rowHrefs}
@@ -64,7 +66,9 @@ export function ExperimentsView({
         now={iso}
       />
       {data.selected ? (
-        <OpenExperiment projectId={projectId} selected={data.selected} now={iso} />
+        <div className={cn("flex flex-col gap-8", DIM_FOR_REGION)}>
+          <OpenExperiment projectId={projectId} selected={data.selected} now={iso} />
+        </div>
       ) : null}
     </div>
   );

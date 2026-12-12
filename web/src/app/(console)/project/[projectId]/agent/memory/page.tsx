@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { AgentMemoryView } from "@/components/console/agent/AgentMemory";
 import { AgentSectionSkeleton } from "@/components/console/agent/AgentSkeletons";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import { agentsEnabled } from "@/lib/agents/gate";
 import { memoryItemDto } from "@/lib/agents/memory/dto";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
@@ -10,6 +11,7 @@ import { agentSectionLinks } from "@/lib/agents/sections";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { getDb } from "@/lib/platform/db/client";
 import { dbConfigured } from "@/lib/platform/db/request";
+import { showsTurnOnState } from "@/lib/platform/experimental-features";
 
 export const metadata = { title: "Agent memory" };
 
@@ -45,7 +47,10 @@ async function AgentMemoryPageContent({ params }: AgentMemoryPageProps) {
     organizationId: scope.organization.id,
     actor: scope.user.externalId,
   };
-  if (!(await agentsEnabled(subject))) notFound();
+  if (!(await agentsEnabled(subject))) {
+    if (showsTurnOnState("agents")) return <FeatureOff flag="agents" />;
+    notFound();
+  }
 
   const items = await createDrizzleMemoryStore(getDb()).list(
     scope.project.id,

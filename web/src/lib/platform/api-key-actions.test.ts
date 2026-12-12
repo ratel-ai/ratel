@@ -5,11 +5,13 @@ import {
   type ApiKeyActionDeps,
   type ApiKeyRecord,
   createApiKeyHandler,
+  issueProjectApiKey,
   MAX_API_KEYS_PER_PROJECT,
   revokeApiKeyHandler,
   SUPPORT_SESSION_RESTRICTED_MESSAGE,
   toApiKeySummary,
 } from "@/lib/platform/api-key-actions";
+import { presetScopes } from "@/lib/platform/api-keys/scopes";
 
 const NOW = new Date("2026-08-10T12:00:00.000Z");
 const PROJECT_ID = "33333333-3333-4333-8333-333333333333";
@@ -473,4 +475,66 @@ test("a blocked organization gets no new key, and the reason with its date; revo
     blocked,
   );
   assert.equal(revoked.ok, true);
+});
+
+/* — Issuing a key outside the dialog (ratel connect) ————————————————————————— */
+
+test("issueProjectApiKey is the dialog's path: refusal, cap, secret port and log, no session", async () => {
+  const kept: [string, string][] = [];
+  const logged: string[] = [];
+  const issued = await issueProjectApiKey(
+    {
+      organizationId: context.organization.id,
+      projectId: PROJECT_ID,
+      name: "ratel connect · laptop · 2026-08-10",
+      expiresAt: null,
+      scopes: [...presetScopes("ingest")],
+      source: "connect_code",
+    },
+    deps({
+      keepApiKeySecret: async (keyId, plaintext) => {
+        kept.push([keyId, plaintext]);
+        return true;
+      },
+      logInfo: (fields, message) => logged.push(JSON.stringify(fields) + message),
+    }),
+  );
+  assert.equal(issued.ok, true);
+  if (!issued.ok) return;
+  assert.equal(issued.plaintext, "rtl_pub_abcd1234secret");
+  assert.equal(issued.record.name, "ratel connect · laptop · 2026-08-10");
+  assert.deepEqual(kept, [["key-1", "rtl_pub_abcd1234secret"]]);
+  assert.ok(logged.some((line) => line.includes("connect_code")));
+  for (const line of logged) assert.ok(!line.includes("rtl_pub_abcd1234secret"), line);
+});
+
+test("issueProjectApiKey refuses a blocked organization and a full project, issuing nothing", async () => {
+  let created = 0;
+  const input = {
+    organizationId: context.organization.id,
+    projectId: PROJECT_ID,
+    name: null,
+    expiresAt: null,
+    scopes: [...presetScopes("ingest")],
+  };
+  const counting = {
+    createApiKey: async () => {
+      created += 1;
+      return record();
+    },
+  };
+  assert.deepEqual(
+    await issueProjectApiKey(input, deps({ ...counting, keyCreationRefusal: async () => "No." })),
+    { ok: false, error: "No." },
+  );
+  const full = await issueProjectApiKey(
+    input,
+    deps({
+      ...counting,
+      listApiKeysForProject: async () =>
+        Array.from({ length: MAX_API_KEYS_PER_PROJECT }, (_, i) => record({ id: `k${i}` })),
+    }),
+  );
+  assert.equal(full.ok, false);
+  assert.equal(created, 0);
 });

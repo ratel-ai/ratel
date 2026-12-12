@@ -25,7 +25,7 @@ const operations = new Map(
     evals: true,
     repositories: true,
     agents: true,
-    agentConfig: true,
+    onboarding: true,
     overviewSetup: true,
     clickhouse: true,
   }).map((operation) => [operation.id, operation]),

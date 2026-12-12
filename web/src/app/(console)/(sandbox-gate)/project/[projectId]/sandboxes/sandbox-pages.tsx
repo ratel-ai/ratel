@@ -7,6 +7,7 @@ import {
 } from "@/components/console/sandboxes/SandboxesList";
 import { type SandboxGitHub, SandboxView } from "@/components/console/sandboxes/SandboxView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import { getConfig } from "@/config";
 import { buildPageHref, wizardHref } from "@/lib/console/sandboxes/create-wizard";
 import { sandboxCreateEntry, sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
@@ -14,6 +15,7 @@ import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
 import { getDb } from "@/lib/platform/db/client";
 import { dbConfigured } from "@/lib/platform/db/request";
+import { showsTurnOnState } from "@/lib/platform/experimental-features";
 import { publicBaseUrl } from "@/lib/platform/public-url";
 import { sealedSecretsKey } from "@/lib/platform/sealed-secrets";
 import { getSessionContext } from "@/lib/platform/session";
@@ -212,7 +214,10 @@ async function createEntry(projectId: string, userId: string): Promise<SandboxCr
 }
 
 async function pageContext(projectId: string) {
-  if (!(await sandboxesEnabledForProject(projectId))) notFound();
+  if (!(await sandboxesEnabledForProject(projectId))) {
+    if (!showsTurnOnState("evals")) notFound();
+    return { unavailable: <FeatureOff flag="evals" /> };
+  }
   if (!(await dbConfigured())) {
     return {
       unavailable: (

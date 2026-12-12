@@ -1,24 +1,36 @@
+import type { OnboardingBackdropProps } from "@/lib/contracts/composition";
+
 /**
- * Full-bleed backdrop for the first-run screen: a fine dot-matrix texture settling into the
- * canvas, carrying the console's instrument-panel language onto the empty onboarding canvas.
+ * Full-bleed backdrop for the first-run screen when the edition supplies none
+ * (`EditionUi.OnboardingArt.Backdrop`): the canvas with one soft light falling from the top. Kept
+ * quiet so the backdrop never competes with the call to action; the card is what moves (it rises
+ * in, and dissolves on the way to the dashboard).
  *
- * Upstream animates a WebGL field of light streaks over this texture and drains it on exit; that
- * field needs the `ogl` package and a shader the open-source edition does not carry, so without an
- * edition (`EditionUi.OnboardingArt`) every reader gets what upstream shows under reduced motion. The exit veil in `CreateProjectForm` still dissolves
- * the scene on the same timings.
+ * A second, wider light fills in with the flow's `level`.
  *
  * Rendered as a positive-z layer at the bottom of the stack (the page content sits above it via
  * `relative z-10`), so it reliably paints over the opaque body background rather than being
  * hidden behind it by a negative z-index.
  */
-export function OnboardingBackground() {
+export function OnboardingBackground({ level = 0 }: OnboardingBackdropProps = {}) {
   return (
     <div aria-hidden className="fixed inset-0 z-0 overflow-hidden bg-canvas">
-      {/* Fine tiled dot field for texture. */}
-      <div className="absolute inset-0 dot-field opacity-80" />
-
-      {/* Settle the field back into the canvas at the bottom. */}
-      <div className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-b from-transparent to-canvas" />
+      <div
+        className="absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(60% 50% at 50% -10%, color-mix(in oklab, var(--ds-fg) 5%, transparent), transparent 70%)",
+        }}
+      />
+      {/* The flow's progress: a wider light that fills in as steps are done. */}
+      <div
+        className="absolute inset-0 transition-opacity duration-1000 ease-out motion-reduce:transition-none"
+        style={{
+          opacity: Math.max(0, Math.min(1, level)),
+          background:
+            "radial-gradient(80% 70% at 50% -10%, color-mix(in oklab, var(--ds-fg) 6%, transparent), transparent 75%)",
+        }}
+      />
     </div>
   );
 }

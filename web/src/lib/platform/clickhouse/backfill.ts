@@ -19,9 +19,18 @@ export type TelemetryTable = {
   chDay: string;
   /**
    * The project's rows in Postgres with that time in `[from, to)` (ISO times), as
-   * `(row_key text, day date)`: the same key and the same UTC day as in ClickHouse.
+   * `(row_key text, day date)`: the same key and the same UTC day as in ClickHouse. With
+   * `receivedColumn`, also `received timestamptz`: the same time as that column.
    */
   pgDays(projectId: string, from: string, to: string): SQL;
+  /**
+   * The ClickHouse column of the time a row was received (`received_at`), set when it arrives (a
+   * span written again gets a new one). With it, the reconcile compares only the rows received
+   * before its cutoff, so rows that arrive while it counts make no difference. A table without one
+   * (its times change with the row) has only the second count of a differing day, which also
+   * covers a row received again between the two counts.
+   */
+  receivedColumn?: string;
   /** False for a table ClickHouse derives (task lists): its counts are not Postgres rows. */
   reconcile: boolean;
   /**
@@ -201,10 +210,14 @@ export async function backfillState(db: CopyDb, projectId: string): Promise<Back
 
 export type BackfillRun = { projects: number; days: number; copied: number; deleted: number };
 
+/** The time a drain gives the backfill step, and the reconcile step. */
+export const COPY_STEP_BUDGET_MS = 20_000;
+
 /**
- * Goes on with each unfinished backfill, a day at a time (each table of the day), until they are
- * done or the time is up. After each day it saves the day it does next, so a stopped backfill
- * goes on from there.
+ * Goes on with the unfinished backfills, a day at a time (each table of the day), until they are
+ * done or the time is up. The projects take turns, one day each, the one that moved least recently
+ * first, so a large project does not hold back the others. After each day it saves the day it does
+ * next, so a stopped backfill goes on from there.
  */
 export async function runBackfills(
   client: ClickHouseClient,
@@ -213,7 +226,7 @@ export async function runBackfills(
 ): Promise<BackfillRun> {
   const now = options.now ?? Date.now;
   const started = now();
-  const budget = options.timeBudgetMs ?? 20_000;
+  const budget = options.timeBudgetMs ?? COPY_STEP_BUDGET_MS;
   const run: BackfillRun = { projects: 0, days: 0, copied: 0, deleted: 0 };
   const pending = await db
     .select()
@@ -225,31 +238,50 @@ export async function runBackfills(
       ),
     )
     .orderBy(asc(telemetryBackfills.updatedAt));
-  for (const backfill of pending) {
-    run.projects += 1;
-    let day = backfill.nextDay;
-    let rows = backfill.rowsCopied;
-    while (day && now() - started < budget) {
-      for (const table of telemetryTables()) {
-        const done = await backfillDay(client, db, table, backfill.projectId, day);
-        rows += done.copied;
-        run.copied += done.copied;
-        run.deleted += done.deleted;
-      }
-      run.days += 1;
-      const next = addDays(day, -1);
-      day = next < backfill.oldestDay ? null : next;
-      await db
-        .update(telemetryBackfills)
-        .set({
-          nextDay: day,
-          rowsCopied: rows,
-          updatedAt: new Date(now()),
-          finishedAt: day ? null : new Date(now()),
-        })
-        .where(eq(telemetryBackfills.projectId, backfill.projectId));
+  run.projects = pending.length;
+  const turn = pending.map((backfill) => ({
+    projectId: backfill.projectId,
+    oldestDay: backfill.oldestDay,
+    day: backfill.nextDay as string,
+    rows: backfill.rowsCopied,
+  }));
+  let at = 0;
+  while (turn.length > 0 && now() - started < budget) {
+    at %= turn.length;
+    const backfill = turn[at] as (typeof turn)[number];
+    for (const table of telemetryTables()) {
+      const done = await backfillDay(client, db, table, backfill.projectId, backfill.day);
+      backfill.rows += done.copied;
+      run.copied += done.copied;
+      run.deleted += done.deleted;
     }
-    if (now() - started >= budget) break;
+    run.days += 1;
+    const next = addDays(backfill.day, -1);
+    const nextDay = next < backfill.oldestDay ? null : next;
+    await db
+      .update(telemetryBackfills)
+      .set({
+        nextDay,
+        rowsCopied: backfill.rows,
+        updatedAt: new Date(now()),
+        finishedAt: nextDay ? null : new Date(now()),
+      })
+      .where(eq(telemetryBackfills.projectId, backfill.projectId));
+    if (nextDay) {
+      backfill.day = nextDay;
+      at += 1;
+    } else {
+      turn.splice(at, 1);
+    }
   }
   return run;
+}
+
+/** The projects whose backfill is not finished: the reconcile leaves their days to it. */
+export async function unfinishedBackfills(db: CopyDb): Promise<Set<string>> {
+  const rows = await db
+    .select({ projectId: telemetryBackfills.projectId })
+    .from(telemetryBackfills)
+    .where(isNotNull(telemetryBackfills.nextDay));
+  return new Set(rows.map((row) => row.projectId));
 }
