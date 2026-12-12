@@ -983,3 +983,25 @@ test("the caveat beside Apply names the edition's overrides, and no product with
     "Nothing has fetched this project's Cloud overrides recently, so an applied rewrite may not reach your agent yet.",
   );
 });
+
+test("each fix says when it was found: proposed, drafted, or its earliest issue first seen", () => {
+  const magnet = ISSUES.find((entry) => entry.id === "i-magnet-2")!;
+  const built = buildFixes(
+    fixesInput({
+      rewrites: [{ ...REWRITES[0]!, createdAt: "2026-10-05T00:00:00.000Z" }],
+      issues: [
+        { ...magnet, firstSeenAt: "2026-10-12T00:00:00.000Z" },
+        { ...magnet, id: "i-magnet-early", firstSeenAt: "2026-10-08T00:00:00.000Z" },
+      ],
+    }),
+  );
+  const all = [...built.open, ...built.applied];
+  assert.equal(findFix(all, "rewrite:mq-lookup")?.foundAt, "2026-10-05T00:00:00.000Z");
+  assert.equal(findFix(all, "craft:c-merge")?.foundAt, "2026-10-19T08:00:00.000Z");
+  const fromIssues = findFix(all, "issue:i-magnet-2");
+  assert.ok(fromIssues, "the issues raise a fix");
+  assert.ok(fromIssues.aliases.includes("issue:i-magnet-early"), "one fix for both issues");
+  assert.equal(fromIssues.foundAt, "2026-10-08T00:00:00.000Z");
+  // A source that kept no time reads as unknown.
+  assert.equal(findFix(model.open, "rewrite:mq-lookup")?.foundAt, null);
+});

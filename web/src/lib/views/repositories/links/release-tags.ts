@@ -13,6 +13,10 @@
  * 4. the prefix of another name, `app@1.2.3` for the service `web` or for no name: 0.7
  * 5. both, `app@1.2.3-mac` for the service `web`: 0.6
  * A prerelease suffix (`-rc.1`, `-beta`) is another version, not a match.
+ *
+ * When no tag names the whole version, a release inside its build metadata is tried
+ * (RAT-2219): `0.6.2+mac.3.12.0` (a package version, then the app release for mac) is `3.12.0`,
+ * which `v3.12.0-mac` names. Such a match counts {@link EMBEDDED_PENALTY} less.
  */
 
 import type { RepositoryTag } from "../github/port";
@@ -46,6 +50,30 @@ export function versionOf(value: string): string | null {
   return VERSION.test(version) ? version : null;
 }
 
+/** How much less a release found inside the build metadata counts than the whole version. */
+const EMBEDDED_PENALTY = 0.05;
+
+/** An `x.y.z` (or `x.y.z.w`) inside the build metadata of a version, e.g. `mac.3.12.0` gives `3.12.0`. */
+const EMBEDDED = /(?<!\d)(?<!\d\.)(\d+\.\d+\.\d+(?:\.\d+)?)(?!\d|\.\d)/g;
+
+/** The releases inside a version's build metadata (after its first `+`), in order. */
+function embeddedVersions(version: string): string[] {
+  const plus = version.indexOf("+");
+  if (plus < 0) return [];
+  return [...version.slice(plus + 1).matchAll(EMBEDDED)].map((match) => match[1]);
+}
+
+/**
+ * The release a version names, for the words a person reads: the release inside its build
+ * metadata when there is one (`0.6.2+mac.3.12.0` → `3.12.0`), else the version itself; null for
+ * a value that names no release.
+ */
+export function releaseVersionOf(value: string): string | null {
+  const version = versionOf(value);
+  if (!version) return null;
+  return embeddedVersions(version)[0] ?? version.replace(/[-+].*$/, "");
+}
+
 /** The commit of the tag that names `version`, with its confidence; null when none or two. */
 export function matchReleaseTag(
   version: string,
@@ -55,6 +83,25 @@ export function matchReleaseTag(
 ): ReleaseTagMatch | null {
   const wanted = versionOf(version);
   if (!wanted) return null;
+  const whole = matchVersion(wanted, services, tags);
+  if (whole) return whole;
+  for (const embedded of embeddedVersions(wanted)) {
+    const match = matchVersion(embedded, services, tags);
+    if (match) {
+      return {
+        ...match,
+        confidence: Math.round((match.confidence - EMBEDDED_PENALTY) * 100) / 100,
+      };
+    }
+  }
+  return null;
+}
+
+function matchVersion(
+  wanted: string,
+  services: readonly string[],
+  tags: readonly RepositoryTag[],
+): ReleaseTagMatch | null {
   const pattern = new RegExp(`^(?:(.+?)[@/-])?v?${escapeRegExp(wanted)}(?:[-_+](.+))?$`);
   const own = services.map((service) => service.trim().toLowerCase()).filter(Boolean);
   const ranked = tags.flatMap((tag) => {

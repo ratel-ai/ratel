@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Release, ReleaseContext } from "@/lib/views/repositories/releases/timeline";
-import { percent, releaseContextView, releaseRowView } from "./releases-view";
+import { percent, releaseContextView, releaseRowView, releasesPage } from "./releases-view";
 
 const context: ReleaseContext = {
   release: "3.11.0",
@@ -90,4 +90,16 @@ test("a release row shows its rate, its change from the previous release and its
   assert.equal(releaseRowView({ ...release, commit: { ...commit, ref: null } }).commit, "ccccccc");
   assert.equal(releaseRowView({ ...release, errorRateChange: null, commit: null }).change, null);
   assert.equal(releaseRowView({ ...release, commit: null }).commit, null);
+});
+
+test("the Releases table shows the newest releases first, a page at a time", () => {
+  const releases = ["1.0.0", "1.1.0", "1.2.0", "1.3.0"].map((release) => ({ release }));
+  assert.deepEqual(releasesPage(releases, 2), {
+    rows: [{ release: "1.3.0" }, { release: "1.2.0" }],
+    more: 2,
+  });
+  assert.deepEqual(releasesPage(releases, 5), {
+    rows: [{ release: "1.3.0" }, { release: "1.2.0" }, { release: "1.1.0" }, { release: "1.0.0" }],
+    more: 0,
+  });
 });

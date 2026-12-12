@@ -1,4 +1,5 @@
 import { z } from "zod";
+
 /**
  * One filter model for every Traces tab (DESIGN.md, Lists): the active filters
  * are chips derived from the URL, the "Add filter" popover offers the values
@@ -19,6 +20,7 @@ import type {
   TraceFacetValue,
 } from "@/lib/synthesis/traces/queries";
 import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
+import { releaseVersionOf } from "@/lib/views/repositories/links/release-tags";
 import { pack, unpack } from "../compact-json";
 import { formatDuration, formatInteger, formatMoney } from "./format";
 
@@ -34,6 +36,8 @@ export type FilterFieldId =
   | "tool"
   | "service"
   | "environment"
+  | "release"
+  | "commit"
   | "agent"
   | "server"
   | "task"
@@ -79,6 +83,8 @@ export interface TraceFilterOptions {
   entities?: boolean;
   /** The task names by id, so a Task chip reads as a name (RTL-397). */
   taskNames?: Readonly<Record<string, string>>;
+  /** The commits' labels (a tag) by sha, so a Commit chip reads as the tag (RAT-2217). */
+  commitNames?: Readonly<Record<string, string>>;
 }
 
 /** The rollup facets: `agent` and `server` come only with the entity filters on. */
@@ -87,6 +93,9 @@ export type TraceFilterBarFacets = Pick<TraceFacets, "model" | "tool" | "service
   Partial<Record<"agent" | "server", readonly TraceFacetValue[]>> & {
     /** The project's tasks, with their names: a page that reads them offers a Task filter. */
     task?: readonly TraceFacetValue[];
+    /** The window's releases and commits, newest first: a page that reads them offers their filters (RAT-2217). */
+    release?: readonly TraceFacetValue[];
+    commit?: readonly TraceFacetValue[];
   };
 
 /** How a packed clause of the `and` parameter starts. */
@@ -105,6 +114,7 @@ const packedClause = z.object({
   users: packedValues,
   sessions: packedValues,
   tasks: packedValues,
+  commits: packedValues,
   status: z.enum(["failed", "ok"]).optional(),
   minCostUsd: z.number().optional(),
   minTokens: z.number().optional(),
@@ -123,6 +133,7 @@ const LIST_PARAMS = {
   users: "facetUser",
   sessions: "facetSession",
   tasks: "facetTask",
+  commits: "facetCommit",
 } as const satisfies Partial<Record<keyof TraceFilter, string>>;
 
 /**
@@ -131,6 +142,14 @@ const LIST_PARAMS = {
  */
 const PROPERTY_PREFIX = "prop.";
 const NO_PROPERTY = "noProp";
+/**
+ * The Release filter is the standard trace property `release` (`service.version`): its parameter
+ * is the property's, so a `prop.release` link and a pick in the menu are one filter (RAT-2217).
+ */
+const RELEASE_PROPERTY = "release";
+const RELEASE_PARAM = `${PROPERTY_PREFIX}${RELEASE_PROPERTY}`;
+/** How long a commit reads without a tag. */
+const SHORT_SHA = 7;
 
 /** Never survive a filter change: the page and the open row belong to the old list. */
 const VOLATILE = ["cursor", "peek"] as const;
@@ -148,6 +167,7 @@ const ROLLUP_FILTER_PARAMS_LIST = [
   "facetUser",
   "facetSession",
   "facetTask",
+  "facetCommit",
   NO_PROPERTY,
   "and",
 ] as const;
@@ -273,8 +293,16 @@ export function filterChips(
       multi(params, "facetUser", "User is"),
       multi(params, "facetSession", "Session is"),
       multi(params, "facetTask", "Task is", (id) => options.taskNames?.[id] ?? id),
+      multi(
+        params,
+        "facetCommit",
+        "Commit is",
+        (sha) => options.commitNames?.[sha] ?? sha.slice(0, SHORT_SHA),
+      ),
       ...propertyParams(params).map((param) =>
-        multi(params, param, `${param.slice(PROPERTY_PREFIX.length)} is`),
+        param === RELEASE_PARAM
+          ? multi(params, param, "Release is", shortRelease)
+          : multi(params, param, `${param.slice(PROPERTY_PREFIX.length)} is`),
       ),
       multi(params, NO_PROPERTY, "No value of"),
       measure(params, "Cost", "minCostUsd", "maxCostUsd", (value) => formatMoney(value)),
@@ -425,6 +453,30 @@ export function filterFields(
         new Set(params.getAll("facetEnvironment")),
         true,
       ),
+      facets.release
+        ? field(
+            "release",
+            "Release",
+            // The short release (`0.6.2+mac.3.12.0` → `3.12.0`), as the Releases table and Fixes show it.
+            facets.release.map((item) => ({
+              ...item,
+              label: item.label ?? shortRelease(item.value),
+            })),
+            new Set(params.getAll(RELEASE_PARAM)),
+            true,
+            shortRelease,
+          )
+        : null,
+      facets.commit
+        ? field(
+            "commit",
+            "Commit",
+            facets.commit,
+            new Set(params.getAll("facetCommit")),
+            true,
+            (sha) => sha.slice(0, SHORT_SHA),
+          )
+        : null,
       options.entities
         ? field("agent", "Agent", facets.agent ?? [], new Set(params.getAll("facetAgent")), true)
         : null,
@@ -599,6 +651,7 @@ export function traceFilterFromSearch(
     users: values("facetUser"),
     sessions: values("facetSession"),
     tasks: values("facetTask"),
+    commits: values("facetCommit"),
     status,
     minCostUsd: minCostUsd ?? undefined,
     minTokens: minTokens ?? undefined,
@@ -842,6 +895,8 @@ function field(
   values: readonly TraceFacetValue[],
   selected: ReadonlySet<string>,
   withCounts: boolean,
+  /** How a picked value outside the window's values reads. */
+  labelOf: (value: string) => string = (value) => value,
 ): FilterField {
   const options = values.map((item) => ({
     value: item.value,
@@ -852,7 +907,7 @@ function field(
   // A selected value can filter its own facet to nothing; keep it pickable.
   for (const value of selected) {
     if (!options.some((option) => option.value === value))
-      options.unshift({ value, label: value, selected: true });
+      options.unshift({ value, label: labelOf(value), selected: true });
   }
   return { id, label, options };
 }
@@ -874,6 +929,9 @@ const ROLLUP_MULTI: Partial<Record<FilterFieldId, string>> = {
   agent: "facetAgent",
   server: "facetServer",
   task: "facetTask",
+  // Offered only on a page that reads releases and commits.
+  release: RELEASE_PARAM,
+  commit: "facetCommit",
 };
 
 function toggleRollup(params: URLSearchParams, fieldId: FilterFieldId, value: string): void {
@@ -946,4 +1004,9 @@ export function unpackFilter(value: string): TraceFilter | null {
     unpack(value.slice(PACKED_CLAUSE.length), MAX_PACKED_BYTES),
   );
   return parsed.success ? parsed.data : {};
+}
+
+/** A release as people read it: the app release inside the version, else the value itself. */
+function shortRelease(value: string): string {
+  return releaseVersionOf(value) ?? value;
 }
