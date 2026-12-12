@@ -2,7 +2,6 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { Page, PageHeader } from "@ratel/design-system/page-header";
 import { Plus } from "lucide-react";
 import Link from "next/link";
-import { agentConfigEnabledForProject } from "@/lib/catalog/agent-config/gate";
 import { loadSkillsCatalog, loadToolsCatalog } from "@/lib/console/catalog/load";
 import type { Organization } from "@/lib/platform/organizations";
 import type { Project } from "@/lib/platform/projects/schema";
@@ -105,9 +104,8 @@ export async function SkillsV2Page({
   );
 }
 
-/** Prompts and Models for the home's tree, with `agentConfig` on; a failed read leaves them out. */
+/** Prompts and Models for the home's tree; a failed read leaves them out. */
 async function loadAgentConfig(projectId: string): Promise<AgentConfigData | null> {
-  if (!(await agentConfigEnabledForProject(projectId).catch(() => false))) return null;
   return loadOrFallback({
     operation: "catalog_agent_config",
     distinctId: `project:${projectId}`,

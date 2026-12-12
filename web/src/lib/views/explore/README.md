@@ -10,7 +10,7 @@ Nothing is stored: the address is the whole state.
 | `types.ts` | what the page shows, and the most panels |
 | `state.ts` | `encodePanels`, `decodePanels`: a version and base64url of deflated JSON without what the query contract fills in (version 1, not deflated, still opens); `withPanels` puts it in the address; `panelProblem` is what the editor refuses |
 | `starts.ts` | the start panel (traces by day) and the starting points |
-| `links.ts` | the addresses: a whole view, one widget, a Traces list; safe for the browser |
+| `links.ts` | the addresses: a whole view, one widget, a Traces list (its commit filter stays behind: a metric has none); safe for the browser |
 
 The filters are the parameters of a dashboard (`../dashboards/filters.ts`). The time range is a
 preset, whole days, or two exact instants (`range=exact`, `../dashboards/range.ts`), which the MCP

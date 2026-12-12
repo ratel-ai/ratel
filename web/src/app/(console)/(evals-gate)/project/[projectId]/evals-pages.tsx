@@ -7,10 +7,12 @@ import { EvalView } from "@/components/console/evals/EvalView";
 import { RunView } from "@/components/console/evals/RunView";
 import { TrialView } from "@/components/console/evals/TrialView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import { composition } from "@/lib/composition/ports";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
 import { dbConfigured } from "@/lib/platform/db/request";
+import { showsTurnOnState } from "@/lib/platform/experimental-features";
 import { getSessionContext } from "@/lib/platform/session";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { evalsEnabledForProject } from "@/lib/views/evals/gate";
@@ -162,7 +164,10 @@ export async function trialPage(
 }
 
 async function pageContext(projectId: string) {
-  if (!(await evalsEnabledForProject(projectId))) notFound();
+  if (!(await evalsEnabledForProject(projectId))) {
+    if (!showsTurnOnState("evals")) notFound();
+    return { unavailable: <FeatureOff flag="evals" title="Evals" /> };
+  }
   if (!(await dbConfigured())) {
     return {
       unavailable: (

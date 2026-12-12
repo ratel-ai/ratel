@@ -29,7 +29,7 @@ const LIVE_POLL_MS = 2_000;
 const TOUCHED_MS = 2_600;
 
 /**
- * The Overview's agent as a setup, not a chat (`overviewSetup`): a recap and the cards. The
+ * The Overview's agent as a setup, not a chat: a recap and the cards. The
  * page has no text box: the member talks to the agent in the HUD (the floating agent, Cmd+E),
  * whose asks on this page know the cards in view and come back as cards, new ones or new
  * versions of these. Reply on a card opens the HUD on it, and the HUD's box takes the reply: the
@@ -68,7 +68,8 @@ export function OverviewSetupPanel({
   const actAndSay = useCallback<NonNullable<typeof act>>(
     async (cardId, input) => {
       if (!act) return { ok: false, error: "The agent is not here." };
-      const result = await act(cardId, input);
+      // The done line over the cards says what it came to: no toast as well.
+      const result = await act(cardId, input, { quiet: true });
       const said = result.ok ? doneNote(result.card) : null;
       if (said) {
         setNote(said);

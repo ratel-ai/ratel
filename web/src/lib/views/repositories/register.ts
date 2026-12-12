@@ -7,6 +7,7 @@ import {
 } from "@/lib/jobs/kinds";
 import { drainProjectJobs } from "@/lib/jobs/store";
 import { getDb } from "@/lib/platform/db/client";
+import { getLogger } from "@/lib/platform/logger";
 import { runBeforeAfter } from "./before-after/check";
 import { advanceChecks } from "./before-after/drain";
 import { beforeAfterDeps, checkDrainDeps } from "./before-after/wiring";
@@ -23,8 +24,9 @@ import { repositoriesEnabledForProject } from "./gate";
 import { configuredGitHubApp } from "./github/app";
 import { loadGitHubAppSettings } from "./github/settings";
 import { linkCodeAgents, linkUnlinkedAgents, oncePer } from "./links/link-agents";
+import { cachedRead, type RepositoryTag } from "./links/release-tags";
 import { codeAgentLinkStore, traceCommitStore } from "./links/store";
-import { recordTraceCommits } from "./links/trace-commits";
+import { type LinkedRepository, recordTraceCommits } from "./links/trace-commits";
 import { recordToolCalls } from "./simulators/record";
 import { recordDeps } from "./simulators/wiring";
 import { liveSourceBuildJobIds } from "./source-build/adapters/drizzle";
@@ -39,6 +41,44 @@ const linkingDue = oncePer(60 * 60_000);
 const recordingDue = oncePer(10 * 60_000);
 /** The sweep of GitHub events older than 90 days runs at most once an hour per process. */
 const sweepDue = oncePer(60 * 60_000);
+
+const tracesLog = getLogger("repositories/trace-commits");
+
+/**
+ * Each linked repository's tags, read from GitHub at most every 10 minutes per process: the
+ * `trace_commits` step runs each minute and matches `service.version` to them.
+ */
+const repositoryTags = cachedRead(
+  async (repository: LinkedRepository): Promise<RepositoryTag[]> => {
+    await loadGitHubAppSettings();
+    return (await configuredGitHubApp()?.listTags(repository)) ?? [];
+  },
+  {
+    ttlMs: 10 * 60_000,
+    fallback: [],
+    keyOf: (repository) => `${repository.installationId}:${repository.fullName}`,
+    onError: (repository, error) =>
+      tracesLog.warn(
+        { repository_id: repository.repositoryId, err: error },
+        "repository tags not read; no release-tag commits for it for 10 minutes",
+      ),
+  },
+);
+
+/** The commit a `service.version` sha names in a repository, read at most once an hour. */
+const repositoryCommit = cachedRead(
+  async ({ repository, sha }: { repository: LinkedRepository; sha: string }) => {
+    await loadGitHubAppSettings();
+    return (await configuredGitHubApp()?.commitOf(repository, sha)) ?? null;
+  },
+  {
+    ttlMs: 60 * 60_000,
+    fallback: null,
+    keyOf: ({ repository, sha }) => `${repository.installationId}:${repository.fullName}:${sha}`,
+    onError: ({ repository }, error) =>
+      tracesLog.warn({ repository_id: repository.repositoryId, err: error }, "commit not read"),
+  },
+);
 
 /** Links a project's code agents to their agent keys, on the database. */
 function linkAgents(projectId: string) {
@@ -133,6 +173,8 @@ export const repositoriesRegistration: Registration = {
         recordTraceCommits({
           ...traceCommitStore(getDb()),
           enabled: (projectId) => repositoriesEnabledForProject(projectId),
+          tags: repositoryTags,
+          commit: (repository, sha) => repositoryCommit({ repository, sha }),
           now: () => new Date(),
         }),
     },

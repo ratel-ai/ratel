@@ -2,16 +2,19 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { createElement, type ReactElement, type ReactNode, Suspense } from "react";
 import ConsoleLayout from "@/app/(console)/layout";
+import ProjectLayout from "@/app/(console)/project/[projectId]/layout";
 import OnboardingPage from "@/app/onboarding/page";
 import HomePage from "@/app/page";
 import { ConsoleFrame } from "@/components/console/shell/ConsoleFrame";
 import { ConsoleShell } from "@/components/console/shell/ConsoleShell";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { ShellSkeleton } from "@/components/console/shell/ShellSkeleton";
+import { assertComposition } from "@/instrumentation-node";
 import { composition } from "@/lib/composition";
-import type { EditionUi } from "@/lib/contracts/composition";
+import type { CoreServices, EditionUi } from "@/lib/contracts/composition";
 
 const editionUi = composition.ui;
+const editionConnect = composition.connect;
 const databaseUrl = process.env.DATABASE_URL;
 
 beforeEach(() => {
@@ -20,6 +23,7 @@ beforeEach(() => {
 
 afterEach(() => {
   composition.ui = editionUi;
+  composition.connect = editionConnect;
   if (databaseUrl === undefined) delete process.env.DATABASE_URL;
   else process.env.DATABASE_URL = databaseUrl;
 });
@@ -107,4 +111,17 @@ test("the access gate wraps the first-run screen too", async () => {
   const gated = (await OnboardingPage({ searchParams })) as ReactElement<Props>;
   assert.equal(gated.type, Gate);
   assert.equal((gated.props.children as ReactElement).type, "main");
+});
+
+test("without a database the project layout returns its page, which says so itself", async () => {
+  const page = createElement("p");
+  const params = Promise.resolve({ projectId: "p1" });
+  assert.equal(await ProjectLayout({ children: page, params }), page);
+});
+
+test("startup lends the edition the onboarding service", async () => {
+  const lent: CoreServices[] = [];
+  composition.connect = (core) => lent.push(core);
+  await assertComposition();
+  assert.equal(typeof lent[0]?.onboarding?.createFirstProject, "function");
 });

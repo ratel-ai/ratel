@@ -7,7 +7,6 @@ import {
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
-import { toolRunInsightsEnabled } from "@/lib/readings/trace-signals/tool-run-insights";
 import {
   type AgentHealthPlanLimits,
   agentHealthHref,
@@ -117,7 +116,7 @@ export type HealthCard =
       early: boolean;
       /** Set while the reading covers a small part of the runs: the gauge then gives no verdict. */
       lowCoverage?: ReadingCoverage;
-      /** Read below the usual floor (`toolRunInsights`): a first look, which claims no change. */
+      /** Read below the usual floor (`LOW_CONFIDENCE_FLOOR`): a first look, which claims no change. */
       lowConfidence: HealthPageModel["lowConfidence"] | null;
       /** The points each level of the score costs. */
       lost: readonly Pick<IssueCategory, "level" | "label" | "lost">[];
@@ -215,7 +214,7 @@ export interface FocusedOverviewData {
   health: FocusedHealth | null;
   attention: FocusedAttention | null;
   alerts: FocusedAlerts | Failed | null;
-  /** The agent's cards for the viewer, for the panel above the grid; null without the `agents` flag. */
+  /** The agent's cards for the viewer, for the panel above the grid; null without a loader. */
   needs_you: NeedsYou | Failed | null;
   /** The dashboard widgets on the Overview, by entry. Null when there is none. */
   dashboards: DashboardItems | Failed | null;
@@ -244,7 +243,7 @@ export interface FocusedReads {
   tasks: (at: OverviewReadScope) => Promise<TasksRead | null>;
   dailyAggregates: (at: OverviewReadScope) => Promise<DailyAggregateRow[]>;
   alerting: (at: OverviewReadScope) => Promise<AlertingRule[]>;
-  /** The rules added since `since` that do not alert now (`overviewSetup`). */
+  /** The rules added since `since` that do not alert now. */
   addedAlerts: (at: OverviewReadScope, since: Date) => Promise<AddedAlertRule[]>;
   /** Read only when no rule alerts. */
   alertRules: (at: OverviewReadScope) => Promise<AlertRuleCounts>;
@@ -289,10 +288,10 @@ export type FocusedOverviewParams = {
   limits?: AgentHealthPlanLimits;
   /** Another database than the pool's, in tests. */
   db?: OverviewReadScope["db"];
-  /** The viewer's cards, with the `agents` flag on for them; absent, Needs you reads nothing. */
+  /** The viewer's cards; absent (not a project member), Needs you reads nothing. */
   needsYou?: NeedsYouLoader;
   /**
-   * `overviewSetup`: the Alerts widget also lists the rules added this week that do not fire, so a
+   * With the agents on: the Alerts widget also lists the rules added this week that do not fire, so a
    * rule an accepted card made stays in view.
    */
   recentAlerts?: boolean;
@@ -612,7 +611,7 @@ export async function readNeedsYou(
 
 /**
  * The reading by the usual floor, from one that may show a small project's numbers early
- * (`toolRunInsights`): the same issues, and not ready until its turns reach the floor. The low
+ * (`LOW_CONFIDENCE_FLOOR`): the same issues, and not ready until its turns reach the floor. The low
  * floor changes nothing else that the Overview reads, so this costs no second read.
  */
 export function withoutLowConfidence(model: HealthPageModel): HealthPageModel {
@@ -681,15 +680,7 @@ export const FOCUSED_READS: FocusedReads = {
   sdkDays: readSdkDays,
   sdkPrevious: readSdkPrevious,
   // The same reading as Agent health's.
-  health: async (at, windowDays, limits) =>
-    readHealth(
-      at,
-      windowDays,
-      limits,
-      (await toolRunInsightsEnabled(at.projectId, at.organization))
-        ? LOW_CONFIDENCE_FLOOR
-        : undefined,
-    ),
+  health: readHealth,
   topology: (at) =>
     withStatementTimeout(
       (db) => readTopology(at.projectId, at.current, { agents: createDrizzleAgentStore(db), db }),

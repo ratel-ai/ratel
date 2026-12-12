@@ -1,3 +1,4 @@
+import { LinkPending } from "@ratel/design-system/link-pending";
 import { Section } from "@ratel/design-system/section";
 import { Target } from "lucide-react";
 import Link from "next/link";
@@ -72,6 +73,7 @@ function IntentList({
         >
           <Link href={entry.href} scroll={false} className={LINK}>
             {entry.intent.label}
+            <LinkPending reach="body" />
           </Link>
           <Score score={entry.score} said={entry.said} few={entry.said < fewAnswers} />
         </li>

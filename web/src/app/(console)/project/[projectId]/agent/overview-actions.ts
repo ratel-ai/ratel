@@ -10,7 +10,6 @@ import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { getSessionContext } from "@/lib/platform/session";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
-import { overviewSetupEnabled } from "@/lib/views/overview-layout/setup-gate";
 
 const logger = getLogger("agents/overview-actions");
 
@@ -19,7 +18,7 @@ export type AskOverviewResult =
   | { ok: false; error: string };
 
 /**
- * Ask from the Overview (`overviewSetup`): an ask in the HUD, or an edit of one card (`replace`),
+ * Ask from the Overview: an ask in the HUD, or an edit of one card (`replace`),
  * whose run makes that card's next version. The run ends with cards; the client polls the thread.
  */
 export async function askOverviewAction(input: {
@@ -32,7 +31,6 @@ export async function askOverviewAction(input: {
     const asked = await askOverview(input, {
       getSession: getSessionContext,
       findProjectScope: (projectId) => findProjectScope(projectId),
-      enabled: (subject) => overviewSetupEnabled(subject),
       isRestricted: isRestrictedBySupportSession,
       store: createDrizzleThreadStore(getDb()),
       approvals: createDrizzleApprovalStore(getDb()),

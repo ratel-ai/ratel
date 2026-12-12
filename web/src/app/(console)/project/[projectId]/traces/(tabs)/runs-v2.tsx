@@ -120,7 +120,8 @@ export async function RunsPageV2({
               { since: view.range.since, until: view.range.until },
               db,
               undefined,
-              filterOptions,
+              // RAT-2217: the Release and Commit filters offer the window's releases and commits.
+              { ...filterOptions, releases: true },
             )),
           }),
           { operation: "trace_facets", timeoutMs },

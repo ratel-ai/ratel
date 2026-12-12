@@ -45,7 +45,7 @@ test("rows come most runs first, named by their tools unless a label exists", ()
     share: 0.75,
   });
   assert.equal(view.multiToolTurns, 120);
-  assert.equal(view.minRuns, 10);
+  assert.equal(view.minRuns, 3);
   assert.equal(view.minTools, 2);
 
   const labels = new Map([

@@ -5,11 +5,17 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ratel/design-system/menu";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { Pending } from "@ratel/design-system/pending";
+import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { EmptyState, Skeleton } from "@ratel/design-system/states";
 import { ChevronDown, Compass, Plus } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { useAgentPageView } from "@/components/console/agent/PageContext";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useAgentHintOffer,
+  useAgentHintOnOpen,
+  useAgentPageView,
+} from "@/components/console/agent/PageContext";
 import { filterAction, timeRangeAction } from "@/components/console/agent/page-actions";
 import { previewKey } from "@/components/console/dashboards/use-widget-preview";
 import { PropertyFilterFields } from "@/components/console/properties/PropertyFilterFields";
@@ -18,6 +24,7 @@ import { type TimeWindow, TimeWindowMenu } from "@/components/console/traces/Tra
 import { explorePageView } from "@/lib/agents/page/context";
 import { type TraceFilterBarFacets, withRangePreset } from "@/lib/synthesis/traces/v2/filters";
 import { withSelectedDays } from "@/lib/synthesis/traces/v2/volume";
+import { type ExploreRuns, exploreRun } from "@/lib/views/agent-widget/notes";
 import {
   barChange,
   barSearch,
@@ -68,12 +75,21 @@ export function ExploreView({
   const [saving, setSaving] = useState(false);
   const [filtersRefused, setFiltersRefused] = useState<string | null>(null);
   const { preset, from, to } = range;
+  // Each view of Explore: the tucked-away agent may offer to help write a query.
+  useAgentHintOnOpen("explore-open");
+  useQueryRunHint(panels.map(({ widget }) => ({ query: widget.query, title: widgetName(widget) })));
+  // Each panel's last run error, as it shows it: for the agent's page context and its hint.
+  const { errors, setRunError } = usePanelErrors(panels);
   // What the agent reads of this page and may do on it, as the member does.
   useAgentPageView(
     explorePageView({
       range,
       filters,
-      panels: panels.map(({ widget }) => ({ ...widget, title: widgetName(widget) })),
+      panels: panels.map(({ id, widget }) => ({
+        ...widget,
+        title: widgetName(widget),
+        error: errors[id] ?? null,
+      })),
     }),
     {
       set_time_range: timeRangeAction(go),
@@ -214,11 +230,12 @@ export function ExploreView({
         ) : (
           <div
             className={cn(
-              "grid items-start gap-4 transition-opacity duration-160",
+              "grid items-start gap-4",
               panels.length > 1 && "xl:grid-cols-2",
-              pending && "opacity-60",
+              DIMMING_REGION,
             )}
           >
+            <Pending when={pending} reach="region" />
             {panels.map(({ id, widget }, index) => (
               <ExplorePanel
                 key={id}
@@ -251,6 +268,7 @@ export function ExploreView({
                   setSaved(widget);
                   setSaving(true);
                 }}
+                onRunError={(error) => setRunError(id, widgetName(widget), error)}
               />
             ))}
           </div>
@@ -273,4 +291,67 @@ export function ExploreView({
 /** "2026-11-24 12:00": seconds only where there are some. */
 function instant(iso: string): string {
   return iso.slice(0, 19).replace("T", " ").replace(/:00$/, "");
+}
+
+/** A query change counts as a run once the panels rest this long: not each key typed. */
+const RUN_SETTLE_MS = 800;
+
+/**
+ * The member runs a changed query a second time: the tucked-away agent may offer its help with
+ * the query (`exploreRun`), naming the panel that changed last.
+ */
+function useQueryRunHint(panels: readonly { query: WidgetInput["query"]; title: string }[]) {
+  const offer = useAgentHintOffer();
+  const runs = useRef<ExploreRuns>({ last: null, runs: 0 });
+  const before = useRef<string[]>([]);
+  const latest = useRef(panels);
+  latest.current = panels;
+  const key = JSON.stringify(panels.map(({ query }) => query));
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => {
+        const now = latest.current;
+        const queries = now.map(({ query }) => JSON.stringify(query));
+        const changed = queries.findIndex((query, index) => query !== before.current[index]);
+        before.current = queries;
+        const step = exploreRun(runs.current, key);
+        runs.current = step.next;
+        const title = now[changed]?.title ?? now[0]?.title;
+        if (step.offer) offer("explore", title ? { title } : undefined);
+      },
+      runs.current.last === null ? 0 : RUN_SETTLE_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [key, offer]);
+}
+
+/**
+ * The panels' last run errors, by panel id. A panel whose run starts to fail also offers the
+ * agent's hint, with the panel and the error for its prompt (`hintPrompt`).
+ */
+function usePanelErrors(panels: readonly { id: string }[]) {
+  const offer = useAgentHintOffer();
+  const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
+  const setRunError = useCallback(
+    (id: string, title: string, error: string | null) => {
+      setErrors((current) => {
+        if ((current[id] ?? null) === error) return current;
+        const { [id]: _gone, ...rest } = current;
+        return error ? { ...rest, [id]: error } : rest;
+      });
+      if (error) offer("explore-failed", { title, error });
+    },
+    [offer],
+  );
+  // A panel that goes takes its error with it.
+  const ids = panels.map(({ id }) => id).join(" ");
+  useEffect(() => {
+    const kept = new Set(ids.split(" "));
+    setErrors((current) =>
+      Object.keys(current).every((id) => kept.has(id))
+        ? current
+        : Object.fromEntries(Object.entries(current).filter(([id]) => kept.has(id))),
+    );
+  }, [ids]);
+  return { errors, setRunError };
 }

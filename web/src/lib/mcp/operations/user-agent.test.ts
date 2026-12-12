@@ -28,7 +28,6 @@ test("a project API key cannot send to, list or read a User Agent thread", async
         return null;
       },
     }),
-    enabledMemberships: async () => [],
     homeProject: async () => null,
     scheduleRun: () => {},
   });

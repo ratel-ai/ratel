@@ -3,7 +3,7 @@ import type { TurnAskText } from "@/lib/readings/topics/asks";
 import { agentStepId, agentTaskName } from "@/lib/readings/trace-signals/workflows/agent-tasks";
 
 /**
- * Agent-run asks (RC-801, flag `cloud-tool-run-insights`). A backend job's run
+ * Agent-run asks (RC-801). A backend job's run
  * carries the job's ask (`jobAsk`, `lib/jobs/job-ask.ts`). Since RC-834 that
  * is the job in words with its allowlisted ids ("Draft a fix (fixId f-9)");
  * a stored run before it carries a machine ask, `<job kind> for project

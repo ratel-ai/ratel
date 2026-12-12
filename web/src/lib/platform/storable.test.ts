@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { storable, storableRow } from "./storable";
+import { cutText, storable, storableRow } from "./storable";
 
 const HALF_PAIR = "\ud83d";
 
@@ -47,4 +47,28 @@ test("storableRow returns the same objects when nothing needs a change", () => {
 
   assert.equal(stored, row);
   assert.equal(stored.attributes, attributes);
+});
+
+test("cutText keeps a text within the limit, and cuts a longer one before the character at the limit", () => {
+  assert.equal(cutText("hello", 5), "hello");
+  assert.equal(cutText("hello world", 5), "hello");
+  // An emoji is two code units: a cut between them would leave half of the pair.
+  assert.equal(cutText("abcd😀", 5), "abcd");
+  assert.equal(cutText("abc😀", 5), "abc😀");
+  // "e" and a combining accent, a flag and a family of joined emoji are each one character.
+  assert.equal(cutText("abce\u0301", 4), "abc");
+  assert.equal(cutText("ab🇮🇹", 3), "ab");
+  assert.equal(cutText("a👨\u200d👩\u200d👧b", 4), "a");
+  // A cut is never longer than the limit, and never holds half of a pair.
+  for (let max = 0; max <= 12; max++) {
+    const cut = cutText("ab😀e\u0301🇮🇹👨\u200d👩", max);
+    assert.ok(cut.length <= max && cut.isWellFormed(), `max ${max}: ${cut}`);
+  }
+});
+
+test("cutText cuts one character longer than the limit between its code points", () => {
+  // A letter with many combining marks is one character: a cut before it would leave nothing.
+  assert.equal(cutText(`e${"\u0301".repeat(10)}`, 4), "e\u0301\u0301\u0301");
+  assert.equal(cutText("👨\u200d👩\u200d👧", 4), "👨\u200d");
+  assert.equal(cutText("👨\u200d👩\u200d👧", 1), "");
 });

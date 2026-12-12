@@ -6,8 +6,9 @@ import {
   selectEvalsWithModel,
   selectForCommit,
 } from "../selection/classify";
-import type { DiffFile } from "../selection/diff";
+import { type DiffFile, parseUnifiedDiff } from "../selection/diff";
 import { type EvalTarget, everyEval, type Selection } from "../selection/select";
+import { type AgentChange, type AgentFacts, changedAgents } from "./agents";
 
 /**
  * The before/after of a pull request (RTL-413): the `repository_before_after` job turns one head
@@ -18,7 +19,9 @@ import { type EvalTarget, everyEval, type Selection } from "../selection/select"
  * The steps, for a check that still waits:
  * 1. the change: the diff that `ratel push --ci` sent with the head commit, else GitHub's
  *    comparison of the base and the head (paths only);
- * 2. the evals it touches (`selectForCommit`); `none` ends the check as `skipped`;
+ * 2. the agents it changes (`agents.ts`, RAT-2216) and the evals it touches (`selectForCommit`);
+ *    `none` ends the check as `skipped`. Only a check whose change changes an agent gets a PR
+ *    comment (`post.ts`);
  * 3. the after version: the version of the head commit. Without a ready one the check waits
  *    (`waiting_image`) until `wait_until` (decision image-wait); a push of that commit queues the
  *    job again and the drain step times it out;
@@ -75,6 +78,8 @@ export type CheckSelection = Selection & {
   from: "diff" | "github" | "unknown";
   /** It knew the tools of the head commit's ready version: one made before is made again. */
   withVersion?: boolean;
+  /** The agents the change changes; absent when the change is not known. */
+  agents?: AgentChange[];
 };
 
 export type CheckKey = {
@@ -200,6 +205,8 @@ export type BeforeAfterDeps = {
   };
   versions: { get(projectId: string, versionId: string): Promise<VersionFacts | null> };
   evals: { targets(projectId: string): Promise<EvalTarget[]> };
+  /** The code agents of the repository, as their last detection saw them. */
+  agents?(projectId: string, repositoryId: number): Promise<AgentFacts[]>;
   classify: ChangeClassifier | null;
   runs: EvalRuns;
   /** Writes the PR comment of the check. A failure never fails the job. */
@@ -354,7 +361,10 @@ async function end(
   return { checkId: check.id, state, reason };
 }
 
-/** The evals the change touches, from the pushed diff or GitHub's comparison. */
+/**
+ * The evals the change touches, from the pushed diff or GitHub's comparison, and the agents it
+ * changes. For the agents, a diff too large to push is read from GitHub's comparison.
+ */
 async function select(
   key: CheckKey,
   link: CheckLink,
@@ -367,7 +377,14 @@ async function select(
   const rest = { tools, evals, traces: [], root: folderOf(link.configPath) };
   const withVersion = versionTools !== null;
   if (head && (head.diff !== null || head.diffTruncated)) {
-    return { ...(await selectForCommit(head, rest, deps.classify)), from: "diff", withVersion };
+    const files =
+      head.diff !== null ? parseUnifiedDiff(head.diff) : await changedFiles(key, link, deps.app);
+    return {
+      ...(await selectForCommit(head, rest, deps.classify)),
+      from: "diff",
+      withVersion,
+      ...(await agentsChanged(key, files, deps)),
+    };
   }
   const files = await changedFiles(key, link, deps.app);
   if (!files) {
@@ -377,7 +394,19 @@ async function select(
     ...(await selectEvalsWithModel({ ...rest, diff: files }, deps.classify)),
     from: "github",
     withVersion,
+    ...(await agentsChanged(key, files, deps)),
   };
+}
+
+/** The agents the files change; nothing when the files are not known. */
+async function agentsChanged(
+  key: CheckKey,
+  files: readonly DiffFile[] | null,
+  deps: BeforeAfterDeps,
+): Promise<Pick<CheckSelection, "agents">> {
+  if (!files) return {};
+  const agents = (await deps.agents?.(key.projectId, key.repositoryId)) ?? [];
+  return { agents: changedAgents(files, agents) };
 }
 
 /**

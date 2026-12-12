@@ -91,12 +91,11 @@ words, or none), and `profile-store.ts` hands the pages only that, with no kind 
 `project_profile_overrides` table stays until a later migration drops it); with nothing read yet
 every page reads as before #571.
 
-**Runs with no tool call (`toollessRunHealth`).** An agent or a workflow of model calls and plain
-steps has no tool call to send; with `toolRunInsights` on, its run span makes the turn. Each signal
+**Runs with no tool call.** An agent or a workflow of model calls and plain
+steps has no tool call to send; its run span makes the turn. Each signal
 run counts those turns apart (`DayBucket.toolless`, `isToollessRun`), by the rule of the runs with
-tools (`completedOf`), switch on or off. `toolless-run-health.ts` holds the switch, and every reader
-takes its days through `dailyFor`: on, Completed and the score's "runs end well" count both kinds of
-run (a project that also sends SDK events keeps the SDK figures: the same run can be a turn in
+tools (`completedOf`). Every reader takes its days through `dailyFor` (`toolless-run-health.ts`):
+Completed and the score's "runs end well" count both kinds of run (a project that also sends SDK events keeps the SDK figures: the same run can be a turn in
 each lane), and a stored score says so (`ScoreBasis`), so the page compares it only with scores that counted
 the same runs. A reading with no tool call at all (`callsNoTool`) has its failed and slow steps
 (`run-steps/highlights.ts`, picked from the stored run steps) in place of the tool figures.
@@ -119,9 +118,7 @@ after itself, and a failed enqueue never fails the run.
 seams, and the outcome reading runs only with `sentimentAnalysis` on (`outcomesEnabled`).
 `signals/analysis-context.ts` is the L4 half of the signals ledger; the closed-turn readers are
 `lib/ledger/closed-turns.ts`. `sweep-service.ts` has no gate and reads no organization.
-`workflows/decide-job.ts` uses OpenAI only, with the corpus from the runtime catalog. In
-`signals/task-scores.integration.test.ts` the gate is the `evalGate` flag, set through the
-config. The page read models (`page-model*`, `page-state*`, `tiles`, `flow-*`, `issue-examples`,
+`workflows/decide-job.ts` uses OpenAI only, with the corpus from the runtime catalog. The page read models (`page-model*`, `page-state*`, `tiles`, `flow-*`, `issue-examples`,
 `ledger-facts*`, `signals/claims-*`, `signals/story`, the self-corrections page files) are
 `lib/views/health`; `turn-detail*`, `turn-linked` and `linked-copy.test` (the turn page of
 Traces) are `lib/views/traces`.

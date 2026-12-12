@@ -240,6 +240,76 @@ const fixtures: ViewFixtures = {
     tool: "sandbox_get_run",
     result: okResult({ ...sandboxRun(73, 0), params: {}, logs: { text: "", truncated: false } }),
   },
+  onboarding_status: {
+    tool: "onboarding_status",
+    result: okResult(onboarding(["done", "todo", "skipped", "todo", "done", "running"])),
+  },
+  "onboarding_status · dense": {
+    tool: "onboarding_status",
+    result: okResult(
+      onboarding([
+        "done",
+        "todo",
+        "done",
+        "done",
+        "running",
+        "done",
+        "todo",
+        "todo",
+        "todo",
+        "todo",
+      ]),
+    ),
+  },
+  "onboarding_status · empty": {
+    tool: "onboarding_status",
+    result: okResult(onboarding(["done"])),
+  },
 };
+
+/** onboarding_status's data (lib/mcp/operations/onboarding.ts) with these step states, in order. */
+function onboarding(states: readonly string[]) {
+  const steps = [
+    ["name", "Name the project"],
+    ["github", "Link the GitHub repository"],
+    ["slack", "Connect Slack"],
+    ["traces", "Send the first trace"],
+    ["backfill", "Import past runs"],
+    ["scorer", "Add a scorer"],
+    ["alert", "Add an alert"],
+    ["dashboards", "Add a dashboard"],
+    ["sandbox", "Push the agent to a sandbox"],
+    ["evals", "Run the first eval"],
+  ] as const;
+  // Six states: the open-source edition with githubRepositories and evals on (no backfill).
+  const shown = states.length === 6 ? [0, 1, 2, 3, 5, 8].map((i) => steps[i]) : steps;
+  const rows = states.map((state, i) => {
+    const [id, title] = shown[i] ?? steps[0];
+    if (state !== "todo") return { id, title, state };
+    return id === "github" || id === "slack"
+      ? {
+          id,
+          title,
+          state,
+          personStep: "A person installs the app and links it in Settings.",
+          consoleUrl: "https://console.example/project/settings",
+        }
+      : {
+          id,
+          title,
+          state,
+          action: "Do it with the tools this step names.",
+          tools: ["change_scorer"],
+        };
+  });
+  const passed = rows.filter((row) => row.state === "done" || row.state === "skipped").length;
+  return {
+    summary: `Support Copilot: ${passed} of ${rows.length} steps done or skipped.`,
+    project: { id: "6f1c2a40-8b7e-4c1d-9a51-3e2b7d0c9f11", name: "Support Copilot" },
+    next: rows.find((row) => row.state === "todo")?.id ?? null,
+    complete: passed === rows.length,
+    steps: rows,
+  };
+}
 
 export default fixtures;

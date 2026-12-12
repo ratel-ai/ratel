@@ -26,7 +26,6 @@ function deps(): UserAgentActionDeps & {
   const memory = createMemoryThreadStore();
   return {
     store: memory.store,
-    enabledMemberships: async (caller) => [...caller.memberships],
     homeProject: async (ids) =>
       ids.includes(ORG_A) ? { projectId: PROJECT_A, organizationId: ORG_A } : null,
     scheduleRun: () => {},

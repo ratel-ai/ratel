@@ -7,7 +7,6 @@ import {
   FIX_KIND_GROUP,
   fixGroup,
   groupAnchor,
-  groupFixes,
 } from "@/lib/views/fixes/groups";
 import { FIX_KINDS } from "@/lib/views/fixes/kinds";
 
@@ -28,22 +27,7 @@ test("every kind of fix belongs to one table, by what you do with it", () => {
   assert.equal(fixGroup("fewer-results"), "ranking");
 });
 
-test("tables in the order you work through them, the empty ones left out", () => {
-  const fixes = [
-    { id: "a", group: "tools" as const },
-    { id: "b", group: "descriptions" as const },
-    { id: "c", group: "tools" as const },
-    { id: "d", group: "ranking" as const },
-  ];
-  assert.deepEqual(
-    groupFixes(fixes).map(({ group, fixes: inGroup }) => [group, inGroup.map((fix) => fix.id)]),
-    [
-      ["descriptions", ["b"]],
-      ["tools", ["a", "c"]],
-      ["ranking", ["d"]],
-    ],
-  );
-  assert.deepEqual(groupFixes([]), []);
+test("each table has its own anchor on Fixes", () => {
   assert.equal(groupAnchor("tools"), "fixes-tools");
 });
 

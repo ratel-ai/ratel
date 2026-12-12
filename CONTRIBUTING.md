@@ -20,7 +20,39 @@ pnpm -r lint
 pnpm -r test
 ```
 
-CI (`.github/workflows/ci.yml`) runs all of the above on every PR through the single required `ci-gate` check; `pr-title` checks the PR title. PRs are expected to land green.
+CI (`.github/workflows/ci.yml`) runs all of the above on every PR through the single required `ci-gate` check; `pr-title` checks the PR title. PRs are expected to land green. CI skips a job that already passed with the same inputs, and `ci-gate` counts it as a pass: see [CI skips a leg that already passed](AGENTS.md#ci-skips-a-leg-that-already-passed).
+
+## Repository layout
+
+```
+web/                           # @ratel/platform: the console and APIs (code in web/src)
+mcp-apps/                      # @ratel/mcp-apps: the MCP Apps views, built for web/'s MCP server
+packages/
+├── brand/                     # @ratel/brand: palette, fonts and logo assets
+└── design-system/             # @ratel/design-system: semantic tokens and UI primitives
+examples/                      # Agents in common frameworks that send traces to Ratel
+deploy/                        # Terraform, CloudFormation, Azure and Cloud Shell templates; the OTel Collector config
+scripts/                       # Repository checks, and the tests of install.sh and deploy.sh
+docs/
+├── adr/                       # Architecture decision records
+├── self-hosting/              # Guides: sending data, integrations, the ingest queue, Kafka
+├── schemas/                   # JSON Schemas of the platform's documents
+├── perf/                      # How the console's speed is measured
+└── assets/                    # Images and other static assets
+ee/                            # Manifest of the Cloud edition; its source is private
+install.sh, deploy.sh          # The installer, and the VM deploy to your cloud
+docker-compose.yml             # db, web and worker (and demo, behind a profile)
+docker-compose.*.yml           # Overlays: build from source, Caddy, the OTel Collector, Kafka
+llms.txt                       # The entry point for AI tools that read about Ratel
+```
+
+The open-source edition needs nothing from `ee/`. The Cloud edition adds sign-in and accounts, billing, teams and MCP sign-in, from a private repository.
+
+The self-hosting guides are listed in [docs/README.md](docs/README.md): [sending data](docs/self-hosting/sending-data.md), [integrations](docs/self-hosting/integrations.md), [GitHub repositories](docs/github-repositories.md), [the ingest queue](docs/self-hosting/ingest-queue.md) and [Kafka](docs/self-hosting/kafka.md).
+
+The SDKs (the Rust core, the TypeScript and Python SDKs, adapters, rankers, telemetry and the catalog protocol) live in [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk).
+
+The application's own layout and commands are in [web/README.md](web/README.md), and the layers of its core in [web/src/lib/README.md](web/src/lib/README.md).
 
 ## Branching
 
@@ -71,7 +103,7 @@ TDD is mandatory for backend, business-logic and library code: write the failing
 2. Remove the batch only if it caught nothing that the main suite missed and the coverage of the high-risk areas did not decrease.
 3. Never remove tests in batches in the high-risk areas: ingest correctness, tenant isolation, billing, auth, migrations and RQL.
 
-The nightly lane and the coverage tool are planned. Until they exist, fix a slow test and do not remove a batch. [Tests in AGENTS.md](AGENTS.md#tests) has the full rules.
+The nightly lane is the list in `web/scripts/test-shards/nightly.json`. Never move a high-risk test to it. CI fails for a case above 20 s or a file above 45 s that is not in the lane. The `nightly` workflow runs the lane and the main suite, and it stores the coverage of each area. [Tests in AGENTS.md](AGENTS.md#tests) has the full rules. [Nightly lane and coverage](web/README.md#nightly-lane-and-coverage) has the commands.
 
 ## Additive, non-breaking evolution
 

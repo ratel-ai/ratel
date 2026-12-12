@@ -7,8 +7,8 @@
  *
  * `--fresh` deletes each fix's eval set first, so the runs are picked again
  * (holdout first); without it the person's edited sets are re-simulated as
- * they are. Behavioral fixes are replayed whenever a model is configured, as
- * under `cloud-eval-gate` (the script itself reads no flag). Models: the key in the environment (`ANTHROPIC_API_KEY`, also read
+ * they are. Behavioral fixes are replayed whenever a model is configured, as in
+ * the app. Models: the key in the environment (`ANTHROPIC_API_KEY`, also read
  * from `.env.local` like the app), `EVAL_GATE_MOCK_MODEL=1` for the local
  * stand-ins, none otherwise; caps from `EVAL_GATE_*`. Refuses a database that
  * is not on this machine. Prints numbers and ids, never run text.

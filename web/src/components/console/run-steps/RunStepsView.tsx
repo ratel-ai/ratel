@@ -1,4 +1,6 @@
+import { cn } from "@ratel/design-system/cn";
 import { Disclosure } from "@ratel/design-system/disclosure";
+import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-reach";
 import { Section } from "@ratel/design-system/section";
 import { StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
@@ -63,7 +65,7 @@ function Body({ model, now, selected }: { model: RunStepsModel; now: string; sel
   }
   const open = model.shapes[selected] ?? model.shapes[0];
   return (
-    <>
+    <div className={cn("flex flex-col gap-8", PENDING_REGION)}>
       <StatRow
         stats={[
           {
@@ -94,6 +96,7 @@ function Body({ model, now, selected }: { model: RunStepsModel; now: string; sel
       ) : null}
       {open ? (
         <Section
+          className={DIM_FOR_REGION}
           title={<NounTitle noun="task">Steps</NounTitle>}
           actions={
             <span className="text-xs text-fg-muted">
@@ -128,6 +131,6 @@ function Body({ model, now, selected }: { model: RunStepsModel; now: string; sel
       >
         <StepsTable steps={model.steps} />
       </Section>
-    </>
+    </div>
   );
 }

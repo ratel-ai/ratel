@@ -248,7 +248,7 @@ project, which of these it receives and how to send the ones that are missing.
 | End user: `user.id` (also read: `enduser.id`, `langfuse.user.id`, AI SDK and Mastra metadata `userId`, Mastra `resourceId`, Traceloop `user_id`) | Any span of the run, or the resource | Patterns per user, and the user filter |
 | Content capture: `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_AND_EVENT` (or `true`). AI SDK: `recordInputs` and `recordOutputs`. OpenInference: leave `OPENINFERENCE_HIDE_INPUTS` and `OPENINFERENCE_HIDE_OUTPUTS` unset | The instrumentation sets it on model and tool spans | Intents, empty tool results, and the user's ask behind task names and missing tools |
 | Tool definitions: `gen_ai.tool.definitions` (the tools offered, as JSON) | Each model call span | Tools offered to the model but never used |
-| One trace per request: a root span around each request, with `gen_ai.operation.name` = `invoke_agent`, `invoke_workflow` or another `invoke_*` entry point (for example `invoke_runner`). Below an HTTP server span, mark the outermost invocation with `gen_ai.agent.invocation.root` = `true` | The root of each run | Exact runs. Without it, calls that share a session are grouped by quiet gaps. With `FF_TOOL_RUN_INSIGHTS`, a run that calls no tool is in Sessions and Tasks too |
+| One trace per request: a root span around each request, with `gen_ai.operation.name` = `invoke_agent`, `invoke_workflow` or another `invoke_*` entry point (for example `invoke_runner`). Below an HTTP server span, mark the outermost invocation with `gen_ai.agent.invocation.root` = `true` | The root of each run | Exact runs. Without it, calls that share a session are grouped by quiet gaps. A run that calls no tool is in Sessions and Tasks too |
 | Agent or workflow name: `gen_ai.agent.name` (also read for a run: `gen_ai.workflow.name`) | The `invoke_*` root, or every tool span | Which agent made each call, the agent pages, and the task of a run that calls no tool |
 | Run outcome: `ratel.run.outcome` = `ok` or `error` (an error status counts too) | The root of each run | Failed runs, and failures per release |
 | Decision: `ratel.decision.name`, with counts: see [Show what a filter decided](#show-what-a-filter-decided) | A span of its own for each decision | A Decision step in the session replay: what came in, what was removed and what was kept |
@@ -355,6 +355,22 @@ almost every trace, such as a request id, makes that index grow the most.
 The Trace properties section shows how many are used, for example "12 of 20 indexed". At the limit
 it says what to do before you try, and so do the dashboard forms, Explore and the MCP tool
 `list_trace_properties`.
+
+## Tie each trace to its commit
+
+With a linked GitHub repository, Ratel records the commit that produced each trace. Settings ›
+Repositories shows, for each repository, how many traces of the last 7 days have one and where it
+came from. Ratel takes the first of these that a trace gives:
+
+1. **The commit itself.** Send `vcs.ref.head.revision` (7 to 40 hex characters) on the resource,
+   for example `OTEL_RESOURCE_ATTRIBUTES=vcs.ref.head.revision=$GIT_SHA`. This is sure.
+2. **A release tag.** Send `service.version` (for example `1.4.2`) and tag each release in the
+   repository (`v1.4.2`, `1.4.2` or `app@1.4.2`). Ratel takes the tag's commit. Use this for a
+   desktop or CLI app: its users run old builds, so a version with no tag stays unknown.
+3. **A GitHub deployment.** A successful deployment of the same environment
+   (`deployment.environment.name`) before the trace.
+4. **A guess from time.** The newest push to the default branch before the trace. The page marks
+   these as guessed.
 
 ## 8. Load past traces from a file
 

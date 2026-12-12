@@ -60,6 +60,83 @@ export function rqlProjectKey(password: string, projectId: string): string {
     .digest("hex");
 }
 
+/**
+ * The secrets a ClickHouse error text of RQL can hold: the password, the secret of the keys (a
+ * literal of each row policy, which ClickHouse prints in an error about the policy), and the key
+ * of the project of a query (a setting of the query).
+ */
+export function rqlSecrets(password: string, projectId?: string): string[] {
+  return [
+    password,
+    keySecret(password),
+    ...(projectId === undefined ? [] : [rqlProjectKey(password, projectId)]),
+  ];
+}
+
+/** A fragment of a secret this long or longer is cut from an error text: a cut-off start too. */
+const SECRET_FRAGMENT = 6;
+/** A run of hex digits this long is cut whatever it is: no error of RQL needs one. */
+const LONG_HEX = /[0-9a-f]{32,}/gi;
+/** The first literal of a `concat(`: the secret of the keys in the text of a row policy. */
+const POLICY_LITERAL = /(concat\(\s*')[^']*/gi;
+const REDACTED = "[redacted]";
+
+/**
+ * The text with no part of any secret: each place that holds `SECRET_FRAGMENT` characters of a
+ * secret in a row, each long run of hex digits and the literal of the row policy become
+ * `[redacted]`. A secret cut off in the text (the start of it only) is cut too.
+ */
+export function redactRqlSecrets(text: string, secrets: readonly string[]): string {
+  const cuts: [number, number][] = [];
+  for (const secret of secrets) {
+    if (!secret) continue;
+    const size = Math.min(SECRET_FRAGMENT, secret.length);
+    for (let start = 0; start + size <= secret.length; start++) {
+      const fragment = secret.slice(start, start + size);
+      for (let at = text.indexOf(fragment); at !== -1; at = text.indexOf(fragment, at + 1)) {
+        cuts.push([at, at + size]);
+      }
+    }
+  }
+  for (const match of text.matchAll(LONG_HEX)) {
+    cuts.push([match.index, match.index + match[0].length]);
+  }
+  cuts.sort((a, b) => a[0] - b[0]);
+  let out = "";
+  let from = 0;
+  for (let i = 0; i < cuts.length; i++) {
+    const begin = cuts[i]?.[0] ?? 0;
+    let end = cuts[i]?.[1] ?? 0;
+    if (begin < from) continue;
+    while (i + 1 < cuts.length && (cuts[i + 1]?.[0] ?? 0) <= end) {
+      end = Math.max(end, cuts[i + 1]?.[1] ?? 0);
+      i++;
+    }
+    out += text.slice(from, begin) + REDACTED;
+    from = end;
+  }
+  out += text.slice(from);
+  return out.replace(POLICY_LITERAL, `$1${REDACTED}`);
+}
+
+/**
+ * The error as it may leave RQL: a new `Error` whose message holds no part of a secret, with the
+ * `code` and `type` of the ClickHouse error kept (they name its kind). The original error, whose
+ * message and stack can hold a secret, is dropped: it is never the cause of what is thrown.
+ */
+export function cleanClickHouseError(error: unknown, secrets: readonly string[]): Error {
+  const source = error as { code?: unknown; type?: unknown; name?: unknown } | null;
+  const message = error instanceof Error ? error.message : String(error);
+  const clean = new Error(redactRqlSecrets(message, secrets)) as Error & {
+    code?: unknown;
+    type?: unknown;
+  };
+  if (typeof source?.name === "string") clean.name = source.name;
+  if (source?.code !== undefined) clean.code = redactRqlSecrets(String(source.code), secrets);
+  if (source?.type !== undefined) clean.type = redactRqlSecrets(String(source.type), secrets);
+  return clean;
+}
+
 /** A name in backquotes. */
 function name(value: string): string {
   return `\`${value.replaceAll("\\", "\\\\").replaceAll("`", "\\`")}\``;

@@ -6,6 +6,7 @@ import { Checkbox } from "@ratel/design-system/checkbox";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { Dialog, DialogClose, DialogContent } from "@ratel/design-system/dialog";
 import { Field, Input, Textarea } from "@ratel/design-system/input";
+import { Pending } from "@ratel/design-system/pending";
 import { Section } from "@ratel/design-system/section";
 import { Select } from "@ratel/design-system/select";
 import { EmptyState } from "@ratel/design-system/states";
@@ -115,16 +116,19 @@ export function RunSimulationButton({
       router.refresh();
     });
   return (
-    <Button
-      variant="primary"
-      loading={busy || pending}
-      disabled={!!blocked}
-      focusableWhenDisabled={!!blocked || busy || pending}
-      aria-describedby={blocked ? reasonId : undefined}
-      onClick={run}
-    >
-      {pending ? "Simulating…" : busy ? "Starting…" : first ? "Run simulation" : "Run again"}
-    </Button>
+    <>
+      <Pending when={busy} reach="body" />
+      <Button
+        variant="primary"
+        loading={busy || pending}
+        disabled={!!blocked}
+        focusableWhenDisabled={!!blocked || busy || pending}
+        aria-describedby={blocked ? reasonId : undefined}
+        onClick={run}
+      >
+        {pending ? "Simulating…" : busy ? "Starting…" : first ? "Run simulation" : "Run again"}
+      </Button>
+    </>
   );
 }
 
@@ -141,9 +145,12 @@ export function PickRunsButton({ projectId, fixId }: { projectId: string; fixId:
       router.refresh();
     });
   return (
-    <Button variant="ghost" loading={busy} onClick={pick}>
-      {busy ? "Picking runs…" : "Pick runs first"}
-    </Button>
+    <>
+      <Pending when={busy} reach="body" />
+      <Button variant="ghost" loading={busy} onClick={pick}>
+        {busy ? "Picking runs…" : "Pick runs first"}
+      </Button>
+    </>
   );
 }
 
@@ -506,8 +513,11 @@ function EditCase({
         title: "Expected outcome saved",
         description: "Run the simulation again to update the numbers.",
       });
-      onDone();
-      router.refresh();
+      // Closes when the refreshed row lands, so Save spins until the table shows the change.
+      startSaving(() => {
+        router.refresh();
+        onDone();
+      });
     });
   };
 

@@ -111,6 +111,11 @@ async function rowsOf(deployment: Deployment) {
   dump.otel_logs = dump.otel_logs.map((row) =>
     row.includes('"ratel.note"') ? row.replace(/"occurred_at":"[^"]+"/, '"occurred_at":null') : row,
   );
+  // Each database decides its install defaults when it is made (retention, D11): the decision
+  // is compared, not the moment.
+  dump.install_defaults = (dump.install_defaults ?? []).map((row) =>
+    row.replace(/"decided_at":"[^"]+"/, '"decided_at":null'),
+  );
   return { dump, raw: raw.length, usage: JSON.parse(usage[0]).n as number };
 }
 

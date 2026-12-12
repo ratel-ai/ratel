@@ -1,4 +1,5 @@
 import type { ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
+import { cutText } from "@/lib/platform/storable";
 import { attrNumber, attrString, attrStringArray } from "./anyvalue";
 import {
   ancestorsOf,
@@ -64,7 +65,7 @@ function tokenCount(span: DecodedSpan, keys: readonly string[]): number | null {
 function modelOf(span: DecodedSpan): string | null {
   for (const key of MODEL_KEYS) {
     const value = attrString(span.attributes, key)?.trim();
-    if (value) return value.slice(0, MAX_ID);
+    if (value) return cutText(value, MAX_ID);
   }
   return null;
 }
@@ -72,7 +73,7 @@ function modelOf(span: DecodedSpan): string | null {
 /** The first finish reason the span reports, as written; null when it reports none. */
 function finishReasonOf(span: DecodedSpan): string | null {
   const first = attrStringArray(span.attributes, GEN_AI.finishReasons)?.[0]?.trim();
-  return first ? first.slice(0, MAX_FINISH_REASON) : null;
+  return first ? cutText(first, MAX_FINISH_REASON) : null;
 }
 
 /**
@@ -140,7 +141,7 @@ export function deriveModelCalls(
       ingestSource: "otlp",
       clientEventId: `otlp:model:${span.traceId}:${span.spanId}`,
       eventId: null,
-      sourceId: attrString(span.resourceAttributes, "service.name")?.slice(0, MAX_ID) ?? null,
+      sourceId: cutText(attrString(span.resourceAttributes, "service.name"), MAX_ID),
       invocationId: null,
       // OTLP spans carry no host turn id; the runtime lane does.
       turnId: null,
@@ -165,7 +166,7 @@ export function deriveModelCalls(
       catalogVersion: null,
       harness: null,
       environment: null,
-      endUserId: resolveUp(span, byId, USER_KEYS)?.slice(0, MAX_ID) ?? null,
+      endUserId: cutText(resolveUp(span, byId, USER_KEYS), MAX_ID),
       inputTokens: tokenCount(span, INPUT_TOKEN_KEYS),
       outputTokens: tokenCount(span, OUTPUT_TOKEN_KEYS),
       costUsd: null,

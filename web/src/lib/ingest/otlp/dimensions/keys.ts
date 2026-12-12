@@ -1,3 +1,5 @@
+import { cutText } from "@/lib/platform/storable";
+
 /**
  * What is common to every entity key (an agent, an MCP server): where a value
  * came from, and which values can never be a key.
@@ -20,5 +22,5 @@ const UNKNOWN_SERVICE = /^unknown_service(?::|$)/;
 export function entityKey(value: string | null | undefined): string | null {
   const key = value?.trim();
   if (!key || UNKNOWN_SERVICE.test(key)) return null;
-  return key.slice(0, MAX_KEY);
+  return cutText(key, MAX_KEY);
 }

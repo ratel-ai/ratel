@@ -153,8 +153,8 @@ export const FIRST_READING_FLOOR = 50;
 
 /**
  * Closed turns from which a reading shows before {@link FIRST_READING_FLOOR},
- * marked low confidence (RC-828). Only with `cloud-tool-run-insights` on:
- * the page passes it as `lowConfidenceFloor`.
+ * marked low confidence (RC-828). A surface that shows such a reading passes it
+ * as `lowConfidenceFloor`: the Agent health page and the Overview.
  */
 export const LOW_CONFIDENCE_FLOOR = 10;
 
@@ -570,8 +570,9 @@ export interface HealthPageModel {
    */
   waitingOn?: "tool_spans";
   /**
-   * A run span alone makes a run here (`toollessRunHealth`, with the `toolRunInsights` that builds
-   * it), so a page that waits for data asks for a run span or a tool span. Absent, for tool spans.
+   * Agent health reads a run span alone, so a page that waits for data asks for a run span or a
+   * tool span. Absent where the page does not say how the project is wired (`publicHealthModel`):
+   * it asks for tool spans.
    */
   runSpans?: true;
   /** Turns needed for a first reading; below it the page shows the collecting meter. */
@@ -676,9 +677,9 @@ export interface HealthPageModel {
    */
   figureBasis?: FigureBasis;
   /**
-   * `toollessRunHealth`: the reading holds runs and no tool call at all. The band is then Completed
-   * alone, there are no shapes and no flow, and the steps stand in for them. Absent on a project
-   * with one tool call or more, and with the switch off.
+   * The reading holds runs and no tool call at all. The band is then Completed alone, there are
+   * no shapes and no flow, and the steps stand in for them. Absent on a project with one tool call
+   * or more.
    */
   noToolCalls?: NoToolCalls;
 }

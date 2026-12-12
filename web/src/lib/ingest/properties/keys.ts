@@ -4,6 +4,7 @@ import { ancestorsOf, indexSpans } from "@/lib/ingest/otlp/attr-resolve";
 import { isContentFreeAttributeKey } from "@/lib/ingest/otlp/content-keys";
 import type { AttrMap, AttrValue, DecodedSpan } from "@/lib/ingest/otlp/types";
 import { isCredentialKey } from "@/lib/ingest/otlp-raw/redact";
+import { cutText } from "@/lib/platform/storable";
 import { standardProperty, standardPropertyOf } from "./standard";
 
 /**
@@ -141,7 +142,7 @@ export function customAttributes(attributes: AttrMap): { attributes: AttrMap; tr
   for (const [key, value] of Object.entries(attributes)) {
     if (!isScalar(value) || !isKeptAttributeKey(key)) continue;
     if (typeof value === "string" && value.length > MAX_VALUE_LENGTH) {
-      out[key] = value.slice(0, MAX_VALUE_LENGTH);
+      out[key] = cutText(value, MAX_VALUE_LENGTH);
       truncated = true;
     } else out[key] = value;
   }
@@ -182,7 +183,7 @@ export function propertyValues(
       const value = firstScalar(maps, keys);
       if (value === undefined) continue;
       values ??= {};
-      values[name] = value.slice(0, MAX_VALUE_LENGTH);
+      values[name] = cutText(value, MAX_VALUE_LENGTH);
     }
     if (values) out.set(span.spanId, values);
   }

@@ -58,10 +58,12 @@ export function AgentComposer({
   size = "full",
   inset = false,
   autoFocus = false,
+  initialDraft = "",
   sending = false,
   working = false,
   empty,
   examples,
+  floating = false,
   error,
   placeholder,
   className,
@@ -89,6 +91,11 @@ export function AgentComposer({
   /** The field sits in a card: the page's color, a shade off the card's. */
   inset?: boolean;
   autoFocus?: boolean;
+  /**
+   * The text the box opens with, not sent: the member edits it or sends it. Read when the box
+   * mounts; the caret goes after it.
+   */
+  initialDraft?: string;
   /** A send is in flight: the button spins and a second send waits. */
   sending?: boolean;
   /** The agent works on this thread: a message steers the run in progress. */
@@ -97,11 +104,16 @@ export function AgentComposer({
   empty: boolean;
   /** Short examples for the page in view (`pageExamples`); a click sends one as Enter does. */
   examples?: readonly PageExample[];
+  /**
+   * Over the page with nothing under it (the floating agent): each example is a chip of glass of
+   * its own under the box, instead of a frame around the box and its examples.
+   */
+  floating?: boolean;
   error?: string | null;
   placeholder?: string;
   className?: string;
 }) {
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialDraft);
   const [focused, setFocused] = useState(false);
   const modKey = useModKey();
 
@@ -171,6 +183,13 @@ export function AgentComposer({
           }}
           // biome-ignore lint/a11y/noAutofocus: the floating agent opens on the member's own key press.
           autoFocus={autoFocus}
+          // A text the box opens with: the caret after it, to go on writing.
+          onFocus={(event) => {
+            if (initialDraft && event.currentTarget.value === initialDraft) {
+              const end = initialDraft.length;
+              event.currentTarget.setSelectionRange(end, end);
+            }
+          }}
           rows={compact ? 1 : 2}
           placeholder={
             linked
@@ -236,7 +255,10 @@ export function AgentComposer({
       ) : null}
       {examples && examples.length > 0 && !linked ? (
         // A little in from the glass's edge, as the box's text is from the box's.
-        <ul className="flex flex-wrap gap-1.5 px-1 pb-1" aria-label="Examples for this page">
+        <ul
+          className={cn("flex flex-wrap gap-1.5", floating ? "justify-center" : "px-1 pb-1")}
+          aria-label="Examples for this page"
+        >
           {examples.map((example) => (
             <li key={example.label}>
               <button
@@ -248,7 +270,12 @@ export function AgentComposer({
                     : example.prompt
                 }
                 onClick={() => void send(example.prompt)}
-                className="inline-flex items-center rounded-full border border-line px-2.5 py-1 text-xs text-fg-muted outline-none transition-colors hover:border-line-active hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 motion-reduce:transition-none"
+                className={cn(
+                  "inline-flex items-center rounded-full text-xs outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 motion-reduce:transition-none",
+                  floating
+                    ? "surface-glass h-8 px-3 text-fg transition-[translate] duration-150 ease-out hover:-translate-y-px"
+                    : "border border-line px-2.5 py-1 text-fg-muted transition-colors hover:border-line-active hover:bg-hover hover:text-fg",
+                )}
               >
                 {example.label}
               </button>

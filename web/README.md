@@ -117,7 +117,7 @@ environment, from a JSON config file, or from both:
 - **Environment**: the variables in [`.env.example`](.env.example) (`.env.local` in development, the
   container's environment in a deployment).
 - **File**: `CONFIG_PATH=/path/to/config.json`. Its shape is the schema's nested keys, for example
-  `{ "database": { "url": "postgres://…" }, "flags": { "evalGate": true } }`;
+  `{ "database": { "url": "postgres://…" }, "flags": { "evals": true } }`;
   [`config.example.json`](config.example.json) shows a few.
 - **Both**: each setting is taken from the first source that sets it: **env > file > default**. A
   blank env value counts as unset.
@@ -128,26 +128,34 @@ scripts build one with `resolveConfig({ env, configPath })`. Only `NODE_ENV`, th
 Next reads, `next.config.ts`'s build-time variables and the variables a third-party SDK reads itself
 stay outside it (listed at the top of `config.ts`).
 
-Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
-`toolRunInsights`, `piiRedaction`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
-`unifiedRunStatus`, `healthFixedWindow`, `toollessRunHealth`, `agentConfig`, `overviewSetup`,
+[`docs/settings.md`](../docs/settings.md) lists every setting: its variable, its config key, its
+default and the comment above it in `config.ts`. It is generated: after a change to `config.ts`, run
+`pnpm settings:generate`; `src/config-reference.test.ts` fails until you do. A new
+setting needs a comment there, unless it is a tuning threshold.
+
+Feature flags have semantic keys (`rankingCatalogDrift`, `mcpApps`,
+`piiRedaction`, `evals`, `githubRepositories`, `sentimentAnalysis`, `hallucinationDetection`,
+`unifiedRunStatus`, `healthFixedWindow`, `onboardingFlow`, `agentConnect`,
 `rqlClickhouse`, `rqlClickhouseShadow`): in the file
-`flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
-`FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS`, `FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
+`flags.<key>`, in the environment `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
+`FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
-`FF_TOOLLESS_RUN_HEALTH`, `FF_AGENT_CONFIG`, `FF_OVERVIEW_SETUP`, `FF_RQL_CLICKHOUSE` and `FF_RQL_CLICKHOUSE_SHADOW`.
+`FF_ONBOARDING_FLOW`, `FF_AGENT_CONNECT`,
+`FF_RQL_CLICKHOUSE` and `FF_RQL_CLICKHOUSE_SHADOW`. `onboardingFlow` gates the onboarding steps and their MCP
+operations, and sends an empty organization to `/onboarding` instead of seeding the sample project.
+`agentConnect` gates `ratel connect`: connect codes, the device flow, `/connect` and `GET /init.sh`.
 `rqlClickhouse` runs RQL on ClickHouse and `rqlClickhouseShadow` compares the engines on a sample
 (the RQL README, "Which engine runs a query"); both are off without `CLICKHOUSE_URL` and
-`CLICKHOUSE_RQL_PASSWORD`. `overviewSetup` (with `agents`) takes the
-chat out of the Overview: the page shows the agent's cards and no text box, an ask in the agent's HUD
-comes back as cards or rearranges your own Overview (with Undo), Reply on a card makes a card that replaces it, and Accept applies the card as it
-was read. `agentConfig` gates Prompts and Models in the
-Catalog and the `GET /v1/agent-config` pull ([ADR-0019](../docs/adr/0019-prompts-and-models-in-the-catalog.md)).
-`evals` gates Ratel
+`CLICKHOUSE_RQL_PASSWORD`. The Overview shows the agent's cards and no
+chat: an ask in the agent's HUD comes back as cards or rearranges your own Overview (with Undo),
+Reply on a card makes a card that replaces it, and Accept applies the card as it was read. `evals` gates Ratel
 sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
-the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. `agents` gates
-the Project Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)). A flag
-takes `true`, `1`, `false` or `0`; unset, it is not forced (the edition decides, else off).
+the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. The Project
+Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)) have no flag. A flag
+takes `true`, `1`, `false` or `0`; unset, it is not forced: an edition's `featureFlags` port
+decides, and without one the open-source default of the table in the root README ("Features and
+flags") applies, else off. `showsTurnOnState` lets the page of an opt-in feature left unset say what
+to set (`FeatureOff`) in place of a 404.
 
 One process does everything by default. `APP_ROLE=api` makes it only queue jobs and
 `APP_ROLE=worker` makes it run them, which is how `docker-compose.yml` runs `web` and `worker`
@@ -161,19 +169,19 @@ explicitly rather than leaning on the SDK's hosted default
 ([`snippet-endpoints.test.ts`](src/lib/console/onboarding/snippet-endpoints.test.ts) checks). It defaults to `http://localhost:3000`; set it in
 `.env.local`, or on the container, when the app runs anywhere else.
 
-`RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on every core switch in the open-source
-edition, 18 in all (`CORE_FLAGS` in `lib/contracts/feature-flags.ts`; `.env.example` explains each
-`FF_*` variable): the eval gate, adaptive ranking's catalog drift, MCP Apps (the MCP server's
+`RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on 14 of the 17 core switches in the
+open-source edition (`CORE_FLAGS` in `lib/contracts/feature-flags.ts`; `.env.example` explains each
+`FF_*` variable): adaptive ranking's catalog drift, MCP Apps (the MCP server's
 interactive `ui://` views, [`lib/mcp/apps`](src/lib/mcp/apps/README.md)), the Agents and MCP servers
-pages, tool-run insights, sandboxes and evals, GitHub repositories, the Project Agent and the User
-Agent ([`lib/agents`](src/lib/agents/README.md)), Sentiment analysis, Hallucination detection, the
-unified run status, Agent health's fixed window and its runs with no tool call, Prompts and Models,
-PII Redaction, the Overview's agent without a chat, and, where ClickHouse is set up, RQL on
-ClickHouse and its shadow comparison. Cloud ignores it and reads
-each flag on its own. The eval gate's pages live in the
-route group `app/(console)/(eval-gate)`, whose layout calls `notFound()` with the feature off. Evals and Datasets live in `(console)/(evals-gate)`, Sandboxes in
-`(console)/(sandbox-gate)` and Settings › Repositories in `(console)/(repositories-gate)`, each
-gated the same way under the console shell. Everything else is on for everyone, with no flag:
+pages, Sentiment analysis, Hallucination detection, the unified run status, Agent health's fixed
+window and its runs with no tool call, PII Redaction, the onboarding flow, `ratel connect`, the
+Overview's agent without a chat, and, where ClickHouse is set up, RQL on ClickHouse and its shadow
+comparison. It leaves the two opt-in ones off (`OSS_OPT_IN`): sandboxes and evals, and GitHub
+repositories. Cloud ignores it and reads
+each flag on its own. Evals and Datasets live in the route group `app/(console)/(evals-gate)`,
+whose layout calls `notFound()` with the feature off. Sandboxes live in `(console)/(sandbox-gate)` and
+Settings › Repositories in `(console)/(repositories-gate)`, each gated the same way under the
+console shell. Everything else is on for everyone, with no flag: the eval gate,
 session replay (with What-if and the session chat), the redesigned trace views, raw OTLP capture,
 Traces Sessions, adaptive labelling, the Health score and the quick and import first readings. The
 session pages keep their route group `(session-replay)`, and `(stage-spine)` (Tasks and Ship) is on
@@ -214,8 +222,9 @@ instead. When such a test does not, the next test still gets a new database, and
 
 ### Test shards
 
-CI runs the suite as `test:ci`, in six shards (`TEST_SHARD=<index>/6`). The code is in
-`scripts/test-shards/`. It reads the globs of the `test` script, so both run the same files.
+CI runs the suite as `test:ci`, in ten shards (`TEST_SHARD=<index>/10`). The code is in
+`scripts/test-shards/`. It reads the globs of the `test` script. `test` runs each file that matches.
+`test:ci` leaves the files of the [nightly lane](#nightly-lane-and-coverage) out.
 
 - **One process for the unit files.** The pure unit files of a shard run one after the other in one
   process. Each other file has its own process. `plan.mjs` has the rule. A file is isolated when it,
@@ -233,11 +242,47 @@ CI runs the suite as `test:ci`, in six shards (`TEST_SHARD=<index>/6`). The code
   file from the logs of green CI runs. The hosted runners differ by up to half, so it finds the speed
   of each runner first. For that it needs runs from before and after a refresh. A shard cannot end
   before its longest file.
+- **Time limits.** A case above 20 s or a file above 45 s fails the run. The log also counts what is
+  above the target (2 s and 10 s). `budget.mjs` has the limits and the target. The limits are a third
+  above the slowest case and file of ten runs, because the hosted runners differ. `slow-files.json`
+  has the known slow files, with their own limits. An entry that ends with `*` is also for the parts
+  that the file is split into.
 
 ```sh
 pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs src/lib/x/new.test.ts  # check that a file can share a process
-TEST_SHARD=2/6 pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs --list  # the files of a shard
+TEST_SHARD=2/10 pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs --list  # the files of a shard
 pnpm --filter @ratel/platform test:timings <run id> <run id> <run id>  # new times, from green CI runs
+```
+
+### Nightly lane and coverage
+
+`.github/workflows/nightly.yml` runs the whole suite each night: the files that `test:ci` runs, and the
+files of the lane (`scripts/test-shards/nightly.json`). It has no time limits. An entry that names no
+file fails each run, so remove the entry when you remove the file. A file named `*.covered.test.ts` has
+the cases of its neighbor that a higher-level test covers: they wait there for their removal.
+
+- **A failure opens an issue.** The issue is `Nightly tests fail`. It names each failed file, its cases
+  and its suite. It also names a shard that did not finish. The next failures are comments on the same
+  issue. Close it when the tests are fixed. A run on a branch opens no issue.
+- **The coverage is an artifact.** Each run stores `coverage.md` (one row for each top-level folder of
+  `src/lib`) and `coverage.json` (the lines of each file) for 90 days. The page of the run shows the
+  same table.
+- **What the figures count.** A line is covered when all the code on it ran. Comments and types are
+  not counted. Compare the covered lines, not the percentage: a file that no test loads is in no
+  report. A process that a test stops with a signal, or starts with its own environment, is not
+  counted. The tests that need Kafka, ClickHouse or a real Postgres do not run here, so their code
+  shows too low a figure. Two runs of the same code can differ by a few lines, for example when
+  a module loads lazily.
+- **The lane counts too.** To see what the coverage is without a batch, run the workflow on a temporary
+  branch that does not have the files of the batch.
+- **Why not the coverage of Node.** tsx puts a module on a few long lines. Node then counts a line as
+  covered when another line of the module ran. `coverage.mjs` reads the reports of V8 itself.
+
+```sh
+pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs src/lib/x/slow.test.ts  # run a file of the lane
+gh workflow run nightly.yml --ref <branch>                 # the coverage of a branch
+gh run download <run id> --name coverage --dir before      # the coverage of a run
+node web/scripts/test-shards/coverage.mjs compare before/coverage.json after/coverage.json
 ```
 
 ## API keys and scopes

@@ -1,10 +1,12 @@
+import { flowStepHref } from "@/lib/console/onboarding/flow/walk";
+import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import type { OrgRole } from "@/lib/contracts/session";
 import type { SlackAppCredentials } from "@/lib/contracts/slack-app";
 import { SecretBoxError } from "@/lib/platform/secret-box";
 import { type AlertAccessDeps, authorizeAlerts } from "@/lib/views/alerts/actions";
 import type { CallSlack } from "@/lib/views/slack/api";
-import { requestedScopes, slackAuthorizeUrl, slackBotScopes } from "@/lib/views/slack/app";
-import { makeState, readState } from "@/lib/views/slack/state";
+import { requestedScopes, SLACK_BOT_SCOPES, slackAuthorizeUrl } from "@/lib/views/slack/app";
+import { type InstallReturn, installReturnOf, makeState, readState } from "@/lib/views/slack/state";
 import type { SaveOutcome } from "@/lib/views/slack/store";
 import {
   CANNOT_STORE,
@@ -23,8 +25,6 @@ export interface InstallDeps extends AlertAccessDeps {
   editionOwned: boolean;
   /** Whether this deployment can keep secrets. */
   canSeal(): boolean;
-  /** The `agents` flag for the organization: on, an install also asks for the bot's DMs. */
-  agents(subject: { organizationId: string; actor: string }): Promise<boolean>;
   call: CallSlack;
   save(input: {
     organizationId: string;
@@ -54,17 +54,30 @@ export interface InstallDeps extends AlertAccessDeps {
 
 type Refused = { ok: false; status: number; error: string };
 export type StartResult = { ok: true; location: string } | Refused;
-export type FinishResult =
-  | { ok: true; projectId: string; notice: InstallNotice; code?: string }
-  | Refused;
+export type Finished = {
+  ok: true;
+  projectId: string;
+  notice: InstallNotice;
+  code?: string;
+  /** The install started from the onboarding flow. */
+  returnTo?: InstallReturn;
+};
+export type FinishResult = Finished | Refused;
 
 const NOT_CONFIGURED =
   "No Slack app is configured. An organization admin can add one in the organization settings, under Slack.";
 const BAD_STATE =
   "This Slack install link is not valid any more. Open Settings, Notifications and click Add to Slack again.";
 
-/** Where to send the person who clicked Add to Slack. */
-export async function startInstall(rawProjectId: unknown, deps: InstallDeps): Promise<StartResult> {
+/**
+ * Where to send the person who clicked Add to Slack. `returnTo: "onboarding"` brings them back to
+ * the onboarding flow; any other value is dropped.
+ */
+export async function startInstall(
+  rawProjectId: unknown,
+  deps: InstallDeps,
+  options: { returnTo?: unknown } = {},
+): Promise<StartResult> {
   const access = await authorizeAlerts(rawProjectId, deps);
   if (!access.ok) return refused(403, access.error);
   const { subject } = access;
@@ -74,12 +87,14 @@ export async function startInstall(rawProjectId: unknown, deps: InstallDeps): Pr
   if (!app) return refused(409, deps.editionOwned ? SLACK_UNAVAILABLE : NOT_CONFIGURED);
   if (await live(subject.organizationId, deps))
     return refused(409, INSTALL_NOTICES.already_connected);
-  const state = makeState(subject, deps.now?.(), deps.key);
-  const [agents, directMessages] = await Promise.all([
-    agentsOn(subject, deps),
-    deps.directMessages(subject.organizationId).catch(() => false),
-  ]);
-  const scopes = requestedScopes({ agents, directMessages });
+  const returnTo = installReturnOf(options.returnTo);
+  const state = makeState(
+    { ...subject, ...(returnTo ? { returnTo } : {}) },
+    deps.now?.(),
+    deps.key,
+  );
+  const directMessages = await deps.directMessages(subject.organizationId).catch(() => false);
+  const scopes = requestedScopes(directMessages);
   return { ok: true, location: slackAuthorizeUrl(app.clientId, state, { ...deps, scopes }) };
 }
 
@@ -108,7 +123,26 @@ export async function finishInstall(
     outcome: notice,
     ...(code ? { code } : {}),
   });
-  return { ok: true, projectId: subject.projectId, notice, ...(code ? { code } : {}) };
+  return {
+    ok: true,
+    projectId: subject.projectId,
+    notice,
+    ...(code ? { code } : {}),
+    ...(state.returnTo ? { returnTo: state.returnTo } : {}),
+  };
+}
+
+/**
+ * Where the callback sends the person, with how the install ended: the onboarding flow's Slack
+ * step when it started there, else the project's Notifications page. Relative: behind a proxy the
+ * request's own address is the container's.
+ */
+export function installLanding(result: Finished): string {
+  const answer = new URLSearchParams({ slack: result.notice });
+  if (result.code) answer.set("reason", result.code);
+  return result.returnTo === "onboarding"
+    ? `${flowStepHref(result.projectId, "slack")}&${answer}`
+    : `${projectSettingsRoot(result.projectId)}/notifications?${answer}`;
 }
 
 async function install(
@@ -140,8 +174,7 @@ async function install(
   const { id: teamId, name: teamName } = (team ?? {}) as { id?: unknown; name?: unknown };
   if (typeof teamId !== "string" || !teamId) return refuse("no_workspace");
   const granted = typeof scope === "string" ? scope.split(",") : [];
-  const needed = slackBotScopes(await agentsOn({ organizationId, actor }, deps));
-  if (needed.some((scope) => !granted.includes(scope))) return refuse("no_scopes");
+  if (SLACK_BOT_SCOPES.some((scope) => !granted.includes(scope))) return refuse("no_scopes");
   let outcome: SaveOutcome;
   try {
     outcome = await deps.save({
@@ -186,11 +219,4 @@ async function usableApp(
 
 function refused(status: number, error: string): Refused {
   return { ok: false, status, error };
-}
-
-function agentsOn(
-  subject: { organizationId: string; actor: string },
-  deps: Pick<InstallDeps, "agents">,
-): Promise<boolean> {
-  return deps.agents(subject).catch(() => false);
 }

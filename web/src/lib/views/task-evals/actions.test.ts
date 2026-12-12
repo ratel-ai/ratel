@@ -12,20 +12,15 @@ const commands = [
   { action: "refresh" },
 ];
 
-test("every eval action requires a session, membership and the project flag", async () => {
+test("every eval action requires a session and membership", async () => {
   for (const command of commands) {
-    for (const refusal of ["session", "membership", "flag"]) {
+    for (const refusal of ["session", "membership"]) {
       const deps: TaskEvalActionDeps = {
         getSession: async () => ({ user: { id: "db-user", externalId: "user_test" } }),
         findProjectScope: async (projectId, userId) => {
           assert.equal(projectId, PROJECT);
           assert.equal(userId, "db-user");
           return { project: { id: PROJECT }, organization: { id: "org-test" } };
-        },
-        enabled: async (projectId, actor) => {
-          assert.equal(projectId, PROJECT);
-          assert.equal(actor, "user_test");
-          return true;
         },
         enqueue: async () => {
           assert.fail("Unauthorized actions cannot queue jobs.");
@@ -36,7 +31,6 @@ test("every eval action requires a session, membership and the project flag", as
       };
       if (refusal === "session") deps.getSession = async () => null;
       if (refusal === "membership") deps.findProjectScope = async () => null;
-      if (refusal === "flag") deps.enabled = async () => false;
       assert.equal(
         (await changeTaskEval({ projectId: PROJECT, taskId: "task-a", ...command }, deps)).ok,
         false,
@@ -51,7 +45,6 @@ test("invalid eval commands fail before authentication or database access", asyn
       assert.fail("Invalid input cannot start authentication.");
     },
     findProjectScope: async () => null,
-    enabled: async () => false,
     enqueue: async () => null,
     observe: async () => undefined,
   };
@@ -83,7 +76,6 @@ test("refresh returns the queued job ID so the page can follow completion", asyn
         project: { id: PROJECT },
         organization: { id: "org-test" },
       }),
-      enabled: async () => true,
       enqueue: async () => ({ id: "refresh-job-1" }),
       observe: async () => undefined,
     },

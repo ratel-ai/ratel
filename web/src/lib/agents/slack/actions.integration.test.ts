@@ -14,7 +14,6 @@ const PROJECT = "11111111-1111-4111-8111-111111111111";
 let client: PGlite;
 let store: SlackCardStore;
 let admin: boolean;
-let enabled: boolean;
 let reach: ChannelAccess;
 
 before(async () => {
@@ -29,7 +28,6 @@ before(async () => {
 beforeEach(async () => {
   await client.exec("delete from agent_slack_channels");
   admin = true;
-  enabled = true;
   reach = { ok: true, teamId: "T1", name: "agent-cards" };
 });
 
@@ -59,7 +57,7 @@ test("an admin sets the one channel of the cards, every member reads it, and it 
   assert.equal(await store.channel(PROJECT), null);
 });
 
-test("a member, a bad id, a channel the app cannot reach and the flag off are refused", async () => {
+test("a member, a bad id and a channel the app cannot reach are refused", async () => {
   admin = false;
   assert.equal(
     (await setCardChannel({ projectId: PROJECT, channelId: "C0000001" }, deps())).ok,
@@ -75,12 +73,6 @@ test("a member, a bad id, a channel the app cannot reach and the flag off are re
     ok: false,
     error: "This app is not in the channel: invite it with /invite.",
   });
-  reach = { ok: true, teamId: "T1", name: "x" };
-  enabled = false;
-  assert.equal(
-    (await setCardChannel({ projectId: PROJECT, channelId: "C0000001" }, deps())).ok,
-    false,
-  );
   assert.equal(await store.channel(PROJECT), null);
 });
 
@@ -89,7 +81,6 @@ function deps(): CardChannelDeps {
     getSession: async () => ({ user: { id: "u-ada", externalId: "ext-ada", name: "Ada" } }),
     findProjectScope: async (projectId) =>
       projectId === PROJECT ? { project: { id: PROJECT }, organization: { id: ORG } } : null,
-    enabled: async () => enabled,
     isRestricted: async () => false,
     isAdmin: async () => admin,
     store,
