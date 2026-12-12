@@ -45,6 +45,7 @@ import {
 } from "@/lib/synthesis/traces/view";
 import { exactly } from "@/lib/views/dashboards/range";
 import { exploreTracesHref } from "@/lib/views/explore/links";
+import { withReleaseSideFilter } from "@/lib/views/traces/release-side-filter";
 import { traceProfileFor } from "@/lib/views/traces/trace-profile";
 
 const EXPERIMENT_MODE: Readonly<Record<ExperimentMode, string>> = {
@@ -82,7 +83,12 @@ export async function RunsPageV2({
   const view = resolveTraceListView(paramsOf(withoutRollupFilters(search, filterOptions)), now);
   view.queryOptions = {
     ...view.queryOptions,
-    traces: traceFilterFromSearch(search, filterOptions),
+    // RAT-2231: Before or After a picked release reads the project's releases.
+    traces: await withReleaseSideFilter(
+      project.id,
+      search,
+      traceFilterFromSearch(search, filterOptions),
+    ),
   };
   const exact = exactInstants(params);
   const distinctId = `project:${project.id}`;
