@@ -12,3 +12,9 @@
 ^https://shell\.cloud\.google\.com/
 # release-please tags after the release PR merges; its compare URL in CHANGELOG.md 404s until then.
 ^https://github\.com/ratel-ai/ratel/compare/v[0-9]+\.[0-9]+\.[0-9]+\.\.\.v[0-9]+\.[0-9]+\.[0-9]+$
+# The README's quick start names the local app, which is not running when links are checked.
+^http://localhost(:[0-9]+)?/?$
+# star-history keeps the repo and the chart in the URL fragment, which its page does not carry as an anchor.
+^https://star-history\.com/#
+# X answers 403 to every request without a browser session.
+^https://x\.com/
