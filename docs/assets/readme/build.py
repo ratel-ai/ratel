@@ -1,104 +1,25 @@
-"""Draws the README's images: the hero, the loop, the three scenes and the link buttons, each for
-GitHub's dark and light themes. The fonts (Geist, Geist Mono, Geist Pixel Square) are subset to the glyphs each
+"""Draws the README's images: the hero and the story panels (story.py), the loop on cream paper,
+and the link buttons. The fonts (Geist, Geist Mono, Geist Pixel Square) are subset to the glyphs each
 image uses and embedded, so an image looks the same everywhere GitHub shows it.
 
 Run from the repository root, after `pnpm install` (the fonts come from the `geist` package):
 
-    uv run --with fonttools --with brotli docs/assets/readme/build.py
+    uv run --with fonttools --with brotli --with uharfbuzz --with pillow docs/assets/readme/build.py
+
+The headlines need Acid Grotesk from a ratel-websites checkout: see brand.py.
 """
 
 from __future__ import annotations
 
 import math
-import random
 from dataclasses import dataclass
 
-from kit import BADGER, BRANDS, DARK, LIGHT, OUT, Svg, Theme, badger, icon, measure
-from scenes import SCENES
+from brand import CORAL, CORAL_DEEP, CREAM, FOREST, GREEN, INK, close_panel, panel
+from kit import BADGER, BRANDS, DARK, LIGHT, OUT, Svg, Theme, icon, measure
+from story import STORY
 
-# ---------------------------------------------------------------------------------------------
-# Hero
-
-
-def hero(t: Theme) -> str:
-    w, h = 960, 380
-    svg = Svg(w, h, "Ratel: from real runs to better agents")
-    rnd = random.Random(7)
-
-    # A dot field at the sides, fading towards the text. A few dots light up now and then.
-    dots: list[str] = []
-    twinkle: list[str] = []
-    for gy in range(14, h, 18):
-        for gx in range(14, w, 18):
-            side = abs(gx - w / 2)
-            o = max(0.0, min(1.0, (side - 300) / 150))
-            fade_y = 1 - abs(gy - h / 2) / (h / 2) * 0.55
-            o *= fade_y
-            if o < 0.05:
-                continue
-            if rnd.random() < 0.06:
-                delay = rnd.uniform(0, 6)
-                twinkle.append(
-                    f'<rect x="{gx - 1.5}" y="{gy - 1.5}" width="3" height="3" fill="{t.accent}" opacity="0">'
-                    f'<animate attributeName="opacity" values="0;{0.25 + o * 0.6:.2f};0" dur="3s"'
-                    f' begin="{delay:.2f}s" repeatCount="indefinite"/></rect>'
-                )
-            dots.append(f'<rect x="{gx - 1}" y="{gy - 1}" width="2" height="2" opacity="{o * 0.55:.2f}"/>')
-    svg.add(f'<g fill="{t.muted}">{"".join(dots)}</g>')
-    svg.add("".join(twinkle))
-
-    svg.css.append(
-        ".up{opacity:0;animation:up .9s cubic-bezier(.22,1,.36,1) forwards}"
-        "@keyframes up{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}"
-        ".px{animation:px 4.5s steps(1) infinite}"
-        "@keyframes px{0%,100%{opacity:1}3%{opacity:.25}6%{opacity:1}}"
-        "@media (prefers-reduced-motion:reduce){.up,.px{animation:none;opacity:1}}"
-    )
-
-    # Logo lockup
-    word_w = measure("Ratel", "GS", 30, -0.6)
-    mark_w = 64
-    total = mark_w + 12 + word_w
-    x0 = (w - total) / 2
-    svg.add('<g class="up" style="animation-delay:.05s">')
-    svg.add(badger(x0, 30, mark_w, t.brand))
-    svg.text(x0 + mark_w + 12, 57, "Ratel", "GS", 30, t.fg, ls=-0.6)
-    svg.add("</g>")
-
-    svg.add('<g class="up" style="animation-delay:.2s">')
-    svg.text(w / 2, 112, "THE CONTINUOUS IMPROVEMENT LAYER FOR AI AGENTS", "MM", 13, t.accent_text, "middle", 2.4)
-    svg.add("</g>")
-
-    size = 66
-    svg.add('<g class="up" style="animation-delay:.35s">')
-    svg.text(w / 2, 190, "From real runs", "GM", size, t.fg, "middle", -2.6)
-    svg.add("</g>")
-
-    # Line 2: "to better agents." with "better" in the pixel face, one <text> per letter so each
-    # letter can flicker on its own.
-    b = "better"
-    c = "agents."
-    space = measure(" ", "GM", size, -2.6)
-    wa = measure("to", "GM", size, -2.6) + space
-    wb = measure(b, "P", size * 1.04, -0.5)
-    wc = measure(c, "GM", size, -2.6)
-    x = (w - (wa + wb + space + wc)) / 2
-    svg.add('<g class="up" style="animation-delay:.5s">')
-    svg.text(x, 262, "to", "GM", size, t.fg, ls=-2.6)
-    bx = x + wa
-    for i, ch in enumerate(b):
-        svg.text(bx, 262, ch, "P", size * 1.04, t.accent_text, ls=-0.5,
-                 extra=f' class="px" style="animation-delay:{1.6 + i * 0.09:.2f}s"')
-        bx += measure(ch, "P", size * 1.04, -0.5)
-    svg.text(x + wa + wb + space, 262, c, "GM", size, t.fg, ls=-2.6)
-    svg.add("</g>")
-
-    svg.add('<g class="up" style="animation-delay:.7s">')
-    svg.text(w / 2, 316, "Ratel reads your agent's traces, finds what goes wrong,", "G", 20, t.muted, "middle")
-    svg.text(w / 2, 344, "and hands you the fix, tested on your own runs.", "G", 20, t.muted, "middle")
-    svg.add("</g>")
-    return svg.render()
-
+# The loop is drawn on cream paper, like the flow animation of ratel.sh.
+PAPER = Theme("paper", INK, "#566a60", "#bdb196", "#f6eedf", "#d3c6a9", CORAL, CORAL_DEEP, FOREST, good=GREEN)
 
 # ---------------------------------------------------------------------------------------------
 # The loop: traces in, find, fix, test, ship, and back to production.
@@ -191,6 +112,7 @@ SOURCES = (
 def loop(t: Theme) -> str:
     w, h = 960, 488
     svg = Svg(w, h, "How Ratel works: traces come in; Ratel finds, fixes, tests and ships; new runs feed the next round")
+    panel(svg, w, h, "lp", fill=CREAM)
     dur = 10
     out, run = 0.62, 0.84  # the pulse reaches Ship at `out` and is home at `run`; then the loop holds
     track_y = 202
@@ -299,6 +221,7 @@ def loop(t: Theme) -> str:
     svg.add(f'<circle cx="{bx}" cy="438" r="17" fill="{t.card}" stroke="{t.border}"/>')
     svg.add(icon("agent", bx, 438, 20, t.fg))
     svg.text(bx, 476, "Your agent, in production. Every new run feeds the next round.", "G", 13, t.muted, "middle")
+    close_panel(svg, w, h, "lp", border=INK, border_opacity=0.08)
     return svg.render()
 
 
@@ -351,12 +274,13 @@ def mark(t: Theme) -> str:
 
 
 def main() -> None:
+    for old in [*OUT.glob("scene-*.svg"), *OUT.glob("hero-*.svg"), *OUT.glob("loop-*.svg")]:
+        old.unlink()
     for theme in (DARK, LIGHT):
         (OUT / f"mark-{theme.name}.svg").write_text(mark(theme))
-        (OUT / f"hero-{theme.name}.svg").write_text(hero(theme))
-        (OUT / f"loop-{theme.name}.svg").write_text(loop(theme))
-        for name, draw in SCENES.items():
-            (OUT / f"scene-{name}-{theme.name}.svg").write_text(draw(theme))
+    (OUT / "loop.svg").write_text(loop(PAPER))
+    for name, draw in STORY.items():
+        (OUT / f"{name}.svg").write_text(draw())
     for b in BUTTONS:
         (OUT / f"{b.file}.svg").write_text(button(b))
     for f in sorted(OUT.glob("*.svg")):
