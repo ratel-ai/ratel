@@ -11,6 +11,7 @@ import { z } from "zod";
  * them.
  */
 
+import { releaseVersionOf } from "@/lib/contracts/release-version";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
 import { AGENT_DIMENSION_LABEL, AGENT_DIMENSIONS } from "@/lib/synthesis/traces/agent-dimensions";
 import type {
@@ -20,7 +21,6 @@ import type {
   TraceFacetValue,
 } from "@/lib/synthesis/traces/queries";
 import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
-import { releaseVersionOf } from "@/lib/views/repositories/links/release-tags";
 import { pack, unpack } from "../compact-json";
 import { formatDuration, formatInteger, formatMoney } from "./format";
 
