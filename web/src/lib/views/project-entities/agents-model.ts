@@ -5,6 +5,7 @@
  */
 
 import { formatInteger } from "@/lib/synthesis/traces/v2/format";
+import { nameLines, type Point } from "./map-drawing";
 
 /** An agent's error rate above this shows a red pill in the list and a red box in the map. */
 export const AGENT_ERROR_PILL_RATE = 0.1;
@@ -227,10 +228,7 @@ export interface MapNode {
   height: number;
 }
 
-export interface MapPoint {
-  x: number;
-  y: number;
-}
+export type MapPoint = Point;
 
 export interface MapEdge {
   from: string;
@@ -305,7 +303,12 @@ export function handoffMapLayout(
       .map(({ agent }) => {
         const share = agent.calls / maxRuns;
         const width = Math.round(MAP.minWidth + (MAP.maxWidth - MAP.minWidth) * share);
-        const lines = nameLines(agent.displayName, width - MAP.inset * 2);
+        const lines = nameLines(
+          agent.displayName,
+          width - MAP.inset * 2,
+          MAP.maxLines,
+          mapTextWidth,
+        );
         const callers = edges.filter((edge) => edge.to === agent.key).length;
         const text = (lines.length + 1) * MAP_LINE + MAP.inset * 2;
         return { agent, width, lines, height: Math.max(text, callers * MAP.portGap) };
@@ -485,43 +488,6 @@ function into(edge: Handoff): string {
 /** About how wide a count is in the map (10px, tabular figures). */
 function countWidth(count: number): number {
   return formatInteger(count).length * 6.2;
-}
-
-/** A name on as many lines as it needs, up to the box's; a longer one loses its middle. */
-function nameLines(name: string, width: number): string[] {
-  const whole = wrapName(name, width);
-  if (whole.length <= MAP.maxLines) return whole;
-  const chars = [...name];
-  for (let kept = chars.length - 1; kept > 0; kept--) {
-    const head = chars.slice(0, Math.ceil(kept / 2)).join("");
-    const tail = chars.slice(chars.length - Math.floor(kept / 2)).join("");
-    const lines = wrapName(`${head.trimEnd()}… ${tail.trimStart()}`, width);
-    if (lines.length <= MAP.maxLines) return lines;
-  }
-  return ["…"];
-}
-
-/** Breaks between words, and after the _, -, . or / of an id; inside a word only when it must. */
-function wrapName(name: string, width: number): string[] {
-  const lines: string[] = [];
-  let line = "";
-  for (const part of name.match(/\s+|[^\s_\-./]*[_\-./]+|[^\s_\-./]+/g) ?? []) {
-    if (mapTextWidth(line + part.trimEnd()) <= width) {
-      line += part;
-      continue;
-    }
-    if (line.trim()) lines.push(line.trim());
-    line = "";
-    for (const char of part.trimStart()) {
-      if (mapTextWidth(line + char) > width) {
-        lines.push(line);
-        line = "";
-      }
-      line += char;
-    }
-  }
-  if (line.trim()) lines.push(line.trim());
-  return lines;
 }
 
 /** Each agent's busiest caller, taken busiest handoff first, skipping one that closes a loop. */

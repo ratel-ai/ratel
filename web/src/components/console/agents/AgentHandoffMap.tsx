@@ -7,13 +7,11 @@ import {
   type HandoffMapLayout,
   MAP_LINE,
   type MapNode,
-  type MapPoint,
 } from "@/lib/views/project-entities/agents-model";
+import { roundedPath } from "@/lib/views/project-entities/map-drawing";
 
 /** The card around the drawing: its padding and its borders, in px. */
 const FRAME = 26;
-/** How round an arrow turns, in px. */
-const TURN = 10;
 
 /**
  * The handoff map (the approved RP-25 design): who hands work to whom, left to right. A box's
@@ -161,32 +159,4 @@ function MapBox({ node, onOpen }: { node: MapNode; onOpen: () => void }) {
       </text>
     </g>
   );
-}
-
-/** The segments as one line with round turns. */
-function roundedPath(points: readonly MapPoint[]): string {
-  const [start, ...rest] = points;
-  let d = `M${start.x},${start.y}`;
-  rest.forEach((corner, index) => {
-    const next = rest[index + 1];
-    if (!next) {
-      d += ` L${corner.x},${corner.y}`;
-      return;
-    }
-    const before = toward(corner, points[index]);
-    const after = toward(corner, next);
-    d += ` L${before.x},${before.y} Q${corner.x},${corner.y} ${after.x},${after.y}`;
-  });
-  return d;
-}
-
-/** The point where a turn at `corner` starts, on the way to `other`: at most half of it. */
-function toward(corner: MapPoint, other: MapPoint): MapPoint {
-  const length = Math.hypot(other.x - corner.x, other.y - corner.y);
-  if (length === 0) return corner;
-  const share = Math.min(TURN, length / 2) / length;
-  return {
-    x: corner.x + (other.x - corner.x) * share,
-    y: corner.y + (other.y - corner.y) * share,
-  };
 }
