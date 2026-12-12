@@ -15,7 +15,7 @@ import {
 } from "@/lib/views/members/actions";
 
 /**
- * The open-source edition's Members page as tools (ADR-0023, RTL-1999). Each calls the same action
+ * The open-source edition's Members page as tools (ADR-0027, RTL-1999). Each calls the same action
  * as the console, with the same check: an organization admin who signed in, never a project key.
  * Creating an invite is console-only: its link is a secret. `assembleOperations` lists these in the
  * open-source edition only; the Cloud edition has its own.

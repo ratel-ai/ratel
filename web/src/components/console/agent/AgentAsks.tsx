@@ -9,6 +9,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -27,6 +28,7 @@ import {
   actOnAgentCardAction,
   listAgentCardsAction,
 } from "@/app/(console)/project/[projectId]/agent/card-actions";
+import { askOverviewAction } from "@/app/(console)/project/[projectId]/agent/overview-actions";
 import type { ApprovalDto, MessageDto } from "@/lib/agents/threads/dto";
 import {
   askStatus,
@@ -36,12 +38,15 @@ import {
   widgetReducer,
 } from "@/lib/views/agent-widget/machine";
 import { type DismissItem, dismissStore } from "@/lib/views/home/dismiss-storage";
+import { doneNote } from "@/lib/views/home/done-note";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { createDismissQueue, type DismissSnapshot } from "@/lib/views/home/pending-dismiss";
 import { AgentCardMinimize, type CardMinimizePath, isCompact, workSpot } from "./AgentCardMinimize";
 import type { WorkItem } from "./AgentWorkingArea";
 import type { CardActInput, CardActResult, CardDismissAction } from "./NeedsYouCards";
 import { useAgentPageContext, usePageCommandRunner } from "./PageContext";
+import { lightUp } from "./page-effects";
+import { type CardRevisions, useCardRevisions } from "./useCardRevisions";
 
 /** The rhythm of the shell's other reads (the analysis freshness): the waiting cards. */
 const CARDS_POLL_MS = 30_000;
@@ -70,6 +75,8 @@ export type SessionThread = {
 
 export type AgentAsks = {
   projectId: string;
+  /** The member who looks at the page; null when unknown. */
+  viewerId: string | null;
   state: WidgetState;
   dispatch: Dispatch<WidgetEvent>;
   /** The member's cards that wait for them, the card that just arrived first. */
@@ -87,7 +94,12 @@ export type AgentAsks = {
   session: SessionThread | null;
   /** Approve or deny a change that the session's run waits on. */
   decide(approvalId: string, decision: "approve" | "deny"): Promise<string | null>;
-  act(cardId: string, input: CardActInput): Promise<CardActResult>;
+  /**
+   * Accept, Ok or Not now on a card. A toast then says what it came to ("Alert created", "Marked
+   * as read"), with the card's thread; `quiet` for a surface that says it itself (the Overview's
+   * done line).
+   */
+  act(cardId: string, input: CardActInput, options?: { quiet?: boolean }): Promise<CardActResult>;
   /**
    * Dismiss a card with Undo: it leaves `waiting` at once, and its action (reject or skip) is
    * sent when the Undo toast closes, or when the page goes away.
@@ -128,6 +140,28 @@ export type AgentAsks = {
   /** The Overview's composer is on screen (the pill hides); null on any other page. */
   overviewComposer: boolean | null;
   setOverviewComposer(onScreen: boolean | null): void;
+  /**
+   * The Overview works as a setup (`overviewSetup`), set by its panel while it shows: a background
+   * ask then knows the cards in view and answers with cards (`askOverviewAction`), an accept sends
+   * the card as the member read it, and what it touched lights up in the side column.
+   */
+  setOverviewSetup(on: boolean): void;
+  /** The Overview shows the cards itself (`overviewSetup`): the floating agent opens on its box. */
+  overviewSetup: boolean;
+  /** Read the member's cards again now; the list read. */
+  refresh(): Promise<NeedsYouCard[]>;
+  /**
+   * A Reply asks for the card's next version (`overviewSetup`), on every page: the card stays
+   * and shimmers, and its next version (or the agent's answer why not) takes its place.
+   */
+  cardVersions: boolean;
+  revisions: CardRevisions;
+  /**
+   * The card in front of the pile, one for the page's pile and the HUD's: a card the member brought
+   * to the front in one is in front in the other. Null until a pile says.
+   */
+  pileFront: string | null;
+  setPileFront(cardId: string): void;
 };
 
 const Context = createContext<AgentAsks | null>(null);
@@ -152,12 +186,52 @@ export function useAgentAsks(): AgentAsks | null {
 export function AgentAsksProvider({
   projectId,
   userId,
+  enabled,
+  cardVersions = false,
   children,
 }: {
   projectId: string;
   /** The member: a dismiss kept for the next page is theirs alone. Null: nothing is kept. */
   userId: string | null;
+  /**
+   * The `agents` switch for the project's organization. The shell learns it after the page has
+   * started, so the provider is always mounted around the page and only its engine, a sibling of
+   * the page, comes and goes: turning it on never mounts the page again.
+   */
+  enabled: boolean;
+  /** The `overviewSetup` switch for this organization: a Reply asks for the card's next version. */
+  cardVersions?: boolean;
   children: ReactNode;
+}) {
+  const [value, setValue] = useState<AgentAsks | null>(null);
+  return (
+    <Context.Provider value={enabled ? value : null}>
+      {children}
+      {enabled ? (
+        <AgentAsksEngine
+          // Another project or member: its own cards, work and dismissals, from the start.
+          key={`${projectId}:${userId ?? ""}`}
+          projectId={projectId}
+          userId={userId}
+          cardVersions={cardVersions}
+          onValue={setValue}
+        />
+      ) : null}
+    </Context.Provider>
+  );
+}
+
+/** The provider's state and reads. It hands its value up before the browser paints. */
+function AgentAsksEngine({
+  projectId,
+  userId,
+  cardVersions,
+  onValue,
+}: {
+  projectId: string;
+  userId: string | null;
+  cardVersions: boolean;
+  onValue: (value: AgentAsks | null) => void;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -170,18 +244,25 @@ export function AgentAsksProvider({
   const [overviewComposer, setOverviewComposer] = useState<boolean | null>(null);
   const [dismissal, setDismissal] = useState(NO_DISMISSAL);
   const [replyToId, setReplyToId] = useState<string | null>(null);
+  const [pileFront, setPileFront] = useState<string | null>(null);
   const [overviewWorkArea, setOverviewWorkArea] = useState<boolean | null>(null);
   const [leaving, setLeaving] = useState<CardMinimizePath | null>(null);
   // A card on its way back to the stack, from where its work showed.
   const [comeback, setComeback] = useState<CardMinimizePath | null>(null);
   const composerOnScreen = useRef(overviewComposer);
   composerOnScreen.current = overviewComposer;
+  const [overviewSetup, setOverviewSetup] = useState(false);
+  // Read when a background ask ends: the setup Overview shows its cards itself.
+  const overviewSetupNow = useRef(false);
+  overviewSetupNow.current = overviewSetup;
 
   const loadCards = useCallback(async () => {
     const listed = await listAgentCardsAction({ projectId });
     if (listed.ok) setCards(listed.cards);
     return listed.ok ? listed.cards : [];
   }, [projectId]);
+  // A Reply's card and its next version, on every page (`overviewSetup`).
+  const revisions = useCardRevisions(projectId, loadCards);
 
   // The dismissed cards whose action waits for the Undo toast. Each action names its project, so
   // one queue serves the provider's whole life.
@@ -300,7 +381,8 @@ export function AgentAsksProvider({
         type: "finished",
         threadId,
         cardId: card?.id ?? null,
-        inPlace: composerOnScreen.current === true,
+        // The answer shows where the page has it: in the Overview's own stack, or by its composer.
+        inPlace: overviewSetupNow.current || composerOnScreen.current === true,
       });
       if (card && answered.includes(card.id)) {
         // The mini card's own words, so the copy starts as the mini card it takes the place of.
@@ -313,7 +395,7 @@ export function AgentAsksProvider({
           back: true,
         });
       }
-      if (problem) toast({ tone: "danger", ...problem });
+      if (problem) toast({ tone: "danger", source: "agent", ...problem });
     };
     const check = async () => {
       for (const threadId of running.split(",")) {
@@ -332,7 +414,11 @@ export function AgentAsksProvider({
         }
         failedReads.current.delete(threadId);
         if (read.thread.open) {
-          dispatch({ type: "status", threadId, status: askStatus(read.messages) });
+          // A chat the member left may wait for their approval: it says so, not its last step.
+          const status = read.approvals.some((approval) => approval.status === "pending")
+            ? "Waits for your approval"
+            : askStatus(read.messages);
+          dispatch({ type: "status", threadId, status });
           continue;
         }
         // A reply's run that failed says so: a question's failure comes back as its card.
@@ -350,27 +436,36 @@ export function AgentAsksProvider({
 
   // The interactive session: its thread while it works or its chat shows, and the agent's page
   // commands run on this page while it works.
+  // Background work the small chat shows (`peek`) is read the same way, while it shows.
   const sessionId = state.session?.threadId ?? null;
+  const shownId = (state.view === "chat" ? state.peek?.threadId : null) ?? sessionId;
   const sessionWorking = state.session?.working === true;
   const watching = sessionWorking || state.view === "chat";
+  // A chat's turn that ends may have proposed cards (with the setup): read them at once.
+  const chatWorked = useRef(sessionWorking);
+  useEffect(() => {
+    const ended = chatWorked.current && !sessionWorking;
+    chatWorked.current = sessionWorking;
+    if (ended) void loadCards();
+  }, [sessionWorking, loadCards]);
   const readSession = useCallback(async () => {
-    if (!sessionId) return;
-    const read = await readAgentThreadAction({ projectId, threadId: sessionId });
+    if (!shownId) return;
+    const read = await readAgentThreadAction({ projectId, threadId: shownId });
     if (!read.ok) return;
     setSession({
-      threadId: sessionId,
+      threadId: shownId,
       messages: read.messages,
       approvals: read.approvals,
       open: read.thread.open,
       failure: read.thread.lastError,
     });
-    dispatch({ type: "session", threadId: sessionId, working: read.thread.open });
-  }, [projectId, sessionId]);
+    dispatch({ type: "session", threadId: shownId, working: read.thread.open });
+  }, [projectId, shownId]);
   useEffect(() => {
-    if (!sessionId || !watching) return;
+    if (!shownId || !watching) return;
     void readSession();
     return whileVisible(() => void readSession(), SESSION_POLL_MS);
-  }, [sessionId, watching, readSession]);
+  }, [shownId, watching, readSession]);
   // While the run waits for the member's approval it sends no page command: the page asks for
   // none then.
   const awaitingApproval =
@@ -383,31 +478,37 @@ export function AgentAsksProvider({
       setSending(true);
       setError(null);
       // A follow-up from the small chat goes on in the session's thread.
-      const followUp = how === "interactive" && state.view === "chat" ? sessionId : null;
+      const followUp = how === "interactive" && state.view === "chat" ? shownId : null;
       const sent =
-        how === "background"
-          ? await askAgentInBackgroundAction({ projectId, text })
-          : await askAgentInteractivelyAction({
+        how === "background" && overviewSetup
+          ? await askOverviewAction({
               projectId,
               text,
-              ...(followUp ? { threadId: followUp } : {}),
-              page: pageContext(),
-            });
+              cardIds: (cards ?? []).map((card) => card.id),
+            })
+          : how === "background"
+            ? await askAgentInBackgroundAction({ projectId, text })
+            : await askAgentInteractivelyAction({
+                projectId,
+                text,
+                ...(followUp ? { threadId: followUp } : {}),
+                page: pageContext(),
+              });
       setSending(false);
       if (!sent.ok) {
         setError(sent.error);
         return false;
       }
-      dispatch({ type: "sent", how, threadId: sent.threadId, question: text });
+      dispatch({ type: "sent", how, threadId: sent.threadId, question: text, at: Date.now() });
       return true;
     },
-    [projectId, pageContext, state.view, sessionId],
+    [projectId, pageContext, state.view, shownId, overviewSetup, cards],
   );
 
   const decide = useCallback(
     async (approvalId: string, decision: "approve" | "deny") => {
-      if (!sessionId) return "No session.";
-      const input = { projectId, threadId: sessionId, approvalId };
+      if (!shownId) return "No session.";
+      const input = { projectId, threadId: shownId, approvalId };
       const decided =
         decision === "approve"
           ? await approveAgentActionAction(input)
@@ -417,28 +518,48 @@ export function AgentAsksProvider({
       if (decided.ok && decision === "approve") router.refresh();
       return decided.ok ? null : decided.error;
     },
-    [projectId, sessionId, readSession, router],
+    [projectId, shownId, readSession, router],
   );
 
   const act = useCallback(
-    async (cardId: string, input: CardActInput) => {
+    async (cardId: string, input: CardActInput, options?: { quiet?: boolean }) => {
       dismissals.clearError(cardId);
       try {
-        const result = await actOnAgentCardAction({ projectId, cardId, ...input });
+        // On the Overview's setup an accept carries the card as the member read it: a card
+        // rewritten since is refused, not applied.
+        const seen = overviewSetup ? cards?.find((card) => card.id === cardId)?.seen : undefined;
+        const result = await actOnAgentCardAction({
+          projectId,
+          cardId,
+          ...input,
+          ...(seen ? { seen } : {}),
+        });
         await loadCards();
+        if (overviewSetup && result.ok) lightUp(result.card.effects);
+        const note = result.ok && !options?.quiet ? doneNote(result.card) : null;
+        if (note) {
+          toast({
+            source: "agent",
+            tone: note.kind === "applying" ? "neutral" : "success",
+            title: note.word,
+            description: note.title,
+            action: { label: "Open thread", onClick: () => router.push(note.href) },
+          });
+        }
         return result;
       } catch {
         // The request itself failed (offline): the card stays, with why.
         return { ok: false as const, error: REQUEST_FAILED };
       }
     },
-    [projectId, loadCards, dismissals],
+    [projectId, loadCards, dismissals, overviewSetup, cards, router],
   );
 
   const dismiss = useCallback(
     (card: NeedsYouCard, action: CardDismissAction) => {
       dismissals.add(card.id, { userId: userId ?? "", projectId, cardId: card.id, action });
       const toastId = toast({
+        source: "agent",
         title: `Dismissed "${card.title}"`,
         action: { label: "Undo", onClick: () => dismissals.undo(card.id) },
         // After Undo nothing waits, so this sends nothing.
@@ -470,9 +591,13 @@ export function AgentAsksProvider({
   const waiting = useMemo(() => {
     const hidden = new Set(away);
     const open = (cards ?? []).filter((card) => card.actions.length > 0 && !hidden.has(card.id));
-    const arrived = open.find((card) => card.id === state.arrived);
-    return arrived ? [arrived, ...open.filter((card) => card !== arrived)] : open;
-  }, [cards, state.arrived, away]);
+    // First: the card the box answers, a card's next version, or a card that just arrived.
+    const first =
+      open.find((card) => card.id === replyToId) ??
+      open.find((card) => card.id === revisions.pinned) ??
+      open.find((card) => card.id === state.arrived);
+    return first ? [first, ...open.filter((card) => card !== first)] : open;
+  }, [cards, state.arrived, away, replyToId, revisions.pinned]);
 
   // A linked card that left the stack (dismissed, resolved by someone else) loses the link; the
   // text box keeps its text.
@@ -504,6 +629,17 @@ export function AgentAsksProvider({
       if (!replyTo) return false;
       setSending(true);
       setError(null);
+      if (cardVersions) {
+        // The card stays where it is and shimmers while the agent makes its next version.
+        const revised = await revisions.revise(replyTo, text);
+        setSending(false);
+        if (!revised.ok) {
+          setError(revised.error);
+          return false;
+        }
+        setReplyToId(null);
+        return true;
+      }
       const sent = await sendAgentMessageAction({
         projectId,
         threadId: replyTo.threadId,
@@ -542,7 +678,7 @@ export function AgentAsksProvider({
       }
       return true;
     },
-    [projectId, replyTo, minimized],
+    [projectId, replyTo, minimized, cardVersions, revisions.revise],
   );
 
   // One item per thread at work; a reply shows the card it answered last.
@@ -560,6 +696,7 @@ export function AgentAsksProvider({
   const value = useMemo<AgentAsks>(
     () => ({
       projectId,
+      viewerId: userId,
       state,
       dispatch,
       waiting,
@@ -567,7 +704,7 @@ export function AgentAsksProvider({
       sending,
       error,
       ask,
-      session: session && session.threadId === sessionId ? session : null,
+      session: session && session.threadId === shownId ? session : null,
       decide,
       act,
       dismiss,
@@ -583,9 +720,18 @@ export function AgentAsksProvider({
       setOverviewWorkArea,
       overviewComposer,
       setOverviewComposer,
+      setOverviewSetup,
+      overviewSetup,
+      refresh: loadCards,
+      cardVersions,
+      revisions,
+      // The card the box answers, a card's next version or one that just arrived comes first.
+      pileFront: replyToId ?? revisions.pinned ?? state.arrived ?? pileFront,
+      setPileFront,
     }),
     [
       projectId,
+      userId,
       state,
       waiting,
       cards,
@@ -593,7 +739,7 @@ export function AgentAsksProvider({
       error,
       ask,
       session,
-      sessionId,
+      shownId,
       decide,
       act,
       dismiss,
@@ -607,11 +753,18 @@ export function AgentAsksProvider({
       work,
       overviewWorkArea,
       overviewComposer,
+      overviewSetup,
+      loadCards,
+      cardVersions,
+      revisions,
+      pileFront,
+      replyToId,
     ],
   );
+  useLayoutEffect(() => onValue(value), [value, onValue]);
+  useLayoutEffect(() => () => onValue(null), [onValue]);
   return (
-    <Context.Provider value={value}>
-      {children}
+    <>
       {leaving ? (
         <AgentCardMinimize key={leaving.card.id} path={leaving} onDone={minimized} />
       ) : null}
@@ -622,7 +775,7 @@ export function AgentAsksProvider({
           onDone={() => setComeback(null)}
         />
       ) : null}
-    </Context.Provider>
+    </>
   );
 }
 

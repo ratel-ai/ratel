@@ -10,12 +10,16 @@ import {
 } from "@/lib/adapters/oss/accounts/oidc";
 import { OSS_EDITION } from "@/lib/composition";
 import { composition } from "@/lib/composition/ports";
+import { requestRead } from "@/lib/contracts/request-read";
 
 /**
- * Starts a sign-in with the OIDC provider (ADR-0023): keeps this sign-in's state in an HTTP-only
+ * Starts a sign-in with the OIDC provider (ADR-0027): keeps this sign-in's state in an HTTP-only
  * cookie and sends the browser to the provider. 404 when no provider is set, and in Cloud.
  */
 export async function GET(request: NextRequest) {
+  // Answered per request: the build has no provider settings, and Cache Components would keep
+  // the 404 it gets there for every install.
+  await requestRead();
   const config = getConfig();
   const settings = oidcSettings(config);
   if (composition.edition !== OSS_EDITION || !settings) {

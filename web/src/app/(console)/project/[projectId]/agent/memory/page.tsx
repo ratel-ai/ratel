@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { AgentMemoryView } from "@/components/console/agent/AgentMemory";
+import { AgentSectionSkeleton } from "@/components/console/agent/AgentSkeletons";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import { agentsEnabled } from "@/lib/agents/gate";
@@ -7,20 +9,32 @@ import { memoryItemDto } from "@/lib/agents/memory/dto";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
 import { agentSectionLinks } from "@/lib/agents/sections";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { getDb, isDbConfigured } from "@/lib/platform/db/client";
+import { getDb } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { showsTurnOnState } from "@/lib/platform/experimental-features";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Agent memory" };
 
-/** What the agent remembers: the project's items and the member's own (spec 7). */
-export default async function AgentMemoryPage({
-  params,
-}: {
+type AgentMemoryPageProps = {
   params: Promise<{ projectId: string }>;
-}) {
+};
+
+/**
+ * What the agent remembers: the project's items and the member's own (spec 7).
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function AgentMemoryPage(props: AgentMemoryPageProps) {
+  return (
+    <Suspense fallback={<AgentSectionSkeleton section="memory" />}>
+      <AgentMemoryPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function AgentMemoryPageContent({ params }: AgentMemoryPageProps) {
   const { projectId } = await params;
-  if (!isDbConfigured()) {
+  if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Agent">
         The agent needs a database. Set DATABASE_URL to connect one.

@@ -1,0 +1,1 @@
+ALTER TABLE "trace_commits" ADD COLUMN "ref" text;

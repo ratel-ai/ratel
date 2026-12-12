@@ -12,9 +12,11 @@ import {
   type InstallationRepository,
   InstallationToken,
   type IssueComment,
+  MAX_TAGS,
   type PullRequest,
   type PullRequestInput,
   type RepositoryRef,
+  type RepositoryTag,
   type RepositoryTree,
   type TreeEntry,
   type UserInstallation,
@@ -27,6 +29,8 @@ export type FakeRepository = InstallationRepository & {
   commits: Record<string, Record<string, string>>;
   /** Each branch and its head commit sha. */
   branches?: Record<string, string>;
+  /** Each tag and the commit sha it points to, in the order `listTags` gives them. */
+  tags?: Record<string, string>;
 };
 
 export type FakeComment = { id: number; issueNumber: number; body: string };
@@ -81,11 +85,12 @@ export class FakeGitHubApp implements GitHubApp {
   async listInstallationRepositories(installationId: number): Promise<InstallationRepository[]> {
     const list = this.#installations.get(installationId);
     if (!list) throw new GitHubAppError("listInstallationRepositories", 404);
-    return list.map(({ id, fullName, defaultBranch, private: isPrivate }) => ({
+    return list.map(({ id, fullName, defaultBranch, private: isPrivate, ownerType }) => ({
       id,
       fullName,
       defaultBranch,
       private: isPrivate,
+      ...(ownerType ? { ownerType } : {}),
     }));
   }
 
@@ -93,6 +98,19 @@ export class FakeGitHubApp implements GitHubApp {
     const sha = this.#repository(repository, "branchHead").branches?.[branch];
     if (!sha) throw new GitHubAppError("branchHead", 404);
     return sha;
+  }
+
+  async listTags(repository: RepositoryRef): Promise<RepositoryTag[]> {
+    const tags = this.#repository(repository, "listTags").tags ?? {};
+    return Object.entries(tags)
+      .slice(0, MAX_TAGS)
+      .map(([name, sha]) => ({ name, sha }));
+  }
+
+  async commitOf(repository: RepositoryRef, sha: string): Promise<string | null> {
+    const commits = Object.keys(this.#repository(repository, "commitOf").commits);
+    const found = commits.filter((commit) => commit.startsWith(sha.toLowerCase()));
+    return found.length === 1 ? found[0] : null;
   }
 
   async readTree(repository: RepositoryRef, sha: string): Promise<RepositoryTree> {

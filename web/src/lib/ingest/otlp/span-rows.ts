@@ -2,8 +2,9 @@ import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import { type BatchPrices, costFor, PRICES_UNKNOWN } from "@/lib/ingest/pricing";
 import { customAttributes, isContentNamedKey } from "@/lib/ingest/properties/keys";
 import { deterministicEventId, MAX_QUERY } from "@/lib/ingest/trace-events/parse";
+import { isInvokeSpan } from "./agent-run-span";
 import { attrNumber, attrString } from "./anyvalue";
-import { indexSpans, MCP_SESSION_KEYS, resolveUp, SESSION_KEYS, USER_KEYS } from "./attr-resolve";
+import { indexSpans, resolveUp, sessionOfSpan, USER_KEYS } from "./attr-resolve";
 import { GEN_AI, RATEL, RATEL_EXPERIMENT, RATEL_SEARCH } from "./constants";
 import { isContentFreeAttributeKey } from "./content-keys";
 import {
@@ -22,6 +23,7 @@ import {
   storedSpanEvents,
   storedSpanLinks,
 } from "./span-events";
+import { isOwnDecisionSpan } from "./step-kind";
 import type { AttrMap, DecodedSpan } from "./types";
 
 export type SpanClass = "llm_call" | "tool" | "ratel_search" | "other";
@@ -74,6 +76,8 @@ export interface OtelSpanRow {
   mcpSessionId: string | null;
   /** The conversation and the end user (RTL-321), with the `trace_events` values; null when the export has none. */
   sessionId: string | null;
+  /** The place in the project's own mapping of the key that gave `sessionId` (ADR-0026); null for another key. */
+  sessionKeyRank: number | null;
   endUserId: string | null;
   /** The span's events and links (AOBS-7); null when it has none or they are not stored. */
   events: StoredSpanEvent[] | null;
@@ -90,7 +94,7 @@ const TRACE_ID_PATTERN = /^[0-9a-f]{32}$/i;
 const SPAN_ID_PATTERN = /^[0-9a-f]{16}$/i;
 const ZERO_SPAN_ID = "0000000000000000";
 const MCP_SESSION_ID_KEY = "mcp.session.id";
-/** The bound of a session or end-user id, the one the `trace_events` rows use. */
+/** The bound of an end-user id, the one the `trace_events` rows use. */
 const MAX_ID = 256;
 /** The keys a tool span keeps, in the order the size bound keeps them. */
 const TOOL_CONTENT_KEYS = [
@@ -110,6 +114,17 @@ const SERVICE_VERSION_KEY = "service.version";
  * span or on the resource. The repositories module reads it from `attributes` (`trace_commits`).
  */
 const COMMIT_KEY = "vcs.ref.head.revision";
+/**
+ * The other keys that tell which release ran (RAT-2203): the repository, the branch, the deployment
+ * and the service namespace, which picks a monorepo's `<namespace>@1.2.3` tag. Kept before the
+ * customer's own keys, so the size bound never drops them.
+ */
+const RELEASE_KEYS = [
+  "vcs.repository.name",
+  "vcs.ref.head.name",
+  "deployment.id",
+  "service.namespace",
+] as const;
 
 export interface OtelSpanRowOptions {
   /** The project's price book (RC-482); absent, the current built-in prices; unknown, no cost. */
@@ -122,6 +137,8 @@ export interface OtelSpanRowOptions {
   dimensions?: SpanDimensionsById;
   /** Each span's trace property values, by span id (`lib/ingest/properties`). Absent, none. */
   properties?: ReadonlyMap<string, Readonly<Record<string, string>>>;
+  /** The project's own session id keys (`sessionOfSpan`). Absent, none. */
+  sessionKeys?: readonly string[];
 }
 
 export function toOtelSpanRows(
@@ -138,8 +155,13 @@ export function toOtelSpanRows(
     // A deduped agent span stores no usage or cost, so every SUM over
     // otel_spans counts the run once; its raw usage stays in `attributes`.
     const deduped = isDedupedAgentSpan(span, dedupe);
+    const spanClass = deduped ? "other" : classifySpan(span);
+    const operation = attrString(span.attributes, GEN_AI.operationName);
+    // Nor does a decision: what it reports is not the run's model usage.
+    const uncounted =
+      deduped || (spanClass === "other" && isOwnDecisionSpan(span.attributes, operation));
     const usage = (key: string): number | null =>
-      deduped ? null : intColumn(attrNumber(span.attributes, key));
+      uncounted ? null : intColumn(attrNumber(span.attributes, key));
     const text = (
       value: string | null | undefined,
       maxBytes = MAX_METADATA_BYTES,
@@ -154,7 +176,7 @@ export function toOtelSpanRows(
     const serviceName = text(attrString(span.resourceAttributes, "service.name"));
     const eventId = text(attrString(span.attributes, RATEL.eventId));
     const scopeName = text(span.scopeName);
-    const operationName = text(attrString(span.attributes, GEN_AI.operationName));
+    const operationName = text(operation);
     const providerName = text(attrString(span.attributes, GEN_AI.providerName));
     const model = text(
       attrString(span.attributes, GEN_AI.responseModel) ??
@@ -198,7 +220,6 @@ export function toOtelSpanRows(
     // Each span's events and links (AOBS-7).
     const events = storedSpanEvents(span);
     const links = storedSpanLinks(span);
-    const spanClass = deduped ? "other" : classifySpan(span);
 
     return {
       id: otelSpanRowId(projectId, span),
@@ -250,7 +271,7 @@ export function toOtelSpanRows(
       mcpServerSource: entity.mcpServerSource,
       mcpRole: entity.mcpRole,
       mcpSessionId: entity.mcpSessionId,
-      ...sessionAndUser(span, byId),
+      ...sessionAndUser(span, byId, options.sessionKeys),
       events: events.value,
       links: links.value,
       properties: propertiesOf(options.properties, span.spanId),
@@ -259,17 +280,20 @@ export function toOtelSpanRows(
 }
 
 /**
- * The span's session and end user, read as the `trace_events` rows read them
- * (`derive-tools.ts`): a conversation id, else the MCP transport session, up
- * the span's ancestors and resource. No trace id stand-in: null when none.
+ * The span's session and end user, read as the `trace_events` rows read them:
+ * a key of the project's own mapping, else a conversation id, else the MCP
+ * transport session, up the span's ancestors and resource. No trace id
+ * stand-in: null when none.
  */
 function sessionAndUser(
   span: DecodedSpan,
   byId: ReadonlyMap<string, DecodedSpan>,
-): Pick<OtelSpanRow, "sessionId" | "endUserId"> {
-  const session = resolveUp(span, byId, SESSION_KEYS) ?? resolveUp(span, byId, MCP_SESSION_KEYS);
+  sessionKeys?: readonly string[],
+): Pick<OtelSpanRow, "sessionId" | "sessionKeyRank" | "endUserId"> {
+  const session = sessionOfSpan(span, byId, sessionKeys);
   return {
-    sessionId: session?.slice(0, MAX_ID) ?? null,
+    sessionId: session?.id ?? null,
+    sessionKeyRank: session?.keyRank ?? null,
     endUserId: resolveUp(span, byId, USER_KEYS)?.slice(0, MAX_ID) ?? null,
   };
 }
@@ -302,7 +326,7 @@ function keptContent(span: DecodedSpan): AttrMap {
 }
 
 /**
- * A top-level `invoke_agent` span that carries its run's ask as
+ * A top-level agent or workflow run (`invoke_*`) that carries its ask as
  * `gen_ai.input.messages` (Ratel's own backend jobs, RC-722). Its row keeps the
  * ask (RC-740). Model calls keep their content in `events.payload`; this root
  * has no event, so its row is the one place the ask can stay.
@@ -311,7 +335,7 @@ function isAgentAskRoot(span: DecodedSpan): boolean {
   const parent = span.parentSpanId;
   return (
     (parent === null || parent === ZERO_SPAN_ID) &&
-    attrString(span.attributes, GEN_AI.operationName) === "invoke_agent" &&
+    isInvokeSpan(span.attributes) &&
     typeof span.attributes[GEN_AI.inputMessages] === "string"
   );
 }
@@ -398,7 +422,10 @@ function stripContentAttributes(attributes: AttrMap): AttrMap {
   );
 }
 
-/** The environment, service version and commit, a span attribute winning over the resource's. */
+/**
+ * The environment, service version, commit and the other release keys, a span attribute winning
+ * over the resource's.
+ */
 function environmentAttributes(span: DecodedSpan): AttrMap {
   const read = (key: string) =>
     attrString(span.attributes, key) ?? attrString(span.resourceAttributes, key);
@@ -411,6 +438,10 @@ function environmentAttributes(span: DecodedSpan): AttrMap {
   if (version !== undefined) out[SERVICE_VERSION_KEY] = version;
   const commit = read(COMMIT_KEY);
   if (commit !== undefined) out[COMMIT_KEY] = commit;
+  for (const key of RELEASE_KEYS) {
+    const value = read(key);
+    if (value !== undefined) out[key] = value;
+  }
   return out;
 }
 

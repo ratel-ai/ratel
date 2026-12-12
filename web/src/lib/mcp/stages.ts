@@ -31,7 +31,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   get_analysis_freshness: null,
   list_api_keys: null,
   get_sdk_setup: null,
-  // The open-source organization's people (ADR-0023): account admin, outside the loop.
+  // The open-source organization's people (ADR-0027): account admin, outside the loop.
   list_members: null,
   change_member_role: null,
   remove_member: null,
@@ -137,6 +137,8 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   change_location_attributes: "monitor",
   list_trace_properties: "monitor",
   change_trace_property: "monitor",
+  get_attribute_mapping: "monitor",
+  change_attribute_mapping: "monitor",
   describe_monitoring_schema: null,
   query_monitoring: "monitor",
   list_dashboards: "monitor",

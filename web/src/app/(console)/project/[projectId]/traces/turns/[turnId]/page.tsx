@@ -1,11 +1,13 @@
 import { and, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { SaveAsEvalCase } from "@/components/console/evals/SaveAsEvalCase";
 import { RunToTest } from "@/components/console/tasks/RunToTest";
+import { TurnSkeleton } from "@/components/console/traces/TracesSkeletons";
 import { TurnDetailView } from "@/components/console/traces/TurnDetailView";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { traceTurns } from "@/lib/ledger/schema";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { evalGateEnabledFor } from "@/lib/views/eval-gate/gate";
@@ -14,8 +16,12 @@ import { contentOptIn } from "@/lib/views/session-replay/runs";
 import { runIsInEvalSet } from "@/lib/views/task-evals/run-to-test";
 import { loadTurnView } from "@/lib/views/traces/turn-view";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Turn" };
+
+type TurnTracePageProps = {
+  params: Promise<{ projectId: string; turnId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
 
 /**
  * One turn, call by call: where an Agent health example's "Open in Traces"
@@ -23,16 +29,20 @@ export const metadata = { title: "Turn" };
  * hash scrolls to it. Owned (ADR-0004): the project comes from the console
  * scope, Agent health is always on in this edition, so there is no gate, and "run to test" (a closed
  * turn's run into its task's eval set) follows `evalGate`. "Save as eval case" follows `evals`.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function TurnTracePage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string; turnId: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+export default function TurnTracePage(props: TurnTracePageProps) {
+  return (
+    <Suspense fallback={<TurnSkeleton />}>
+      <TurnTracePageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function TurnTracePageContent({ params, searchParams }: TurnTracePageProps) {
   const [{ projectId, turnId }, search] = await Promise.all([params, searchParams]);
-  if (!isDbConfigured()) {
+  if (!(await dbConfigured())) {
     return (
       <p className="rounded-lg border border-accent-mark/40 bg-accent-mark/10 p-3 font-mono text-xs text-cream-dim">
         No database connected yet. Traces become available once setup finishes.

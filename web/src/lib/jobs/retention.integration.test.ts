@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { createMigratedPGlite, MIGRATIONS_DIR } from "@/lib/platform/db/test-support";
 
-const MIGRATION = "0126_install_defaults.sql";
+const MIGRATION = "0134_install_defaults.sql";
 const recorded = async (client: PGlite) =>
   (
     await client.query<{ value: string }>(

@@ -8,6 +8,10 @@ compiler, the views, the role, the runner (`web/src/lib/synthesis/rql`) and the 
 Explore on RQL (the metric form writes the text) and RQL alert rules. RQL has no flag: it is on for
 every deployment, as the rest of custom monitoring.
 
+Amended 2026-12-10: [ADR-0025](0025-telemetry-in-clickhouse.md) moves RQL to ClickHouse, behind a
+switch per deployment (stage 4). The language does not change. The second wall becomes a read-only
+ClickHouse user with a row policy on `project_id`, in place of the Postgres role and views.
+
 ## Context
 
 Agents ask questions of their own trace data that the console pages do not answer: "which tool
@@ -89,7 +93,7 @@ it. `each(list)` reads a row once per distinct value of the list, as the form gr
 a tool or an agent; every `each` of one list in a query is one value (one join), and under a page
 filter of that list it gives only the values the filter keeps, as the form's group does. A
 widget's text is `metricAsRql` of its form selection, and a parity test runs both on one fixture
-for the whole matrix (`views/dashboards/metric-rql-parity.integration.test.ts`). The code that
+for the whole matrix (`views/dashboards/metric-rql-parity-suite.ts`). The code that
 draws the rows keeps the 10 groups of the highest sum and fills the empty buckets
 (`views/dashboards/sql-chart.ts`): those belong to the chart, not to the language, and it invents
 no total for an average or a percentile. The user cannot write

@@ -14,7 +14,10 @@ import { AuthForm } from "./AuthForm";
 import { signInAction } from "./actions";
 
 export const metadata: Metadata = { title: "Sign in" };
-export const dynamic = "force-dynamic";
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
 
 /** The words for each `?error=` the OIDC callback sends back; any other value shows nothing. */
 const OIDC_ERRORS: Record<string, string> = {
@@ -23,7 +26,7 @@ const OIDC_ERRORS: Record<string, string> = {
   "oidc-no-admin": "This install has no admin yet. Set it up first, with the link in the log.",
 };
 
-/** The open-source console's sign-in (ADR-0023). Cloud signs in elsewhere, so it is 404 there. */
+/** The open-source console's sign-in (ADR-0027). Cloud signs in elsewhere, so it is 404 there. */
 export default async function LoginPage({
   searchParams,
 }: {

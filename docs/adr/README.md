@@ -24,10 +24,14 @@ history holds the earlier records and how they changed.
 | [0017](0017-project-profiles.md) | A project is read for what it is: its profile (who we watch, what content exists) (Superseded by 0020) |
 | [0018](0018-model-vendors.md) | Model calls go through one kit, and a deployment names its vendors (Proposed) |
 | [0019](0019-prompts-and-models-in-the-catalog.md) | Prompts and models are catalog items the SDK fetches from `GET /v1/agent-config` (Proposed) |
-| [0020](0020-run-steps.md) | Run steps: every project read by the steps its traces show, in place of a project kind (behind `runSteps`) |
+| [0020](0020-run-steps.md) | Run steps: every project read by the steps its traces show, in place of a project kind |
 | [0021](0021-one-tools-hook-and-lifting-the-agent.md) | Tools and evals: each framework package exports `serve(agent, { fakes })` (the eval entry), `withRatel(agent)` (the agent's catalog from production) and `fake(tool, fn)`; the catalog is per agent; the recipe to lift an agent out of its app |
 | [0022](0022-edition-folder.md) | An edition is a folder that `RATEL_EDITION_DIR` names: one generic extension point for the build |
-| [0023](0023-open-source-login.md) | The open-source console has a built-in login with named accounts, an admin and members |
+| [0023](0023-streamed-not-found.md) | A streamed not-found answers 200 with noindex: no route group, second shell or proxy only for a status |
+| [0024](0024-pii-redaction.md) | PII Redaction: rules in the ingest path mask personal data before anything is stored |
+| [0025](0025-telemetry-in-clickhouse.md) | Telemetry (spans, logs, trace summaries, scores) is stored in ClickHouse, and RQL runs there; Postgres keeps the rest |
+| [0026](0026-project-attribute-mappings.md) | A project can name the attribute keys of a concept: its own keys first, then the OpenTelemetry key, then the known framework keys |
+| [0027](0027-open-source-login.md) | The open-source console has a built-in login with named accounts, an admin and members |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
 [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives. 0021 is here

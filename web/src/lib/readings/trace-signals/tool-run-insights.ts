@@ -15,7 +15,7 @@ import type { WorkflowConfig } from "./workflows/types";
  * - Intents (RC-743): a tool-only turn with no ask reads a derived ask, its
  *   task's name or its tool path (`topics/derived-asks.ts`).
  * - Agent runs (RC-742): ingest writes an `agent_run` row per OTel
- *   `invoke_agent` root span (`otlp/derive-agent-runs.ts`), and the turn build
+ *   agent or workflow run (`otlp/derive-agent-runs.ts`), and the turn build
  *   reads those rows (`turns/build-job.ts`), so a run of model calls with no
  *   tool call (the platform's own backend jobs) makes one turn whose ask is the
  *   root's.

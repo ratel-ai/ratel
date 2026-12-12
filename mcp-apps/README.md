@@ -19,7 +19,8 @@ mcp-apps/
 │   │                   ready, error, cancelled) over Ratel's result envelope
 │   ├── view-frame.tsx  skeleton, error and cancelled rendered the DS way
 │   ├── view.css        web/src/app/globals.css + the light set of the --ds-* tokens
-│   └── shims/          next/link and next/navigation, the only next/* a view reaches
+│   │                   (ee/src left out of its class scan)
+│   └── shims/          next/link, next/navigation and next/dynamic, the only next/* a view reaches
 ├── harness/host.ts   the dev harness's host (ext-apps' AppBridge)
 ├── scripts/          build.mts (the view build), harness.mts (the dev harness)
 ├── index.mjs         VIEWS_PATH: where the build writes dist/views.json
@@ -81,8 +82,8 @@ One prompt per view, in a new chat with the server on:
   globals.css ~17 KB more than the DS alone), or the `budgetKb` its
   `bindings.ts` declares with a reason (`build.test.ts`; the list view's is
   630 KB), plus this edition's allowance in `build.test.ts` (`EDITION_EXTRA_KB`:
-  the list view's Base UI menus, and 2 KB for dashboard and replay since the DS's
-  `scroll-fade-x`). The budget is
+  list 35 KB for the list view's Base UI menus, and 4 KB for dashboard and replay since the
+  DS's `scroll-fade-x`). The budget is
   ours, a guard against size regressions, not a host limit. React is most of
   it; a new dependency must earn its bytes.
 - Views read their data from the result's `structuredContent` (the
@@ -90,7 +91,8 @@ One prompt per view, in a new chat with the server on:
   `useRatelView().binding.config`.
 - A link to a console page (`/projects/…`) opens on this app's console (the
   origin the server writes into the view, else app.ratel.sh) through the
-  host; `?peek=` links stay in the view.
+  host; `?peek=` links stay in the view. Such a link never navigates the view,
+  so the shim's `useLinkStatus` is never pending.
 - Fonts: the console's Geist comes from next/font, which a view cannot load.
   The build inlines Geist and Geist Mono from the `geist` package, cut to the
   latin range and weights 400–600 (~62 KB of base64 for both, in every view).
@@ -129,6 +131,10 @@ same table for clusters. It is 787 KB for that reason, now the largest one.
 
 `shell/shims/zod.ts` and `node-crypto.ts` stand in for `zod` and `node:crypto` in every view: the
 console's modules declare schemas as they load, and a view parses nothing.
+`shell/shims/link-selection.ts` and `link-pending.tsx` stand in for the design system's selection
+that moves on click (`scripts/build.mts`), and `shell/view.css` leaves `link-selection.ts` out of
+Tailwind's scan: a view's links never navigate its frame, so no link is ever pending. That keeps
+about 2 KB of classes and CSS out of every view.
 
 ## Generic views
 
@@ -136,7 +142,7 @@ Most tools need no UI code: add a binding to one of these.
 
 | View | Binds | Config (`shell/config.ts`) |
 |---|---|---|
-| `list` | `list_traces`, `list_intents`, `list_tasks`, `list_fixes`, `list_insights`, `list_skills`, `list_shipments`, `list_sdk_events`, `list_logs`, `list_projects`, `list_span_groups`, `list_invoked_tools`, `list_declared_tools`, `list_scorers`, `list_alerts`, `list_alert_destinations`, `list_slack_channels`, `get_location_attributes`, `list_dashboards`, `evals_list`, `evals_list_datasets`, `evals_list_runs`, `evals_list_cases`, `evals_list_scorers`, `sandbox_list` | rows path, row key, columns, search keys, filters, default sort, the tool's own sort argument (`sortArg`), cursor, detail tool and its args (read from the row; the bridge names the project), and optionally the view model to draw from (`fromView`) |
+| `list` | `list_traces`, `list_intents`, `list_tasks`, `list_fixes`, `list_insights`, `list_skills`, `list_shipments`, `list_sdk_events`, `list_logs`, `list_projects`, `list_span_groups`, `list_invoked_tools`, `list_declared_tools`, `list_scorers`, `list_alerts`, `list_alert_destinations`, `list_slack_channels`, `get_location_attributes`, `get_attribute_mapping`, `list_dashboards`, `evals_list`, `evals_list_datasets`, `evals_list_runs`, `evals_list_cases`, `evals_list_scorers`, `sandbox_list` | rows path, row key, columns, search keys, filters, default sort, the tool's own sort argument (`sortArg`), cursor, detail tool and its args (read from the row; the bridge names the project), and optionally how many rows a person may have and the notice at the limit (`allowance`), and the view model to draw from (`fromView`) |
 | `detail` | `get_intent`, `get_task`, `get_fix`, `get_skill`, `get_sdk_event`, `get_project_overview`, `get_scorer`, `get_alert`, `evals_get`, `evals_get_dataset`, `evals_get_case`, `evals_get_trial`, `sandbox_get_version`, `sandbox_get_run` | root path, title, fields, sections (fields, table, list), console link |
 | `series` | `get_cost_by_day`, `get_trace_health`, `evals_get_history` | rows path, x, one measure, 2 to 5 stats (`aggregate: "window"` reads the tool's own figure from `data`; `"marked"` reads the marked row), empty text, and for a series of runs: `order: "newest-first"`, `per: "run"`, a `mark` (the pinned baseline) and `only` (the rows whose key has one value: the completed runs, since a running run has a partial score) |
 

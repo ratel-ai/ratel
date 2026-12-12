@@ -48,6 +48,9 @@ export const GEN_AI = {
   responseModel: "gen_ai.response.model",
   responseId: "gen_ai.response.id",
   conversationId: "gen_ai.conversation.id",
+  agentInvocationRoot: "gen_ai.agent.invocation.root",
+  /** The older name of a workflow; `gen_ai.agent.name` replaced it. */
+  workflowName: "gen_ai.workflow.name",
   finishReasons: "gen_ai.response.finish_reasons",
   usageInputTokens: "gen_ai.usage.input_tokens",
   usageOutputTokens: "gen_ai.usage.output_tokens",
@@ -133,4 +136,24 @@ export const RATEL_EXPERIMENT = {
   selectionId: "ratel.experiment.selection_id",
   arm: "ratel.experiment.arm",
   role: "ratel.experiment.role",
+} as const;
+
+/**
+ * `ratel.decision.*`: one decision of the agent over a list of items (a relevance filter, a rerank
+ * with a cut-off, a guardrail), read by `lib/ingest/decisions`. `name` is what makes a span a
+ * decision. Counts and codes only, never the text of an item.
+ */
+export const RATEL_DECISION = {
+  name: "ratel.decision.name",
+  outcome: "ratel.decision.outcome",
+  inputCount: "ratel.decision.input_count",
+  keptCount: "ratel.decision.kept_count",
+  removedCount: "ratel.decision.removed_count",
+  unsureCount: "ratel.decision.unsure_count",
+  threshold: "ratel.decision.threshold",
+  /** The span event of one item, and its attributes. */
+  item: "ratel.decision.item",
+  itemId: "ratel.decision.item.id",
+  itemVerdict: "ratel.decision.item.verdict",
+  itemProbability: "ratel.decision.item.probability",
 } as const;

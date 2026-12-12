@@ -27,10 +27,6 @@ import { enqueueFoldIntentGraphJob } from "@/lib/readings/intent-graph/queries";
 
 import { withRunTokens } from "@/lib/views/sandboxes/run-token";
 
-// OTLP protobuf decode (protobufjs) + node:crypto (key hashing + dedup) — keep off
-// the edge runtime.
-export const runtime = "nodejs";
-
 /**
  * POST /api/v1/traces — OTLP trace ingest. Accepts a stock
  * `ExportTraceServiceRequest` (application/x-protobuf or application/json) from any
@@ -80,7 +76,8 @@ async function handlePost(req: Request) {
       findTracesWithModelCalls: (projectId, traceIds) =>
         findTracesWithModelCalls(projectId, traceIds),
     },
-    // The gen_ai log join, the raw capture, the location, the trace properties and the prices.
+    // The gen_ai log join, the raw capture, the location, PII redaction, the trace properties and
+    // the prices.
     ...spanEnrichment().traces,
     // The same location before a batch is queued, so that no address waits in the queue.
     redact: geoIngest.redact,

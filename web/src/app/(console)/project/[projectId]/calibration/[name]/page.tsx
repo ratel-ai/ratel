@@ -1,8 +1,10 @@
+import { Suspense } from "react";
 import ExperimentDetailContent from "@/app/(console)/project/[projectId]/calibration/[name]/content";
 import { RankingCalibrationContent } from "@/app/(console)/project/[projectId]/calibration/[name]/ranking-content";
+import { CalibrationDetailSkeleton } from "@/components/console/calibration/CalibrationSkeletons";
 import { ExperimentSource } from "@/components/console/lineage/ExperimentSource";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { createCalibrationQueries } from "@/lib/synthesis/experiments/calibration-queries";
@@ -18,17 +20,29 @@ import { resolveTraceListView, type TraceListSearchParams } from "@/lib/synthesi
 
 export const metadata = { title: "Calibration comparison" };
 
+type ScopedCalibrationDetailPageProps = {
+  params: Promise<{ projectId: string; name: string }>;
+  searchParams: Promise<TraceListSearchParams>;
+};
+
 /**
  * Owned (ADR-0004): the project comes from the guarded route, a 404 outside the organization.
  * The ranking view links the printable report.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function ScopedCalibrationDetailPage({
+export default function ScopedCalibrationDetailPage(props: ScopedCalibrationDetailPageProps) {
+  return (
+    <Suspense fallback={<CalibrationDetailSkeleton />}>
+      <ScopedCalibrationDetailPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function ScopedCalibrationDetailPageContent({
   params,
   searchParams,
-}: {
-  params: Promise<{ projectId: string; name: string }>;
-  searchParams: Promise<TraceListSearchParams>;
-}) {
+}: ScopedCalibrationDetailPageProps) {
   const [{ projectId, name: nameSegment }, query] = await Promise.all([params, searchParams]);
   const genericDetail = (
     <ExperimentDetailContent
@@ -38,7 +52,7 @@ export default async function ScopedCalibrationDetailPage({
       surface="calibration"
     />
   );
-  if (!isDbConfigured()) return genericDetail;
+  if (!(await dbConfigured())) return genericDetail;
 
   const name = experimentNameFromPathSegment(nameSegment);
   const { project } = await requireProjectScope(projectId);

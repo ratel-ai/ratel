@@ -1,0 +1,75 @@
+/*
+ * The motion between two onboarding steps (`StepMotion.tsx`): the new step's content fades in
+ * with a slight shift in the step's direction. Plain CSS, no view transitions, so Safari and
+ * Chromium draw the same thing. Quick; a fade only with reduced motion. Also the success of a
+ * connection made on another site (`SuccessThenNext`).
+ */
+
+.onboarding-step-enter {
+  --step-shift: 0px;
+  animation: onboarding-step-in 200ms var(--ease-enter) both;
+}
+
+@media (min-width: 640px) {
+  .onboarding-step-enter[data-step-way="forward"] {
+    --step-shift: 6px;
+  }
+  .onboarding-step-enter[data-step-way="back"] {
+    --step-shift: -6px;
+  }
+}
+
+@keyframes onboarding-step-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--step-shift));
+  }
+}
+
+/* The card's height follows its content (`SmoothHeight`): the same speed as the fade. */
+.onboarding-progress {
+  transition: width 320ms var(--ease-enter);
+}
+
+.onboarding-height {
+  transition: height 240ms var(--ease-enter);
+}
+
+/* A connection that worked (`SuccessThenNext`): the line fades in, its check pops once. */
+.onboarding-success {
+  animation: onboarding-fade-in 180ms var(--ease-enter) both;
+}
+
+.onboarding-success-mark {
+  animation: onboarding-success-pop 320ms var(--ease-enter) 60ms both;
+}
+
+@keyframes onboarding-success-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .onboarding-progress,
+  .onboarding-height {
+    transition: none;
+  }
+  .onboarding-step-enter {
+    animation: onboarding-fade-in 160ms linear both;
+  }
+  .onboarding-success-mark {
+    animation: onboarding-fade-in 160ms linear both;
+  }
+}
+
+@keyframes onboarding-fade-in {
+  from {
+    opacity: 0;
+  }
+}

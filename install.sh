@@ -44,14 +44,15 @@ SUDO=""
 IMAGE=ratelai/ratel
 CADDY_IMAGE=caddy:2.11-alpine
 AUTH_USER=ratel
-# README.md "On a server": the SDKs and MCP clients use project API keys on these routes, Slack's
-# servers call its two signed callbacks (each checks Slack's signature), and a monitor reads
-# /api/health. Each prefix also opens its subpaths, but never /v1foo. The other Slack routes (the
-# install and its OAuth callback) stay behind the login.
-OPEN_ROUTES="/v1 /v2 /api/v1 /api/v2 /api/mcp /api/integrations/slack/events /api/integrations/slack/interactions"
+# README.md "On a server": the SDKs and MCP clients use project API keys on these routes, and a
+# monitor reads /api/health. Each prefix also opens its subpaths, but never /v1foo.
+OPEN_ROUTES="/v1 /v2 /api/v1 /api/v2 /api/mcp"
 HEALTH_ROUTE=/api/health
+# Slack's requests to the Slack app (card buttons, messages to the bot). Slack signs each one and
+# Ratel checks the signature. Exact paths: the install and sign-in callbacks keep the login.
+SIGNED_ROUTES="/api/integrations/slack/events /api/integrations/slack/interactions"
 NEW_PASSWORD=""
-# The console's first admin (docs/adr/0023-open-source-login.md): a new .env gets this email and a
+# The console's first admin (docs/adr/0027-open-source-login.md): a new .env gets this email and a
 # new password, printed once at the end.
 ADMIN_EMAIL="${RATEL_ADMIN_EMAIL:-admin@localhost}"
 NEW_ADMIN_PASSWORD=""
@@ -645,10 +646,10 @@ configure_access() {
   ok "Public: Caddy serves https://$DOMAIN ($TLS TLS), with a login for user $AUTH_USER."
 }
 
-# Prints the Caddyfile for the public mode. The API-key routes and /api/health pass without the
-# login. Caddy matches on the cleaned path, so /api/v1/../x does not pass.
+# Prints the Caddyfile for the public mode. The API-key routes, Slack's signed routes and
+# /api/health pass without the login. Caddy matches on the cleaned path, so /api/v1/../x does not pass.
 write_caddyfile() {
-  open=$HEALTH_ROUTE
+  open="$HEALTH_ROUTE $SIGNED_ROUTES"
   for route in $OPEN_ROUTES; do open="$open $route $route/*"; done
   printf '# Written by install.sh --access public. Rerun the installer to change it.\n'
   printf '%s {\n' "$1"
@@ -713,7 +714,7 @@ print_summary() {
   info "Stop:     cd $INSTALL_DIR && ${SUDO}docker compose down"
 }
 
-# The console's own login (ADR-0023), in front of which public mode also puts Caddy's.
+# The console's own login (ADR-0027), in front of which public mode also puts Caddy's.
 print_console_login() {
   info ""
   admin=$(env_value RATEL_ADMIN_EMAIL "")
@@ -742,7 +743,7 @@ print_public_access() {
   [ "$TLS" = internal ] && info "TLS:      Caddy's own CA, so the browser warns until you trust it."
   info ""
   info "The SDK and MCP routes ($OPEN_ROUTES) and $HEALTH_ROUTE pass without the login:"
-  info "they use project API keys."
+  info "they use project API keys. Slack's signed requests to the Slack app pass too."
   info ""
   info "Invites:  an invite link opens only after this login, as every console page does. So send"
   info "          this user and password with each invite link, on a private channel. The person"

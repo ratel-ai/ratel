@@ -19,6 +19,7 @@ import { SIGNAL_KIND_ICONS } from "@/components/console/health/kinds";
 import { Calculating } from "@/components/console/health/v2/Calculating";
 import { HealthScore, type ScoreFix } from "@/components/console/health/v2/HealthScore";
 import { scoreCopy } from "@/components/console/health/v2/health-score-model";
+import { StepReadingSection } from "@/components/console/health/v2/StepReadingSection";
 import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
 import { type RatelView, useRatelView } from "../../shell/bridge";
 import { mountView } from "../../shell/mount";
@@ -44,6 +45,7 @@ import {
   rowOfIssue,
   rowsShown,
   type ScoreData,
+  stepsShown,
   withHealthScore,
 } from "./model";
 
@@ -874,6 +876,7 @@ function Card({ result }: { result: ToolSuccess<HealthData> }) {
   }
 
   const score = data.score ?? null;
+  const steps = stepsShown(data);
   // The rows too early to call come last, as on the page; the short list leaves them out, unless they are all there is.
   const sure = rows.filter((row) => row.tone !== "early");
   const top = (sure.length > 0 ? sure : rows).slice(0, COMPACT);
@@ -910,6 +913,7 @@ function Card({ result }: { result: ToolSuccess<HealthData> }) {
               progress={data.progress ?? null}
             />
           ) : null}
+          {steps ? <StepReadingSection {...steps} /> : null}
           <Section
             title="Issues"
             description={rows.length > 0 && line ? `${line}${locked}` : undefined}
@@ -932,6 +936,7 @@ function Card({ result }: { result: ToolSuccess<HealthData> }) {
               progress={data.progress ?? null}
             />
           ) : null}
+          {steps ? <StepReadingSection {...steps} /> : null}
           {top.length === 0 ? <Healthy /> : <RowList rows={top} onOpen={open} />}
           <Button variant="ghost" size="sm" className="self-start" onClick={() => setFull(true)}>
             {sure.length > COMPACT

@@ -73,7 +73,7 @@ Stored signals carry
 `metrics.guardsVersion` (`GUARDS_VERSION`, `signals/queries.ts`), and one stored by an older
 release resolves at its first miss instead of its second.
 
-**Run steps (ADR-0020), behind `runSteps`.** One model of steps for every project, with no project
+**Run steps (ADR-0020).** One model of steps for every project, with no project
 kind. `run-steps/query.ts` reads a window's `otel_spans` (the newest 50,000 at most), and
 `run-steps/fold.ts` folds them: a run is one turn (one trace's spans), its conversation counted per flow
 but not the unit; a step is
@@ -81,15 +81,25 @@ any span, named as the Traces view names it (`ingest/otlp/step-kind.ts`); a span
 tool or search call is part of that step. It keeps per step calls, failures, retries (the same
 step right after it failed), the median time and own time (less the steps inside it), per hop the runs that moved from one step to the
 next, and the commonest shapes with runs, finish rate and run time. The compute job stores it as
-`summary.runSteps` (`run-steps/types.ts`) with the flag on, best-effort: a failed read stores none.
+`summary.runSteps` (`run-steps/types.ts`), best-effort: a failed read stores none.
 Nothing is expected that the spans do not show, so nothing reads as missing: `run-steps/content.ts`
 reads what content the traces hold from the stored setup facts (model calls with or without their
-words, or none), and `profile-store.ts` hands the pages only that, with no kind (`watch` null),
-when `runSteps` is on (`ReadProfile`). No project kind is read or stored: ADR-0017's kind detection, picker and MCP tools are gone (the
-`project_profile_overrides` table stays until a later migration drops it); with `runSteps` off every
-page reads as before #571.
+words, or none), and `profile-store.ts` hands the pages only that, with no kind (`watch` null,
+`ReadProfile`). No project kind is read or stored: ADR-0017's kind detection, picker and MCP tools are gone (the
+`project_profile_overrides` table stays until a later migration drops it); with nothing read yet
+every page reads as before #571.
 
-**Run-level issues, behind `runSteps` (RTL-410, ADR-0020).** `signals/detect-host.ts` raises the run-level issues a tool
+**Runs with no tool call (`toollessRunHealth`).** An agent or a workflow of model calls and plain
+steps has no tool call to send; with `toolRunInsights` on, its run span makes the turn. Each signal
+run counts those turns apart (`DayBucket.toolless`, `isToollessRun`), by the rule of the runs with
+tools (`completedOf`), switch on or off. `toolless-run-health.ts` holds the switch, and every reader
+takes its days through `dailyFor`: on, Completed and the score's "runs end well" count both kinds of
+run (a project that also sends SDK events keeps the SDK figures: the same run can be a turn in
+each lane), and a stored score says so (`ScoreBasis`), so the page compares it only with scores that counted
+the same runs. A reading with no tool call at all (`callsNoTool`) has its failed and slow steps
+(`run-steps/highlights.ts`, picked from the stored run steps) in place of the tool figures.
+
+**Run-level issues (RTL-410, ADR-0020).** `signals/detect-host.ts` raises the run-level issues a tool
 provider has without any content: failures by release, one caller misusing a tool, a tool
 failing on many calls, people giving up after a failed run, stalled calls against the tool's
 own median (long-polls left out), and `gen_ai.agent.name` / `ratel.run.*` coverage gaps. They

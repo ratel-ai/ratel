@@ -1,5 +1,6 @@
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { McpSetupGuide } from "@/components/console/mcp-setup/McpSetupGuide";
+import { MCP_DESCRIPTION_LEAD } from "@/components/console/org/copy";
 import { requireOrganizationScope } from "@/lib/console/scope/organization-scope";
 
 /**
@@ -13,7 +14,7 @@ export async function IntegrationsPage({ slug }: { slug: string }) {
     <Page>
       <PageHeader
         title="Integrations"
-        description={`Connect Claude, Cursor or any MCP client to every project in ${organization.name}.`}
+        description={`${MCP_DESCRIPTION_LEAD} ${organization.name}.`}
       />
       <PageBody className="*:min-w-0">
         <McpSetupGuide organization={organization} />

@@ -5,20 +5,25 @@ import { RunsPageV2 } from "../runs-v2";
 
 export const metadata = { title: "Turns" };
 
-/**
- * Traces, Turns tab (RC-503): the second tab, after Sessions.
- */
-export default async function TracesTurnsTabPage({
-  params,
-  searchParams,
-}: {
+type TracesTurnsTabPageProps = {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<TraceListSearchParams>;
-}) {
-  const { projectId } = await params;
+};
+
+/**
+ * Traces, Turns tab (RC-503): the second tab, after Sessions. Synchronous, so the prefetched
+ * App Shell carries the tab's skeleton and a click shows it at once; see `../page.tsx` for why
+ * a Suspense boundary and not a route `loading.tsx`.
+ */
+export default function TracesTurnsTabPage(props: TracesTurnsTabPageProps) {
   return (
-    <Suspense fallback={<RunsSkeleton />}>
-      <RunsPageV2 projectId={projectId} searchParams={await searchParams} />
+    <Suspense fallback={<RunsSkeleton tab="turns" />}>
+      <TracesTurnsTabPageContent {...props} />
     </Suspense>
   );
+}
+
+async function TracesTurnsTabPageContent({ params, searchParams }: TracesTurnsTabPageProps) {
+  const { projectId } = await params;
+  return <RunsPageV2 projectId={projectId} searchParams={await searchParams} />;
 }

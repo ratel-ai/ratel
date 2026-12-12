@@ -463,27 +463,7 @@ test("default_dir is ~/ratel for a user", async () => {
 
 const HASH = "$2a$14$kM8gAcZngmeTKUfqyUYLq.3Q5QhNjZzwZYLJy0KOFd.dKMODiAy7e";
 const caddyfile = (domain, hash, tls) => sh(`write_caddyfile '${domain}' '${hash}' '${tls}'`);
-const OPEN_ROUTES = [
-  "/v1",
-  "/v2",
-  "/api/v1",
-  "/api/v2",
-  "/api/mcp",
-  "/api/integrations/slack/events",
-  "/api/integrations/slack/interactions",
-  "/api/health",
-];
-
-test("write_caddyfile opens Slack's two signed callbacks, never the Slack install routes", async () => {
-  const { stdout } = await caddyfile("ratel.example.com", HASH, "acme");
-  const matcher = stdout.match(/^\t@open path (.+)$/m)?.[1].split(" ") ?? [];
-  for (const route of ["/api/integrations/slack/events", "/api/integrations/slack/interactions"]) {
-    assert.ok(matcher.includes(route) && matcher.includes(`${route}/*`), route);
-  }
-  for (const route of ["/api/integrations/slack", "/api/integrations/slack/*", "/api/integrations/*"]) {
-    assert.ok(!matcher.includes(route), `${route} stays behind the login`);
-  }
-});
+const OPEN_ROUTES = ["/v1", "/v2", "/api/v1", "/api/v2", "/api/mcp", "/api/health"];
 
 test("the Dockerfile's build stages send no Next telemetry", () => {
   const dockerfile = readFileSync(fileURLToPath(new URL("../web/Dockerfile", import.meta.url)), "utf8");
@@ -511,6 +491,29 @@ test("write_caddyfile lets the API-key routes and /api/health pass without the l
     "no prefix match such as /v1* that would also open /v1foo",
   );
   assert.match(stdout, /handle @open \{\n\t\treverse_proxy web:3000\n\t\}/);
+});
+
+// Slack signs these requests with the app's signing secret, and Ratel checks the signature
+// (web/src/lib/views/slack/signature.ts). Behind basic auth, the card buttons and the DMs fail.
+const SLACK_ROUTES = ["/api/integrations/slack/events", "/api/integrations/slack/interactions"];
+
+test("write_caddyfile lets Slack's signed requests pass without the login, and nothing else of Slack", async () => {
+  const { stdout } = await caddyfile("ratel.example.com", HASH, "acme");
+  const matcher = stdout.match(/^\t@open path (.+)$/m)?.[1].split(" ");
+  assert.ok(matcher, "an @open path matcher");
+  for (const route of SLACK_ROUTES) assert.ok(matcher.includes(route), route);
+  // The install and sign-in callbacks are a person's browser: they keep the login.
+  assert.deepEqual(
+    matcher.filter((route) => route.startsWith("/api/integrations")),
+    SLACK_ROUTES,
+    "only the two signed routes, with no subpaths",
+  );
+});
+
+test(".env.example sets no model key: a copied .env makes no model call", () => {
+  const lines = readFileSync(EXAMPLE, "utf8").split("\n");
+  const keys = lines.filter((line) => /^[A-Z0-9_]*(API_KEY|SECRET|TOKEN)[A-Z0-9_]*=\S/.test(line));
+  assert.deepEqual(keys.map((line) => line.split("=")[0]), []);
 });
 
 test("write_caddyfile puts every other route behind basic auth with the bcrypt hash", async () => {

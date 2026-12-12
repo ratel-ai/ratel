@@ -21,6 +21,27 @@ test("returnTo accepts the repositories settings page and the sandbox wizard of 
   }
 });
 
+test("returnTo accepts the onboarding flow of the same project, at one of its steps", () => {
+  for (const path of [`/onboarding/${PROJECT}`, `/onboarding/${PROJECT}?step=github`]) {
+    assert.equal(safeReturnTo(PROJECT, path), path, path);
+  }
+  for (const path of [
+    `/onboarding/${OTHER}?step=github`,
+    `/onboarding/${PROJECT}?step=https://evil.example`,
+    `/onboarding/${PROJECT}?next=/x`,
+    `/onboarding/${PROJECT}/x`,
+    `/onboarding/${PROJECT}?step=github#x`,
+    `/onboarding?project=${PROJECT}`,
+    "/onboarding",
+  ]) {
+    assert.equal(safeReturnTo(PROJECT, path), null, path);
+  }
+  assert.equal(
+    setupLanding(PROJECT, 77, `/onboarding/${PROJECT}?step=github`),
+    `/onboarding/${PROJECT}?step=github&installed=77`,
+  );
+});
+
 test("returnTo refuses an absolute URL, another project, a path with // or a backslash, and other pages", () => {
   for (const path of [
     "https://evil.example/project/x",

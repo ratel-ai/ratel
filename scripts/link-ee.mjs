@@ -14,7 +14,7 @@
 // re-exports, so a copy costs nothing.
 //
 // The proxy: Next.js only reads it from web/src/proxy.ts. With an edition it is the edition's;
-// without one, the open-source login's (web/src/lib/adapters/oss/proxy-entry.ts, ADR-0023).
+// without one, the open-source login's (web/src/lib/adapters/oss/proxy-entry.ts, ADR-0027).
 // Never both.
 //
 // Static files: Next.js serves only web/public, so the files of the edition's src/public are

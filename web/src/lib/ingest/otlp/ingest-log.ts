@@ -5,7 +5,7 @@ import {
   lookupProjectLabels,
   type ProjectLabels,
 } from "@/lib/platform/request-log-labels";
-import { attrString } from "./anyvalue";
+import { attrScalarText, attrString } from "./anyvalue";
 import { firstString, MCP_SESSION_KEYS, SESSION_KEYS } from "./attr-resolve";
 import { toolSpanDialect } from "./span-facts";
 import type { DecodedSpan } from "./types";
@@ -113,11 +113,12 @@ export function traceIngestLines(
   projectId: string,
   spans: readonly DecodedSpan[],
   calls: readonly IngestedCall[],
+  sessionKeys: readonly string[] = [],
 ): { batch: BatchLine; traces: TraceLine[] } {
   const spansByTrace = groupBy(spans, (span) => span.traceId);
   const callsByTrace = groupBy(calls, (call) => call.event.traceId ?? "");
   const all = [...spansByTrace].map(([traceId, traceSpans]) =>
-    traceLine(projectId, traceSpans, callsByTrace.get(traceId) ?? []),
+    traceLine(projectId, traceSpans, callsByTrace.get(traceId) ?? [], sessionKeys),
   );
   const sessions = new Set(all.flatMap((line) => (line.session_hash ? [line.session_hash] : [])));
   const priced = all.flatMap((line) => (line.cost_usd === null ? [] : [line.cost_usd]));
@@ -142,9 +143,11 @@ export async function logTracesIngested(
   spans: readonly DecodedSpan[],
   calls: readonly IngestedCall[],
   deps: IngestLogDeps = {},
+  /** The project's own session id keys (ADR-0026). */
+  sessionKeys: readonly string[] = [],
 ): Promise<void> {
   try {
-    const { batch, traces } = traceIngestLines(projectId, spans, calls);
+    const { batch, traces } = traceIngestLines(projectId, spans, calls, sessionKeys);
     const context = await projectFields(projectId, deps);
     const sink = deps.sink ?? logger;
     sink.info({ ...context, ...batch }, "otlp_batch_ingested");
@@ -190,6 +193,7 @@ function traceLine(
   projectId: string,
   spans: readonly DecodedSpan[],
   calls: readonly IngestedCall[],
+  sessionKeys: readonly string[],
 ): TraceLine {
   const prices = calls.flatMap((call) => {
     const cost = call.event.costUsd == null ? NaN : Number(call.event.costUsd);
@@ -197,7 +201,7 @@ function traceLine(
   });
   const cost = prices.length > 0 ? round(sum(prices), 6) : null;
   const sizeKb = round(sum(spans.map((span) => Buffer.byteLength(JSON.stringify(span)))) / 1000, 3);
-  const session = sessionOf(spans);
+  const session = sessionOf(spans, sessionKeys);
   return {
     spans: spans.length,
     model_calls: calls.length,
@@ -225,8 +229,18 @@ function traceLine(
   };
 }
 
-/** The conversation id of any span, else the MCP transport session. */
-function sessionOf(spans: readonly DecodedSpan[]): string | undefined {
+/** The first of the project's own keys on any span, else a conversation id, else the MCP transport session. */
+function sessionOf(
+  spans: readonly DecodedSpan[],
+  sessionKeys: readonly string[],
+): string | undefined {
+  for (const key of sessionKeys) {
+    for (const span of spans) {
+      const value =
+        attrScalarText(span.attributes, key) ?? attrScalarText(span.resourceAttributes, key);
+      if (value) return value;
+    }
+  }
   for (const keys of [SESSION_KEYS, MCP_SESSION_KEYS]) {
     for (const span of spans) {
       const value =

@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { AgentRoutinesView } from "@/components/console/agent/AgentRoutines";
+import { AgentSectionSkeleton } from "@/components/console/agent/AgentSkeletons";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import { agentsEnabled } from "@/lib/agents/gate";
@@ -8,23 +10,35 @@ import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
 import { agentSectionLinks } from "@/lib/agents/sections";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { selfTelemetryProjectId } from "@/lib/contracts/self-telemetry";
-import { getDb, isDbConfigured } from "@/lib/platform/db/client";
+import { getDb } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { showsTurnOnState } from "@/lib/platform/experimental-features";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Agent routines" };
 
 /** The latest runs of each routine shown at once; Refresh reads them again. */
 const RUNS_SHOWN = 10;
 
-/** The agent's routines and their run history (spec 6). Off, the page does not exist. */
-export default async function AgentRoutinesPage({
-  params,
-}: {
+type AgentRoutinesPageProps = {
   params: Promise<{ projectId: string }>;
-}) {
+};
+
+/**
+ * The agent's routines and their run history (spec 6). Off, the page does not exist.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function AgentRoutinesPage(props: AgentRoutinesPageProps) {
+  return (
+    <Suspense fallback={<AgentSectionSkeleton section="routines" />}>
+      <AgentRoutinesPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function AgentRoutinesPageContent({ params }: AgentRoutinesPageProps) {
   const { projectId } = await params;
-  if (!isDbConfigured()) {
+  if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Agent">
         The agent needs a database. Set DATABASE_URL to connect one.

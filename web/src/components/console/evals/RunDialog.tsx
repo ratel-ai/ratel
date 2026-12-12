@@ -4,11 +4,12 @@ import { Button } from "@ratel/design-system/button";
 import { Switch } from "@ratel/design-system/checkbox";
 import { Dialog, DialogClose, DialogContent } from "@ratel/design-system/dialog";
 import { Field, Input } from "@ratel/design-system/input";
+import { Pending } from "@ratel/design-system/pending";
 import { Select } from "@ratel/design-system/select";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useState, useTransition } from "react";
 import {
   type AddRowsDraft,
   checkRunDraft,
@@ -51,14 +52,15 @@ export function RunDialog({
   const [draft, setDraft] = useState<RunDraft>(() => runDraftOf(defaults));
   const [errors, setErrors] = useState<Errors>({});
   const [problem, setProblem] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [pending, startTransition] = useTransition();
   const sandbox = dialog.sandboxes.find(({ name }) => name === defaults.sandboxName);
   const version = draft.version === "default" ? (defaults.versionId ?? "latest") : draft.version;
   const params = defaults.sandboxName
     ? runtimeParams(dialog, { kind: "sandbox", sandboxName: defaults.sandboxName, version })
     : [];
 
-  async function start() {
+  /** Starts the run; the dialog stays open, loading, until the run's page is on screen. */
+  function start() {
     const checked = checkRunDraft(draft, defaults, dialog);
     if (!checked.ok) {
       setErrors(checked.errors);
@@ -67,26 +69,32 @@ export function RunDialog({
     }
     setErrors({});
     setProblem(null);
-    setPending(true);
-    const answer = await send<{ runId: string; href: string }>(
-      "POST",
-      `${evalsApi(projectId)}/definitions/${evalId}/runs`,
-      checked.body,
-    );
-    setPending(false);
-    if (!answer.ok) return setProblem(answer.message);
-    const changed = Object.keys(checked.body).filter((key) => key !== "name").length;
-    toast({
-      title: changed === 0 ? "Run started with the defaults." : "Run started with its changes.",
-      tone: "success",
+    startTransition(async () => {
+      const answer = await send<{ runId: string; href: string }>(
+        "POST",
+        `${evalsApi(projectId)}/definitions/${evalId}/runs`,
+        checked.body,
+      );
+      if (!answer.ok) {
+        setProblem(answer.message);
+        return;
+      }
+      const changed = Object.keys(checked.body).filter((key) => key !== "name").length;
+      startTransition(() => {
+        onOpenChange(false);
+        router.push(answer.data.href);
+      });
+      toast({
+        title: changed === 0 ? "Run started with the defaults." : "Run started with its changes.",
+        tone: "success",
+      });
     });
-    onOpenChange(false);
-    router.push(answer.data.href);
   }
 
   const addRows = draft.addRows;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      <Pending when={pending} reach="page" />
       <DialogContent
         title={`New run of ${evalName}`}
         description="The defaults of the eval. A change here is for this run only, and the run records it."

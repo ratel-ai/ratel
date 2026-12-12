@@ -8,17 +8,9 @@ import { Select } from "@ratel/design-system/select";
 import { toast } from "@ratel/design-system/toast";
 import { Bot, ChevronRight } from "lucide-react";
 import { Fragment, useState } from "react";
-import { updateCodeAgentAction } from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
-import { toolCountsLabel } from "@/lib/console/repositories/page-model";
+import { updateCodeAgentAction } from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
+import { agentKeyLine, toolCountsLabel } from "@/lib/console/repositories/page-model";
 import type { CodeAgentPatch, CodeAgentView } from "@/lib/views/repositories";
-
-const SOURCE_LABEL: Record<string, string> = {
-  name: "name",
-  tools: "tools",
-  model: "model",
-  prompt: "prompt",
-  manual: "set by you",
-};
 
 /** The select value for "Ratel decides": the link is dropped and the scoring decides again. */
 const AUTO = "__auto__";
@@ -98,34 +90,36 @@ function agentOrigin(agent: CodeAgentView): string {
   return agent.manualFields.length > 0 ? "corrected" : "found by scan";
 }
 
-/** What Ratel read: framework, model, tools, Dockerfile and the agent key with its confidence. */
+/**
+ * What Ratel read: framework, model, tools, Dockerfile and the agent key with its confidence, and
+ * under them why Ratel linked that key (or what stops a link).
+ */
 function AgentFacts({ agent }: { agent: CodeAgentView }) {
+  const key = agentKeyLine(agent);
   const facts: Array<[string, string]> = [
     ["Framework", `${agent.framework} · ${agent.language}`],
     ["Model", agent.model ?? "Not found in the code"],
     ["Tools", toolCountsLabel(agent.tools) ?? "None found"],
     ["Dockerfile", agent.dockerfilePath ?? "None"],
-    [
-      "Agent key",
-      agent.link
-        ? `${agent.link.agentKey} (${SOURCE_LABEL[agent.link.source] ?? agent.link.source}${
-            agent.link.source === "manual"
-              ? ""
-              : `, ${Math.round(agent.link.confidence * 100)}% confident`
-          })`
-        : "Not linked yet",
-    ],
+    ["Agent key", key.value],
     ["Found at", agent.detectedAtSha.slice(0, 7)],
   ];
   return (
-    <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-lg border border-line p-3 text-ui">
-      {facts.map(([label, value]) => (
-        <Fragment key={label}>
-          <dt className="text-fg-subtle">{label}</dt>
-          <dd className="min-w-0 truncate text-fg">{value}</dd>
-        </Fragment>
-      ))}
-    </dl>
+    <div className="rounded-lg border border-line p-3">
+      <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-ui">
+        {facts.map(([label, value]) => (
+          <Fragment key={label}>
+            <dt className="text-fg-subtle">{label}</dt>
+            <dd className="min-w-0 truncate text-fg">{value}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      {key.why ? (
+        <p className="mt-2 text-xs text-fg-muted" data-testid="agent-key-why">
+          {key.why}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -234,7 +228,7 @@ function CorrectAgent({
         </Field>
         <Field
           label="Agent key"
-          description="The agent of its traces. Ratel decides from the name, the tools and the model."
+          description="The agent of its traces. Ratel decides from the name, the repository, the framework, the tools and the model, and says why above."
         >
           {(control) => (
             <Select

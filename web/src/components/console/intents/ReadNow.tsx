@@ -3,7 +3,7 @@
 import { Button } from "@ratel/design-system/button";
 import { toast } from "@ratel/design-system/toast";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useTransition } from "react";
 import { captureClientException } from "@/lib/platform/track-client";
 
 export type ReadingRequest = () => Promise<
@@ -26,48 +26,46 @@ export function ReadNow({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [sending, setSending] = useState(false);
-  const [, startTransition] = useTransition();
+  const [sending, startTransition] = useTransition();
   return (
     <Button
       variant={variant}
       loading={sending}
-      onClick={async () => {
-        setSending(true);
-        try {
-          const result = await request();
-          if (result.ok) {
-            toast({
-              title: result.coalesced
-                ? "A reading is already on its way"
-                : "Reading what people ask",
-              description: "Intents fill in when it finishes, usually within a minute.",
-              tone: "success",
+      onClick={() =>
+        startTransition(async () => {
+          try {
+            const result = await request();
+            if (result.ok) {
+              toast({
+                title: result.coalesced
+                  ? "A reading is already on its way"
+                  : "Reading what people ask",
+                description: "Intents fill in when it finishes, usually within a minute.",
+                tone: "success",
+              });
+              startTransition(() => router.refresh());
+            } else {
+              toast({
+                title: "Couldn't start a reading",
+                description: result.message,
+                tone: "danger",
+              });
+            }
+          } catch (error) {
+            // Reported, never dropped: the action itself answers failures, so this is a bug or an outage.
+            captureClientException(error, {
+              digest: null,
+              pathname: pathname ?? "",
+              boundary: "app",
             });
-            startTransition(() => router.refresh());
-          } else {
             toast({
               title: "Couldn't start a reading",
-              description: result.message,
+              description: "Try again in a moment.",
               tone: "danger",
             });
           }
-        } catch (error) {
-          // Reported, never dropped: the action itself answers failures, so this is a bug or an outage.
-          captureClientException(error, {
-            digest: null,
-            pathname: pathname ?? "",
-            boundary: "app",
-          });
-          toast({
-            title: "Couldn't start a reading",
-            description: "Try again in a moment.",
-            tone: "danger",
-          });
-        } finally {
-          setSending(false);
-        }
-      }}
+        })
+      }
     >
       {sending ? "Reading…" : label}
     </Button>

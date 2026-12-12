@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { attributeMappingIngest } from "@/lib/ingest/attribute-mappings/ingest";
 import { geoIngest } from "@/lib/ingest/geo/ingest";
 import { propertyIngest } from "@/lib/ingest/properties/ingest";
 import { spanEnrichment as enrichmentOver } from "./span-enrichment";
@@ -15,6 +16,10 @@ const spanEnrichment = () => enrichmentOver({} as never);
 
 test("the enrichment records the trace property keys of every stored export", () => {
   assert.equal(spanEnrichment().traces.properties, propertyIngest.capture);
+});
+
+test("the enrichment reads the project's own attribute keys", () => {
+  assert.equal(spanEnrichment().traces.attributeMappings, attributeMappingIngest.mappings);
 });
 
 test("the enrichment locates every stored export", () => {

@@ -15,6 +15,7 @@ The root [`.env.example`](../.env.example) has the settings most installs change
 - [Server](#server)
 - [Service-to-service routes](#service-to-service-routes)
 - [Database](#database)
+- [Telemetry store: ClickHouse](#telemetry-store-clickhouse)
 - [Secrets](#secrets)
 - [Console login](#console-login)
 - [Background jobs and data retention](#background-jobs-and-data-retention)
@@ -77,6 +78,21 @@ Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404.
 | `MIGRATIONS_DIR` | `database.migrationsDir` | unset | Where the migrations are; the image sets it. |
 | `RQL_DATABASE_URL` | `database.rqlUrl` | unset | **Secret.** The database RQL queries run on (a read replica, or a user of its own); unset, `url`. RQL always has a small pool of its own, so it never takes a connection of the primary pool. A login of its own, a member of `ratel_rql` only, makes the database a second wall around the RQL views (the RQL README, "The login of RQL"). |
 
+## Telemetry store: ClickHouse
+
+Where telemetry is stored besides Postgres (ADR-0025).
+
+| Variable | Config key | Default | Description |
+| --- | --- | --- | --- |
+| `CLICKHOUSE_URL` | `telemetry.clickhouse.url` | unset | **Secret.** The HTTP interface, e.g. `http://localhost:8123`. |
+| `CLICKHOUSE_USER` | `telemetry.clickhouse.user` | unset | The user the app writes and reads as. |
+| `CLICKHOUSE_PASSWORD` | `telemetry.clickhouse.password` | unset | **Secret.** That user's password. |
+| `CLICKHOUSE_DATABASE` | `telemetry.clickhouse.database` | `ratel` | The database of the telemetry tables. |
+| `CLICKHOUSE_CLUSTER` | `telemetry.clickhouse.cluster` | unset | Set: the tables are `Replicated*` and created `ON CLUSTER` this cluster. |
+| `CLICKHOUSE_REQUEST_TIMEOUT_MS` | `telemetry.clickhouse.requestTimeoutMs` | `30000` | How long one request to ClickHouse may take, in milliseconds. |
+| `CLICKHOUSE_RQL_USER` | `telemetry.clickhouse.rqlUser` | `ratel_rql` | The login of RQL on ClickHouse: a user that can only read the views of the database `rql`, one project per query (`synthesis/rql/clickhouse/access.ts`). The migration creates it with this password and derives the project key from it. Unset password: RQL never runs on ClickHouse. |
+| `CLICKHOUSE_RQL_PASSWORD` | `telemetry.clickhouse.rqlPassword` | unset | **Secret.** The RQL user's password. Unset: RQL never runs on ClickHouse. |
+
 ## Secrets
 
 | Variable | Config key | Default | Description |
@@ -87,10 +103,10 @@ Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404.
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `RATEL_ADMIN_EMAIL` | `login.adminEmail` | unset | The open-source console's first admin, made at boot while the install has no account (ADR-0023). Set it with `RATEL_ADMIN_PASSWORD` for a headless install; unset, the log prints a one-time setup link instead. Ignored once an account exists, and by the Cloud edition. |
+| `RATEL_ADMIN_EMAIL` | `login.adminEmail` | unset | The open-source console's first admin, made at boot while the install has no account (ADR-0027). Set it with `RATEL_ADMIN_PASSWORD` for a headless install; unset, the log prints a one-time setup link instead. Ignored once an account exists, and by the Cloud edition. |
 | `RATEL_ADMIN_PASSWORD` | `login.adminPassword` | unset | **Secret.** The first admin's password, at least 12 characters; used only with `RATEL_ADMIN_EMAIL`, and only while the install has no account. The installer generates it and prints it once. |
 | `RATEL_BOOTSTRAP_API_KEY` | `login.bootstrapApiKey` | unset | **Secret.** An API key you choose, `rtl_` and 32 or more letters, digits, `-` or `_`, for an install with no browser (a CI job, a script). The open-source boot stores its hash once, in the oldest project, or in a new "Default" project; later boots find it and do nothing. Ignored by the Cloud edition. |
-| `RATEL_OIDC_ISSUER` | `login.oidc.issuer` | unset | An OpenID Connect provider for the open-source console's sign-in (ADR-0023), for example `https://accounts.google.com`. Set it with the client id and secret, and with the allowed domains or emails. Its redirect URL is `<PUBLIC_URL or BASE_URL>/login/oidc/callback`. |
+| `RATEL_OIDC_ISSUER` | `login.oidc.issuer` | unset | An OpenID Connect provider for the open-source console's sign-in (ADR-0027), for example `https://accounts.google.com`. Set it with the client id and secret, and with the allowed domains or emails. Its redirect URL is `<PUBLIC_URL or BASE_URL>/login/oidc/callback`. |
 | `RATEL_OIDC_CLIENT_ID` | `login.oidc.clientId` | unset | The console's client id at the OIDC provider. |
 | `RATEL_OIDC_CLIENT_SECRET` | `login.oidc.clientSecret` | unset | **Secret.** The console's client secret at the OIDC provider. |
 | `RATEL_OIDC_ALLOWED_DOMAINS` | `login.oidc.allowedDomains` | unset | Email domains whose people may sign in with the provider, comma-separated (`acme.com`). A new person joins as a member; the address must be verified by the provider. |
@@ -125,6 +141,7 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | `FF_MCP_APPS` | `flags.mcpApps` | unset | MCP Apps: the MCP server publishes interactive `ui://` views for hosts that show them. Values: `true`, `1`, `false` or `0`. |
 | `FF_AGENTS_PAGES` | `flags.agentsPages` | unset | The Agents and MCP servers pages and their MCP tools. Values: `true`, `1`, `false` or `0`. |
 | `FF_TOOL_RUN_INSIGHTS` | `flags.toolRunInsights` | unset | Tool-run insights: tasks mined from tool-only runs, and an OTel `invoke_agent` root span as an agent run. Values: `true`, `1`, `false` or `0`. |
+| `FF_PII_REDACTION` | `flags.piiRedaction` | unset | PII Redaction (ADR-0024): a Privacy tab in a project's Settings, and masking of personal data before it is stored. Values: `true`, `1`, `false` or `0`. |
 | `FF_SENTIMENT_ANALYSIS` | `flags.sentimentAnalysis` | unset | Sentiment analysis: its page under Traces, task completion on Agent health, and the outcome reading. Values: `true`, `1`, `false` or `0`. |
 | `FF_EVALS` | `flags.evals` | unset | Ratel sandboxes and the evals that run on them. Needs a VM service (`SANDBOX_PROVIDER`). Values: `true`, `1`, `false` or `0`. |
 | `FF_GITHUB_REPOSITORIES` | `flags.githubRepositories` | unset | Linked GitHub repositories (`docs/github-repositories.md`). Needs the `GITHUB_*` settings. Values: `true`, `1`, `false` or `0`. |
@@ -132,8 +149,13 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | `FF_HALLUCINATION_DETECTION` | `flags.hallucinationDetection` | unset | Hallucination detection: the Hallucinations page under Agent health and the hallucination rate. Values: `true`, `1`, `false` or `0`. |
 | `FF_UNIFIED_RUN_STATUS` | `flags.unifiedRunStatus` | unset | One failed-run rule for `list_traces`, `get_run_stats`, the Runs page and Agent health. Values: `true`, `1`, `false` or `0`. |
 | `FF_HEALTH_FIXED_WINDOW` | `flags.healthFixedWindow` | unset | Agent health figures read the window they show. Values: `true`, `1`, `false` or `0`. |
-| `FF_RUN_STEPS` | `flags.runSteps` | unset | Run steps (ADR-0020): every project read by the steps its traces show. Values: `true`, `1`, `false` or `0`. |
+| `FF_TOOLLESS_RUN_HEALTH` | `flags.toollessRunHealth` | unset | Agent health reads the runs that call no tool. Values: `true`, `1`, `false` or `0`. |
 | `FF_AGENT_CONFIG` | `flags.agentConfig` | unset | Prompts and Models in the Catalog, and `GET /v1/agent-config`. Values: `true`, `1`, `false` or `0`. |
+| `FF_ONBOARDING_FLOW` | `flags.onboardingFlow` | unset | The onboarding flow: an empty organization lands on `/onboarding`, with its steps and MCP operations. Values: `true`, `1`, `false` or `0`. |
+| `FF_AGENT_CONNECT` | `flags.agentConnect` | unset | `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. Values: `true`, `1`, `false` or `0`. |
+| `FF_OVERVIEW_SETUP` | `flags.overviewSetup` | unset | The Overview's agent without a chat: cards and no text box. Needs `agents`. Values: `true`, `1`, `false` or `0`. |
+| `FF_RQL_CLICKHOUSE` | `flags.rqlClickhouse` | unset | RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. Values: `true`, `1`, `false` or `0`. |
+| `FF_RQL_CLICKHOUSE_SHADOW` | `flags.rqlClickhouseShadow` | unset | A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. Values: `true`, `1`, `false` or `0`. |
 
 ## Models: Claude
 
@@ -330,12 +352,14 @@ Model overrides; unset, each job uses its own default.
 | `INGEST_PERSIST_PER_PROJECT` | `ingest.persistPerProject` | `1` | Batches one project may have persisting at once, across every process. 0 turns the cap off. |
 | `INGEST_PERSIST_CONCURRENCY` | `ingest.persistConcurrency` | `2` | Batches one process persists at once. |
 | `INGEST_BATCH_MAX_ATTEMPTS` | `ingest.batchMaxAttempts` | `5` | Tries before a batch is marked failed. |
+| `MAX_INDEXED_PROPERTIES_PER_PROJECT` | `ingest.maxIndexedPropertiesPerProject` | `20` | Open-source edition only: the trace properties of its own a project may index (ADR-0012); 0 turns their indexing off. Another edition answers its own number (`contracts/entitlements.ts`). |
 
 ## Logs
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
 | `LOG_LEVEL` | `logging.level` | unset | Unset: `debug` in development, else `info`. |
+| `RATEL_PERF_LOG` | `logging.perfSpans` | unset | The `[perf]` line of each timing span (`lib/contracts/timing-spans.ts`). Unset: on in development only. Values: `true`, `1`, `false` or `0`. |
 
 ## Telemetry and span retention
 
@@ -382,6 +406,7 @@ Docker Compose, Next and the collector read these themselves.
 | `POSTGRES_PASSWORD` |  | `ratel` | **Secret.** The database password. Read only when the database is first created. Letters and digits only: it goes into a connection URL. |
 | `RATEL_PORT` |  | `3000` | The host port of the console, bound to 127.0.0.1. Change `BASE_URL` with it. |
 | `RATEL_DB_PORT` |  | `5432` | The host port of Postgres, bound to 127.0.0.1. |
+| `RATEL_CLICKHOUSE_PORT` |  | `8123` | With `docker-compose.clickhouse.yml`: the host port of ClickHouse, bound to 127.0.0.1. |
 | `CONFIG_PATH` |  | unset | A JSON file with the keys of this reference (`{ "database": { "url": "…" } }`). Precedence: env > file > default. |
 | `NODE_ENV` |  | `production` in the image | Next's own. `local-docker` sandboxes are refused in production. |
 | `GITHUB_APP_FAKE` |  | unset | Local development only: `1` puts an in-memory GitHub behind linked repositories (`docs/github-repositories.md`). Ignored in production. |

@@ -23,6 +23,9 @@ export interface QualitySources {
   calibration: boolean;
 }
 
+/** Every source is on for everyone; the plan decides what match quality may spend. */
+export const QUALITY_SOURCES: QualitySources = { matchQuality: true, calibration: true };
+
 const TAB_ORDER: readonly QualityTab[] = ["misses", "descriptions", "experiments"];
 
 const TAB_LABEL: Record<QualityTab, string> = {
@@ -30,6 +33,11 @@ const TAB_LABEL: Record<QualityTab, string> = {
   descriptions: "Descriptions",
   experiments: "Experiments",
 };
+
+/** A tab's label, the same in its tab and in the skeleton's. */
+export function qualityTabLabel(tab: QualityTab): string {
+  return TAB_LABEL[tab];
+}
 
 export function visibleTabs(sources: QualitySources): QualityTab[] {
   return TAB_ORDER.filter((tab) =>

@@ -6,6 +6,7 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { Checkbox } from "@ratel/design-system/checkbox";
 import { cn } from "@ratel/design-system/cn";
 import type { Column, SortDirection } from "@ratel/design-system/data-table";
+import { LinkPending } from "@ratel/design-system/link-pending";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -245,6 +246,7 @@ export function ListFooter({
             className={buttonVariants({ variant: "ghost", size: "sm" })}
           >
             First page
+            <LinkPending reach="region" />
           </Link>
         ) : null}
         {nextHref ? (
@@ -254,6 +256,7 @@ export function ListFooter({
             className={buttonVariants({ variant: "secondary", size: "sm" })}
           >
             Next page
+            <LinkPending reach="region" />
             <ArrowRight aria-hidden />
           </Link>
         ) : (

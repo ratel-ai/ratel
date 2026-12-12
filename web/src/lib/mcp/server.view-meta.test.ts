@@ -70,6 +70,7 @@ const registry = buildRegistry(
       evals: true,
       agents: true,
       agentConfig: true,
+      onboarding: true,
     }).values(),
   ].map(stubbed),
 );

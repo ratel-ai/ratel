@@ -25,6 +25,7 @@ import type { TelemetryPort } from "@/lib/contracts/telemetry";
 import type { ToolCorpusPort } from "@/lib/contracts/tool-corpus";
 import type { TraceMeteringPort } from "@/lib/contracts/trace-metering";
 import type { UsageLimitsPort } from "@/lib/contracts/usage-limits";
+import type { WorkspaceNamePort } from "@/lib/contracts/workspace-name";
 
 /**
  * The port set a composition supplies (ADR-0004). It lives among the contracts because both
@@ -50,8 +51,10 @@ export type HealthImporterProps = {
   /**
    * `history`: the list of imports and the dialog, under a state block that offers the import.
    * `dialog`: only the dialog, opened from the page menu (`openHealthImport`).
+   * `sources`: the sources to pick from, then the list of imports: the onboarding's import step.
+   * An edition built before it may draw `history` instead.
    */
-  variant: "history" | "dialog";
+  variant: "history" | "dialog" | "sources";
   contactUrl: string | null;
   /** A reading is being built right now from imported runs. */
   readingBuilding: boolean;
@@ -120,8 +123,19 @@ export type LinkPreview = {
  * What an edition adds to the console's UI. Loaded by the layouts, never at boot. Each optional
  * component replaces what the open-source console shows in its place, which is the default.
  */
+/** Where the person is in the onboarding flow, for a backdrop that follows it. */
+export type OnboardingBackdropProps = {
+  /** From 0 to 1: the share of the flow's steps done or skipped. */
+  level?: number;
+  /** The step on screen; it changes when the person moves to another one. */
+  step?: string;
+};
+
 export type EditionUi = {
-  /** Wraps the whole app, in the root layout. */
+  /**
+   * Wraps the whole app inside the root layout's request boundary: it renders per request, after
+   * `connection()`, so it may read the environment and the request (a publishable key, a cookie).
+   */
   RootProvider: ComponentType<{ children: ReactNode }>;
   /**
    * The upsell beside the agent's limit state in the Agent tab (ADR-0016), shown when a cap
@@ -134,8 +148,8 @@ export type EditionUi = {
     organizationId: string;
   }>;
   /**
-   * The link preview, read per request by the root layout. Absent, it names this deployment
-   * (`APP_NAME`, `BASE_URL`).
+   * The link preview, read per request by the root layout's metadata, after `connection()`.
+   * Absent, it names this deployment (`APP_NAME`, `BASE_URL`).
    */
   linkPreview?: () => LinkPreview;
   /** Menu items above the docs in the account menu. */
@@ -152,10 +166,11 @@ export type EditionUi = {
   ScopeSwitcher?: ComponentType<{ projects: readonly EditionProject[]; collapsed: boolean }>;
   /**
    * The first-run screen's art (`/onboarding`): the full-bleed backdrop and the badge heading its
-   * cards (`tone` "mint" on the key-issued step). Without it, the static dot field and the mark.
+   * naming step. Without it, the core's soft light and the mark.
    */
   OnboardingArt?: {
-    Backdrop: ComponentType;
+    /** Follows the flow: it may fill with `level` and react when `step` changes. */
+    Backdrop: ComponentType<OnboardingBackdropProps>;
     Emblem: ComponentType<{ tone?: "coral" | "mint" }>;
   };
   /**
@@ -310,10 +325,22 @@ export type CompositionPorts = {
    */
   runningImport?: (projectId: string) => Promise<{ runsImported: number } | null>;
   /**
+   * Where the import of the project's past runs stands, for the onboarding flow's backfill step
+   * (`lib/console/onboarding/flow`): done, running, or todo (nothing imported yet); null hides the
+   * step for this project. Absent in the open-source edition, which has no importer, so the step
+   * is hidden.
+   */
+  backfillState?: (projectId: string) => Promise<"done" | "running" | "todo" | null>;
+  /**
    * Absent in the open-source edition, where the MCP endpoint takes project API keys only. With
    * it, an MCP client may sign in through a browser and send the identity provider's token.
    */
   mcpOAuth?: McpOAuthPort;
+  /**
+   * Absent in the open-source edition, whose organization is named by `RATEL_ORG_NAME`. With it,
+   * the person who made a workspace names it with its first project, on the naming step.
+   */
+  workspaceName?: WorkspaceNamePort;
   /**
    * Absent in the open-source edition, where a key is stored as hash and prefix only and shown
    * once. With it, the core hands every key it issues to the edition, which keeps it (sealed) for

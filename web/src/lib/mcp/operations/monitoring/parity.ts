@@ -33,10 +33,13 @@ export const ACTION_FILES = {
     "lib/agents/memory/actions.ts",
     "lib/agents/slack/actions.ts",
     "lib/agents/user-agent/actions.ts",
+    "lib/agents/overview/actions.ts",
   ],
   properties: ["lib/ingest/properties/actions.ts"],
-  // The open-source edition's Members (ADR-0023).
+  // The open-source edition's Members (ADR-0027).
   members: ["lib/views/members/actions.ts"],
+  attributeMappings: ["lib/ingest/attribute-mappings/actions.ts"],
+  privacy: ["lib/ingest/pii/actions.ts"],
   // The Datasets and Evals pages call session routes, and `/api/v1/evals` the key routes; these
   // are their handlers.
   evals: [
@@ -55,6 +58,14 @@ export const ACTION_FILES = {
   ],
   // The Prompts and Models pages call session routes; these are their handlers.
   agentConfig: ["lib/views/agent-config/console-api.ts"],
+  // /onboarding: the project, and the steps a person skips.
+  onboarding: ["app/onboarding/actions.ts"],
+  // `ratel connect`: minting a connect code and deciding a device are a person's consent to give a
+  // machine a key, so neither has an operation.
+  connect: [
+    "app/(console)/project/[projectId]/settings/api-keys/connect-actions.ts",
+    "app/(console)/connect/actions.ts",
+  ],
   console: [
     "app/(console)/project/[projectId]/scorers/*actions.ts",
     "app/(console)/project/[projectId]/alerts/*actions.ts",
@@ -63,10 +74,11 @@ export const ACTION_FILES = {
     "app/(console)/project/[projectId]/agent/*actions.ts",
     "app/(console)/project/[projectId]/settings/geo-actions.ts",
     "app/(console)/project/[projectId]/settings/property-actions.ts",
+    "app/(console)/project/[projectId]/settings/privacy/*actions.ts",
     "app/(console)/project/[projectId]/settings/notifications/*actions.ts",
     "app/(console)/org/[orgSlug]/settings/slack/*actions.ts",
-    "app/(repositories)/project/[projectId]/settings/repositories/actions.ts",
-    // The open-source login and its Members (ADR-0023).
+    "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts",
+    // The open-source login and its Members (ADR-0027).
     "app/login/actions.ts",
     "app/join/actions.ts",
     "app/(console)/org/[orgSlug]/team/actions.ts",
@@ -93,6 +105,14 @@ const PUSH: Covered = {
   none: "the developer runs `ratel push` in the agent's folder: the CLI builds the image and uploads it from their machine",
 };
 
+const CONNECT_CONSENT: Covered = {
+  none: "approving or denying a device hands a machine a project key: only a person signed in to the console may consent",
+};
+
+const PRIVACY: Covered = {
+  none: "what a project redacts decides what personal data is stored: a project admin changes it on the Privacy page, signed in, and no API key does (ADR-0024)",
+};
+
 export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/members/actions.ts#listMembers": "list_members",
   "lib/views/members/actions.ts#createMemberInvite": {
@@ -116,32 +136,41 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/login/actions.ts#setupAction": {
     none: "the first admin is made in a browser with the token from the log, or by RATEL_ADMIN_EMAIL and RATEL_ADMIN_PASSWORD; no MCP client is signed in before it",
   },
+  "app/onboarding/actions.ts#createProjectAction": "create_project",
+  "app/onboarding/actions.ts#skipOnboardingStepAction": "onboarding_skip_step",
+  "app/onboarding/actions.ts#sandboxStepFactAction": "sandbox_list",
+  "app/(console)/project/[projectId]/settings/api-keys/connect-actions.ts#createConnectCodeAction":
+    { none: "the code is a credential, shown only to a person in the console" },
+  "app/(console)/connect/actions.ts#approveDeviceAction": CONNECT_CONSENT,
+  "app/(console)/connect/actions.ts#denyDeviceAction": CONNECT_CONSENT,
+  "lib/ingest/pii/actions.ts#changePiiSettings": PRIVACY,
+  "app/(console)/project/[projectId]/settings/privacy/actions.ts#savePiiSettingsAction": PRIVACY,
   "lib/views/sandboxes/ratel-cloud-status.ts#ratelCloudStatus": "get_ratel_cloud_status",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#linkRepositoryAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#linkRepositoryAction":
     "repository_link",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#unlinkRepositoryAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#unlinkRepositoryAction":
     "repository_unlink",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#updateCodeAgentAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#updateCodeAgentAction":
     "code_agent_update",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#redetectCodeAgentsAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#redetectCodeAgentsAction":
     "code_agent_redetect",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#buildAgainAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#buildAgainAction":
     "sandbox_build_start",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setBuildNotifyAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#setBuildNotifyAction":
     "sandbox_build_set_notify",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setRatelCloudSimulatedAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#setRatelCloudSimulatedAction":
     "set_ratel_cloud_simulated",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setSandboxPathAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#setSandboxPathAction":
     "repository_set_sandbox_path",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#createSimulatedAgentAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#createSimulatedAgentAction":
     "repository_set_sandbox_path",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setImageSourceAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#setImageSourceAction":
     "repository_set_image_source",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#startSourceBuildAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#startSourceBuildAction":
     "repository_start_source_build",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#provisionCiKeyAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#provisionCiKeyAction":
     "repository_provision_ci_key",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#openSetupPullRequestAction":
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#openSetupPullRequestAction":
     "repository_open_setup_pr",
   "lib/views/agent-config/console-api.ts#handleListPrompts": "list_prompts",
   "lib/views/agent-config/console-api.ts#handleGetPrompt": "get_prompt",
@@ -300,6 +329,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/(console)/project/[projectId]/agent/actions.ts#sendAgentMessageAction": "send_agent_message",
   "app/(console)/project/[projectId]/agent/actions.ts#askAgentInBackgroundAction":
     "ask_agent_in_background",
+  "lib/agents/overview/actions.ts#askOverview": "ask_overview",
+  "app/(console)/project/[projectId]/agent/overview-actions.ts#askOverviewAction": "ask_overview",
   "app/(console)/project/[projectId]/agent/actions.ts#listAgentThreadsAction": "list_agent_threads",
   "app/(console)/project/[projectId]/agent/actions.ts#askAgentInteractivelyAction":
     "ask_agent_interactively",
@@ -314,6 +345,7 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/alerts/destination-actions.ts#changeDestination": "change_alert_destination",
   "lib/views/alerts/preview.ts#loadAlertPreview": "query_monitoring",
   "lib/views/dashboards/actions.ts#changeDashboard": "change_dashboard",
+  "lib/views/dashboards/data.ts#loadEachWidget": "get_dashboard",
   "lib/views/dashboards/data.ts#loadWidget": "query_monitoring",
   "lib/views/dashboards/data.ts#loadWidgets": "get_dashboard",
   "lib/views/dashboards/data.ts#runGroupedQuery": "query_monitoring",
@@ -341,9 +373,13 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/slack/app-actions.ts#slackAppAdmin": CHECK,
   "lib/views/slack/install.ts#startInstall": CONSENT,
   "lib/views/slack/install.ts#finishInstall": CONSENT,
+  "lib/views/slack/install.ts#installLanding": {
+    none: "it writes the page the Slack consent screen comes back to, which an agent has no use for",
+  },
 
   "lib/ingest/geo/actions.ts#changeGeoAttributes": "change_location_attributes",
   "lib/ingest/properties/actions.ts#changeTraceProperty": "change_trace_property",
+  "lib/ingest/attribute-mappings/actions.ts#changeAttributeMapping": "change_attribute_mapping",
 
   "app/(console)/project/[projectId]/settings/geo-actions.ts#saveGeoAttributesAction":
     "change_location_attributes",
@@ -397,7 +433,12 @@ export const PARITY: Readonly<Record<string, Covered>> = {
  * entry here goes.
  */
 export const MCP_ONLY: Readonly<Record<string, string>> = {
+  backfill_project_telemetry:
+    "an operator's repair of the ClickHouse copy; the console has no page for the telemetry store",
   describe_rql_schema: "the console has no RQL page yet",
+  get_attribute_mapping: "an attribute mapping is for agents only: the console has no page for it",
+  get_clickhouse_sync_status:
+    "an operator's view of the ClickHouse copy; the console has no page for the telemetry store",
   github_commit_get:
     "the console shows no commit page; the Project Agent reads a change through it",
   run_rql: "the console has no RQL page yet",
@@ -424,6 +465,10 @@ export const CHANGES: Readonly<
   "lib/ingest/properties/actions.ts": {
     operation: "change_trace_property",
     actions: { index: "index", stop: "stop", erase: "erase" },
+  },
+  "lib/ingest/attribute-mappings/actions.ts": {
+    operation: "change_attribute_mapping",
+    actions: { set: "set", remove: "remove" },
   },
   "lib/views/alerts/actions.ts": {
     operation: "change_alert",

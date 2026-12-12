@@ -23,6 +23,11 @@ trace.setGlobalTracerProvider(
 
 beforeEach(() => exporter.reset());
 
+// Only the feature spans: the timing spans (`flag.enabled` and the like, tracer `ratel/perf`) end
+// in the same exporter, and are not what these cases are about.
+const featureSpans = () =>
+  exporter.getFinishedSpans().filter((span) => span.name.startsWith("feature."));
+
 const PROJECT = { id: "p1", organizationId: "org-1" } as Project;
 const ORGANIZATION = { id: "org-1", slug: "acme" } as Organization;
 const pageDeps = (flag: boolean) => ({
@@ -32,7 +37,7 @@ const pageDeps = (flag: boolean) => ({
 });
 
 const spans = () =>
-  exporter.getFinishedSpans().map((span) => ({
+  featureSpans().map((span) => ({
     name: span.name,
     project: span.attributes["project.id"],
     status: span.status.code,
@@ -57,7 +62,7 @@ test("the Agents and MCP servers pages each resolve their context in a feature.a
 
 test("with the flag off the page's not-found is its outcome, not an error", async () => {
   await assert.rejects(resolveAgentsPageContext("p1", {}, pageDeps(false)));
-  const [span] = exporter.getFinishedSpans();
+  const [span] = featureSpans();
   assert.equal(span?.status.code, SpanStatusCode.UNSET);
   assert.match(String(span?.attributes["feature.outcome"]), /404/);
 });
@@ -73,14 +78,14 @@ test("a project's tool-run mining config is decided in a feature.tool_run_insigh
     undefined,
     resolveConfig({ override: { flags: { toolRunInsights: false } } }),
   );
+  // The flag lookup inside keeps its own timing span.
+  assert.ok(exporter.getFinishedSpans().some((span) => span.name === "flag.enabled"));
   assert.deepEqual(
-    exporter
-      .getFinishedSpans()
-      .map((span) => [
-        span.name,
-        span.attributes["project.id"],
-        span.attributes["tool_run_insights.enabled"],
-      ]),
+    featureSpans().map((span) => [
+      span.name,
+      span.attributes["project.id"],
+      span.attributes["tool_run_insights.enabled"],
+    ]),
     [
       ["feature.tool_run_insights.mining_config", "p1", true],
       ["feature.tool_run_insights.mining_config", "p2", false],

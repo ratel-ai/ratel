@@ -5,7 +5,12 @@ import { composition } from "@/lib/composition/ports";
 import { LAST_PROJECT_COOKIE } from "@/lib/console/scope/cookie";
 import { closedOrNotFound, findProjectScope } from "@/lib/console/scope/project-scope";
 import { lastProjectDiffers, openProject } from "@/lib/console/scope/remember-project";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
+
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
 
 /**
  * Fails closed: a project of an organization the reader does not belong to is a 404, never a
@@ -25,7 +30,7 @@ export default async function ProjectLayout({
   children: ReactNode;
   params: Promise<{ projectId: string }>;
 }) {
-  if (!isDbConfigured()) return children;
+  if (!(await dbConfigured())) return children;
 
   const { projectId } = await params;
   const { rememberProject } = composition.session;

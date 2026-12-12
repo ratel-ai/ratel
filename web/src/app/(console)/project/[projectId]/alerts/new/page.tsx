@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { NewAlertSkeleton } from "@/components/console/alerts/AlertsSkeletons";
 import { NewAlertForm } from "@/components/console/alerts/NewAlertForm";
 import { NewAlertFrame } from "@/components/console/alerts/NewAlertFrame";
 import { PropertyChoicesProvider } from "@/components/console/properties/PropertyChoicesProvider";
@@ -13,17 +15,27 @@ import { parseAlertQuery } from "@/lib/views/alerts/parse-rule";
 import { resolveAlertsPage } from "../context";
 import { loadAlertForm } from "../form-data";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "New alert" };
 
-/** The empty form, or the form with a widget's metric and filter. */
-export default async function NewAlertPage({
-  params,
-  searchParams,
-}: {
+type NewAlertPageProps = {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+};
+
+/**
+ * The empty form, or the form with a widget's metric and filter.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function NewAlertPage(props: NewAlertPageProps) {
+  return (
+    <Suspense fallback={<NewAlertSkeleton />}>
+      <NewAlertPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function NewAlertPageContent({ params, searchParams }: NewAlertPageProps) {
   const page = await resolveAlertsPage((await params).projectId);
   if (!page)
     return (

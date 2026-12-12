@@ -10,6 +10,7 @@ import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { loadModelsPage, loadPrompts } from "@/lib/views/agent-config/load";
 import type { AgentConfigData } from "./agent-config/AgentConfigPane";
 import { CatalogHome } from "./CatalogHome";
+import { CATALOG_DESCRIPTION } from "./CatalogSkeleton";
 import { NewCatalogItemMenu } from "./NewCatalogItemMenu";
 import { SkillsCatalog } from "./SkillsCatalog";
 import { ToolsCatalog } from "./ToolsCatalog";
@@ -41,7 +42,7 @@ export async function CatalogHomeV2Page({
         description={
           agentConfig
             ? "Every tool, skill, prompt and model your agent uses, and how each one reaches it."
-            : "Every tool and skill your agent can use, and how each one is found."
+            : CATALOG_DESCRIPTION
         }
         actions={
           <>

@@ -328,7 +328,7 @@ test("only an organization admin links or unlinks a repository", async () => {
   assert.equal(rows.length, 1, "a member's unlink removes nothing");
 });
 
-test("a full-access project key is refused for link and unlink where keys are no admins (ADR-0023)", async () => {
+test("a full-access project key is refused for link and unlink where keys are no admins (ADR-0027)", async () => {
   const { call, rows } = fakes(true, false);
   for (const id of ["repository_link", "repository_unlink"]) {
     const refused = await call(id, { repositoryId: 4242 });

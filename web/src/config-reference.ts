@@ -35,6 +35,7 @@ const SECTIONS: Record<string, Section> = {
   app: { title: "Server" },
   internal: { title: "Service-to-service routes" },
   database: { title: "Database" },
+  telemetry: { title: "Telemetry store: ClickHouse" },
   secrets: { title: "Secrets" },
   login: { title: "Console login" },
   jobs: { title: "Background jobs and data retention" },
@@ -90,6 +91,11 @@ export const OUTSIDE_CONFIG: readonly SettingRow[] = [
     "The host port of the console, bound to 127.0.0.1. Change `BASE_URL` with it.",
   ),
   outside("RATEL_DB_PORT", "`5432`", "The host port of Postgres, bound to 127.0.0.1."),
+  outside(
+    "RATEL_CLICKHOUSE_PORT",
+    "`8123`",
+    "With `docker-compose.clickhouse.yml`: the host port of ClickHouse, bound to 127.0.0.1.",
+  ),
   outside(
     "CONFIG_PATH",
     undefined,

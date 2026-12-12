@@ -1,5 +1,5 @@
 {
-  "id": "e4b64676-0560-4977-9a54-04b15abf4fa9",
+  "id": "d40bc7b8-15d6-4fec-8514-9e366b3dbdf6",
   "prevId": "24ed6fbc-0590-4d6a-bfcc-9758433b2636",
   "version": "7",
   "dialect": "postgresql",
@@ -6863,38 +6863,6 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.install_defaults": {
-      "name": "install_defaults",
-      "schema": "",
-      "columns": {
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "value": {
-          "name": "value",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "decided_at": {
-          "name": "decided_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -13912,6 +13880,12 @@
         },
         "root_error": {
           "name": "root_error",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "run_failed": {
+          "name": "run_failed",
           "type": "boolean",
           "primaryKey": false,
           "notNull": false

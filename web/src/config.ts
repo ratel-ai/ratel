@@ -104,6 +104,8 @@ const FLAG_ENV = {
   agentsPages: "FF_AGENTS_PAGES",
   /** Tool-run insights: tasks mined from tool-only runs, and an OTel `invoke_agent` root span as an agent run. */
   toolRunInsights: "FF_TOOL_RUN_INSIGHTS",
+  /** PII Redaction (ADR-0024): a Privacy tab in a project's Settings, and masking of personal data before it is stored. */
+  piiRedaction: "FF_PII_REDACTION",
   /** Sentiment analysis: its page under Traces, task completion on Agent health, and the outcome reading. */
   sentimentAnalysis: "FF_SENTIMENT_ANALYSIS",
   /** Ratel sandboxes and the evals that run on them. Needs a VM service (`SANDBOX_PROVIDER`). */
@@ -118,10 +120,20 @@ const FLAG_ENV = {
   unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
   /** Agent health figures read the window they show. */
   healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
-  /** Run steps (ADR-0020): every project read by the steps its traces show. */
-  runSteps: "FF_RUN_STEPS",
+  /** Agent health reads the runs that call no tool. */
+  toollessRunHealth: "FF_TOOLLESS_RUN_HEALTH",
   /** Prompts and Models in the Catalog, and `GET /v1/agent-config`. */
   agentConfig: "FF_AGENT_CONFIG",
+  /** The onboarding flow: an empty organization lands on `/onboarding`, with its steps and MCP operations. */
+  onboardingFlow: "FF_ONBOARDING_FLOW",
+  /** `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. */
+  agentConnect: "FF_AGENT_CONNECT",
+  /** The Overview's agent without a chat: cards and no text box. Needs `agents`. */
+  overviewSetup: "FF_OVERVIEW_SETUP",
+  /** RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. */
+  rqlClickhouse: "FF_RQL_CLICKHOUSE",
+  /** A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. */
+  rqlClickhouseShadow: "FF_RQL_CLICKHOUSE_SHADOW",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
@@ -284,7 +296,7 @@ export const CONFIG_SCHEMA = schema({
   login: {
     /**
      * The open-source console's first admin, made at boot while the install has no account
-     * (ADR-0023). Set it with `RATEL_ADMIN_PASSWORD` for a headless install; unset, the log prints
+     * (ADR-0027). Set it with `RATEL_ADMIN_PASSWORD` for a headless install; unset, the log prints
      * a one-time setup link instead. Ignored once an account exists, and by the Cloud edition.
      */
     adminEmail: optional("RATEL_ADMIN_EMAIL", trimmed),
@@ -302,7 +314,7 @@ export const CONFIG_SCHEMA = schema({
     bootstrapApiKey: optional("RATEL_BOOTSTRAP_API_KEY", configured, { sensitive: true }),
     oidc: {
       /**
-       * An OpenID Connect provider for the open-source console's sign-in (ADR-0023), for example
+       * An OpenID Connect provider for the open-source console's sign-in (ADR-0027), for example
        * `https://accounts.google.com`. Set it with the client id and secret, and with the allowed
        * domains or emails. Its redirect URL is `<PUBLIC_URL or BASE_URL>/login/oidc/callback`.
        */
@@ -362,6 +374,8 @@ export const CONFIG_SCHEMA = schema({
   logging: {
     /** Unset: `debug` in development, else `info`. */
     level: optional("LOG_LEVEL", trimmed),
+    /** The `[perf]` line of each timing span (`lib/contracts/timing-spans.ts`). Unset: on in development only. */
+    perfSpans: optional("RATEL_PERF_LOG", flagValue),
   },
   otel: {
     /** `true` turns self-telemetry and server traces off. */
@@ -416,6 +430,41 @@ export const CONFIG_SCHEMA = schema({
     endpoint: optional("RATEL_SELF_TELEMETRY_ENDPOINT", configured),
     /** The project those calls write to, whose own analysis is not exported. */
     projectId: optional("RATEL_SELF_TELEMETRY_PROJECT_ID", configured),
+  },
+  /** Where telemetry is stored besides Postgres (ADR-0025). */
+  telemetry: {
+    /**
+     * The ClickHouse server of the telemetry tables. Unset `url`: no ClickHouse, the app runs on
+     * Postgres alone and never loads `@clickhouse/client`. Set, the process that migrates Postgres
+     * also migrates ClickHouse at boot (`lib/platform/clickhouse/migrate.ts`).
+     */
+    clickhouse: {
+      /** The HTTP interface, e.g. `http://localhost:8123`. */
+      url: optional("CLICKHOUSE_URL", trimmed, { sensitive: true }),
+      /** The user the app writes and reads as. */
+      user: optional("CLICKHOUSE_USER", trimmed),
+      /** That user's password. */
+      password: optional("CLICKHOUSE_PASSWORD", configured, { sensitive: true }),
+      /** The database of the telemetry tables. */
+      database: setting("CLICKHOUSE_DATABASE", trimmed, D.telemetry.clickhouse.database),
+      /** Set: the tables are `Replicated*` and created `ON CLUSTER` this cluster. */
+      cluster: optional("CLICKHOUSE_CLUSTER", trimmed),
+      /** How long one request to ClickHouse may take, in milliseconds. */
+      requestTimeoutMs: setting(
+        "CLICKHOUSE_REQUEST_TIMEOUT_MS",
+        positiveInt,
+        D.telemetry.clickhouse.requestTimeoutMs,
+      ),
+      /**
+       * The login of RQL on ClickHouse: a user that can only read the views of the database `rql`,
+       * one project per query (`synthesis/rql/clickhouse/access.ts`). The migration creates it with
+       * this password and derives the project key from it. Unset password: RQL never runs on
+       * ClickHouse.
+       */
+      rqlUser: setting("CLICKHOUSE_RQL_USER", trimmed, D.telemetry.clickhouse.rqlUser),
+      /** The RQL user's password. Unset: RQL never runs on ClickHouse. */
+      rqlPassword: optional("CLICKHOUSE_RQL_PASSWORD", configured, { sensitive: true }),
+    },
   },
   /** Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404. */
   internal: {
@@ -524,6 +573,15 @@ export const CONFIG_SCHEMA = schema({
     ),
     /** Tries before a batch is marked failed. */
     batchMaxAttempts: setting("INGEST_BATCH_MAX_ATTEMPTS", positiveInt, D.ingest.batchMaxAttempts),
+    /**
+     * Open-source edition only: the trace properties of its own a project may index (ADR-0012); 0
+     * turns their indexing off. Another edition answers its own number (`contracts/entitlements.ts`).
+     */
+    maxIndexedPropertiesPerProject: setting(
+      "MAX_INDEXED_PROPERTIES_PER_PROJECT",
+      nonNegativeInt,
+      D.ingest.maxIndexedPropertiesPerProject,
+    ),
   },
   anthropic: {
     /** `bedrock`, or unset for the API; any other value turns Claude off. */

@@ -1,6 +1,9 @@
 import { Badge } from "@ratel/design-system/badge";
 import { cn } from "@ratel/design-system/cn";
+import { LinkPending } from "@ratel/design-system/link-pending";
+import { SELECTION_SCOPE, selectionLink } from "@ratel/design-system/link-selection";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-reach";
 import { TabNav } from "@ratel/design-system/tabs";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -52,10 +55,13 @@ export function AgentUsageView({
           <LimitState limit={limit} />
           {upsell}
         </section>
-        <section className="mt-8 flex flex-col gap-3" aria-label="Usage per agent">
+        <section
+          className={cn("mt-8 flex flex-col gap-3", PENDING_REGION)}
+          aria-label="Usage per agent"
+        >
           <div className="flex items-center justify-between gap-4">
             <h2 className="text-base font-semibold text-fg">Usage per agent</h2>
-            <nav className="flex gap-1 text-ui" aria-label="Window">
+            <nav className={cn("flex gap-1 text-ui", SELECTION_SCOPE)} aria-label="Window">
               {([7, 30] as const).map((days) => (
                 <Link
                   key={days}
@@ -64,15 +70,19 @@ export function AgentUsageView({
                   className={cn(
                     "rounded-md px-2 py-1 text-fg-muted hover:bg-hover",
                     days === windowDays && "bg-selected text-fg",
+                    selectionLink(days === windowDays),
                   )}
                 >
                   {days} days
+                  <LinkPending reach="region" />
                 </Link>
               ))}
             </nav>
           </div>
           {usage ? (
-            <UsageTable usage={usage} />
+            <div className={DIM_FOR_REGION}>
+              <UsageTable usage={usage} />
+            </div>
           ) : (
             <p className="text-ui text-fg-muted">
               Tokens and cost per agent are for organization admins.
@@ -85,31 +95,55 @@ export function AgentUsageView({
 }
 
 export function LimitState({ limit }: { limit: AgentBudgetAnswer }) {
-  if (!limit.allowed) {
-    return (
-      <p className="flex items-center gap-2 text-ui text-fg">
-        <Badge tone="danger">Stopped</Badge>
-        {limitMessage(limit)}
-      </p>
-    );
-  }
+  if (!limit.allowed) return <LimitLine tone="danger" label="Stopped" text={limitMessage(limit)} />;
   if (limit.warning) {
     const reset = limit.warning.resetsAt
-      ? ` It resets ${new Date(limit.warning.resetsAt).toUTCString()}.`
+      ? ` It resets on ${resetDay(limit.warning.resetsAt)}.`
       : "";
     return (
-      <p className="flex items-center gap-2 text-ui text-fg">
-        <Badge tone="warning">Near the limit</Badge>
-        {`${Math.round(limit.warning.usedShare * 100)}% of the ${limit.warning.cap === "user" ? "personal" : "organization"} budget is used.${reset}`}
-      </p>
+      <LimitLine
+        tone="warning"
+        label="Near the limit"
+        text={`${Math.round(limit.warning.usedShare * 100)}% of the ${limit.warning.cap === "user" ? "personal" : "organization"} budget is used.${reset}`}
+      />
     );
   }
   return (
-    <p className="flex items-center gap-2 text-ui text-fg">
-      <Badge tone="success">Available</Badge>
-      The agent has budget for its next calls.
+    <LimitLine tone="success" label="Available" text="The agent has budget for its next calls." />
+  );
+}
+
+/**
+ * The state's badge at the start of its sentence, in the line: a long sentence wraps under the
+ * badge, as text does, instead of standing in a column next to it.
+ */
+function LimitLine({
+  tone,
+  label,
+  text,
+}: {
+  tone: "danger" | "warning" | "success";
+  label: string;
+  text: string;
+}) {
+  return (
+    <p className="text-ui text-pretty text-fg">
+      <Badge tone={tone} className="mr-2 align-[1px]">
+        {label}
+      </Badge>
+      {text}
     </p>
   );
+}
+
+/** The day a budget resets, the same on the server and in the browser: "Wed 16 Dec". */
+function resetDay(at: string | Date): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  }).format(new Date(at));
 }
 
 function UsageTable({ usage }: { usage: NonNullable<Usage> }) {

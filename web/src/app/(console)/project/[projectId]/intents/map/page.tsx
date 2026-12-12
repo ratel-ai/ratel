@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import {
   loadIntentAsksAction,
   loadIntentDetailAction,
@@ -5,7 +6,8 @@ import {
   requestTopicReadingAction,
 } from "@/app/(console)/project/[projectId]/intents/actions";
 import { loadIntentsPage, loadTopicMap } from "@/app/(console)/project/[projectId]/intents/data";
-import { MapView } from "@/components/console/intents/MapView";
+import { IntentsSkeleton } from "@/components/console/intents/IntentsSkeleton";
+import { MAP_DESCRIPTION, MapView } from "@/components/console/intents/MapView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { loadTaskSteps, type TaskSteps } from "@/lib/views/intents/map/queries";
@@ -13,13 +15,25 @@ import { topicMapModel } from "@/lib/views/intents/topics-map-model";
 
 export const metadata = { title: "Map · Intents" };
 
+type MapPageProps = { params: Promise<{ projectId: string }> };
+
 /**
  * Intents › Map: every intent as a blob holding the tools its asks used, the
  * same as a flow, or the tools as a globe of their tasks. The tasks' steps are
  * a bonus read of their own: when it fails, each tool's main task still gives
  * it a home and nothing is Shared.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function MapPage({ params }: { params: Promise<{ projectId: string }> }) {
+export default function MapPage(props: MapPageProps) {
+  return (
+    <Suspense fallback={<IntentsSkeleton title="Map" description={MAP_DESCRIPTION} canvas />}>
+      <MapPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function MapPageContent({ params }: MapPageProps) {
   const { projectId } = await params;
   const data = await loadIntentsPage(projectId);
   if (data.kind === "no-db")

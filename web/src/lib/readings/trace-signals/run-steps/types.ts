@@ -1,6 +1,6 @@
 /**
  * Run steps as a signal run stores them (`trace_signal_runs.summary.runSteps`, ADR-0020). Additive: a
- * run stored before step sequences, or with the `runSteps` flag off, has none.
+ * run stored before step sequences, or while the `runSteps` switch was off, has none.
  */
 
 export const RUN_STEPS_VERSION = 1 as const;
@@ -25,6 +25,8 @@ export interface StoredRunStep {
   medianMs: number;
   /** Median time less the steps inside it (RAT-1921). Absent on readings stored before it. */
   medianOwnMs?: number;
+  /** Calls that were the top-level span of their trace, the run itself. Absent when none, and on older readings. */
+  rootCalls?: number;
 }
 
 /** How many runs went from one step to the next, back-to-back repeats collapsed. */

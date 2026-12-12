@@ -4,18 +4,7 @@ import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
 import { Spinner } from "@ratel/design-system/spinner";
-import {
-  Activity,
-  ArrowUp,
-  CalendarClock,
-  Inbox,
-  type LucideIcon,
-  MessageCircleQuestion,
-  MousePointerClick,
-  Reply,
-  Wrench,
-  X,
-} from "lucide-react";
+import { Activity, ArrowUp, CalendarClock, Inbox, type LucideIcon, Wrench, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { PageExample } from "@/lib/views/agent-chat/examples";
 import { sendTarget } from "@/lib/views/agent-chat/keys";
@@ -62,6 +51,10 @@ export function AgentComposer({
   replyTo,
   onReply,
   onClearReply,
+  replyLabel = "Replying to",
+  replyHint = "reply, the agent works in the background",
+  replyEscHint = "stop replying",
+  tint,
   size = "full",
   inset = false,
   autoFocus = false,
@@ -69,6 +62,7 @@ export function AgentComposer({
   working = false,
   empty,
   examples,
+  floating = false,
   error,
   placeholder,
   className,
@@ -84,6 +78,14 @@ export function AgentComposer({
   onReply?: (text: string) => Promise<boolean>;
   /** Remove the link; the text stays. */
   onClearReply?: () => void;
+  /** The words before the linked card's title. */
+  replyLabel?: string;
+  /** What Enter does while a card is linked. */
+  replyHint?: string;
+  /** What Escape does while a card is linked. */
+  replyEscHint?: string;
+  /** A topic tint class (`TOPIC_TINT`): the box takes the linked card's color. */
+  tint?: string;
   size?: "full" | "compact";
   /** The field sits in a card: the page's color, a shade off the card's. */
   inset?: boolean;
@@ -96,12 +98,18 @@ export function AgentComposer({
   empty: boolean;
   /** Short examples for the page in view (`pageExamples`); a click sends one as Enter does. */
   examples?: readonly PageExample[];
+  /**
+   * Over the page with nothing under it (the floating agent): each example is a chip of glass of
+   * its own under the box, instead of a frame around the box and its examples.
+   */
+  floating?: boolean;
   error?: string | null;
   placeholder?: string;
   className?: string;
 }) {
   const [draft, setDraft] = useState("");
-  const mac = useIsMac();
+  const [focused, setFocused] = useState(false);
+  const modKey = useModKey();
 
   const send = async (text: string, modifier = false) => {
     const trimmed = text.trim();
@@ -118,19 +126,25 @@ export function AgentComposer({
     <div className={cn("flex flex-col gap-2", className)}>
       <form
         className={cn(
-          "flex flex-col rounded-lg border border-line-strong focus-within:border-line-active",
-          inset ? "bg-app" : "bg-raised",
-          compact ? "gap-1 px-2.5 pt-2 pb-1.5" : "gap-2 px-3 pt-3 pb-2",
+          "agent-composer flex flex-col",
+          linked && tint,
+          // The send button sits as far from the right edge as from the bottom.
+          compact ? "gap-1 pt-2.5 pr-2.5 pb-2.5 pl-3" : "gap-2 pt-3.5 pr-2.5 pb-2.5 pl-4",
         )}
+        data-compact={compact ? "" : undefined}
+        data-inset={inset ? "" : undefined}
         onSubmit={(event) => {
           event.preventDefault();
           void send(draft);
         }}
+        onFocus={() => setFocused(true)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+        }}
       >
         {linked ? (
           <p className="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted" data-reply-link>
-            <Reply aria-hidden className="size-3.5 shrink-0 text-accent-glyph" />
-            <span className="shrink-0">Replying to</span>
+            <span className="shrink-0">{replyLabel}</span>
             <TopicTag topic={linked.topic} />
             <span className="min-w-0 truncate font-medium text-fg" title={linked.title}>
               {linked.title}
@@ -172,18 +186,20 @@ export function AgentComposer({
           }
           aria-label={linked ? `Reply to the agent about ${linked.title}` : "Message the agent"}
           className={cn(
-            "w-full resize-none bg-transparent text-ui text-fg outline-none placeholder:text-fg-subtle focus-visible:outline-none",
+            // 16px on a touch screen: iOS Safari zooms into a smaller field when it takes the focus.
+            "w-full resize-none bg-transparent text-ui pointer-coarse:text-base text-fg outline-none placeholder:text-fg-subtle focus-visible:outline-none",
             compact ? "min-h-6" : "min-h-12",
           )}
         />
         <div className="flex items-center justify-end gap-3">
-          {linked ? (
+          {/* The keys are said while the member writes, not before. */}
+          {!focused && !draft ? null : linked ? (
             <p className="mr-auto flex items-center gap-3 text-xs text-fg-subtle">
               <span>
-                <Kbd>↵</Kbd> reply, the agent works in the background
+                <Kbd>↵</Kbd> {replyHint}
               </span>
               <span>
-                <Kbd>Esc</Kbd> stop replying
+                <Kbd>Esc</Kbd> {replyEscHint}
               </span>
             </p>
           ) : onSendHere && hint ? (
@@ -192,7 +208,7 @@ export function AgentComposer({
                 <Kbd>↵</Kbd> {hint.here}
               </span>
               <span>
-                <Kbd>{mac ? "⌘" : "Ctrl+"}↵</Kbd> {hint.send}
+                <Kbd className={modKey ? undefined : "invisible"}>{modKey ?? "⌘"}↵</Kbd> {hint.send}
               </span>
             </p>
           ) : null}
@@ -209,7 +225,7 @@ export function AgentComposer({
       </form>
       {empty && !linked ? (
         <ul className="flex flex-wrap gap-2" aria-label="Suggested prompts">
-          {AGENT_SUGGESTED_PROMPTS.map(({ title, prompt, icon: Icon }) => (
+          {AGENT_SUGGESTED_PROMPTS.map(({ title, prompt }) => (
             <li key={title}>
               <button
                 type="button"
@@ -218,7 +234,6 @@ export function AgentComposer({
                 onClick={() => void send(prompt)}
                 className="inline-flex items-center gap-1.5 rounded-full border border-line bg-app px-3 py-1 text-xs text-fg-muted outline-none transition-colors hover:border-line-active hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 motion-reduce:transition-none"
               >
-                <Icon className="size-3.5 shrink-0 text-fg-subtle" aria-hidden />
                 {title}
               </button>
             </li>
@@ -226,34 +241,33 @@ export function AgentComposer({
         </ul>
       ) : null}
       {examples && examples.length > 0 && !linked ? (
-        <ul className="flex flex-wrap gap-1.5" aria-label="Examples for this page">
-          {examples.map((example) => {
-            const Icon = example.acts ? MousePointerClick : MessageCircleQuestion;
-            return (
-              <li key={example.label}>
-                <button
-                  type="button"
-                  disabled={sending}
-                  title={
-                    example.acts
-                      ? `${example.prompt} The agent does it on this page.`
-                      : example.prompt
-                  }
-                  onClick={() => void send(example.prompt)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-app px-2.5 py-1 text-xs text-fg-muted outline-none transition-colors hover:border-line-active hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 motion-reduce:transition-none"
-                >
-                  <Icon
-                    aria-hidden
-                    className={cn(
-                      "size-3.5 shrink-0",
-                      example.acts ? "text-accent-mark" : "text-fg-subtle",
-                    )}
-                  />
-                  {example.label}
-                </button>
-              </li>
-            );
-          })}
+        // A little in from the glass's edge, as the box's text is from the box's.
+        <ul
+          className={cn("flex flex-wrap gap-1.5", floating ? "justify-center" : "px-1 pb-1")}
+          aria-label="Examples for this page"
+        >
+          {examples.map((example) => (
+            <li key={example.label}>
+              <button
+                type="button"
+                disabled={sending}
+                title={
+                  example.acts
+                    ? `${example.prompt} The agent does it on this page.`
+                    : example.prompt
+                }
+                onClick={() => void send(example.prompt)}
+                className={cn(
+                  "inline-flex items-center rounded-full text-xs outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 motion-reduce:transition-none",
+                  floating
+                    ? "surface-glass h-8 px-3 text-fg transition-[translate] duration-150 ease-out hover:-translate-y-px"
+                    : "border border-line px-2.5 py-1 text-fg-muted transition-colors hover:border-line-active hover:bg-hover hover:text-fg",
+                )}
+              >
+                {example.label}
+              </button>
+            </li>
+          ))}
         </ul>
       ) : null}
       {error ? (
@@ -267,7 +281,15 @@ export function AgentComposer({
 
 /** Whether the browser runs on macOS, read after mount so the server render matches. */
 export function useIsMac(): boolean {
-  const [mac, setMac] = useState(false);
-  useEffect(() => setMac(/Mac|iPhone|iPad/.test(navigator.platform)), []);
-  return mac;
+  return useModKey() === "⌘";
+}
+
+/**
+ * The modifier key a shortcut hint names: "⌘" on a Mac, "Ctrl+" elsewhere, null until the page
+ * knows, so the server's first draw never says Ctrl to a Mac.
+ */
+export function useModKey(): "⌘" | "Ctrl+" | null {
+  const [key, setKey] = useState<"⌘" | "Ctrl+" | null>(null);
+  useEffect(() => setKey(/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+"), []);
+  return key;
 }

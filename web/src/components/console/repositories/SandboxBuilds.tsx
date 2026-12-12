@@ -9,7 +9,7 @@ import { toast } from "@ratel/design-system/toast";
 import { Boxes, ExternalLink, Hammer } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { buildAgainAction } from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
+import { buildAgainAction } from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
 import type { SandboxBuildView, SimulatedAgentView } from "@/lib/views/repositories";
 import { playgroundHref } from "@/lib/views/sandboxes/paths";
 

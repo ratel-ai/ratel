@@ -1,9 +1,11 @@
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
+import { REPOSITORY_DETECT_JOB } from "@/lib/jobs/kinds";
+import { jobs } from "@/lib/jobs/schema";
 import { getDb } from "@/lib/platform/db/client";
-import { codeAgentLinks } from "../links/schema";
-import type { LinkSource } from "../links/score";
+import { codeAgentLinkConflicts, codeAgentLinks } from "../links/schema";
+import type { Candidate, LinkSource, Reason, UnlinkedKind } from "../links/score";
 import { projectRepositories } from "../schema";
 import type { ImageSource } from "../source-build/image-source";
 import type { CodeAgentPrompt, CodeAgentTool } from "./domain/facts";
@@ -11,6 +13,7 @@ import { TOOL_KINDS } from "./domain/facts";
 import { EDITABLE_FIELDS, type ManualFields } from "./domain/merge";
 import { queueDetection } from "./queue";
 import { codeAgents } from "./schema";
+import { type DetectionStatus, latestByRepository } from "./status";
 
 /**
  * The code agents as Settings > Repositories and the MCP tools `code_agent_*` read and correct
@@ -46,7 +49,17 @@ export type CodeAgentView = {
   detectedAt: string;
   /** The fields the customer fixed. */
   manualFields: string[];
-  link: { agentKey: string; source: LinkSource; confidence: number } | null;
+  link: {
+    agentKey: string;
+    source: LinkSource;
+    confidence: number;
+    /** Why the scoring linked it ([] for a manual link). */
+    reasons: Reason[];
+    /** The keys that run under its turn and follow its link. */
+    subAgents: string[];
+  } | null;
+  /** Why the last scoring run left it unlinked; null when it has a link or never ran. */
+  unlinked: { kind: UnlinkedKind; text: string; candidates: Candidate[] } | null;
 };
 
 export type CodeAgentList = {
@@ -90,6 +103,28 @@ export const codeAgentPatchSchema = z
 
 export type CodeAgentPatch = z.infer<typeof codeAgentPatchSchema>;
 
+/** How many detection jobs the status reads, newest first: enough for every linked repository. */
+const DETECTION_ROWS = 200;
+
+/** The last detection of each repository of the project, by repository id. */
+export async function listDetectionStatuses(
+  projectId: string,
+  db: Db = getDb(),
+): Promise<Record<number, DetectionStatus>> {
+  const rows = await db
+    .select({
+      status: jobs.status,
+      result: jobs.result,
+      payload: jobs.payload,
+      finishedAt: jobs.finishedAt,
+    })
+    .from(jobs)
+    .where(and(eq(jobs.projectId, projectId), eq(jobs.kind, REPOSITORY_DETECT_JOB)))
+    .orderBy(desc(jobs.createdAt))
+    .limit(DETECTION_ROWS);
+  return latestByRepository(rows);
+}
+
 /** The project's code agents with their links, missing ones last. */
 export async function listCodeAgents(
   projectId: string,
@@ -103,6 +138,11 @@ export async function listCodeAgents(
       linkKey: codeAgentLinks.agentKey,
       linkSource: codeAgentLinks.source,
       linkConfidence: codeAgentLinks.confidence,
+      linkReasons: codeAgentLinks.reasons,
+      linkSubAgents: codeAgentLinks.subAgents,
+      unlinkedKind: codeAgentLinkConflicts.kind,
+      unlinkedText: codeAgentLinkConflicts.text,
+      unlinkedCandidates: codeAgentLinkConflicts.candidates,
     })
     .from(codeAgents)
     .leftJoin(
@@ -113,6 +153,7 @@ export async function listCodeAgents(
       ),
     )
     .leftJoin(codeAgentLinks, eq(codeAgentLinks.codeAgentId, codeAgents.id))
+    .leftJoin(codeAgentLinkConflicts, eq(codeAgentLinkConflicts.codeAgentId, codeAgents.id))
     .where(
       and(
         eq(codeAgents.projectId, projectId),
@@ -142,32 +183,65 @@ export async function listCodeAgents(
     .orderBy(desc(sql`count(*)`))
     .limit(MAX_KEYS);
   return {
-    agents: rows.map(({ agent, repository, linkKey, linkSource, linkConfidence }) => ({
-      id: agent.id,
-      repositoryId: agent.repositoryId,
-      repository,
-      folder: agent.folder,
-      language: agent.language,
-      name: agent.name,
-      entryPoint: agent.entryPoint,
-      framework: agent.framework,
-      model: agent.model,
-      prompts: agent.prompts,
-      tools: agent.tools,
-      dockerfilePath: agent.dockerfilePath,
-      configPath: agent.configPath,
-      sandboxPath: agent.sandboxPath,
-      imageSource: agent.imageSource,
-      status: agent.status,
-      detectedAtSha: agent.detectedAtSha,
-      detectedAt: agent.detectedAt.toISOString(),
-      manualFields: Object.keys(agent.manual),
-      link:
-        linkKey && linkSource && linkConfidence !== null
-          ? { agentKey: linkKey, source: linkSource, confidence: linkConfidence }
-          : null,
+    agents: rows.map((row) => ({
+      ...viewOf(row),
     })),
     agentKeys: keys.map((row) => row.agentKey).sort(),
+  };
+}
+
+type AgentRow = {
+  agent: typeof codeAgents.$inferSelect;
+  repository: string | null;
+  linkKey: string | null;
+  linkSource: LinkSource | null;
+  linkConfidence: number | null;
+  linkReasons: Reason[] | null;
+  linkSubAgents: string[] | null;
+  unlinkedKind: UnlinkedKind | null;
+  unlinkedText: string | null;
+  unlinkedCandidates: Candidate[] | null;
+};
+
+function viewOf(row: AgentRow): CodeAgentView {
+  return {
+    id: row.agent.id,
+    repositoryId: row.agent.repositoryId,
+    repository: row.repository,
+    folder: row.agent.folder,
+    language: row.agent.language,
+    name: row.agent.name,
+    entryPoint: row.agent.entryPoint,
+    framework: row.agent.framework,
+    model: row.agent.model,
+    prompts: row.agent.prompts,
+    tools: row.agent.tools,
+    dockerfilePath: row.agent.dockerfilePath,
+    configPath: row.agent.configPath,
+    sandboxPath: row.agent.sandboxPath,
+    imageSource: row.agent.imageSource,
+    status: row.agent.status,
+    detectedAtSha: row.agent.detectedAtSha,
+    detectedAt: row.agent.detectedAt.toISOString(),
+    manualFields: Object.keys(row.agent.manual),
+    link:
+      row.linkKey && row.linkSource && row.linkConfidence !== null
+        ? {
+            agentKey: row.linkKey,
+            source: row.linkSource,
+            confidence: row.linkConfidence,
+            reasons: row.linkReasons ?? [],
+            subAgents: row.linkSubAgents ?? [],
+          }
+        : null,
+    unlinked:
+      !row.linkKey && row.unlinkedKind && row.unlinkedText
+        ? {
+            kind: row.unlinkedKind,
+            text: row.unlinkedText,
+            candidates: row.unlinkedCandidates ?? [],
+          }
+        : null,
   };
 }
 
@@ -209,11 +283,22 @@ export async function updateCodeAgent(
     if (agentKey === null) {
       await db.delete(codeAgentLinks).where(eq(codeAgentLinks.codeAgentId, codeAgentId));
     } else {
-      const values = { agentKey, source: "manual" as const, confidence: 1, decidedAt: now };
+      const values = {
+        agentKey,
+        source: "manual" as const,
+        confidence: 1,
+        reasons: [],
+        subAgents: [],
+        decidedAt: now,
+      };
       await db
         .insert(codeAgentLinks)
         .values({ codeAgentId, projectId, ...values })
         .onConflictDoUpdate({ target: codeAgentLinks.codeAgentId, set: values });
+      // A chosen link explains itself: the scoring's "why not" no longer applies.
+      await db
+        .delete(codeAgentLinkConflicts)
+        .where(eq(codeAgentLinkConflicts.codeAgentId, codeAgentId));
     }
   }
   return { changed };

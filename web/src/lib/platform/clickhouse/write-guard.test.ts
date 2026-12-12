@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+/**
+ * RTL-2192: each telemetry write goes to Postgres, the record, and then at once to ClickHouse
+ * (ADR-0025). Every write of a source of a ClickHouse table therefore calls the direct write
+ * (`writeClickHouse`, `writeClickHouseWhere`, `executeAndWrite` or a module's
+ * `write...ToClickHouse`), or says why it needs not with a `// clickhouse-write: <why>` comment
+ * right above it (a retention prune, which the ClickHouse retention job repeats; columns
+ * ClickHouse does not hold).
+ *
+ * A source check, so it is a net, not a proof: it looks for the call in the statement around each
+ * insert, update or delete of such a table.
+ */
+
+const ROOTS = ["src/lib", "src/app", "src/ingest-replay.ts", "scripts"];
+
+/** The Postgres sources of the ClickHouse tables, as drizzle names and as SQL names. */
+const DRIZZLE = [
+  "otelSpans",
+  "otelLogs",
+  "otelTraceSummaries",
+  "traceScores",
+  "traceScorers",
+  "events",
+  "eventMetrics",
+  "traceEvents",
+  "traceTurns",
+  "traceTurnSteps",
+];
+const SQL = [
+  "otel_spans",
+  "otel_logs",
+  "otel_trace_summaries",
+  "trace_scores",
+  "trace_scorers",
+  "events",
+  "event_metrics",
+  "trace_events",
+  "trace_turns",
+  "trace_turn_steps",
+];
+
+const TABLE_WRITE = new RegExp(
+  `\\.(?:insert|update|delete)\\((?:${DRIZZLE.join("|")})\\)|\\b(?:insert\\s+into|update|delete\\s+from)\\s+(?:(?:public\\.)?(?:${SQL.join("|")})\\b|\\$\\{(?:${DRIZZLE.join("|")}|sql\\.identifier\\())`,
+  "gi",
+);
+const DIRECT_WRITE = /\b(?:write\w*ClickHouse\w*|executeAndWrite)\(|clickhouse-write:/;
+/** How far around a match the statement and its direct write are looked for. */
+const BEFORE = 1200;
+const AFTER = 2500;
+
+function sourceFiles(entry: string): string[] {
+  if (!statSync(entry).isDirectory()) return [entry];
+  return readdirSync(entry).flatMap((name) => {
+    const full = path.join(entry, name);
+    if (statSync(full).isDirectory()) return name === "node_modules" ? [] : sourceFiles(full);
+    return /\.(tsx?|mts)$/.test(name) &&
+      !/\.test\.tsx?$/.test(name) &&
+      !/(test|integration)-support\.tsx?$/.test(name) &&
+      !/fixtures?\.tsx?$/.test(name)
+      ? [full]
+      : [];
+  });
+}
+
+/** The writes of the source tables with no direct write near them, as `file:line statement`. */
+function unwrittenWrites(files: readonly string[]): { writes: number; missing: string[] } {
+  const missing: string[] = [];
+  let writes = 0;
+  for (const file of files) {
+    const source = readFileSync(file, "utf8");
+    for (const match of source.matchAll(TABLE_WRITE)) {
+      writes += 1;
+      const around = source.slice(Math.max(0, match.index - BEFORE), match.index + AFTER);
+      if (DIRECT_WRITE.test(around)) continue;
+      missing.push(`${file}:${source.slice(0, match.index).split("\n").length} ${match[0]}`);
+    }
+  }
+  return { writes, missing };
+}
+
+test("every write of a telemetry table writes ClickHouse too, or says why not", () => {
+  const { writes, missing } = unwrittenWrites(ROOTS.flatMap((root) => sourceFiles(root)));
+  assert.ok(writes > 20, "the check still finds the telemetry writes");
+  assert.deepEqual(
+    missing,
+    [],
+    "call writeClickHouse after the write, or add a `// clickhouse-write: <why>` comment",
+  );
+});
+
+test("the guard finds a write without the ClickHouse write", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "write-guard-"));
+  const file = path.join(dir, "write.ts");
+  try {
+    writeFileSync(
+      file,
+      "await db.update(otelTraceSummaries).set({ properties: {} });\n" +
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: the source text the guard reads
+        "await tx.execute(sql`delete from trace_events where id = ${id}`);\n",
+    );
+    assert.equal(unwrittenWrites([file]).missing.length, 2);
+    writeFileSync(
+      file,
+      "await db.update(otelTraceSummaries).set({ properties: {} });\n" +
+        "await writeClickHouse(db, tracesReader, rows);\n",
+    );
+    assert.equal(unwrittenWrites([file]).missing.length, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

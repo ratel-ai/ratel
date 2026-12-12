@@ -7,6 +7,8 @@ import { cn } from "@ratel/design-system/cn";
 import type { Column } from "@ratel/design-system/data-table";
 import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Panel, usePeek } from "@ratel/design-system/panel";
+import { Pending } from "@ratel/design-system/pending";
+import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { Callout, EmptyState, Skeleton } from "@ratel/design-system/states";
 import { SegmentedControl } from "@ratel/design-system/tabs";
 import { useCopyToClipboard } from "@ratel/design-system/use-copy-to-clipboard";
@@ -163,7 +165,7 @@ export function SessionListView(props: SessionListViewProps) {
           <div className="rounded-lg border border-line" data-sessions-empty="no-failed">
             <EmptyState
               title="No failed sessions"
-              description="No session had a turn that ended in an error."
+              description="No session ended on a failed run."
               action={
                 <Button
                   variant="secondary"
@@ -322,9 +324,10 @@ function SessionList({
   return (
     <section
       aria-label="Sessions"
-      className={cn("flex flex-col gap-3 transition-opacity duration-160", pending && "opacity-60")}
+      className={cn("flex flex-col gap-3", DIMMING_REGION)}
       aria-busy={pending || state === "loading" || undefined}
     >
+      <Pending when={pending} reach="region" />
       <SessionListTable
         rows={rows}
         now={now}

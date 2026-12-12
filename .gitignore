@@ -34,6 +34,8 @@ web/src/proxy.ts
 
 # Next.js
 .next/
+# What the performance scripts measure (web/scripts/perf)
+.perf/
 out/
 next-env.d.ts
 

@@ -1,0 +1,386 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { ClickHouseClient } from "@clickhouse/client";
+import { type SQL, sql } from "drizzle-orm";
+import { clickHouse, clickHouseEnabled } from "@/lib/platform/clickhouse/client";
+import { quoteIdentifier } from "@/lib/platform/clickhouse/migrate";
+import { clickHouseMigrated } from "@/lib/platform/clickhouse/readiness-state";
+import type { getDb } from "@/lib/platform/db/client";
+import { getLogger } from "@/lib/platform/logger";
+
+/**
+ * The dual write of telemetry (ADR-0025): each write goes to Postgres, the record, and then at once
+ * to ClickHouse. Each ClickHouse table is a `ReplacingMergeTree(version, is_deleted)`, so a row
+ * written again with a higher `version` replaces the old one, and one with `is_deleted = 1`
+ * deletes it.
+ *
+ * A write site names the rows it changed (`writeClickHouse`); the table's reader reads them from
+ * Postgres as they are now and writes them to ClickHouse, a row Postgres no longer has as a
+ * delete. The version of a row is the time of the Postgres statement that read it, in
+ * microseconds, taken before the read: a row read later, so newer, always has the higher version.
+ * Two writers of one row, a backfill and the live writes can therefore run together.
+ *
+ * A write inside `withClickHouseWrites` waits until its work (the Postgres transaction) is done,
+ * so ClickHouse never holds a row Postgres rolled back. A failed write is tried three times, then
+ * logged and counted (`telemetry_write_failures`); the caller goes on. The reconcile and the
+ * backfill repair what it missed. Without a ClickHouse URL nothing runs and the driver is never
+ * loaded.
+ */
+
+const logger = getLogger("clickhouse-write");
+
+/**
+ * The ClickHouse tables of the dual write and the key of a row in each:
+ * - `spans`, `logs`: the row id (`otel_spans.id`, `otel_logs.id`)
+ * - `traces`, `trace_tasks`: the trace id
+ * - `scores`: `<scorer id>:<trace id>`
+ * - `scorers`: the scorer id
+ * - `model_calls`: the `events.id`
+ * - `tool_calls`: the `trace_events.id`
+ */
+export const COPIED_TABLES = [
+  "spans",
+  "logs",
+  "traces",
+  "scores",
+  "scorers",
+  "model_calls",
+  "tool_calls",
+  "trace_tasks",
+] as const;
+export type CopiedTable = (typeof COPIED_TABLES)[number];
+
+/** A changed row of a copied table: its project and its key in that table. */
+export type ChangedRow = { projectId: string; key: string };
+
+/** A Postgres row in ClickHouse's shape. Fields that start with `_` are the write's own, not written. */
+export type CopyRow = Record<string, unknown> & { _key: string };
+
+type Db = ReturnType<typeof getDb>;
+/** What reads Postgres for a ClickHouse write: the database, or a transaction. */
+export type ReadDb = Pick<Db, "execute">;
+/** What the backfill and the reconcile use. */
+export type CopyDb = Pick<Db, "execute" | "select" | "insert" | "update" | "delete">;
+
+/**
+ * Whether the dual write and the copy steps run: the deployment has a ClickHouse URL
+ * (`telemetry.clickhouse.url`) and the migrations of the telemetry tables are complete
+ * (`readiness-state.ts`). A half-migrated ClickHouse gets no write.
+ */
+export function clickHouseWritesEnabled(): boolean {
+  return clickHouseEnabled() && clickHouseMigrated();
+}
+
+/** A Postgres timestamp as ClickHouse `DateTime64(6, 'UTC')` text, with its microseconds. */
+export function chTime(column: SQL): SQL {
+  return sql`to_char((${column}) at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US')`;
+}
+
+/** A jsonb object as a ClickHouse `Map(String, String)`: a string value as is, another as its JSON text. */
+export function chMap(column: SQL): SQL {
+  return sql`(select coalesce(jsonb_object_agg(e.key, case jsonb_typeof(e.value)
+      when 'string' then e.value #>> '{}' else e.value::text end), '{}'::jsonb)
+    from jsonb_each(coalesce(${column}, '{}'::jsonb)) as e)`;
+}
+
+/** The rows of a list of text keys, for `where x in ${keyList(keys)}`: one parameter however many. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function keyList(keys: readonly string[], type: "text" | "uuid" = "text"): SQL {
+  // A key that is no uuid names no row of a uuid column (a wrong ClickHouse row): it is left out.
+  const listed = type === "uuid" ? keys.filter((key) => UUID.test(key)) : keys;
+  return sql`(select k.value::${sql.raw(type)} from jsonb_array_elements_text(${JSON.stringify(listed)}::jsonb) as k (value))`;
+}
+
+/** The version of the rows read next: the Postgres statement time, in microseconds. */
+export async function readVersion(db: ReadDb): Promise<number> {
+  const result = await db.execute(
+    sql`select (extract(epoch from statement_timestamp()) * 1000000)::int8::text as version`,
+  );
+  const row = (result as unknown as { rows: { version: string }[] }).rows[0];
+  return Number(row?.version);
+}
+
+/** The rows of a raw `execute`. */
+export async function selectRows<T>(db: ReadDb, query: SQL): Promise<T[]> {
+  const result = await db.execute(query);
+  return (result as unknown as { rows: T[] }).rows;
+}
+
+/** Writes rows to a ClickHouse table, without the copy's own `_` fields. */
+export async function insertClickHouseRows(
+  client: ClickHouseClient,
+  table: string,
+  rows: readonly CopyRow[],
+): Promise<void> {
+  if (rows.length === 0) return;
+  const values = rows.map((row) =>
+    Object.fromEntries(Object.entries(row).filter(([name]) => !name.startsWith("_"))),
+  );
+  await client.insert({
+    table,
+    values,
+    format: "JSONEachRow",
+    // Many small writes: ClickHouse batches them, and the write returns once they are stored.
+    clickhouse_settings: { async_insert: 1, wait_for_async_insert: 1 },
+  });
+}
+
+/**
+ * Deletes rows from a ClickHouse table: writes each live row whose `keyExpr` is one of `keys`
+ * again with `is_deleted = 1` and the higher `version`. Its sorting key stays the same, so the
+ * delete replaces it. A key with no row writes nothing.
+ */
+export async function deleteClickHouseRows(
+  client: ClickHouseClient,
+  table: string,
+  projectId: string,
+  keyExpr: string,
+  keys: readonly string[],
+  version: number,
+): Promise<void> {
+  if (keys.length === 0) return;
+  const name = quoteIdentifier(table);
+  await client.command({
+    query: `INSERT INTO ${name}
+      SELECT * REPLACE ({version:UInt64} AS version, toUInt8(1) AS is_deleted)
+      FROM ${name} FINAL
+      WHERE project_id = {projectId:String} AND (${keyExpr}) IN {keys:Array(String)}`,
+    query_params: { version, projectId, keys: [...keys] },
+  });
+}
+
+/**
+ * Deletes the older rows of these keys that sit under another sorting key: a row whose
+ * `column` (a time in the sorting key, such as a span's start) moved in Postgres is a new row in
+ * ClickHouse, and the one under its old time must go.
+ */
+export async function deleteMovedClickHouseRows(
+  client: ClickHouseClient,
+  table: string,
+  projectId: string,
+  keyExpr: string,
+  column: string,
+  rows: readonly CopyRow[],
+  version: number,
+): Promise<void> {
+  if (rows.length === 0) return;
+  const name = quoteIdentifier(table);
+  await client.command({
+    query: `INSERT INTO ${name}
+      SELECT * REPLACE ({version:UInt64} AS version, toUInt8(1) AS is_deleted)
+      FROM ${name} FINAL
+      WHERE project_id = {projectId:String} AND (${keyExpr}) IN {keys:Array(String)}
+        AND concat(${keyExpr}, '|', toString(${quoteIdentifier(column)})) NOT IN {current:Array(String)}`,
+    query_params: {
+      version,
+      projectId,
+      keys: rows.map((row) => row._key),
+      current: rows.map((row) => `${row._key}|${String(row[column])}`),
+    },
+  });
+}
+
+/** How a table's rows are read from Postgres, by key, in ClickHouse's shape. */
+export type TableReader = {
+  table: CopiedTable;
+  /** The ClickHouse expression of a row's key, to delete the keys Postgres no longer has. */
+  keyExpr: string;
+  /** The rows of these keys that Postgres has, with `_key` set. */
+  read(db: ReadDb, projectId: string, keys: readonly string[], version: number): Promise<CopyRow[]>;
+  /**
+   * A time of the sorting key that can change in Postgres (a span's start): a row that moved is
+   * deleted under its old time.
+   */
+  movedColumn?: string;
+  /** Tables whose rows go with a deleted row (a scorer's scores): `column` holds the deleted key. */
+  cascade?: ReadonlyArray<{ table: string; column: string }>;
+};
+
+/**
+ * Makes ClickHouse hold what Postgres holds for these keys of one project: each row Postgres has is
+ * written as a new version (and deleted under an old sorting-key time when it moved), each key it
+ * no longer has is deleted, with the rows that go with it (`cascade`). The dual write, the
+ * backfill and the reconcile's repair all run it.
+ */
+export async function syncKeys(
+  client: ClickHouseClient,
+  db: ReadDb,
+  copy: TableReader,
+  projectId: string,
+  keys: readonly string[],
+  version: number,
+): Promise<{ copied: number; deleted: number }> {
+  if (keys.length === 0) return { copied: 0, deleted: 0 };
+  const rows = await copy.read(db, projectId, keys, version);
+  await insertClickHouseRows(client, copy.table, rows);
+  if (copy.movedColumn) {
+    await deleteMovedClickHouseRows(
+      client,
+      copy.table,
+      projectId,
+      copy.keyExpr,
+      copy.movedColumn,
+      rows,
+      version,
+    );
+  }
+  const found = new Set(rows.map((row) => row._key));
+  const gone = keys.filter((key) => !found.has(key));
+  await deleteClickHouseRows(client, copy.table, projectId, copy.keyExpr, gone, version);
+  for (const other of copy.cascade ?? []) {
+    await deleteClickHouseRows(client, other.table, projectId, other.column, gone, version);
+  }
+  return { copied: rows.length, deleted: gone.length };
+}
+
+// --- the dual write -------------------------------------------------------------------------------
+
+type Pending = { db: ReadDb; writes: { reader: TableReader; rows: ChangedRow[] }[] };
+const pendingWrites = new AsyncLocalStorage<Pending>();
+
+/**
+ * Runs `work`, a Postgres transaction of telemetry rows on `db`, and then the ClickHouse writes it
+ * asked for (`writeClickHouse`), read with `db` once the transaction is done. Nested, the outermost
+ * one writes. A write site that opens its own transaction wraps it:
+ * `withClickHouseWrites(db, () => db.transaction(async (tx) => ...))`.
+ */
+export async function withClickHouseWrites<T>(db: ReadDb, work: () => Promise<T>): Promise<T> {
+  if (!clickHouseWritesEnabled() || pendingWrites.getStore()) return work();
+  const pending: Pending = { db, writes: [] };
+  const result = await pendingWrites.run(pending, work);
+  for (const write of pending.writes) await writeNow(pending.db, write.reader, write.rows);
+  return result;
+}
+
+/**
+ * Writes these rows of a table to ClickHouse as Postgres holds them now: a row Postgres has as a
+ * new version, a key it no longer has as a delete. Inside `withClickHouseWrites` it waits until the
+ * transaction is done; outside, call it after the commit. It never throws: a failure is logged and
+ * counted. Without a ClickHouse URL it does nothing.
+ */
+export async function writeClickHouse(
+  db: ReadDb,
+  reader: TableReader,
+  rows: readonly ChangedRow[],
+): Promise<void> {
+  if (rows.length === 0 || !clickHouseWritesEnabled()) return;
+  const pending = pendingWrites.getStore();
+  if (pending) {
+    pending.writes.push({ reader, rows: [...rows] });
+    return;
+  }
+  await writeNow(db, reader, rows);
+}
+
+/**
+ * `writeClickHouse` for the rows `select` returns, as `(project_id, row_key)`. The select runs at
+ * once on `db` (before a delete, it finds what the delete removes); the write follows the rules
+ * of `writeClickHouse`.
+ */
+export async function writeClickHouseWhere(
+  db: ReadDb,
+  reader: TableReader,
+  select: SQL,
+): Promise<void> {
+  if (!clickHouseWritesEnabled()) return;
+  const rows = await selectRows<{ project_id: string; row_key: string }>(
+    db,
+    sql`select distinct m.project_id::text as project_id, m.row_key::text as row_key
+      from (${select}) as m (project_id, row_key)`,
+  );
+  await writeClickHouse(
+    db,
+    reader,
+    rows.map((row) => ({ projectId: row.project_id, key: row.row_key })),
+  );
+}
+
+/**
+ * Runs a data-changing statement and writes the rows it changed to ClickHouse: `change` is an
+ * insert, update or delete that returns `(project_id, row_key)` (the key as text), and `ctes` the
+ * common table expressions it reads, if any. Returns the statement's result, the changed rows.
+ */
+export async function executeAndWrite(
+  db: ReadDb,
+  reader: TableReader,
+  change: SQL,
+  ctes?: SQL,
+): Promise<Awaited<ReturnType<ReadDb["execute"]>>> {
+  const result = await db.execute(
+    sql`with ${ctes ? sql`${ctes}, ` : sql``}changed_rows as (${change}) select * from changed_rows`,
+  );
+  const rows = (result as unknown as { rows: { project_id: string; row_key: string }[] }).rows;
+  await writeClickHouse(
+    db,
+    reader,
+    rows.map((row) => ({ projectId: String(row.project_id), key: String(row.row_key) })),
+  );
+  return result;
+}
+
+/** Keys per ClickHouse write: one Postgres read and one insert. */
+const WRITE_CHUNK = 1_000;
+/** The waits before the second and the third try, in ms. */
+const RETRY_WAITS_MS = [100, 500];
+
+async function writeNow(
+  db: ReadDb,
+  reader: TableReader,
+  rows: readonly ChangedRow[],
+): Promise<void> {
+  const byProject = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const keys = byProject.get(row.projectId) ?? new Set<string>();
+    keys.add(row.key);
+    byProject.set(row.projectId, keys);
+  }
+  for (const [projectId, keySet] of byProject) {
+    const keys = [...keySet];
+    for (let offset = 0; offset < keys.length; offset += WRITE_CHUNK) {
+      const chunk = keys.slice(offset, offset + WRITE_CHUNK);
+      let error: unknown;
+      for (let attempt = 0; attempt <= RETRY_WAITS_MS.length; attempt += 1) {
+        if (attempt > 0) await wait(RETRY_WAITS_MS[attempt - 1] ?? 0);
+        try {
+          const client = await clickHouse();
+          if (!client) return;
+          await syncKeys(client, db, reader, projectId, chunk, await readVersion(db));
+          error = undefined;
+          break;
+        } catch (failure) {
+          error = failure;
+        }
+      }
+      if (error !== undefined) await recordWriteFailure(db, reader.table, projectId, chunk, error);
+    }
+  }
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Logs a write that failed after its tries and counts it per table. Never throws. */
+async function recordWriteFailure(
+  db: ReadDb,
+  table: CopiedTable,
+  projectId: string,
+  keys: readonly string[],
+  error: unknown,
+): Promise<void> {
+  const message = error instanceof Error ? error.message : String(error);
+  logger.warn({ table, projectId, rows: keys.length, error: message }, "clickhouse_write_failed");
+  try {
+    await db.execute(sql`insert into telemetry_write_failures as f
+        (table_name, failures, rows, last_failed_at, last_error)
+      values (${table}, 1, ${keys.length}, now(), ${message.slice(0, 1_000)})
+      on conflict (table_name) do update set failures = f.failures + 1,
+        rows = f.rows + excluded.rows, last_failed_at = excluded.last_failed_at,
+        last_error = excluded.last_error`);
+  } catch (failure) {
+    logger.warn(
+      { table, error: failure instanceof Error ? failure.message : String(failure) },
+      "clickhouse_write_failure_not_counted",
+    );
+  }
+}

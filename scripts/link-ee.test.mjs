@@ -255,7 +255,7 @@ test("--unlink removes what RATEL_EDITION_DIR installed", () => {
   link("--link");
   link("--unlink");
   assert.equal(existsSync(route()), false);
-  // The edition's proxy is gone; the open-source login's is back (ADR-0023).
+  // The edition's proxy is gone; the open-source login's is back (ADR-0027).
   assert.equal(readFileSync(proxy(), "utf8"), OSS_PROXY);
   assert.equal(existsSync(placed()), false);
 });

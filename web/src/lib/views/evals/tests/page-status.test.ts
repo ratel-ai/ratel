@@ -1,16 +1,22 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createElement, type ReactNode, Suspense } from "react";
-import { renderToReadableStream } from "react-dom/server.edge";
+import type { ReactNode } from "react";
 import { resetConfigForTests } from "@/config";
+import { pageContent } from "@/lib/console/tests/page-content";
+import {
+  SHELL_TEXT,
+  SKELETON_TEXT,
+  streamUnderShell,
+} from "@/lib/console/tests/stream-under-shell";
 
 /**
- * The HTTP status of the pages of evals. Next commits to 200 when the first bytes of a page stream,
- * and answers 404 only when `notFound()` runs before that. So the test streams the real layouts and
- * loading boundaries above the page: the stream must break before its first byte.
+ * The pages of evals with the flag off and on. They sit under the shared console shell (RTL-2072),
+ * so the shell streams first: with the flag off the gated layout's `notFound()` lands after it, a
+ * 200 with the console's not-found page and a `noindex` tag (decision soft-404-ok). The test
+ * streams the real layouts and loading boundaries above each page.
  */
 const APP = fileURLToPath(new URL("../../../../app", import.meta.url));
 const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
@@ -33,23 +39,31 @@ const OLD_ADDRESSES = [
 ];
 const EXPERIMENT_ID = "22222222-2222-4222-8222-222222222222";
 
-type Layout = (props: {
-  children: ReactNode;
-  params: Promise<{ projectId: string }>;
-}) => ReactNode | Promise<ReactNode>;
-
 for (const name of PAGES) {
-  test(`with the flag off ${name} answers 404: nothing streams before the flag is read`, async () => {
+  test(`with the flag off ${name} is the not-found page under the console shell`, async () => {
     // Forced off: unset is the open-source "turn this on" page, not a 404.
     process.env.FF_EVALS = "0";
     resetConfigForTests();
-    const error = await streamPage(name).then(
-      () => null,
-      (reason: { digest?: string }) => reason,
+    const { html, digests } = await streamPage(name);
+    assert.ok(html.includes(SKELETON_TEXT), "the shell skeleton streams first: the status is 200");
+    assert.ok(!html.includes(PAGE_TEXT), "the page never renders");
+    assert.deepEqual(
+      digests.map((digest) => digest.endsWith(";404")),
+      [true],
     );
-    assert.ok(error, "bytes were sent before the not-found, so the status is 200");
-    if (!error.digest) throw error;
-    assert.match(String(error.digest), /;404$/);
+  });
+
+  test(`with the flag on ${name} renders under the console shell`, async () => {
+    process.env.FF_EVALS = "1";
+    resetConfigForTests();
+    try {
+      const { html, digests } = await streamPage(name);
+      assert.deepEqual(digests, []);
+      assert.ok(html.includes(SHELL_TEXT) && html.includes(PAGE_TEXT), html);
+    } finally {
+      delete process.env.FF_EVALS;
+      resetConfigForTests();
+    }
   });
 
   test(`with the flag off ${name} itself loads nothing: Next renders it next to its layout`, async () => {
@@ -57,19 +71,22 @@ for (const name of PAGES) {
     process.env.FF_EVALS = "0";
     resetConfigForTests();
     const { default: Page } = (await import(pathToFileURL(findPage(name)).href)) as {
-      default: (props: { params: Promise<{ projectId: string }> }) => Promise<ReactNode>;
+      default: (props: { params: Promise<{ projectId: string }> }) => ReactNode;
     };
+    // The page draws its skeleton at once (L5): its Suspense child is what reads.
     await assert.rejects(
-      Page({
-        params: Promise.resolve({
-          projectId: PROJECT_ID,
-          datasetId: EXPERIMENT_ID,
-          evalId: EXPERIMENT_ID,
-          runId: EXPERIMENT_ID,
-          trialId: EXPERIMENT_ID,
-        }),
-        searchParams: Promise.resolve({}),
-      } as never),
+      pageContent(
+        Page({
+          params: Promise.resolve({
+            projectId: PROJECT_ID,
+            datasetId: EXPERIMENT_ID,
+            evalId: EXPERIMENT_ID,
+            runId: EXPERIMENT_ID,
+            trialId: EXPERIMENT_ID,
+          }),
+          searchParams: Promise.resolve({}),
+        } as never),
+      ),
       (error: { digest?: string }) => String(error.digest).endsWith(";404"),
     );
   });
@@ -106,23 +123,9 @@ function findRoute(name: string): string {
   return join(APP, route);
 }
 
-/** The stream of the page inside its layouts. Rejects when no byte was sent before an error. */
-async function streamPage(name: string) {
-  let tree: ReactNode = PAGE_TEXT;
-  for (const folder of foldersAbove(dirname(findPage(name)))) {
-    if (existsSync(join(folder, "loading.tsx"))) {
-      tree = createElement(Suspense, { fallback: "loading" }, tree);
-    }
-    const layout = join(folder, "layout.tsx");
-    // The root layout is the html document of every page.
-    if (folder === APP || !existsSync(layout)) continue;
-    const { default: Layout } = (await import(pathToFileURL(layout).href)) as { default: Layout };
-    const params = Promise.resolve({ projectId: PROJECT_ID });
-    tree = createElement(Layout as never, { params }, tree);
-  }
-  return renderToReadableStream(tree, {
-    onError: (error) => (error as { digest?: string }).digest,
-  });
+/** The page streamed under the console shell, with its real layouts. */
+function streamPage(name: string) {
+  return streamUnderShell(APP, findPage(name), PAGE_TEXT, { projectId: PROJECT_ID });
 }
 
 function findPage(name: string): string {
@@ -131,9 +134,4 @@ function findPage(name: string): string {
   );
   assert.ok(page);
   return join(APP, page);
-}
-
-/** From the folder of the page up to the app folder. */
-function foldersAbove(folder: string): string[] {
-  return relative(APP, folder) === "" ? [folder] : [folder, ...foldersAbove(dirname(folder))];
 }

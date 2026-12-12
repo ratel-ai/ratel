@@ -31,7 +31,9 @@ export type OperationDomain =
   /** Eval cases, eval runs and comparisons on Ratel sandbox (`evals_*`). */
   | "evals"
   /** A project's linked GitHub repositories (`repository_*`), behind `githubRepositories`. */
-  | "repositories";
+  | "repositories"
+  /** The onboarding flow (`onboarding_*`, `create_project`), behind `onboardingFlow`. */
+  | "onboarding";
 
 export const OPERATION_DOMAINS: readonly OperationDomain[] = [
   "scope",
@@ -44,6 +46,7 @@ export const OPERATION_DOMAINS: readonly OperationDomain[] = [
   "sandboxes",
   "evals",
   "repositories",
+  "onboarding",
 ];
 
 /** What the operation needs resolved and authorized before it runs. */
@@ -118,6 +121,11 @@ export interface McpOperation<Schema extends AnyParamsSchema = AnyParamsSchema> 
    * server without views lists exactly what it did.
    */
   appOnly?: boolean;
+  /**
+   * Only a signed-in person can use it, on their own things (their Overview layout): an API key
+   * and the project's agent are refused, so the agent's toolset leaves it out.
+   */
+  personOnly?: boolean;
   /** Params that hold a secret: never recorded with the call's telemetry. */
   secretParams?: readonly string[];
   params: Schema;

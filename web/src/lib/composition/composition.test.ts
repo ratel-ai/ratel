@@ -87,7 +87,7 @@ describe("createComposition", () => {
       "the open-source login's Members",
     );
     assert.deepEqual(composition.projectNav, []);
-    // The open-source login (ADR-0023): Cloud never gets it, as the next test shows.
+    // The open-source login (ADR-0027): Cloud never gets it, as the next test shows.
     assert.equal(composition.session, ossSession);
     assert.equal(await composition.session.actingAs(), null);
     assert.equal(composition.entitlements.planId({ id: "org" }), "oss");
@@ -96,7 +96,7 @@ describe("createComposition", () => {
     assert.deepEqual(composition.registry.registrations(), []);
   });
 
-  it("never gives the Cloud edition the open-source login (ADR-0023)", () => {
+  it("never gives the Cloud edition the open-source login (ADR-0027)", () => {
     const composition = createComposition("cloud", { eeComposition: cloudPorts });
     assert.equal(composition.session, cloudPorts.session);
     assert.notEqual(composition.session, ossSession);
@@ -362,6 +362,10 @@ describe("registry root", () => {
         "after:github_events_sweep",
         "after:scorers_sweep",
         "after:alert_events_prune",
+        "after:clickhouse_project_deletes",
+        "after:clickhouse_backfill",
+        "after:clickhouse_reconcile",
+        "after:clickhouse_retention:retention",
       ],
     );
   });

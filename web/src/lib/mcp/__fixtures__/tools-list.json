@@ -588,7 +588,7 @@
           "maxLength": 200
         },
         "conversationId": {
-          "description": "Keep the runs of one conversation: the exact gen_ai.conversation.id, which is also the session id get_session takes.",
+          "description": "Keep the runs of one conversation: the exact gen_ai.conversation.id, or the exact id under the project's own session key (get_attribute_mapping). It is also the session id get_session takes.",
           "type": "string",
           "minLength": 1,
           "maxLength": 256
@@ -1566,7 +1566,7 @@
           "maxLength": 200
         },
         "conversationId": {
-          "description": "Keep the runs of one conversation: the exact gen_ai.conversation.id, which is also the session id get_session takes.",
+          "description": "Keep the runs of one conversation: the exact gen_ai.conversation.id, or the exact id under the project's own session key (get_attribute_mapping). It is also the session id get_session takes.",
           "type": "string",
           "minLength": 1,
           "maxLength": 256
@@ -1862,7 +1862,7 @@
   {
     "name": "get_agent_health",
     "title": "Get agent health",
-    "description": "Use this tool to read Agent health over 7, 30 or 90 days. It returns the tiles, the turn shapes, the flow map, the capture level, the setup, the page state, the issues and the recent imports. The plan limits the open issues. The Aborted shape counts the runs whose last model call was cut off before an answer. The Completed tile does not count them. Call list_issue_examples for an issue's turns.",
+    "description": "Read Agent health over 7, 30 or 90 days. It returns the tiles, turn shapes, flow map, capture level, setup, page state, issues and recent imports. When no run calls a tool, it can return steps in place of shapes. The plan limits the open issues. The Aborted shape counts runs whose last model call was cut off. The Completed tile does not count them. Call list_issue_examples for an issue's turns.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3444,7 +3444,7 @@
   {
     "name": "list_api_keys",
     "title": "API keys",
-    "description": "The project's API keys as Settings › API keys lists them: name, prefix, access (full, read_only, ingest or custom, with its scopes; publishable keys are safe to ship in an app), status, created, last used and expiry. Never the key itself. Keys are created and revoked in the console; get_sdk_setup shows how to use one.",
+    "description": "The project's API keys as Settings › API keys lists them: name, prefix, access (full, read_only, ingest or custom, with its scopes; publishable keys are safe to ship in an app), status, created, last used and expiry; madeWith for a key ratel connect issued. Never the key itself. Keys are created and revoked in the console; get_sdk_setup shows how to use one.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3468,7 +3468,7 @@
   {
     "name": "get_sdk_setup",
     "title": "SDK setup",
-    "description": "The quickstart Settings › API keys shows: the traces endpoint, the env var the key is read from, the install line and a snippet per tab (existing OTel exporter env vars, TypeScript, Python, curl). Set captureContent to include the content capture lines. No key is inlined; list_api_keys shows the project's keys.",
+    "description": "The quickstart Settings › API keys shows: the traces endpoint, the key's env var, an install line and snippet per tab (OTel exporter env vars, TypeScript, Python, curl), and agentPrompt, the onboarding's prompt for a coding agent. captureContent adds the capture lines. No key is inlined; list_api_keys shows the keys.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3919,7 +3919,7 @@
   {
     "name": "get_session",
     "title": "Get session replay",
-    "description": "One session step by step: turns, model calls, searches and tool calls, what the context held at each model call, notes on unused or missing tools and why each tool choice was good or bad, with totals. Message text only with the content opt-in. Also What-if options and past runs, read only.",
+    "description": "One session step by step: turns, model calls, searches, tool calls and decisions (what a filter removed and kept), what the context held at each model call, notes on unused or missing tools and why each tool choice was good or bad, with totals. Message text only with the content opt-in. Also What-if options and past runs, read only. A session with no recorded turn answers with its stored runs.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5119,7 +5119,7 @@
   {
     "name": "list_trace_properties",
     "title": "List the trace properties",
-    "description": "The attribute keys a project's traces carry, each with its state (indexed: Ratel stores its value on every trace, for filters and group-bys; detected: only the key name is known) and its source (standard: indexed on every plan; user: the project's own key, indexed by a person). change_trace_property indexes, stops or erases one.",
+    "description": "The attribute keys a project's traces carry, each with its state (indexed: its value is on every trace, for filters and group-bys; detected: only the name is known) and source (standard: Ratel indexes it; user: the project's own, indexed by a person). indexing: how many of its own are indexed, their limit, and what to do when it is full. change_trace_property changes one.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5134,6 +5134,117 @@
     },
     "annotations": {
       "title": "List the trace properties",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
+    "name": "get_attribute_mapping",
+    "title": "Get or preview an attribute mapping",
+    "description": "The project's own attribute keys of a concept. session: the session id, read before gen_ai.conversation.id. decision: what a filter of the agent removed and kept, when the spans have no ratel.decision.*. With keys (session) or decision, it previews them on the stored traces of the last 7 days, with warnings. It changes nothing. change_attribute_mapping sets them.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "concept": {
+          "type": "string",
+          "enum": [
+            "session",
+            "decision"
+          ],
+          "description": "What the keys hold. session: the session id of a trace. decision: what a filter, a rerank or a guardrail of the agent removed and kept, which the session replay shows as a step."
+        },
+        "keys": {
+          "description": "With session: the attribute keys to preview, the first key first. At most 3. Omit them to read the active mapping only.",
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "decision": {
+          "description": "With decision: the mapping to preview, with the attribute key of each field that the spans have. Omit it to read the active mappings only.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "What the surfaces call the decision, for example Book relevance. A set with the name of an existing mapping replaces it."
+            },
+            "input": {
+              "description": "The key of how many items came in.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "kept": {
+              "description": "The key of how many items stayed.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "removed": {
+              "description": "The key of how many items were taken out.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "unsure": {
+              "description": "The key of how many kept items the check was not sure about.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "threshold": {
+              "description": "The key of the cut-off.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "duration_ms": {
+              "description": "The key of how long it took, in milliseconds.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "skipped": {
+              "description": "The key of a count or a boolean: the decision did not run.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "timeout": {
+              "description": "The key of a count or a boolean: the decision ran out of time.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "error": {
+              "description": "The key of a count or a boolean: the decision failed.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "after_tool": {
+              "description": "The tool whose results it filters. Keys on the root span have no start, so the step goes after the call of this tool.",
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      "required": [
+        "concept"
+      ]
+    },
+    "annotations": {
+      "title": "Get or preview an attribute mapping",
       "readOnlyHint": true
     },
     "execution": {
@@ -5632,7 +5743,8 @@
             "topology",
             "health",
             "attention",
-            "alerts"
+            "alerts",
+            "agent"
           ]
         },
         "dashboardId": {
@@ -7601,7 +7713,7 @@
   {
     "name": "change_trace_property",
     "title": "Change a trace property",
-    "description": "Index, stop or erase a trace property (organization admins only). index: new traces keep its value and stored ones are filled; a key of the project's own needs a paid plan (at most 20), a standard one is on every plan. stop: no new values (erase: true removes the stored ones too). erase: removes the stored values of a stopped one. List them with list_trace_properties.",
+    "description": "Index, stop or erase a trace property (organization admins only). index: new traces keep its value and stored ones are filled; one of the project's own needs room under its limit (see indexing in list_trace_properties), a standard one does not. stop: no new values (erase: true removes the stored ones too). erase: removes the stored values of a stopped one.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -7638,6 +7750,132 @@
     },
     "annotations": {
       "title": "Change a trace property",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
+    "name": "change_attribute_mapping",
+    "title": "Change an attribute mapping",
+    "description": "Set or remove the project's own attribute keys of a concept (organization admins only). session: the session id. A set replaces all the keys, for the traces that arrive after it (up to 1 minute). decision: what a filter of the agent removed and kept. A set adds it or replaces the one of the same name, at once and for stored traces too. First preview with get_attribute_mapping.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "concept": {
+          "type": "string",
+          "enum": [
+            "session",
+            "decision"
+          ],
+          "description": "What the keys hold. session: the session id of a trace. decision: what a filter, a rerank or a guardrail of the agent removed and kept, which the session replay shows as a step."
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "set",
+            "remove"
+          ]
+        },
+        "keys": {
+          "description": "With session and set: the span or resource attribute keys, the first key first. At most 3. Example: [\"order_ref\"].",
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "decision": {
+          "description": "With decision and set: the attribute key of each field that the spans have. Map only the fields that they have.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "What the surfaces call the decision, for example Book relevance. A set with the name of an existing mapping replaces it."
+            },
+            "input": {
+              "description": "The key of how many items came in.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "kept": {
+              "description": "The key of how many items stayed.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "removed": {
+              "description": "The key of how many items were taken out.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "unsure": {
+              "description": "The key of how many kept items the check was not sure about.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "threshold": {
+              "description": "The key of the cut-off.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "duration_ms": {
+              "description": "The key of how long it took, in milliseconds.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "skipped": {
+              "description": "The key of a count or a boolean: the decision did not run.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "timeout": {
+              "description": "The key of a count or a boolean: the decision ran out of time.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "error": {
+              "description": "The key of a count or a boolean: the decision failed.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "after_tool": {
+              "description": "The tool whose results it filters. Keys on the root span have no start, so the step goes after the call of this tool.",
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "name"
+          ]
+        },
+        "name": {
+          "description": "With decision and remove: the name of the mapping to remove.",
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "concept",
+        "action"
+      ]
+    },
+    "annotations": {
+      "title": "Change an attribute mapping",
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false

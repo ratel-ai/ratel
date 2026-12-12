@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
+import { createFreshPGlite } from "@/lib/platform/db/test-support";
 import {
   type Deployment,
   drain,
@@ -137,7 +138,7 @@ test("a failed write or join is retried, and a body that does not decode is a de
 });
 
 test("a catalog definition that could not be written fails the delivery", async () => {
-  const result = await setupDeployment();
+  const result = await setupDeployment(createFreshPGlite);
   await result.client.exec("alter table runtime_catalog_entries rename to gone");
   const queue = testQueue();
   await ingestLogs(result, [logsBody()], queue);

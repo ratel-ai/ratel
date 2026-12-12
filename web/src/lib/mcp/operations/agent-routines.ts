@@ -58,7 +58,7 @@ export function agentRoutineOperations(
   deps: AgentRoutineOperationDeps = defaultAgentRoutineDeps,
 ): McpOperation[] {
   // An organization admin, or the Project Agent applying a card that an admin accepted. A project
-  // key is no person and never an admin (ADR-0023): any member can make one.
+  // key is no person and never an admin (ADR-0027): any member can make one.
   const isAdmin = (ctx: OperationContext) =>
     ctx.auth.kind === "project-agent" || callerRole(ctx) === "admin";
   const actionDeps = (ctx: OperationContext) =>

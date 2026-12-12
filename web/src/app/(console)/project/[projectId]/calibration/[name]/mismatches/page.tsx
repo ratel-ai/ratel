@@ -1,9 +1,11 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { MismatchesSkeleton } from "@/components/console/calibration/CalibrationSkeletons";
 import { ComparisonBrowser } from "@/components/console/calibration/ComparisonBrowser";
 import { DateRangeControl } from "@/components/console/calibration/DateRangeControl";
-import { BackLink } from "@/components/console/traces/compare/BackLink";
+import { DetailHeader, MISMATCHES_EYEBROW } from "@/components/console/calibration/DetailHeader";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { createCalibrationQueries } from "@/lib/synthesis/experiments/calibration-queries";
@@ -19,15 +21,29 @@ import { resolveTraceListView, type TraceListSearchParams } from "@/lib/synthesi
 
 export const metadata = { title: "Calibration mismatches" };
 
-/** Owned (ADR-0004): the project comes from the guarded route, a 404 outside the organization. */
-export default async function CalibrationMismatchesPage({
-  params,
-  searchParams,
-}: {
+type CalibrationMismatchesPageProps = {
   params: Promise<{ projectId: string; name: string }>;
   searchParams: Promise<TraceListSearchParams>;
-}) {
-  if (!isDbConfigured()) notFound();
+};
+
+/**
+ * Owned (ADR-0004): the project comes from the guarded route, a 404 outside the organization.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function CalibrationMismatchesPage(props: CalibrationMismatchesPageProps) {
+  return (
+    <Suspense fallback={<MismatchesSkeleton />}>
+      <CalibrationMismatchesPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function CalibrationMismatchesPageContent({
+  params,
+  searchParams,
+}: CalibrationMismatchesPageProps) {
+  if (!(await dbConfigured())) notFound();
 
   const [{ projectId, name: nameSegment }, query] = await Promise.all([params, searchParams]);
 
@@ -71,25 +87,26 @@ export default async function CalibrationMismatchesPage({
 
   return (
     <div className="flex flex-col gap-7">
-      <div className="pixel-header card-enter flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <BackLink href={backHref}>Back to {name}</BackLink>
-          <div className="mt-4 eyebrow">Calibration mismatches</div>
-          <h1 className="mt-1.5 break-words font-display text-2xl font-bold tracking-tight text-cream">
-            {name}
-          </h1>
-          <p className="mt-1.5 text-sm text-warm-muted">
+      <DetailHeader
+        back={{ label: <>Back to {name}</>, href: backHref }}
+        eyebrow={MISMATCHES_EYEBROW}
+        title={name}
+        summary={
+          <>
             {calibration.mismatchCount.toLocaleString("en-US")} flagged of{" "}
             {calibration.totalComparisonCount.toLocaleString("en-US")} comparisons
-          </p>
-        </div>
-        <DateRangeControl
-          preset={view.range.preset}
-          from={view.range.from}
-          to={view.range.to}
-          preserveLiveParams
-        />
-      </div>
+          </>
+        }
+        actions={
+          <DateRangeControl
+            reach="page"
+            preset={view.range.preset}
+            from={view.range.from}
+            to={view.range.to}
+            preserveLiveParams
+          />
+        }
+      />
 
       <ComparisonBrowser
         key={rangeSearch.toString()}

@@ -11,8 +11,6 @@ import {
   repositoriesOffForAll,
 } from "@/lib/views/repositories";
 
-export const runtime = "nodejs";
-
 const logger = getLogger("repositories/app-manifest");
 
 /** What the person reads when the creation is refused. Never the reason's details. */

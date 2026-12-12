@@ -4,7 +4,7 @@
 I/O beyond logging and environment reads. The Cloud implementations live in the private checkout
 at `ee/src`, never here.
 
-`oss/session.ts` and `oss/accounts/` are the open-source login (ADR-0023): named accounts of the
+`oss/session.ts` and `oss/accounts/` are the open-source login (ADR-0027): named accounts of the
 one organization, their sessions, the one-time setup token and the invite links (`accounts/members.ts`:
 invites, roles and removal, the last admin always kept), in the `local_*` tables
 (`accounts/schema.ts`), with their own small pool (`accounts/db.ts`: the platform's client is a
@@ -13,6 +13,9 @@ nonce, the ID token checked with Node's `crypto`, the allowed domains and emails
 `accounts/routes.ts` names the routes that need no session. `oss/proxy.ts` guards
 every other request; `scripts/link-ee.mjs` copies `oss/proxy-entry.ts` to `web/src/proxy.ts` when
 `ee/src` is absent, so the Cloud edition never runs it.
+`oss/entitlements.ts` has no plans and no caps, except the trace properties of its own a project may
+index: the setting `MAX_INDEXED_PROPERTIES_PER_PROJECT` (20 by default), under an organization's
+`limit_overrides`. Its `limitNotice` names the one of the two to raise.
 
 `oss/embedding-provider.ts` reads its own variables (ADR-0018); a refused call carries its `status` for the model status: `EMBEDDING_BASE_URL` (any server
 that speaks `/embeddings`; alone, a server that asks for no key), `EMBEDDING_API_KEY` and

@@ -4,10 +4,16 @@ import { Section } from "@ratel/design-system/section";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { Rocket } from "lucide-react";
 import Link from "next/link";
+import { Suspense } from "react";
 import { type OpenedShipment, ShipmentsTable } from "@/components/console/lineage/ShipmentsTable";
+import {
+  SHIP_DESCRIPTION,
+  SHIP_TITLE,
+  ShipSkeleton,
+} from "@/components/console/lineage/ShipSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { evalGateEnabledFor } from "@/lib/views/eval-gate/gate";
@@ -17,7 +23,6 @@ import { loadShipments, type ShipmentRow } from "@/lib/views/lineage/shipments";
 import { shipmentTrail } from "@/lib/views/lineage/trail";
 import type { LineageRef } from "@/lib/views/lineage/types";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Ship" };
 
 /**
@@ -25,17 +30,27 @@ export const metadata = { title: "Ship" };
  * each with the fix it came from. Today that is applied description rewrites
  * and shipments recorded through lineage; RC-53 brings releases. Owned (ADR-0004): the
  * project comes from the console scope, and the eval gate is read from the environment.
+ *
+ * Synchronous, so the page's own skeleton (its real header) shows while the shipments load.
  */
-export default async function ShipPage({
+export default function ShipPage(props: Parameters<typeof ShipPageContent>[0]) {
+  return (
+    <Suspense fallback={<ShipSkeleton />}>
+      <ShipPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function ShipPageContent({
   params,
   searchParams,
 }: {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  if (!isDbConfigured()) {
+  if (!(await dbConfigured())) {
     return (
-      <DatabaseUnavailable title="Ship">
+      <DatabaseUnavailable title={SHIP_TITLE}>
         Shipped changes appear once setup finishes.
       </DatabaseUnavailable>
     );
@@ -86,7 +101,7 @@ export default async function ShipPage({
 
   return (
     <Page>
-      <PageHeader title="Ship" description="What went live, and the fix each change came from." />
+      <PageHeader title={SHIP_TITLE} description={SHIP_DESCRIPTION} />
       <PageBody>
         {shipments === null ? (
           <Callout

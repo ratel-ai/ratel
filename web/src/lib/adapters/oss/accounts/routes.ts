@@ -1,5 +1,5 @@
 /**
- * Which requests the open-source login lets through without a session (ADR-0023). The SDK, MCP
+ * Which requests the open-source login lets through without a session (ADR-0027). The SDK, MCP
  * and webhook routes authenticate themselves (a project API key, a signature, a shared secret),
  * so the login never stands in their way; every other page, route and server action needs a
  * signed-in account.

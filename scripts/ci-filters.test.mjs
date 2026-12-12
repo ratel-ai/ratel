@@ -80,6 +80,11 @@ test("ci.yml change sets every output", () => {
   assertTrue(r, OUTPUTS);
 });
 
+test("nightly.yml sets no output: no job of ci.yml uses it", () => {
+  const r = on([".github/workflows/nightly.yml"]);
+  assertFalse(r, OUTPUTS);
+});
+
 test("setup-branch-ruleset.sh sets every output", () => {
   const r = on(["scripts/setup-branch-ruleset.sh"]);
   assertTrue(r, OUTPUTS);

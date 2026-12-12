@@ -13,7 +13,7 @@ import {
 
 /**
  * The open-source edition has one organization and named accounts in it, each an admin or a
- * member, who sign in with an email and a password (ADR-0023). The accounts and their sessions
+ * member, who sign in with an email and a password (ADR-0027). The accounts and their sessions
  * are this adapter's tables (`accounts/schema.ts`); the core reads none of them.
  */
 
@@ -89,7 +89,7 @@ export function createOssSession(deps: OssSessionDeps): SessionPort {
       return (await member(organizationId, externalId))?.email ?? null;
     },
     // No `keysActAsAdmin`: a project key is no person, and the install has members now, so no key
-    // acts as an organization admin over MCP (ADR-0023). An admin does those actions in the console.
+    // acts as an organization admin over MCP (ADR-0027). An admin does those actions in the console.
     async userMemberships(userId) {
       const account = await member(LOCAL_ORGANIZATION_ID, userId);
       return account ? [{ organization: deps.organization(), role: account.role }] : [];

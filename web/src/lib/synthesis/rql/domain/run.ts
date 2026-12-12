@@ -1,5 +1,5 @@
 import type { RqlExecutor } from "../ports/executor";
-import { RqlBusyError, RqlSetupError } from "../ports/executor";
+import { RqlBusyError, RqlQueryError, RqlSetupError } from "../ports/executor";
 import type { RqlType } from "./catalog";
 import type { RqlCompileResult } from "./compile";
 import type { RqlGate, RqlPlaces } from "./gate";
@@ -91,6 +91,15 @@ export async function executeCompiled(
       params: compiled.params.map((value, i) =>
         i === compiled.limitParam ? compiled.limit + 1 : value,
       ),
+      ...(compiled.query
+        ? {
+            checked: {
+              query: compiled.query,
+              columns: compiled.columns,
+              limit: compiled.limit + 1,
+            },
+          }
+        : {}),
       timeoutMs: context.timeoutMs,
       maxBytes: RQL_LIMITS.maxResultBytes,
       maxRowBytes: maxRowBytes(compiled.columns),
@@ -130,6 +139,18 @@ export function busyError(max: number = RQL_LIMITS.parallelQueriesPerProject): R
   };
 }
 
+/** The SQLSTATE of a database error; an `RqlQueryError` of another engine gives the one of its kind. */
+function queryErrorCode(error: unknown): string | undefined {
+  if (error instanceof RqlQueryError) {
+    if (error.kind === "timeout") return QUERY_CANCELED;
+    if (error.kind === "permission") return INSUFFICIENT_PRIVILEGE;
+    if (error.kind === "read_only") return READ_ONLY_SQL_TRANSACTION;
+    return "";
+  }
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : undefined;
+}
+
 /** The RQL error of a database error, or `undefined` for an error that is not one (a bug). */
 function runError(error: unknown, timeoutMs: number): RqlRunError | undefined {
   if (error instanceof RqlBusyError) return poolBusyError();
@@ -140,8 +161,8 @@ function runError(error: unknown, timeoutMs: number): RqlRunError | undefined {
       fix: "Ask the operator to create the role ratel_rql as a superuser and to run GRANT ratel_rql TO <the user of RQL_DATABASE_URL, else DATABASE_URL> (the RQL README, Setup of the role).",
     };
   }
-  const code = (error as { code?: unknown } | null)?.code;
-  if (typeof code !== "string") return undefined;
+  const code = queryErrorCode(error);
+  if (code === undefined) return undefined;
   if (code === QUERY_CANCELED) {
     return {
       code: "rql_timeout",

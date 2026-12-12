@@ -1,6 +1,7 @@
 import { FocusedGap } from "@/components/console/health/focused/FocusedGap";
 import { FocusedScore } from "@/components/console/health/focused/FocusedScore";
 import { IssueCategories } from "@/components/console/health/focused/IssueCategories";
+import { StepReadingSection } from "@/components/console/health/v2/StepReadingSection";
 import {
   LeadingCallouts,
   readyReading,
@@ -13,6 +14,7 @@ import {
   TaskCompletionRow,
 } from "@/components/console/health/v2/TaskCompletionRow";
 import { issueCategories } from "@/lib/views/health/issue-categories";
+import { stepReading } from "@/lib/views/run-steps/step-reading";
 
 /**
  * Agent health: the Health score, and what costs its points, in the four
@@ -53,6 +55,13 @@ function FocusedReading(props: SummaryViewProps) {
         <TaskCompletionRow card={props.taskCompletion} hallucinations={props.hallucinationRate} />
       ) : props.hallucinationRate ? (
         <HallucinationRateRow card={props.hallucinationRate} windowDays={model.windowDays} />
+      ) : null}
+      {/* Behind `toollessRunHealth`: runs with no tool call have no tool figure to show. */}
+      {model.noToolCalls ? (
+        <StepReadingSection
+          reading={stepReading(projectId, model.noToolCalls)}
+          completed={model.tiles.find((tile) => tile.key === "completed") ?? null}
+        />
       ) : null}
       <IssueCategories
         projectId={projectId}

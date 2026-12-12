@@ -11,9 +11,6 @@ import {
   loadReplyMessages,
 } from "@/lib/views/health/self-corrections/example";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
 const logger = getLogger("self-corrections/example-route");
 
 /**

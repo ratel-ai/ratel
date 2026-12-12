@@ -4,31 +4,41 @@ import { Dialog } from "@base-ui/react/dialog";
 import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { isTypingTarget } from "@ratel/design-system/peek";
-import { Toaster } from "@ratel/design-system/toast";
+import { Pending } from "@ratel/design-system/pending";
+import { DIM_FOR_PAGE } from "@ratel/design-system/pending-reach";
+import { TextPlaceholder } from "@ratel/design-system/states";
+import { ToastProvider } from "@ratel/design-system/toast";
 import { TooltipProvider } from "@ratel/design-system/tooltip";
 import { Menu, Search } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  Suspense,
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { AgentAsksProvider } from "@/components/console/agent/AgentAsks";
 import { FloatingAgent } from "@/components/console/agent/FloatingAgent";
 import { AgentPageProvider } from "@/components/console/agent/PageContext";
+import { ConsoleToaster } from "@/components/console/agent/toast-dock";
 import { consoleCommandActions } from "@/lib/console/command-actions";
 import {
-  activeNavItemId,
-  commandEntries,
-  consoleNav,
-  findProject,
+  type NavItem,
   projectIdFromPath,
   projectRoot,
-  shellOrganization,
   shortcutHref,
-  visibleOrganizationNav,
 } from "@/lib/console/navigation";
+import { shellEntries, shellRail, shellScope } from "@/lib/console/shell-view";
 import { serializeSidebarCollapsedCookie } from "@/lib/console/sidebar-cookie";
 import { type CommandAction, CommandMenu } from "./CommandMenu";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { SidebarContent } from "./Sidebar";
-import type { ShellData } from "./types";
+import type { ShellData, ShellSession, ShellStatics, ShellSwitches } from "./types";
 
 /**
  * The console shell (DESIGN.md, Layout): rail on the left, the page on the right, no top bar.
@@ -54,11 +64,20 @@ export function mobileTitle(
 /** How long `g` waits for its second key. */
 const JUMP_WINDOW_MS = 1200;
 
-export function AppFrame({ data, children }: { data: ShellData; children: ReactNode }) {
+export function AppFrame({
+  data,
+  statics,
+  children,
+}: {
+  data: ShellData;
+  statics: ShellStatics;
+  children: ReactNode;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const jumpArmedAt = useRef(0);
-  const [collapsed, setCollapsed] = useState(data.initiallyCollapsed);
+  const [jumping, startJump] = useTransition();
+  const [collapsed, setCollapsed] = useState(statics.initiallyCollapsed);
   // The drawer remembers the page it was opened on, so any navigation closes it without an effect.
   const [mobileOpenOn, setMobileOpenOn] = useState<string | null>(null);
   const mobileOpen = mobileOpenOn === pathname;
@@ -69,107 +88,25 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
   const [commandOpen, setCommandOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
-  const project = findProject(data.projects, projectIdFromPath(pathname));
-  // Upstream's choice: the project's organization, else the route's, else the active one.
-  const organization = shellOrganization(
-    data.organizations,
-    data.projects,
-    pathname,
-    data.organizationSlug,
-  );
-  const organizationSlug = organization?.slug ?? data.organizationSlug;
-  const organizationName = organization?.name ?? data.organizationName;
-  const organizationProjects = useMemo(
-    () =>
-      organization
-        ? data.projects.filter((candidate) => candidate.organizationId === organization.id)
-        : data.projects,
-    [organization, data.projects],
-  );
-  const organizationNav = useMemo(
-    () =>
-      visibleOrganizationNav(
-        data.organizationNav,
-        (organizationSlug && data.hiddenOrganizationNav[organizationSlug]) || [],
-      ),
-    [data.organizationNav, data.hiddenOrganizationNav, organizationSlug],
-  );
-  const entityPages = Boolean(
-    organization && data.entityPagesOrganizations?.includes(organization.id),
-  );
-  const sentiment = Boolean(organization && data.sentimentOrganizations?.includes(organization.id));
-  const hallucinations = Boolean(
-    organization && data.hallucinationOrganizations?.includes(organization.id),
-  );
-  const sandboxPage = Boolean(organization && data.sandboxOrganizations?.includes(organization.id));
-  const evalsPage = Boolean(organization && data.evalsOrganizations?.includes(organization.id));
-  const agentPage = Boolean(organization && data.agentOrganizations?.includes(organization.id));
-  const agentConfigPages = Boolean(
-    organization && data.agentConfigOrganizations?.includes(organization.id),
-  );
-  const items = useMemo(
-    () =>
-      consoleNav({
-        projectId: project?.id,
-        organizationSlug: organizationSlug ?? undefined,
-        additions: data.editionNav,
-        organizationAdditions: organizationNav,
-        projectGroups: data.projectNav,
-        entityPages,
-        sentiment,
-        hallucinations,
-        sandboxPage,
-        evalsPage,
-        agentPage,
-        agentConfigPages,
-      }),
-    [
-      project,
-      organizationSlug,
-      data.editionNav,
-      organizationNav,
-      data.projectNav,
-      entityPages,
-      sentiment,
-      hallucinations,
-      sandboxPage,
-      evalsPage,
-      agentPage,
-      agentConfigPages,
-    ],
-  );
-  const activeId = activeNavItemId(pathname, items);
-  // Inside a project ⌘K reaches the organization's pages too.
-  const organizationItems = useMemo(
-    () =>
-      project
-        ? consoleNav({
-            projectId: undefined,
-            organizationSlug: organizationSlug ?? undefined,
-            additions: data.editionNav,
-            organizationAdditions: organizationNav,
-          })
-        : [],
-    [project, organizationSlug, data.editionNav, organizationNav],
-  );
-  const entries = useMemo(
-    () =>
-      commandEntries({
-        items,
-        organizationItems,
-        projectId: project?.id,
-        projects: organizationProjects,
-        pathname,
-        organizationSlug: organizationSlug ?? undefined,
-      }),
-    [items, organizationItems, project, organizationProjects, pathname, organizationSlug],
-  );
+  // ⌘K, the shortcuts and the agent need the whole shell; until it lands they have no pages.
+  const settled = useSettled(data);
+  const shell = useMemo(() => {
+    if (!settled) return null;
+    const scope = shellScope(settled.session, pathname);
+    const rail = shellRail(scope, settled.switches, statics, pathname);
+    return { scope, rail, entries: shellEntries(scope, rail, pathname) };
+  }, [settled, statics, pathname]);
+  const items = shell?.rail.items ?? NO_ITEMS;
+  const projectId = projectIdFromPath(pathname);
 
   const toggleCollapsed = useCallback(() => {
     setCollapsed((current) => {
       const next = !current;
       // biome-ignore lint/suspicious/noDocumentCookie: the Cookie Store API is not in every supported browser
       document.cookie = serializeSidebarCollapsedCookie(next);
+      // What the root layout read from the cookie: the shell's skeleton draws this width next time.
+      if (next) document.documentElement.dataset.rail = "collapsed";
+      else delete document.documentElement.dataset.rail;
       return next;
     });
   }, []);
@@ -177,12 +114,12 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
   const actions = useMemo<CommandAction[]>(
     () =>
       consoleCommandActions({
-        edition: data.commandActions,
+        edition: statics.commandActions,
         collapsed,
         openShortcuts: () => setShortcutsOpen(true),
         toggleCollapsed,
       }),
-    [data.commandActions, collapsed, toggleCollapsed],
+    [statics.commandActions, collapsed, toggleCollapsed],
   );
 
   useEffect(() => {
@@ -221,7 +158,7 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
         const href = shortcutHref(items, event.key);
         if (href) {
           event.preventDefault();
-          router.push(href);
+          startJump(() => router.push(href));
         }
       }
     }
@@ -230,89 +167,99 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
   }, [items, router, toggleCollapsed]);
 
   const sidebarProps = {
-    items,
-    activeId,
-    organizationName,
-    organizationSlug,
-    projects: organizationProjects,
-    project,
-    account: data.account,
-    accountMenuItems: data.accountMenuItems,
-    accountMenuEndItems: data.accountMenuEndItems,
-    theme: data.theme,
-    scopeSwitcher: data.scopeSwitcher,
+    data,
+    statics,
     onSearch: () => setCommandOpen(true),
     onShortcuts: () => setShortcutsOpen(true),
   };
 
   const frame = (
-    <TooltipProvider>
-      <div className="flex min-h-[calc(100dvh-var(--support-bar,0px))] bg-app text-fg">
-        <aside
-          aria-label="Sidebar"
-          data-collapsed={collapsed || undefined}
-          className={cn(
-            "sticky top-[var(--support-bar,0px)] z-rail hidden h-[calc(100dvh-var(--support-bar,0px))] shrink-0 border-r border-line bg-rail transition-[width] duration-200 ease-enter motion-reduce:transition-none md:block",
-            collapsed ? "w-12" : "w-60",
-          )}
-        >
-          <SidebarContent
-            {...sidebarProps}
-            collapsed={collapsed}
-            onToggleCollapsed={toggleCollapsed}
-          />
-        </aside>
-
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="sticky top-[var(--support-bar,0px)] z-sticky flex h-12 items-center gap-2 border-b border-line bg-rail px-2 md:hidden">
-            <IconButton label="Open menu" icon={<Menu />} onClick={() => setMobileOpen(true)} />
-            <span className="min-w-0 flex-1 truncate text-ui font-semibold">
-              {mobileTitle(project, organizationName, data.productName)}
-            </span>
-            <IconButton label="Search" icon={<Search />} onClick={() => setCommandOpen(true)} />
-          </div>
-          <main id="main-content" tabIndex={-1} className={MAIN_CLASS_NAME}>
-            {children}
-          </main>
-        </div>
-      </div>
-
-      <Dialog.Root open={mobileOpen} onOpenChange={setMobileOpen}>
-        <Dialog.Portal>
-          <Dialog.Backdrop className="fixed inset-0 z-dialog bg-scrim transition-opacity duration-160 data-starting-style:opacity-0 data-ending-style:opacity-0 md:hidden" />
-          <Dialog.Popup className="fixed inset-y-0 left-0 z-dialog w-[min(18rem,85vw)] border-r border-line bg-rail outline-none transition-[translate] duration-200 ease-enter data-starting-style:-translate-x-full data-ending-style:-translate-x-full motion-reduce:transition-none md:hidden">
-            <Dialog.Title className="sr-only">Navigation</Dialog.Title>
+    // The toasts' state around the frame: the floating agent counts them, to put them in its pile.
+    <ToastProvider>
+      <TooltipProvider>
+        <div className="flex min-h-[calc(100dvh-var(--support-bar,0px))] bg-app text-fg">
+          <Pending when={jumping} reach="page" />
+          <aside
+            aria-label="Sidebar"
+            data-collapsed={collapsed || undefined}
+            className={cn(
+              "sticky top-[var(--support-bar,0px)] z-rail hidden h-[calc(100dvh-var(--support-bar,0px))] shrink-0 border-r border-line bg-rail transition-[width] duration-200 ease-enter motion-reduce:transition-none md:block",
+              collapsed ? "w-12" : "w-60",
+            )}
+          >
             <SidebarContent
               {...sidebarProps}
-              collapsed={false}
-              onNavigate={() => setMobileOpen(false)}
+              collapsed={collapsed}
+              onToggleCollapsed={toggleCollapsed}
             />
-          </Dialog.Popup>
-        </Dialog.Portal>
-      </Dialog.Root>
+          </aside>
 
-      <CommandMenu
-        open={commandOpen}
-        onOpenChange={setCommandOpen}
-        entries={entries}
-        actions={actions}
-        projectsInSwitcher={Boolean(data.scopeSwitcher)}
-      />
-      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} items={items} />
-      {project && agentPage && !onAgentPage(pathname, project.id) ? <FloatingAgent /> : null}
-      {data.overlays}
-      <Toaster />
-    </TooltipProvider>
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="sticky top-[var(--support-bar,0px)] z-sticky flex h-12 items-center gap-2 border-b border-line bg-rail px-2 md:hidden">
+              <IconButton label="Open menu" icon={<Menu />} onClick={() => setMobileOpen(true)} />
+              <span className="min-w-0 flex-1 truncate text-ui font-semibold">
+                <Suspense fallback={<TextPlaceholder className="w-32" />}>
+                  <MobileTitle session={data.session} productName={statics.productName} />
+                </Suspense>
+              </span>
+              <IconButton label="Search" icon={<Search />} onClick={() => setCommandOpen(true)} />
+            </div>
+            <main id="main-content" tabIndex={-1} className={cn(MAIN_CLASS_NAME, DIM_FOR_PAGE)}>
+              {children}
+            </main>
+          </div>
+        </div>
+
+        <Dialog.Root open={mobileOpen} onOpenChange={setMobileOpen}>
+          <Dialog.Portal>
+            <Dialog.Backdrop className="fixed inset-0 z-dialog bg-scrim transition-opacity duration-160 data-starting-style:opacity-0 data-ending-style:opacity-0 md:hidden" />
+            <Dialog.Popup className="fixed inset-y-0 left-0 z-dialog w-[min(18rem,85vw)] border-r border-line bg-rail outline-none transition-[translate] duration-200 ease-enter data-starting-style:-translate-x-full data-ending-style:-translate-x-full motion-reduce:transition-none md:hidden">
+              <Dialog.Title className="sr-only">Navigation</Dialog.Title>
+              <SidebarContent
+                {...sidebarProps}
+                collapsed={false}
+                onNavigate={() => setMobileOpen(false)}
+              />
+            </Dialog.Popup>
+          </Dialog.Portal>
+        </Dialog.Root>
+
+        <CommandMenu
+          open={commandOpen}
+          onOpenChange={setCommandOpen}
+          entries={shell?.entries ?? NO_ENTRIES}
+          actions={actions}
+          projectsInSwitcher={Boolean(statics.scopeSwitcher)}
+        />
+        <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} items={items} />
+        {/* Mounted once for the project, so it keeps its state from page to page; the Agent page is
+          the chat itself, so there it is out of view. */}
+        {shell?.scope.project && shell.rail.agentPage ? (
+          <FloatingAgent away={onAgentPage(pathname, shell.scope.project.id)} />
+        ) : null}
+        {statics.overlays}
+        {/* Docked on the floating agent where it shows (centred over it, at its width); elsewhere,
+          and for everyone without `agents`, in their corner as before. */}
+        <ConsoleToaster
+          docked={Boolean(
+            shell?.scope.project &&
+              shell.rail.agentPage &&
+              !onAgentPage(pathname, shell.scope.project.id),
+          )}
+        />
+      </TooltipProvider>
+    </ToastProvider>
   );
   // The project agent's state, shared by the floating pill and the Overview's panel, and the page
-  // in view that an interactive message carries.
-  return project && agentPage ? (
-    <AgentPageProvider projectId={project.id}>
+  // in view that an interactive message carries. Mounted around every project page, so the
+  // `agents` switch landing after the page turns the agent on without mounting the page again.
+  return projectId ? (
+    <AgentPageProvider projectId={projectId}>
       <AgentAsksProvider
-        // Another project: its own cards, work and link, from the start.
-        key={project.id}
-        projectId={project.id}
-        userId={data.account?.id ?? null}
+        projectId={projectId}
+        userId={settled?.session.account?.id ?? null}
+        enabled={Boolean(shell?.scope.project && shell.rail.agentPage)}
+        cardVersions={shell?.rail.cardVersions === true}
       >
         {frame}
       </AgentAsksProvider>
@@ -320,6 +267,45 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
   ) : (
     frame
   );
+}
+
+const NO_ITEMS: NavItem[] = [];
+const NO_ENTRIES: ReturnType<typeof shellEntries> = [];
+
+/** The mobile bar's title, once the session names the project or the organization. */
+function MobileTitle({
+  session,
+  productName,
+}: {
+  session: ShellData["session"];
+  productName: string;
+}) {
+  const pathname = usePathname();
+  const scope = shellScope(use(session), pathname);
+  return mobileTitle(scope.project, scope.organizationName, productName);
+}
+
+/** Both reads, once they are in; null before. For what never draws on the server. */
+function useSettled(data: ShellData): { session: ShellSession; switches: ShellSwitches } | null {
+  // A refresh hands new promises: the last pair stays until they land, so the agent, ⌘K and the
+  // shortcuts never drop out (and the agent's state is never lost) in between.
+  const [settled, setSettled] = useState<{ session: ShellSession; switches: ShellSwitches } | null>(
+    null,
+  );
+  useEffect(() => {
+    let live = true;
+    Promise.all([data.session, data.switches]).then(
+      ([session, switches]) => {
+        if (live) setSettled({ session, switches });
+      },
+      // A failed read shows in the rail's own boundary.
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [data]);
+  return settled;
 }
 
 /** The Agent page and its sections have the chat itself: no floating agent there. */

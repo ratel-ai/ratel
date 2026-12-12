@@ -1,15 +1,26 @@
+import { Suspense } from "react";
 import { ApiKeysSettings } from "@/components/console/settings/ApiKeysSettings";
+import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 
 export const metadata = { title: "API keys" };
 
-export default async function ScopedApiKeysPage({
-  params,
-}: {
+type ScopedApiKeysPageProps = {
   params: Promise<{ projectId: string }>;
-}) {
-  if (!isDbConfigured()) {
+};
+
+/** Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once. */
+export default function ScopedApiKeysPage(props: ScopedApiKeysPageProps) {
+  return (
+    <Suspense fallback={<SettingsSkeleton variant="api-keys" />}>
+      <ScopedApiKeysPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function ScopedApiKeysPageContent({ params }: ScopedApiKeysPageProps) {
+  if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Settings">
         API keys become available once setup finishes.

@@ -985,6 +985,34 @@ export const listBindings: ListBinding[] = [
     },
   },
   {
+    tool: "get_attribute_mapping",
+    config: {
+      rows: "rows",
+      rowKey: "id",
+      title: "key",
+      noun: { one: "attribute key", many: "attribute keys" },
+      columns: [
+        { key: "order", label: "Order", format: "number", width: "5rem" },
+        { key: "key", label: "Span attribute" },
+        { key: "holds", label: "Holds" },
+        {
+          key: "state",
+          label: "State",
+          format: "badge",
+          width: "7rem",
+          labels: { active: "Active", preview: "Preview" },
+          tones: { active: "success", preview: "info" },
+        },
+        { key: "traces", label: "Traces", format: "number", width: "6rem", optional: true },
+        { key: "share", label: "Share", format: "percent", width: "6rem", optional: true },
+      ],
+      empty: {
+        title: "No attribute mapping",
+        description: "Ratel reads the standard keys.",
+      },
+    },
+  },
+  {
     tool: "list_trace_properties",
     config: {
       rows: "rows",
@@ -1026,6 +1054,7 @@ export const listBindings: ListBinding[] = [
           badgeLabels: { indexed: "Indexed", detected: "Detected" },
         },
       ],
+      allowance: { key: "indexing", label: "Your own, indexed" },
       empty: {
         title: "No trace properties yet",
         description: "Keys show up here once the project's traces arrive.",

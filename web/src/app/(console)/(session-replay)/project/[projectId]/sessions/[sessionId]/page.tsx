@@ -1,17 +1,21 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
+import { LinkPending } from "@ratel/design-system/link-pending";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { ChartGantt, MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { loadTraceViewProps } from "@/app/(console)/project/[projectId]/traces/[traceId]/trace-v2";
 import { SessionChatView } from "@/components/console/session-chat/SessionChatView";
 import { SessionRunsView } from "@/components/console/session-chat/SessionRunsView";
+import { SESSION_CRUMB, SessionSkeleton } from "@/components/console/session-chat/SessionSkeleton";
 import { SessionTraceView } from "@/components/console/session-chat/SessionTraceView";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { hallucinationDetectionEnabled } from "@/lib/readings/trace-signals/hallucinations/gate";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import { firstParam } from "@/lib/synthesis/traces/v2/filters";
 import { runsListPath, sessionPageTitle } from "@/lib/synthesis/traces/v2/run-noun";
 import { loadFixes } from "@/lib/views/fixes/load";
@@ -29,6 +33,7 @@ import {
   traceViewTurn,
 } from "@/lib/views/session-chat/peek";
 import { loadSessionRuns } from "@/lib/views/session-chat/runs-load";
+import type { SessionRuns } from "@/lib/views/session-chat/runs-model";
 import { loadTurnTraceIds } from "@/lib/views/session-chat/turn-traces";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
 import {
@@ -37,7 +42,6 @@ import {
   withSessionToolsFirst,
 } from "@/lib/views/session-replay/what-if";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Session replay" };
 
 /**
@@ -52,8 +56,19 @@ export const metadata = { title: "Session replay" };
  * waterfall. There is one replay (RC-524): the chat, its context inspector
  * open at load with the verdicts and What if… of the old step-by-step view
  * (`?view=steps` opens the chat).
+ *
+ * Synchronous, so the page's own skeleton (its header and the chat's frame) shows while the
+ * session loads.
  */
-export default async function SessionReplayPage({
+export default function SessionReplayPage(props: Parameters<typeof SessionReplayPageContent>[0]) {
+  return (
+    <Suspense fallback={<SessionSkeleton />}>
+      <SessionReplayPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function SessionReplayPageContent({
   params,
   searchParams,
 }: {
@@ -68,7 +83,7 @@ export default async function SessionReplayPage({
   }>;
 }) {
   const { projectId, sessionId } = await params;
-  if (!isDbConfigured()) notFound();
+  if (!(await dbConfigured())) notFound();
   const { project, organization } = await requireProjectScope(projectId);
   // RC-413: titled by the first ask.
   const header = (asks: readonly (string | null)[]) => ({
@@ -78,7 +93,7 @@ export default async function SessionReplayPage({
   const projectHref = `/project/${encodeURIComponent(project.id)}`;
   const sessionHref = `${projectHref}/sessions/${encodeURIComponent(sessionId)}`;
   // RC-472: a session is opened from the Sessions tab, and goes back there.
-  const crumbs = [{ label: "Sessions", href: `${projectHref}/traces` }];
+  const crumbs = [{ label: SESSION_CRUMB, href: `${projectHref}/traces` }];
   const query = await searchParams;
   const pageView = sessionPageView(query.view);
   if (pageView === "trace") {
@@ -102,7 +117,7 @@ export default async function SessionReplayPage({
       },
       { operation: "session_trace_page" },
     );
-    if (!loaded) notFound();
+    if (!loaded) return <StoredRuns projectId={project.id} sessionId={sessionId} crumbs={crumbs} />;
     const turns = loaded.chat.turns.map((turn) => ({
       turnIndex: turn.turnIndex,
       ask: turn.ask,
@@ -122,7 +137,7 @@ export default async function SessionReplayPage({
           compareHref: `${runsListPath(`${projectHref}/traces`)}?compare=${encodeURIComponent(traceId)}`,
           tab: firstParam(query.tab),
           spanId: firstParam(query.span) ?? null,
-          profile: await projectProfileFor(project.id, organization.id),
+          profile: await projectProfileFor(project.id),
         })
       : null;
     return (
@@ -151,27 +166,21 @@ export default async function SessionReplayPage({
       </Page>
     );
   }
-  // ADR-0020: null with `runSteps` off or nothing read, and the page reads as a chat.
-  const profile = await projectProfileFor(project.id, organization.id);
+  // ADR-0020: null with nothing read yet, and the page reads as a chat.
+  const profile = await projectProfileFor(project.id);
   // An agent host or a tool server: the conversation's runs, no person or reply bubbles.
   // With no stored spans for it, the chat below reads the session as before.
-  const runs = readsAsRuns(profile)
-    ? await withStatementTimeout((db) => loadSessionRuns(project.id, sessionId, db), {
-        operation: "session_runs_page",
-      })
-    : null;
+  const runs = readsAsRuns(profile) ? await readRuns(project.id, sessionId) : null;
   if (runs && runs.runs.length > 0) {
     return (
-      <Page>
-        <PageHeader
-          title={`Conversation ${sessionId}`}
-          description={`${runs.runs.length + runs.hiddenRuns} runs of an agent calling your tools`}
-          crumbs={crumbs}
-        />
-        <PageBody wide>
-          <SessionRunsView projectId={project.id} runs={runs} note={askCopy(profile)} />
-        </PageBody>
-      </Page>
+      <RunsPage
+        projectId={project.id}
+        sessionId={sessionId}
+        crumbs={crumbs}
+        runs={runs}
+        profile={profile}
+        what="of an agent calling your tools"
+      />
     );
   }
   const loaded = await withStatementTimeout(
@@ -183,7 +192,7 @@ export default async function SessionReplayPage({
     },
     { operation: "session_chat_page" },
   );
-  if (!loaded) notFound();
+  if (!loaded) return <StoredRuns projectId={project.id} sessionId={sessionId} crumbs={crumbs} />;
   const { chat } = loaded;
   // Behind `hallucinationDetection`: the session's hallucinations on the replay bar. A failed read leaves the replay as it was.
   const findings = (await hallucinationDetectionEnabled(organization).catch(() => false))
@@ -239,6 +248,60 @@ export default async function SessionReplayPage({
   );
 }
 
+interface SessionRunsPageProps {
+  projectId: string;
+  sessionId: string;
+  crumbs: { label: string; href: string }[];
+}
+
+/** A session that no turn holds: its stored runs, as `get_session` answers. Not found with none. */
+async function StoredRuns(props: SessionRunsPageProps) {
+  const runs = await readRuns(props.projectId, props.sessionId);
+  if (runs.runs.length === 0) notFound();
+  return (
+    <RunsPage
+      {...props}
+      runs={runs}
+      profile={await projectProfileFor(props.projectId)}
+      what="in this session"
+    />
+  );
+}
+
+function RunsPage({
+  projectId,
+  sessionId,
+  crumbs,
+  runs,
+  profile,
+  what,
+}: SessionRunsPageProps & {
+  runs: SessionRuns;
+  profile: ReadProfile | null;
+  /** What the runs are, after their count. */
+  what: string;
+}) {
+  const total = runs.runs.length + runs.hiddenRuns;
+  return (
+    <Page>
+      <PageHeader
+        title={`Conversation ${sessionId}`}
+        description={`${total} ${total === 1 ? "run" : "runs"} ${what}`}
+        crumbs={crumbs}
+      />
+      <PageBody wide>
+        <SessionRunsView projectId={projectId} runs={runs} note={askCopy(profile)} />
+      </PageBody>
+    </Page>
+  );
+}
+
+function readRuns(projectId: string, sessionId: string): Promise<SessionRuns> {
+  return withStatementTimeout((db) => loadSessionRuns(projectId, sessionId, db), {
+    operation: "session_runs_page",
+  });
+}
+
 /** The page's views; the current one is not a link. There is no step list (RC-524). */
 function ViewLinks({
   current,
@@ -266,6 +329,7 @@ function ViewLinks({
           >
             <item.icon aria-hidden />
             {item.label}
+            <LinkPending reach="body" />
           </Link>
         ))}
     </>

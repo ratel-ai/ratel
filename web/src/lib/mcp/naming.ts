@@ -117,6 +117,7 @@ export const FAMILY_KEYWORDS: readonly string[] = [
   "fix",
   "flags",
   "job",
+  "onboarding",
   "override",
   "project",
   "quota",

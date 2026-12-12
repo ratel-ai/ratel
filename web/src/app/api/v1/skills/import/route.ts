@@ -8,8 +8,6 @@ import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 import { v1MutationErrorResponse, v1QuotaExceededResponse } from "@/lib/platform/v1-errors";
 
-export const runtime = "nodejs";
-
 const importInput = z.object({
   skills: z.array(createSkillInput).min(1).max(100),
 });

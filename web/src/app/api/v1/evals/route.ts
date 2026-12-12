@@ -3,8 +3,6 @@ import { withRequestLog } from "@/lib/platform/request-log";
 import { keyRunsDeps } from "@/lib/views/evals/key-deps";
 import { handleCreateEvalByKey, handleEvalsOverviewByKey } from "@/lib/views/evals/runs-api";
 
-export const runtime = "nodejs";
-
 /** GET /api/v1/evals: each eval with its cases, scorers, baseline score, newest score and score series. */
 export const GET = withRequestLog(async (req: Request) =>
   handleEvalsOverviewByKey(keyRunsDeps(req, BEARER_ROUTE_SCOPES["GET /api/v1/evals"])),

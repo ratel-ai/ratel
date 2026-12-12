@@ -2,11 +2,11 @@
 
 ## Reporting a vulnerability
 
-Please do not put the details of a security problem in a public issue.
-[Open an issue](https://github.com/ratel-ai/ratel/issues/new) titled **Security contact request** with
-no details, not even the affected package. A maintainer then opens a private draft security advisory
-and invites you to it. Put the package and version, what the problem is, and how to reproduce it
-there; a proof of concept helps.
+Please do not report a security problem in a public issue, pull request or discussion.
+Report it privately with GitHub's private vulnerability reporting:
+[open a report](https://github.com/ratel-ai/ratel/security/advisories/new). Only the maintainers
+see it. Put the package and version, what the problem is, and how to reproduce it; a proof of
+concept helps.
 
 What to expect:
 
@@ -40,7 +40,8 @@ there; its `SECURITY.md` lists the supported versions.
 
 In scope: the platform at `web`, the packages in this repository, and the repository's
 build tooling. A self-hosted platform is operated by whoever deploys it: putting the console behind
-authentication or binding it to localhost is the operator's job (see `web/README.md`).
+authentication or binding it to localhost is the operator's job (see "On a server" in
+[README.md](README.md#on-a-server)).
 
 Out of scope: the hosted Ratel service and its private modules, which have their own
 reporting channel.

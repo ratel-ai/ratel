@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { inspect } from "node:util";
 import sodium from "libsodium-wrappers";
 import { createOctokitGitHubApp, TOKEN_REFRESH_MARGIN_MS } from "./octokit";
-import { GitHubAppError } from "./port";
+import { GitHubAppError, MAX_TAGS } from "./port";
 
 const SHA = "a".repeat(40);
 const REPOSITORY = { installationId: 77, fullName: "acme/support-agent" };
@@ -105,6 +105,104 @@ test("reads a raw file, as text or as bytes, and null for a missing path", async
   assert.equal(await app.readFile(REPOSITORY, SHA, "agent/main.py"), "print('hi')\n");
   assert.equal(await app.readFile(REPOSITORY, SHA, "data.bin"), "bytes");
   assert.equal(await app.readFile(REPOSITORY, SHA, "missing.txt"), null);
+});
+
+test("lists an installation's repositories with the type of their owner", async () => {
+  const { app } = stubGitHub([
+    mintToken,
+    (url) => {
+      if (url.pathname !== "/installation/repositories") return undefined;
+      const response = json(200, {
+        total_count: 3,
+        repositories: [
+          {
+            id: 1,
+            full_name: "acme/support-agent",
+            default_branch: "main",
+            private: true,
+            owner: { login: "acme", type: "Organization" },
+          },
+          {
+            id: 2,
+            full_name: "ana/agent",
+            default_branch: "dev",
+            private: false,
+            owner: { login: "ana", type: "User" },
+          },
+          {
+            id: 3,
+            full_name: "bot/agent",
+            default_branch: "main",
+            private: false,
+            owner: { login: "bot", type: "Bot" },
+          },
+        ],
+      });
+      // Octokit's paginate reads the response URL.
+      Object.defineProperty(response, "url", { value: url.toString() });
+      return response;
+    },
+  ]);
+
+  const repositories = await app.listInstallationRepositories(77);
+
+  assert.deepEqual(repositories, [
+    {
+      id: 1,
+      fullName: "acme/support-agent",
+      defaultBranch: "main",
+      private: true,
+      ownerType: "Organization",
+    },
+    { id: 2, fullName: "ana/agent", defaultBranch: "dev", private: false, ownerType: "User" },
+    { id: 3, fullName: "bot/agent", defaultBranch: "main", private: false },
+  ]);
+});
+
+test("lists tags with their commit, page by page, and stops at MAX_TAGS", async () => {
+  const pages: number[] = [];
+  const { app } = stubGitHub([
+    mintToken,
+    (url) => {
+      if (url.pathname !== "/repos/acme/support-agent/tags") return undefined;
+      const page = Number(url.searchParams.get("page") ?? "1");
+      pages.push(page);
+      const tags = Array.from({ length: 100 }, (_, i) => ({
+        name: `v1.${page}.${i}`,
+        commit: { sha: SHA, url: "" },
+      }));
+      const next = new URL(url);
+      next.searchParams.set("page", String(page + 1));
+      const response = new Response(JSON.stringify(tags), {
+        status: 200,
+        headers: { "content-type": "application/json", link: `<${next}>; rel="next"` },
+      });
+      Object.defineProperty(response, "url", { value: url.toString() });
+      return response;
+    },
+  ]);
+
+  const tags = await app.listTags(REPOSITORY);
+
+  assert.equal(tags.length, MAX_TAGS);
+  assert.deepEqual(tags[0], { name: "v1.1.0", sha: SHA });
+  assert.deepEqual(pages, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+});
+
+test("reads a commit's full sha, and null when GitHub has none or the short sha is ambiguous", async () => {
+  const { app } = stubGitHub([
+    mintToken,
+    (url) => {
+      if (url.pathname === "/repos/acme/support-agent/commits/aaaaaaa")
+        return json(200, { sha: SHA, files: [] });
+      if (url.pathname === "/repos/acme/support-agent/commits/bbbbbbb")
+        return json(422, { message: "No commit found for SHA: bbbbbbb" });
+      return undefined;
+    },
+  ]);
+  assert.equal(await app.commitOf(REPOSITORY, "aaaaaaa"), SHA);
+  assert.equal(await app.commitOf(REPOSITORY, "bbbbbbb"), null);
+  assert.equal(await app.commitOf(REPOSITORY, "ccccccc"), null);
 });
 
 test("keeps a token until 5 minutes before it expires", async () => {

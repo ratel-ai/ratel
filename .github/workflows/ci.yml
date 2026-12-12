@@ -23,6 +23,9 @@ name: ci
 # ci.yml as a full run. On push to main and workflow_dispatch every leg runs regardless
 # of the classifier.
 #
+# Each job that runs tests has `timeout-minutes`: 3 times the p90 of its time, rounded up to 5 minutes.
+# A job that runs out of time counts as cancelled or failed, and `ci-gate` then fails.
+#
 # The SDKs (Rust core, TS and Python SDKs, adapters, telemetry, rankers, protocol) and
 # their CI live in https://github.com/ratel-ai/ratel-sdk.
 
@@ -53,6 +56,7 @@ jobs:
   changes:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       design_system: ${{ steps.c.outputs.design_system }}
       platform: ${{ steps.c.outputs.platform }}
@@ -112,6 +116,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.design_system == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6
@@ -134,6 +139,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6
@@ -166,9 +172,15 @@ jobs:
         run: pnpm check:boundary && pnpm check:layers
       - name: Check platform migrations match the schema
         run: pnpm --filter @ratel/platform db:check
+      # `report-before-exit.mjs` keeps the report of each test file complete. Each step that uses
+      # `--test-force-exit` needs it.
       - name: Test ee
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
         run: pnpm --filter @ratel/ee test
       - name: Test the MCP Apps views
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
         run: pnpm --filter @ratel/mcp-apps test
       - name: Test platform-owned scripts
         run: >
@@ -185,15 +197,19 @@ jobs:
 
   # @ratel/platform tests (PGlite), sharded like private platform-tests. A WASM crash
   # then hits one shard. Shard names stay off the ruleset; ci-gate needs this job id.
+  # web/scripts/test-shards/ splits the files by measured time. When the shards drift apart, run
+  # `pnpm --filter @ratel/platform test:timings <run id> …` and commit the new times. The slow files
+  # of the nightly lane run in nightly.yml only. A case or a file above its time limit fails here.
   platform-test:
-    name: platform-test (${{ matrix.shard }}/6)
+    name: platform-test (${{ matrix.shard }}/10)
     needs: changes
     if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6
@@ -205,8 +221,9 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
       - name: Test
         env:
-          TEST_SHARD: ${{ matrix.shard }}/6
-        run: pnpm --filter @ratel/platform test
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
+          TEST_SHARD: ${{ matrix.shard }}/10
+        run: pnpm --filter @ratel/platform test:ci
 
   # Kafka ingest on real servers (ADR-0010): the driver's conformance, that what it stores is what a
   # direct send stores, the two ingest queues at once on one database, and a REBUILD racing the
@@ -215,6 +232,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:16-alpine
@@ -249,12 +267,64 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
       - name: Test
         env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_KAFKA_BROKERS: localhost:9092
           TEST_POSTGRES_URL: postgres://ratel@localhost:5432/ratel
         run: >
           pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
           --test-concurrency=1 "src/lib/ingest/queue/kafka/*.integration.test.ts"
           src/lib/ingest/queue/ingest-replay-race.test.ts
+
+  # The ClickHouse telemetry store (ADR-0025): the migration runner, the test helper and the read
+  # side of RQL (views, the user of RQL and its row policies, the executor) against a real server.
+  # The other suites skip their ClickHouse tests without TEST_CLICKHOUSE_URL.
+  clickhouse:
+    needs: changes
+    if: needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8-alpine
+        env:
+          CLICKHOUSE_USER: ratel
+          CLICKHOUSE_PASSWORD: ratel
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+        ports: ["8123:8123"]
+        options: >-
+          --ulimit nofile=262144:262144
+          --health-cmd "wget -qO- http://127.0.0.1:8123/ping" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
+      - name: Test
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
+          TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
+        run: >
+          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
+          --test-concurrency=1 "src/lib/platform/clickhouse/*.test.ts"
+          "src/lib/synthesis/rql/tests/clickhouse-*.test.ts"
+          src/lib/synthesis/rql/tests/executor-conformance.integration.test.ts
+          src/lib/views/dashboards/metric-rql-parity-clickhouse.integration.test.ts
+      # The RQL integration tests of either engine, on ClickHouse: the seed reaches it through the
+      # project backfill (`clickhouse-backfill-fixture.ts`).
+      - name: RQL integration tests on ClickHouse
+        env:
+          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
+          TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
+          TEST_RQL_ENGINE: clickhouse
+        run: >
+          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
+          --test-concurrency=1 src/lib/synthesis/rql/tests/count-if.integration.test.ts
+          src/lib/synthesis/rql/tests/pick-functions.integration.test.ts
+          src/lib/synthesis/rql/tests/subquery.integration.test.ts
 
   # The cloud deployer: deploy.sh and the modules under deploy/terraform, checked with both
   # engines (format, init, validate). It logs in to no cloud: nothing is planned or created.
@@ -336,7 +406,7 @@ jobs:
         run: |
           docker compose down --volumes
           cp .env.example .env
-          # The first admin is made at boot from the headless settings (ADR-0023). The password
+          # The first admin is made at boot from the headless settings (ADR-0027). The password
           # is new for this run, masked, and never printed.
           admin_email=ci@example.com
           admin_password=$(openssl rand -hex 24)
@@ -388,9 +458,14 @@ jobs:
           jar.save(ignore_discard=True)
           print("signed in")
           PY
+          # `/` streams its redirect to the project (HTTP 200, docs/adr/0023-streamed-not-found.md),
+          # so curl follows it as the browser does: the target is in the page's NEXT_REDIRECT.
+          root=$(curl --fail --silent --show-error --cookie "$jar" http://127.0.0.1:3000/)
+          target=$(grep -o -m1 'NEXT_REDIRECT;[a-z]*;/[^;]*' <<<"$root" | cut -d';' -f3)
+          test -n "$target"
           # Read the whole page before matching: the console streams, and grep --quiet stops
           # reading at the first match, which fails curl's next write under pipefail.
-          grep --quiet 'CI &amp; Co' <<<"$(curl --fail --silent --show-error --location --cookie "$jar" http://127.0.0.1:3000/)"
+          grep --quiet 'CI &amp; Co' <<<"$(curl --fail --silent --show-error --location --cookie "$jar" "http://127.0.0.1:3000$target")"
           # The organization is a constant and the accounts are the login's own `local_*`
           # tables: the open-source schema has none of Cloud's identity tables. The first signed-in
           # visit seeds the sample project (one project, one seed mark), and only once: a restart
@@ -507,7 +582,7 @@ jobs:
   # block the merge.
   ci-gate:
     name: ci-gate
-    needs: [changes, design-system, platform-build, platform-test, kafka-ingest, platform-compose, deploy, dependency-scan, secret-scan, denied-strings]
+    needs: [changes, design-system, platform-build, platform-test, kafka-ingest, clickhouse, platform-compose, deploy, dependency-scan, secret-scan, denied-strings]
     if: >-
       always() &&
       (github.event_name != 'push' || !cancelled()) &&
@@ -516,7 +591,7 @@ jobs:
     steps:
       - name: Summarize upstream results
         run: |
-          echo "changes=${{ needs.changes.result }} design-system=${{ needs.design-system.result }} platform-build=${{ needs.platform-build.result }} platform-test=${{ needs.platform-test.result }} kafka-ingest=${{ needs.kafka-ingest.result }} platform-compose=${{ needs.platform-compose.result }} deploy=${{ needs.deploy.result }} dependency-scan=${{ needs.dependency-scan.result }} secret-scan=${{ needs.secret-scan.result }} denied-strings=${{ needs.denied-strings.result }}"
+          echo "changes=${{ needs.changes.result }} design-system=${{ needs.design-system.result }} platform-build=${{ needs.platform-build.result }} platform-test=${{ needs.platform-test.result }} kafka-ingest=${{ needs.kafka-ingest.result }} clickhouse=${{ needs.clickhouse.result }} platform-compose=${{ needs.platform-compose.result }} deploy=${{ needs.deploy.result }} dependency-scan=${{ needs.dependency-scan.result }} secret-scan=${{ needs.secret-scan.result }} denied-strings=${{ needs.denied-strings.result }}"
       - name: Fail if any required job failed or was cancelled
         if: >-
           contains(needs.*.result, 'failure') ||

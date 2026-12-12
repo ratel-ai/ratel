@@ -1,10 +1,12 @@
 "use client";
 
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { Pending } from "@ratel/design-system/pending";
+import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-reach";
 import { Section } from "@ratel/design-system/section";
 import { TabNav } from "@ratel/design-system/tabs";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useOptimistic, useTransition } from "react";
 import { PullRequestChecks } from "@/components/console/repositories/PullRequestChecks";
 import { SandboxBuilds } from "@/components/console/repositories/SandboxBuilds";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
@@ -12,6 +14,7 @@ import type { PullRequestCheckView, SimulatedAgentView } from "@/lib/views/repos
 import type { SandboxDetailModel } from "@/lib/views/sandboxes/page-model";
 import { type SandboxSection, sandboxesHref, sandboxHref } from "@/lib/views/sandboxes/paths";
 import type { PlaygroundPreset } from "@/lib/views/sandboxes/run-form";
+import { SANDBOX_SECTIONS } from "./SandboxesSkeletons";
 import { SandboxPlayground } from "./SandboxPlayground";
 import { SandboxSecrets } from "./SandboxSecrets";
 import { SandboxVersions } from "./SandboxVersions";
@@ -28,13 +31,7 @@ export type SandboxGitHub = {
   build: SimulatedAgentView | null;
   restricted: boolean;
 };
-const SECTIONS: ReadonlyArray<{ section: SandboxSection; label: string }> = [
-  { section: "playground", label: "Playground" },
-  { section: "pull-requests", label: "Pull requests" },
-  { section: "versions", label: "Versions" },
-  { section: "secrets", label: "Secrets" },
-  { section: "configuration", label: "Configuration" },
-];
+const SECTIONS = SANDBOX_SECTIONS;
 
 /** One sandbox: its name, its sections as tabs, and the section of this address. */
 export function SandboxView({
@@ -137,11 +134,15 @@ function Configuration({
   now: string;
 }) {
   const router = useRouter();
-  const version = model.versions.find((row) => row.id === versionId) ?? model.versions[0];
+  // The version picked shows at once, from the versions already here; it dims until its page lands.
+  const [pending, startTransition] = useTransition();
+  const [chosen, choose] = useOptimistic(versionId);
+  const version = model.versions.find((row) => row.id === chosen) ?? model.versions[0];
   if (!version) return null;
   const href = sandboxHref(model.projectId, model.name, "configuration");
   return (
     <Section
+      className={PENDING_REGION}
       title="Configuration"
       description={
         <>
@@ -155,17 +156,25 @@ function Configuration({
           versions={model.versions}
           version={version}
           now={now}
-          onChoose={(id) => router.push(`${href}?version=${id}`)}
+          onChoose={(id) =>
+            startTransition(() => {
+              choose(id);
+              router.push(`${href}?version=${id}`);
+            })
+          }
         />
       }
     >
-      <VersionConfiguration
-        projectId={model.projectId}
-        sandbox={model.name}
-        spec={version.spec}
-        secrets={model.secrets}
-        undeclared={model.undeclared}
-      />
+      <Pending when={pending} reach="region" />
+      <div className={DIM_FOR_REGION}>
+        <VersionConfiguration
+          projectId={model.projectId}
+          sandbox={model.name}
+          spec={version.spec}
+          secrets={model.secrets}
+          undeclared={model.undeclared}
+        />
+      </div>
     </Section>
   );
 }

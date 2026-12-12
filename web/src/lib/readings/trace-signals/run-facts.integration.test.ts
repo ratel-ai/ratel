@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { createFreshPGlite } from "@/lib/platform/db/test-support";
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
 import { loadOtelFacts } from "@/lib/readings/trace-signals/signals/otel-facts-query";
 
 /**
- * The run facts `runSteps` reads, against a real schema (ADR-0020): an agent host's spans as Beluga
+ * The run facts Run steps read, against a real schema (ADR-0020): an agent host's spans as Beluga
  * MCP sends them (an `invoke_agent` root, its tool calls, no model spans), the root facts the
  * run-level issues read, and an emitter's own argument hash.
  */
@@ -107,7 +108,7 @@ test("an agent host's roots read as run facts, only when asked for", async () =>
 });
 
 test("a failed root read drops the root facts only, never the rest of the OTel facts", async () => {
-  const { client, db } = await setupDb();
+  const { client, db } = await setupDb(createFreshPGlite);
   await client.query(
     `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, trace_id, ingest_source, error_message, payload)
      values ('99999999-9999-4999-8999-999999999999', $1, 'invoke_error', 's-1', '2026-11-10T12:00:00Z', '2026-11-10T12:00:00Z', 'e-1', $2, 'otlp', 'timeout', '{}'::jsonb)`,

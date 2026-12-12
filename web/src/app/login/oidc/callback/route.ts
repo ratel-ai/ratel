@@ -13,6 +13,7 @@ import {
 import { createSession } from "@/lib/adapters/oss/accounts/store";
 import { OSS_EDITION } from "@/lib/composition";
 import { composition } from "@/lib/composition/ports";
+import { requestRead } from "@/lib/contracts/request-read";
 
 /** The sign-in page shows its own words for each reason; nothing from this URL reaches the page. */
 const ERROR_CODES: Record<OidcRefusalReason, string> = {
@@ -22,10 +23,13 @@ const ERROR_CODES: Record<OidcRefusalReason, string> = {
 };
 
 /**
- * Where the OIDC provider sends the browser back (ADR-0023): checks the sign-in, starts a session
+ * Where the OIDC provider sends the browser back (ADR-0027): checks the sign-in, starts a session
  * for the person's account (a new allowed person joins as a member), and goes to the next page.
  */
 export async function GET(request: NextRequest) {
+  // Answered per request: the build has no provider settings, and Cache Components would keep
+  // the 404 it gets there for every install.
+  await requestRead();
   const config = getConfig();
   const settings = oidcSettings(config);
   if (composition.edition !== OSS_EDITION || !settings) {

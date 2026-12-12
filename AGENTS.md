@@ -31,8 +31,8 @@ Don't skip biome — CI (`.github/workflows/ci.yml`) runs all of the above on ev
 
 ## Repo conventions
 
-- **TDD is mandatory** for backend / business-logic / library code — write the failing test first, then the implementation (red → green → refactor). Frontend code without business logic can skip. See [CONTRIBUTING.md](CONTRIBUTING.md).
-- **Backend before frontend**: features that aren't frontend-only land on the backend (with tests) first, then surface in the console.
+- **TDD is mandatory** for backend / business-logic / library code — write the failing test first, then the implementation (red → green → refactor). Frontend code without business logic can skip. TDD sets the order of work, not the number of test files: [Tests](#tests) says which tests to add and which to remove.
+- **Backend before frontend**: features that aren't frontend-only land on the backend first, with the tests that [Tests](#tests) asks for. Then they surface in the console, without a second test of the same behavior.
 - **Additive, non-breaking evolution**: avoid breaking changes wherever avoidable; ship new capabilities as clearly-named `experimentalSomething` surfaces (a feature flag or a whole new function, e.g. `experimentalAsyncBuildEmbeddings`) alongside the stable path, and clean them up once proven. For a flag in `web/`, see [Feature flags](#feature-flags). See [CONTRIBUTING.md](CONTRIBUTING.md).
 - **ADRs are kept minimal and current.** New cross-cutting choices go in `docs/adr/`, next number, Nygard format, listed in `docs/adr/README.md`. Each ADR states the current decision: amend it in place for small drift, rewrite or delete it when the decision changes (no superseded chains; git history is the archive). See [ADR 0001](docs/adr/0001-record-architecture-decisions.md).
 - **Folder READMEs are kept current.** Every package folder, plus `docs/`, has a `README.md` describing only what's *in that folder* — purpose, layout, and any folder-specific commands. If you add or move things, update the README in the same commit.
@@ -41,6 +41,92 @@ Don't skip biome — CI (`.github/workflows/ci.yml`) runs all of the above on ev
   - Good: `feat(core): rank skills alongside tools in search_capabilities`
   - Good: `fix(RP-123): keep the session open`
   - Bad: `updated some files`, `RP-123 Keep the session open`
+
+## Tests
+
+TDD sets the order of work. It does not set the number of test files. These rules set the level of a test, its cost and its removal.
+
+### When to add a test
+
+1. Test one behavior one time, at its public entry: a route, an MCP operation or a job. Do not repeat the test at each layer below the entry.
+2. Write a unit test only for pure logic with branches, for example a parser, a price calculation or RQL.
+3. Use a database test only when the SQL is the behavior.
+4. Do not assert on source text. Do not assert on markup with a regex. The only exceptions are the [allowed source scans](#allowed-source-scans).
+5. For a bug fix, extend an existing test first. Do not add a file or a case for one review finding, such as `major 1: ...`. Name each case after its behavior.
+6. Test both states of a feature flag only while the flag exists.
+7. In CI, the pure unit files of `web/` share one process. Put each global that a test changes back, for example an environment variable or `fetch`. CI fails for a file that does not. Add a file that cannot do this to `web/scripts/test-shards/isolated.json`, with the reason. See [Test shards](web/README.md#test-shards).
+8. Keep a case below 2 s and a file below 10 s. Fix a slower test, or move it to the nightly lane.
+
+Fix a slow test first: use a smaller fixture, or share one database between the cases that only read. If you cannot fix it, move its file to the nightly lane.
+
+### The nightly lane and the time limits
+
+- The lane is the list in `web/scripts/test-shards/nightly.json`. A pull request does not run these files. The `nightly` workflow runs them each night with the main suite, and it opens a GitHub issue and tells `#alerts-cloud` in Slack when a test fails.
+- To move a file, add its path to the list, with the date and the reason.
+- Read each case of a file before you move the file. The path does not show a tenant isolation case in a page test.
+- Never move a high-risk test to the lane: ingest correctness, tenant isolation, billing, auth, migrations and RQL. Make it faster. If a file has one high-risk case, the file stays, or you split it.
+- Never move the test of a tool that other tests depend on, for example the database reset between tests. If the tool breaks, the other tests pass or fail for a wrong reason, and the pull request run must show that.
+- CI fails for a case above 20 s or a file above 45 s that is not in the lane. These are the first limits. The target is 2 s and 10 s. `web/scripts/test-shards/budget.mjs` has both.
+- `web/scripts/test-shards/slow-files.json` has the known slow files that stay in the main suite, each with its own limits. Do not add a new test to it.
+
+### Allowed source scans
+
+A source scan reads files of this repo and asserts on their text. A scan is allowed only when it checks one rule over all files, or one contract between files. This list is fixed. To add a scan, add its row in the same PR and give the reason in the PR description.
+
+In a file that also has other cases, only the cases that check the rule in the table are allowed scans.
+
+| Scan | Rule that it checks |
+|---|---|
+| `web/src/lib/platform/api-keys/routes.test.ts` | Each route that accepts an API key declares and checks its scope. |
+| `web/src/lib/platform/api-keys/policy.test.ts` | Only the policy module reads the scopes of a key. |
+| `web/src/lib/mcp/operations/content-access.test.ts` | Each MCP module that reads the content opt-in also checks the credential. |
+| `web/src/lib/platform/db/tenant-scope.test.ts` | Each read of a telemetry table names a project, or gives its reason. |
+| `web/src/app/gated-pages.test.ts` | Each page in a gated route group checks its gate. |
+| `web/src/lib/views/sandboxes/tests/vm-session-guard.test.ts` | Sandbox code reaches a VM only through `VmSession`. |
+| `web/src/lib/platform/db/migrate.test.ts` | The journal lists each migration in order, and a new index can be built before the deploy. |
+| `web/src/lib/platform/clickhouse/write-guard.test.ts` | Each write of a telemetry table also writes to ClickHouse, or gives its reason. |
+| `web/src/lib/platform/clickhouse/migrate.test.ts` | Only `client.ts` loads the ClickHouse driver. |
+| `web/src/lib/readings/intent-graph/event-types.test.ts` | The index predicate in the schema and in the migration agrees with the event types in the code. |
+| `web/src/lib/mcp/operations/monitoring/parity.test.ts` | Each console action has an MCP operation, or gives its reason. |
+| `web/src/lib/readings/models/features.test.ts` | Each model call names a feature in the feature table. |
+| `web/src/lib/readings/text/provider-guards.test.ts` | Only the adapters import a vendor SDK or name a vendor address, and each request is well-formed. |
+| `web/src/lib/readings/pure-core.test.ts` | The ledger and the readings import no framework, page or higher layer. |
+| `web/src/lib/console/loading-skeletons.test.ts` | Each console page draws its header first, and no `loading.tsx` exists. |
+| `web/src/app/cache-components.test.ts` | No route exports a segment config that Cache Components rejects. |
+| `web/src/lib/console/no-cloud-docs-links.test.ts` | The open-source console does not link to the Cloud docs. |
+| `web/scripts/check-ds-tokens.test.mjs` | The console uses only design system tokens for color and text size. |
+| `packages/design-system/test/ratel-css.test.ts` | The stylesheet defines the classes that an edition uses. |
+| `mcp-apps/build.test.ts` | The MCP App views do not import `next/*` and do not copy the design system. |
+| `scripts/workflow-contracts.test.mjs` | The CI workflows keep their required jobs and gates. |
+| `scripts/ci-filters.test.mjs` | The path filter agrees with the CI workflow and the workspace packages. |
+| `scripts/quick-start.test.mjs` | The Compose file agrees with `.env.example`. |
+| `scripts/deploy-buttons.test.mjs` | The deploy buttons agree with the README and the cloud templates. |
+
+- `web/src/lib/console/wiring.test.ts` is not on the list. It is closed: do not add a case to it.
+- Do not extend or copy a scan that is not on the list.
+- A test that reads a fixture, runs a script or applies a migration is not a source scan.
+
+### When to remove a test
+
+Remove a test when one of these statements is true:
+
+1. Its code is unreachable, or its code is removed.
+   - A test of a schema migration stays while the migration is in the journal. A self-hosted install can run that migration at any time.
+   - A test of a one-time backfill or a one-time script goes when the backfill or the script is removed from the repo.
+2. Its flag is gone. Remove the test of the dead state in the PR that removes the flag.
+3. A test at a higher level fails for the same broken behavior. Break the behavior locally to make sure that the other test fails.
+
+### How to remove tests safely
+
+1. Move a batch of tests to the nightly lane for two weeks. `since` in `nightly.json` has the first day.
+2. Remove the batch only if both of these statements are true:
+   - The batch caught nothing that the main suite missed. The nightly issue gives the suite of each failed file.
+   - The coverage of the high-risk areas did not decrease.
+3. Never remove tests in batches in the high-risk areas: ingest correctness, tenant isolation, billing, auth, migrations and RQL. Remove one test at a time there. In the PR description, give the reason for each test.
+
+To compare the coverage, run the `nightly` workflow on the branch that removes the batch. Compare its `coverage` artifact with the one of the last night on `main`. Put the comparison in the PR description. [Nightly lane and coverage](web/README.md#nightly-lane-and-coverage) has the commands and the limits of the figures.
+
+You can remove a test in the same PR as its code or its flag, without a comparison.
 
 ## Calling a model in the platform
 
@@ -51,6 +137,14 @@ for a tier and not a model id, and test it on the fake vendor. `models.chat` has
 (it is null there): a tool-using feature takes Claude through `claudeFor`, as the eval gate does. Tests fail when code outside the
 adapters imports a vendor SDK, names a vendor's address, or calls with a feature that has no row.
 How-to: [`web/src/lib/readings/models/README.md`](web/src/lib/readings/models/README.md).
+## Console pages draw their header first
+
+A console page's default export is synchronous: it returns a `<Suspense>` whose fallback is the page's own skeleton (its real header), around an async component that does the reads. No `loading.tsx`. `web/src/lib/console/loading-skeletons.test.ts` checks it.
+
+## Not-found pages in the console
+
+A console page that is not found, gated off or not allowed answers HTTP 200 with the not-found UI and Next's `noindex` tag, and a request-time redirect may happen in the browser. Under Cache Components the shell streams first, so a status cannot change after it, and that is accepted (ADR-0023). Do not restructure route groups, render a second console shell, make a segment blocking or add a proxy only to get a real 404 or 307: a gated area is a nested route group under `web/src/app/(console)` whose layout calls `notFound()`. A real status needs a stated need (compliance, an API or machine client, analytics) and Marcello's approval. Route handlers (`route.ts`) keep their real statuses. See [ADR 0023](docs/adr/0023-streamed-not-found.md).
+
 ## Web and MCP parity
 
 A person uses the console. An agent uses MCP. Both must be able to do the same work.
@@ -66,6 +160,8 @@ A person uses the console. An agent uses MCP. Both must be able to do the same w
 7. Add the feature's action files to `ACTION_FILES` in `web/src/lib/mcp/operations/monitoring/parity.ts`.
 8. Add each action to `PARITY` in the same file. If only a browser can do an action, write the reason there.
 9. Run the parity test: `web/src/lib/mcp/operations/monitoring/parity.test.ts`. It fails for an action without an operation.
+10. Write one test of the shared operation. Do not write one test for the console and one for MCP.
+11. Test a rule at one surface only when no other surface has that rule, for example the scope of an API key.
 
 **Prove**
 
@@ -117,14 +213,16 @@ Answer these questions in this order. The first "yes" decides.
 5. Read the switch only through `featureEnabled(flag, subject)` in
    `web/src/lib/platform/experimental-features.ts`. A feature usually wraps it in a small `gate.ts`
    (see `web/src/lib/views/evals/gate.ts`). Never read `getConfig().flags` or the
-   `featureFlags` port directly.
+   `featureFlags` port directly. When "off" lets through what "on" would stop (ingest's PII
+   Redaction), read it with `featureDecision` in the same file: it rejects when the edition's read
+   fails, where `featureEnabled` answers off.
 6. Give `featureEnabled` the most exact subject you know: `organizationId`, `projectId` and `actor`
    (the person, or `project:<id>` for an API key).
 7. In a route, call `featureOffForAll(flag)` first. It is true when no subject can have the switch,
    so the route can answer 404 before it loads a project. For a rail or a list of organizations, use
    `organizationIdsWithFeature`.
 8. Put the feature's MCP operations behind the same switch (see [Web and MCP parity](#web-and-mcp-parity)).
-9. Test both states. Pass `deps` (`config`, `edition`, `port`) to `featureEnabled` instead of
+9. Test both states while the switch exists (see [Tests](#tests)). Pass `deps` (`config`, `edition`, `port`) to `featureEnabled` instead of
    changing the environment.
 
 **How a switch is decided**
@@ -153,6 +251,7 @@ Answer these questions in this order. The first "yes" decides.
    paths. Keep the on path.
 3. Remove the key from `CORE_FLAGS` and `FLAG_ENV`. The typecheck then finds a read you missed.
 4. Remove it from the lists of steps 3 and 4 above, and from the docs that say the feature is behind it.
+5. Remove the tests of the off state. In the tests of the on state, remove the code that sets the switch.
 
 **Ratel Cloud**
 

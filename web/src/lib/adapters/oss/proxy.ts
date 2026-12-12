@@ -4,7 +4,7 @@ import { needsSession, refuse, SESSION_COOKIE } from "./accounts/routes";
 import { countAccounts, sessionAccount } from "./accounts/store";
 
 /**
- * The open-source edition's proxy (ADR-0023): every console page, route and server action needs a
+ * The open-source edition's proxy (ADR-0027): every console page, route and server action needs a
  * signed-in account; the SDK, MCP and webhook routes (`OPEN_ROUTES`) pass as before and check
  * their own credential. `scripts/link-ee.mjs` puts it at web/src/proxy.ts when ee/src is absent;
  * the Cloud edition ships its own proxy there instead, so this file never runs in Cloud.

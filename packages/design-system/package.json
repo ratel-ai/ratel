@@ -9,6 +9,8 @@
     "./styles.css": "./src/styles.css",
     "./cn": "./src/cn.ts",
     "./button-variants": "./src/components/button-variants.ts",
+    "./link-selection": "./src/components/link-selection.ts",
+    "./pending-reach": "./src/components/pending-reach.ts",
     "./mask": "./src/components/mask.ts",
     "./peek": "./src/components/peek.ts",
     "./tab-model": "./src/components/tab-model.ts",
@@ -44,6 +46,7 @@
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
     "typescript": "^5"
   }

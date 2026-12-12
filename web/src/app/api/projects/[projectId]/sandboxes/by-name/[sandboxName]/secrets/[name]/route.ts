@@ -5,9 +5,6 @@ import {
   handleSetSandboxSecret,
 } from "@/lib/views/sandboxes/secrets-api";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
 type Context = { params: Promise<{ projectId: string; sandboxName: string; name: string }> };
 
 /** Sets the value of one secret for one sandbox. It wins over the project value. */

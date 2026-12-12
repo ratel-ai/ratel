@@ -17,6 +17,7 @@ import {
 } from "../constants";
 import { traceSignalsHashSalt } from "../hash";
 import type { RunTrigger } from "../run-trigger";
+import type { NormalizedEvent, StoredTurn } from "../types";
 import { buildTurns, reloadReach } from "./build-turn";
 import { normalizeEvents } from "./normalize";
 import {
@@ -28,6 +29,7 @@ import {
   listTurnEventHits as listTurnEventHitsFn,
   listTurnEventsPage as listTurnEventsPageFn,
   loadReloadableTurns as loadReloadableTurnsFn,
+  loadRunTraceTurns as loadRunTraceTurnsFn,
   writeTurnPage as writeTurnPageFn,
 } from "./queries";
 
@@ -95,6 +97,8 @@ export interface BuildJobDeps {
   listEvents: typeof listTurnEventsPageFn;
   listHits: typeof listTurnEventHitsFn;
   loadTurns: typeof loadReloadableTurnsFn;
+  /** The turns of the page's OTLP traces in any session; read only with `readsAgentRuns` on. */
+  loadRunTurns: typeof loadRunTraceTurnsFn;
   writePage: typeof writeTurnPageFn;
   closeIdle: typeof closeIdleTraceTurnsFn;
   /** The follow-up build for a backlog past this run's budget; it carries this run's request. */
@@ -146,6 +150,7 @@ function defaultDeps(): BuildJobDeps {
     listEvents: listTurnEventsPageFn,
     listHits: listTurnEventHitsFn,
     loadTurns: loadReloadableTurnsFn,
+    loadRunTurns: loadRunTraceTurnsFn,
     writePage: writeTurnPageFn,
     closeIdle: closeIdleTraceTurnsFn,
     enqueueBuild: (projectId, request) =>
@@ -212,9 +217,8 @@ export async function buildProjectTraceTurns(
     return SALT_MISSING;
   }
 
-  const types = (await deps.readsAgentRuns(projectId))
-    ? TURN_EVENT_TYPES_WITH_AGENT_RUNS
-    : TURN_EVENT_TYPES;
+  const readsAgentRuns = await deps.readsAgentRuns(projectId);
+  const types = readsAgentRuns ? TURN_EVENT_TYPES_WITH_AGENT_RUNS : TURN_EVENT_TYPES;
   const start = await resolveStart(projectId, deps, startedAt);
   let since = start.since;
   let pages = 0;
@@ -238,14 +242,16 @@ export async function buildProjectTraceTurns(
       .map((r) => r.id);
     const hits = await deps.listHits(searchIds);
     const normalized = normalizeEvents(rows, hits, { salt });
-    const sessionIds = [...new Set(normalized.map((e) => e.sessionId))];
+    const runTurns = readsAgentRuns ? await loadRunTurns(projectId, normalized, deps) : [];
+    const sessionIds = [...new Set([...normalized, ...runTurns].map((item) => item.sessionId))];
     const declaredKeys = [
       ...new Set(
         normalized.flatMap((e) => (e.declaredTurnId ? [`declared:${e.declaredTurnId}`] : [])),
       ),
     ];
     const reach = reloadReach(normalized, deps.config);
-    const stored = await deps.loadTurns(projectId, sessionIds, declaredKeys, reach);
+    const reloaded = await deps.loadTurns(projectId, sessionIds, declaredKeys, reach);
+    const stored = [...new Map([...reloaded, ...runTurns].map((turn) => [turn.id, turn])).values()];
     const now = deps.now();
     const built = buildTurns({ stored, events: normalized, now, config: deps.config });
 
@@ -300,6 +306,23 @@ export async function buildProjectTraceTurns(
   };
   await report(projectId, result, Math.max(0, deps.now().getTime() - startedAt.getTime()), deps);
   return result;
+}
+
+/** The stored turns of the page's OTLP traces that a run is in, or joins with this page. */
+async function loadRunTurns(
+  projectId: string,
+  events: readonly NormalizedEvent[],
+  deps: Pick<BuildJobDeps, "loadRunTurns">,
+): Promise<StoredTurn[]> {
+  const traceIds = new Set<string>();
+  const runTraceIds = new Set<string>();
+  for (const event of events) {
+    if (event.lane !== "otlp" || !event.traceId) continue;
+    traceIds.add(event.traceId);
+    if (event.role === "run") runTraceIds.add(event.traceId);
+  }
+  if (traceIds.size === 0) return [];
+  return deps.loadRunTurns(projectId, [...traceIds], runTraceIds);
 }
 
 /** Where this run reads from: the cursor, the seed window on a first build, or the

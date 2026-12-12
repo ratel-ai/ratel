@@ -44,9 +44,11 @@ export {
   type CodeAgentView,
   codeAgentPatchSchema,
   listCodeAgents,
+  listDetectionStatuses,
   redetectRepository,
   updateCodeAgent,
 } from "./code-agents/service";
+export type { DetectionStatus } from "./code-agents/status";
 export {
   type CommitChange,
   type CommitChangeFile,
@@ -108,9 +110,17 @@ export {
   type RatelCloudSimulatedView,
   setRatelCloudSimulatedFor,
 } from "./ratel-cloud/wiring";
+export { releaseContextFor, releasesFor } from "./releases/service";
+export type { Release, ReleaseContext } from "./releases/timeline";
+export { releaseServiceDeps } from "./releases/wiring";
 export { safeReturnTo, setupLanding } from "./return-to";
 export { completeSetup, type SetupDeps, type SetupInput, type SetupResult } from "./setup";
 export * from "./setup/index";
+export {
+  MAX_COUNTED_TRACES,
+  type RepositoryCounts,
+  repositoryStatusCounts,
+} from "./status/counts";
 export {
   commitChangeDeps,
   type GitHubAppSetupView,

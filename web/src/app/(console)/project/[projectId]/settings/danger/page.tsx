@@ -1,15 +1,26 @@
+import { Suspense } from "react";
 import { DangerSettings } from "@/components/console/settings/DangerSettings";
+import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 
 export const metadata = { title: "Danger zone" };
 
-export default async function ScopedProjectDangerPage({
-  params,
-}: {
+type ScopedProjectDangerPageProps = {
   params: Promise<{ projectId: string }>;
-}) {
-  if (!isDbConfigured()) {
+};
+
+/** Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once. */
+export default function ScopedProjectDangerPage(props: ScopedProjectDangerPageProps) {
+  return (
+    <Suspense fallback={<SettingsSkeleton variant="danger" />}>
+      <ScopedProjectDangerPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function ScopedProjectDangerPageContent({ params }: ScopedProjectDangerPageProps) {
+  if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Settings">
         Settings become available once setup finishes.

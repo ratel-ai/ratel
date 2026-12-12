@@ -7,9 +7,13 @@ import type { EntitlementsPort, OrgLimitView, PlanLimits } from "@/lib/contracts
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { buildRegistry } from "@/lib/mcp/registry";
+import { setClickHouseReadinessForTest } from "@/lib/platform/clickhouse/readiness-state";
 import type { Organization } from "@/lib/platform/organizations";
 import type { Project } from "@/lib/platform/projects/schema";
 import { type AccountOperationDeps, accountOperations } from "./account";
+
+// These tests read a migrated ClickHouse: the migration check is `readiness.integration.test.ts`.
+setClickHouseReadinessForTest(true);
 
 /**
  * The quota read an agent uses to tell "no data" from "not allowed": quota counted as the
@@ -294,8 +298,14 @@ test("get_flag_status reports each switch as the flags port decides it for this 
       ["hallucinationDetection", false],
       ["unifiedRunStatus", false],
       ["healthFixedWindow", false],
-      ["runSteps", false],
+      ["toollessRunHealth", false],
       ["agentConfig", false],
+      ["onboardingFlow", false],
+      ["agentConnect", false],
+      ["piiRedaction", false],
+      ["overviewSetup", false],
+      ["rqlClickhouse", false],
+      ["rqlClickhouseShadow", false],
     ],
   );
   const subject = { organizationId: "org-1", projectId: PROJECT, actor: `project:${PROJECT}` };
@@ -309,8 +319,14 @@ test("get_flag_status reports each switch as the flags port decides it for this 
     ["hallucinationDetection", subject],
     ["unifiedRunStatus", subject],
     ["healthFixedWindow", subject],
-    ["runSteps", subject],
+    ["toollessRunHealth", subject],
     ["agentConfig", subject],
+    ["onboardingFlow", subject],
+    ["agentConnect", subject],
+    ["piiRedaction", subject],
+    ["overviewSetup", subject],
+    ["rqlClickhouse", subject],
+    ["rqlClickhouseShadow", subject],
   ]);
 });
 
@@ -377,4 +393,48 @@ test("get_flag_status reports MCP Apps for a project key with that project, as t
   const reported = flags.find(({ key }) => key === "mcpApps")?.enabled;
   assert.equal(reported, await mcpAppsEnabled(keyAuth, resolveConfig()));
   assert.equal(reported, true);
+});
+
+// RTL-2188: RATEL_EXPERIMENTAL_FEATURES=1 turns every switch on, but RQL on ClickHouse needs a
+// ClickHouse URL and the RQL password. get_flag_status reports what the engine gate decides.
+test("get_flag_status reports the RQL switches off without ClickHouse, and on with it", async () => {
+  const { featureEnabled } = await import("@/lib/platform/experimental-features");
+  const { OSS_EDITION } = await import("@/lib/composition/ports");
+  const { rqlClickHouseOn, rqlShadowOn } = await import("@/lib/synthesis/rql/engine");
+  const rql = ["rqlClickhouse", "rqlClickhouseShadow"];
+  const clickhouse = { url: "http://localhost:8123", rqlPassword: "test-only" };
+  for (const [config, expected] of [
+    [resolveConfig({ override: { experimentalFeatures: true } }), false],
+    [
+      resolveConfig({
+        override: {
+          experimentalFeatures: true,
+          telemetry: { clickhouse: { url: clickhouse.url } },
+        },
+      }),
+      false,
+    ],
+    [
+      resolveConfig({
+        override: {
+          flags: { rqlClickhouse: true, rqlClickhouseShadow: true },
+          telemetry: { clickhouse },
+        },
+      }),
+      true,
+    ],
+    [resolveConfig({ override: { experimentalFeatures: true, telemetry: { clickhouse } } }), true],
+  ] as const) {
+    const flagDeps = { config, edition: OSS_EDITION, port: undefined };
+    const result = await run("get_flag_status", {
+      featureEnabled: (flag, subject) => featureEnabled(flag, subject, flagDeps),
+    });
+    const flags = result.data.flags as { key: string; enabled: boolean }[];
+    for (const key of rql) {
+      assert.equal(flags.find((flag) => flag.key === key)?.enabled, expected, key);
+    }
+    const subject = { organizationId: "org-1", projectId: PROJECT };
+    assert.equal(await rqlClickHouseOn(subject, { config, flags: flagDeps }), expected);
+    assert.equal(await rqlShadowOn(subject, { config, flags: flagDeps }), expected);
+  }
 });

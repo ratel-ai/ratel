@@ -1,14 +1,14 @@
 "use client";
 
-import { Button } from "@ratel/design-system/button";
+import { Button, IconButton } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { Input } from "@ratel/design-system/input";
-import { Bot, ChevronDown, Clock, MessageSquare, Repeat, Reply, X } from "lucide-react";
+import { ArrowLeft, CalendarClock } from "lucide-react";
 import Link from "next/link";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { CopyChangeButton } from "@/components/console/fixes/CopyChangeButton";
-import { cardPrompt, cardShortId } from "@/lib/agents/cards/prompt";
+import { cardPrompt } from "@/lib/agents/cards/prompt";
 import { type CardBadgeTone, cardFace } from "@/lib/views/home/card-buttons";
 import { cardTopic } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
@@ -18,12 +18,13 @@ import { TOPIC_TINT, TopicTag } from "./AgentCardTopic";
 /**
  * One card of the agent: a proposal or a notification. It reads as a card by depth and color, with
  * no border (`surface-lifted`): its surface has the tint of its topic (`cardTopic`), and the tag at
- * its top names the topic. Collapsed it shows the tag, where it comes from, its short id, its
- * title, its summary on three lines at most and its actions. `Copy prompt` puts the card's one
- * line for Claude Code on the clipboard (`cardPrompt`, the same line as on the Slack message). `Show more…` opens the rest in place: the full summary,
+ * its top names the topic. Collapsed it shows the tag, where it comes from and when, its short id,
+ * its title, its summary on three lines at most and its actions, words only: Copy prompt (the
+ * card's one line for Claude Code, `cardPrompt`, the same line as on the Slack message), Dismiss
+ * and Not now quiet, Reply, and the primary button. `Show more…` opens the rest in place: the full summary,
  * the why, the evidence, the visuals and a proposal's change. The actions are Dismiss (at once, no
- * reason asked), Not now, Reply and one primary button (`cardFace`), which is what says that a
- * card needs a decision, with one quiet word beside the tag. Reply links the agent's text box of
+ * reason asked), Not now (it opens its presets), Reply and one primary button (`cardFace`), which
+ * is what says that a card needs a decision. Reply links the agent's text box of
  * the page to the card (`onReply`); the linked card stands higher. Two sizes: `large` on the
  * Overview, `compact` in the floating agent.
  */
@@ -40,6 +41,17 @@ export type CardActInput =
   | { action: "defer"; defer: DeferChoice & { timeZone?: string } };
 
 export type CardActResult = { ok: true; card: NeedsYouCard } | { ok: false; error: string };
+
+/**
+ * The setup (`overviewSetup`): a Reply asks the agent for the card's next version, a card that
+ * replaces it, instead of a conversation. While it works the card shimmers.
+ */
+export type CardRevision = {
+  /** The agent is making the next version. */
+  revising: boolean;
+  /** This card is the next version of one the member replied on. */
+  replaced: boolean;
+};
 
 /** What Dismiss sends for a card: reject for an open proposal, skip otherwise. */
 export type CardDismissAction = "reject" | "skip";
@@ -61,11 +73,9 @@ const SURFACE: Record<"ui" | "slack" | "mcp", string> = {
 /** The presets of Not now; a plain click uses the first. */
 const DEFER_PRESETS: Array<{ preset: Exclude<DeferChoice["preset"], "custom">; label: string }> = [
   { preset: "1h", label: "1 hour" },
-  { preset: "tomorrow_9", label: "Tomorrow 09:00" },
-  { preset: "next_monday_9", label: "Next Monday 09:00" },
+  { preset: "tomorrow_9", label: "Tomorrow 9:00" },
+  { preset: "next_monday_9", label: "Monday 9:00" },
 ];
-
-const TRIGGER_LABEL = { schedule: "on its schedule", manual: "run by hand", event: "on an event" };
 
 export function AgentCard({
   projectId,
@@ -76,6 +86,11 @@ export function AgentCard({
   onReply,
   linked = false,
   dismissError,
+  defaultExpanded = false,
+  linkedLabel = "Replying",
+  revision,
+  nav,
+  ghost = false,
 }: {
   projectId: string;
   card: NeedsYouCard;
@@ -90,12 +105,40 @@ export function AgentCard({
   linked?: boolean;
   /** Why the card is back: its dismiss did not go through. */
   dismissError?: string;
+  /** The card opens with its details shown. */
+  defaultExpanded?: boolean;
+  /** The word beside the tag while the text box answers this card. */
+  linkedLabel?: string;
+  /** The setup: a Reply makes the card's next version, which takes its place. */
+  revision?: CardRevision;
+  /** At the end of the card's first line: the pile's Previous and Next, in the floating agent. */
+  nav?: ReactNode;
+  /**
+   * Only drawn to be measured (the floating agent's pile takes the height of its tallest card):
+   * not a card of the page, so nothing that looks for cards finds it.
+   */
+  ghost?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [deferOpen, setDeferOpen] = useState(false);
+  const notNowButton = useRef<HTMLButtonElement>(null);
+  const firstPreset = useRef<HTMLButtonElement>(null);
+  // The focus follows the row that takes the place of the other.
+  const openDefer = (open: boolean) => {
+    setDeferOpen(open);
+    setPicking(false);
+    requestAnimationFrame(() => (open ? firstPreset : notNowButton).current?.focus());
+  };
   const [custom, setCustom] = useState("");
+  // Not now's own time, in the place of its presets.
+  const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actError, setActError] = useState<string | null>(null);
+  // The row of actions fades only when it changes places with Not now: a card that
+  // arrives (the next one of a pile) shows its row at once.
+  const barSwapped = useRef(false);
+  if (deferOpen) barSwapped.current = true;
+  const barIn = barSwapped.current ? "card-bar-in " : "";
   const summaryId = useId();
   const detailsId = useId();
   const summary = useRef<HTMLParagraphElement>(null);
@@ -140,21 +183,33 @@ export function AgentCard({
       // Takes the focus when the card before it leaves the stack.
       tabIndex={-1}
       aria-labelledby={`${summaryId}-title`}
-      data-card={card.id}
+      data-card={ghost ? undefined : card.id}
+      data-card-ghost={ghost ? "" : undefined}
       data-card-status={card.status}
       data-card-expanded={expanded}
       data-lifted={linked}
+      data-revising={revision?.revising ? "" : undefined}
     >
       <header className="flex min-w-0 items-center gap-2">
         <TopicTag topic={topic} />
         <OriginLine card={card} />
-        <StateWord linked={linked} badge={face.badge} />
+        <div className="ml-auto flex shrink-0 items-center gap-2 empty:hidden">
+          {revision?.revising ? (
+            <p className="agent-shimmer shrink-0 text-xs font-medium" role="status">
+              Updating…
+            </p>
+          ) : (
+            <StateWord linked={linked} label={linkedLabel} badge={face.badge} />
+          )}
+          {nav}
+        </div>
       </header>
+      {revision?.replaced ? <VersionLine /> : null}
       <h3
         id={`${summaryId}-title`}
         className={cn("font-semibold text-fg", large ? "text-base" : "text-sm")}
       >
-        {card.title}
+        <span data-card-words>{card.title}</span>
       </h3>
       <div className="flex flex-col items-start gap-1">
         <p
@@ -162,7 +217,7 @@ export function AgentCard({
           id={summaryId}
           className={cn("max-w-3xl text-ui text-fg", !expanded && "line-clamp-3")}
         >
-          {card.summary}
+          <span data-card-words>{card.summary}</span>
         </p>
         {details || clamped ? (
           <button
@@ -193,119 +248,152 @@ export function AgentCard({
           {error}
         </p>
       ) : null}
+      {/* Not now opens its presets in the place of the actions, and Back brings them back. */}
       {deferOpen ? (
         <fieldset
-          className="flex flex-wrap items-center justify-end gap-2"
+          key="defer"
+          // One row: the presets, or the field for a time of one's own in their place.
+          className={`${barIn}mt-auto flex min-w-0 items-center justify-end gap-1.5`}
           aria-label="Not now, until"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (picking) setPicking(false);
+            else openDefer(false);
+          }}
         >
-          {DEFER_PRESETS.map(({ preset, label }) => (
-            <Button
-              key={preset}
-              size="sm"
-              className="rounded-full"
-              disabled={busy}
-              onClick={() => defer(preset)}
-            >
-              {label}
-            </Button>
-          ))}
-          <Input
-            type="datetime-local"
-            aria-label="Not now, until a time"
-            className="h-7 w-auto rounded-full"
-            value={custom}
-            onChange={(event) => setCustom(event.target.value)}
-          />
-          <Button
-            size="sm"
-            className="rounded-full"
-            disabled={busy || !custom}
-            onClick={() => defer("custom", new Date(custom).toISOString())}
-          >
-            Pick
-          </Button>
-          <Button
-            size="sm"
+          <IconButton
+            size="icon-sm"
             variant="ghost"
-            className="rounded-full"
-            onClick={() => setDeferOpen(false)}
-          >
-            Cancel
-          </Button>
+            label={picking ? "Back to the times" : "Back to the actions"}
+            className="mr-auto shrink-0 rounded-full text-fg-muted"
+            icon={<ArrowLeft aria-hidden />}
+            onClick={() => (picking ? setPicking(false) : openDefer(false))}
+          />
+          {picking ? (
+            <>
+              <Input
+                type="datetime-local"
+                aria-label="Not now, until a time"
+                className="h-7 w-auto min-w-0 rounded-full"
+                value={custom}
+                onChange={(event) => setCustom(event.target.value)}
+                autoFocus
+              />
+              <Button
+                size="sm"
+                className="shrink-0 rounded-full"
+                disabled={busy || !custom}
+                onClick={() => defer("custom", new Date(custom).toISOString())}
+              >
+                Not now
+              </Button>
+            </>
+          ) : (
+            <>
+              {DEFER_PRESETS.map(({ preset, label }, index) => (
+                <Button
+                  key={preset}
+                  ref={index === 0 ? firstPreset : undefined}
+                  size="sm"
+                  className="shrink-0 rounded-full whitespace-nowrap"
+                  disabled={busy}
+                  onClick={() => defer(preset)}
+                >
+                  {label}
+                </Button>
+              ))}
+              <IconButton
+                size="icon-sm"
+                variant="ghost"
+                label="Pick a time"
+                className="shrink-0 rounded-full text-fg-muted"
+                icon={<CalendarClock aria-hidden />}
+                onClick={() => setPicking(true)}
+              />
+            </>
+          )}
         </fieldset>
-      ) : null}
-      <footer className="flex flex-wrap items-center justify-end gap-2">
-        <span className="mr-auto" data-card-copy-prompt>
-          <CopyChangeButton
-            text={cardPrompt({ id: card.id, projectId })}
-            label="Copy prompt"
-            className="rounded-full"
-          />
-        </span>
-        {face.dismiss ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="rounded-full"
-            disabled={busy}
-            onClick={() => face.dismiss && dismiss(face.dismiss.action)}
-          >
-            <X aria-hidden /> Dismiss
-          </Button>
-        ) : null}
-        {face.notNow ? (
-          <span className="inline-flex">
+      ) : (
+        // At the bottom, also in a card made taller than its words (the floating agent's pile).
+        <footer
+          key="actions"
+          className={`${barIn}mt-auto flex flex-wrap items-center justify-end gap-2`}
+        >
+          <span className="mr-auto" data-card-copy-prompt>
+            <CopyChangeButton
+              text={cardPrompt({ id: card.id, projectId })}
+              label="Copy prompt"
+              className="rounded-full"
+            />
+          </span>
+          {face.dismiss ? (
             <Button
               size="sm"
-              className="rounded-l-full rounded-r-none"
+              variant="ghost"
+              className="rounded-full text-fg-muted"
               disabled={busy}
-              onClick={() => defer(DEFER_PRESETS[0]?.preset ?? "1h")}
+              onClick={() => face.dismiss && dismiss(face.dismiss.action)}
             >
-              <Clock aria-hidden /> Not now
+              Dismiss
             </Button>
+          ) : null}
+          {face.notNow ? (
             <Button
-              size="icon-sm"
-              aria-label="Not now until…"
-              aria-expanded={deferOpen}
-              className="-ml-px rounded-l-none rounded-r-full"
+              ref={notNowButton}
+              size="sm"
+              variant="ghost"
+              className="rounded-full text-fg-muted"
               disabled={busy}
-              onClick={() => setDeferOpen((open) => !open)}
+              onClick={() => openDefer(true)}
             >
-              <ChevronDown aria-hidden className="size-3.5" />
+              Not now
             </Button>
-          </span>
-        ) : null}
-        {onReply ? (
-          <Button
-            size="sm"
-            className={cn("rounded-full", linked && "bg-selected text-fg")}
-            aria-pressed={linked}
-            onClick={() => onReply(card)}
-          >
-            <Reply aria-hidden /> Reply
-          </Button>
-        ) : (
-          <Link
-            href={card.threadHref}
-            className={cn(buttonVariants({ size: "sm" }), "rounded-full")}
-          >
-            <Reply aria-hidden /> Open thread
-          </Link>
-        )}
-        {face.primary ? (
-          <Button
-            size="sm"
-            variant="primary"
-            className="rounded-full"
-            loading={busy && face.primary.action === "accept"}
-            disabled={busy}
-            onClick={() => act({ action: face.primary?.action ?? "ack" })}
-          >
-            {face.primary.label}
-          </Button>
-        ) : null}
-      </footer>
+          ) : null}
+          {onReply ? (
+            <Button
+              size="sm"
+              className={cn("rounded-full", linked && "bg-selected text-fg")}
+              aria-pressed={linked}
+              disabled={revision?.revising}
+              onClick={() => onReply(card)}
+            >
+              Reply
+            </Button>
+          ) : (
+            <Link
+              href={card.threadHref}
+              className={cn(buttonVariants({ size: "sm" }), "rounded-full")}
+            >
+              Open thread
+            </Link>
+          )}
+          {face.primary ? (
+            <Button
+              size="sm"
+              variant="primary"
+              className="rounded-full"
+              loading={busy && face.primary.action === "accept"}
+              disabled={busy || revision?.revising}
+              onClick={() => act({ action: face.primary?.action ?? "ack" })}
+            >
+              {face.primary.label}
+            </Button>
+          ) : null}
+        </footer>
+      )}
     </article>
+  );
+}
+
+/** The line of a card that took the place of the one the member edited. */
+function VersionLine() {
+  return (
+    <p className="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted" data-card-version>
+      <span className="shrink-0 font-medium text-fg">New version</span>
+      <span className="min-w-0 truncate">· from your edit, in place of the card before</span>
+    </p>
   );
 }
 
@@ -333,44 +421,35 @@ function useClamped(
 }
 
 /**
- * Where the card comes from, and when, as one quiet line beside its tag: the member's question,
- * the routine and its trigger, or the agent itself. Its short id ends the line: the id that the
- * card's prompt and the MCP operations name it by.
+ * Where the card comes from, and when, as one quiet line beside its tag: the member's question or
+ * the routine; a card the agent found by itself says only when. No id: the card's short id is for
+ * Claude, in the copied prompt and the MCP operations, and a person never matches ids to read it.
  */
 function OriginLine({ card }: { card: NeedsYouCard }) {
   const origin = card.origin;
   const at = origin?.at ?? card.createdAt;
-  const { Icon, text } = originText(origin);
+  const text = originText(origin);
   return (
-    <p className="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted">
-      <Icon className="size-3.5 shrink-0" aria-hidden />
-      <span className="min-w-0 truncate" title={text}>
-        {text}
-      </span>
-      <span aria-hidden>·</span>
-      <time dateTime={at} className="shrink-0">
-        {formatWhen(at)}
+    <p className="flex min-w-0 items-center gap-1.5 text-xs text-fg-subtle">
+      {text ? (
+        <>
+          <span className="min-w-0 truncate" title={text}>
+            {text}
+          </span>
+          <span aria-hidden>·</span>
+        </>
+      ) : null}
+      <time dateTime={at} className="shrink-0" title={formatWhen(at)} suppressHydrationWarning>
+        {formatAgo(at)}
       </time>
-      <span aria-hidden>·</span>
-      <code className="shrink-0 font-mono" title="Card id" data-card-short-id>
-        {cardShortId(card.id)}
-      </code>
     </p>
   );
 }
 
-function originText(origin: NeedsYouCard["origin"]): { Icon: typeof Bot; text: string } {
-  if (origin?.kind === "request") {
-    return { Icon: MessageSquare, text: `${origin.by ?? "A member"} asked “${origin.text}”` };
-  }
-  if (origin?.kind === "routine") {
-    // A trigger may name a family of events (`scorer.definition.*`): name the family.
-    const when = origin.event
-      ? `after ${origin.event.replace(/\.\*$/, "")}`
-      : TRIGGER_LABEL[origin.trigger];
-    return { Icon: Repeat, text: `${origin.name}, ${when}` };
-  }
-  return { Icon: Bot, text: "The project agent found this" };
+function originText(origin: NeedsYouCard["origin"]): string | null {
+  if (origin?.kind === "request") return `${origin.by ?? "A member"} asked “${origin.text}”`;
+  if (origin?.kind === "routine") return origin.name;
+  return null;
 }
 
 /**
@@ -380,21 +459,20 @@ function originText(origin: NeedsYouCard["origin"]): { Icon: typeof Bot; text: s
  */
 function StateWord({
   linked,
+  label,
   badge,
 }: {
   linked: boolean;
+  label: string;
   badge: { label: string; tone: CardBadgeTone };
 }) {
   if (linked) {
-    return (
-      <p className="ml-auto flex shrink-0 items-center gap-1 text-xs font-medium text-fg">
-        <Reply aria-hidden className="size-3.5 text-accent-glyph" /> Replying
-      </p>
-    );
+    return <p className="shrink-0 text-xs font-medium text-fg">{label}</p>;
   }
-  if (badge.label === "Nothing to decide.") return null;
+  // A decision is said by the primary button; nothing to decide says nothing.
+  if (badge.tone === "decide" || badge.label === "Nothing to decide.") return null;
   return (
-    <p className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-fg-muted" data-card-state>
+    <p className="flex shrink-0 items-center gap-1.5 text-xs text-fg-muted" data-card-state>
       <span aria-hidden className={cn("size-1.5 rounded-full", STATE_DOT[badge.tone])} />
       {badge.label.replace(/\.$/, "")}
     </p>
@@ -423,6 +501,18 @@ function Resolution({ card }: { card: NeedsYouCard }) {
       {card.failure ? <p className="text-danger">{card.failure}</p> : null}
     </div>
   );
+}
+
+/** How long ago, in one short word: now, 5m, 3h, 2d, then the date. */
+function formatAgo(iso: string, now = Date.now()): string {
+  const minutes = Math.round((now - new Date(iso).getTime()) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
 function formatWhen(iso: string): string {

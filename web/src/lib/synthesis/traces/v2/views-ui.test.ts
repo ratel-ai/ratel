@@ -315,6 +315,7 @@ function otelSpan(overrides: Partial<OtelSpan> & { spanId: string; at?: number }
     mcpRole: null,
     mcpSessionId: null,
     sessionId: null,
+    sessionKeyRank: null,
     endUserId: null,
     events: null,
     links: null,
@@ -571,7 +572,7 @@ test("the run Panel reads like a conversation: the ask, the steps in order, the 
 
 /* - RTL-410: each project read for what it is --------------------------------------- */
 
-/** What `runSteps` reads (ADR-0020): no model call, or model calls with their words off. */
+/** What Run steps read (ADR-0020): no model call, or model calls with their words off. */
 const AGENT_HOST = { content: "none_by_design" } as const;
 const CONTENT_OFF = { content: "structure_only" } as const;
 

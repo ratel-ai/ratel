@@ -1,9 +1,11 @@
 import { cn } from "@ratel/design-system/cn";
 import { DotSpark } from "@ratel/design-system/dot-matrix";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { TextPlaceholder } from "@ratel/design-system/states";
 import { TabNav } from "@ratel/design-system/tabs";
 import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
+import { improvementsCrumbs } from "@/lib/console/crumbs";
 import {
   type EvidenceSourceLabel,
   type Headline,
@@ -41,6 +43,7 @@ export function QualityFrame({
     <Page>
       <PageHeader
         title="Quality"
+        crumbs={improvementsCrumbs(projectId)}
         description={headline}
         actions={actions}
         tabs={
@@ -54,6 +57,25 @@ export function QualityFrame({
       />
       <PageBody wide>{children}</PageBody>
     </Page>
+  );
+}
+
+/** The headline's fixed words, in the line and in its placeholder. */
+const HEADLINE_WORDS = "Right tool first";
+
+/**
+ * The headline while it loads: its words are already there (as in HeadlineLine), only the share
+ * and its note wait for the read. Phrasing content, as it sits in the header's paragraph.
+ */
+export function HeadlinePlaceholder() {
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="inline-flex items-baseline gap-2">
+        <span>{HEADLINE_WORDS}</span>
+        <TextPlaceholder className="h-5 w-12" />
+      </span>
+      <TextPlaceholder className="h-3 w-56" />
+    </span>
   );
 }
 
@@ -89,7 +111,7 @@ export function HeadlineLine({
       className="flex flex-wrap items-center gap-x-3 gap-y-1"
     >
       <span className="inline-flex items-baseline gap-2">
-        <span>Right tool first</span>
+        <span>{HEADLINE_WORDS}</span>
         {value === null ? (
           <span className="text-xl font-semibold tracking-tight text-fg tabular-nums">
             {percent(headline.share)}

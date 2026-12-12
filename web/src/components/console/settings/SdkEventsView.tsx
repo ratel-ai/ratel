@@ -1,5 +1,6 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { PageBody } from "@ratel/design-system/page-header";
+import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-reach";
 import { Section } from "@ratel/design-system/section";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { Callout } from "@ratel/design-system/states";
@@ -119,9 +120,11 @@ export function SdkEventsView({ data }: { data: SdkEventsData }) {
 
       <Section
         title={state.tab === "dropped" ? "Dropped and rejected" : "Events"}
+        className={PENDING_REGION}
         actions={
           <LinkSwitch
             label="View"
+            reach="region"
             options={[
               {
                 href: sdkEventsHref(root, { ...state, tab: "events" }),
@@ -136,27 +139,29 @@ export function SdkEventsView({ data }: { data: SdkEventsData }) {
         {listFailed ? (
           <LoadError what="SDK events" />
         ) : (
-          <SdkEventsList
-            root={root}
-            projectId={data.projectId}
-            state={state}
-            typeOptions={data.typeOptions}
-            sourceOptions={data.sourceOptions}
-            listMeta={
-              state.tab === "events" && data.events && data.events.length > 0 ? (
-                <span className="text-xs text-fg-subtle tabular-nums">
-                  {listedLabel(data.events.length)}
-                </span>
-              ) : null
-            }
-            events={data.events ?? []}
-            pinned={data.pinned}
-            openPayload={data.openPayload}
-            rejects={data.rejects ?? []}
-            drops={data.drops ?? []}
-            now={data.now}
-            empty={emptyCopy(data)}
-          />
+          <div className={DIM_FOR_REGION}>
+            <SdkEventsList
+              root={root}
+              projectId={data.projectId}
+              state={state}
+              typeOptions={data.typeOptions}
+              sourceOptions={data.sourceOptions}
+              listMeta={
+                state.tab === "events" && data.events && data.events.length > 0 ? (
+                  <span className="text-xs text-fg-subtle tabular-nums">
+                    {listedLabel(data.events.length)}
+                  </span>
+                ) : null
+              }
+              events={data.events ?? []}
+              pinned={data.pinned}
+              openPayload={data.openPayload}
+              rejects={data.rejects ?? []}
+              drops={data.drops ?? []}
+              now={data.now}
+              empty={emptyCopy(data)}
+            />
+          </div>
         )}
       </Section>
     </PageBody>

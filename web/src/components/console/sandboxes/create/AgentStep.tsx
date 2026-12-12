@@ -5,8 +5,8 @@ import { DotLoader } from "@ratel/design-system/dot-matrix";
 import { toast } from "@ratel/design-system/toast";
 import { Bot } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { redetectCodeAgentsAction } from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
+import { useEffect, useState, useTransition } from "react";
+import { redetectCodeAgentsAction } from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
 import {
   type WizardChoices,
   wizardHref,
@@ -42,7 +42,7 @@ export function AgentStep({
   const router = useRouter();
   const [choice, setChoice] = useState<string | null>(choices.agent ?? agents[0]?.id ?? null);
   const [now, setNow] = useState(() => Date.now());
-  const [busy, setBusy] = useState(false);
+  const [busy, startTransition] = useTransition();
   const since = choices.since;
   const finding = agents.length === 0 && since !== null && now - since < DETECTION_MS;
 
@@ -56,19 +56,25 @@ export function AgentStep({
     };
   }, [finding, router]);
 
-  async function findAgain() {
-    if (choices.repo === null) return;
-    setBusy(true);
-    try {
-      const result = await redetectCodeAgentsAction(projectId, choices.repo);
+  function findAgain() {
+    const repo = choices.repo;
+    if (repo === null) return;
+    // Loading until the next page is on screen.
+    startTransition(async () => {
+      // An action that throws (the network, an outage) must not reach the error boundary: a
+      // transition shows its error there.
+      const result = await redetectCodeAgentsAction(projectId, repo).catch(() => ({
+        ok: false as const,
+        error: "Try again in a moment.",
+      }));
       if (!result.ok) {
         toast({ title: "Couldn't find agents", description: result.error, tone: "danger" });
         return;
       }
-      router.push(wizardHref(projectId, "agent", { repo: choices.repo, since: Date.now() }));
-    } finally {
-      setBusy(false);
-    }
+      startTransition(() =>
+        router.push(wizardHref(projectId, "agent", { repo, since: Date.now() })),
+      );
+    });
   }
 
   if (finding) {

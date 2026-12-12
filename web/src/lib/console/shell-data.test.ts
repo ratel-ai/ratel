@@ -119,3 +119,41 @@ test("the account carries the profile photo the session has, and upstream's name
     "Account",
   );
 });
+
+test("an empty organization gets the sample project, unless the onboarding flow takes it to /onboarding", async () => {
+  const empty = { id: "o-empty", name: "Empty", slug: "empty" };
+  const session: Session = {
+    user,
+    organization: empty,
+    role: "admin",
+    memberships: [{ organization: empty, role: "admin" }],
+  };
+  const sample = project("sample", empty.id);
+  const run = async (onboardingFlow: boolean) => {
+    const seeded: string[] = [];
+    let created = false;
+    const scope = await loadConsoleScope(session, {
+      listProjects: async () => (created ? [sample] : []),
+      listProjectsForOrganizations: async () => [],
+      ensureSampleProject: async ({ organization }) => {
+        seeded.push(organization.id);
+        created = true;
+        return sample.id;
+      },
+      onboardingFlow: async (organizationId) => {
+        assert.equal(organizationId, empty.id);
+        return onboardingFlow;
+      },
+    });
+    return { scope, seeded };
+  };
+  const off = await run(false);
+  assert.deepEqual(off.seeded, ["o-empty"]);
+  assert.deepEqual(
+    off.scope.projects.map((p) => p.id),
+    ["sample"],
+  );
+  const on = await run(true);
+  assert.deepEqual(on.seeded, [], "no sample project behind the switch");
+  assert.deepEqual(on.scope.projects, [], "no project: the console entry opens /onboarding");
+});

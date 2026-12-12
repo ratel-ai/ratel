@@ -133,7 +133,7 @@ test("flag off: every registered tool runs without forView and answers exactly a
   );
 });
 
-test("the Integrations page's tool count is the flag-off tools/list, as main's", async () => {
+test("the flag-off tool count is the flag-off tools/list, as main's", async () => {
   const { registry } = spiedRegistry();
   const server = createRatelMcpServer({
     auth,

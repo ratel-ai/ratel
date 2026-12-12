@@ -1,6 +1,8 @@
 import { cache } from "react";
+import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
 import { ensureSampleProject } from "@/lib/console/onboarding/provision-sample";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { timed } from "@/lib/contracts/timing-spans";
+import { dbConfigured } from "@/lib/platform/db/request";
 import type { OrgRole } from "@/lib/platform/organization";
 import {
   listProjectsForOrganization,
@@ -52,6 +54,11 @@ export type ConsoleScopeDeps = {
   listProjects(organizationId: string): Promise<Project[]>;
   listProjectsForOrganizations(organizationIds: readonly string[]): Promise<Project[]>;
   ensureSampleProject: typeof ensureSampleProject;
+  /**
+   * The `onboardingFlow` switch for the organization. On, an empty organization gets no sample
+   * project, so the console entry (`entryHref`) opens /onboarding. Absent: off.
+   */
+  onboardingFlow?: (organizationId: string) => Promise<boolean>;
 };
 
 const toConsoleProject = ({ id, name, organizationId, slug, isDemo }: Project): ConsoleProject => ({
@@ -67,16 +74,21 @@ const toConsoleProject = ({ id, name, organizationId, slug, isDemo }: Project): 
  * theirs, once per request (React `cache`), shared by the shell and the pages. Null without a
  * database or a session.
  */
-export const getConsoleScope = cache(async (): Promise<ConsoleScope | null> => {
-  if (!isDbConfigured()) return null;
-  const context = await getSessionContext();
-  if (!context) return null;
-  return loadConsoleScope(context, {
-    listProjects: (id) => listProjectsForOrganization(id),
-    listProjectsForOrganizations: (ids) => listProjectsForOrganizations(ids),
-    ensureSampleProject,
-  });
-});
+export const getConsoleScope = cache(
+  (): Promise<ConsoleScope | null> =>
+    timed("console.scope", async () => {
+      if (!(await dbConfigured())) return null;
+      const context = await timed("console.session", () => getSessionContext());
+      if (!context) return null;
+      return loadConsoleScope(context, {
+        listProjects: (id) => listProjectsForOrganization(id),
+        listProjectsForOrganizations: (ids) => listProjectsForOrganizations(ids),
+        ensureSampleProject,
+        onboardingFlow: (organizationId) =>
+          onboardingFlowEnabled({ organizationId, actor: context.user.externalId }),
+      });
+    }),
+);
 
 /** The scope for one session; `getConsoleScope` with its reads handed in. */
 export async function loadConsoleScope(
@@ -94,7 +106,8 @@ export async function loadConsoleScope(
   let projects = activeProjects;
   // An empty organization gets the sample project here, so its very first render already has
   // something to read; the provisioner seeds once per organization and never blocks the visit.
-  if (projects.length === 0) {
+  // Behind `onboardingFlow` it gets none: it sets up its own agent at /onboarding first.
+  if (projects.length === 0 && !(await deps.onboardingFlow?.(active))) {
     const seeded = await deps.ensureSampleProject({
       organization: context.organization,
       externalId: context.user.externalId,

@@ -10,9 +10,12 @@ import { composition } from "@/lib/composition/ports";
 import { joinAction } from "./actions";
 
 export const metadata: Metadata = { title: "Join Ratel" };
-export const dynamic = "force-dynamic";
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
 
-/** Where an invite link lands (ADR-0023): the new person chooses their name, email and password. */
+/** Where an invite link lands (ADR-0027): the new person chooses their name, email and password. */
 export default async function JoinPage({
   searchParams,
 }: {

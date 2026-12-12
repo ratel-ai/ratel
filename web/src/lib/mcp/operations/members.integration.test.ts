@@ -18,7 +18,7 @@ import {
 import { memberOperations } from "./members";
 
 /**
- * The open-source Members (ADR-0023, RTL-1999): the console's actions and the MCP operations run
+ * The open-source Members (ADR-0027, RTL-1999): the console's actions and the MCP operations run
  * the same check, an organization admin only, and never a project key.
  */
 

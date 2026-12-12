@@ -1,4 +1,5 @@
 import { isReservedPropertyName, PROPERTY_NAME_PATTERN } from "@/lib/contracts/trace-properties";
+import { attrScalarText } from "@/lib/ingest/otlp/anyvalue";
 import { ancestorsOf, indexSpans } from "@/lib/ingest/otlp/attr-resolve";
 import { isContentFreeAttributeKey } from "@/lib/ingest/otlp/content-keys";
 import type { AttrMap, AttrValue, DecodedSpan } from "@/lib/ingest/otlp/types";
@@ -228,8 +229,8 @@ export function namesContentOrLocation(key: string): boolean {
 function firstScalar(maps: readonly AttrMap[], keys: readonly string[]): string | undefined {
   for (const map of maps)
     for (const key of keys) {
-      const value = map[key];
-      if (isScalar(value)) return String(value).trim() || undefined;
+      const value = attrScalarText(map, key);
+      if (value) return value;
     }
   return undefined;
 }

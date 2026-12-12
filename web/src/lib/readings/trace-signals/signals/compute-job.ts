@@ -26,10 +26,15 @@ import {
   recordHallucinationsForRun,
 } from "@/lib/readings/trace-signals/hallucinations/run-job";
 import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
-import { outcomePillars, type PillarReading } from "@/lib/readings/trace-signals/health-outcomes";
+import {
+  outcomePillars,
+  type PillarReading,
+  scoreBasisOf,
+} from "@/lib/readings/trace-signals/health-outcomes";
 import {
   HEALTH_SCORE_VERSION,
   healthScore,
+  type ScoreBasis,
   scoredIssues,
 } from "@/lib/readings/trace-signals/health-score";
 import { sentimentQuestionsEnabled } from "@/lib/readings/trace-signals/outcomes/questions-gate";
@@ -39,7 +44,7 @@ import {
   recordOutcomesForRun,
 } from "@/lib/readings/trace-signals/outcomes/run-job";
 import { readUnifiedRunStatus } from "@/lib/readings/trace-signals/run-status-gate";
-import { readRunSteps, runStepsEnabled } from "@/lib/readings/trace-signals/run-steps/read";
+import { readRunSteps } from "@/lib/readings/trace-signals/run-steps/read";
 import type { StoredRunSteps } from "@/lib/readings/trace-signals/run-steps/types";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
 import { foldFailureCards } from "@/lib/readings/trace-signals/self-corrections/fold";
@@ -96,6 +101,7 @@ import {
 } from "@/lib/readings/trace-signals/signals/queries";
 import { withStoredToolStandings } from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
 import { workflowMiningFor } from "@/lib/readings/trace-signals/tool-run-insights";
+import { dailyFor, toollessRunHealthOn } from "@/lib/readings/trace-signals/toolless-run-health";
 import {
   FIRST_READING_FLOOR,
   SIGNAL_KINDS,
@@ -211,6 +217,7 @@ export interface ComputeJobDeps {
     runId: string,
     turnsRead: number,
     pillars: readonly PillarReading[],
+    basis?: ScoreBasis,
   ) => Promise<unknown>;
   /**
    * Workflow mining tunables for the project (RC-725, `toolRunInsights`
@@ -223,11 +230,11 @@ export interface ComputeJobDeps {
   /** `healthFixedWindow` for the project (RP-1800): a slow task against the others, calls work as the span tools count. */
   fixedWindow?: (projectId: string) => Promise<boolean>;
   /**
-   * `runSteps` for the project (ADR-0020): on, the run stores `summary.runSteps` and raises the
-   * run-level issues. Absent, off: the run is the one before #571.
+   * `toollessRunHealth` for the project: the stored Health score counts the runs that call no
+   * tool. Absent (a test's deps), off.
    */
-  runStepsEnabled?: (projectId: string, organization: unknown) => Promise<boolean>;
-  /** The window's spans folded into step sequences. */
+  toollessRuns?: (projectId: string) => Promise<boolean>;
+  /** The window's spans folded into step sequences (ADR-0020), stored as `summary.runSteps`. */
   readRunSteps?: (projectId: string, window: { start: Date; end: Date }) => Promise<StoredRunSteps>;
   now: () => Date;
   timeBudgetMs: number;
@@ -288,14 +295,14 @@ function defaultDeps(config: Config): ComputeJobDeps {
     workflowMining: (projectId, organization) => workflowMiningFor(projectId, organization, config),
     unifiedRunStatus: readUnifiedRunStatus,
     fixedWindow: (projectId) => healthFixedWindowOn({ projectId }),
-    runStepsEnabled: (projectId, organization) =>
-      runStepsEnabled(projectId, organizationIdOf(organization).organizationId, config),
+    toollessRuns: (projectId) => toollessRunHealthOn({ projectId }),
     readRunSteps: (projectId, window) => readRunSteps(projectId, window),
-    storeHealthScore: async (projectId, runId, turnsRead, pillars) => {
+    storeHealthScore: async (projectId, runId, turnsRead, pillars, basis = {}) => {
       const records = (await listOpenSignalsFn(projectId)).flatMap(scoredRecordOf);
       await setRunHealthScoreFn(runId, {
         version: HEALTH_SCORE_VERSION,
         value: healthScore(scoredIssues(withStoredToolStandings(records)), turnsRead, pillars),
+        ...basis,
       });
     },
     now: () => new Date(),
@@ -438,16 +445,12 @@ export async function computeProjectTraceSignals(
       (await deps.unifiedRunStatus?.(projectId, organization?.id ?? null).catch(() => false)) ??
       false;
     const fixedWindow = (await deps.fixedWindow?.(projectId)) ?? false;
-    // One switch for the whole fix (ADR-0020): step sequences, and the run-level issues read from the steps.
-    const stepsOn = (await deps.runStepsEnabled?.(projectId, organization)) ?? false;
-    const hostSignals = stepsOn;
     const { result, fingerprint } = await deps.compute(projectId, window, {
       now: deps.now,
       timeBudgetMs: deps.timeBudgetMs,
       ...(mining ? { workflowMining: mining } : {}),
       ...(unified ? { unifiedRunStatus: true } : {}),
       ...(fixedWindow ? { fixedWindow: true } : {}),
-      ...(hostSignals ? { hostSignals } : {}),
     });
     // The alert is for workflows hidden by mixed runs; once turn ids carry the reading it has nothing to say.
     const basis = result.summary.workflows?.basis;
@@ -474,7 +477,7 @@ export async function computeProjectTraceSignals(
     );
     const outcomes = await outcomesFor(projectId, window, startedAt, deps);
     const hallucinations = await hallucinationsFor(projectId, window, startedAt, deps);
-    const runSteps = stepsOn ? await runStepsFor(projectId, window, deps) : null;
+    const runSteps = await runStepsFor(projectId, window, deps);
     const finishedAt = deps.now();
     const partial = missedBacklog(unbuiltAtStart, result.turnsScanned);
     const earlyReading =
@@ -555,16 +558,20 @@ export async function computeProjectTraceSignals(
     // An early reading's score is provisional: the change and the trend compare full readings only.
     if (!earlyReading) {
       // The measured half reads what this run stored, over its own window, as the page does.
+      const toolless = (await deps.toollessRuns?.(projectId)) ?? false;
+      const daily = dailyFor(result.summary.daily, toolless);
+      const scoreWindow = { end: window.end, days };
       const pillars = outcomePillars(
         {
-          daily: result.summary.daily,
+          daily,
           selfCorrections: corrections?.stored,
           workflows: result.summary.workflows,
         },
-        { end: window.end, days },
+        scoreWindow,
         { failedCallsOnly: fixedWindow },
       );
-      await storeHealthScoreFor(projectId, run.id, result.turnsScanned, pillars, deps);
+      const basis = scoreBasisOf({ daily }, scoreWindow);
+      await storeHealthScoreFor(projectId, run.id, result.turnsScanned, pillars, basis, deps);
     }
     // The full window follows a quick week at once; an early reading for a
     // backlog or an import waits for them instead (the build's drain hook).
@@ -762,8 +769,8 @@ async function writePlacementFor(
 }
 
 /**
- * Best-effort, behind `runSteps` (ADR-0020): the window's steps as step sequences. Off, or on a failed read,
- * none: the run stores what it stored before.
+ * Best-effort (ADR-0020): the window's steps as step sequences. On a failed read, none: the run
+ * stores the rest.
  */
 async function runStepsFor(
   projectId: string,
@@ -927,10 +934,11 @@ async function storeHealthScoreFor(
   runId: string,
   turnsRead: number,
   pillars: readonly PillarReading[],
+  basis: ScoreBasis,
   deps: Pick<ComputeJobDeps, "storeHealthScore">,
 ): Promise<void> {
   try {
-    await deps.storeHealthScore(projectId, runId, turnsRead, pillars);
+    await deps.storeHealthScore(projectId, runId, turnsRead, pillars, basis);
   } catch (err) {
     logger.error({ err, project_id: projectId, run_id: runId }, "health score store failed");
     reportServerException(err, `project:${projectId}`, { operation: "trace_signals_health_score" });
@@ -1099,12 +1107,4 @@ export async function enqueueEarlyFirstReading(
     });
     return false;
   }
-}
-
-/** The organization's id as a flag subject's part, when the record has one. */
-function organizationIdOf(organization: unknown): { organizationId?: string } {
-  if (typeof organization !== "object" || organization === null || !("id" in organization)) {
-    return {};
-  }
-  return typeof organization.id === "string" ? { organizationId: organization.id } : {};
 }

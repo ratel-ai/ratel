@@ -46,6 +46,7 @@ import {
   type HealthPageModel,
   type HealthTile,
   healthReadiness,
+  type NoToolCalls,
   parseWindowDays,
   type SignalView,
   turnTracesHref,
@@ -84,6 +85,8 @@ import { selfCorrectionsHref } from "@/lib/views/health/self-corrections/paths";
 import { isHealthUnlocked } from "@/lib/views/health/unlock";
 import { chainFolding } from "@/lib/views/health/workflows-view";
 import { askCopy } from "@/lib/views/project-profile/copy";
+import { stepReading } from "@/lib/views/run-steps/step-reading";
+import type { RunStepView } from "@/lib/views/run-steps/step-view";
 
 /**
  * Agent health over MCP: the Summary page (`get_agent_health`), an issue's
@@ -163,7 +166,7 @@ export const defaultHealthDeps: HealthOperationDeps = {
   getOrganization: (projectId) => getOrganizationByProjectId(projectId),
   agentHealthEnabled: (projectId, organization) =>
     agentHealthEnabled(projectId, toIngestFlagOrganization(organization)),
-  loadProfile: (projectId, organizationId) => projectProfileFor(projectId, organizationId),
+  loadProfile: (projectId) => projectProfileFor(projectId),
   loadHealthModel: (projectId, windowDays, limits, profile = null, range) =>
     loadOrFallback<HealthPageModel | null>({
       operation: "mcp_agent_health_model",
@@ -507,6 +510,15 @@ function flowView(flow: FlowModel, tracker: TruncationTracker) {
   };
 }
 
+/** The failed and the slow steps, as the page names them; null when the reading stored no steps. */
+function stepsData(projectId: string, found: NoToolCalls) {
+  const reading = stepReading(projectId, found);
+  if (!reading) return null;
+  const rows = (steps: readonly RunStepView[]) =>
+    steps.map((step) => ({ ...step, failureShare: round(step.failureShare) }));
+  return { ...reading, failed: rows(reading.failed), slow: rows(reading.slow) };
+}
+
 function importView(item: ImportSummary, tracker: TruncationTracker) {
   return {
     id: item.id,
@@ -530,13 +542,21 @@ function stateView(
   now: Date,
   plans: boolean,
   sourceLabel: Readonly<Record<string, string>>,
+  runSpans: boolean,
 ) {
   if (!state) return { kind: "collecting", title: "", body: "" };
-  const copy = healthStateCopy(state, { windowDays, now, canImport: false, plans, sourceLabel });
+  const copy = healthStateCopy(state, {
+    windowDays,
+    now,
+    canImport: false,
+    plans,
+    sourceLabel,
+    runSpans,
+  });
   return { ...state, title: copy.title, body: copy.body };
 }
 
-/** What MCP returns of the profile behind `runSteps` (ADR-0020): the content the traces hold, no kind. */
+/** What MCP returns of the profile (ADR-0020): the content the traces hold, no kind. */
 export function profileView(profile: ReadProfile) {
   return { content: profile.content };
 }
@@ -733,7 +753,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
       domain: "observability",
       title: "Get agent health",
       description:
-        "Use this tool to read Agent health over 7, 30 or 90 days. It returns the tiles, the turn shapes, the flow map, the capture level, the setup, the page state, the issues and the recent imports. The plan limits the open issues. The Aborted shape counts the runs whose last model call was cut off before an answer. The Completed tile does not count them. Call list_issue_examples for an issue's turns.",
+        "Read Agent health over 7, 30 or 90 days. It returns the tiles, turn shapes, flow map, capture level, setup, page state, issues and recent imports. When no run calls a tool, it can return steps in place of shapes. The plan limits the open issues. The Aborted shape counts runs whose last model call was cut off. The Completed tile does not count them. Call list_issue_examples for an issue's turns.",
       keywords: [
         "health summary",
         "turn shapes",
@@ -818,6 +838,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
               deps.now(),
               billingSelfServe(organization),
               sourceLabel,
+              model.runSpans === true,
             ),
             turns: model.turns,
             floor: model.floor,
@@ -848,6 +869,8 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
               count: shape.count,
             })),
             flow: flowView(model.flow, tracker),
+            // `toollessRunHealth`: no run calls a tool, so the page shows these steps instead.
+            ...(model.noToolCalls ? { steps: stepsData(ctx.projectId, model.noToolCalls) } : {}),
             tasks: model.workflows
               ? tracker.take(capRows(model.workflows.items, SECTION_ROWS)).map((row) =>
                   withBasis({

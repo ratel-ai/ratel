@@ -1,15 +1,21 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import type { OperationContext } from "@/lib/mcp/registry";
 
+const savedComposition = process.env.RATEL_COMPOSITION;
 process.env.RATEL_COMPOSITION = "oss";
+// The next test file in this process sees the environment as this one found it.
+after(() => {
+  if (savedComposition === undefined) delete process.env.RATEL_COMPOSITION;
+  else process.env.RATEL_COMPOSITION = savedComposition;
+});
 const { LOCAL_ORGANIZATION_ID } = await import("@/lib/adapters/oss/session");
 const { editionKeysActAsAdmin } = await import("./repositories");
 const { agentSlackOperations } = await import("./agent-slack");
 
 /**
- * A project key is no organization admin over MCP (ADR-0023, RTL-1075). The operations that need
+ * A project key is no organization admin over MCP (ADR-0027, RTL-1075). The operations that need
  * one (repository link, unlink and setup, the Ratel Cloud switch, the agent's card channel and its
  * system routines) refuse it; their own tests show each refusal.
  */

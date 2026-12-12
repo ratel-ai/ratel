@@ -155,6 +155,38 @@ export async function loadWidgets(
   return results;
 }
 
+/**
+ * Every widget's numbers as a promise of its own, in order, read through the same lanes as
+ * `loadWidgets`: each settles when its own read ends, so a page streams one widget without
+ * waiting for the others. One that is not read (broken, waits for a scorer) settles with the rest.
+ */
+export function loadEachWidget(
+  projectId: string,
+  widgets: Parameters<typeof loadWidgets>[1],
+  scope: QueryScope,
+  load: Load = (project, widget, at) => loadWidget(project, widget, at),
+): Promise<WidgetResult | null>[] {
+  const each = widgets.map(() => Promise.withResolvers<WidgetResult | null>());
+  const indexOf = new Map<object, number>(widgets.map((widget, index) => [widget, index]));
+  void loadWidgets(projectId, widgets, scope, async (project, widget, at) => {
+    const result = await load(project, widget, at);
+    each[indexOf.get(widget) ?? -1]?.resolve(result);
+    return result;
+  }).then(
+    (results) => {
+      results.forEach((result, index) => {
+        each[index].resolve(result);
+      });
+    },
+    (error: unknown) => {
+      for (const { reject } of each) reject(error);
+    },
+  );
+  // A widget the page does not draw (the filters are refused, one widget is open) is never awaited.
+  for (const { promise } of each) promise.catch(() => {});
+  return each.map(({ promise }) => promise);
+}
+
 async function loadSqlWidget(
   projectId: string,
   query: Extract<WidgetInput["query"], { kind: "sql" }>,
