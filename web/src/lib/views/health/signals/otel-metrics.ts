@@ -29,7 +29,7 @@ import { OTEL_TURN_SHAPE_KINDS, type OtelTurnShapeKind } from "@/lib/readings/tr
  * `modelCallCutOff` in `otel-facts.ts`). The Completed tile counts the first;
  * the Failed and Aborted shapes count the other two.
  *
- * With `toollessRunHealth` the Completed tile also counts the runs that call no tool
+ * The Completed tile also counts the runs that call no tool
  * (`DayBucket.toolless`), by the same rule; every other figure stays one of runs with tool calls.
  */
 

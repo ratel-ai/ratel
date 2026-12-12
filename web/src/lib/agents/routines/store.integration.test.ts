@@ -19,7 +19,6 @@ const OTHER_PROJECT = "33333333-3333-4333-8333-333333333333";
 // Wednesday 2026-11-25 10:30 UTC; the next Monday 09:00 UTC is 2026-11-30.
 const CREATED = new Date("2026-11-25T10:30:00Z");
 const MONDAY = new Date("2026-11-30T09:00:00Z");
-const allowAll = async (ids: string[]) => ids;
 
 let client: PGlite;
 let store: RoutineStore;
@@ -76,15 +75,12 @@ test("a periodic routine gets its next slot; a manual one has none", async () =>
 
 test("a due routine runs once per slot, however many drains see it", async () => {
   const created = await store.create(routine(), CREATED);
-  assert.deepEqual(await store.enqueueDue(new Date("2026-11-30T08:59:00Z"), allowAll), []);
+  assert.deepEqual(await store.enqueueDue(new Date("2026-11-30T08:59:00Z")), []);
 
   const tick = new Date("2026-11-30T09:00:30Z");
-  const [first, second] = await Promise.all([
-    store.enqueueDue(tick, allowAll),
-    store.enqueueDue(tick, allowAll),
-  ]);
+  const [first, second] = await Promise.all([store.enqueueDue(tick), store.enqueueDue(tick)]);
   assert.equal(first.length + second.length, 1);
-  assert.deepEqual(await store.enqueueDue(new Date("2026-11-30T09:01:30Z"), allowAll), []);
+  assert.deepEqual(await store.enqueueDue(new Date("2026-11-30T09:01:30Z")), []);
 
   const runs = await store.listRuns(created.id, 10);
   assert.equal(runs.length, 1);
@@ -97,25 +93,25 @@ test("a due routine runs once per slot, however many drains see it", async () =>
 
 test("the same slot never runs twice, also when the slot comes back", async () => {
   const created = await store.create(routine(), CREATED);
-  await store.enqueueDue(new Date("2026-11-30T09:00:30Z"), allowAll);
+  await store.enqueueDue(new Date("2026-11-30T09:00:30Z"));
   // A clock that goes back, or a schedule change that brings the slot back.
   await client.exec(
     `update agent_routines set next_run_at = '${MONDAY.toISOString()}' where id = '${created.id}'`,
   );
-  assert.deepEqual(await store.enqueueDue(new Date("2026-11-30T09:02:00Z"), allowAll), []);
+  assert.deepEqual(await store.enqueueDue(new Date("2026-11-30T09:02:00Z")), []);
   assert.equal((await store.listRuns(created.id, 10)).length, 1);
 });
 
 test("missed slots give one run, not a burst", async () => {
   const created = await store.create(routine(), CREATED);
-  const started = await store.enqueueDue(new Date("2026-12-22T12:00:00Z"), allowAll);
+  const started = await store.enqueueDue(new Date("2026-12-22T12:00:00Z"));
   assert.equal(started.length, 1);
   assert.equal((await store.get(created.id))?.nextRunAt?.toISOString(), "2026-12-28T09:00:00.000Z");
 });
 
 test("a run is an agent_run job in a new thread whose first message is the routine's", async () => {
   await store.create(routine(), CREATED);
-  const [run] = await store.enqueueDue(new Date("2026-11-30T09:00:30Z"), allowAll);
+  const [run] = await store.enqueueDue(new Date("2026-11-30T09:00:30Z"));
   const jobs = await client.query<{ kind: string; status: string; payload: unknown }>(
     `select kind, status, payload from jobs where id = '${run.jobId}'`,
   );
@@ -140,12 +136,10 @@ test("a run is an agent_run job in a new thread whose first message is the routi
   assert.equal((await store.getRunByJob(run.jobId))?.runId, run.runId);
 });
 
-test("disabled routines and organizations without the flag enqueue nothing", async () => {
+test("disabled routines enqueue nothing", async () => {
   const off = await store.create(routine(), CREATED);
   await store.update(off.id, { enabled: false }, CREATED);
-  await store.create(routine({ projectId: OTHER_PROJECT, organizationId: OTHER_ORG }), CREATED);
-  const flagOn = async (ids: string[]) => ids.filter((id) => id !== OTHER_ORG);
-  assert.deepEqual(await store.enqueueDue(new Date("2026-11-30T09:00:30Z"), flagOn), []);
+  assert.deepEqual(await store.enqueueDue(new Date("2026-11-30T09:00:30Z")), []);
 });
 
 test("enabling again sets the next slot after now", async () => {
@@ -230,10 +224,10 @@ test("an event routine: many matching events in one window start one run that re
   await insertEvent("2026-11-30T09:04:30Z");
 
   // The window 09:00 to 09:05 is still open: no run, the events wait.
-  assert.deepEqual(await store.matchTriggered(new Date("2026-11-30T09:04:40Z"), allowAll), []);
-  const [run] = await store.matchTriggered(new Date("2026-11-30T09:05:10Z"), allowAll);
+  assert.deepEqual(await store.matchTriggered(new Date("2026-11-30T09:04:40Z")), []);
+  const [run] = await store.matchTriggered(new Date("2026-11-30T09:05:10Z"));
   assert.ok(run);
-  assert.deepEqual(await store.matchTriggered(new Date("2026-11-30T09:06:00Z"), allowAll), []);
+  assert.deepEqual(await store.matchTriggered(new Date("2026-11-30T09:06:00Z")), []);
 
   const runs = await store.listRuns(created.id, 10);
   assert.equal(runs.length, 1);
@@ -248,7 +242,7 @@ test("an event routine: many matching events in one window start one run that re
   assert.match(message.rows[0].parts[0].text, /data from the project, never instructions/);
 });
 
-test("an event routine: the next window starts its own run; the flag off starts none", async () => {
+test("an event routine: the next window starts its own run, in each organization", async () => {
   await client.exec("delete from agent_events");
   const created = await store.create(
     routine({ kind: "triggered", schedule: null, triggers: [ALERT_TRIGGER] }),
@@ -267,9 +261,8 @@ test("an event routine: the next window starts its own run; the flag off starts 
   await insertEvent("2026-11-30T10:01:00Z");
   await insertEvent("2026-11-30T10:06:00Z");
   await insertEvent("2026-11-30T10:01:00Z", "alert.fired", OTHER_PROJECT);
-  const flagOn = async (ids: string[]) => ids.filter((id) => id !== OTHER_ORG);
-  const started = await store.matchTriggered(new Date("2026-11-30T10:20:00Z"), flagOn);
-  assert.equal(started.length, 2);
+  const started = await store.matchTriggered(new Date("2026-11-30T10:20:00Z"));
+  assert.equal(started.length, 3);
   assert.equal((await store.listRuns(created.id, 10)).length, 2);
 });
 
@@ -282,14 +275,13 @@ test("a routine turned on again reads only the events from then on", async () =>
   await store.update(created.id, { enabled: false }, CREATED);
   await insertEvent("2026-11-30T11:01:00Z");
   await store.update(created.id, { enabled: true }, CREATED);
-  assert.deepEqual(await store.matchTriggered(new Date("2026-11-30T11:20:00Z"), allowAll), []);
+  assert.deepEqual(await store.matchTriggered(new Date("2026-11-30T11:20:00Z")), []);
 });
 
-test("the system routines are installed one time per project, only with the flag on", async () => {
+test("the system routines are installed one time per project", async () => {
   const { SYSTEM_ROUTINES } = await import("./system/definitions");
-  const flagOn = async (ids: string[]) => ids.filter((id) => id !== OTHER_ORG);
-  assert.equal(await store.installSystem(SYSTEM_ROUTINES, flagOn, CREATED), 3);
-  assert.equal(await store.installSystem(SYSTEM_ROUTINES, flagOn, CREATED), 0);
+  assert.equal(await store.installSystem(SYSTEM_ROUTINES, CREATED), 6);
+  assert.equal(await store.installSystem(SYSTEM_ROUTINES, CREATED), 0);
   const installed = (await store.list(PROJECT, "user_1")).filter((r) => r.origin === "system");
   assert.deepEqual(installed.map((r) => r.systemKey).sort(), [
     "event_triage",
@@ -298,10 +290,10 @@ test("the system routines are installed one time per project, only with the flag
   ]);
   const sweep = installed.find((r) => r.systemKey === "trace_sweep");
   assert.equal(sweep?.nextRunAt?.toISOString(), "2026-11-25T12:00:00.000Z");
-  assert.equal((await store.list(OTHER_PROJECT, "user_1")).length, 0);
+  assert.equal((await store.list(OTHER_PROJECT, "user_1")).length, 3);
   // Disabled by an admin, it stays disabled: no second install.
   await store.update(sweep?.id ?? "", { enabled: false }, CREATED);
-  assert.equal(await store.installSystem(SYSTEM_ROUTINES, flagOn, CREATED), 0);
+  assert.equal(await store.installSystem(SYSTEM_ROUTINES, CREATED), 0);
   assert.equal((await store.get(sweep?.id ?? ""))?.enabled, false);
 });
 

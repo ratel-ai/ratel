@@ -165,8 +165,8 @@ export async function readHealth(
   if (result.outcome !== "completed") throw new Error(`the signal run is ${result.outcome}`);
 }
 
-/** The page model with the switch on or off. */
-export function loadModel(db: Db, on: boolean, over: Partial<PageModelDeps> = {}) {
+/** The page model of the project. */
+export function loadModel(db: Db, over: Partial<PageModelDeps> = {}) {
   return loadHealthPageModel({ projectId: PROJECT_ID, windowDays: 7 }, "production", {
     db,
     getLimits: async () => ({
@@ -176,7 +176,6 @@ export function loadModel(db: Db, on: boolean, over: Partial<PageModelDeps> = {}
     }),
     now: () => READ_AT,
     fixedWindowOn: async () => false,
-    toollessRunsOn: async () => on,
     ...over,
   });
 }

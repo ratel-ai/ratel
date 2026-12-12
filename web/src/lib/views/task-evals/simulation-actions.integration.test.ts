@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
-import { resolveConfig } from "@/config";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -43,7 +42,6 @@ test("members save user drafts, add and edit fix tests, and rerun through the si
     db,
     getSession: async () => ({ user: { id: "member", externalId: "user_test" } }),
     findProjectScope: async () => ({ project: { id: PROJECT }, organization: { id: "org" } }),
-    enabled: async () => true,
     loadFix: async (_project, id) => (id === fix.id ? { projectId: PROJECT, fix } : null),
     run: async (...args) => {
       runs.push(args);
@@ -129,8 +127,6 @@ test("members save user drafts, add and edit fix tests, and rerun through the si
     );
     deps.ship = (input) =>
       createFixShipment(input, db, {
-        // Owned (ADR-0004): the gate is the evalGate flag in the configuration.
-        flagDeps: resolveConfig({ override: { flags: { evalGate: true } } }),
         loadFix: deps.loadFix,
       });
     assert.equal(

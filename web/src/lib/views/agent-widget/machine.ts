@@ -308,21 +308,6 @@ export function pillPhase(state: WidgetState, cards: number): PillPhase {
   return cards > 0 ? "cards" : "idle";
 }
 
-/**
- * Whether the pill is hidden. It hides only on the Overview while the page's own composer is on
- * the screen (`overviewComposer` true; null on any other page): that composer is the place to
- * ask, and the panel's working area shows the background work. The pill takes that work over
- * once the working area has left the screen (`workArea` false) while work runs, also when the
- * composer is still on it. The interactive session is the Overview's own conversation then.
- */
-export function pillHidden(
-  state: Pick<WidgetState, "asks" | "session">,
-  page: { overviewComposer: boolean | null; workArea: boolean | null },
-): boolean {
-  if (page.overviewComposer !== true) return false;
-  return !(state.asks.length > 0 && page.workArea === false);
-}
-
 /** Cmd+E on macOS, Ctrl+E elsewhere; no other modifier. */
 export function isToggleKey(
   event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,

@@ -1,22 +1,21 @@
 #!/usr/bin/env tsx
 /**
- * Write the missing `agent_run` rows of one project (RTL-9): the runs that were stored while
- * `toolRunInsights` was off for it. Ingest writes the row of a run only while the switch is on, and
- * without the row a run with no tool call is not in Agent health and Tasks.
+ * Write the missing `agent_run` rows of one project (RTL-9): the runs that were stored before ingest
+ * wrote the row of each run (the `toolRunInsights` switch was off for the project). Without the row,
+ * a run with no tool call is not in Agent health and Tasks.
  *
  * It reads the stored spans in start order and writes the rows ingest would have written, in small
  * transactions (`lib/ledger/turns/agent-run-backfill.ts`). At the end it queues a turn build.
  *
  * It is a dry run by default: it counts the runs, the rows that are there and the missing ones, and
  * writes nothing. Pass `--apply` to write. It is safe to interrupt and to run again: a run that has
- * its row gets no other one. It writes nothing while the switch is off for the project. It logs
- * counts and times only.
+ * its row gets no other one. It logs counts and times only.
  *
  * Usage:
  *   DATABASE_URL=… pnpm --filter @ratel/platform backfill:agent-runs --project <id> [--apply] [--since <ISO time>] [--until <ISO time>] [--batch-size <n>] [--pause-ms <n>]
  *
- * `--since` and `--until` are limits on the start of a run. The switch is read as the app reads it:
- * give the script the environment of the app, with its RATEL_COMPOSITION and its FF_ variables.
+ * `--since` and `--until` are limits on the start of a run. Give the script the environment of the
+ * app, with its RATEL_COMPOSITION: the edition decides which traces it analyzes.
  */
 
 import "./load-env";
@@ -28,12 +27,10 @@ import {
   type RunPeriod,
 } from "@/lib/ledger/turns/agent-run-backfill";
 import { getDb } from "@/lib/platform/db/client";
-import { toolRunInsightsOn } from "@/lib/platform/tool-run-insights-flag";
 
 async function main() {
   const options = agentRunBackfillOptionsFromArgs(process.argv.slice(2));
   const { apply, projectId, since, until } = options;
-  const enabled = await toolRunInsightsOn({ projectId });
   console.log(
     [
       apply
@@ -42,7 +39,7 @@ async function main() {
       ` of project ${projectId}`,
       since ? `, from ${since.toISOString()}` : "",
       until ? `, before ${until.toISOString()}` : "",
-      `\n  edition: ${composition.edition}, toolRunInsights: ${enabled ? "on" : "off"}`,
+      `\n  edition: ${composition.edition}`,
     ].join(""),
   );
 
@@ -54,8 +51,6 @@ async function main() {
   });
   console.log(report(result, apply));
   console.log(`  time: ${((Date.now() - startedAt) / 1000).toFixed(1)} s`);
-  if (!apply && !enabled)
-    console.log("! --apply will stop: toolRunInsights is off for this project.");
   process.exit(result.buildsSettled ? 0 : 1);
 }
 

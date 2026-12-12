@@ -23,7 +23,6 @@ test("a member adds a run by trace or turn, pins, unpins, excludes and queues a 
     db,
     getSession: async () => ({ user: { id: "db-user", externalId: "user_test" } }),
     findProjectScope: async () => ({ project: { id: PROJECT }, organization: { id: "org-test" } }),
-    enabled: async () => true,
     enqueue: async (...args) => {
       queued.push(args);
       return { id: "job-test" };

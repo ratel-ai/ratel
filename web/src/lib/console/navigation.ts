@@ -92,12 +92,10 @@ export function consoleNav({
   additions,
   organizationAdditions = [],
   projectGroups = [],
-  entityPages = false,
   sentiment = false,
   hallucinations = false,
   sandboxPage = false,
   evalsPage = false,
-  agentPage = false,
 }: {
   projectId: string | undefined;
   organizationSlug?: string;
@@ -109,12 +107,6 @@ export function consoleNav({
    * Catalog and Settings, or a group with `row` as one collapsible row between them.
    */
   projectGroups?: readonly ProjectNavGroup[];
-  /**
-   * `agentsPages` on for the shown organization (RP-28): Agents and MCP servers under Traces.
-   * Upstream also needs the project's data for each (`lib/agents/navigation.ts`); here both show
-   * whenever the flag is on, and each page has its own empty state.
-   */
-  entityPages?: boolean;
   /** `sentimentAnalysis` on for the shown organization (RC-357): Sentiment analysis under Traces. */
   sentiment?: boolean;
   /** `hallucinationDetection` on for the shown organization: Hallucinations under Insights. */
@@ -123,12 +115,6 @@ export function consoleNav({
   sandboxPage?: boolean;
   /** `evals` on for the shown organization: Evals before Sandboxes. */
   evalsPage?: boolean;
-  /**
-   * `agents` on for the shown organization: the Agent item at the foot of the list, right before
-   * Settings (ADR-0016). The agent reaches the member on the Overview first; its page is a quiet
-   * destination, not the head of the rail.
-   */
-  agentPage?: boolean;
 }): NavItem[] {
   const root = projectId ? projectRoot(projectId) : null;
   const projectPage = (item: ProjectNavGroup["items"][number]): NavItem => ({
@@ -405,11 +391,9 @@ export function consoleNav({
   return [
     ...(root
       ? stageRailNav(root, core, setupRows, {
-          entityPages,
           sentiment,
           sandboxPage,
           evalsPage,
-          agentPage,
           hallucinations,
         })
       : core),
@@ -429,7 +413,7 @@ export function consoleNav({
  * labelled section). Monitor contains Agent health, without sub-pages, and also has Dashboards,
  * Explore and Alerts. Insights contains Tasks (`/tasks`) and Self-corrections
  * (`/self-corrections`), top-level pages that absorb their Agent health paths. Ship is new.
- * Catalog, the edition's setup rows, Agent (with the `agents` flag) and Settings close the list,
+ * Catalog, the edition's setup rows, Agent and Settings close the list,
  * unlabelled; MCP sits in the footer. With `hallucinationDetection`, Hallucinations follows
  * Self-corrections under Insights.
  */
@@ -438,18 +422,14 @@ function stageRailNav(
   classic: readonly NavItem[],
   setupRows: readonly NavItem[],
   {
-    entityPages,
     sentiment,
     sandboxPage,
     evalsPage,
-    agentPage,
     hallucinations,
   }: {
-    entityPages: boolean;
     sentiment: boolean;
     sandboxPage: boolean;
     evalsPage: boolean;
-    agentPage: boolean;
     hallucinations: boolean;
   },
 ): NavItem[] {
@@ -495,23 +475,22 @@ function stageRailNav(
     keywords: ["shipped", "live", "released", "deployed", "applied", "shipments"],
   };
   // Upstream's entities (RC-775, RC-777) fold under Traces, so the rail keeps its budget.
+  // Upstream also needs the project's data for each (`lib/agents/navigation.ts`); here both
+  // always show, and each page has its own empty state (RP-28).
   const classicTraces = pick("traces");
-  const traces: NavItem =
-    entityPages || sentiment
-      ? {
-          ...classicTraces,
-          children: [
-            {
-              id: "traces-all",
-              label: "All traces",
-              href: classicTraces.href,
-              icon: "traces",
-            },
-            ...(sentiment ? [sentimentItem(root)] : []),
-            ...(entityPages ? entityItems(root) : []),
-          ],
-        }
-      : classicTraces;
+  const traces: NavItem = {
+    ...classicTraces,
+    children: [
+      {
+        id: "traces-all",
+        label: "All traces",
+        href: classicTraces.href,
+        icon: "traces",
+      },
+      ...(sentiment ? [sentimentItem(root)] : []),
+      ...entityItems(root),
+    ],
+  };
   const overview = pick("overview");
   const agent: NavItem = {
     id: "agent",
@@ -568,7 +547,7 @@ function stageRailNav(
     { ...pick("catalog"), section: "settings" },
     ...setupRows.map((item) => ({ ...item, section: "settings" as const })),
     pick("mcp-setup"),
-    ...(agentPage ? [agent] : []),
+    agent,
     pick("settings"),
   ];
 }

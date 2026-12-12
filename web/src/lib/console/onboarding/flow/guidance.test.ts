@@ -9,7 +9,6 @@ const ALL_TOOLS = new Set([
   ...assembleOperations({
     evals: true,
     repositories: true,
-    agents: true,
     onboarding: true,
   }).map((operation) => operation.id),
 ]);

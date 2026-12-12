@@ -28,7 +28,7 @@ export const INTERACTIVE_PROMPT = `
 One member works with you now, in a thread that only they see. Answer them here, short and direct: they read it in a small chat. Write plain text, with no Markdown. Make no card. When a change is needed, call its operation with invoke_tool: the call waits for the member's approval in this thread, and you get its result, or that they denied it. When they deny it, nothing changed: say so and go on without it.`;
 
 /**
- * With the setup (`overviewSetup`) the chat makes proposal cards: what the member asks to see or
+ * With the setup the chat makes proposal cards: what the member asks to see or
  * to choose from is a card they accept, beside the answer.
  */
 export const INTERACTIVE_PROPOSALS_PROMPT = `
@@ -46,7 +46,7 @@ export function interactiveRunDeps(
   approvals: Pick<ApprovalStore, "expireRun">,
   /**
    * `page`: the member's message brought a page, and the page tools exist only then. `proposals`:
-   * the chat has `propose_action` (`overviewSetup`).
+   * the chat has `propose_action`.
    */
   options: { page: boolean; proposals?: boolean } = { page: true },
 ): Pick<RunDeps, "systemPrompt" | "onFinish"> {

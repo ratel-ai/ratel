@@ -44,7 +44,6 @@ test("set_agent_slack_channel takes an admin or the Project Agent, never a proje
   const isAdmin = async (auth: McpAuthContext) => {
     let check: (() => Promise<boolean>) | undefined;
     const ops = agentSlackOperations({
-      enabled: async () => true,
       channelDeps: (_access, admin) => {
         check = admin;
         throw new Error("stop: only the admin check is read here");

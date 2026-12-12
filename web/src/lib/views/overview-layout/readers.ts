@@ -3,7 +3,6 @@ import type { SessionUser } from "@/lib/contracts/session";
 import { getDb } from "@/lib/platform/db/client";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
-import { overviewSetupEnabled } from "@/lib/views/overview-layout/setup-gate";
 import {
   type LayoutDeps,
   type LayoutReader,
@@ -67,13 +66,7 @@ export function pageLayout(
   });
 }
 
-/** The signed-in person has the Overview's setup on (`overviewSetup`): the agent's block is offered. */
+/** The signed-in person sees the project: the agent's block is offered. */
 export async function setupFor(projectId: string): Promise<boolean> {
-  const scope = await findProjectScope(projectId);
-  if (!scope) return false;
-  return overviewSetupEnabled({
-    projectId: scope.project.id,
-    organizationId: scope.organization.id,
-    actor: scope.user.externalId,
-  }).catch(() => false);
+  return (await findProjectScope(projectId)) !== null;
 }
