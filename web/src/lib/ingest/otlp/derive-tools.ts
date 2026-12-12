@@ -203,13 +203,21 @@ const ERROR_OPENINGS: readonly (readonly [string, RegExp])[] = [
 ];
 /**
  * An opening that is a tool's own answer though it starts with an error word: a setting or a
- * count ("timeout: 30s", "Failed: 0, passed: 12", "failed 0 of 12 tests"), or a question.
+ * count ("timeout: 30s", "Failed: 0, passed: 12", "failed 0 of 12 tests"), or a question
+ * ("Cannot be empty? no, value ok"). A question is one before any colon, slash or equals sign,
+ * so a path or a query string ("Failed to fetch /v1/search?q=abc") is never read as one.
  */
 const ANSWER_OPENINGS: readonly RegExp[] = [
   /^[a-z]+(?:[ _-][a-z]+)?\s*[:=]\s*\d+(?:\.\d+)?\s*(?:%|ms|s|secs?|seconds?|m|mins?|minutes?|h|hours?)?\s*(?:$|[,;.]|of\b|and\b|passed\b)/i,
   /^[a-z]+\s+\d+\s+of\s+\d/i,
-  /^[^.!\n]*\?/,
+  /^[^.!\n:/=]*\?/,
 ];
+/**
+ * An error word alone before a number that is not 0 ("Error: 500", "failed: 3", "fatal: 1"): a
+ * status code or a count of failures, so the opening stays an error whatever the answers say.
+ */
+const ERROR_WITH_NUMBER =
+  /^(?:\[?error\]?|err|fatal|failed|failure)\s*[:=]\s*(?!0+(?:\.0+)?(?:\D|$))\d/i;
 const MAX_OPENING = 200;
 
 /** The text a captured result opens with: the string itself, or an MCP result's first text part. */
@@ -234,7 +242,8 @@ function resultOpening(value: unknown): string | null {
 export function resultErrorOf(value: unknown): string | null {
   const opening = resultOpening(value);
   if (!opening || EMPTY_TEXT.test(opening) || NO_SUCH_TOOL.test(opening)) return null;
-  if (ANSWER_OPENINGS.some((answer) => answer.test(opening))) return null;
+  if (!ERROR_WITH_NUMBER.test(opening) && ANSWER_OPENINGS.some((answer) => answer.test(opening)))
+    return null;
   for (const [kind, opens] of ERROR_OPENINGS) if (opens.test(opening)) return kind;
   return null;
 }

@@ -536,9 +536,24 @@ test("a result whose text opens with a failure is recorded by its class beside t
     "Forbidden words list updated",
     "Unauthorized access attempts: 0",
     "Cannot be empty? no, value ok",
+    "Failed: 0.0, passed: 4",
   ]) {
     assert.equal(resultErrorOf(fine), null, fine);
     assert.equal(rowFor(fine).payload.result_error, undefined, fine);
+  }
+  // An error word before a status code or a failure count, and an error with a path, a query
+  // string or a question in it, stay errors: the answers above never hide them.
+  for (const [said, kind] of [
+    ["Error: 500", "error"],
+    ["error: 404", "error"],
+    ["fatal: 1", "error"],
+    ["failed: 3", "failed"],
+    ["Error: request to /api/items?id=3 failed", "error"],
+    ["Failed to fetch /v1/search?q=abc", "failed"],
+    ["Error: is the token valid?", "error"],
+    ["Forbidden: who are you?", "denied"],
+  ] as const) {
+    assert.equal(resultErrorOf(said), kind, said);
   }
   // A result whose structure says it failed is a failed call already.
   const failed = rowFor('{"ok":false,"error":"boom"}');
