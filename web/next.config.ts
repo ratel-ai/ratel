@@ -63,7 +63,11 @@ const nextConfig: NextConfig = {
   // Keep the default `proxyClientMaxBodySize` (10 MB): with a proxy (an edition's web/src/proxy.ts),
   // Next holds that much of each request body in memory before any route checks a key. A bundle
   // upload to `PUT /api/v1/sandboxes/versions/[id]/bundle` must not go through the proxy.
-  experimental: { useTypeScriptCli: false },
+  // BUILD_CACHE=0 (web/Dockerfile) writes no Turbopack cache: a layer never gives it to a later build.
+  experimental: {
+    useTypeScriptCli: false,
+    turbopackFileSystemCacheForBuild: process.env.BUILD_CACHE !== "0",
+  },
   // The perf scripts' builds (web/scripts/perf, RATEL_PERF_BUILD=1) skip the type check: on a
   // busy machine it is most of a build, and `pnpm typecheck` and CI check the same code. So do image
   // builds with the build argument SKIP_TYPECHECK=1 (web/Dockerfile). Every other build checks types.
