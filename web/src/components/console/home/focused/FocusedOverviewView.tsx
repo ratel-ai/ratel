@@ -111,6 +111,7 @@ export function OverviewFrame({
   status,
   actions,
   agentPanel,
+  onboarding,
   body,
   contextPanel,
 }: {
@@ -126,6 +127,8 @@ export function OverviewFrame({
   /** Header actions owned by the page, after `status`. */
   actions?: ReactNode;
   agentPanel?: ReactNode;
+  /** The setup steps left (`OnboardingChecklist`), above the agent panel. */
+  onboarding?: ReactNode;
   /** The widgets, or the setup guide (`OverviewBody`). */
   body: ReactNode;
   contextPanel?: ReactNode;
@@ -157,6 +160,7 @@ export function OverviewFrame({
         </HeaderInEditMode>
         {/* Wide: the widget grid and the map use the whole screen, not a 1200px column. */}
         <PageBody wide>
+          {onboarding}
           {agentPanel}
           {project.isDemo ? <DemoNotice projectId={project.id} projectName={project.name} /> : null}
           {body}

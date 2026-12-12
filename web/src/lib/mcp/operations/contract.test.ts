@@ -17,6 +17,7 @@ const operations = assembleOperations({
   evals: true,
   repositories: true,
   agents: true,
+  onboarding: true,
 });
 
 test("ids are unique, snake_case, and stable-looking", () => {
@@ -67,7 +68,7 @@ test("every params schema converts to JSON Schema for discovery", () => {
 });
 
 /** A feature domain keeps its reads and writes together; each write still declares `mutates`. */
-const FEATURE_DOMAINS = new Set(["sandboxes", "evals", "repositories"]);
+const FEATURE_DOMAINS = new Set(["sandboxes", "evals", "repositories", "onboarding"]);
 
 test("write operations are exactly those declaring mutates", () => {
   const mutating = operations
@@ -101,6 +102,10 @@ test("read-only assembly drops every mutating operation", () => {
  */
 const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["list_projects", false],
+  ["onboarding_setup_guide", false],
+  ["create_project", true],
+  ["onboarding_status", false],
+  ["onboarding_skip_step", true],
   ["get_project_overview", false],
   ["get_overview", false],
   ["list_overview_changes", false],

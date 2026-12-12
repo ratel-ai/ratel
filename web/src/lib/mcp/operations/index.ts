@@ -56,6 +56,7 @@ import {
   scorerWriteOperations,
 } from "@/lib/mcp/operations/monitoring/scorers";
 import { observabilityOperations } from "@/lib/mcp/operations/observability";
+import { onboardingOperations } from "@/lib/mcp/operations/onboarding";
 import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
 import { overviewSetupOperations } from "@/lib/mcp/operations/overview-setup";
 import { playgroundOperations } from "@/lib/mcp/operations/playground";
@@ -113,6 +114,8 @@ export interface AssembleOptions {
    * reads the routines and proposes one (`create_agent_routine`). Implied by `agents`.
    */
   agentRoutines?: boolean;
+  /** List the onboarding tools (`onboardingFlow` of the caller). Off, they do not exist. */
+  onboarding?: boolean;
 }
 
 /**
@@ -131,6 +134,7 @@ export function assembleOperations(
   const includeWrites = options.includeWrites ?? true;
   const core = [
     ...scopeOperations(),
+    ...(options.onboarding ? onboardingOperations() : []),
     ...overviewOperations(),
     ...catalogOperations(),
     ...(options.agentConfig ? agentConfigOperations() : []),

@@ -42,7 +42,8 @@ it resolves at once; every other refusal Next raises still throws.
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `evalGate`,
 `rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `piiRedaction`, `evals`, `githubRepositories`, `agents`,
 `sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`,
-`toollessRunHealth`, `agentConfig`, `overviewSetup`, `rqlClickhouse`, `rqlClickhouseShadow`) and the
+`toollessRunHealth`, `agentConfig`, `onboardingFlow`, `agentConnect`, `overviewSetup`, `rqlClickhouse`,
+`rqlClickhouseShadow`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
@@ -174,6 +175,11 @@ nobody with an account. Its optional `launchAccess` is the console's allowlist f
 for a later reveal. The core hands it every key it issues (`store`, after the key's row exists) and
 its copy says "reveal it later" when `revealable()`; the reveal itself is on the edition's pages. The
 open-source edition has none: keys are stored as hash and prefix only and shown once.
+
+`workspaceName` (`workspace-name.ts`) is an optional port: the onboarding's naming step asks the
+person who made a workspace for its name, prefilled from the edition's `proposal`, and the first
+project renames it through `rename` (the edition's settings rules). The open-source edition has none:
+its organization is named by `RATEL_ORG_NAME`, and the step never asks.
 
 `closedQuestions` (`closed-questions.ts`) is an optional port: an edition's question engine, which
 answers closed questions (yes/no, choice) about one piece of content with a probability. The file

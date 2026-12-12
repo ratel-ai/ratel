@@ -56,6 +56,14 @@ export const ACTION_FILES = {
   ],
   // The Prompts and Models pages call session routes; these are their handlers.
   agentConfig: ["lib/views/agent-config/console-api.ts"],
+  // /onboarding: the project, and the steps a person skips.
+  onboarding: ["app/onboarding/actions.ts"],
+  // `ratel connect`: minting a connect code and deciding a device are a person's consent to give a
+  // machine a key, so neither has an operation.
+  connect: [
+    "app/(console)/project/[projectId]/settings/api-keys/connect-actions.ts",
+    "app/(console)/connect/actions.ts",
+  ],
   console: [
     "app/(console)/project/[projectId]/scorers/*actions.ts",
     "app/(console)/project/[projectId]/alerts/*actions.ts",
@@ -91,11 +99,22 @@ const PUSH: Covered = {
   none: "the developer runs `ratel push` in the agent's folder: the CLI builds the image and uploads it from their machine",
 };
 
+const CONNECT_CONSENT: Covered = {
+  none: "approving or denying a device hands a machine a project key: only a person signed in to the console may consent",
+};
+
 const PRIVACY: Covered = {
   none: "what a project redacts decides what personal data is stored: a project admin changes it on the Privacy page, signed in, and no API key does (ADR-0024)",
 };
 
 export const PARITY: Readonly<Record<string, Covered>> = {
+  "app/onboarding/actions.ts#createProjectAction": "create_project",
+  "app/onboarding/actions.ts#skipOnboardingStepAction": "onboarding_skip_step",
+  "app/onboarding/actions.ts#sandboxStepFactAction": "sandbox_list",
+  "app/(console)/project/[projectId]/settings/api-keys/connect-actions.ts#createConnectCodeAction":
+    { none: "the code is a credential, shown only to a person in the console" },
+  "app/(console)/connect/actions.ts#approveDeviceAction": CONNECT_CONSENT,
+  "app/(console)/connect/actions.ts#denyDeviceAction": CONNECT_CONSENT,
   "lib/ingest/pii/actions.ts#changePiiSettings": PRIVACY,
   "app/(console)/project/[projectId]/settings/privacy/actions.ts#savePiiSettingsAction": PRIVACY,
   "lib/views/sandboxes/ratel-cloud-status.ts#ratelCloudStatus": "get_ratel_cloud_status",
@@ -326,6 +345,9 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/slack/app-actions.ts#slackAppAdmin": CHECK,
   "lib/views/slack/install.ts#startInstall": CONSENT,
   "lib/views/slack/install.ts#finishInstall": CONSENT,
+  "lib/views/slack/install.ts#installLanding": {
+    none: "it writes the page the Slack consent screen comes back to, which an agent has no use for",
+  },
 
   "lib/ingest/geo/actions.ts#changeGeoAttributes": "change_location_attributes",
   "lib/ingest/properties/actions.ts#changeTraceProperty": "change_trace_property",
