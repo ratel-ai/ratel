@@ -4126,7 +4126,14 @@
             "split",
             "prerequisite",
             "tell-apart",
-            "fewer-results"
+            "fewer-results",
+            "faster",
+            "rename",
+            "connect",
+            "limit",
+            "direct",
+            "model",
+            "agent_fix"
           ]
         },
         "tool": {
@@ -4166,6 +4173,11 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50
+        },
+        "includeArchived": {
+          "default": false,
+          "description": "Also list the archived fixes of every kind (sessionIssues), apart from the list, each with the id set_fix_archived puts back.",
+          "type": "boolean"
         }
       }
     },

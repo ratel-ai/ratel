@@ -17,6 +17,10 @@ const operations = assembleOperations({
   evals: true,
   repositories: true,
   agents: true,
+  sessionIssues: true,
+  issueArchive: true,
+  agentRoutines: true,
+  sessionIssueAgent: true,
   onboarding: true,
 });
 
@@ -169,6 +173,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_agent_health", false],
   ["list_issue_examples", false],
   ["get_self_corrections", false],
+  ["get_session_issues", false],
   ["list_intents", false],
   ["get_intent", false],
   ["get_experiment", false],
@@ -212,6 +217,11 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // Writes the console offers: hide a slow signal, ask for a reading, review a
   // description rewrite, start a metered quality analysis.
   ["set_health_signal_hidden", true],
+  ["set_fix_archived", true],
+  ["set_issue_archived", true],
+  // The project agent's own investigation record (sessionIssueModel): refused to every other caller.
+  ["record_issue_finding", false],
+  ["propose_session_issue", false],
   ["request_analysis", true],
   ["review_description_rewrite", true],
   ["run_quality_analysis", true],

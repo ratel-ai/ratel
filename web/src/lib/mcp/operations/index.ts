@@ -87,6 +87,8 @@ import { runtimeWriteOperations } from "@/lib/mcp/operations/writes-runtime";
 import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/registry";
 import { clickHouseEnabled } from "@/lib/platform/clickhouse/client";
 import { type FeatureFlagDeps, featureEnabled } from "@/lib/platform/experimental-features";
+import { archiveOperations } from "./archive";
+import { issueFindingOperations } from "./issue-finding";
 
 export interface AssembleOptions {
   /** Omit write operations, for a read-only deployment or a read-only test. */
@@ -117,9 +119,21 @@ export interface AssembleOptions {
    * reads the routines and proposes one (`create_agent_routine`). Implied by `agents`.
    */
   agentRoutines?: boolean;
+  /** List `get_session_issues` (`sessionIssues` of the caller). Off, it does not exist. */
+  sessionIssues?: boolean;
+  /** List `set_issue_archived` and `set_fix_archived` (`sessionIssues` of the caller). Off, they do not exist. */
+  issueArchive?: boolean;
+  /**
+   * List `record_issue_finding` and `propose_session_issue` (`sessionIssueModel`), on top of
+   * `agentRoutines`: only the Project Agent's own toolset may call them. Off, they do not exist.
+   */
+  sessionIssueAgent?: boolean;
   /** List the onboarding tools (`onboardingFlow` of the caller). Off, they do not exist. */
   onboarding?: boolean;
 }
+
+/** The session issues tool `sessionIssues` lists; the rest of Agent health's tools are always listed. */
+const SESSION_ISSUES_OPERATION = "get_session_issues";
 
 /**
  * Every console surface's tools, in the order the console's navigation lists
@@ -145,7 +159,11 @@ export function assembleOperations(
     ...runsOperations(),
     ...mcpServersOperations(),
     ...agentsOperations(),
-    ...healthOperations(),
+    ...healthOperations().filter(
+      (operation) => options.sessionIssues || operation.id !== SESSION_ISSUES_OPERATION,
+    ),
+    ...(options.issueArchive ? archiveOperations() : []),
+    ...(options.agentRoutines && options.sessionIssueAgent ? issueFindingOperations() : []),
     ...intentsOperations(),
     ...calibrationOperations(),
     ...experimentOperations(),
@@ -227,6 +245,8 @@ const TOOL_SWITCHES = {
   repositories: "githubRepositories",
   agents: "agents",
   agentConfig: "agentConfig",
+  sessionIssues: "sessionIssues",
+  issueArchive: "sessionIssues",
 } as const satisfies Partial<Record<keyof AssembleOptions, CoreFlag>>;
 
 /**

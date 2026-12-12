@@ -960,6 +960,48 @@
       "when": 1797062173882,
       "tag": "0136_local_invites",
       "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1797062173883,
+      "tag": "0137_trace_session_issues",
+      "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1797062173884,
+      "tag": "0138_session_issue_findings",
+      "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1797062173885,
+      "tag": "0139_session_issue_archive",
+      "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1797062173886,
+      "tag": "0140_session_issue_agent",
+      "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1797062173887,
+      "tag": "0141_session_issue_proposals",
+      "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1797062173888,
+      "tag": "0142_session_issue_open_once",
+      "breakpoints": true
     }
   ]
 }

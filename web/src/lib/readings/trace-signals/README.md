@@ -111,7 +111,11 @@ failed, its root errored or its `ratel.run.outcome` says so, which the Completed
 `enqueueTopics` (the topics registration fills it), `enqueueExplore` (the tool-explorer
 reading), `enqueueFixDrafts` (fix drafts, `views/fix-drafts`) and `enqueueTaskScores` (live task
 scores, `views/task-scorers`); unset, a run queues nothing
-after itself, and a failed enqueue never fails the run.
+after itself, and a failed enqueue never fails the run. `storeSessionIssues`
+(`views/health/session-issues`) is a step and not a queue: after the run is persisted it writes
+the run's window as session issues, behind `sessionIssues`; unset or
+off nothing is read or written, a failure is logged and the run stands, and a run over its time
+budget skips it.
 
 **Where things live.** `signals/compute-job.ts` has no flag gate: the follow-on enqueues are
 seams, and the outcome reading runs only with `sentimentAnalysis` on (`outcomesEnabled`).

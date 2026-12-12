@@ -27,6 +27,10 @@ import { overviewSetupForCaller } from "@/lib/mcp/operations/overview-setup";
 import { agentsForCaller } from "@/lib/mcp/operations/project-agent";
 import { repositoriesForCaller } from "@/lib/mcp/operations/repositories";
 import { describeCaller } from "@/lib/mcp/operations/scope";
+import {
+  type SessionIssueTools,
+  sessionIssueToolsForCaller,
+} from "@/lib/mcp/operations/session-issue-tools";
 import { mcpOrigin, mcpResourceMetadataUrl } from "@/lib/mcp/public-origin";
 import { createRatelMcpServer } from "@/lib/mcp/server";
 import { toolStage } from "@/lib/mcp/stages";
@@ -146,6 +150,8 @@ export interface McpRouteDeps {
   onboarding?: (auth: McpAuthContext) => Promise<boolean>;
   /** `overviewSetup`, for this caller: whether the Overview setup tools exist. */
   overviewSetup?: (auth: McpAuthContext) => Promise<boolean>;
+  /** `sessionIssues` and `sessionIssueModel`, for this caller: which session issue tools exist. */
+  sessionIssueTools?: (auth: McpAuthContext) => Promise<SessionIssueTools>;
   /** The built views, checked against the registry (lib/mcp/apps/load.ts). */
   appCatalog?: () => McpAppCatalog;
   now?: () => number;
@@ -502,14 +508,16 @@ async function runMessages(
   /** The client shows views: the model is told the person already sees the data. */
   clientRendersViews: boolean,
 ): Promise<JSONRPCMessage[]> {
-  const [evals, repositories, agents, agentConfig, onboarding, overviewSetup] = await Promise.all([
-    (deps.evals ?? evalsForCaller)(auth),
-    (deps.repositories ?? repositoriesForCaller)(auth),
-    (deps.agents ?? agentsForCaller)(auth),
-    (deps.agentConfig ?? agentConfigForCaller)(auth),
-    (deps.onboarding ?? ((caller) => onboardingForCaller(caller)))(auth),
-    (deps.overviewSetup ?? overviewSetupForCaller)(auth),
-  ]);
+  const [evals, repositories, agents, agentConfig, onboarding, overviewSetup, sessionIssueTools] =
+    await Promise.all([
+      (deps.evals ?? evalsForCaller)(auth),
+      (deps.repositories ?? repositoriesForCaller)(auth),
+      (deps.agents ?? agentsForCaller)(auth),
+      (deps.agentConfig ?? agentConfigForCaller)(auth),
+      (deps.onboarding ?? ((caller) => onboardingForCaller(caller)))(auth),
+      (deps.overviewSetup ?? overviewSetupForCaller)(auth),
+      (deps.sessionIssueTools ?? sessionIssueToolsForCaller)(auth),
+    ]);
   const registry = buildRequestRegistry({
     evals,
     repositories,
@@ -517,6 +525,8 @@ async function runMessages(
     agentConfig,
     onboarding,
     overviewSetup,
+    sessionIssues: sessionIssueTools.sessionIssues,
+    issueArchive: sessionIssueTools.issueArchive,
   });
   const server = createRatelMcpServer({
     auth,

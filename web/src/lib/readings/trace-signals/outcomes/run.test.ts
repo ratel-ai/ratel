@@ -13,6 +13,7 @@ import {
   recordOutcomes,
   type StoredOutcomes,
 } from "@/lib/readings/trace-signals/outcomes/run";
+import type { RunEndings, TurnResultRow } from "@/lib/readings/trace-signals/outcomes/run-queries";
 import { outcomeLines, storedOutcomesOf } from "@/lib/readings/trace-signals/outcomes/summary";
 import { fresh, signalTurns } from "@/lib/readings/trace-signals/signals/test-fixtures";
 import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
@@ -397,4 +398,103 @@ test("the stored counts read back and print as lines, counts only", async () => 
     },
     ruleOnlySessions: 0,
   });
+});
+
+// ---- Runs that ended without an answer (sessionIssues) ------------
+
+/** Two OpenTelemetry runs whose one call worked: the first was cut off before the model answered. */
+function twoRuns(): SignalTurn[] {
+  return signalTurns([
+    fresh({ session: "cut" }).invoke("match_site"),
+    fresh({ session: "answered" }).invoke("match_site"),
+  ]).map((turn) => ({ ...turn, lane: "otlp", turnKey: `otlp:trace-${turn.sessionId}` }));
+}
+
+const RUN_ENDINGS: ReadonlyMap<string, RunEndings> = new Map([
+  [
+    "trace-cut",
+    {
+      failed: false,
+      calls: [
+        { at: 0, finishReason: "tool-calls", outputTokens: 40, failed: false },
+        { at: 9, finishReason: null, outputTokens: null, failed: false },
+      ],
+    },
+  ],
+  [
+    "trace-answered",
+    {
+      failed: false,
+      calls: [
+        { at: 0, finishReason: "tool-calls", outputTokens: 40, failed: false },
+        { at: 9, finishReason: "stop", outputTokens: 80, failed: false },
+      ],
+    },
+  ],
+]);
+
+function noAnswerHarness(over: Partial<OutcomeRunDeps> = {}) {
+  const turns = twoRuns();
+  const written: TurnResultRow[] = [];
+  const asked: string[][] = [];
+  const { deps, run } = harness(turns, {
+    loadRunEndings: async (_projectId, traceIds) => {
+      asked.push([...traceIds].sort());
+      return RUN_ENDINGS;
+    },
+    writeTurnResults: async (_projectId, rows) => {
+      written.push(...rows);
+    },
+    ...over,
+  });
+  const resultOf = (session: string) => {
+    const id = turns.find((turn) => turn.sessionId === session)!.id;
+    const row = written.find((one) => one.turnId === id)!;
+    return [row.result, row.cause];
+  };
+  return { deps, run, asked, resultOf };
+}
+
+test("with the reading on, a run that ended without an answer failed with no_answer, read once for the window", async () => {
+  const { run, asked, resultOf } = noAnswerHarness({ noAnswerSwitch: async () => true });
+  const { stored } = await run();
+  assert.deepEqual(asked, [["trace-answered", "trace-cut"]]);
+  assert.deepEqual(resultOf("cut"), ["failed", "no_answer"]);
+  assert.deepEqual(resultOf("answered"), ["completed", null]);
+  assert.equal(stored.fusion.noAnswerTurns, 1);
+  assert.deepEqual(stored.fusion.results, {
+    completed: 1,
+    completed_wrong: 0,
+    failed: 1,
+    refused: 0,
+  });
+});
+
+test("with the switch off, nothing is loaded and the calls decide, as before", async () => {
+  const { run, asked, resultOf } = noAnswerHarness({ noAnswerSwitch: async () => false });
+  const { stored } = await run();
+  assert.deepEqual(asked, []);
+  assert.deepEqual(resultOf("cut"), ["completed", null]);
+  assert.equal(stored.fusion.noAnswerTurns, undefined);
+});
+
+test("a run with an error is not read as one without an answer", async () => {
+  const failed = new Map(RUN_ENDINGS);
+  failed.set("trace-cut", { ...RUN_ENDINGS.get("trace-cut")!, failed: true });
+  const { run, resultOf } = noAnswerHarness({ loadRunEndings: async () => failed });
+  const { stored } = await run();
+  assert.deepEqual(resultOf("cut"), ["completed", null]);
+  assert.equal(stored.fusion.noAnswerTurns, 0);
+});
+
+test("a switch or a read that fails leaves the rule results, and the reading goes on", async () => {
+  for (const over of [
+    { noAnswerSwitch: async () => Promise.reject(new Error("flag service down")) },
+    { loadRunEndings: async () => Promise.reject(new Error("read timed out")) },
+  ] satisfies Partial<OutcomeRunDeps>[]) {
+    const { run, resultOf } = noAnswerHarness(over);
+    const { stored } = await run();
+    assert.deepEqual(resultOf("cut"), ["completed", null]);
+    assert.equal(stored.fusion.noAnswerTurns, undefined);
+  }
 });

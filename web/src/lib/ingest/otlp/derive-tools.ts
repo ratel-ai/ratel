@@ -173,6 +173,88 @@ export function resultFailureOf(value: unknown): string | null {
     .join(":");
 }
 
+/**
+ * Plain-text openings that say a call failed, by class. Read only at the start
+ * of the text: "0 errors found" or a page that mentions an error is a tool's
+ * own answer. Looking something up and not finding it is an empty result, not
+ * an error.
+ */
+const ERROR_OPENINGS: readonly (readonly [string, RegExp])[] = [
+  [
+    "exception",
+    /^(?:[Tt]raceback \(most recent call last\)|[Uu]nhandled exception\b|[A-Za-z_][\w.]*(?:Exception|Error):\s)/,
+  ],
+  [
+    "denied",
+    // "Forbidden" alone or before a reason, never as the first word of a name ("Forbidden City").
+    /^(?:(?:permission|access) denied|(?:forbidden|unauthori[sz]ed|not authori[sz]ed)\s*(?:$|[:.!(-]))/i,
+  ],
+  ["timeout", /^(?:timed? ?out\b|timeout\b|request timed out\b|deadline exceeded\b)/i],
+  [
+    "http",
+    /^(?:HTTP\/?[\d.]*\s+)?[45]\d\d\s+(?:bad request|unauthorized|forbidden|not found|conflict|too many requests|internal server error|bad gateway|service unavailable|gateway time-?out)\b/i,
+  ],
+  // A dash joins a reason ("error - refused"), not a word ("Error-free").
+  ["error", /^(?:\[?error\]?|err|fatal)(?:\s*[:!\]]|\s*-(?![a-z])|\s+\d{3}\b)/i],
+  [
+    "failed",
+    /^(?:failed\b|failure\b|(?:unable to|could not|couldn't|cannot|can't)\s+(?!find\b|locate\b))/i,
+  ],
+];
+/**
+ * An opening that is a tool's own answer though it starts with an error word: a setting or a
+ * count ("timeout: 30s", "Failed: 0, passed: 12", "failed 0 of 12 tests"), or a question
+ * ("Cannot be empty? no, value ok"). A question is one before any colon, slash or equals sign,
+ * so a path or a query string ("Failed to fetch /v1/search?q=abc") is never read as one.
+ */
+const ANSWER_OPENINGS: readonly RegExp[] = [
+  /^[a-z]+(?:[ _-][a-z]+)?\s*[:=]\s*\d+(?:\.\d+)?\s*(?:%|ms|s|secs?|seconds?|m|mins?|minutes?|h|hours?)?\s*(?:$|[,;.]|of\b|and\b|passed\b)/i,
+  /^[a-z]+\s+\d+\s+of\s+\d/i,
+  /^[^.!\n:/=]*\?/,
+];
+/**
+ * An error word alone before a number that is not 0 ("Error: 500", "failed: 3", "fatal: 1"): a
+ * status code or a count of failures, so the opening stays an error whatever the answers say.
+ */
+const ERROR_WITH_NUMBER =
+  /^(?:\[?error\]?|err|fatal|failed|failure)\s*[:=]\s*(?!0+(?:\.0+)?(?:\D|$))\d/i;
+const MAX_OPENING = 200;
+
+/** The text a captured result opens with: the string itself, or an MCP result's first text part. */
+function resultOpening(value: unknown): string | null {
+  const parsed = typeof value === "string" ? parsedValue(value) : value;
+  if (typeof parsed === "string") return parsed.trim().slice(0, MAX_OPENING);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const content = (parsed as Record<string, unknown>).content;
+  const first = Array.isArray(content) ? content[0] : undefined;
+  const text = first && typeof first === "object" ? (first as Record<string, unknown>).text : null;
+  return typeof text === "string" ? text.trim().slice(0, MAX_OPENING) : null;
+}
+
+/**
+ * The class of failure a call's plain-text result opens with, when the call
+ * itself reported none: `exception`, `denied`, `timeout`, `http`, `error` or
+ * `failed`. Null when the result does not open with one, was not captured, or
+ * says the tool does not exist (read on its own). A result whose structure
+ * says it failed is a failed call already (`resultFailure`). Recorded beside
+ * the call's outcome and never changing it; the text is not kept.
+ */
+export function resultErrorOf(value: unknown): string | null {
+  const opening = resultOpening(value);
+  if (!opening || EMPTY_TEXT.test(opening) || NO_SUCH_TOOL.test(opening)) return null;
+  if (!ERROR_WITH_NUMBER.test(opening) && ANSWER_OPENINGS.some((answer) => answer.test(opening)))
+    return null;
+  for (const [kind, opens] of ERROR_OPENINGS) if (opens.test(opening)) return kind;
+  return null;
+}
+
+function resultError(span: DecodedSpan): string | null {
+  for (const key of RESULT_KEYS) {
+    if (key in span.attributes) return resultErrorOf(span.attributes[key]);
+  }
+  return null;
+}
+
 /** Opens a framework's plain-text answer to a tool name it does not know. Anchored: "User not found" is a tool's own answer. */
 const NO_SUCH_TOOL =
   /^\s*(?:error:?\s*)?(?:(?:tool|function)\s+['"`]?[\w.:/-]+['"`]?\s+(?:not found|does not exist|is not available)|unknown (?:tool|function)\b|no such (?:tool|function)\b|['"`]?[\w.:/-]+['"`]?\s+is not a valid tool\b)/i;
@@ -357,6 +439,7 @@ function toolRow(
   const startOk = plausibleOccurredAt(span.startUnixMs, receivedAt);
   const tookMs = startOk ? Math.max(0, Math.round(span.endUnixMs - span.startUnixMs)) : null;
   const empty = errorType ? null : resultEmpty(span);
+  const hiddenError = errorType ? null : resultError(span);
   const argHash = argumentHash(span);
   const sentArgHash = sentArgumentHash(span);
   const ask = importedAsk(span, byId);
@@ -403,6 +486,7 @@ function toolRow(
       ...(errorType ? { error_type: errorType } : {}),
       ...(empty !== null ? { result_empty: empty } : {}),
       ...(!errorType && resultSaysNoSuchTool(span) ? { result_no_such_tool: true } : {}),
+      ...(hiddenError ? { result_error: hiddenError } : {}),
       ...(argHash ? { arg_hash: argHash } : {}),
       ...(sentArgHash ? { sent_arg_hash: sentArgHash } : {}),
       ...(tookMs !== null ? { took_ms: tookMs } : {}),

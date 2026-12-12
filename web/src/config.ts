@@ -116,6 +116,10 @@ const FLAG_ENV = {
   agents: "FF_AGENTS",
   /** Hallucination detection: the Hallucinations page under Agent health and the hallucination rate. */
   hallucinationDetection: "FF_HALLUCINATION_DETECTION",
+  /** Session issues: what goes wrong inside sessions, read from stored traces by rules, with fixes that have proof in the traces. */
+  sessionIssues: "FF_SESSION_ISSUES",
+  /** A model supports the session issues; its cause shows only after a check on the traces. Needs `sessionIssues` and a model. */
+  sessionIssueModel: "FF_SESSION_ISSUE_MODEL",
   /** One failed-run rule for `list_traces`, `get_run_stats`, the Runs page and Agent health. */
   unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
   /** Agent health figures read the window they show. */

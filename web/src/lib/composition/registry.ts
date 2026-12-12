@@ -56,6 +56,8 @@ import { evalGateRegistration } from "@/lib/views/eval-gate/register";
 import { evalsRegistration } from "@/lib/views/evals/register";
 import { evalSandboxVersionHolds } from "@/lib/views/evals/version-holds";
 import { fixDraftsRegistration } from "@/lib/views/fix-drafts/register";
+import { issueJudgeRegistration } from "@/lib/views/health/issue-judge/register";
+import { sessionIssuesRegistration } from "@/lib/views/health/session-issues/register";
 import { repositoriesRegistration } from "@/lib/views/repositories/register";
 import { createSandboxesRegistration } from "@/lib/views/sandboxes/register";
 import { scorersRegistration } from "@/lib/views/scorers/register";
@@ -162,6 +164,8 @@ const CORE: Registration[] = [
   toolCrafterRegistration,
   evalGateRegistration,
   fixDraftsRegistration,
+  sessionIssuesRegistration,
+  issueJudgeRegistration,
   agentsRegistration,
   sessionReplayRegistration,
   taskScorersRegistration,

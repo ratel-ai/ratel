@@ -30,6 +30,7 @@
     "seed:quality": "tsx scripts/seed-site-copilot-quality.mts",
     "seed:task-loop": "tsx scripts/seed-task-loop.mts",
     "seed:profiles": "tsx scripts/seed-profiles.mts",
+    "seed:problems": "tsx scripts/seed-problems-demo.mts",
     "seed:decisions": "tsx scripts/seed-decisions.mts",
     "bedrock:smoke": "ANTHROPIC_BACKEND=bedrock tsx scripts/bedrock-smoke.mts",
     "models:smoke": "tsx scripts/model-smoke.mts",

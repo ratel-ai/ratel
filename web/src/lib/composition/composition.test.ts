@@ -297,6 +297,7 @@ describe("registry root", () => {
       "explore_tool_usage",
       "fill_trace_properties",
       "fold_intent_graph",
+      "judge_session_issues",
       "label_workflows",
       "match_quality_run",
       "refresh_task_eval_set",

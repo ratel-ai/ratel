@@ -13,6 +13,10 @@ import { type DispatchResult, dispatchOperation } from "@/lib/mcp/dispatch";
 import { assembleOperations } from "@/lib/mcp/operations";
 import { evalsForCaller } from "@/lib/mcp/operations/evals";
 import { repositoriesForCaller } from "@/lib/mcp/operations/repositories";
+import {
+  type SessionIssueTools,
+  sessionIssueToolsForCaller,
+} from "@/lib/mcp/operations/session-issue-tools";
 import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/registry";
 import { type ConsentToken, type RiskClass, riskClass } from "./risk";
 
@@ -36,11 +40,15 @@ export type AgentToolCall = { operationId: string; args: Record<string, unknown>
 
 export type AgentToolsetDeps = {
   /** Every operation, before the caller's filters; the assembled registry by default. */
-  operations: (options: { evals: boolean; repositories: boolean }) => readonly McpOperation[];
+  operations: (
+    options: { evals: boolean; repositories: boolean } & Partial<SessionIssueTools>,
+  ) => readonly McpOperation[];
   /** Whether the eval tools exist for this caller (the `evals` flag). */
   evalsEnabled: (auth: McpAuthContext) => Promise<boolean>;
   /** Whether the repository tools exist for this caller (the `githubRepositories` flag). */
   repositoriesEnabled: (auth: McpAuthContext) => Promise<boolean>;
+  /** Which session issue tools exist for this caller (`sessionIssues`, `sessionIssueModel`). */
+  sessionIssueTools: (auth: McpAuthContext) => Promise<SessionIssueTools>;
   dispatch: (
     operationId: string,
     args: Record<string, unknown>,
@@ -89,10 +97,10 @@ const SECRET = "[secret]";
 
 export const defaultToolsetDeps: AgentToolsetDeps = {
   // The routine tools are the agent's too: it reads the routines and proposes new ones.
-  operations: ({ evals, repositories }) =>
-    assembleOperations({ evals, repositories, agentRoutines: true }),
+  operations: (options) => assembleOperations({ ...options, agentRoutines: true }),
   evalsEnabled: evalsForCaller,
   repositoriesEnabled: repositoriesForCaller,
+  sessionIssueTools: sessionIssueToolsForCaller,
   dispatch: (operationId, args, { registry, auth }) =>
     dispatchOperation(operationId, args, { registry, auth }),
 };
@@ -106,8 +114,13 @@ export async function buildAgentToolset(
   const operations = deps.operations ?? defaultToolsetDeps.operations;
   const evalsEnabled = deps.evalsEnabled ?? defaultToolsetDeps.evalsEnabled;
   const repositoriesEnabled = deps.repositoriesEnabled ?? defaultToolsetDeps.repositoriesEnabled;
-  const [evals, repositories] = await Promise.all([evalsEnabled(auth), repositoriesEnabled(auth)]);
-  const allowed = operations({ evals, repositories }).filter((operation) =>
+  const sessionIssueTools = deps.sessionIssueTools ?? defaultToolsetDeps.sessionIssueTools;
+  const [evals, repositories, sessionIssues] = await Promise.all([
+    evalsEnabled(auth),
+    repositoriesEnabled(auth),
+    sessionIssueTools(auth),
+  ]);
+  const allowed = operations({ evals, repositories, ...sessionIssues }).filter((operation) =>
     allowedFor(auth, operation),
   );
   const registry = buildRegistry(allowed);

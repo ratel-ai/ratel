@@ -6,10 +6,12 @@ import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
 import { improvementsCrumbs } from "@/lib/console/crumbs";
 import { APP_NAME } from "@/lib/platform/app-config";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
+import type { ArchivedFix } from "@/lib/views/fixes/archived";
 import type { ReleaseMark } from "@/lib/views/fixes/release";
 import type { FixShipped } from "@/lib/views/fixes/shipped";
 import type { FixesModel, FixSource } from "@/lib/views/fixes/types";
 import { analysisPending, type SectionProgress } from "@/lib/views/freshness/model";
+import { ArchivedFixes } from "./ArchivedFixes";
 import { FixesList } from "./FixesList";
 import { SavingsSummary } from "./SavingsSummary";
 
@@ -25,6 +27,7 @@ const SOURCE_WORDS: Record<FixSource, string> = {
   craft: "changes drafted from your tasks",
   issue: "issues from Agent health",
   intent: "skills for your intents",
+  session: "session issues",
 };
 
 export function FixesPage({
@@ -35,6 +38,7 @@ export function FixesPage({
   shipped = null,
   taskSimulations = false,
   progress = null,
+  archived = null,
   releases = [],
 }: {
   projectId: string;
@@ -48,6 +52,8 @@ export function FixesPage({
   taskSimulations?: boolean;
   /** Where the jobs that find fixes stand; null reads as idle. */
   progress?: SectionProgress | null;
+  /** The archived fixes with "Unarchive" (`sessionIssues`); null when the switch is off: nothing of archiving shows. */
+  archived?: readonly ArchivedFix[] | null;
   /** The project's releases, oldest first, for the release filter; empty shows none. */
   releases?: readonly ReleaseMark[];
 }) {
@@ -112,10 +118,12 @@ export function FixesPage({
               evalBadges={evalBadges}
               shipped={shipped}
               taskSimulations={taskSimulations}
+              archive={archived !== null}
               releases={releases}
             />
           </>
         )}
+        {archived ? <ArchivedFixes projectId={projectId} archived={archived} now={now} /> : null}
       </PageBody>
     </Page>
   );

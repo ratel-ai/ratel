@@ -20,8 +20,12 @@ import type { CraftedProposalBody } from "@/lib/synthesis/tool-crafter/types";
  * - deprecate: the hidden tool's target becomes the sibling it names, when the
  *   migration notes name one, else the case is unaffected by construction.
  *
- * Only cases whose target is a source tool can change, so `affectedN` is
- * reported beside `n`: a tiny lift on a large n is not a story. This measures
+ * Only cases whose target is a source tool are scored for the delta, so
+ * `affectedN` is reported beside `n`: a tiny lift on a large n is not a story.
+ * A rewrite can still pull searches for another tool away from it: every case
+ * is compared before and after, and the ones whose hit credit rose or fell
+ * are counted (`fixedN`, `brokenN`, and `brokenOtherN` for a target the
+ * proposal does not touch). This measures
  * retrieval and nothing else; whether the agent calls the merged tool
  * correctly is not something a replay can see.
  */
@@ -37,6 +41,12 @@ export interface CraftBacktest {
   after: QualityScore;
   /** Mean hit-credit delta over the affected cases, with a bootstrap interval. */
   delta: { quality: number | null; interval: ConfidenceInterval | null };
+  /** Cases whose hit credit rose. Absent on a backtest stored before it was counted. */
+  fixedN?: number;
+  /** Cases whose hit credit fell... */
+  brokenN?: number;
+  /** ...of them, cases whose target the proposal does not touch: searches it pulls away from another tool. */
+  brokenOtherN?: number;
   /** Source id to crafted id, for the cases that moved. */
   mapping: Record<string, string>;
   caveats: string[];
@@ -120,16 +130,25 @@ export function backtestCraft(
   const after: { rank: number | null }[] = [];
   const deltas: number[] = [];
   let affectedN = 0;
+  let fixedN = 0;
+  let brokenN = 0;
+  let brokenOtherN = 0;
   for (const c of cases) {
     const beforeRank = rankOf(beforeOrder(c.query, REPLAY_TOP_K), c.targetEntryId);
     let afterRank: number | null;
-    if (!touched.has(c.targetEntryId))
-      afterRank = rankOf(afterOrder(c.query, REPLAY_TOP_K), c.targetEntryId);
+    const other = !touched.has(c.targetEntryId);
+    if (other) afterRank = rankOf(afterOrder(c.query, REPLAY_TOP_K), c.targetEntryId);
     else {
       affectedN += 1;
       const destination = mapping[c.targetEntryId];
       afterRank = destination ? rankOf(afterOrder(c.query, REPLAY_TOP_K), destination) : null;
       deltas.push(hitCredit(afterRank) - hitCredit(beforeRank));
+    }
+    const change = hitCredit(afterRank) - hitCredit(beforeRank);
+    if (change > 0) fixedN += 1;
+    if (change < 0) {
+      brokenN += 1;
+      if (other) brokenOtherN += 1;
     }
     before.push({ rank: beforeRank });
     after.push({ rank: afterRank });
@@ -148,6 +167,9 @@ export function backtestCraft(
           ? bootstrapInterval(deltas, `${proposal.kind}:${proposal.sourceToolIds.join("|")}`)
           : null,
     },
+    fixedN,
+    brokenN,
+    brokenOtherN,
     mapping,
     caveats: [
       ...caveats,

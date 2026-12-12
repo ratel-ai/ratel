@@ -4,7 +4,8 @@ import type { CraftKind } from "@/lib/synthesis/tool-crafter/types";
  * The kinds of fix, in plain words, and how every engine's output maps onto
  * them: a drafted change of Tasks (`tool_craft_proposals`), a rewrite of
  * Quality's (`match_quality_proposals`), or an issue of Agent health that
- * names a concrete change (`trace_signals`). One kind per change a person
+ * names a concrete change (`trace_signals`), or a session issue that does
+ * (`trace_session_issues`, `session-issues.ts`). One kind per change a person
  * makes, whichever engine found it, so a reader filters by what to do and
  * never by who said it.
  *
@@ -28,6 +29,14 @@ export const FIX_KINDS = [
   "prerequisite",
   "tell-apart",
   "fewer-results",
+  "faster",
+  "rename",
+  "connect",
+  "limit",
+  "direct",
+  "model",
+  // The fix a Project Agent investigation wrote, once its cause passed its check (`sessionIssueModel`).
+  "agent_fix",
 ] as const;
 
 export type FixKind = (typeof FIX_KINDS)[number];
@@ -50,6 +59,13 @@ export const FIX_KIND_LABELS: Record<FixKind, string> = {
   prerequisite: "Run a prerequisite first",
   "tell-apart": "Tell two tools apart",
   "fewer-results": "Return fewer results",
+  faster: "Make a tool faster",
+  rename: "Rename a tool",
+  connect: "Connect an account",
+  limit: "Change a limit",
+  direct: "Call a tool without the model",
+  model: "Use a cheaper model",
+  agent_fix: "Make the agent's fix",
 };
 
 export function isFixKind(value: unknown): value is FixKind {

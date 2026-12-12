@@ -73,6 +73,14 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     note: "The console's Hallucinations page under Agent health, its rate on the Summary, its markers in Traces and its bookmarks in session replay. No tool reads it yet.",
   },
   {
+    key: "sessionIssues",
+    note: "Session issues, read from stored traces by rules: Agent health lists its issues and the session issues with a proven fix in Ratel's groups; Fixes lists only changes with proof in the traces, and a fix marked applied is measured before and since; a person can archive an issue or a fix and put it back; task completion reads a run that ended without an answer as failed. get_session_issues, list_fixes, get_fix, set_issue_archived and set_fix_archived read it. No model call.",
+  },
+  {
+    key: "sessionIssueModel",
+    note: "A model supports the session issues after the signal run: Ratel's Project Agent investigates them where agents is on (record_issue_finding, propose_session_issue), one model call judges them elsewhere, and both ask yes or no questions of runs on projects that allow content. A cause shows only after its check on the traces passes. Nothing runs without a model.",
+  },
+  {
     key: "unifiedRunStatus",
     note: "one failed-run rule (the root span failed, or the last model call failed) for list_traces, get_run_stats, the Runs page and Agent health; get_run_stats adds runsWithFailedSpan",
   },

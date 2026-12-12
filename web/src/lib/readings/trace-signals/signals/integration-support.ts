@@ -26,6 +26,7 @@ import { outcomeRunDeps } from "@/lib/readings/trace-signals/outcomes/run-job";
 import {
   loadErrorMessages,
   loadLastCalls,
+  loadRunEndings,
   loadSessionTurns,
   loadTaskVerdicts,
   replaceSessionOutcomes,
@@ -156,6 +157,9 @@ export function outcomeTestDeps(
     loadNextScopeReplies: (p, turns) => loadNextScopeReplies(p, turns, db),
     writeReplyReactions: (p, rows) => writeReplyReactions(p, rows, db),
     writeTurnResults: (p, rows) => writeTurnResults(p, rows, db),
+    loadRunEndings: (p, ids) => loadRunEndings(p, ids, db),
+    // Off unless a test turns it on: the reading as it was before `sessionIssues`.
+    noAnswerSwitch: async () => false,
     ...over,
   };
 }
@@ -227,6 +231,8 @@ export function jobDeps(
     importRunning: async () => false,
     enqueueFullReading: async () => null,
     storeHealthScore: async () => undefined,
+    // Session issues are stored only when a test turns the step on; it never reaches a real database.
+    storeSessionIssues: async () => null,
     observability: {
       trackSystemEvent: async (event, _id, properties) => {
         tracked.push({ event, properties });

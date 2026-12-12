@@ -29,6 +29,17 @@ export const CORE_FLAGS = [
   "agents",
   "sentimentAnalysis",
   "hallucinationDetection",
+  // Session issues, read from stored traces by rules (`readings/trace-problems`): the issues on
+  // Agent health in Ratel's groups with the Pareto sentence, the fixes with proof in the traces,
+  // archive and put back, the waits left out of speed rules, the wider coverage, and a run that ended
+  // without an answer counted as failed by task completion. No model call. Owner: bercaakbayir.
+  // Remove once it is on for every organization.
+  "sessionIssues",
+  // A model supports the session issues: Ratel's Project Agent investigates them where `agents` is
+  // on, the single-call judge does elsewhere, and both ask the yes or no reads on projects that allow
+  // content. A cause shows only after its check on the traces passes. Needs `sessionIssues` and a
+  // model. Owner: bercaakbayir. Remove once it is on for every organization.
+  "sessionIssueModel",
   // One failed-run rule on every surface (RP-1797): list_traces, get_run_stats, the Runs page and
   // Agent health. Owner: rstagi. Remove once `unifiedRunStatus` is on for every organization.
   "unifiedRunStatus",

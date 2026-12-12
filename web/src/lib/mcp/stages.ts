@@ -162,10 +162,14 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   get_agent_health: "insights",
   list_issue_examples: "insights",
   get_self_corrections: "insights",
+  get_session_issues: "insights",
   list_intents: "insights",
   get_intent: "insights",
   get_quality: "insights",
   set_health_signal_hidden: "insights",
+  set_issue_archived: "insights",
+  record_issue_finding: "insights",
+  propose_session_issue: "insights",
   request_analysis: "insights",
 
   // Improve: the proposed changes, and checking them before they ship.
@@ -233,6 +237,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   change_task_simulation: "improve",
   change_fix_eval_set: "improve",
   dismiss_fix: "improve",
+  set_fix_archived: "improve",
 
   // Ship: changes that go live, and the record that they did.
   set_catalog_override: "ship",

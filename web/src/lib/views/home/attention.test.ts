@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  ATTENTION_BURSTS,
+  type AttentionBurst,
   type AttentionInput,
   type AttentionIssue,
   buildAttention,
+  burstRows,
   issueGroups,
 } from "@/lib/views/home/attention";
 import type { ContextSplit } from "@/lib/views/home/overview-model";
@@ -356,4 +359,101 @@ test("an open Agent health lists its issues and carries no lock", () => {
     ["issue:a"],
   );
   assert.equal(attention.healthLock, null);
+});
+
+const burst = (
+  id: string,
+  errorClass: AttentionBurst["errorClass"],
+  sessions: number,
+): AttentionBurst => ({
+  id: `${id}|9f2c`,
+  toolId: id,
+  errorClass,
+  sessions,
+  href: `/health/session-issues?peek=error_burst%3A${id}%7C9f2c`,
+});
+
+test("an error that hit several sessions at once leads the list: its tool as a pin, the sessions hit, that burst's issue on Session issues (RC-396)", () => {
+  const { items, moreIssues } = buildAttention(
+    input({
+      bursts: [burst("crm_lookup", "server", 7)],
+      errors: { count: 9, total: 60, href: "/traces?errorOnly=1" },
+      issues: [issue("a", "error_loop")],
+    }),
+  );
+  assert.deepEqual(
+    items.map((item) => item.key),
+    ["burst:crm_lookup|9f2c", "errors", "issue:a"],
+  );
+  assert.deepEqual(items[0], {
+    key: "burst:crm_lookup|9f2c",
+    tone: "danger",
+    mark: "issue",
+    title: "Outage",
+    subject: { kind: "tools", tools: [{ name: "crm_lookup", skill: false }], more: 0 },
+    figure: { value: "7", caption: "sessions hit" },
+    target: { kind: "link", href: "/health/session-issues?peek=error_burst%3Acrm_lookup%7C9f2c" },
+  });
+  // A burst is not an Agent health issue: the count of those is untouched.
+  assert.equal(moreIssues, 0);
+});
+
+test("a burst is urgent when the tool's service failed, timed out or throttled; otherwise it is one to watch", () => {
+  const tones = (errorClass: AttentionBurst["errorClass"]) =>
+    burstRows([burst("t", errorClass, 3)])[0]!.tone;
+  for (const errorClass of ["server", "timeout", "rate_limit"] as const)
+    assert.equal(tones(errorClass), "danger", errorClass);
+  for (const errorClass of ["validation", "not_found", "permission", "limit", "other"] as const)
+    assert.equal(tones(errorClass), "warning", errorClass);
+});
+
+test("at most two bursts, the tool's own failures first and then the most sessions; none without a burst", () => {
+  const bursts = [
+    burst("rejected", "validation", 40),
+    burst("slow", "timeout", 3),
+    burst("down", "server", 9),
+    burst("throttled", "rate_limit", 5),
+  ];
+  assert.equal(ATTENTION_BURSTS, 2);
+  assert.deepEqual(
+    burstRows(bursts).map((item) => [item.key, item.tone, item.figure.value]),
+    [
+      ["burst:down|9f2c", "danger", "9"],
+      ["burst:throttled|9f2c", "danger", "5"],
+    ],
+  );
+  assert.deepEqual(
+    burstRows([burst("rejected", "validation", 40), burst("down", "server", 2)]).map(
+      (item) => item.tone,
+    ),
+    ["danger", "warning"],
+  );
+  // They lead, but leave room for every other kind of row.
+  const { items } = buildAttention(
+    input({
+      bursts,
+      errors: { count: 9, total: 60, href: "/x" },
+      issues: [
+        issue("a", "error_loop"),
+        issue("b", "latency_outlier"),
+        issue("c", "sibling_confusion", ["x", "y"]),
+      ],
+    }),
+  );
+  assert.deepEqual(
+    items.map((item) => item.key.split(":")[0]),
+    ["burst", "burst", "errors", "issue", "issue"],
+  );
+
+  assert.deepEqual(burstRows([]), []);
+  assert.deepEqual(buildAttention(input({ bursts: [] })), {
+    items: [],
+    moreIssues: 0,
+    healthLock: null,
+  });
+  assert.deepEqual(
+    buildAttention(input()),
+    { items: [], moreIssues: 0, healthLock: null },
+    "left out (the flag is off) is the list as it was",
+  );
 });

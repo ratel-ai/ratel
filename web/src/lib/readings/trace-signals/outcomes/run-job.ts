@@ -18,7 +18,10 @@ import {
   modelLayerOn,
   readModelLayer,
 } from "@/lib/readings/trace-signals/outcomes/model-read";
-import { sentimentQuestionsEnabled } from "@/lib/readings/trace-signals/outcomes/questions-gate";
+import {
+  noAnswerCompletionEnabled,
+  sentimentQuestionsEnabled,
+} from "@/lib/readings/trace-signals/outcomes/questions-gate";
 import {
   type OutcomeRunDeps,
   type OutcomeRunInput,
@@ -28,6 +31,7 @@ import {
 import {
   loadErrorMessages,
   loadLastCalls,
+  loadRunEndings,
   loadSessionTurns,
   loadTaskVerdicts,
   replaceSessionOutcomes,
@@ -130,6 +134,8 @@ export function outcomeRunDeps(
     loadBasis: async (projectId, window) =>
       chooseRunBasis(await loadRunBasisCounts(projectId, window)),
     loadErrors: (projectId, eventIds) => loadErrorMessages(projectId, eventIds),
+    loadRunEndings: (projectId, traceIds) => loadRunEndings(projectId, traceIds),
+    noAnswerSwitch: (projectId) => noAnswerCompletionEnabled(projectId),
     loadSearchQueries: (projectId, eventIds) => loadSearchQueries(projectId, eventIds),
     loadLastCalls: (projectId, sessionIds) => loadLastCalls(projectId, sessionIds),
     replaceTurnRows: (projectId, range, rows, at) =>

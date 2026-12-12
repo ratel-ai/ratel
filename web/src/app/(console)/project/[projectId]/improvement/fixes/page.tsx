@@ -37,6 +37,7 @@ async function FixesRouteContent({ params }: FixesRouteProps) {
       shipped={data.shipped}
       taskSimulations={data.evalBadges !== null}
       progress={data.progress}
+      archived={data.archived}
       releases={data.releases}
     />
   );

@@ -2,10 +2,13 @@ import { NOUN_ICONS } from "@ratel/design-system/entity";
 import {
   Archive,
   BookPlus,
+  Bot,
   Braces,
+  Coins,
   Columns2,
   Diff,
   FoldHorizontal,
+  Gauge,
   Layers,
   ListFilter,
   ListOrdered,
@@ -15,9 +18,13 @@ import {
   Merge,
   PackagePlus,
   PenLine,
+  Plug,
   ShieldAlert,
+  SkipForward,
   SlidersHorizontal,
   Split,
+  Tag,
+  Timer,
 } from "lucide-react";
 import type { FixGroup } from "@/lib/views/fixes/groups";
 import type { FixKind } from "@/lib/views/fixes/kinds";
@@ -45,6 +52,13 @@ export const FIX_KIND_ICONS: Readonly<Record<FixKind, LucideIcon>> = {
   split: Split,
   prerequisite: ListOrdered,
   "fewer-results": ListFilter,
+  faster: Timer,
+  rename: Tag,
+  connect: Plug,
+  limit: Gauge,
+  direct: SkipForward,
+  model: Coins,
+  agent_fix: Bot,
 };
 
 export const FIX_GROUP_ICONS: Readonly<Record<FixGroup, LucideIcon>> = {

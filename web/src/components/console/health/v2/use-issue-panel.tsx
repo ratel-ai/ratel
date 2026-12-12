@@ -25,6 +25,10 @@ export function useIssuePanel({
   examplesAllowed,
   upgradeHref,
   lockedPlan,
+  actions = null,
+  memberArchive = null,
+  tracesFirst = false,
+  closeOnOutsideClick = false,
 }: {
   projectId: string;
   /** In the order the reader steps through them. */
@@ -32,8 +36,22 @@ export function useIssuePanel({
   examplesAllowed: boolean;
   upgradeHref: string | null;
   lockedPlan: string | null;
+  /** Buttons in the Panel's header for the open row (Archive, `sessionIssues`). */
+  actions?: ((row: IssueRow) => ReactNode) | null;
+  /** Archive one tool of a row of several from its Panel (`sessionIssues`); `gone` are those archived and not yet read again. */
+  memberArchive?: {
+    gone: ReadonlySet<string>;
+    onArchive: (row: IssueRow, memberId: string) => void;
+  } | null;
+  /** The issue's traces right under what to do (`sessionIssues`). */
+  tracesFirst?: boolean;
+  /** Close on a click on the page outside the Panel (`sessionIssues`). */
+  closeOnOutsideClick?: boolean;
 }): {
   open: (row: IssueRow, turns?: boolean) => void;
+  /** Open the Panel on one issue (`trace_signals.id`) of its row. */
+  openIssue: (signalId: string) => void;
+  close: () => void;
   openRow: IssueRow | null;
   /** The open row's place in `rows`; -1 without one. */
   openIndex: number;
@@ -96,8 +114,10 @@ export function useIssuePanel({
           ? `${ISSUE_TONE_LABEL[shownRow.tone]} · ${shownRow.figure.display} ${shownRow.figure.caption}`
           : undefined
       }
+      closeOnOutsideClick={closeOnOutsideClick}
       onPrevious={openIndex > 0 ? () => step(-1) : undefined}
       onNext={openIndex >= 0 && openIndex < rows.length - 1 ? () => step(1) : undefined}
+      {...(actions && openRow ? { actions: actions(openRow) } : {})}
     >
       {shownRow ? (
         <IssueDetail
@@ -110,9 +130,25 @@ export function useIssuePanel({
           lockedPlan={lockedPlan}
           focusExamples={fromTurns === shownRow.key}
           cache={cache}
+          tracesFirst={tracesFirst}
+          archiveMember={
+            memberArchive
+              ? {
+                  gone: memberArchive.gone,
+                  onArchive: (id) => memberArchive.onArchive(shownRow, id),
+                }
+              : null
+          }
         />
       ) : null}
     </Panel>
   );
-  return { open, openRow, openIndex, panel };
+  return {
+    open,
+    openIssue: (signalId) => openPeek(issuePeek(signalId)),
+    close: peek.close,
+    openRow,
+    openIndex,
+    panel,
+  };
 }

@@ -43,7 +43,7 @@ it resolves at once; every other refusal Next raises still throws.
 `rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `piiRedaction`, `evals`, `githubRepositories`, `agents`,
 `sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`,
 `toollessRunHealth`, `agentConfig`, `onboardingFlow`, `agentConnect`, `overviewSetup`, `rqlClickhouse`,
-`rqlClickhouseShadow`) and the
+`rqlClickhouseShadow`, `sessionIssues`, `sessionIssueModel`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
@@ -269,3 +269,6 @@ with what a handler answers. It is not part of a composition: the core's driver 
 `lib/ingest/queue/kafka`, and `INGEST_QUEUE=kafka` turns it on. With the writer on
 (`INGEST_KAFKA_WRITE=1`), the composition's optional `ingestTopicFor(organizationId)` names an
 organization's topic; absent in the open-source edition, where the configured one is used.
+
+`release-version.ts` reads the release a trace's `service.version` names (`versionOf`, `releaseVersionOf`),
+pure, so the trace filters (`synthesis`) and the release tags and filters (`views`) read it the same way.

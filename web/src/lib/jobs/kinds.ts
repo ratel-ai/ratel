@@ -26,3 +26,6 @@ export const REPOSITORY_DETECT_JOB = "repository_detect" as const;
 
 /** The job kind that starts the before/after eval runs of a pull request's head commit. */
 export const REPOSITORY_BEFORE_AFTER_JOB = "repository_before_after" as const;
+
+/** The job kind that asks a model about each stored session issue (`views/health/issue-judge`). */
+export const JUDGE_SESSION_ISSUES_JOB = "judge_session_issues" as const;

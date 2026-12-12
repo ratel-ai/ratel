@@ -172,6 +172,7 @@ test("every job that works on one project runs in the project log context", () =
     "assign_topics",
     "cluster_intents",
     "draft_fix",
+    "judge_session_issues",
     "label_workflows",
     "match_quality_run",
     "simulate_task_eval",

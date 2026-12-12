@@ -52,6 +52,10 @@ import {
 } from "@/lib/views/health/hallucinations/rate-card";
 import { importIssues } from "@/lib/views/health/import-issues";
 import { turnsPerIssue } from "@/lib/views/health/issue-examples";
+import {
+  sessionIssueAgentEnabled,
+  sessionIssueReadsEnabled,
+} from "@/lib/views/health/issue-judge/gate";
 import { loadHealthPageModel, pendingHealthModel } from "@/lib/views/health/page-model";
 import { loadHealthPageState } from "@/lib/views/health/page-state-load";
 import { healthReportHref } from "@/lib/views/health/report-href";
@@ -59,6 +63,23 @@ import {
   loadTaskCompletionCard,
   type TaskCompletionCard,
 } from "@/lib/views/health/root-causes/completion-card";
+import { issueFixLinks } from "@/lib/views/health/session-issues/fix-links";
+import {
+  healthOneIssueListEnabled,
+  issueArchiveEnabled,
+  sessionIssueCoverageEnabled,
+  sessionIssuesEnabled,
+  sessionIssueWaitsEnabled,
+} from "@/lib/views/health/session-issues/gate";
+import {
+  loadOneIssueList,
+  type OneIssueListModel,
+  oneListShown,
+} from "@/lib/views/health/session-issues/one-list";
+import {
+  loadSessionIssuesSummary,
+  type SessionIssuesSummaryModel,
+} from "@/lib/views/health/session-issues/summary-row";
 import { shareLinkOnPlan } from "@/lib/views/health/share-window";
 import { buildTaskList, type TaskListModel } from "@/lib/views/tasks/model";
 import { loadTasksInputs } from "@/lib/views/tasks/page-model";
@@ -121,6 +142,26 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
     organizationId: organization.id,
     projectId: project.id,
   });
+  // Behind `sessionIssues`: its own issues and the session issues in one
+  // list, in place of its two sections. Off, nothing is read; a failed read shows the two sections.
+  const oneListRead = loadOrFallback<OneIssueListModel | null>({
+    operation: "agent_health_one_issue_list",
+    distinctId,
+    fallback: null,
+    load: async () =>
+      (await healthOneIssueListEnabled(organization)) && (await sessionIssuesEnabled(organization))
+        ? loadOneIssueList({
+            projectId: project.id,
+            organization,
+            windowDays,
+            skipWaits: await sessionIssueWaitsEnabled(organization),
+            coverage: await sessionIssueCoverageEnabled(organization),
+            archive: await issueArchiveEnabled(organization),
+            reads: await sessionIssueReadsEnabled(organization),
+            agentWork: await sessionIssueAgentEnabled(organization),
+          })
+        : null,
+  });
   const [
     loaded,
     imports,
@@ -130,7 +171,9 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
     fixes,
     taskCompletion,
     hallucinationRate,
+    sessionIssues,
     rootCauses,
+    oneList,
   ] = await Promise.all([
     loadOrFallback({
       operation: "agent_health_model",
@@ -188,6 +231,22 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
           ? loadHallucinationRateCard(project.id, windowDays)
           : null,
     }),
+    // Behind `sessionIssues`: off, nothing is read. A failed or timed-out read hides the row, never the Summary.
+    // The one list shown in its place reads the same events: then this row is not read.
+    loadOrFallback<SessionIssuesSummaryModel | null>({
+      operation: "agent_health_session_issues_row",
+      distinctId,
+      fallback: null,
+      load: async () =>
+        (await sessionIssuesEnabled(organization)) && !oneListShown(await oneListRead)
+          ? loadSessionIssuesSummary({
+              projectId: project.id,
+              windowDays,
+              skipWaits: await sessionIssueWaitsEnabled(organization),
+              coverage: await sessionIssueCoverageEnabled(organization),
+            })
+          : null,
+    }),
     // Root cause analysis, opened over this page from task completion: read only then.
     rootCauseQuery
       ? loadOrFallback<SummaryRootCauses | null>({
@@ -215,6 +274,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
               : null,
         })
       : null,
+    oneListRead,
   ]);
   // The example allowance, kept for when an issue is opened (the model carries none).
   const model = {
@@ -306,6 +366,12 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
       hasApiKey={hasApiKey}
       taskCompletion={taskCompletion}
       hallucinationRate={hallucinationRate}
+      sessionIssues={sessionIssues}
+      oneIssueList={
+        oneListShown(oneList)
+          ? { ...oneList, fixLinks: fixes ? issueFixLinks(project.id, fixes.open) : null }
+          : null
+      }
       rootCauses={rootCauses}
     />
   );

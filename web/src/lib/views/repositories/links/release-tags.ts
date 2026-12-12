@@ -19,9 +19,11 @@
  * which `v3.12.0-mac` names. Such a match counts {@link EMBEDDED_PENALTY} less.
  */
 
+import { embeddedVersions, releaseVersionOf, versionOf } from "@/lib/contracts/release-version";
 import type { RepositoryTag } from "../github/port";
 
 export type { RepositoryTag };
+export { releaseVersionOf, versionOf };
 
 export type ReleaseTagMatch = { sha: string; tag: string; confidence: number };
 
@@ -33,7 +35,6 @@ export type ReleaseTagMatch = { sha: string; tag: string; confidence: number };
 export const USABLE_VERSION_SQL =
   "^v?[0-9]+(\\.[0-9]+){1,3}([-+][0-9a-z][0-9a-z.+_-]*)?$|^[0-9a-f]{7,40}$";
 
-const VERSION = /^\d+(?:\.\d+){1,3}(?:[-+][0-9a-z][0-9a-z.\-+_]*)?$/;
 const PRERELEASE =
   /^(?:alpha|beta|rc|pre|preview|dev|canary|next|nightly|snapshot)(?:$|[.\-_]?\d)|^\d/;
 
@@ -44,35 +45,10 @@ const PLATFORM =
 /** Each rank's confidence, best rank first (the order of the comment above). */
 const RANKS = [0.95, 0.95, 0.85, 0.7, 0.6] as const;
 
-/** The version a value names, lower case and without a leading `v`; null for anything else. */
-export function versionOf(value: string): string | null {
-  const version = value.trim().toLowerCase().replace(/^v/, "");
-  return VERSION.test(version) ? version : null;
-}
-
 /** How much less a release found inside the build metadata counts than the whole version. */
 const EMBEDDED_PENALTY = 0.05;
 
-/** An `x.y.z` (or `x.y.z.w`) inside the build metadata of a version, e.g. `mac.3.12.0` gives `3.12.0`. */
 const EMBEDDED = /(?<!\d)(?<!\d\.)(\d+\.\d+\.\d+(?:\.\d+)?)(?!\d|\.\d)/g;
-
-/** The releases inside a version's build metadata (after its first `+`), in order. */
-function embeddedVersions(version: string): string[] {
-  const plus = version.indexOf("+");
-  if (plus < 0) return [];
-  return [...version.slice(plus + 1).matchAll(EMBEDDED)].map((match) => match[1]);
-}
-
-/**
- * The release a version names, for the words a person reads: the release inside its build
- * metadata when there is one (`0.6.2+mac.3.12.0` → `3.12.0`), else the version itself; null for
- * a value that names no release.
- */
-export function releaseVersionOf(value: string): string | null {
-  const version = versionOf(value);
-  if (!version) return null;
-  return embeddedVersions(version)[0] ?? version.replace(/[-+].*$/, "");
-}
 
 /** The commit of the tag that names `version`, with its confidence; null when none or two. */
 export function matchReleaseTag(

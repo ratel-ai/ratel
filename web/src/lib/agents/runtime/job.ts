@@ -17,6 +17,10 @@ import { requestDeps } from "@/lib/agents/requests/wiring";
 import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
 import { codeChangeOf } from "@/lib/agents/routines/system/code-change";
 import { proposalsNeedVisual } from "@/lib/agents/routines/system/definitions";
+import {
+  endInvestigation,
+  withInvestigationBudget,
+} from "@/lib/agents/routines/system/investigate";
 import { systemTriage } from "@/lib/agents/routines/system/triage";
 import type { Routine, RunEvent } from "@/lib/agents/routines/types";
 import { slackSyncedCardStore } from "@/lib/agents/slack/synced-store";
@@ -47,6 +51,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { trackModelCall } from "@/lib/platform/model-call";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getProjectById } from "@/lib/platform/projects/queries";
+import { INVESTIGATION_AUTHOR } from "@/lib/views/health/issue-judge/investigate";
 import { createDrizzleOverviewLayoutStore } from "@/lib/views/overview-layout/adapters/drizzle-store";
 import { findDashboardWidget } from "@/lib/views/overview-layout/dashboard-widgets";
 import { SETUP_CATALOG } from "@/lib/views/overview-layout/domain/layout";
@@ -156,7 +161,7 @@ export async function agentRunJob(
           ),
         );
       const toolset: AgentToolset = await buildAgentToolset({
-        auth: await projectAgentAuth(thread.projectId),
+        auth: await projectAgentAuth(thread.projectId, thread.id),
         ...(interactive ? { awaitApproval } : {}),
       });
       const withRoutines = withRoutineTools(toolset, {
@@ -247,6 +252,16 @@ export async function agentRunJob(
       ? { triage: () => systemTriage(routine, getDb(), new Date(), events) }
       : {}),
   };
+  // An investigation or sweep is told, in its tool results, to record before its budget ends.
+  if (runThread?.createdBy === INVESTIGATION_AUTHOR) {
+    const toolsetOf = deps.toolset;
+    deps.toolset = async (thread) =>
+      withInvestigationBudget(await toolsetOf(thread), {
+        threadId: thread.id,
+        budgetUsd: shared.budgetUsd,
+        maxSteps: shared.maxSteps,
+      });
+  }
   return runAgentTurn(job, deps);
 }
 
@@ -289,6 +304,8 @@ function sharedRunDeps(
     // A thread that another agent's request opened sends its answer back (spec 3.3).
     onFinish: async (thread, outcome) => {
       await completeAsks(thread, outcome, requestDeps());
+      // An investigation thread that ended without its finding is stored unclear.
+      if (thread.createdBy === INVESTIGATION_AUTHOR) await endInvestigation(thread.id);
     },
   };
 }
@@ -319,11 +336,15 @@ async function routineOf(job: JobRecord): Promise<{ routine: Routine | null; eve
 }
 
 /** The project's agent, as the MCP operations see it: the project's service identity. */
-export async function projectAgentAuth(projectId: string): Promise<McpAuthContext> {
+export async function projectAgentAuth(
+  projectId: string,
+  threadId?: string,
+): Promise<McpAuthContext> {
   return {
     kind: "project-agent",
     projectId,
     organization: toMcpOrganization(await getOrganizationByProjectId(projectId)),
+    ...(threadId ? { threadId } : {}),
   };
 }
 

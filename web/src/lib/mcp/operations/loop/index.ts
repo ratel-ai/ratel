@@ -27,6 +27,7 @@ import {
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows, limitParam, TruncationTracker } from "@/lib/mcp/serialize";
+import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -37,6 +38,7 @@ import { listEvalBadges } from "@/lib/views/eval-gate/service";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import type { FixDraftRow } from "@/lib/views/fix-drafts/schema";
 import { latestFixDraft } from "@/lib/views/fix-drafts/store";
+import { type ArchivedFix, loadArchivedFixes } from "@/lib/views/fixes/archived";
 import { FIX_KINDS } from "@/lib/views/fixes/kinds";
 import { loadFixes } from "@/lib/views/fixes/load";
 import {
@@ -53,6 +55,8 @@ import type { FixExperimentRow, FixShipmentRow } from "@/lib/views/fixes/schema"
 import { filterFixes, findFix } from "@/lib/views/fixes/select";
 import { type FixShipped, shippedByFix, shippedFor } from "@/lib/views/fixes/shipped";
 import type { Fix, FixesModel } from "@/lib/views/fixes/types";
+import { sessionIssueAgentEnabled } from "@/lib/views/health/issue-judge/gate";
+import { issueArchiveEnabled } from "@/lib/views/health/session-issues/gate";
 import {
   experimentRef,
   fixRef,
@@ -131,6 +135,10 @@ export interface LoopOperationDeps {
    * API key as `project:<id>` with the organization's properties.
    */
   evalGateEnabled: (projectId: string, actor: string) => Promise<boolean>;
+  /** Whether archiving is on for the project (`sessionIssues`); not asked when left out (off). */
+  issueArchiveEnabled?: (projectId: string) => Promise<boolean>;
+  /** The archived fixes of every kind, for list_fixes with includeArchived. */
+  loadArchivedFixes?: (projectId: string) => Promise<ArchivedFix[]>;
   /** The fix's newest draft (`lib/views/fix-drafts`), read only while the eval gate is on. */
   recordLineage: typeof recordLineage;
   createFixExperiment: typeof createFixExperiment;
@@ -171,6 +179,19 @@ export const defaultLoopDeps: LoopOperationDeps = {
   latestTaskSimulations: (projectId, fixId) => latestTaskSimulations(projectId, fixId),
   latestEval: (projectId, fix) => latestEvalOutcome(projectId, fix),
   evalGateEnabled: (projectId, actor) => evalGateEnabledForActor(projectId, actor),
+  issueArchiveEnabled: async (projectId) => {
+    const organization = await getOrganizationByProjectId(projectId);
+    return organization ? issueArchiveEnabled(organization) : false;
+  },
+  loadArchivedFixes: async (projectId) => {
+    const organization = await getOrganizationByProjectId(projectId);
+    // Fail closed: off, no fix of the Project Agent is read.
+    const agentFixes = organization ? await sessionIssueAgentEnabled(organization) : false;
+    return withStatementTimeout(
+      (db) => loadArchivedFixes(projectId, db, agentFixes ? { agentFixes } : {}),
+      { operation: "mcp_archived_fixes" },
+    );
+  },
   recordLineage,
   createFixExperiment,
   getFixExperiment,
@@ -338,7 +359,21 @@ function changeOf(fix: Fix, tracker: TruncationTracker) {
       };
     case "issue":
     case "intent":
-      return { type: "agent_change", steps: detail.changes, caveat: detail.caveat };
+    case "session":
+      return {
+        type: "agent_change",
+        steps: detail.changes,
+        caveat: detail.caveat,
+        // A Project Agent's fix (`sessionIssueModel`): the cause it proved and its investigation.
+        ...(detail.source === "session" && detail.agent
+          ? {
+              writtenBy: detail.agent.mark,
+              cause: detail.agent.cause,
+              check: detail.agent.check,
+              investigation: detail.agent.investigation,
+            }
+          : {}),
+      };
   }
 }
 
@@ -662,9 +697,23 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
           .default("month")
           .describe("The period savings are scaled to."),
         limit: limitParam,
+        includeArchived: z
+          .boolean()
+          .default(false)
+          .describe(
+            "Also list the archived fixes of every kind (sessionIssues), apart from the list, each with the id set_fix_archived puts back.",
+          ),
       }),
       async execute(ctx, params) {
         const tracker = new TruncationTracker();
+        if (params.includeArchived && !((await deps.issueArchiveEnabled?.(ctx.projectId)) ?? false))
+          throw new McpOperationError(
+            "forbidden",
+            "Archiving is not on for this project (sessionIssues).",
+            {
+              reason: "issue_archive_off",
+            },
+          );
         // Intents are read only when filtered on: without them a fix loses a link, not its place.
         const loadModel = params.intent
           ? deps.loadProjectFixesWithIntents(ctx.projectId).then((found) => {
@@ -712,6 +761,19 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
             fixes,
             summary: fixesSummary(model.stats, params.period, tracker),
             ...(model.failed.length > 0 ? { sourcesNotRead: model.failed } : {}),
+            ...(params.includeArchived && deps.loadArchivedFixes
+              ? {
+                  archived: (await deps.loadArchivedFixes(ctx.projectId)).map(
+                    ({ id, kind, title, label, archivedAt }) => ({
+                      id,
+                      kind,
+                      title,
+                      label,
+                      archivedAt,
+                    }),
+                  ),
+                }
+              : {}),
           },
           truncated: tracker.value,
         };

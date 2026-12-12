@@ -242,3 +242,47 @@ test("SDK activity adds the days up, and a day without events is zero", () => {
   });
   assert.equal(overviewSdk({ sdkDays: null, sdkPrevious: previous }, DAYS), null);
 });
+
+test("a burst of the last day leads needs attention and opens that burst's issue on Session issues; without one, or with the session fixes off, the list is as it was", () => {
+  const error = {
+    key: "9f2c",
+    template: "<n> Service Unavailable",
+    errorClass: "server" as const,
+    noDetail: false,
+  };
+  const bursts = [
+    {
+      groupId: "crm_lookup|9f2c",
+      toolId: "crm_lookup",
+      error,
+      sessions: 4,
+      errors: 5,
+      bursts: 1,
+      startAt: 0,
+      endAt: 360_000,
+    },
+  ];
+  const withBurst = attention({ bursts });
+  assert.deepEqual(
+    withBurst.items.map((item) => item.key),
+    ["burst:crm_lookup|9f2c", "errors"],
+  );
+  assert.deepEqual(withBurst.items[0], {
+    key: "burst:crm_lookup|9f2c",
+    tone: "danger",
+    mark: "issue",
+    title: "Outage",
+    subject: { kind: "tools", tools: [{ name: "crm_lookup", skill: false }], more: 0 },
+    figure: { value: "4", caption: "sessions hit" },
+    target: {
+      kind: "link",
+      href: "/project/p1/health/session-issues?peek=error_burst%3Acrm_lookup%7C9f2c",
+    },
+  });
+  // No burst, a failed read (an empty list) and the switch off (left out) are the same list.
+  assert.deepEqual(attention({ bursts: [] }), attention());
+  assert.deepEqual(
+    attention().items.map((item) => item.key),
+    ["errors"],
+  );
+});

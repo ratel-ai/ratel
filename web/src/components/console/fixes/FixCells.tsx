@@ -2,7 +2,17 @@
 
 import type { Tone } from "@ratel/design-system/badge";
 import { cn } from "@ratel/design-system/cn";
-import { fixSavingsText } from "@/lib/views/fixes/period";
+import { Tooltip } from "@ratel/design-system/tooltip";
+import {
+  CircleDollarSign,
+  CircleX,
+  Clock,
+  Hash,
+  type LucideIcon,
+  Repeat,
+  Upload,
+} from "lucide-react";
+import { fixSavingsParts, fixSavingsText, type SavingsMeasure } from "@/lib/views/fixes/period";
 import type {
   EvidenceStrength,
   Fix,
@@ -34,17 +44,22 @@ export function FixTitleCell({ fix }: { fix: Pick<Fix, "kind" | "short"> }) {
   );
 }
 
-/** Show the measured savings as plain text in rows and Panels. */
+/** Show the measured savings as plain text in rows and Panels; with `icons`, each figure behind its measure's icon. */
 export function EffectValue({
   effect,
   gain,
+  icons = false,
   className,
 }: {
   effect: FixEffect | null;
   gain?: FixGain | null;
+  /** Each figure with its icon in place of its words, the words kept for a tooltip (`sessionIssues`). */
+  icons?: boolean;
   className?: string;
 }) {
   const [period] = useSavingsPeriod();
+  const parts = icons && gain !== undefined ? fixSavingsParts(gain, period) : null;
+  if (parts) return <EffectIcons parts={parts} tone={effect?.tone} className={className} />;
   const text = gain === undefined ? effect?.value : fixSavingsText(gain, period);
   return (
     <span
@@ -53,6 +68,104 @@ export function EffectValue({
     >
       {text ?? "Not measured"}
     </span>
+  );
+}
+
+/**
+ * Each measure as a lucide icon (DESIGN.md, Icons), the ones the console already uses: a failed
+ * call is the circled x of a failing task, waiting a clock, cost a coin.
+ */
+const MEASURES: Readonly<Record<SavingsMeasure, { icon: LucideIcon; label: string }>> = {
+  failed: { icon: CircleX, label: "Failed calls" },
+  extra: { icon: Repeat, label: "Extra calls" },
+  resent: { icon: Upload, label: "Sent again" },
+  tokens: { icon: Hash, label: "Tokens" },
+  cost: { icon: CircleDollarSign, label: "Cost" },
+  waiting: { icon: Clock, label: "Waiting" },
+};
+
+/** The effect as one icon per measure; its figure is in the icon's tooltip and read out to a screen reader. */
+function EffectIcons({
+  parts,
+  tone,
+  className,
+}: {
+  parts: NonNullable<ReturnType<typeof fixSavingsParts>>;
+  tone: FixEffect["tone"] | undefined;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn("inline-flex flex-wrap items-center gap-1", className)}
+      data-effect={tone}
+      data-effect-icons=""
+    >
+      {parts.parts.map((part) => {
+        const { icon: Icon, label } = MEASURES[part.measure];
+        return (
+          <Tooltip
+            key={part.measure}
+            content={
+              <span className="flex items-center gap-2 whitespace-nowrap">
+                <span className="text-fg-muted">{label}</span>
+                <span className="tabular-nums">
+                  {part.value} {parts.period}
+                </span>
+              </span>
+            }
+          >
+            <span
+              tabIndex={0}
+              className="inline-flex size-6 items-center justify-center rounded-md text-fg-muted outline-none transition-colors duration-120 hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+              data-effect-measure={part.measure}
+            >
+              <Icon aria-hidden strokeWidth={1.5} className="size-4" />
+              <span className="sr-only">{`${part.text} ${parts.period}`}</span>
+            </span>
+          </Tooltip>
+        );
+      })}
+    </span>
+  );
+}
+
+/**
+ * The effect in the Panel (`sessionIssues`): each measure's icon with its figure in words, then the
+ * period once. Without measures, the effect's own words.
+ */
+export function EffectList({
+  effect,
+  gain,
+  className,
+}: {
+  effect: FixEffect | null;
+  gain: FixGain | null;
+  className?: string;
+}) {
+  const [period] = useSavingsPeriod();
+  const parts = fixSavingsParts(gain, period);
+  // A fix measured some other way (a replay of past searches) keeps its own words.
+  if (!parts) return <EffectValue effect={effect} className={cn("text-ui", className)} />;
+  return (
+    <div
+      className={cn("flex flex-wrap items-center gap-x-4 gap-y-1.5 text-ui", className)}
+      data-effect-list=""
+    >
+      {parts.parts.map((part) => {
+        const { icon: Icon, label } = MEASURES[part.measure];
+        return (
+          <span
+            key={part.measure}
+            className="inline-flex items-center gap-1.5 text-fg tabular-nums"
+            data-effect-measure={part.measure}
+          >
+            <Icon aria-label={label} strokeWidth={1.5} className="size-4 shrink-0 text-fg-muted" />
+            {part.text}
+          </span>
+        );
+      })}
+      <span className="text-fg-subtle">{parts.period}</span>
+    </div>
   );
 }
 

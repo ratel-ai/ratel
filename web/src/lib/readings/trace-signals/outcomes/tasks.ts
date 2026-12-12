@@ -204,6 +204,7 @@ export function taskOutcome(
       ? no("failed_call", last.cause ?? null)
       : no("no_tool", "missing_capability");
   // 4. The last turn failed or went wrong by its own reading, or the person objected to it.
+  if (last.result === "failed" && last.cause === "no_answer") return no("no_answer", "no_answer");
   if (last.result === "failed")
     return no(
       last.cause && last.cause !== "false_success" ? "failed_call" : "wrong_action",
