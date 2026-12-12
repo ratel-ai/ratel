@@ -31,11 +31,11 @@
     "@ratel/brand": "workspace:*",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "lucide-react": "^1.77.0",
-    "tailwind-merge": "^3.7.1"
+    "lucide-react": "^1.88.0",
+    "tailwind-merge": "^3.7.3"
   },
   "peerDependencies": {
-    "next": "16.4.6",
+    "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -43,7 +43,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "next": "16.4.6",
+    "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "tailwindcss": "^4.3.5",

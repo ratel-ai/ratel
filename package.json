@@ -17,7 +17,7 @@
     "perf:compare": "pnpm --filter @ratel/platform perf:compare"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.8"
+    "@biomejs/biome": "^2.6.10"
   },
   "version": "0.14.0"
 }
