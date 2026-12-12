@@ -282,15 +282,14 @@ test("get_flag_status reports each switch as the flags port decides it for this 
   const result = await run("get_flag_status", {
     featureEnabled: async (flag, subject) => {
       asked.push([flag, subject]);
-      return flag === "evalGate";
+      return flag === "rankingCatalogDrift";
     },
   });
   const flags = result.data.flags as { key: string; enabled: boolean }[];
   assert.deepEqual(
     flags.map(({ key, enabled }) => [key, enabled]),
     [
-      ["evalGate", true],
-      ["rankingCatalogDrift", false],
+      ["rankingCatalogDrift", true],
       ["mcpApps", false],
       ["sentimentAnalysis", false],
       ["hallucinationDetection", false],
@@ -306,7 +305,6 @@ test("get_flag_status reports each switch as the flags port decides it for this 
   );
   const subject = { organizationId: "org-1", projectId: PROJECT, actor: `project:${PROJECT}` };
   assert.deepEqual(asked, [
-    ["evalGate", subject],
     ["rankingCatalogDrift", subject],
     ["mcpApps", subject],
     ["sentimentAnalysis", subject],

@@ -36,7 +36,7 @@ These pages appear only with their [feature](#features-and-flags) on:
 
 ## Features and flags
 
-Tasks, Ship, session replay and the improvement-loop MCP tools are on for every install. Each feature behind a flag has an `FF_*` variable: `1` (or `true`) turns it on, `0` (or `false`) turns it off, and unset keeps the default below. Set it in `.env` and run `docker compose up -d --wait`. The config file key is `flags.<key>` ([web/README.md](../web/README.md#configuration)).
+Tasks, Ship, the eval gate, session replay and the improvement-loop MCP tools are on for every install. Each feature behind a flag has an `FF_*` variable: `1` (or `true`) turns it on, `0` (or `false`) turns it off, and unset keeps the default below. Set it in `.env` and run `docker compose up -d --wait`. The config file key is `flags.<key>` ([web/README.md](../web/README.md#configuration)).
 
 `RATEL_EXPERIMENTAL_FEATURES=1` turns on every feature marked **experimental** at once. It does not turn on the opt-in features, which need settings of their own, and a feature's own `FF_*` value always comes first.
 
@@ -47,7 +47,6 @@ Tasks, Ship, session replay and the improvement-loop MCP tools are on for every 
 | MCP Apps (`mcpApps`) | `FF_MCP_APPS` | on | An MCP host that shows interactive views |
 | GitHub repositories (`githubRepositories`) | `FF_GITHUB_REPOSITORIES` | opt-in | A GitHub App: the `GITHUB_*` settings ([guide](github-repositories.md)) |
 | Sandboxes and evals (`evals`) | `FF_EVALS` | opt-in | A VM service: `RATEL_CLOUD_API_KEY` or `BOAT_API_KEY` ([guide](self-hosting/integrations.md)) |
-| Eval gate (`evalGate`) | `FF_EVAL_GATE` | experimental | A text model for replays and judged criteria (`ANTHROPIC_API_KEY` or `MODEL_PROVIDER`) |
 | Catalog drift (`rankingCatalogDrift`) | `FF_RANKING_CATALOG_DRIFT` | experimental | Nothing |
 | One failed-run rule (`unifiedRunStatus`) | `FF_UNIFIED_RUN_STATUS` | experimental | Nothing |
 | Health on the shown window (`healthFixedWindow`) | `FF_HEALTH_FIXED_WINDOW` | experimental | Nothing |

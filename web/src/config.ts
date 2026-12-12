@@ -1,7 +1,7 @@
 /**
  * Every setting and feature flag of the app, read in one place (zfig over zod). A setting comes
  * from the environment, from a JSON config file, or from both: `CONFIG_PATH` names the file, whose
- * shape is the nested keys below (`{ "database": { "url": "..." }, "flags": { "evalGate": true } }`).
+ * shape is the nested keys below (`{ "database": { "url": "..." }, "flags": { "evals": true } }`).
  * Precedence: env > file > default. A blank env value reads as unset. An invalid value fails with
  * a `ConfigError` that names the key and its env variable; a `CONFIG_PATH` that names no file fails
  * too. Defaults live in `config-defaults.ts`, which is also the browser's config.
@@ -94,8 +94,6 @@ const headerKey = configured.refine(
 
 /** The env variable of each core flag; its file key is `flags.<key>`. */
 const FLAG_ENV = {
-  /** The eval gate: test a fix on the project's past runs before it ships (`run_eval`, `get_eval`). */
-  evalGate: "FF_EVAL_GATE",
   /** Adaptive ranking's catalog drift: a tool is gone only when a published catalog dropped it and it went unused. */
   rankingCatalogDrift: "FF_RANKING_CATALOG_DRIFT",
   /** MCP Apps: the MCP server publishes interactive `ui://` views for hosts that show them. */

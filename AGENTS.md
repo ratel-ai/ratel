@@ -208,8 +208,8 @@ A person uses the console. An agent uses MCP. Both must be able to do the same w
 
 ## Feature flags
 
-A core switch is a flag that the code in `web/` reads. Each switch has a semantic key (`evalGate`,
-`agents`, …). An edition may decide switches through its optional `featureFlags` port
+A core switch is a flag that the code in `web/` reads. Each switch has a semantic key (`agents`,
+`evals`, …). An edition may decide switches through its optional `featureFlags` port
 ([ADR-0003](docs/adr/0003-two-editions-one-application.md)).
 
 ### When a change needs a switch

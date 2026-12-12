@@ -117,13 +117,13 @@ test("file only", () => {
   const configPath = configFile("file-only.json", {
     database: { url: "postgres://file@localhost/ratel", poolMax: 4 },
     app: { name: "Ratel Staging" },
-    flags: { evalGate: true },
+    flags: { rankingCatalogDrift: true },
   });
   const config = resolveConfig({ configPath });
   assert.equal(config.database.url, "postgres://file@localhost/ratel");
   assert.equal(config.database.poolMax, 4);
   assert.equal(config.app.name, "Ratel Staging");
-  assert.equal(config.flags.evalGate, true);
+  assert.equal(config.flags.rankingCatalogDrift, true);
 });
 
 test("RQL_DATABASE_URL is the RQL database, unset by default", () => {
@@ -238,13 +238,16 @@ test("a flag reads true, 1, false and 0 in any case, trimmed", () => {
     ["False", false],
     ["0", false],
   ] as const) {
-    assert.equal(resolveConfig({ env: { FF_EVAL_GATE: raw } }).flags.evalGate, expected, raw);
+    assert.equal(
+      resolveConfig({ env: { FF_RANKING_CATALOG_DRIFT: raw } }).flags.rankingCatalogDrift,
+      expected,
+      raw,
+    );
   }
 });
 
 test("each flag has its own env var and file key", () => {
   const env = {
-    FF_EVAL_GATE: "1",
     FF_RANKING_CATALOG_DRIFT: "1",
     FF_MCP_APPS: "1",
     FF_PII_REDACTION: "1",
@@ -276,7 +279,6 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
   assert.deepEqual(
     [...CORE_FLAGS],
     [
-      "evalGate",
       "rankingCatalogDrift",
       "mcpApps",
       "piiRedaction",
@@ -344,10 +346,10 @@ test("the Bedrock bearer token comes from env or file; blank and the placeholder
 
 test("override sets values over every source, for tests", () => {
   const config = resolveConfig({
-    env: { FF_EVAL_GATE: "0" },
-    override: { flags: { evalGate: true } },
+    env: { FF_RANKING_CATALOG_DRIFT: "0" },
+    override: { flags: { rankingCatalogDrift: true } },
   });
-  assert.equal(config.flags.evalGate, true);
+  assert.equal(config.flags.rankingCatalogDrift, true);
 });
 
 test("getConfig reads the process environment once, until a test resets it", () => {

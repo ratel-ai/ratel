@@ -47,7 +47,6 @@ import { budgetLine, type RunBudget } from "@/lib/views/quality/run-menu";
  * the edition's value for this organization and caller, after any value the operator forced.
  */
 const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
-  { key: "evalGate", note: "simulations, eval sets and task scores before a fix ships" },
   {
     key: "rankingCatalogDrift",
     note: "adaptive ranking warns only about tools a published catalog dropped, and prunes them on rebuild",

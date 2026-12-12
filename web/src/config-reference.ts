@@ -335,7 +335,7 @@ export function readConfigSource(): string {
 
 /**
  * The JSDoc of each property of `CONFIG_SCHEMA` and of `FLAG_ENV`, by its dotted path
- * (`database.ssl`, `FLAG_ENV.evalGate`), as one line.
+ * (`database.ssl`, `FLAG_ENV.agents`), as one line.
  */
 export function jsDocsByPath(source: string): Map<string, string> {
   const file = ts.createSourceFile("config.ts", source, ts.ScriptTarget.Latest, true);

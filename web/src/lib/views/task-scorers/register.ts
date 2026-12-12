@@ -12,10 +12,9 @@ import "@/lib/views/task-evals/spend";
 /**
  * The task scorers' registration (upstream's `score_tasks` line in `lib/jobs/handlers.ts`), and
  * what they supply to the signal run: a completed run queues the project's live task scores.
- * The queue checks `evalGate` itself: with the gate off it queues nothing, and records the
- * refusal as a finished job with one `task_scores_skipped` event. The top-level scorers do every
- * project's live scoring, so both triggers skip it the same way, and a `score_tasks` job queued
- * before writes nothing.
+ * The top-level scorers do every project's live scoring, so both triggers skip it: the queue
+ * records the skip as a finished job with one `task_scores_skipped` event, and a `score_tasks`
+ * job queued before writes nothing.
  * Loads the task loop's spend reader, so the worker's budget checks count the live judge.
  */
 export const computeSeamFills: Required<Pick<typeof computeSeams, "enqueueTaskScores">> = {

@@ -1039,7 +1039,6 @@
   "src/lib/views/dashboards/templates/browse.test.ts": 0.03,
   "src/lib/views/dashboards/templates/templates.integration.test.ts": 7.51,
   "src/lib/views/dashboards/templates/templates.test.ts": 2.39,
-  "src/lib/views/eval-gate/gate.test.ts": 0.03,
   "src/lib/views/eval-gate/models-neutral.test.ts": 0.2,
   "src/lib/views/eval-gate/models.golden.test.ts": 0.36,
   "src/lib/views/eval-gate/no-outbound-without-key.test.ts": 0.1,
