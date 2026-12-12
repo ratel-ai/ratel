@@ -52,6 +52,11 @@ export function deriveAgentRuns(
     .map((span) => agentRunRow(span, byId, receivedAt, sessionKeys));
 }
 
+/** The idempotency key of a run's row, from the ids of its span. */
+export function agentRunClientEventId(span: Pick<DecodedSpan, "traceId" | "spanId">): string {
+  return `otlp:agent:${span.traceId}:${span.spanId}`;
+}
+
 function agentRunRow(
   span: DecodedSpan,
   byId: ReadonlyMap<string, DecodedSpan>,
@@ -67,7 +72,7 @@ function agentRunRow(
   const session = sessionOfSpan(span, byId, sessionKeys);
   return {
     ingestSource: "otlp",
-    clientEventId: `otlp:agent:${span.traceId}:${span.spanId}`,
+    clientEventId: agentRunClientEventId(span),
     eventId: null,
     sourceId: attrString(span.resourceAttributes, "service.name")?.slice(0, MAX_ID) ?? null,
     invocationId: null,
