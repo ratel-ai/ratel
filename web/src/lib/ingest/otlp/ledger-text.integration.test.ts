@@ -12,7 +12,6 @@ import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { ApiKey } from "@/lib/platform/projects/schema";
-import type { PersistSpansDeps } from "./ingest-spans";
 import { MAX_PROMPT_CHARS } from "./prompt-text";
 import { handleTracesRequest, type TracesHandlerDeps } from "./route-handler";
 
@@ -137,7 +136,7 @@ async function setup(): Promise<{ client: PGlite; db: Db }> {
 }
 
 function routeDeps(db: Db): TracesHandlerDeps {
-  const deps: TracesHandlerDeps & Pick<PersistSpansDeps, "agentRunsEnabled"> = {
+  const deps: TracesHandlerDeps = {
     scope: "ingest:traces",
     isDbConfigured: () => true,
     hashApiKey: (s) => `hashed:${s}`,
@@ -154,7 +153,6 @@ function routeDeps(db: Db): TracesHandlerDeps {
       enqueueBuild: async () => null,
       scheduleProjectDrain: () => {},
     },
-    agentRunsEnabled: async () => true,
     agentSpanDedupe: {
       findTracesWithModelCalls: (projectId, traceIds) =>
         findTracesWithModelCalls(projectId, traceIds, db),

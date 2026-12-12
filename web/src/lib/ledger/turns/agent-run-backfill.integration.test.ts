@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { asc, eq, type SQLWrapper, sql } from "drizzle-orm";
+import { and, asc, eq, type SQLWrapper, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { composition } from "@/lib/composition/ports";
 import type { AttrMap, DecodedSpan } from "@/lib/ingest/otlp/types";
 import { runtimeEventSources } from "@/lib/ingest/runtime-events/schema";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { jobs } from "@/lib/jobs/schema";
+import { AGENT_RUN_EVENT_TYPE } from "@/lib/ledger/constants";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import {
   type AgentRunBackfillDeps,
@@ -27,9 +28,8 @@ import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { projects } from "@/lib/platform/projects/schema";
 
 /**
- * The runs that were stored while `toolRunInsights` was off, on a real schema: after the backfill,
- * the ledger holds the rows and the turns that live ingest makes of the same exports with the
- * switch on.
+ * The runs that were stored before ingest wrote their `agent_run` rows, on a real schema: after the
+ * backfill, the ledger holds the rows and the turns that live ingest makes of the same exports.
  */
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -46,7 +46,6 @@ async function setup(): Promise<Db> {
 }
 
 const DEPS: AgentRunBackfillDeps = {
-  agentRunsEnabled: async () => true,
   redaction: { enabled: async () => false, spans: async () => {} },
   sleep: async () => {},
 };
@@ -135,8 +134,24 @@ const EXPORTS: DecodedSpan[][] = [
   [span(11, 1, "GET /health", {}), chat(11, 2)],
 ];
 
-async function sendAll(db: Db, options: SendOptions) {
-  for (const spans of EXPORTS) await send(db, spans, { sessionKeys: [KEY], ...options });
+/** One export as ingest stored it before it wrote the row of a run: the spans, and no `agent_run` row. */
+async function sendBefore(db: Db, spans: DecodedSpan[], options: SendOptions = {}) {
+  await send(db, spans, options);
+  await db
+    .delete(traceEvents)
+    .where(
+      and(
+        eq(traceEvents.projectId, options.projectId ?? PROJECT_ID),
+        eq(traceEvents.type, AGENT_RUN_EVENT_TYPE),
+      ),
+    );
+}
+
+async function sendAll(
+  db: Db,
+  store: (db: Db, spans: DecodedSpan[], options: SendOptions) => Promise<unknown> = sendBefore,
+) {
+  for (const spans of EXPORTS) await store(db, spans, { sessionKeys: [KEY] });
 }
 
 const runRows = async (db: Db) =>
@@ -160,15 +175,15 @@ async function turns(db: Db) {
   }));
 }
 
-test("the backfilled rows and turns equal those of live ingest with the switch on", async () => {
+test("the backfilled rows and turns equal those of live ingest", async () => {
   const live = await setup();
-  await sendAll(live, { flag: true });
+  await sendAll(live, send);
   await build(live);
 
   const older = await setup();
-  await sendAll(older, { flag: false });
-  // The builds that ran while the switch was off moved the cursor past these exports.
-  await build(older, { flag: false });
+  await sendAll(older);
+  // The builds that ran before the rows moved the cursor past these exports.
+  await build(older);
   assert.deepEqual(await runRows(older), []);
 
   const result = await backfill(older, { batchSize: 2 });
@@ -188,12 +203,12 @@ test("a run that came in one export with its tool calls gets the turn of a run t
     ...session("conv-1"),
   });
   const live = await setup();
-  await send(live, [call], { flag: true });
-  await send(live, [run], { flag: true });
+  await send(live, [call]);
+  await send(live, [run]);
   await build(live);
   const older = await setup();
-  await send(older, [run, call], { flag: false });
-  await build(older, { flag: false });
+  await sendBefore(older, [run, call]);
+  await build(older);
   await backfill(older);
   await build(older);
   assert.deepEqual(await turns(older), await turns(live));
@@ -201,7 +216,7 @@ test("a run that came in one export with its tool calls gets the turn of a run t
 
 test("a dry run counts and writes nothing, and a second run adds nothing", async () => {
   const db = await setup();
-  await sendAll(db, { flag: false });
+  await sendAll(db);
   const before = await db.select().from(traceEvents).orderBy(asc(traceEvents.id));
 
   const dry = await backfill(db, { apply: false });
@@ -232,7 +247,7 @@ test("a dry run counts and writes nothing, and a second run adds nothing", async
 
 test("the time limits keep the other runs out", async () => {
   const db = await setup();
-  await sendAll(db, { flag: false });
+  await sendAll(db);
   const result = await backfill(db, {
     since: new Date(T0 + 4_000),
     until: new Date(T0 + 6_000),
@@ -241,18 +256,9 @@ test("the time limits keep the other runs out", async () => {
   assert.deepEqual((await runRows(db)).map((row) => row.traceId).sort(), [id(4, 32), id(5, 32)]);
 });
 
-test("with the switch off for the project it writes nothing and stops", async () => {
-  const db = await setup();
-  await sendAll(db, { flag: false });
-  const off = { agentRunsEnabled: async () => false };
-  await assert.rejects(backfill(db, {}, off), /toolRunInsights is off/);
-  assert.deepEqual(await runRows(db), []);
-  assert.equal((await backfill(db, { apply: false }, off)).missing, 10);
-});
-
 test("a run that a build passed while the backfill wrote it is dated again and built", async () => {
   const db = await setup();
-  await sendAll(db, { flag: false });
+  await sendAll(db);
   // A build that read its page before the backfill committed moves the cursor past the new rows.
   let waits = 0;
   await db.insert(jobs).values({
@@ -292,7 +298,7 @@ const isRun = (step: { kind: string }) => step.kind === "agent";
 
 test("a run the SDK's own facts replace is not written, as in live ingest", async () => {
   const db = await setup();
-  await sendAll(db, { flag: false });
+  await sendAll(db);
   await db.insert(runtimeEventSources).values({
     projectId: PROJECT_ID,
     sourceId: "order-service",
@@ -304,7 +310,7 @@ test("a run the SDK's own facts replace is not written, as in live ingest", asyn
 
 test("a run of a trace that the edition did not analyze is not written, as in live ingest", async (t) => {
   const db = await setup();
-  await sendAll(db, { flag: false });
+  await sendAll(db);
   // The shape of an edition's filter: a table of its own, which has a trace id too.
   await db.execute(sql`create temp table metered (trace_id text)`);
   await db.execute(sql`insert into metered values (${id(1, 32)}), (${id(11, 32)})`);
@@ -324,7 +330,7 @@ test("an ask is redacted again when the project redacts, and an ask cut in an em
     [span(1, 1, "invoke_agent helper", { ...session("conv-1"), ...ask("mail ann@example.com") })],
     [span(2, 1, "invoke_agent helper", ask(`${"x".repeat(999)}😀`))],
   ];
-  for (const spans of exports) await send(db, spans, { flag: false });
+  for (const spans of exports) await sendBefore(db, spans);
   await backfill(
     db,
     {},
@@ -343,7 +349,8 @@ test("an ask is redacted again when the project redacts, and an ask cut in an em
   const rows = (await runRows(db)).sort((a, b) => (a.traceId! < b.traceId! ? -1 : 1));
   assert.equal(rows[0]!.payload.prompt, "mail [EMAIL]");
   assert.equal(rows[0]!.sessionId, "conv-1");
-  assert.equal(rows[1]!.payload.prompt, `${"x".repeat(999)}\uFFFD`);
+  // An ask cut in the middle of an emoji ends before the emoji, as in live ingest.
+  assert.equal(rows[1]!.payload.prompt, "x".repeat(999));
 });
 
 test("the arguments: a project is required, and a wrong one stops the script", () => {
