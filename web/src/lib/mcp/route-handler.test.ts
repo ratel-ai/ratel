@@ -365,7 +365,6 @@ test("get_flag_status lists every live flag, and still answers when one cannot b
     "rqlClickhouse",
     "rqlClickhouseShadow",
     "sentimentAnalysis",
-    "toollessRunHealth",
     "unifiedRunStatus",
   ]);
 });

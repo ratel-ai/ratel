@@ -569,8 +569,9 @@ export interface HealthPageModel {
    */
   waitingOn?: "tool_spans";
   /**
-   * Agent health reads a run span alone (`toollessRunHealth`), so a page that waits for data asks
-   * for a run span or a tool span. Absent, for tool spans.
+   * Agent health reads a run span alone, so a page that waits for data asks for a run span or a
+   * tool span. Absent where the page does not say how the project is wired (`publicHealthModel`):
+   * it asks for tool spans.
    */
   runSpans?: true;
   /** Turns needed for a first reading; below it the page shows the collecting meter. */
@@ -670,9 +671,9 @@ export interface HealthPageModel {
    */
   figureBasis?: FigureBasis;
   /**
-   * `toollessRunHealth`: the reading holds runs and no tool call at all. The band is then Completed
-   * alone, there are no shapes and no flow, and the steps stand in for them. Absent on a project
-   * with one tool call or more, and with the switch off.
+   * The reading holds runs and no tool call at all. The band is then Completed alone, there are
+   * no shapes and no flow, and the steps stand in for them. Absent on a project with one tool call
+   * or more.
    */
   noToolCalls?: NoToolCalls;
 }

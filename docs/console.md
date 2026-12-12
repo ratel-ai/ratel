@@ -51,7 +51,6 @@ Tasks, Ship, the eval gate, session replay and the improvement-loop MCP tools ar
 | One failed-run rule (`unifiedRunStatus`) | `FF_UNIFIED_RUN_STATUS` | experimental | Nothing |
 | Health on the shown window (`healthFixedWindow`) | `FF_HEALTH_FIXED_WINDOW` | experimental | Nothing |
 | PII Redaction (`piiRedaction`) | `FF_PII_REDACTION` | experimental | `TRACE_SIGNALS_HASH_SALT`, which keys the hashed tokens ([guide](pii-redaction.md)) |
-| Runs with no tool calls on Agent health (`toollessRunHealth`) | `FF_TOOLLESS_RUN_HEALTH` | experimental | Nothing |
 | Onboarding flow (`onboardingFlow`) | `FF_ONBOARDING_FLOW` | experimental | Nothing |
 | `ratel connect` (`agentConnect`) | `FF_AGENT_CONNECT` | experimental | Nothing |
 | RQL on ClickHouse (`rqlClickhouse`) | `FF_RQL_CLICKHOUSE` | experimental | ClickHouse: `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`; off without them, whatever is set |

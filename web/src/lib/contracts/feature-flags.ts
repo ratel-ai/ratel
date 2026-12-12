@@ -30,10 +30,6 @@ export const CORE_FLAGS = [
   // the shown window, a slow task compared with the other tasks, Calls work as the span tools count
   // failures. Remove once on for every organization.
   "healthFixedWindow",
-  // Owner: rstagi. Agent health reads the runs that call no tool: Completed and the Health score
-  // count them, the failed and the slow steps stand in for the empty tool figures, and the page
-  // asks for tool spans only where a run span would not do. Remove once on for every organization.
-  "toollessRunHealth",
   // Owner: marcelloghiozzi. The onboarding flow: its steps read from the project's data, the
   // onboarding MCP operations, and an empty organization landing on /onboarding instead of the
   // sample project. Remove once on for every organization.

@@ -112,8 +112,6 @@ const FLAG_ENV = {
   unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
   /** Agent health figures read the window they show. */
   healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
-  /** Agent health reads the runs that call no tool. */
-  toollessRunHealth: "FF_TOOLLESS_RUN_HEALTH",
   /** The onboarding flow: an empty organization lands on `/onboarding`, with its steps and MCP operations. */
   onboardingFlow: "FF_ONBOARDING_FLOW",
   /** `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. */
