@@ -1,5 +1,68 @@
 # Changelog
 
+## [0.15.0](https://github.com/ratel-ai/ratel/compare/v0.14.0...v0.15.0) (2026-12-12)
+
+
+### Features
+
+* **agents:** card prompt for Claude Code, short card id ([ba88abf](https://github.com/ratel-ai/ratel/commit/ba88abf6b1f47c0d7c2c25ffa4b5de9ceb62be18))
+* **agents:** copy a Claude Code prompt from each agent card ([#650](https://github.com/ratel-ai/ratel/issues/650)) ([ba88abf](https://github.com/ratel-ai/ratel/commit/ba88abf6b1f47c0d7c2c25ffa4b5de9ceb62be18))
+* **console:** dim what a load replaces, keep controls interruptible ([#714](https://github.com/ratel-ai/ratel/issues/714)) ([98c8e19](https://github.com/ratel-ai/ratel/commit/98c8e199ea9105248944610bb5fcf94b694b78ce))
+* **health:** read runs with no tool calls ([#673](https://github.com/ratel-ai/ratel/issues/673)) ([9619428](https://github.com/ratel-ai/ratel/commit/96194286c12814602edad9726efa48e5841ccb5c))
+* **ingest:** App writes accepted telemetry to Kafka when INGEST_KAFKA_WRITE is on ([#640](https://github.com/ratel-ai/ratel/issues/640)) ([6e6a7c3](https://github.com/ratel-ai/ratel/commit/6e6a7c3115a786778e308b81f2954418bf3ff0f2))
+* **mcp:** choose the session id attribute of a project ([#666](https://github.com/ratel-ai/ratel/issues/666)) ([e69e876](https://github.com/ratel-ai/ratel/commit/e69e876069720f2fe01eb2d7c80406ce4a9831e8))
+* **onboarding:** new "is ready" step behind onboardingFlow ([25334a7](https://github.com/ratel-ai/ratel/commit/25334a71e1055a9471b978ee26cbcae86f0f1da8))
+* **oss:** self-hosting: safe first run, login, settings reference and release smoke test ([#641](https://github.com/ratel-ai/ratel/issues/641)) ([9a2d6c1](https://github.com/ratel-ai/ratel/commit/9a2d6c1aac54f2096d94777a2bc5f535c81dbc40))
+* **traces:** span attribute backfill records detected trace property keys ([#635](https://github.com/ratel-ai/ratel/issues/635)) ([32f399b](https://github.com/ratel-ai/ratel/commit/32f399bdb4942b26d44b7bb30601984046a7f110))
+* **web:** Beluga's release commits, a lean checklist with a fix prompt, release and commit filters ([#728](https://github.com/ratel-ai/ratel/issues/728)) ([8cfbb4c](https://github.com/ratel-ai/ratel/commit/8cfbb4cb88a89892fd3c75f89cabe60ab3359676))
+* **web:** compact borderless agent cards, working area, reply via agent text box ([#643](https://github.com/ratel-ai/ratel/issues/643)) ([0723a55](https://github.com/ratel-ai/ratel/commit/0723a559031815ab6affa296f131073771e1abd2))
+* **web:** decision step in session replay ([#689](https://github.com/ratel-ai/ratel/issues/689)) ([edff1bc](https://github.com/ratel-ai/ratel/commit/edff1bc0cfee59a044ae81b2683aaaa64c4ccd3e))
+* **web:** GitHub integration works by itself: agents, commits, releases, checklist, fewer PR comments (RAT-2201) ([#727](https://github.com/ratel-ai/ratel/issues/727)) ([0236fdc](https://github.com/ratel-ai/ratel/commit/0236fdce47d16b838ea68d5bc8a1c0fae97106ca))
+* **web:** indexed trace properties limit is a deployment setting ([#674](https://github.com/ratel-ai/ratel/issues/674)) ([50b96bc](https://github.com/ratel-ai/ratel/commit/50b96bc5241dfb895cca77fd19d2738d64ecd6d7))
+* **web:** onboarding flow behind onboardingFlow, ratel connect behind agentConnect ([#730](https://github.com/ratel-ai/ratel/issues/730)) ([25334a7](https://github.com/ratel-ai/ratel/commit/25334a71e1055a9471b978ee26cbcae86f0f1da8))
+* **web:** one flows switch for the whole fix; remove the project kind ([#629](https://github.com/ratel-ai/ratel/issues/629)) ([9df9424](https://github.com/ratel-ai/ratel/commit/9df94241f0620a69feec98de7b2fab05f752b210))
+* **web:** overview agent without chat, behind overviewSetup ([#654](https://github.com/ratel-ai/ratel/issues/654)) ([8d4b5f9](https://github.com/ratel-ai/ratel/commit/8d4b5f9d9c7cacc268148127fbb2571ebd8f52b8))
+* **web:** PII Redaction before storage, with a Privacy settings page ([#620](https://github.com/ratel-ai/ratel/issues/620)) ([a712803](https://github.com/ratel-ai/ratel/commit/a712803a64b63d0069d4ec394bf4132a7b2f8b08))
+* **web:** read the edition folder from RATEL_EDITION_DIR ([#651](https://github.com/ratel-ai/ratel/issues/651)) ([750b328](https://github.com/ratel-ai/ratel/commit/750b328c7d49dcf022e8bbd787a67196455b3111))
+* **web:** remove the runSteps switch, Run steps on for every project ([#659](https://github.com/ratel-ai/ratel/issues/659)) ([342ead3](https://github.com/ratel-ai/ratel/commit/342ead33f84893570c3854c5205f222900bad763))
+* **web:** runSteps, one switch that reads every project by its steps; steps view moves into Tasks ([#634](https://github.com/ratel-ai/ratel/issues/634)) ([b588869](https://github.com/ratel-ai/ratel/commit/b588869bc3689e657fec0dd7d675d4f4fabc5eeb))
+* **web:** runSteps, one switch that reads every project by its steps; the steps view moves into Tasks ([b588869](https://github.com/ratel-ai/ratel/commit/b588869bc3689e657fec0dd7d675d4f4fabc5eeb))
+* **web:** telemetry in ClickHouse, with RQL on ClickHouse behind a switch ([#680](https://github.com/ratel-ai/ratel/issues/680)) ([6588810](https://github.com/ratel-ai/ratel/commit/6588810c0f053b95f5cbbf2095d5623fa584313d))
+
+
+### Bug Fixes
+
+* drop the placeholder Anthropic key from .env.example and ignore unreachable README links ([#738](https://github.com/ratel-ai/ratel/issues/738)) ([b8b0d40](https://github.com/ratel-ai/ratel/commit/b8b0d40bccc6a275df6b66a1167aae5c78e0b520))
+* drop the placeholder Anthropic key from .env.example, ignore unreachable README links ([b8b0d40](https://github.com/ratel-ai/ratel/commit/b8b0d40bccc6a275df6b66a1167aae5c78e0b520))
+* **ingest:** span insert takes out text that Postgres refuses ([#664](https://github.com/ratel-ai/ratel/issues/664)) ([be0be23](https://github.com/ratel-ai/ratel/commit/be0be23b4f7198aac251ab10fa209fd6d24493e4))
+* **oss:** first-run fixes and public text for the open-source launch ([#665](https://github.com/ratel-ai/ratel/issues/665)) ([8156d25](https://github.com/ratel-ai/ratel/commit/8156d25fd182f13bc1678b2dc6c68cdf99f758d0))
+* **repositories:** claim a sandbox build before its replay runs start ([#684](https://github.com/ratel-ai/ratel/issues/684)) ([78ab9e7](https://github.com/ratel-ai/ratel/commit/78ab9e7632d10bcbfd3b8a821ed998ba481ef60f))
+* **repositories:** claim sandbox build before replay runs start ([78ab9e7](https://github.com/ratel-ai/ratel/commit/78ab9e7632d10bcbfd3b8a821ed998ba481ef60f))
+* restore [#686](https://github.com/ratel-ai/ratel/issues/686) and [#687](https://github.com/ratel-ai/ratel/issues/687), dropped by [#689](https://github.com/ratel-ai/ratel/issues/689) ([#690](https://github.com/ratel-ai/ratel/issues/690)) ([42e75de](https://github.com/ratel-ai/ratel/commit/42e75dec755e5b91bc8289afd28cbf2e6209be4e))
+* **web:** a ClickHouse error text of RQL never holds the project-key secret ([#724](https://github.com/ratel-ai/ratel/issues/724)) ([c5ee771](https://github.com/ratel-ai/ratel/commit/c5ee7719599e572b6cf5c30d5a76f0600c49a05a))
+* **web:** a session is Failed only when its last run failed ([#658](https://github.com/ratel-ai/ratel/issues/658)) ([7ef820b](https://github.com/ratel-ai/ratel/commit/7ef820b6fbdef1da5f924e0a704b57db0d0589c1))
+* **web:** ClickHouse cannot stop a deploy, and the backfill runs to its end ([#704](https://github.com/ratel-ai/ratel/issues/704)) ([b0ea7cb](https://github.com/ratel-ai/ratel/commit/b0ea7cb291a79c7196d8ad6a6496f745a8d1f93d))
+* **web:** ClickHouse cleanup of moved rows reads by an id index, reconcile ignores rows in flight ([#734](https://github.com/ratel-ai/ratel/issues/734)) ([1f2f2df](https://github.com/ratel-ai/ratel/commit/1f2f2df5830248bf8ffc26dbda41ad8c16233cbd))
+* **web:** default security headers on every response ([#683](https://github.com/ratel-ai/ratel/issues/683)) ([b500daa](https://github.com/ratel-ai/ratel/commit/b500daa2a9e7d39e57459175dc205d7ca4fb9dfd))
+* **web:** fix titles, token outliers and agent error labels found dogfooding on Beluga ([#637](https://github.com/ratel-ai/ratel/issues/637)) ([53983cb](https://github.com/ratel-ai/ratel/commit/53983cb91583fa946435d25c81bef7b23f04a8f9))
+* **web:** GitHub repositories: link step, deep agent detection, detection status, org Manage link ([#682](https://github.com/ratel-ai/ratel/issues/682)) ([5b7b1f3](https://github.com/ratel-ai/ratel/commit/5b7b1f354656f41ffbff6b4cbfecc7cc2e68baf6))
+* **web:** keep long trace pages short: fold crowded steps, window turns, cap events ([#652](https://github.com/ratel-ai/ratel/issues/652)) ([806b9dd](https://github.com/ratel-ai/ratel/commit/806b9dd9c8d6572f8bc8ce38ed4d86a338d1077d))
+* **web:** keep the agent box above the iOS keyboard, no zoom on focus ([#703](https://github.com/ratel-ai/ratel/issues/703)) ([3add597](https://github.com/ratel-ai/ratel/commit/3add59717242643dd6c997ed1cb74d40d0facff2))
+* **web:** move release version helpers to contracts so synthesis no longer imports views ([#736](https://github.com/ratel-ai/ratel/issues/736)) ([06790df](https://github.com/ratel-ai/ratel/commit/06790dff036e2cb62cf601357df94b5b75470a8b))
+* **web:** one pile for the HUD's cards and toasts, smoother HUD motion ([#715](https://github.com/ratel-ai/ratel/issues/715)) ([911df72](https://github.com/ratel-ai/ratel/commit/911df72689a4e1c5ac2fe3cf42b932d00685b768))
+* **web:** Overview skeleton cards stay in their cells ([#661](https://github.com/ratel-ai/ratel/issues/661)) ([ed9d5f9](https://github.com/ratel-ai/ratel/commit/ed9d5f9e60234c9bea15f019d618f4d80b96c904))
+* **web:** send default security headers ([b500daa](https://github.com/ratel-ai/ratel/commit/b500daa2a9e7d39e57459175dc205d7ca4fb9dfd))
+* **web:** sessions for workflow runs and for a session id on any span ([#663](https://github.com/ratel-ai/ratel/issues/663)) ([38c50bc](https://github.com/ratel-ai/ratel/commit/38c50bc51e04b86655106e95b75991c66dbba891))
+* **web:** the reconcile counts a model call on the day ClickHouse stores it ([#719](https://github.com/ratel-ai/ratel/issues/719)) ([804e492](https://github.com/ratel-ai/ratel/commit/804e492597f5bf6d51817a9b1ba9a0b3fad199f8))
+* **web:** wide Overview, readable agent map, open a tool's failed calls ([#653](https://github.com/ratel-ai/ratel/issues/653)) ([0b96abe](https://github.com/ratel-ai/ratel/commit/0b96abe6f657ba9cadd85a0250e71d242314e757))
+
+
+### Performance Improvements
+
+* **web:** console shell at once, streamed pages, less JavaScript ([#646](https://github.com/ratel-ai/ratel/issues/646)) ([4cd0648](https://github.com/ratel-ai/ratel/commit/4cd0648b31b033b1cb555d8bc4463e9cbe1554d7))
+* **web:** stream each Overview widget on its own read ([#677](https://github.com/ratel-ai/ratel/issues/677)) ([3ba1637](https://github.com/ratel-ai/ratel/commit/3ba16379172812cc58deddb7e617ceae1457855d))
+* **web:** stream the console sidebar, skeleton that matches it ([#662](https://github.com/ratel-ai/ratel/issues/662)) ([621c79d](https://github.com/ratel-ai/ratel/commit/621c79dceee8032d4c596369c105c2b0fa5e9039))
+
 ## [0.14.0](https://github.com/ratel-ai/ratel/compare/v0.13.0...v0.14.0) (2026-12-07)
 
 
