@@ -9,9 +9,12 @@ import { type OpenedShipment, ShipmentsTable } from "@/components/console/lineag
 import {
   SHIP_DESCRIPTION,
   SHIP_TITLE,
+  SHIPPED_TITLE,
   ShipSkeleton,
 } from "@/components/console/lineage/ShipSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { shippedCrumbs } from "@/lib/console/crumbs";
+import { revampForOrganization } from "@/lib/console/revamp-gate";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
@@ -58,6 +61,7 @@ async function ShipPageContent({
   const { projectId } = await params;
   const { project, organization } = await requireProjectScope(projectId);
   const distinctId = `project:${project.id}`;
+  const revamp = await revampForOrganization(organization.id);
   const rawPeek = (await searchParams).peek;
   const peek = typeof rawPeek === "string" && rawPeek.length > 0 ? rawPeek : null;
 
@@ -101,7 +105,11 @@ async function ShipPageContent({
 
   return (
     <Page>
-      <PageHeader title={SHIP_TITLE} description={SHIP_DESCRIPTION} />
+      <PageHeader
+        title={revamp ? SHIPPED_TITLE : SHIP_TITLE}
+        crumbs={shippedCrumbs(project.id, revamp)}
+        description={SHIP_DESCRIPTION}
+      />
       <PageBody>
         {shipments === null ? (
           <Callout

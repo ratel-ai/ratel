@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolveConfig } from "@/config";
-import { consoleRevampEnabled, consoleRevampOrganizationIds } from "@/lib/console/revamp-gate";
+import {
+  consoleRevampEnabled,
+  consoleRevampOrganizationIds,
+  revampForOrganization,
+} from "@/lib/console/revamp-gate";
 
 const subject = { organizationId: "o1", projectId: "p1", actor: "u1" };
 
@@ -46,4 +50,19 @@ test("the organizations with the revamp, per organization", async () => {
     await consoleRevampOrganizationIds(organizations, { config: resolveConfig(), port }),
     ["o2"],
   );
+});
+
+test("a page reads the revamp for its organization, and a failed decision leaves it off", async () => {
+  const config = resolveConfig();
+  const port = {
+    enabled: async (_flag: string, who: { organizationId?: string }) => who.organizationId === "o2",
+  };
+  assert.equal(await revampForOrganization("o2", { config, port }), true);
+  assert.equal(await revampForOrganization("o1", { config, port }), false);
+  const failing = {
+    enabled: async () => {
+      throw new Error("flags are down");
+    },
+  };
+  assert.equal(await revampForOrganization("o2", { config, port: failing }), false);
 });

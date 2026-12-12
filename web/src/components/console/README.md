@@ -56,4 +56,4 @@ it at once.
 | `explore/` | Explore: its panels, the link into it and Save to dashboard; `ExploreSkeleton`, its skeleton under the real header |
 | `evals/` | the Evals and Datasets pages: lists, an eval, a run, a trial, a dataset and their dialogs; `EvalsSkeletons`, each page's skeleton under its real header |
 
-The navigation model behind the rail is `lib/console/navigation.ts`.
+The navigation model behind the rail is `lib/console/navigation.ts`. With `consoleRevamp`, `revampRailNav` builds Gian's rail of 10 grouped entries (Investigate and Set up sections, Ask Ratel and Connect in the footer) from the same items, so routes, `g` jumps and tour anchors do not change; the moved pages read the flag through `projectRevamp` or `revampForOrganization` for their crumbs (`lib/console/crumbs.ts`) and titles.

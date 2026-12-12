@@ -24,3 +24,11 @@ export async function consoleRevampOrganizationIds(
 ): Promise<string[]> {
   return organizationIdsWithFeature("consoleRevamp", organizations, deps);
 }
+
+/** The revamp for one organization's page (its crumbs and titles). A failed decision leaves it off. */
+export async function revampForOrganization(
+  organizationId: string,
+  deps: Partial<FeatureFlagDeps> = {},
+): Promise<boolean> {
+  return consoleRevampEnabled({ organizationId }, deps).catch(() => false);
+}

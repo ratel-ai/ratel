@@ -91,6 +91,9 @@ first on the Overview: the open card, then one composer. The Agent page is where
 continues, so it is a destination like Settings. Both surfaces use the same composer, with no
 model or effort picker: the platform picks the model.
 
+Amended 2026-12-13 (FCI-39): with `consoleRevamp` on, the item is named Ask Ratel and sits in the
+rail's footer, above Connect. It stays a quiet destination: the Overview is still first.
+
 ## Consequences
 
 - An operation that the console and MCP have is an agent tool. The risk classes come from
