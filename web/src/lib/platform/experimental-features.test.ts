@@ -79,7 +79,7 @@ test("D4: GitHub repositories, agents and evals are on only by their own flag", 
 
 test("experimentalFeatures turns every other feature on in the open-source edition", () => {
   const config = settings({ experimentalFeatures: true });
-  for (const flag of ["evalGate", "rankingCatalogDrift", "agentConfig"] as const) {
+  for (const flag of ["evalGate", "rankingCatalogDrift", "onboardingFlow"] as const) {
     assert.equal(experimentalFeatureEnabled(flag, config, OSS), true);
   }
   assert.equal(

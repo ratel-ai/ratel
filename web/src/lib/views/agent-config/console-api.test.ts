@@ -80,19 +80,13 @@ test("an invalid body is 400 with the issues", async () => {
   assert.ok(Array.isArray(body.issues));
 });
 
-test("signed out is 401; the switch off is 404; a support session may not write", async () => {
+test("signed out is 401; a support session may not write", async () => {
   const signedOut = await handleCreatePrompt(
     post({ name: "a", text: "x" }),
     PROJECT,
     deps({ getSession: async () => null }),
   );
   assert.equal(signedOut.status, 401);
-  const off = await handleListModels(
-    new Request(`https://x/api/projects/${PROJECT}/models`),
-    PROJECT,
-    deps({ enabled: async () => false }),
-  );
-  assert.equal(off.status, 404);
   const restricted = await handlePublishPrompt(
     post({}),
     PROJECT,

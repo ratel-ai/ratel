@@ -258,7 +258,6 @@ test("each flag has its own env var and file key", () => {
     FF_UNIFIED_RUN_STATUS: "1",
     FF_HEALTH_FIXED_WINDOW: "1",
     FF_TOOLLESS_RUN_HEALTH: "1",
-    FF_AGENT_CONFIG: "1",
     FF_ONBOARDING_FLOW: "1",
     FF_AGENT_CONNECT: "1",
     FF_OVERVIEW_SETUP: "1",
@@ -297,7 +296,6 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "unifiedRunStatus",
       "healthFixedWindow",
       "toollessRunHealth",
-      "agentConfig",
       "onboardingFlow",
       "agentConnect",
       // The Overview's agent as a setup, not a chat: on top of `agents`.

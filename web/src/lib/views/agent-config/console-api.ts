@@ -15,9 +15,9 @@ import {
 } from "@/lib/console/scope/member-access";
 
 /**
- * The session routes of the Prompts and Models pages (ADR-0019). Each one checks the member, the
- * `agentConfig` switch and, for a write, a support session, then calls the action that the MCP
- * operation of the same name calls (`lib/catalog/agent-config/actions.ts`).
+ * The session routes of the Prompts and Models pages (ADR-0019). Each one checks the member and,
+ * for a write, a support session, then calls the action that the MCP operation of the same name
+ * calls (`lib/catalog/agent-config/actions.ts`).
  */
 export type AgentConfigApiDeps = MemberAccessDeps & {
   actions: () => AgentConfigActionDeps;

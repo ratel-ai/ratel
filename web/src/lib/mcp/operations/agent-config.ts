@@ -8,42 +8,23 @@ import {
   type Transition,
 } from "@/lib/catalog/agent-config/actions";
 import { AGENT_CONFIG_STATUSES, modelSettings } from "@/lib/catalog/agent-config/domain";
-import {
-  agentConfigEnabledForProject,
-  agentConfigOrganizationIds,
-} from "@/lib/catalog/agent-config/gate";
 import type { ModelRecord, PromptRecord } from "@/lib/catalog/agent-config/serialize";
-import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { McpOperationError } from "@/lib/mcp/errors";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 
 /**
  * Prompts and Models over MCP (ADR-0019): the same actions as the Catalog's Prompts and Models
- * pages (`lib/views/agent-config/console-api.ts`), behind the same `agentConfig` switch. Listed
- * only for a caller with the switch on (`agentConfigForCaller`), and each call checks the project.
+ * pages (`lib/views/agent-config/console-api.ts`), listed for every caller.
  */
 
 export interface AgentConfigOperationDeps {
-  enabled(projectId: string): Promise<boolean>;
   actions(): AgentConfigActionDeps;
 }
 
 export const defaultAgentConfigOperationDeps: AgentConfigOperationDeps = {
-  enabled: (projectId) => agentConfigEnabledForProject(projectId),
   actions: () => defaultAgentConfigActionDeps,
 };
-
-/** Whether the prompt and model tools are listed for a caller. A failed decision hides them. */
-export async function agentConfigForCaller(auth: McpAuthContext): Promise<boolean> {
-  try {
-    if (isProjectBound(auth)) return await agentConfigEnabledForProject(auth.projectId);
-    const organizations = auth.memberships.map(({ organizationId }) => ({ id: organizationId }));
-    return (await agentConfigOrganizationIds(organizations)).length > 0;
-  } catch {
-    return false;
-  }
-}
 
 const PREVIEW = 160;
 
@@ -64,13 +45,6 @@ function unwrap<T>(result: ActionResult<T>): T {
     throw new McpOperationError("quota_exceeded", result.message, { reason: "agent_config_items" });
   }
   throw new McpOperationError("conflict", result.message, { reason: result.refusal });
-}
-
-async function requireOn(deps: AgentConfigOperationDeps, projectId: string): Promise<void> {
-  if (await deps.enabled(projectId)) return;
-  throw new McpOperationError("forbidden", "Prompts and models are not on for this project.", {
-    reason: "agent_config_off",
-  });
 }
 
 const statusParam = z
@@ -122,12 +96,11 @@ function promptMove(deps: AgentConfigOperationDeps, transition: Transition): Mcp
     domain: "writes",
     title: `${move.verb} prompt`,
     description: move.what("prompt"),
-    keywords: [transition, "prompt"],
+    keywords: [`${transition} prompt`],
     scope: "project",
     mutates: true,
     params: promptIdParams,
     async execute(ctx, params) {
-      await requireOn(deps, ctx.projectId);
       const prompt = unwrap(
         await promptActions.transition(
           ctx.projectId,
@@ -149,12 +122,11 @@ function modelMove(deps: AgentConfigOperationDeps, transition: Transition): McpO
     domain: "writes",
     title: `${move.verb} model`,
     description: move.what("model"),
-    keywords: [transition, "model"],
+    keywords: [`${transition} model`],
     scope: "project",
     mutates: true,
     params: modelIdParams,
     async execute(ctx, params) {
-      await requireOn(deps, ctx.projectId);
       const model = unwrap(
         await modelActions.transition(
           ctx.projectId,
@@ -184,7 +156,6 @@ export function agentConfigOperations(
       mutates: false,
       params: z.object({ ...projectScoped, status: statusParam }),
       async execute(ctx, params) {
-        await requireOn(deps, ctx.projectId);
         const records = unwrap(
           await promptActions.list(ctx.projectId, { status: params.status }, deps.actions()),
         );
@@ -204,7 +175,6 @@ export function agentConfigOperations(
       mutates: false,
       params: z.object({ ...projectScoped, promptId: uuidParam() }),
       async execute(ctx, params) {
-        await requireOn(deps, ctx.projectId);
         const prompt = unwrap(
           await promptActions.get(ctx.projectId, params.promptId, deps.actions()),
         );
@@ -217,7 +187,7 @@ export function agentConfigOperations(
       title: "Create prompt",
       description:
         "Add a prompt to the Catalog. Write {{name}} where the agent fills a value at run time. A draft unless status is published.",
-      keywords: ["create", "new prompt", "system prompt"],
+      keywords: ["new prompt", "system prompt"],
       scope: "project",
       mutates: true,
       params: z.object({
@@ -228,7 +198,6 @@ export function agentConfigOperations(
         status: z.enum(["draft", "published"]).optional(),
       }),
       async execute(ctx, { projectId: _projectId, ...body }) {
-        await requireOn(deps, ctx.projectId);
         const prompt = unwrap(await promptActions.create(ctx.projectId, body, deps.actions()));
         return {
           data: { prompt },
@@ -257,7 +226,6 @@ export function agentConfigOperations(
         text: z.string().optional(),
       }),
       async execute(ctx, { projectId: _projectId, promptId, ...body }) {
-        await requireOn(deps, ctx.projectId);
         const prompt = unwrap(
           await promptActions.edit(ctx.projectId, promptId, body, deps.actions()),
         );
@@ -278,7 +246,6 @@ export function agentConfigOperations(
       mutates: false,
       params: z.object({ ...projectScoped, status: statusParam }),
       async execute(ctx, params) {
-        await requireOn(deps, ctx.projectId);
         const models = unwrap(
           await modelActions.list(ctx.projectId, { status: params.status }, deps.actions()),
         );
@@ -298,7 +265,6 @@ export function agentConfigOperations(
       mutates: false,
       params: z.object({ ...projectScoped, modelId: uuidParam() }),
       async execute(ctx, params) {
-        await requireOn(deps, ctx.projectId);
         const model: ModelRecord = unwrap(
           await modelActions.get(ctx.projectId, params.modelId, deps.actions()),
         );
@@ -311,7 +277,7 @@ export function agentConfigOperations(
       title: "Create model",
       description:
         "Add a model setting to the Catalog: a provider (anthropic, openai, …), a model id as the provider names it, and optional settings (temperature 0–2, topP 0–1, maxOutputTokens, or any other number, string or boolean the call takes). Never a key. A draft unless status is published.",
-      keywords: ["create", "new model", "choose model"],
+      keywords: ["new model", "choose model"],
       scope: "project",
       mutates: true,
       params: z.object({
@@ -324,7 +290,6 @@ export function agentConfigOperations(
         status: z.enum(["draft", "published"]).optional(),
       }),
       async execute(ctx, { projectId: _projectId, ...body }) {
-        await requireOn(deps, ctx.projectId);
         const model = unwrap(await modelActions.create(ctx.projectId, body, deps.actions()));
         return {
           data: { model },
@@ -355,7 +320,6 @@ export function agentConfigOperations(
         settings: modelSettings.optional(),
       }),
       async execute(ctx, { projectId: _projectId, modelId, ...body }) {
-        await requireOn(deps, ctx.projectId);
         const model = unwrap(await modelActions.edit(ctx.projectId, modelId, body, deps.actions()));
         return { data: { model } };
       },

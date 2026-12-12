@@ -88,6 +88,8 @@ test("with a project, the rail links every core destination to that project", ()
     [
       { id: "catalog-tools", href: `/project/${P1}/catalogs/tools` },
       { id: "catalog-skills", href: `/project/${P1}/catalogs/skills` },
+      { id: "catalog-prompts", href: `/project/${P1}/catalogs/prompts` },
+      { id: "catalog-models", href: `/project/${P1}/catalogs/models` },
       { id: "catalog-test", href: `/project/${P1}/playground` },
     ],
   );
@@ -591,6 +593,8 @@ test("the command menu lists the project's pages, the organization's, then every
       `Project|Catalog|/project/${P1}/catalogs`,
       `Project|Tools|/project/${P1}/catalogs/tools`,
       `Project|Skills|/project/${P1}/catalogs/skills`,
+      `Project|Prompts|/project/${P1}/catalogs/prompts`,
+      `Project|Models|/project/${P1}/catalogs/models`,
       `Project|Test a search|/project/${P1}/playground`,
       `Project|MCP|/project/${P1}/mcp-setup`,
       `Project|Settings|/project/${P1}/settings`,

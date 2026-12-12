@@ -487,6 +487,579 @@
     }
   },
   {
+    "name": "list_prompts",
+    "title": "List prompts",
+    "description": "The project's prompts in the Catalog (system prompts and instructions the agent fetches through the SDK), newest change first, with their status, version, {{variables}} and a preview of the text. get_prompt returns the full text.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "status": {
+          "description": "Restrict to one lifecycle status. Only published items reach the SDK.",
+          "type": "string",
+          "enum": [
+            "draft",
+            "published",
+            "archived"
+          ]
+        }
+      }
+    },
+    "annotations": {
+      "title": "List prompts",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "get_prompt",
+    "title": "Get prompt",
+    "description": "One prompt in full: its text, its {{variables}}, its status and its version.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "promptId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      },
+      "required": [
+        "promptId"
+      ]
+    },
+    "annotations": {
+      "title": "Get prompt",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "create_prompt",
+    "title": "Create prompt",
+    "description": "Add a prompt to the Catalog. Write {{name}} where the agent fills a value at run time. A draft unless status is published.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "name": {
+          "type": "string",
+          "description": "kebab-case id the SDK asks for, unique among live items."
+        },
+        "description": {
+          "description": "What the prompt is for.",
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "description": "The prompt as the model reads it, {{variables}} included."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "published"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "text"
+      ]
+    },
+    "annotations": {
+      "title": "Create prompt",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "edit_prompt",
+    "title": "Edit prompt",
+    "description": "Change a prompt's name, description or text. A published prompt changes for the agent on the SDK's next check. Pass the version you read as expectedVersion.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "promptId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "expectedVersion": {
+          "description": "The version you read. A newer one refuses the write (conflict); omitted, no guard.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "name": {
+          "type": "string",
+          "description": "kebab-case id the SDK asks for, unique among live items."
+        },
+        "description": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "promptId"
+      ]
+    },
+    "annotations": {
+      "title": "Edit prompt",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "publish_prompt",
+    "title": "Publish prompt",
+    "description": "Publish a prompt: the SDK serves it from GET /v1/agent-config on its next check. Bumps its version.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "promptId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "expectedVersion": {
+          "description": "The version you read. A newer one refuses the write (conflict); omitted, no guard.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "promptId"
+      ]
+    },
+    "annotations": {
+      "title": "Publish prompt",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "ship"
+    }
+  },
+  {
+    "name": "archive_prompt",
+    "title": "Archive prompt",
+    "description": "Archive a prompt: the SDK stops serving it and the agent falls back to the value in its code. Frees its name. There is no delete.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "promptId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "expectedVersion": {
+          "description": "The version you read. A newer one refuses the write (conflict); omitted, no guard.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "promptId"
+      ]
+    },
+    "annotations": {
+      "title": "Archive prompt",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "list_models",
+    "title": "List models",
+    "description": "The project's model settings in the Catalog (a provider, a model id and settings such as temperature), newest change first, with their status and version. The agent fetches the published ones through the SDK. Never a key.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "status": {
+          "description": "Restrict to one lifecycle status. Only published items reach the SDK.",
+          "type": "string",
+          "enum": [
+            "draft",
+            "published",
+            "archived"
+          ]
+        }
+      }
+    },
+    "annotations": {
+      "title": "List models",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "get_model",
+    "title": "Get model",
+    "description": "One model setting in full: provider, model id, settings, status and version.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "modelId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      },
+      "required": [
+        "modelId"
+      ]
+    },
+    "annotations": {
+      "title": "Get model",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "create_model",
+    "title": "Create model",
+    "description": "Add a model setting to the Catalog: a provider (anthropic, openai, …), a model id as the provider names it, and optional settings (temperature 0–2, topP 0–1, maxOutputTokens, or any other number, string or boolean the call takes). Never a key. A draft unless status is published.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "name": {
+          "type": "string",
+          "description": "kebab-case id the SDK asks for, unique among live items."
+        },
+        "description": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string",
+          "description": "Lowercase provider id: anthropic, openai, google, bedrock…"
+        },
+        "model": {
+          "type": "string",
+          "description": "The model id as the provider names it."
+        },
+        "settings": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "maxLength": 256
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          }
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "published"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "provider",
+        "model"
+      ]
+    },
+    "annotations": {
+      "title": "Create model",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "edit_model",
+    "title": "Edit model",
+    "description": "Change a model setting's name, description, provider, model id or settings (settings are replaced whole). A published one changes for the agent on the SDK's next check.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "modelId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "expectedVersion": {
+          "description": "The version you read. A newer one refuses the write (conflict); omitted, no guard.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "name": {
+          "type": "string",
+          "description": "kebab-case id the SDK asks for, unique among live items."
+        },
+        "description": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "settings": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "maxLength": 256
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "modelId"
+      ]
+    },
+    "annotations": {
+      "title": "Edit model",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "publish_model",
+    "title": "Publish model",
+    "description": "Publish a model: the SDK serves it from GET /v1/agent-config on its next check. Bumps its version.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "modelId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "expectedVersion": {
+          "description": "The version you read. A newer one refuses the write (conflict); omitted, no guard.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "modelId"
+      ]
+    },
+    "annotations": {
+      "title": "Publish model",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "ship"
+    }
+  },
+  {
+    "name": "archive_model",
+    "title": "Archive model",
+    "description": "Archive a model: the SDK stops serving it and the agent falls back to the value in its code. Frees its name. There is no delete.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "modelId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "expectedVersion": {
+          "description": "The version you read. A newer one refuses the write (conflict); omitted, no guard.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "modelId"
+      ]
+    },
+    "annotations": {
+      "title": "Archive model",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
     "name": "get_trace_health",
     "title": "Latency and error rate",
     "description": "Headline health over a window, from spans: trace count, error rate (a trace failed when its root span reports an error), p50 and p95 latency, plus token and cost totals. The cheapest answer to how a project is performing. For spend questions prefer get_cost_by_day, which reads the metrics the customer sees on their own dashboard and works even when trace surfaces are off.",

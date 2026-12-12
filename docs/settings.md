@@ -150,7 +150,6 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | `FF_UNIFIED_RUN_STATUS` | `flags.unifiedRunStatus` | unset | One failed-run rule for `list_traces`, `get_run_stats`, the Runs page and Agent health. Values: `true`, `1`, `false` or `0`. |
 | `FF_HEALTH_FIXED_WINDOW` | `flags.healthFixedWindow` | unset | Agent health figures read the window they show. Values: `true`, `1`, `false` or `0`. |
 | `FF_TOOLLESS_RUN_HEALTH` | `flags.toollessRunHealth` | unset | Agent health reads the runs that call no tool. Values: `true`, `1`, `false` or `0`. |
-| `FF_AGENT_CONFIG` | `flags.agentConfig` | unset | Prompts and Models in the Catalog, and `GET /v1/agent-config`. Values: `true`, `1`, `false` or `0`. |
 | `FF_ONBOARDING_FLOW` | `flags.onboardingFlow` | unset | The onboarding flow: an empty organization lands on `/onboarding`, with its steps and MCP operations. Values: `true`, `1`, `false` or `0`. |
 | `FF_AGENT_CONNECT` | `flags.agentConnect` | unset | `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. Values: `true`, `1`, `false` or `0`. |
 | `FF_OVERVIEW_SETUP` | `flags.overviewSetup` | unset | The Overview's agent without a chat: cards and no text box. Needs `agents`. Values: `true`, `1`, `false` or `0`. |

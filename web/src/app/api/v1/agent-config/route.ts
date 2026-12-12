@@ -1,7 +1,3 @@
-import {
-  agentConfigEnabledForProject,
-  agentConfigOffForAll,
-} from "@/lib/catalog/agent-config/gate";
 import { handleAgentConfigPull } from "@/lib/catalog/agent-config/pull-route-handler";
 import { publishedConfig, publishedRevisions } from "@/lib/catalog/agent-config/queries";
 import { hashApiKey } from "@/lib/platform/api-keys";
@@ -14,8 +10,6 @@ import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log
 export const GET = withRequestLog(async (req: Request) =>
   handleAgentConfigPull(req, {
     scope: BEARER_ROUTE_SCOPES["GET /api/v1/agent-config"],
-    offForAll: () => agentConfigOffForAll(),
-    enabled: (projectId) => agentConfigEnabledForProject(projectId),
     isDbConfigured,
     hashApiKey,
     findActiveApiKeyByHash,

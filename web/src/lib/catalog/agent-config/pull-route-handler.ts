@@ -21,10 +21,6 @@ import { configVersionOf, type Revision } from "./wire";
  */
 export interface AgentConfigPullDeps {
   scope: ApiKeyScope;
-  /** The `agentConfig` switch is off for every project: answer 404 before any lookup. */
-  offForAll: () => boolean;
-  /** The `agentConfig` switch for the key's project. */
-  enabled: (projectId: string) => Promise<boolean>;
   isDbConfigured: typeof isDbConfiguredFn;
   hashApiKey: typeof hashApiKeyFn;
   findActiveApiKeyByHash: typeof findActiveApiKeyByHashFn;
@@ -37,7 +33,6 @@ export interface AgentConfigPullDeps {
 const ERROR_STATUS = {
   unauthorized: 401,
   forbidden: 403,
-  not_found: 404,
   unavailable: 503,
 } as const;
 type ErrorCode = keyof typeof ERROR_STATUS;
@@ -48,8 +43,6 @@ export async function handleAgentConfigPull(
   req: Request,
   deps: AgentConfigPullDeps,
 ): Promise<Response> {
-  if (deps.offForAll()) return fail("not_found", "Not found.");
-
   const authz = req.headers.get("authorization") ?? "";
   if (!/^Bearer\s+.+$/i.test(authz)) {
     return fail("unauthorized", "Missing or malformed Authorization: Bearer <key>.");
@@ -66,8 +59,6 @@ export async function handleAgentConfigPull(
   }
   const { projectId, id: apiKeyId } = auth.apiKey;
   deps.setRequestLogContext?.(req, { project_id: projectId });
-
-  if (!(await deps.enabled(projectId))) return fail("not_found", "Not found.");
 
   const inm = req.headers.get("if-none-match");
   const current = configVersionOf(await deps.publishedRevisions(projectId));
