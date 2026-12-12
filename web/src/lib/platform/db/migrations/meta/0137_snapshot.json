@@ -1,5 +1,5 @@
 {
-  "id": "7facb513-f4be-4ef4-abfc-e8f8c8158c3e",
+  "id": "71c5dd70-1741-4d47-9232-45b14312dcca",
   "prevId": "85ed2147-6421-458e-8844-ae98b33591c5",
   "version": "7",
   "dialect": "postgresql",
@@ -5604,40 +5604,6 @@
           "method": "btree",
           "with": {}
         },
-        "otel_spans_project_errors_started_idx": {
-          "name": "otel_spans_project_errors_started_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "started_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "agent_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "trace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "(\"otel_spans\".\"status_code\" = 2 or \"otel_spans\".\"attributes\" ? 'error.type')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "otel_spans_project_session_started_idx": {
           "name": "otel_spans_project_session_started_idx",
           "columns": [
@@ -7588,6 +7554,34 @@
           ],
           "isUnique": false,
           "where": "\"trace_events\".\"type\" in ('search', 'skill_search', 'gateway_search', 'invoke_start', 'invoke_end', 'invoke_error', 'gateway_invoke', 'gateway_error', 'skill_invoke')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "trace_events_project_received_run_turn_idx": {
+          "name": "trace_events_project_received_run_turn_idx",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"trace_events\".\"type\" in ('search', 'skill_search', 'gateway_search', 'invoke_start', 'invoke_end', 'invoke_error', 'gateway_invoke', 'gateway_error', 'skill_invoke', 'agent_run')",
           "concurrently": false,
           "method": "btree",
           "with": {}

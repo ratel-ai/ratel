@@ -17,7 +17,7 @@ import {
  * Every reader takes its days through {@link dailyFor}: the page model (the page, the public link,
  * the PDF, the Overview, `get_agent_health`) and the score the signal run stores.
  *
- * A core switch (ADR-0004), off by default. Such a run makes a turn only with `toolRunInsights` on.
+ * A core switch (ADR-0004), off by default. It needs no other switch.
  */
 export const TOOLLESS_RUN_HEALTH_FLAG = "toollessRunHealth" as const;
 

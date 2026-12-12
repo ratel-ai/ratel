@@ -104,8 +104,19 @@ export async function getSessionsAggregate(
         -- The steps of an otlp: turn carry the trace of its key (rule 4 of ledger/turns/segment.ts).
         and u.turn_key not like ${`${OTLP_KEY}%`}
     ),
+    -- One array of the sessions' traces, read by trace id: a join, which runs without nested
+    -- loops here, reads the summaries of the whole project.
+    session_trace_ids as (
+      select array_agg(distinct trace_id) as ids from session_traces
+    ),
+    session_summaries as (
+      select s.project_id, s.trace_id, s.started_at, s.cost_usd, s.run_failed, s.root_error
+      from otel_trace_summaries s
+      where s.project_id = ${projectId}
+        and s.trace_id = any((select ids from session_trace_ids)::text[])
+    ),
     ${sessionCostsCte("session_costs", projectId, "session_traces", unswept)},
-    ${lastRunCte("last_run", projectId, "session_traces")},
+    ${lastRunCte("last_run", projectId, "session_traces", "session_summaries")},
     sessions as (
       select u.session_id, max(u.ended_at) as at,
         extract(epoch from max(u.ended_at) - min(u.started_at))::float8 * 1000 as duration_ms,
@@ -231,14 +242,17 @@ function sessionCostsCte(
   sessionTraces: string,
   unswept: readonly string[] | null,
 ): SQL {
-  const spanCosts = (where: SQL) => sql`select o.trace_id, sum(o.cost_usd) as cost from otel_spans o
-        where o.project_id = ${projectId} ${where} group by o.trace_id`;
+  const spanCosts = (
+    traceIds: SQL,
+  ) => sql`select o.trace_id, sum(o.cost_usd) as cost from otel_spans o
+        where o.project_id = ${projectId} and ${traceIds}
+        group by o.trace_id`;
   const costs = unswept
-    ? sql`select s.trace_id, s.cost_usd as cost from otel_trace_summaries s
-        where s.project_id = ${projectId} and not (${isOneOf(sql`s.trace_id`, unswept)})
+    ? sql`select s.trace_id, s.cost_usd as cost from session_summaries s
+        where not (${isOneOf(sql`s.trace_id`, unswept)})
         union all
-        ${spanCosts(sql`and ${isOneOf(sql`o.trace_id`, unswept)}`)}`
-    : spanCosts(sql``);
+        ${spanCosts(isOneOf(sql`o.trace_id`, unswept))}`
+    : spanCosts(sql`o.trace_id = any((select ids from session_trace_ids)::text[])`);
   return sql`trace_costs as (
         ${costs}
     ),

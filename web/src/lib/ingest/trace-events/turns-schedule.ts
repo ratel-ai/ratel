@@ -8,7 +8,13 @@ import { reportServerException as reportServerExceptionFn } from "@/lib/platform
  * drain it after the response.
  */
 
-/** The runtime event types a turn is made of; mirrors the partial index on `trace_events`. */
+/**
+ * One agent or workflow run (`otlp/agent-run-span.ts`, RC-742): a turn of its own
+ * for a run that calls no tool, such as a backend job.
+ */
+export const AGENT_RUN_EVENT_TYPE = "agent_run";
+
+/** The event types a turn is made of; mirrors the partial index on `trace_events`. */
 export const TURN_EVENT_TYPES = [
   "search",
   "skill_search",
@@ -19,20 +25,6 @@ export const TURN_EVENT_TYPES = [
   "gateway_invoke",
   "gateway_error",
   "skill_invoke",
-] as const;
-
-/**
- * One agent or workflow run (`otlp/agent-run-span.ts`, RC-742): a turn of its own
- * for a run that calls no tool, such as the platform's own backend jobs. Ingest
- * writes it and the build reads it only with `toolRunInsights` on
- * (upstream's `cloud-tool-run-insights`), so it stays out of
- * {@link TURN_EVENT_TYPES} and of the partial index those types mirror.
- */
-export const AGENT_RUN_EVENT_TYPE = "agent_run";
-
-/** The turn event types a build reads with `toolRunInsights` on. */
-export const TURN_EVENT_TYPES_WITH_AGENT_RUNS = [
-  ...TURN_EVENT_TYPES,
   AGENT_RUN_EVENT_TYPE,
 ] as const;
 
@@ -53,8 +45,7 @@ export interface ScheduleTraceTurnBuildInput {
   reportServerException?: typeof reportServerExceptionFn;
 }
 
-// Agent runs are written only with `toolRunInsights` on (RC-742), so they kick a build only then.
-const TRIGGER_TYPES: ReadonlySet<string> = new Set(TURN_EVENT_TYPES_WITH_AGENT_RUNS);
+const TRIGGER_TYPES: ReadonlySet<string> = new Set(TURN_EVENT_TYPES);
 const logger = getLogger("trace-signals/schedule");
 const defaultLogError: LogError = (message, error, fields) =>
   logger.error({ ...fields, err: error }, message);

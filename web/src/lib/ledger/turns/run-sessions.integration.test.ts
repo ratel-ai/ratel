@@ -271,15 +271,6 @@ test("a bare chat root and a plain root make no turn", async () => {
   assert.deepEqual(await sessions(db), []);
 });
 
-test("switch off: a workflow makes no turn, and tool calls keep their own sessions", async () => {
-  const db = await setup();
-  const off = { flag: false };
-  await deliver(db, [[workflow(SESSION), agent(), chat()]], off);
-  assert.deepEqual(await turnsOf(db), []);
-  await deliver(db, [[tool("conv-a", 4)], [tool("conv-b", 5)]], off);
-  assert.deepEqual((await turnsOf(db)).map((turn) => turn.session).sort(), ["conv-a", "conv-b"]);
-});
-
 test("two projects with the same trace and session ids never share a session", async () => {
   const db = await setup();
   const other = { projectId: OTHER_PROJECT_ID };
@@ -298,7 +289,8 @@ test("two projects with the same trace and session ids never share a session", a
 
 test("a session that no turn holds opens as its stored runs, also when only a child names it", async () => {
   const db = await setup();
-  await deliver(db, [[workflow(), agent(), chat(SESSION), tool()]], { flag: false });
+  // Stored, and not built yet: a run from before its session had a turn reads the same.
+  await send(db, [workflow(), agent(), chat(SESSION), tool()]);
   assert.equal(await loadSessionReplay(PROJECT_ID, SESSION, db), null);
   assert.deepEqual(await storedRuns(db, SESSION), [
     { trace: TRACE, caller: "order-sync", tools: 1 },
@@ -308,12 +300,11 @@ test("a session that no turn holds opens as its stored runs, also when only a ch
 
 test("the stored runs of a session are one project's", async () => {
   const db = await setup();
-  const off = { flag: false };
-  await deliver(db, [[workflow(), chat(SESSION)]], { ...off, projectId: OTHER_PROJECT_ID });
+  await send(db, [workflow(), chat(SESSION)], { projectId: OTHER_PROJECT_ID });
   assert.deepEqual(await storedRuns(db, SESSION), []);
   assert.deepEqual(await storedRuns(db, TRACE), []);
   // The same trace id here, outside the session: the other project's span does not bring it in.
-  await deliver(db, [[workflow()]], off);
+  await send(db, [workflow()]);
   assert.deepEqual(await storedRuns(db, SESSION), []);
   assert.equal((await storedRuns(db, SESSION, OTHER_PROJECT_ID)).length, 1);
 });

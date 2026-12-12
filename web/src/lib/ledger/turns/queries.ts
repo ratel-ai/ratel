@@ -131,18 +131,12 @@ export interface TurnEventPageRow extends TurnEventRow {
  * `>` cursor would then skip the rest of it forever. When a page comes back full, the
  * remainder of the last timestamp is appended, so the cursor always lands on a complete
  * boundary. A page is therefore at most `limit + one batch`.
- *
- * `types` defaults to {@link TURN_EVENT_TYPES}, the partial index's list. A
- * project with `toolRunInsights` on also reads agent runs
- * (`TURN_EVENT_TYPES_WITH_AGENT_RUNS`, RC-742); that wider list cannot use
- * the partial index.
  */
 export async function listTurnEventsPage(
   projectId: string,
   since: Date | string,
   db: TraceTurnsDb = getDb(),
   limit: number = TURN_BUILD_PAGE_LIMIT,
-  types: readonly string[] = TURN_EVENT_TYPES,
 ): Promise<TurnEventPageRow[]> {
   const after = cursorValue(since);
   const analyzed = await analyzedTraceCondition(projectId, traceEvents.traceId);
@@ -176,7 +170,7 @@ export async function listTurnEventsPage(
     >`case when ${traceEvents.type} = ${AGENT_RUN_EVENT_TYPE} then ${traceEvents.payload} ->> 'agent' end`,
     analysisSkipped: analyzed ? sql<boolean>`not ${analyzed}` : sql<boolean>`false`,
   };
-  const inTypes = inArray(traceEvents.type, [...types]);
+  const inTypes = inArray(traceEvents.type, [...TURN_EVENT_TYPES]);
   const eventTime = sql`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
   const page = await db
     .select(columns)

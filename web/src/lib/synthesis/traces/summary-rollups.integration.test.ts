@@ -8,7 +8,12 @@ import type { getDb } from "@/lib/platform/db/client";
 import { recordStatements, rowsScanned } from "@/lib/platform/db/plan-test-support";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import { getTraceAggregates, type TraceAggregateSummary } from "@/lib/synthesis/traces/queries";
+import {
+  getTraceAggregates,
+  getTraceDailyAggregates,
+  getTraceKpis,
+  type TraceAggregateSummary,
+} from "@/lib/synthesis/traces/queries";
 import { summaryGaps } from "@/lib/synthesis/traces/summary-gaps";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 
@@ -107,6 +112,55 @@ test("spans that came after the last sweep count at once", async () => {
   await insertOtelSpans(PROJECT_ID, late, db);
   spans = [...spans, ...late];
   await assertFigures();
+});
+
+test("a window of more runs than the id limit: the same figures, from a scan of the window", async () => {
+  // A long history far before every window: the read must not scan it.
+  const history = randomRuns(3_000, 13).map((row) => ({
+    ...row,
+    startedAt: new Date(+row.startedAt - 40 * DAY),
+    endedAt: new Date(+row.startedAt - 40 * DAY),
+  }));
+  await insertOtelSpans(PROJECT_ID, history, db);
+  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+  // Received and swept long ago, as a project's history is.
+  await client.exec(`
+    update otel_spans set received_at = started_at + interval '1 minute'
+      where started_at < '${new Date(TODAY - 30 * DAY).toISOString()}';
+    update otel_trace_summaries
+      set spans_max_received_at = started_at + interval '3 days', updated_at = started_at + interval '3 days'
+      where started_at < '${new Date(TODAY - 30 * DAY).toISOString()}';
+    analyze;
+  `);
+  const limits = { maxWindowTraceIds: 3 };
+  for (const window of WINDOWS) {
+    assert.ok(runsIn(spans, window).length > limits.maxWindowTraceIds);
+    assert.deepEqual(
+      await getTraceKpis(PROJECT_ID, window, db, limits),
+      await getTraceKpis(PROJECT_ID, window, db),
+      window.since.toISOString(),
+    );
+    assert.deepEqual(
+      await getTraceKpis(PROJECT_ID, { ...window, unifiedRunStatus: true }, db, limits),
+      await getTraceKpis(PROJECT_ID, { ...window, unifiedRunStatus: true }, db),
+    );
+    assert.deepEqual(
+      await getTraceDailyAggregates(PROJECT_ID, window, db, limits),
+      await getTraceDailyAggregates(PROJECT_ID, window, db),
+    );
+    assert.equal(
+      (await getTraceKpis(PROJECT_ID, window, db, limits)).traceCount,
+      runsIn(spans, window).length,
+    );
+  }
+  const window = WINDOWS[3];
+  const { statements } = await recordStatements(db, (logged) =>
+    getTraceKpis(PROJECT_ID, window, logged, limits),
+  );
+  for (const statement of statements) {
+    const scanned = await rowsScanned(client, statement);
+    assert.ok(scanned < history.length, `${scanned} rows: ${statement.sql}`);
+  }
 });
 
 test("a project the planner's statistics do not know: no step runs one time per span", async () => {

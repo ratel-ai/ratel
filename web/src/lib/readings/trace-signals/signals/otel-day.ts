@@ -108,7 +108,7 @@ export function completedOf(
   aborted = false,
   /**
    * The trace's root span errored or its `ratel.run.outcome` said it failed, read from
-   * `otel_spans` (RTL-410): every project has it, while the agent step needs `toolRunInsights`.
+   * `otel_spans` (RTL-410).
    */
   rootFailed = false,
   /**

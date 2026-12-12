@@ -18,13 +18,19 @@ export function runFailedSql(alias: string): SQL<boolean> {
 /**
  * `<name> (session_id, failed)`: per session in `sessionTraces` (a relation with `session_id` and
  * `trace_id`), whether its latest-starting summarized trace failed. A session whose traces have
- * no summary has no row. `project` is the id, or its `projectParam` in a read by keys.
+ * no summary has no row. `project` is the id, or its `projectParam` in a read by keys. `summaries`
+ * is `otel_trace_summaries`, or a relation of its rows.
  */
-export function lastRunCte(name: string, project: string | SQL, sessionTraces: string): SQL {
+export function lastRunCte(
+  name: string,
+  project: string | SQL,
+  sessionTraces: string,
+  summaries = "otel_trace_summaries",
+): SQL {
   return sql`${sql.raw(name)} as (
       select distinct on (r.session_id) r.session_id, ${runFailedSql("s")} as failed
       from ${sql.raw(sessionTraces)} r
-      join otel_trace_summaries s on s.project_id = ${project} and s.trace_id = r.trace_id
+      join ${sql.raw(summaries)} s on s.project_id = ${project} and s.trace_id = r.trace_id
       order by r.session_id, s.started_at desc, s.trace_id desc
     )`;
 }
