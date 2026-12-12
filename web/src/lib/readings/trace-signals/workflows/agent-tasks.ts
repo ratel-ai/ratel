@@ -8,7 +8,7 @@ import {
 import { turnUnit } from "@/lib/readings/trace-signals/workflows/units";
 
 /**
- * Tasks of tool-less agent runs (RC-747, `cloud-tool-run-insights`). An agent
+ * Tasks of tool-less agent runs (RC-747). An agent
  * run that calls no tool (an OTLP `invoke_*` root, RC-742; Ratel's
  * own backend jobs) has one `agent` step whose target id is the agent's name.
  * Tool mining needs two tools, so such runs formed no task. Here the runs of

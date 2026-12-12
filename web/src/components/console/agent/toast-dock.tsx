@@ -8,7 +8,8 @@ import { type RefObject, useLayoutEffect } from "react";
  * pill or the open box), at its width, and they follow it as it grows or shrinks. With the HUD open
  * on its cards they are the front of the cards' pile: on its bottom edge, at its width. They are the
  * same toasts in the same place of the page all along, so they move from one place to the other.
- * Without the agent they sit at the bottom centre.
+ * With the widget tucked away (Hide) they stand over its edge. Without the agent they sit at the
+ * bottom centre.
  */
 const GAP_PX = 8;
 // A jump (the pill opens into the box, the cards come or go) eases there with the box's own curve
@@ -31,10 +32,14 @@ export function ConsoleToaster({ docked }: { docked: boolean }) {
 /**
  * Keeps the dock over the agent's widget: the top of what shows (chips, cards, box or pill), the
  * centre and the width of what is at the bottom; or, with the cards open, the bottom edge, the
- * centre and the width of their pile (`data-hud-deck`). A hidden widget leaves the toasts at the
- * bottom centre.
+ * centre and the width of their pile (`data-hud-deck`). With the widget tucked away (`edge`), over
+ * the edge at its own width. A hidden widget leaves the toasts at the bottom centre.
  */
-export function useToastDock(root: RefObject<HTMLElement | null>, hidden: boolean): void {
+export function useToastDock(
+  root: RefObject<HTMLElement | null>,
+  hidden: boolean,
+  edge: RefObject<HTMLElement | null> | null = null,
+): void {
   useLayoutEffect(() => {
     const style = document.documentElement.style;
     const clear = () => {
@@ -45,6 +50,8 @@ export function useToastDock(root: RefObject<HTMLElement | null>, hidden: boolea
       clear();
       return;
     }
+    const tucked = edge?.current;
+    if (tucked) return dockOnEdge(tucked, style, clear);
     // Until then a change still eases, with the jump it is part of.
     let jumpEnds = 0;
     const place = (jump: boolean) => {
@@ -113,7 +120,44 @@ export function useToastDock(root: RefObject<HTMLElement | null>, hidden: boolea
       window.removeEventListener("resize", resized);
       clear();
     };
-  }, [root, hidden]);
+  }, [root, hidden, edge]);
+}
+
+/**
+ * The toasts over the edge of the tucked-away widget, at their own width; a move there eases in.
+ * A note that shows over the edge (the card toast, a hint: `data-edge-note`) keeps its room: the
+ * toasts stand over it. Returns the cleanup.
+ */
+function dockOnEdge(edge: HTMLElement, style: CSSStyleDeclaration, clear: () => void): () => void {
+  const strip = edge.parentElement ?? edge;
+  const place = (ms: number) => {
+    const box = edge.getBoundingClientRect();
+    const notes = [...strip.querySelectorAll<HTMLElement>("[data-edge-note][data-on]")];
+    // Laid out, without the rise they may be in the middle of.
+    const top = Math.min(
+      box.top,
+      ...notes.map((note) => box.bottom - note.offsetHeight - noteBottom(note)),
+    );
+    style.setProperty("--toast-dock-ms", `${ms}ms`);
+    style.setProperty("--toast-dock-bottom", `${window.innerHeight - top + GAP_PX}px`);
+    style.setProperty("--toast-dock-x", `${box.left + box.width / 2}px`);
+    style.removeProperty("--toast-dock-width");
+  };
+  place(JUMP_MS);
+  const resized = () => place(0);
+  window.addEventListener("resize", resized);
+  const notes = new MutationObserver(() => place(JUMP_MS));
+  notes.observe(strip, { subtree: true, attributes: true, attributeFilter: ["data-on"] });
+  return () => {
+    window.removeEventListener("resize", resized);
+    notes.disconnect();
+    clear();
+  };
+}
+
+/** How far over the bottom of the window a note stands. */
+function noteBottom(note: HTMLElement): number {
+  return Number.parseFloat(getComputedStyle(note).bottom) || 0;
 }
 
 /**

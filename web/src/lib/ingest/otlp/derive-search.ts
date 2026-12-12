@@ -1,6 +1,7 @@
 import type { CloudEvent } from "@/lib/ingest/cloud-schema";
 import { SEARCH_CAPABILITIES_ID, SEARCH_TOOLS_ID } from "@/lib/ingest/gateway-tools";
 import { MAX_QUERY, type ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
+import { cutText } from "@/lib/platform/storable";
 import { attrNumber, attrString } from "./anyvalue";
 import { indexSpans, sessionOfSpan } from "./attr-resolve";
 import { RATEL, RATEL_SEARCH } from "./constants";
@@ -50,7 +51,7 @@ export function deriveGatewaySearches(
       const raw = b.arguments?.query;
       // Truncate to the wire schema's bound — these rows bypass the zod validation
       // the push endpoint applied, but should keep its size contract.
-      const query = typeof raw === "string" ? raw.trim().slice(0, MAX_QUERY) : "";
+      const query = typeof raw === "string" ? cutText(raw.trim(), MAX_QUERY) : "";
       if (!query) continue; // no captured query text → nothing to derive
       out.push({
         ingestSource: "otlp",
@@ -152,7 +153,7 @@ export function deriveRatelSearches(
     // An id-less span (the decoder tolerates them) would collapse every such
     // search onto one deterministic id, silently dropping all but the first.
     if (s.name !== RATEL_SEARCH || !s.spanId) continue;
-    const query = attrString(s.attributes, RATEL.searchQuery)?.trim().slice(0, MAX_QUERY) ?? "";
+    const query = cutText(attrString(s.attributes, RATEL.searchQuery)?.trim(), MAX_QUERY) ?? "";
     const target = attrString(s.attributes, RATEL.searchTarget) ?? "";
     const origin = attrString(s.attributes, RATEL.origin) ?? null;
     const topK = intCol(attrNumber(s.attributes, RATEL.searchTopK));

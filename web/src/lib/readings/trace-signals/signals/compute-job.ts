@@ -100,7 +100,6 @@ import {
   startSignalRun as startSignalRunFn,
 } from "@/lib/readings/trace-signals/signals/queries";
 import { withStoredToolStandings } from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
-import { workflowMiningFor } from "@/lib/readings/trace-signals/tool-run-insights";
 import { dailyFor, toollessRunHealthOn } from "@/lib/readings/trace-signals/toolless-run-health";
 import {
   FIRST_READING_FLOOR,
@@ -112,7 +111,6 @@ import {
   type PlacementWriteResult,
   writeTaskPlacement as writeTaskPlacementFn,
 } from "@/lib/readings/trace-signals/workflows/place-queries";
-import type { WorkflowConfig } from "@/lib/readings/trace-signals/workflows/types";
 
 /**
  * The `compute_trace_signals` job: one signal run for one project.
@@ -219,14 +217,6 @@ export interface ComputeJobDeps {
     pillars: readonly PillarReading[],
     basis?: ScoreBasis,
   ) => Promise<unknown>;
-  /**
-   * Workflow mining tunables for the project (RC-725, `toolRunInsights`
-   * via `workflowMiningFor`); null, the defaults.
-   */
-  workflowMining?: (
-    projectId: string,
-    organization: unknown,
-  ) => Promise<Partial<WorkflowConfig> | null>;
   /** `healthFixedWindow` for the project (RP-1800): a slow task against the others, calls work as the span tools count. */
   fixedWindow?: (projectId: string) => Promise<boolean>;
   /**
@@ -292,7 +282,6 @@ function defaultDeps(config: Config): ComputeJobDeps {
     // Imports are the edition's: without an importer, no import is ever running.
     importRunning: (projectId) => editionImportRunning(projectId),
     enqueueFullReading: (projectId) => enqueueComputeJobFn(projectId, "full_reading"),
-    workflowMining: (projectId, organization) => workflowMiningFor(projectId, organization, config),
     unifiedRunStatus: readUnifiedRunStatus,
     fixedWindow: (projectId) => healthFixedWindowOn({ projectId }),
     toollessRuns: (projectId) => toollessRunHealthOn({ projectId }),
@@ -440,7 +429,6 @@ export async function computeProjectTraceSignals(
     window_days: days,
   };
   try {
-    const mining = (await deps.workflowMining?.(projectId, organization)) ?? null;
     const unified =
       (await deps.unifiedRunStatus?.(projectId, organization?.id ?? null).catch(() => false)) ??
       false;
@@ -448,7 +436,6 @@ export async function computeProjectTraceSignals(
     const { result, fingerprint } = await deps.compute(projectId, window, {
       now: deps.now,
       timeBudgetMs: deps.timeBudgetMs,
-      ...(mining ? { workflowMining: mining } : {}),
       ...(unified ? { unifiedRunStatus: true } : {}),
       ...(fixedWindow ? { fixedWindow: true } : {}),
     });

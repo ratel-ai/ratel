@@ -102,8 +102,6 @@ const FLAG_ENV = {
   mcpApps: "FF_MCP_APPS",
   /** The Agents and MCP servers pages and their MCP tools. */
   agentsPages: "FF_AGENTS_PAGES",
-  /** Tool-run insights: tasks mined from tool-only runs, and an OTel `invoke_agent` root span as an agent run. */
-  toolRunInsights: "FF_TOOL_RUN_INSIGHTS",
   /** PII Redaction (ADR-0024): a Privacy tab in a project's Settings, and masking of personal data before it is stored. */
   piiRedaction: "FF_PII_REDACTION",
   /** Sentiment analysis: its page under Traces, task completion on Agent health, and the outcome reading. */

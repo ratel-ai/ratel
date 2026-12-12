@@ -29,7 +29,9 @@ import {
   listAgentCardsAction,
 } from "@/app/(console)/project/[projectId]/agent/card-actions";
 import { askOverviewAction } from "@/app/(console)/project/[projectId]/agent/overview-actions";
+import { readStoredFlag, writeStoredFlag } from "@/components/console/health/use-stored-flag";
 import type { ApprovalDto, MessageDto } from "@/lib/agents/threads/dto";
+import { tuckedKey } from "@/lib/views/agent-widget/edge";
 import {
   askStatus,
   CLOSED,
@@ -237,6 +239,7 @@ function AgentAsksEngine({
   const pathname = usePathname();
   const pageContext = useAgentPageContext();
   const [state, dispatch] = useReducer(widgetReducer, CLOSED);
+  useTuckedPreference(tuckedKey(userId), state.tucked, dispatch);
   const [session, setSession] = useState<SessionThread | null>(null);
   const [cards, setCards] = useState<NeedsYouCard[] | null>(null);
   const [sending, setSending] = useState(false);
@@ -792,4 +795,21 @@ function whileVisible(tick: () => void, ms: number): () => void {
     window.clearInterval(timer);
     document.removeEventListener("visibilitychange", onVisible);
   };
+}
+
+/**
+ * The member's Hide lasts: kept in this browser for the member, on every project (`tuckedKey`).
+ * Read after mount and before the first paint, so the server's draw matches and the pill never
+ * shows for a moment; written when it changes. Storage that fails keeps it for the page only.
+ */
+function useTuckedPreference(key: string | null, tucked: boolean, dispatch: Dispatch<WidgetEvent>) {
+  useLayoutEffect(() => {
+    if (key && readStoredFlag(key)) dispatch({ type: "tuck" });
+  }, [key, dispatch]);
+  const was = useRef<boolean | null>(null);
+  useEffect(() => {
+    const before = was.current;
+    was.current = tucked;
+    if (key && before !== null && before !== tucked) writeStoredFlag(key, tucked);
+  }, [key, tucked]);
 }
