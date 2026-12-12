@@ -101,7 +101,7 @@ function countingJudge() {
   };
 }
 
-test("major 1: the picker gives the count the server limit reads, without the system scorers", async () => {
+test("the picker gives the count the server limit reads, without the system scorers", async () => {
   const { client, db } = await setup();
   try {
     await client.exec(`insert into trace_scorers (project_id, name, kind, config, created_by, updated_by)
@@ -122,7 +122,7 @@ test("major 1: the picker gives the count the server limit reads, without the sy
   }
 });
 
-test("major 2: a task scorer save never changes a scorer that a person shares with another task", async () => {
+test("a task scorer save never changes a scorer that a person shares with another task", async () => {
   const { client, db } = await setup();
   try {
     await addTurn(client, "task-a");
@@ -169,7 +169,7 @@ test("major 2: a task scorer save never changes a scorer that a person shares wi
   }
 });
 
-test("major 4: a converted judge shows its off state, and a save neither turns it on nor reads every trace", async () => {
+test("a converted judge shows its off state, and a save neither turns it on nor reads every trace", async () => {
   const { client, db } = await setup();
   try {
     await addTurn(client, "task-a");
@@ -229,7 +229,7 @@ test("major 4: a converted judge shows its off state, and a save neither turns i
   }
 });
 
-test("major 5: a trace of a run that is still open is scored once the run closes", async () => {
+test("a trace of a run that is still open is scored once the run closes", async () => {
   const { client, db } = await setup();
   try {
     const turn = await addTurn(client, "task-a", { trace: "t-open", status: "open" });
@@ -261,7 +261,7 @@ test("major 5: a trace of a run that is still open is scored once the run closes
   }
 });
 
-test("major 5: a run open past the hold is passed, and the scorer goes on", async () => {
+test("a run open past the hold is passed, and the scorer goes on", async () => {
   const { client, db } = await setup();
   try {
     await addTurn(client, "task-a", { trace: "t-stale", status: "open" });
@@ -296,7 +296,7 @@ test("major 5: a run open past the hold is passed, and the scorer goes on", asyn
   }
 });
 
-test("major 6: a Panel edit of a task's system scorer reaches task_scorers, which the eval gate reads", async () => {
+test("a Panel edit of a task's system scorer reaches task_scorers, which the eval gate reads", async () => {
   const { client, db } = await setup();
   try {
     await addTurn(client, "task-a");
@@ -355,7 +355,7 @@ test("major 6: a Panel edit of a task's system scorer reaches task_scorers, whic
   }
 });
 
-test("minor: with evalGate off, new tasks still get their presets", async () => {
+test("with evalGate off, new tasks still get their presets", async () => {
   const { client, db } = await setup();
   try {
     await addTurn(client, "task-a");
@@ -385,7 +385,7 @@ test("minor: with evalGate off, new tasks still get their presets", async () => 
   }
 });
 
-test("minor: two seeds of the same task at the same time make each scorer once", async () => {
+test("two seeds of the same task at the same time make each scorer once", async () => {
   const { client, db } = await setup();
   try {
     await addTurn(client, "task-a", { durationMs: 1000 });

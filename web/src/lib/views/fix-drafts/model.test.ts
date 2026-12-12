@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { resetConfigForTests } from "@/config";
 import { setModelCallSink } from "@/lib/platform/model-call";
+import { changeOf, emptyChange } from "@/lib/views/eval-gate/change";
 import { draftModelFromEnv } from "@/lib/views/fix-drafts/model";
+import { buildFixes } from "@/lib/views/fixes/build";
+import { fixesInput } from "@/lib/views/fixes/test-fixtures";
 
 const VARIABLES = [
   "ANTHROPIC_BACKEND",
@@ -88,4 +91,13 @@ test("on the Anthropic API, a fix draft still fails at the first 503", async () 
   assert.ok(model, "a Claude backend is configured, so there is a draft model");
   await assert.rejects(model.complete(input));
   assert.equal(requests(), 1);
+});
+
+test("a stored draft overrides the Quality proposal without changing the client-safe fallback", () => {
+  const fix = buildFixes(fixesInput()).open.find((item) => item.source === "rewrite");
+  assert.ok(fix);
+  const original = changeOf(fix);
+  const draft = { ...emptyChange(), patches: { lookup_order: "Find an order by its reference." } };
+  assert.deepEqual(changeOf(fix, draft), draft);
+  assert.deepEqual(changeOf(fix), original);
 });

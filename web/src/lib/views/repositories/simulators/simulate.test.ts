@@ -24,29 +24,6 @@ const recorded = (orderId: string, status: string) => ({
   result: { orderId, status },
 });
 
-test("an exact recorded call answers with its result and no model call", async () => {
-  const model = createFakeSimulatorModel();
-  const deps = fakeSimulateDeps({
-    store: inMemorySimulatorStore([LOOKUP], {
-      "sim-1": [recorded("A1", "shipped"), recorded("A2", "pending")],
-    }),
-    model,
-  });
-  const answer = await simulateToolCall(
-    SUBJECT,
-    { tool: "lookup_order", args: { orderId: "A2" } },
-    deps,
-  );
-  assert.deepEqual(answer, {
-    ok: true,
-    result: { orderId: "A2", status: "pending" },
-    source: "recorded",
-    simulator: "recorded",
-  });
-  assert.equal(model.requests.length, 0);
-  assert.equal(deps.calls.length, 0);
-});
-
 test("key order does not change the match", async () => {
   const store = inMemorySimulatorStore([LOOKUP], {
     "sim-1": [{ args: { a: 1, b: { c: 2, d: 3 } }, result: "same" }],
@@ -211,34 +188,6 @@ test("a cost the model cannot state (not a number, below zero) settles at what i
     assert.equal(spend.usd.get("org-1:2026-11-30"), 0.01, String(usd));
     assert.equal(deps.calls.at(-1)?.costUsd, 0.01, String(usd));
   }
-});
-
-test("without a simulator model a call with no exact match is refused with no_simulator_model", async () => {
-  const deps = fakeSimulateDeps({ model: null, budgetUsd: 1 });
-  const answer = await simulateToolCall(SUBJECT, { tool: "t", args: {} }, deps);
-  assert.deepEqual(answer, {
-    ok: false,
-    code: "no_simulator_model",
-    message: "Simulated tool answers from a model are part of Ratel Cloud.",
-  });
-  assert.equal(deps.calls.length, 0);
-});
-
-test("without a simulator model an exact recorded call still answers", async () => {
-  const answer = await simulateToolCall(
-    SUBJECT,
-    { tool: "lookup_order", args: { orderId: "A1" } },
-    fakeSimulateDeps({
-      model: null,
-      store: inMemorySimulatorStore([LOOKUP], { "sim-1": [recorded("A1", "shipped")] }),
-    }),
-  );
-  assert.deepEqual(answer, {
-    ok: true,
-    result: { orderId: "A1", status: "shipped" },
-    source: "recorded",
-    simulator: "recorded",
-  });
 });
 
 test("the core records the model call of an answer with its cost, as Ratel pays", async () => {

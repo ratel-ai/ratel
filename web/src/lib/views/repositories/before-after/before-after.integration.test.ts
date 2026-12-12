@@ -318,8 +318,8 @@ test("a pull request goes from the webhook to done with a run before and after",
       state: string;
       before_version_id: string;
       after_version_id: string;
-      runs: Array<{ eval: string; before: string; after: string }>;
-      selection: { mode: string; evals: Array<{ name: string }> };
+      runs: Array<{ eval: string; before: string; after: string; reused: boolean; error: null }>;
+      selection: { mode: string; evals: Array<{ name: string; reasons: string[] }> };
     }>("select * from pull_request_checks")
   ).rows;
   assert.equal(check.before_version_id, V_BASE);
@@ -327,9 +327,10 @@ test("a pull request goes from the webhook to done with a run before and after",
   // The change touches `refund_order`: only the eval that checks it runs.
   assert.equal(check.selection.mode, "some");
   assert.deepEqual(
-    check.runs.map((run) => run.eval),
-    ["Refunds"],
+    check.runs.map((run) => [run.eval, run.reused, run.error]),
+    [["Refunds", false, null]],
   );
+  assert.match(check.selection.evals[0].reasons.join(" "), /refund_order/);
   const [run] = check.runs;
   const store_ = createDrizzleExperimentStore(db);
   const beforeRun = await store_.get(PROJECT_ID, run.before);
@@ -345,6 +346,7 @@ test("a pull request goes from the webhook to done with a run before and after",
     [run.before, run.after],
   ]);
   await store_.close(run.before, new Date());
+  assert.equal((await drain()).done, 0, "the run on the new version still runs");
   await store_.close(run.after, new Date());
   assert.deepEqual(await drain(), { timedOut: 0, requeued: 0, done: 1, failed: 0 });
   const [closed] = (

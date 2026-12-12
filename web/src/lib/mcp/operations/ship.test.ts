@@ -320,6 +320,9 @@ test("get_analysis_freshness reports the project and one section", async () => {
   assert.equal(typeof out.line, "string");
   assert.equal(out.section.pending, 2);
   assert.ok(out.section.jobKinds.includes("assign_topics"));
+  const tasks = await run("get_analysis_freshness", { section: "tasks" });
+  const { jobKinds } = data<{ section: { jobKinds: string[] } }>(tasks).section;
+  assert.ok(jobKinds.includes("score_tasks"), "the Tasks page waits on the task scores");
   assert.match((result as DispatchSuccess).hint ?? "", /Poll again/);
 });
 

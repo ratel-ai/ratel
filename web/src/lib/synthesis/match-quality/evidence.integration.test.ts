@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import type { getDb } from "@/lib/platform/db/client";
@@ -143,7 +144,13 @@ test("retrieval stages are read from the preserved search payload", async (t) =>
   await db.insert(traceEvents).values([
     traceEvent({ type: "search", topK: 5, payload: { stages: ["bm25", "dense", "rrf"] } }),
     traceEvent({ type: "search", topK: 5, payload: { stages: ["bm25", "dense", "rrf"] } }),
-    traceEvent({ type: "search", topK: 5, payload: { stages: ["bm25"] } }),
+    // The newest search, with another configuration: the most common one still wins.
+    traceEvent({
+      type: "search",
+      topK: 5,
+      occurredAt: new Date(AT.getTime() + 60_000),
+      payload: { stages: ["bm25"] },
+    }),
     // Not a search, so it contributes nothing.
     traceEvent({ type: "invoke_end", payload: { stages: ["nonsense"] } }),
   ]);
@@ -160,7 +167,10 @@ test("a project whose SDK reports no stages gets an absence, not a default", asy
 
   await db
     .insert(traceEvents)
-    .values([traceEvent({ type: "search", topK: 8, payload: { took_ms: 3 } })]);
+    .values([
+      traceEvent({ type: "search", topK: 8, payload: { took_ms: 3 } }),
+      traceEvent({ type: "search", payload: sql`'null'::jsonb` as never }),
+    ]);
 
   const observed = await observeRetrieval(PROJECT, WINDOW, db);
   assert.deepEqual(observed.stages, []);

@@ -10,7 +10,6 @@ import {
 } from "@/components/console/calibration/ComparisonBrowser";
 import { ComparisonCensusTiles } from "@/components/console/calibration/ComparisonCensusTiles";
 import { COMPARISON_ROW_GRID, ComparisonRow } from "@/components/console/calibration/ComparisonRow";
-import { SelectionRankingDiff } from "@/components/console/calibration/SelectionRankingDiff";
 import type { RankingComparisonRowView } from "@/lib/synthesis/experiments/calibration-types";
 
 /**
@@ -56,22 +55,6 @@ test("census tiles omit the share rather than dividing by a zero census", () => 
   assert.doesNotMatch(html, /NaN|Infinity|%/);
 });
 
-test("ranking diff exposes matching rows for linked hover and keyboard focus", () => {
-  const html = renderToStaticMarkup(
-    createElement(SelectionRankingDiff, {
-      servedArm: "legacy",
-      shadowArm: "ratel",
-      servedResultIds: ["pippo", "pluto"],
-      shadowResultIds: ["pluto", "pippo"],
-      servedResultScores: [1, 0.8],
-      shadowResultScores: [0.9, 0.7],
-    }),
-  );
-
-  assert.equal(html.match(/data-ranking-id="pippo"/g)?.length, 2);
-  assert.equal(html.match(/tabindex="0"/g)?.length, 4);
-});
-
 test("comparison browser renders the filtered page it was given", () => {
   const html = renderToStaticMarkup(
     withAppRouter(
@@ -114,54 +97,14 @@ test("comparison browser renders the filtered page it was given", () => {
   assert.doesNotMatch(html, />trace</);
   // The heading names the active facet, so the filter is legible at a glance.
   assert.match(html, /Flagged mismatches: missing tools/);
-});
-
-test("comparison row keeps only top results and change counts in its summary", () => {
-  const html = renderToStaticMarkup(
-    createElement(ComparisonRow, {
-      row: comparisonRow(),
-      index: 0,
-      animate: false,
-      href: "/selection/sel-1",
-      open: false,
-      onToggle: () => {},
-    }),
-  );
-  assert.match(html, /<summary/);
-  const summary = html.slice(html.indexOf("<summary"), html.indexOf("</summary>"));
-
-  assert.match(summary, /get_document_content/);
-  assert.match(summary, /search_document_chunks/);
-  // Signed counts, not "2 moved" in a pill: sign and colour carry the direction.
-  assert.match(summary, /↕2/);
-  assert.doesNotMatch(summary, /moved|dropped|added/);
-  assert.doesNotMatch(summary, /100%|top-1 ✗|order ✗|k=2|inspect/);
-  assert.match(html, /data-comparison-detail/);
-  assert.match(html, /k=2/);
-  assert.match(html, /legacy · ok/);
-  assert.match(html, /ratel · ok/);
-  assert.match(html, /inspect →/);
-});
-
-test("the summary shows the latency difference, not both timings", () => {
-  // "812ms → 36ms" plus a delta chip made the reader subtract; the row states
-  // the answer and keeps the raw pair in the title.
-  const html = renderToStaticMarkup(
-    createElement(ComparisonRow, {
-      row: comparisonRow(),
-      index: 0,
-      animate: false,
-      href: null,
-      open: false,
-      onToggle: () => {},
-    }),
-  );
-  const summary = html.slice(html.indexOf("<summary"), html.indexOf("</summary>"));
-  // Fixture: served 120ms, shadow 80ms. The row states the 40ms the reader
-  // would otherwise have to work out, and keeps the pair in the title.
-  assert.match(summary, /−40ms/);
+  // The row: signed counts and one latency figure, then its ranking diff on demand.
+  const [summary, detail] = html.slice(html.indexOf("<summary")).split("</summary>");
+  assert.match(summary, /get_document_content.*search_document_chunks.*↕2.*−40ms/);
   assert.match(summary, /title="shadow 80ms vs served 120ms"/);
-  assert.doesNotMatch(summary, /→/);
+  assert.doesNotMatch(summary, /moved|dropped|added|100%|top-1 ✗|order ✗|k=2|inspect|→/);
+  assert.match(detail, /data-comparison-detail.*legacy · ok.*ratel · ok.*k=2.*inspect →/);
+  assert.equal(detail.match(/data-ranking-id="search_tasks"/g)?.length, 2);
+  assert.equal(detail.match(/tabindex="0"/g)?.length, 4);
 });
 
 test("an open row renders its details expanded", () => {

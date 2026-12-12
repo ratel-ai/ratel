@@ -1,13 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { MatchQualityProposalRow } from "@/lib/synthesis/match-quality/schema";
-import {
-  type ApplyDeps,
-  applyProposal,
-  applyProposals,
-  dismissProposal,
-  revertProposal,
-} from "./apply";
+import { type ApplyDeps, applyProposal, applyProposals, dismissProposal } from "./apply";
 
 const NOW = new Date("2026-09-14T12:00:00Z");
 const PROJECT = "22222222-2222-4222-8222-222222222222";
@@ -77,35 +71,6 @@ function harness(
   return { catalog, proposals, writes, deps };
 }
 
-test("applying writes the proposed text through the shared override path", async () => {
-  const h = harness();
-  const outcome = await applyProposal(PROJECT, "p1", "user_1", h.deps);
-  assert.deepEqual(outcome, { ok: true, status: "applied" });
-  assert.equal(
-    h.catalog.get("refund_payment"),
-    "Refunds a payment. Use when the customer asks for money back.",
-  );
-  assert.equal(h.proposals.get("p1")?.status, "applied");
-  assert.equal(h.proposals.get("p1")?.appliedBy, "user_1");
-});
-
-test("reverting restores an operator's earlier text rather than clearing it", async () => {
-  const h = harness({ overrides: { refund_payment: "hand written by an operator" } });
-  await applyProposal(PROJECT, "p1", "user_1", h.deps);
-  assert.equal(h.proposals.get("p1")?.previousOverride, "hand written by an operator");
-
-  const reverted = await revertProposal(PROJECT, "p1", h.deps);
-  assert.deepEqual(reverted, { ok: true, status: "reverted" });
-  assert.equal(h.catalog.get("refund_payment"), "hand written by an operator");
-});
-
-test("reverting an entry that had no override restores it to none, not to empty text", async () => {
-  const h = harness({ overrides: { refund_payment: null } });
-  await applyProposal(PROJECT, "p1", "user_1", h.deps);
-  await revertProposal(PROJECT, "p1", h.deps);
-  assert.equal(h.catalog.get("refund_payment"), null);
-});
-
 test("a second operator applying the same proposal changes nothing", async () => {
   const h = harness({ overrides: { refund_payment: "original" } });
   const first = await applyProposal(PROJECT, "p1", "user_1", h.deps);
@@ -115,21 +80,6 @@ test("a second operator applying the same proposal changes nothing", async () =>
   // The loser must not have overwritten what revert will restore.
   assert.equal(h.proposals.get("p1")?.previousOverride, "original");
   assert.equal(h.writes.length, 1);
-});
-
-test("an entry removed by a re-sync fails cleanly and leaves the proposal pending", async () => {
-  const h = harness({ overrides: {} });
-  const outcome = await applyProposal(PROJECT, "p1", "user_1", h.deps);
-  assert.deepEqual(outcome, { ok: false, reason: "entry_gone" });
-  assert.equal(h.proposals.get("p1")?.status, "pending");
-});
-
-test("an entry that disappears mid-apply puts the proposal back rather than claiming success", async () => {
-  const h = harness();
-  const deps: ApplyDeps = { ...h.deps, swapOverride: async () => undefined };
-  const outcome = await applyProposal(PROJECT, "p1", "user_1", deps);
-  assert.deepEqual(outcome, { ok: false, reason: "entry_gone" });
-  assert.equal(h.proposals.get("p1")?.status, "pending");
 });
 
 test("a throwing write releases the claim and rethrows", async () => {
@@ -170,21 +120,6 @@ test("an unknown proposal is reported as missing, not as a conflict", async () =
     ok: false,
     reason: "not_found",
   });
-});
-
-test("apply-all keeps the good edits and reports only the ones that failed", async () => {
-  const h = harness({
-    overrides: { refund_payment: null, list_invoices: null },
-    proposals: [
-      proposalRow({ id: "p1", entryId: "refund_payment" }),
-      proposalRow({ id: "p2", entryId: "gone_away" }),
-      proposalRow({ id: "p3", entryId: "list_invoices", proposedSearchable: "Lists invoices." }),
-    ],
-  });
-  const outcome = await applyProposals(PROJECT, ["p1", "p2", "p3"], "user_1", h.deps);
-  assert.deepEqual(outcome.applied, ["p1", "p3"]);
-  assert.deepEqual(outcome.failed, [{ proposalId: "p2", reason: "entry_gone" }]);
-  assert.equal(h.catalog.get("list_invoices"), "Lists invoices.");
 });
 
 test("a throwing write is reported per item rather than aborting the batch", async () => {

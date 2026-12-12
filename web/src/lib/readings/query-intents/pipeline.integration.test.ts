@@ -144,7 +144,10 @@ test("a second run against an unchanged window is a cheap no-op (watermark idemp
   const first = await categorizeProjectQueries(PROJECT_ID, realDeps(db));
   assert.equal(first.processed, 1);
 
-  const second = await categorizeProjectQueries(PROJECT_ID, realDeps(db));
+  const second = await categorizeProjectQueries(PROJECT_ID, {
+    ...realDeps(db),
+    recordOccurrences: async () => assert.fail("an empty batch records nothing"),
+  });
   assert.deepEqual(second, {
     processed: 0,
     intentsCreated: 0,
