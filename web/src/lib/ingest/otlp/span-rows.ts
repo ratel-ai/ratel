@@ -2,6 +2,7 @@ import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import { type BatchPrices, costFor, PRICES_UNKNOWN } from "@/lib/ingest/pricing";
 import { customAttributes, isContentNamedKey } from "@/lib/ingest/properties/keys";
 import { deterministicEventId, MAX_QUERY } from "@/lib/ingest/trace-events/parse";
+import { cutText } from "@/lib/platform/storable";
 import { isInvokeSpan } from "./agent-run-span";
 import { attrNumber, attrString } from "./anyvalue";
 import { indexSpans, resolveUp, sessionOfSpan, USER_KEYS } from "./attr-resolve";
@@ -294,7 +295,7 @@ function sessionAndUser(
   return {
     sessionId: session?.id ?? null,
     sessionKeyRank: session?.keyRank ?? null,
-    endUserId: resolveUp(span, byId, USER_KEYS)?.slice(0, MAX_ID) ?? null,
+    endUserId: cutText(resolveUp(span, byId, USER_KEYS), MAX_ID),
   };
 }
 

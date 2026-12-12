@@ -1,3 +1,4 @@
+import { cutText } from "@/lib/platform/storable";
 import { attrString } from "../anyvalue";
 import { AGENT_KEYS, ancestorsOf, firstString, resolveUp } from "../attr-resolve";
 import { GEN_AI } from "../constants";
@@ -46,9 +47,9 @@ export function namedAgentOf(
   index: ReadonlyMap<string, DecodedSpan>,
 ): SpanAgent | null {
   const named = resolveUp(span, index, AGENT_KEYS);
-  if (named) return { name: named.slice(0, MAX_ID), source: "attribute" };
+  if (named) return { name: cutText(named, MAX_ID), source: "attribute" };
   const invoker = ancestorsOf(span, index).find(isInvokeAgent);
-  return invoker ? { name: invoker.name.slice(0, MAX_ID), source: "invoke_agent" } : null;
+  return invoker ? { name: cutText(invoker.name, MAX_ID), source: "invoke_agent" } : null;
 }
 
 /**
