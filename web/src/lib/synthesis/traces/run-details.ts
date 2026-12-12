@@ -4,6 +4,7 @@ import { promptOf } from "@/lib/ingest/otlp/prompt-text";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
 import type { AttrMap } from "@/lib/ingest/otlp/types";
 import { getDb } from "@/lib/platform/db/client";
+import { projectParam } from "@/lib/platform/db/project-param";
 import { listCapturedAsks } from "./payload-content";
 import type { TraceQueriesDb } from "./queries";
 import { toolNameFromSpanName } from "./v2/span-kind";
@@ -12,7 +13,8 @@ import { toolNameFromSpanName } from "./v2/span-kind";
  * What the v2 Runs list shows for one page of runs beyond their summary rows,
  * in reads bounded by the `(project_id, trace_id)` index. The page runs each
  * read under its own timeout, so a slow one costs the page only its own
- * column.
+ * column. The project is a `projectParam`: the page's keys pick the index, also
+ * in a project that the planner's statistics do not know.
  */
 
 /** The ask, when the customer captures message content, and whether the run has ended. */
@@ -48,7 +50,7 @@ export async function listRunTools(
     .from(otelSpans)
     .where(
       and(
-        eq(otelSpans.projectId, projectId),
+        eq(otelSpans.projectId, projectParam(projectId)),
         inArray(otelSpans.traceId, ids),
         eq(otelSpans.spanClass, "tool"),
       ),
@@ -92,7 +94,10 @@ export async function listRunAsks(
   const ids = [...new Set(traceIds)];
   if (ids.length === 0) return new Map();
 
-  const inRuns = and(eq(otelSpans.projectId, projectId), inArray(otelSpans.traceId, ids));
+  const inRuns = and(
+    eq(otelSpans.projectId, projectParam(projectId)),
+    inArray(otelSpans.traceId, ids),
+  );
   const firstPerRun = (where: ReturnType<typeof and>) =>
     db
       .selectDistinctOn([otelSpans.traceId], { traceId: otelSpans.traceId, id: otelSpans.id })
@@ -112,7 +117,7 @@ export async function listRunAsks(
           .from(otelSpans)
           .where(
             and(
-              eq(otelSpans.projectId, projectId),
+              eq(otelSpans.projectId, projectParam(projectId)),
               inArray(
                 otelSpans.id,
                 picked.map((row) => row.id),

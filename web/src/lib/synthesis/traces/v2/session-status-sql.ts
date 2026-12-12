@@ -1,4 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
+import { projectParam } from "@/lib/platform/db/project-param";
 
 /**
  * A session's failure by its last run (RAT-2130): a session
@@ -17,13 +18,13 @@ export function runFailedSql(alias: string): SQL<boolean> {
 /**
  * `<name> (session_id, failed)`: per session in `sessionTraces` (a relation with `session_id` and
  * `trace_id`), whether its latest-starting summarized trace failed. A session whose traces have
- * no summary has no row.
+ * no summary has no row. `project` is the id, or its `projectParam` in a read by keys.
  */
-export function lastRunCte(name: string, projectId: string, sessionTraces: string): SQL {
+export function lastRunCte(name: string, project: string | SQL, sessionTraces: string): SQL {
   return sql`${sql.raw(name)} as (
       select distinct on (r.session_id) r.session_id, ${runFailedSql("s")} as failed
       from ${sql.raw(sessionTraces)} r
-      join otel_trace_summaries s on s.project_id = ${projectId} and s.trace_id = r.trace_id
+      join otel_trace_summaries s on s.project_id = ${project} and s.trace_id = r.trace_id
       order by r.session_id, s.started_at desc, s.trace_id desc
     )`;
 }
@@ -42,27 +43,38 @@ export function sessionFailedByLastRunSql(turns: string, lastRun: string): SQL<b
  * `failed_sessions (session_id)` over the whole project, for the Failed filter: the sessions
  * whose last run failed, plus those with no summarized trace whose last turn has an error step.
  * A turn's traces are its `otlp:` key's and those its steps' events carry, as the list reads them.
+ *
+ * One row per turn and summarized trace, then one group by per session: no join reads a CTE, so
+ * the planner cannot loop over a whole-project list. The project is a parameter
+ * (`projectParam`): each trace finds its summary by its key, also in a project that the
+ * statistics do not know.
  */
 export function failedSessionsByLastRunCte(projectId: string, otlpKey: string): SQL {
-  return sql`with session_traces_all as (
-      select f.session_id, substr(f.turn_key, ${otlpKey.length + 1}) as trace_id from trace_turns f
-      where f.project_id = ${projectId} and f.turn_key like ${`${otlpKey}%`}
-      union
-      select f.session_id, e.trace_id from trace_turns f
+  const project = projectParam(projectId);
+  return sql`with session_runs as (
+      select f.session_id, f.id as turn_id, f.ended_at as turn_ended_at, f.error_count,
+        s.trace_id, s.started_at, ${runFailedSql("s")} as failed
+      from trace_turns f
+      left join otel_trace_summaries s on s.project_id = f.project_id
+        and f.turn_key like ${`${otlpKey}%`} and s.trace_id = substr(f.turn_key, ${otlpKey.length + 1})
+      where f.project_id = ${project}
+      union all
+      select f.session_id, f.id, f.ended_at, f.error_count, s.trace_id, s.started_at, ${runFailedSql("s")}
+      from trace_turns f
       join trace_turn_steps st on st.project_id = f.project_id and st.turn_id = f.id
       join trace_events e on e.project_id = st.project_id and e.id = st.trace_event_id
-      where f.project_id = ${projectId} and e.trace_id is not null
+      join otel_trace_summaries s on s.project_id = e.project_id and s.trace_id = e.trace_id
+      where f.project_id = ${project}
+        -- The steps of an otlp: turn carry the trace of its key (rule 4 of ledger/turns/segment.ts).
+        and f.turn_key not like ${`${otlpKey}%`}
     ),
-    ${lastRunCte("last_runs_all", projectId, "session_traces_all")},
     failed_sessions as (
-      select l.session_id from last_runs_all l where l.failed
-      union
-      select h.session_id from (
-        select distinct on (t.session_id) t.session_id, t.error_count from trace_turns t
-        where t.project_id = ${projectId}
-        order by t.session_id, t.ended_at desc, t.id desc
-      ) h
-      where h.error_count > 0
-        and not exists (select 1 from last_runs_all l where l.session_id = h.session_id)
+      select r.session_id from session_runs r
+      group by r.session_id
+      having coalesce(
+        (array_agg(r.failed order by r.started_at desc, r.trace_id desc) filter (where r.trace_id is not null))[1],
+        (array_agg(r.error_count > 0 order by r.turn_ended_at desc, r.turn_id desc))[1],
+        false
+      )
     )`;
 }
