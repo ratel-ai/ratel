@@ -5,7 +5,7 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { toast } from "@ratel/design-system/toast";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useTransition } from "react";
 import { createSimulatedAgentAction } from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
 import type { WizardChoices, wizardTrail } from "@/lib/console/sandboxes/create-wizard";
 import { buildPageHref } from "@/lib/console/sandboxes/create-wizard";
@@ -39,21 +39,25 @@ export function BuildStep({
   builderAvailable: boolean;
 }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  const [busy, startTransition] = useTransition();
 
-  async function build() {
-    if (!choices.agent) return;
-    setBusy(true);
-    try {
-      const result = await createSimulatedAgentAction(projectId, choices.agent, defaultNotify);
+  function build() {
+    const agent = choices.agent;
+    if (!agent) return;
+    // Loading until the next page is on screen.
+    startTransition(async () => {
+      // An action that throws (the network, an outage) must not reach the error boundary: a
+      // transition shows its error there.
+      const result = await createSimulatedAgentAction(projectId, agent, defaultNotify).catch(
+        () => ({ ok: false as const, error: "Try again in a moment." }),
+      );
       if (!result.ok) {
         toast({ title: "Couldn't start the build", description: result.error, tone: "danger" });
         return;
       }
-      router.push(buildPageHref(projectId, result.buildId));
-    } finally {
-      setBusy(false);
-    }
+      const { buildId } = result;
+      startTransition(() => router.push(buildPageHref(projectId, buildId)));
+    });
   }
 
   if (choices.path === "image" || !builderAvailable) {

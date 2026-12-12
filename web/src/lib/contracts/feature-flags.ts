@@ -43,6 +43,14 @@ export const CORE_FLAGS = [
   // Owner: kayra (RAT-1918). Prompts and models in the Catalog, their MCP operations and the
   // `GET /v1/agent-config` pull the SDK reads them from. Remove once on for every organization.
   "agentConfig",
+  // Owner: marcelloghiozzi. The onboarding flow: its steps read from the project's data, the
+  // onboarding MCP operations, and an empty organization landing on /onboarding instead of the
+  // sample project. Remove once on for every organization.
+  "onboardingFlow",
+  // Owner: marcelloghiozzi. `ratel connect`: a coding agent gets a project's ingest key into `.env`
+  // without the key passing through the model (connect codes, the device flow, `/init.sh`). Remove
+  // once on for every organization.
+  "agentConnect",
   // Owner: marcelloghiozzi. The Overview's agent without a chat: the page shows the cards and no
   // text box, asks in the HUD come back as cards or rearrange the member's own layout (Undo),
   // Edit on a card makes a card that replaces it, Accept applies the card as read. Needs `agents`. Remove once on for every organization.
@@ -57,6 +65,23 @@ export const CORE_FLAGS = [
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];
+
+/**
+ * D4 (RTL-1080): the switches on by default in the open-source edition, without a port. They need
+ * no setting to work: with no model key they read rules only and send nothing.
+ */
+export const OSS_DEFAULT_ON: readonly CoreFlag[] = [
+  "sentimentAnalysis",
+  "hallucinationDetection",
+  "toolRunInsights",
+  "mcpApps",
+];
+
+/**
+ * The switches that need settings of their own, each named by its own `FF_*` only:
+ * `experimentalFeatures` leaves them off, and their pages say what to set.
+ */
+export const OSS_OPT_IN: readonly CoreFlag[] = ["githubRepositories", "agents", "evals"];
 
 /** Who asks. Each part is optional: a background job knows its project only. */
 export type FlagSubject = {

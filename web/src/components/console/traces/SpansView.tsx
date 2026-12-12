@@ -5,6 +5,8 @@ import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable, type SortDirection } from "@ratel/design-system/data-table";
 import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Pending } from "@ratel/design-system/pending";
+import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { Select } from "@ratel/design-system/select";
 import { EmptyState } from "@ratel/design-system/states";
 import { Layers } from "lucide-react";
@@ -185,12 +187,10 @@ export function SpansView(props: SpansViewProps) {
         ) : (
           <section
             aria-label={groupBy ? `Steps by ${GROUP_LABEL[groupBy].toLowerCase()}` : "Steps"}
-            className={cn(
-              "flex flex-col gap-3 transition-opacity duration-160",
-              pending && "opacity-60",
-            )}
+            className={cn("flex flex-col gap-3", DIMMING_REGION)}
             aria-busy={pending || undefined}
           >
+            <Pending when={pending} reach="region" />
             {groupBy ? (
               <OperationsTable
                 rows={props.operations}

@@ -159,6 +159,59 @@ test("a row written again with an older version does not replace a newer one", {
   assert.deepEqual(rows, [{ name: "New" }]);
 });
 
+/**
+ * Production, 2026-12-11 (RTL-2227): the cleanup of moved rows read the whole project with FINAL
+ * on each write. Now it writes a delete row only for a key whose sorting key really moved.
+ */
+test("a span or log whose start day changed leaves exactly one live row; a write that moved nothing writes no delete row", {
+  skip,
+}, async () => {
+  const db = await setup();
+  await insertOtelSpans(P, [span(1, "t1"), span(2, "t1")], db);
+  await insertOtelLogs(P, [log(1, "t1")], db);
+  const deleteRows = async (table: string) => {
+    const [row] = await chRows(`SELECT countIf(is_deleted = 1) AS n FROM ${table}`);
+    return Number(row?.n ?? 0);
+  };
+  const live = async (table: string, id: string, time: string) =>
+    (
+      await chRows(
+        `SELECT toString(toDate(${time})) AS day FROM ${table} FINAL WHERE id = '${id}' ORDER BY day`,
+      )
+    ).map((row) => String(row.day));
+  const writeSpan = (startedAt: Date) =>
+    insertOtelSpans(
+      P,
+      [span(1, "t1", { startedAt, endedAt: new Date(startedAt.getTime() + 100) })],
+      db,
+      { onConflict: "update" },
+    );
+
+  // Written again as it is, and with a start that moved inside its day: the same sorting key.
+  await writeSpan(new Date(Date.UTC(2026, 11, 1, 10, 0, 1, 123)));
+  await writeSpan(new Date(Date.UTC(2026, 11, 1, 23, 59, 59)));
+  assert.equal(await deleteRows("spans"), 0, "nothing moved: no delete row");
+  assert.deepEqual(await live("spans", uuid(1), "started_at"), ["2026-12-01"]);
+
+  // To another day, and on to a third: one live row each time, under the newest day.
+  await writeSpan(new Date(Date.UTC(2026, 11, 3, 9)));
+  assert.deepEqual(await live("spans", uuid(1), "started_at"), ["2026-12-03"]);
+  await writeSpan(new Date(Date.UTC(2026, 11, 2, 9)));
+  assert.deepEqual(await live("spans", uuid(1), "started_at"), ["2026-12-02"]);
+  assert.equal(await deleteRows("spans"), 2, "one delete row per old key, none written twice");
+  assert.deepEqual(await live("spans", uuid(2), "started_at"), ["2026-12-01"]);
+
+  await executeAndWrite(
+    db,
+    logsReader,
+    sql`update otel_logs set occurred_at = '2026-12-04T08:00:00Z' where id = ${uuid(101)}::uuid
+      returning project_id, id::text as row_key`,
+  );
+  assert.deepEqual(await live("logs", uuid(101), "occurred_at"), ["2026-12-04"]);
+  assert.equal(await deleteRows("logs"), 1);
+  await assertSame(db, { spans: 2, logs: 1, traces: 0, scorers: 0, scores: 0 });
+});
+
 test("a transaction that rolls back writes nothing to ClickHouse", { skip }, async () => {
   const db = await setup();
   await assert.rejects(

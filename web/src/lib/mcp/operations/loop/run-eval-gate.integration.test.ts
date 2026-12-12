@@ -117,6 +117,7 @@ function fixFor(projectId: string): Fix {
     detail: { source: "issue", changes: ["Retry hold_fare with backoff."], caveat: null },
     rank: { tier: 1, score: 0.3, count: 41 },
     appliedAt: null,
+    foundAt: null,
   } as Fix;
 }
 

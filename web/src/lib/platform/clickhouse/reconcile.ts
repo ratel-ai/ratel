@@ -46,17 +46,34 @@ export type ReconcileResult = {
 type Log = (message: string, fields: Record<string, unknown>) => void;
 const warn: Log = (message, fields) => logger.warn(fields, message);
 
+/**
+ * How long the reconcile waits for a row to settle: it compares only rows received earlier (on a
+ * table with `receivedColumn`). The dual write lands within seconds; a project that sends data all
+ * the time has rows arriving while the two stores are counted.
+ */
+export const RECONCILE_SETTLE_MS = 5 * 60_000;
+
+/** A time as ClickHouse `DateTime64(6, 'UTC')` text and as a Postgres timestamp. */
+function cutoffText(time: number): string {
+  return new Date(time).toISOString().replace("T", " ").replace("Z", "");
+}
+
 async function pgCounts(
   db: CopyDb,
   table: TelemetryTable,
   projectId: string,
   from: string,
   to: string,
+  cutoff: number,
 ): Promise<Map<string, number>> {
+  const settled = table.receivedColumn
+    ? sql`where d.received < ${new Date(cutoff).toISOString()}::timestamptz`
+    : sql``;
   const rows = await selectRows<{ day: string; n: number }>(
     db,
     sql`select d.day::text as day, count(*)::int as n
-      from (${table.pgDays(projectId, `${from}T00:00:00Z`, `${to}T00:00:00Z`)}) as d group by 1`,
+      from (${table.pgDays(projectId, `${from}T00:00:00Z`, `${to}T00:00:00Z`)}) as d ${settled}
+      group by 1`,
   );
   return new Map(rows.map((row) => [row.day, Number(row.n)]));
 }
@@ -67,15 +84,25 @@ async function chCounts(
   projectId: string,
   from: string,
   to: string,
+  cutoff: number,
 ): Promise<Map<string, number>> {
+  const settled = table.receivedColumn
+    ? `AND ${quoteIdentifier(table.receivedColumn)} < {cutoff:DateTime64(6, 'UTC')}`
+    : "";
   const result = await client.query({
     query: `SELECT toString(toDate(${quoteIdentifier(table.chDay)})) AS day, count() AS n
       FROM ${quoteIdentifier(table.copy.table)} FINAL
       WHERE project_id = {projectId:String}
         AND ${quoteIdentifier(table.chDay)} >= {from:DateTime64(6, 'UTC')}
         AND ${quoteIdentifier(table.chDay)} < {to:DateTime64(6, 'UTC')}
+        ${settled}
       GROUP BY day`,
-    query_params: { projectId, from: `${from} 00:00:00`, to: `${to} 00:00:00` },
+    query_params: {
+      projectId,
+      from: `${from} 00:00:00`,
+      to: `${to} 00:00:00`,
+      cutoff: cutoffText(cutoff),
+    },
     format: "JSONEachRow",
   });
   const rows = (await result.json()) as { day: string; n: string | number }[];
@@ -83,8 +110,30 @@ async function chCounts(
 }
 
 /**
+ * The counts per day of both stores: ClickHouse first. The dual write follows the Postgres commit,
+ * so a row that arrives between the two counts is in the later one, Postgres, and never only in
+ * ClickHouse.
+ */
+async function counts(
+  client: ClickHouseClient,
+  db: CopyDb,
+  table: TelemetryTable,
+  projectId: string,
+  from: string,
+  to: string,
+  cutoff: number,
+): Promise<{ pg: Map<string, number>; ch: Map<string, number> }> {
+  const ch = await chCounts(client, table, projectId, from, to, cutoff);
+  const pg = await pgCounts(db, table, projectId, from, to, cutoff);
+  return { pg, ch };
+}
+
+/**
  * Compares the counts per day of each project in `[from, to)` (UTC days) for each table the
- * reconcile checks. Each difference is logged (`clickhouse_reconcile_difference`). While the time
+ * reconcile checks: ClickHouse first, then Postgres, only rows received more than
+ * `RECONCILE_SETTLE_MS` ago where the table knows that time. A day that differs is counted once
+ * more; a difference that is gone then (a dual write that landed) is none. Each difference is
+ * logged (`clickhouse_reconcile_difference`). While the time
  * lasts, its project-day is backfilled again at once; after that, the project gets a backfill
  * (`startBackfill`), which the drains run a bounded step at a time. So a ClickHouse that lacks the
  * history (the first reconcile after it is turned on) cannot hold a drain for the whole copy.
@@ -106,6 +155,7 @@ export async function reconcile(
   const now = options.now ?? Date.now;
   const started = now();
   const budget = options.timeBudgetMs ?? Number.POSITIVE_INFINITY;
+  const { from, to } = options;
   const projectIds =
     options.projectIds ??
     (await selectRows<{ id: string }>(db, sql`select id::text as id from projects`)).map(
@@ -121,11 +171,14 @@ export async function reconcile(
   for (const projectId of projectIds) {
     if (backfilling.has(projectId)) continue;
     project: for (const table of telemetryTables().filter((candidate) => candidate.reconcile)) {
-      const pg = await pgCounts(db, table, projectId, options.from, options.to);
-      const ch = await chCounts(client, table, projectId, options.from, options.to);
+      const cutoff = now() - RECONCILE_SETTLE_MS;
+      const { pg, ch } = await counts(client, db, table, projectId, from, to, cutoff);
       for (const day of new Set([...pg.keys(), ...ch.keys()])) {
-        const postgres = pg.get(day) ?? 0;
-        const clickhouse = ch.get(day) ?? 0;
+        if ((pg.get(day) ?? 0) === (ch.get(day) ?? 0)) continue;
+        // Once more, for this day only: a write in flight at the first count has landed.
+        const again = await counts(client, db, table, projectId, day, addDays(day, 1), cutoff);
+        const postgres = again.pg.get(day) ?? 0;
+        const clickhouse = again.ch.get(day) ?? 0;
         if (postgres === clickhouse) continue;
         const difference = { projectId, table: table.copy.table, day, postgres, clickhouse };
         log("clickhouse_reconcile_difference", difference);

@@ -1,9 +1,10 @@
 "use client";
 
 import { SearchInput } from "@ratel/design-system/filter-bar";
+import { Pending } from "@ratel/design-system/pending";
 import { Select } from "@ratel/design-system/select";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import type { ReactNode } from "react";
+import { type ReactNode, useOptimistic, useTransition } from "react";
 import { DateRangeControl } from "@/components/console/calibration/DateRangeControl";
 import { AGENTS_ENVIRONMENT_PARAM } from "@/lib/views/agents/paths";
 import type { EntityFilterState } from "./EntityParts";
@@ -41,12 +42,17 @@ export function EntityFilters({
   );
 }
 
-/** The environment control; absent when the window has no environment. */
+/**
+ * The environment control; absent when the window has no environment. The environment picked
+ * shows at once, and the page's body dims while it reloads.
+ */
 export function EnvironmentSelect({ filters }: { filters: EntityFilterState }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const { environments, environment } = filters;
+  const [pending, startTransition] = useTransition();
+  const { environments } = filters;
+  const [environment, show] = useOptimistic(filters.environment);
   // A filtered environment the window no longer has stays selectable, so the reader can clear it.
   const values =
     environment && !environments.includes(environment)
@@ -59,20 +65,26 @@ export function EnvironmentSelect({ filters }: { filters: EntityFilterState }) {
     if (next === ALL) query.delete(AGENTS_ENVIRONMENT_PARAM);
     else query.set(AGENTS_ENVIRONMENT_PARAM, next);
     const search = query.toString();
-    router.push(search ? `${pathname}?${search}` : pathname);
+    startTransition(() => {
+      show(next === ALL ? null : next);
+      router.push(search ? `${pathname}?${search}` : pathname);
+    });
   }
 
   return (
-    <Select
-      aria-label="Environment"
-      className="w-auto"
-      value={environment ?? ALL}
-      onValueChange={setEnvironment}
-      options={[
-        { value: ALL, label: "Environment: all" },
-        ...values.map((value) => ({ value, label: `Environment: ${value}` })),
-      ]}
-    />
+    <>
+      <Pending when={pending} reach="body" />
+      <Select
+        aria-label="Environment"
+        className="w-auto"
+        value={environment ?? ALL}
+        onValueChange={setEnvironment}
+        options={[
+          { value: ALL, label: "Environment: all" },
+          ...values.map((value) => ({ value, label: `Environment: ${value}` })),
+        ]}
+      />
+    </>
   );
 }
 

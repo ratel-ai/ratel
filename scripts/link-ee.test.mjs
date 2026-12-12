@@ -28,6 +28,7 @@ const link = (mode) =>
   execFileSync("node", [join(root, "scripts/link-ee.mjs"), mode], { stdio: "pipe", env: env() });
 const proxy = () => join(root, "web/src/proxy.ts");
 const route = () => join(root, "web/src/app/(ee)/admin/page.tsx");
+const OSS_PROXY = "// the open-source login\n";
 
 function checkout() {
   mkdirSync(join(root, "ee/src/src/routes/admin"), { recursive: true });
@@ -39,6 +40,8 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "link-ee-"));
   mkdirSync(join(root, "scripts"));
   mkdirSync(join(root, "web/src/app"), { recursive: true });
+  mkdirSync(join(root, "web/src/lib/adapters/oss"), { recursive: true });
+  writeFileSync(join(root, "web/src/lib/adapters/oss/proxy-entry.ts"), OSS_PROXY);
   copyFileSync(script, join(root, "scripts/link-ee.mjs"));
 });
 
@@ -55,23 +58,28 @@ test("--auto installs the routes and the proxy stub from a checkout", () => {
   assert.equal(readFileSync(proxy(), "utf8"), "// the stub\n");
 });
 
-test("--auto with no checkout removes both, back to the open-source tree", () => {
+test("--auto with no checkout removes the routes and puts the open-source login's proxy back", () => {
   checkout();
   link("--auto");
   rmSync(join(root, "ee"), { recursive: true });
   link("--auto");
   assert.equal(existsSync(route()), false);
-  assert.equal(existsSync(proxy()), false);
+  assert.equal(readFileSync(proxy(), "utf8"), OSS_PROXY);
 });
 
-test("--unlink removes the proxy stub", () => {
+test("a fresh open-source tree gets the open-source login's proxy", () => {
+  link("--auto");
+  assert.equal(readFileSync(proxy(), "utf8"), OSS_PROXY);
+});
+
+test("--unlink replaces the Cloud proxy with the open-source login's", () => {
   checkout();
   link("--link");
   link("--unlink");
-  assert.equal(existsSync(proxy()), false);
+  assert.equal(readFileSync(proxy(), "utf8"), OSS_PROXY);
 });
 
-test("a checkout with no proxy stub installs none", () => {
+test("with a checkout, the open-source login's proxy is never installed (Cloud keeps its own)", () => {
   checkout();
   rmSync(join(root, "ee/src/src/proxy.ts"));
   link("--auto");
@@ -143,13 +151,13 @@ test("an edition file never replaces one the app ships", () => {
   assert.equal(readFileSync(corePublic(), "utf8"), "core icon");
 });
 
-test("with no edition, nothing is placed", () => {
+test("with no edition, nothing but the open-source login's proxy is placed", () => {
   mkdirSync(join(root, "web/public"), { recursive: true });
   writeFileSync(corePublic(), "core icon");
   link("--auto");
   assert.deepEqual(readdirSync(join(root, "web/public")), ["icon.png"]);
   assert.deepEqual(readdirSync(join(root, "web")).sort(), ["public", "src"]);
-  assert.deepEqual(readdirSync(join(root, "web/src")), ["app"]);
+  assert.deepEqual(readdirSync(join(root, "web/src")).sort(), ["app", "lib", "proxy.ts"]);
 });
 
 const runAuto = () =>
@@ -247,7 +255,8 @@ test("--unlink removes what RATEL_EDITION_DIR installed", () => {
   link("--link");
   link("--unlink");
   assert.equal(existsSync(route()), false);
-  assert.equal(existsSync(proxy()), false);
+  // The edition's proxy is gone; the open-source login's is back (ADR-0027).
+  assert.equal(readFileSync(proxy(), "utf8"), OSS_PROXY);
   assert.equal(existsSync(placed()), false);
 });
 

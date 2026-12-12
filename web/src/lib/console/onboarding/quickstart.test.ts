@@ -262,16 +262,10 @@ test("buildQuickstartSet passes the capture choice through", () => {
   assert.ok(set.typescript.code.includes(QUICKSTART_CAPTURE_ENV));
 });
 
-test("a key the edition kept can be revealed later, in upstream's words", () => {
-  assert.equal(
-    onboardingKeyNote(true),
-    "Treat this API key like a password. Copy it now or reveal it later in Project settings.",
-  );
+test("a key the edition kept can be revealed later", () => {
+  assert.equal(onboardingKeyNote(true), "Copy it now or reveal it later in Project settings.");
 });
 
 test("without an edition that keeps keys, the key is not shown again", () => {
-  assert.equal(
-    onboardingKeyNote(false),
-    "Treat this API key like a password. Copy it now; it is not shown again.",
-  );
+  assert.equal(onboardingKeyNote(false), "Copy it now; it is not shown again.");
 });

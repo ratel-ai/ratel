@@ -86,7 +86,10 @@ function deps(overrides: Partial<McpRouteDeps> = {}): McpRouteDeps {
 
 const flagOn = deps({ mcpApps: async () => true });
 /** Off through the real gate: the switch unset. */
-const flagOff = deps({ mcpApps: (caller) => mcpAppsEnabled(caller, resolveConfig()) });
+const flagOff = deps({
+  mcpApps: (caller) =>
+    mcpAppsEnabled(caller, resolveConfig({ override: { flags: { mcpApps: false } } })),
+});
 
 function rpc(
   method: string,

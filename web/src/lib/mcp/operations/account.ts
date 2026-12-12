@@ -89,6 +89,14 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     note: "Prompts and Models in the Catalog: list_prompts, create_prompt, list_models, create_model and their edit, publish and archive tools, and GET /v1/agent-config, where the SDK fetches the published ones",
   },
   {
+    key: "onboardingFlow",
+    note: "the onboarding flow: onboarding_setup_guide, onboarding_status, create_project and onboarding_skip_step, and an empty organization opening /onboarding instead of getting the sample project",
+  },
+  {
+    key: "agentConnect",
+    note: "ratel connect: single-use connect codes minted in the console, the device flow approved on /connect, and GET /init.sh, which write a project's ingest key into .env. No tool mints a code: it is a credential shown only to a person.",
+  },
+  {
     key: "piiRedaction",
     note: "PII Redaction: the Privacy tab in a project's Settings, and redaction of the telemetry of a project that turned it on there, before it is stored. No tool reads or changes a project's choice.",
   },

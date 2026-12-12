@@ -43,11 +43,13 @@ async function seeded(): Promise<{ client: PGlite; db: Db }> {
 }
 
 /** The switch as the job reads it, for a deployment with this environment and no edition. */
-const switchFor = (env: Record<string, string>) => (projectId: string) =>
-  sentimentQuestionsEnabled(projectId, {
-    getOrganization: async () => ({ id: ORGANIZATION_ID }),
-    flags: { config: resolveConfig({ env }), edition: "Ratel OSS", port: undefined },
-  });
+const switchFor =
+  (env: Record<string, string>, edition = "Ratel OSS") =>
+  (projectId: string) =>
+    sentimentQuestionsEnabled(projectId, {
+      getOrganization: async () => ({ id: ORGANIZATION_ID }),
+      flags: { config: resolveConfig({ env }), edition, port: undefined },
+    });
 
 async function rowCounts(client: PGlite): Promise<number[]> {
   return Promise.all(
@@ -55,12 +57,12 @@ async function rowCounts(client: PGlite): Promise<number[]> {
   );
 }
 
-test("FF_SENTIMENT_ANALYSIS unset: the run completes and writes no outcome row", async () => {
+test("FF_SENTIMENT_ANALYSIS unset where it is off by default (Cloud without a port): the run completes and writes no outcome row", async () => {
   const { client, db } = await seeded();
   const result = await computeProjectTraceSignals(
     PROJECT_ID,
     { trigger: "manual" },
-    jobDeps(db, NOW, [], { outcomesEnabled: switchFor({}) }),
+    jobDeps(db, NOW, [], { outcomesEnabled: switchFor({}, "Ratel") }),
   );
   assert.equal(result.outcome, "completed");
   assert.deepEqual(await rowCounts(client), [0, 0, 0]);

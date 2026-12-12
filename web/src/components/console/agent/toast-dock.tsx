@@ -1,12 +1,13 @@
 "use client";
 
 import { Toaster } from "@ratel/design-system/toast";
-import { type RefObject, useLayoutEffect, useSyncExternalStore } from "react";
+import { type RefObject, useLayoutEffect } from "react";
 
 /**
- * The console's toasts sit on the floating agent: centred, 8px over what is at the bottom of the
- * page (the pill, or the open box), at its width, and they follow it as it grows or shrinks. With
- * the HUD open on its cards they show inside it, as a strip between the cards and the box.
+ * The console's toasts sit on the floating agent: centred, 8px over the top of what shows (the
+ * pill or the open box), at its width, and they follow it as it grows or shrinks. With the HUD open
+ * on its cards they are the front of the cards' pile: on its bottom edge, at its width. They are the
+ * same toasts in the same place of the page all along, so they move from one place to the other.
  * Without the agent they sit at the bottom centre.
  */
 const GAP_PX = 8;
@@ -21,37 +22,17 @@ const VARS = [
   "--toast-dock-ms",
 ] as const;
 
-// The HUD's strip, while it has one: the toaster shows in it.
-let slot: HTMLElement | null = null;
-const listeners = new Set<() => void>();
-
-/** The HUD's strip, as a ref callback: set while it is mounted, null once it goes. */
-export function setToastSlot(element: HTMLElement | null): void {
-  if (slot === element) return;
-  slot = element;
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-/** The console's toaster: docked on the agent, or in the HUD's strip when it has one. */
+/** The console's toaster: docked on the floating agent, or in its corner. */
 export function ConsoleToaster({ docked }: { docked: boolean }) {
-  const container = useSyncExternalStore(
-    subscribe,
-    () => slot,
-    () => null,
-  );
   // Without the floating agent (no `agents`, or the Agent page) the toasts stay in their corner.
-  return docked ? <Toaster placement="docked" container={container} /> : <Toaster />;
+  return <Toaster placement={docked ? "docked" : "corner"} />;
 }
 
 /**
  * Keeps the dock over the agent's widget: the top of what shows (chips, cards, box or pill), the
- * centre and the width of what is at the bottom. A hidden widget leaves the toasts at the bottom
- * centre.
+ * centre and the width of what is at the bottom; or, with the cards open, the bottom edge, the
+ * centre and the width of their pile (`data-hud-deck`). A hidden widget leaves the toasts at the
+ * bottom centre.
  */
 export function useToastDock(root: RefObject<HTMLElement | null>, hidden: boolean): void {
   useLayoutEffect(() => {
@@ -74,10 +55,7 @@ export function useToastDock(root: RefObject<HTMLElement | null>, hidden: boolea
       // toasts go there with them instead of where they are on the first frame.
       const shown = [...element.children].filter(
         (child): child is HTMLElement =>
-          child instanceof HTMLElement &&
-          !child.hidden &&
-          !child.hasAttribute("data-toast-slot") &&
-          child.offsetHeight > 0,
+          child instanceof HTMLElement && !child.hidden && child.offsetHeight > 0,
       );
       const bottom = shown.at(-1);
       if (!bottom) {
@@ -85,8 +63,19 @@ export function useToastDock(root: RefObject<HTMLElement | null>, hidden: boolea
         return;
       }
       const frame = element.getBoundingClientRect();
-      const top = frame.top + Math.min(...shown.map((child) => child.offsetTop));
       style.setProperty("--toast-dock-ms", `${now < jumpEnds ? JUMP_MS : 0}ms`);
+      const deck = element.querySelector<HTMLElement>("[data-hud-deck]");
+      const at = deck && deck.offsetHeight > 0 ? laidOut(deck, element) : null;
+      if (deck && at) {
+        style.setProperty(
+          "--toast-dock-bottom",
+          `${window.innerHeight - (frame.top + at.top + deck.offsetHeight)}px`,
+        );
+        style.setProperty("--toast-dock-x", `${frame.left + at.left + deck.offsetWidth / 2}px`);
+        style.setProperty("--toast-dock-width", `${deck.offsetWidth}px`);
+        return;
+      }
+      const top = frame.top + Math.min(...shown.map((child) => child.offsetTop));
       style.setProperty("--toast-dock-bottom", `${window.innerHeight - top + GAP_PX}px`);
       style.setProperty(
         "--toast-dock-x",
@@ -100,6 +89,8 @@ export function useToastDock(root: RefObject<HTMLElement | null>, hidden: boolea
       sizes.disconnect();
       sizes.observe(element);
       for (const child of element.children) sizes.observe(child);
+      const deck = element.querySelector("[data-hud-deck]");
+      if (deck) sizes.observe(deck);
     };
     watch();
     const changes = new MutationObserver(() => {
@@ -123,4 +114,20 @@ export function useToastDock(root: RefObject<HTMLElement | null>, hidden: boolea
       clear();
     };
   }, [root, hidden]);
+}
+
+/**
+ * Where `node` is laid out in `root`, without transforms (a pile that rises as the HUD opens is
+ * measured where it arrives); null when `root` is not one of its offset parents.
+ */
+function laidOut(node: HTMLElement, root: HTMLElement): { top: number; left: number } | null {
+  let top = 0;
+  let left = 0;
+  let at: HTMLElement | null = node;
+  while (at && at !== root) {
+    top += at.offsetTop;
+    left += at.offsetLeft;
+    at = at.offsetParent as HTMLElement | null;
+  }
+  return at === root ? { top, left } : null;
 }
