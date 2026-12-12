@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from kit import Svg, Theme, icon, measure, shown, tl, tl_move
+from kit import Svg, Theme, glow, icon, measure, shown, tl, tl_move
 
 KINDS = (
     "Rewrite a description", "Retire a tool", "Merge tools", "Combine steps",
@@ -124,6 +124,7 @@ def fixes(t: Theme) -> str:
     cx, cw = 620, 316
     svg.text(bx, 30, "A RUN OF YOUR AGENT", "MM", 12, t.muted, ls=1.4)
     svg.text(cx, 30, "THE FIX RATEL DRAFTS", "MM", 12, t.muted, ls=1.4)
+    svg.add(glow(cx + cw / 2, by + bh / 2, cw * 0.5, bh * 0.55, t.accent, "fg", 0.14))
     svg.add(f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="14" fill="{t.card}" stroke="{t.border}"/>')
     svg.add(f'<rect x="{cx}" y="{by}" width="{cw}" height="{bh}" rx="14" fill="{t.card}" stroke="{t.border}"/>')
     lx, tx0, tx1 = bx + 18, bx + 170, bx + bw - 86

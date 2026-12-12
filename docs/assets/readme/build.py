@@ -19,7 +19,7 @@ from brand import shaped
 from concept_fixes import fixes
 from concepts import health, intents
 from hero import hero
-from kit import BADGER, BRANDS, DARK, LIGHT, OUT, Svg, Theme, icon, measure
+from kit import BADGER, BRANDS, DARK, LIGHT, OUT, Svg, Theme, icon, measure, polish
 
 # ---------------------------------------------------------------------------------------------
 # The loop: traces in, find, fix, test, ship, and back to production.
@@ -277,7 +277,7 @@ def main() -> None:
         old.unlink()
     for theme in (DARK, LIGHT):
         for name, draw in (("hero", hero), ("loop", loop), ("health", health), ("intents", intents), ("fixes", fixes)):
-            (OUT / f"{name}-{theme.name}.svg").write_text(draw(theme))
+            (OUT / f"{name}-{theme.name}.svg").write_text(polish(draw(theme), theme))
         (OUT / f"mark-{theme.name}.svg").write_text(mark(theme))
     for b in BUTTONS:
         (OUT / f"{b.file}.svg").write_text(button(b))

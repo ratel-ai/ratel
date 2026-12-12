@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from kit import Svg, Theme, measure, shown, tl, tl_move
+from kit import Svg, Theme, glow, measure, shown, tl, tl_move
 
 # ---------------------------------------------------------------------------------------------
 # Agent health
@@ -39,6 +39,7 @@ def health(t: Theme) -> str:
     # The score
     svg.text(24, 30, "AGENT HEALTH · LAST 30 DAYS", "MM", 12, t.muted, ls=1.4)
     svg.add(f'<rect x="24" y="44" width="300" height="352" rx="14" fill="{t.card}" stroke="{t.border}"/>')
+    svg.add(glow(174, 196, 130, 130, t.good, "hg", 0.12))
     cx, cy, r, n = 174, 196, 100, 44
     score = 82
     fill_from, fill_to = 0.3, 2.3
