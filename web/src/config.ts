@@ -217,13 +217,13 @@ export const CONFIG_SCHEMA = schema({
     ),
   },
   /**
-   * Open-source edition only: every flag the README's table marks experimental on. Never the
+   * Open-source edition only: every flag the flag table of docs/console.md marks experimental on. Never the
    * opt-in ones (`githubRepositories`, `agents`, `evals`); a flag's own value comes first.
    */
   experimentalFeatures: setting("RATEL_EXPERIMENTAL_FEATURES", flagValue, D.experimentalFeatures),
   /**
    * Each core flag: `true` or `false` forces it. Unset, the edition decides (its `featureFlags`
-   * port); without one, the open-source default (README, "Features and flags"), else off.
+   * port); without one, the open-source default (docs/console.md, "Features and flags"), else off.
    */
   flags: Object.fromEntries(
     Object.entries(FLAG_ENV).map(([key, env]) => [key, optional(env, flagValue)]),
