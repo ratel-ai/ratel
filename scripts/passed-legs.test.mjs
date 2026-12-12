@@ -482,3 +482,10 @@ function stepsOf(job) {
     .split(/\n {6}- /)
     .slice(1);
 }
+
+// web/src/config-reference.test.ts compares docs/settings.md with what config.ts generates.
+test("platform-test keeps docs/settings.md in its hash, and no other leg does", () => {
+  assert.equal(isExcluded("platform-test", "docs/settings.md"), false);
+  assert.equal(isExcluded("platform-build", "docs/settings.md"), true);
+  assert.equal(isExcluded("platform-test", "docs/self-hosting/integrations.md"), true);
+});

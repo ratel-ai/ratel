@@ -43,7 +43,8 @@ export const LEGS = {
   "platform-typecheck": [],
   // scripts/deploy-buttons.test.mjs
   "platform-checks": [/^README\.md$/],
-  "platform-test": [],
+  // web/src/config-reference.test.ts
+  "platform-test": [/^docs\/settings\.md$/],
   "kafka-ingest": [],
   clickhouse: [],
   deploy: [],
