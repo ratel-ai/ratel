@@ -6,7 +6,6 @@ import {
 } from "@/lib/platform/db/statement-timeout";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
-import { toolRunInsightsEnabled } from "@/lib/readings/trace-signals/tool-run-insights";
 import {
   type AgentHealthPlanLimits,
   agentHealthHref,
@@ -114,7 +113,7 @@ export type HealthCard =
       kind: "score";
       score: NonNullable<HealthPageModel["score"]>;
       early: boolean;
-      /** Read below the usual floor (`toolRunInsights`): a first look, which claims no change. */
+      /** Read below the usual floor (`LOW_CONFIDENCE_FLOOR`): a first look, which claims no change. */
       lowConfidence: HealthPageModel["lowConfidence"] | null;
       /** The points each level of the score costs. */
       lost: readonly Pick<IssueCategory, "level" | "label" | "lost">[];
@@ -609,7 +608,7 @@ export async function readNeedsYou(
 
 /**
  * The reading by the usual floor, from one that may show a small project's numbers early
- * (`toolRunInsights`): the same issues, and not ready until its turns reach the floor. The low
+ * (`LOW_CONFIDENCE_FLOOR`): the same issues, and not ready until its turns reach the floor. The low
  * floor changes nothing else that the Overview reads, so this costs no second read.
  */
 export function withoutLowConfidence(model: HealthPageModel): HealthPageModel {
@@ -677,15 +676,7 @@ export const FOCUSED_READS: FocusedReads = {
   sdkDays: readSdkDays,
   sdkPrevious: readSdkPrevious,
   // The same reading as Agent health's.
-  health: async (at, windowDays, limits) =>
-    readHealth(
-      at,
-      windowDays,
-      limits,
-      (await toolRunInsightsEnabled(at.projectId, at.organization))
-        ? LOW_CONFIDENCE_FLOOR
-        : undefined,
-    ),
+  health: readHealth,
   topology: (at) =>
     withStatementTimeout(
       (db) => readTopology(at.projectId, at.current, { agents: createDrizzleAgentStore(db), db }),

@@ -261,7 +261,6 @@ test("the fixed window counts them too, with the steps of the signal run's windo
   const model = await loadModel(db, true, {
     fixedWindowOn: async () => true,
     computeWindow: (id, window, options) => compute(id, window, options),
-    workflowMining: async () => null,
   });
   assert.equal(completed(model), "55 of 55 runs completed.");
   assert.equal(model.noToolCalls?.steps?.runs, 55);
@@ -305,8 +304,6 @@ test("model calls with no run span: the page asks for a run span or a tool call"
   };
   assert.equal(state.title, "Model calls arrive, but no runs");
   assert.match(state.body, /invoke_agent or invoke_workflow/);
-  const without = await loadModel(db, true, { runSpansMakeRuns: async () => false });
-  assert.equal(without.runSpans, undefined, "a run span makes no run without toolRunInsights");
 });
 
 test("a run span that no build has read yet: nothing more is asked for", async () => {
