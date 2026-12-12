@@ -57,7 +57,7 @@ export function FixesPage({
   taskSimulations?: boolean;
   /** Where the jobs that find fixes stand; null reads as idle. */
   progress?: SectionProgress | null;
-  /** The archived fixes with "Put back" (`issueArchive`); null when the switch is off: nothing of archiving shows. */
+  /** The archived fixes with "Unarchive" (`issueArchive`); null when the switch is off: nothing of archiving shows. */
   archived?: readonly ArchivedFix[] | null;
 }) {
   const root = `/project/${encodeURIComponent(projectId)}`;

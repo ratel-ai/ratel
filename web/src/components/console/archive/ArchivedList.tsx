@@ -24,7 +24,7 @@ type Outcome = { ok: true } | { ok: false; message: string };
 
 /**
  * "Archived (N)" under a list (`issueArchive`), closed by default: what a person archived, each
- * with "Put back". Put back runs at once; the row leaves, and comes back with the reason if the
+ * with "Unarchive". Unarchive runs at once; the row leaves, and comes back with the reason if the
  * server says no. Nothing shows when nothing is archived.
  */
 export function ArchivedList<T extends ArchivedItem>({
@@ -41,7 +41,7 @@ export function ArchivedList<T extends ArchivedItem>({
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
-  // Put back here and not yet read again; a new read (the ids change) says it all.
+  // Unarchived here and not yet read again; a new read (the ids change) says it all.
   const [gone, setGone] = useUntilRead<ReadonlySet<string>>(
     items.map((item) => item.id).join("\n"),
     () => new Set(),
@@ -63,13 +63,13 @@ export function ArchivedList<T extends ArchivedItem>({
       if (!outcome.ok) {
         setOne(item.id, false);
         toast({
-          title: `Couldn't put the ${noun} back`,
+          title: `Couldn't unarchive the ${noun}`,
           description: outcome.message,
           tone: "danger",
         });
         return;
       }
-      toast({ title: noun === "issue" ? "Issue put back" : "Fix put back" });
+      toast({ title: noun === "issue" ? "Issue unarchived" : "Fix unarchived" });
       router.refresh();
     });
   };
@@ -106,7 +106,7 @@ export function ArchivedList<T extends ArchivedItem>({
                   className="self-start sm:self-auto"
                   onClick={() => restore(item)}
                 >
-                  Put back
+                  Unarchive
                 </Button>
               </li>
             ))}

@@ -644,3 +644,46 @@ test("session fixes marked applied have their own table, with before, since and 
     page(),
   );
 });
+
+test("proven fixes: the evidence leads each row, no Affects, no copy, and archive shows on hover only", () => {
+  const html = render(
+    createElement(FixesPage, {
+      projectId: "p1",
+      model: { ...model, provenOnly: true },
+      now: NOW.toISOString(),
+      archived: [],
+    }),
+  );
+  const tools = table(html, "tools");
+  assert.match(tools, /Open one for the instructions for your coding agent\./);
+  assert.doesNotMatch(tools, /Copy a prompt/);
+  assert.doesNotMatch(tools, />Affects</);
+  assert.doesNotMatch(
+    tools,
+    /href="\/project\/p1\/improvement\/fixes\?tool=/,
+    "no pins in the rows",
+  );
+  for (const row of rows(tools)) {
+    // The evidence is the row's first cell, before the fix's mark and title.
+    assert.ok(row.indexOf("data-evidence=") < row.indexOf("data-fix-kind="), "evidence first");
+    assert.doesNotMatch(row, />Copy (prompt|instructions)</);
+  }
+  // With no pins, the title names the tools: "Merge find_task and assign_task", not "Merge 2 tools".
+  const merge = model.open.find((fix) => fix.kind === "merge")!;
+  assert.ok(visibleText(tools).includes(merge.title));
+  const archives = (tools.match(/data-fix-row-archive=""/g) ?? []).length;
+  assert.ok(archives > 0, "a fix that can be archived has its box");
+  assert.equal((tools.match(/data-fix-row-archive-hover=""/g) ?? []).length, archives);
+  assert.match(tools, /group-hover\/fix-row:opacity-100/);
+  assert.match(tools, /class="[^"]*group\/fix-row/);
+  // Off, as before: Affects, the copy and the archive box always shown.
+  const off = table(
+    render(
+      createElement(FixesPage, { projectId: "p1", model, now: NOW.toISOString(), archived: [] }),
+    ),
+    "tools",
+  );
+  assert.match(off, />Affects</);
+  assert.match(off, />Copy prompt</);
+  assert.doesNotMatch(off, /data-fix-row-archive-hover/);
+});

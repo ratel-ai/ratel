@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { groupedIssues, groupedParetoSentence, shownTitle } from "./grouped-issues";
+import {
+  groupedIssues,
+  groupedParetoLead,
+  groupedParetoSentence,
+  shownTitle,
+} from "./grouped-issues";
 import type { IssueRow } from "./issue-rows";
 import type { IssueFixLink } from "./session-issues/fix-links";
 import type { OneIssueListModel } from "./session-issues/one-list";
@@ -259,4 +264,35 @@ test("the sentence stops at the few that reach 80%", () => {
     groupedParetoSentence(pareto),
     "2 issues cause 85% of the failed calls. Fix them first.",
   );
+});
+
+test("the callout says what to do first in a few words, and names the issues by their kind", () => {
+  const pareto = (ids: string[], share: number) => ({
+    shares: new Map(ids.map((id) => [id, share / ids.length])),
+    fixFirst: new Map(ids.map((id, rank) => [id, rank])),
+    counted: ids.length,
+    listed: ids.length,
+    share,
+  });
+  const titles = new Map([
+    ["a", "Retries after errors · send_to_owner, inbox_send_email"],
+    ["b", "Tries what it may not do · send_update, inbox_send_email"],
+    ["c", "Retries after errors · update_doc"],
+  ]);
+  assert.deepEqual(groupedParetoLead(pareto(["a", "b"], 1), titles), {
+    title: "Fix these 2 issues first",
+    detail: "They cause all the failed calls: Retries after errors and Tries what it may not do.",
+  });
+  assert.deepEqual(groupedParetoLead(pareto(["b"], 0.85), titles), {
+    title: "Fix this issue first",
+    detail: "It causes 85% of the failed calls: Tries what it may not do.",
+  });
+  // Two of one kind would read the same: their whole titles say which.
+  assert.match(
+    groupedParetoLead(pareto(["a", "c"], 1), titles)!.detail,
+    /: Retries after errors · send_to_owner, inbox_send_email and Retries after errors · update_doc\.$/,
+  );
+  // A title not known: what they cause, without names.
+  assert.equal(groupedParetoLead(pareto(["x"], 1))!.detail, "It causes all the failed calls.");
+  assert.equal(groupedParetoLead(pareto([], 0)), null);
 });

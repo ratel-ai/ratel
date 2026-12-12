@@ -106,7 +106,7 @@ test("Agent health: each issue row and each session issue with a fix has the arc
 test("Agent health: with the switch off, no archive box and no Archived list", () => {
   const html = issues(false);
   assert.equal(attributeValues(html, "data-issue-row").length, 1);
-  assert.doesNotMatch(html, /Archive|Put back/);
+  assert.doesNotMatch(html, /Archive|Unarchive/);
 });
 
 test("Fixes: an archivable row has the archive box beside its action; off, the rows are as before", () => {

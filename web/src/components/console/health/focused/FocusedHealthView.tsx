@@ -90,6 +90,7 @@ function FocusedReading(props: SummaryViewProps) {
               projectId={projectId}
               categories={grouped.categories}
               sentence={grouped.sentence}
+              lead={grouped.lead}
               fixFirst={grouped.fixFirst}
               tracesFirst
               closeOnOutsideClick
