@@ -104,8 +104,16 @@ export async function getSessionsAggregate(
         -- The steps of an otlp: turn carry the trace of its key (rule 4 of ledger/turns/segment.ts).
         and u.turn_key not like ${`${OTLP_KEY}%`}
     ),
+    -- One array of the sessions' traces, read by trace id: no join, which runs without nested
+    -- loops here, reads the summaries of the whole project.
+    session_summaries as (
+      select s.project_id, s.trace_id, s.started_at, s.cost_usd, s.run_failed, s.root_error
+      from otel_trace_summaries s
+      where s.project_id = ${projectId}
+        and s.trace_id = any(array(select distinct trace_id from session_traces))
+    ),
     ${sessionCostsCte("session_costs", projectId, "session_traces", unswept)},
-    ${lastRunCte("last_run", projectId, "session_traces")},
+    ${lastRunCte("last_run", projectId, "session_traces", "session_summaries")},
     sessions as (
       select u.session_id, max(u.ended_at) as at,
         extract(epoch from max(u.ended_at) - min(u.started_at))::float8 * 1000 as duration_ms,
@@ -232,10 +240,13 @@ function sessionCostsCte(
   unswept: readonly string[] | null,
 ): SQL {
   const spanCosts = (where: SQL) => sql`select o.trace_id, sum(o.cost_usd) as cost from otel_spans o
-        where o.project_id = ${projectId} ${where} group by o.trace_id`;
+        where o.project_id = ${projectId}
+          and o.trace_id = any(array(select distinct trace_id from ${sql.raw(sessionTraces)}))
+          ${where}
+        group by o.trace_id`;
   const costs = unswept
-    ? sql`select s.trace_id, s.cost_usd as cost from otel_trace_summaries s
-        where s.project_id = ${projectId} and not (${isOneOf(sql`s.trace_id`, unswept)})
+    ? sql`select s.trace_id, s.cost_usd as cost from session_summaries s
+        where not (${isOneOf(sql`s.trace_id`, unswept)})
         union all
         ${spanCosts(sql`and ${isOneOf(sql`o.trace_id`, unswept)}`)}`
     : spanCosts(sql``);
