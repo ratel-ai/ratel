@@ -118,7 +118,7 @@ export function FixesList({
   /** Each shipped fix's newest shipment, by fix id (RC-72); null when none. */
   shipped?: Readonly<Record<string, FixShipped>> | null;
   taskSimulations?: boolean;
-  /** `issueArchive`: "Dismiss" reads "Archive", and its toast offers Undo. Off, as before. */
+  /** `sessionIssues`: "Dismiss" reads "Archive", and its toast offers Undo. Off, as before. */
   archive?: boolean;
   /** The project's releases, oldest first; empty shows no release menu. */
   releases?: readonly ReleaseMark[];
@@ -313,7 +313,7 @@ export function FixesList({
   };
 
   /**
-   * `issueArchive`: how a row archives its fix, as its Panel does; null where it cannot. A session
+   * `sessionIssues`: how a row archives its fix, as its Panel does; null where it cannot. A session
    * issue's fix is archived while it is open, a drafted change here (a rewrite on Quality).
    */
   const archiveOf = (fix: Fix): (() => void) | null => {
@@ -326,7 +326,7 @@ export function FixesList({
 
   /**
    * The row's action, and beside it the archive box where the fix can be archived. Proven fixes
-   * (`provenFixes`): the box shows only while the row is hovered, focused or open.
+   * (`sessionIssues`): the box shows only while the row is hovered, focused or open.
    */
   const rowActions = (fix: Fix) => {
     const onArchive = archiveOf(fix);
@@ -533,7 +533,7 @@ export function FixesList({
     className: "min-w-24",
     cell: (fix) => <EvidenceValue evidence={fix.evidence} />,
   };
-  // Proven fixes (`provenFixes`): the evidence first, no Affects column and no pins under the
+  // Proven fixes (`sessionIssues`): the evidence first, no Affects column and no pins under the
   // title (the Panel names what a fix touches), and the action column only as wide as it needs.
   const proven = model.provenOnly === true;
   const columns: readonly Column<Fix>[] = [
@@ -541,8 +541,9 @@ export function FixesList({
     {
       id: "fix",
       header: "Fix",
-      // min-width beats max-width: the title keeps its room and still truncates inside it.
-      className: "max-w-0 max-xl:w-full xl:min-w-72",
+      // min-width beats max-width: the title keeps its room and still truncates inside it. Proven,
+      // the title takes the spare width, so the effect sits at the right beside the action.
+      className: proven ? "w-full max-w-0 xl:min-w-72" : "max-w-0 max-xl:w-full xl:min-w-72",
       cell: (fix) => (
         <span className="flex min-w-0 flex-col gap-1.5 max-xl:py-2">
           <ShippedTitle fix={fix} shipped={shippedFor(shipped, fix)} named={proven} />
@@ -569,8 +570,17 @@ export function FixesList({
       id: "effect",
       header: "Effect",
       hiddenBelow: "sm",
-      className: "max-w-64 min-w-52 py-2",
-      cell: (fix) => <EffectValue effect={fix.effect} gain={fix.gain} icons={model.provenOnly} />,
+      // Proven, the icons lean right, beside the action.
+      ...(proven ? { align: "right" as const } : {}),
+      className: proven ? "w-px whitespace-nowrap py-2" : "max-w-64 min-w-52 py-2",
+      cell: (fix) => (
+        <EffectValue
+          effect={fix.effect}
+          gain={fix.gain}
+          icons={model.provenOnly}
+          className={proven ? "flex-nowrap justify-end" : undefined}
+        />
+      ),
     },
     ...(proven ? [] : [evidenceColumn]),
     ...(evalBadges
@@ -768,7 +778,7 @@ export function FixesList({
         </div>
       ) : null}
       <Panel
-        // Proven fixes (`provenFixes`): a click on the page outside the Panel closes it.
+        // Proven fixes (`sessionIssues`): a click on the page outside the Panel closes it.
         closeOnOutsideClick={model.provenOnly === true}
         open={current !== null}
         onOpenChange={(next) => {
@@ -835,7 +845,7 @@ function GroupSection({
   group: FixGroup;
   count: number;
   aside: ReactNode;
-  /** Proven fixes (`provenFixes`): the tools line points to the Panel's instructions. */
+  /** Proven fixes (`sessionIssues`): the tools line points to the Panel's instructions. */
   proven?: boolean;
   children: ReactNode;
 }) {
@@ -901,7 +911,7 @@ function subtitleOf(fix: Fix, shipped: FixShipped | null): string {
 }
 
 /** The title, and "Shipped in v2.5.0" beside it once `mark_fix_shipped` recorded it (RC-72); unshipped, the title alone, as before. */
-/** Proven fixes (`provenFixes`): with no pins beside it, the row's title names the tools itself. */
+/** Proven fixes (`sessionIssues`): with no pins beside it, the row's title names the tools itself. */
 function rowTitle(fix: Fix, named: boolean): Pick<Fix, "kind" | "short"> {
   return named ? { kind: fix.kind, short: fix.title } : fix;
 }
