@@ -3,8 +3,8 @@ import { and, asc, eq, gte, inArray, isNotNull, lt, Subquery, sql } from "drizzl
 // are drizzle internals used only to smuggle a `WITH … AS MATERIALIZED` barrier
 // past drizzle's query builder (it has no MATERIALIZED hint — see
 // `selectedTraceRoots`). A drizzle bump can move or reshape them silently; the
-// SQL-shape guard in `experiment-queries.test.ts` ("materializes trace-root
-// stages") must stay green through any such upgrade.
+// SQL-shape guard in `experiment-queries.integration.test.ts` ("materializes
+// trace-root stages") must stay green through any such upgrade.
 import type { SubqueryWithSelection } from "drizzle-orm/pg-core/subquery";
 import { SelectionProxyHandler } from "drizzle-orm/selection-proxy";
 import { otelSpans } from "@/lib/ingest/otlp/schema";

@@ -11,6 +11,7 @@ import {
   QUICKSTART_LANGS,
   type QuickstartTarget,
 } from "@/lib/console/onboarding/quickstart";
+import { onboardingKeyNote } from "./key-note";
 
 const TARGET: QuickstartTarget = {
   endpoint: "https://app.ratel.sh/api/v1/traces",
@@ -259,4 +260,12 @@ test("curl has no instrumentation to switch, so capture leaves it alone", () => 
 test("buildQuickstartSet passes the capture choice through", () => {
   const set = buildQuickstartSet({ ...TARGET, captureContent: true });
   assert.ok(set.typescript.code.includes(QUICKSTART_CAPTURE_ENV));
+});
+
+test("a key the edition kept can be revealed later", () => {
+  assert.equal(onboardingKeyNote(true), "Copy it now or reveal it later in Project settings.");
+});
+
+test("without an edition that keeps keys, the key is not shown again", () => {
+  assert.equal(onboardingKeyNote(false), "Copy it now; it is not shown again.");
 });

@@ -16,6 +16,7 @@ import {
   taskSessionHref,
   tasksHref,
   topicHref,
+  topLevelTasksHref,
 } from "@/lib/views/tasks/paths";
 
 const P = "11111111-1111-4111-8111-111111111111";
@@ -93,5 +94,17 @@ test("the neighbours a task's page links to by contract", () => {
   assert.equal(
     selfCorrectionsHref(P, { tool: "lookup", task: "wf-1" }),
     `/project/${P}/self-corrections?tool=lookup&task=wf-1`,
+  );
+});
+
+test("top-level task links encode ids and preserve redirect query values", () => {
+  assert.equal(topLevelTasksHref("p /1"), "/project/p%20%2F1/tasks");
+  assert.equal(
+    topLevelTasksHref("p1", "wf/a", { peek: "step:notify", tag: ["a", "b"], empty: undefined }),
+    "/project/p1/tasks/wf%2Fa?peek=step%3Anotify&tag=a&tag=b",
+  );
+  assert.equal(
+    topLevelTasksHref("p1", undefined, { peek: "unserved" }),
+    "/project/p1/tasks?peek=unserved",
   );
 });

@@ -56,7 +56,7 @@ second run builds again and moves the same tags to its own digests.
 linux/arm64 and pushes `docker.io/ratelai/ratel`. It builds the `demo` target and pushes
 `docker.io/ratelai/ratel-demo` with the same tags. Each platform builds on a native runner, without
 a layer cache, and pushes by digest. The builds skip Next's type check (`SKIP_TYPECHECK=1`), because
-the CI job `platform-build` checks the types of each pull request. When all four builds pass, the
+the CI job `platform-typecheck` checks the types of each pull request. When all four builds pass, the
 `merge` job joins the two platforms of each image under its tags, so no tag names one platform only:
 
 | Trigger | Tags |

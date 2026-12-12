@@ -24,6 +24,34 @@ pnpm -r test
 
 Don't skip biome — CI (`.github/workflows/ci.yml`) runs all of the above on every PR through the single required `ci-gate` check and will reject PRs that don't land green.
 
+### CI skips a leg that already passed
+
+A leg is a job of `ci.yml` that costs time: `design-system`, `platform-build`, `platform-typecheck`, `platform-checks`, `platform-test`, `kafka-ingest`, `clickhouse`, `deploy`, `platform-image`, `platform-compose` and `platform-quick-start`. A leg is skipped when a run already passed it with the same inputs: on a pull request, on main and on a dispatch from main. The job summary of `passed-legs` says for each leg why it ran, or which run passed it. `ci-gate` counts a skipped leg as a pass. `scripts/passed-legs.mjs` decides:
+
+- **Inputs.** One hash for each leg, of the whole git tree of the commit (so the lockfile, the workflows and the scripts too) and of `CACHE_VERSION`. It leaves out only the files in the table below. A new path is in the hash.
+- **Marker.** A leg that passed, with all its shards, gets one marker in an S3 bucket from its own `<leg>-passed` job. The leg itself never has the AWS role. A marker expires after 90 days.
+- **Any doubt runs the leg:** no marker, no access, an error, a dispatch on another branch than main, or no repository variable (`CI_MARKERS_BUCKET`, `CI_MARKERS_ROLE_ARN`, `CI_MARKERS_REGION`). The values are repository variables because this repository is public.
+- **Forks.** A pull request from a fork reads no marker and writes none. Only a person who can push a branch to this repository can write a marker.
+- **The path filter stays.** `scripts/ci-filters.mjs` skips the legs of an area that a pull request does not touch. The hash cannot do that, because it covers the whole tree. A leg runs only when the filter starts it and it has no marker.
+- **The nightly run skips nothing.** `nightly.yml` reads no marker.
+
+To run every leg again, bump `CACHE_VERSION` in `.github/workflows/ci.yml`.
+
+| Left out of the hash | Why no leg reads it | Read by, so still in its hash |
+|---|---|---|
+| `docs/**` with the ending `.md` or `.gif` | Read by people and by `markdown-links.yml`. The tests read only `docs/schemas/*.json`, which stays in the hash | |
+| `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md`, `RELEASING.md`, `SECURITY.md`, `llms.txt` | Read by people, agents and release-please | |
+| `README.md` | Read by people | `platform-checks`: `scripts/deploy-buttons.test.mjs` reads it |
+| `.claude/**`, `examples/**` | No workspace package, no script and no test names them | |
+| `.github/dependabot.yml` and the other workflows (`claude`, `deploy-templates`, `image`, `markdown-links`, `mark-passed`, `nightly`, `pr-title`, `release-please`) | A leg is a job of `ci.yml`. The tests of these files run in `changes`, which always runs | |
+
+No leg can read a file that its hash leaves out:
+
+- Each leg deletes these files before its first step (`passed-legs.mjs prune`). So a test or a build that starts to read one fails. Then add the file to `LEGS` in the script, or remove its rule from `EXCLUDED`.
+- `web/Dockerfile` copies a list of paths into an image, and none of them holds an excluded file. So the published images (`image.yml`) depend on the same files as the images that CI tested.
+
+`scripts/passed-legs.test.mjs` fails when a leg does not delete the files, or when the Dockerfile copies one.
+
 ## Workflow
 
 - **Plan mode default for non-trivial tasks (3+ steps).** Enter plan mode, agree on the approach, then implement. If the task goes sideways mid-flight, stop and re-plan instead of pushing through.
@@ -99,6 +127,7 @@ In a file that also has other cases, only the cases that check the rule in the t
 | `mcp-apps/build.test.ts` | The MCP App views do not import `next/*` and do not copy the design system. |
 | `scripts/workflow-contracts.test.mjs` | The CI workflows keep their required jobs and gates. |
 | `scripts/ci-filters.test.mjs` | The path filter agrees with the CI workflow and the workspace packages. |
+| `scripts/passed-legs.test.mjs` | Each leg of CI deletes the files that its hash leaves out, and no image copies one. Only the jobs of the markers can get the AWS role. |
 | `scripts/quick-start.test.mjs` | The Compose file agrees with `.env.example`. |
 | `scripts/deploy-buttons.test.mjs` | The deploy buttons agree with the README and the cloud templates. |
 

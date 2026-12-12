@@ -61,7 +61,7 @@ test("the migration flag still decides for the processes that may migrate", () =
 });
 
 test("a process that never migrates says so; the worker's words are the ones CI greps for", () => {
-  // .github/workflows/ci.yml (platform-compose) greps the worker's log for this exact phrase.
+  // .github/workflows/ci.yml (platform-quick-start) greps the worker's log for this exact phrase.
   assert.match(skippedMigrationMessage("worker") ?? "", /the worker never migrates/);
   assert.match(skippedMigrationMessage("ingest") ?? "", /the ingest process never migrates/);
   assert.match(skippedMigrationMessage("persist") ?? "", /the persist process never migrates/);

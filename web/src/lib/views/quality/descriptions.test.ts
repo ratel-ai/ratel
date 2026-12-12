@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { MatchQualityProposalRow } from "@/lib/synthesis/match-quality/schema";
+import { fixSeams } from "@/lib/views/fixes/seams";
 import {
   catalogEditHref,
   descriptionsSearch,
@@ -14,6 +15,7 @@ import {
   runView,
   toolCard,
 } from "./descriptions";
+import { howWeKnow, rewriteInputs } from "./fix-rewrites";
 
 const CREATED = new Date("2026-10-15T14:11:09.000Z");
 
@@ -248,4 +250,22 @@ test("the words around a rewrite", () => {
     declinedReason: null,
   });
   assert.equal(runView(null), null);
+});
+
+const failures = (...sources: string[]) => ({
+  failures: sources.map((targetSource) => ({ targetSource, ourRank: null })),
+});
+
+test("how a rewrite's right answers were known: the majority, seen on a tie, null with neither", () => {
+  assert.equal(howWeKnow(null), null);
+  assert.equal(howWeKnow(failures("invoked", "invoked", "judge")), "seen");
+  assert.equal(howWeKnow(failures("invoked", "judge")), "seen");
+  assert.equal(howWeKnow(failures("judge", "judge", "invoked")), "judged");
+});
+
+test("no proposals make no rewrites, and loading the module fills the seams", () => {
+  assert.deepEqual(rewriteInputs("p1", [], null), []);
+  assert.equal(typeof fixSeams.loadRewrites, "function");
+  // The override adoption is its own seam, so Fixes reads it apart from the rewrites.
+  assert.equal(typeof fixSeams.loadOverrideAdoption, "function");
 });

@@ -8,11 +8,7 @@ import type {
   SessionOutcomeRowDraft,
   TurnOutcomeRowDraft,
 } from "@/lib/readings/trace-signals/outcomes/rows";
-import {
-  type OutcomeRunDeps,
-  recordOutcomes,
-  type StoredOutcomes,
-} from "@/lib/readings/trace-signals/outcomes/run";
+import { type OutcomeRunDeps, recordOutcomes } from "@/lib/readings/trace-signals/outcomes/run";
 import { outcomeLines, storedOutcomesOf } from "@/lib/readings/trace-signals/outcomes/summary";
 import { fresh, signalTurns } from "@/lib/readings/trace-signals/signals/test-fixtures";
 import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
@@ -127,82 +123,6 @@ const MESSAGES = {
   send_invoice: "operation_failed",
 };
 
-test("a window's turns become rows: each streak with its cause and what followed, and the counts", async () => {
-  const turns = fiveTurns();
-  const { store, run } = harness(turns, { errors: messages(turns, MESSAGES) });
-  const { stored } = await run();
-
-  const bySession = new Map([...store.turnRows.values()].map((row) => [row.sessionId, row]));
-  assert.deepEqual(bySession.get("fixed")?.failures, [
-    {
-      tool: "create_invoice",
-      ordinal: 1,
-      errors: 1,
-      cause: "bad_arguments",
-      followed: "fixed_next_try",
-      recovered: true,
-    },
-  ]);
-  assert.deepEqual(
-    [
-      bySession.get("switched")?.cause,
-      bySession.get("switched")?.followed,
-      bySession.get("switched")?.okCalls,
-    ],
-    ["wrong_reference", "switched_tool", 1],
-  );
-  assert.deepEqual(
-    [bySession.get("gave-up")?.cause, bySession.get("gave-up")?.followed],
-    ["tool_fault", "nothing_followed"],
-  );
-  assert.deepEqual(
-    [
-      bySession.get("searched")?.unmetSearches,
-      bySession.get("searched")?.cause,
-      bySession.get("searched")?.followed,
-    ],
-    [1, null, null],
-  );
-  assert.deepEqual(bySession.get("clean")?.failures, []);
-
-  assert.deepEqual(stored, {
-    version: 1,
-    ruleVersion: OUTCOME_RULE_VERSION,
-    trust: { runs: "all", sessions: true },
-    turns: 5,
-    sessions: 5,
-    failedCalls: 3,
-    errorsUnread: 0,
-    causes: { bad_arguments: 1, wrong_reference: 1, tool_fault: 1, not_allowed: 0, other: 0 },
-    otherShapes: 0,
-    streaks: 3,
-    followed: { fixed_next_try: 1, fixed_after_detour: 0, switched_tool: 1, nothing_followed: 1 },
-    unmetSearches: 1,
-    catalogListings: 0,
-    openRequests: 2,
-    fusion: {
-      results: { completed: 3, completed_wrong: 0, failed: 2, refused: 0 },
-      falseCompletions: 0,
-      sessions: {
-        resolved_clean: 1,
-        resolved_after_friction: 2,
-        gave_up: 1,
-        blocked: 1,
-        escalated: 0,
-      },
-      ruleOnlySessions: 5,
-    },
-    questionsOff: "no_key",
-  } satisfies StoredOutcomes);
-  assert.deepEqual(
-    [...store.sessionRows.values()]
-      .filter((row) => row.openRequest)
-      .map((row) => row.sessionId)
-      .sort(),
-    ["gave-up", "searched"],
-  );
-});
-
 test("the words and later calls of a search are loaded only for turns that ran nothing after it, and later calls only where sessions are one person's", async () => {
   const turns = signalTurns([
     fresh({ session: "open" }).search(["create_task"], { query: "delete task" }),
@@ -279,18 +199,6 @@ test("a streak takes its most common cause; an unknown message is other, a missi
   assert.deepEqual([stored.failedCalls, stored.errorsUnread, stored.otherShapes], [5, 1, 1]);
 });
 
-test("reading the same window again gives the same rows and the same counts", async () => {
-  const turns = fiveTurns();
-  const { store, run } = harness(turns, { errors: messages(turns, MESSAGES), pageSize: 2 });
-  const first = await run();
-  const rows = structuredClone([...store.turnRows.values()]);
-  const sessions = structuredClone([...store.sessionRows.values()]);
-  const second = await run();
-  assert.deepEqual(second, first);
-  assert.deepEqual([...store.turnRows.values()], rows);
-  assert.deepEqual([...store.sessionRows.values()], sessions);
-});
-
 test("out of time: the walk stops and nothing is written", async () => {
   const turns = fiveTurns();
   // Two pages; the clock is past the budget when the first page is done.
@@ -302,21 +210,6 @@ test("out of time: the walk stops and nothing is written", async () => {
   await assert.rejects(run(), TimeBudgetError);
   assert.equal(store.writes, 0);
   assert.equal(store.turnRows.size, 0);
-});
-
-test("mixed runs: no turn is read, and the window's earlier rows go", async () => {
-  const turns = fiveTurns();
-  const { store, deps, run } = harness(turns, { errors: messages(turns, MESSAGES) });
-  await run();
-  assert.equal(store.turnRows.size, 5);
-  const { stored } = await recordOutcomes(
-    "project",
-    { window: WINDOW },
-    { ...deps, loadBasis: async () => ({ ...BASIS, blocked: "mixed_runs", mixed: true }) },
-  );
-  assert.deepEqual([stored.turns, stored.sessions, stored.trust.runs], [0, 0, "none"]);
-  assert.equal(store.turnRows.size, 0);
-  assert.equal(store.sessionRows.size, 0);
 });
 
 test("sessions that are not one user's: turns are read, sessions are not folded", async () => {

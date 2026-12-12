@@ -132,6 +132,8 @@ test("applying writes the override the runtime will pull", async (t) => {
   const outcome = await applyProposal(PROJECT, proposal.id, "user_1", deps(db));
   assert.deepEqual(outcome, { ok: true, status: "applied" });
   assert.equal(await overrideOf(db, "refund_payment"), "Refunds a payment.");
+  const applied = await getProposal(PROJECT, proposal.id, db);
+  assert.deepEqual([applied?.status, applied?.appliedBy], ["applied", "user_1"]);
 
   // And the corpus now resolves to the new text, which is what retrieval matches.
   const corpus = await loadToolCorpus(PROJECT, db);
@@ -150,7 +152,8 @@ test("reverting restores an operator's own text exactly", async (t) => {
   await applyProposal(PROJECT, proposal.id, "user_1", deps(db));
   assert.equal(await overrideOf(db, "refund_payment"), "Model text.");
 
-  await revertProposal(PROJECT, proposal.id, deps(db));
+  const reverted = await revertProposal(PROJECT, proposal.id, deps(db));
+  assert.deepEqual(reverted, { ok: true, status: "reverted" });
   assert.equal(await overrideOf(db, "refund_payment"), "hand written by an operator");
 });
 
@@ -195,16 +198,14 @@ test("apply-all keeps every good edit and reports only the ones that could not l
     insert("gone", "New gone."),
     insert("b", "New b."),
   ]);
-  const outcome = await applyProposals(
-    PROJECT,
-    proposals.map((row) => row.id),
-    "user_1",
-    deps(db),
-  );
+  // The one that cannot land goes first: the batch goes on after it.
+  const gone = proposals.filter((row) => row.entryId === "gone").map((row) => row.id);
+  const good = proposals.filter((row) => row.entryId !== "gone").map((row) => row.id);
+  const outcome = await applyProposals(PROJECT, [...gone, ...good], "user_1", deps(db));
 
-  assert.equal(outcome.applied.length, 2);
-  assert.equal(outcome.failed.length, 1);
-  assert.equal(outcome.failed[0].reason, "entry_gone");
+  assert.equal(good.length, 2);
+  assert.deepEqual(outcome.applied, good);
+  assert.deepEqual(outcome.failed, [{ proposalId: gone[0], reason: "entry_gone" }]);
   assert.equal(await overrideOf(db, "a"), "New a.");
   assert.equal(await overrideOf(db, "b"), "New b.");
 

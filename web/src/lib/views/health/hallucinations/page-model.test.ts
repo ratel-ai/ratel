@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { formatHallucinationRate } from "@/components/console/hallucinations/copy";
 import { hallucinationsLinks } from "@/lib/views/health/hallucinations/page-links";
 import {
   buildHallucinationsPage,
@@ -7,6 +8,7 @@ import {
   type PageFinding,
   uncheckedReason,
 } from "@/lib/views/health/hallucinations/page-model";
+import { boundedExists } from "@/lib/views/health/hallucinations/page-queries";
 import {
   hallucinationsHref,
   parseHallucinationsQuery,
@@ -352,4 +354,41 @@ test("a newer run that ran out of time is carried, so the page can say the rows 
   assert.equal(build(new Date("2026-09-02T00:00:00Z")).partialAt, "2026-09-02T00:00:00.000Z");
   assert.equal(build(null).partialAt, null);
   assert.equal(build(null).lastReadAt, "2026-09-01T00:00:00.000Z");
+});
+
+/** Runs the read as given, in place of the statement timeout's transaction. */
+const direct = <T>(read: (db: never) => Promise<T>) => read(undefined as never);
+
+test("a coverage probe says whether a row exists, under a statement timeout", async () => {
+  let bounded = 0;
+  const counting = <T>(read: (db: never) => Promise<T>, options: { operation: string }) => {
+    bounded += 1;
+    assert.equal(options.operation, "hallucinations_coverage_error_text");
+    return direct(read);
+  };
+  assert.equal(
+    await boundedExists("hallucinations_coverage_error_text", async () => [{ one: 1 }], counting),
+    true,
+  );
+  assert.equal(
+    await boundedExists("hallucinations_coverage_error_text", async () => [], counting),
+    false,
+  );
+  assert.equal(bounded, 2, "every probe runs bounded");
+});
+
+test("a probe that runs out of time reads as no: a scan that found nothing early has nothing to find", async () => {
+  const timedOut = async () => {
+    throw new Error("canceling statement due to statement timeout");
+  };
+  assert.equal(await boundedExists("hallucinations_coverage_requested", timedOut, direct), false);
+});
+
+test("a hallucination rate reads to one decimal under 10%, never rounds a few to nothing, and says None unread", () => {
+  assert.equal(formatHallucinationRate(null), "None");
+  assert.equal(formatHallucinationRate(0), "0%");
+  assert.equal(formatHallucinationRate(0.0004), "<0.1%");
+  assert.equal(formatHallucinationRate(0.011), "1.1%");
+  assert.equal(formatHallucinationRate(0.099), "9.9%");
+  assert.equal(formatHallucinationRate(0.42), "42%");
 });

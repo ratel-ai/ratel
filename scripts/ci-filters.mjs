@@ -60,7 +60,11 @@ export const SCRIPT_OWNERS = {
   "scripts/denied-strings/scan.mjs": "changes",
   "scripts/denied-strings/scan.test.mjs": "changes",
 
+  "scripts/passed-legs.test.mjs": "changes",
+
   "scripts/setup-branch-ruleset.sh": "all",
+  // Each leg runs it first, to delete the files that its hash leaves out.
+  "scripts/passed-legs.mjs": "all",
 };
 
 /** Package directory -> package.json name, for the workspace-dependency contract. */
@@ -212,6 +216,7 @@ function isUnclaimed(file) {
 const CLAIMS = [
   ".github/workflows/ci.yml",
   ".github/workflows/nightly.yml",
+  ".github/workflows/mark-passed.yml",
   "scripts/setup-branch-ruleset.sh",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
@@ -260,9 +265,15 @@ function applyFile(result, file) {
     merge(result, ["lockfiles"]);
   }
 
-  // Dependabot config: a bot setting, no leg to run. The nightly run: the contract tests of the
-  // changes job read it, and no leg uses it.
-  if (file === ".github/dependabot.yml" || file === ".github/workflows/nightly.yml") return result;
+  // Dependabot config: a bot setting, no leg to run. The nightly run and the job that writes a
+  // marker: the contract tests of the changes job read them, and no leg uses them.
+  if (
+    file === ".github/dependabot.yml" ||
+    file === ".github/workflows/nightly.yml" ||
+    file === ".github/workflows/mark-passed.yml"
+  ) {
+    return result;
+  }
 
   if (
     file === "pnpm-lock.yaml" ||

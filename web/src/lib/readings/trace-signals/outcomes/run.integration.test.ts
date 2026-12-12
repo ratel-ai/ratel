@@ -375,9 +375,19 @@ test("the next run gives the same rows, and keeps the model's answers and a resu
   await computeProjectTraceSignals(
     PROJECT_ID,
     { trigger: "manual" },
-    jobDeps(db, new Date(NOW.getTime() + 1_800_000)),
+    {
+      ...jobDeps(db, new Date(NOW.getTime() + 1_800_000)),
+      // Read in pages of 7: the pages of the walk add up to the same rows.
+      recordOutcomes: (projectId, input, budget) =>
+        recordOutcomes(projectId, input, outcomeTestDeps(db, budget, { pageSize: 7 })),
+    },
   );
   assert.deepEqual(await snapshot(client), ruleOnly);
+  const again = await latestSignalRun(PROJECT_ID, db);
+  assert.deepEqual(
+    (again?.summary as { outcomes?: StoredOutcomes } | undefined)?.outcomes,
+    EXPECTED,
+  );
 
   // What the model layer writes on the same rows.
   await client.query(
@@ -508,6 +518,9 @@ test("a window read as several users' calls mixed together loses its turn rows a
   assert.equal(await count(client, `select count(*)::int as n from trace_session_outcomes`), 0);
   // The page reads tasks by project and time: a task of a session no longer read would still count.
   assert.equal(await count(client, `select count(*)::int as n from trace_task_outcomes`), 0);
+  const run = await latestSignalRun(PROJECT_ID, db);
+  const stored = (run?.summary as { outcomes?: StoredOutcomes } | undefined)?.outcomes;
+  assert.deepEqual([stored?.turns, stored?.sessions, stored?.trust.runs], [0, 0, "none"]);
   await client.close();
 });
 
