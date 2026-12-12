@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from kit import Svg, Theme, glow, measure, shown, tl, tl_move
+from kit import Svg, Theme, measure, shown, tl, tl_move
 
 # ---------------------------------------------------------------------------------------------
 # Agent health
@@ -38,8 +38,7 @@ def health(t: Theme) -> str:
                     "pull it down, most points first")
     # The score
     svg.text(24, 30, "AGENT HEALTH · LAST 30 DAYS", "MM", 12, t.muted, ls=1.4)
-    svg.add(f'<rect x="24" y="44" width="300" height="352" rx="14" fill="{t.card}" stroke="{t.border}"/>')
-    svg.add(glow(174, 196, 130, 130, t.good, "hg", 0.12))
+    svg.add(f'<rect x="24" y="44" width="300" height="352" rx="16" fill="{t.card}" stroke="{t.border}"/>')
     cx, cy, r, n = 174, 196, 100, 44
     score = 82
     fill_from, fill_to = 0.3, 2.3
@@ -91,10 +90,10 @@ def health(t: Theme) -> str:
         svg.add(f'<circle cx="{rx + 20}" cy="{y + 21}" r="4" fill="{t.accent if k < 2 else "#d4a72c"}"/>')
         svg.text(rx + 36, y + 26, title, "GM", 14, t.fg)
         svg.text(rx + 226, y + 26, meta, "M", 12, t.muted)
-        pw = measure(f"{pts} if fixed", "MM", 12) + 20
-        px = rx + rw - 12 - pw
-        svg.add(f'<rect x="{px:.1f}" y="{y + 9}" width="{pw:.1f}" height="24" rx="12" fill="{t.accent}" fill-opacity=".12"/>')
-        svg.text(px + 10, y + 25, f"{pts} if fixed", "MM", 12, t.accent_text)
+        # What fixing it is worth: the number in the accent, the words quiet. No capsule.
+        tail = measure(" if fixed", "G", 13)
+        svg.text(rx + rw - 16, y + 26, " if fixed", "G", 13, t.muted, "end")
+        svg.text(rx + rw - 16 - tail, y + 26, pts, "GM", 13, t.accent_text, "end")
         svg.add("</g></g>")
     return svg.render()
 
@@ -205,12 +204,12 @@ def intents(t: Theme) -> str:
     # No tool answers invoices: that is a fix
     inv = by_key["invoices"]
     label = "No tool → Build a tool"
-    lw = measure(label, "MM", 12) + 24
+    lw = measure(label, "GM", 12) + 24
     lx = min(inv.x - lw / 2, w - 24 - lw)
     ly = inv.y + inv.r + 16
     svg.add(f"<g>{shown(land[-1] + 1.4, out, dur)}")
-    svg.add(f'<rect x="{lx:.1f}" y="{ly}" width="{lw:.1f}" height="26" rx="13" fill="{t.accent}"/>')
-    svg.text(lx + 12, ly + 17, label, "MM", 12, t.on_accent)
+    svg.add(f'<rect x="{lx:.1f}" y="{ly}" width="{lw:.1f}" height="26" rx="8" fill="none" stroke="{t.accent}"/>')
+    svg.text(lx + 12, ly + 17, label, "GM", 12, t.accent_text)
     svg.add("</g>")
 
     # The asks, one by one, each flying to its intent
@@ -219,7 +218,7 @@ def intents(t: Theme) -> str:
         text = f"“{ask}”"
         pw = measure(text, "G", 13) + 24
         svg.add(f"<g>{shown(at, out, dur, 0.25)}<g>{tl_move([(at, (-10, 0)), (at + 0.3, (0, 0))], dur)}")
-        svg.add(f'<rect x="24" y="{y}" width="{pw:.1f}" height="28" rx="14" fill="{t.card}" stroke="{t.border}"/>')
+        svg.add(f'<rect x="24" y="{y}" width="{pw:.1f}" height="28" rx="16" fill="{t.card}" stroke="{t.border}"/>')
         svg.text(36, y + 18.5, text, "G", 13, t.fg)
         svg.add("</g></g>")
         it = by_key[key]

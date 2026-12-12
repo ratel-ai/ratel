@@ -97,9 +97,7 @@ Each fix comes from a pattern in your spans, with its evidence, what it's worth,
 
 <p align="center"><sub>The animations are illustrations: the runs, tools and numbers are examples. The fixes, readings and views are the product's own.</sub></p>
 
-<details>
-<summary><b>Peek at the console</b>: the sample project that every new install loads</summary>
-<br>
+## The console
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/console-tour-dark.gif">
@@ -107,9 +105,7 @@ Each fix comes from a pattern in your spans, with its evidence, what it's worth,
   <img alt="A tour of the Ratel console: Agent health with a score of 90, a trace step by step, the map of what people ask, the flow of what they ask next, and the list of fixes" src="docs/assets/readme/console-tour-light.gif" width="100%">
 </picture>
 
-Site Copilot loads by itself the first time the console opens, so you can explore before you send a single trace.
-
-</details>
+<p align="center"><sub>Agent health, a trace step by step, the intents map, what people ask next, and the fixes: on Site Copilot, the sample project that every new install loads by itself.</sub></p>
 
 ## Get started
 

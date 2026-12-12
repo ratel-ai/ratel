@@ -265,38 +265,3 @@ def tl_move(pts: list[tuple[float, tuple[float, float]]], dur: float) -> str:
 def shown(t_in: float, t_out: float, dur: float, fade: float = 0.35) -> str:
     """Opacity 0 until `t_in`, 1 until `t_out`, then 0 again: a fade in and a fade out."""
     return tl("opacity", [(t_in, 0), (t_in + fade, 1), (t_out, 1), (min(t_out + fade, dur), 0)], dur)
-
-
-
-# ---------------------------------------------------------------------------------------------
-# Finish: depth for the cards, as a landing page draws them.
-
-
-def polish(svg: str, t: Theme) -> str:
-    """Gives every card (a shape filled with the theme's card color and bordered) a soft vertical
-    gradient, a rim that is lighter at the top, and a soft shadow."""
-    dark = t.name == "dark"
-    top, bottom = ("#19202a", "#11161d") if dark else ("#ffffff", "#f6f8fa")
-    rim_top = "#535b66" if dark else "#d8dee4"
-    shadow = ('flood-color="#000" flood-opacity=".45"' if dark else 'flood-color="#1f2328" flood-opacity=".08"')
-    defs = (
-        f'<defs><linearGradient id="cardg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="{top}"/>'
-        f'<stop offset="1" stop-color="{bottom}"/></linearGradient>'
-        f'<linearGradient id="cardb" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="{rim_top}"/>'
-        f'<stop offset=".35" stop-color="{t.border}"/></linearGradient>'
-        f'<filter id="cards" x="-10%" y="-10%" width="120%" height="140%">'
-        f'<feDropShadow dx="0" dy="6" stdDeviation="9" {shadow}/></filter></defs>'
-    )
-    svg = svg.replace(
-        f'fill="{t.card}" stroke="{t.border}"', 'fill="url(#cardg)" stroke="url(#cardb)" filter="url(#cards)"'
-    )
-    return svg.replace("</style>", "</style>" + defs, 1)
-
-
-def glow(cx: float, cy: float, rx: float, ry: float, color: str, gid: str, strength: float = 0.18) -> str:
-    """A soft light behind what matters most in a scene."""
-    return (
-        f'<defs><radialGradient id="{gid}"><stop offset="0" stop-color="{color}" stop-opacity="{strength:g}"/>'
-        f'<stop offset="1" stop-color="{color}" stop-opacity="0"/></radialGradient></defs>'
-        f'<ellipse cx="{cx}" cy="{cy}" rx="{rx}" ry="{ry}" fill="url(#{gid})"/>'
-    )

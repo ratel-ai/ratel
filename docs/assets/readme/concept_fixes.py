@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from kit import Svg, Theme, glow, icon, measure, shown, tl, tl_move
+from kit import Svg, Theme, icon, measure, shown, tl, tl_move
 
 KINDS = (
     "Rewrite a description", "Retire a tool", "Merge tools", "Combine steps",
@@ -124,9 +124,8 @@ def fixes(t: Theme) -> str:
     cx, cw = 620, 316
     svg.text(bx, 30, "A RUN OF YOUR AGENT", "MM", 12, t.muted, ls=1.4)
     svg.text(cx, 30, "THE FIX RATEL DRAFTS", "MM", 12, t.muted, ls=1.4)
-    svg.add(glow(cx + cw / 2, by + bh / 2, cw * 0.5, bh * 0.55, t.accent, "fg", 0.14))
-    svg.add(f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="14" fill="{t.card}" stroke="{t.border}"/>')
-    svg.add(f'<rect x="{cx}" y="{by}" width="{cw}" height="{bh}" rx="14" fill="{t.card}" stroke="{t.border}"/>')
+    svg.add(f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="16" fill="{t.card}" stroke="{t.border}"/>')
+    svg.add(f'<rect x="{cx}" y="{by}" width="{cw}" height="{bh}" rx="16" fill="{t.card}" stroke="{t.border}"/>')
     lx, tx0, tx1 = bx + 18, bx + 170, bx + bw - 86
     for s in (0, 2, 4, 6):
         x = tx0 + s / 8 * (tx1 - tx0)
@@ -170,9 +169,9 @@ def fixes(t: Theme) -> str:
 
         # The fix
         svg.add(f"<g>{shown(s0 + 1.0, s0 + SLOT, DUR, 0.25)}<g>{tl_move([(s0 + 1.0, (0, 8)), (s0 + 1.4, (0, 0))], DUR)}")
-        kw = measure(ex.fix, "MM", 12) + 22
-        svg.add(f'<rect x="{cx + 18}" y="{by + 18}" width="{kw}" height="24" rx="12" fill="{t.accent}"/>')
-        svg.text(cx + 29, by + 34, ex.fix, "MM", 12, t.on_accent)
+        # The kind, as a quiet label: a mark and the name in the accent
+        svg.add(f'<rect x="{cx + 18}" y="{by + 26}" width="7" height="7" rx="1.5" fill="{t.accent}"/>')
+        svg.text(cx + 33, by + 34, ex.fix, "GM", 13, t.accent_text)
         for j, line in enumerate(_wrap(ex.title, "GM", 16, cw - 40)[:4]):
             svg.text(cx + 18, by + 74 + j * 23, line, "GM", 16, t.fg)
         svg.text(cx + 18, by + 186, "EVIDENCE", "MM", 11, t.muted, ls=1.2)
@@ -209,13 +208,9 @@ def fixes(t: Theme) -> str:
         svg.add(f"<g>{tl('opacity', [(0, 0), (at, 0), (at + 0.25, 1), (DUR - 0.3, 1), (DUR, 0)], DUR)}")
         svg.add(
             f'<rect x="{x}" y="{y}" width="{chip_w}" height="{chip_h}" rx="9" fill="{t.accent}" fill-opacity=".1"'
-            f' stroke="{t.accent}" stroke-opacity=".7"/>'
+            f' stroke="{t.accent}" stroke-opacity=".5"/>'
         )
         svg.add(f'<rect x="{x + 12}" y="{y + 13}" width="6" height="6" rx="1.5" fill="{t.accent}"/>')
         svg.text(x + 28, y + 21, kind, "GM", 13, t.accent_text)
         svg.add("</g>")
-        svg.add(
-            f'<rect x="{x - 3}" y="{y - 3}" width="{chip_w + 6}" height="{chip_h + 6}" rx="11" fill="none"'
-            f' stroke="{t.accent}" opacity="0">{tl("opacity", [(at, 0), (at + 0.2, 0.8), (at + 1.2, 0)], DUR)}</rect>'
-        )
     return svg.render()
