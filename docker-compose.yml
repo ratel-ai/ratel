@@ -5,7 +5,9 @@
 # web, worker and demo run the published images ratelai/ratel and ratelai/ratel-demo at
 # RATEL_VERSION. To build them from this checkout, add docker-compose.build.yml.
 # Works with no `.env`, on public defaults. `.env.example` lists what to set on a server.
-# Both ports stay on 127.0.0.1: the console has no login and belongs behind your own proxy.
+# Both ports stay on 127.0.0.1: put your own proxy with TLS in front. The console has its own
+# sign-in (README, "Sign in"): RATEL_ADMIN_EMAIL and RATEL_ADMIN_PASSWORD in `.env` make the
+# first admin, or the first start prints a one-time /setup link to the log.
 # `web` serves and only queues jobs (APP_ROLE=api); `worker` runs them, from the same image
 # (ADR-0005). Without APP_ROLE one container does both, as `pnpm dev` does.
 name: ratel
@@ -24,6 +26,9 @@ x-platform: &platform
 x-platform-env: &platform-env
   DATABASE_URL: postgres://ratel:${POSTGRES_PASSWORD:-ratel}@db:5432/ratel
   DATABASE_SSL: disable
+  # The image runs as production, which refuses the public default secrets. With no `.env` this
+  # is a laptop: start on them, with a banner. `.env.example` (and the installer) set 0.
+  RATEL_INSECURE_DEFAULTS: ${RATEL_INSECURE_DEFAULTS:-1}
 
 services:
   db:

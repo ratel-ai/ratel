@@ -9,8 +9,10 @@ adr/                              Architecture decision records
 perf/                             How the console's speed is measured, and main's local baseline
 assets/                           Images and other static assets
 schemas/                          JSON Schemas of the platform's documents
+settings.md                       Every setting of the platform (generated from web/src/config.ts)
 self-hosting/sending-data.md      Sending traces, logs, events and catalogs to a self-hosted install
 self-hosting/integrations.md      Self-hosting: feature switches, Slack, sandboxes and the Ratel Cloud services
+self-hosting/local-models.md      Self-hosting with no model key, or with Ollama or llama.cpp
 self-hosting/kafka.md             Self-hosting: Kafka as the ingest queue (INGEST_KAFKA_WRITE)
 self-hosting/ingest-queue.md      Self-hosting: choose direct ingest, the Postgres queue or Kafka
 geography.md                      Where traces come from: the map widget and its data
@@ -22,13 +24,17 @@ github-repositories.md            Guide: connect a project to its GitHub reposit
 
 ## Guides
 
-[Sending data](self-hosting/sending-data.md) — how a self-hosted install takes traces, logs, SDK events, the tool catalog and skills. It covers keys, endpoints and limits, the OpenTelemetry Collector for gRPC and fan-out (`deploy/otel-collector.yaml`), loading past traces with `otlp:replay`, which attributes unlock which pages, how to tie each trace to its commit (`vcs.ref.head.revision`, or `service.version` with release tags), and how many of your own attributes a project may index (`MAX_INDEXED_PROPERTIES_PER_PROJECT`).
+[Settings reference](settings.md) — every setting of the platform, by section: its environment variable, its config-file key, its default and what it does. Generated from `web/src/config.ts` with `pnpm --filter @ratel/platform settings:generate`; a test fails when they differ.
+
+[Sending data](self-hosting/sending-data.md) — how a self-hosted install takes traces, logs, SDK events, the tool catalog and skills. It covers keys, endpoints and limits, the OpenTelemetry Collector for gRPC and fan-out (`deploy/otel-collector.yaml`), loading past traces with `otlp:replay`, and which attributes unlock which pages.
 
 [Choose how ingest is stored](self-hosting/ingest-queue.md) — direct ingest, the Postgres queue (`EXPERIMENTAL_INGEST_QUEUE`) or Kafka: what each needs, order, retry, what happens when a queue is down, the settings, both switches on, and how to switch without losing queued data.
 
 [Kafka as the ingest queue](self-hosting/kafka.md) — the writer (`INGEST_KAFKA_WRITE`) and the reader (`INGEST_QUEUE=kafka`), the topics to create, a compose example with a single-broker Kafka (`docker-compose.kafka.yml`), and the answers senders get.
 
 [Integrations on a self-hosted install](self-hosting/integrations.md) — the switches that turn the features on (`FF_AGENTS`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`), Slack alerts, the Slack app and its proxy routes, sandboxes (`SANDBOX_CALLBACK_URL`) and the optional Ratel Cloud services, with what works on a `localhost` install.
+
+[Local and offline models](self-hosting/local-models.md) — what an install does with no model key, and with Ollama, llama.cpp or another server of your own: which features work, which stay off (the decision model, fix drafts, the agents) and why, and the embeddings settings.
 
 [Geography](geography.md) — the map widget: the attributes a location is read from, how to resolve IP addresses with DB-IP Lite, what is stored, and the licences of the data.
 

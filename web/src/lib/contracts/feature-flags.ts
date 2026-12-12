@@ -106,6 +106,23 @@ export const CORE_FLAGS = [
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];
 
+/**
+ * D4 (RTL-1080): the switches on by default in the open-source edition, without a port. They need
+ * no setting to work: with no model key they read rules only and send nothing.
+ */
+export const OSS_DEFAULT_ON: readonly CoreFlag[] = [
+  "sentimentAnalysis",
+  "hallucinationDetection",
+  "toolRunInsights",
+  "mcpApps",
+];
+
+/**
+ * The switches that need settings of their own, each named by its own `FF_*` only:
+ * `experimentalFeatures` leaves them off, and their pages say what to set.
+ */
+export const OSS_OPT_IN: readonly CoreFlag[] = ["githubRepositories", "agents", "evals"];
+
 /** Who asks. Each part is optional: a background job knows its project only. */
 export type FlagSubject = {
   organizationId?: string;

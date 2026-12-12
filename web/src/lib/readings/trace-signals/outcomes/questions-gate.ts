@@ -15,7 +15,8 @@ import { getOrganizationByProjectId } from "@/lib/platform/organizations";
  * that targets the organization turns the questions on for that
  * organization's projects; one that targets a person does not. A value the
  * configuration forces wins as everywhere. Without an edition's flags port,
- * or when the decision fails, the flag reads its default: off.
+ * or when the decision fails, the flag reads its default: on in the open-source
+ * edition (`OSS_DEFAULT_ON`), off in the others.
  *
  * Owned (ADR-0004): the switch is the core's `sentimentAnalysis`, read
  * through `featureEnabled`. Here it also decides whether a signal run reads

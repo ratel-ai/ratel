@@ -178,6 +178,27 @@ test("an invalid number fails with a ConfigError naming the path and the env var
   assert.match(error.message, /DATABASE_POOL_MAX/);
 });
 
+test("a key that cannot go in an HTTP header fails at load, naming the setting", () => {
+  for (const [env, path] of [
+    ["ANTHROPIC_API_KEY", "anthropic.apiKey"],
+    ["OPENAI_API_KEY", "openai.apiKey"],
+    ["MODEL_API_KEY", "modelVendor.apiKey"],
+  ] as const) {
+    const error = configErrorOf(() => resolveConfig({ env: { [env]: "sk-ant-…" } }));
+    assert.equal(error.path, path);
+    assert.match(error.message, new RegExp(env));
+    assert.match(error.message, /HTTP header/);
+    assert.ok(!error.message.includes("sk-ant"), "the value is not printed");
+  }
+  configErrorOf(() => resolveConfig({ env: { ANTHROPIC_API_KEY: "sk-ant-\x01" } }));
+  const ok = resolveConfig({ env: { ANTHROPIC_API_KEY: "  sk-ant-api03-abc_DEF-123  " } });
+  assert.equal(ok.anthropic.apiKey, "sk-ant-api03-abc_DEF-123");
+  assert.equal(
+    resolveConfig({ env: { ANTHROPIC_API_KEY: "REPLACE_ME" } }).anthropic.apiKey,
+    undefined,
+  );
+});
+
 test("an invalid value in the file fails too", () => {
   const configPath = configFile("invalid.json", { database: { poolMax: "many" } });
   const error = configErrorOf(() => resolveConfig({ configPath }));
@@ -375,6 +396,49 @@ test("getConfig reads the process environment once, until a test resets it", () 
     else process.env.DATABASE_POOL_MAX = saved;
     resetConfigForTests();
   }
+});
+
+test("a RATEL_CLOUD_URL that is not a URL fails with a ConfigError, not a TypeError", () => {
+  const error = configErrorOf(() => resolveConfig({ env: { RATEL_CLOUD_URL: "app.ratel.sh" } }));
+  assert.equal(error.path, "ratelCloud.url");
+  assert.match(error.message, /RATEL_CLOUD_URL/);
+});
+
+test("the OIDC sign-in reads its lists lower case, and is off when unset", () => {
+  assert.equal(resolveConfig().login.oidc.issuer, undefined);
+  const config = resolveConfig({
+    env: {
+      RATEL_OIDC_ISSUER: "https://accounts.google.com",
+      RATEL_OIDC_CLIENT_ID: "id",
+      RATEL_OIDC_CLIENT_SECRET: "value",
+      RATEL_OIDC_ALLOWED_DOMAINS: " Acme.com, @example.org ,",
+      RATEL_OIDC_ALLOWED_EMAILS: "Guest@Other.test",
+    },
+  });
+  assert.deepEqual(config.login.oidc.allowedDomains, ["acme.com", "example.org"]);
+  assert.deepEqual(config.login.oidc.allowedEmails, ["guest@other.test"]);
+});
+
+test("an OIDC issuer without its client or without allowed users fails at boot", () => {
+  const base = { RATEL_OIDC_ISSUER: "https://accounts.google.com" };
+  assert.match(
+    configErrorOf(() => resolveConfig({ env: { ...base, RATEL_OIDC_ALLOWED_DOMAINS: "acme.com" } }))
+      .message,
+    /RATEL_OIDC_CLIENT_ID and RATEL_OIDC_CLIENT_SECRET/,
+  );
+  assert.match(
+    configErrorOf(() =>
+      resolveConfig({
+        env: { ...base, RATEL_OIDC_CLIENT_ID: "id", RATEL_OIDC_CLIENT_SECRET: "value" },
+      }),
+    ).message,
+    /RATEL_OIDC_ALLOWED_DOMAINS or RATEL_OIDC_ALLOWED_EMAILS/,
+  );
+  assert.equal(
+    configErrorOf(() => resolveConfig({ env: { RATEL_OIDC_ISSUER: "http://idp.example.com" } }))
+      .path,
+    "login.oidc.issuer",
+  );
 });
 
 test("ClickHouse is off by default and reads its settings from the environment or the file", () => {

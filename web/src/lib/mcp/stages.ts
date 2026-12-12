@@ -31,6 +31,11 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   get_analysis_freshness: null,
   list_api_keys: null,
   get_sdk_setup: null,
+  // The open-source organization's people (ADR-0027): account admin, outside the loop.
+  list_members: null,
+  change_member_role: null,
+  remove_member: null,
+  revoke_member_invite: null,
   // Linked GitHub repositories (`githubRepositories`): setup, outside the loop.
   repository_list: null,
   repository_link: null,

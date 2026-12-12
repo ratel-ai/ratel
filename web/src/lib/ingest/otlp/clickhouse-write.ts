@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import { getConfig } from "@/config";
+import { spanRetentionDays } from "@/lib/jobs/retention";
 import { registerTelemetryTable } from "@/lib/platform/clickhouse/backfill";
 import {
   type CopyRow,
@@ -112,8 +113,8 @@ export const modelCallsReader: TableReader = {
 };
 
 /** A span's or a log's retention: its receipt time, as the Postgres prunes (`synthesis/traces`). */
-const spanDays = () => getConfig().otel.spanRetentionDays;
-const logDays = () => getConfig().otel.logRetentionDays ?? getConfig().otel.spanRetentionDays;
+const spanDays = () => spanRetentionDays();
+const logDays = () => getConfig().otel.logRetentionDays ?? spanRetentionDays();
 
 /**
  * The rows of a project whose `time` (of alias `a`) is in `[from, to)`, by UTC day, with the time

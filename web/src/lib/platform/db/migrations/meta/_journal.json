@@ -943,43 +943,64 @@
     {
       "idx": 134,
       "version": "7",
-      "when": 1797032466437,
-      "tag": "0134_trace_session_issues",
+      "when": 1797062171882,
+      "tag": "0134_install_defaults",
       "breakpoints": true
     },
     {
       "idx": 135,
       "version": "7",
-      "when": 1797032466438,
-      "tag": "0135_session_issue_findings",
+      "when": 1797062172882,
+      "tag": "0135_local_accounts",
       "breakpoints": true
     },
     {
       "idx": 136,
       "version": "7",
-      "when": 1797032466439,
-      "tag": "0136_session_issue_archive",
+      "when": 1797062173882,
+      "tag": "0136_local_invites",
       "breakpoints": true
     },
     {
       "idx": 137,
       "version": "7",
-      "when": 1797032466440,
-      "tag": "0137_session_issue_agent",
+      "when": 1797062173883,
+      "tag": "0137_trace_session_issues",
       "breakpoints": true
     },
     {
       "idx": 138,
       "version": "7",
-      "when": 1797032466441,
-      "tag": "0138_session_issue_proposals",
+      "when": 1797062173884,
+      "tag": "0138_session_issue_findings",
       "breakpoints": true
     },
     {
       "idx": 139,
       "version": "7",
-      "when": 1797032466442,
-      "tag": "0139_session_issue_open_once",
+      "when": 1797062173885,
+      "tag": "0139_session_issue_archive",
+      "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1797062173886,
+      "tag": "0140_session_issue_agent",
+      "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1797062173887,
+      "tag": "0141_session_issue_proposals",
+      "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1797062173888,
+      "tag": "0142_session_issue_open_once",
       "breakpoints": true
     }
   ]
