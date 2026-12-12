@@ -9,10 +9,10 @@ import type { Organization } from "@/lib/platform/organizations";
  * person acting in the PROJECT's organization, never their active one, so a
  * rollout targets organizations by `organization_id`.
  *
- * Owned (ADR-0004): the switch is the core's `sentimentAnalysis`, off by
- * default. Without the edition's flags port it is one switch for the
- * deployment, read from the configuration (or `experimentalFeatures` in the
- * open-source edition); with it, the edition decides it for the organization
+ * Owned (ADR-0004): the switch is the core's `sentimentAnalysis`, on by
+ * default in the open-source edition (`OSS_DEFAULT_ON`) and off by default in
+ * the others. Without the edition's flags port it is one switch for the
+ * deployment, read from the configuration; with it, the edition decides it for the organization
  * (`featureEnabled`), after any value the operator forced. Upstream's names
  * and arguments are kept so call sites stay identical; the last argument is
  * the flag read's deps.

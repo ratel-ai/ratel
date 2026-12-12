@@ -70,13 +70,13 @@ test("an organization the flag is not on for is off", async () => {
   assert.equal(await sentimentQuestionsEnabled(PROJECT, deps), false);
 });
 
-test("off by default: without an edition's flags port, when the decision fails, and for a project with no organization", async () => {
+test("off when the decision fails and for a project with no organization; on for an open-source install with nothing set (D4)", async () => {
   assert.equal(
     await sentimentQuestionsEnabled(
       PROJECT,
       gate(new Set(["org_on"]), { edition: "Ratel OSS", port: undefined }).deps,
     ),
-    false,
+    true,
   );
   const failing = gate(new Set(["org_on"]), {
     port: {

@@ -73,7 +73,11 @@ test("a project's tool-run mining config is decided in a feature.tool_run_insigh
     undefined,
     resolveConfig({ override: { flags: { toolRunInsights: true } } }),
   );
-  await workflowMiningFor("p2", undefined, resolveConfig());
+  await workflowMiningFor(
+    "p2",
+    undefined,
+    resolveConfig({ override: { flags: { toolRunInsights: false } } }),
+  );
   // The flag lookup inside keeps its own timing span.
   assert.ok(exporter.getFinishedSpans().some((span) => span.name === "flag.enabled"));
   assert.deepEqual(

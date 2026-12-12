@@ -41,7 +41,8 @@ const EXPERIMENT_ID = "22222222-2222-4222-8222-222222222222";
 
 for (const name of PAGES) {
   test(`with the flag off ${name} is the not-found page under the console shell`, async () => {
-    delete process.env.FF_EVALS;
+    // Forced off: unset is the open-source "turn this on" page, not a 404.
+    process.env.FF_EVALS = "0";
     resetConfigForTests();
     const { html, digests } = await streamPage(name);
     assert.ok(html.includes(SKELETON_TEXT), "the shell skeleton streams first: the status is 200");
@@ -66,7 +67,9 @@ for (const name of PAGES) {
   });
 
   test(`with the flag off ${name} itself loads nothing: Next renders it next to its layout`, async () => {
-    delete process.env.FF_EVALS;
+    // Forced off: unset is the open-source "turn this on" page, not a 404.
+    process.env.FF_EVALS = "0";
+    resetConfigForTests();
     const { default: Page } = (await import(pathToFileURL(findPage(name)).href)) as {
       default: (props: { params: Promise<{ projectId: string }> }) => ReactNode;
     };

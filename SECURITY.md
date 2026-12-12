@@ -21,7 +21,15 @@ Please give us a reasonable time to ship the fix before you talk about the probl
 
 | Package | Supported |
 |---|---|
-| Ratel Platform (`web`, the `ratelai/ratel` image) | The latest release |
+| Ratel Platform (`web`, the `ratelai/ratel` image) | The newest minor release (`X.Y`), and `main` |
+
+Fixes, security fixes included, ship as a patch of the newest minor release (for example `0.14.1`
+when `0.14` is the newest). An older minor gets no patch: upgrade to the newest release to get the
+fix. Migrations only add to the schema, so the upgrade keeps your data (README, "On a server").
+A release is supported from the day it ships until the next minor release ships. This promise
+stays the same until 1.0.0; 1.0.0 will state its own.
+
+A self-hosted install sends nothing to Ratel: no usage ping, no install count and no error reports.
 
 The SDK packages (`ratel-ai-core`, `@ratel-ai/sdk`, `ratel-ai`, the telemetry packages, the
 framework adapters and the rankers plugin) live in

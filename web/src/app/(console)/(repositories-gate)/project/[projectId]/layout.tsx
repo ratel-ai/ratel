@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import ProjectLayout from "@/app/(console)/project/[projectId]/layout";
 import ProjectSettingsLayout from "@/app/(console)/project/[projectId]/settings/layout";
+import { FeatureOff } from "@/components/console/shell/FeatureOff";
+import { showsTurnOnState } from "@/lib/platform/experimental-features";
 import { repositoriesEnabledForProject } from "@/lib/views/repositories";
 
 // @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
@@ -24,10 +26,13 @@ export default async function GatedRepositoriesLayout({
   params: Promise<{ projectId: string }>;
 }) {
   const { projectId } = await params;
-  if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) notFound();
+  const enabled = await repositoriesEnabledForProject(projectId).catch(() => false);
+  if (!enabled && !showsTurnOnState("githubRepositories")) notFound();
   return (
     <ProjectLayout params={params}>
-      <ProjectSettingsLayout params={params}>{children}</ProjectSettingsLayout>
+      <ProjectSettingsLayout params={params}>
+        {enabled ? children : <FeatureOff flag="githubRepositories" />}
+      </ProjectSettingsLayout>
     </ProjectLayout>
   );
 }

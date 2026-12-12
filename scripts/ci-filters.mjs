@@ -22,6 +22,13 @@ const DOC_ALLOW = [
 ];
 
 /**
+ * Docs a test generates and compares: a hand edit must fail where the test runs, so they set the
+ * output of that test's job and are not doc-only. docs/settings.md: web's
+ * src/config-reference.test.ts.
+ */
+const GENERATED_DOCS = { "docs/settings.md": "platform" };
+
+/**
  * Owner of each path under scripts/. A change to an owned path sets that
  * owner's output (or every output for "all"). Tests for an owner run only in
  * that owner's job. The "changes" owner sets no extra output: those tests run
@@ -36,9 +43,12 @@ export const SCRIPT_OWNERS = {
   "scripts/link-ee.test.mjs": "platform",
   "scripts/quick-start.test.mjs": "platform",
   "scripts/install.test.mjs": "platform",
+  "scripts/reset-password.sh": "platform",
+  "scripts/reset-password.test.mjs": "platform",
   "scripts/deploy.test.mjs": "platform",
   "scripts/deploy-buttons.mjs": "platform",
   "scripts/deploy-buttons.test.mjs": "platform",
+  "scripts/release-smoke.sh": "platform",
 
   "scripts/workflow-contracts.test.mjs": "changes",
   "scripts/ci-filters.mjs": "changes",
@@ -154,6 +164,11 @@ export function classify(files) {
   for (const raw of files) {
     const file = raw.replaceAll("\\", "/").replace(/^\.\//, "");
     if (!file || file.endsWith("/")) continue;
+
+    if (GENERATED_DOCS[file]) {
+      merge(result, [GENERATED_DOCS[file]]);
+      continue;
+    }
 
     if (anyMatch(DOC_ALLOW, file) && !file.startsWith("scripts/")) {
       // Doc-only: no output.

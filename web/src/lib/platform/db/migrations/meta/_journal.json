@@ -939,6 +939,27 @@
       "when": 1797011467827,
       "tag": "0133_onboarding_skipped_steps_connect_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "7",
+      "when": 1797062171882,
+      "tag": "0134_install_defaults",
+      "breakpoints": true
+    },
+    {
+      "idx": 135,
+      "version": "7",
+      "when": 1797062172882,
+      "tag": "0135_local_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "7",
+      "when": 1797062173882,
+      "tag": "0136_local_invites",
+      "breakpoints": true
     }
   ]
 }

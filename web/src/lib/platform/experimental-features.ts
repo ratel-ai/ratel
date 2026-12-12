@@ -1,7 +1,13 @@
 import { cache } from "react";
 import { type Config, getConfig } from "@/config";
 import { composition, OSS_EDITION } from "@/lib/composition/ports";
-import type { CoreFlag, FeatureFlagsPort, FlagSubject } from "@/lib/contracts/feature-flags";
+import {
+  type CoreFlag,
+  type FeatureFlagsPort,
+  type FlagSubject,
+  OSS_DEFAULT_ON,
+  OSS_OPT_IN,
+} from "@/lib/contracts/feature-flags";
 import { timed } from "@/lib/contracts/timing-spans";
 import { clickHouseReadyForRql } from "@/lib/platform/clickhouse/client";
 
@@ -165,9 +171,10 @@ async function decideFeature(
 }
 
 /**
- * Whether an experimental feature is on: its own flag, or, in the open-source edition,
- * `experimentalFeatures`, the one switch for all of them. Cloud ignores the switch and keeps
- * per-feature control.
+ * Whether a feature is on from the configuration alone. Its own flag decides, either way. Unset,
+ * in the open-source edition: on for `OSS_DEFAULT_ON`, off for `OSS_OPT_IN`, and else
+ * `experimentalFeatures`, the one switch for the rest. Cloud ignores both and keeps per-feature
+ * control: off unless forced on.
  */
 export function experimentalFeatureEnabled(
   flag: CoreFlag,
@@ -175,8 +182,28 @@ export function experimentalFeatureEnabled(
   edition: string = composition.edition,
 ): boolean {
   if (!deploymentCanRun(flag, config)) return false;
-  if (config.flags[flag] === true) return true;
-  return edition === OSS_EDITION && config.experimentalFeatures;
+  const forced = config.flags[flag];
+  if (forced !== undefined) return forced;
+  if (edition !== OSS_EDITION) return false;
+  if (OSS_DEFAULT_ON.includes(flag)) return true;
+  if (OSS_OPT_IN.includes(flag)) return false;
+  return config.experimentalFeatures;
+}
+
+/**
+ * Whether a page behind a switch that is off says what to set, rather than answer 404: in the
+ * open-source edition, when the configuration decides alone and leaves the switch unset (a fresh
+ * install). A switch forced off stays a 404, and so does every page where an edition decides (its
+ * port).
+ */
+export function showsTurnOnState(flag: CoreFlag, deps: Partial<FeatureFlagDeps> = {}): boolean {
+  const config = deps.config ?? getConfig();
+  const port = "port" in deps ? deps.port : composition.featureFlags;
+  return (
+    !port &&
+    (deps.edition ?? composition.edition) === OSS_EDITION &&
+    config.flags[flag] === undefined
+  );
 }
 
 /** Whether the switch is off for every project, known with no project: a route can answer 404 first. */

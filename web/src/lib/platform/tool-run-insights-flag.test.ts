@@ -32,8 +32,8 @@ test("toolRunInsights is a core switch, so an edition's flags port can decide it
   assert.ok((CORE_FLAGS as readonly string[]).includes(TOOL_RUN_INSIGHTS_FLAG));
 });
 
-test("OSS: off with nothing set", async () => {
-  assert.equal(await toolRunInsightsOn(PROJECT, oss(NOTHING_SET)), false);
+test("OSS: on with nothing set (D4)", async () => {
+  assert.equal(await toolRunInsightsOn(PROJECT, oss(NOTHING_SET)), true);
 });
 
 test("OSS: toolRunInsights turns them on, and only on", async () => {
@@ -64,7 +64,7 @@ test("OSS: experimentalFeatures turns them on; another switch does not", async (
   assert.equal(
     await toolRunInsightsOn(
       PROJECT,
-      oss(resolveConfig({ override: { flags: { mcpApps: true } } })),
+      oss(resolveConfig({ override: { flags: { mcpApps: true, toolRunInsights: false } } })),
     ),
     false,
   );

@@ -32,7 +32,8 @@ const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 
 test("with the flag off the setup wizard is the not-found page under the console shell", async () => {
   assert.ok(existsSync(PAGE), PAGE);
-  delete process.env.FF_GITHUB_REPOSITORIES;
+  // Forced off: unset is the open-source "turn this on" page, not a 404.
+  process.env.FF_GITHUB_REPOSITORIES = "0";
   resetConfigForTests();
   const { html, digests } = await streamUnderShell(APP, PAGE, "the setup wizard", {
     projectId: PROJECT_ID,
