@@ -65,13 +65,7 @@ export function StepPins({
             )}
             data-step-failed={step.failed ? "true" : undefined}
           >
-            <ToolPin
-              name={step.label}
-              className={cn(
-                "h-5 gap-1 px-1",
-                step.failed && "border-danger/40 bg-danger-subtle text-fg [&_svg]:text-danger",
-              )}
-            />
+            <ToolPin name={step.label} className={cn(step.failed && "text-danger")} />
             {step.count && step.count > 1 ? (
               <span className="ml-1 shrink-0 text-xs text-fg-subtle tabular-nums">
                 <span aria-hidden>×{step.count}</span>

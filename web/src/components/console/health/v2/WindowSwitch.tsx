@@ -32,10 +32,7 @@ export function WindowSwitch({
   return (
     <nav
       aria-label="Time window"
-      className={cn(
-        "inline-flex items-center gap-0.5 rounded-md bg-band p-0.5",
-        SELECTION_SCOPE,
-      )}
+      className={cn("inline-flex items-center gap-0.5 rounded-md bg-band p-0.5", SELECTION_SCOPE)}
       data-health-window={windowDays}
     >
       {options.map((option) => {

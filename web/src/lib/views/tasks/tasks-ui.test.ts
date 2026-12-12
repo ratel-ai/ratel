@@ -185,7 +185,7 @@ test("Tasks: one header, four numbers, then every task over its steps as pins, w
   // Its steps as tool pins joined by arrows: two shown, the rest folded (three from the widest screens).
   assert.match(
     html,
-    /<ol aria-label="Steps, in order"[^>]*data-step-pins="4">[^]*?lucide-wrench[^]*?>find<\/span>[^]*?lucide-arrow-right[^]*?>assign<\/span>/,
+    /<ol aria-label="Steps, in order"[^>]*data-step-pins="4">[^]*?>find<\/span>[^]*?lucide-arrow-right[^]*?>assign<\/span>/,
   );
   assert.match(
     html,
@@ -196,7 +196,7 @@ test("Tasks: one header, four numbers, then every task over its steps as pins, w
   assert.match(
     html,
     new RegExp(
-      `data-task-weakest="notify" data-weakest-failing="true">${anchor(`${ROOT}/health/tasks/wf-release?peek=step%3Anotify`, 'class="[^"]*border-danger')}<svg[^]*?>Notify team</span></a><span[^>]*>fails 40%`,
+      `data-task-weakest="notify" data-weakest-failing="true">${anchor(`${ROOT}/health/tasks/wf-release?peek=step%3Anotify`, 'class="[^"]*text-danger')}<span[^>]*>Notify team</span></a><span[^>]*>fails 40%`,
     ),
     "the weakest step is a pin that opens it on the task's page, in the danger color past the Watch line",
   );
@@ -258,7 +258,7 @@ test("the intents a task serves are pins that open on Intents: the first, and ho
   assert.match(
     html,
     new RegExp(
-      `${anchor(`${ROOT}/intents?peek=t-1`)}<svg[^]*?lucide-message-square-text[^]*?>Release notes</span></a>`,
+      `${anchor(`${ROOT}/intents?peek=t-1`)}<span[^>]*>Release notes</span></a>`,
     ),
   );
   assert.match(

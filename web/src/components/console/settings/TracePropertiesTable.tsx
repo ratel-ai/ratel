@@ -193,21 +193,19 @@ export function TracePropertiesTable({
           {refusal.error}
         </Callout>
       ) : null}
-      <div className="rounded-lg border border-line bg-raised">
-        <DataTable
-          caption="Trace properties"
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => row.name}
-          selectedKey={focused?.name ?? null}
-          empty={
-            <EmptyState
-              title="No trace properties yet"
-              description="Keys show up here once your traces arrive."
-            />
-          }
-        />
-      </div>
+      <DataTable
+        caption="Trace properties"
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => row.name}
+        selectedKey={focused?.name ?? null}
+        empty={
+          <EmptyState
+            title="No trace properties yet"
+            description="Keys show up here once your traces arrive."
+          />
+        }
+      />
       <ConfirmDialog
         open={erasing !== null}
         onOpenChange={(open) => {

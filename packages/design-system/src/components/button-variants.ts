@@ -32,8 +32,9 @@ export const buttonVariants = cva(
       size: {
         sm: "h-7 px-2.5 text-ui",
         md: "h-8 px-3 text-ui",
-        "icon-sm": "size-7 text-ui",
-        icon: "size-8 text-ui",
+        // An icon alone is 16 px; beside a label it is 14 px.
+        "icon-sm": "size-7 text-ui [&_svg:not([class*='size-'])]:size-4",
+        icon: "size-8 text-ui [&_svg:not([class*='size-'])]:size-4",
       },
     },
     defaultVariants: { variant: "secondary", size: "md" },

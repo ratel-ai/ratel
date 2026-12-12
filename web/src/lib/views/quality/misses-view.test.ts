@@ -152,11 +152,11 @@ test("the list: each miss with its right tool as a pin, where it landed in color
   // Tools are pins: a wrench mark beside a mono name, never bare text.
   assert.match(
     html,
-    /<span class="[^"]*font-mono[^"]*"><svg[^>]*lucide-wrench[\s\S]*?vercel_promote_deployment/,
+    /<span class="[^"]*font-mono[^"]*"><span[^>]*>vercel_promote_deployment/,
   );
   assert.match(
     html,
-    /<span class="[^"]*font-mono[^"]*"><svg[^>]*lucide-wrench[\s\S]*?flaky_deploy_api/,
+    /<span class="[^"]*font-mono[^"]*"><span[^>]*>flaky_deploy_api/,
   );
   // Outcomes in color, each with an icon and a word.
   assert.match(

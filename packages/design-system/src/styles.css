@@ -114,7 +114,8 @@
   --ds-rail: #060908;
   --ds-app: #0b0e0d;
   --ds-raised: #181c1a;
-  --ds-overlay: #181c1a;
+  /* What floats (menus, dialogs, panels) sits a step lighter than a raised card. */
+  --ds-overlay: #1f2422;
   --ds-band: #202523;
   --ds-field: #101412;
   /* The selected segment of a segmented control, on the band. */

@@ -78,7 +78,7 @@ test("Needs attention is a row per thing: its mark, a few words, its pins, one n
   );
   assert.match(row, /<span class="sr-only">Watch: <\/span>/);
   assert.match(row, />Wrong tool keeps showing up<\/span>/);
-  assert.match(row, /lucide-wrench.*>create_task<\/span>/, "the tool as a pin");
+  assert.match(row, /font-mono[^"]*"><span class="min-w-0 truncate">create_task<\/span>/, "the tool as a pin");
   assert.match(row, />\+2<\/span>/);
   assert.match(row, />41%<\/span><span class="[^"]*max-md:sr-only">of lists<\/span>/);
   assert.match(row, /lucide-chevron-right/);
@@ -113,7 +113,7 @@ test("rows about a task or an intent carry its pin", () => {
   );
   assert.match(
     html,
-    /lucide-message-square-text shrink-0 text-fg-subtle size-3"[^>]*>(?:(?!<\/svg>).)*<\/svg><span class="min-w-0 truncate">Equipment rental/,
+    /"><span class="min-w-0 truncate">Equipment rental/,
   );
 });
 

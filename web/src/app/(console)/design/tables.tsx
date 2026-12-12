@@ -71,6 +71,7 @@ const COLUMNS: readonly Column<ToolRow>[] = [
   {
     id: "tool",
     header: "Tool",
+    width: "40%",
     cell: (row) => <ToolPin name={row.tool} kind={row.kind} href="#" missing={row.missing} />,
   },
   {
@@ -185,7 +186,7 @@ function Tables() {
             columns={COLUMNS}
             rows={[]}
             rowKey={(row) => row.id}
-            empty="No tool calls in this window."
+            empty={<p className="px-4 py-3 text-ui text-fg-muted">No tool calls in this window.</p>}
           />
         </State>
       </Specimen>

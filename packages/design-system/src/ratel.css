@@ -32,6 +32,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * One stroke for every lucide icon, 1.15 px on screen at any size, close to Geist's own stem: it
+ * overrides each icon's `strokeWidth`, so an icon never reads bolder than the words beside it.
+ * 14 px beside text, 16 px in the sidebar and in icon-only buttons.
+ */
+svg.lucide {
+  stroke-width: 1.15px;
+}
+svg.lucide :where(path, line, circle, ellipse, rect, polyline, polygon) {
+  vector-effect: non-scaling-stroke;
+}
+
 /* Uppercase mono micro-label. */
 .eyebrow {
   font-family: var(--font-pixel);
@@ -56,7 +68,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .card-enter {
-    animation: card-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation: card-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 }
 
@@ -147,17 +159,15 @@
   mask-image: linear-gradient(to bottom, #000, transparent);
 }
 
-/* A dialog powers on: the panel rises from slightly small and blurred while the scrim fades in. */
+/* A dialog powers on: the panel rises from slightly small while the scrim fades in. No blur. */
 @keyframes dialog-in {
   from {
     opacity: 0;
     transform: translateY(10px) scale(0.97);
-    filter: blur(4px);
   }
   to {
     opacity: 1;
     transform: none;
-    filter: blur(0);
   }
 }
 
@@ -172,7 +182,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .dialog-enter {
-    animation: dialog-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: dialog-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
   .dialog-scrim-enter {

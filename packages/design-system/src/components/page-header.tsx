@@ -24,7 +24,7 @@ export type PageHeaderProps = {
 };
 
 /**
- * Every page starts here (DESIGN.md, Layout): a 52 px bar with the title on
+ * Every page starts here (DESIGN.md, Layout): a 48 px bar with the 16 px title on
  * the left and actions on the right, an optional sentence, and tabs below. No
  * eyebrow, no intro paragraph.
  */
@@ -38,7 +38,7 @@ export function PageHeader({
 }: PageHeaderProps) {
   return (
     <header className={cn("border-b border-line px-6 lg:px-8", className)}>
-      <div className="flex min-h-13 flex-wrap items-center gap-x-4 gap-y-2 py-2">
+      <div className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2 py-2">
         {/* The basis keeps the title readable: past it, the actions wrap below. */}
         <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
           {crumbs?.map((crumb, index) => (
@@ -48,22 +48,22 @@ export function PageHeader({
               {crumb.href ? (
                 <Link
                   href={crumb.href}
-                  className="shrink-0 rounded-md text-xl font-semibold tracking-tight text-fg-subtle outline-none hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-focus"
+                  className="shrink-0 rounded-md text-sm text-fg-subtle outline-none hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-focus"
                 >
                   {crumb.label}
                 </Link>
               ) : (
                 // A skeleton's crumb: the same words in the same place, before the page knows its project.
-                <span className="shrink-0 text-xl font-semibold tracking-tight text-fg-subtle">
-                  {crumb.label}
-                </span>
+                <span className="shrink-0 text-sm text-fg-subtle">{crumb.label}</span>
               )}
-              <span aria-hidden className="text-xl text-fg-faint">
+              <span aria-hidden className="text-sm text-fg-faint">
                 /
               </span>
             </Fragment>
           ))}
-          <h1 className="min-w-0 truncate text-xl font-semibold tracking-tight text-fg">{title}</h1>
+          <h1 className="min-w-0 truncate text-base font-semibold tracking-tight text-fg">
+            {title}
+          </h1>
         </div>
         {actions ? (
           <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{actions}</div>
@@ -94,7 +94,8 @@ export function PageBody({
     <div
       data-slot="page-body"
       className={cn(
-        "flex flex-col gap-8 px-6 py-6 lg:px-8",
+        // pb-24 keeps the last rows readable above the floating agent pill.
+        "flex flex-col gap-8 px-6 pt-6 pb-24 lg:px-8",
         !wide && "max-w-[75rem]",
         DIM_FOR_BODY,
         className,
