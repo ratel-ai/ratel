@@ -12,10 +12,11 @@ import {
   supplementaryReadTimeoutMs,
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
-import type {
-  AgentHealthPlanLimits,
-  HealthPageModel,
-  WindowDays,
+import {
+  type AgentHealthPlanLimits,
+  type HealthPageModel,
+  LOW_CONFIDENCE_FLOOR,
+  type WindowDays,
 } from "@/lib/readings/trace-signals/view";
 import { matchQualityProposals } from "@/lib/synthesis/match-quality/schema";
 import {
@@ -79,10 +80,9 @@ export const readHealth = (
   at: OverviewReadScope,
   windowDays: WindowDays,
   limits: AgentHealthPlanLimits,
-  lowConfidenceFloor?: number,
 ): Promise<HealthPageModel> =>
   loadHealthPageModel(
-    { projectId: at.projectId, windowDays, lowConfidenceFloor },
+    { projectId: at.projectId, windowDays, lowConfidenceFloor: LOW_CONFIDENCE_FLOOR },
     process.env.NODE_ENV,
     {
       getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),

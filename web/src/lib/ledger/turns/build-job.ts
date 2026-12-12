@@ -4,15 +4,12 @@ import {
 } from "@/lib/jobs/observability";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
-import { toolRunInsightsOn } from "@/lib/platform/tool-run-insights-flag";
 import {
   DEFAULT_TURN_CONFIG,
   TURN_BUILD_MAX_PAGES,
   TURN_BUILD_PAGE_LIMIT,
   TURN_BUILD_SEED_WINDOW_DAYS,
   TURN_BUILD_TIME_BUDGET_MS,
-  TURN_EVENT_TYPES,
-  TURN_EVENT_TYPES_WITH_AGENT_RUNS,
   type TurnConfig,
 } from "../constants";
 import { traceSignalsHashSalt } from "../hash";
@@ -86,18 +83,11 @@ export function createMissingSaltReporter(
 const reportMissingSaltOnce = createMissingSaltReporter();
 
 export interface BuildJobDeps {
-  /**
-   * `toolRunInsights` for the project (RC-742, upstream's
-   * `cloud-tool-run-insights`): on, the build also reads agent runs
-   * (`agent_run`), so a run with no tool call makes a turn.
-   * Never throws: a failed decision is off.
-   */
-  readsAgentRuns: (projectId: string) => Promise<boolean>;
   getCursor: typeof getTraceTurnsCursorFn;
   listEvents: typeof listTurnEventsPageFn;
   listHits: typeof listTurnEventHitsFn;
   loadTurns: typeof loadReloadableTurnsFn;
-  /** The turns of the page's OTLP traces in any session; read only with `readsAgentRuns` on. */
+  /** The turns of the page's OTLP traces in any session. */
   loadRunTurns: typeof loadRunTraceTurnsFn;
   writePage: typeof writeTurnPageFn;
   closeIdle: typeof closeIdleTraceTurnsFn;
@@ -145,7 +135,6 @@ export const ledgerSeams: Pick<
 
 function defaultDeps(): BuildJobDeps {
   return {
-    readsAgentRuns: (projectId) => toolRunInsightsOn({ projectId }),
     getCursor: getTraceTurnsCursorFn,
     listEvents: listTurnEventsPageFn,
     listHits: listTurnEventHitsFn,
@@ -217,8 +206,6 @@ export async function buildProjectTraceTurns(
     return SALT_MISSING;
   }
 
-  const readsAgentRuns = await deps.readsAgentRuns(projectId);
-  const types = readsAgentRuns ? TURN_EVENT_TYPES_WITH_AGENT_RUNS : TURN_EVENT_TYPES;
   const start = await resolveStart(projectId, deps, startedAt);
   let since = start.since;
   let pages = 0;
@@ -228,7 +215,7 @@ export async function buildProjectTraceTurns(
   let caughtUp = false;
 
   while (pages < deps.maxPages && deps.now().getTime() - startedAt.getTime() < deps.timeBudgetMs) {
-    const page = await deps.listEvents(projectId, since, undefined, deps.pageLimit, types);
+    const page = await deps.listEvents(projectId, since, undefined, deps.pageLimit);
     if (page.length === 0) {
       caughtUp = true;
       break;
@@ -242,7 +229,7 @@ export async function buildProjectTraceTurns(
       .map((r) => r.id);
     const hits = await deps.listHits(searchIds);
     const normalized = normalizeEvents(rows, hits, { salt });
-    const runTurns = readsAgentRuns ? await loadRunTurns(projectId, normalized, deps) : [];
+    const runTurns = await loadRunTurns(projectId, normalized, deps);
     const sessionIds = [...new Set([...normalized, ...runTurns].map((item) => item.sessionId))];
     const declaredKeys = [
       ...new Set(

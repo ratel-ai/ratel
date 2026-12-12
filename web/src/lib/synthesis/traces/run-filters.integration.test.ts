@@ -109,7 +109,6 @@ function ingestDeps(db: Db): PersistSpansDeps {
     insertOtelSpans: (projectId: string, rows: Parameters<typeof insertOtelSpans>[1]) =>
       insertOtelSpans(projectId, rows, db),
     traceTurns: { enqueueBuild: async () => null, scheduleProjectDrain: () => {} },
-    agentRunsEnabled: async () => false,
     agentSpanDedupe: null,
     logError: () => {},
     captureFailure: () => {},

@@ -46,7 +46,6 @@ Tasks, Ship, session replay and the improvement-loop MCP tools are on for every 
 | --- | --- | --- | --- |
 | Sentiment analysis (`sentimentAnalysis`) | `FF_SENTIMENT_ANALYSIS` | on | Nothing. Its closed questions about people's words use the decision model (`DECISION_PROVIDER`, or `OPENAI_API_KEY`); without one, the reading is rules and the sentiment lexicon only |
 | Hallucination detection (`hallucinationDetection`) | `FF_HALLUCINATION_DETECTION` | on | Nothing. One of its seven kinds needs Sentiment analysis's model answers |
-| Tool-run insights (`toolRunInsights`) | `FF_TOOL_RUN_INSIGHTS` | on | Nothing |
 | MCP Apps (`mcpApps`) | `FF_MCP_APPS` | on | An MCP host that shows interactive views |
 | GitHub repositories (`githubRepositories`) | `FF_GITHUB_REPOSITORIES` | opt-in | A GitHub App: the `GITHUB_*` settings ([guide](github-repositories.md)) |
 | Agents (`agents`) | `FF_AGENTS` | opt-in | Claude: `ANTHROPIC_API_KEY`, or `ANTHROPIC_BACKEND=bedrock` |

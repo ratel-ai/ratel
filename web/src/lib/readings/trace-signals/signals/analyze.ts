@@ -61,7 +61,6 @@ import type {
 } from "@/lib/readings/trace-signals/signals/types";
 import { createWorkflowCollector } from "@/lib/readings/trace-signals/signals/workflow-run";
 import type { StoredWorkflows } from "@/lib/readings/trace-signals/signals/workflow-stored";
-import type { WorkflowConfig } from "@/lib/readings/trace-signals/workflows/types";
 
 /**
  * One signal run over a stream of closed turns, independent of where the
@@ -91,9 +90,8 @@ import type { WorkflowConfig } from "@/lib/readings/trace-signals/workflows/type
  * Pass one also keeps a compact copy of every window turn that called a tool,
  * and `finish` mines them for workflows (`workflow-run.ts`), carrying ids over
  * from `context.previousWorkflows`. The workflow signals come last, and the
- * workflows go in the summary only when a turn called a tool, so a run without
- * tool calls stores exactly what it did before. With `cloud-tool-run-insights`
- * on, tool-less agent runs store them too (RC-805): their tasks are the reading.
+ * workflows go in the summary only when a turn called a tool or was a tool-less
+ * agent run (RC-805): the tasks of those runs are the reading.
  */
 
 /** What a run stores beside its signals: see `trace_signal_runs.summary`. */
@@ -177,8 +175,6 @@ export interface AnalysisOptions {
   prereqWindowMs?: number;
   /** Compact turns kept for workflow mining at most (defaults to `MAX_WORKFLOW_TURNS`). */
   maxWorkflowTurns?: number;
-  /** Workflow mining tunables over the defaults (RC-725, `cloud-tool-run-insights`). */
-  workflowMining?: Partial<WorkflowConfig>;
   /** The `unifiedRunStatus` switch: a run's end follows the shared failed-run rule (RP-1797). */
   unifiedRunStatus?: boolean;
   /**
@@ -211,7 +207,6 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
     options.maxWorkflowTurns,
     floors,
     context.runBasis,
-    options.workflowMining,
     options.fixedWindow ? { baseline: "others" } : {},
   );
   // Once enough runs carry turn ids, the guessed ones are left out of the whole reading.

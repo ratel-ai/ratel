@@ -74,7 +74,6 @@ async function persist(spans: DecodedSpan[]) {
       return { accepted: rows.length };
     },
     agentSpanDedupe: null,
-    agentRunsEnabled: async () => true,
     traceTurns: { enqueueBuild: async () => ({ id: "job-1" }), scheduleProjectDrain: () => {} },
     logError: () => {},
     captureFailure: () => {},
