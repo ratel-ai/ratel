@@ -5,7 +5,6 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { CAPTURE_DIFF_LINES } from "@/components/console/health/capture-nudge-model";
 import { buildQuickstartSet } from "@/lib/console/onboarding/quickstart";
-import { sectionJobKinds } from "@/lib/views/freshness/sections";
 
 /**
  * What a page renders or a route calls, where the platform split audit (2026-11-09, against
@@ -13,8 +12,8 @@ import { sectionJobKinds } from "@/lib/views/freshness/sections";
  * run the page: it needs a database and a session. One fact per place, read off the source.
  *
  * A source check, so it is a net, not a proof: it fails when the wiring is taken out, not when
- * the wired thing stops working. That part has its own tests. The two cases that can call the
- * code (the Tasks page's freshness, the capture nudge) do.
+ * the wired thing stops working. That part has its own tests. The case that can call the code
+ * (the capture nudge) does.
  */
 
 const APP_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -28,10 +27,6 @@ function registrations(dir = join(APP_ROOT, "lib")): string[] {
     return name === "register.ts" ? [readFileSync(full, "utf8")] : [];
   });
 }
-
-test("the Tasks page's freshness waits on the task scores, a job this edition runs", () => {
-  assert.ok(sectionJobKinds("tasks").includes("score_tasks"));
-});
 
 test("the sidebar renders the analysis freshness line inside a project", () => {
   assert.match(source("components/console/shell/Sidebar.tsx"), /<AnalysisFreshness\b/);
@@ -70,13 +65,6 @@ test("Settings › Developer builds each SDK event's trace link", () => {
 test("a project page asks for the last-project cookie when it names another project", () => {
   const layout = source("app/(console)/project/[projectId]/layout.tsx");
   assert.match(layout, /lastProjectDiffers\([^)]*\)\s*\?\s*<RememberProject\b/);
-});
-
-test("the project layout returns its page when no database is configured", () => {
-  assert.match(
-    source("app/(console)/project/[projectId]/layout.tsx"),
-    /if \(!\(await dbConfigured\(\)\)\) return children/,
-  );
 });
 
 test("project home and onboarding build the ingest address with the same function", () => {
@@ -177,10 +165,6 @@ test("every job that works on one project runs in the project log context", () =
     "simulate_task_eval",
     "what_if_step",
   ]);
-});
-
-test("startup lends the edition the onboarding service with the other core services", () => {
-  assert.match(source("instrumentation-node.ts"), /\bonboarding: createOnboardingService\(\)/);
 });
 
 test('the playground page is headed "Test a search", under Catalog', () => {

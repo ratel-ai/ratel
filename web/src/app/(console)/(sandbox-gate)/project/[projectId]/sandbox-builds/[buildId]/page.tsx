@@ -4,9 +4,11 @@ import { Suspense } from "react";
 import { BuildProgress } from "@/components/console/sandboxes/create/BuildProgress";
 import { SandboxBuildSkeleton } from "@/components/console/sandboxes/SandboxesSkeletons";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { organizationSettingsRoot } from "@/lib/console/settings/tabs";
 import { dbConfigured } from "@/lib/platform/db/request";
+import { showsTurnOnState } from "@/lib/platform/experimental-features";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import {
   buildStages,
@@ -44,7 +46,14 @@ async function SandboxBuildPageContent({ params }: SandboxBuildPageProps) {
     sandboxesEnabledForProject(projectId).catch(() => false),
     repositoriesEnabledForProject(projectId).catch(() => false),
   ]);
-  if (!sandboxesOn || !repositoriesOn) notFound();
+  if (!sandboxesOn) {
+    if (!showsTurnOnState("evals")) notFound();
+    return <FeatureOff flag="evals" />;
+  }
+  if (!repositoriesOn) {
+    if (!showsTurnOnState("githubRepositories")) notFound();
+    return <FeatureOff flag="githubRepositories" title="Sandboxes" />;
+  }
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Sandboxes">

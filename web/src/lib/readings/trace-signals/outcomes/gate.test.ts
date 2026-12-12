@@ -43,15 +43,19 @@ test("Sentiment analysis follows the core's sentimentAnalysis switch, per organi
   assert.deepEqual(asked[0]?.[1], { organizationId: "org_on", actor: "user_1" });
 });
 
-test("the flag is off by default: with nothing set nothing is on, and the configuration turns it on", async () => {
+test("the flag is on by default in the open-source edition (D4), and the configuration turns it off or on", async () => {
   const organization = { id: "org_on" };
-  assert.equal(await sentimentAnalysisEnabled(organization, oss(NOTHING_SET)), false);
-  assert.deepEqual(await sentimentOrganizationIds([organization], {}, oss(NOTHING_SET)), []);
+  assert.equal(await sentimentAnalysisEnabled(organization, oss(NOTHING_SET)), true);
+  assert.deepEqual(await sentimentOrganizationIds([organization], {}, oss(NOTHING_SET)), [
+    "org_on",
+  ]);
   const forced = resolveConfig({ override: { flags: { sentimentAnalysis: true } } });
   assert.equal(await sentimentAnalysisEnabled(organization, oss(forced)), true);
   assert.deepEqual(await sentimentOrganizationIds([organization], {}, oss(forced)), ["org_on"]);
   // Another switch does not turn it on.
-  const other = resolveConfig({ override: { flags: { toolRunInsights: true } } });
+  const other = resolveConfig({
+    override: { flags: { toolRunInsights: true, sentimentAnalysis: false } },
+  });
   assert.equal(await sentimentAnalysisEnabled(organization, oss(other)), false);
 });
 

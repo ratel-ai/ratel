@@ -35,7 +35,10 @@ export function traceSignalsHashSalt(
 ): string | null {
   const configured = config.traceSignals.hashSalt;
   if (configured) return configured;
-  return isLocalEnvironment(config.app.environment) ? DEV_TRACE_SIGNALS_HASH_SALT : null;
+  // RATEL_INSECURE_DEFAULTS=1 is the operator's choice to run a deployment on the public defaults.
+  return isLocalEnvironment(config.app.environment) || config.app.insecureDefaults
+    ? DEV_TRACE_SIGNALS_HASH_SALT
+    : null;
 }
 
 /**

@@ -3,10 +3,11 @@
 import { Button } from "@ratel/design-system/button";
 import { Dialog, DialogClose, DialogContent } from "@ratel/design-system/dialog";
 import { Field, Input, Textarea } from "@ratel/design-system/input";
+import { Pending } from "@ratel/design-system/pending";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { Choice } from "./Choice";
 import { evalsApi, send } from "./request";
 import { TracePicker } from "./TracePicker";
@@ -34,7 +35,7 @@ export function AddRowsDialog({
   const [values, setValues] = useState('{\n  "message": ""\n}');
   const [expected, setExpected] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [pending, startTransition] = useTransition();
 
   function rows(): unknown[] | string {
     if (mode === "traces") {
@@ -62,32 +63,39 @@ export function AddRowsDialog({
     ];
   }
 
-  async function add() {
+  /** Adds the rows; the dialog stays open, loading, until the dataset shows them. */
+  function add() {
     const made = rows();
     if (typeof made === "string") return setProblem(made);
-    setPending(true);
     setProblem(null);
-    const answer = await send<{ rows: unknown[] }>(
-      "POST",
-      `${evalsApi(projectId)}/datasets/${datasetId}/rows`,
-      { rows: made },
-    );
-    setPending(false);
-    if (!answer.ok) return setProblem(answer.message);
-    const count = answer.data.rows.length;
-    toast({
-      title: `${count} ${count === 1 ? "row" : "rows"} added. They count in the next run.`,
-      tone: "success",
+    startTransition(async () => {
+      const answer = await send<{ rows: unknown[] }>(
+        "POST",
+        `${evalsApi(projectId)}/datasets/${datasetId}/rows`,
+        { rows: made },
+      );
+      if (!answer.ok) {
+        setProblem(answer.message);
+        return;
+      }
+      const count = answer.data.rows.length;
+      startTransition(() => {
+        setOpen(false);
+        setTurnIds([]);
+        setName("");
+        setExpected("");
+        router.refresh();
+      });
+      toast({
+        title: `${count} ${count === 1 ? "row" : "rows"} added. They count in the next run.`,
+        tone: "success",
+      });
     });
-    setOpen(false);
-    setTurnIds([]);
-    setName("");
-    setExpected("");
-    router.refresh();
   }
 
   return (
     <>
+      <Pending when={pending} reach="body" />
       <Button variant="primary" onClick={() => setOpen(true)}>
         Add rows
       </Button>

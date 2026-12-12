@@ -246,6 +246,12 @@ export interface Fix {
   rank: { tier: number; score: number; count: number };
   /** ISO time the rewrite was applied, for the Applied list. */
   appliedAt: string | null;
+  /**
+   * ISO time the fix was found, for the release filter: a rewrite or drafted change when it was
+   * proposed, an issue's fix when its earliest issue was first seen. Null when the source keeps
+   * no time (a skill for an intent is derived on every read).
+   */
+  foundAt: string | null;
 }
 
 export interface FixStats {

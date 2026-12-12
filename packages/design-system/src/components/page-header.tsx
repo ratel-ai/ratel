@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import { cn } from "../cn";
+import { DIM_FOR_BODY } from "./pending-reach";
 
 /**
  * A parent page. Without `href` it reads as plain text: a skeleton's crumb, drawn before the page
@@ -76,7 +77,10 @@ export function PageHeader({
   );
 }
 
-/** The padded body under a PageHeader. `wide` for tables, maps and Traces. */
+/**
+ * The padded body under a PageHeader. `wide` for tables, maps and Traces. It dims while a control
+ * in the header reloads it (`reach="body"`, pending-reach.ts).
+ */
 export function PageBody({
   children,
   wide = false,
@@ -89,7 +93,12 @@ export function PageBody({
   return (
     <div
       data-slot="page-body"
-      className={cn("flex flex-col gap-8 px-6 py-6 lg:px-8", !wide && "max-w-[75rem]", className)}
+      className={cn(
+        "flex flex-col gap-8 px-6 py-6 lg:px-8",
+        !wide && "max-w-[75rem]",
+        DIM_FOR_BODY,
+        className,
+      )}
     >
       {children}
     </div>

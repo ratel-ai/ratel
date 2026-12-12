@@ -1,8 +1,8 @@
 import {
   type AgentKeyProfile,
-  type ChosenLink,
   type CodeAgentProfile,
   chooseLinks,
+  type LinkChoice,
   type LinkSource,
 } from "./score";
 
@@ -10,7 +10,8 @@ import {
  * Links each code agent of a project to its Ratel agent key: the scoring of `score.ts` over the
  * agent keys its spans showed in the last 7 days. It runs after each detection, and each hour for
  * the projects whose code agents have no link yet, so a key that appears later gets linked. A
- * `manual` link is never replaced, and its key goes to no other code agent.
+ * `manual` link is never replaced, and its key goes to no other code agent. Each link keeps its
+ * reasons, and each code agent left unlinked keeps why (a tie, a conflict, too little evidence).
  */
 
 export const OBSERVATION_WINDOW_MS = 7 * 24 * 60 * 60_000;
@@ -22,8 +23,11 @@ export type LinkAgentsDeps = {
   agents(projectId: string): Promise<CodeAgentProfile[]>;
   agentKeys(projectId: string, since: Date): Promise<AgentKeyProfile[]>;
   links(projectId: string): Promise<StoredLink[]>;
-  /** Writes each link, except over a manual one. */
-  save(projectId: string, links: readonly ChosenLink[], now: Date): Promise<void>;
+  /**
+   * Writes each link, except over a manual one, and replaces why the other code agents have none
+   * (`choice.unlinked`; an agent with a manual link has no such row).
+   */
+  save(projectId: string, choice: LinkChoice, now: Date): Promise<void>;
   now(): Date;
 };
 
@@ -44,9 +48,10 @@ export async function linkCodeAgents(
     agents.filter((agent) => !fixed.has(agent.id)),
     keys,
     new Set(manual.map((link) => link.agentKey)),
+    agents.filter((agent) => fixed.has(agent.id)).length,
   );
   await deps.save(projectId, chosen, now);
-  return { linked: chosen.length };
+  return { linked: chosen.links.length };
 }
 
 /** Links the projects whose code agents have no link yet, for the projects with the flag on. */

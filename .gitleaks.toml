@@ -21,6 +21,8 @@ paths = [
   '''^(apps/web|src|web/src)/lib/platform/otel/config\.test\.ts$''',
   # A fake key in a provider's error body, to show it never reaches the error's message.
   '''^web/src/lib/readings/models/providers/http\.test\.ts$''',
+  # ratel connect: a fake ingest key, to show it never reaches the script's output or the prompt.
+  '''^web/src/lib/console/connect/(init-script|onboarding|queries\.integration)\.test\.ts$''',
 ]
 
 [[allowlists]]

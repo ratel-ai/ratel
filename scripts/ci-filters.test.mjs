@@ -64,6 +64,12 @@ test("markdown under src and docs sets no output", () => {
   assertFalse(r, ["design_system", "platform", "compose", "lockfiles"]);
 });
 
+test("the generated settings reference runs the platform job, which checks it", () => {
+  const r = on(["docs/settings.md"]);
+  assertTrue(r, ["platform"]);
+  assertFalse(r, ["design_system", "compose", "deploy", "lockfiles"]);
+});
+
 test("unclaimed top-level file sets every output", () => {
   const r = on(["NEW_TOP_LEVEL_FILE.txt"]);
   assertTrue(r, OUTPUTS);
@@ -72,6 +78,21 @@ test("unclaimed top-level file sets every output", () => {
 test("ci.yml change sets every output", () => {
   const r = on([".github/workflows/ci.yml"]);
   assertTrue(r, OUTPUTS);
+});
+
+test("nightly.yml sets no output: no job of ci.yml uses it", () => {
+  const r = on([".github/workflows/nightly.yml"]);
+  assertFalse(r, OUTPUTS);
+});
+
+// Each leg runs this script first: it deletes the files that the hash of the leg leaves out.
+test("passed-legs.mjs sets every output, and its test sets none", () => {
+  assertTrue(on(["scripts/passed-legs.mjs"]), OUTPUTS);
+  assertFalse(on(["scripts/passed-legs.test.mjs"]), OUTPUTS);
+});
+
+test("mark-passed.yml sets no output: it writes a marker after a leg, and no leg uses it", () => {
+  assertFalse(on([".github/workflows/mark-passed.yml"]), OUTPUTS);
 });
 
 test("setup-branch-ruleset.sh sets every output", () => {

@@ -24,6 +24,34 @@ pnpm -r test
 
 Don't skip biome — CI (`.github/workflows/ci.yml`) runs all of the above on every PR through the single required `ci-gate` check and will reject PRs that don't land green.
 
+### CI skips a leg that already passed
+
+A leg is a job of `ci.yml` that costs time: `design-system`, `platform-build`, `platform-typecheck`, `platform-checks`, `platform-test`, `kafka-ingest`, `clickhouse`, `deploy`, `platform-image`, `platform-compose` and `platform-quick-start`. A leg is skipped when a run already passed it with the same inputs: on a pull request, on main and on a dispatch from main. The job summary of `passed-legs` says for each leg why it ran, or which run passed it. `ci-gate` counts a skipped leg as a pass. `scripts/passed-legs.mjs` decides:
+
+- **Inputs.** One hash for each leg, of the whole git tree of the commit (so the lockfile, the workflows and the scripts too) and of `CACHE_VERSION`. It leaves out only the files in the table below. A new path is in the hash.
+- **Marker.** A leg that passed, with all its shards, gets one marker in an S3 bucket from its own `<leg>-passed` job. The leg itself never has the AWS role. A marker expires after 90 days.
+- **Any doubt runs the leg:** no marker, no access, an error, a dispatch on another branch than main, or no repository variable (`CI_MARKERS_BUCKET`, `CI_MARKERS_ROLE_ARN`, `CI_MARKERS_REGION`). The values are repository variables because this repository is public.
+- **Forks.** A pull request from a fork reads no marker and writes none. Only a person who can push a branch to this repository can write a marker.
+- **The path filter stays.** `scripts/ci-filters.mjs` skips the legs of an area that a pull request does not touch. The hash cannot do that, because it covers the whole tree. A leg runs only when the filter starts it and it has no marker.
+- **The nightly run skips nothing.** `nightly.yml` reads no marker.
+
+To run every leg again, bump `CACHE_VERSION` in `.github/workflows/ci.yml`.
+
+| Left out of the hash | Why no leg reads it | Read by, so still in its hash |
+|---|---|---|
+| `docs/**` with the ending `.md` or `.gif` | Read by people and by `markdown-links.yml`. The tests read only `docs/schemas/*.json`, which stays in the hash | |
+| `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md`, `RELEASING.md`, `SECURITY.md`, `llms.txt` | Read by people, agents and release-please | |
+| `README.md` | Read by people | `platform-checks`: `scripts/deploy-buttons.test.mjs` reads it |
+| `.claude/**`, `examples/**` | No workspace package, no script and no test names them | |
+| `.github/dependabot.yml` and the other workflows (`claude`, `deploy-templates`, `image`, `markdown-links`, `mark-passed`, `nightly`, `pr-title`, `release-please`) | A leg is a job of `ci.yml`. The tests of these files run in `changes`, which always runs | |
+
+No leg can read a file that its hash leaves out:
+
+- Each leg deletes these files before its first step (`passed-legs.mjs prune`). So a test or a build that starts to read one fails. Then add the file to `LEGS` in the script, or remove its rule from `EXCLUDED`.
+- `web/Dockerfile` copies a list of paths into an image, and none of them holds an excluded file. So the published images (`image.yml`) depend on the same files as the images that CI tested.
+
+`scripts/passed-legs.test.mjs` fails when a leg does not delete the files, or when the Dockerfile copies one.
+
 ## Workflow
 
 - **Plan mode default for non-trivial tasks (3+ steps).** Enter plan mode, agree on the approach, then implement. If the task goes sideways mid-flight, stop and re-plan instead of pushing through.
@@ -57,7 +85,17 @@ TDD sets the order of work. It does not set the number of test files. These rule
 7. In CI, the pure unit files of `web/` share one process. Put each global that a test changes back, for example an environment variable or `fetch`. CI fails for a file that does not. Add a file that cannot do this to `web/scripts/test-shards/isolated.json`, with the reason. See [Test shards](web/README.md#test-shards).
 8. Keep a case below 2 s and a file below 10 s. Fix a slower test, or move it to the nightly lane.
 
-The nightly lane and the coverage tool are planned. They do not exist yet. Until the nightly lane exists, fix a slow test: use a smaller fixture, or share one database between the cases that only read.
+Fix a slow test first: use a smaller fixture, or share one database between the cases that only read. If you cannot fix it, move its file to the nightly lane.
+
+### The nightly lane and the time limits
+
+- The lane is the list in `web/scripts/test-shards/nightly.json`. A pull request does not run these files. The `nightly` workflow runs them each night with the main suite, and it opens a GitHub issue and tells `#alerts-cloud` in Slack when a test fails.
+- To move a file, add its path to the list, with the date and the reason.
+- Read each case of a file before you move the file. The path does not show a tenant isolation case in a page test.
+- Never move a high-risk test to the lane: ingest correctness, tenant isolation, billing, auth, migrations and RQL. Make it faster. If a file has one high-risk case, the file stays, or you split it.
+- Never move the test of a tool that other tests depend on, for example the database reset between tests. If the tool breaks, the other tests pass or fail for a wrong reason, and the pull request run must show that.
+- CI fails for a case above 20 s or a file above 45 s that is not in the lane. These are the first limits. The target is 2 s and 10 s. `web/scripts/test-shards/budget.mjs` has both.
+- `web/scripts/test-shards/slow-files.json` has the known slow files that stay in the main suite, each with its own limits. Do not add a new test to it.
 
 ### Allowed source scans
 
@@ -89,6 +127,7 @@ In a file that also has other cases, only the cases that check the rule in the t
 | `mcp-apps/build.test.ts` | The MCP App views do not import `next/*` and do not copy the design system. |
 | `scripts/workflow-contracts.test.mjs` | The CI workflows keep their required jobs and gates. |
 | `scripts/ci-filters.test.mjs` | The path filter agrees with the CI workflow and the workspace packages. |
+| `scripts/passed-legs.test.mjs` | Each leg of CI deletes the files that its hash leaves out, and no image copies one. Only the jobs of the markers can get the AWS role. |
 | `scripts/quick-start.test.mjs` | The Compose file agrees with `.env.example`. |
 | `scripts/deploy-buttons.test.mjs` | The deploy buttons agree with the README and the cloud templates. |
 
@@ -108,13 +147,15 @@ Remove a test when one of these statements is true:
 
 ### How to remove tests safely
 
-1. Move a batch of tests to the nightly lane for two weeks.
+1. Move a batch of tests to the nightly lane for two weeks. `since` in `nightly.json` has the first day.
 2. Remove the batch only if both of these statements are true:
-   - The batch caught nothing that the main suite missed.
+   - The batch caught nothing that the main suite missed. The nightly issue gives the suite of each failed file.
    - The coverage of the high-risk areas did not decrease.
 3. Never remove tests in batches in the high-risk areas: ingest correctness, tenant isolation, billing, auth, migrations and RQL. Remove one test at a time there. In the PR description, give the reason for each test.
 
-Until the nightly lane and the coverage tool exist, do not remove a batch. You can remove a test in the same PR as its code or its flag.
+To compare the coverage, run the `nightly` workflow on the branch that removes the batch. Compare its `coverage` artifact with the one of the last night on `main`. Put the comparison in the PR description. [Nightly lane and coverage](web/README.md#nightly-lane-and-coverage) has the commands and the limits of the figures.
+
+You can remove a test in the same PR as its code or its flag, without a comparison.
 
 ## Calling a model in the platform
 

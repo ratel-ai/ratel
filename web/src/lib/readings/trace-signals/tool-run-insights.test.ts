@@ -116,10 +116,12 @@ test("workflowMiningFor: toolRunInsights on gives the tool-run config; off or un
   );
 });
 
-test("without the switch, the flag is off (tests and local runs read as before)", async () => {
-  assert.equal(await workflowMiningFor("p-unset", "org-a", resolveConfig()), null);
-  assert.equal(await toolRunInsightsEnabled("p-unset", undefined, resolveConfig()), false);
-  assert.equal(await toolRunInsightsForProject("p-unset", resolveConfig()), false);
+test("forced off, the flag is off (the reading is as before); unset, on in the open-source edition (D4)", async () => {
+  const off = resolveConfig({ override: { flags: { toolRunInsights: false } } });
+  assert.equal(await workflowMiningFor("p-off", "org-a", off), null);
+  assert.equal(await toolRunInsightsEnabled("p-off", undefined, off), false);
+  assert.equal(await toolRunInsightsForProject("p-off", off), false);
+  assert.equal(await toolRunInsightsForProject("p-unset", resolveConfig()), true);
   assert.equal(
     await toolRunInsightsForProject(
       "p-on",

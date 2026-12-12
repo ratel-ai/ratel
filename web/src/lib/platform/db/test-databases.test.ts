@@ -22,6 +22,9 @@ const ROWS = `insert into parents values (1, 'a'); insert into children (parent_
 
 let snapshot: Blob;
 
+/** What a test reads of a database that no test used. Each one comes from the same snapshot. */
+let newState: Awaited<ReturnType<typeof visibleState>>;
+
 /**
  * What the running test loaded. Each one holds about 200 MB until it is closed, and this file loads
  * more than 50: left open, they need more memory than a small CI runner has.
@@ -33,6 +36,9 @@ before(async () => {
   await client.exec(SCHEMA);
   snapshot = await client.dumpDataDir("none");
   await client.close();
+  const fresh = await counted().databases.openFresh();
+  newState = await visibleState(fresh);
+  await fresh.close();
 });
 
 afterEach(async () => {
@@ -107,9 +113,9 @@ describe("a database that was used before looks like a new one", () => {
   };
   for (const [what, leave] of Object.entries(leftovers)) {
     test(`after ${what}`, async () => {
-      const { next, count, databases } = await nextAfter(leave);
+      const { next, count } = await nextAfter(leave);
       assert.equal(count.loads, 1, "the database is reused");
-      assert.deepEqual(await visibleState(next), await visibleState(await databases.openFresh()));
+      assert.deepEqual(await visibleState(next), newState);
     });
   }
 
@@ -144,9 +150,9 @@ describe("a database that cannot be cleaned is not used again", () => {
   };
   for (const [what, sql] of Object.entries(changes)) {
     test(`after ${what}`, async () => {
-      const { next, count, databases } = await nextAfter((client) => client.exec(sql));
+      const { next, count } = await nextAfter((client) => client.exec(sql));
       assert.equal(count.loads, 2, "the database is a new one");
-      assert.deepEqual(await visibleState(next), await visibleState(await databases.openFresh()));
+      assert.deepEqual(await visibleState(next), newState);
     });
   }
 

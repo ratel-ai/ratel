@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ShellNav, ShellSession } from "@/lib/console/shell-view";
 import { railShape, shellRail, shellScope } from "@/lib/console/shell-view";
+import {
+  parseSidebarCollapsedCookie,
+  SIDEBAR_COLLAPSED_COOKIE,
+  serializeSidebarCollapsedCookie,
+} from "@/lib/console/sidebar-cookie";
 
 const NAV: ShellNav = { editionNav: [], organizationNav: [], projectNav: [] };
 
@@ -78,4 +83,27 @@ test("the rail's shape before the switches: the project's sections, their labels
   assert.ok(shape.footer.length > 0, "the footer's own items (MCP)");
   // An organization page draws the organization's rail.
   assert.ok(railShape(NAV, "/org/acme").list.every(({ href }) => !href.startsWith("/project/")));
+});
+
+test("sidebar cookie collapses only for the explicit persisted value", () => {
+  assert.deepEqual(
+    [
+      parseSidebarCollapsedCookie("1"),
+      parseSidebarCollapsedCookie("0"),
+      parseSidebarCollapsedCookie("true"),
+      parseSidebarCollapsedCookie(undefined),
+    ],
+    [true, false, false, false],
+  );
+});
+
+test("sidebar cookie serialization is durable and site-scoped", () => {
+  assert.equal(
+    serializeSidebarCollapsedCookie(true),
+    `${SIDEBAR_COLLAPSED_COOKIE}=1; Path=/; Max-Age=31536000; SameSite=Lax`,
+  );
+  assert.equal(
+    serializeSidebarCollapsedCookie(false),
+    `${SIDEBAR_COLLAPSED_COOKIE}=0; Path=/; Max-Age=31536000; SameSite=Lax`,
+  );
 });

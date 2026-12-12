@@ -36,6 +36,8 @@ export const ACTION_FILES = {
     "lib/agents/overview/actions.ts",
   ],
   properties: ["lib/ingest/properties/actions.ts"],
+  // The open-source edition's Members (ADR-0027).
+  members: ["lib/views/members/actions.ts"],
   attributeMappings: ["lib/ingest/attribute-mappings/actions.ts"],
   privacy: ["lib/ingest/pii/actions.ts"],
   // The Datasets and Evals pages call session routes, and `/api/v1/evals` the key routes; these
@@ -56,6 +58,14 @@ export const ACTION_FILES = {
   ],
   // The Prompts and Models pages call session routes; these are their handlers.
   agentConfig: ["lib/views/agent-config/console-api.ts"],
+  // /onboarding: the project, and the steps a person skips.
+  onboarding: ["app/onboarding/actions.ts"],
+  // `ratel connect`: minting a connect code and deciding a device are a person's consent to give a
+  // machine a key, so neither has an operation.
+  connect: [
+    "app/(console)/project/[projectId]/settings/api-keys/connect-actions.ts",
+    "app/(console)/connect/actions.ts",
+  ],
   console: [
     "app/(console)/project/[projectId]/scorers/*actions.ts",
     "app/(console)/project/[projectId]/alerts/*actions.ts",
@@ -68,6 +78,10 @@ export const ACTION_FILES = {
     "app/(console)/project/[projectId]/settings/notifications/*actions.ts",
     "app/(console)/org/[orgSlug]/settings/slack/*actions.ts",
     "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts",
+    // The open-source login and its Members (ADR-0027).
+    "app/login/actions.ts",
+    "app/join/actions.ts",
+    "app/(console)/org/[orgSlug]/team/actions.ts",
   ],
 } as const;
 
@@ -91,11 +105,44 @@ const PUSH: Covered = {
   none: "the developer runs `ratel push` in the agent's folder: the CLI builds the image and uploads it from their machine",
 };
 
+const CONNECT_CONSENT: Covered = {
+  none: "approving or denying a device hands a machine a project key: only a person signed in to the console may consent",
+};
+
 const PRIVACY: Covered = {
   none: "what a project redacts decides what personal data is stored: a project admin changes it on the Privacy page, signed in, and no API key does (ADR-0024)",
 };
 
 export const PARITY: Readonly<Record<string, Covered>> = {
+  "lib/views/members/actions.ts#listMembers": "list_members",
+  "lib/views/members/actions.ts#createMemberInvite": {
+    none: "the invite link is a secret, shown once to the admin who made it, and an operation never returns a secret; an admin makes it on the Members page",
+  },
+  "lib/views/members/actions.ts#revokeMemberInvite": "revoke_member_invite",
+  "lib/views/members/actions.ts#changeMemberRole": "change_member_role",
+  "lib/views/members/actions.ts#removeMember": "remove_member",
+  "app/(console)/org/[orgSlug]/team/actions.ts#createMemberInviteAction": {
+    none: "the invite link is a secret, shown once to the admin who made it, and an operation never returns a secret; an admin makes it on the Members page",
+  },
+  "app/(console)/org/[orgSlug]/team/actions.ts#revokeMemberInviteAction": "revoke_member_invite",
+  "app/(console)/org/[orgSlug]/team/actions.ts#changeMemberRoleAction": "change_member_role",
+  "app/(console)/org/[orgSlug]/team/actions.ts#removeMemberAction": "remove_member",
+  "app/join/actions.ts#joinAction": {
+    none: "a new person opens their invite link in a browser and chooses a password; they have no credential before it",
+  },
+  "app/login/actions.ts#signInAction": {
+    none: "a person signs in to the console in a browser; an MCP client sends a project API key instead",
+  },
+  "app/login/actions.ts#setupAction": {
+    none: "the first admin is made in a browser with the token from the log, or by RATEL_ADMIN_EMAIL and RATEL_ADMIN_PASSWORD; no MCP client is signed in before it",
+  },
+  "app/onboarding/actions.ts#createProjectAction": "create_project",
+  "app/onboarding/actions.ts#skipOnboardingStepAction": "onboarding_skip_step",
+  "app/onboarding/actions.ts#sandboxStepFactAction": "sandbox_list",
+  "app/(console)/project/[projectId]/settings/api-keys/connect-actions.ts#createConnectCodeAction":
+    { none: "the code is a credential, shown only to a person in the console" },
+  "app/(console)/connect/actions.ts#approveDeviceAction": CONNECT_CONSENT,
+  "app/(console)/connect/actions.ts#denyDeviceAction": CONNECT_CONSENT,
   "lib/ingest/pii/actions.ts#changePiiSettings": PRIVACY,
   "app/(console)/project/[projectId]/settings/privacy/actions.ts#savePiiSettingsAction": PRIVACY,
   "lib/views/sandboxes/ratel-cloud-status.ts#ratelCloudStatus": "get_ratel_cloud_status",
@@ -326,6 +373,9 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/slack/app-actions.ts#slackAppAdmin": CHECK,
   "lib/views/slack/install.ts#startInstall": CONSENT,
   "lib/views/slack/install.ts#finishInstall": CONSENT,
+  "lib/views/slack/install.ts#installLanding": {
+    none: "it writes the page the Slack consent screen comes back to, which an agent has no use for",
+  },
 
   "lib/ingest/geo/actions.ts#changeGeoAttributes": "change_location_attributes",
   "lib/ingest/properties/actions.ts#changeTraceProperty": "change_trace_property",

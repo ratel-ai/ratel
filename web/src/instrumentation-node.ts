@@ -323,10 +323,20 @@ export async function assertComposition(): Promise<void> {
  */
 export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promise<void> {
   const { getConfig } = await import("@/config");
+  // Public default secrets stop a deployed install, or print a banner with RATEL_INSECURE_DEFAULTS=1 (D10).
+  const { defaultSecretsCheck, defaultSecretsMessage, publicOriginWarning } = await import(
+    "@/lib/platform/deployment-config"
+  );
+  const originWarning = publicOriginWarning();
+  if (originWarning) console.warn(originWarning);
+  const secrets = defaultSecretsCheck();
+  for (const line of defaultSecretsMessage(secrets)) {
+    if (secrets.action === "refuse") console.error(line);
+    else console.warn(line);
+  }
+  if (secrets.action === "refuse") process.exit(1);
   const url = getConfig().database.url;
   if (!url) return;
-  const { exposureWarnings } = await import("@/lib/platform/deployment-config");
-  for (const warning of exposureWarnings()) console.warn(`[deployment] ${warning}`);
   const { bootPlan } = await import("@/lib/jobs/boot-plan");
   const plan = bootPlan();
   if (plan.migrate) {
@@ -339,27 +349,35 @@ export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promis
       process.exit(1);
     }
     // The telemetry tables in ClickHouse (ADR-0025), only with `telemetry.clickhouse.url`: the
-    // driver loads in here, never without one.
+    // driver loads in here, never without one. A failure is logged and the server goes on with
+    // Postgres; the readiness check below keeps ClickHouse unused.
     const { clickHouseMigratesOnBoot } = await import("@/lib/jobs/boot-plan");
     if (clickHouseMigratesOnBoot()) {
-      const { runClickHouseMigrations } = await import("@/lib/platform/clickhouse/migrate");
+      const { runClickHouseMigrations, runMigrationStep } = await import(
+        "@/lib/platform/clickhouse/migrate"
+      );
       const { migrateRqlClickHouse } = await import("@/lib/synthesis/rql/clickhouse/migrate");
-      try {
-        await runClickHouseMigrations({ settings: getConfig().telemetry.clickhouse });
-        await migrateRqlClickHouse({ settings: getConfig().telemetry.clickhouse });
-        console.log("[clickhouse] telemetry tables and RQL views are up to date");
-      } catch (error) {
-        console.error(
-          "[clickhouse] migration failed; refusing to serve against a mismatched schema",
-        );
-        console.error(error instanceof Error ? error.message : error);
-        process.exit(1);
-      }
+      const settings = getConfig().telemetry.clickhouse;
+      const failure = await runMigrationStep({
+        postgres: async () => undefined,
+        clickhouse: [
+          () => runClickHouseMigrations({ settings }),
+          () => migrateRqlClickHouse({ settings }),
+        ],
+      });
+      if (!failure) console.log("[clickhouse] telemetry tables and RQL views are up to date");
     }
   } else {
     const { skippedMigrationMessage } = await import("@/lib/jobs/boot-plan");
     const skipped = skippedMigrationMessage(plan.role);
     if (skipped) console.log(skipped);
+  }
+  // Whether the ClickHouse migrations are complete: until they are, no dual write, no copy step,
+  // and RQL runs on Postgres (ADR-0025). Every role checks; nothing loads without a ClickHouse URL.
+  if (getConfig().telemetry.clickhouse.url) {
+    await import("@/lib/synthesis/rql/clickhouse/migrate");
+    const { checkClickHouseMigrations } = await import("@/lib/platform/clickhouse/readiness");
+    await checkClickHouseMigrations();
   }
   // The models' setup in the log, and each failed call in one sentence kept for the console's
   // Models settings (ADR-0018 §13). The open-source edition's own: another edition reports its own.
@@ -367,6 +385,33 @@ export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promis
   if (composition.edition === OSS_EDITION) {
     const { startModelStatus } = await import("@/lib/readings/models/status");
     startModelStatus();
+    // The console login (ADR-0027): while the install has no account, the headless settings
+    // make the first admin, or the log gets a one-time setup link. Only a process that serves
+    // the console does it, so the link points at a live page.
+    const { app, login } = getConfig();
+    if (app.role === "all" || app.role === "api") {
+      try {
+        const { accountsDb } = await import("@/lib/adapters/oss/accounts/db");
+        const { bootstrapAccounts } = await import("@/lib/adapters/oss/accounts/store");
+        await bootstrapAccounts(accountsDb(), login, app.publicUrl || app.baseUrl, console);
+      } catch (error) {
+        console.error("Login: the first-admin check failed; the console stays closed.", error);
+      }
+      // A headless install's first API key (RATEL_BOOTSTRAP_API_KEY): stored once, never logged.
+      if (login.bootstrapApiKey) {
+        try {
+          const { getDb } = await import("@/lib/platform/db/client");
+          const { bootstrapApiKey } = await import("@/lib/platform/api-keys/bootstrap");
+          const { LOCAL_ORGANIZATION_ID } = await import("@/lib/adapters/oss/session");
+          await bootstrapApiKey(getDb(), LOCAL_ORGANIZATION_ID, login.bootstrapApiKey, console);
+        } catch (error) {
+          console.error(
+            "API key: RATEL_BOOTSTRAP_API_KEY could not be stored:",
+            error instanceof Error ? error.message : "unknown error",
+          );
+        }
+      }
+    }
   }
   const { assertCronConfig, startInProcessScheduler } = await import("@/lib/jobs/scheduler");
   try {

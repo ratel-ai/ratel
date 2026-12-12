@@ -7,9 +7,13 @@ import type { EntitlementsPort, OrgLimitView, PlanLimits } from "@/lib/contracts
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { buildRegistry } from "@/lib/mcp/registry";
+import { setClickHouseReadinessForTest } from "@/lib/platform/clickhouse/readiness-state";
 import type { Organization } from "@/lib/platform/organizations";
 import type { Project } from "@/lib/platform/projects/schema";
 import { type AccountOperationDeps, accountOperations } from "./account";
+
+// These tests read a migrated ClickHouse: the migration check is `readiness.integration.test.ts`.
+setClickHouseReadinessForTest(true);
 
 /**
  * The quota read an agent uses to tell "no data" from "not allowed": quota counted as the
@@ -295,7 +299,8 @@ test("get_flag_status reports each switch as the flags port decides it for this 
       ["unifiedRunStatus", false],
       ["healthFixedWindow", false],
       ["toollessRunHealth", false],
-      ["agentConfig", false],
+      ["onboardingFlow", false],
+      ["agentConnect", false],
       ["piiRedaction", false],
       ["overviewSetup", false],
       ["rqlClickhouse", false],
@@ -314,7 +319,8 @@ test("get_flag_status reports each switch as the flags port decides it for this 
     ["unifiedRunStatus", subject],
     ["healthFixedWindow", subject],
     ["toollessRunHealth", subject],
-    ["agentConfig", subject],
+    ["onboardingFlow", subject],
+    ["agentConnect", subject],
     ["piiRedaction", subject],
     ["overviewSetup", subject],
     ["rqlClickhouse", subject],

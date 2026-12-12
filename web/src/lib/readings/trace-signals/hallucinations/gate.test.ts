@@ -45,19 +45,23 @@ test("hallucination detection follows the core's hallucinationDetection switch, 
   assert.deepEqual(asked[0]?.[1], { organizationId: "org_on", actor: "user_1" });
 });
 
-test("the flag is off by default: with nothing set nothing is on, and the configuration turns it on", async () => {
+test("the flag is on by default in the open-source edition (D4), and the configuration turns it off or on", async () => {
   const organization = { id: "org_on" };
-  assert.equal(await hallucinationDetectionEnabled(organization, oss(NOTHING_SET)), false);
-  assert.deepEqual(await hallucinationOrganizationIds([organization], {}, oss(NOTHING_SET)), []);
+  assert.equal(await hallucinationDetectionEnabled(organization, oss(NOTHING_SET)), true);
+  assert.deepEqual(await hallucinationOrganizationIds([organization], {}, oss(NOTHING_SET)), [
+    "org_on",
+  ]);
   const unset = resolveConfig({ env: {} });
-  assert.equal(await hallucinationDetectionEnabled(organization, oss(unset)), false);
+  assert.equal(await hallucinationDetectionEnabled(organization, oss(unset)), true);
   const off = resolveConfig({ env: { FF_HALLUCINATION_DETECTION: "0" } });
   assert.equal(await hallucinationDetectionEnabled(organization, oss(off)), false);
   const on = resolveConfig({ env: { FF_HALLUCINATION_DETECTION: "1" } });
   assert.equal(await hallucinationDetectionEnabled(organization, oss(on)), true);
   assert.deepEqual(await hallucinationOrganizationIds([organization], {}, oss(on)), ["org_on"]);
   // Another switch does not turn it on.
-  const other = resolveConfig({ override: { flags: { sentimentAnalysis: true } } });
+  const other = resolveConfig({
+    override: { flags: { sentimentAnalysis: true, hallucinationDetection: false } },
+  });
   assert.equal(await hallucinationDetectionEnabled(organization, oss(other)), false);
 });
 
@@ -113,6 +117,6 @@ test("the reading follows FF_HALLUCINATION_DETECTION when no edition decides it"
       await read({ FF_HALLUCINATION_DETECTION: "0" }),
       await read({ FF_HALLUCINATION_DETECTION: "1" }),
     ],
-    [false, false, true],
+    [true, false, true],
   );
 });

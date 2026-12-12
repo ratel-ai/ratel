@@ -2,6 +2,7 @@
 
 import { Badge, StatusDot } from "@ratel/design-system/badge";
 import { Button, IconButton } from "@ratel/design-system/button";
+import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { ConfirmDialog } from "@ratel/design-system/dialog";
 import { Section } from "@ratel/design-system/section";
@@ -13,7 +14,9 @@ import {
   type ApiKeySummary,
   revokeApiKeyAction,
 } from "@/app/(console)/project/[projectId]/settings/api-keys/actions";
+import { type KeyMadeWith, madeWithLabel } from "@/lib/console/connect/origin";
 import { type ApiKeyRow, apiKeyDisplayName, apiKeyRow } from "@/lib/console/settings/api-keys";
+import { formatStamp } from "@/lib/console/settings/format";
 import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-session-policy";
 import { CreateApiKeyDialog } from "./CreateApiKeyDialog";
 
@@ -31,6 +34,7 @@ export function ApiKeysTable({
   restricted,
   blockedNote = null,
   now,
+  madeWith = {},
 }: {
   keys: readonly ApiKeySummary[];
   projectSlug: string;
@@ -41,6 +45,8 @@ export function ApiKeysTable({
   blockedNote?: string | null;
   /** ISO time the page was rendered, so relative times agree on server and client. */
   now: string;
+  /** How ratel connect made a key, by key id; absent for every other key. */
+  madeWith?: Readonly<Record<string, KeyMadeWith>>;
 }) {
   const [createOpen, setCreateOpen] = useState(false);
   // A new key per opening remounts the dialog, so each starts from a blank form.
@@ -82,7 +88,7 @@ export function ApiKeysTable({
   const accessColumn: Column<ApiKeyRow> = {
     id: "access",
     header: "Access",
-    width: "11rem",
+    width: "8rem",
     cell: (row) => (
       <span title={row.access.detail} className="whitespace-nowrap">
         <Badge tone={row.access.tone}>{row.access.label}</Badge>
@@ -98,15 +104,41 @@ export function ApiKeysTable({
     {
       id: "name",
       header: "Name",
-      cell: (row) => (
-        <span className={row.named ? "font-medium text-fg" : "text-fg-muted"}>{row.name}</span>
-      ),
+      // Takes what the other columns leave, and its text truncates instead of widening the table.
+      className: "w-full max-w-0 min-w-40 lg:min-w-52",
+      cell: (row) => {
+        const made = madeWith[row.id];
+        return (
+          // One line each, truncated, the whole name on hover: a long name (a ratel connect key
+          // names its machine and date) must not squeeze the column to a word per line.
+          <span className="flex flex-col">
+            <span
+              title={row.name}
+              className={cn("truncate", row.named ? "font-medium text-fg" : "text-fg-muted")}
+            >
+              {row.name}
+            </span>
+            {made ? (
+              <span
+                className="truncate text-xs text-fg-subtle"
+                title={
+                  made.at
+                    ? `${madeWithLabel(made)} · issued ${formatStamp(made.at)}`
+                    : madeWithLabel(made)
+                }
+              >
+                {madeWithLabel(made)}
+              </span>
+            ) : null}
+          </span>
+        );
+      },
     },
     accessColumn,
     {
       id: "key",
       header: "Key",
-      width: "11rem",
+      width: "9rem",
       cell: (row) => (
         <code translate="no" className="font-mono text-xs text-fg-muted">
           {row.prefix}…
@@ -117,6 +149,9 @@ export function ApiKeysTable({
       id: "created",
       header: "Created",
       width: "8rem",
+      // The settings column is narrow: the dates give way first, the name and access stay.
+      className: "max-xl:hidden",
+      headerClassName: "max-xl:hidden",
       cell: (row) => (
         <span title={row.createdTitle} className="whitespace-nowrap text-fg-muted tabular-nums">
           {row.created}
@@ -127,6 +162,7 @@ export function ApiKeysTable({
       id: "used",
       header: "Last used",
       width: "7rem",
+      hiddenBelow: "lg",
       cell: (row) => (
         <span
           title={row.lastUsedTitle ?? undefined}
@@ -140,6 +176,8 @@ export function ApiKeysTable({
       id: "expires",
       header: "Expires",
       width: "8rem",
+      className: "max-xl:hidden",
+      headerClassName: "max-xl:hidden",
       cell: (row) => (
         <span className="whitespace-nowrap text-fg-muted tabular-nums">{row.expires}</span>
       ),

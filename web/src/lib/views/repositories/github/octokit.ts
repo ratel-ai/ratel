@@ -9,6 +9,7 @@ import {
   type GitHubApp,
   GitHubAppError,
   InstallationToken,
+  MAX_TAGS,
   type RepositoryRef,
   splitFullName,
   type TreeEntry,
@@ -149,6 +150,39 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
       onRepository("branch_head", repository, async (octokit, owner, repo) => {
         const { data } = await octokit.rest.repos.getBranch({ owner, repo, branch });
         return data.commit.sha;
+      }),
+
+    listTags: (repository) =>
+      onRepository("list_tags", repository, async (octokit, owner, repo) => {
+        let read = 0;
+        const tags = await octokit.paginate(
+          octokit.rest.repos.listTags,
+          { owner, repo, per_page: 100 },
+          (response, done) => {
+            read += response.data.length;
+            if (read >= MAX_TAGS) done();
+            return response.data.map((tag) => ({ name: tag.name, sha: tag.commit.sha }));
+          },
+        );
+        return tags.slice(0, MAX_TAGS);
+      }),
+
+    commitOf: (repository, sha) =>
+      onRepository("commit_of", repository, async (octokit, owner, repo) => {
+        try {
+          const { data } = await octokit.rest.repos.getCommit({
+            owner,
+            repo,
+            ref: sha,
+            per_page: 1,
+          });
+          return data.sha;
+        } catch (error) {
+          // 404: no such commit; 422: the short sha names more than one, or is not a commit.
+          const status = statusOf(error);
+          if (status === 404 || status === 422) return null;
+          throw error;
+        }
       }),
 
     readTree: (repository, sha) =>

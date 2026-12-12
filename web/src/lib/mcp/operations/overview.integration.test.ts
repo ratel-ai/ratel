@@ -256,6 +256,9 @@ test("an agent lists the changes, undoes and restores, and the web shows the res
   );
   assert.equal(listed.layout.undoTakesBack, "Removed Agents and MCP servers");
   assert.ok(listed.changes[0].at && listed.changes[0].layout.widgets.length === 5);
+  const removedIn = ({ layout }: { layout: { widgets: { removed: boolean }[] } }) =>
+    layout.widgets.filter(({ removed }) => removed).length;
+  assert.deepEqual(listed.changes.map(removedIn), [2, 1], "the layout after each change");
   assert.equal(dataOf(await call("get_overview")).layout.revision, listed.layout.revision);
 
   const { revision } = listed.layout;
@@ -294,8 +297,10 @@ test("an agent lists the changes, undoes and restores, and the web shows the res
     ["metrics", "topology"],
   );
   // And a page that was open before them is refused.
-  const page = await changeOverviewLayout(PROJECT_ID, { kind: "reset" }, web, revision);
-  assert.ok(!page.ok && page.reason === "stale");
+  for (const base of [revision, ""]) {
+    const page = await changeOverviewLayout(PROJECT_ID, { kind: "reset" }, web, base);
+    assert.deepEqual(page, { ok: false, reason: "stale", current: onWeb.snapshot });
+  }
   assert.equal(
     refusal(
       await call("restore_overview_layout", { changeId: 99, revision: restored.layout.revision }),

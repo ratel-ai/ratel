@@ -184,9 +184,30 @@ test("the heartbeat carries upstream's per-area error lists; a step upstream did
   assert.equal("qualityErrors" in heartbeat, false, "an area with no failure is left out");
 });
 
-test("data retention is opt-in", () => {
-  assert.equal(dataRetentionEnabled(config({})), false);
-  assert.equal(dataRetentionEnabled(config({ DATA_RETENTION_ENABLED: "0" })), false);
-  assert.equal(dataRetentionEnabled(config({ DATA_RETENTION_ENABLED: "1" })), true);
-  assert.equal(dataRetentionEnabled(config({ DATA_RETENTION_ENABLED: " 1 " })), true);
+test("DATA_RETENTION_ENABLED decides when set, in every edition", async () => {
+  const install = async () => "on";
+  for (const edition of ["Ratel OSS", "Ratel"]) {
+    const at = (env: Record<string, string>) =>
+      dataRetentionEnabled({ config: config(env), edition, readInstallDefault: install });
+    assert.equal(await at({ DATA_RETENTION_ENABLED: "0" }), false);
+    assert.equal(await at({ DATA_RETENTION_ENABLED: "1" }), true);
+    assert.equal(await at({ DATA_RETENTION_ENABLED: " 1 " }), true);
+  }
+});
+
+test("a tick asks a retention function once, and a failed answer deletes nothing", async () => {
+  const order: string[] = [];
+  let asked = 0;
+  const summary = await runDrainTick(
+    tick(order, {
+      retentionEnabled: async () => {
+        asked += 1;
+        throw new Error("database down");
+      },
+      observability: observability().deps,
+    }),
+  );
+  assert.equal(asked, 1);
+  assert.equal(summary.retention, false);
+  assert.equal(summary.steps.prune, "skipped");
 });
