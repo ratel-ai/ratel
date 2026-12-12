@@ -4,5 +4,19 @@
 @import "../components/console/agent/conversation.css";
 @import "../components/console/settings/pii-preview.css";
 @import "../components/console/onboarding/flow/step-transitions.css";
+
+/*
+ * The pixel face of key numbers (`.numeral`), from this app's own public path so the root layout
+ * can preload it. `optional`, as on the website: preloaded, it is there for the first paint; if it
+ * is late it waits for the next page instead of shifting the numbers. Declared after the brand's
+ * face of the same name, so it wins.
+ */
+@font-face {
+  font-family: "Geist Pixel Square";
+  src: url("/fonts/geist-pixel-square.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: optional;
+}
 /* The edition folder is outside the app, so Tailwind skips it unless named:
    postcss-console-sources.cjs names it for the console's build. Nothing to scan in OSS. */

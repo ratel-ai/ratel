@@ -43,7 +43,7 @@ export function StatRow({ stats, className }: { stats: readonly StatProps[]; cla
     <dl
       className={cn(
         // 1 px hairlines between cells at any column count: the gaps show the line color.
-        "grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line",
+        "grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line shadow-control",
         // An odd count leaves a hole on two columns; the last stat takes the row.
         "max-lg:[&>*:last-child:nth-child(odd)]:col-span-2",
         columns,
@@ -64,11 +64,11 @@ export function Stat({ label, value, delta, hint, trend, href, peek }: StatProps
   return (
     <div
       className={cn(
-        "relative flex flex-col bg-app p-4",
+        "relative flex flex-col bg-raised p-4",
         (href || peek) && "transition-colors duration-120 hover:bg-hover",
       )}
     >
-      <dt className="text-xs font-medium text-fg-subtle">
+      <dt className="text-ui text-fg-muted">
         {/* The link stretches over the whole cell, so the stat is one target
             while the dt/dd structure stays valid. */}
         {href ? (
@@ -84,10 +84,8 @@ export function Stat({ label, value, delta, hint, trend, href, peek }: StatProps
         )}
       </dt>
       {/* min-w-0: a value given as a truncating element (a name) ends in an ellipsis instead of spilling out of the cell. */}
-      <dd className="mt-1 flex min-w-0 items-baseline gap-2">
-        <span className="min-w-0 text-2xl font-semibold tracking-tight text-fg tabular-nums">
-          {value}
-        </span>
+      <dd className="mt-1 flex min-h-8 min-w-0 items-baseline gap-2">
+        <span className={cn("min-w-0", VALUE_FACE[valueKind(value)])}>{value}</span>
         {delta ? <Delta {...delta} /> : null}
       </dd>
       {hint ? <dd className="mt-0.5 text-xs text-fg-subtle">{hint}</dd> : null}
@@ -95,6 +93,23 @@ export function Stat({ label, value, delta, hint, trend, href, peek }: StatProps
     </div>
   );
 }
+
+/**
+ * What a stat's value is. A figure ("308", "3.2%", "$312.40") wears the pixel numeral; words that
+ * stand where a number would ("Not measured") stay quiet text, so they never pose as a number; any
+ * other node (a name) is plain text.
+ */
+export function valueKind(value: ReactNode): "figure" | "words" | "node" {
+  if (typeof value === "number") return "figure";
+  if (typeof value !== "string") return "node";
+  return /\d/.test(value) ? "figure" : "words";
+}
+
+const VALUE_FACE = {
+  figure: "numeral text-fg",
+  words: "self-center text-base text-fg-muted",
+  node: "text-base font-medium text-fg",
+} as const;
 
 function Delta({ value, direction, good, label }: StatDelta) {
   const Icon =
@@ -107,7 +122,7 @@ function Delta({ value, direction, good, label }: StatDelta) {
         : "text-danger";
   return (
     <span
-      className={cn("inline-flex items-center gap-0.5 text-xs font-medium tabular-nums", tone)}
+      className={cn("inline-flex items-center gap-0.5 text-ui tabular-nums", tone)}
       title={label}
     >
       <Icon className="size-3" aria-hidden />

@@ -14,8 +14,6 @@
   --color-cream-dim: var(--ds-fg-muted);
   --color-warm-muted: var(--ds-fg-subtle);
   --font-display: var(--font-sans);
-  /* Geist Mono in place of the pixel face, which renders jagged in Chrome. */
-  --font-pixel: var(--font-mono);
   /* The etched dot texture: full strength behind panels and cards, soft behind a page title. */
   --pixel-grid-image: radial-gradient(circle at center, var(--color-forest-300) 1px, transparent 1.5px);
   --pixel-grid-image-soft: radial-gradient(
@@ -24,6 +22,25 @@
     transparent 1.5px
   );
   --pixel-grid-size: 12px 12px;
+}
+
+/*
+ * A number that drives a decision, in the brand's pixel face (Geist Pixel Square), as on the
+ * website. Only at large whole-pixel sizes, where its square dots land on the pixel grid and stay
+ * sharp: 28 px, and 40 px for the one number a page opens on. Words never wear it.
+ */
+.numeral,
+.numeral-lg {
+  font-family: var(--font-pixel);
+  font-weight: 400;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  font-size: 28px;
+  line-height: 32px;
+}
+.numeral-lg {
+  font-size: 40px;
+  line-height: 44px;
 }
 
 /* Monospaced text and numbers in columns line their figures up. */
@@ -44,9 +61,9 @@ svg.lucide :where(path, line, circle, ellipse, rect, polyline, polygon) {
   vector-effect: non-scaling-stroke;
 }
 
-/* Uppercase mono micro-label. */
+/* Uppercase mono micro-label. It stays on the mono face: the pixel face is for numbers only. */
 .eyebrow {
-  font-family: var(--font-pixel);
+  font-family: var(--font-mono);
   -webkit-font-smoothing: antialiased;
   text-transform: uppercase;
   letter-spacing: 0.06em;
