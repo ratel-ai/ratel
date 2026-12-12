@@ -1,8 +1,4 @@
-import {
-  AGENT_RUN_EVENT_TYPE,
-  MAX_STEP_HIT_IDS,
-  TURN_EVENT_TYPES_WITH_AGENT_RUNS,
-} from "@/lib/ledger/constants";
+import { AGENT_RUN_EVENT_TYPE, MAX_STEP_HIT_IDS, TURN_EVENT_TYPES } from "@/lib/ledger/constants";
 import { hashEndUser, hashQuery } from "@/lib/ledger/hash";
 import type {
   EventRole,
@@ -22,7 +18,7 @@ import type {
  * rebuild and a re-derivation from stored steps see exactly the same lists.
  */
 
-const TURN_TYPES: ReadonlySet<string> = new Set(TURN_EVENT_TYPES_WITH_AGENT_RUNS);
+const TURN_TYPES: ReadonlySet<string> = new Set(TURN_EVENT_TYPES);
 
 const ROLE: Record<TurnEventType, EventRole> = {
   search: "search",

@@ -130,7 +130,6 @@ function storeDeps({ client, db }: Deployment) {
       await client.query(`update ${USAGE_TABLE} set n = n + $1`, [n]);
     },
     findRuntimeInvokes: (projectId, probe) => findRuntimeInvokes(projectId, probe, db),
-    agentRunsEnabled: async () => true,
     settleRunSessions: (projectId, request) => settleRunSessions(projectId, request, db),
     agentSpanDedupe: {
       findTracesWithModelCalls: (projectId, traceIds) =>

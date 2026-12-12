@@ -25,8 +25,7 @@ one starts, on a gap or cap, or when its session has been quiet for 30 minutes. 
 clock is receipt time, not the event's own time, so right after a seed or a backfill about
 half the turns stay open until that window passes (`TRACE_TURNS_IDLE_CLOSE_MS` shortens it).
 
-**One run is one turn.** A trace with a run (an `agent_run` row, `toolRunInsights` on) makes one
-turn, in the session of its run. The rows of a trace can name different sessions, as the root that
+**One run is one turn.** A trace with a run (an `agent_run` row) makes one turn, in the session of its run. The rows of a trace can name different sessions, as the root that
 names it often arrives last, so `turns/run-traces.ts` puts every event of the trace in the run's
 session before the segmenter groups them, and the build loads the turns of the page's traces in any
 session (`loadRunTraceTurns`). A turn moves when ingest finds the session later
