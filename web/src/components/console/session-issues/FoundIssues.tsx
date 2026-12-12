@@ -70,7 +70,7 @@ export function FoundIssues({
         });
         return;
       }
-      toast({ title: "Issue archived", description: "Find it under Archived to put it back." });
+      toast({ title: "Issue archived", description: "Find it under Archived to unarchive it." });
       router.refresh();
     });
   };

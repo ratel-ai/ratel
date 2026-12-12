@@ -233,7 +233,7 @@ export function IssuesTable({
       }
       toast({
         title: "Issue archived",
-        description: "Find it under Archived to put it back.",
+        description: "Find it under Archived to unarchive it.",
         action: {
           label: "Undo",
           onClick: () =>

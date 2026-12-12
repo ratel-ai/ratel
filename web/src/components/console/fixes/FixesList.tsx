@@ -178,7 +178,7 @@ export function FixesList({
         archive
           ? {
               title: "Fix archived",
-              description: "Find it under Archived to put it back.",
+              description: "Find it under Archived to unarchive it.",
               action: {
                 label: "Undo",
                 onClick: () =>
@@ -254,7 +254,7 @@ export function FixesList({
           : archive
             ? {
                 title: "Fix archived",
-                description: "Find it under Archived to put it back.",
+                description: "Find it under Archived to unarchive it.",
                 action: {
                   label: "Undo",
                   onClick: () => undoArchive(fix, { kind: "session_fix", issueIds: ids }, before),

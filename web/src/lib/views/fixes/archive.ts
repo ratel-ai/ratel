@@ -1,3 +1,4 @@
+import { getLogger } from "@/lib/platform/logger";
 import { PROBLEM_KINDS } from "@/lib/readings/trace-problems/types";
 import { setSignalDismissed } from "@/lib/readings/trace-signals/signals/queries";
 import { SIGNAL_KINDS } from "@/lib/readings/trace-signals/view";
@@ -14,6 +15,8 @@ import {
   setSessionIssueArchivedBySubject,
   setSessionIssuesArchived,
 } from "@/lib/views/health/session-issues/stored";
+
+const logger = getLogger("fixes/archive");
 
 /**
  * Archive an issue or a fix, and put it back (`issueArchive`). One way for every object a person
@@ -209,7 +212,12 @@ export async function setIssuesArchived(
   const undo = async () => {
     for (const ref of done.reverse())
       await setIssueArchived({ ...rest, now, ref, archived: !input.archived }, deps).catch(
-        () => undefined,
+        // The first failure is the one returned; a failed undo is logged and the rest go on.
+        (err: unknown) =>
+          logger.error(
+            { err, project_id: input.projectId, object_kind: ref.kind },
+            "archive undo failed",
+          ),
       );
   };
   let changed = 0;
