@@ -30,7 +30,6 @@ import {
 } from "@/lib/synthesis/traces-sessions/view";
 import { exploreTracesHref } from "@/lib/views/explore/links";
 import { askCopy, firstMessageFallback, readsAsRuns } from "@/lib/views/project-profile/copy";
-import { withReleaseSideFilter } from "@/lib/views/traces/release-side-filter";
 import { SessionListView } from "./SessionListView";
 
 /**
@@ -58,12 +57,7 @@ export async function SessionListPage({
   // RC-790: the Agent and MCP server filters. Always on here: the core has no
   // `cloud-project-entities` flag.
   const filterOptions = { entities: true };
-  // RAT-2231: Before or After a picked release reads the project's releases.
-  const traces = await withReleaseSideFilter(
-    project.id,
-    search,
-    traceFilterFromSearch(search, filterOptions),
-  );
+  const traces = traceFilterFromSearch(search, filterOptions);
   const [page, filterFacets, profile] = await Promise.all([
     timed("traces.sessions", () => loadSessionListPage(project.id, { filter, now, traces })),
     timed("traces.facets", () =>

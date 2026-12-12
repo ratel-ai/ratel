@@ -23,7 +23,6 @@ import type {
 import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
 import { pack, unpack } from "../compact-json";
 import { formatDuration, formatInteger, formatMoney } from "./format";
-import { RELEASE_SIDE_PARAM } from "./release-side";
 
 /**
  * `rollup` is the bar on Sessions and Turns
@@ -169,8 +168,6 @@ const ROLLUP_FILTER_PARAMS_LIST = [
   "facetSession",
   "facetTask",
   "facetCommit",
-  // RAT-2231: Before · During · After of a picked release (`release-side.ts`).
-  RELEASE_SIDE_PARAM,
   NO_PROPERTY,
   "and",
 ] as const;
@@ -304,7 +301,7 @@ export function filterChips(
       ),
       ...propertyParams(params).map((param) =>
         param === RELEASE_PARAM
-          ? releaseChip(params)
+          ? multi(params, param, "Release is", shortRelease)
           : multi(params, param, `${param.slice(PROPERTY_PREFIX.length)} is`),
       ),
       multi(params, NO_PROPERTY, "No value of"),
@@ -1007,12 +1004,6 @@ export function unpackFilter(value: string): TraceFilter | null {
     unpack(value.slice(PACKED_CLAUSE.length), MAX_PACKED_BYTES),
   );
   return parsed.success ? parsed.data : {};
-}
-
-/** The Release chip; removing it drops the Before · After side too (RAT-2231). */
-function releaseChip(params: URLSearchParams): FilterChipModel | null {
-  const chip = multi(params, RELEASE_PARAM, "Release is", shortRelease);
-  return chip ? { ...chip, params: [...chip.params, RELEASE_SIDE_PARAM] } : null;
 }
 
 /** A release as people read it: the app release inside the version, else the value itself. */

@@ -6,7 +6,6 @@ import { traceFilterFromSearch } from "@/lib/synthesis/traces/v2/filters";
 import { loadSessionListPage } from "@/lib/synthesis/traces/v2/sessions-list";
 import { tracesSessionsResponse } from "@/lib/synthesis/traces-sessions/route";
 import { parseSessionsFilter, SESSIONS_FILTER_PARAM } from "@/lib/synthesis/traces-sessions/view";
-import { withReleaseSideFilter } from "@/lib/views/traces/release-side-filter";
 
 /**
  * GET /api/projects/:projectId/traces/sessions?show=all|failed&cursor=<c>:
@@ -25,16 +24,8 @@ async function handleGet(
   const cursor = params.get("cursor");
   // RC-506: the next page keeps the property filters. RC-790: the Agent and MCP
   // server filters too, always on here: the core has no `cloud-project-entities` flag.
-  const search = params.toString();
-  const traces = traceFilterFromSearch(search, { entities: true });
-  // RAT-2231: Before or After a picked release reads the project's releases, once the project is
-  // known to be the session's.
-  const load = async (id: string) =>
-    loadSessionListPage(id, {
-      filter,
-      cursor,
-      traces: await withReleaseSideFilter(id, search, traces),
-    });
+  const traces = traceFilterFromSearch(params.toString(), { entities: true });
+  const load = (id: string) => loadSessionListPage(id, { filter, cursor, traces });
   return tracesSessionsResponse(projectId, load, {
     dbConfigured: isDbConfigured,
     getSession: async () => {
