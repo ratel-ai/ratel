@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readStoredFlag, writeStoredFlag } from "@/components/console/health/use-stored-flag";
+import { type HintSubject, hintPrompt } from "@/lib/views/agent-widget/hint-prompts";
 import {
   arrivedCard,
   type Clock,
   clockLeft,
   HINT_DELAY_MS,
   HINT_MS,
-  HINTS,
   type HintKind,
   type HintView,
   hintAllowed,
@@ -22,7 +22,7 @@ import {
   toastHeading,
 } from "@/lib/views/agent-widget/notes";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
-import { useAgentHintOffers } from "./PageContext";
+import { type HintOffer, useAgentHintOffers } from "./PageContext";
 
 /** Where an open from the edge starts, and the text the box opens with. */
 export type EdgeOpening = { origin: DOMRect | null; draft: string };
@@ -61,14 +61,16 @@ export function useEdgeNotes({
   const toast = useCardToast({ tucked, waiting, loaded, modKey, say });
 
   // The hint the page offered, on its path, until it shows or the page changes.
-  const [offer, setOffer] = useState<{ kind: HintKind; path: string } | null>(null);
-  const [hint, setHint] = useState<HintKind | null>(null);
+  const [offer, setOffer] = useState<HintOffer | null>(null);
+  // The hint that shows, with its subject for the prompt.
+  const [shown, setShown] = useState<{ kind: HintKind; subject?: HintSubject } | null>(null);
+  const hint = shown?.kind ?? null;
   // The hints of this page view (`hintAllowed`): a new path is a new view.
   const view = useRef<HintView & { path: string }>({ path: pathname, shown: [], dismissed: false });
-  useAgentHintOffers((kind, path) => setOffer({ kind, path }));
+  useAgentHintOffers(setOffer);
   useEffect(() => {
     setOffer((current) => (current && current.path !== pathname ? null : current));
-    setHint(null);
+    setShown(null);
     view.current = { path: pathname, shown: [], dismissed: false };
   }, [pathname]);
   const gate = {
@@ -90,7 +92,7 @@ export function useEdgeNotes({
       if (once) writeStoredFlag(hintSeenKey(offer.kind), true);
       view.current = { ...view.current, shown: [...view.current.shown, offer.kind] };
       // A new hint takes the place of one that still shows.
-      setHint(offer.kind);
+      setShown({ kind: offer.kind, subject: offer.subject });
       const words = hintWords(offer.kind, modKey);
       say([words.before, words.key, words.after].filter(Boolean).join(" "));
     }, HINT_DELAY_MS);
@@ -102,10 +104,10 @@ export function useEdgeNotes({
   useEffect(() => {
     if (!hint) return;
     if (hintGoes) {
-      setHint(null);
+      setShown(null);
       return;
     }
-    const timer = window.setTimeout(() => setHint(null), HINT_MS);
+    const timer = window.setTimeout(() => setShown(null), HINT_MS);
     return () => window.clearTimeout(timer);
   }, [hint, hintGoes]);
 
@@ -114,11 +116,11 @@ export function useEdgeNotes({
   const opening = useCallback((): EdgeOpening => {
     const from = cardId ? (toastRef.current?.getBoundingClientRect() ?? null) : null;
     if (cardId) onFront(cardId);
-    const draft = hint && !cardId ? HINTS[hint].prompt : "";
+    const draft = shown && !cardId ? hintPrompt(shown.kind, shown.subject) : "";
     close();
-    setHint(null);
+    setShown(null);
     return { origin: from, draft };
-  }, [cardId, hint, onFront, close]);
+  }, [cardId, shown, onFront, close]);
 
   const card = waiting.find((item) => item.id === cardId) ?? null;
   return {
@@ -133,7 +135,7 @@ export function useEdgeNotes({
     // x: no more of Explore's hints on this page view.
     dismissHint: () => {
       view.current = { ...view.current, dismissed: true };
-      setHint(null);
+      setShown(null);
     },
     noted: card !== null || hint !== null,
     opening,

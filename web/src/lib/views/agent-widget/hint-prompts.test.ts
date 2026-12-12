@@ -6,7 +6,10 @@ import { HINTS } from "./notes";
 test("each prompt names the real thing in view", () => {
   assert.equal(hintPrompt("explore-open", { title: "Traces" }), "Help me write a query.");
   assert.equal(
-    hintPrompt("explore-failed", { title: "Traces", error: "The table tracez is not an RQL table." }),
+    hintPrompt("explore-failed", {
+      title: "Traces",
+      error: "The table tracez is not an RQL table.",
+    }),
     'The query of the "Traces" panel failed: The table tracez is not an RQL table. Help me fix it.',
   );
   assert.equal(

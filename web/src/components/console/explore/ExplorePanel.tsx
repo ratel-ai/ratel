@@ -6,9 +6,9 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ratel/
 import { Skeleton } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { Braces, ChevronDown, Copy, Ellipsis, LayoutDashboard, Trash2 } from "lucide-react";
-import { useEffect } from "react";
-import { useAgentHintOffer } from "@/components/console/agent/PageContext";
+import { useEffect, useRef } from "react";
 import {
+  type Preview,
   type ServedResults,
   useWidgetPreview,
 } from "@/components/console/dashboards/use-widget-preview";
@@ -39,6 +39,7 @@ export function ExplorePanel({
   onDuplicate,
   onRemove,
   onSave,
+  onRunError,
   anchor,
 }: {
   id: string;
@@ -58,16 +59,17 @@ export function ExplorePanel({
   onDuplicate: () => void;
   onRemove: () => void;
   onSave: () => void;
+  /** Why the last run failed, as the panel says it (null when it did not): for the agent. */
+  onRunError?: (error: string | null) => void;
 }) {
   const { preview, pending } = useWidgetPreview(projectId, widget, range, filters, served);
-  // A query that fails (not read, or refused by RQL): the tucked-away agent may offer to fix it.
-  const failed = preview
-    ? !preview.ok || ("kind" in preview.result && preview.result.kind === "refused")
-    : false;
-  const offerHint = useAgentHintOffer();
+  // A query that fails (not read, or refused by RQL), in the words the panel shows.
+  const error = preview ? runError(preview) : null;
+  const reportError = useRef(onRunError);
+  reportError.current = onRunError;
   useEffect(() => {
-    if (failed) offerHint("explore-failed");
-  }, [failed, offerHint]);
+    reportError.current?.(error);
+  }, [error]);
   const name = widgetName(widget);
   const complete = parseWidget(widget).ok;
 
@@ -177,4 +179,12 @@ export function ExplorePanel({
       </div>
     </section>
   );
+}
+
+/** Why a run failed, as the panel says it: the read failure, or RQL's refusal. Null: it did not. */
+function runError(preview: Preview): string | null {
+  if (!preview.ok) return preview.error;
+  return "kind" in preview.result && preview.result.kind === "refused"
+    ? preview.result.message
+    : null;
 }

@@ -212,7 +212,10 @@ export function DashboardView({
     : null;
 
   // An empty dashboard: the tucked-away agent may offer to build it.
-  useAgentHintOnOpen(placed.length === 0 ? "dashboard-empty" : null);
+  useAgentHintOnOpen(
+    placed.length === 0 ? "dashboard-empty" : null,
+    placed.length === 0 ? { title: dashboard.name } : undefined,
+  );
   // The numbers the page came with, for the open widget: one Map while they stay the same, so its
   // preview does not start again at each render.
   // What the agent reads of this page and may do on it, as the member does. A change of the

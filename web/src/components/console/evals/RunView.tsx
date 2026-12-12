@@ -46,7 +46,11 @@ export function RunView({
 }) {
   const matrix = model.variants.length > 1;
   // A finished run with failed trials: the tucked-away agent may offer to say what broke.
-  useAgentHintOnOpen(model.state !== "running" && model.counts.fail > 0 ? "eval-failed" : null);
+  const brokeRun = model.state !== "running" && model.counts.fail > 0;
+  useAgentHintOnOpen(
+    brokeRun ? "eval-failed" : null,
+    brokeRun ? { id: model.runId, title: evalName } : undefined,
+  );
   const title = model.name ?? `Run of ${model.at.slice(0, 16).replace("T", " ")}`;
   return (
     <Page>
