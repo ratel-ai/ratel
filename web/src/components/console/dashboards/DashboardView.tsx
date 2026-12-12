@@ -35,7 +35,7 @@ import {
 } from "react";
 import { exportDashboardAction } from "@/app/(console)/project/[projectId]/dashboards/actions";
 import { addDashboardWidgetToOverview } from "@/app/(console)/project/[projectId]/overview-actions";
-import { useAgentPageView } from "@/components/console/agent/PageContext";
+import { useAgentHintOnOpen, useAgentPageView } from "@/components/console/agent/PageContext";
 import { filterAction, timeRangeAction } from "@/components/console/agent/page-actions";
 import { type CardEdit, CardFrame, focusToolbar } from "@/components/console/grid/CardFrame";
 import { CardGrid } from "@/components/console/grid/CardGrid";
@@ -211,6 +211,11 @@ export function DashboardView({
     ? { id: expandedStored.id, widget: inputOf(expandedStored) }
     : null;
 
+  // An empty dashboard: the tucked-away agent may offer to build it.
+  useAgentHintOnOpen(
+    placed.length === 0 ? "dashboard-empty" : null,
+    placed.length === 0 ? { title: dashboard.name } : undefined,
+  );
   // The numbers the page came with, for the open widget: one Map while they stay the same, so its
   // preview does not start again at each render.
   // What the agent reads of this page and may do on it, as the member does. A change of the

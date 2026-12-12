@@ -58,6 +58,7 @@ export function AgentComposer({
   size = "full",
   inset = false,
   autoFocus = false,
+  initialDraft = "",
   sending = false,
   working = false,
   empty,
@@ -90,6 +91,11 @@ export function AgentComposer({
   /** The field sits in a card: the page's color, a shade off the card's. */
   inset?: boolean;
   autoFocus?: boolean;
+  /**
+   * The text the box opens with, not sent: the member edits it or sends it. Read when the box
+   * mounts; the caret goes after it.
+   */
+  initialDraft?: string;
   /** A send is in flight: the button spins and a second send waits. */
   sending?: boolean;
   /** The agent works on this thread: a message steers the run in progress. */
@@ -107,7 +113,7 @@ export function AgentComposer({
   placeholder?: string;
   className?: string;
 }) {
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialDraft);
   const [focused, setFocused] = useState(false);
   const modKey = useModKey();
 
@@ -177,6 +183,13 @@ export function AgentComposer({
           }}
           // biome-ignore lint/a11y/noAutofocus: the floating agent opens on the member's own key press.
           autoFocus={autoFocus}
+          // A text the box opens with: the caret after it, to go on writing.
+          onFocus={(event) => {
+            if (initialDraft && event.currentTarget.value === initialDraft) {
+              const end = initialDraft.length;
+              event.currentTarget.setSelectionRange(end, end);
+            }
+          }}
           rows={compact ? 1 : 2}
           placeholder={
             linked

@@ -607,3 +607,72 @@ test("the answered chats shown: of the last ten minutes, the newest three", () =
     ["t3", "t2", "t1"],
   );
 });
+
+test("Hide tucks the widget away closed; a click on the edge shows the pill only", () => {
+  const tucked = widgetReducer(at("cards", { arrived: "c1" }), { type: "tuck" });
+  assert.equal(tucked.tucked, true);
+  assert.equal(tucked.view, "closed");
+  assert.equal(tucked.arrived, null);
+  const shown = widgetReducer(tucked, { type: "untuck" });
+  assert.equal(shown.tucked, false);
+  assert.equal(shown.view, "closed");
+});
+
+test("Cmd+E and Ask the agent from tucked away show the widget and open it in one press", () => {
+  for (const type of ["toggle", "click"] as const) {
+    const opened = widgetReducer(at("closed", { tucked: true }), { type, cards: 2 });
+    assert.deepEqual([opened.tucked, opened.view], [false, "cards"], type);
+    // A second press closes the box, and the pill stays in view.
+    const closed = widgetReducer(opened, { type, cards: 2 });
+    assert.deepEqual([closed.tucked, closed.view], [false, "closed"], type);
+  }
+  const box = widgetReducer(at("closed", { tucked: true }), { type: "toggle", cards: 0 });
+  assert.deepEqual([box.tucked, box.view], [false, "composer"]);
+});
+
+test("Escape and a quick double press never leave the widget open while tucked away", () => {
+  let state = widgetReducer(at("closed", { tucked: true }), { type: "toggle", cards: 1 });
+  state = widgetReducer(state, { type: "toggle", cards: 1 });
+  state = widgetReducer(state, { type: "toggle", cards: 1 });
+  assert.deepEqual([state.tucked, state.view], [false, "cards"]);
+  state = widgetReducer(state, { type: "escape" });
+  assert.deepEqual([state.tucked, state.view], [false, "closed"]);
+  // Hide while open closes it at once.
+  state = widgetReducer(at("chat", { tucked: false }), { type: "tuck" });
+  assert.deepEqual([state.tucked, state.view], [true, "closed"]);
+});
+
+test("tucked away, the widget never opens by itself: not for a card that lands, not on a reload", () => {
+  const working = at("closed", {
+    tucked: true,
+    asks: [{ threadId: "t1", question: "Which alert is noisy?", status: null }],
+  });
+  const landed = widgetReducer(working, { type: "finished", threadId: "t1", cardId: "c1" });
+  assert.deepEqual([landed.tucked, landed.view, landed.arrived], [true, "closed", "c1"]);
+  const resumed = widgetReducer(at("closed", { tucked: true }), {
+    type: "resume",
+    asks: [],
+    session: { threadId: "s1", question: "Fix the alert", working: true },
+    awaiting: true,
+  });
+  assert.deepEqual([resumed.tucked, resumed.view], [true, "closed"]);
+  assert.equal(resumed.session?.threadId, "s1");
+});
+
+test("tucked away, a question sent from the page works in the background and stays tucked", () => {
+  const sent = widgetReducer(at("closed", { tucked: true }), {
+    type: "sent",
+    how: "background",
+    threadId: "t1",
+    question: "Which alert is noisy?",
+  });
+  assert.deepEqual([sent.tucked, sent.view], [true, "closed"]);
+  // Working here is the member's own gesture: the small chat shows, and so does the widget.
+  const here = widgetReducer(at("closed", { tucked: true }), {
+    type: "sent",
+    how: "interactive",
+    threadId: "t2",
+    question: "Fix the alert",
+  });
+  assert.deepEqual([here.tucked, here.view], [false, "chat"]);
+});
