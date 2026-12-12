@@ -17,7 +17,7 @@ import {
 import { AGENT_LAYOUT_CLIENT } from "./source";
 
 /**
- * The member's own Overview, for a run that asks from it (`overviewSetup`). The agent changes it
+ * The member's own Overview, for a run that asks from it. The agent changes it
  * at once, with no card: a layout is the member's own and each change is an entry of its history,
  * which the member takes back with Undo. The history names the agent as the place of the change.
  */

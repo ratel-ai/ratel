@@ -98,23 +98,16 @@ export interface AssembleOptions {
   evals?: boolean;
   /** List the linked repository tools (`githubRepositories` of the caller). Off, they do not exist. */
   repositories?: boolean;
-  /** List the project agent's tools (`agents` flag of the caller). Off, they do not exist. */
-  agents?: boolean;
   /**
    * List the ClickHouse copy tools (`get_clickhouse_sync_status`, `backfill_project_telemetry`).
    * By default on exactly when the deployment has a ClickHouse URL; without one they do not exist.
    */
   clickhouse?: boolean;
   /**
-   * List the Overview setup tools (`overviewSetup` of the caller, on top of `agents`). Off, they
-   * do not exist.
+   * The Project Agent's own toolset: of the agent tools, only the routine tools, so it reads the
+   * routines and proposes one (`create_agent_routine`). Without it, every agent tool is listed.
    */
-  overviewSetup?: boolean;
-  /**
-   * List the routine tools without the other agent tools: the Project Agent's own toolset, so it
-   * reads the routines and proposes one (`create_agent_routine`). Implied by `agents`.
-   */
-  agentRoutines?: boolean;
+  projectAgentToolset?: boolean;
   /** List the onboarding tools (`onboardingFlow` of the caller). Off, they do not exist. */
   onboarding?: boolean;
 }
@@ -166,18 +159,18 @@ export function assembleOperations(
     ...(options.evals
       ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
       : []),
-    ...(options.agents
-      ? [
+    ...(options.projectAgentToolset
+      ? []
+      : [
           ...projectAgentOperations(),
           ...agentCardOperations(),
           ...agentApprovalOperations(),
           ...agentMemoryOperations(),
           ...agentSlackOperations(),
           ...userAgentOperations(),
-          ...(options.overviewSetup ? overviewSetupOperations() : []),
-        ]
-      : []),
-    ...(options.agents || options.agentRoutines ? agentRoutineOperations() : []),
+          ...overviewSetupOperations(),
+        ]),
+    ...agentRoutineOperations(),
     ...loopReadOperations(),
     ...loopTaskReadOperations(),
     ...loopEvalSetReadOperations(),
@@ -223,7 +216,6 @@ export function agentToolCount(options: AssembleOptions = {}): number {
 const TOOL_SWITCHES = {
   evals: "evals",
   repositories: "githubRepositories",
-  agents: "agents",
 } as const satisfies Partial<Record<keyof AssembleOptions, CoreFlag>>;
 
 /**

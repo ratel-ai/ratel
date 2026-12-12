@@ -23,7 +23,6 @@ function deps(overrides: Partial<AgentActionDeps> = {}) {
     }),
     findProjectScope: async (projectId) =>
       projectId === PROJECT ? { project: { id: PROJECT }, organization: { id: ORG } } : null,
-    enabled: async () => true,
     isRestricted: async () => false,
     store: memory.store,
     approvals: createMemoryApprovalStore(),
@@ -88,16 +87,7 @@ test("threads list open and closed ones, and filter", async () => {
   );
 });
 
-test("the flag off, another project, no session and a support session are refused", async () => {
-  assert.equal(
-    (
-      await sendAgentMessage(
-        { projectId: PROJECT, text: "hi" },
-        deps({ enabled: async () => false }).deps,
-      )
-    ).ok,
-    false,
-  );
+test("another project, no session and a support session are refused", async () => {
   assert.equal((await sendAgentMessage({ projectId: OTHER, text: "hi" }, deps().deps)).ok, false);
   assert.equal(
     (await listAgentThreads({ projectId: PROJECT }, deps({ getSession: async () => null }).deps))

@@ -46,7 +46,6 @@ let db: ReturnType<typeof getDb>;
 let slack: Awaited<ReturnType<typeof fakeSlack>>;
 let session: Session | null;
 let restricted: boolean;
-let agentsOn: boolean;
 let seen: unknown[];
 
 before(async () => {
@@ -62,7 +61,6 @@ beforeEach(async () => {
   );
   session = ADA;
   restricted = false;
-  agentsOn = true;
   seen = [];
   slack.received = [];
   slack.json(signedIn({ user: "U1", team: "T1" }));
@@ -201,23 +199,6 @@ test("a link for another Slack workspace, another person or an old state is refu
   assert.equal((await client.query("select 1 from slack_user_links")).rows.length, 0);
 });
 
-test("with the agents flag off, start and callback refuse, call no Slack API and write no row", async () => {
-  const started = await startLink(ORG, deps());
-  assert.ok(started.ok);
-  const state = new URL(started.location).searchParams.get("state");
-
-  agentsOn = false;
-  assert.deepEqual(await startLink(ORG, deps()), { ok: false, status: 404, error: "Not found." });
-  assert.deepEqual(await finishLink({ state, code: CODE, error: null }, deps()), {
-    ok: false,
-    status: 404,
-    error: "Not found.",
-  });
-  assert.deepEqual(slack.received, [], "no Slack call");
-  assert.deepEqual(seen, [], "no event");
-  assert.equal((await client.query("select 1 from slack_user_links")).rows.length, 0);
-});
-
 test("the last person to prove a Slack user keeps the link, and forget removes the links", async () => {
   const link = async (who: Session) => {
     session = who;
@@ -251,7 +232,6 @@ function deps(): LinkDeps {
   return {
     getSession: async () => session,
     isRestricted: async () => restricted,
-    enabled: async () => agentsOn,
     connection: (organizationId) => store.getSlackConnection(organizationId, db, KEY),
     app: async () => ({ clientId: CLIENT_ID, clientSecret: SECRET }),
     call: slackCaller(slack.url, 500),

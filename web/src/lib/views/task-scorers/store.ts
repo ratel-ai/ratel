@@ -139,7 +139,7 @@ export async function resetScorer(
   return removed.length > 0;
 }
 
-/** Write a day's counts atomically. Callers enforce the cloud-eval-gate flag. */
+/** Write a day's counts atomically. */
 export async function upsertDailyScores(
   projectId: string,
   taskId: string,

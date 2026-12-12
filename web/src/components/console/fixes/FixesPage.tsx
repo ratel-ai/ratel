@@ -40,11 +40,11 @@ export function FixesPage({
   projectId: string;
   model: FixesModel;
   now: string;
-  /** Each fix's eval gate badge; null when `evalGate` is off. */
+  /** Each fix's eval gate badge; null shows no eval column. */
   evalBadges?: Readonly<Record<string, EvalBadge>> | null;
   /** Each shipped fix's newest shipment; null when none. */
   shipped?: Readonly<Record<string, FixShipped>> | null;
-  /** Each fix's tasks link to their simulations; `evalGate`. */
+  /** Each fix's tasks link to their simulations. */
   taskSimulations?: boolean;
   /** Where the jobs that find fixes stand; null reads as idle. */
   progress?: SectionProgress | null;

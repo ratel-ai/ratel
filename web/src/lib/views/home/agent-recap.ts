@@ -1,5 +1,5 @@
 /**
- * The recap at the top of the Overview's agent block (`overviewSetup`): how many cards wait for the
+ * The recap at the top of the Overview's agent block: how many cards wait for the
  * member, how many asks the agent works on now, and how many cards it finished this week. What is
  * zero is left out; with nothing at all there is no recap. Pure.
  */

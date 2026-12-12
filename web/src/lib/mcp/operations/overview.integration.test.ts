@@ -90,7 +90,6 @@ async function setup(over: Partial<OverviewOperationDeps> = {}) {
         ? { ...PROJECT, organizationId: ORGANIZATION_ID }
         : null) as unknown as OverviewOperationDeps["getProject"],
     getOrganization: async () => ORGANIZATION,
-    entitiesLinked: async () => true,
     loadOverview: (input) => loadFocusedOverview({ ...input, db }),
     layoutStore: store,
     offeredWidgets: async () => WIDGET_CATALOG,

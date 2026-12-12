@@ -56,7 +56,7 @@ function FocusedReading(props: SummaryViewProps) {
       ) : props.hallucinationRate ? (
         <HallucinationRateRow card={props.hallucinationRate} windowDays={model.windowDays} />
       ) : null}
-      {/* Behind `toollessRunHealth`: runs with no tool call have no tool figure to show. */}
+      {/* Runs with no tool call have no tool figure to show. */}
       {model.noToolCalls ? (
         <StepReadingSection
           reading={stepReading(projectId, model.noToolCalls)}

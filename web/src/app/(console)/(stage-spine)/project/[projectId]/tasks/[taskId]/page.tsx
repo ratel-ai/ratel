@@ -1,7 +1,6 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { Section } from "@ratel/design-system/section";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { TaskEvals } from "@/app/(console)/(stage-spine)/project/[projectId]/tasks/[taskId]/TaskEvals";
 import { TaskLiveScoring } from "@/app/(console)/(stage-spine)/project/[projectId]/tasks/[taskId]/TaskScoring";
@@ -11,7 +10,6 @@ import { TasksNoDatabase } from "@/components/console/tasks/TasksView";
 import { TaskView } from "@/components/console/tasks/TaskView";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
-import { evalGateEnabledFor } from "@/lib/views/eval-gate/gate";
 import { taskEvalSetFor } from "@/lib/views/task-evals/store";
 import { buildTaskDetail, taskNames } from "@/lib/views/tasks/model";
 import { loadTaskExamples, loadTaskFixes, loadTasksInputs } from "@/lib/views/tasks/page-model";
@@ -56,13 +54,10 @@ async function TaskPageContent({ params }: TaskPageProps) {
         listHref={listHref}
       />
     );
-  const evalGate = await evalGateEnabledFor(organization);
   const examples = await loadTaskExamples(project.id, task, {}, inputs.names);
-  const testRuns = evalGate
-    ? (await taskEvalSetFor(project.id, taskId)).cases
-        .filter((row) => row.fixId === null && row.excludedAt === null)
-        .map((row) => row.turnId)
-    : undefined;
+  const testRuns = (await taskEvalSetFor(project.id, taskId)).cases
+    .filter((row) => row.fixId === null && row.excludedAt === null)
+    .map((row) => row.turnId);
   const now = new Date();
   return (
     <TaskView
@@ -75,27 +70,23 @@ async function TaskPageContent({ params }: TaskPageProps) {
       scoring={
         <>
           <TaskLiveScoring projectId={project.id} taskId={taskId} now={now} />
-          {evalGate ? (
-            <>
-              <TaskEvals projectId={project.id} taskId={taskId} />
-              <Section
-                title="Simulations"
-                description="Test fixes on this task's past runs."
-                actions={
-                  <Link
-                    href={`${topLevelTasksHref(project.id, taskId)}/simulations`}
-                    className={buttonVariants({ variant: "secondary" })}
-                  >
-                    Open simulations
-                  </Link>
-                }
+          <TaskEvals projectId={project.id} taskId={taskId} />
+          <Section
+            title="Simulations"
+            description="Test fixes on this task's past runs."
+            actions={
+              <Link
+                href={`${topLevelTasksHref(project.id, taskId)}/simulations`}
+                className={buttonVariants({ variant: "secondary" })}
               >
-                <p className="text-ui text-fg-muted">
-                  Edit a fix, add tests, and compare each scorer before and after.
-                </p>
-              </Section>
-            </>
-          ) : null}
+                Open simulations
+              </Link>
+            }
+          >
+            <p className="text-ui text-fg-muted">
+              Edit a fix, add tests, and compare each scorer before and after.
+            </p>
+          </Section>
         </>
       }
     />

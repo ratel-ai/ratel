@@ -7,13 +7,12 @@ import {
   createMemoryThreadStore,
 } from "@/lib/agents/threads/test-support";
 import type { McpAuthContext } from "@/lib/mcp/auth";
-import { McpOperationError } from "@/lib/mcp/errors";
 import type { OperationContext } from "@/lib/mcp/registry";
 import { getLogger } from "@/lib/platform/logger";
-import "./index";
+import { assembleOperations } from "./index";
 import { overviewSetupOperations } from "./overview-setup";
 
-/** A member works on the Overview's cards through MCP (`overviewSetup`), as on the console. */
+/** A member works on the Overview's cards through MCP, as on the console. */
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -38,7 +37,7 @@ const ctx: OperationContext = {
   logger: getLogger("test"),
 };
 
-function setup(enabled = true) {
+function setup() {
   const memory = createMemoryThreadStore();
   const posted: PostMessageInput[] = [];
   const operation = overviewSetupOperations({
@@ -54,7 +53,6 @@ function setup(enabled = true) {
       getCard: async (_projectId, id) =>
         id === CARD ? ({ id, projectId: PROJECT, status: "open", privateTo: null } as Card) : null,
     }),
-    enabled: async () => enabled,
     scheduleRun: () => {},
   }).find((entry) => entry.id === "ask_overview");
   assert.ok(operation);
@@ -73,8 +71,9 @@ test("ask_overview: a reply on a card starts a private run that replaces it", as
   assert.match(String(result.hint), /list_agent_cards/);
 });
 
-test("ask_overview with the switch off for the caller is refused", async () => {
-  const { run, posted } = setup(false);
-  await assert.rejects(run({ text: "hi" }), McpOperationError);
-  assert.equal(posted.length, 0);
+test("ask_overview is listed with the agent tools, never in the Project Agent's own toolset", () => {
+  const ids = (projectAgentToolset: boolean) =>
+    assembleOperations({ projectAgentToolset }).map(({ id }) => id);
+  assert.ok(ids(false).includes("ask_overview"));
+  assert.ok(!ids(true).includes("ask_overview"));
 });

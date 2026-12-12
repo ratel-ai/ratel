@@ -7,7 +7,6 @@ import { defineOperation, type McpOperation, type OperationContext } from "@/lib
 import { capRows, limitParam, TruncationTracker } from "@/lib/mcp/serialize";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { trackServerEvent } from "@/lib/platform/telemetry";
-import { EVAL_GATE_OFF_ERROR, evalGateEnabledForActor } from "@/lib/views/eval-gate/gate";
 import { type FixContext, loadFixContext } from "@/lib/views/eval-gate/service";
 import { findFix } from "@/lib/views/fixes/select";
 import type { Fix, FixesModel } from "@/lib/views/fixes/types";
@@ -48,10 +47,6 @@ import type { ExampleRun } from "@/lib/views/tasks/queries";
  * `lib/task-*` entry points the console's server actions call. Those entry
  * points take a session; here the MCP caller stands in for it (`mcpActor`), and
  * the project is the one dispatch already authorized.
- *
- * Gated as the console gates them: scoring only with `cloud-eval-gate`,
- * decided for the caller in the project's organization. Off, the tool refuses
- * with `forbidden` and the reason.
  */
 
 /* - Shared with eval-sets.ts ------------------------------------------------ */
@@ -89,10 +84,6 @@ export function libRefusal(message: string): McpOperationError {
   if (/^No |does not belong|no longer in|isn't open/i.test(message))
     return new McpOperationError("not_found", message);
   return new McpOperationError("conflict", message);
-}
-
-export function evalGateOff(): McpOperationError {
-  return new McpOperationError("forbidden", EVAL_GATE_OFF_ERROR, { reason: "eval_gate_off" });
 }
 
 /* - Reads behind list_tasks and get_task ------------------------------------ */
@@ -228,7 +219,6 @@ export function taskDetailView(read: TaskPageRead, tracker: TruncationTracker) {
 /* - The task tools ---------------------------------------------------------- */
 
 export interface TaskOperationDeps {
-  evalGateEnabled: (projectId: string, actor: string) => Promise<boolean>;
   /** Fixes open and applied, as the Simulations tab lists them. */
   loadProjectFixes: (projectId: string) => Promise<FixesModel | null>;
   taskSimulationListFor: (
@@ -262,7 +252,6 @@ export interface TaskOperationDeps {
 }
 
 export const defaultTaskDeps: TaskOperationDeps = {
-  evalGateEnabled: (projectId, actor) => evalGateEnabledForActor(projectId, actor),
   loadProjectFixes,
   taskSimulationListFor: (projectId, taskId, fixes) =>
     taskSimulationListFor(projectId, taskId, fixes),
@@ -275,24 +264,11 @@ export const defaultTaskDeps: TaskOperationDeps = {
   changeTaskEval,
   enqueueTaskEvalRefresh: (projectId, taskId) => enqueueTaskEvalRefreshJob(projectId, taskId),
   draftTaskTest,
-  draftTestFromRun: (projectId, taskId, turnId, actor) =>
-    draftTestFromRun(projectId, taskId, turnId, { actor }),
+  draftTestFromRun: (projectId, taskId, turnId) => draftTestFromRun(projectId, taskId, turnId),
   changeTaskSimulation,
   loadFixContext,
   trackServerEvent,
 };
-
-/**
- * The task tools' gate for this caller (RC-46): the eval gate. The `lib/task-*`
- * actions are then told the answer rather than deciding it a second time.
- */
-async function requireTaskGates(deps: TaskOperationDeps, ctx: OperationContext): Promise<string> {
-  const actor = mcpActor(ctx.auth, ctx.projectId);
-  if (!(await deps.evalGateEnabled(ctx.projectId, actor))) throw evalGateOff();
-  return actor;
-}
-
-const decided = async () => true;
 
 async function track(
   deps: TaskOperationDeps,
@@ -413,7 +389,6 @@ export function loopTaskReadOperations(deps: TaskOperationDeps = defaultTaskDeps
         limit: limitParam,
       }),
       async execute(ctx, params) {
-        await requireTaskGates(deps, ctx);
         const model = await deps.loadProjectFixes(ctx.projectId);
         if (!model) throw notFound("project");
         const fixes = [...model.open, ...model.applied];
@@ -504,7 +479,7 @@ export function loopTaskWriteOperations(deps: TaskOperationDeps = defaultTaskDep
       async execute(ctx, params) {
         if (params.action === "save" && params.enabled === undefined)
           throw invalidParams("Pass enabled to save a scorer.");
-        const actor = await requireTaskGates(deps, ctx);
+        const actor = mcpActor(ctx.auth, ctx.projectId);
         const base = { projectId: ctx.projectId, taskId: params.taskId };
         const input =
           params.action === "reset"
@@ -526,7 +501,6 @@ export function loopTaskWriteOperations(deps: TaskOperationDeps = defaultTaskDep
         try {
           result = await deps.changeTaskScorer(input, {
             ...mcpSessionDeps(ctx, actor),
-            enabled: decided,
             // A support session exists only in the console; an MCP caller acts as itself.
             isRestricted: async () => false,
             save: (scorer) => deps.saveScorer(scorer),
@@ -583,12 +557,11 @@ export function loopTaskWriteOperations(deps: TaskOperationDeps = defaultTaskDep
       }),
       async execute(ctx, params) {
         const input = taskEvalInput(ctx, params);
-        const actor = await requireTaskGates(deps, ctx);
+        const actor = mcpActor(ctx.auth, ctx.projectId);
         const resolved =
           params.action === "restore" ? await restoreInput(deps, ctx, params, input) : input;
         const result = await deps.changeTaskEval(resolved, {
           ...mcpSessionDeps(ctx, actor),
-          enabled: decided,
           enqueue: deps.enqueueTaskEvalRefresh,
           observe: async (fields) => {
             await track(deps, ctx, "task_eval_case_changed", fields);
@@ -627,21 +600,19 @@ export function loopTaskWriteOperations(deps: TaskOperationDeps = defaultTaskDep
         ),
       }),
       async execute(ctx, params) {
-        const actor = await requireTaskGates(deps, ctx);
+        const actor = mcpActor(ctx.auth, ctx.projectId);
         let result: Awaited<ReturnType<typeof draftTaskTest>>;
         try {
           result = await deps.draftTaskTest(
             { projectId: ctx.projectId, taskId: params.taskId, turnId: params.runId },
             {
               ...mcpSessionDeps(ctx, actor),
-              enabled: decided,
               draft: (projectId, taskId, turnId, by) =>
                 deps.draftTestFromRun(projectId, taskId, turnId, by),
             },
           );
         } catch (err) {
-          if (err instanceof TestDraftError)
-            throw err.message === EVAL_GATE_OFF_ERROR ? evalGateOff() : libRefusal(err.message);
+          if (err instanceof TestDraftError) throw libRefusal(err.message);
           throw err;
         }
         if (!result.ok) throw libRefusal(result.error);
@@ -690,10 +661,9 @@ export function loopTaskWriteOperations(deps: TaskOperationDeps = defaultTaskDep
       }),
       async execute(ctx, params) {
         const input = simulationInput(ctx, params);
-        const actor = await requireTaskGates(deps, ctx);
+        const actor = mcpActor(ctx.auth, ctx.projectId);
         const result = await deps.changeTaskSimulation(input, {
           ...mcpSessionDeps(ctx, actor),
-          enabled: decided,
           loadFix: deps.loadFixContext,
           run: async () => {
             throw invalidParams("run_eval runs a simulation.");

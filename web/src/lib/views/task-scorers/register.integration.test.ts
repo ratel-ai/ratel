@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
-import { resolveConfig } from "@/config";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -12,7 +11,6 @@ const ORG = "22222222-2222-4222-8222-222222222222";
 const FIRST = "11111111-1111-4111-8111-111111111111";
 const SECOND = "33333333-3333-4333-8333-333333333333";
 const NOW = new Date("2026-11-01T12:00:00Z");
-const GATE_ON = resolveConfig({ override: { flags: { evalGate: true } } });
 
 test("neither trigger queues score_tasks, and eval sets still refresh", async () => {
   const { client, deps, jobs, events } = await setup();
@@ -60,7 +58,6 @@ async function setup() {
   const events: unknown[][] = [];
   const deps: EnqueueScoreTasksDeps = {
     db,
-    flagDeps: GATE_ON,
     now: () => NOW,
     logger: { info: () => undefined },
     observability: {

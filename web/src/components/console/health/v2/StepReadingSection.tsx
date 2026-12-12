@@ -11,7 +11,7 @@ import type { RunStepView } from "@/lib/views/run-steps/step-view";
 import { formatCount, formatMs, formatShare, plural } from "@/lib/views/tasks/format";
 
 /**
- * Agent health of a project whose runs call no tool (`toollessRunHealth`): how many runs
+ * Agent health of a project whose runs call no tool: how many runs
  * completed, then the steps that fail and the steps that take the longest, where a project with
  * tools has its tool figures. Tasks › By steps has every step. The MCP App view draws it too.
  */

@@ -1,11 +1,9 @@
-import { agentsEnabled } from "@/lib/agents/gate";
 import { createDrizzleSlackCardStore } from "@/lib/agents/slack/store";
 import { slackPanel } from "@/lib/console/onboarding/flow/panels";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { organizationSettingsRoot } from "@/lib/console/settings/tabs";
 import { getDb } from "@/lib/platform/db/client";
 import { secretBoxConfigured } from "@/lib/platform/secret-box";
-import { getSessionContext } from "@/lib/platform/session";
 import { slackAppStatus } from "@/lib/views/slack/app";
 import { getSlackConnection } from "@/lib/views/slack/store";
 import { ConnectionMark, SlackLogo } from "./brand-logos";
@@ -16,27 +14,21 @@ import type { StepPanelProps } from "./types";
 
 /**
  * The slack step of /onboarding: install the organization's Slack app in place, with the
- * notifications page's Add to Slack route (back to this step), then, when the project has its
- * agent, the channel of its cards (`setCardChannelAction`).
+ * notifications page's Add to Slack route (back to this step), then the channel of the project
+ * agent's cards (`setCardChannelAction`).
  */
 export async function SlackStepPanel({ project, step, nextHref }: StepPanelProps) {
   const scope = await findProjectScope(project.id);
   if (!scope) return null;
   const projectId = scope.project.id;
   const organizationId = scope.organization.id;
-  const [app, connection, session] = await Promise.all([
+  const [app, connection] = await Promise.all([
     slackAppStatus(organizationId),
     getSlackConnection(organizationId),
-    getSessionContext(),
   ]);
-  const agentsOn =
-    session !== null &&
-    (await agentsEnabled({ projectId, organizationId, actor: session.user.externalId }).catch(
-      () => false,
-    ));
   const isAdmin = scope.role === "admin";
   const cardChannel =
-    agentsOn && connection && !connection.lost
+    connection && !connection.lost
       ? await createDrizzleSlackCardStore(getDb()).channel(projectId)
       : undefined;
   const view = slackPanel({

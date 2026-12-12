@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SLACK_AGENT_BOT_SCOPES, slackAgentAppSetup } from "./app";
+import { SLACK_BOT_SCOPES, slackAgentAppSetup } from "./app";
 
 const ORIGIN = "https://ratel.example.com";
 
@@ -28,7 +28,7 @@ test("the agents' app setup names each Slack setting that a press or a DM needs,
   assert.match(text, /Messages Tab/);
   assert.ok(text.includes(`${ORIGIN}/api/integrations/slack/callback`));
   assert.ok(text.includes(`${ORIGIN}/api/integrations/slack/link/callback`));
-  for (const scope of SLACK_AGENT_BOT_SCOPES) assert.ok(text.includes(scope), scope);
+  for (const scope of SLACK_BOT_SCOPES) assert.ok(text.includes(scope), scope);
   assert.match(text, /openid/);
   assert.match(text, /Signing Secret/);
   assert.match(text, /[Rr]einstall/);

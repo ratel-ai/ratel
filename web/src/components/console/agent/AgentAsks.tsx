@@ -22,14 +22,15 @@ import {
   denyAgentActionAction,
   listAgentThreadsAction,
   readAgentThreadAction,
-  sendAgentMessageAction,
 } from "@/app/(console)/project/[projectId]/agent/actions";
 import {
   actOnAgentCardAction,
   listAgentCardsAction,
 } from "@/app/(console)/project/[projectId]/agent/card-actions";
 import { askOverviewAction } from "@/app/(console)/project/[projectId]/agent/overview-actions";
+import { readStoredFlag, writeStoredFlag } from "@/components/console/health/use-stored-flag";
 import type { ApprovalDto, MessageDto } from "@/lib/agents/threads/dto";
+import { tuckedKey } from "@/lib/views/agent-widget/edge";
 import {
   askStatus,
   CLOSED,
@@ -41,7 +42,7 @@ import { type DismissItem, dismissStore } from "@/lib/views/home/dismiss-storage
 import { doneNote } from "@/lib/views/home/done-note";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { createDismissQueue, type DismissSnapshot } from "@/lib/views/home/pending-dismiss";
-import { AgentCardMinimize, type CardMinimizePath, isCompact, workSpot } from "./AgentCardMinimize";
+import { AgentCardMinimize, type CardMinimizePath, workSpot } from "./AgentCardMinimize";
 import type { WorkItem } from "./AgentWorkingArea";
 import type { CardActInput, CardActResult, CardDismissAction } from "./NeedsYouCards";
 import { useAgentPageContext, usePageCommandRunner } from "./PageContext";
@@ -120,41 +121,27 @@ export type AgentAsks = {
   linkReply(card: NeedsYouCard): void;
   unlinkReply(): void;
   /**
-   * Send the text box's words to the linked card's thread. The agent works on them in the
-   * background, as on a background question: the card leaves `waiting` (from `source`, the card
-   * as the member sees it, it goes to where the page shows the work: the Overview's working area,
-   * or the floating agent's pill) and comes back when the run ends, if it is still open. False,
-   * with `error`, when the send fails: the link, the text and the card stay.
+   * Ask for the linked card's next version with the text box's words: the card stays where it is
+   * and shimmers while the agent makes it. False, with `error`, when the ask fails: the link, the
+   * text and the card stay.
    */
-  sendReply(text: string, source: Element | null): Promise<boolean>;
-  /** A card becomes its mini card now: the working area has its room already. */
-  minimizing: boolean;
+  sendReply(text: string): Promise<boolean>;
   /** What the agent works on in the background: one item per thread. */
   work: readonly WorkItem[];
   /**
-   * The Overview's working area is whole on the screen; false once the member scrolled it away
-   * while work runs (the pill shows the work then); null when the page has none.
-   */
-  overviewWorkArea: boolean | null;
-  setOverviewWorkArea(onScreen: boolean | null): void;
-  /** The Overview's composer is on screen (the pill hides); null on any other page. */
-  overviewComposer: boolean | null;
-  setOverviewComposer(onScreen: boolean | null): void;
-  /**
-   * The Overview works as a setup (`overviewSetup`), set by its panel while it shows: a background
-   * ask then knows the cards in view and answers with cards (`askOverviewAction`), an accept sends
-   * the card as the member read it, and what it touched lights up in the side column.
+   * The Overview's panel shows, set by the panel: a background ask then knows the cards in view
+   * and answers with cards (`askOverviewAction`), an accept sends the card as the member read it,
+   * and what it touched lights up in the side column.
    */
   setOverviewSetup(on: boolean): void;
-  /** The Overview shows the cards itself (`overviewSetup`): the floating agent opens on its box. */
+  /** The Overview shows the cards itself: the floating agent opens on its box. */
   overviewSetup: boolean;
   /** Read the member's cards again now; the list read. */
   refresh(): Promise<NeedsYouCard[]>;
   /**
-   * A Reply asks for the card's next version (`overviewSetup`), on every page: the card stays
-   * and shimmers, and its next version (or the agent's answer why not) takes its place.
+   * A Reply asks for the card's next version, on every page: the card stays and shimmers, and
+   * its next version (or the agent's answer why not) takes its place.
    */
-  cardVersions: boolean;
   revisions: CardRevisions;
   /**
    * The card in front of the pile, one for the page's pile and the HUD's: a card the member brought
@@ -166,7 +153,7 @@ export type AgentAsks = {
 
 const Context = createContext<AgentAsks | null>(null);
 
-/** The agent asks of the open project, if the `agents` flag shows the agent here. */
+/** The agent asks of the open project; null outside a project. */
 export function useAgentAsks(): AgentAsks | null {
   return useContext(Context);
 }
@@ -187,20 +174,17 @@ export function AgentAsksProvider({
   projectId,
   userId,
   enabled,
-  cardVersions = false,
   children,
 }: {
   projectId: string;
   /** The member: a dismiss kept for the next page is theirs alone. Null: nothing is kept. */
   userId: string | null;
   /**
-   * The `agents` switch for the project's organization. The shell learns it after the page has
-   * started, so the provider is always mounted around the page and only its engine, a sibling of
-   * the page, comes and goes: turning it on never mounts the page again.
+   * Whether the shell knows the project yet. It learns it after the page has started, so the
+   * provider is always mounted around the page and only its engine, a sibling of the page, comes
+   * and goes: turning it on never mounts the page again.
    */
   enabled: boolean;
-  /** The `overviewSetup` switch for this organization: a Reply asks for the card's next version. */
-  cardVersions?: boolean;
   children: ReactNode;
 }) {
   const [value, setValue] = useState<AgentAsks | null>(null);
@@ -213,7 +197,6 @@ export function AgentAsksProvider({
           key={`${projectId}:${userId ?? ""}`}
           projectId={projectId}
           userId={userId}
-          cardVersions={cardVersions}
           onValue={setValue}
         />
       ) : null}
@@ -225,32 +208,26 @@ export function AgentAsksProvider({
 function AgentAsksEngine({
   projectId,
   userId,
-  cardVersions,
   onValue,
 }: {
   projectId: string;
   userId: string | null;
-  cardVersions: boolean;
   onValue: (value: AgentAsks | null) => void;
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const pageContext = useAgentPageContext();
   const [state, dispatch] = useReducer(widgetReducer, CLOSED);
+  useTuckedPreference(tuckedKey(userId), state.tucked, dispatch);
   const [session, setSession] = useState<SessionThread | null>(null);
   const [cards, setCards] = useState<NeedsYouCard[] | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [overviewComposer, setOverviewComposer] = useState<boolean | null>(null);
   const [dismissal, setDismissal] = useState(NO_DISMISSAL);
   const [replyToId, setReplyToId] = useState<string | null>(null);
   const [pileFront, setPileFront] = useState<string | null>(null);
-  const [overviewWorkArea, setOverviewWorkArea] = useState<boolean | null>(null);
-  const [leaving, setLeaving] = useState<CardMinimizePath | null>(null);
   // A card on its way back to the stack, from where its work showed.
   const [comeback, setComeback] = useState<CardMinimizePath | null>(null);
-  const composerOnScreen = useRef(overviewComposer);
-  composerOnScreen.current = overviewComposer;
   const [overviewSetup, setOverviewSetup] = useState(false);
   // Read when a background ask ends: the setup Overview shows its cards itself.
   const overviewSetupNow = useRef(false);
@@ -261,7 +238,7 @@ function AgentAsksEngine({
     if (listed.ok) setCards(listed.cards);
     return listed.ok ? listed.cards : [];
   }, [projectId]);
-  // A Reply's card and its next version, on every page (`overviewSetup`).
+  // A Reply's card and its next version, on every page.
   const revisions = useCardRevisions(projectId, loadCards);
 
   // The dismissed cards whose action waits for the Undo toast. Each action names its project, so
@@ -381,8 +358,8 @@ function AgentAsksEngine({
         type: "finished",
         threadId,
         cardId: card?.id ?? null,
-        // The answer shows where the page has it: in the Overview's own stack, or by its composer.
-        inPlace: overviewSetupNow.current || composerOnScreen.current === true,
+        // The answer shows where the page has it: in the Overview's own stack.
+        inPlace: overviewSetupNow.current,
       });
       if (card && answered.includes(card.id)) {
         // The mini card's own words, so the copy starts as the mini card it takes the place of.
@@ -579,14 +556,10 @@ function AgentAsksEngine({
   }, []);
   const unlinkReply = useCallback(() => setReplyToId(null), []);
 
-  // Out of the stack for now: dismissed, about to be a mini card, or at work in the background.
+  // Out of the stack for now: dismissed, or at work in the background.
   const away = useMemo(
-    () => [
-      ...dismissal.hidden,
-      ...(leaving ? [leaving.card.id] : []),
-      ...state.asks.flatMap((ask) => ask.cardIds ?? []),
-    ],
-    [dismissal.hidden, leaving, state.asks],
+    () => [...dismissal.hidden, ...state.asks.flatMap((ask) => ask.cardIds ?? [])],
+    [dismissal.hidden, state.asks],
   );
   const waiting = useMemo(() => {
     const hidden = new Set(away);
@@ -609,76 +582,22 @@ function AgentAsksEngine({
   // biome-ignore lint/correctness/useExhaustiveDependencies: the page's address is the trigger.
   useEffect(() => setReplyToId(null), [pathname]);
 
-  const leavingNow = useRef(leaving);
-  leavingNow.current = leaving;
-  const minimized = useCallback(() => {
-    const path = leavingNow.current;
-    if (!path) return;
-    setLeaving(null);
-    dispatch({
-      type: "sent",
-      how: "background",
-      threadId: path.card.threadId,
-      cardId: path.card.id,
-      question: path.text,
-    });
-  }, []);
-
   const sendReply = useCallback(
-    async (text: string, source: Element | null) => {
+    async (text: string) => {
       if (!replyTo) return false;
       setSending(true);
       setError(null);
-      if (cardVersions) {
-        // The card stays where it is and shimmers while the agent makes its next version.
-        const revised = await revisions.revise(replyTo, text);
-        setSending(false);
-        if (!revised.ok) {
-          setError(revised.error);
-          return false;
-        }
-        setReplyToId(null);
-        return true;
-      }
-      const sent = await sendAgentMessageAction({
-        projectId,
-        threadId: replyTo.threadId,
-        text,
-        // The request itself failed (offline): the link, the text and the card stay.
-      }).catch(() => ({ ok: false as const, error: REQUEST_FAILED }));
+      // The card stays where it is and shimmers while the agent makes its next version.
+      const revised = await revisions.revise(replyTo, text);
       setSending(false);
-      if (!sent.ok) {
-        setError(sent.error);
+      if (!revised.ok) {
+        setError(revised.error);
         return false;
       }
       setReplyToId(null);
-      // The card goes to the pill; then the pill shows the work. A card that is not on the
-      // screen goes at once.
-      const path: CardMinimizePath | null = source
-        ? {
-            card: replyTo,
-            text,
-            cardBox: source.getBoundingClientRect(),
-            compact: isCompact(source),
-            spot: workSpot(replyTo.threadId),
-            back: false,
-          }
-        : null;
-      // A card that still becomes its mini card is one now: one copy at a time, no work lost.
-      minimized();
-      if (path) setLeaving(path);
-      else {
-        dispatch({
-          type: "sent",
-          how: "background",
-          threadId: replyTo.threadId,
-          cardId: replyTo.id,
-          question: text,
-        });
-      }
       return true;
     },
-    [projectId, replyTo, minimized, cardVersions, revisions.revise],
+    [replyTo, revisions.revise],
   );
 
   // One item per thread at work; a reply shows the card it answered last.
@@ -714,16 +633,10 @@ function AgentAsksEngine({
       linkReply,
       unlinkReply,
       sendReply,
-      minimizing: leaving !== null,
       work,
-      overviewWorkArea,
-      setOverviewWorkArea,
-      overviewComposer,
-      setOverviewComposer,
       setOverviewSetup,
       overviewSetup,
       refresh: loadCards,
-      cardVersions,
       revisions,
       // The card the box answers, a card's next version or one that just arrived comes first.
       pileFront: replyToId ?? revisions.pinned ?? state.arrived ?? pileFront,
@@ -749,13 +662,9 @@ function AgentAsksEngine({
       linkReply,
       unlinkReply,
       sendReply,
-      leaving,
       work,
-      overviewWorkArea,
-      overviewComposer,
       overviewSetup,
       loadCards,
-      cardVersions,
       revisions,
       pileFront,
       replyToId,
@@ -765,9 +674,6 @@ function AgentAsksEngine({
   useLayoutEffect(() => () => onValue(null), [onValue]);
   return (
     <>
-      {leaving ? (
-        <AgentCardMinimize key={leaving.card.id} path={leaving} onDone={minimized} />
-      ) : null}
       {comeback ? (
         <AgentCardMinimize
           key={`back-${comeback.card.id}`}
@@ -792,4 +698,21 @@ function whileVisible(tick: () => void, ms: number): () => void {
     window.clearInterval(timer);
     document.removeEventListener("visibilitychange", onVisible);
   };
+}
+
+/**
+ * The member's Hide lasts: kept in this browser for the member, on every project (`tuckedKey`).
+ * Read after mount and before the first paint, so the server's draw matches and the pill never
+ * shows for a moment; written when it changes. Storage that fails keeps it for the page only.
+ */
+function useTuckedPreference(key: string | null, tucked: boolean, dispatch: Dispatch<WidgetEvent>) {
+  useLayoutEffect(() => {
+    if (key && readStoredFlag(key)) dispatch({ type: "tuck" });
+  }, [key, dispatch]);
+  const was = useRef<boolean | null>(null);
+  useEffect(() => {
+    const before = was.current;
+    was.current = tucked;
+    if (key && before !== null && before !== tucked) writeStoredFlag(key, tucked);
+  }, [key, tucked]);
 }

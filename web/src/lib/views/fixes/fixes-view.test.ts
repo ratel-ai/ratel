@@ -563,8 +563,8 @@ test("the URL period scales row and Panel savings and caps excessive shares", ()
   }
 });
 
-// Owned (ADR-0004): the eval gate on Fixes, behind evalGate (the page passes no badges when it is off).
-test("with the eval gate on, each fix carries its eval badge and the panel offers a simulation", () => {
+// Owned (ADR-0004): the eval gate on Fixes; with no badges the list shows no Eval column.
+test("each fix carries its eval badge and the panel offers a simulation", () => {
   const evalBadges = { "craft:c-merge": { state: "pending" as const, runs: 4 } };
   const on = render(
     createElement(FixesPage, { projectId: "p1", model, now: NOW.toISOString(), evalBadges }),
@@ -576,7 +576,7 @@ test("with the eval gate on, each fix carries its eval badge and the panel offer
     /href="\/project\/p1\/improvement\/fixes\/[^"]+\/eval"/,
     "the badge opens the eval",
   );
-  assert.doesNotMatch(page(), /data-eval-badge/, "gate off: no Eval column");
+  assert.doesNotMatch(page(), /data-eval-badge/, "no badges: no Eval column");
 
   const fix = findFix(model.open, "craft:c-merge")!;
   const panel = render(

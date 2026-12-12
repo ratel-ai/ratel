@@ -1,3 +1,5 @@
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 /** The value without the characters that Postgres does not store: NUL and a half of a pair. */
 export function storable<T>(value: T): T {
   return JSON.parse(
@@ -9,6 +11,24 @@ export function storable<T>(value: T): T {
       );
     }),
   );
+}
+
+/**
+ * At most `max` UTF-16 code units of the text, cut before the character (grapheme cluster) that
+ * crosses the limit: a cut never holds half of an emoji, which Postgres refuses, or a letter
+ * without its accent. A single character longer than the limit is cut between its code points.
+ * Null for no text.
+ */
+export function cutText(text: string, max: number): string;
+export function cutText(text: string | null | undefined, max: number): string | null;
+export function cutText(text: string | null | undefined, max: number): string | null {
+  if (text == null) return null;
+  if (text.length <= max) return text;
+  if (max <= 0) return "";
+  // Whether the limit is a boundary depends on the text before it and on the code point at it.
+  const { index } = GRAPHEMES.segment(text.slice(0, max + 2)).containing(max) ?? { index: max };
+  if (index > 0) return text.slice(0, index);
+  return text.slice(0, splitsPair(text, max) ? max - 1 : max);
 }
 
 /**
@@ -45,6 +65,13 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== "object") return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
+}
+
+/** Whether a cut at `at` falls between the two halves of a surrogate pair. */
+function splitsPair(text: string, at: number): boolean {
+  const before = text.charCodeAt(at - 1);
+  const after = text.charCodeAt(at);
+  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
 }
 
 function storableText(text: string): string {

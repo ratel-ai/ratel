@@ -2,7 +2,6 @@ import { z } from "zod";
 import { cardDto } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
-import { agentsEnabled } from "@/lib/agents/gate";
 import { GRID_COLUMNS } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
 import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
@@ -65,8 +64,6 @@ import {
   WIDGET_CATALOG,
 } from "@/lib/views/overview-layout/domain/layout";
 import type { OverviewLayoutStore } from "@/lib/views/overview-layout/ports/store";
-import { overviewSetupEnabled } from "@/lib/views/overview-layout/setup-gate";
-import { projectEntitiesEnabled } from "@/lib/views/project-entities/flag";
 import type { Topology } from "@/lib/views/project-entities/topology";
 
 /**
@@ -86,7 +83,7 @@ export interface OverviewOperationDeps {
   /** Every widget there is, which the parameter lists. A project may be offered fewer. */
   widgets: OfferedWidgets;
   offeredWidgets: (projectId: string, auth: McpAuthContext) => Promise<OfferedWidgets>;
-  /** The caller's cards for Needs you, with the `agents` flag on for them; undefined otherwise. */
+  /** The caller's cards for Needs you; undefined for the Project Agent itself. */
   needsYou: (
     project: { id: string; organizationId: string },
     auth: McpAuthContext,
@@ -97,8 +94,6 @@ export interface OverviewOperationDeps {
   restricted: () => Promise<boolean>;
   /** The MCP client's name, as it gave it; null when it gave none. */
   clientName: () => Promise<string | null>;
-  /** The Agents and MCP servers pages exist, so the map can link to them. */
-  entitiesLinked: (organization: Pick<Organization, "id">) => Promise<boolean>;
   now: () => Date;
 }
 
@@ -111,7 +106,7 @@ export const WIDGET_DATA: Readonly<Record<OverviewWidgetId, WidgetData>> = {
   health: ({ health }) => health && healthView(health),
   attention: ({ attention, root }) => attention && attentionView(attention, root),
   alerts: ({ alerts }) => alerts && alertsView(alerts),
-  // The agent's block (`overviewSetup`) holds the caller's cards.
+  // The agent's block holds the caller's cards.
   agent: ({ needs_you }) => needs_you && needsYouView(needs_you),
 };
 
@@ -123,12 +118,11 @@ export const defaultOverviewDeps: OverviewOperationDeps = {
   widgets: WIDGET_CATALOG,
   offeredWidgets: async (projectId, auth) => offeredWidgets(await setupForCaller(projectId, auth)),
   needsYou: async (project, auth) =>
-    (await agentsForProjectCaller(project, auth)) ? mcpNeedsYou(project.id, auth) : undefined,
+    needsYouFor(auth) ? mcpNeedsYou(project.id, auth) : undefined,
   dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
   widgetData: WIDGET_DATA,
   restricted: isRestrictedBySupportSession,
   clientName: requestClientName,
-  entitiesLinked: (organization) => projectEntitiesEnabled(organization),
   now: () => new Date(),
 };
 
@@ -187,9 +181,7 @@ export function overviewOperations(
           : await savedLayout(project.id, layoutDeps(deps, ctx.auth));
         const { layout } = saved;
         const data = await load(deps, { project, organization }, layout, params.range, ctx.auth);
-        const view = ctx.forView
-          ? { view: await overviewView(deps, organization, data, alone?.[0].id) }
-          : {};
+        const view = ctx.forView ? { view: overviewView(data, alone?.[0].id) } : {};
         const tracker = new TruncationTracker();
         if (alone) {
           const [{ id }] = alone;
@@ -409,21 +401,9 @@ export function mcpLayoutReader(
 
 // — Helpers ——————————————————————————————————————————————————————————————————
 
-/**
- * The `agents` flag for this caller in this project, decided for the project's own organization;
- * a failed decision hides Needs you.
- */
-export async function agentsForProjectCaller(
-  project: { id: string; organizationId: string },
-  auth: McpAuthContext,
-  enabled: typeof agentsEnabled = agentsEnabled,
-): Promise<boolean> {
-  if (auth.kind === "project-agent") return false;
-  return enabled({
-    projectId: project.id,
-    organizationId: project.organizationId,
-    actor: mcpActor(auth, project.id),
-  }).catch(() => false);
+/** Whether the caller has a Needs you: every caller but the Project Agent itself. */
+function needsYouFor(auth: McpAuthContext): boolean {
+  return auth.kind !== "project-agent";
 }
 
 /** The caller's cards, as the widget lists them. */
@@ -513,9 +493,7 @@ async function load(
 }
 
 /** What the overview view draws (mcp-apps/views/overview). `widget`: that one alone. */
-async function overviewView(
-  deps: OverviewOperationDeps,
-  organization: Pick<Organization, "id">,
+function overviewView(
   overview: FocusedOverviewData,
   /** The entry that was asked for alone. */
   widget: OverviewItemId | null = null,
@@ -523,7 +501,8 @@ async function overviewView(
   return {
     kind: "overview",
     overview,
-    linked: await deps.entitiesLinked(organization),
+    // The Agents and MCP servers pages always exist: the map links to them.
+    linked: true,
     ...(widget ? { widget } : {}),
   };
 }
@@ -607,12 +586,7 @@ async function changedResult(
         operation: "overview_mcp_changed_view",
         distinctId: `project:${overview.project.id}`,
         fallback: null,
-        load: async () =>
-          overviewView(
-            deps,
-            overview.organization,
-            await load(deps, overview, changed.layout, "7d", auth),
-          ),
+        load: async () => overviewView(await load(deps, overview, changed.layout, "7d", auth)),
       })
     : null;
   return {
@@ -881,13 +855,7 @@ function attentionRow(item: AttentionItem, root: string) {
   };
 }
 
-/** A person with the Overview's setup on (`overviewSetup`) has the agent's block in their layout. */
-async function setupForCaller(projectId: string, auth: McpAuthContext): Promise<boolean> {
-  if (isProjectBound(auth)) return false;
-  const organization = await getOrganizationByProjectId(projectId).catch(() => null);
-  return overviewSetupEnabled({
-    projectId,
-    ...(organization ? { organizationId: organization.id } : {}),
-    actor: auth.externalUserId,
-  }).catch(() => false);
+/** A person (not a project key) has the agent's block in their layout. */
+async function setupForCaller(_projectId: string, auth: McpAuthContext): Promise<boolean> {
+  return !isProjectBound(auth);
 }

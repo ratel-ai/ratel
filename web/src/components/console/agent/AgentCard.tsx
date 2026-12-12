@@ -43,7 +43,7 @@ export type CardActInput =
 export type CardActResult = { ok: true; card: NeedsYouCard } | { ok: false; error: string };
 
 /**
- * The setup (`overviewSetup`): a Reply asks the agent for the card's next version, a card that
+ * The setup: a Reply asks the agent for the card's next version, a card that
  * replaces it, instead of a conversation. While it works the card shimmers.
  */
 export type CardRevision = {
