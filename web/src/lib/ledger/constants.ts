@@ -84,6 +84,15 @@ export const TURN_BUILD_SEED_WINDOW_DAYS = 30;
 export const TURN_BUILD_ERROR_BACKOFF_MS = 60 * 60_000;
 /** Projects the cron safety net enqueues per tick at most. */
 export const TURN_BUILD_DUE_LIMIT = 200;
+/**
+ * An open transaction younger than this can be an ingest that has not written its rows yet, so
+ * the build reads only rows received before it started (`turnEventsHorizon`). It is also the
+ * longest time a build waits for such transactions to end. An open writer of `trace_events`
+ * holds the build back at any age.
+ */
+export const TURN_BUILD_SETTLE_MS = 10_000;
+/** How often a waiting build looks again whether the transactions before its rows ended. */
+export const TURN_BUILD_SETTLE_POLL_MS = 100;
 
 /** The boundary thresholds, as one value the pure pipeline can take. */
 export interface TurnConfig {
