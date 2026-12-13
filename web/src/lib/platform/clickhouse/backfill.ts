@@ -24,6 +24,12 @@ export type TelemetryTable = {
    */
   pgDays(projectId: string, from: string, to: string): SQL;
   /**
+   * The first UTC day in `[from, to)` (ISO times) with a row of the project, as `(day text)`, null
+   * when there is none: an index probe. With it, the reconcile counts Postgres one day per
+   * statement, only on the days that have rows.
+   */
+  pgNextDay?(projectId: string, from: string, to: string): SQL;
+  /**
    * The ClickHouse column of the time a row was received (`received_at`), set when it arrives (a
    * span written again gets a new one). With it, the reconcile compares only the rows received
    * before its cutoff, so rows that arrive while it counts make no difference. A table without one

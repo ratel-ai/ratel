@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { Fragment, type ReactNode } from "react";
+import { CardPreviewSeam } from "@/components/console/agent/card-preview-seam";
 import { StaleBuildRecovery } from "@/components/console/stale-build-recovery";
 import { composition } from "@/lib/composition";
 import { railAttributes } from "@/lib/console/sidebar-cookie";
@@ -53,6 +54,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       </head>
       <body className="m-0 bg-app font-sans text-fg antialiased">
         <StaleBuildRecovery />
+        <CardPreviewSeam />
         <RequestRoot>{children}</RequestRoot>
       </body>
     </html>

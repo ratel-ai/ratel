@@ -258,6 +258,35 @@ test("listCards gives a viewer the shared cards and their own private ones", asy
   assert.deepEqual(await ids("ben"), [shared.card.id]);
 });
 
+test("listCards with no viewer gives only the shared cards", async () => {
+  const shared = await store.recordFinding(finding({ dedupeKey: "s" }), limits);
+  await store.recordFinding(finding({ dedupeKey: "p", privateTo: "ana" }), limits);
+  assert.ok(shared.outcome === "created");
+  const cards = await store.listCards(PROJECT, { limit: 10, viewer: null });
+  assert.deepEqual(
+    cards.map((c) => c.id),
+    [shared.card.id],
+  );
+});
+
+test("expire closes an open card of the project, and refuses one that is not open", async () => {
+  const made = await store.recordFinding(finding(), limits);
+  assert.ok(made.outcome === "created");
+  assert.deepEqual(await store.expire(OTHER_PROJECT, made.card.id), {
+    ok: false,
+    reason: "not_found",
+  });
+
+  const expired = await store.expire(PROJECT, made.card.id);
+  assert.ok(expired.ok);
+  assert.equal(expired.card.status, "expired");
+  assert.equal((await store.getCard(PROJECT, made.card.id))?.status, "expired");
+
+  const again = await store.expire(PROJECT, made.card.id);
+  assert.equal(again.ok, false);
+  assert.ok(!again.ok && again.reason === "already_resolved");
+});
+
 test("a short id finds the cards of the project that the viewer sees, two at most", async () => {
   const made = [];
   for (const over of [{}, { title: "Second" }, { title: "Private", privateTo: "user_ben" }]) {

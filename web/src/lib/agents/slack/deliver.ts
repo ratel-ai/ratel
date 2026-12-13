@@ -35,7 +35,8 @@ export async function syncCardToSlack(card: Card, deps: SyncDeps): Promise<SyncO
 
 /**
  * The card store, with each change of a card followed by its Slack message: a new or updated
- * finding, the cards it supersedes, a resolution and the end of an accepted card's operation.
+ * finding, the cards it supersedes, a resolution, an expire and the end of an accepted card's
+ * operation.
  */
 export function withSlackSync(store: CardStore, sync: (card: Card) => Promise<unknown>): CardStore {
   return {
@@ -53,6 +54,11 @@ export function withSlackSync(store: CardStore, sync: (card: Card) => Promise<un
     },
     async resolve(projectId, cardId, event) {
       const result = await store.resolve(projectId, cardId, event);
+      if (result.ok) await sync(result.card);
+      return result;
+    },
+    async expire(projectId, cardId) {
+      const result = await store.expire(projectId, cardId);
       if (result.ok) await sync(result.card);
       return result;
     },

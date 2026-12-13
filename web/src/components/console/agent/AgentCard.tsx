@@ -26,7 +26,8 @@ import { TOPIC_TINT, TopicTag } from "./AgentCardTopic";
  * reason asked), Not now (it opens its presets), Reply and one primary button (`cardFace`), which
  * is what says that a card needs a decision. Reply links the agent's text box of
  * the page to the card (`onReply`); the linked card stands higher. Two sizes: `large` on the
- * Overview, `compact` in the floating agent.
+ * Overview, `compact` in the floating agent. A `preview` (`AgentCardPreview`) is a card that is not
+ * made yet: it draws the buttons of its actions, and none of them does anything or links anywhere.
  */
 
 export type StackSize = "large" | "compact";
@@ -91,6 +92,7 @@ export function AgentCard({
   revision,
   nav,
   ghost = false,
+  preview = false,
 }: {
   projectId: string;
   card: NeedsYouCard;
@@ -118,6 +120,8 @@ export function AgentCard({
    * not a card of the page, so nothing that looks for cards finds it.
    */
   ghost?: boolean;
+  /** A card that is not made yet: its buttons are drawn and disabled, and it has no link. */
+  preview?: boolean;
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [deferOpen, setDeferOpen] = useState(false);
@@ -143,7 +147,9 @@ export function AgentCard({
   const detailsId = useId();
   const summary = useRef<HTMLParagraphElement>(null);
   const clamped = useClamped(summary, expanded, card.summary);
-  const face = cardFace(onAct ? card : { ...card, actions: [] });
+  const face = cardFace(onAct || preview ? card : { ...card, actions: [] });
+  // A preview's buttons do nothing.
+  const still = busy || preview;
   const topic = cardTopic(card);
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const details = hasCardDetails(card);
@@ -240,6 +246,7 @@ export function AgentCard({
           projectId={projectId}
           card={card}
           wide={large}
+          preview={preview}
         />
       ) : null}
       <Resolution card={card} />
@@ -326,6 +333,7 @@ export function AgentCard({
               text={cardPrompt({ id: card.id, projectId })}
               label="Copy prompt"
               className="rounded-full"
+              disabled={preview}
             />
           </span>
           {face.dismiss ? (
@@ -333,7 +341,7 @@ export function AgentCard({
               size="sm"
               variant="ghost"
               className="rounded-full text-fg-muted"
-              disabled={busy}
+              disabled={still}
               onClick={() => face.dismiss && dismiss(face.dismiss.action)}
             >
               Dismiss
@@ -345,13 +353,17 @@ export function AgentCard({
               size="sm"
               variant="ghost"
               className="rounded-full text-fg-muted"
-              disabled={busy}
+              disabled={still}
               onClick={() => openDefer(true)}
             >
               Not now
             </Button>
           ) : null}
-          {onReply ? (
+          {preview ? (
+            <Button size="sm" className="rounded-full" disabled>
+              Reply
+            </Button>
+          ) : onReply ? (
             <Button
               size="sm"
               className={cn("rounded-full", linked && "bg-selected text-fg")}
@@ -375,7 +387,7 @@ export function AgentCard({
               variant="primary"
               className="rounded-full"
               loading={busy && face.primary.action === "accept"}
-              disabled={busy || revision?.revising}
+              disabled={still || revision?.revising}
               onClick={() => act({ action: face.primary?.action ?? "ack" })}
             >
               {face.primary.label}

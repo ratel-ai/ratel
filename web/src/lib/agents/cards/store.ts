@@ -86,6 +86,13 @@ export type ResolveResult =
   | { ok: false; reason: "not_applicable"; message: string }
   | { ok: false; reason: "not_found" };
 
+/** An expire of an open card: refused for a card that waits for its result or is closed. */
+export type ExpireResult =
+  | { ok: true; card: Card }
+  | { ok: false; reason: "already_resolved"; status: CardStatus; resolution: CardResolution | null }
+  | { ok: false; reason: "not_applicable"; message: string }
+  | { ok: false; reason: "not_found" };
+
 export type ApplyOutcome = { ok: true; result: unknown } | { ok: false; failure: string };
 
 export type UserCardSettings = { showResolvedByOthers: boolean };
@@ -97,6 +104,8 @@ export interface CardStore {
   recordFinding(input: FindingInput, limits: FindingLimits): Promise<FindingResult>;
   /** A person's accept, reject or ack, in one transaction with the card row locked. */
   resolve(projectId: string, cardId: string, event: ResolveEvent): Promise<ResolveResult>;
+  /** Close a card whose finding is no longer true, with the card row locked. */
+  expire(projectId: string, cardId: string): Promise<ExpireResult>;
   /** The end of an accepted card's operation: resolved, or failed with why. */
   finishApply(cardId: string, outcome: ApplyOutcome): Promise<Card>;
   setUserState(cardId: string, userId: string, state: UserCardState): Promise<void>;
@@ -109,10 +118,13 @@ export interface CardStore {
    * that `viewer` sees. Two at most: enough to tell that the short id is ambiguous.
    */
   cardIdsByShortId(projectId: string, shortId: string, viewer: string): Promise<string[]>;
-  /** The project's cards that `viewer` sees: the shared ones and their own private ones. */
+  /**
+   * The project's cards that `viewer` sees: the shared ones and their own private ones. A null
+   * viewer sees only the shared ones.
+   */
   listCards(
     projectId: string,
-    options: { statuses?: readonly CardStatus[]; limit: number; viewer: string },
+    options: { statuses?: readonly CardStatus[]; limit: number; viewer: string | null },
   ): Promise<Card[]>;
   /**
    * How many of the project's cards that `viewer` sees were done in `[since, until)`, by when they
@@ -144,6 +156,8 @@ export function createDrizzleCardStore(db: Db): CardStore {
 
     resolve: (projectId, cardId, event) =>
       db.transaction((tx) => resolve(tx, projectId, cardId, event)),
+
+    expire: (projectId, cardId) => db.transaction((tx) => expire(tx, projectId, cardId)),
 
     finishApply: (cardId, outcome) =>
       db.transaction(async (tx) => {
@@ -246,7 +260,9 @@ export function createDrizzleCardStore(db: Db): CardStore {
           and(
             eq(agentCards.projectId, projectId),
             statuses ? inArray(agentCards.status, [...statuses]) : undefined,
-            or(isNull(agentCards.privateTo), eq(agentCards.privateTo, viewer)),
+            viewer === null
+              ? isNull(agentCards.privateTo)
+              : or(isNull(agentCards.privateTo), eq(agentCards.privateTo, viewer)),
           ),
         )
         .orderBy(desc(agentCards.updatedAt), desc(agentCards.id))
@@ -380,6 +396,23 @@ async function resolve(
     deferredUntil: null,
   });
   return { ok: true, card: toCard(updated as CardRow), before: row.status as CardStatus };
+}
+
+async function expire(tx: Tx, projectId: string, cardId: string): Promise<ExpireResult> {
+  const [row] = await tx
+    .select()
+    .from(agentCards)
+    .where(and(eq(agentCards.id, cardId), eq(agentCards.projectId, projectId)))
+    .for("update");
+  if (!row) return { ok: false, reason: "not_found" };
+  const next = transition(stateOf(row), { type: "expire" });
+  if (!next.ok) return next;
+  const [updated] = await tx
+    .update(agentCards)
+    .set({ status: next.state.status, updatedAt: new Date() })
+    .where(eq(agentCards.id, cardId))
+    .returning();
+  return { ok: true, card: toCard(updated as CardRow) };
 }
 
 async function upsertUserState(

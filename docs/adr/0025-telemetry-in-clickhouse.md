@@ -171,6 +171,10 @@ Amended 2026-12-12 (RTL-2227), after production measured the cleanup and the rec
   ClickHouse first, compares only rows received more than 5 minutes ago where the table has a
   receipt column (`spans`, `logs`, `model_calls`, `tool_calls`), and counts a differing day
   once more before it repairs it.
+- Amended 2026-12-13: the Postgres count of a large project's spans, from 1970 and also of two
+  days, passed the statement timeout on 2026-12-12. Postgres now counts spans and logs one day
+  per statement, only on the days that have rows, and the spans' count reads an index with
+  `received_at` (migration `0147`).
 
 ### Where each RQL column comes from
 

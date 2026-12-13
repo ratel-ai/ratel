@@ -58,7 +58,43 @@ function cutoffText(time: number): string {
   return new Date(time).toISOString().replace("T", " ").replace("Z", "");
 }
 
+/**
+ * The Postgres counts per day. A table with `pgNextDay` is counted one day per statement, only
+ * on the days that have rows: one count of a large project's whole history passed the statement
+ * timeout (production, 2026-12-12). Another table is counted in one statement.
+ */
 async function pgCounts(
+  db: CopyDb,
+  table: TelemetryTable,
+  projectId: string,
+  from: string,
+  to: string,
+  cutoff: number,
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  const count = async (start: string, end: string) => {
+    for (const [day, n] of await pgCount(db, table, projectId, start, end, cutoff)) {
+      counts.set(day, n);
+    }
+  };
+  if (!table.pgNextDay) {
+    await count(from, to);
+    return counts;
+  }
+  for (let start = from; start < to; ) {
+    const [next] = await selectRows<{ day: string | null }>(
+      db,
+      table.pgNextDay(projectId, `${start}T00:00:00Z`, `${to}T00:00:00Z`),
+    );
+    if (!next?.day) break;
+    start = addDays(next.day, 1);
+    await count(next.day, start);
+  }
+  return counts;
+}
+
+/** One statement: the counts per day of the rows in `[from, to)` received before `cutoff`. */
+async function pgCount(
   db: CopyDb,
   table: TelemetryTable,
   projectId: string,

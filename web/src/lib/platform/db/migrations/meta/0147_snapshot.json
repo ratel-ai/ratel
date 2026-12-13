@@ -1,5 +1,5 @@
 {
-  "id": "8c9fa04e-7100-4ecf-92e9-ec96c64165e3",
+  "id": "bbcad3a5-c0be-45be-8fb6-ab01f480536f",
   "prevId": "68e80cea-4e1e-4cb7-9027-a13bac40834c",
   "version": "7",
   "dialect": "postgresql",
@@ -5753,6 +5753,33 @@
             },
             {
               "expression": "trace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "otel_spans_project_started_received_idx": {
+          "name": "otel_spans_project_started_received_idx",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "received_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
