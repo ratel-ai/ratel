@@ -72,6 +72,8 @@ function turnSourcesUpdate(scope: SQL): SQL {
       from (select distinct turn_id from turn_traces) x
       left join roots r on r.turn_id = x.turn_id
     )
+    -- clickhouse-write: ClickHouse holds no turn columns, only each trace's task list (trace_tasks,
+    -- from workflow_id), and the source filters read Postgres. The source changes no task.
     update trace_turns tt
     set agent_key = f.agent_key, mcp_server = f.mcp_server
     from found f
