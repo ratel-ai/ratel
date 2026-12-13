@@ -36,6 +36,16 @@ column. A model call is on the day of its metrics' event time, then of its event
 2026-12-11, 256 calls had an event time past midnight of their event: the reconcile counted them
 on the event's day, and each of those days differed after every repair.
 
+Postgres counts `spans` and `logs` one UTC day per statement, only on the days that have rows of
+the project: an index probe (`pgNextDay`) finds the next such day. So a row with a start from a
+wrong clock, decades back, costs two statements, not a count of each day between. In production on
+2026-12-12, one count of a large project's spans from 1970, and also of its last two days, read
+each span row for its `received_at` and passed the 115 s statement timeout. Now the spans' count
+is an index-only scan of `otel_spans_project_started_received_idx` (migration `0147`): it reads a
+span row only on a page that the visibility map does not show as all-visible, which can be many
+pages of the newest day. The logs' count still reads each log row, one day per statement.
+ClickHouse counts the whole window in one query.
+
 ## The cleanup of moved rows
 
 A span or a log whose sorting key moves (its start on another day) is a new row in ClickHouse;

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { after, before, mock, test } from "node:test";
-import { sql } from "drizzle-orm";
+import type { PGlite } from "@electric-sql/pglite";
+import { type SQL, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import {
@@ -340,6 +342,80 @@ test("the reconcile still finds and repairs a real missing span while rows arriv
   assert.equal(found.repaired, 1);
   assert.equal(await chCount("spans", P), 4 + arrived, "the missing span is back");
   assert.deepEqual((await reconcile(ch.client, db, window)).differences, []);
+});
+
+/**
+ * Production, 2026-12-12: the daily `reconcile_all` counted a large project's spans from 1970 in
+ * one statement, and the hourly one its last two days, each reading every span row for its
+ * `received_at`. Both passed the 115 s statement timeout. Now Postgres counts one day per
+ * statement, only the days that have spans, and each count is an index-only scan.
+ */
+test("the reconcile counts Postgres spans one day per statement, only the days with spans", {
+  skip,
+}, async () => {
+  const db = await setup();
+  await seed(db);
+  await backfill(db, P);
+  // Spans of another project, so that a count of P's days by its index is the cheap plan.
+  await db.execute(sql`insert into otel_spans (id, project_id, trace_id, span_id, name, kind,
+      span_class, started_at, ended_at, duration_ms, status_code, attributes, received_at)
+    select gen_random_uuid(), ${Q}::uuid, 'tq' || i, lpad(to_hex(i), 16, '0'), 'x', 1, 'other',
+      '2026-12-02T00:00:00Z'::timestamptz + i * interval '1 second',
+      '2026-12-02T00:00:00Z'::timestamptz + i * interval '1 second', 0, 1, '{}'::jsonb,
+      '2026-12-02T00:00:00Z'::timestamptz
+    from generate_series(1, 4000) as i`);
+  const client = (db as unknown as { $client: PGlite }).$client;
+  await client.exec("vacuum analyze otel_spans");
+  // A span with a start from a wrong clock, decades back, missing in ClickHouse.
+  await insertOtelSpans(P, [span(400, "t-old", "1971-03-01T10:00:00Z")], db);
+  const statements: { sql: string; params: unknown[] }[] = [];
+  const watched = new Proxy(db, {
+    get(target, name) {
+      if (name === "execute") {
+        return (query: SQL) => {
+          const built = new PgDialect().sqlToQuery(query);
+          if (/from otel_spans s/.test(built.sql)) statements.push(built);
+          return target.execute(query);
+        };
+      }
+      const value = Reflect.get(target, name);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const logged: Record<string, unknown>[] = [];
+  const found = await reconcile(ch.client, watched, {
+    from: "1970-01-01",
+    to: "2026-12-05",
+    projectIds: [P],
+    log: (_: string, fields: Record<string, unknown>) => {
+      logged.push(fields);
+    },
+  });
+  assert.deepEqual(logged, [
+    { projectId: P, table: "spans", day: "1971-03-01", postgres: 1, clickhouse: 0 },
+  ]);
+  assert.equal(found.repaired, 1);
+
+  const counts = statements.filter(({ sql }) => /count\(\*\)/.test(sql));
+  const days = counts.map(({ params }) => {
+    const [from, to] = params.map(String);
+    assert.equal(Date.parse(to ?? "") - Date.parse(from ?? ""), 86_400_000, `${from} is one day`);
+    return from?.slice(0, 10);
+  });
+  // The days with spans, then the second count of the day that differs.
+  assert.deepEqual(days, ["1971-03-01", "2026-12-01", "2026-12-02", "2026-12-03", "1971-03-01"]);
+  for (const statement of statements.filter((one) => !/delete|insert/i.test(one.sql))) {
+    const { rows } = await client.query<{ "QUERY PLAN": string }>(
+      `explain ${statement.sql}`,
+      statement.params,
+    );
+    const plan = rows.map((row) => row["QUERY PLAN"]).join("\n");
+    if (counts.includes(statement)) {
+      assert.match(plan, /Index Only Scan using otel_spans_project_started_received_idx/, plan);
+    } else {
+      assert.doesNotMatch(plan, /Seq Scan/, plan);
+    }
+  }
 });
 
 /**
