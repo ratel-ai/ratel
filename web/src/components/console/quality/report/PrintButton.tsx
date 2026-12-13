@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@ratel/design-system/button";
+
 /**
  * Opens the browser's print dialog, where the reader chooses "Save as PDF".
  *
@@ -11,12 +13,8 @@
  */
 export function PrintButton() {
   return (
-    <button
-      type="button"
-      onClick={() => window.print()}
-      className="rounded-lg border border-[#c4431f] bg-[#c4431f] px-3 py-1.5 text-xs font-medium text-white"
-    >
+    <Button size="sm" variant="primary" onClick={() => window.print()}>
       Save as PDF
-    </button>
+    </Button>
   );
 }

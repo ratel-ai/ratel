@@ -5,6 +5,7 @@ import {
   HEALTH_BAND_LABEL,
   type HealthBand,
   type HealthScoreView,
+  ISSUE_HARM,
   type IssueHarm,
   OUTCOME_SHARE,
 } from "@/lib/readings/trace-signals/health-score";
@@ -97,7 +98,7 @@ export function scoreCopy(view: HealthScoreView): ScoreCopy {
   return {
     band: HEALTH_BAND_LABEL[view.band],
     tone: BAND_TONE[view.band],
-    headline: HEADLINE[view.band],
+    headline: scoreHeadline(view),
     goal,
     goalLead,
     target,
@@ -119,6 +120,23 @@ export function scoreCopy(view: HealthScoreView): ScoreCopy {
             { key: "issues", label: "Open issues", value: view.issueScore },
           ],
   };
+}
+
+/**
+ * The headline (Gian's `scoreHeadline`): a high score must not hide what is
+ * open. With issues that make turns fail it counts them; with only cheaper
+ * issues open it counts those; "in great shape" and the other band words
+ * only when nothing is open.
+ */
+export function scoreHeadline(view: Pick<HealthScoreView, "band" | "parts">): string {
+  const open = Object.values(view.parts);
+  if (open.length === 0) return HEADLINE[view.band];
+  const failing = open.filter((part) => ISSUE_HARM[part.kind] === "breaks").length;
+  if (failing > 0)
+    return failing === 1 ? "1 issue makes turns fail." : `${failing} issues make turns fail.`;
+  return open.length === 1
+    ? "1 open issue costs points."
+    : `${open.length} open issues cost points.`;
 }
 
 /** Pixels around the ring. */

@@ -1,9 +1,10 @@
+import { cn } from "@ratel/design-system/cn";
 import { LinkPending } from "@ratel/design-system/link-pending";
 import { Section } from "@ratel/design-system/section";
 import { Target } from "lucide-react";
 import Link from "next/link";
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
-import { plural } from "@/components/console/sentiment/copy";
+import { PANEL, plural } from "@/components/console/sentiment/copy";
 import { SatisfactionScore } from "@/components/console/sentiment/SatisfactionScore";
 import type { IntentScoreView, SentimentLinks } from "@/lib/views/traces/sentiment/page-links";
 
@@ -23,8 +24,9 @@ export function SatisfactionBreakdown({ links }: { links: SentimentLinks }) {
   return (
     <Section title={<NounTitle icon={Target}>Satisfaction by intent</NounTitle>}>
       <div
-        className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-2"
+        className={cn(PANEL, "grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-2")}
         data-sentiment-satisfaction=""
+        data-panel=""
       >
         <Block title="Most satisfied intents">
           <IntentList

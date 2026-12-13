@@ -1,8 +1,9 @@
 "use client";
 
-import { Badge } from "@ratel/design-system/badge";
+import { Badge, StatusDot } from "@ratel/design-system/badge";
 import { cn } from "@ratel/design-system/cn";
 import { Tooltip } from "@ratel/design-system/tooltip";
+import { ArrowRight } from "lucide-react";
 import { formatRelativeTime, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
 import { visibleTools } from "@/lib/synthesis/traces/v2/runs";
 
@@ -40,6 +41,62 @@ export function TruncatedText({ text, className }: { text: string; className?: s
     </Tooltip>
   ) : (
     span
+  );
+}
+
+/**
+ * A row's status (Gian): only an exception takes color. A completed row reads
+ * as grey text with no dot; any other status keeps its dot and its word.
+ */
+export function QuietStatus({
+  quiet,
+  tone,
+  label,
+}: {
+  quiet: boolean;
+  tone: "success" | "danger" | "neutral" | "info" | "warning";
+  label: string;
+}) {
+  if (quiet) {
+    return (
+      <span className="text-fg-subtle" data-status-quiet="">
+        {label}
+      </span>
+    );
+  }
+  return <StatusDot tone={tone} label={label} />;
+}
+
+/**
+ * Gian's `ConversationCell`: the first message, then an arrow and the last
+ * message beside it when the conversation went on. Each half truncates in its
+ * own room, so the first message reads in full when it is alone.
+ */
+export function ConversationCell({
+  first,
+  last,
+  turns,
+  empty,
+}: {
+  first: string | null;
+  last: string | null;
+  turns: number;
+  empty: string;
+}) {
+  const followUp = turns > 1 && last !== null && last !== first ? last : null;
+  return (
+    <span className="flex min-w-0 items-center gap-2" data-conversation="">
+      <TruncatedText
+        text={first ?? empty}
+        className={cn(first ? "font-medium text-fg" : "text-fg-subtle", followUp && "max-w-[55%]")}
+      />
+      {followUp ? (
+        <>
+          <ArrowRight aria-label="then" className="size-3.5 shrink-0 text-fg-subtle" />
+          <TruncatedText text={followUp} className="min-w-0 flex-1 text-fg-muted" />
+        </>
+      ) : null}
+    </span>
   );
 }
 

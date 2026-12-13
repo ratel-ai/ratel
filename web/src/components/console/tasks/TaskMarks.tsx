@@ -63,16 +63,74 @@ export function TaskStatusIcon({ status, className }: { status: TaskStatus; clas
 }
 
 export function TaskStatusBadge({ status, className }: { status: TaskStatus; className?: string }) {
+  // Only an exception stands out (Gian): healthy is grey text, the rest wear their icon and weight.
+  if (status === "healthy") {
+    return (
+      <span
+        data-task-status={status}
+        className={cn(
+          "inline-flex items-center text-ui whitespace-nowrap text-fg-subtle",
+          className,
+        )}
+      >
+        {TASK_STATUS_LABEL[status]}
+      </span>
+    );
+  }
   return (
     <span
       data-task-status={status}
       className={cn(
-        "inline-flex items-center gap-1.5 text-ui whitespace-nowrap text-fg-muted",
+        "inline-flex items-center gap-1.5 text-ui font-medium whitespace-nowrap text-fg",
         className,
       )}
     >
       <TaskStatusIcon status={status} />
       {TASK_STATUS_LABEL[status]}
+    </span>
+  );
+}
+
+/** The separator `ToolChain` puts between two tools, and the one a task's name may carry. */
+const CHAIN_SEPARATOR = /\s+[>›]\s+/;
+
+/**
+ * Gian's `ToolChain`: a task as its tools in order, full names in mono, joined by "›", from a
+ * name that lists them ("a > b"), or from its steps when the name is one tool's name. A name
+ * of its own ("Ship a release") reads as it is.
+ */
+export function ToolChain({
+  name,
+  steps = [],
+  className,
+}: {
+  name: string;
+  steps?: readonly { label: string }[];
+  className?: string;
+}) {
+  // A name of its own ("Ship a release") stays the name; steps only spell out a name that is a chain.
+  const parts = name.split(CHAIN_SEPARATOR);
+  const tools =
+    parts.length > 1
+      ? parts
+      : steps.length > 1 && !/\s/.test(name)
+        ? steps.map((step) => step.label)
+        : parts;
+  return (
+    <span className={cn("min-w-0 font-mono text-xs", className)} data-tool-chain={tools.length}>
+      {tools.map((tool, index) => (
+        <span key={`${index}:${tool}`}>
+          {/* A space before each "›", so a long chain wraps between tools, not inside one. */}
+          {index > 0 ? " " : null}
+          {index > 0 ? (
+            <span aria-hidden className="pr-1.5 text-fg-subtle">
+              ›
+            </span>
+          ) : null}
+          {index > 0 ? <span className="sr-only">then</span> : null}
+          <span className="[overflow-wrap:anywhere]">{tool}</span>
+        </span>
+      ))}
     </span>
   );
 }

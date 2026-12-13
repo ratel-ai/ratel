@@ -98,12 +98,9 @@ export function TopicExamples({
           No captured asks to show. They appear when your agent sends people&apos;s messages.
         </p>
       ) : (
-        <ul className="flex flex-col gap-1.5">
+        <ul className="flex flex-col divide-y divide-line">
           {state.examples.map((example) => (
-            <li
-              key={example.id}
-              className="flex items-start gap-2 rounded-md bg-raised py-2 pr-1 pl-3"
-            >
+            <li key={example.id} className="flex items-start gap-2 py-2">
               <span className="mt-0.5 flex shrink-0">
                 <ExampleSourceIcon source={example.source} />
               </span>

@@ -111,21 +111,53 @@ export function TabSummaryView({
       data-window={state.window}
       className="flex flex-col gap-3 rounded-lg border border-line bg-raised px-4 py-3"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-ui font-medium text-fg">{TRACES_WINDOW_LABEL[state.window]}</h2>
-        <SegmentedControl
-          label="Timeframe"
-          value={state.window}
-          onValueChange={onWindowChange}
-          options={TRACES_WINDOWS.map((window) => ({ value: window, label: SHORT_LABEL[window] }))}
-        />
-      </div>
-      <Body state={state} />
+      {/* One row (Gian): the timeframe heads the figures, the trend beside them. */}
+      <h2 className="sr-only">{TRACES_WINDOW_LABEL[state.window]}</h2>
+      <Body
+        state={state}
+        timeframe={
+          <SegmentedControl
+            label="Timeframe"
+            value={state.window}
+            onValueChange={onWindowChange}
+            options={TRACES_WINDOWS.map((window) => ({
+              value: window,
+              label: SHORT_LABEL[window],
+            }))}
+          />
+        }
+      />
     </section>
   );
 }
 
-function Body({ state }: { state: TabSummaryState }): ReactNode {
+function Body({ state, timeframe }: { state: TabSummaryState; timeframe: ReactNode }): ReactNode {
+  if (state.status === "loading" || state.status === "unavailable") {
+    return (
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:gap-8">
+        <div className="shrink-0 self-start">{timeframe}</div>
+        <BodyNote state={state} />
+      </div>
+    );
+  }
+  const { unit, errors } = VOLUME_UNIT[state.tab];
+  return (
+    <SummaryNumbers
+      lead={timeframe}
+      figures={figures(state)}
+      chart={
+        <MiniVolume
+          model={state.volume}
+          unit={unit}
+          errorLabel={errors}
+          className="min-w-60 flex-1"
+        />
+      }
+    />
+  );
+}
+
+function BodyNote({ state }: { state: TabSummaryState }): ReactNode {
   if (state.status === "loading") {
     return (
       <p
@@ -148,27 +180,28 @@ function Body({ state }: { state: TabSummaryState }): ReactNode {
       </p>
     );
   }
-  const { unit, errors } = VOLUME_UNIT[state.tab];
-  return (
-    <SummaryNumbers
-      figures={figures(state)}
-      chart={
-        <MiniVolume
-          model={state.volume}
-          unit={unit}
-          errorLabel={errors}
-          className="min-w-60 flex-1"
-        />
-      }
-    />
-  );
+  return null;
 }
 
-/** A summary's numbers beside its volume chart: the layout every Traces tab shares (RC-752: Turns too). */
-export function SummaryNumbers({ figures, chart }: { figures: ReactNode; chart: ReactNode }) {
+/**
+ * A summary's numbers beside its volume chart: the layout every Traces tab shares (RC-752: Turns
+ * too). `lead` (the timeframe) sits above the numbers, so the figures and the trend share one row.
+ */
+export function SummaryNumbers({
+  figures,
+  chart,
+  lead,
+}: {
+  figures: ReactNode;
+  chart: ReactNode;
+  lead?: ReactNode;
+}) {
   return (
     <div className="flex flex-col gap-x-8 gap-y-3 lg:flex-row lg:items-end" data-summary-state="ok">
-      <dl className="flex shrink-0 flex-wrap gap-x-6 gap-y-2">{figures}</dl>
+      <div className="flex shrink-0 flex-col gap-3">
+        {lead ? <div className="self-start">{lead}</div> : null}
+        <dl className="flex flex-wrap gap-x-6 gap-y-2">{figures}</dl>
+      </div>
       {chart}
     </div>
   );

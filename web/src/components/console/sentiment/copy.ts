@@ -45,6 +45,19 @@ export const STATUS_COLOR: Record<TaskFilter, { bg: string; fill: string }> = {
   not_completed: { bg: "bg-danger", fill: "var(--ds-danger)" },
 };
 
+/**
+ * Each task status as a chart series (Gian): the chart family, never red, so a bar chart of
+ * reasons reads as data and only a status mark takes a status color.
+ */
+export const STATUS_SERIES: Record<TaskFilter, string> = {
+  completed: "bg-chart-1",
+  completed_after_friction: "bg-chart-2",
+  not_completed: "bg-chart-3",
+};
+
+/** The three-level surface a list or a chart sits on (Gian): raised, framed. */
+export const PANEL = "rounded-lg border border-line bg-raised p-4";
+
 /** A satisfaction score as a mood: satisfied from 70%, mixed from 40%, unsatisfied below. */
 export type Mood = "satisfied" | "mixed" | "unsatisfied";
 

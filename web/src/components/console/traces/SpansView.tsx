@@ -42,7 +42,7 @@ import {
 import { TURN_NOUN } from "@/lib/synthesis/traces/v2/run-noun";
 import { STEP_KIND_LABEL, stepKind, stepTitle } from "@/lib/synthesis/traces/v2/span-kind";
 import type { SpanSummaryView } from "@/lib/synthesis/traces/view";
-import { RelativeTime, TruncatedText } from "./cells";
+import { QuietStatus, RelativeTime, TruncatedText } from "./cells";
 import { KIND_DOT } from "./kind";
 import { useTraceNavigation } from "./navigation";
 import { ListFooter } from "./RunsTable";
@@ -251,7 +251,8 @@ function SpansTable({
       header: "Status",
       width: "7.5rem",
       cell: (row) => (
-        <StatusDot
+        <QuietStatus
+          quiet={row.statusCode !== 2}
           tone={row.statusCode === 2 ? "danger" : "success"}
           label={row.statusCode === 2 ? "Failed" : "Completed"}
         />
@@ -260,8 +261,8 @@ function SpansTable({
     {
       id: "step",
       header: "Step",
-      // Narrow screens scroll the table sideways rather than crush this column.
-      className: "w-full max-w-0 min-w-48",
+      // Phones drop the secondary columns (`hiddenBelow`), so this one keeps its room.
+      className: "w-full max-w-0 min-w-40",
       cell: (row) => {
         const named = {
           ...row,
@@ -282,6 +283,7 @@ function SpansTable({
       id: "run",
       header: noun.one,
       width: "9rem",
+      hiddenBelow: "md",
       cell: (row) => (
         <span className="font-mono text-xs whitespace-nowrap text-fg-muted">
           {shortId(row.traceId)}
@@ -292,6 +294,7 @@ function SpansTable({
       id: "started",
       header: "Started",
       width: "8.5rem",
+      hiddenBelow: "lg",
       sortHref: sortHref("started"),
       defaultDirection: "desc",
       cell: (row) => <RelativeTime value={row.startedAt} now={now} />,
@@ -301,6 +304,7 @@ function SpansTable({
       header: "Duration",
       align: "right",
       width: "6.5rem",
+      hiddenBelow: "sm",
       sortHref: sortHref("duration"),
       cell: (row) => formatDuration(row.durationMs),
     },
@@ -309,6 +313,7 @@ function SpansTable({
       header: "Tokens",
       align: "right",
       width: "6.5rem",
+      hiddenBelow: "md",
       sortHref: sortHref("tokens"),
       cell: (row) => formatInteger(row.totalTokens),
     },
@@ -317,6 +322,7 @@ function SpansTable({
       header: "Cost",
       align: "right",
       width: "6rem",
+      hiddenBelow: "sm",
       sortHref: sortHref("cost"),
       cell: (row) => costLabel(row.costUsd, row.unpriced ? 1 : 0),
     },

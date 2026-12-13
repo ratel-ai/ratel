@@ -5,7 +5,7 @@ import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { usePeek } from "@ratel/design-system/panel";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import { ChevronRight } from "lucide-react";
-import { money, NO_CAUSE_LABEL, plural, STATUS_COLOR } from "@/components/console/sentiment/copy";
+import { money, NO_CAUSE_LABEL, plural, STATUS_SERIES } from "@/components/console/sentiment/copy";
 import { rootCauseKey } from "@/components/console/sentiment/RootCauseDetail";
 import { REVEAL_ROW, Reveal, useReveal } from "@/components/console/sentiment/reveal";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
@@ -252,10 +252,7 @@ function GroupHeading({
             <span className="font-semibold text-fg">{group.label}</span>
           </Tooltip>
           <span className="inline-flex items-center gap-1.5 text-ui text-fg-muted">
-            <span
-              aria-hidden
-              className={cn("size-2 rounded-[2px]", STATUS_COLOR[group.result].bg)}
-            />
+            <span aria-hidden className={cn("size-2 rounded-[2px]", STATUS_SERIES[group.result])} />
             {group.result === "not_completed" ? "Not completed" : "Completed after friction"}
           </span>
           {folded ? (

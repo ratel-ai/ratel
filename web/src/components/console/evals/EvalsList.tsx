@@ -4,7 +4,7 @@ import { Button } from "@ratel/design-system/button";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { FilterBar, SearchInput } from "@ratel/design-system/filter-bar";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
-import { EmptyState } from "@ratel/design-system/states";
+import { EmptyState, WillArrive } from "@ratel/design-system/states";
 import { FlaskConical } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -100,40 +100,48 @@ export function EvalsList({
           emptyTitle="No run yet"
           emptyDescription="A line shows the score of an eval over its runs. Open an eval and start a run."
         />
-        <div className="flex flex-col gap-3">
-          <FilterBar
-            search={
-              <SearchInput
-                value={search}
-                onValueChange={setSearch}
-                placeholder="Filter evals"
-                label="Filter evals"
-              />
-            }
+        {model.rows.length === 0 ? (
+          <WillArrive
+            title="No eval yet"
+            description={`An eval runs a dataset on a sandbox and scores each answer. Each eval shows here with its cases, its scorers and its baseline score.${canEdit ? " Use New eval." : ""}`}
+            columns={["Name", "Cases", "Scorers", "Baseline score"]}
           />
-          <DataTable
-            caption="Evals"
-            columns={columns}
-            rows={rows}
-            rowKey={(row) => row.evalId}
-            onRowOpen={(row) => router.push(row.href)}
-            empty={
-              model.rows.length === 0 ? (
-                <EmptyState
-                  icon={FlaskConical}
-                  title="No eval yet"
-                  description={`An eval runs a dataset on a sandbox and scores each answer.${canEdit ? " Use New eval." : ""}`}
+        ) : (
+          <div className="flex flex-col gap-3">
+            <FilterBar
+              search={
+                <SearchInput
+                  value={search}
+                  onValueChange={setSearch}
+                  placeholder="Filter evals"
+                  label="Filter evals"
                 />
-              ) : (
-                <EmptyState
-                  icon={FlaskConical}
-                  title="No eval matches"
-                  description="Change the filter."
-                />
-              )
-            }
-          />
-        </div>
+              }
+            />
+            <DataTable
+              caption="Evals"
+              columns={columns}
+              rows={rows}
+              rowKey={(row) => row.evalId}
+              onRowOpen={(row) => router.push(row.href)}
+              empty={
+                model.rows.length === 0 ? (
+                  <EmptyState
+                    icon={FlaskConical}
+                    title="No eval yet"
+                    description={`An eval runs a dataset on a sandbox and scores each answer.${canEdit ? " Use New eval." : ""}`}
+                  />
+                ) : (
+                  <EmptyState
+                    icon={FlaskConical}
+                    title="No eval matches"
+                    description="Change the filter."
+                  />
+                )
+              }
+            />
+          </div>
+        )}
         {children}
       </PageBody>
       {canEdit ? (

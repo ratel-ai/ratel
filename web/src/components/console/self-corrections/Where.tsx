@@ -1,6 +1,6 @@
 import { cn } from "@ratel/design-system/cn";
 import { DotMeter } from "@ratel/design-system/dot-matrix";
-import { IntentPin, type Noun, NounIcon, TaskPin, ToolPin } from "@ratel/design-system/entity";
+import { IntentPin, type Noun, TaskPin, ToolPin } from "@ratel/design-system/entity";
 import { Section } from "@ratel/design-system/section";
 import { MapPin } from "lucide-react";
 import type { ReactNode } from "react";
@@ -9,7 +9,8 @@ import { formatCount } from "@/lib/readings/trace-signals/claims";
 import type { SelfCorrectionsPageModel } from "@/lib/views/health/self-corrections/page-model";
 
 /**
- * Where self-corrections happen, three short lists side by side: after which
+ * Where self-corrections happen, three short lists side by side in one panel
+ * (Gian), with no icon repeated in their headings, since each pin wears its own: after which
  * tool, in which task, for which intent. Each row is the thing's pin, a bar
  * against its list's largest and the count; a pin narrows the whole page to
  * it (`?tool=`, `?task=`, `?topic=`), where its own page is one link away.
@@ -76,7 +77,10 @@ export function Where({ model }: { model: SelfCorrectionsPageModel }) {
     : null;
   return (
     <Section title={<NounTitle icon={MapPin}>Where it happens</NounTitle>}>
-      <div className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-3" data-corrections-where="">
+      <div
+        className="grid grid-cols-1 divide-line rounded-lg border border-line bg-raised max-lg:divide-y lg:grid-cols-3 lg:divide-x"
+        data-corrections-where=""
+      >
         <Column
           noun="tool"
           title="After a tool"
@@ -116,17 +120,17 @@ function Column({
 }) {
   const most = Math.max(0, ...rows.map((row) => row.events));
   return (
-    <div className="flex min-w-0 flex-col gap-2" data-where={noun}>
-      <h3 className="flex items-center gap-2 text-ui font-medium text-fg-muted">
-        <NounIcon noun={noun} />
-        {title}
-      </h3>
+    <div className="flex min-w-0 flex-col gap-2 p-4" data-where={noun}>
+      <h3 className="text-ui font-medium text-fg-muted">{title}</h3>
       {rows.length === 0 ? (
         <p className="py-1 text-ui text-fg-subtle">{empty}</p>
       ) : (
         <ul className="flex flex-col">
           {rows.map((row) => (
-            <li key={row.key} className="flex min-h-9 items-center gap-3 border-b border-line py-1">
+            <li
+              key={row.key}
+              className="flex min-h-9 items-center gap-3 border-b border-line py-1 last:border-b-0"
+            >
               <span className="flex min-w-0 flex-1">{row.pin}</span>
               <DotMeter
                 value={most > 0 ? row.events / most : 0}

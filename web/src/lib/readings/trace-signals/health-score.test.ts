@@ -179,7 +179,8 @@ test("the score's words: band, headline, the goal three fixes reach, change, whe
   const copy = scoreCopy(view);
   assert.equal(copy.band, "Good");
   assert.equal(copy.tone, "success");
-  assert.equal(copy.headline, "Your agent is doing well.");
+  // One open issue makes turns fail (error_loop): the headline names it, whatever the band.
+  assert.equal(copy.headline, "1 issue makes turns fail.");
   assert.deepEqual(copy.change, {
     text: `+${view.value - 70} since the last reading`,
     direction: "up",
@@ -234,7 +235,7 @@ test("the score's words: band, headline, the goal three fixes reach, change, whe
       400,
     ),
   );
-  assert.equal(scoreCopy(healthScoreView(failing, 1_000)).headline, "Your agent is struggling.");
+  assert.equal(scoreCopy(healthScoreView(failing, 1_000)).headline, "6 issues make turns fail.");
   for (const c of [copy, down]) assert.doesNotMatch(JSON.stringify(c), /\u2014/);
 });
 
@@ -377,4 +378,30 @@ test("v2 words: what the score is made of, and how it is weighed", () => {
     [],
     "no rates: no parts, the issues are the score",
   );
+});
+
+test("the headline names the open problems: never 'in great shape' while an issue is open", () => {
+  // Only tidying and waste open: they cost points, none makes a turn fail.
+  const quiet = scoreCopy(
+    healthScoreView([issue("a", "dead_tool", 0, 0.1), issue("b", "padding_share", 300)], 1_000),
+  );
+  assert.equal(quiet.headline, "2 open issues cost points.");
+  assert.equal(
+    scoreCopy(healthScoreView([issue("a", "dead_tool", 0, 0.1)], 1_000)).headline,
+    "1 open issue costs points.",
+  );
+  const two = scoreCopy(
+    healthScoreView(
+      [
+        issue("a", "error_loop", 50),
+        issue("b", "identical_retry", 50),
+        issue("c", "dead_tool", 0, 0.1),
+      ],
+      1_000,
+    ),
+  );
+  assert.equal(two.headline, "2 issues make turns fail.");
+  for (const c of [quiet, two]) assert.doesNotMatch(c.headline, /great shape|doing well/);
+  // No open issue: the band speaks.
+  assert.equal(scoreCopy(healthScoreView([], 1_000)).headline, "Your agent is in great shape.");
 });

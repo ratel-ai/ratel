@@ -310,6 +310,11 @@ test("All intents answers its question: a legend of the nouns with their numbers
   assert.doesNotMatch(html, /<dl/, "no stat tiles: the numbers live in the legend and the rows");
   assert.match(html, />Last 30 days, read 12[ {2}]min ago</);
   assert.match(html, /<caption class="sr-only">Intents<\/caption>/);
+  const leftOut = html.indexOf("data-intents-left-out");
+  assert.ok(
+    leftOut > 0 && leftOut < html.indexOf("<table"),
+    "what fits no intent sits above the table",
+  );
   for (const header of ["Intent", "Asks", "Answered", "Sentiment", "Tasks"])
     assert.match(html, new RegExp(`>${header}<`));
   assert.match(html, /aria-sort="descending"/, "busiest first, and the header says so");
@@ -327,8 +332,8 @@ test("All intents answers its question: a legend of the nouns with their numbers
   assert.match(html, /aria-label="Sentiment: 2 positive, 40 neutral, 18 negative"/);
   assert.match(
     html,
-    />30%<span class="sr-only"> negative<\/span></,
-    "the negative share, said in words for a screen reader",
+    />30% negative</,
+    "the negative share in words beside the bar (FCI-48), so 0% next to a full bar reads right",
   );
   assert.match(
     html,

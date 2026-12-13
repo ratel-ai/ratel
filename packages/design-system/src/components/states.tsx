@@ -55,6 +55,81 @@ export function EmptyState({
   );
 }
 
+/** Widths of the outline's bars, so its rows look like real rows and not a grid. */
+const OUTLINE_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-2/5", "w-3/5"] as const;
+
+/**
+ * Gian's `WillArrive`: an empty list that says what arrives and shows its shape. Under the title
+ * and the action, the list's own columns head a few faint rows with no numbers in them, so a reader
+ * sees what fills the page without reading a fake figure. Not a skeleton: nothing is loading.
+ */
+export function WillArrive({
+  title,
+  description,
+  action,
+  secondary,
+  columns,
+  rows = 3,
+  className,
+}: {
+  title: string;
+  description?: ReactNode;
+  action?: ReactNode;
+  secondary?: ReactNode;
+  /** The headers of the list that arrives, in order. */
+  columns: readonly string[];
+  /** Outline rows under the headers. */
+  rows?: number;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn("overflow-hidden rounded-lg border border-line bg-raised", className)}
+      data-will-arrive=""
+    >
+      <div aria-hidden className="relative">
+        <div
+          className="grid h-9 items-center gap-4 border-b border-line bg-band px-4 text-xs font-medium text-fg-subtle"
+          style={{ gridTemplateColumns: `2fr repeat(${Math.max(0, columns.length - 1)}, 1fr)` }}
+          data-will-arrive-columns={columns.length}
+        >
+          {columns.map((column) => (
+            <span key={column} className="truncate">
+              {column}
+            </span>
+          ))}
+        </div>
+        {Array.from({ length: rows }, (_, row) => (
+          <div
+            key={row}
+            className="grid h-10 items-center gap-4 border-b border-line px-4 last:border-b-0"
+            style={{ gridTemplateColumns: `2fr repeat(${Math.max(0, columns.length - 1)}, 1fr)` }}
+          >
+            {columns.map((column, cell) => (
+              <span
+                key={column}
+                className={cn(
+                  "h-2 rounded-full bg-chart-track",
+                  OUTLINE_WIDTHS[(row + cell) % OUTLINE_WIDTHS.length],
+                )}
+              />
+            ))}
+          </div>
+        ))}
+        {/* The outline fades into the words under it. */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-b from-transparent to-raised" />
+      </div>
+      <EmptyState
+        title={title}
+        description={description}
+        action={action}
+        secondary={secondary}
+        className="pt-6 pb-10"
+      />
+    </div>
+  );
+}
+
 /** Loading that mirrors the final layout, so nothing shifts when data lands. */
 export function Skeleton({ className }: { className?: string }) {
   return (

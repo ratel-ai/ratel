@@ -40,36 +40,46 @@ export function CaptureConsentPanel({
     <section aria-labelledby={headingId} className={cn("flex flex-col", className)}>
       <div className="flex items-start justify-between gap-6">
         <div className="min-w-0">
-          <span id={toggleLabelId} className="text-sm text-fg">
+          <span id={toggleLabelId} className="text-base font-medium text-fg">
             {CAPTURE_TOGGLE_LABEL}
           </span>
-          <p
-            id={toggleNoteId}
-            className="mt-0.5 text-pretty text-xs leading-relaxed text-fg-subtle"
-          >
+          <p id={toggleNoteId} className="mt-1 text-pretty text-sm leading-relaxed text-fg-muted">
             {CAPTURE_TOGGLE_NOTE}
           </p>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={captureContent}
-          aria-labelledby={toggleLabelId}
-          aria-describedby={toggleNoteId}
-          onClick={() => onCaptureContentChange(!captureContent)}
-          className={cn(
-            "relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-120 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
-            captureContent ? "bg-switch-on" : "bg-line-strong",
-          )}
-        >
+        {/* The switch says its state in words too (Gian), not by color alone. */}
+        <span className="mt-0.5 flex shrink-0 items-center gap-2">
           <span
             aria-hidden
             className={cn(
-              "inline-block size-4 rounded-full transition-transform duration-200 ease-out motion-reduce:transition-none",
-              captureContent ? "translate-x-[18px] bg-switch-thumb-on" : "translate-x-0.5 bg-fg",
+              "text-ui tabular-nums",
+              captureContent ? "font-medium text-fg" : "text-fg-subtle",
             )}
-          />
-        </button>
+            data-capture-state={captureContent ? "on" : "off"}
+          >
+            {captureContent ? "On" : "Off"}
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={captureContent}
+            aria-labelledby={toggleLabelId}
+            aria-describedby={toggleNoteId}
+            onClick={() => onCaptureContentChange(!captureContent)}
+            className={cn(
+              "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-120 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+              captureContent ? "bg-switch-on" : "bg-line-strong",
+            )}
+          >
+            <span
+              aria-hidden
+              className={cn(
+                "inline-block size-4 rounded-full transition-transform duration-200 ease-out motion-reduce:transition-none",
+                captureContent ? "translate-x-[18px] bg-switch-thumb-on" : "translate-x-0.5 bg-fg",
+              )}
+            />
+          </button>
+        </span>
       </div>
 
       <details className="group mt-4">

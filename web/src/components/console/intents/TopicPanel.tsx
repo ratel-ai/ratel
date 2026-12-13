@@ -213,7 +213,12 @@ export function TopicBody({
       {topic.description ? <p className="text-sm text-fg-muted">{topic.description}</p> : null}
 
       {/* Two by two: a panel is too narrow for four numbers and their lines side by side. */}
-      <StatRow stats={stats} className={stats.length === 4 ? "lg:grid-cols-2" : undefined} />
+      {/* Compact (Gian): the four figures read as one light row, not four cards. */}
+      <StatRow
+        compact
+        stats={stats}
+        className={stats.length === 4 ? "lg:grid-cols-2" : undefined}
+      />
 
       {topic.mostlyUnanswered ? (
         <p className="flex items-center gap-2 rounded-md bg-warning-subtle px-3 py-2 text-ui text-fg">

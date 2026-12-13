@@ -1,6 +1,7 @@
 import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
+import { projectRevamp } from "@/lib/console/scope/project-revamp";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { timed } from "@/lib/contracts/timing-spans";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -108,6 +109,7 @@ export async function SessionListPage({
   return (
     <SessionListView
       projectId={project.id}
+      revamp={await projectRevamp(project.id)}
       actions={<ExploreLink href={exploreTracesHref(project.id, search, null)} />}
       filter={filter}
       rows={page.items}
