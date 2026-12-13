@@ -1,0 +1,29 @@
+# 1. Clean tree, no network: expect a pass
+
+$ docker run --network none lycheeverse/lychee:0.24.2 --offline ... .
+  🔍 698 Total (in 194ms) 🔗 482 Unique ✅ 369 OK 🚫 0 Errors 👻 329 Excluded
+  exit code: 0
+
+# 2. Break one local link, one anchor and one blob/main link
+ .github/workflows/markdown-links.yml | 87 +++++++++++++++++++++++++++++++++++-
+ .lycheeignore                        | 11 +----
+ README.md                            |  4 +-
+ docs/settings.md                     |  2 +-
+ llms.txt                             |  2 +-
+ 5 files changed, 91 insertions(+), 15 deletions(-)
+
+$ docker run --network none lycheeverse/lychee:0.24.2 --offline ... .
+  [ERROR] file:///work/docs/settings.md#no-such-heading (at 15:3) | Cannot find fragment
+  [ERROR] file:///work/.env.missing (at 10:18) | File not found. Check if file exists and path is correct | Remaps: https://github.com/ratel-ai/ratel/blob/main/.env.missing --> file:///work/.env.missing
+  [ERROR] file:///work/docs/self-hosting/no-such-file.md (at 154:92) | File not found. Check if file exists and path is correct
+  [ERROR] file:///work/docs/self-hosting/no-such-file.md (at 206:5) | File not found. Check if file exists and path is correct
+  🔍 698 Total (in 152ms) 🔗 484 Unique ✅ 365 OK 🚫 4 Errors 👻 329 Excluded
+  exit code: 2
+
+# 3. Revert: expect a pass again
+ M .github/workflows/markdown-links.yml
+ M .lycheeignore
+
+$ docker run --network none lycheeverse/lychee:0.24.2 --offline ... .
+  🔍 698 Total (in 186ms) 🔗 482 Unique ✅ 369 OK 🚫 0 Errors 👻 329 Excluded
+  exit code: 0
