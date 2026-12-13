@@ -47,7 +47,6 @@ import { budgetLine, type RunBudget } from "@/lib/views/quality/run-menu";
  * the edition's value for this organization and caller, after any value the operator forced.
  */
 const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
-  { key: "evalGate", note: "simulations, eval sets and task scores before a fix ships" },
   {
     key: "rankingCatalogDrift",
     note: "adaptive ranking warns only about tools a published catalog dropped, and prunes them on rebuild",
@@ -55,10 +54,6 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
   {
     key: "mcpApps",
     note: "this MCP server publishes interactive ui:// views (MCP Apps) and points its tools at them",
-  },
-  {
-    key: "agentsPages",
-    note: "the Agents and MCP servers pages, their tools (list_agents, get_agent, list_mcp_servers, get_mcp_server) and agent overrides",
   },
   {
     key: "sentimentAnalysis",
@@ -69,12 +64,16 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     note: "The console's Hallucinations page under Agent health, its rate on the Summary, its markers in Traces and its bookmarks in session replay. No tool reads it yet.",
   },
   {
-    key: "healthFixedWindow",
-    note: "Agent health figures read the window they show: get_agent_health takes since and until, its issues are recomputed on that window, and each figure names its window, turnsScanned and computedAt.",
+    key: "sessionIssues",
+    note: "Session issues, read from stored traces by rules: Agent health lists its issues and the session issues with a proven fix in Ratel's groups; Fixes lists only changes with proof in the traces, and a fix marked applied is measured before and since; a person can archive an issue or a fix and put it back; task completion reads a run that ended without an answer as failed. get_session_issues, list_fixes, get_fix, set_issue_archived and set_fix_archived read it. No model call.",
   },
   {
-    key: "toollessRunHealth",
-    note: "Agent health of runs that call no tool. The Completed tile and the Health score count these runs. When no run calls a tool, get_agent_health gives the failed steps and the slow steps in place of the shapes and the flow map.",
+    key: "sessionIssueModel",
+    note: "A model supports the session issues after the signal run: Ratel's Project Agent investigates them where it has its model (record_issue_finding, propose_session_issue), one model call judges them elsewhere, and both ask yes or no questions of runs on projects that allow content. A cause shows only after its check on the traces passes. Nothing runs without a model.",
+  },
+  {
+    key: "healthFixedWindow",
+    note: "Agent health figures read the window they show: get_agent_health takes since and until, its issues are recomputed on that window, and each figure names its window, turnsScanned and computedAt.",
   },
   {
     key: "onboardingFlow",
@@ -89,16 +88,20 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     note: "PII Redaction: the Privacy tab in a project's Settings, and redaction of the telemetry of a project that turned it on there, before it is stored. No tool reads or changes a project's choice.",
   },
   {
-    key: "overviewSetup",
-    note: "the Overview's agent without a chat (with agents): ask_overview asks with the cards in view and gets cards back or a rearranged Overview, or with replace makes a card that replaces one; resolve_agent_card takes the card's seen key and refuses a card changed since",
-  },
-  {
     key: "rqlClickhouse",
     note: "RQL (run_rql, dashboards, Explore) reads ClickHouse for traces, sessions, users, events and scores; prompts, tool_calls and alert runs stay on Postgres. Off without a ClickHouse URL and the RQL password.",
   },
   {
     key: "rqlClickhouseShadow",
     note: "A sample of RQL runs also runs on the other engine and logs a difference in rows; the answer never changes. Off without a ClickHouse URL and the RQL password.",
+  },
+  {
+    key: "agentsClickhouse",
+    note: "The Overview map (agents, handoffs, MCP servers and the calls to them), the Agents page and list_agents read ClickHouse. Off without a ClickHouse URL and migrated telemetry tables.",
+  },
+  {
+    key: "agentsClickhouseShadow",
+    note: "A sample of those reads also runs on the other store and logs a difference; the answer never changes. Off without a ClickHouse URL and migrated telemetry tables.",
   },
 ];
 

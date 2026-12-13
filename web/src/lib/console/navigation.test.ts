@@ -51,10 +51,12 @@ test("with a project, the rail links every core destination to that project", ()
       { id: "fixes", href: `/project/${P1}/improvement/fixes` },
       { id: "health", href: `/project/${P1}/health` },
       { id: "traces", href: `/project/${P1}/traces` },
+      { id: "agents-group", href: `/project/${P1}/agents` },
       { id: "intents", href: `/project/${P1}/intents` },
       { id: "dashboards", href: `/project/${P1}/dashboards` },
       { id: "catalog", href: `/project/${P1}/catalogs` },
       { id: "settings", href: `/project/${P1}/settings` },
+      { id: "agent", href: `/project/${P1}/agent` },
       { id: "mcp-setup", href: `/project/${P1}/mcp-setup` },
     ],
   );
@@ -156,7 +158,7 @@ test("composition additions follow the core destinations with stable ids", () =>
     icon: "edition",
     section: "edition",
   });
-  assert.equal(withProject.length, 10);
+  assert.equal(withProject.length, 12);
   assert.deepEqual(
     without.map(({ id }) => id),
     ["edition:/admin"],
@@ -177,10 +179,12 @@ test("the OSS composition adds no destination", () => {
       "fixes",
       "health",
       "traces",
+      "agents-group",
       "intents",
       "dashboards",
       "catalog",
       "settings",
+      "agent",
       "mcp-setup",
     ],
   );
@@ -214,12 +218,14 @@ test("an edition's project group sits between Investigate and Set up, under its 
       "main:fixes:",
       "main:health:",
       "group:investigate:traces:Investigate",
+      "group:investigate:agents-group:",
       "group:investigate:intents:",
       "group:investigate:dashboards:",
       "group:apis:project-models/embeddings:APIs",
       "group:apis:project-models/tool-picker:",
       "group:setup:catalog:Set up",
       "group:setup:settings:",
+      "footer:agent:",
       "footer:mcp-setup:",
     ],
   );
@@ -250,7 +256,7 @@ test("the Cloud edition's rail: the APIs pages under Catalog, Members and Billin
   const project = consoleNav({ projectId: P1, additions: [], projectGroups: cloud.projectNav });
   assert.deepEqual(
     project.filter(({ section }) => section === "footer").map(({ id }) => id),
-    ["mcp-setup"],
+    ["agent", "mcp-setup"],
   );
   assert.equal(
     project.some(({ id }) => id === "group-apis"),
@@ -313,10 +319,12 @@ test("Settings closes Set up, Connect sits in the footer, the edition's items in
       "main:fixes",
       "main:health",
       "group:investigate:traces",
+      "group:investigate:agents-group",
       "group:investigate:intents",
       "group:investigate:dashboards",
       "group:setup:catalog",
       "group:setup:settings",
+      "footer:agent",
       "footer:mcp-setup",
       "edition:edition:/admin",
     ],
@@ -455,6 +463,8 @@ test("the command menu lists the project's pages, the organization's, then every
       `Project|Tasks|/project/${P1}/tasks`,
       `Project|Self-corrections|/project/${P1}/self-corrections`,
       `Project|Traces|/project/${P1}/traces`,
+      `Project|Agents|/project/${P1}/agents`,
+      `Project|MCP servers|/project/${P1}/mcp`,
       `Project|Intents|/project/${P1}/intents`,
       `Project|Flows|/project/${P1}/intents/flows`,
       `Project|Map|/project/${P1}/intents/map`,
@@ -470,6 +480,7 @@ test("the command menu lists the project's pages, the organization's, then every
       `Project|Search quality|/project/${P1}/quality`,
       `Project|Adaptive ranking|/project/${P1}/improvement/adaptive-ranking`,
       `Project|Settings|/project/${P1}/settings`,
+      `Project|Ask Ratel|/project/${P1}/agent`,
       `Project|Connect|/project/${P1}/mcp-setup`,
       `Pages|Admin|/admin`,
       `Settings|API keys|/project/${P1}/settings/api-keys`,
@@ -530,7 +541,14 @@ test("the command menu finds a page by its keywords, not only its name", () => {
   assert.equal(first("retries"), "Self-corrections");
   // Inside a project its own Connect page comes first; the organization's Integrations stays reachable.
   assert.equal(first("cursor"), "Connect");
-  assert.equal(first("model context protocol"), "Connect");
+  // The MCP servers page shares the words; both are found.
+  assert.deepEqual(
+    searchCommands(entries, "model context protocol")
+      .map(({ label }) => label)
+      .filter((label) => label === "Connect" || label === "MCP servers")
+      .sort(),
+    ["Connect", "MCP servers"],
+  );
   assert.deepEqual(searchCommands(entries, "zzz"), []);
 });
 
@@ -586,10 +604,12 @@ test("g then a letter jumps to the rail item that owns it, in either rail", () =
       "fixes:f",
       "health:h",
       "traces:t",
+      "agents-group:",
       "intents:i",
       "dashboards:",
       "catalog:c",
       "settings:s",
+      "agent:k",
       "mcp-setup:",
       "edition:/admin:",
     ],
@@ -722,7 +742,7 @@ test("Connect sits in the rail footer of every project rail, and Settings stays 
     const { list, footer } = railParts(items);
     assert.deepEqual(
       footer.map(({ id }) => id),
-      ["mcp-setup"],
+      ["agent", "mcp-setup"],
     );
     assert.equal(list.at(-1)?.id, "settings");
   }
@@ -746,12 +766,10 @@ test("Connect sits in the rail footer of every project rail, and Settings stays 
   );
 });
 
-test("with the agents flag on, Ask Ratel sits in the footer before Connect in every project rail; off, it is absent", () => {
+test("Ask Ratel sits in the footer before Connect in every project rail", () => {
   const cloud = createComposition("cloud", { eeComposition: createComposition("oss") });
   for (const projectGroups of [[], cloud.projectNav]) {
-    const on = railParts(
-      consoleNav({ projectId: P1, additions: [], projectGroups, agentPage: true }),
-    );
+    const on = railParts(consoleNav({ projectId: P1, additions: [], projectGroups }));
     assert.deepEqual(
       on.footer.map(({ id }) => id),
       ["agent", "mcp-setup"],
@@ -759,11 +777,6 @@ test("with the agents flag on, Ask Ratel sits in the footer before Connect in ev
     assert.equal(on.footer[0]?.href, `/project/${P1}/agent`);
     assert.equal(
       on.list.some(({ id }) => id === "agent"),
-      false,
-    );
-    const off = flattenNav(consoleNav({ projectId: P1, additions: [], projectGroups }));
-    assert.equal(
-      off.some(({ id }) => id === "agent"),
       false,
     );
   }
@@ -774,7 +787,7 @@ test("railParts splits a rail into the scrolling list and the pinned footer, in 
   const { list, footer } = railParts(project);
   assert.deepEqual(
     footer.map(({ id }) => id),
-    ["mcp-setup"],
+    ["agent", "mcp-setup"],
   );
   assert.deepEqual(
     list.map(({ id }) => id),
@@ -783,6 +796,7 @@ test("railParts splits a rail into the scrolling list and the pinned footer, in 
       "fixes",
       "health",
       "traces",
+      "agents-group",
       "intents",
       "dashboards",
       "catalog",

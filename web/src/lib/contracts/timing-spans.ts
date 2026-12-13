@@ -96,7 +96,7 @@ export function setPerfPrinter(next: PerfPrinter | undefined, enabled?: boolean)
 
 /**
  * `[perf] console.scope 12.3 ms`, then the span's own attributes, if any:
- * `[perf] flag.enabled 0.4 ms flag.key=agentsPages flag.subject=organization:…`.
+ * `[perf] flag.enabled 0.4 ms flag.key=evalGate flag.subject=organization:…`.
  */
 export function perfLine(name: string, ms: number, attributes: Attributes = {}): string {
   const tail = Object.entries(attributes)

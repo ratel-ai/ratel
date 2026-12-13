@@ -37,16 +37,15 @@ test("invalid scorer edits cannot write an override", async () => {
   }
 });
 
-test("both save and reset require a session, project membership and the project flag", async () => {
+test("both save and reset require a session and project membership", async () => {
   for (const input of [
     valid,
     { projectId: PROJECT, taskId: "wf_test", action: "reset", kind: "max_latency_ms" },
   ]) {
-    for (const refusal of ["session", "membership", "flag"]) {
+    for (const refusal of ["session", "membership"]) {
       const { deps, saved } = setup();
       if (refusal === "session") deps.getSession = async () => null;
       if (refusal === "membership") deps.findProjectScope = async () => null;
-      if (refusal === "flag") deps.enabled = async () => false;
       const result = await changeTaskScorer(input, deps);
       assert.equal(result.ok, false, refusal);
       assert.equal(saved.length, 0, refusal);
@@ -60,11 +59,6 @@ test("a member can save each scorer and reset its override with audit events", a
     assert.equal(projectId, PROJECT);
     assert.equal(userId, "db_user");
     return { project: { id: PROJECT }, organization: { id: "org_test" } };
-  };
-  deps.enabled = async (projectId, actor) => {
-    assert.equal(projectId, PROJECT);
-    assert.equal(actor, "user_test");
-    return true;
   };
   const scorers = [
     { kind: "ends_well" },
@@ -136,7 +130,6 @@ function setup() {
   const deps: ScorerActionDeps = {
     getSession: async () => ({ user: { id: "db_user", externalId: "user_test" } }),
     findProjectScope: async () => ({ project: { id: PROJECT }, organization: { id: "org_test" } }),
-    enabled: async () => true,
     isRestricted: async () => false,
     save: async (input) => {
       saved.push(input);

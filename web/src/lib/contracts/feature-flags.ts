@@ -10,10 +10,8 @@
 
 /** Every switch the core reads, by its semantic key. */
 export const CORE_FLAGS = [
-  "evalGate",
   "rankingCatalogDrift",
   "mcpApps",
-  "agentsPages",
   // PII Redaction (ADR-0024): the Privacy tab of a project's Settings, and redaction in ingest for
   // the projects that turned it on there. Owner: berca. Remove once it is on for every organization.
   "piiRedaction",
@@ -23,19 +21,23 @@ export const CORE_FLAGS = [
   // Owner: marcelloghiozzi (RTL-408). A project links its GitHub repository: each new commit is a
   // version, and only the evals a change touches run. See docs/github-repositories.md.
   "githubRepositories",
-  // The Project Agent and the User Agent: the Agent tab, threads, cards and the agent operations
-  // (ADR-0016). Owner: rstagi. Remove once `agents` is on for every organization.
-  "agents",
   "sentimentAnalysis",
   "hallucinationDetection",
+  // Session issues, read from stored traces by rules (`readings/trace-problems`): the issues on
+  // Agent health in Ratel's groups with the Pareto sentence, the fixes with proof in the traces,
+  // archive and put back, the waits left out of speed rules, the wider coverage, and a run that ended
+  // without an answer counted as failed by task completion. No model call. Owner: bercaakbayir.
+  // Remove once it is on for every organization.
+  "sessionIssues",
+  // A model supports the session issues: Ratel's Project Agent investigates them where it has its
+  // model, the single-call judge does elsewhere, and both ask the yes or no reads on projects that allow
+  // content. A cause shows only after its check on the traces passes. Needs `sessionIssues` and a
+  // model. Owner: bercaakbayir. Remove once it is on for every organization.
+  "sessionIssueModel",
   // Owner: rstagi (RP-1800). Agent health figures read the window they show: issues recomputed on
   // the shown window, a slow task compared with the other tasks, Calls work as the span tools count
   // failures. Remove once on for every organization.
   "healthFixedWindow",
-  // Owner: rstagi. Agent health reads the runs that call no tool: Completed and the Health score
-  // count them, the failed and the slow steps stand in for the empty tool figures, and the page
-  // asks for tool spans only where a run span would not do. Remove once on for every organization.
-  "toollessRunHealth",
   // Owner: marcelloghiozzi. The onboarding flow: its steps read from the project's data, the
   // onboarding MCP operations, and an empty organization landing on /onboarding instead of the
   // sample project. Remove once on for every organization.
@@ -44,10 +46,6 @@ export const CORE_FLAGS = [
   // without the key passing through the model (connect codes, the device flow, `/init.sh`). Remove
   // once on for every organization.
   "agentConnect",
-  // Owner: marcelloghiozzi. The Overview's agent without a chat: the page shows the cards and no
-  // text box, asks in the HUD come back as cards or rearrange the member's own layout (Undo),
-  // Edit on a card makes a card that replaces it, Accept applies the card as read. Needs `agents`. Remove once on for every organization.
-  "overviewSetup",
   // Owner: berca (RTL-2168, ADR-0025 stage 4). RQL runs on ClickHouse for the tables of
   // `synthesis/rql/domain/engine.ts`; alert runs stay on Postgres. Needs a ClickHouse URL and the RQL
   // password. Remove with the Postgres side of RQL (stage 6).
@@ -55,6 +53,13 @@ export const CORE_FLAGS = [
   // Owner: berca (RTL-2168). A sample of RQL runs also runs on the other engine and logs a
   // difference in rows; the answer never changes. Remove with `rqlClickhouse`.
   "rqlClickhouseShadow",
+  // Owner: rstagi (RTL-17, RTL-18, ADR-0025 stage 5). The Overview map (agents and MCP servers),
+  // the Agents page and `list_agents` read ClickHouse. Needs a ClickHouse URL and migrated
+  // telemetry tables. Remove with the Postgres side of the telemetry reads (stage 6).
+  "agentsClickhouse",
+  // Owner: rstagi (RTL-17). A sample of these reads also runs on the other store and logs
+  // a difference; the answer never changes. Remove with `agentsClickhouse`.
+  "agentsClickhouseShadow",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];
@@ -73,7 +78,7 @@ export const OSS_DEFAULT_ON: readonly CoreFlag[] = [
  * The switches that need settings of their own, each named by its own `FF_*` only:
  * `experimentalFeatures` leaves them off, and their pages say what to set.
  */
-export const OSS_OPT_IN: readonly CoreFlag[] = ["githubRepositories", "agents", "evals"];
+export const OSS_OPT_IN: readonly CoreFlag[] = ["githubRepositories", "evals"];
 
 /** Who asks. Each part is optional: a background job knows its project only. */
 export type FlagSubject = {

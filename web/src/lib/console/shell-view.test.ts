@@ -47,14 +47,13 @@ test("the rail turns on what the organization's switches turn on", () => {
   const off = shellRail(scope, { hiddenOrganizationNav: {} }, NAV, "/project/p1");
   const on = shellRail(
     scope,
-    { hiddenOrganizationNav: {}, evalsOrganizations: ["o1"], agentOrganizations: ["o1"] },
+    { hiddenOrganizationNav: {}, evalsOrganizations: ["o1"] },
     NAV,
     "/project/p1",
   );
   const ids = (rail: typeof on) => rail.items.map(({ id }) => id);
   assert.ok(!ids(off).includes("evals") && ids(on).includes("evals"), "Evals");
-  assert.equal(off.agentPage, false);
-  assert.equal(on.agentPage, true);
+  assert.ok(ids(off).includes("agent") && ids(on).includes("agent"), "Agent");
   assert.equal(on.activeId, "overview");
   // Another organization's switch is not this one's.
   const other = shellRail(

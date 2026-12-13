@@ -52,6 +52,8 @@ import { lowConfidenceCopy } from "@/lib/views/health/low-confidence-copy";
 import { type HealthPageState, stateReadiness } from "@/lib/views/health/page-state";
 import { earlyReadingCopy } from "@/lib/views/health/page-state-copy";
 import type { TaskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
+import type { OneIssueListModel } from "@/lib/views/health/session-issues/one-list";
+import type { SessionIssuesSummaryModel } from "@/lib/views/health/session-issues/summary-row";
 import { chainFolding } from "@/lib/views/health/workflows-view";
 import type { TaskListModel } from "@/lib/views/tasks/model";
 import type { SentimentPageModel } from "@/lib/views/traces/sentiment/page-model";
@@ -111,6 +113,10 @@ export interface SummaryViewProps {
   taskCompletion?: TaskCompletionCard | null;
   /** `hallucinationDetection`: the hallucination rate beside task completion; null hides it. */
   hallucinationRate?: HallucinationRateCard | null;
+  /** `sessionIssues`: the Session issues row under the issues; null or left out (off, or its read failed), there is none. */
+  sessionIssues?: SessionIssuesSummaryModel | null;
+  /** `sessionIssues`: its own issues and the session issues in one list, in place of both sections; null or left out, the two sections. */
+  oneIssueList?: OneIssueListModel | null;
   /** Root cause analysis, opened from task completion; null while closed. */
   rootCauses?: SummaryRootCauses | null;
   /** Null when sharing is not offered (no edition dialog, or its read failed). */

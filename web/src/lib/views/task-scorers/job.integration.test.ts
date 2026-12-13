@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
-import { resolveConfig } from "@/config";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { organizationModelSpendSince } from "@/lib/views/eval-gate/store";
-import type { OrganizationFlagDeps } from "@/lib/views/task-evals/store";
 import { scoreTasksJob } from "@/lib/views/task-scorers/job";
 import { taskScoresDaily } from "@/lib/views/task-scorers/schema";
 import { dailyScoresFor, upsertScorer } from "@/lib/views/task-scorers/store";
@@ -15,43 +13,6 @@ const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const OTHER_PROJECT = "33333333-3333-4333-8333-333333333333";
 const NOW = new Date("2026-11-01T12:00:00Z");
-// Owned (ADR-0004): the gate is the evalGate flag in the configuration, not an organization flag.
-const FLAGS_ON: OrganizationFlagDeps = resolveConfig({ override: { flags: { evalGate: true } } });
-
-test("the score job writes nothing when the eval gate is off", async () => {
-  const { client, db } = await setup();
-  try {
-    await seedRun(client, { n: 1, durationMs: 1000 });
-    await upsertScorer(
-      {
-        projectId: PROJECT,
-        taskId: "task-a",
-        scorer: { kind: "judge_criteria", criteria: "Call notify." },
-        updatedBy: "test",
-      },
-      db,
-    );
-    const flagDeps: OrganizationFlagDeps = resolveConfig({
-      override: { flags: { evalGate: false } },
-    });
-    assert.deepEqual(
-      await scoreTasksJob(PROJECT, {
-        db,
-        flagDeps,
-        now: () => NOW,
-        judge: {
-          model: "claude-sonnet-4-6",
-          standIn: false,
-          judge: async () => assert.fail("The disabled gate must prevent the judge call."),
-        },
-      }),
-      { scored: false, reason: "gate_off" },
-    );
-    assert.deepEqual(await dailyScoresFor(PROJECT, "task-a", db), []);
-  } finally {
-    await client.close();
-  }
-});
 
 test("closed fixture runs produce daily counts, fill missed days and remain stable on retry", async () => {
   const { client, db } = await setup();
@@ -93,7 +54,6 @@ test("closed fixture runs produce daily counts, fill missed days and remain stab
 
     const deps = {
       db,
-      flagDeps: FLAGS_ON,
       now: () => NOW,
       observability: { trackSystemEvent: async () => undefined },
     };
@@ -149,7 +109,6 @@ test("a threshold change affects the next day and the job completes the last par
     );
     const deps = {
       db,
-      flagDeps: FLAGS_ON,
       now: () => NOW,
       observability: { trackSystemEvent: async () => undefined },
     };
@@ -214,7 +173,6 @@ test("the job reports task identities with scorers and no run in seven days", as
     );
     const result = await scoreTasksJob(PROJECT, {
       db,
-      flagDeps: FLAGS_ON,
       now: () => NOW,
       observability: { trackSystemEvent: async () => undefined },
     });
@@ -247,7 +205,6 @@ test("each task day keeps its newest 500 closed runs and reports truncation", as
     const events: Record<string, unknown>[] = [];
     const result = await scoreTasksJob(PROJECT, {
       db,
-      flagDeps: FLAGS_ON,
       now: () => NOW,
       observability: {
         trackSystemEvent: async (event, actor, fields) => {
@@ -300,7 +257,6 @@ test("the live judge samples at most 20 runs across retries and keeps a separate
     let calls = 0;
     const deps = {
       db,
-      flagDeps: FLAGS_ON,
       now: () => NOW,
       observability: { trackSystemEvent: async () => undefined },
       judge: {
@@ -357,7 +313,6 @@ test("the live judge refuses the organization judge cap and shared daily cap", a
       });
       await scoreTasksJob(PROJECT, {
         db,
-        flagDeps: FLAGS_ON,
         now: () => NOW,
         ...budget,
         judge: {
@@ -405,7 +360,6 @@ test("live judge reservations protect other projects and settle actual organizat
     }
     const deps = {
       db,
-      flagDeps: FLAGS_ON,
       now: () => NOW,
       judgeBudgetUsd: 0.1,
       dailyBudgetUsd: 0.1,

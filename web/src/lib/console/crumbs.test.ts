@@ -52,7 +52,7 @@ test("the project id is encoded in a crumb's link", () => {
 });
 
 test("every crumb lands on a page the rail lists, under the same name", () => {
-  const items = flattenNav(consoleNav({ projectId: P1, additions: [], entityPages: true }));
+  const items = flattenNav(consoleNav({ projectId: P1, additions: [] }));
   // A group and its first child share a path (Intents, All intents): the crumb names the group.
   const byHref = new Map<string, string>();
   for (const item of items) if (!byHref.has(item.href)) byHref.set(item.href, item.label);

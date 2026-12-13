@@ -17,10 +17,12 @@ the next run rewrites it, and nothing stores query text, error text or an end-us
 | `self-corrections/` | the one definition of a retry, switch, give-up, repeated search or repeated ask (`detect`), reply phrases, the per-run reading (`run`, `run-job`, `run-queries`) | `trace_self_corrections` |
 | `outcomes/` | Sentiment analysis's reading, run with each signal run when `sentimentAnalysis` is on for the project's organization: the rule layer reads the trace (`read`, `followed`, `search-runs`, `error-cause`, `tasks`, `rows`, `run`, `run-job`, `run-queries`, `summary`); the model layer puts closed questions about the person's words to an edition's question engine (`questions`, `task-question`, `question-content`, `ask`, `ask-queries`, `model-read`, `reply-reading`, `text-queries`), capped per run and cached by content in `trace_workflow_verdicts`; `fusion` sets the result. `gate.ts` and `questions-gate.ts` are the switch (the page's and the job's). The questions go to an edition's own engine (`composition.closedQuestions`) while it is configured, else to the decision vendor (`decisions/closed-questions.ts`); with neither, nothing is asked and the rows are the rules' and the sentiment lexicon's | `trace_turn_outcomes`, `trace_session_outcomes`, `trace_task_outcomes` |
 | `hallucinations/` | Hallucination detection's reading, run with each signal run when `hallucinationDetection` is on for the project's organization. Rules, no model call and no settings (rule version 3; a new version makes the next reading rewrite its window and drop older rows elsewhere, as the outcome reading does), except `done_but_person_says_not`, which stands on the outcome reading's model answer and is shown as not checked where no model read the window (`views/health/hallucinations/page-model.ts`, `uncheckedKinds`): `detect` reads a turn's steps with their error text (`error-shapes`), the tool each call asked for and the reply (`claims`, `action-class`) into seven kinds in three groups (`kinds`): `unknown_tool`, `tool_rerouted`, `tool_action_changed`; `unknown_reference`, `value_not_allowed`; `claimed_done_after_failure`, `done_but_person_says_not` (a reply that claims completion on a turn the outcome reading stored as `false_success`: a model read the reply as saying done over a failed trace). A runtime's wrapper around a tool's error ("Error executing tool X: …") is read past, and a claim is read only from statements, not questions, conditions or instructions. `run` pages the window, learns aliases (a requested name that ran as one tool in 3 sessions and 5 calls and worked 90% of the time is a name, not a hallucination; kept in the run summary, `summary.hallucinations.aliases`) and replaces the window's rows (what each group could check is the page's read, `views/health/hallucinations/page-queries.ts`) (`run-queries`, `run-job`). A reading that runs out of the run's time writes nothing and marks the run summary `hallucinations: { partial: true }`; the pages then read the last full check and say a newer one was cut short. `gate.ts` is the switch (the page's, the rail's and the job's) | `trace_hallucinations` |
-| root | the view-model vocabulary the signals are stored in (`view.ts`), a turn's calls as the readings walk them (`step-calls.ts`), claims and their templates (with the shared figures, `figures.ts`), the Health score and its pillar math (`health-score.ts`, `health-outcomes.ts`, `health-pillars.ts`), the `healthFixedWindow` switch (`health-fixed-window.ts`: a slow task against the other tasks, calls work as the span tools count failures), setup facts, the sweep policy and service, `schema.ts`, `register.ts` | — |
+| root | the view-model vocabulary the signals are stored in (`view.ts`), a turn's calls as the readings walk them (`step-calls.ts`), claims and their templates (with the shared figures, `figures.ts`), the Health score and its pillar math (`health-score.ts`, `health-outcomes.ts`, `health-pillars.ts`), the `healthFixedWindow` switch (`health-fixed-window.ts`: a slow task against the other tasks, calls work as the span tools count failures), setup facts, the sweep policy and service, how much of its window a reading covers (`coverage.ts`), `schema.ts`, `register.ts` | — |
 
 **How a run happens.** `compute_trace_signals` is enqueued three ways: the daily sweep
-(`trace_signal_sweep`, an after-step of the drain, least-recently-run first), the first reading
+(`trace_signal_sweep`, an after-step of the drain, least-recently-run first; it follows a first
+or thin reading up after 35 minutes, and reads again after 4 hours when the window holds at least
+twice the turns the last reading held, so at most six times in 24 hours; `sweep.ts`), the first reading
 once a project has `FIRST_READING_FLOOR` closed turns (the ledger's `onBacklogDrained` seam),
 and a reading request carried by a turn build (the `enqueueReading` seam; the health page's
 "read now" when it lands). A run reads one window (the organization's limit, up to 90 days,
@@ -89,12 +91,11 @@ words, or none), and `profile-store.ts` hands the pages only that, with no kind 
 `project_profile_overrides` table stays until a later migration drops it); with nothing read yet
 every page reads as before #571.
 
-**Runs with no tool call (`toollessRunHealth`).** An agent or a workflow of model calls and plain
+**Runs with no tool call.** An agent or a workflow of model calls and plain
 steps has no tool call to send; its run span makes the turn. Each signal
 run counts those turns apart (`DayBucket.toolless`, `isToollessRun`), by the rule of the runs with
-tools (`completedOf`), switch on or off. `toolless-run-health.ts` holds the switch, and every reader
-takes its days through `dailyFor`: on, Completed and the score's "runs end well" count both kinds of
-run (a project that also sends SDK events keeps the SDK figures: the same run can be a turn in
+tools (`completedOf`). Every reader takes its days through `dailyFor` (`toolless-run-health.ts`):
+Completed and the score's "runs end well" count both kinds of run (a project that also sends SDK events keeps the SDK figures: the same run can be a turn in
 each lane), and a stored score says so (`ScoreBasis`), so the page compares it only with scores that counted
 the same runs. A reading with no tool call at all (`callsNoTool`) has its failed and slow steps
 (`run-steps/highlights.ts`, picked from the stored run steps) in place of the tool figures.
@@ -111,15 +112,17 @@ failed, its root errored or its `ratel.run.outcome` says so, which the Completed
 `enqueueTopics` (the topics registration fills it), `enqueueExplore` (the tool-explorer
 reading), `enqueueFixDrafts` (fix drafts, `views/fix-drafts`) and `enqueueTaskScores` (live task
 scores, `views/task-scorers`); unset, a run queues nothing
-after itself, and a failed enqueue never fails the run.
+after itself, and a failed enqueue never fails the run. `storeSessionIssues`
+(`views/health/session-issues`) is a step and not a queue: after the run is persisted it writes
+the run's window as session issues, behind `sessionIssues`; unset or
+off nothing is read or written, a failure is logged and the run stands, and a run over its time
+budget skips it.
 
 **Where things live.** `signals/compute-job.ts` has no flag gate: the follow-on enqueues are
 seams, and the outcome reading runs only with `sentimentAnalysis` on (`outcomesEnabled`).
 `signals/analysis-context.ts` is the L4 half of the signals ledger; the closed-turn readers are
 `lib/ledger/closed-turns.ts`. `sweep-service.ts` has no gate and reads no organization.
-`workflows/decide-job.ts` uses OpenAI only, with the corpus from the runtime catalog. In
-`signals/task-scores.integration.test.ts` the gate is the `evalGate` flag, set through the
-config. The page read models (`page-model*`, `page-state*`, `tiles`, `flow-*`, `issue-examples`,
+`workflows/decide-job.ts` uses OpenAI only, with the corpus from the runtime catalog. The page read models (`page-model*`, `page-state*`, `tiles`, `flow-*`, `issue-examples`,
 `ledger-facts*`, `signals/claims-*`, `signals/story`, the self-corrections page files) are
 `lib/views/health`; `turn-detail*`, `turn-linked` and `linked-copy.test` (the turn page of
 Traces) are `lib/views/traces`.

@@ -11,8 +11,7 @@ type FixesRouteProps = { params: Promise<{ projectId: string }> };
  * Fixes: one list of the changes that would make the agent
  * better, whatever found them. Filters (`?kind=`, `?task=`, `?tool=`,
  * `?topic=`, `?release=`) and the open fix (`?peek=`) live in the URL and are read on
- * the client. Owned (ADR-0004): no Cloud flag gate; the task simulation links
- * need `evalGate` (the eval badges).
+ * the client. Owned (ADR-0004): no Cloud flag gate.
  *
  * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
@@ -35,8 +34,9 @@ async function FixesRouteContent({ params }: FixesRouteProps) {
       now={data.now}
       evalBadges={data.evalBadges}
       shipped={data.shipped}
-      taskSimulations={data.evalBadges !== null}
+      taskSimulations
       progress={data.progress}
+      archived={data.archived}
       releases={data.releases}
     />
   );

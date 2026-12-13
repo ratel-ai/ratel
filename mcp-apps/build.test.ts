@@ -65,9 +65,10 @@ const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35, dashboard
  * views are being retired, so every view gets the room instead of splitting the console's
  * stylesheet. The console revamp's design-system styles (FCI-34 milestone: Gian's tokens, the
  * restyled controls, table and overlays, their `color-mix` fallbacks) add about 6 KB to every
- * view, spread over many small rules with nothing duplicated to trim: 6 KB more.
+ * view, spread over many small rules with nothing duplicated to trim: 6 KB more. Main's session
+ * issues and fixes classes next to the revamp's add about 2 KB more to the overview and replay views.
  */
-const SHARED_EXTRA_KB = 30;
+const SHARED_EXTRA_KB = 32;
 
 /** A view's own budget from its bindings.ts, or the default, plus this edition's allowance. */
 function budgetOf(view: string): number {

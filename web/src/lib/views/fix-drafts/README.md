@@ -2,7 +2,7 @@
 
 The drafted text of a fix whose change is a rewrite: a better tool description, or the words
 that tell two tools apart. With a ready draft, the eval gate simulates the drafted change
-instead of refusing the fix as "nothing to simulate". Everything runs only when the eval gate is on (`evalGate`, `eval-gate/gate.ts`).
+instead of refusing the fix as "nothing to simulate".
 
 | File | What it holds |
 |---|---|

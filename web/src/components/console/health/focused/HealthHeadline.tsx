@@ -4,11 +4,13 @@ import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { formatHallucinationRate } from "@/components/console/hallucinations/copy";
 import { Calculating } from "@/components/console/health/v2/Calculating";
+import { CoverageLine } from "@/components/console/health/v2/CoverageLine";
 import { ScoreChange, ScoreRing } from "@/components/console/health/v2/HealthScore";
 import { scoreCopy } from "@/components/console/health/v2/health-score-model";
 import { percent, plural, STATUS_COLOR } from "@/components/console/sentiment/copy";
 import { RootCauseLink } from "@/components/console/sentiment/RootCausesHost";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
+import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
 import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
 import { windowPhrase } from "@/lib/readings/trace-signals/view";
@@ -29,6 +31,8 @@ export function HealthHeadline({
   topFixHref,
   tasks = null,
   hallucinations = null,
+  coverage = null,
+  now,
 }: {
   score: HealthScoreView;
   early: boolean;
@@ -37,8 +41,11 @@ export function HealthHeadline({
   topFixHref: string | null;
   tasks?: TaskCompletionCard | null;
   hallucinations?: HallucinationRateCard | null;
+  /** How many of the window's runs the reading read; low, the headline says so in place of a verdict. */
+  coverage?: ReadingCoverage | null;
+  now?: Date | undefined;
 }) {
-  const copy = scoreCopy(score);
+  const copy = scoreCopy(score, coverage);
   const strip = tasks !== null || hallucinations !== null;
   return (
     <section
@@ -60,6 +67,7 @@ export function HealthHeadline({
           <h2 className="text-xl font-semibold tracking-tight text-fg" data-score-headline="">
             {copy.headline}
           </h2>
+          <CoverageLine coverage={coverage} {...(now ? { now } : {})} />
           <p className="text-ui text-fg-muted tabular-nums">{copy.goal}</p>
           {early || copy.change === null ? null : <ScoreChange change={copy.change} />}
           {topFixHref ? (

@@ -67,6 +67,7 @@ TEST_CONCURRENCY=8 pnpm --filter @ratel/platform test  # test files run in paral
 pnpm --filter @ratel/platform seed         # Site Copilot OTLP + catalog into the local database
 pnpm --filter @ratel/platform seed:quality # Quality: its searches, answer key, runs and rewrites (needs the seed above)
 pnpm --filter @ratel/platform load-test:ingest -- --mode queued  # ADR-0009's load test, local database only
+pnpm --filter @ratel/platform load-test:turn-build  # concurrent ingest and turn builds: the runs without a turn, local database only
 pnpm check:boundary && pnpm check:layers   # from the repository root: the structural rules
 ```
 
@@ -117,7 +118,7 @@ environment, from a JSON config file, or from both:
 - **Environment**: the variables in [`.env.example`](.env.example) (`.env.local` in development, the
   container's environment in a deployment).
 - **File**: `CONFIG_PATH=/path/to/config.json`. Its shape is the schema's nested keys, for example
-  `{ "database": { "url": "postgres://…" }, "flags": { "evalGate": true } }`;
+  `{ "database": { "url": "postgres://…" }, "flags": { "evals": true } }`;
   [`config.example.json`](config.example.json) shows a few.
 - **Both**: each setting is taken from the first source that sets it: **env > file > default**. A
   blank env value counts as unset.
@@ -133,26 +134,30 @@ default and the comment above it in `config.ts`. It is generated: after a change
 `pnpm settings:generate`; `src/config-reference.test.ts` fails until you do. A new
 setting needs a comment there, unless it is a tuning threshold.
 
-Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
-`piiRedaction`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
-`healthFixedWindow`, `toollessRunHealth`, `onboardingFlow`, `agentConnect`,
-`overviewSetup`, `rqlClickhouse`, `rqlClickhouseShadow`): in the file
-`flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
-`FF_AGENTS_PAGES`, `FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
+Feature flags have semantic keys (`rankingCatalogDrift`, `mcpApps`,
+`piiRedaction`, `evals`, `githubRepositories`, `sentimentAnalysis`, `hallucinationDetection`,
+`healthFixedWindow`, `onboardingFlow`, `agentConnect`,
+`rqlClickhouse`, `rqlClickhouseShadow`, `agentsClickhouse`, `agentsClickhouseShadow`,
+`sessionIssues`, `sessionIssueModel`): in the file
+`flags.<key>`, in the environment `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
+`FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_HEALTH_FIXED_WINDOW`,
-`FF_TOOLLESS_RUN_HEALTH`, `FF_ONBOARDING_FLOW`, `FF_AGENT_CONNECT`, `FF_OVERVIEW_SETUP`,
-`FF_RQL_CLICKHOUSE` and `FF_RQL_CLICKHOUSE_SHADOW`. `onboardingFlow` gates the onboarding steps and their MCP
+`FF_ONBOARDING_FLOW`, `FF_AGENT_CONNECT`,
+`FF_RQL_CLICKHOUSE`, `FF_RQL_CLICKHOUSE_SHADOW`, `FF_AGENTS_CLICKHOUSE`,
+`FF_AGENTS_CLICKHOUSE_SHADOW`, `FF_SESSION_ISSUES` and `FF_SESSION_ISSUE_MODEL`. `onboardingFlow` gates the onboarding steps and their MCP
 operations, and sends an empty organization to `/onboarding` instead of seeding the sample project.
 `agentConnect` gates `ratel connect`: connect codes, the device flow, `/connect` and `GET /init.sh`.
 `rqlClickhouse` runs RQL on ClickHouse and `rqlClickhouseShadow` compares the engines on a sample
 (the RQL README, "Which engine runs a query"); both are off without `CLICKHOUSE_URL` and
-`CLICKHOUSE_RQL_PASSWORD`. `overviewSetup` (with `agents`) takes the
-chat out of the Overview: the page shows the agent's cards and no text box, an ask in the agent's HUD
-comes back as cards or rearranges your own Overview (with Undo), Reply on a card makes a card that replaces it, and Accept applies the card as it
-was read. `evals` gates Ratel
+`CLICKHOUSE_RQL_PASSWORD`. `agentsClickhouse` reads the Overview map (agents and MCP servers), the
+Agents page and `list_agents` from ClickHouse and `agentsClickhouseShadow` compares them with
+Postgres on a sample (`views/project-entities/clickhouse-switch.ts`); both are off without
+`CLICKHOUSE_URL` and migrated telemetry tables. The Overview shows the agent's cards and no
+chat: an ask in the agent's HUD comes back as cards or rearranges your own Overview (with Undo),
+Reply on a card makes a card that replaces it, and Accept applies the card as it was read. `evals` gates Ratel
 sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
-the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. `agents` gates
-the Project Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)). A flag
+the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. The Project
+Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)) have no flag. A flag
 takes `true`, `1`, `false` or `0`; unset, it is not forced: an edition's `featureFlags` port
 decides, and without one the open-source default of the table in the root README ("Features and
 flags") applies, else off. `showsTurnOnState` lets the page of an opt-in feature left unset say what
@@ -170,19 +175,32 @@ explicitly rather than leaning on the SDK's hosted default
 ([`snippet-endpoints.test.ts`](src/lib/console/onboarding/snippet-endpoints.test.ts) checks). It defaults to `http://localhost:3000`; set it in
 `.env.local`, or on the container, when the app runs anywhere else.
 
-`RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on 15 of the 18 core switches in the
+`RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on 14 of the 16 core switches in the
 open-source edition (`CORE_FLAGS` in `lib/contracts/feature-flags.ts`; `.env.example` explains each
-`FF_*` variable): the eval gate, adaptive ranking's catalog drift, MCP Apps (the MCP server's
-interactive `ui://` views, [`lib/mcp/apps`](src/lib/mcp/apps/README.md)), the Agents and MCP servers
-pages, Sentiment analysis, Hallucination detection, the unified run status, Agent health's fixed
-window and its runs with no tool call, PII Redaction, the onboarding flow, `ratel connect`, the
-Overview's agent without a chat, and, where ClickHouse is set up, RQL on ClickHouse and its shadow
-comparison. It leaves the three opt-in ones off (`OSS_OPT_IN`): sandboxes and evals, GitHub
-repositories, and the Project Agent and the User Agent ([`lib/agents`](src/lib/agents/README.md)). Cloud ignores it and reads
-each flag on its own. The eval gate's pages live in the
-route group `app/(console)/(eval-gate)`, whose layout calls `notFound()` with the feature off. Evals and Datasets live in `(console)/(evals-gate)`, Sandboxes in
-`(console)/(sandbox-gate)` and Settings › Repositories in `(console)/(repositories-gate)`, each
-gated the same way under the console shell. Everything else is on for everyone, with no flag:
+`FF_*` variable): adaptive ranking's catalog drift, MCP Apps (the MCP server's
+interactive `ui://` views, [`lib/mcp/apps`](src/lib/mcp/apps/README.md)), Sentiment analysis,
+Hallucination detection, Agent health's fixed window, PII Redaction, the onboarding flow,
+`ratel connect`, Session issues and their fixes with a model's support, and, where ClickHouse is set
+up, RQL and the Agents reads on ClickHouse and their shadow comparisons. It leaves the two opt-in ones off (`OSS_OPT_IN`): sandboxes and evals, and GitHub
+repositories. `sessionIssues` gates Session issues, read by rules from
+stored traces with no model called: Agent health lists its issues and the session issues that have a
+proven fix in Ratel's groups, with one sentence naming the issues behind most failed calls; each
+signal run stores the session issues (`trace_session_issues`); Fixes lists only changes with proof
+(a drafted tool whose replay was better and that resolves an open issue, and changes stated without
+the customer's code) over the console and `list_fixes` / `get_fix` alike, and an applied one is
+measured by the next readings; a person can archive an issue or a fix and put it back; a tool that
+waits for a person or hands the work to a sub-agent is left out of the speed rules; more issues show,
+each at the tier its traces hold; and task completion reads a run that ended without an answer
+(`runEndedWithoutAnswer` in `readings/trace-signals/signals/cut-off.ts`) as failed.
+`get_session_issues` serves them over MCP. `sessionIssueModel` lets a model support the session
+issues: the Project Agent investigates them, or one model call judges them where the agent
+is not set up, and both ask a fixed set of yes or no questions on projects that allow content; a cause
+shows only after its check on the traces passes.
+Cloud ignores it and reads
+each flag on its own. Evals and Datasets live in the route group `app/(console)/(evals-gate)`,
+whose layout calls `notFound()` with the feature off. Sandboxes live in `(console)/(sandbox-gate)` and
+Settings › Repositories in `(console)/(repositories-gate)`, each gated the same way under the
+console shell. Everything else is on for everyone, with no flag: the eval gate,
 session replay (with What-if and the session chat), the redesigned trace views, raw OTLP capture,
 Traces Sessions, adaptive labelling, the Health score and the quick and import first readings. The
 session pages keep their route group `(session-replay)`, and `(stage-spine)` (Tasks and Ship) is on

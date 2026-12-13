@@ -59,8 +59,8 @@ export interface OtelDay {
 /**
  * The day's runs with no tool call (`isToollessRun`): an agent or a workflow of model calls and
  * plain steps. Kept beside {@link OtelDay}, which counts the runs that called a tool, so no
- * figure of those runs changes. Stored with every reading; the pages read it only with the
- * `toollessRunHealth` switch on (`toolless-run-health.ts`). Counts only; no ids, no text.
+ * figure of those runs changes. Stored with every reading; the pages read it through
+ * `dailyFor` (`toolless-run-health.ts`). Counts only; no ids, no text.
  */
 export interface ToollessDay {
   runs: number;

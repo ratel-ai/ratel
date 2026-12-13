@@ -4,6 +4,8 @@ import type { CraftKind } from "@/lib/synthesis/tool-crafter/types";
 import type { EvidenceFact } from "@/lib/synthesis/tool-crafter/view";
 import type { FixGroup } from "@/lib/views/fixes/groups";
 import type { FixKind } from "@/lib/views/fixes/kinds";
+import type { FixMeasured } from "@/lib/views/fixes/session-effect";
+import type { SessionSuggestion } from "@/lib/views/fixes/session-suggestions";
 import type { SuggestionRow } from "@/lib/views/quality/suggestions";
 
 /**
@@ -18,9 +20,10 @@ import type { SuggestionRow } from "@/lib/views/quality/suggestions";
 /**
  * Which engine the fix came from. Never shown; it decides the actions that
  * exist. `intent`: an intent's own numbers (a skill for an intent no skill
- * covers, `skill-gaps.ts`).
+ * covers, `skill-gaps.ts`). `session`: a stored session issue that names a
+ * change (`session-issues.ts`, behind `sessionIssues`).
  */
-export type FixSource = "rewrite" | "craft" | "issue" | "intent";
+export type FixSource = "rewrite" | "craft" | "issue" | "intent" | "session";
 
 /** `applied` exists only for rewrites, the one change Cloud makes itself. */
 export type FixStatus = "open" | "applied";
@@ -66,6 +69,13 @@ export interface FixIssueRef {
   /** Its headline figure, the number Agent health shows on its row: "41%" and "of lists". */
   figure: { display: string; caption: string } | null;
   href: string;
+  /** Set on a session issue: its id on Session issues (`<kind>:<subject>`), which is where it opens. Absent on Agent health's own. */
+  problemId?: string;
+  /**
+   * Set on a session issue with proven fixes (`sessionIssues`): up to five sessions it was seen in,
+   * each opening with the issue's calls marked. Absent otherwise.
+   */
+  sessions?: { id: string; href: string }[];
 }
 
 /** What making the fix would do, from the source's own measurement. */
@@ -102,6 +112,12 @@ export interface FixGain {
   tokens: number | null;
   usd: number | null;
   ms: number | null;
+  /**
+   * Set on a session issue's fix: the calls its issue wastes over the window
+   * (failed, or extra) and the argument bytes it sends again, said first in
+   * its effect. Absent on every other fix.
+   */
+  wasted?: { calls: number; failed: boolean; bytes: number };
 }
 
 /** Window totals. Null means that the source did not measure the metric. */
@@ -144,6 +160,10 @@ export interface FixActions {
   dismiss: boolean;
   /** Put an applied rewrite back. */
   revert: boolean;
+  /** Mark a session issue's fix as made (`trace_session_issues.status = fixed`); absent for every other source. */
+  markApplied?: boolean;
+  /** Put a session issue's applied fix back among the open ones (`fixed` to `open`); absent for every other fix. */
+  reopen?: boolean;
   /** The one tool on Catalog, for single-tool fixes. */
   catalogHref: string | null;
   /** The change as text to paste into the customer's own agent or code. */
@@ -204,10 +224,54 @@ export interface IntentDetail {
   caveat: string | null;
 }
 
-export type FixDetail = RewriteDetail | CraftDetail | IssueDetail | IntentDetail;
+/** A session issue's fix: the change the issue names, and the issue's own numbers. */
+export interface SessionIssueDetail {
+  source: "session";
+  /** Each issue's "What to change" sentence, once each. */
+  changes: string[];
+  caveat: string | null;
+  /** Sessions, calls, tool time, and model cost when the sessions sent a priced model call. */
+  figures: { label: string; value: string }[];
+  /**
+   * What to change, as steps (`session-suggestions.ts`): the leading issue's
+   * first, then one for each other issue the fix gathers that asks something
+   * else. The Panel shows these in place of `changes`.
+   */
+  suggestions?: SessionSuggestion[];
+  /** Set once the fix is marked applied: how often the issue happened before, how often since, and the verdict. */
+  measured?: FixMeasured;
+  /** Set for a Project Agent's fix (`agent_fix`): the cause it found, its check, and its investigation. */
+  agent?: AgentFixFinding;
+}
+
+/** What a Project Agent investigation found behind its fix, checked on the project's traces. */
+export interface AgentFixFinding {
+  cause: string;
+  /** "true in 9 of 10 sessions with the issue, 0 of 12 without". */
+  check: string;
+  /** "Found by Ratel's agent, checked on your traces". */
+  mark: string;
+  investigation: { label: string; threadId: string; href: string };
+}
+
+/**
+ * What Session issues adds to a fix another source opened (Agent health found
+ * the same change): the session issues' numbers, and their suggestion.
+ */
+export interface FixSessionEvidence {
+  figures: { label: string; value: string }[];
+  suggestions: SessionSuggestion[];
+}
+
+export type FixDetail =
+  | RewriteDetail
+  | CraftDetail
+  | IssueDetail
+  | IntentDetail
+  | SessionIssueDetail;
 
 export interface Fix {
-  /** `rewrite:<proposal id>`, `craft:<proposal id>`, `issue:<issue id>` or `intent:<intent id>`. */
+  /** `rewrite:<proposal id>`, `craft:<proposal id>`, `issue:<issue id>`, `intent:<intent id>` or `session:<stored session issue id>`. */
   id: string;
   source: FixSource;
   sourceId: string;
@@ -246,6 +310,8 @@ export interface Fix {
   rank: { tier: number; score: number; count: number };
   /** ISO time the rewrite was applied, for the Applied list. */
   appliedAt: string | null;
+  /** Set when session issues joined a fix of another source: what they add to it. */
+  session?: FixSessionEvidence;
   /**
    * ISO time the fix was found, for the release filter: a rewrite or drafted change when it was
    * proposed, an issue's fix when its earliest issue was first seen. Null when the source keeps
@@ -278,6 +344,12 @@ export interface FixesModel {
   open: Fix[];
   /** Rewrites already applied, newest first: they can still be reverted. */
   applied: Fix[];
+  /**
+   * Session issues' fixes a person marked applied, newest first, each with its
+   * before and after (`detail.measured`). Apart from `applied`, which is the
+   * rewrites Cloud applied itself. Absent when session issues are not read.
+   */
+  measured?: Fix[];
   stats: FixStats;
   /** Sources that could not be read; the rest still renders. */
   failed: FixSource[];
@@ -285,4 +357,9 @@ export interface FixesModel {
   rewritesOn: boolean;
   /** True only when a runtime fetched the overrides recently, so an applied rewrite reaches the agent. */
   overridesAdopted: boolean | null;
+  /**
+   * Set when proven fixes (`sessionIssues`) is on: effects show an icon per measure, a fix's Panel
+   * shows its issues' traces and a shorter change. Absent otherwise.
+   */
+  provenOnly?: true;
 }

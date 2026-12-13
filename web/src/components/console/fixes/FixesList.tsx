@@ -1,6 +1,6 @@
 "use client";
 
-import { StatusDot } from "@ratel/design-system/badge";
+import { StatusDot, type Tone } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
@@ -16,7 +16,14 @@ import { ArrowUpRight, CircleCheck, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useMemo, useState, useTransition } from "react";
-import { dismissDraftedFixAction } from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
+import {
+  decideSessionIssueFixAction,
+  dismissDraftedFixAction,
+  reopenSessionIssueFixAction,
+  setFixArchivedAction,
+} from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
+import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
+import { useUntilRead } from "@/components/console/archive/use-until-read";
 import { EvalBadgeValue } from "@/components/console/eval-gate/EvalBadge";
 import { EvalGateSection } from "@/components/console/eval-gate/EvalGateSection";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
@@ -25,6 +32,7 @@ import { nothingToSimulate } from "@/lib/views/eval-gate/method";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import { evalHref } from "@/lib/views/eval-gate/view";
 import { type Acted, withActed } from "@/lib/views/fixes/acted";
+import type { FixRef } from "@/lib/views/fixes/archive";
 import { FIX_GROUP_TITLES, type FixGroup } from "@/lib/views/fixes/groups";
 import { descriptionHref, type FixFilters, hasFilters, NO_FILTERS } from "@/lib/views/fixes/href";
 import { FIX_KIND_LABELS, FIX_KINDS, type FixKind } from "@/lib/views/fixes/kinds";
@@ -42,6 +50,7 @@ import {
   releaseOptions,
 } from "@/lib/views/fixes/release";
 import { filterFixes, findFix } from "@/lib/views/fixes/select";
+import { type FixVerdict, weekly } from "@/lib/views/fixes/session-effect";
 import { type FixShipped, shippedFor, shippedLabel } from "@/lib/views/fixes/shipped";
 import type { Fix, FixesModel } from "@/lib/views/fixes/types";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
@@ -61,6 +70,15 @@ const RELEASE_SIDES: { value: ReleaseSide; label: string }[] = [
 ];
 
 const ALL = "all";
+
+/** An applied fix's verdict as status: working is green, still happening a warning, the rest neutral. */
+const VERDICT_TONE: Readonly<Record<FixVerdict, Exclude<Tone, "accent">>> = {
+  working: "success",
+  better: "warning",
+  same: "warning",
+  worse: "danger",
+  early: "neutral",
+};
 
 /** What a row's one action says, per table: the same on every row of it. */
 const ROW_ACTION: Readonly<Record<FixGroup, string>> = {
@@ -82,15 +100,18 @@ export function FixesList({
   evalBadges = null,
   shipped = null,
   taskSimulations = false,
+  archive = false,
   releases = [],
 }: {
   model: FixesModel;
   now: string;
-  /** Each fix's eval gate, by fix id; null when `cloud-eval-gate` is off (no column, no section). */
+  /** Each fix's eval gate, by fix id; null shows no column and no section. */
   evalBadges?: Readonly<Record<string, EvalBadge>> | null;
   /** Each shipped fix's newest shipment, by fix id (RC-72); null when none. */
   shipped?: Readonly<Record<string, FixShipped>> | null;
   taskSimulations?: boolean;
+  /** `sessionIssues`: "Dismiss" reads "Archive", and its toast offers Undo. Off, as before. */
+  archive?: boolean;
   /** The project's releases, oldest first; empty shows no release menu. */
   releases?: readonly ReleaseMark[];
 }) {
@@ -98,7 +119,8 @@ export function FixesList({
   const peek = usePeek();
   const [filters, setFilters] = useFixFilters();
   const [, startTransition] = useTransition();
-  const [acted, setActed] = useState<ReadonlyMap<string, Acted>>(new Map());
+  // What was done here and not yet read again; a new read (after Put back, too) says it all.
+  const [acted, setActed] = useUntilRead<ReadonlyMap<string, Acted>>(model, () => new Map());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [lastId, setLastId] = useState<string | null>(null);
   const at = useMemo(() => new Date(now), [now]);
@@ -107,9 +129,15 @@ export function FixesList({
   const open = filterFixes(lists.open, filters, releases);
   const applied = filterFixes(lists.applied, filters, releases);
   const tested = measuredSections(open);
-  const ordered = tested.flatMap((section) => section.fixes);
-  const current = findFix([...lists.open, ...lists.applied], peek.id);
-  const showing = current ?? findFix([...model.open, ...model.applied], lastId);
+  // Session issues' fixes marked applied, each measured; one just reopened leaves until the list is read again.
+  const measured = filterFixes(
+    (model.measured ?? []).filter((fix) => !acted.has(fix.id)),
+    filters,
+  );
+  const ordered = [...tested.flatMap((section) => section.fixes), ...measured];
+  const current = findFix([...lists.open, ...lists.applied, ...measured], peek.id);
+  const showing =
+    current ?? findFix([...model.open, ...model.applied, ...(model.measured ?? [])], lastId);
 
   const openRow = (id: string) => {
     setLastId(id);
@@ -151,9 +179,120 @@ export function FixesList({
         toast({ title: "Couldn't dismiss the fix", description: outcome.message, tone: "danger" });
         return;
       }
+      toast(
+        archive
+          ? {
+              title: "Fix archived",
+              description: "Find it under Archived to unarchive it.",
+              action: {
+                label: "Undo",
+                onClick: () =>
+                  undoArchive(fix, { kind: "drafted_fix", proposalId: fix.sourceId }, before),
+              },
+            }
+          : {
+              title: "Fix dismissed",
+              description: "Later readings won't draft this change again.",
+            },
+      );
+      router.refresh();
+    });
+  };
+
+  /** Undo of an archive: the fix is put back, and its row returns. */
+  const undoArchive = (fix: Fix, ref: FixRef, before: Acted | null) => {
+    startTransition(async () => {
+      const outcome = await settle(() => setFixArchivedAction(model.projectId, ref, false));
+      if (!outcome.ok) {
+        toast({
+          title: "Couldn't unarchive the fix",
+          description: outcome.message,
+          tone: "danger",
+        });
+        return;
+      }
+      mark(fix.id, before);
+      router.refresh();
+    });
+  };
+
+  /**
+   * A session issue's fix, decided: dismissed, or its change marked as made.
+   * Either way it leaves the list at once and the stored issue keeps the
+   * decision, so a later reading does not bring it back.
+   */
+  const decideSessionFix = (fix: Fix, decision: "dismissed" | "applied") => {
+    const before = acted.get(fix.id) ?? null;
+    const ids = [
+      fix.sourceId,
+      ...fix.aliases.flatMap((alias) =>
+        alias.startsWith("session:") ? [alias.slice("session:".length)] : [],
+      ),
+    ];
+    setBusyRow(fix.id, true);
+    if (current?.id === fix.id) peek.close();
+    mark(fix.id, "dismissed");
+    startTransition(async () => {
+      const outcome = await settle(() =>
+        decideSessionIssueFixAction(model.projectId, ids, decision),
+      );
+      setBusyRow(fix.id, false);
+      if (!outcome.ok) {
+        mark(fix.id, before);
+        toast({
+          title:
+            decision === "applied"
+              ? "Couldn't mark the fix as applied"
+              : "Couldn't dismiss the fix",
+          description: outcome.message,
+          tone: "danger",
+        });
+        return;
+      }
+      toast(
+        decision === "applied"
+          ? {
+              title: "Fix marked as applied",
+              description:
+                "It moved to Applied, where later readings say how often the issue happens since.",
+            }
+          : archive
+            ? {
+                title: "Fix archived",
+                description: "Find it under Archived to unarchive it.",
+                action: {
+                  label: "Undo",
+                  onClick: () => undoArchive(fix, { kind: "session_fix", issueIds: ids }, before),
+                },
+              }
+            : {
+                title: "Fix dismissed",
+                description: "Later readings won't bring this issue's fix back.",
+              },
+      );
+      router.refresh();
+    });
+  };
+
+  /** An applied session fix, reopened: the change was not made after all, or did not hold. Its issue is open again. */
+  const reopenSessionFix = (fix: Fix) => {
+    const before = acted.get(fix.id) ?? null;
+    setBusyRow(fix.id, true);
+    if (current?.id === fix.id) peek.close();
+    mark(fix.id, "reverted");
+    startTransition(async () => {
+      const outcome = await settle(() =>
+        reopenSessionIssueFixAction(model.projectId, [fix.sourceId]),
+      );
+      setBusyRow(fix.id, false);
+      if (!outcome.ok) {
+        mark(fix.id, before);
+        toast({ title: "Couldn't reopen the fix", description: outcome.message, tone: "danger" });
+        return;
+      }
       toast({
-        title: "Fix dismissed",
-        description: "Later readings won't draft this change again.",
+        title: "Fix reopened",
+        description: "Its issue is open again, and its fix is back in the list.",
       });
       router.refresh();
     });
@@ -161,6 +300,31 @@ export function FixesList({
 
   /** The Panel's actions: the row's, as the primary one, Mark as shipped, and Dismiss where the fix can be dismissed. An applied fix has no ship button: it already shows on Ship. */
   const panelActions = (fix: Fix): ReactNode => {
+    // A session issue's fix marked applied: when, and the way back.
+    if (fix.status === "applied" && fix.source === "session") {
+      return (
+        <>
+          {fix.appliedAt ? (
+            <span className="text-ui text-fg-muted">
+              Marked applied{" "}
+              <time dateTime={fix.appliedAt} title={formatTimestamp(fix.appliedAt)}>
+                {relativeTimeLabel(new Date(fix.appliedAt), at)}
+              </time>
+            </span>
+          ) : null}
+          {fix.actions.reopen ? (
+            <Button
+              size="md"
+              variant="secondary"
+              disabled={busy.has(fix.id)}
+              onClick={() => reopenSessionFix(fix)}
+            >
+              Reopen
+            </Button>
+          ) : null}
+        </>
+      );
+    }
     if (fix.status === "applied") {
       return (
         <>
@@ -182,16 +346,62 @@ export function FixesList({
         </>
       );
     }
+    // A session issue's fix: the prompt, then the two decisions its stored issue keeps. Proven
+    // fixes show the instructions in the Panel, with their own copy button.
+    if (fix.source === "session") {
+      return (
+        <>
+          {fix.actions.copy && !model.provenOnly ? (
+            <CopyChangeButton
+              text={fix.actions.copy.text}
+              label={ROW_ACTION[fix.group]}
+              size="md"
+              variant="primary"
+            />
+          ) : null}
+          {fix.actions.markApplied ? (
+            <Button
+              size="md"
+              variant="secondary"
+              disabled={busy.has(fix.id)}
+              onClick={() => decideSessionFix(fix, "applied")}
+            >
+              Mark applied
+            </Button>
+          ) : null}
+          {fix.actions.dismiss ? (
+            archive ? (
+              <ArchiveButton
+                size="icon"
+                disabled={busy.has(fix.id)}
+                onClick={() => decideSessionFix(fix, "dismissed")}
+              />
+            ) : (
+              <Button
+                size="md"
+                variant="ghost"
+                disabled={busy.has(fix.id)}
+                onClick={() => decideSessionFix(fix, "dismissed")}
+              >
+                Dismiss
+              </Button>
+            )
+          ) : null}
+        </>
+      );
+    }
     // A rewrite is dismissed where it is applied, on Quality; a drafted change here.
     const dismissable = fix.actions.dismiss && fix.source === "craft";
     const shipButton = (
       <MarkShippedButton projectId={model.projectId} fix={fix} shipped={shippedFor(shipped, fix)} />
     );
-    const dismissButton = dismissable ? (
+    const dismissButton = !dismissable ? null : archive ? (
+      <ArchiveButton size="icon" disabled={busy.has(fix.id)} onClick={() => dismiss(fix)} />
+    ) : (
       <Button size="md" variant="ghost" disabled={busy.has(fix.id)} onClick={() => dismiss(fix)}>
         Dismiss
       </Button>
-    ) : null;
+    );
     if (fix.group === "descriptions") {
       return (
         <>
@@ -209,7 +419,7 @@ export function FixesList({
     }
     return (
       <>
-        {fix.actions.copy ? (
+        {fix.actions.copy && !model.provenOnly ? (
           <CopyChangeButton
             text={fix.actions.copy.text}
             label={ROW_ACTION[fix.group]}
@@ -257,8 +467,11 @@ export function FixesList({
       )}
     </div>
   );
+  const proven = model.provenOnly === true;
   const panel = (
     <Panel
+      // Proven fixes (`sessionIssues`): a click on the page outside the Panel closes it.
+      closeOnOutsideClick={proven}
       open={current !== null}
       onOpenChange={(next) => {
         if (!next) peek.close();
@@ -274,6 +487,7 @@ export function FixesList({
           fix={showing}
           actions={panelActions(showing)}
           projectId={model.projectId}
+          proven={model.provenOnly}
           shipped={shippedFor(shipped, showing)}
           gate={
             evalBadges ? (
@@ -344,7 +558,7 @@ export function FixesList({
               >
                 <DataTable
                   caption={MEASURED_GROUP_TITLES[group]}
-                  columns={measuredColumns(group, evalBadges, model.projectId)}
+                  columns={measuredColumns(group, evalBadges, model.projectId, proven)}
                   rows={fixes}
                   rowKey={(fix) => fix.id}
                   selectedKey={current?.id ?? null}
@@ -353,6 +567,28 @@ export function FixesList({
               </Section>
             </div>
           ))}
+      {measured.length > 0 ? (
+        <div id="fixes-applied" className="scroll-mt-6" data-fix-measured={measured.length}>
+          <Section
+            title={
+              <span className="inline-flex items-center gap-2">
+                Applied
+                <span className="font-normal text-fg-subtle tabular-nums">{measured.length}</span>
+              </span>
+            }
+            description="Fixes you marked applied. Each reading counts how often the issue happens since."
+          >
+            <DataTable
+              caption="Applied fixes, newest first"
+              columns={APPLIED_COLUMNS}
+              rows={measured}
+              rowKey={(fix) => fix.id}
+              selectedKey={current?.id ?? null}
+              onRowOpen={(fix) => openRow(fix.id)}
+            />
+          </Section>
+        </div>
+      ) : null}
       {panel}
     </>
   );
@@ -368,6 +604,8 @@ function measuredColumns(
   group: MeasuredGroup,
   evalBadges: Readonly<Record<string, EvalBadge>> | null,
   projectId: string,
+  /** Proven fixes (`sessionIssues`): each effect figure behind its measure's icon. */
+  proven: boolean,
 ): readonly Column<Fix>[] {
   return [
     {
@@ -380,7 +618,7 @@ function measuredColumns(
           <FixTitle fix={fix} />
           {group === "tested" ? (
             <span className="pl-6.5 text-xs sm:hidden">
-              <EffectValue effect={fix.effect} gain={fix.gain} />
+              <EffectValue effect={fix.effect} gain={fix.gain} icons={proven} />
             </span>
           ) : null}
         </span>
@@ -408,10 +646,17 @@ function measuredColumns(
             header: "Measured effect",
             hiddenBelow: "sm",
             className: "min-w-48",
-            cell: (fix) => <EffectValue effect={fix.effect} gain={fix.gain} />,
+            cell: (fix) => <EffectValue effect={fix.effect} gain={fix.gain} icons={proven} />,
           } satisfies Column<Fix>,
         ]
       : []),
+    {
+      id: "evidence",
+      header: "Evidence",
+      hiddenBelow: "lg",
+      className: "min-w-24",
+      cell: (fix) => <EvidenceValue evidence={fix.evidence} />,
+    },
     {
       id: "evidence",
       header: "Evidence",
@@ -434,6 +679,71 @@ function measuredColumns(
       : []),
   ];
 }
+
+/** An applied session fix's measure (`sessionIssues`); null for any other fix. */
+function measuredOf(fix: Fix) {
+  return fix.detail.source === "session" ? (fix.detail.measured ?? null) : null;
+}
+
+/** How often the issue happens a week, with the count and the days in its title. */
+function rate(side: { times: number; days: number; perWeek: number } | null): ReactNode {
+  return side ? (
+    <span
+      className="text-fg tabular-nums"
+      title={`${Math.round(side.times).toLocaleString("en-US")} in ${Math.round(Math.max(side.days, 1))} days`}
+    >
+      {weekly(side.perWeek)} a week
+    </span>
+  ) : (
+    <span className="text-fg-faint">Not read yet</span>
+  );
+}
+
+/**
+ * The Applied table (`sessionIssues`): what was counted before, what since, and what that says. A
+ * fix with a target shows its own number before and since; the rest, how often the issue happens
+ * a week.
+ */
+const APPLIED_COLUMNS: readonly Column<Fix>[] = [
+  {
+    id: "fix",
+    header: "Fix",
+    className: "w-full max-w-0 py-2.5 whitespace-normal sm:min-w-80",
+    cell: (fix) => <FixTitle fix={fix} />,
+  },
+  {
+    id: "before",
+    header: "Before",
+    hiddenBelow: "sm",
+    className: "min-w-28 whitespace-nowrap",
+    cell: (fix) => measuredOf(fix)?.target?.before ?? rate(measuredOf(fix)?.before ?? null),
+  },
+  {
+    id: "since",
+    header: "Since applied",
+    hiddenBelow: "sm",
+    className: "min-w-28 whitespace-nowrap",
+    cell: (fix) => {
+      const target = measuredOf(fix)?.target;
+      return target
+        ? (target.since ?? <span className="text-fg-faint">Not read yet</span>)
+        : rate(measuredOf(fix)?.since ?? null);
+    },
+  },
+  {
+    id: "result",
+    header: "Result",
+    className: "min-w-44 whitespace-nowrap",
+    cell: (fix) => {
+      const result = measuredOf(fix);
+      return result ? (
+        <span data-fix-verdict={result.verdict}>
+          <StatusDot tone={VERDICT_TONE[result.verdict]} label={result.label} />
+        </span>
+      ) : null;
+    },
+  },
+];
 
 /** Beside the descriptions' heading: where the applied ones are, and whether a rewrite reaches the agent yet. */
 function DescriptionsAside({

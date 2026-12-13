@@ -215,7 +215,12 @@ export function RailPlaceholder({
             const inside = children.some((child) => child.id === activeId);
             return (
               <div key={item.id} className="flex flex-col">
-                <RowPlaceholder item={item} active={item.id === activeId} collapsed={collapsed} />
+                {/* Collapsed, a group is one row: it is lit when one of its pages is shown, as the rail's. */}
+                <RowPlaceholder
+                  item={item}
+                  active={item.id === activeId || (collapsed && inside)}
+                  collapsed={collapsed}
+                />
                 {inside && !collapsed ? (
                   <span className="ml-[17px] flex flex-col gap-0.5 border-l border-line pt-0.5 pl-2">
                     {children.map((child) => (

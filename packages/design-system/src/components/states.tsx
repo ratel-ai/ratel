@@ -101,6 +101,7 @@ export function WillArrive({
         </div>
         {Array.from({ length: rows }, (_, row) => (
           <div
+            // biome-ignore lint/suspicious/noArrayIndexKey: outline rows have no identity.
             key={row}
             className="grid h-10 items-center gap-4 border-b border-line px-4 last:border-b-0"
             style={{ gridTemplateColumns: `2fr repeat(${Math.max(0, columns.length - 1)}, 1fr)` }}

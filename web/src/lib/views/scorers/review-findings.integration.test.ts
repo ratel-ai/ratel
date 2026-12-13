@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { resolveConfig } from "@/config";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -355,14 +354,13 @@ test("a Panel edit of a task's system scorer reaches task_scorers, which the eva
   }
 });
 
-test("with evalGate off, new tasks still get their presets", async () => {
+test("with the top-level scorers on, new tasks get their presets", async () => {
   const { client, db } = await setup();
   try {
     await addTurn(client, "task-a");
     let seeded = 0;
     await enqueueScoreTasksJob(PROJECT, {
       db,
-      flagDeps: resolveConfig({ override: { flags: { evalGate: false } } }),
       scorersOn: async () => true,
       seedPresets: async () => {
         seeded += 1;
@@ -373,7 +371,6 @@ test("with evalGate off, new tasks still get their presets", async () => {
     // A seed that throws is logged: the job still finishes.
     await enqueueScoreTasksJob(PROJECT, {
       db,
-      flagDeps: resolveConfig({ override: { flags: { evalGate: false } } }),
       scorersOn: async () => true,
       seedPresets: async () => {
         throw new Error("seed broke");

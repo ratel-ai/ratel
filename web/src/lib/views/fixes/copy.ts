@@ -133,6 +133,22 @@ export function fixTitle(kind: FixKind, ctx: TitleContext): string {
       return ctx.topK && ctx.topK.to < ctx.topK.from
         ? `Return ${ctx.topK.to} results per search instead of ${ctx.topK.from}`
         : "Return fewer results per search";
+    case "faster":
+      return `Make ${a} faster`;
+    case "rename":
+      return `Rename ${a} to the name the agent asks for`;
+    case "connect":
+      return `Connect the account ${a} needs`;
+    case "limit":
+      return ctx.tools.length > 0
+        ? `Cap what ${a} returns`
+        : "Change the limit that stops the agent";
+    case "direct":
+      return `Call ${a} without the model call before it`;
+    case "model":
+      return "Run a task on a cheaper model";
+    case "agent_fix":
+      return "Make the change Ratel's agent found";
   }
 }
 
@@ -182,6 +198,20 @@ export function fixShortTitle(kind: FixKind, ctx: Omit<TitleContext, "sentence">
       return "Run the prerequisite first";
     case "fewer-results":
       return fixTitle(kind, ctx);
+    case "faster":
+      return "Make it faster";
+    case "rename":
+      return "Rename it to what the agent asks for";
+    case "connect":
+      return "Connect the account it needs";
+    case "limit":
+      return "Change a limit";
+    case "direct":
+      return "Call it without the model";
+    case "model":
+      return "Use a cheaper model";
+    case "agent_fix":
+      return "Make the change the agent found";
   }
 }
 
@@ -243,4 +273,71 @@ export function skillGapPrompt(input: {
     ...steps,
     "Publish it in the project's skill catalog (Catalog › Skills) so the agent finds it when people ask for this.",
   ].join("\n");
+}
+
+/** The label of a fix's copy action with proven fixes (`sessionIssues`): it says what is copied. */
+export const AGENT_INSTRUCTIONS_LABEL = "Copy instructions";
+
+/** What a coding agent can look up in Ratel for one fix, and where to connect Ratel's MCP. */
+export interface AgentHandoff {
+  projectId: string;
+  fixId: string;
+  /** "Early: Seen in 8 sessions · 8 calls". */
+  evidence: string | null;
+  /** "−34 failed calls · −481k tokens per month", as the Panel reads it. */
+  effect: string | null;
+  /** Ratel session ids the issue was seen in. */
+  sessionIds: readonly string[];
+  /** Agent health issue ids behind the fix. */
+  issueIds: readonly string[];
+  /** The MCP setup page, absolute; null names the page without a link. */
+  mcpSetupUrl: string | null;
+}
+
+/**
+ * The instructions with proven fixes (`sessionIssues`): the fix's own prompt, then what it stands
+ * on with Ratel's ids, how to read those runs through Ratel's MCP when it is connected (and to
+ * offer it once when it is not), and the steps to follow. Deterministic: no model writes it.
+ */
+export function agentInstructions(prompt: string, handoff: AgentHandoff): string {
+  const lines = [
+    prompt,
+    "",
+    "## Evidence",
+    ...(handoff.evidence ? [`- Evidence: ${handoff.evidence}`] : []),
+    ...(handoff.effect ? [`- Effect if fixed: ${handoff.effect}`] : []),
+    ...(handoff.sessionIds.length > 0
+      ? [`- Sessions it was seen in (Ratel session ids): ${handoff.sessionIds.join(", ")}`]
+      : []),
+    ...(handoff.issueIds.length > 0
+      ? [`- Agent health issues (Ratel issue ids): ${handoff.issueIds.join(", ")}`]
+      : []),
+    `- Ratel project id: ${handoff.projectId}`,
+    `- Ratel fix id: ${handoff.fixId}`,
+    "",
+    "## Read the runs in Ratel (optional)",
+    "If the Ratel MCP server is connected, read what is behind this fix before you change code:",
+    "- get_fix with projectId and fixId above: the change, its evidence and the issues it resolves.",
+    ...(handoff.sessionIds.length > 0
+      ? [
+          "- get_session with projectId and each session id above: the run step by step, with the failing call and its error.",
+        ]
+      : []),
+    ...(handoff.issueIds.length > 0
+      ? [
+          "- list_issue_examples with projectId and the issue ids above: example turns, with the step the issue is about flagged.",
+        ]
+      : []),
+    `If it is not connected, tell the user once that connecting it lets you read these runs (${
+      handoff.mcpSetupUrl ? `setup: ${handoff.mcpSetupUrl}` : "Ratel › MCP"
+    }), then go on with what is here.`,
+    "",
+    "## Steps",
+    "1. Find where the tools named above are defined and called in this codebase.",
+    "2. Check the problem against the code, and the runs if you can read them.",
+    "3. Make the change above, and nothing else.",
+    "4. Tell the user what you changed, in which files, and how to check it.",
+    "5. Once it ships, the user marks the fix applied in Ratel, and Ratel measures the effect.",
+  ];
+  return lines.join("\n");
 }

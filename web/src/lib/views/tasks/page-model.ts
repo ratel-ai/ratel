@@ -6,14 +6,18 @@ import {
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { getOrganizationByProjectId, type Organization } from "@/lib/platform/organizations";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import { loadCatalogNames } from "@/lib/readings/trace-signals/signals/analysis-context";
 import { listOpenSignals } from "@/lib/readings/trace-signals/signals/queries";
 import { loadWorkflowInsights } from "@/lib/readings/trace-signals/workflows/decide-queries";
 import { loadWorkflowLabels } from "@/lib/readings/trace-signals/workflows/label-queries";
+import { provenFixesEnabled } from "@/lib/views/fixes/gate";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { fixSeams } from "@/lib/views/fixes/seams";
 import type { FixesModel } from "@/lib/views/fixes/types";
+import { loadReadingCoverage } from "@/lib/views/health/coverage-load";
 import { readSelfCorrectionRate } from "@/lib/views/health/self-corrections/card";
+import { mixOf } from "@/lib/views/health/signals/page-view";
 import type { TaskFixLike } from "@/lib/views/tasks/issues";
 import {
   correctionsWindowFor,
@@ -82,6 +86,7 @@ export interface TasksLoadOptions extends Partial<TasksLoadDeps> {
   /**
    * The project's self-corrections for the list's tile (the Tasks list and
    * `list_tasks`): two counts over up to 90 days, so only where it is shown.
+   * The reading's coverage, two more counts, is read with it.
    */
   selfCorrectionsTile?: boolean;
 }
@@ -112,7 +117,7 @@ export async function loadTasksInputs(
   const since = run.windowStart;
   const read = <T>(operation: string, value: T, load: (db: BoundReadDb) => Promise<T>) =>
     fallback(projectId, operation, value, () => deps.read(operation, load, true));
-  const [labels, names, signalRows, insights, recorded, projectCorrections, topics] =
+  const [labels, names, signalRows, insights, recorded, projectCorrections, topics, coverage] =
     await Promise.all([
       read("tasks_labels", new Map() as Awaited<ReturnType<typeof loadWorkflowLabels>>, (db) =>
         loadWorkflowLabels(projectId, db),
@@ -153,6 +158,22 @@ export async function loadTasksInputs(
       read("tasks_topics", null as Awaited<ReturnType<typeof loadTaskTopics>>, (db) =>
         loadTaskTopics(projectId, since, db),
       ),
+      selfCorrectionsTile
+        ? read("tasks_reading_coverage", null as ReadingCoverage | null, (db) =>
+            loadReadingCoverage(
+              projectId,
+              {
+                readAt: run.finishedAt,
+                windowDays: run.windowDays,
+                turnsScanned: run.turnsScanned,
+                turnsInWindow: run.turnsInWindow ?? undefined,
+                mix: mixOf(run.turnSourceMix),
+              },
+              new Date(),
+              db,
+            ),
+          )
+        : null,
     ]);
   // The tool crafter's drafted changes, once it lands (`tasksSeams`); none until then.
   const drafts = tasksSeams.loadDrafts;
@@ -171,6 +192,7 @@ export async function loadTasksInputs(
     recorded,
     projectCorrections,
     topics,
+    coverage,
     price: fixSeams.priceOf && Array.isArray(run.daily) ? fixSeams.priceOf(run.daily) : null,
   };
 }
@@ -211,11 +233,14 @@ export async function loadTaskFixes(
     organization: Organization;
     topics: false;
   }) => Promise<Pick<FixesModel, "open">> = loadFixes,
+  provenOnly: (organization: Organization) => Promise<boolean> = provenFixesEnabled,
 ): Promise<readonly TaskFixLike[] | null> {
-  return fallback(
+  const fixes = await fallback(
     projectId,
     "tasks_fixes",
     null as readonly TaskFixLike[] | null,
     async () => (await load({ projectId, organization, topics: false })).open,
   );
+  // The drafts are the fallback only where Fixes lists them; with changes stated from the traces alone, a failed read shows none.
+  return fixes === null && (await provenOnly(organization)) ? [] : fixes;
 }

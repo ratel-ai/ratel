@@ -128,7 +128,7 @@ Where telemetry is stored besides Postgres (ADR-0025).
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `RATEL_EXPERIMENTAL_FEATURES` | `experimentalFeatures` | off | Open-source edition only: every flag the flag table of docs/console.md marks experimental on. Never the opt-in ones (`githubRepositories`, `agents`, `evals`); a flag's own value comes first. Values: `true`, `1`, `false` or `0`. |
+| `RATEL_EXPERIMENTAL_FEATURES` | `experimentalFeatures` | off | Open-source edition only: every flag the flag table of docs/console.md marks experimental on. Never the opt-in ones (`githubRepositories`, `evals`); a flag's own value comes first. Values: `true`, `1`, `false` or `0`. |
 
 ## Feature flags, one by one
 
@@ -136,23 +136,22 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `FF_EVAL_GATE` | `flags.evalGate` | unset | The eval gate: test a fix on the project's past runs before it ships (`run_eval`, `get_eval`). Values: `true`, `1`, `false` or `0`. |
 | `FF_RANKING_CATALOG_DRIFT` | `flags.rankingCatalogDrift` | unset | Adaptive ranking's catalog drift: a tool is gone only when a published catalog dropped it and it went unused. Values: `true`, `1`, `false` or `0`. |
 | `FF_MCP_APPS` | `flags.mcpApps` | unset | MCP Apps: the MCP server publishes interactive `ui://` views for hosts that show them. Values: `true`, `1`, `false` or `0`. |
-| `FF_AGENTS_PAGES` | `flags.agentsPages` | unset | The Agents and MCP servers pages and their MCP tools. Values: `true`, `1`, `false` or `0`. |
 | `FF_PII_REDACTION` | `flags.piiRedaction` | unset | PII Redaction (ADR-0024): a Privacy tab in a project's Settings, and masking of personal data before it is stored. Values: `true`, `1`, `false` or `0`. |
 | `FF_SENTIMENT_ANALYSIS` | `flags.sentimentAnalysis` | unset | Sentiment analysis: its page under Traces, task completion on Agent health, and the outcome reading. Values: `true`, `1`, `false` or `0`. |
 | `FF_EVALS` | `flags.evals` | unset | Ratel sandboxes and the evals that run on them. Needs a VM service (`SANDBOX_PROVIDER`). Values: `true`, `1`, `false` or `0`. |
 | `FF_GITHUB_REPOSITORIES` | `flags.githubRepositories` | unset | Linked GitHub repositories (`docs/github-repositories.md`). Needs the `GITHUB_*` settings. Values: `true`, `1`, `false` or `0`. |
-| `FF_AGENTS` | `flags.agents` | unset | The Project Agent and the User Agent (ADR-0016). Needs Claude (`ANTHROPIC_API_KEY` or `ANTHROPIC_BACKEND`). Values: `true`, `1`, `false` or `0`. |
 | `FF_HALLUCINATION_DETECTION` | `flags.hallucinationDetection` | unset | Hallucination detection: the Hallucinations page under Agent health and the hallucination rate. Values: `true`, `1`, `false` or `0`. |
+| `FF_SESSION_ISSUES` | `flags.sessionIssues` | unset | Session issues: what goes wrong inside sessions, read from stored traces by rules, with fixes that have proof in the traces. Values: `true`, `1`, `false` or `0`. |
+| `FF_SESSION_ISSUE_MODEL` | `flags.sessionIssueModel` | unset | A model supports the session issues; its cause shows only after a check on the traces. Needs `sessionIssues` and a model. Values: `true`, `1`, `false` or `0`. |
 | `FF_HEALTH_FIXED_WINDOW` | `flags.healthFixedWindow` | unset | Agent health figures read the window they show. Values: `true`, `1`, `false` or `0`. |
-| `FF_TOOLLESS_RUN_HEALTH` | `flags.toollessRunHealth` | unset | Agent health reads the runs that call no tool. Values: `true`, `1`, `false` or `0`. |
 | `FF_ONBOARDING_FLOW` | `flags.onboardingFlow` | unset | The onboarding flow: an empty organization lands on `/onboarding`, with its steps and MCP operations. Values: `true`, `1`, `false` or `0`. |
 | `FF_AGENT_CONNECT` | `flags.agentConnect` | unset | `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. Values: `true`, `1`, `false` or `0`. |
-| `FF_OVERVIEW_SETUP` | `flags.overviewSetup` | unset | The Overview's agent without a chat: cards and no text box. Needs `agents`. Values: `true`, `1`, `false` or `0`. |
 | `FF_RQL_CLICKHOUSE` | `flags.rqlClickhouse` | unset | RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. Values: `true`, `1`, `false` or `0`. |
 | `FF_RQL_CLICKHOUSE_SHADOW` | `flags.rqlClickhouseShadow` | unset | A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. Values: `true`, `1`, `false` or `0`. |
+| `FF_AGENTS_CLICKHOUSE` | `flags.agentsClickhouse` | unset | The Overview map (agents and MCP servers), the Agents page and `list_agents` read ClickHouse. Off without `CLICKHOUSE_URL` and migrated telemetry tables, whatever is set. Values: `true`, `1`, `false` or `0`. |
+| `FF_AGENTS_CLICKHOUSE_SHADOW` | `flags.agentsClickhouseShadow` | unset | A sample of those reads also runs on the other store and logs a difference; the answer never changes. Values: `true`, `1`, `false` or `0`. |
 
 ## Models: Claude
 
@@ -194,6 +193,7 @@ The vendor of the text and chat models (`lib/readings/models`); unset, Claude as
 | `MODEL_FEATURE_EVAL_GATE_JUDGE` | `modelVendor.features.eval_gate_judge` | unset | The model of `eval_gate_judge`: Judges a replayed run against its criteria |
 | `MODEL_FEATURE_EVAL_GATE_TASK_JUDGE` | `modelVendor.features.eval_gate_task_judge` | unset | The model of `eval_gate_task_judge`: Judges a live task run against its criteria |
 | `MODEL_FEATURE_EVAL_GATE_TASK_TEST_DRAFT` | `modelVendor.features.eval_gate_task_test_draft` | unset | The model of `eval_gate_task_test_draft`: Drafts a test from a run |
+| `MODEL_FEATURE_SESSION_ISSUE_JUDGE` | `modelVendor.features.session_issue_judge` | unset | The model of `session_issue_judge`: Reads the sessions of a stored session issue and names its cause and fix |
 | `MODEL_REASONING_MODELS` | `modelVendor.reasoningModels` | unset | Comma-separated id prefixes of a server's models that think. |
 | `MODEL_MAX_OUTPUT_TOKENS` | `modelVendor.maxOutputTokens` | unset | The most any call may ask a model to generate. |
 | `MODEL_PRICES` | `modelVendor.prices` | unset | Model id to `{ input, output, cachedInput? }`, dollars per million tokens; JSON in the environment. |

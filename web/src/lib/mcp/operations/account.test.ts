@@ -282,45 +282,45 @@ test("get_flag_status reports each switch as the flags port decides it for this 
   const result = await run("get_flag_status", {
     featureEnabled: async (flag, subject) => {
       asked.push([flag, subject]);
-      return flag === "evalGate";
+      return flag === "rankingCatalogDrift";
     },
   });
   const flags = result.data.flags as { key: string; enabled: boolean }[];
   assert.deepEqual(
     flags.map(({ key, enabled }) => [key, enabled]),
     [
-      ["evalGate", true],
-      ["rankingCatalogDrift", false],
+      ["rankingCatalogDrift", true],
       ["mcpApps", false],
-      ["agentsPages", false],
       ["sentimentAnalysis", false],
       ["hallucinationDetection", false],
+      ["sessionIssues", false],
+      ["sessionIssueModel", false],
       ["healthFixedWindow", false],
-      ["toollessRunHealth", false],
       ["onboardingFlow", false],
       ["agentConnect", false],
       ["piiRedaction", false],
-      ["overviewSetup", false],
       ["rqlClickhouse", false],
       ["rqlClickhouseShadow", false],
+      ["agentsClickhouse", false],
+      ["agentsClickhouseShadow", false],
     ],
   );
   const subject = { organizationId: "org-1", projectId: PROJECT, actor: `project:${PROJECT}` };
   assert.deepEqual(asked, [
-    ["evalGate", subject],
     ["rankingCatalogDrift", subject],
     ["mcpApps", subject],
-    ["agentsPages", subject],
     ["sentimentAnalysis", subject],
     ["hallucinationDetection", subject],
+    ["sessionIssues", subject],
+    ["sessionIssueModel", subject],
     ["healthFixedWindow", subject],
-    ["toollessRunHealth", subject],
     ["onboardingFlow", subject],
     ["agentConnect", subject],
     ["piiRedaction", subject],
-    ["overviewSetup", subject],
     ["rqlClickhouse", subject],
     ["rqlClickhouseShadow", subject],
+    ["agentsClickhouse", subject],
+    ["agentsClickhouseShadow", subject],
   ]);
 });
 

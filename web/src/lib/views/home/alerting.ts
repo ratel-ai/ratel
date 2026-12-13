@@ -31,7 +31,7 @@ export interface FocusedAlerts {
   newHref: string;
   /** Every rule of the project. Null when one alerts, or when it could not be read. */
   rules: AlertRuleCounts | null;
-  /** With `overviewSetup`: the rules added this week that do not alert, newest first. */
+  /** With the agents on: the rules added this week that do not alert, newest first. */
   added?: AddedAlertRow[];
 }
 

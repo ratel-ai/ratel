@@ -5,10 +5,12 @@ import Link from "next/link";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
 import { APP_NAME } from "@/lib/platform/app-config";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
+import type { ArchivedFix } from "@/lib/views/fixes/archived";
 import type { ReleaseMark } from "@/lib/views/fixes/release";
 import type { FixShipped } from "@/lib/views/fixes/shipped";
 import type { FixesModel, FixSource } from "@/lib/views/fixes/types";
 import { analysisPending, type SectionProgress } from "@/lib/views/freshness/model";
+import { ArchivedFixes } from "./ArchivedFixes";
 import { FixesList } from "./FixesList";
 import { SavingsSummary } from "./SavingsSummary";
 
@@ -26,6 +28,7 @@ const SOURCE_WORDS: Record<FixSource, string> = {
   craft: "changes drafted from your tasks",
   issue: "issues from Agent health",
   intent: "skills for your intents",
+  session: "session issues",
 };
 
 export function FixesPage({
@@ -36,19 +39,22 @@ export function FixesPage({
   shipped = null,
   taskSimulations = false,
   progress = null,
+  archived = null,
   releases = [],
 }: {
   projectId: string;
   model: FixesModel;
   now: string;
-  /** Each fix's eval gate badge; null when `evalGate` is off. */
+  /** Each fix's eval gate badge; null shows no eval column. */
   evalBadges?: Readonly<Record<string, EvalBadge>> | null;
   /** Each shipped fix's newest shipment; null when none. */
   shipped?: Readonly<Record<string, FixShipped>> | null;
-  /** Each fix's tasks link to their simulations; `evalGate`. */
+  /** Each fix's tasks link to their simulations. */
   taskSimulations?: boolean;
   /** Where the jobs that find fixes stand; null reads as idle. */
   progress?: SectionProgress | null;
+  /** The archived fixes with "Unarchive" (`sessionIssues`); null when the switch is off: nothing of archiving shows. */
+  archived?: readonly ArchivedFix[] | null;
   /** The project's releases, oldest first, for the release filter; empty shows none. */
   releases?: readonly ReleaseMark[];
 }) {
@@ -111,12 +117,14 @@ export function FixesPage({
               evalBadges={evalBadges}
               shipped={shipped}
               taskSimulations={taskSimulations}
+              archive={archived !== null}
               releases={releases}
             />
             {/* The list decides, so the savings follow it, quieter. */}
             <SavingsSummary savings={model.stats.savings} />
           </>
         )}
+        {archived ? <ArchivedFixes projectId={projectId} archived={archived} now={now} /> : null}
       </PageBody>
     </Page>
   );

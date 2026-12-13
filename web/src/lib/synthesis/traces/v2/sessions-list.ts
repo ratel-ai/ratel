@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
+import { projectParam } from "@/lib/platform/db/project-param";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
 import { listRunAsks } from "@/lib/synthesis/traces/run-details";
@@ -156,6 +157,8 @@ export function sessionListPageQuery(
   // Failed sessions are found once per page (RAT-2130: the sessions whose last
   // run failed), not one lookup per walked turn.
   const failedSessions = failedSessionsByLastRunCte(projectId, OTLP_KEY);
+  // The walk ends at the LIMIT: planned as any project, it walks the index and probes each turn.
+  const project = projectParam(projectId);
   return sql`
     ${filter === "failed" ? failedSessions : sql``}
     ${matches ? matchedSessions(projectId, matches, filter === "failed" ? sql`,` : sql`with`) : sql``}
@@ -170,7 +173,7 @@ export function sessionListPageQuery(
   function heads(status: "open" | "closed"): SQL {
     return sql`select t.session_id as id, t.ended_at
       from trace_turns t
-      where t.project_id = ${projectId} and t.status = ${status} and t.turn_key <> ${OTLP_KEY} || t.session_id
+      where t.project_id = ${project} and t.status = ${status} and t.turn_key <> ${OTLP_KEY} || t.session_id
         ${cursor ? sql`and t.ended_at <= ${cursor.at}::timestamptz and (t.ended_at < ${cursor.at}::timestamptz or t.session_id collate "C" < ${cursor.id})` : sql``}
         and not exists (
           select 1 from trace_turns n
@@ -241,10 +244,12 @@ async function loadRows(
   db: SessionsDb,
 ): Promise<SessionListRow[]> {
   if (sessionIds.length === 0) return [];
+  // Reads by the page's keys: planned as any project, each read takes the key's index.
+  const project = projectParam(projectId);
   const aggregates = rowsOf<SessionAggregate>(
     await db.execute(sql`
       with turns as (
-        select t.session_id, t.id, t.status, t.started_at, t.ended_at, t.error_count,
+        select t.session_id, t.id, t.turn_key, t.status, t.started_at, t.ended_at, t.error_count,
           coalesce(
             case when t.turn_key like 'otlp:%' then substr(t.turn_key, ${OTLP_KEY.length + 1}) end,
             (select e.trace_id from trace_turn_steps st
@@ -253,7 +258,7 @@ async function loadRows(
               order by st.ordinal limit 1)
           ) as trace_id
         from trace_turns t
-        where t.project_id = ${projectId} and t.session_id in (${sql.join(
+        where t.project_id = ${project} and t.session_id in (${sql.join(
           sessionIds.map((id) => sql`${id}`),
           sql`, `,
         )})
@@ -262,17 +267,19 @@ async function loadRows(
         select session_id, trace_id from turns where trace_id is not null
         union
         select t.session_id, e.trace_id from turns t
-        join trace_turn_steps st on st.project_id = ${projectId} and st.turn_id = t.id
+        join trace_turn_steps st on st.project_id = ${project} and st.turn_id = t.id
         join trace_events e on e.project_id = st.project_id and e.id = st.trace_event_id
         where e.trace_id is not null
+          -- The steps of an otlp: turn carry the trace of its key (rule 4 of ledger/turns/segment.ts).
+          and t.turn_key not like ${`${OTLP_KEY}%`}
       ),
       traces as (
         select r.session_id, sum(s.input_tokens + s.output_tokens) as tokens, sum(s.cost_usd) as cost
         from session_traces r
-        join otel_trace_summaries s on s.project_id = ${projectId} and s.trace_id = r.trace_id
+        join otel_trace_summaries s on s.project_id = ${project} and s.trace_id = r.trace_id
         group by r.session_id
       )
-      , ${lastRunCte("last_run", projectId, "session_traces")}
+      , ${lastRunCte("last_run", project, "session_traces")}
       select t.session_id as id,
         count(*)::int as turns,
         to_char(min(t.started_at) at time zone 'UTC', ${AT_FORMAT}) as started_at,
@@ -298,7 +305,7 @@ async function loadRows(
   );
   const askOf = (traceId: string | null) => (traceId ? (asks.get(traceId)?.prompt ?? null) : null);
 
-  const project = `/project/${encodeURIComponent(projectId)}`;
+  const projectPath = `/project/${encodeURIComponent(projectId)}`;
   return sessionIds.flatMap((id): SessionListRow[] => {
     const row = byId.get(id);
     if (!row?.started_at || !row.ended_at) return [];
@@ -322,7 +329,7 @@ async function loadRows(
         traceIds: [
           ...new Set([row.first_trace, row.last_trace].filter((trace): trace is string => !!trace)),
         ],
-        href: `${project}/sessions/${encodeURIComponent(id)}`,
+        href: `${projectPath}/sessions/${encodeURIComponent(id)}`,
       },
     ];
   });

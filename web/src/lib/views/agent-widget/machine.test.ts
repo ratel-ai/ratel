@@ -8,7 +8,6 @@ import {
   isNewChatKey,
   isToggleKey,
   ownsShortcut,
-  pillHidden,
   pillMore,
   pillPhase,
   pillText,
@@ -362,29 +361,6 @@ test("work that ends with no card to show leaves the view as it is", () => {
     cardId: null,
   });
   assert.equal(open.view, "composer");
-});
-
-test("the pill hides on the Overview while the page's own composer is on the screen", () => {
-  const idle = at("closed");
-  // Any other page: the Overview's composer is not there.
-  assert.equal(pillHidden(idle, { overviewComposer: null, workArea: null }), false);
-  // The Overview, scrolled down: its composer left the screen.
-  assert.equal(pillHidden(idle, { overviewComposer: false, workArea: false }), false);
-  // The Overview at the top: its composer is the place to ask.
-  assert.equal(pillHidden(idle, { overviewComposer: true, workArea: true }), true);
-  // An interactive session: the Overview shows it as its own conversation.
-  const session = at("closed", { session: { threadId: "t2", question: "Q", working: false } });
-  assert.equal(pillHidden(session, { overviewComposer: true, workArea: true }), true);
-});
-
-test("background work shows in the panel's working area, and in the pill once that area is gone", () => {
-  const working = at("closed", { asks: [{ threadId: "t1", question: "Q", status: null }] });
-  // At the top of the Overview the working area shows the work: no pill.
-  assert.equal(pillHidden(working, { overviewComposer: true, workArea: true }), true);
-  // Scrolled: the area left the screen while the composer is still on it. The pill takes over.
-  assert.equal(pillHidden(working, { overviewComposer: true, workArea: false }), false);
-  // No work: the area's place says nothing.
-  assert.equal(pillHidden(at("closed"), { overviewComposer: true, workArea: false }), true);
 });
 
 test("a step says what the agent does in words, and which step it is", () => {

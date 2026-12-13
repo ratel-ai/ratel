@@ -1,3 +1,4 @@
+import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import { PILLAR_LABEL } from "@/lib/readings/trace-signals/health-pillars";
 import {
   HARM_LABEL,
@@ -25,6 +26,13 @@ export const BAND_TONE: Readonly<Record<HealthBand, ScoreTone>> = {
   needs_work: "warning",
   struggling: "danger",
 };
+
+/** A reading of a small part of the runs: the score is of those runs, not a verdict on the agent. */
+const LOW_COVERAGE = {
+  band: "Partial",
+  tone: "warning",
+  headline: "This score covers a small part of your runs.",
+} as const;
 
 const HEADLINE: Readonly<Record<HealthBand, string>> = {
   healthy: "Your agent is in great shape.",
@@ -66,7 +74,11 @@ export interface ScorePart {
   value: number;
 }
 
-export function scoreCopy(view: HealthScoreView): ScoreCopy {
+export function scoreCopy(
+  view: HealthScoreView,
+  /** With low coverage, the band and the headline say so in place of a verdict. */
+  coverage: Pick<ReadingCoverage, "low"> | null = null,
+): ScoreCopy {
   const change =
     view.change === null
       ? null
@@ -99,6 +111,7 @@ export function scoreCopy(view: HealthScoreView): ScoreCopy {
     band: HEALTH_BAND_LABEL[view.band],
     tone: BAND_TONE[view.band],
     headline: scoreHeadline(view),
+    ...(coverage?.low ? LOW_COVERAGE : {}),
     goal,
     goalLead,
     target,

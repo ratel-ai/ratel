@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { PGlite } from "@electric-sql/pglite";
 import { TURN_IDLE_CLOSE_MS } from "@/lib/ledger/constants";
 import { resolveWindowDays, signalWindow } from "@/lib/readings/trace-signals/signals/compute";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
@@ -13,6 +14,7 @@ import {
 import {
   enqueueComputeJob,
   latestRunByProject,
+  listOutgrownReadings,
   listSweepCandidates,
   type RunTrigger,
   reapAllStaleSignalRuns,
@@ -23,6 +25,10 @@ import {
   CLOSED_SINCE_SLACK_MS,
   dueSignalProjects,
   effectiveLastRunAt,
+  GROWTH_CHECK_EVERY_MS,
+  GROWTH_FACTOR,
+  GROWTH_READ_GAP_MS,
+  growthChecks,
   MAX_SIGNAL_RUNS_PER_TICK,
   THIN_RUN_RETRY_MS,
 } from "@/lib/readings/trace-signals/sweep";
@@ -89,14 +95,20 @@ test("the rotation: never-run first, live runs skipped, thin runs and first read
         trigger: "first_build",
       },
     ],
+    // The full reading that follows a first one by seconds must not hide that follow-up.
+    [
+      "first-full",
+      {
+        at: ago(THIN_RUN_RETRY_MS + 60_000),
+        status: "completed",
+        turnsScanned: 98,
+        trigger: "full_reading",
+      },
+    ],
     ["running", { at: ago(5 * 60_000), status: "running", turnsScanned: 0 }],
   ]);
-  const due = dueSignalProjects(
-    ["daily-old", "daily-fresh", "thin", "thin-fresh", "first", "first-fresh", "running", "never"],
-    latest,
-    NOW,
-  );
-  assert.deepEqual(due.sort(), ["daily-old", "first", "never", "thin"]);
+  const due = dueSignalProjects([...latest.keys(), "never"], latest, NOW);
+  assert.deepEqual(due.sort(), ["daily-old", "first", "first-full", "never", "thin"]);
   assert.equal(
     effectiveLastRunAt(latest, NOW).get("running")?.getTime(),
     NOW.getTime() - 5 * 60_000,
@@ -249,6 +261,8 @@ function sweepDeps(db: Db, now: Date) {
   return {
     listCandidates: (since: Date) => listSweepCandidates(since, db),
     latestRuns: () => latestRunByProject(db),
+    listOutgrown: (runIds: readonly string[], at: Date) =>
+      listOutgrownReadings(runIds, GROWTH_FACTOR, at, db),
     enqueue: (p: string, trigger: RunTrigger) => enqueueComputeJob(p, trigger, db),
     reapStale: (before: Date, at: Date) => reapAllStaleSignalRuns(before, db, at),
     now: () => now,
@@ -371,4 +385,120 @@ test("sweep candidates carry when their latest closed turn ended", async () => {
     [],
     "too old to be a candidate",
   );
+});
+
+/** Closed turns of one ended-at spread, written straight to the ledger: the sweep only counts them. */
+async function addClosedTurns(client: PGlite, n: number, from: Date, to: Date): Promise<void> {
+  await client.query(
+    `insert into trace_turns (project_id, session_id, turn_key, turn_source, lane, status, ended_by, started_at, ended_at, last_received_at)
+     select $1, 's' || k || $3, 'otlp:' || k || $3, 'otlp', 'otlp', 'closed', 'idle', at, at, at
+     from (select k, $3::timestamptz + ($4::timestamptz - $3::timestamptz) * k / $2::int as at
+           from generate_series(0, $2::int - 1) k) t`,
+    [PROJECT_ID, n, from.toISOString(), to.toISOString()],
+  );
+  await client.query(`update projects set trace_turns_built_through = $2 where id = $1`, [
+    PROJECT_ID,
+    to.toISOString(),
+  ]);
+}
+
+async function addCompletedRun(
+  client: PGlite,
+  run: { at: Date; trigger: RunTrigger; turns: number; days: number; inWindow?: number },
+): Promise<void> {
+  await client.query(
+    `insert into trace_signal_runs (project_id, trigger, status, window_days, window_start, window_end, turns_scanned, started_at, finished_at, created_at, summary)
+     values ($1, $2, 'completed', $3, $4::timestamptz - make_interval(days => $3), $4, $5, $4, $4, $4, $6)`,
+    [
+      PROJECT_ID,
+      run.trigger,
+      run.days,
+      run.at.toISOString(),
+      run.turns,
+      JSON.stringify(run.inWindow === undefined ? {} : { turnsInWindow: run.inWindow }),
+    ],
+  );
+}
+
+test("a new project that keeps growing is read again the same day, a few times at most", async () => {
+  const { client, db } = await setupDb();
+  // A first burst: an early and a full reading, twice within four minutes, then thousands of runs.
+  const t0 = new Date("2026-09-01T01:50:00Z");
+  const at = (minutes: number) => new Date(t0.getTime() + minutes * 60_000);
+  await addClosedTurns(client, 55, t0, at(10));
+  await addCompletedRun(client, { at: at(6), trigger: "scheduled", turns: 33, days: 7 });
+  await addCompletedRun(client, { at: at(6.1), trigger: "full_reading", turns: 42, days: 90 });
+  await addCompletedRun(client, { at: at(10), trigger: "first_build", turns: 53, days: 7 });
+  await addCompletedRun(client, { at: at(10.1), trigger: "full_reading", turns: 55, days: 90 });
+
+  // A tick each five minutes for 24 hours, 24 new runs a minute; a queued reading completes at once.
+  const reads: { minute: number; turns: number }[] = [];
+  for (let minute = 15; minute <= 10 + 24 * 60; minute += 5) {
+    const now = at(minute);
+    await addClosedTurns(client, 120, at(minute - 5), now);
+    const { runsEnqueued } = await sweepTraceSignals(sweepDeps(db, now));
+    if (runsEnqueued === 0) continue;
+    await client.exec(`delete from jobs`);
+    const turns = 55 + 24 * (minute - 10);
+    await addCompletedRun(client, { at: now, trigger: "scheduled", turns, days: 90 });
+    reads.push({ minute: minute - 10, turns });
+  }
+  const gap = GROWTH_READ_GAP_MS / 60_000;
+  assert.ok(reads[0] && reads[0].minute <= 40, "the burst is read in full once it closed");
+  assert.deepEqual(
+    reads.slice(1).map((r, i) => r.minute - (reads[i]?.minute ?? 0) >= gap),
+    reads.slice(1).map(() => true),
+    "never sooner than the gap",
+  );
+  assert.ok(reads.length >= 3 && reads.length <= 1 + 24 / (gap / 60), `${reads.length} readings`);
+  const last = reads.at(-1);
+  assert.ok(last && last.turns * 2 >= 55 + 24 * 60 * 12, "the last reading covers a large part");
+});
+
+test("growth asks for a reading only when the window holds twice the turns the last one held", async () => {
+  const { client, db } = await setupDb();
+  const now = NOW;
+  const ran = new Date(now.getTime() - GROWTH_READ_GAP_MS);
+  const day = 24 * HOUR;
+  await addClosedTurns(client, 300, new Date(now.getTime() - 20 * day), now);
+  const due = async (run: { turns: number; days: number; inWindow?: number; at?: Date }) => {
+    await client.exec(`delete from trace_signal_runs; delete from jobs`);
+    await addCompletedRun(client, { at: ran, trigger: "scheduled", ...run });
+    return (await sweepTraceSignals(sweepDeps(db, now))).runsEnqueued === 1;
+  };
+  assert.equal(await due({ turns: 150, days: 90 }), true, "half the window's turns");
+  assert.equal(await due({ turns: 151, days: 90 }), false, "more than half");
+  assert.equal(await due({ turns: 100, days: 7 }), false, "counted over the run's own window");
+  assert.equal(
+    await due({ turns: 60, days: 90, inWindow: 290 }),
+    false,
+    "turns a reading leaves out on purpose are not growth",
+  );
+  assert.equal(
+    await due({ turns: 60, days: 90, at: new Date(ran.getTime() + 60_000) }),
+    false,
+    "before the gap",
+  );
+  await client.query(`update projects set trace_turns_built_through = $1`, [
+    new Date(ran.getTime() - day).toISOString(),
+  ]);
+  assert.equal(await due({ turns: 60, days: 90 }), false, "nothing closed since: a quiet project");
+});
+
+test("the growth count runs a few minutes an hour, and never for a run another rule decides", () => {
+  const run = { id: "r", status: "completed", turnsScanned: 100, trigger: "scheduled" };
+  const aged = (ms: number, over = {}) =>
+    growthChecks(
+      ["p"],
+      new Map([["p", { ...run, at: new Date(NOW.getTime() - ms), ...over }]]),
+      NOW,
+    ).length;
+  let checks = 0;
+  for (let minute = 0; minute < 24 * 60; minute += 1) checks += aged(minute * 60_000);
+  assert.ok(checks <= 200, `${checks} of 1,440 ticks count`);
+  assert.equal(aged(GROWTH_READ_GAP_MS), 1);
+  assert.equal(aged(GROWTH_READ_GAP_MS + GROWTH_CHECK_EVERY_MS), 1);
+  assert.equal(aged(GROWTH_READ_GAP_MS, { turnsScanned: 49 }), 0, "a thin run has its own rule");
+  assert.equal(aged(GROWTH_READ_GAP_MS, { trigger: "full_reading" }), 0, "so has a first reading");
+  assert.equal(aged(GROWTH_READ_GAP_MS, { status: "failed" }), 0);
 });

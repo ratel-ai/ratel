@@ -92,12 +92,10 @@ export function consoleNav({
   additions,
   organizationAdditions = [],
   projectGroups = [],
-  entityPages = false,
   sentiment = false,
   hallucinations = false,
   sandboxPage = false,
   evalsPage = false,
-  agentPage = false,
 }: {
   projectId: string | undefined;
   organizationSlug?: string;
@@ -109,13 +107,6 @@ export function consoleNav({
    * Catalog and Settings, or a group with `row` as one collapsible row between them.
    */
   projectGroups?: readonly ProjectNavGroup[];
-  /**
-   * `agentsPages` on for the shown organization (RP-28): the Agents group, with All agents and MCP
-   * servers, under Investigate.
-   * Upstream also needs the project's data for each (`lib/agents/navigation.ts`); here both show
-   * whenever the flag is on, and each page has its own empty state.
-   */
-  entityPages?: boolean;
   /** `sentimentAnalysis` on for the shown organization (RC-357): Sentiment analysis under Agent health. */
   sentiment?: boolean;
   /** `hallucinationDetection` on for the shown organization: Hallucinations under Agent health. */
@@ -124,11 +115,6 @@ export function consoleNav({
   sandboxPage?: boolean;
   /** `evals` on for the shown organization: the Evals group, first in Set up. */
   evalsPage?: boolean;
-  /**
-   * `agents` on for the shown organization: Ask Ratel in the footer (ADR-0016). The agent reaches
-   * the member on the Overview first; its page is a quiet destination, not the head of the rail.
-   */
-  agentPage?: boolean;
 }): NavItem[] {
   const root = projectId ? projectRoot(projectId) : null;
   const projectPage = (item: ProjectNavGroup["items"][number]): NavItem => ({
@@ -393,11 +379,9 @@ export function consoleNav({
       })
     : [];
   const pages = {
-    entityPages,
     sentiment,
     sandboxPage,
     evalsPage,
-    agentPage,
     hallucinations,
   };
   return [
@@ -415,11 +399,9 @@ export function consoleNav({
 
 /** The page flags of the shown organization that add or remove project rail items. */
 type RailPages = {
-  entityPages: boolean;
   sentiment: boolean;
   sandboxPage: boolean;
   evalsPage: boolean;
-  agentPage: boolean;
   hallucinations: boolean;
 };
 
@@ -434,7 +416,7 @@ function projectRailNav(
   root: string,
   core: readonly NavItem[],
   setupRows: readonly NavItem[],
-  { entityPages, sentiment, sandboxPage, evalsPage, agentPage, hallucinations }: RailPages,
+  { sentiment, sandboxPage, evalsPage, hallucinations }: RailPages,
 ): NavItem[] {
   const pick = (id: string): NavItem => {
     const item = flattenNav(core).find((candidate) => candidate.id === id);
@@ -499,20 +481,16 @@ function projectRailNav(
     ]),
     ...section("investigate", "Investigate", [
       pick("traces"),
-      ...(entityPages
-        ? [
-            group(
-              {
-                id: "agents-group",
-                label: "Agents",
-                href: `${root}/agents`,
-                icon: "agents",
-                keywords: ["agents", "mcp servers", "multi-agent"],
-              },
-              entityItems(root),
-            ),
-          ]
-        : []),
+      group(
+        {
+          id: "agents-group",
+          label: "Agents",
+          href: `${root}/agents`,
+          icon: "agents",
+          keywords: ["agents", "mcp servers", "multi-agent"],
+        },
+        entityItems(root),
+      ),
       pick("intents"),
       group(
         {
@@ -562,7 +540,7 @@ function projectRailNav(
       },
       pick("settings"),
     ]),
-    ...(agentPage ? [askRatelItem(root)] : []),
+    askRatelItem(root),
     pick("mcp-setup"),
   ];
 }
@@ -604,7 +582,7 @@ function shippedItem(root: string): NavItem {
   };
 }
 
-/** Ask Ratel: the project agent (`agents`, ADR-0016), in the footer. */
+/** Ask Ratel: the project agent (ADR-0016), in the footer. */
 function askRatelItem(root: string): NavItem {
   return {
     id: "agent",

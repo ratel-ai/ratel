@@ -6,7 +6,6 @@ import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { getSessionContext } from "@/lib/platform/session";
 import { reportServerException, trackServerEvent } from "@/lib/platform/telemetry";
-import { evalGateEnabledForActor } from "@/lib/views/eval-gate/gate";
 import { changeTaskEval, type TaskEvalActionResult } from "@/lib/views/task-evals/actions";
 import { type DraftTestResult, draftTaskTest } from "@/lib/views/task-evals/draft-action";
 import { enqueueTaskEvalRefreshJob } from "@/lib/views/task-evals/job";
@@ -21,7 +20,6 @@ export async function changeTaskEvalAction(input: unknown): Promise<TaskEvalActi
     return await changeTaskEval(input, {
       getSession: getSessionContext,
       findProjectScope,
-      enabled: evalGateEnabledForActor,
       enqueue: enqueueTaskEvalRefreshJob,
       observe: async (fields) => {
         logger.info(fields, "task_eval_case_changed");
@@ -74,9 +72,7 @@ export async function draftTaskTestAction(input: unknown): Promise<DraftTestResu
     return await draftTaskTest(input, {
       getSession: getSessionContext,
       findProjectScope,
-      enabled: evalGateEnabledForActor,
-      draft: (projectId, taskId, turnId, actor) =>
-        draftTestFromRun(projectId, taskId, turnId, { actor }),
+      draft: (projectId, taskId, turnId) => draftTestFromRun(projectId, taskId, turnId),
     });
   } catch (err) {
     logger.error({ err }, "task test draft failed");

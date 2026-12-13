@@ -132,6 +132,13 @@ export const FEATURES = [
     does: "Drafts a test from a run",
   },
   {
+    id: "session_issue_judge",
+    kind: "text",
+    tier: "standard",
+    claudeDefault: SONNET,
+    does: "Reads the sessions of a stored session issue and names its cause and fix",
+  },
+  {
     id: "model_check",
     kind: "text",
     tier: "fast",
@@ -148,6 +155,21 @@ export const FEATURES = [
     id: "outcome_questions",
     kind: "decision",
     does: "Reads how a person took a turn and what a task came to (Sentiment analysis)",
+  },
+  {
+    id: "session_issue_check",
+    kind: "decision",
+    does: "Checks a model's cause of a session issue on sessions it did not read",
+  },
+  {
+    id: "session_issue_reads",
+    kind: "decision",
+    does: "Asks four yes or no questions of a run to find issues only reading can show",
+  },
+  {
+    id: "session_issue_found",
+    kind: "decision",
+    does: "Asks the yes or no question of an issue Ratel's agent proposed over runs, to prove it by a count",
   },
 ] as const satisfies readonly FeatureRow[];
 

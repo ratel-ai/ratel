@@ -15,6 +15,7 @@ import {
   PROJECT_ID,
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
+import { createDrizzleAgentStore } from "@/lib/views/agents/adapters/drizzle-store";
 import type { PersistSpansDeps } from "../ingest-spans";
 import { handleTracesRequest, type TracesHandlerDeps } from "../route-handler";
 
@@ -194,6 +195,31 @@ test("an MCP server that exports alone stores its call with its own name as the 
       has_agent: false,
     },
   ]);
+  await client.close();
+});
+
+test("a provided MCP call keeps its client in mcp_client, and the client is no agent: list_agents does not show it (FCI-90)", async () => {
+  const { client, db } = await ingest(["agent.otlp.json", "mcp-client-call.otlp.json"]);
+  const { rows } = await client.query(
+    `select span_id, agent_key, mcp_role, mcp_client from otel_spans
+     where span_id in ('8888888888888888', '9999999999999999', '${RESEARCHER}') order by span_id`,
+  );
+  assert.deepEqual(rows, [
+    { span_id: RESEARCHER, agent_key: "researcher", mcp_role: null, mcp_client: null },
+    {
+      span_id: "8888888888888888",
+      agent_key: null,
+      mcp_role: "provided",
+      mcp_client: "claude-code",
+    },
+    { span_id: "9999999999999999", agent_key: null, mcp_role: null, mcp_client: null },
+  ]);
+  const agents = await createDrizzleAgentStore(db).listAgents(PROJECT_ID, {
+    since: new Date("2026-11-01T00:00:00Z"),
+    until: new Date("2026-12-01T00:00:00Z"),
+  });
+  const keys = agents.agents.map((agent) => agent.key).sort();
+  assert.deepEqual(keys, ["researcher", "supervisor"]);
   await client.close();
 });
 

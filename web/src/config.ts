@@ -1,7 +1,7 @@
 /**
  * Every setting and feature flag of the app, read in one place (zfig over zod). A setting comes
  * from the environment, from a JSON config file, or from both: `CONFIG_PATH` names the file, whose
- * shape is the nested keys below (`{ "database": { "url": "..." }, "flags": { "evalGate": true } }`).
+ * shape is the nested keys below (`{ "database": { "url": "..." }, "flags": { "evals": true } }`).
  * Precedence: env > file > default. A blank env value reads as unset. An invalid value fails with
  * a `ConfigError` that names the key and its env variable; a `CONFIG_PATH` that names no file fails
  * too. Defaults live in `config-defaults.ts`, which is also the browser's config.
@@ -94,14 +94,10 @@ const headerKey = configured.refine(
 
 /** The env variable of each core flag; its file key is `flags.<key>`. */
 const FLAG_ENV = {
-  /** The eval gate: test a fix on the project's past runs before it ships (`run_eval`, `get_eval`). */
-  evalGate: "FF_EVAL_GATE",
   /** Adaptive ranking's catalog drift: a tool is gone only when a published catalog dropped it and it went unused. */
   rankingCatalogDrift: "FF_RANKING_CATALOG_DRIFT",
   /** MCP Apps: the MCP server publishes interactive `ui://` views for hosts that show them. */
   mcpApps: "FF_MCP_APPS",
-  /** The Agents and MCP servers pages and their MCP tools. */
-  agentsPages: "FF_AGENTS_PAGES",
   /** PII Redaction (ADR-0024): a Privacy tab in a project's Settings, and masking of personal data before it is stored. */
   piiRedaction: "FF_PII_REDACTION",
   /** Sentiment analysis: its page under Traces, task completion on Agent health, and the outcome reading. */
@@ -110,24 +106,26 @@ const FLAG_ENV = {
   evals: "FF_EVALS",
   /** Linked GitHub repositories (`docs/github-repositories.md`). Needs the `GITHUB_*` settings. */
   githubRepositories: "FF_GITHUB_REPOSITORIES",
-  /** The Project Agent and the User Agent (ADR-0016). Needs Claude (`ANTHROPIC_API_KEY` or `ANTHROPIC_BACKEND`). */
-  agents: "FF_AGENTS",
   /** Hallucination detection: the Hallucinations page under Agent health and the hallucination rate. */
   hallucinationDetection: "FF_HALLUCINATION_DETECTION",
+  /** Session issues: what goes wrong inside sessions, read from stored traces by rules, with fixes that have proof in the traces. */
+  sessionIssues: "FF_SESSION_ISSUES",
+  /** A model supports the session issues; its cause shows only after a check on the traces. Needs `sessionIssues` and a model. */
+  sessionIssueModel: "FF_SESSION_ISSUE_MODEL",
   /** Agent health figures read the window they show. */
   healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
-  /** Agent health reads the runs that call no tool. */
-  toollessRunHealth: "FF_TOOLLESS_RUN_HEALTH",
   /** The onboarding flow: an empty organization lands on `/onboarding`, with its steps and MCP operations. */
   onboardingFlow: "FF_ONBOARDING_FLOW",
   /** `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. */
   agentConnect: "FF_AGENT_CONNECT",
-  /** The Overview's agent without a chat: cards and no text box. Needs `agents`. */
-  overviewSetup: "FF_OVERVIEW_SETUP",
   /** RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. */
   rqlClickhouse: "FF_RQL_CLICKHOUSE",
   /** A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. */
   rqlClickhouseShadow: "FF_RQL_CLICKHOUSE_SHADOW",
+  /** The Overview map (agents and MCP servers), the Agents page and `list_agents` read ClickHouse. Off without `CLICKHOUSE_URL` and migrated telemetry tables, whatever is set. */
+  agentsClickhouse: "FF_AGENTS_CLICKHOUSE",
+  /** A sample of those reads also runs on the other store and logs a difference; the answer never changes. */
+  agentsClickhouseShadow: "FF_AGENTS_CLICKHOUSE_SHADOW",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
@@ -212,7 +210,7 @@ export const CONFIG_SCHEMA = schema({
   },
   /**
    * Open-source edition only: every flag the flag table of docs/console.md marks experimental on. Never the
-   * opt-in ones (`githubRepositories`, `agents`, `evals`); a flag's own value comes first.
+   * opt-in ones (`githubRepositories`, `evals`); a flag's own value comes first.
    */
   experimentalFeatures: setting("RATEL_EXPERIMENTAL_FEATURES", flagValue, D.experimentalFeatures),
   /**

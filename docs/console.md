@@ -30,16 +30,14 @@ These pages appear only with their [feature](#features-and-flags) on:
 
 | Page | Where | Feature |
 |---|---|---|
-| **Ask Ratel** | Rail footer | `FF_AGENTS` |
 | **Evals**, **Datasets**, **Sandboxes** | Set up | `FF_EVALS` |
-| **Agents**, **MCP servers** | Investigate | `FF_AGENTS_PAGES` |
 | **Sentiment analysis** | Under Agent health | `FF_SENTIMENT_ANALYSIS` |
 | **Hallucinations** | Under Agent health | `FF_HALLUCINATION_DETECTION` |
 | **Repositories** | Project settings | `FF_GITHUB_REPOSITORIES` |
 
 ## Features and flags
 
-Tasks, Shipped, session replay and the improvement-loop MCP tools are on for every install. Each feature behind a flag has an `FF_*` variable: `1` (or `true`) turns it on, `0` (or `false`) turns it off, and unset keeps the default below. Set it in `.env` and run `docker compose up -d --wait`. The config file key is `flags.<key>` ([web/README.md](../web/README.md#configuration)).
+Tasks, Shipped, the eval gate, session replay and the improvement-loop MCP tools are on for every install. Each feature behind a flag has an `FF_*` variable: `1` (or `true`) turns it on, `0` (or `false`) turns it off, and unset keeps the default below. Set it in `.env` and run `docker compose up -d --wait`. The config file key is `flags.<key>` ([web/README.md](../web/README.md#configuration)).
 
 `RATEL_EXPERIMENTAL_FEATURES=1` turns on every feature marked **experimental** at once. It does not turn on the opt-in features, which need settings of their own, and a feature's own `FF_*` value always comes first.
 
@@ -49,23 +47,20 @@ Tasks, Shipped, session replay and the improvement-loop MCP tools are on for eve
 | Hallucination detection (`hallucinationDetection`) | `FF_HALLUCINATION_DETECTION` | on | Nothing. One of its seven kinds needs Sentiment analysis's model answers |
 | MCP Apps (`mcpApps`) | `FF_MCP_APPS` | on | An MCP host that shows interactive views |
 | GitHub repositories (`githubRepositories`) | `FF_GITHUB_REPOSITORIES` | opt-in | A GitHub App: the `GITHUB_*` settings ([guide](github-repositories.md)) |
-| Agents (`agents`) | `FF_AGENTS` | opt-in | Claude: `ANTHROPIC_API_KEY`, or `ANTHROPIC_BACKEND=bedrock` |
 | Sandboxes and evals (`evals`) | `FF_EVALS` | opt-in | A VM service: `RATEL_CLOUD_API_KEY` or `BOAT_API_KEY` ([guide](self-hosting/integrations.md)) |
-| Eval gate (`evalGate`) | `FF_EVAL_GATE` | experimental | A text model for replays and judged criteria (`ANTHROPIC_API_KEY` or `MODEL_PROVIDER`) |
 | Catalog drift (`rankingCatalogDrift`) | `FF_RANKING_CATALOG_DRIFT` | experimental | Nothing |
-| Agents and MCP servers pages (`agentsPages`) | `FF_AGENTS_PAGES` | experimental | Nothing |
 | Health on the shown window (`healthFixedWindow`) | `FF_HEALTH_FIXED_WINDOW` | experimental | Nothing |
 | PII Redaction (`piiRedaction`) | `FF_PII_REDACTION` | experimental | `TRACE_SIGNALS_HASH_SALT`, which keys the hashed tokens ([guide](pii-redaction.md)) |
-| Runs with no tool calls on Agent health (`toollessRunHealth`) | `FF_TOOLLESS_RUN_HEALTH` | experimental | Nothing |
 | Onboarding flow (`onboardingFlow`) | `FF_ONBOARDING_FLOW` | experimental | Nothing |
 | `ratel connect` (`agentConnect`) | `FF_AGENT_CONNECT` | experimental | Nothing |
-| The Overview's agent without a chat (`overviewSetup`) | `FF_OVERVIEW_SETUP` | experimental | Agents (`FF_AGENTS`) |
 | RQL on ClickHouse (`rqlClickhouse`) | `FF_RQL_CLICKHOUSE` | experimental | ClickHouse: `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`; off without them, whatever is set |
 | RQL shadow runs on the other engine (`rqlClickhouseShadow`) | `FF_RQL_CLICKHOUSE_SHADOW` | experimental | The same as RQL on ClickHouse |
+| Overview map, Agents page and `list_agents` from ClickHouse (`agentsClickhouse`) | `FF_AGENTS_CLICKHOUSE` | experimental | ClickHouse: `CLICKHOUSE_URL` and migrated telemetry tables; off without them, whatever is set |
+| Shadow reads of the map on the other store (`agentsClickhouseShadow`) | `FF_AGENTS_CLICKHOUSE_SHADOW` | experimental | The same as the map from ClickHouse |
 
 An opt-in feature that is off shows what to set on its page. [docs/settings.md](settings.md#feature-flags-one-by-one) describes each flag.
 
-The MCP server lists about 130 tools by default, and about 90 more with all the features on (the agent, sandboxes and evals, GitHub repositories, prompts and models). For the exact list, call `tools/list` on `<BASE_URL>/api/mcp` with a project key.
+The MCP server lists about 170 tools by default, the agent's included, and about 50 more with all the features on (sandboxes and evals, GitHub repositories, prompts and models). For the exact list, call `tools/list` on `<BASE_URL>/api/mcp` with a project key.
 
 ## Proactive agent
 
@@ -78,12 +73,11 @@ Each project has a **Project Agent**, shared by its team, and each person has a 
 - **Slack.** The cards of a project post to one Slack channel, with their buttons. A person links their Slack account once to press them. The User Agent answers direct messages to the Slack app.
 - **MCP.** The agent's tools (threads, cards, approvals, memory, routines) are on the MCP server too.
 
-To turn it on:
+The agents are always on. To make them run:
 
-1. Set `FF_AGENTS=1` (or `RATEL_EXPERIMENTAL_FEATURES=1`) in `.env`.
-2. Give it Claude: `ANTHROPIC_API_KEY`, or `ANTHROPIC_BACKEND=bedrock` with an AWS login. The other vendors of `MODEL_PROVIDER` do not run the agent. Without Claude, the agent answers "The agent has no model".
-3. Keep the `worker` container running: each agent run is a background job.
-4. Run `docker compose up -d --wait`.
+1. Give them Claude: `ANTHROPIC_API_KEY`, or `ANTHROPIC_BACKEND=bedrock` with an AWS login. The other vendors of `MODEL_PROVIDER` do not run the agent. Without Claude, the agent answers "The agent has no model".
+2. Keep the `worker` container running: each agent run is a background job.
+3. Run `docker compose up -d --wait`.
 
 The limits per run and per day (`AGENTS_RUN_BUDGET_USD`, `AGENTS_RUN_MAX_STEPS`, `AGENTS_CARD_DAILY_CAP`, `AGENTS_CARD_MIN_SEVERITY`) and the models (`AGENTS_CHEAP_MODEL`, `AGENTS_STRONG_MODEL`) are in [`web/.env.example`](../web/.env.example). For Slack, set up the Slack app (see [GitHub and Slack](#github-and-slack)).
 

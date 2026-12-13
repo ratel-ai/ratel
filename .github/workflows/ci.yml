@@ -321,8 +321,8 @@ jobs:
         run: pnpm --filter @ratel/platform test:ci
 
   # Kafka ingest on real servers (ADR-0010): the driver's conformance, that what it stores is what a
-  # direct send stores, the two ingest queues at once on one database, and a REBUILD racing the
-  # worker (two connections, which PGlite does not have).
+  # direct send stores, the two ingest queues at once on one database, a REBUILD racing the
+  # worker, and the turn build racing an open ingest (two connections, which PGlite does not have).
   kafka-ingest:
     name: kafka-ingest (${{ matrix.shard }}/2)
     needs: [changes, passed-legs]
@@ -376,6 +376,7 @@ jobs:
           --test-shard=${{ matrix.shard }}/2
           --test-concurrency=1 "src/lib/ingest/queue/kafka/*.integration.test.ts"
           src/lib/ingest/queue/ingest-replay-race.test.ts
+          src/lib/ledger/turns/build-job.concurrency.test.ts
 
   # The ClickHouse telemetry store (ADR-0025): the migration runner, the test helper and the read
   # side of RQL (views, the user of RQL and its row policies, the executor) against a real server.
@@ -422,6 +423,8 @@ jobs:
           "src/lib/synthesis/rql/tests/clickhouse-*.test.ts"
           src/lib/synthesis/rql/tests/executor-conformance.integration.test.ts
           src/lib/views/dashboards/metric-rql-parity-clickhouse.integration.test.ts
+          src/lib/views/agents/tests/clickhouse-activity.integration.test.ts
+          src/lib/views/project-entities/clickhouse-mcp.integration.test.ts
       # The RQL integration tests of either engine, on ClickHouse: the seed reaches it through the
       # project backfill (`clickhouse-backfill-fixture.ts`).
       - name: RQL integration tests on ClickHouse

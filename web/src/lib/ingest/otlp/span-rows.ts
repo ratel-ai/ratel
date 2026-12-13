@@ -2,6 +2,7 @@ import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import { type BatchPrices, costFor, PRICES_UNKNOWN } from "@/lib/ingest/pricing";
 import { customAttributes, isContentNamedKey } from "@/lib/ingest/properties/keys";
 import { deterministicEventId, MAX_QUERY } from "@/lib/ingest/trace-events/parse";
+import { cutText } from "@/lib/platform/storable";
 import { isInvokeSpan } from "./agent-run-span";
 import { attrNumber, attrString } from "./anyvalue";
 import { indexSpans, resolveUp, sessionOfSpan, USER_KEYS } from "./attr-resolve";
@@ -74,6 +75,8 @@ export interface OtelSpanRow {
   mcpServerSource: DetectSource | null;
   mcpRole: McpRole | null;
   mcpSessionId: string | null;
+  /** The MCP client of a provided call (`claude-code`); null on other spans. */
+  mcpClient: string | null;
   /** The conversation and the end user (RTL-321), with the `trace_events` values; null when the export has none. */
   sessionId: string | null;
   /** The place in the project's own mapping of the key that gave `sessionId` (ADR-0026); null for another key. */
@@ -271,6 +274,7 @@ export function toOtelSpanRows(
       mcpServerSource: entity.mcpServerSource,
       mcpRole: entity.mcpRole,
       mcpSessionId: entity.mcpSessionId,
+      mcpClient: entity.mcpClient,
       ...sessionAndUser(span, byId, options.sessionKeys),
       events: events.value,
       links: links.value,
@@ -294,7 +298,7 @@ function sessionAndUser(
   return {
     sessionId: session?.id ?? null,
     sessionKeyRank: session?.keyRank ?? null,
-    endUserId: resolveUp(span, byId, USER_KEYS)?.slice(0, MAX_ID) ?? null,
+    endUserId: cutText(resolveUp(span, byId, USER_KEYS), MAX_ID),
   };
 }
 

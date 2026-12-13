@@ -72,14 +72,14 @@ Routes do not change, and each page is a child of one entry:
 | Fixes | | To review, Shipped |
 | Agent health | | Issues, Tasks, Self-corrections, Hallucinations (`hallucinationDetection`), Sentiment analysis (`sentimentAnalysis`) |
 | Traces | Investigate | |
-| Agents (`agentsPages`) | Investigate | All agents, MCP servers |
+| Agents | Investigate | All agents, MCP servers |
 | Intents | Investigate | All intents, Flows, Map |
 | Dashboards | Investigate | All dashboards, Explore, Alerts |
 | Evals (`evals`) | Set up | All evals, Datasets, Sandboxes |
 | Catalog | Set up | Tools, Skills, Prompts, Models, Test a search, Search quality, Adaptive ranking, then the edition's setup pages (Cloud: Embeddings, Tool Picker) |
 | Settings | Set up | |
 
-The footer has Ask Ratel (`agents`) and Connect. There is no Improvements entry: Fixes stands on its
+The footer has Ask Ratel and Connect. There is no Improvements entry: Fixes stands on its
 own, and Search quality and Adaptive ranking sit under Catalog. Breadcrumbs name the entry a page
 sits under.
 

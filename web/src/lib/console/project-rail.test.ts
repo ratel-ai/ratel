@@ -17,8 +17,6 @@ const P1 = "11111111-1111-4111-8111-111111111111";
 const root = `/project/${P1}`;
 
 type Flags = {
-  agentPage?: boolean;
-  entityPages?: boolean;
   evalsPage?: boolean;
   sandboxPage?: boolean;
   sentiment?: boolean;
@@ -54,7 +52,7 @@ function expected(flags: Flags, apis: string[] = []) {
       ],
     },
     { label: "Traces", heading: "Investigate" },
-    ...(flags.entityPages ? [{ label: "Agents", children: ["All agents", "MCP servers"] }] : []),
+    { label: "Agents", children: ["All agents", "MCP servers"] },
     { label: "Intents", children: ["All intents", "Flows", "Map"] },
     { label: "Dashboards", children: ["All dashboards", "Explore", "Alerts"] },
     ...(flags.evalsPage
@@ -81,13 +79,13 @@ function expected(flags: Flags, apis: string[] = []) {
       ],
     },
     { label: "Settings" },
-    ...(flags.agentPage ? [{ label: "Ask Ratel", footer: true }] : []),
+    { label: "Ask Ratel", footer: true },
     { label: "Connect", footer: true },
   ];
 }
 
 test("the rail matches Gian's target for every combination of the page flags", () => {
-  const keys = ["agentPage", "entityPages", "evalsPage", "sentiment", "hallucinations"] as const;
+  const keys = ["evalsPage", "sentiment", "hallucinations"] as const;
   for (let mask = 0; mask < 2 ** keys.length; mask++) {
     const flags: Flags = Object.fromEntries(
       keys.map((key, bit) => [key, Boolean(mask & (1 << bit))]),
@@ -101,8 +99,6 @@ test("the rail matches Gian's target for every combination of the page flags", (
 
 test("ten entries at most, footer apart", () => {
   const items = rail({
-    agentPage: true,
-    entityPages: true,
     evalsPage: true,
     sandboxPage: true,
     sentiment: true,
@@ -117,6 +113,7 @@ test("Sandboxes without evals stands in Set up on its own", () => {
     "Sandboxes",
     "Catalog",
     "Settings",
+    "Ask Ratel",
     "Connect",
   ]);
 });
@@ -134,8 +131,6 @@ test("the Cloud APIs children close Catalog, with their jumps", () => {
 
 test("every page keeps its URL, and the current page lights its own child", () => {
   const items = rail({
-    agentPage: true,
-    entityPages: true,
     evalsPage: true,
     sandboxPage: true,
     sentiment: true,
@@ -190,7 +185,7 @@ test("every page keeps its URL, and the current page lights its own child", () =
 });
 
 test("each g jump still lands on its page", () => {
-  const items = rail({ agentPage: true });
+  const items = rail();
   const jumps: [string, string][] = [
     ["o", root],
     ["h", `${root}/health`],
@@ -212,7 +207,7 @@ test("each g jump still lands on its page", () => {
 
 test("⌘K lists each page once, under its new name", () => {
   const entries = commandEntries({
-    items: rail({ agentPage: true, entityPages: true, sentiment: true }),
+    items: rail({ sentiment: true }),
     projectId: P1,
     projects: [],
     pathname: root,
@@ -243,8 +238,6 @@ test("the tour's anchors keep their items", () => {
 
 test("no two entries of the list share a glyph", () => {
   const icons = rail({
-    agentPage: true,
-    entityPages: true,
     evalsPage: true,
     sentiment: true,
     hallucinations: true,
@@ -253,7 +246,7 @@ test("no two entries of the list share a glyph", () => {
 });
 
 test("Fixes is a hammer, Shipped a checked package, Ask Ratel a speech bubble", () => {
-  const items = flattenNav(rail({ agentPage: true }));
+  const items = flattenNav(rail());
   const icon = (id: string) => items.find((item) => item.id === id)?.icon;
   assert.equal(icon("fixes"), "fixes");
   assert.equal(icon("ship"), "shipped");

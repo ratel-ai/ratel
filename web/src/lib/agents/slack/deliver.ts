@@ -13,8 +13,6 @@ import type { SlackCardStore } from "./store";
 export interface SyncDeps {
   store: SlackCardStore;
   workspace: SlackWorkspaceDeps;
-  /** The `agents` flag for the card's project: off, nothing is posted or updated. */
-  enabled(card: Card): Promise<boolean>;
   /** This deployment's origin, for Open in Ratel. */
   origin: string;
   log(fields: Record<string, unknown>, event: string): void;
@@ -69,7 +67,6 @@ export function withSlackSync(store: CardStore, sync: (card: Card) => Promise<un
 async function sync(card: Card, deps: SyncDeps): Promise<SyncOutcome> {
   // A private card is its member's alone: the project's channel never sees it.
   if (card.privateTo !== null) return "skipped";
-  if (!(await deps.enabled(card))) return "skipped";
   const message = cardMessage(card, deps.origin);
   const ref = await deps.store.message(card.id);
   if (ref) {

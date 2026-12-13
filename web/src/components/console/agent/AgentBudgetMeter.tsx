@@ -5,7 +5,7 @@ import type { BudgetMeter } from "@/lib/agents/usage/meter";
 const SEGMENTS = 40;
 
 /**
- * The agent's weekly budget as a meter, on the Overview (`overviewSetup`): a title and the reset
+ * The agent's weekly budget as a meter, on the Overview: a title and the reset
  * day, a bar of segments with the share used, and the edition's upsell under it.
  */
 export function AgentBudgetMeter({ meter, upsell }: { meter: BudgetMeter; upsell?: ReactNode }) {

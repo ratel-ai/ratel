@@ -43,11 +43,11 @@ it resolves at once; every other refusal Next raises still throws.
 `releaseVersionOf`): `0.6.2+mac.3.12.0` is `3.12.0`. The trace filters show it on a chip, and
 `views/repositories/links/release-tags.ts` matches it to a repository tag.
 
-`feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `evalGate`,
-`rankingCatalogDrift`, `mcpApps`, `agentsPages`, `piiRedaction`, `evals`, `githubRepositories`, `agents`,
+`feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`:
+`rankingCatalogDrift`, `mcpApps`, `piiRedaction`, `evals`, `githubRepositories`,
 `sentimentAnalysis`, `hallucinationDetection`, `healthFixedWindow`,
-`toollessRunHealth`, `onboardingFlow`, `agentConnect`, `overviewSetup`, `rqlClickhouse`,
-`rqlClickhouseShadow`) and the
+`onboardingFlow`, `agentConnect`, `rqlClickhouse`,
+`rqlClickhouseShadow`, `agentsClickhouse`, `agentsClickhouseShadow`, `sessionIssues`, `sessionIssueModel`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
@@ -273,3 +273,6 @@ with what a handler answers. It is not part of a composition: the core's driver 
 `lib/ingest/queue/kafka`, and `INGEST_QUEUE=kafka` turns it on. With the writer on
 (`INGEST_KAFKA_WRITE=1`), the composition's optional `ingestTopicFor(organizationId)` names an
 organization's topic; absent in the open-source edition, where the configured one is used.
+
+`release-version.ts` reads the release a trace's `service.version` names (`versionOf`, `releaseVersionOf`),
+pure, so the trace filters (`synthesis`) and the release tags and filters (`views`) read it the same way.

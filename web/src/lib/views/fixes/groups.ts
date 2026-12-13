@@ -26,6 +26,18 @@ export const FIX_KIND_GROUP: Readonly<Record<FixKind, FixGroup>> = {
   preload: "tools",
   split: "tools",
   prerequisite: "tools",
+  faster: "tools",
+  rename: "tools",
+  // The account is the user's to connect; saying that the tool needs one is a change to the tool.
+  connect: "tools",
+  // An output limit, a run's limits or a page size: set where the agent and its tools are configured.
+  limit: "tools",
+  // A call the agent's code makes itself, where its model call decides nothing: set where the agent runs.
+  direct: "tools",
+  // The model a task runs on: set where the agent is configured.
+  model: "tools",
+  // A change the agent wrote from the traces: made in the agent or its tools.
+  agent_fix: "tools",
   skill: "skills",
   "fewer-results": "ranking",
 };
