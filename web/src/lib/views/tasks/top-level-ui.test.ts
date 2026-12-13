@@ -75,3 +75,27 @@ test("a missing top-level task links back to the top-level list", () => {
   assert.match(html, new RegExp(`href="${ROOT}"`));
   assert.doesNotMatch(html, /\/health\/tasks|Agent health<\/a>/);
 });
+
+test("a task named by its tools reads as a chain, and only an exception stands out", () => {
+  const html = render(
+    createElement(TasksView, {
+      projectId: PROJECT_ID,
+      model: {
+        ...MODEL,
+        rows: [
+          { ...ROW, name: "list_projects > get_purchase_order > track_material_delivery" },
+          { ...ROW, id: "task-b", name: "Book an inspection", status: "healthy" },
+        ],
+      },
+      now: NOW,
+      topLevel: true,
+    }),
+  );
+  assert.match(html, /data-tool-chain="3"/);
+  assert.match(html, /list_projects<\/span><\/span><span><span aria-hidden="true"[^>]*>›/);
+  // A name of its own stays whole.
+  assert.match(html, /data-tool-chain="1"[^>]*><span><span class="break-all">Book an inspection</);
+  // Healthy: grey words, no icon. Watch: its icon and weight.
+  assert.match(html, /data-task-status="healthy" class="[^"]*text-fg-subtle[^"]*">Healthy</);
+  assert.match(html, /data-task-status="watch" class="[^"]*font-medium[^"]*"><svg/);
+});

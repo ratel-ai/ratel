@@ -3,7 +3,7 @@
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { TaskDot, TaskStatusBadge } from "@/components/console/tasks/TaskMarks";
+import { TaskDot, TaskStatusBadge, ToolChain } from "@/components/console/tasks/TaskMarks";
 import { formatCount } from "@/lib/views/tasks/format";
 import type { TaskRow } from "@/lib/views/tasks/model";
 import { topLevelTasksHref } from "@/lib/views/tasks/paths";
@@ -26,9 +26,9 @@ export function TopLevelTasksTable({
           <TaskDot color={task.color} />
           <Link
             href={topLevelTasksHref(projectId, task.id)}
-            className="truncate rounded-sm font-medium text-fg outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+            className="min-w-0 rounded-sm text-fg outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
           >
-            {task.name}
+            <ToolChain name={task.name} steps={task.steps} />
           </Link>
         </span>
       ),
