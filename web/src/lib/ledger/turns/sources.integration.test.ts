@@ -1,18 +1,15 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { getDb } from "@/lib/platform/db/client";
-import { MIGRATIONS_DIR } from "@/lib/platform/db/test-migrations";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { StepDraft, TurnDraft } from "../types";
 import { writeTurnPage } from "./queries";
 
 /**
  * The source of a turn (FCI-82): the agent and the MCP server of its root spans, written with the
- * turn by the build and filled for older turns by migration 0146.
+ * turn by the build; older turns are filled by `backfill-sources.ts`.
  */
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -207,22 +204,4 @@ test("a rebuild of a turn whose spans arrived late fills its source", async () =
   await write(db, [turn("otlp:t-late")]);
 
   assert.deepEqual((await sources(client))["otlp:t-late"], { agent: "late-agent", mcp: null });
-});
-
-test("migration 0146 fills the source of turns stored before it", async () => {
-  const { client, db } = await setup();
-  await seedThreeKinds(client);
-  await write(db, [turn("otlp:t-agent"), turn("otlp:t-mcp"), turn("otlp:t-none")]);
-  await client.exec("update trace_turns set agent_key = null, mcp_server = null");
-
-  const migration = readFileSync(join(MIGRATIONS_DIR, "0146_trace_turn_sources.sql"), "utf8");
-  for (const statement of migration.split("--> statement-breakpoint")) {
-    await client.exec(statement);
-  }
-
-  assert.deepEqual(await sources(client), {
-    "otlp:t-agent": { agent: "support-bot", mcp: null },
-    "otlp:t-mcp": { agent: null, mcp: "ratel-mcp" },
-    "otlp:t-none": { agent: null, mcp: null },
-  });
 });

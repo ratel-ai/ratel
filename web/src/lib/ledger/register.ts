@@ -1,4 +1,9 @@
 import type { Registration } from "@/lib/contracts/registry";
+import {
+  BACKFILL_TURN_SOURCES_JOB,
+  backfillTurnSources,
+  enqueueDueSourceBackfills,
+} from "./turns/backfill-sources";
 import { buildProjectTraceTurns, enqueueDueTraceTurnBuilds } from "./turns/build-job";
 import { parseBuildJobRequest } from "./turns/queries";
 
@@ -12,12 +17,21 @@ export const ledgerRegistration: Registration = {
   jobs: {
     build_trace_turns: (job) =>
       buildProjectTraceTurns(job.projectId, {}, parseBuildJobRequest(job.payload)),
+    [BACKFILL_TURN_SOURCES_JOB]: (job) => backfillTurnSources(job.projectId, job.payload),
   },
   drainSteps: [
     {
       name: "trace_turns_build_enqueue",
       phase: "before",
       run: async () => ({ traceTurnBuildsEnqueued: (await enqueueDueTraceTurnBuilds()).enqueued }),
+    },
+    {
+      // FCI-96: the turns stored before migration 0146 get their source, once per project.
+      name: "turn_sources_backfill_enqueue",
+      phase: "before",
+      run: async () => ({
+        turnSourceBackfillsEnqueued: (await enqueueDueSourceBackfills()).enqueued,
+      }),
     },
   ],
 };

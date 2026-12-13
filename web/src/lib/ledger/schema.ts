@@ -84,7 +84,7 @@ export const traceTurns = pgTable(
     // (`agent_key`) and the MCP server (`mcp_server`) they ran under. A root with no agent
     // takes the agent of the trace's first span that names one. Null when no span names
     // one (a runtime turn without trace ids, or spans not stored). Each page the build
-    // writes fills them (`turns/sources.ts`); migration 0146 filled the older turns.
+    // writes fills them (`turns/sources.ts`); `turns/backfill-sources.ts` fills older turns.
     agentKey: text("agent_key"),
     mcpServer: text("mcp_server"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

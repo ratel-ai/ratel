@@ -18,7 +18,7 @@ import { keyList, type ReadDb } from "@/lib/platform/clickhouse/write";
  * A turn whose spans name nothing keeps what it has: its spans may have been pruned after a
  * rebuild, and that must not erase a source found before.
  *
- * Migration 0146 runs the same statement over every turn, to fill the turns stored before it.
+ * `backfill-sources.ts` runs it on older turns in small batches.
  */
 export async function fillTurnSources(
   db: ReadDb,

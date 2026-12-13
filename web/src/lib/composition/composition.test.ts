@@ -288,6 +288,7 @@ describe("registry root", () => {
     assert.deepEqual(Object.keys(jobHandlers()).sort(), [
       "agent_run",
       "assign_topics",
+      "backfill_turn_sources",
       "build_trace_turns",
       "categorize_queries",
       "cluster_intents",
@@ -325,6 +326,7 @@ describe("registry root", () => {
         "before:ingest_batches_reap",
         "before:ingest_queue_depth",
         "before:trace_turns_build_enqueue",
+        "before:turn_sources_backfill_enqueue",
         "before:query_categorizations_enqueue",
         "before:intent_graph_fold_enqueue",
         "before:intent_engine_enqueue",
