@@ -21,7 +21,7 @@ history holds the earlier records and how they changed.
 | [0014](0014-editions-ports-and-client-versions.md) | Editions: Cloud-only capabilities behind ports, and client versions on API requests |
 | [0015](0015-ratel-cloud-remote-services.md) | A self-hosted install can use Ratel Cloud as a remote service: VMs, builder and simulator with a Ratel Cloud API key |
 | [0016](0016-agents-on-the-operations.md) | Agents: a Project Agent and a User Agent that run on the MCP operations, as background jobs |
-| [0017](0017-project-profiles.md) | A project is read for what it is: its profile (who we watch, what content exists) (Superseded by 0020) |
+| [0017](0017-project-profiles.md) | A project is read for what it is: its profile (who we watch, what content exists) (Superseded by 0020; its "Projects stay separate" changed by 0028) |
 | [0018](0018-model-vendors.md) | Model calls go through one kit, and a deployment names its vendors (Proposed) |
 | [0019](0019-prompts-and-models-in-the-catalog.md) | Prompts and models are catalog items the SDK fetches from `GET /v1/agent-config` |
 | [0020](0020-run-steps.md) | Run steps: every project read by the steps its traces show, in place of a project kind |
@@ -32,6 +32,7 @@ history holds the earlier records and how they changed.
 | [0025](0025-telemetry-in-clickhouse.md) | Telemetry (spans, logs, trace summaries, scores) is stored in ClickHouse, and RQL runs there; Postgres keeps the rest |
 | [0026](0026-project-attribute-mappings.md) | A project can name the attribute keys of a concept: its own keys first, then the OpenTelemetry key, then the known framework keys |
 | [0027](0027-open-source-login.md) | The open-source console has a built-in login with named accounts, an admin and members |
+| [0028](0028-one-project-per-repository.md) | A project is one repository in one environment; its agents and its MCP server are sources inside it (changes 0017's "Projects stay separate") |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
 [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives. 0021 is here
