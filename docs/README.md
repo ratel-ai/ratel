@@ -39,7 +39,7 @@ github-repositories.md            Guide: connect a project to its GitHub reposit
 
 [Kafka as the ingest queue](self-hosting/kafka.md) — the writer (`INGEST_KAFKA_WRITE`) and the reader (`INGEST_QUEUE=kafka`), the topics to create, a compose example with a single-broker Kafka (`docker-compose.kafka.yml`), and the answers senders get.
 
-[Integrations on a self-hosted install](self-hosting/integrations.md) — the switches that turn the features on (`FF_AGENTS`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`), Slack alerts, the Slack app and its proxy routes, sandboxes (`SANDBOX_CALLBACK_URL`) and the optional Ratel Cloud services, with what works on a `localhost` install.
+[Integrations on a self-hosted install](self-hosting/integrations.md) — the switches that turn the features on (`FF_AGENTS`, `FF_EVALS`), Slack alerts, the Slack app and its proxy routes, sandboxes (`SANDBOX_CALLBACK_URL`) and the optional Ratel Cloud services, with what works on a `localhost` install.
 
 [Local and offline models](self-hosting/local-models.md) — what an install does with no model key, and with Ollama, llama.cpp or another server of your own: which features work, which stay off (the decision model, fix drafts, the agents) and why, and the embeddings settings.
 
@@ -49,7 +49,7 @@ github-repositories.md            Guide: connect a project to its GitHub reposit
 
 [Baseline capture in a distributed host](baseline-capture-distributed.md) — how to collect the evidence for [adaptive usage ranking](https://github.com/ratel-ai/ratel/blob/97282f939824622e652322b31e10a865fa6c6764/docs/adr/0014-adaptive-usage-ranking.md) (an SDK decision; the record is in this repository's history) when the search and the invocation that follows land in different processes. The single-process path is [`examples/configurable-adaptive-ranking-ts`](https://github.com/ratel-ai/ratel-sdk/blob/main/examples/configurable-adaptive-ranking-ts/README.md) in the [ratel-sdk](https://github.com/ratel-ai/ratel-sdk) repository.
 
-[Connect your GitHub repositories](github-repositories.md) — create your GitHub App (one click, or by hand with the `GITHUB_*` settings), install it, link repositories, turn commits into versions, the before/after on pull requests, and webhooks on a `localhost` install (smee.io or ngrok). Behind `FF_GITHUB_REPOSITORIES` or `RATEL_EXPERIMENTAL_FEATURES`.
+[Connect your GitHub repositories](github-repositories.md) — create your GitHub App (one click, or by hand with the `GITHUB_*` settings), install it, link repositories, turn commits into versions, the before/after on pull requests, and webhooks on a `localhost` install (smee.io or ngrok). No switch: it works once the `GITHUB_*` settings are set.
 
 [Console performance](perf/README.md): how to time the console's pages locally (`pnpm perf:seed`, `perf:baseline`, `perf:compare`, `perf:analyze`), what each number means, and [main's baseline](perf/console-baseline.md).
 

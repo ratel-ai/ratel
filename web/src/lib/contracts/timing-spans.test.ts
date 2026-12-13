@@ -63,7 +63,7 @@ test("marks nest under the request span, and under each other", async () => {
           timed("flag.enabled", async () => true, { tracer, attributes: { "flag.key": "evals" } }),
           timed("flag.enabled", async () => false, {
             tracer,
-            attributes: { "flag.key": "githubRepositories" },
+            attributes: { "flag.key": "mcpApps" },
           }),
         ]);
       },
@@ -86,10 +86,7 @@ test("marks nest under the request span, and under each other", async () => {
     assert.equal(flag.parentSpanContext?.spanId, scope.spanContext().spanId);
     assert.equal(flag.spanContext().traceId, request.spanContext().traceId);
   }
-  assert.deepEqual(flags.map((flag) => flag.attributes["flag.key"]).sort(), [
-    "evals",
-    "githubRepositories",
-  ]);
+  assert.deepEqual(flags.map((flag) => flag.attributes["flag.key"]).sort(), ["evals", "mcpApps"]);
 });
 
 test("a failure marks the span with the error's type only, and still throws", async () => {

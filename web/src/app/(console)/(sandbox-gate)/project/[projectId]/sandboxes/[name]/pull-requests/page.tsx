@@ -9,7 +9,7 @@ type SandboxPullRequestsPageProps = {
 };
 
 /**
- * The pull request checks that ran on this sandbox (`githubRepositories` on, else 404).
+ * The pull request checks that ran on this sandbox.
  *
  * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */

@@ -36,7 +36,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   change_member_role: null,
   remove_member: null,
   revoke_member_invite: null,
-  // Linked GitHub repositories (`githubRepositories`): setup, outside the loop.
+  // Linked GitHub repositories: setup, outside the loop.
   repository_list: null,
   repository_link: null,
   repository_unlink: null,

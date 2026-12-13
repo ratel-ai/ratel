@@ -16,11 +16,7 @@ import type { McpAuthContext } from "@/lib/mcp/auth";
 import type { getDb } from "@/lib/platform/db/client";
 import { createDrizzleRoutineStore, type StartedRun } from "../store";
 import { codeChangeOf } from "./code-change";
-import {
-  DEPLOYMENT_SETTLE_MINUTES,
-  GITHUB_SYSTEM_ROUTINES,
-  PUSH_SETTLE_MINUTES,
-} from "./definitions";
+import { DEPLOYMENT_SETTLE_MINUTES, PUSH_SETTLE_MINUTES, SYSTEM_ROUTINES } from "./definitions";
 import { systemTriage } from "./triage";
 
 /**
@@ -40,7 +36,6 @@ const auth: McpAuthContext = {
   projectId: PROJECT,
   organization: { id: ORG, slug: "acme", effectivePlan: "pro" },
 };
-const allowAll = async (ids: string[]) => ids;
 
 let client: PGlite;
 let db: () => ReturnType<typeof getDb>;
@@ -53,7 +48,8 @@ before(async () => {
   `);
   const routines = createDrizzleRoutineStore(db());
   // One per project of the organization.
-  assert.equal(await routines.installSystem(GITHUB_SYSTEM_ROUTINES, at("09:00"), allowAll), 2);
+  const codeChangeWatch = SYSTEM_ROUTINES.filter((routine) => routine.key === "code_change_watch");
+  assert.equal(await routines.installSystem(codeChangeWatch, at("09:00")), 2);
 });
 
 after(async () => {
@@ -96,7 +92,7 @@ async function deliver(
       ],
     );
   }
-  const events = await githubEventSource(db, { allowed: allowAll }).collect({
+  const events = await githubEventSource(db).collect({
     projects: [{ projectId: PROJECT, organizationId: ORG }],
     since: new Date(now.getTime() - 2 * 3_600_000),
     now,
@@ -199,7 +195,6 @@ async function runOf(started: StartedRun, agentModel: AgentModel, now: Date) {
             {
               operations: () => [],
               evalsEnabled: async () => false,
-              repositoriesEnabled: async () => true,
             },
           ),
           {

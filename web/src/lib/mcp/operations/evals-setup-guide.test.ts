@@ -85,7 +85,7 @@ test("the route needs evals:read and is wired to its scope", () => {
 });
 
 test("every tool id the guide names exists in the registry", () => {
-  const ids = new Set(assembleOperations({ evals: true, repositories: true }).map(({ id }) => id));
+  const ids = new Set(assembleOperations({ evals: true }).map(({ id }) => id));
   const named = [...EVALS_SETUP_GUIDE.matchAll(/`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)`/g)].map(
     ([, id]) => id ?? "",
   );

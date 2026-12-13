@@ -28,7 +28,6 @@ const ROWS: ReleaseRow[] = [
 function deps(over: Partial<ReleaseServiceDeps> = {}): ReleaseServiceDeps & { reads: number } {
   const state = { reads: 0 };
   return Object.assign(state, {
-    enabled: async () => true,
     hasLinkedRepository: async () => true,
     listReleases: async () => {
       state.reads += 1;
@@ -46,14 +45,11 @@ test("a project with a linked repository gets its releases, oldest first", async
   );
 });
 
-test("nothing, and no read, without a linked repository or with the flag off", async () => {
+test("nothing, and no read, without a linked repository", async () => {
   const noRepo = deps({ hasLinkedRepository: async () => false });
   assert.deepEqual(await releasesFor(PROJECT, noRepo), []);
   assert.equal(await releaseContextFor(PROJECT, "2026-12-08T00:00:00Z", noRepo), null);
   assert.equal(noRepo.reads, 0);
-  const off = deps({ enabled: async () => false });
-  assert.equal(await releaseContextFor(PROJECT, "2026-12-08T00:00:00Z", off), null);
-  assert.equal(off.reads, 0);
 });
 
 test("an issue's release context names the release it started with", async () => {

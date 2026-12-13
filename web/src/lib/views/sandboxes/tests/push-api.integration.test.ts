@@ -535,9 +535,7 @@ test("a push from CI hands its whole git, diff included, to the commit record", 
   const created = await t.create({}, { ...input(), git: CI_GIT });
   assert.equal(created.status, 201);
   const { versionId } = await read(created);
-  assert.deepEqual(t.commits, [
-    { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID, versionId, git: CI_GIT },
-  ]);
+  assert.deepEqual(t.commits, [{ projectId: PROJECT_ID, versionId, git: CI_GIT }]);
   // The version keeps only what it always kept.
   assert.deepEqual((await read(await t.get(versionId))).git, { commit: COMMIT, dirty: false });
 });
@@ -572,7 +570,6 @@ test("with the repository record wired, the commit row points at the pushed vers
     {
       recordCommit: async (commit) => {
         await recordPush(commit, {
-          enabled: async () => true,
           recordPushedCommit: (row) => store.recordPushedCommit(row, t.db),
         });
       },

@@ -10,12 +10,6 @@ export const TURN_ON: Partial<Record<CoreFlag, { title: string; set: string; nee
     needs:
       "Sandboxes and the evals on them need a VM service: RATEL_CLOUD_API_KEY (Ratel Cloud) or BOAT_API_KEY, and SANDBOX_SECRETS_KEY.",
   },
-  githubRepositories: {
-    title: "Repositories",
-    set: "FF_GITHUB_REPOSITORIES=1",
-    needs:
-      "Linked repositories need a GitHub App: GITHUB_APP_ID, GITHUB_APP_SLUG, GITHUB_APP_PRIVATE_KEY, GITHUB_APP_CLIENT_ID, GITHUB_APP_CLIENT_SECRET and GITHUB_WEBHOOK_SECRET (docs/github-repositories.md).",
-  },
 };
 
 /**

@@ -10,7 +10,7 @@ import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavaila
 import { parseProjectUuid } from "@/lib/platform/projects/queries";
 import { changesBeforeAlert, lastFiredAt } from "@/lib/views/alerts/changes";
 import { getAlertRule, listAlertEvents } from "@/lib/views/alerts/store";
-import { listGithubEvents, repositoriesEnabledForProject } from "@/lib/views/repositories";
+import { listGithubEvents } from "@/lib/views/repositories";
 import { resolveAlertsPage } from "../context";
 import { loadAlertForm } from "../form-data";
 
@@ -51,12 +51,11 @@ async function AlertPageContent({ params }: AlertPageProps) {
   ]);
   const { stateChangedAt, ...shown } = rule;
   const firedAt = lastFiredAt(events);
-  const changes =
-    firedAt && (await repositoriesEnabledForProject(page.projectId))
-      ? await changesBeforeAlert(page.projectId, firedAt, (projectId, filter) =>
-          listGithubEvents(projectId, filter),
-        )
-      : null;
+  const changes = firedAt
+    ? await changesBeforeAlert(page.projectId, firedAt, (projectId, filter) =>
+        listGithubEvents(projectId, filter),
+      )
+    : null;
   return (
     <AlertDetail
       projectId={page.projectId}

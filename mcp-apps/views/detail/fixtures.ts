@@ -281,7 +281,7 @@ function onboarding(states: readonly string[]) {
     ["sandbox", "Push the agent to a sandbox"],
     ["evals", "Run the first eval"],
   ] as const;
-  // Six states: the open-source edition with githubRepositories and evals on (no backfill).
+  // Six states: the open-source edition with evals on (no backfill).
   const shown = states.length === 6 ? [0, 1, 2, 3, 5, 8].map((i) => steps[i]) : steps;
   const rows = states.map((state, i) => {
     const [id, title] = shown[i] ?? steps[0];

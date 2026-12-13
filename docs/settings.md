@@ -128,7 +128,7 @@ Where telemetry is stored besides Postgres (ADR-0025).
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `RATEL_EXPERIMENTAL_FEATURES` | `experimentalFeatures` | off | Open-source edition only: every flag the flag table of docs/console.md marks experimental on. Never the opt-in ones (`githubRepositories`, `evals`); a flag's own value comes first. Values: `true`, `1`, `false` or `0`. |
+| `RATEL_EXPERIMENTAL_FEATURES` | `experimentalFeatures` | off | Open-source edition only: every flag the flag table of docs/console.md marks experimental on. Never the opt-in one (`evals`); a flag's own value comes first. Values: `true`, `1`, `false` or `0`. |
 
 ## Feature flags, one by one
 
@@ -141,7 +141,6 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | `FF_PII_REDACTION` | `flags.piiRedaction` | unset | PII Redaction (ADR-0024): a Privacy tab in a project's Settings, and masking of personal data before it is stored. Values: `true`, `1`, `false` or `0`. |
 | `FF_SENTIMENT_ANALYSIS` | `flags.sentimentAnalysis` | unset | Sentiment analysis: its page under Traces, task completion on Agent health, and the outcome reading. Values: `true`, `1`, `false` or `0`. |
 | `FF_EVALS` | `flags.evals` | unset | Ratel sandboxes and the evals that run on them. Needs a VM service (`SANDBOX_PROVIDER`). Values: `true`, `1`, `false` or `0`. |
-| `FF_GITHUB_REPOSITORIES` | `flags.githubRepositories` | unset | Linked GitHub repositories (`docs/github-repositories.md`). Needs the `GITHUB_*` settings. Values: `true`, `1`, `false` or `0`. |
 | `FF_HALLUCINATION_DETECTION` | `flags.hallucinationDetection` | unset | Hallucination detection: the Hallucinations page under Agent health and the hallucination rate. Values: `true`, `1`, `false` or `0`. |
 | `FF_SESSION_ISSUES` | `flags.sessionIssues` | unset | Session issues: what goes wrong inside sessions, read from stored traces by rules, with fixes that have proof in the traces. Values: `true`, `1`, `false` or `0`. |
 | `FF_SESSION_ISSUE_MODEL` | `flags.sessionIssueModel` | unset | A model supports the session issues; its cause shows only after a check on the traces. Needs `sessionIssues` and a model. Values: `true`, `1`, `false` or `0`. |
@@ -260,7 +259,7 @@ Model overrides; unset, each job uses its own default.
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `GITHUB_WEBHOOK_SECRET` | `github.webhookSecret` | unset | **Secret.** The secret GitHub signs each webhook delivery with (`githubRepositories`). Unset, the webhook route answers 404: nothing from GitHub is read. |
+| `GITHUB_WEBHOOK_SECRET` | `github.webhookSecret` | unset | **Secret.** The secret GitHub signs each webhook delivery with (linked repositories). Unset, the webhook route answers 404: nothing from GitHub is read. |
 | `GITHUB_APP_ID` | `github.appId` | unset | The Ratel GitHub App's id. With `privateKey`, Ratel mints installation tokens to read a linked repository (`lib/views/repositories/github`). Unset, nothing calls GitHub. |
 | `GITHUB_APP_SLUG` | `github.appSlug` | unset | The App's URL name: the install link is `https://github.com/apps/<slug>/installations/new`. |
 | `GITHUB_APP_PRIVATE_KEY` | `github.privateKey` | unset | **Secret.** The App's private key (PEM; escaped `\n` are read as new lines). Never logged. |
