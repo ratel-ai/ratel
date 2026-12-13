@@ -135,11 +135,11 @@ setting needs a comment there, unless it is a tuning threshold.
 
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
 `piiRedaction`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
-`unifiedRunStatus`, `healthFixedWindow`, `toollessRunHealth`, `onboardingFlow`, `agentConnect`,
+`healthFixedWindow`, `toollessRunHealth`, `onboardingFlow`, `agentConnect`,
 `overviewSetup`, `rqlClickhouse`, `rqlClickhouseShadow`, `consoleRevamp`): in the file
 `flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
 `FF_AGENTS_PAGES`, `FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
-`FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
+`FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_HEALTH_FIXED_WINDOW`,
 `FF_TOOLLESS_RUN_HEALTH`, `FF_ONBOARDING_FLOW`, `FF_AGENT_CONNECT`, `FF_OVERVIEW_SETUP`,
 `FF_RQL_CLICKHOUSE`, `FF_RQL_CLICKHOUSE_SHADOW` and `FF_CONSOLE_REVAMP`. `consoleRevamp` shows the
 console revamp: the grouped sidebar, its renames and the page layout changes. `onboardingFlow` gates the onboarding steps and their MCP
