@@ -26,6 +26,7 @@ export function FixDetail({
   projectId,
   gate,
   shipped = null,
+  revamp = false,
 }: {
   fix: Fix;
   actions: ReactNode;
@@ -33,8 +34,15 @@ export function FixDetail({
   gate?: ReactNode;
   /** Its newest shipment (RC-72); null when it has not shipped. */
   shipped?: FixShipped | null;
+  /** `consoleRevamp` (Gian's `FixFacts`): Problem, Proof, The change, then Details, closed. */
+  revamp?: boolean;
 }) {
   const detail = fix.detail;
+  if (revamp) {
+    return (
+      <FixFacts fix={fix} actions={actions} projectId={projectId} gate={gate} shipped={shipped} />
+    );
+  }
   return (
     <div
       className="flex flex-col gap-6"
@@ -61,6 +69,76 @@ export function FixDetail({
   );
 }
 
+/**
+ * `consoleRevamp`: the effect and what to do, then four sections in reading
+ * order: the problem it removes, the proof it works, the change itself, and
+ * the details behind a closed "Details".
+ */
+function FixFacts({
+  fix,
+  actions,
+  projectId,
+  gate,
+  shipped,
+}: {
+  fix: Fix;
+  actions: ReactNode;
+  projectId?: string;
+  gate?: ReactNode;
+  shipped: FixShipped | null;
+}) {
+  const detail = fix.detail;
+  const caption = effectCaption(fix);
+  const craftDetails =
+    detail.source === "craft" ? <CraftDetailsBody detail={detail} fix={fix} /> : null;
+  return (
+    <div
+      className="flex flex-col gap-6"
+      data-fix-detail={fix.id}
+      data-fix-source={fix.source}
+      data-fix-group={fix.group}
+      data-fix-facts=""
+    >
+      <Hero fix={fix} actions={actions} withProof={false} />
+      <IssuesSection fix={fix} title="Problem" />
+      <DetailSection title="Proof">
+        <div className="flex flex-col gap-1.5" data-fix-proof="">
+          {fix.evidence ? (
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui">
+              <EvidenceValue evidence={fix.evidence} className="font-medium" />
+              <span className="text-fg-muted tabular-nums">{fix.evidence.detail}</span>
+            </p>
+          ) : null}
+          <p className="text-ui text-fg-muted tabular-nums">
+            {caption ??
+              (fix.effect ? "Measured on your past runs" : "Not tested on your past runs yet")}
+          </p>
+        </div>
+        {shipped ? <ShippedRow shipped={shipped} /> : null}
+        {gate ?? null}
+      </DetailSection>
+      {detail.source === "rewrite" ? (
+        <BeforeAfter detail={detail} applied={fix.status === "applied"} title="The change" />
+      ) : null}
+      {detail.source === "craft" ? <CraftChange fix={fix} detail={detail} /> : null}
+      {detail.source === "issue" || detail.source === "intent" ? (
+        <IssueChange detail={detail} />
+      ) : null}
+      <Disclosure
+        title="Details"
+        hint="Where it came from, what it touches, how it adds up"
+        className="border-t border-line pt-3"
+      >
+        <div className="flex flex-col gap-5">
+          {projectId ? <FixSource projectId={projectId} fix={fix} /> : null}
+          <AffectsLinks subject={fix.subject} />
+          {craftDetails}
+        </div>
+      </Disclosure>
+    </div>
+  );
+}
+
 function DetailSection({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
@@ -77,20 +155,26 @@ function DetailSection({ title, children }: { title: string; children: ReactNode
 function ShippedSection({ shipped }: { shipped: FixShipped }) {
   return (
     <DetailSection title="Shipped">
-      <div
-        className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line px-3 py-2"
-        data-fix-shipped={shipped.version}
-      >
-        <StatusDot tone="success" label={shippedLabel(shipped)} className="text-fg" />
-        <time dateTime={shipped.shippedAt} className="text-xs text-fg-subtle tabular-nums">
-          {formatStamp(shipped.shippedAt)}
-        </time>
-        <Link href={shipped.href} className={`${LINK} ml-auto`}>
-          Open on Ship
-          <ArrowUpRight aria-hidden className="size-3" />
-        </Link>
-      </div>
+      <ShippedRow shipped={shipped} />
     </DetailSection>
+  );
+}
+
+function ShippedRow({ shipped }: { shipped: FixShipped }) {
+  return (
+    <div
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line px-3 py-2"
+      data-fix-shipped={shipped.version}
+    >
+      <StatusDot tone="success" label={shippedLabel(shipped)} className="text-fg" />
+      <time dateTime={shipped.shippedAt} className="text-xs text-fg-subtle tabular-nums">
+        {formatStamp(shipped.shippedAt)}
+      </time>
+      <Link href={shipped.href} className={`${LINK} ml-auto`}>
+        Open on Ship
+        <ArrowUpRight aria-hidden className="size-3" />
+      </Link>
+    </div>
   );
 }
 
@@ -108,7 +192,16 @@ function effectCaption(fix: Fix): string | null {
 }
 
 /** The kind's mark, the effect as a big figure (else what the issue costs today), the evidence, and what to do. */
-function Hero({ fix, actions }: { fix: Fix; actions: ReactNode }) {
+function Hero({
+  fix,
+  actions,
+  withProof = true,
+}: {
+  fix: Fix;
+  actions: ReactNode;
+  /** False when a Proof section below says the caption and the evidence. */
+  withProof?: boolean;
+}) {
   const Icon = FIX_KIND_ICONS[fix.kind];
   const caption = effectCaption(fix);
   // Not measured: the size of the problem it removes, as Agent health counts it, says what it is worth.
@@ -126,7 +219,10 @@ function Hero({ fix, actions }: { fix: Fix; actions: ReactNode }) {
           <span className="sr-only">{fix.kindLabel}</span>
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <p className="text-lg font-semibold tracking-tight" data-effect-figure="">
+          <p
+            className={`text-lg tracking-tight ${fix.effect ? "font-semibold" : "font-normal"}`}
+            data-effect-figure=""
+          >
             <EffectValue effect={fix.effect} gain={fix.gain} />
           </p>
           {today ? (
@@ -134,9 +230,11 @@ function Hero({ fix, actions }: { fix: Fix; actions: ReactNode }) {
               {today.display} {today.caption}
             </p>
           ) : null}
-          {caption ? <p className="text-xs text-fg-subtle tabular-nums">{caption}</p> : null}
+          {caption && withProof ? (
+            <p className="text-xs text-fg-subtle tabular-nums">{caption}</p>
+          ) : null}
           {today ? <p className="text-xs text-fg-subtle">Today, before the fix</p> : null}
-          {fix.evidence ? (
+          {fix.evidence && withProof ? (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-xs">
               <EvidenceValue evidence={fix.evidence} className="font-medium" />
               <span className="text-fg-subtle tabular-nums">{fix.evidence.detail}</span>
@@ -150,10 +248,18 @@ function Hero({ fix, actions }: { fix: Fix; actions: ReactNode }) {
 }
 
 /** A rewrite's searchable description before and after, with the change marked in each; once applied, the after is now. */
-function BeforeAfter({ detail, applied }: { detail: RewriteDetail; applied: boolean }) {
+function BeforeAfter({
+  detail,
+  applied,
+  title = "Searchable description",
+}: {
+  detail: RewriteDetail;
+  applied: boolean;
+  title?: string;
+}) {
   const { row } = detail;
   return (
-    <DetailSection title="Searchable description">
+    <DetailSection title={title}>
       <div className="flex flex-col gap-2" data-diff="">
         <figure className="flex flex-col gap-1 rounded-lg border border-line px-3 py-2.5">
           <figcaption className="text-xs text-fg-subtle">{applied ? "Before" : "Now"}</figcaption>
@@ -208,12 +314,12 @@ const LINK =
 const ISSUES_SHOWN = 3;
 
 /** The issues it resolves as compact rows, each opening on Agent health; without one, the source's own why. */
-function IssuesSection({ fix }: { fix: Fix }) {
+function IssuesSection({ fix, title }: { fix: Fix; title?: string }) {
   if (fix.issues.length === 0) {
     const lines =
       fix.detail.source === "craft" && fix.detail.why.length > 0 ? fix.detail.why : [fix.why];
     return (
-      <DetailSection title="Why">
+      <DetailSection title={title ?? "Why"}>
         <ul className="flex flex-col gap-1">
           {lines.map((line) => (
             <li key={line} className="text-ui text-fg-muted tabular-nums">
@@ -229,9 +335,10 @@ function IssuesSection({ fix }: { fix: Fix }) {
   return (
     <DetailSection
       title={
-        fix.issues.length === 1
+        title ??
+        (fix.issues.length === 1
           ? "The issue it resolves"
-          : `The ${fix.issues.length} issues it resolves`
+          : `The ${fix.issues.length} issues it resolves`)
       }
     >
       <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
@@ -341,61 +448,81 @@ const REPLAY: Record<
 
 /** The specialist's numbers: how the effect adds up, the facts it stands on, and the tools as declared today. */
 function CraftDetails({ detail, fix }: { detail: CraftDetail; fix: Fix }) {
-  const worth = detail.worth.filter(
-    (chip) => chip.icon === "tokens" || chip.icon === "cost" || chip.icon === "time",
-  );
-  const hasWorth = worth.length > 0 || detail.replay !== null;
-  if (!hasWorth && detail.facts.length === 0 && detail.sources.length === 0) return null;
+  if (!hasCraftDetails(detail)) return null;
   return (
     <Disclosure
       title="Details"
       hint="How it adds up, and the tools today"
       className="border-t border-line pt-3"
     >
-      <div className="flex flex-col gap-5">
-        {hasWorth ? (
-          <DetailSection title="How it adds up">
-            {worth.length > 0 ? (
-              <p className="text-ui tabular-nums">
-                <EffectValue effect={fix.effect} gain={fix.gain} />
-              </p>
-            ) : null}
-            {detail.replay ? (
-              <StatusDot
-                tone={REPLAY[detail.replay.verdict].tone}
-                label={REPLAY[detail.replay.verdict].label}
-              />
-            ) : null}
-          </DetailSection>
-        ) : null}
-        {detail.facts.length > 0 ? (
-          <DetailSection title="What it stands on">
-            <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-1 text-ui">
-              {detail.facts.map((fact) => (
-                <div key={`${fact.label}:${fact.value}`} className="contents">
-                  <dt className="text-fg-subtle">{capitalize(fact.label)}</dt>
-                  <dd className="min-w-0 break-words text-fg-muted tabular-nums">{fact.value}</dd>
-                </div>
-              ))}
-            </dl>
-          </DetailSection>
-        ) : null}
-        {detail.sources.length > 0 ? (
-          <DetailSection title="Tools today">
-            <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
-              {detail.sources.map((tool) => (
-                <li key={tool.id} className="flex flex-col gap-0.5 px-3 py-2">
-                  <span className="font-mono text-xs text-fg">{tool.name}</span>
-                  {tool.description ? (
-                    <span className="line-clamp-3 text-xs text-fg-muted">{tool.description}</span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </DetailSection>
-        ) : null}
-      </div>
+      <CraftDetailsBody detail={detail} fix={fix} />
     </Disclosure>
+  );
+}
+
+function hasCraftDetails(detail: CraftDetail): boolean {
+  return (
+    worthOf(detail).length > 0 ||
+    detail.replay !== null ||
+    detail.facts.length > 0 ||
+    detail.sources.length > 0
+  );
+}
+
+function worthOf(detail: CraftDetail) {
+  return detail.worth.filter(
+    (chip) => chip.icon === "tokens" || chip.icon === "cost" || chip.icon === "time",
+  );
+}
+
+function CraftDetailsBody({ detail, fix }: { detail: CraftDetail; fix: Fix }) {
+  const worth = worthOf(detail);
+  const hasWorth = worth.length > 0 || detail.replay !== null;
+  if (!hasCraftDetails(detail)) return null;
+  return (
+    <div className="flex flex-col gap-5">
+      {hasWorth ? (
+        <DetailSection title="How it adds up">
+          {worth.length > 0 ? (
+            <p className="text-ui tabular-nums">
+              <EffectValue effect={fix.effect} gain={fix.gain} />
+            </p>
+          ) : null}
+          {detail.replay ? (
+            <StatusDot
+              tone={REPLAY[detail.replay.verdict].tone}
+              label={REPLAY[detail.replay.verdict].label}
+            />
+          ) : null}
+        </DetailSection>
+      ) : null}
+      {detail.facts.length > 0 ? (
+        <DetailSection title="What it stands on">
+          <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-1 text-ui">
+            {detail.facts.map((fact) => (
+              <div key={`${fact.label}:${fact.value}`} className="contents">
+                <dt className="text-fg-subtle">{capitalize(fact.label)}</dt>
+                <dd className="min-w-0 break-words text-fg-muted tabular-nums">{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </DetailSection>
+      ) : null}
+      {detail.sources.length > 0 ? (
+        <DetailSection title="Tools today">
+          <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+            {detail.sources.map((tool) => (
+              <li key={tool.id} className="flex flex-col gap-0.5 px-3 py-2">
+                <span className="font-mono text-xs text-fg">{tool.name}</span>
+                {tool.description ? (
+                  <span className="line-clamp-3 text-xs text-fg-muted">{tool.description}</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </DetailSection>
+      ) : null}
+    </div>
   );
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { Disclosure } from "@ratel/design-system/disclosure";
 import { StatRow } from "@ratel/design-system/stat-row";
@@ -35,8 +36,17 @@ const PERIOD_OPTIONS = [
   { value: "month", label: "Month" },
 ] as const;
 
-/** Show the supplied rates as totals and a task breakdown for one period. */
-export function SavingsSummary({ savings }: { savings: FixSavingsSummary }) {
+/**
+ * Show the supplied rates as totals and a task breakdown for one period.
+ * `quiet` (`consoleRevamp`): below the list, under a rule, with a muted heading.
+ */
+export function SavingsSummary({
+  savings,
+  quiet = false,
+}: {
+  savings: FixSavingsSummary;
+  quiet?: boolean;
+}) {
   const [period, setPeriod] = useSavingsPeriod();
   const periodLabel = SAVINGS_PERIODS[period].label;
   const total = savingsForPeriod(savings.total.absolute, savings.total.windowDays, period);
@@ -68,9 +78,16 @@ export function SavingsSummary({ savings }: { savings: FixSavingsSummary }) {
     ),
   ];
   return (
-    <section aria-labelledby="fix-savings-heading" className="flex flex-col gap-3">
+    <section
+      aria-labelledby="fix-savings-heading"
+      className={cn("flex flex-col gap-3", quiet && "border-t border-line pt-6")}
+      data-savings-quiet={quiet ? "" : undefined}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="fix-savings-heading" className="text-sm font-semibold text-fg">
+        <h2
+          id="fix-savings-heading"
+          className={cn("text-sm", quiet ? "font-medium text-fg-muted" : "font-semibold text-fg")}
+        >
           Potential savings
         </h2>
         <SegmentedControl
@@ -121,7 +138,7 @@ function SavingsValue({
 }) {
   const absolute = entry.absolute[metric];
   const relative = entry.relative[metric];
-  if (absolute === null) return <span className="text-fg-faint">Not measured</span>;
+  if (absolute === null) return <span className="text-fg-subtle">Not measured</span>;
   return (
     <span className="text-fg tabular-nums">
       {absolute === 0 ? "" : "−"}

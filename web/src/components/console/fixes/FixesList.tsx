@@ -35,6 +35,11 @@ import {
 import { descriptionHref, type FixFilters, hasFilters, NO_FILTERS } from "@/lib/views/fixes/href";
 import { FIX_KIND_LABELS, FIX_KINDS, type FixKind } from "@/lib/views/fixes/kinds";
 import {
+  MEASURED_GROUP_TITLES,
+  type MeasuredGroup,
+  measuredSections,
+} from "@/lib/views/fixes/measured";
+import {
   parseReleaseFilter,
   pickRelease,
   pickSide,
@@ -49,7 +54,14 @@ import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import { settle } from "@/lib/views/quality/suggestions";
 import { CopyChangeButton } from "./CopyChangeButton";
 import { AffectsPins } from "./FixAffects";
-import { EffectValue, EvidenceValue, FixTitleCell } from "./FixCells";
+import {
+  EffectValue,
+  EvidenceValue,
+  FixTitle,
+  FixTitleCell,
+  ProblemFigure,
+  ProblemValue,
+} from "./FixCells";
 import { FixDetail } from "./FixDetail";
 import { FIX_GROUP_ICONS } from "./kind-icons";
 import { MarkShippedButton } from "./MarkShippedButton";
@@ -89,6 +101,7 @@ export function FixesList({
   shipped = null,
   taskSimulations = false,
   releases = [],
+  revamp = false,
 }: {
   model: FixesModel;
   now: string;
@@ -99,6 +112,8 @@ export function FixesList({
   taskSimulations?: boolean;
   /** The project's releases, oldest first; empty shows no release menu. */
   releases?: readonly ReleaseMark[];
+  /** `consoleRevamp` (Gian): a count line, then tested fixes above untested ones, in two tables. */
+  revamp?: boolean;
 }) {
   const router = useRouter();
   const peek = usePeek();
@@ -119,7 +134,10 @@ export function FixesList({
     (section) =>
       section.fixes.length > 0 || (section.group === "descriptions" && applied.length > 0),
   );
-  const ordered = sections.flatMap((section) => section.fixes);
+  const tested = measuredSections(open);
+  const ordered = revamp
+    ? tested.flatMap((section) => section.fixes)
+    : sections.flatMap((section) => section.fixes);
   const current = findFix([...lists.open, ...lists.applied], peek.id);
   const showing = current ?? findFix([...model.open, ...model.applied], lastId);
 
@@ -334,128 +352,265 @@ export function FixesList({
   const filtered = hasFilters(filters);
   const total = lists.open.length;
   const pendingRewrites = lists.open.some((fix) => fix.source === "rewrite");
+  const filterBar = (
+    <Filters
+      model={model}
+      lists={lists}
+      filters={filters}
+      setFilters={setFilters}
+      releases={releases}
+      shown={open.length}
+      total={total}
+      counted={!revamp}
+    />
+  );
+  const nothing = (
+    <div className="rounded-lg border border-line">
+      {filtered ? (
+        <EmptyState
+          icon={SearchX}
+          title="No fixes match"
+          description="Clear the filters to see every fix."
+          action={
+            <Button variant="secondary" onClick={() => setFilters(NO_FILTERS)}>
+              Clear filters
+            </Button>
+          }
+        />
+      ) : (
+        <EmptyState
+          icon={CircleCheck}
+          title="Nothing left to fix"
+          description="New fixes appear after the next reading of your agent's runs."
+        />
+      )}
+    </div>
+  );
+  const panel = (
+    <Panel
+      open={current !== null}
+      onOpenChange={(next) => {
+        if (!next) peek.close();
+      }}
+      title={showing?.short ?? ""}
+      subtitle={showing ? subtitleOf(showing, shippedFor(shipped, showing)) : undefined}
+      onPrevious={() => step(-1)}
+      onNext={() => step(1)}
+    >
+      {showing ? (
+        <FixDetail
+          key={showing.id}
+          fix={showing}
+          actions={panelActions(showing)}
+          projectId={model.projectId}
+          shipped={shippedFor(shipped, showing)}
+          revamp={revamp}
+          gate={
+            evalBadges ? (
+              <>
+                {taskSimulations && showing.subject.tasks.length > 0 ? (
+                  <div className="flex flex-col gap-2 py-3">
+                    <p className="text-sm font-semibold text-fg">Task simulations</p>
+                    {showing.subject.tasks.map((task) => (
+                      <Link
+                        key={task.id}
+                        href={`/project/${encodeURIComponent(model.projectId)}/tasks/${encodeURIComponent(task.id)}/simulations/${encodeURIComponent(showing.id)}`}
+                        className="rounded-md text-ui text-fg-muted outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+                      >
+                        Simulate on {task.label}
+                      </Link>
+                    ))}
+                  </div>
+                ) : null}
+                <EvalGateSection
+                  projectId={model.projectId}
+                  fixId={showing.id}
+                  badge={evalBadges[showing.id]}
+                  blocked={
+                    showing.kind === "rewrite" || showing.kind === "tell-apart"
+                      ? null
+                      : nothingToSimulate(showing.kind, changeOf(showing))
+                  }
+                />
+              </>
+            ) : null
+          }
+        />
+      ) : null}
+    </Panel>
+  );
+
+  if (revamp) {
+    return (
+      <>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3" data-fixes-count="">
+          <p className="flex items-baseline gap-2">
+            <span className="text-2xl font-semibold tracking-tight text-fg tabular-nums">
+              {filtered ? `${open.length} of ${total}` : total}
+            </span>
+            <span className="text-ui text-fg-muted">
+              {total === 1 ? "fix to review" : "fixes to review"}
+            </span>
+          </p>
+          <span className="flex items-center gap-3">
+            <DescriptionsAside
+              applied={applied.length}
+              appliedHref={descriptionHref(model.projectId)}
+              caveat={pendingRewrites && model.overridesAdopted !== true}
+            />
+          </span>
+          <div className="min-w-0 sm:ml-auto">{filterBar}</div>
+        </div>
+        {tested.length === 0
+          ? nothing
+          : tested.map(({ group, fixes }) => (
+              <div key={group} data-fix-tested={group}>
+                <Section
+                  title={
+                    <span className="inline-flex items-center gap-2">
+                      {MEASURED_GROUP_TITLES[group]}
+                      <span className="font-normal text-fg-subtle tabular-nums">
+                        {fixes.length}
+                      </span>
+                    </span>
+                  }
+                >
+                  <DataTable
+                    caption={MEASURED_GROUP_TITLES[group]}
+                    columns={revampColumns(group, evalBadges, model.projectId)}
+                    rows={fixes}
+                    rowKey={(fix) => fix.id}
+                    selectedKey={current?.id ?? null}
+                    onRowOpen={(fix) => openRow(fix.id)}
+                  />
+                </Section>
+              </div>
+            ))}
+        {panel}
+      </>
+    );
+  }
   return (
     <>
-      <Filters
-        model={model}
-        lists={lists}
-        filters={filters}
-        setFilters={setFilters}
-        releases={releases}
-        shown={open.length}
-        total={total}
-      />
-      {sections.length === 0 ? (
-        <div className="rounded-lg border border-line">
-          {filtered ? (
-            <EmptyState
-              icon={SearchX}
-              title="No fixes match"
-              description="Clear the filters to see every fix."
-              action={
-                <Button variant="secondary" onClick={() => setFilters(NO_FILTERS)}>
-                  Clear filters
-                </Button>
-              }
-            />
-          ) : (
-            <EmptyState
-              icon={CircleCheck}
-              title="Nothing left to fix"
-              description="New fixes appear after the next reading of your agent's runs."
-            />
-          )}
-        </div>
-      ) : (
-        sections.map(({ group, fixes }) => (
-          <div key={group} id={groupAnchor(group)} className="scroll-mt-6" data-fix-group={group}>
-            <GroupSection
-              group={group}
-              count={fixes.length}
-              aside={
-                group === "descriptions" ? (
-                  <DescriptionsAside
-                    applied={applied.length}
-                    appliedHref={descriptionHref(model.projectId)}
-                    caveat={pendingRewrites && model.overridesAdopted !== true}
+      {filterBar}
+      {sections.length === 0
+        ? nothing
+        : sections.map(({ group, fixes }) => (
+            <div key={group} id={groupAnchor(group)} className="scroll-mt-6" data-fix-group={group}>
+              <GroupSection
+                group={group}
+                count={fixes.length}
+                aside={
+                  group === "descriptions" ? (
+                    <DescriptionsAside
+                      applied={applied.length}
+                      appliedHref={descriptionHref(model.projectId)}
+                      caveat={pendingRewrites && model.overridesAdopted !== true}
+                    />
+                  ) : null
+                }
+              >
+                {fixes.length > 0 ? (
+                  <DataTable
+                    caption={`${FIX_GROUP_TITLES[group]}, biggest effect first`}
+                    columns={columns}
+                    rows={fixes}
+                    rowKey={(fix) => fix.id}
+                    selectedKey={current?.id ?? null}
+                    onRowOpen={(fix) => openRow(fix.id)}
                   />
-                ) : null
-              }
-            >
-              {fixes.length > 0 ? (
-                <DataTable
-                  caption={`${FIX_GROUP_TITLES[group]}, biggest effect first`}
-                  columns={columns}
-                  rows={fixes}
-                  rowKey={(fix) => fix.id}
-                  selectedKey={current?.id ?? null}
-                  onRowOpen={(fix) => openRow(fix.id)}
-                />
-              ) : (
-                <div className="rounded-lg border border-line">
-                  <EmptyState
-                    icon={CircleCheck}
-                    title="Every description is up to date"
-                    description="The rewrites you applied are on Quality."
-                  />
-                </div>
-              )}
-            </GroupSection>
-          </div>
-        ))
-      )}
-      <Panel
-        open={current !== null}
-        onOpenChange={(next) => {
-          if (!next) peek.close();
-        }}
-        title={showing?.short ?? ""}
-        subtitle={showing ? subtitleOf(showing, shippedFor(shipped, showing)) : undefined}
-        onPrevious={() => step(-1)}
-        onNext={() => step(1)}
-      >
-        {showing ? (
-          <FixDetail
-            key={showing.id}
-            fix={showing}
-            actions={panelActions(showing)}
-            projectId={model.projectId}
-            shipped={shippedFor(shipped, showing)}
-            gate={
-              evalBadges ? (
-                <>
-                  {taskSimulations && showing.subject.tasks.length > 0 ? (
-                    <div className="flex flex-col gap-2 py-3">
-                      <p className="text-sm font-semibold text-fg">Task simulations</p>
-                      {showing.subject.tasks.map((task) => (
-                        <Link
-                          key={task.id}
-                          href={`/project/${encodeURIComponent(model.projectId)}/tasks/${encodeURIComponent(task.id)}/simulations/${encodeURIComponent(showing.id)}`}
-                          className="rounded-md text-ui text-fg-muted outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
-                        >
-                          Simulate on {task.label}
-                        </Link>
-                      ))}
-                    </div>
-                  ) : null}
-                  <EvalGateSection
-                    projectId={model.projectId}
-                    fixId={showing.id}
-                    badge={evalBadges[showing.id]}
-                    blocked={
-                      showing.kind === "rewrite" || showing.kind === "tell-apart"
-                        ? null
-                        : nothingToSimulate(showing.kind, changeOf(showing))
-                    }
-                  />
-                </>
-              ) : null
-            }
-          />
-        ) : null}
-      </Panel>
+                ) : (
+                  <div className="rounded-lg border border-line">
+                    <EmptyState
+                      icon={CircleCheck}
+                      title="Every description is up to date"
+                      description="The rewrites you applied are on Quality."
+                    />
+                  </div>
+                )}
+              </GroupSection>
+            </div>
+          ))}
+      {panel}
     </>
   );
+}
+
+/**
+ * `consoleRevamp`: a tested table reads Fix, Problem, Measured effect and
+ * Evidence; an untested one leaves the effect out. The title wraps and is
+ * never cut, so the tool names read in full; the row opens the Panel, where
+ * the actions are.
+ */
+function revampColumns(
+  group: MeasuredGroup,
+  evalBadges: Readonly<Record<string, EvalBadge>> | null,
+  projectId: string,
+): readonly Column<Fix>[] {
+  return [
+    {
+      id: "fix",
+      header: "Fix",
+      // max-w-0 lets the title wrap in the room left; from sm the min-width keeps it wide.
+      className: "w-full max-w-0 py-2.5 whitespace-normal sm:min-w-80",
+      cell: (fix) => (
+        <span className="flex flex-col gap-1">
+          <FixTitle fix={fix} />
+          {group === "tested" ? (
+            <span className="pl-6.5 text-xs sm:hidden">
+              <EffectValue effect={fix.effect} gain={fix.gain} />
+            </span>
+          ) : null}
+        </span>
+      ),
+    },
+    {
+      id: "problem",
+      header: "Problem",
+      hiddenBelow: "md",
+      className: "min-w-52 max-w-72",
+      cell: (fix) => <ProblemValue fix={fix} />,
+    },
+    {
+      id: "figure",
+      header: <span className="sr-only">Problem size</span>,
+      hiddenBelow: "md",
+      align: "right",
+      className: "min-w-16",
+      cell: (fix) => <ProblemFigure fix={fix} />,
+    },
+    ...(group === "tested"
+      ? [
+          {
+            id: "effect",
+            header: "Measured effect",
+            hiddenBelow: "sm",
+            className: "min-w-48",
+            cell: (fix) => <EffectValue effect={fix.effect} gain={fix.gain} />,
+          } satisfies Column<Fix>,
+        ]
+      : []),
+    {
+      id: "evidence",
+      header: "Evidence",
+      hiddenBelow: "lg",
+      className: "min-w-24",
+      cell: (fix) => <EvidenceValue evidence={fix.evidence} />,
+    },
+    ...(evalBadges
+      ? [
+          {
+            id: "eval",
+            header: "Eval",
+            hiddenBelow: "lg",
+            className: "min-w-40",
+            cell: (fix) => (
+              <EvalBadgeValue badge={evalBadges[fix.id]} href={evalHref(projectId, fix.id)} />
+            ),
+          } satisfies Column<Fix>,
+        ]
+      : []),
+  ];
 }
 
 /** A table's heading: its group's mark, what you do there, how many, and one line. */
@@ -553,6 +708,7 @@ function Filters({
   releases,
   shown,
   total,
+  counted = true,
 }: {
   model: FixesModel;
   lists: { open: Fix[]; applied: Fix[] };
@@ -561,6 +717,8 @@ function Filters({
   releases: readonly ReleaseMark[];
   shown: number;
   total: number;
+  /** False when the page's count line says how many. */
+  counted?: boolean;
 }) {
   const everything = [...lists.open, ...lists.applied, ...model.open, ...model.applied];
   const kinds = FIX_KINDS.filter(
@@ -649,11 +807,13 @@ function Filters({
         </>
       }
       end={
-        <span className="text-xs text-fg-subtle tabular-nums">
-          {hasFilters(filters)
-            ? `${shown} of ${total} open ${total === 1 ? "fix" : "fixes"}`
-            : `${total} open ${total === 1 ? "fix" : "fixes"}`}
-        </span>
+        counted ? (
+          <span className="text-xs text-fg-subtle tabular-nums">
+            {hasFilters(filters)
+              ? `${shown} of ${total} open ${total === 1 ? "fix" : "fixes"}`
+              : `${total} open ${total === 1 ? "fix" : "fixes"}`}
+          </span>
+        ) : null
       }
     />
   );

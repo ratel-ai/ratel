@@ -16,6 +16,8 @@ import { SavingsSummary } from "./SavingsSummary";
 /**
  * Fixes (DESIGN.md, One question per page): what should I change? The
  * savings lead, then the filters, one table per thing you do, and the Panel.
+ * With `consoleRevamp` the list leads: tested fixes, then untested ones, and
+ * the savings below.
  */
 
 export const FIXES_DESCRIPTION = "Changes that would make your agent find and finish more.";
@@ -108,7 +110,7 @@ export function FixesPage({
           </div>
         ) : (
           <>
-            <SavingsSummary savings={model.stats.savings} />
+            {revamp ? null : <SavingsSummary savings={model.stats.savings} />}
             <FixesList
               model={model}
               now={now}
@@ -116,7 +118,10 @@ export function FixesPage({
               shipped={shipped}
               taskSimulations={taskSimulations}
               releases={releases}
+              revamp={revamp}
             />
+            {/* `consoleRevamp`: the list decides, so the savings follow it, quieter. */}
+            {revamp ? <SavingsSummary savings={model.stats.savings} quiet /> : null}
           </>
         )}
       </PageBody>
