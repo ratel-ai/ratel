@@ -136,6 +136,11 @@ cap and minimum severity do not hold it back, and a proposal's call is checked a
 Agent's toolset as the agent's own cards are. `list` gives the project's shared cards and `expire`
 closes an open one. The edition answers for who is asking and keeps that record itself.
 
+`card-preview.ts` is the browser's card preview seam: the core's root layout renders
+`CardPreviewSeam`, which installs a loader of `AgentCardPreview`, the Overview's own card in a
+preview mode (its buttons drawn and disabled, no link, no network call). An edition's page reads the
+loader (`cardPreviewLoader`) to draw a card that is not made yet as a member would see it.
+
 `CoreServices.onboarding` (`onboarding.ts`) is project creation for a page the edition owns, such
 as Cloud's invitation page: `createFirstProject` takes a name, the organization and the person,
 runs the core's own onboarding (name rules, the plan's project cap, the project, its first key,
