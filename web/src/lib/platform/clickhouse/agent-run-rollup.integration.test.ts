@@ -3,6 +3,7 @@ import { after, before, beforeEach, test } from "node:test";
 import {
   agentRunCoverage,
   buildAgentRunDay,
+  buildOldAgentRunDays,
   buildQueuedAgentRuns,
   deleteAgentRunRollup,
   markAgentRunsReceivedBefore,
@@ -24,7 +25,6 @@ const D2 = "2026-12-02";
 
 type SpanRow = Record<string, unknown>;
 type Fragment = {
-  hour: string;
   agent: string;
   first_at: string;
   last_at: string;
@@ -98,18 +98,12 @@ test("each write to spans marks its trace-days; the build replaces the marks wit
       trace_id: "t1",
       stale: 0,
       runs: [
-        fragment("planner", `${D1} 10:00:00`, ["10:05:00", "10:20:00", "10:20:01"], {
-          failed: 1,
-          cost: 0.25,
-        }),
-        fragment("writer", `${D1} 10:00:00`, ["10:30:00", "10:31:00", "10:31:01"], {
+        fragment("planner", D1, ["10:05:00", "11:01:00", "11:01:01"], { failed: 1, cost: 0.75 }),
+        fragment("writer", D1, ["10:30:00", "10:31:00", "10:31:01"], {
           failed: 1,
           callers: ["planner"],
           invoke_callers: ["planner"],
           invoke_counts: [1],
-        }),
-        fragment("planner", `${D1} 11:00:00`, ["11:01:00", "11:01:00", "11:01:01"], {
-          cost: 0.5,
         }),
       ],
     },
@@ -169,17 +163,14 @@ test("a new version, a moved span and a deleted span reach the rollup at the nex
       trace_id: "t1",
       stale: 0,
       runs: [
-        fragment("planner", `${D1} 10:00:00`, ["10:05:00", "10:05:00", "10:05:01"], {
-          failed: 1,
-          cost: 0.4,
-        }),
+        fragment("planner", D1, ["10:05:00", "10:05:00", "10:05:01"], { failed: 1, cost: 0.4 }),
       ],
     },
     {
       day: D2,
       trace_id: "t1",
       stale: 0,
-      runs: [fragment("planner", `${D2} 09:00:00`, ["09:00:00", "09:00:00", "09:00:01"], {})],
+      runs: [fragment("planner", D2, ["09:00:00", "09:00:00", "09:00:01"], {})],
     },
   ]);
 });
@@ -205,6 +196,44 @@ test("the build of a day writes its trace-days with agent spans; the coverage is
   assert.equal((await agentRunCoverage(ch.client))?.toISOString(), `${D1}T00:00:00.000Z`);
   // One project only.
   assert.equal(await buildAgentRunDay(ch.client, D1, { lagMs: 0, projectId: HELD }), 0);
+});
+
+test("the build of old days goes from the newest day to the oldest, then covers all time; it resumes", {
+  skip,
+}, async () => {
+  await insertSpans([
+    span("t1", "a1", `${D1} 10:05:00`, { agent_key: "planner" }),
+    span("t4", "a4", `${D2} 08:00:00`, { agent_key: "writer" }),
+  ]);
+  const days: string[] = [];
+  const first = await buildOldAgentRunDays(ch.client, {
+    lagMs: 0,
+    onDay: (day, traceDays) => days.push(`${day}:${traceDays}`),
+  });
+  assert.deepEqual(days, [`${D2}:1`, `${D1}:1`]);
+  assert.deepEqual(first, { days: 2, traceDays: 2, coveredSince: new Date(0) });
+  assert.equal((await agentRunCoverage(ch.client))?.getTime(), 0);
+  assert.deepEqual(
+    (await rollup()).map(({ day, trace_id, stale }) => `${day} ${trace_id} ${stale}`),
+    [`${D1} t1 0`, `${D2} t4 0`],
+  );
+  // Done: a second run builds nothing.
+  assert.deepEqual(await buildOldAgentRunDays(ch.client, { lagMs: 0 }), {
+    days: 0,
+    traceDays: 0,
+    coveredSince: new Date(0),
+  });
+});
+
+test("a stopped build of old days resumes below its coverage", { skip }, async () => {
+  await insertSpans([
+    span("t1", "a1", `${D1} 10:05:00`, { agent_key: "planner" }),
+    span("t4", "a4", `${D2} 08:00:00`, { agent_key: "writer" }),
+  ]);
+  await recordAgentRunCoverage(ch.client, new Date(`${D2}T00:00:00Z`));
+  const days: string[] = [];
+  await buildOldAgentRunDays(ch.client, { lagMs: 0, onDay: (day) => days.push(day) });
+  assert.deepEqual(days, [D1]);
 });
 
 test("the retention marks the trace-days of an expired agent span, outside held projects", {
@@ -307,13 +336,11 @@ async function rollup(projectId = P): Promise<RollupRow[]> {
 
 function fragment(
   agent: string,
-  hour: string,
+  day: string,
   [first, last, ended]: [string, string, string],
   more: Partial<Fragment>,
 ): Fragment {
-  const day = hour.slice(0, 10);
   return {
-    hour,
     agent,
     first_at: `${day} ${first}.000000`,
     last_at: `${day} ${last}.000000`,

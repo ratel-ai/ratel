@@ -25,21 +25,23 @@ import type { AgentActivitySource, AgentHandoffRow, AgentStatsRow } from "../por
  * - At most 200 agents (busiest first), 500 handoffs and 5,000 agent days, cut as Postgres cuts them.
  *
  * Two reads give the same rows:
- * - The rollup read (ADR-0029), when the rollup covers the window (`agent_run_rollup_coverage`) and
- *   the window holds a whole hour. The whole hours of the window come from the rollup: one tuple per
- *   trace, day, hour and agent, with the span figures a run needs (first and last start, last end,
- *   failed, cost, callers, invocations). The spans of the partial hours at the window's two edges
- *   and of each trace marked since its build come from `spans`, grouped the same way. The pieces of
- *   a run (its hours) then group into the run.
+ * - The rollup read (ADR-0029), when the rollup covers the window (`agent_run_rollup_coverage`).
+ *   The rollup holds one piece per trace, UTC day and agent, with the span figures a run needs: the
+ *   first and last span start, the last span end, failed, cost, callers and invocations. A piece
+ *   whose first and last start are in the window has all its spans in it, and one whose spans all
+ *   start outside it has none. Only a piece across an edge of the window (a run that goes on over
+ *   the window's start or end) needs its spans. So the read takes the rollup's pieces inside the
+ *   window, and the spans of the window for the traces that need them: a piece across an edge, or a
+ *   trace-day marked since its build. The pieces of a run (its days) then group into the run.
  * - The span read, otherwise: one scan of the window's spans.
  *
- * The marked traces: a first query reads them, and the read gets them as a parameter. So both of its
- * parts use the same list: a trace is read from the rollup or from the spans, never both. A mark
- * written after the list hides the trace's built row from the rollup part (`FINAL` keeps the mark; a
- * merge may already have dropped the built row), and the trace would be missing. So the list is read
- * again after the read: when a trace was marked meanwhile, the read runs once more, then falls back
- * to the span read. A list longer than {@link MAX_MARKED_TRACES} (a day written again by the
- * reconcile) also falls back to the span read.
+ * The traces read from the spans: a first query lists them, and the read gets the list as a
+ * parameter. So both parts of the read use the same list: a trace is read from the rollup or from
+ * the spans, never both. A mark written after the list hides the trace's built row from the rollup
+ * part (`FINAL` keeps the mark; a merge may already have dropped the built row), and the trace
+ * would be missing. So the marks are listed again after the read: when a trace was marked meanwhile,
+ * the read runs once more, then falls back to the span read. A list longer than
+ * {@link MAX_SPAN_TRACES} (a day written again by the reconcile) also falls back to the span read.
  *
  * One scan: the list, the runs per day and the handoffs come from one query. Each run keeps its
  * callers, and the agent's row sums them.
@@ -68,11 +70,10 @@ const MAX_DAILY_ROWS = 5_000;
 const MAX_ENVIRONMENTS = 50;
 /** The agents the scan returns before the cut to {@link MAX_AGENTS}: the handoffs need them all. */
 const MAX_SCANNED_AGENTS = 10_000;
-/** The marked traces a rollup read takes as a parameter at most. */
-const MAX_MARKED_TRACES = 5_000;
+/** The traces a rollup read reads from the spans at most: a parameter of the query. */
+const MAX_SPAN_TRACES = 5_000;
 /** The rollup reads before the span read, when traces are marked while it reads. */
 const ROLLUP_TRIES = 2;
-const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 const DAY_US = 86_400_000_000;
 
@@ -106,23 +107,21 @@ export function clickHouseAgentActivity(
 async function rollupAgents(
   client: ClickHouseClient,
   window: AgentWindow,
-  base: Record<string, unknown>,
+  params: Record<string, unknown>,
   required: boolean,
 ): Promise<AgentScanRow[]> {
-  const hours = wholeHours(window);
-  for (let tries = 0; hours && tries < ROLLUP_TRIES; tries += 1) {
-    const params = { ...base, ...hours };
-    const marked = await rollupMarks(client, window, params);
-    if (!marked) break;
+  for (let tries = 0; tries < ROLLUP_TRIES; tries += 1) {
+    const plan = await rollupPlan(client, window, params);
+    if (!plan) break;
     const agents = await readRows<AgentScanRow>(client, rollupAgentsQuery(window), {
       ...params,
-      markedTraces: [...marked],
+      spanTraces: plan.spanTraces,
     });
     const after = await markedTraces(client, params);
-    if (after?.every((trace) => marked.has(trace))) return agents;
+    if (after?.every((trace) => plan.marked.has(trace))) return agents;
   }
   if (required) throw new Error("the agent run rollup does not cover the window");
-  return readRows<AgentScanRow>(client, spanAgentsQuery(window), base);
+  return readRows<AgentScanRow>(client, spanAgentsQuery(window), params);
 }
 
 // — Queries ————————————————————————————————————————————————————————————————————
@@ -151,7 +150,7 @@ function agentsQuery(pieces: string): string {
       toUnixTimestamp64Milli(max(last_seen_at)) AS last_ms,
       sumMap([day], [toUInt64(1)]) AS days,
       sumMap(callers, arrayWithConstant(length(callers), toUInt64(1))) AS caller_traces,
-      sumMap(invokes.1, invokes.2) AS caller_invocations
+      sumMap(invoke_keys, invoke_values) AS caller_invocations
     FROM (
       SELECT agent, trace_id,
         max(failed) AS failed,
@@ -160,8 +159,9 @@ function agentsQuery(pieces: string): string {
         min(first_at) AS first_seen_at,
         max(last_at) AS last_seen_at,
         intDiv(dateDiff('microsecond', {since:DateTime64(6, 'UTC')}, min(first_at)), ${DAY_US}) AS day,
-        arrayDistinct(arrayFlatten(groupArray(callers))) AS callers,
-        sumMap(invoke_callers, invoke_counts) AS invokes
+        groupUniqArrayArray(callers) AS callers,
+        groupArrayArray(invoke_callers) AS invoke_keys,
+        groupArrayArray(invoke_counts) AS invoke_values
       FROM (
         SELECT agent, trace_id, first_at, last_at, ended_at, failed, cost,
           arrayFilter(c -> c != agent, arrayMap(c -> ${merged("c")}, raw_callers)) AS callers,
@@ -183,15 +183,12 @@ function spanAgentsQuery(window: AgentWindow): string {
 }
 
 /**
- * The rollup read: the rollup's pieces of the window's whole hours, and the spans of the partial
- * hours and of the marked trace-days.
+ * The rollup read: the rollup's pieces inside the window, and the spans of the window for the
+ * traces of `spanTraces` (across an edge, or marked).
  */
 function rollupAgentsQuery(window: AgentWindow): string {
-  const live = `${agentSpans(window)}
-    AND (started_at < {sinceHour:DateTime64(6, 'UTC')} OR started_at >= {untilHour:DateTime64(6, 'UTC')}
-      OR trace_id IN {markedTraces:Array(String)})`;
   // `PREWHERE stale = 0` before `FINAL`: the newest built row, also when a newer mark exists (the
-  // trace of such a mark is in `markedTraces` or makes the read run again).
+  // trace of such a mark is in `spanTraces`, or the read runs again).
   const built = `
     SELECT transform(run.agent, {mergeFrom:Array(String)}, {mergeTo:Array(String)}, run.agent) AS agent,
       trace_id, run.first_at AS first_at, run.last_at AS last_at, run.ended_at AS ended_at,
@@ -200,25 +197,40 @@ function rollupAgentsQuery(window: AgentWindow): string {
     FROM (
       SELECT trace_id, runs FROM ${AGENT_RUN_ROLLUP_TABLE} FINAL
       PREWHERE stale = 0
-      WHERE ${rollupDays()} AND trace_id NOT IN {markedTraces:Array(String)}
-        ${environmentFilter(window)}
+      WHERE ${rollupDays()} AND trace_id NOT IN {spanTraces:Array(String)}${environmentFilter(window)}
     )
     ARRAY JOIN runs AS run
-    WHERE run.hour >= {sinceHour:DateTime64(6, 'UTC')} AND run.hour < {untilHour:DateTime64(6, 'UTC')}`;
+    WHERE run.first_at >= {since:DateTime64(6, 'UTC')} AND run.last_at < {until:DateTime64(6, 'UTC')}`;
+  const live = `${agentSpans(window)} AND trace_id IN {spanTraces:Array(String)}`;
   return agentsQuery(`${built} UNION ALL ${spanPieces(live)}`);
 }
 
-/** The rollup rows of the project on the days of the window's whole hours. */
+/** The rollup rows of the project on the window's days. */
 function rollupDays(): string {
   return `project_id = {projectId:String}
-    AND day >= toDate({sinceHour:DateTime64(6, 'UTC')}) AND day <= toDate({untilHour:DateTime64(6, 'UTC')})`;
+    AND day >= toDate({since:DateTime64(6, 'UTC')}) AND day <= toDate({until:DateTime64(6, 'UTC')})`;
 }
 
-/** The traces with a mark on the days of the window's whole hours: one more than the cap at most. */
+/** The traces with a mark on the window's days: one more than the cap at most. */
 const MARKED_TRACES_QUERY = `
   SELECT DISTINCT trace_id FROM ${AGENT_RUN_ROLLUP_TABLE} FINAL
   WHERE ${rollupDays()} AND stale = 1
-  LIMIT ${MAX_MARKED_TRACES + 1}`;
+  LIMIT ${MAX_SPAN_TRACES + 1}`;
+
+/**
+ * The traces with a built piece across an edge of the window: spans before and after it. Only the
+ * days of the two edges can hold one.
+ */
+const EDGE_TRACES_QUERY = `
+  SELECT DISTINCT trace_id FROM ${AGENT_RUN_ROLLUP_TABLE} FINAL
+  PREWHERE stale = 0
+  WHERE project_id = {projectId:String}
+    AND day IN (toDate({since:DateTime64(6, 'UTC')}), toDate({until:DateTime64(6, 'UTC')}))
+    AND arrayExists(run ->
+      (run.first_at < {since:DateTime64(6, 'UTC')} AND run.last_at >= {since:DateTime64(6, 'UTC')})
+      OR (run.first_at < {until:DateTime64(6, 'UTC')} AND run.last_at >= {until:DateTime64(6, 'UTC')}),
+      runs)
+  LIMIT ${MAX_SPAN_TRACES + 1}`;
 
 /** The pieces of the spans that match `where`: one per agent after merges and trace. */
 function spanPieces(where: string): string {
@@ -267,43 +279,49 @@ function environmentFilter(window: AgentWindow): string {
 
 // — Helpers ——————————————————————————————————————————————————————————————————
 
-/** The window's whole hours as parameters (`sinceHour`, `untilHour`), or null when it holds none. */
-function wholeHours(window: AgentWindow): Record<string, string> | null {
-  const sinceHour = Math.ceil(window.since.getTime() / HOUR_MS) * HOUR_MS;
-  const untilHour = Math.floor(window.until.getTime() / HOUR_MS) * HOUR_MS;
-  if (sinceHour >= untilHour) return null;
-  return { sinceHour: chTime(new Date(sinceHour)), untilHour: chTime(new Date(untilHour)) };
+/** A rollup read: the marked traces, and the traces it reads from the spans (marked or across an edge). */
+interface RollupPlan {
+  marked: Set<string>;
+  spanTraces: string[];
 }
 
 /**
- * The marked traces of the window, when the rollup covers it (no build of old days yet, or the
- * window starts before it: null) and they are at most {@link MAX_MARKED_TRACES} (else null).
+ * The rollup read of the window, or null when the rollup does not cover it (no build of old days
+ * yet, or the window starts before it) or more than {@link MAX_SPAN_TRACES} traces need their spans.
  */
-async function rollupMarks(
+async function rollupPlan(
   client: ClickHouseClient,
   window: AgentWindow,
   params: Record<string, unknown>,
-): Promise<Set<string> | null> {
-  const [row] = await readRows<{ covered: string; covered_ms: string; marked: string[] }>(
+): Promise<RollupPlan | null> {
+  const [row] = await readRows<{
+    covered: string;
+    covered_ms: string;
+    marked: string[];
+    edges: string[];
+  }>(
     client,
     `SELECT
       (SELECT count() FROM ${AGENT_RUN_ROLLUP_COVERAGE_TABLE}) AS covered,
       (SELECT toUnixTimestamp64Milli(min(covered_since)) FROM ${AGENT_RUN_ROLLUP_COVERAGE_TABLE}) AS covered_ms,
-      (SELECT groupArray(trace_id) FROM (${MARKED_TRACES_QUERY})) AS marked`,
+      (SELECT groupArray(trace_id) FROM (${MARKED_TRACES_QUERY})) AS marked,
+      (SELECT groupArray(trace_id) FROM (${EDGE_TRACES_QUERY})) AS edges`,
     params,
   );
   if (!row || Number(row.covered) === 0) return null;
   if (window.since.getTime() < Number(row.covered_ms)) return null;
-  return row.marked.length > MAX_MARKED_TRACES ? null : new Set(row.marked);
+  const spanTraces = [...new Set([...row.marked, ...row.edges])];
+  if (spanTraces.length > MAX_SPAN_TRACES) return null;
+  return { marked: new Set(row.marked), spanTraces };
 }
 
-/** The marked traces of the window, or null when more than {@link MAX_MARKED_TRACES}. */
+/** The marked traces of the window, or null when more than {@link MAX_SPAN_TRACES}. */
 async function markedTraces(
   client: ClickHouseClient,
   params: Record<string, unknown>,
 ): Promise<string[] | null> {
   const rows = await readRows<{ trace_id: string }>(client, MARKED_TRACES_QUERY, params);
-  return rows.length > MAX_MARKED_TRACES ? null : rows.map((row) => row.trace_id);
+  return rows.length > MAX_SPAN_TRACES ? null : rows.map((row) => row.trace_id);
 }
 
 /** A map of `sumMap`: its keys and their sums, in two arrays of the same length. */

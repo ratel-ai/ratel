@@ -9,8 +9,8 @@ import type { ClickHouseClient } from "@clickhouse/client";
  * - A mark (`stale = 1`, no runs): the materialized view `agent_run_rollup_marks` writes one for each
  *   trace-day of each write to `spans` (a new span, a new version, a delete row), with the time of
  *   the write as its version. A read reads the spans of a marked trace-day.
- * - A build (`stale = 0`): the trace's agent spans of that day, one tuple per hour and agent, read
- *   from `spans FINAL`. Its version is the time of its read minus {@link BUILD_LAG_MS}. So it replaces
+ * - A build (`stale = 0`): the trace's agent spans of that day, one tuple per agent, read from
+ *   `spans FINAL`. Its version is the time of its read minus {@link BUILD_LAG_MS}. So it replaces
  *   only the marks written at least that long before it read, whose spans it saw, and a later mark
  *   replaces it. A trace-day with no agent span is built as a delete.
  *
@@ -109,6 +109,52 @@ export async function buildAgentRunDay(
   return writtenRows(result.summary);
 }
 
+/** What a build of old days did. */
+export type OldDaysBuild = { days: number; traceDays: number; coveredSince: Date | null };
+
+/**
+ * The build of the days written before the migration (the operator step): each day of `spans`, from
+ * the newest to the oldest, and after each one the coverage from that day on. It goes on below the
+ * coverage, so a stopped run resumes where it stopped. Past the oldest day it records the coverage
+ * of all time. `onDay` hears of each day; `pauseMs` waits between days.
+ */
+export async function buildOldAgentRunDays(
+  client: ClickHouseClient,
+  options: {
+    lagMs?: number;
+    pauseMs?: number;
+    onDay?: (day: string, traceDays: number) => void;
+  } = {},
+): Promise<OldDaysBuild> {
+  const { lagMs, pauseMs = 0, onDay } = options;
+  const out: OldDaysBuild = { days: 0, traceDays: 0, coveredSince: await agentRunCoverage(client) };
+  const result = await client.query({
+    query: `SELECT toString(toDate(min(started_at))) AS first, toString(toDate(max(started_at))) AS last,
+      count() AS n FROM spans`,
+    format: "JSONEachRow",
+  });
+  const [range] = await result.json<{ first: string; last: string; n: string | number }>();
+  if (range && Number(range.n) > 0) {
+    let day = out.coveredSince ? dayBefore(out.coveredSince) : range.last;
+    while (day >= range.first) {
+      const traceDays = await buildAgentRunDay(client, day, { lagMs });
+      const since = new Date(`${day}T00:00:00.000Z`);
+      await recordAgentRunCoverage(client, since);
+      out.days += 1;
+      out.traceDays += traceDays;
+      out.coveredSince = since;
+      onDay?.(day, traceDays);
+      day = dayBefore(since);
+      if (pauseMs > 0) await new Promise((resolve) => setTimeout(resolve, pauseMs));
+    }
+  }
+  if (out.coveredSince?.getTime() !== 0) {
+    out.coveredSince = new Date(0);
+    await recordAgentRunCoverage(client, out.coveredSince);
+  }
+  return out;
+}
+
 /** Records that every trace-day from `since` on has a row (a build, or a later mark). */
 export async function recordAgentRunCoverage(client: ClickHouseClient, since: Date): Promise<void> {
   await client.insert({
@@ -176,19 +222,18 @@ function buildVersion(): string {
 
 /**
  * The runs of the agent spans that match `where`, one row per project, day and trace: a tuple per
- * hour and agent, by hour then agent. The rules are those of the agents activity: a run fails on a
+ * agent, by agent. The rules are those of the agents activity: a run fails on a
  * span with `is_error`; a caller is a span's `caller_agent_key`; an invocation is an `invoke_agent`
  * span with a caller.
  */
 function builtRuns(where: string): string {
   return `
     SELECT project_id, day, trace_id,
-      arraySort(run -> (run.1, run.2), groupArray((hour, agent, first_at, last_at, ended_at, failed,
-        cost, callers, invokes.1, invokes.2))) AS runs,
+      arraySort(run -> run.1, groupArray((agent, first_at, last_at, ended_at, failed, cost, callers,
+        invokes.1, invokes.2))) AS runs,
       min(min_received_at) AS min_received_at
     FROM (
-      SELECT project_id, toDate(started_at) AS day, trace_id, toStartOfHour(started_at) AS hour,
-        assumeNotNull(agent_key) AS agent,
+      SELECT project_id, toDate(started_at) AS day, trace_id, assumeNotNull(agent_key) AS agent,
         min(started_at) AS first_at, max(started_at) AS last_at, max(ended_at) AS ended_at,
         max(is_error) AS failed, sum(cost_usd) AS cost,
         arraySort(groupUniqArrayIf(assumeNotNull(caller_agent_key), caller_agent_key IS NOT NULL)) AS callers,
@@ -197,7 +242,7 @@ function builtRuns(where: string): string {
         min(received_at) AS min_received_at
       FROM spans FINAL
       WHERE agent_key IS NOT NULL AND ${where}
-      GROUP BY project_id, day, trace_id, hour, agent
+      GROUP BY project_id, day, trace_id, agent
     )
     GROUP BY project_id, day, trace_id`;
 }
@@ -263,6 +308,13 @@ async function serverTimeUs(client: ClickHouseClient): Promise<number> {
   });
   const [row] = await result.json<{ now: string | number }>();
   return Number(row?.now);
+}
+
+/** The UTC day (`YYYY-MM-DD`) before the one `at` falls on. */
+function dayBefore(at: Date): string {
+  return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() - 1))
+    .toISOString()
+    .slice(0, 10);
 }
 
 function writtenRows(summary: { written_rows?: string } | undefined): number {

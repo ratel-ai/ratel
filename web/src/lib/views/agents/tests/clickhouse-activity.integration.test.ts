@@ -178,9 +178,6 @@ test("the rollup read gives the span read's and Postgres' figures: built, marked
       activity: clickHouseAgentActivity(ch.client, { read: "rollup" }),
     }),
   };
-  const auto = createDrizzleAgentStore(db, {
-    activity: clickHouseAgentActivity(ch.client),
-  });
   const windows: [string, AgentWindow][] = [
     ["the whole window", WINDOW],
     ["staging only", { ...WINDOW, environment: "staging" }],
@@ -205,12 +202,8 @@ test("the rollup read gives the span read's and Postgres' figures: built, marked
         environment: "prod",
       },
     ],
+    ["ninety minutes", { since: new Date(T0 + 10 * 60_000), until: new Date(T0 + 100 * 60_000) }],
   ];
-  // No whole hour: the read reads the spans.
-  const short: AgentWindow = {
-    since: new Date(T0 + 10 * 60_000),
-    until: new Date(T0 + HOUR + 40 * 60_000),
-  };
   const check = async (label: string) => {
     for (const [name, window] of windows) {
       for (const showHidden of [true, false]) {
@@ -225,11 +218,6 @@ test("the rollup read gives the span read's and Postgres' figures: built, marked
         }
       }
     }
-    assert.deepEqual(
-      await auto.readActivity(PROJECT_ID, short),
-      await postgres.readActivity(PROJECT_ID, short),
-      `${label}, a window with no whole hour`,
-    );
   };
   const cursor = memoryCursor();
   const build = () => buildQueuedAgentRuns(ch.client, cursor, { lagMs: 0 });

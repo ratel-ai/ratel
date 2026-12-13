@@ -8,8 +8,7 @@
 -- The failure rule of the agents activity, stored once per span: status 2 or an `error.type`
 -- attribute. A read of it no longer reads the attribute keys of each span.
 ALTER TABLE spans {on_cluster} ADD COLUMN IF NOT EXISTS is_error UInt8 MATERIALIZED status_code = 2 OR mapContains(attributes, 'error.type');
--- One row per project, UTC day and trace: the trace's agent spans of that day, one tuple per hour
--- and agent. A row is either built (`stale = 0`, from `spans FINAL`) or a mark (`stale = 1`, no runs):
+-- One row per project, UTC day and trace: the trace's agent spans of that day, one tuple per agent. A row is either built (`stale = 0`, from `spans FINAL`) or a mark (`stale = 1`, no runs):
 -- a write to the trace's spans of that day since the build. A read takes the runs of a built row and
 -- reads the spans of a marked one. The version of a mark is the time of its write in microseconds.
 CREATE TABLE IF NOT EXISTS agent_run_rollup {on_cluster} (
@@ -18,7 +17,6 @@ CREATE TABLE IF NOT EXISTS agent_run_rollup {on_cluster} (
   trace_id String,
   stale UInt8,
   runs Array(Tuple(
-    hour DateTime('UTC'),
     agent String,
     first_at DateTime64(6, 'UTC'),
     last_at DateTime64(6, 'UTC'),
