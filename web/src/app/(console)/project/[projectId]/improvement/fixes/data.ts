@@ -87,8 +87,7 @@ async function loadArchived(
 }
 
 /**
- * The releases the filter offers (RAT-2206's timeline, behind `githubRepositories` and a linked
- * repository). A failed read costs the filter, never the page.
+ * The releases the filter offers (RAT-2206's timeline, from a linked repository). A failed read costs the filter, never the page.
  */
 async function loadReleases(projectId: string): Promise<ReleaseMark[]> {
   try {

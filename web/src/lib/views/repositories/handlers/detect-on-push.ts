@@ -3,7 +3,7 @@ import type { WebhookHandler } from "./types";
 
 /**
  * `push` to a link's default branch: queues the detection of the repository's code agents at the
- * pushed commit (`queueDetection`), for each flag-on project that links it. Its answer adds
+ * pushed commit (`queueDetection`), for each project that links it. Its answer adds
  * `detections`.
  */
 export const detectOnPushHandler: WebhookHandler = {

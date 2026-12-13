@@ -118,13 +118,21 @@ test("the root layout reads the edition and the browser config per request, scri
   );
   assert.match(
     layout,
-    /<body[^>]*>\s*<StaleBuildRecovery \/>\s*<RequestRoot>\{children\}<\/RequestRoot>/,
+    /<body[^>]*>\s*<StaleBuildRecovery \/>\s*<CardPreviewSeam \/>\s*<RequestRoot>\{children\}<\/RequestRoot>/,
   );
   // The metadata waits for the request first: only then may it read the deployment's host
   // (`BASE_URL`, the edition's preview), and it never reads the request's headers or cookies.
   const metadata = layout.slice(layout.indexOf("generateMetadata"), layout.indexOf("RootLayout"));
   assert.match(metadata, /^generateMetadata\(\): Promise<Metadata> \{\n\s*await connection\(\);/);
   assert.doesNotMatch(metadata, /headers|cookies/);
+});
+
+test("the root layout mounts the card preview seam, which installs a lazy loader of the card", () => {
+  assert.match(source("app/layout.tsx"), /<CardPreviewSeam \/>/);
+  assert.match(
+    source("components/console/agent/card-preview-seam.tsx"),
+    /installCardPreview\(\(\) => import\("\.\/AgentCardPreview"\)\)/,
+  );
 });
 
 test("a tab from an older deploy reloads: the root layout listens, the error boundaries recover", () => {
@@ -315,7 +323,7 @@ test("one console shell: only (console)/layout.tsx renders ConsoleLayout or Cons
       `${group} is a top-level route group again`,
     );
   }
-  for (const gate of ["(evals-gate)", "(sandbox-gate)", "(repositories-gate)"]) {
+  for (const gate of ["(evals-gate)", "(sandbox-gate)"]) {
     const layout = source(join("app", "(console)", gate, "project", "[projectId]", "layout.tsx"));
     assert.match(layout, /\bnotFound\(\)/, gate);
   }

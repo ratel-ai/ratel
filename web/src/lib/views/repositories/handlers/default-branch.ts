@@ -22,8 +22,7 @@ const repositoryPayload = z.object({
 
 /**
  * `repository` (`edited`, with `changes.default_branch`): the repository's default branch changed
- * on GitHub, so every link to it builds and watches the new one. It runs whatever the flag, so a
- * project that turns the flag on later finds the branch GitHub has. A repository nobody links
+ * on GitHub, so every link to it builds and watches the new one. A repository nobody links
  * changes nothing; a redelivery changes nothing either.
  */
 export function defaultBranchHandler(deps: DefaultBranchHandlerDeps = defaultDeps): WebhookHandler {

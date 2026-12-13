@@ -27,7 +27,6 @@ test("a default-branch change on GitHub updates every link of that repository", 
   const parsed = handler.parse("repository", edited({ default_branch: { from: "main" } }));
   assert.ok("handle" in parsed);
   assert.deepEqual(parsed.repositoryIds, [4242]);
-  // Flag-off links follow too: the stored branch stays true for when the flag comes on.
   assert.equal(parsed.always, true);
   const body = await parsed.handle({ delivery: "d1", links: [], deps: noDeps });
   assert.deepEqual(calls, [{ repositoryId: 4242, branch: "trunk" }]);

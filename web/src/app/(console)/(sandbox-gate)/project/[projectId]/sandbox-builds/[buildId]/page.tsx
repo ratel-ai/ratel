@@ -10,12 +10,7 @@ import { organizationSettingsRoot } from "@/lib/console/settings/tabs";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { showsTurnOnState } from "@/lib/platform/experimental-features";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
-import {
-  buildStages,
-  getSandboxBuild,
-  repositoriesEnabledForProject,
-  slackNotifyOptions,
-} from "@/lib/views/repositories";
+import { buildStages, getSandboxBuild, slackNotifyOptions } from "@/lib/views/repositories";
 import { sandboxesEnabledForProject } from "@/lib/views/sandboxes/gate";
 import { sandboxesHref, sandboxHref } from "@/lib/views/sandboxes/paths";
 
@@ -26,7 +21,7 @@ type SandboxBuildPageProps = {
 };
 
 /**
- * The build page of a simulated agent (`githubRepositories` on): its stages and the notify card.
+ * The build page of a simulated agent: its stages and the notify card.
  *
  * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
@@ -42,17 +37,9 @@ async function SandboxBuildPageContent({ params }: SandboxBuildPageProps) {
   const { projectId, buildId } = await params;
   // The gate layout's notFound() streams after the shell while this page renders beside it, so
   // the page checks the gate itself before it loads anything.
-  const [sandboxesOn, repositoriesOn] = await Promise.all([
-    sandboxesEnabledForProject(projectId).catch(() => false),
-    repositoriesEnabledForProject(projectId).catch(() => false),
-  ]);
-  if (!sandboxesOn) {
+  if (!(await sandboxesEnabledForProject(projectId).catch(() => false))) {
     if (!showsTurnOnState("evals")) notFound();
     return <FeatureOff flag="evals" />;
-  }
-  if (!repositoriesOn) {
-    if (!showsTurnOnState("githubRepositories")) notFound();
-    return <FeatureOff flag="githubRepositories" title="Sandboxes" />;
   }
   if (!(await dbConfigured())) {
     return (

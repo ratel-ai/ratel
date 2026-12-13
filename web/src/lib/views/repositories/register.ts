@@ -20,7 +20,6 @@ import { claudeFactsModel } from "./code-agents/adapters/claude-facts-model";
 import { createDrizzleCodeAgentStore } from "./code-agents/adapters/drizzle-store";
 import { runDetectJob } from "./code-agents/job";
 import { sweepGithubEvents } from "./events/store";
-import { repositoriesEnabledForProject } from "./gate";
 import { configuredGitHubApp } from "./github/app";
 import { loadGitHubAppSettings } from "./github/settings";
 import { linkCodeAgents, linkUnlinkedAgents, oncePer } from "./links/link-agents";
@@ -103,7 +102,6 @@ export const repositoriesRegistration: Registration = {
       await loadGitHubAppSettings();
       return runDetectJob(job.projectId, job.payload, {
         app: configuredGitHubApp(),
-        enabled: (projectId) => repositoriesEnabledForProject(projectId),
         link: async (projectId, repositoryId) =>
           (await listRepositoryLinks(projectId)).find((l) => l.repositoryId === repositoryId) ??
           null,
@@ -161,7 +159,6 @@ export const repositoriesRegistration: Registration = {
         if (!linkingDue()) return { skipped: true };
         return linkUnlinkedAgents({
           projectsWithUnlinked: () => codeAgentLinkStore(getDb()).projectsWithUnlinked(),
-          enabled: (projectId) => repositoriesEnabledForProject(projectId),
           link: linkAgents,
         });
       },
@@ -172,7 +169,6 @@ export const repositoriesRegistration: Registration = {
       run: () =>
         recordTraceCommits({
           ...traceCommitStore(getDb()),
-          enabled: (projectId) => repositoriesEnabledForProject(projectId),
           tags: repositoryTags,
           commit: (repository, sha) => repositoryCommit({ repository, sha }),
           now: () => new Date(),

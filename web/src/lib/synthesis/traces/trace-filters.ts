@@ -30,8 +30,8 @@ export interface TraceFilter {
    */
   tasks?: readonly string[];
   /**
-   * Commits of the trace, by full sha (RAT-2217): its `trace_commits` row (one per trace, behind
-   * `githubRepositories`) names one of them. A trace with no row has no commit.
+   * Commits of the trace, by full sha (RAT-2217): its `trace_commits` row (one per trace)
+   * names one of them. A trace with no row has no commit.
    */
   commits?: readonly string[];
   /** "failed": any span reported an error; "ok": none did. */

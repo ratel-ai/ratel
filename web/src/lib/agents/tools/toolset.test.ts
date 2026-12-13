@@ -67,7 +67,6 @@ function fakeDeps(dispatched: Dispatched[] = []): Partial<AgentToolsetDeps> {
   return {
     operations: () => [listFailures, createAlert, orgWide, appOnly, personOnly],
     evalsEnabled: async () => false,
-    repositoriesEnabled: async () => false,
     dispatch: async (operationId, args): Promise<DispatchResult> => {
       dispatched.push({ operationId, args });
       return { ok: true, operation_id: operationId, data: { rows: [] } };
@@ -218,22 +217,12 @@ const REPOSITORY_READS = [
   "repository_setup_status",
 ];
 
-test("with `githubRepositories` on, the toolset holds the repository reads; off, no repository tool", async () => {
-  const repositoryTools = assembleOperations({ repositories: true })
-    .map(({ id }) => id)
-    .filter((id) => !assembleOperations({ repositories: false }).some((op) => op.id === id));
-  const off = await buildAgentToolset(
-    { auth },
-    { evalsEnabled: async () => false, repositoriesEnabled: async () => false },
-  );
-  for (const id of repositoryTools) assert.equal(off.registry.has(id), false, id);
-  const on = await buildAgentToolset(
-    { auth },
-    { evalsEnabled: async () => false, repositoriesEnabled: async () => true },
-  );
-  for (const id of REPOSITORY_READS) assert.equal(on.riskOf(id), "read", id);
-  assert.equal(on.riskOf("repository_link"), "act");
-  assert.equal(on.riskOf("sandbox_build_start"), "act");
+// The sandbox build tools (`sandbox_build_*`) come with `evals`, so these tests turn it on.
+test("the toolset holds the repository reads, and the repository changes are act", async () => {
+  const toolset = await buildAgentToolset({ auth }, { evalsEnabled: async () => true });
+  for (const id of REPOSITORY_READS) assert.equal(toolset.riskOf(id), "read", id);
+  assert.equal(toolset.riskOf("repository_link"), "act");
+  assert.equal(toolset.riskOf("sandbox_build_start"), "act");
 });
 
 test("a mutating repository tool without consent is refused and does not dispatch", async () => {
@@ -241,8 +230,7 @@ test("a mutating repository tool without consent is refused and does not dispatc
   const toolset = await buildAgentToolset(
     { auth },
     {
-      evalsEnabled: async () => false,
-      repositoriesEnabled: async () => true,
+      evalsEnabled: async () => true,
       dispatch: async (operationId, args) => {
         dispatched.push({ operationId, args });
         return { ok: true, operation_id: operationId, data: {} };
@@ -268,7 +256,6 @@ test("a mutating repository tool without consent is refused and does not dispatc
 test("the operations a person must call are not the project's agent's, over the real operations", () => {
   const personOnly = assembleOperations({
     evals: true,
-    repositories: true,
     projectAgentToolset: true,
   })
     .filter((operation) => operation.personOnly)

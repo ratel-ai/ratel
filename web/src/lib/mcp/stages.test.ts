@@ -9,7 +9,6 @@ const published = [
   ...new Set([
     ...assembleOperations({
       evals: true,
-      repositories: true,
       sessionIssues: true,
       issueArchive: true,
     }).map((operation) => operation.id),

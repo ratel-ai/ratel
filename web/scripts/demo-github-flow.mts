@@ -22,7 +22,7 @@
  * `DEMO_STEP_PAUSE_MS=<ms>` after each step, for a recording.
  *
  * `DEMO_DATABASE_URL=<postgres url>` runs the demo on that Postgres instead of PGlite, so a local
- * open-source console on the same database (`DATABASE_URL`, `FF_GITHUB_REPOSITORIES=1`) shows
+ * open-source console on the same database (`DATABASE_URL`) shows
  * its project and the agent's card. The database must be
  * migrated (`pnpm --dir web migrate`) and hold no demo project yet. The project belongs to the
  * open-source edition's organization, and the Project Agent gets its real toolset. With
@@ -55,7 +55,7 @@ import { githubEventSource } from "@/lib/agents/events/sources/github";
 import { createDrizzleEventStore } from "@/lib/agents/events/store";
 import { createDrizzleRoutineStore, type StartedRun } from "@/lib/agents/routines/store";
 import { codeChangeOf } from "@/lib/agents/routines/system/code-change";
-import { GITHUB_SYSTEM_ROUTINES } from "@/lib/agents/routines/system/definitions";
+import { SYSTEM_ROUTINES } from "@/lib/agents/routines/system/definitions";
 import { systemTriage } from "@/lib/agents/routines/system/triage";
 import { projectAgentAuth } from "@/lib/agents/runtime/job";
 import { type AgentModel, aiSdkAgentModel, type StepResult } from "@/lib/agents/runtime/model";
@@ -258,7 +258,6 @@ async function openDatabase(): Promise<{ client: DemoClient; db: unknown }> {
   if (!DEMO_DATABASE_URL) return createEvalsDb();
   // The services that read `getDb()` (the agent's MCP tools) reach the same database.
   process.env.DATABASE_URL = DEMO_DATABASE_URL;
-  process.env.FF_GITHUB_REPOSITORIES ??= "1";
   resetConfigForTests();
   const pool = new Pool({ connectionString: DEMO_DATABASE_URL });
   const shared: DemoClient = {
@@ -354,9 +353,7 @@ async function deliver(event: string, payload: unknown) {
 function receiveDeps(): ReceiveDeps {
   return {
     secret: WEBHOOK_SECRET,
-    offForAll: () => false,
     linksForRepository: (id) => store.linksForRepository(id, db),
-    enabled: async () => true,
     deliveries: {
       claim: (delivery, event) => store.claimDelivery(delivery, event, db),
       release: (delivery) => store.releaseDelivery(delivery, db),
@@ -721,7 +718,6 @@ function buildDrainDeps(): BuildDrainDeps {
     saveToolNotes: toolNotesWriter(db),
     recordVersion: commitVersionWriter(db),
     observeReady: async () => {},
-    enabled: async () => true,
     now: () => new Date(),
   };
 }
@@ -840,7 +836,6 @@ const post = (checkId: string) =>
 
 function checkDeps(): BeforeAfterDeps {
   return {
-    enabled: async () => true,
     link: async (projectId, repositoryId) =>
       (await store.listRepositoryLinks(projectId, db)).find(
         (one) => one.repositoryId === repositoryId,
@@ -876,7 +871,6 @@ function drainChecks(now = new Date()) {
     },
     queue: (check) => queueBeforeAfter(check, db, { replace: false }),
     post,
-    enabled: async () => true,
     now: () => now,
   });
 }
@@ -1097,7 +1091,6 @@ async function connect() {
     {
       secret: OAUTH_SECRET,
       app: github,
-      enabled: async () => true,
       isMember: async (userId) => userId === USER,
       grantInstallation: (input) => store.grantInstallation(input, db),
     },
@@ -1149,7 +1142,6 @@ async function detect() {
   for (const job of await takeJobs(REPOSITORY_DETECT_JOB)) {
     const result = await runDetectJob(PROJECT_ID, job.payload, {
       app: github,
-      enabled: async () => true,
       link: async (projectId, repositoryId) =>
         (await store.listRepositoryLinks(projectId, db)).find(
           (one) => one.repositoryId === repositoryId,
@@ -1583,7 +1575,6 @@ async function inferredCommit() {
   section(10, "Inferred commit of a trace (deployments and pushes)");
   const result = await recordTraceCommits({
     ...traceCommitStore(db),
-    enabled: async () => true,
     now: () => new Date(),
   });
   fact("drain step trace_commits", result);
@@ -1622,9 +1613,8 @@ async function agentReactsToPush(): Promise<Watch> {
   const ranAt = new Date(pushedAt.getTime() + 20 * 60_000);
   const routines = createDrizzleRoutineStore(db);
   await routines.installSystem(
-    GITHUB_SYSTEM_ROUTINES,
+    SYSTEM_ROUTINES.filter((routine) => routine.key === "code_change_watch"),
     new Date(pushedAt.getTime() - 5 * 60_000),
-    allowAll,
   );
   const installed = (await routines.list(PROJECT_ID, USER)).filter(
     (routine) => routine.systemKey === "code_change_watch",
@@ -1779,13 +1769,10 @@ type Watch = { ranAt: Date; cards: number };
 
 /** The burst window of the code change watch's push trigger. */
 const WINDOW_MS =
-  (GITHUB_SYSTEM_ROUTINES.find(
+  (SYSTEM_ROUTINES.find(
     (routine) => routine.key === "code_change_watch",
   )?.fields.triggers.find((trigger) => trigger.type === "github.push")?.windowMinutes ?? 15) *
   60_000;
-
-/** The demo turns `githubRepositories` on for every organization. */
-const allowAll = async (ids: string[]) => ids;
 
 /**
  * The drain step `agent_events_collect` for GitHub: the linked repository's stored deliveries
@@ -1797,7 +1784,7 @@ async function collectOutbox(since: Date, now: Date) {
   await client.query("update github_events set received_at = occurred_at where project_id = $1", [
     PROJECT_ID,
   ]);
-  const events = await githubEventSource(() => db, { allowed: allowAll }).collect({
+  const events = await githubEventSource(() => db).collect({
     projects: [{ projectId: PROJECT_ID, organizationId: ORGANIZATION }],
     since,
     now,

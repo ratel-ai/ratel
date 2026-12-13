@@ -1,4 +1,3 @@
-import { featureEnabled, featureOffForAll } from "@/lib/platform/experimental-features";
 import { getLogger } from "@/lib/platform/logger";
 import { withRequestLog } from "@/lib/platform/request-log";
 import { queueBeforeAfter } from "@/lib/views/repositories/before-after/store";
@@ -20,17 +19,15 @@ const logger = getLogger("repositories/webhook");
 /**
  * POST /api/v1/github/webhook: GitHub's deliveries for linked repositories (push, pull_request and
  * the events kept in `github_events`)
- * (RTL-408, `githubRepositories`). It authenticates by the delivery's signature, not a login or a
+ * (RTL-408). It authenticates by the delivery's signature, not a login or a
  * key, so it sits under `/api/v1` where a self-hosted proxy lets it through. 404 without
- * `GITHUB_WEBHOOK_SECRET` or with the flag off for everyone; see `lib/views/repositories/receive.ts`.
+ * `GITHUB_WEBHOOK_SECRET`; see `lib/views/repositories/receive.ts`.
  */
 export const POST = withRequestLog(async (request: Request) =>
   handleWebhook(request, {
     // The env's `GITHUB_WEBHOOK_SECRET`, else the secret of the App created in the console.
     secret: (await loadGitHubAppSettings()).webhookSecret,
-    offForAll: () => featureOffForAll("githubRepositories"),
     linksForRepository: (id) => linksForRepository(id),
-    enabled: (subject) => featureEnabled("githubRepositories", subject),
     recordCommit: (input) => recordCommit(input),
     queueDetection: (input) => queueDetection(input),
     queueBeforeAfter: (input) => queueBeforeAfter(input),

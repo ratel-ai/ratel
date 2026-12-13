@@ -319,6 +319,11 @@ export const MCP_CAPABILITY_GROUPS: ReadonlyArray<{
     examples: ["get_improvement_signals", "test_retrieval"],
   },
   {
+    title: "Repositories",
+    blurb: "Linked GitHub repositories, their commits and pull request checks",
+    examples: ["repository_list", "github_commit_get", "pull_request_check_list"],
+  },
+  {
     title: "Status",
     blurb: "What is enabled, plan limits, queued jobs",
     examples: ["get_flag_status", "get_quota_status", "get_job_status"],

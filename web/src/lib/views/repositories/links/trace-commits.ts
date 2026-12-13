@@ -8,8 +8,7 @@ import {
 import type { TraceCommitRow } from "./schema";
 
 /**
- * Records the commit of each new trace, for the projects with `githubRepositories` on that link a
- * repository. The drain runs it each minute, strongest signal first:
+ * Records the commit of each new trace, for the projects that link a repository. The drain runs it each minute, strongest signal first:
  * 1. `attribute`: a span carries `vcs.ref.head.revision` (on the span or its resource).
  * 2. `release_tag`: a span carries `service.version`, and a tag of a linked repository names that
  *    version (`release-tags.ts`). A `service.version` that is a sha the repository has gives that
@@ -68,7 +67,6 @@ export type CommitEvents = { deployments: DeploymentCandidate[]; pushes: PushCan
 export type TraceCommitDeps = {
   /** The projects that link at least one repository. */
   projectsWithLinks(): Promise<string[]>;
-  enabled(projectId: string): Promise<boolean>;
   /**
    * The traces written since `since` with a `commit` property and no recorded commit (or an
    * inferred one), at most `limit`.
@@ -118,7 +116,6 @@ export async function recordTraceCommits(
   let tagged = 0;
   let inferred = 0;
   for (const projectId of await deps.projectsWithLinks()) {
-    if (!(await deps.enabled(projectId))) continue;
     projects++;
     const pending = await deps.pendingTraces(projectId, since, TRACE_COMMIT_BATCH);
     const repositories = new Map<string, number | null>();

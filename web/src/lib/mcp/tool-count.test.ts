@@ -13,7 +13,7 @@ import { SingleMessageTransport } from "./transport";
 /**
  * The Integrations and MCP pages state how many tools an agent gets. That number is the
  * server's own tools/list for the same flags, not the flag-off count: with
- * `RATEL_EXPERIMENTAL_FEATURES=1` the eval, repository, agent and prompt tools are listed too.
+ * `RATEL_EXPERIMENTAL_FEATURES=1` the eval, agent and prompt tools are listed too.
  */
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -55,7 +55,7 @@ test("with every switch off, the page's count is the flag-off tools/list", async
 });
 
 test("RATEL_EXPERIMENTAL_FEATURES=1 counts the tools its switches add, not those of the opt-in features", async () => {
-  // D4: evals, GitHub repositories and agents need settings of their own, so only their own FF_* turns them on.
+  // D4: evals and agents need settings of their own, so only their own FF_* turns them on.
   const count = await agentToolCountFor(SUBJECT, oss({ experimentalFeatures: true }));
   const listed = await listedTools({ sessionIssues: true, issueArchive: true });
   assert.equal(count, listed);
@@ -72,7 +72,7 @@ test("the edition decides each switch for the page's subject", async () => {
   const port: FeatureFlagsPort = {
     enabled: async (flag, subject) => {
       asked.push({ flag, ...subject });
-      return flag === "githubRepositories";
+      return flag === "evals";
     },
   };
   const count = await agentToolCountFor(SUBJECT, {
@@ -80,7 +80,7 @@ test("the edition decides each switch for the page's subject", async () => {
     edition: "Ratel",
     port,
   });
-  assert.equal(count, await listedTools({ repositories: true }));
+  assert.equal(count, await listedTools({ evals: true }));
   assert.ok(asked.every((call) => call.organizationId === "org-1" && call.projectId === PROJECT));
 });
 

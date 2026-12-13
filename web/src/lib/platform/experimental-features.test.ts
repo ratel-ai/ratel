@@ -136,7 +136,7 @@ test("a page behind a switch that is off says what to set only on an open-source
 test("featureOffForAll: a default-on switch is not off for all, an opt-in one is", () => {
   const deps = { config: settings(), edition: OSS, port: undefined };
   assert.equal(featureOffForAll("sentimentAnalysis", deps), false);
-  assert.equal(featureOffForAll("githubRepositories", deps), true);
+  assert.equal(featureOffForAll("evals", deps), true);
 });
 
 // RP-13: an edition may supply the switches through the optional `featureFlags` port.

@@ -1,4 +1,5 @@
 import type { ComponentType, ReactNode } from "react";
+import type { AgentCardsPort } from "@/lib/contracts/agent-cards";
 import type { AnalysisFilterPort } from "@/lib/contracts/analysis-filter";
 import type { ApiKeyCreationPort } from "@/lib/contracts/api-key-creation";
 import type { ApiKeySecretsPort } from "@/lib/contracts/api-key-secrets";
@@ -302,6 +303,12 @@ export type CoreServices = {
    * an edition built against an older core still type-checks; the core always lends it.
    */
   traceReanalysis?: TraceReanalysisPort;
+  /**
+   * The cards of a project's agent, for an edition's own pages (`agent-cards.ts`): post a card as
+   * the Project Agent's own, list the project's shared cards, and close an open one. Optional so
+   * an edition built against an older core still type-checks; the core always lends it.
+   */
+  agentCards?: AgentCardsPort;
 };
 
 export type CompositionPorts = {

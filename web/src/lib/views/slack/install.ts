@@ -5,7 +5,7 @@ import type { SlackAppCredentials } from "@/lib/contracts/slack-app";
 import { SecretBoxError } from "@/lib/platform/secret-box";
 import { type AlertAccessDeps, authorizeAlerts } from "@/lib/views/alerts/actions";
 import type { CallSlack } from "@/lib/views/slack/api";
-import { requestedScopes, SLACK_BOT_SCOPES, slackAuthorizeUrl } from "@/lib/views/slack/app";
+import { SLACK_BOT_SCOPES, SLACK_REQUESTED_SCOPES, slackAuthorizeUrl } from "@/lib/views/slack/app";
 import { type InstallReturn, installReturnOf, makeState, readState } from "@/lib/views/slack/state";
 import type { SaveOutcome } from "@/lib/views/slack/store";
 import {
@@ -45,8 +45,6 @@ export interface InstallDeps extends AlertAccessDeps {
   }): Promise<void>;
   redirectUrl: string;
   slackUrl: string;
-  /** Whether the consent also asks the optional DM scopes: `githubRepositories` for the organization. */
-  directMessages(organizationId: string): Promise<boolean>;
   now?: () => Date;
   /** The secret key; the configuration's by default. */
   key?: string;
@@ -93,9 +91,10 @@ export async function startInstall(
     deps.now?.(),
     deps.key,
   );
-  const directMessages = await deps.directMessages(subject.organizationId).catch(() => false);
-  const scopes = requestedScopes(directMessages);
-  return { ok: true, location: slackAuthorizeUrl(app.clientId, state, { ...deps, scopes }) };
+  return {
+    ok: true,
+    location: slackAuthorizeUrl(app.clientId, state, { ...deps, scopes: SLACK_REQUESTED_SCOPES }),
+  };
 }
 
 /**

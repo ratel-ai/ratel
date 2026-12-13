@@ -407,20 +407,6 @@ test("an edition that supplies the app decides alone", async () => {
   assert.equal(await slackSigningSecretOf(ORG, port), SIGNING);
 });
 
-test("the create-app link asks only the required scopes without the DM option (githubRepositories off)", () => {
-  const url = new URL(slackManifestUrl("Ratel", { origin: "https://ratel.test" }));
-  const manifest = JSON.parse(url.searchParams.get("manifest_json") ?? "");
-  assert.deepEqual(manifest.oauth_config.scopes, { bot: [...SLACK_BOT_SCOPES], user: ["openid"] });
-});
-
-test("a consent without the DM option asks only the required scopes: no email access for alerts only", async () => {
-  await saveApp();
-  const started = await startInstall(PROJECT, deps({ directMessages: async () => false }));
-  assert.ok(started.ok);
-  const consent = new URL(started.location);
-  assert.deepEqual(consent.searchParams.get("scope")?.split(","), [...SLACK_BOT_SCOPES]);
-});
-
 test("the signing secret is required and an install asks for the DM scope", async () => {
   const missing = await change({ action: "save", clientId: CLIENT_ID, clientSecret: SECRET });
   assert.equal(missing.ok, false);
@@ -439,9 +425,7 @@ test("the signing secret is required and an install asks for the DM scope", asyn
 });
 
 test("the create-app link has the scopes, the two optional DM scopes, this instance's callbacks, its interactions and its DM events", () => {
-  const url = new URL(
-    slackManifestUrl("Ratel", { directMessages: true, origin: "https://ratel.test" }),
-  );
+  const url = new URL(slackManifestUrl("Ratel", { origin: "https://ratel.test" }));
   assert.equal(url.origin + url.pathname, "https://api.slack.com/apps");
   const manifest = JSON.parse(url.searchParams.get("manifest_json") ?? "");
   assert.deepEqual(manifest.oauth_config, {
@@ -512,7 +496,6 @@ function deps(over: Partial<InstallDeps> = {}): InstallDeps {
     slackUrl: slack.url,
     now: () => now,
     key: KEY,
-    directMessages: async () => true,
     ...over,
   };
 }

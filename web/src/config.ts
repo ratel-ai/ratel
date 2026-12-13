@@ -104,8 +104,6 @@ const FLAG_ENV = {
   sentimentAnalysis: "FF_SENTIMENT_ANALYSIS",
   /** Ratel sandboxes and the evals that run on them. Needs a VM service (`SANDBOX_PROVIDER`). */
   evals: "FF_EVALS",
-  /** Linked GitHub repositories (`docs/github-repositories.md`). Needs the `GITHUB_*` settings. */
-  githubRepositories: "FF_GITHUB_REPOSITORIES",
   /** Hallucination detection: the Hallucinations page under Agent health and the hallucination rate. */
   hallucinationDetection: "FF_HALLUCINATION_DETECTION",
   /** Session issues: what goes wrong inside sessions, read from stored traces by rules, with fixes that have proof in the traces. */
@@ -212,7 +210,7 @@ export const CONFIG_SCHEMA = schema({
   },
   /**
    * Open-source edition only: every flag the flag table of docs/console.md marks experimental on. Never the
-   * opt-in ones (`githubRepositories`, `evals`); a flag's own value comes first.
+   * opt-in one (`evals`); a flag's own value comes first.
    */
   experimentalFeatures: setting("RATEL_EXPERIMENTAL_FEATURES", flagValue, D.experimentalFeatures),
   /**
@@ -343,7 +341,7 @@ export const CONFIG_SCHEMA = schema({
   },
   github: {
     /**
-     * The secret GitHub signs each webhook delivery with (`githubRepositories`). Unset, the
+     * The secret GitHub signs each webhook delivery with (linked repositories). Unset, the
      * webhook route answers 404: nothing from GitHub is read.
      */
     webhookSecret: optional("GITHUB_WEBHOOK_SECRET", configured, { sensitive: true }),

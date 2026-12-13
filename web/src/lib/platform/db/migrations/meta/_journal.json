@@ -1030,6 +1030,13 @@
       "when": 1797171527791,
       "tag": "0146_trace_turn_sources",
       "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1797173405675,
+      "tag": "0147_otel_spans_started_received_index",
+      "breakpoints": true
     }
   ]
 }
