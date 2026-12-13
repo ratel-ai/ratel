@@ -20,28 +20,27 @@ const CLOUD = "Ratel";
 const settings = (override: ConfigOverride = {}) => resolveConfig({ override });
 
 test("an experimental feature is off with nothing set", () => {
-  assert.equal(experimentalFeatureEnabled("evalGate", settings(), OSS), false);
-  assert.equal(experimentalFeatureEnabled("evalGate", settings(), CLOUD), false);
+  assert.equal(experimentalFeatureEnabled("rankingCatalogDrift", settings(), OSS), false);
+  assert.equal(experimentalFeatureEnabled("rankingCatalogDrift", settings(), CLOUD), false);
 });
 
 test("its own flag turns it on in either edition, and only it", () => {
-  const config = settings({ flags: { evalGate: true } });
+  const config = settings({ flags: { rankingCatalogDrift: true } });
   for (const edition of [OSS, CLOUD]) {
-    assert.equal(experimentalFeatureEnabled("evalGate", config, edition), true);
-    assert.equal(experimentalFeatureEnabled("rankingCatalogDrift", config, edition), false);
+    assert.equal(experimentalFeatureEnabled("rankingCatalogDrift", config, edition), true);
+    assert.equal(experimentalFeatureEnabled("onboardingFlow", config, edition), false);
   }
 });
 
-test("D4: a fresh open-source install has Sentiment, Hallucinations, tool-run insights and MCP Apps on", () => {
+test("D4: a fresh open-source install has Sentiment, Hallucinations and MCP Apps on", () => {
   assert.deepEqual(
     CORE_FLAGS.filter((flag) => experimentalFeatureEnabled(flag, settings(), OSS)),
-    ["mcpApps", "toolRunInsights", "sentimentAnalysis", "hallucinationDetection"],
+    ["mcpApps", "sentimentAnalysis", "hallucinationDetection"],
   );
   assert.deepEqual([...OSS_DEFAULT_ON].sort(), [
     "hallucinationDetection",
     "mcpApps",
     "sentimentAnalysis",
-    "toolRunInsights",
   ]);
 });
 
@@ -79,33 +78,41 @@ test("D4: GitHub repositories, agents and evals are on only by their own flag", 
 
 test("experimentalFeatures turns every other feature on in the open-source edition", () => {
   const config = settings({ experimentalFeatures: true });
-  for (const flag of ["evalGate", "rankingCatalogDrift", "onboardingFlow"] as const) {
+  for (const flag of ["rankingCatalogDrift", "onboardingFlow"] as const) {
     assert.equal(experimentalFeatureEnabled(flag, config, OSS), true);
   }
   assert.equal(
     experimentalFeatureEnabled(
-      "evalGate",
-      settings({ experimentalFeatures: true, flags: { evalGate: false } }),
+      "rankingCatalogDrift",
+      settings({ experimentalFeatures: true, flags: { rankingCatalogDrift: false } }),
       OSS,
     ),
     false,
     "a flag forced off stays off",
   );
   assert.equal(
-    experimentalFeatureEnabled("evalGate", settings({ experimentalFeatures: false }), OSS),
+    experimentalFeatureEnabled(
+      "rankingCatalogDrift",
+      settings({ experimentalFeatures: false }),
+      OSS,
+    ),
     false,
   );
 });
 
 test("Cloud ignores experimentalFeatures", () => {
   assert.equal(
-    experimentalFeatureEnabled("evalGate", settings({ experimentalFeatures: true }), CLOUD),
+    experimentalFeatureEnabled(
+      "rankingCatalogDrift",
+      settings({ experimentalFeatures: true }),
+      CLOUD,
+    ),
     false,
   );
   assert.equal(
     experimentalFeatureEnabled(
-      "evalGate",
-      settings({ experimentalFeatures: true, flags: { evalGate: true } }),
+      "rankingCatalogDrift",
+      settings({ experimentalFeatures: true, flags: { rankingCatalogDrift: true } }),
       CLOUD,
     ),
     true,
@@ -115,13 +122,13 @@ test("Cloud ignores experimentalFeatures", () => {
 test("a page behind a switch that is off says what to set only on an open-source install that left it unset", () => {
   const port = { enabled: async () => false };
   const config = settings();
-  assert.equal(showsTurnOnState("agents", { config, edition: OSS, port: undefined }), true);
-  assert.equal(showsTurnOnState("agents", { config, edition: CLOUD, port: undefined }), false);
-  assert.equal(showsTurnOnState("agents", { config, edition: OSS, port }), false);
-  assert.equal(showsTurnOnState("agents", { config, edition: CLOUD, port }), false);
-  const forcedOff = settings({ flags: { agents: false } });
+  assert.equal(showsTurnOnState("evals", { config, edition: OSS, port: undefined }), true);
+  assert.equal(showsTurnOnState("evals", { config, edition: CLOUD, port: undefined }), false);
+  assert.equal(showsTurnOnState("evals", { config, edition: OSS, port }), false);
+  assert.equal(showsTurnOnState("evals", { config, edition: CLOUD, port }), false);
+  const forcedOff = settings({ flags: { evals: false } });
   assert.equal(
-    showsTurnOnState("agents", { config: forcedOff, edition: OSS, port: undefined }),
+    showsTurnOnState("evals", { config: forcedOff, edition: OSS, port: undefined }),
     false,
   );
 });
@@ -137,14 +144,14 @@ test("without a port, featureEnabled reads the configuration as experimentalFeat
   const subject = { projectId: "p-1" };
   for (const config of [
     settings(),
-    settings({ flags: { evalGate: true } }),
-    settings({ flags: { evalGate: false }, experimentalFeatures: true }),
+    settings({ flags: { rankingCatalogDrift: true } }),
+    settings({ flags: { rankingCatalogDrift: false }, experimentalFeatures: true }),
     settings({ experimentalFeatures: true }),
   ]) {
     for (const edition of [OSS, CLOUD]) {
       assert.equal(
-        await featureEnabled("evalGate", subject, { config, edition, port: undefined }),
-        experimentalFeatureEnabled("evalGate", config, edition),
+        await featureEnabled("rankingCatalogDrift", subject, { config, edition, port: undefined }),
+        experimentalFeatureEnabled("rankingCatalogDrift", config, edition),
       );
     }
   }
@@ -162,10 +169,10 @@ test("with a port, the edition decides each switch for whoever asks", async () =
   const subject = { organizationId: "org-1", projectId: "p-1", actor: "user_1" };
   const deps = { config: settings(), edition: CLOUD, port };
   assert.equal(await featureEnabled("mcpApps", subject, deps), true);
-  assert.equal(await featureEnabled("evalGate", subject, deps), false);
+  assert.equal(await featureEnabled("rankingCatalogDrift", subject, deps), false);
   assert.deepEqual(asked, [
     ["mcpApps", subject],
-    ["evalGate", subject],
+    ["rankingCatalogDrift", subject],
   ]);
 });
 
@@ -175,16 +182,16 @@ test("with a port, a value the configuration forces comes first, either way", as
   const off = { enabled: async () => false };
   const subject = {};
   assert.equal(
-    await featureEnabled("evalGate", subject, {
-      config: settings({ flags: { evalGate: true } }),
+    await featureEnabled("rankingCatalogDrift", subject, {
+      config: settings({ flags: { rankingCatalogDrift: true } }),
       edition: CLOUD,
       port: off,
     }),
     true,
   );
   assert.equal(
-    await featureEnabled("evalGate", subject, {
-      config: settings({ flags: { evalGate: false } }),
+    await featureEnabled("rankingCatalogDrift", subject, {
+      config: settings({ flags: { rankingCatalogDrift: false } }),
       edition: CLOUD,
       port: on,
     }),
@@ -200,7 +207,11 @@ test("with a port, a failed read is off", async () => {
     },
   };
   assert.equal(
-    await featureEnabled("evalGate", {}, { config: settings(), edition: CLOUD, port: broken }),
+    await featureEnabled(
+      "rankingCatalogDrift",
+      {},
+      { config: settings(), edition: CLOUD, port: broken },
+    ),
     false,
   );
 });
@@ -251,7 +262,7 @@ test("two decisions of the same flag and subject in one request ask the port onc
   assert.deepEqual(asked, [["mcpApps", { organizationId: "org-1" }]]);
 
   // Another flag, or another subject, is its own decision.
-  await featureEnabled("evalGate", { organizationId: "org-1" }, deps);
+  await featureEnabled("rankingCatalogDrift", { organizationId: "org-1" }, deps);
   await featureEnabled("mcpApps", { organizationId: "org-2" }, deps);
   await featureEnabled("mcpApps", { organizationId: "org-1", actor: "user_1" }, deps);
   assert.equal(asked.length, 4);
@@ -268,10 +279,10 @@ test("another request, or a caller with its own port and no decisions, asks agai
   };
   const subject = { projectId: "p-1" };
   const base = { config: settings(), edition: CLOUD, port };
-  await featureEnabled("evalGate", subject, { ...base, decisions: new Map() });
-  await featureEnabled("evalGate", subject, { ...base, decisions: new Map() });
-  await featureEnabled("evalGate", subject, base);
-  await featureEnabled("evalGate", subject, base);
+  await featureEnabled("rankingCatalogDrift", subject, { ...base, decisions: new Map() });
+  await featureEnabled("rankingCatalogDrift", subject, { ...base, decisions: new Map() });
+  await featureEnabled("rankingCatalogDrift", subject, base);
+  await featureEnabled("rankingCatalogDrift", subject, base);
   assert.equal(asked, 4);
 });
 
@@ -294,12 +305,11 @@ test("organizationIdsWithFeature shares the request's decisions", async () => {
 });
 
 // RTL-1770: a helper that passes the request's own getConfig() still shares the request's decisions.
-test("the rail's check and the page's projectEntitiesEnabled ask the port once in one request", async (t) => {
-  const { setRequestFlagDecisionsForTests } = await import("@/lib/platform/experimental-features");
+test("the rail's check and a page's check with getConfig() ask the port once in one request", async (t) => {
+  const { featureEnabled, organizationIdsWithFeature, setRequestFlagDecisionsForTests } =
+    await import("@/lib/platform/experimental-features");
   const { composition } = await import("@/lib/composition/ports");
   const { getConfig } = await import("@/config");
-  const { projectEntitiesEnabled } = await import("@/lib/views/project-entities/flag");
-  const { entityPagesOrganizationIds } = await import("@/lib/views/project-entities/nav");
   const asked: unknown[] = [];
   const ports = composition as { featureFlags?: unknown };
   const previous = ports.featureFlags;
@@ -314,16 +324,20 @@ test("the rail's check and the page's projectEntitiesEnabled ask the port once i
     ports.featureFlags = previous;
     restore();
   });
-  if (getConfig().flags.agentsPages !== undefined) return t.skip("agentsPages is forced here");
+  if (getConfig().flags.sentimentAnalysis !== undefined) {
+    return t.skip("sentimentAnalysis is forced here");
+  }
 
-  const organization = { id: "org-1" };
-  assert.deepEqual(await entityPagesOrganizationIds([organization]), ["org-1"]);
-  assert.equal(await projectEntitiesEnabled(organization), true);
-  assert.equal(await projectEntitiesEnabled(organization, getConfig()), true);
-  assert.deepEqual(asked, [["agentsPages", { organizationId: "org-1" }]]);
+  const subject = { organizationId: "org-1" };
+  assert.deepEqual(await organizationIdsWithFeature("sentimentAnalysis", [{ id: "org-1" }]), [
+    "org-1",
+  ]);
+  assert.equal(await featureEnabled("sentimentAnalysis", subject), true);
+  assert.equal(await featureEnabled("sentimentAnalysis", subject, { config: getConfig() }), true);
+  assert.deepEqual(asked, [["sentimentAnalysis", subject]]);
 
   // Another config is not the request's: it asks for itself.
-  await projectEntitiesEnabled(organization, settings());
+  await featureEnabled("sentimentAnalysis", subject, { config: settings() });
   assert.equal(asked.length, 2);
 });
 
@@ -344,7 +358,7 @@ test("each decision's span names its flag and its subject", async () => {
   const restore = setPerfPrinter((line) => lines.push(line), true);
   try {
     await featureEnabled(
-      "evalGate",
+      "rankingCatalogDrift",
       { organizationId: "org-1" },
       {
         config: settings(),
@@ -358,7 +372,7 @@ test("each decision's span names its flag and its subject", async () => {
   assert.equal(lines.length, 1);
   assert.match(
     lines[0] ?? "",
-    /^\[perf\] flag\.enabled [0-9.]+ ms flag\.key=evalGate flag\.subject=organization:org-1$/,
+    /^\[perf\] flag\.enabled [0-9.]+ ms flag\.key=rankingCatalogDrift flag\.subject=organization:org-1$/,
   );
 });
 
@@ -397,5 +411,5 @@ test("the RQL switches are off without a ClickHouse URL and the RQL password", a
       true,
     );
   }
-  assert.equal(deploymentCanRun("evalGate", settings()), true);
+  assert.equal(deploymentCanRun("rankingCatalogDrift", settings()), true);
 });

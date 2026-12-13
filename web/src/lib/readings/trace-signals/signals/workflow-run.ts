@@ -40,7 +40,6 @@ import {
 import type {
   TurnCorrection,
   Workflow,
-  WorkflowConfig,
   WorkflowCore,
   WorkflowSignal,
   WorkflowStep,
@@ -65,10 +64,9 @@ import { isToolCall, turnUnit } from "@/lib/readings/trace-signals/workflows/uni
  * basis (`run-basis.ts`): which runs are clean enough to mine, and whether
  * workflows are hidden because no tool was called or runs are mixed together.
  *
- * With `agentTasks` on (RC-747, `cloud-tool-run-insights`), a run that called
- * no tool but ran as a named agent is kept too, and the runs of one agent form
- * one task (`workflows/agent-tasks.ts`); such runs also lift the "no tool
- * calls" block. Off, they are skipped as before.
+ * A run that called no tool but ran as a named agent is kept too (RC-747), and
+ * the runs of one agent form one task (`workflows/agent-tasks.ts`); such runs
+ * also lift the "no tool calls" block.
  */
 
 /** Compact turns one run keeps for mining at most. */
@@ -87,13 +85,13 @@ export interface WorkflowRunResult {
   measured: Set<SignalKind>;
   /**
    * Each collected run's task id, or null (`placeRuns`): every in-window run
-   * that called a tool, and with `agentTasks` every tool-less agent run, until
+   * that called a tool, and every tool-less agent run, until
    * the turn cap. Runs absent from it (no tool call, not read by the basis,
    * past the cap) belong to no task.
    */
   placement: ReadonlyMap<string, string | null>;
   /**
-   * Tool-less agent runs kept (RC-747); always 0 without `agentTasks`. Their
+   * Tool-less agent runs kept (RC-747). Their
    * tasks are not counted in `stored.turnsWithTools`, so the run stores its
    * reading for them too (RC-805).
    */
@@ -273,8 +271,6 @@ export function createWorkflowCollector(
   floors: Floors = DEFAULT_FLOORS,
   /** Decided before the reading from the window's run counts; absent, decided here from the runs collected. */
   fixedBasis?: RunBasis,
-  /** Mining tunables over the defaults (RC-725, `cloud-tool-run-insights`); absent, the defaults. */
-  mining: Partial<WorkflowConfig> = {},
   /** How the slow-task baseline is read (`healthFixedWindow`); absent, against every workflow. */
   detect: WorkflowDetectOptions = {},
 ): WorkflowCollector {
@@ -290,7 +286,7 @@ export function createWorkflowCollector(
         turn,
         compact ? new Set(compact.steps.map((step) => step.targetId)).size : 0,
       );
-      const agentRun = !compact && mining.agentTasks ? compactAgentRun(turn) : null;
+      const agentRun = compact ? null : compactAgentRun(turn);
       if (capped || !(compact || agentRun)) return;
       if (turns.length + agentRuns.length >= maxTurns) capped = true;
       else if (compact) turns.push(compact);
@@ -298,13 +294,10 @@ export function createWorkflowCollector(
     },
     finish(previous) {
       const basis = liftedByAgentRuns(fixedBasis ?? chooseRunBasis(counts), agentRuns.length);
-      const mined = mineWorkflows(
-        turns.filter((turn) => minesRun(basis.basis, turn.turnSource)),
-        mining,
-      );
+      const mined = mineWorkflows(turns.filter((turn) => minesRun(basis.basis, turn.turnSource)));
       const agents = agentWorkflows(
         agentRuns.filter((run) => minesRun(basis.basis, run.turnSource)),
-        mining.minSupport ?? DEFAULT_WORKFLOW_CONFIG.minSupport,
+        DEFAULT_WORKFLOW_CONFIG.minSupport,
       );
       const all = [...mined.workflows, ...agents.workflows];
       const ids = carryWorkflowIds(all, previous);

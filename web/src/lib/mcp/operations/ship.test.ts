@@ -160,7 +160,6 @@ function loaded(readContent: boolean, rows = 3): LoadedSession {
 }
 
 interface Calls {
-  actors: string[];
   trails: number;
   resolve: { ref: LineageRef; traces: boolean; chain: boolean }[];
   sessionText: (StepWindow | null)[];
@@ -189,7 +188,6 @@ function harness(
   org: Organization = proOrg,
 ) {
   const calls: Calls = {
-    actors: [],
     trails: 0,
     resolve: [],
     sessionText: [],
@@ -198,10 +196,6 @@ function harness(
   };
   const deps: ShipOperationDeps = {
     getOrganization: async () => org,
-    evalGateEnabled: async (_projectId, actor) => {
-      calls.actors.push(actor);
-      return false;
-    },
     loadShipments: async () => Array.from({ length: 7 }, (_, i) => shipment(i + 1)),
     shipmentTrail: async (row) => {
       calls.trails += 1;
@@ -259,7 +253,6 @@ test("list_shipments walks trails for the newest few only", async () => {
   assert.equal(calls.trails, 5);
   assert.equal(out.shipments[0]!.trail!.length, 3);
   assert.equal(out.shipments[6]!.trail, null);
-  assert.deepEqual(calls.actors, [`project:${PROJECT}`]);
 });
 
 test("list_shipments with a shipmentId returns that one, or not found", async () => {
@@ -275,15 +268,14 @@ test("list_shipments with a shipmentId returns that one, or not found", async ()
   assert.equal(missing.ok === false && missing.error, "not_found");
 });
 
-test("Ship and lineage work for an OAuth user with no stage flag, deciding only the eval step for them", async () => {
-  const { run, calls } = harness({}, oauth);
+test("Ship and lineage work for an OAuth user with no stage flag", async () => {
+  const { run } = harness({}, oauth);
   const shipments = data<{ count: number }>(await run("list_shipments", { projectId: PROJECT }));
   assert.equal(shipments.count, 7);
   const lineage = data<{ source: LineageRef }>(
     await run("get_lineage", { projectId: PROJECT, kind: "insight", id: "x" }),
   );
   assert.equal(lineage.source.kind, "metric");
-  assert.deepEqual(calls.actors, ["user_abc"]);
 });
 
 test("get_lineage resolves one step back, with the plan deciding whether an insight names its run", async () => {

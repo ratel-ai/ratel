@@ -17,9 +17,9 @@ const commands = [
   },
 ];
 
-test("simulation actions require a session, project membership and the project flag", async () => {
+test("simulation actions require a session and project membership", async () => {
   for (const command of commands) {
-    for (const refusal of ["session", "membership", "flag"]) {
+    for (const refusal of ["session", "membership"]) {
       const deps: TaskSimulationActionDeps = {
         getSession: async () => ({ user: { id: "member", externalId: "user_test" } }),
         findProjectScope: async (projectId, userId) => {
@@ -27,18 +27,12 @@ test("simulation actions require a session, project membership and the project f
           assert.equal(userId, "member");
           return { project: { id: PROJECT }, organization: { id: "org" } };
         },
-        enabled: async (projectId, actor) => {
-          assert.equal(projectId, PROJECT);
-          assert.equal(actor, "user_test");
-          return true;
-        },
         loadFix: async () => assert.fail("Denied requests cannot read a fix."),
         run: async () => assert.fail("Denied requests cannot start simulations."),
         observe: async () => assert.fail("Denied requests cannot emit success events."),
       };
       if (refusal === "session") deps.getSession = async () => null;
       if (refusal === "membership") deps.findProjectScope = async () => null;
-      if (refusal === "flag") deps.enabled = async () => false;
       const result = await changeTaskSimulation(
         { projectId: PROJECT, taskId: "task-a", fixId: "rewrite:one", ...command },
         deps,
@@ -52,7 +46,6 @@ test("invalid simulation commands fail before authentication", async () => {
   const deps: TaskSimulationActionDeps = {
     getSession: async () => assert.fail("Invalid requests cannot authenticate."),
     findProjectScope: async () => null,
-    enabled: async () => false,
     loadFix: async () => null,
     run: async () => ({ status: "queued" }),
     observe: async () => undefined,

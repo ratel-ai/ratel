@@ -3,7 +3,6 @@ import { type Config, getConfig } from "@/config";
 import { jobs } from "@/lib/jobs/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { changeOf, emptyChange, hasEffect } from "@/lib/views/eval-gate/change";
-import { evalGateEnabledForActor } from "@/lib/views/eval-gate/gate";
 import type { EvalDb } from "@/lib/views/eval-gate/runs";
 import type { FixChange } from "@/lib/views/eval-gate/types";
 import { draftModelAvailable } from "@/lib/views/fix-drafts/model";
@@ -16,13 +15,13 @@ export const NO_DRAFT_MODEL_MESSAGE =
   "No model is configured (MODEL_PROVIDER, or ANTHROPIC_API_KEY), so this fix's text can't be drafted.";
 export const DRAFT_FIX_ACTOR = "system:fix-drafts";
 
-/** A `draft_fix` job's payload: the fix, and the actor whose gate it runs under (a user id or {@link DRAFT_FIX_ACTOR}). */
+/** A `draft_fix` job's payload: the fix, and the actor who asked for it (a user id or {@link DRAFT_FIX_ACTOR}). */
 export interface DraftFixJobPayload {
   fixId: string;
   requestedBy: string;
 }
 
-/** Owned (ADR-0004): the gate reads `config` (`evalGate`) where upstream takes flag deps. */
+/** Owned (ADR-0004): `config` says which model drafts, where upstream takes flag deps. */
 export interface ResolveDraftDeps {
   db?: EvalDb;
   actor?: string;
@@ -39,13 +38,6 @@ export async function resolveFixChange(
   const db = deps.db ?? getDb();
   const config = deps.config ?? getConfig();
   const fallback = changeOf(fix);
-  const enabled = await evalGateEnabledForActor(
-    projectId,
-    deps.actor ?? DRAFT_FIX_ACTOR,
-    db,
-    config,
-  );
-  if (!enabled) return { status: hasEffect(fallback) ? "ready" : "unsupported", change: fallback };
   const draft = await latestFixDraft(projectId, fix.id, db);
   if (draft?.status === "ready" && hasEffect(draft.change))
     return { status: "ready", change: changeOf(fix, draft.change) };
@@ -62,7 +54,7 @@ export async function resolveFixChange(
   return { status: "drafting", change: { ...emptyChange(), unsupportedReason: DRAFTING_MESSAGE } };
 }
 
-/** Coalesce requests for the same fix while its job waits or runs. The caller checks the gate. */
+/** Coalesce requests for the same fix while its job waits or runs. */
 export async function enqueueDraftFix(
   projectId: string,
   fixId: string,

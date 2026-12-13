@@ -125,7 +125,7 @@ test("a host that passed the text only has no view", () => {
 
 test("one widget: only it is drawn, with its title, as the page draws it", () => {
   const page = draw("get_overview").html;
-  // The agent's block (`overviewSetup`) is the console's own: this view leaves it out.
+  // The agent's block is the console's own: this view leaves it out.
   for (const id of OVERVIEW_WIDGETS.filter((widget) => widget !== "agent")) {
     const { html, text, ids } = draw(`get_overview · ${id}`);
     assert.deepEqual(ids, [id]);

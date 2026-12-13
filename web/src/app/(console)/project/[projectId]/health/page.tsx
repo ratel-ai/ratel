@@ -36,7 +36,6 @@ import { sentimentAnalysisEnabled } from "@/lib/readings/trace-signals/outcomes/
 import { type PartialReading, partialReading } from "@/lib/readings/trace-signals/partial-reading";
 import { loadPartialFacts } from "@/lib/readings/trace-signals/partial-reading-query";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
-import { toolRunInsightsEnabled } from "@/lib/readings/trace-signals/tool-run-insights";
 import {
   applyPlanLimits,
   hasSignals,
@@ -110,12 +109,6 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
   const importsSlot = editionUi?.HealthImports;
   // What content the traces hold (ADR-0020); null with an unreadable profile, and the page reads as a chat.
   const profile = await projectProfileFor(project.id);
-  // toolRunInsights (RC-828): a reading from 10 turns on shows, marked low confidence.
-  const lowConfidenceFloor = (await timed("health.flag", () =>
-    toolRunInsightsEnabled(project.id, organization),
-  ))
-    ? LOW_CONFIDENCE_FLOOR
-    : undefined;
   // healthFixedWindow (RP-1800): a failed or held import shows as an issue (RP-1802).
   const fixedWindow = await healthFixedWindowOn({
     organizationId: organization.id,
@@ -140,7 +133,12 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
       load: () =>
         timed("health.model", () =>
           loadHealthPageModel(
-            { projectId: project.id, windowDays, lowConfidenceFloor, profile },
+            {
+              projectId: project.id,
+              windowDays,
+              lowConfidenceFloor: LOW_CONFIDENCE_FLOOR,
+              profile,
+            },
             process.env.NODE_ENV,
             {
               getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),

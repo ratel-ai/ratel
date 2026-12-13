@@ -97,6 +97,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   send_agent_message: null,
   ask_agent_in_background: null,
   ask_agent_interactively: null,
+  ask_overview: null,
   approve_agent_action: null,
   deny_agent_action: null,
   list_agent_threads: null,

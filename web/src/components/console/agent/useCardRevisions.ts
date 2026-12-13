@@ -21,7 +21,7 @@ export type CardRevisions = {
 };
 
 /**
- * A Reply on a card asks the agent for the card's next version (`overviewSetup`): a card that
+ * A Reply on a card asks the agent for the card's next version: a card that
  * supersedes it. The card shimmers while the run works; then its next version comes first, or,
  * when the agent could not make one, its answer card says why. A run that ends with neither says
  * so in a toast.

@@ -1,3 +1,4 @@
+import { cutText } from "@/lib/platform/storable";
 import { attrString } from "../anyvalue";
 import { firstString, MCP_SESSION_KEYS } from "../attr-resolve";
 import { toolNameOf, toolSpanDialect } from "../span-facts";
@@ -54,7 +55,7 @@ const MAX_SESSION_ID = 256;
 
 /** The MCP transport session the span itself names (`mcp.session.id`), or null. */
 export function mcpSessionIdOf(span: DecodedSpan): string | null {
-  return firstString(span.attributes, MCP_SESSION_KEYS)?.slice(0, MAX_SESSION_ID) ?? null;
+  return cutText(firstString(span.attributes, MCP_SESSION_KEYS), MAX_SESSION_ID);
 }
 
 /** An MCP request span of kind SERVER: the exporting process is the MCP server. */

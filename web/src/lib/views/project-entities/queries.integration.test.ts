@@ -8,16 +8,16 @@ import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import * as schema from "@/lib/platform/db/tables";
 import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { createDrizzleAgentStore } from "../agents/adapters/drizzle-store";
 import {
-  agentDailyRunsQuery,
   agentMcpCallsQuery,
   agentMcpServerCountsQuery,
   agentToolFailuresQuery,
   agentToolsQuery,
+  countAgentMcpServers,
   type EntityWindow,
   FAILURE_PREVIEW_CHARS,
   getMcpServerDetailExtras,
-  listAgentExtras,
   listAgentToolFailures,
   listAgentTools,
   listMcpServerExtras,
@@ -51,18 +51,16 @@ const DAY = 86_400_000;
 const T0 = Date.parse("2026-11-10T00:00:00.000Z");
 const WINDOW: EntityWindow = { since: new Date(T0), until: new Date(T0 + 3 * DAY) };
 
-type TestDb = Parameters<typeof listAgentExtras>[3] &
+type TestDb = Parameters<typeof countAgentMcpServers>[3] &
   NonNullable<Parameters<typeof insertOtelSpans>[2]>;
 
-test("runs per day and MCP servers per agent, merged keys read as their target", async () => {
+test("the MCP servers per agent, merged keys read as their target", async () => {
   const { client, db } = await seeded();
   try {
-    const extras = await listAgentExtras(PROJECT_ID, WINDOW, new Map(), db);
-    assert.deepEqual(Object.fromEntries(extras.daily), { claude: [1, 0, 1], Explore: [1, 0, 0] });
-    assert.deepEqual(Object.fromEntries(extras.mcpServers), { claude: 1 });
-
-    const merged = await listAgentExtras(PROJECT_ID, WINDOW, new Map([["Explore", "claude"]]), db);
-    assert.deepEqual(Object.fromEntries(merged.daily), { claude: [1, 0, 1] }, "one run per trace");
+    const count = async (merges: [string, string][]) =>
+      Object.fromEntries(await countAgentMcpServers(PROJECT_ID, WINDOW, new Map(merges), db));
+    assert.deepEqual(await count([]), { claude: 1 });
+    assert.deepEqual(await count([["claude", "Explore"]]), { Explore: 1 });
   } finally {
     await client.close();
   }
@@ -244,8 +242,8 @@ test("the environment narrows the reads to that environment's calls and traces",
     const staging = { ...WINDOW, environment: "staging" };
     const extras = await listMcpServerExtras(PROJECT_ID, staging, db);
     assert.deepEqual(extras.get(mcpServerId("board", "consumed"))?.daily, [0, 0, 2]);
-    const agents = await listAgentExtras(PROJECT_ID, staging, new Map(), db);
-    assert.deepEqual(Object.fromEntries(agents.daily), { claude: [0, 0, 1] });
+    const { dailyRuns } = await createDrizzleAgentStore(db).readActivity(PROJECT_ID, staging);
+    assert.deepEqual(Object.fromEntries(dailyRuns), { claude: [0, 0, 1] });
   } finally {
     await client.close();
   }
@@ -262,7 +260,6 @@ test("read budget: every query reads otel_spans through an entity index, bounded
     await client.exec("analyze otel_spans;");
     const ref = { key: "board", role: "consumed" } as const;
     const queries: Record<string, SQL> = {
-      agentDaily: agentDailyRunsQuery(PROJECT_ID, WINDOW, new Map([["Explore", "claude"]])),
       agentServers: agentMcpServerCountsQuery(PROJECT_ID, WINDOW),
       agentTools: agentToolsQuery(PROJECT_ID, ["claude"], WINDOW),
       agentToolFailures: agentToolFailuresQuery(PROJECT_ID, ["claude"], WINDOW),
@@ -277,11 +274,12 @@ test("read budget: every query reads otel_spans through an entity index, bounded
     };
     for (const [name, query] of Object.entries(queries)) {
       const plan = await explain(client, query);
+      const entity = name.startsWith("agent") ? "agent_key|mcp_server" : "mcp_server";
+      // A read of failed calls only may take the index of the failed spans: partial and bounded the same way.
+      const failures = /Failures|Errors|Recent/.test(name) ? "|errors" : "";
       assert.match(
         plan,
-        name.startsWith("agent")
-          ? /otel_spans_project_(agent_key|mcp_server)_started_idx/
-          : /otel_spans_project_mcp_server_started_idx/,
+        new RegExp(`otel_spans_project_(${entity}${failures})_started_idx`),
         `${name} reads a partial entity index`,
       );
       assert.doesNotMatch(plan, /Seq Scan on otel_spans/, `${name} never scans otel_spans`);

@@ -5,7 +5,6 @@ import { getLogger, runWithLogContext } from "@/lib/platform/logger";
 import { projects } from "@/lib/platform/projects/schema";
 import { loadAskSourcesByTurn } from "@/lib/readings/trace-signals/workflows/label-queries";
 import { loadModelCalls } from "@/lib/views/eval-gate/calls";
-import { EVAL_GATE_OFF_ERROR, evalGateEnabledForActor } from "@/lib/views/eval-gate/gate";
 import {
   DAILY_ORG_BUDGET_USD,
   estimateTokens,
@@ -18,7 +17,6 @@ import {
 } from "@/lib/views/eval-gate/models";
 import { type EvalDb, loadRuns } from "@/lib/views/eval-gate/runs";
 import { lockOrganizationSpend, organizationModelSpendSince } from "@/lib/views/eval-gate/store";
-import type { OrganizationFlagDeps } from "@/lib/views/task-evals/store";
 // Owned (ADR-0004): the task loop's spend joins the daily budget through the eval gate's seam.
 import "@/lib/views/task-evals/spend";
 import {
@@ -31,8 +29,6 @@ import { scorersFor } from "@/lib/views/task-scorers/store";
 
 export interface RunTestDraftDeps {
   db?: ReturnType<typeof getDb>;
-  actor?: string;
-  flagDeps?: OrganizationFlagDeps;
   model?: TestDraftModel | null;
   dailyBudgetUsd?: number;
   now?: () => Date;
@@ -50,15 +46,6 @@ export async function draftTestFromRun(
   deps: RunTestDraftDeps = {},
 ): Promise<TestProposal> {
   const db = deps.db ?? getDb();
-  if (
-    !(await evalGateEnabledForActor(
-      projectId,
-      deps.actor ?? "system:task-evals",
-      db,
-      deps.flagDeps,
-    ))
-  )
-    throw new TestDraftError(EVAL_GATE_OFF_ERROR);
   const [turn] = await db
     .select({ id: traceTurns.id })
     .from(traceTurns)

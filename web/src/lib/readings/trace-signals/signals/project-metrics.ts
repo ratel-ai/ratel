@@ -82,7 +82,7 @@ export interface DayBucket {
   otel?: OtelDay;
   /**
    * The day's runs with no tool call (`otel-day.ts`). Absent on days without one and on readings
-   * stored before it. Read it only through `toolless-run-health.ts`, which holds the switch.
+   * stored before it. Read it only through `dailyFor` (`toolless-run-health.ts`).
    */
   toolless?: ToollessDay;
   /**

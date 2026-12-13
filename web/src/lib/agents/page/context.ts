@@ -20,6 +20,8 @@ export type PageItem = {
   title: string;
   /** What it reads: RQL text, or the kind of query. */
   query?: string;
+  /** Why its last run failed, as the member sees it: a refusal's message, a read failure. */
+  error?: string;
 };
 
 /** An action the page declares, which the agent may ask the page to run. */
@@ -72,6 +74,7 @@ export type PageView = Omit<PageContext, "projectId" | "page">;
 const MAX_TEXT = 200;
 const MAX_QUERY = 1_000;
 const MAX_LIST = 20;
+const MAX_ERROR = 300;
 
 /** The time range as the pages hold it (`DashboardRange`, `TimeWindow`). */
 export type RangeInput = { preset: string; from?: string | null; to?: string | null };
@@ -90,6 +93,8 @@ export type WidgetLike = {
   id?: string;
   title: string;
   query: { kind: string; text?: string; name?: string };
+  /** Why its last run failed, as the member sees it. */
+  error?: string | null;
 };
 
 /** Explore: its panels over the filters and the time range of the address. */
@@ -229,6 +234,7 @@ const pageContextSchema = z.object({
         id: z.string().max(MAX_TEXT),
         title: z.string().max(MAX_TEXT),
         query: z.string().max(MAX_QUERY).optional(),
+        error: z.string().max(MAX_ERROR).optional(),
       }),
     )
     .max(MAX_LIST)
@@ -298,7 +304,7 @@ export function pageContextText(context: PageContext): string {
   }
   for (const item of context.items ?? []) {
     lines.push(
-      `In view, ${item.kind} ${item.id}: ${item.title}${item.query ? ` [${item.query}]` : ""}`,
+      `In view, ${item.kind} ${item.id}: ${item.title}${item.query ? ` [${item.query}]` : ""}${item.error ? `; its last run failed: ${item.error}` : ""}`,
     );
   }
   if (context.selection) {
@@ -346,7 +352,13 @@ function widgetItem(kind: string, id: string, widget: WidgetLike): PageItem {
     widget.query.kind === "sql" && widget.query.text
       ? clip(widget.query.text, MAX_QUERY)
       : widget.query.kind;
-  return { kind, id, title: clip(widget.title || widget.query.name || widget.query.kind), query };
+  return {
+    kind,
+    id,
+    title: clip(widget.title || widget.query.name || widget.query.kind),
+    query,
+    ...(widget.error ? { error: clip(widget.error, MAX_ERROR) } : {}),
+  };
 }
 
 function timeRange(range: RangeInput): NonNullable<PageContext["timeRange"]> {

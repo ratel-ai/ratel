@@ -240,7 +240,7 @@ test("the page is the person's layout: their order, and no removed widget", asyn
     "health",
     "alerts",
   ]);
-  // The agent's block is the setup's (`overviewSetup`): the page draws it only with its panel.
+  // The agent's block is the setup's: the page draws it only with its panel.
   const widgets = OVERVIEW_WIDGETS.filter((id) => id !== "agent");
   for (const id of widgets) {
     const others = OVERVIEW_WIDGETS.filter((other) => other !== id);
@@ -386,7 +386,7 @@ test("each widget leads somewhere", async () => {
 test("the Add widget dialog lists what the server offers", () => {
   assert.deepEqual(
     offeredTo(DEFAULT_LAYOUT).map(({ id }) => id),
-    // Without the setup's switch the agent's block is not offered.
+    // Without the agents the agent's block is not offered.
     OVERVIEW_WIDGETS.filter((id) => id !== "agent"),
   );
   assert.deepEqual(
@@ -726,7 +726,7 @@ test("Needs attention waits for Agent health: its progress instead of issues it 
   assert.match(visibleText(building), /Agent health is building its first reading/);
 });
 
-test("the agent's cards load beside the widgets, whatever the layout; without the flag, none", async () => {
+test("the agent's cards load beside the widgets, whatever the layout; without a loader, none", async () => {
   const cards = {
     cards: [],
     settings: { showResolvedByOthers: true },

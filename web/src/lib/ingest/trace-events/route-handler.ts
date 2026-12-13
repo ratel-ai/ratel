@@ -33,6 +33,7 @@ import type {
 } from "@/lib/platform/organizations";
 import type { TokenBucketRateLimiter } from "@/lib/platform/rate-limit";
 import type { setRequestLogContext as setRequestLogContextFn } from "@/lib/platform/request-log";
+import { cutText } from "@/lib/platform/storable";
 import type { trackServerEvent as trackServerEventFn } from "@/lib/platform/telemetry";
 import { reportServerException } from "@/lib/platform/telemetry";
 
@@ -354,7 +355,7 @@ function isRuntimeEventsBody(value: unknown): value is RuntimeEventsBody {
 function metadataString(raw: unknown, key: string): string | null {
   if (!raw || typeof raw !== "object") return null;
   const value = (raw as Record<string, unknown>)[key];
-  return typeof value === "string" ? value.slice(0, 512) : null;
+  return typeof value === "string" ? cutText(value, 512) : null;
 }
 
 function isJson(contentType: string | null): boolean {

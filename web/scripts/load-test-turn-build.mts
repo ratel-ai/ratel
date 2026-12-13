@@ -13,8 +13,8 @@
  *
  * A run is one session: a search, then the start and the end of the call of a tool it found,
  * stored by `insertTraceEvents`, the write path of the runtime-events route. The builds call
- * `buildProjectTraceTurns` with its production queries; only the follow-up enqueue, the flag
- * lookup and the telemetry are stubbed. When the senders are done, builds run until one reads
+ * `buildProjectTraceTurns` with its production queries; only the follow-up enqueue and the
+ * telemetry are stubbed. When the senders are done, builds run until one reads
  * nothing. Refuses a database that is not on this machine: it deletes the project's rows.
  */
 import { writeFileSync } from "node:fs";
@@ -89,7 +89,6 @@ function run(n: number) {
 }
 
 const buildDeps = {
-  readsAgentRuns: async () => false,
   enqueueBuild: async () => null,
   enqueueReading: undefined,
   onBacklogDrained: undefined,

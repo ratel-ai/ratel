@@ -154,10 +154,8 @@ async function openIngest(session: string, write: "first" | "last") {
 
 function deps(settle: TurnEventsSettle, over: Partial<BuildJobDeps> = {}): Partial<BuildJobDeps> {
   return {
-    readsAgentRuns: async () => false,
     getCursor: (p) => getTraceTurnsCursor(p, db),
-    listEvents: (p, since, _db, limit, types) =>
-      listTurnEventsPage(p, since, db, limit, types, settle),
+    listEvents: (p, since, _db, limit) => listTurnEventsPage(p, since, db, limit, settle),
     listHits: (ids) => listTurnEventHits(ids, db),
     loadTurns: (p, sessions, keys, reach) => loadReloadableTurns(p, sessions, keys, reach, db),
     loadRunTurns: (p, traceIds, runIds) => loadRunTraceTurns(p, traceIds, runIds, db),

@@ -1,4 +1,3 @@
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import {
   type AgentDetailModel,
@@ -29,7 +28,6 @@ import {
   groupAgentTools,
   toolFailureKey,
 } from "@/lib/views/project-entities/agents-model";
-import { projectEntitiesEnabledForProject } from "@/lib/views/project-entities/flag";
 import { listAgentToolFailures, listAgentTools } from "@/lib/views/project-entities/queries";
 import { type AgentsSearchParams, resolveAgentsPageContext } from "../context";
 
@@ -68,7 +66,6 @@ export default function AgentPage(props: AgentPageProps) {
 
 async function AgentPageContent({ params, searchParams }: AgentPageProps) {
   const { projectId, agent: segment } = await params;
-  if (!(await projectEntitiesEnabledForProject(projectId))) notFound();
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Agent">

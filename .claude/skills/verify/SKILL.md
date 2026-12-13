@@ -2,8 +2,8 @@
 name: verify
 description: >-
   Start the Ratel platform (web/, OSS edition) on a throwaway Postgres with the seeded Site Copilot
-  project, call the MCP tools get_cost_by_day and run_rql over HTTP, and take screenshots of the
-  Agent health page and of one trace page. Run it before each commit and before each PR that
+  project, call the MCP tools get_cost_by_day and run_rql over HTTP, make the first admin on the
+  /setup page and sign in, and take screenshots of the Agent health page and of one trace page. Run it before each commit and before each PR that
   changes web/. Use it also to make the proof of work of a PR. It never runs a test suite.
 ---
 
@@ -14,7 +14,7 @@ checkout (dependencies installed) and must finish in under 5 minutes.
 
 ## 1. Prepare
 
-- Needs: Docker running, `pnpm install` done, `jq`, `python3`, `curl` and `agent-browser` on the `PATH`.
+- Needs: Docker running, `pnpm install` done, `jq`, `python3`, `curl`, `openssl` and `agent-browser` on the `PATH`.
 - Test data: the Site Copilot seed (`web/scripts/seed.mts`). It sends synthetic OTLP spans through
   the real traces route. Never use real user data.
 - The script makes its own database. It never touches `DATABASE_URL` from `web/.env.local`.
@@ -41,7 +41,23 @@ The script does these steps. Each step waits for a condition, never for a fixed 
 | 4 | `mint-key.mts`: a project API key for the seeded project | a key that starts with `rtl_` |
 | 5 | `pnpm dev --port <free>` | `GET /api/health` answers 200 |
 | 6 | `POST /api/mcp` `tools/call` of `get_cost_by_day` and `run_rql`; prints both results | `ok: true`, at least one day and one row |
-| 7 | `agent-browser`: `/project/<id>/health?days=30` and `/project/<id>/traces/<traceId>` | the text "Health score" and "Timeline", then a screenshot of each |
+| 7 | `agent-browser`: the first-run login, then `/project/<id>/health?days=30` and `/project/<id>/traces/<traceId>` | an admin account after `/setup`, the text "Health score" and "Timeline", then a screenshot of each |
+
+### The first-run login (step 7)
+
+The OSS console sends each page to `/setup` while no account exists (ADR-0027). The script does
+what a new install's user does:
+
+1. It reads the one-time setup link from `dev.log` (the line `Login: this install has no admin yet`).
+2. It opens the link in `agent-browser` and fills the form: the name `Verify`, the email
+   `verify@example.com` and a password from `openssl rand`.
+3. It submits the form. `/setup` makes the first admin and signs the browser session in.
+4. It checks that `local_accounts` has that admin.
+
+Each OSS account is in the one local organization, so the admin sees the seeded project.
+The script never prints the password and never writes it to `VERIFY_OUT`. The setup token is in
+`dev.log`, but the setup uses it once and it dies with the container. To open more pages after a
+`--keep` run, use the same browser session (`agent-browser --session <name>`): it stays signed in.
 
 ## 3. Exercise the change
 
@@ -52,7 +68,7 @@ The script covers the main flow. For a change, add the flow that the change touc
 |---|---|---|
 | `web/src/lib/mcp/operations/*.ts` | call the changed tool with the `mcp_call` shape of `verify.sh` (JSON-RPC `tools/call` to `/api/mcp`, `authorization: Bearer <key>`) | the new or fixed field in `structuredContent` |
 | `web/src/lib/synthesis/rql/` | `VERIFY_RQL='<query>' verify.sh` | the expected columns and rows |
-| Agent health (`web/src/lib/views/health/`, `app/(console)/project/[projectId]/health/`) | open the health page with `agent-browser --session <name>`, do the flow, take a screenshot | the changed figure on the page |
+| Agent health (`web/src/lib/views/health/`, `app/(console)/project/[projectId]/health/`) | open the health page with `agent-browser --session <name>` (the signed-in session of the run), do the flow, take a screenshot | the changed figure on the page |
 | Traces (`app/(console)/project/[projectId]/traces/`) | open the trace page, do the flow, take a screenshot | the changed part of the page |
 
 When no row matches, the main flow of the script is enough.

@@ -153,11 +153,6 @@ export interface TurnEventsSettle {
  * remainder of the last timestamp is appended, so the cursor always lands on a complete
  * boundary. A page is therefore at most `limit + one batch`.
  *
- * `types` defaults to {@link TURN_EVENT_TYPES}, the partial index's list. A
- * project with `toolRunInsights` on also reads agent runs
- * (`TURN_EVENT_TYPES_WITH_AGENT_RUNS`, RC-742); that wider list cannot use
- * the partial index.
- *
  * Call it outside a transaction: each statement must see the transactions that are open now.
  */
 export async function listTurnEventsPage(
@@ -165,7 +160,6 @@ export async function listTurnEventsPage(
   since: Date | string,
   db: TraceTurnsDb = getDb(),
   limit: number = TURN_BUILD_PAGE_LIMIT,
-  types: readonly string[] = TURN_EVENT_TYPES,
   settle: TurnEventsSettle = {},
 ): Promise<TurnEventPageRow[]> {
   const waitMs = settle.waitMs ?? TURN_BUILD_SETTLE_MS;
@@ -205,7 +199,7 @@ export async function listTurnEventsPage(
   };
   const ofProject = and(
     eq(traceEvents.projectId, projectId),
-    inArray(traceEvents.type, [...types]),
+    inArray(traceEvents.type, [...TURN_EVENT_TYPES]),
   );
   const eventTime = sql`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
   // The newest row past the horizon at the first short read: the wait ends once the horizon passes it.

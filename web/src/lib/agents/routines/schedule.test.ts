@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveConfig } from "@/config";
-import { agentsOrganizationIds } from "@/lib/agents/gate";
 import { routinesDueStep } from "./due";
 import { checkSchedule, nextSlot } from "./schedule";
 import type { RoutineStore, StartedRun } from "./store";
@@ -35,29 +33,21 @@ test("a bad cron, a bad time zone and a too frequent schedule are refused", () =
   assert.deepEqual(frequent, { ok: false, error: "A routine runs at most every 15 minutes." });
 });
 
-/** The step asks the store for due routines in the organizations with the flag on only (off: `flag-off.test.ts`). */
+/** The step asks the store for the due routines and counts the runs it started. */
 function fakeStore(organizations: string[]): Pick<RoutineStore, "enqueueDue"> {
   return {
-    async enqueueDue(_now, allowed) {
-      const kept = await allowed(organizations);
-      return kept.map((id): StartedRun => ({ runId: id, jobId: id, threadId: id }));
+    async enqueueDue() {
+      return organizations.map((id): StartedRun => ({ runId: id, jobId: id, threadId: id }));
     },
   };
 }
 
-const run = (flag: boolean) =>
-  routinesDueStep({
+test("the step enqueues the due runs", async () => {
+  const step = routinesDueStep({
     store: () => fakeStore(["org-1", "org-2"]),
-    allowed: (ids) =>
-      agentsOrganizationIds(
-        ids.map((id) => ({ id })),
-        { config: resolveConfig({ env: flag ? { FF_AGENTS: "1" } : {} }), port: undefined },
-      ),
     now: () => new Date("2026-11-30T09:00:00Z"),
-  }).run();
-
-test("with the flag on, the step enqueues the due runs", async () => {
-  assert.deepEqual(await run(true), { agentRoutineRunsEnqueued: 2 });
+  });
+  assert.deepEqual(await step.run(), { agentRoutineRunsEnqueued: 2 });
 });
 
 test("the step runs before the drain runs the jobs", () => {

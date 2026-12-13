@@ -9,7 +9,6 @@ const published = [
   ...assembleOperations({
     evals: true,
     repositories: true,
-    agents: true,
   }).map((operation) => operation.id),
 ];
 

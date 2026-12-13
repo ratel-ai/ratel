@@ -8,7 +8,6 @@ import { getLogger } from "@/lib/platform/logger";
 import { parseAnalystResponse } from "@/lib/synthesis/match-quality/analyst";
 import { type AnalystContext, buildAnalystPrompt } from "@/lib/synthesis/match-quality/context";
 import { changeOf, emptyChange, hasEffect } from "@/lib/views/eval-gate/change";
-import { evalGateEnabledForActor } from "@/lib/views/eval-gate/gate";
 import { DAILY_ORG_BUDGET_USD } from "@/lib/views/eval-gate/models";
 import { type EvalDb, loadEvidenceTurnIds, loadRuns } from "@/lib/views/eval-gate/runs";
 import type { loadFixContext } from "@/lib/views/eval-gate/service";
@@ -39,7 +38,7 @@ export interface DraftFixDeps {
 
 const logger = getLogger("fix-drafts/job");
 
-/** Draft one fix. A disabled gate makes no model call. */
+/** Draft one fix. */
 export async function draftFixJob(projectId: string, payload: unknown, deps: DraftFixDeps = {}) {
   if (
     !payload ||
@@ -55,7 +54,6 @@ export async function draftFixJob(projectId: string, payload: unknown, deps: Dra
     "requestedBy" in payload && typeof payload.requestedBy === "string"
       ? payload.requestedBy
       : DRAFT_FIX_ACTOR;
-  if (!(await evalGateEnabledForActor(projectId, actor, db, config))) return { status: "gate_off" };
   const loadFix = deps.loadFix ?? (await import("@/lib/views/eval-gate/service")).loadFixContext;
   const ctx = await loadFix(projectId, payload.fixId);
   if (!ctx) return { status: "fix_not_found" };
@@ -267,7 +265,6 @@ export async function enqueueProjectFixDrafts(
 ) {
   const config = deps.config ?? getConfig();
   const db = deps.db ?? getDb();
-  if (!(await evalGateEnabledForActor(projectId, DRAFT_FIX_ACTOR, db, config))) return;
   // Owned (ADR-0004): with no model there is nothing to draft, so nothing is queued.
   if (!draftModelAvailable(config, deps.environment)) return;
   const open = await (deps.loadOpenFixes ?? loadOpenFixes)(projectId);

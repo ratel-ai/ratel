@@ -67,7 +67,6 @@ function windowDeps(db: Db, on: boolean): Partial<PageModelDeps> {
     getLimits: async () => PLUS,
     now: () => NOW,
     fixedWindowOn: async () => on,
-    workflowMining: async () => null,
     computeWindow: (projectId, window, options) =>
       computeSignals(projectId, window, {
         ...options,

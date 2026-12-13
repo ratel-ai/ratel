@@ -1,4 +1,3 @@
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { EntityListSkeleton } from "@/components/console/agents/AgentsSkeletons";
 import { McpServersView } from "@/components/console/mcp-servers/McpServersView";
@@ -17,12 +16,11 @@ import {
 } from "@/lib/views/agents/domain/overrides";
 import { mcpServerHref } from "@/lib/views/mcp-servers/paths";
 import { listMcpServers, type McpServerList } from "@/lib/views/mcp-servers/queries";
-import { projectEntitiesEnabledForProject } from "@/lib/views/project-entities/flag";
+import { windowDays } from "@/lib/views/project-entities/days";
 import {
   listMcpServerExtras,
   type McpServerExtras,
   mcpServerId,
-  windowDays,
 } from "@/lib/views/project-entities/queries";
 import { type McpSearchParams, resolveMcpPageContext } from "./context";
 
@@ -40,7 +38,7 @@ type McpServersPageProps = {
 };
 
 /**
- * The project's MCP servers (RC-777), behind `agentsPages`, in the approved RP-25 design:
+ * The project's MCP servers (RC-777), in the approved RP-25 design:
  * each server side with its calls per day, tools, calling agents (by their override names) and
  * last error.
  *
@@ -56,7 +54,6 @@ export default function McpServersPage(props: McpServersPageProps) {
 
 async function McpServersPageContent({ params, searchParams }: McpServersPageProps) {
   const { projectId } = await params;
-  if (!(await projectEntitiesEnabledForProject(projectId))) notFound();
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="MCP servers">

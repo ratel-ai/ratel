@@ -1,4 +1,3 @@
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { EntityListSkeleton } from "@/components/console/agents/AgentsSkeletons";
 import { AgentsView } from "@/components/console/agents/AgentsView";
@@ -10,19 +9,15 @@ import { afterOutsideSupportSession } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
 import { createDrizzleAgentStore } from "@/lib/views/agents/adapters/drizzle-store";
 import { overrideView } from "@/lib/views/agents/domain/overrides";
-import type { AgentHandoff, AgentList } from "@/lib/views/agents/domain/types";
+import type { AgentActivity } from "@/lib/views/agents/domain/types";
 import { agentHref } from "@/lib/views/agents/paths";
-import { projectEntitiesEnabledForProject } from "@/lib/views/project-entities/flag";
-import {
-  type AgentListExtras,
-  listAgentExtras,
-  windowDays,
-} from "@/lib/views/project-entities/queries";
+import { windowDays } from "@/lib/views/project-entities/days";
+import { countAgentMcpServers } from "@/lib/views/project-entities/queries";
 import { type AgentsSearchParams, resolveAgentsPageContext } from "./context";
 
 export const metadata = { title: "Agents" };
 
-type Loaded = { list: AgentList; handoffs: AgentHandoff[]; extras: AgentListExtras } | null;
+type Loaded = (AgentActivity & { mcpServers: Map<string, number> }) | null;
 
 type AgentsPageProps = {
   params: Promise<{ projectId: string }>;
@@ -30,7 +25,7 @@ type AgentsPageProps = {
 };
 
 /**
- * The project's agents and their handoffs (RC-775), behind `agentsPages`, in the approved
+ * The project's agents and their handoffs (RC-775), in the approved
  * RP-25 design: an admin's list always reads the hidden agents too, to count them for
  * "Hidden (n)", and shows them only with `?showHidden=1`.
  *
@@ -46,7 +41,6 @@ export default function AgentsPage(props: AgentsPageProps) {
 
 async function AgentsPageContent({ params, searchParams }: AgentsPageProps) {
   const { projectId } = await params;
-  if (!(await projectEntitiesEnabledForProject(projectId))) notFound();
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Agents">
@@ -66,23 +60,16 @@ async function AgentsPageContent({ params, searchParams }: AgentsPageProps) {
       withStatementTimeout(
         async (db) => {
           const store = createDrizzleAgentStore(db);
-          const [list, handoffs, overrides] = await Promise.all([
-            store.listAgents(project.id, window, { showHidden: readHidden }),
-            store.listHandoffs(project.id, window, { showHidden: readHidden }),
-            store.listOverrides(project.id),
-          ]);
-          const extras = await listAgentExtras(
-            project.id,
-            window,
-            overrideView(overrides).merges,
-            db,
-          );
-          return { list, handoffs, extras };
+          // One after another: the transaction's connection runs one query at a time.
+          const { merges } = overrideView(await store.listOverrides(project.id));
+          const activity = await store.readActivity(project.id, window, { showHidden: readHidden });
+          const mcpServers = await countAgentMcpServers(project.id, window, merges, db);
+          return { ...activity, mcpServers };
         },
         { operation: "agents_list" },
       ),
   });
-  const all = loaded?.list.agents ?? [];
+  const all = loaded?.agents ?? [];
   const shown = showHidden ? all : all.filter((row) => !row.hidden);
   const shownKeys = new Set(shown.map((row) => row.key));
 
@@ -110,8 +97,8 @@ async function AgentsPageContent({ params, searchParams }: AgentsPageProps) {
               firstSeenAt: row.firstSeenAt.toISOString(),
               lastSeenAt: row.lastSeenAt.toISOString(),
               href: agentHref(project.id, row.key, query),
-              daily: loaded.extras.daily.get(row.key) ?? new Array(days).fill(0),
-              mcpServers: loaded.extras.mcpServers.get(row.key) ?? 0,
+              daily: loaded.dailyRuns.get(row.key) ?? new Array(days).fill(0),
+              mcpServers: loaded.mcpServers.get(row.key) ?? 0,
             }))
           : null
       }
@@ -122,7 +109,7 @@ async function AgentsPageContent({ params, searchParams }: AgentsPageProps) {
       canEdit={canEdit}
       showHidden={showHidden}
       filters={{
-        environments: loaded?.list.environments ?? [],
+        environments: loaded?.environments ?? [],
         environment,
         range: { preset: range.preset, from: range.from, to: range.to },
       }}

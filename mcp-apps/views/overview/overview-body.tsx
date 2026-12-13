@@ -53,7 +53,7 @@ export function OverviewBody({
   const href = consoleHref(view);
   const bodies = drawn(view);
   const frames = itemFrames(overview);
-  // The agent's block (`overviewSetup`) is the console's own; the widgets below it move up.
+  // The agent's block is the console's own; the widgets below it move up.
   const placed = overview.layout.some((card) => card.id === "agent")
     ? settled(
         overview.layout.filter((card) => card.id !== "agent"),

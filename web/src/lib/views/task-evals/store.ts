@@ -13,7 +13,6 @@ import { traceSignals } from "@/lib/readings/trace-signals/schema";
 import { SIGNAL_KINDS } from "@/lib/readings/trace-signals/view";
 import { loadAskSourcesByTurn } from "@/lib/readings/trace-signals/workflows/label-queries";
 import { loadModelCalls } from "@/lib/views/eval-gate/calls";
-import { evalGateEnabledForActor } from "@/lib/views/eval-gate/gate";
 import { type EvalDb, loadRuns } from "@/lib/views/eval-gate/runs";
 import { recordedView } from "@/lib/views/eval-gate/simulate";
 import { foreignProjectsOfRuns } from "@/lib/views/task-evals/foreign-project";
@@ -24,15 +23,14 @@ import { SCORER_VERSION, scoreRun } from "@/lib/views/task-scorers/engine";
 import { scorersFor } from "@/lib/views/task-scorers/store";
 
 /**
- * Owned (ADR-0004): what upstream passes to its organization flag service. Here the gate is
- * `evalGate`, so the deps are the configuration the gate reads; the name stays upstream's so
- * the copied callers compile unchanged.
+ * Owned (ADR-0004): what upstream passes to its organization flag service. Here it is the
+ * configuration, which names the draft model; the name stays upstream's so the copied callers
+ * compile unchanged.
  */
 export type OrganizationFlagDeps = Config;
 
 export interface RefreshTaskEvalSetDeps {
   db?: EvalDb & Pick<ReturnType<typeof getDb>, "transaction">;
-  flagDeps?: OrganizationFlagDeps;
   now?: () => Date;
   observability?: Pick<BackgroundObservability, "trackSystemEvent">;
   /** Scheduled jobs respect the weekly limit. Explicit requests refresh immediately. */
@@ -51,11 +49,6 @@ export async function refreshTaskEvalSet(
   deps: RefreshTaskEvalSetDeps = {},
 ) {
   const db = deps.db ?? getDb();
-  if (
-    !(await evalGateEnabledForActor(projectId, deps.actor ?? TASK_EVAL_ACTOR, db, deps.flagDeps))
-  ) {
-    return { refreshed: false, reason: "gate_off" } as const;
-  }
   const startedAt = Date.now();
   const now = deps.now?.() ?? new Date();
   const result = await db.transaction(async (tx) => {

@@ -1,3 +1,4 @@
+import { cutText } from "@/lib/platform/storable";
 import { attrScalarText, attrString } from "./anyvalue";
 import type { AttrMap, AttrValue, DecodedSpan } from "./types";
 
@@ -140,11 +141,11 @@ export function sessionOfSpan(
 ): SpanSession | undefined {
   for (const [keyRank, key] of projectKeys.entries()) {
     const found = readUp(span, byId, (map) => attrScalarText(map, key));
-    if (found) return { id: found.slice(0, MAX_SESSION_ID), keyRank };
+    if (found) return { id: cutText(found, MAX_SESSION_ID), keyRank };
   }
   for (const keys of keyGroups) {
     const found = resolveUp(span, byId, keys);
-    if (found) return { id: found.slice(0, MAX_SESSION_ID), keyRank: null };
+    if (found) return { id: cutText(found, MAX_SESSION_ID), keyRank: null };
   }
   return undefined;
 }
