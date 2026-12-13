@@ -7,16 +7,17 @@
  *
  *   BENCH_CLICKHOUSE_URL=http://user:pass@localhost:8123 \
  *     pnpm --filter @ratel/platform exec tsx scripts/bench-agent-activity.mts \
- *     [--agent-spans 2500000] [--other-spans 3000000] [--marked 30] [--keep]
+ *     [--agent-spans 2500000] [--other-spans 3000000] [--marked 30] [--marks new|old] [--keep]
  *     [--cold-cmd "<shell command>"]
  *
  * It makes the database `ratel_bench_agents` on that server (dropped at the end without `--keep`),
  * migrates it, and writes one large project: traces of 28 spans over 7 days (two agent runs of 12
  * spans, the second called by the first, and 4 spans with no agent; 40 agents; 28 attribute keys a
  * span), 10% of the spans written again with another cost, and the spans of 20 other projects. Then
- * it builds the rollup of the old days, writes the spans of 30 traces again (marked: about the
- * traces such a project writes in the 3 minutes before a build) and reads a 7-day window whose
- * edges fall inside hours and inside runs. It prints JSON lines.
+ * it builds the rollup of the old days and writes the spans of 30 more traces (marked, not built:
+ * about the traces such a project writes in the 3 minutes before a build; `--marks new`, new traces
+ * in the window's last hour, by default; `--marks old`, old traces written again). It reads a 7-day
+ * window whose edges fall inside hours and inside runs. It prints JSON lines.
  */
 import { execSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
@@ -51,6 +52,7 @@ async function main() {
   const otherSpans = Number(option(args, "--other-spans") ?? 3_000_000);
   const coldCmd = option(args, "--cold-cmd");
   const marked = Number(option(args, "--marked") ?? 30);
+  const marks = option(args, "--marks") === "old" ? "old" : "new";
   const settings = benchSettings(url);
   const admin = await openClickHouse(settings, { database: null });
   await admin.command({ query: `DROP DATABASE IF EXISTS ${DATABASE}` });
@@ -62,7 +64,8 @@ async function main() {
     log({ step: "seed", ms: seeded.ms, ...(await counts(client)) });
     const built = await timed(() => buildOldAgentRunDays(client, { lagMs: 0 }));
     log({ step: "build of old days", ms: built.ms, days: built.value.days, traceDays: built.value.traceDays });
-    await markTraces(client, marked);
+    await markTraces(client, marked, marks);
+    log({ step: "marks", traces: marked, kind: marks });
 
     const reads = {
       before: () => beforeRead(client),
@@ -144,12 +147,25 @@ async function seed(client: ClickHouseClient, agentSpans: number, otherSpans: nu
   });
 }
 
-/** Writes the spans of `count` traces of the large project again: the marks between two builds. */
-async function markTraces(client: ClickHouseClient, count: number) {
+/**
+ * The writes since the last build, as marks: `new`, the spans of `count` new traces in the window's
+ * last hour (ingest); `old`, the spans of `count` old traces written again (a reprice, a backfill).
+ */
+async function markTraces(client: ClickHouseClient, count: number, kind: "new" | "old") {
+  const traces =
+    kind === "new"
+      ? `SELECT DISTINCT trace_id FROM spans WHERE project_id = '${PROJECT}'
+          AND started_at >= {lastHour:DateTime64(6, 'UTC')} AND started_at < {until:DateTime64(6, 'UTC')}
+          ORDER BY trace_id LIMIT ${count}`
+      : `SELECT DISTINCT trace_id FROM spans WHERE project_id = '${PROJECT}' ORDER BY trace_id LIMIT ${count}`;
+  const rename = kind === "new" ? "concat('new-', trace_id) AS trace_id, concat('new-', span_id) AS span_id, " : "";
   await client.command({
-    query: `INSERT INTO spans SELECT * REPLACE (version + 10 AS version) FROM spans FINAL
-      WHERE project_id = '${PROJECT}' AND trace_id IN (
-        SELECT DISTINCT trace_id FROM spans WHERE project_id = '${PROJECT}' ORDER BY trace_id LIMIT ${count})`,
+    query: `INSERT INTO spans SELECT * REPLACE (${rename}version + 10 AS version) FROM spans FINAL
+      WHERE project_id = '${PROJECT}' AND trace_id IN (${traces})`,
+    query_params: {
+      lastHour: chTime(new Date(WINDOW.until.getTime() - 3_600_000)),
+      until: chTime(WINDOW.until),
+    },
   });
 }
 

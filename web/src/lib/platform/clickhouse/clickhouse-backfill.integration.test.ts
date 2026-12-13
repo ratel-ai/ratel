@@ -32,6 +32,7 @@ import {
   reconcile,
   reconcileDue,
 } from "./reconcile";
+import { copyRunCursor } from "./register";
 import {
   CLICKHOUSE_SKIP,
   createTestClickHouse,
@@ -520,6 +521,18 @@ function slowInserts(client: TestClickHouse["client"], ms: number): TestClickHou
   });
 }
 
+test("the build of the agent run rollup keeps its place in telemetry_copy_runs", {
+  skip,
+}, async () => {
+  const db = await setup();
+  const cursor = copyRunCursor(db, "agent_run_rollup_build");
+  assert.equal(await cursor.read(), null);
+  await cursor.save(1_796_000_000_000_001);
+  assert.equal(await cursor.read(), 1_796_000_000_000_001);
+  await cursor.save(1_796_000_000_000_002);
+  assert.equal(await cursor.read(), 1_796_000_000_000_002);
+});
+
 test("the retention deletes expired rows outside held projects; a deleted project loses its rows", {
   skip,
 }, async () => {
@@ -656,7 +669,7 @@ async function setup(): Promise<Db> {
     insert into projects (id, organization_id, name, slug) values
       ('${P}', '${ORG}', 'Agent', 'agent'), ('${Q}', '${ORG}', 'Other', 'other');
   `);
-  for (const table of Object.keys(COMPARED)) {
+  for (const table of [...Object.keys(COMPARED), "agent_run_rollup", "agent_run_rollup_queue"]) {
     await ch.client.command({ query: `TRUNCATE TABLE ${table}` });
   }
   return drizzle(client, { schema }) as unknown as Db;

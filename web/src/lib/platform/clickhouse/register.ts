@@ -75,7 +75,7 @@ export const clickHouseRegistration: Registration = {
 };
 
 /** A cursor kept in the `result` of a row of `telemetry_copy_runs`. */
-function copyRunCursor(db: CopyDb, name: string): RollupCursor {
+export function copyRunCursor(db: CopyDb, name: string): RollupCursor {
   return {
     async read() {
       const [row] = await db

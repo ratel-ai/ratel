@@ -83,6 +83,22 @@ fails it. The gates (`clickHouseWritesEnabled`, `clickHouseReadyForRql`) read
 `readiness.ts` checks at the start of a process, and again at most once a minute while it is not
 complete. The test is `synthesis/rql/tests/clickhouse-readiness.integration.test.ts`.
 
+## The agent run rollup
+
+`agent-run-rollup.ts` and migration `0011_agent_run_rollup` (ADR-0029): `agent_run_rollup` holds,
+per project, UTC day and trace, the runs of the trace's agent spans (one tuple per agent), so the
+agents activity reads one row per trace-day in place of each span. A row is a build (from `spans
+FINAL`) or a mark: the view `agent_run_rollup_marks` writes a mark for each trace-day of each write
+to `spans`. A build's version is the time of its read minus the build lag (2 minutes), so it
+replaces only the marks whose spans it saw, and a later mark replaces it. The view
+`agent_run_rollup_queue_feed` queues each mark; the drain step `clickhouse_agent_run_rollup` builds
+the queued marks (`buildQueuedAgentRuns`) and keeps its place in `telemetry_copy_runs`
+(`agent_run_rollup_build`). A `DELETE FROM` reaches no view: the retention marks the trace-days that
+lost an agent span (`afterRetention` of the spans table), and the delete of a project deletes its
+rollup rows. The days written before the migration are built by the operator
+(`scripts/build-agent-run-rollup.mts --apply`), which records the coverage after each day; a read
+whose window starts before the coverage reads the spans.
+
 ## Tests
 
 They need `TEST_CLICKHOUSE_URL` (the CI job `clickhouse` runs `*.test.ts` of this folder against a
@@ -107,7 +123,10 @@ fresh `clickhouse-server:25.8-alpine`); without it they skip.
   between its counts, a dual write that lands late, and a real missing span), the retention and
   project deletes, and drains right after ClickHouse comes on (six projects, a mocked clock): each drain
   stays in its budget, each backfill goes on from its stored day and reaches `finishedAt`.
-- `tables.integration.test.ts`: the tables of the migrations, and the `id` index (run twice; with
+- `agent-run-rollup.integration.test.ts`: the marks of each write (a version, a move, a delete),
+  the build step and its lag, the build of old days and its coverage, the retention and the delete of
+  a project.
+- `tables.integration.test.ts`: the tables of the migrations (and the rollup's), and the `id` index (run twice; with
   a cluster when `TEST_CLICKHOUSE_CLUSTER` names one with Keeper and the `{shard}` and `{replica}`
   macros, which the CI server has not).
 - `write-guard.test.ts`: fails when code writes a written table's Postgres source without a
