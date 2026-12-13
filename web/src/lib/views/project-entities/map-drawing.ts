@@ -13,20 +13,26 @@ export const TURN = 10;
 
 /**
  * A name on as many lines as it needs, `maxLines` at most. A longer name loses its middle and
- * not its end: two names with one prefix must not look the same.
+ * not its end: two names with one prefix must not look the same. `measure` gives a text's width
+ * in px at the map's size of text; no letter is narrower than a space.
  */
-export function nameLines(name: string, width: number, maxLines: number): string[] {
-  const whole = wrapName(name, width);
+export function nameLines(
+  name: string,
+  width: number,
+  maxLines: number,
+  measure: (text: string) => number = nameWidth,
+): string[] {
+  const whole = wrapName(name, width, measure);
   if (whole.length <= maxLines) return whole;
   const chars = [...name];
-  // No letter is narrower than 4px: more letters than that never fit, however long the name is.
-  const most = Math.min(chars.length - 1, Math.ceil((maxLines * width) / 4));
+  // More letters than this never fit, however long the name is.
+  const most = Math.min(chars.length - 1, Math.ceil((maxLines * width) / measure(" ")));
   for (let kept = most; kept > 0; kept--) {
     const head = chars.slice(0, Math.ceil(kept / 2)).join("");
     const tail = chars.slice(chars.length - Math.floor(kept / 2)).join("");
     const short = `${head.trimEnd()}… ${tail.trimStart()}`;
-    if (nameWidth(short) > maxLines * width) continue;
-    const lines = wrapName(short, width);
+    if (measure(short) > maxLines * width) continue;
+    const lines = wrapName(short, width, measure);
     if (lines.length <= maxLines) return lines;
   }
   return ["…"];
@@ -65,18 +71,18 @@ export function roundedPath(points: readonly Point[]): string {
 // — Helpers ——————————————————————————————————————————————————————————————————
 
 /** Breaks between words, and after the _, -, . or / of an id; inside a word only when it must. */
-function wrapName(name: string, width: number): string[] {
+function wrapName(name: string, width: number, measure: (text: string) => number): string[] {
   const lines: string[] = [];
   let line = "";
   for (const part of name.match(/\s+|[^\s_\-./]*[_\-./]+|[^\s_\-./]+/g) ?? []) {
-    if (nameWidth(line + part.trimEnd()) <= width) {
+    if (measure(line + part.trimEnd()) <= width) {
       line += part;
       continue;
     }
     if (line.trim()) lines.push(line.trim());
     line = "";
     for (const char of part.trimStart()) {
-      if (nameWidth(line + char) > width) {
+      if (measure(line + char) > width) {
         lines.push(line);
         line = "";
       }
