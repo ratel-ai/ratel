@@ -5,10 +5,12 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { loadToolCorpus } from "@/lib/ingest/runtime-catalog/inventory";
 import { upsertRuntimeCatalogEntries } from "@/lib/ingest/runtime-catalog/queries";
+import { jobs } from "@/lib/jobs/schema";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { fixEvalRuns, fixEvalSets } from "@/lib/views/eval-gate/schema";
+import { NO_DRAFT_MODEL_MESSAGE } from "@/lib/views/fix-drafts/resolve";
 import { buildFixes } from "@/lib/views/fixes/build";
 import { fixesInput } from "@/lib/views/fixes/test-fixtures";
 import type { Fix } from "@/lib/views/fixes/types";
@@ -640,7 +642,7 @@ test("a run's skill lookup is read as one, so the right-tool check reads the too
   }
 });
 
-test("a rewrite with no drafted text is refused before any set or run exists (RC-77)", async () => {
+test("a rewrite with no drafted text and no model to draft it is refused before any set or run exists (RC-77)", async () => {
   const { client, db } = await setup();
   try {
     const drafted = rewriteFix();
@@ -662,7 +664,7 @@ test("a rewrite with no drafted text is refused before any set or run exists (RC
       (err: unknown) =>
         err instanceof EvalGateError &&
         err.code === "nothing-to-simulate" &&
-        /no drafted text/.test(err.message),
+        err.message === NO_DRAFT_MODEL_MESSAGE,
     );
     assert.equal(await getEvalSet(PROJECT, fix.id, db), null);
     assert.equal(enqueued.length, 0);
@@ -670,9 +672,10 @@ test("a rewrite with no drafted text is refused before any set or run exists (RC
       "select count(*)::int as n from fix_eval_runs",
     );
     assert.equal(rows[0]!.n, 0);
+    assert.equal((await db.select().from(jobs)).length, 0, "no model: no draft is queued");
     // The page says why and disables the button.
     const page = await loadEvalGatePage(PROJECT, fix.id, fix, db);
-    assert.match(page.blocked ?? "", /no drafted text/);
+    assert.equal(page.blocked, NO_DRAFT_MODEL_MESSAGE);
     assert.equal((await loadEvalGatePage(PROJECT, drafted.id, drafted, db)).blocked, null);
   } finally {
     await client.close();
