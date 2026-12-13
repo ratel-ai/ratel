@@ -47,7 +47,7 @@ it resolves at once; every other refusal Next raises still throws.
 `rankingCatalogDrift`, `mcpApps`, `piiRedaction`, `evals`, `githubRepositories`,
 `sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`,
 `onboardingFlow`, `agentConnect`, `rqlClickhouse`,
-`rqlClickhouseShadow`) and the
+`rqlClickhouseShadow`, `agentsClickhouse`, `agentsClickhouseShadow`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port

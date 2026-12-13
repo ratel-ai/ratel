@@ -7,7 +7,7 @@ import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { afterOutsideSupportSession } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
-import { createDrizzleAgentStore } from "@/lib/views/agents/adapters/drizzle-store";
+import { createAgentStore } from "@/lib/views/agents/activity-source";
 import { overrideView } from "@/lib/views/agents/domain/overrides";
 import type { AgentActivity } from "@/lib/views/agents/domain/types";
 import { agentHref } from "@/lib/views/agents/paths";
@@ -59,7 +59,10 @@ async function AgentsPageContent({ params, searchParams }: AgentsPageProps) {
     load: () =>
       withStatementTimeout(
         async (db) => {
-          const store = createDrizzleAgentStore(db);
+          const store = createAgentStore(db, {
+            organizationId: organization.id,
+            projectId: project.id,
+          });
           // One after another: the transaction's connection runs one query at a time.
           const { merges } = overrideView(await store.listOverrides(project.id));
           const activity = await store.readActivity(project.id, window, { showHidden: readHidden });

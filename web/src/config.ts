@@ -120,6 +120,10 @@ const FLAG_ENV = {
   rqlClickhouse: "FF_RQL_CLICKHOUSE",
   /** A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. */
   rqlClickhouseShadow: "FF_RQL_CLICKHOUSE_SHADOW",
+  /** The agents activity (map, Agents page, list_agents) reads ClickHouse. Off without `CLICKHOUSE_URL`, whatever is set. */
+  agentsClickhouse: "FF_AGENTS_CLICKHOUSE",
+  /** A sample of agents activity reads also runs on the other store and logs a difference; the answer never changes. */
+  agentsClickhouseShadow: "FF_AGENTS_CLICKHOUSE_SHADOW",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */

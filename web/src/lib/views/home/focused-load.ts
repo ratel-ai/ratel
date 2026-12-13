@@ -29,7 +29,7 @@ import type {
   TracesIngestDiagnostics,
 } from "@/lib/synthesis/traces/queries";
 import { resolveTraceListView } from "@/lib/synthesis/traces/view";
-import { createDrizzleAgentStore } from "@/lib/views/agents/adapters/drizzle-store";
+import { createAgentStore } from "@/lib/views/agents/activity-source";
 import type { AddedAlertRule, AlertingRule, AlertRuleCounts } from "@/lib/views/alerts/types";
 import { pageGap } from "@/lib/views/health/data-gaps-model";
 import { type IssueCategory, issueCategories } from "@/lib/views/health/issue-categories";
@@ -683,7 +683,14 @@ export const FOCUSED_READS: FocusedReads = {
   health: readHealth,
   topology: (at) =>
     withStatementTimeout(
-      (db) => readTopology(at.projectId, at.current, { agents: createDrizzleAgentStore(db), db }),
+      (db) =>
+        readTopology(at.projectId, at.current, {
+          agents: createAgentStore(db, {
+            organizationId: at.organization.id,
+            projectId: at.projectId,
+          }),
+          db,
+        }),
       {
         operation: "overview_focused_topology",
         timeoutMs: supplementaryReadTimeoutMs(),

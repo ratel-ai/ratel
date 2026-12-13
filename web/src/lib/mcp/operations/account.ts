@@ -91,6 +91,14 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "rqlClickhouseShadow",
     note: "A sample of RQL runs also runs on the other engine and logs a difference in rows; the answer never changes. Off without a ClickHouse URL and the RQL password.",
   },
+  {
+    key: "agentsClickhouse",
+    note: "The agents activity (the Overview map, the Agents page and list_agents) reads ClickHouse: the list, the handoffs, the runs per day and the environments. Off without a ClickHouse URL and migrated telemetry tables.",
+  },
+  {
+    key: "agentsClickhouseShadow",
+    note: "A sample of agents activity reads also runs on the other store and logs a difference; the answer never changes. Off without a ClickHouse URL and migrated telemetry tables.",
+  },
 ];
 
 export interface AccountOperationDeps {

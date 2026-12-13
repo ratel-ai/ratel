@@ -136,17 +136,21 @@ setting needs a comment there, unless it is a tuning threshold.
 Feature flags have semantic keys (`rankingCatalogDrift`, `mcpApps`,
 `piiRedaction`, `evals`, `githubRepositories`, `sentimentAnalysis`, `hallucinationDetection`,
 `unifiedRunStatus`, `healthFixedWindow`, `onboardingFlow`, `agentConnect`,
-`rqlClickhouse`, `rqlClickhouseShadow`): in the file
+`rqlClickhouse`, `rqlClickhouseShadow`, `agentsClickhouse`, `agentsClickhouseShadow`): in the file
 `flags.<key>`, in the environment `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
 `FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
 `FF_ONBOARDING_FLOW`, `FF_AGENT_CONNECT`,
-`FF_RQL_CLICKHOUSE` and `FF_RQL_CLICKHOUSE_SHADOW`. `onboardingFlow` gates the onboarding steps and their MCP
+`FF_RQL_CLICKHOUSE`, `FF_RQL_CLICKHOUSE_SHADOW`, `FF_AGENTS_CLICKHOUSE` and
+`FF_AGENTS_CLICKHOUSE_SHADOW`. `onboardingFlow` gates the onboarding steps and their MCP
 operations, and sends an empty organization to `/onboarding` instead of seeding the sample project.
 `agentConnect` gates `ratel connect`: connect codes, the device flow, `/connect` and `GET /init.sh`.
 `rqlClickhouse` runs RQL on ClickHouse and `rqlClickhouseShadow` compares the engines on a sample
 (the RQL README, "Which engine runs a query"); both are off without `CLICKHOUSE_URL` and
-`CLICKHOUSE_RQL_PASSWORD`. The Overview shows the agent's cards and no
+`CLICKHOUSE_RQL_PASSWORD`. `agentsClickhouse` reads the agents activity (the Overview map, the
+Agents page, `list_agents`) from ClickHouse and `agentsClickhouseShadow` compares it with Postgres on
+a sample (`views/agents/activity-source.ts`); both are off without `CLICKHOUSE_URL` and migrated
+telemetry tables. The Overview shows the agent's cards and no
 chat: an ask in the agent's HUD comes back as cards or rearranges your own Overview (with Undo),
 Reply on a card makes a card that replaces it, and Accept applies the card as it was read. `evals` gates Ratel
 sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
