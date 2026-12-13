@@ -11,3 +11,5 @@
 ^https://api\.star-history\.com/
 # X answers 403 to every request without a browser session.
 ^https://x\.com/
+# The app serves the pixel face from web/public at /fonts; globals.css names it by that URL path.
+/fonts/geist-pixel-square\.woff2$

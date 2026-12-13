@@ -62,7 +62,7 @@ not rendered; moved pages redirect.
 | Evals (`evals`) | How are my evals doing? | A chart of the score of each eval over its runs, then the evals; one eval has its runs |
 | Datasets (`evals`) | What inputs do my evals run? | The datasets; one dataset has its rows, or its query |
 | Sandboxes (`evals`) | What agents can an eval run? | The pushed sandboxes; one sandbox has its Playground |
-| Settings | Project configuration | General, API keys, Notifications, Developer, Danger zone, as a `SideNav` of the sections and one panel |
+| Settings | Project configuration | General, API keys, Privacy (with PII Redaction), Notifications, Developer, Repositories, Danger zone, as a `SideNav` of the sections and one panel |
 
 Routes do not change, and each page is a child of one entry:
 
