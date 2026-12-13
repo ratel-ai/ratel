@@ -50,6 +50,7 @@ const PROJECT = "cccccccc-0000-4000-8000-000000000013";
 
 await db.execute(sql`delete from projects where id = ${PROJECT}`);
 for (const table of ["trace_turn_steps", "trace_turns", "trace_event_hits", "trace_events"]) {
+  // clickhouse-write: the cleanup of a local load test; it never writes ClickHouse.
   await db.execute(sql`delete from ${sql.identifier(table)} where project_id = ${PROJECT}`);
 }
 await db.execute(

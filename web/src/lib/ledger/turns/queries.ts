@@ -197,10 +197,7 @@ export async function listTurnEventsPage(
     >`case when ${traceEvents.type} = ${AGENT_RUN_EVENT_TYPE} then ${traceEvents.payload} ->> 'agent' end`,
     analysisSkipped: analyzed ? sql<boolean>`not ${analyzed}` : sql<boolean>`false`,
   };
-  const ofProject = and(
-    eq(traceEvents.projectId, projectId),
-    inArray(traceEvents.type, [...TURN_EVENT_TYPES]),
-  );
+  const inTypes = inArray(traceEvents.type, [...TURN_EVENT_TYPES]);
   const eventTime = sql`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
   // The newest row past the horizon at the first short read: the wait ends once the horizon passes it.
   let held: string | null = null;
@@ -211,7 +208,8 @@ export async function listTurnEventsPage(
       .from(traceEvents)
       .where(
         and(
-          ofProject,
+          eq(traceEvents.projectId, projectId),
+          inTypes,
           sql`${traceEvents.receivedAt} > ${after}`,
           sql`${traceEvents.receivedAt} < ${horizon.before}::timestamptz`,
         ),
@@ -227,11 +225,17 @@ export async function listTurnEventsPage(
       const rest = await db
         .select(columns)
         .from(traceEvents)
-        .where(and(ofProject, sql`${traceEvents.receivedAt} = ${last.receivedAtRaw}::timestamptz`))
+        .where(
+          and(
+            eq(traceEvents.projectId, projectId),
+            inTypes,
+            sql`${traceEvents.receivedAt} = ${last.receivedAtRaw}::timestamptz`,
+          ),
+        )
         .orderBy(asc(eventTime), asc(traceEvents.id));
       return rows.concat(rest.map(toPageRow).filter((r) => !seen.has(r.id)));
     }
-    if (held === null) held = await newestReceivedFrom(db, ofProject, horizon.before);
+    if (held === null) held = await newestReceivedFrom(db, projectId, horizon.before);
     else if (horizon.covers) return rows;
     if (held === null || waited >= waitMs) return rows;
     await sleep(pollMs);
@@ -281,16 +285,22 @@ async function turnEventsHorizon(
   return row;
 }
 
-/** The newest `received_at` of the visible turn events from `from` on, or null when none. */
+/** The newest `received_at` of the project's visible turn events from `from` on, or null when none. */
 async function newestReceivedFrom(
   db: TraceTurnsDb,
-  ofProject: SQL | undefined,
+  projectId: string,
   from: string,
 ): Promise<string | null> {
   const [row] = await db
     .select({ at: sql<string | null>`max(${traceEvents.receivedAt})::text` })
     .from(traceEvents)
-    .where(and(ofProject, sql`${traceEvents.receivedAt} >= ${from}::timestamptz`));
+    .where(
+      and(
+        eq(traceEvents.projectId, projectId),
+        inArray(traceEvents.type, [...TURN_EVENT_TYPES]),
+        sql`${traceEvents.receivedAt} >= ${from}::timestamptz`,
+      ),
+    );
   return row?.at ?? null;
 }
 
