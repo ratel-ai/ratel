@@ -45,7 +45,6 @@ export interface TaskEvalActionDeps {
     projectId: string,
     userId: string,
   ): Promise<{ project: { id: string }; organization: { id: string } } | null>;
-  enabled(projectId: string, actor: string): Promise<boolean>;
   enqueue(projectId: string, taskId: string): Promise<{ id: string } | null>;
   observe(fields: TaskEvalChangeEvent): Promise<void>;
   /** RC-853: tracks a refused run. */
@@ -55,7 +54,7 @@ export interface TaskEvalActionDeps {
 
 const logger = getLogger("task-evals/actions");
 
-/** Require membership and the project flag before an eval change. */
+/** Require membership before an eval change. */
 export async function changeTaskEval(
   raw: unknown,
   deps: TaskEvalActionDeps,
@@ -67,8 +66,6 @@ export async function changeTaskEval(
   const scope = await deps.findProjectScope(input.projectId, session.user.id);
   if (!scope) return { ok: false, error: "You cannot edit this project's evals." };
   const actor = session.user.externalId;
-  if (!(await deps.enabled(scope.project.id, actor)))
-    return { ok: false, error: "Evals are off for this project." };
   const fields: TaskEvalChangeEvent = {
     project_id: scope.project.id,
     organization_id: scope.organization.id,

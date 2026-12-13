@@ -105,7 +105,6 @@ test("run-to-test with no key refuses before it reserves or calls anything", asy
   await assert.rejects(
     draftTestFromRun("11111111-1111-4111-8111-111111111111", "task-a", "turn", {
       db,
-      flagDeps: resolveConfig({ override: { flags: { evalGate: true } } }),
       model: null,
     }),
     (err: unknown) => err instanceof TestDraftError && /No model is configured/.test(err.message),

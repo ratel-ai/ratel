@@ -60,6 +60,7 @@ test("with a project, the rail links every core destination to that project", ()
       { id: "ship", href: `/project/${P1}/ship` },
       { id: "catalog", href: `/project/${P1}/catalogs` },
       { id: "mcp-setup", href: `/project/${P1}/mcp-setup` },
+      { id: "agent", href: `/project/${P1}/agent` },
       { id: "settings", href: `/project/${P1}/settings` },
     ],
   );
@@ -160,6 +161,7 @@ test("outside a project, the organization rail lists its projects page", () => {
       "ship",
       "catalog",
       "mcp-setup",
+      "agent",
       "settings",
     ],
   );
@@ -176,7 +178,7 @@ test("composition additions follow the core destinations with stable ids", () =>
     icon: "edition",
     section: "edition",
   });
-  assert.equal(withProject.length, 15);
+  assert.equal(withProject.length, 16);
   assert.deepEqual(
     without.map(({ id }) => id),
     ["edition:/admin"],
@@ -206,6 +208,7 @@ test("the OSS composition adds no destination", () => {
       "ship",
       "catalog",
       "mcp-setup",
+      "agent",
       "settings",
     ],
   );
@@ -250,6 +253,7 @@ test("an edition's project group sits between the core pages and Settings, under
       "group:apis:project-models/tool-picker:",
       "settings:catalog:",
       "footer:mcp-setup:",
+      "settings:agent:",
       "settings:settings:",
     ],
   );
@@ -309,6 +313,7 @@ test("an edition's group placed in setup is one collapsible row between Catalog 
       "settings:catalog:",
       "settings:group-apis:",
       "footer:mcp-setup:",
+      "settings:agent:",
       "settings:settings:",
     ],
   );
@@ -353,7 +358,7 @@ test("the Cloud edition's rail matches upstream's: the APIs row in setup, Member
   const project = consoleNav({ projectId: P1, additions: [], projectGroups: cloud.projectNav });
   assert.deepEqual(
     project.filter(({ section }) => section === "settings").map(({ id }) => id),
-    ["catalog", "group-apis", "settings"],
+    ["catalog", "group-apis", "agent", "settings"],
   );
   assert.deepEqual(
     project.filter(({ section }) => section === "footer").map(({ id }) => id),
@@ -419,6 +424,7 @@ test("Settings sits in a section of its own in both rails, MCP in the footer, th
       "group:ship:ship",
       "settings:catalog",
       "footer:mcp-setup",
+      "settings:agent",
       "settings:settings",
       "edition:edition:/admin",
     ],
@@ -434,7 +440,8 @@ test("the active item matches exact index pages and nested paths", () => {
   assert.equal(activeNavItemId(`/project/${P1}`, items), "overview");
   assert.equal(activeNavItemId(`/project/${P1}/settings`, items), "settings");
   assert.equal(activeNavItemId(`/project/${P1}/settings/general`, items), "settings");
-  assert.equal(activeNavItemId(`/project/${P1}/traces/abc`, items), "traces");
+  // One trace is All traces, the first page of the Traces group.
+  assert.equal(activeNavItemId(`/project/${P1}/traces/abc`, items), "traces-all");
   // Agent health is lit as one item in the stage rail, and Tasks has absorbed its Tasks pages.
   assert.equal(activeNavItemId(`/project/${P1}/health`, items), "health");
   assert.equal(activeNavItemId(`/project/${P1}/health/tasks/t1`, items), "tasks");
@@ -481,8 +488,8 @@ test("Dashboards, Explore and Alerts are Monitor items; no item lists scorers", 
     ],
   );
   assert.equal(items.find(({ id }) => id === "overview")?.children, undefined);
-  // DESIGN.md's budget: at most 13 items in the list. The footer's MCP does not count.
-  assert.ok(items.filter(({ section }) => section !== "footer").length <= 13);
+  // DESIGN.md's budget: at most 14 items in the list. The footer's MCP does not count.
+  assert.ok(items.filter(({ section }) => section !== "footer").length <= 14);
   assert.equal(
     items.some(({ id }) => id === "scorers"),
     false,
@@ -579,6 +586,8 @@ test("the command menu lists the project's pages, the organization's, then every
       `Project|Explore|/project/${P1}/explore`,
       `Project|Agent health|/project/${P1}/health`,
       `Project|Traces|/project/${P1}/traces`,
+      `Project|Agents|/project/${P1}/agents`,
+      `Project|MCP servers|/project/${P1}/mcp`,
       `Project|Alerts|/project/${P1}/alerts`,
       `Project|Tasks|/project/${P1}/tasks`,
       `Project|Intents|/project/${P1}/intents`,
@@ -597,6 +606,7 @@ test("the command menu lists the project's pages, the organization's, then every
       `Project|Models|/project/${P1}/catalogs/models`,
       `Project|Test a search|/project/${P1}/playground`,
       `Project|MCP|/project/${P1}/mcp-setup`,
+      `Project|Agent|/project/${P1}/agent`,
       `Project|Settings|/project/${P1}/settings`,
       `Pages|Admin|/admin`,
       `Settings|API keys|/project/${P1}/settings/api-keys`,
@@ -657,7 +667,14 @@ test("the command menu finds a page by its keywords, not only its name", () => {
   assert.equal(first("retries"), "Self-corrections");
   // Inside a project its own MCP page comes first; the organization's Integrations stays reachable.
   assert.equal(first("cursor"), "MCP");
-  assert.equal(first("model context protocol"), "MCP");
+  // The MCP servers page shares the words; both are found.
+  assert.deepEqual(
+    searchCommands(entries, "model context protocol")
+      .map(({ label }) => label)
+      .filter((label) => label.startsWith("MCP"))
+      .sort(),
+    ["MCP", "MCP servers"],
+  );
   assert.deepEqual(searchCommands(entries, "zzz"), []);
 });
 
@@ -722,6 +739,7 @@ test("g then a letter jumps to the rail item that owns it, in either rail", () =
       "ship:l",
       "catalog:c",
       "mcp-setup:",
+      "agent:k",
       "settings:s",
       "edition:/admin:",
     ],
@@ -772,6 +790,7 @@ test("the project rail groups into Monitor, Insights, Improve and Ship, then set
       "project-models/x|group:apis|APIs",
       "catalog|settings|",
       "mcp-setup|footer|",
+      "agent|settings|",
       "settings|settings|",
     ],
   );
@@ -838,10 +857,10 @@ test("Sentiment analysis sits under Traces only with sentimentAnalysis on, and R
     pathname: root,
   });
   assert.ok(!commandsOff.some((entry) => entry.href.endsWith("/sentiment")), "and nothing in ⌘K");
-  assert.equal(
-    off.find((item) => item.id === "traces")?.children,
-    undefined,
-    "Traces stays one row",
+  assert.deepEqual(
+    off.find((item) => item.id === "traces")?.children?.map((child) => child.label),
+    ["All traces", "Agents", "MCP servers"],
+    "Traces holds the entity pages only",
   );
 
   const nav = consoleNav({ projectId: P1, additions: [], sentiment: true });
@@ -850,10 +869,12 @@ test("Sentiment analysis sits under Traces only with sentimentAnalysis on, and R
     [
       ["All traces", `${root}/traces`],
       ["Sentiment analysis", `${root}/traces/sentiment`],
+      ["Agents", `${root}/agents`],
+      ["MCP servers", `${root}/mcp`],
     ],
   );
   assert.equal(activeNavItemId(`${root}/traces/sentiment`, nav), "traces-sentiment");
-  // All traces is the current item on the Traces list, as beside Agents and MCP servers.
+  // All traces is the current item on the Traces list.
   assert.equal(activeNavItemId(`${root}/traces`, nav), "traces-all");
   assert.equal(
     activeNavItemId(`${root}/traces/abc`, nav),
@@ -875,13 +896,6 @@ test("Sentiment analysis sits under Traces only with sentimentAnalysis on, and R
   assert.ok(!commands.some((entry) => entry.href.includes("root-causes")));
   assert.equal(activeNavItemId(`${root}/health/root-causes`, nav), "health");
   assert.notEqual(activeNavItemId(`${root}/health/root-causes`, off), "health");
-
-  // Beside the entity pages: Sentiment analysis right after All traces.
-  const both = consoleNav({ projectId: P1, additions: [], sentiment: true, entityPages: true });
-  assert.deepEqual(
-    both.find((item) => item.id === "traces")?.children?.map((child) => child.label),
-    ["All traces", "Sentiment analysis", "Agents", "MCP servers"],
-  );
 });
 
 test("Hallucinations follows Self-corrections under Insights only with hallucinationDetection on", () => {
@@ -961,12 +975,10 @@ test("MCP sits in the rail footer of every project rail, and Settings stays last
   );
 });
 
-test("with the agents flag on, Agent sits right before Settings in every project rail; off, it is absent", () => {
+test("Agent sits right before Settings in every project rail", () => {
   const cloud = createComposition("cloud", { eeComposition: createComposition("oss") });
   for (const projectGroups of [[], cloud.projectNav]) {
-    const on = railParts(
-      consoleNav({ projectId: P1, additions: [], projectGroups, agentPage: true }),
-    );
+    const on = railParts(consoleNav({ projectId: P1, additions: [], projectGroups }));
     const ids = on.list.map(({ id }) => id);
     assert.deepEqual(ids.slice(-2), ["agent", "settings"]);
     assert.notEqual(ids[0], "agent", "the agent no longer heads the rail");
@@ -975,11 +987,6 @@ test("with the agents flag on, Agent sits right before Settings in every project
     assert.equal(agent?.href, `/project/${P1}/agent`);
     assert.equal(
       on.footer.some(({ id }) => id === "agent"),
-      false,
-    );
-    const off = flattenNav(consoleNav({ projectId: P1, additions: [], projectGroups }));
-    assert.equal(
-      off.some(({ id }) => id === "agent"),
       false,
     );
   }
@@ -1007,6 +1014,7 @@ test("railParts splits a rail into the scrolling list and the pinned footer, in 
       "improvements",
       "ship",
       "catalog",
+      "agent",
       "settings",
       "edition:/admin",
     ],
@@ -1049,8 +1057,8 @@ test("with evals on, Evals, Datasets and Sandboxes come before Catalog, within D
   assert.equal(new Set(icons).size, icons.length, "no two items share an icon");
 });
 
-test("with entity pages, All traces is the current item on the Traces list, like any group's first page", () => {
-  const items = consoleNav({ projectId: P1, additions: [], entityPages: true });
+test("Traces holds All traces, Agents and MCP servers; All traces is lit like any group's first page (RP-28)", () => {
+  const items = consoleNav({ projectId: P1, additions: [] });
   assert.deepEqual(
     items.find(({ id }) => id === "traces")?.children?.map(({ id }) => id),
     ["traces-all", "agents", "mcp-servers"],
@@ -1058,4 +1066,14 @@ test("with entity pages, All traces is the current item on the Traces list, like
   assert.equal(activeNavItemId(`/project/${P1}/traces`, items), "traces-all");
   assert.equal(activeNavItemId(`/project/${P1}/traces/abc`, items), "traces-all");
   assert.equal(activeNavItemId(`/project/${P1}/agents/a1`, items), "agents");
+  assert.equal(activeNavItemId(`/project/${P1}/mcp/slack`, items), "mcp-servers");
+  assert.equal(activeNavItemId(`/project/${P1}/traces/turns`, items), "traces-all");
+  assert.deepEqual(
+    items.find(({ id }) => id === "traces")?.children?.map(({ label, href }) => ({ label, href })),
+    [
+      { label: "All traces", href: `/project/${P1}/traces` },
+      { label: "Agents", href: `/project/${P1}/agents` },
+      { label: "MCP servers", href: `/project/${P1}/mcp` },
+    ],
+  );
 });

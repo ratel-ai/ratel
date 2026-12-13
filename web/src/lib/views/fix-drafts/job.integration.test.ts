@@ -30,20 +30,13 @@ const PROJECT = "11111111-1111-4111-8111-111111111111";
 const ORG = "22222222-2222-4222-8222-222222222222";
 const ISSUE = "44444444-4444-4444-8444-444444444444";
 const NOW = new Date("2026-11-01T12:00:00Z");
-// Owned (ADR-0004): the gate is evalGate, read from the configuration, where upstream stubs flag
-// deps. The stand-in model stands for a key; the simulations read `getConfig()` through the seam,
-// so the process's configuration says the same (a config file, `web/src/config.ts`).
-const ON = resolveConfig({
-  override: { flags: { evalGate: true }, evalGate: { mockModel: true } },
-});
-const OFF = resolveConfig({ override: { flags: { evalGate: false } } });
-const NO_KEY = resolveConfig({ override: { flags: { evalGate: true } } });
+// Owned (ADR-0004): the stand-in model stands for a key; the simulations read `getConfig()` through
+// the seam, so the process's configuration says the same (a config file, `web/src/config.ts`).
+const ON = resolveConfig({ override: { evalGate: { mockModel: true } } });
+const NO_KEY = resolveConfig();
 const configDir = mkdtempSync(path.join(tmpdir(), "fix-drafts-"));
 process.env.CONFIG_PATH = path.join(configDir, "config.json");
-writeFileSync(
-  process.env.CONFIG_PATH,
-  JSON.stringify({ flags: { evalGate: true }, evalGate: { mockModel: true } }),
-);
+writeFileSync(process.env.CONFIG_PATH, JSON.stringify({ evalGate: { mockModel: true } }));
 resetConfigForTests();
 
 async function setup() {
@@ -244,11 +237,6 @@ test("with the gate on a missing draft queues once and never names Quality", asy
     const queued = await db.select().from(jobs);
     assert.equal(queued.length, 1);
     assert.equal(queued[0].kind, "draft_fix");
-    const off = await resolveFixChange(PROJECT, fix, {
-      db,
-      config: OFF,
-    });
-    assert.match(off.change.unsupportedReason ?? "", /Run an analysis on Quality/);
   } finally {
     await client.close();
   }
@@ -369,33 +357,6 @@ test("the draft cap refuses oversized prompts before the model call", async () =
       },
     );
     assert.equal(result.status, "budget_refused");
-  } finally {
-    await client.close();
-  }
-});
-
-test("a disabled draft job makes no model call or draft row", async () => {
-  const { client, db, fix } = await setup();
-  try {
-    const result = await draftFixJob(
-      PROJECT,
-      { fixId: fix.id },
-      {
-        db,
-        config: OFF,
-        loadFix: async () => {
-          throw new Error("A disabled job must not load the fix.");
-        },
-        model: {
-          model: "claude-sonnet-5-5",
-          complete: async () => {
-            throw new Error("A disabled job must not call the model.");
-          },
-        },
-      },
-    );
-    assert.equal(result.status, "gate_off");
-    assert.equal(await latestFixDraft(PROJECT, fix.id, db), null);
   } finally {
     await client.close();
   }
@@ -522,7 +483,7 @@ test("a reply without a usable proposal fails the draft and says why, without a 
 
 // Owned (ADR-0004): the cases this edition adds.
 
-test("with the gate on and no model key nothing is queued, reserved, written or sent", async () => {
+test("with no model key nothing is queued, reserved, written or sent", async () => {
   const { client, db, fix } = await setup();
   const realFetch = globalThis.fetch;
   let fetched = 0;
@@ -531,13 +492,7 @@ test("with the gate on and no model key nothing is queued, reserved, written or 
     throw new Error("no network in this test");
   }) as typeof fetch;
   try {
-    for (const config of [
-      NO_KEY,
-      resolveConfig({
-        env: { ANTHROPIC_API_KEY: "REPLACE_ME" },
-        override: { flags: { evalGate: true } },
-      }),
-    ]) {
+    for (const config of [NO_KEY, resolveConfig({ env: { ANTHROPIC_API_KEY: "REPLACE_ME" } })]) {
       const resolved = await resolveFixChange(PROJECT, fix, { db, config, environment: "test" });
       assert.equal(resolved.status, "unsupported");
       assert.equal(resolved.change.unsupportedReason, NO_DRAFT_MODEL_MESSAGE);
@@ -636,10 +591,13 @@ test("after a signal run, drafts are queued only for open rewrites with no draft
       createdAt: NOW,
     });
     const loadOpenFixes = async () => [fix, other, notRewrite];
-    for (const config of [OFF, NO_KEY]) {
-      await enqueueProjectFixDrafts(PROJECT, { db, config, environment: "test", loadOpenFixes });
-    }
-    assert.equal((await db.select().from(jobs)).length, 0, "gate off or no key queues nothing");
+    await enqueueProjectFixDrafts(PROJECT, {
+      db,
+      config: NO_KEY,
+      environment: "test",
+      loadOpenFixes,
+    });
+    assert.equal((await db.select().from(jobs)).length, 0, "no key queues nothing");
     await enqueueProjectFixDrafts(PROJECT, { db, config: ON, environment: "test", loadOpenFixes });
     await enqueueProjectFixDrafts(PROJECT, { db, config: ON, environment: "test", loadOpenFixes });
     const queued = await db.select().from(jobs);

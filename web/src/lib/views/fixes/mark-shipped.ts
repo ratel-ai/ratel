@@ -18,8 +18,8 @@ import type { FixesModel } from "@/lib/views/fixes/types";
  * Mark as shipped on a fix's panel. Any member of the project may, as with
  * Dismiss and `mark_fix_shipped`. Membership and the fix are resolved here;
  * the client posts only the ids and the form fields. The recording is
- * `recordFixShipment`, shared with the MCP tool, and it follows
- * `cloud-eval-gate` itself: off, it stores the shipment and queues no measure.
+ * `recordFixShipment`, shared with the MCP tool: it stores the shipment and
+ * queues the post-ship measures.
  */
 
 const logger = getLogger("fixes/mark-shipped");

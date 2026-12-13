@@ -4,11 +4,6 @@ import type { CoreFlag } from "@/lib/contracts/feature-flags";
 
 /** What turns on each opt-in feature of the open-source edition (D4), for its page when it is off. */
 export const TURN_ON: Partial<Record<CoreFlag, { title: string; set: string; needs: string }>> = {
-  agents: {
-    title: "Agent",
-    set: "FF_AGENTS=1",
-    needs: "The agents run on Claude: set ANTHROPIC_API_KEY, or ANTHROPIC_BACKEND=bedrock.",
-  },
   evals: {
     title: "Sandboxes",
     set: "FF_EVALS=1",

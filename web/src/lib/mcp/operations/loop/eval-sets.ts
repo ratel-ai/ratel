@@ -6,7 +6,6 @@ import { capRows, limitParam, TruncationTracker } from "@/lib/mcp/serialize";
 import { type ServerEventName, trackServerEvent } from "@/lib/platform/telemetry";
 import { dismissCraftProposal } from "@/lib/synthesis/tool-crafter/queries";
 import { parseExpected } from "@/lib/views/eval-gate/defaults";
-import { evalGateEnabledForActor } from "@/lib/views/eval-gate/gate";
 import {
   type EvalGatePageModel,
   type EvalRunSummary,
@@ -27,19 +26,17 @@ import { SAVINGS_PERIODS, type SavingsPeriod, savingsForPeriod } from "@/lib/vie
 import { findFix } from "@/lib/views/fixes/select";
 import type { Fix, FixesModel, FixStats } from "@/lib/views/fixes/types";
 import { loadProjectFixes } from "./read";
-import { evalGateOff, mcpActor, mcpEventContext } from "./tasks";
+import { mcpActor, mcpEventContext } from "./tasks";
 
 /**
  * A fix's eval set (RC-46) as tools: read the page the console shows at
  * Fixes › a fix › Eval, and make the same edits its server actions make
  * (`app/(app)/project/[projectId]/improvement/fixes/eval-actions.ts`), through
- * the same `lib/eval-gate` calls. Both behind `cloud-eval-gate`, decided for the
- * caller in the project's organization, as the page is. Plus `dismiss_fix`,
- * the Fixes list's Dismiss on a drafted tool change, which has no flag.
+ * the same `lib/eval-gate` calls. Plus `dismiss_fix`, the Fixes list's Dismiss
+ * on a drafted tool change.
  */
 
 export interface FixEvalSetDeps {
-  evalGateEnabled: (projectId: string, actor: string) => Promise<boolean>;
   loadFixContext: (projectId: string, fixId: string) => Promise<FixContext | null>;
   loadEvalGatePage: (
     projectId: string,
@@ -68,7 +65,6 @@ export interface FixEvalSetDeps {
 }
 
 export const defaultFixEvalSetDeps: FixEvalSetDeps = {
-  evalGateEnabled: (projectId, actor) => evalGateEnabledForActor(projectId, actor),
   loadFixContext,
   loadEvalGatePage: (projectId, fixId, fix, actor) =>
     loadEvalGatePage(projectId, fixId, fix, undefined, actor),
@@ -94,12 +90,6 @@ const fixIdParam = z
   .string()
   .regex(FIX_ID, "a fix id: rewrite:, craft:, issue: or intent: and its id")
   .describe("A fix id from list_fixes or get_fix, e.g. issue:<uuid>, craft:<uuid>.");
-
-async function requireEvalGate(deps: FixEvalSetDeps, ctx: OperationContext): Promise<string> {
-  const actor = mcpActor(ctx.auth, ctx.projectId);
-  if (!(await deps.evalGateEnabled(ctx.projectId, actor))) throw evalGateOff();
-  return actor;
-}
 
 async function track(
   deps: FixEvalSetDeps,
@@ -422,7 +412,7 @@ export function loopEvalSetReadOperations(
         limit: limitParam.describe("Maximum evals to return (max 50)."),
       }),
       async execute(ctx, params) {
-        const actor = await requireEvalGate(deps, ctx);
+        const actor = mcpActor(ctx.auth, ctx.projectId);
         const fix = await deps.loadFixContext(ctx.projectId, params.fixId);
         const model = await deps.loadEvalGatePage(
           ctx.projectId,
@@ -480,7 +470,7 @@ export function loopEvalSetWriteOperations(
           throw invalidParams("add_run needs runId.");
         if ((params.action === "update_case" || params.action === "remove_case") && !params.caseId)
           throw invalidParams(`${params.action} needs caseId.`);
-        const actor = await requireEvalGate(deps, ctx);
+        const actor = mcpActor(ctx.auth, ctx.projectId);
         const result = await changeEvalSet(deps, ctx, actor, params);
         return {
           data: { action: params.action, ...result },

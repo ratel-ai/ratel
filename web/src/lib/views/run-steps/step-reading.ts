@@ -3,7 +3,7 @@ import { tasksHref } from "@/lib/views/run-steps/paths";
 import { type RunStepView, stepView } from "@/lib/views/run-steps/step-view";
 
 /**
- * The steps Agent health shows for a project whose runs call no tool (`toollessRunHealth`): the
+ * The steps Agent health shows for a project whose runs call no tool: the
  * failed ones and the slow ones, with the link to all of them. The page and `get_agent_health`
  * build it here, so both name the same steps with the same figures. Pure.
  */

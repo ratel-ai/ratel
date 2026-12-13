@@ -3,8 +3,6 @@ import { Suspense } from "react";
 import { AgentSectionSkeleton } from "@/components/console/agent/AgentSkeletons";
 import { AgentUsageView } from "@/components/console/agent/AgentUsage";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { FeatureOff } from "@/components/console/shell/FeatureOff";
-import { agentsEnabled } from "@/lib/agents/gate";
 import { agentSectionLinks } from "@/lib/agents/sections";
 import { readAgentUsage } from "@/lib/agents/usage/actions";
 import { agentUsageByAgent } from "@/lib/agents/usage/store";
@@ -13,7 +11,6 @@ import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { getDb } from "@/lib/platform/db/client";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
-import { showsTurnOnState } from "@/lib/platform/experimental-features";
 
 export const metadata = { title: "Agent usage" };
 
@@ -45,16 +42,6 @@ async function AgentUsagePageContent({ params, searchParams }: AgentUsagePagePro
     );
   }
   const scope = await requireProjectScope(projectId);
-  const subject = {
-    projectId: scope.project.id,
-    organizationId: scope.organization.id,
-    actor: scope.user.externalId,
-  };
-  if (!(await agentsEnabled(subject))) {
-    if (showsTurnOnState("agents")) return <FeatureOff flag="agents" />;
-    notFound();
-  }
-
   const [read, ui] = await Promise.all([
     readAgentUsage(
       { projectId: scope.project.id, windowDays: query.window === "30" ? 30 : 7 },
@@ -64,7 +51,6 @@ async function AgentUsagePageContent({ params, searchParams }: AgentUsagePagePro
           project: scope.project,
           organization: scope.organization,
         }),
-        enabled: async () => true,
         isRestricted: async () => false,
         usageView: async () => (scope.role === "admin" ? "organization" : "none"),
         usageByAgent: (organizationId, since) => agentUsageByAgent(getDb(), organizationId, since),

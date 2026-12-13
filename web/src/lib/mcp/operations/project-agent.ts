@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { agentsEnabled } from "@/lib/agents/gate";
 import { agentHref } from "@/lib/agents/paths";
 import {
   type AgentAccessDeps,
@@ -23,7 +22,7 @@ import { readAgentUsage } from "@/lib/agents/usage/actions";
 import { type AgentUsageRow, agentUsageByAgent } from "@/lib/agents/usage/store";
 import type { AgentBudgetAnswer, AgentBudgetRequest } from "@/lib/contracts/entitlements";
 import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
-import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
+import type { McpAuthContext } from "@/lib/mcp/auth";
 import { forbidden, invalidParams, McpOperationError } from "@/lib/mcp/errors";
 import { mcpActor } from "@/lib/mcp/operations/health";
 import { mcpSessionDeps } from "@/lib/mcp/operations/loop/tasks";
@@ -36,14 +35,12 @@ import { checkAgentBudget } from "@/lib/platform/entitlements";
 /**
  * The project's agent over MCP (ADR-0016): send it a message (in the background, or in
  * interactive mode), list its threads, read one. Each
- * calls the same action as the Agent tab, behind the same `agents` flag and access check. Listed
- * only with the flag on for the caller (`agentsForCaller`); off, they do not exist.
+ * calls the same action as the Agent tab, behind the same access check.
  */
 
 export interface ProjectAgentOperationDeps {
   store(): AgentActionDeps["store"];
   approvals(): AgentActionDeps["approvals"];
-  enabled: AgentActionDeps["enabled"];
   scheduleRun(projectId: string): void;
   usageByAgent(organizationId: string, since: Date): Promise<AgentUsageRow[]>;
   checkBudget(request: AgentBudgetRequest): Promise<AgentBudgetAnswer>;
@@ -53,8 +50,6 @@ export interface ProjectAgentOperationDeps {
 export const defaultProjectAgentDeps: ProjectAgentOperationDeps = {
   store: () => createDrizzleThreadStore(getDb()),
   approvals: () => createDrizzleApprovalStore(getDb()),
-  enabled: ({ projectId, organizationId, actor }) =>
-    agentsEnabled({ projectId, organizationId, actor }),
   scheduleRun: (projectId) => scheduleProjectDrain(projectId),
   usageByAgent: (organizationId, since) => agentUsageByAgent(getDb(), organizationId, since),
   checkBudget: checkAgentBudget,
@@ -278,43 +273,18 @@ export function projectAgentOperations(
   ];
 }
 
-/** Whether the agent tools are listed for a caller. A failed decision hides them. */
-export async function agentsForCaller(auth: McpAuthContext): Promise<boolean> {
-  try {
-    if (auth.kind === "project-agent") return false;
-    if (isProjectBound(auth)) {
-      return await agentsEnabled({
-        projectId: auth.projectId,
-        ...(auth.organization ? { organizationId: auth.organization.id } : {}),
-        actor: `project:${auth.projectId}`,
-      });
-    }
-    const checks = await Promise.all(
-      auth.memberships.map(({ organizationId }) =>
-        agentsEnabled({ organizationId, actor: auth.externalUserId }),
-      ),
-    );
-    return checks.some(Boolean);
-  } catch {
-    return false;
-  }
-}
-
 /** The actions' access check, answered for the MCP caller. */
 function actionDeps(ctx: OperationContext, deps: ProjectAgentOperationDeps): AgentActionDeps {
   return {
-    ...mcpAgentAccess(ctx, deps.enabled),
+    ...mcpAgentAccess(ctx),
     store: deps.store(),
     approvals: deps.approvals(),
     scheduleRun: deps.scheduleRun,
   };
 }
 
-/** The agent actions' access check for an MCP caller: its identity, membership and the flag. */
-export function mcpAgentAccess(
-  ctx: OperationContext,
-  enabled: AgentAccessDeps["enabled"],
-): AgentAccessDeps {
+/** The agent actions' access check for an MCP caller: its identity and membership. */
+export function mcpAgentAccess(ctx: OperationContext): AgentAccessDeps {
   const actor = mcpActor(ctx.auth, ctx.projectId);
   const session = mcpSessionDeps(ctx, actor);
   return {
@@ -322,7 +292,6 @@ export function mcpAgentAccess(
     getSession: async () => ({
       user: { id: actor, externalId: actor, name: authorName(ctx.auth) },
     }),
-    enabled,
     isRestricted: async () => false,
   };
 }
@@ -388,7 +357,7 @@ function round4(value: number): number {
 /** An action's refusal as the tool's error. */
 export function agentRefusal(message: string): McpOperationError {
   if (/does not exist/.test(message)) return new McpOperationError("not_found", message);
-  if (/^(You cannot|Sign in|The agent is not on|A support session)/.test(message)) {
+  if (/^(You cannot|Sign in|A support session)/.test(message)) {
     return forbidden(message);
   }
   return invalidParams(message);

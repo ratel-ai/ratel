@@ -73,32 +73,24 @@ export interface RoutineStore {
   /** Start a run now. Null when the slot already has its run. */
   startRun(routine: Routine, input: StartRunInput, now: Date): Promise<StartedRun | null>;
   /**
-   * Start one run of each enabled `periodic` routine that is due, in the organizations that
-   * `allowed` keeps, and move each one's `nextRunAt` past now.
+   * Start one run of each enabled `periodic` routine that is due, and move each one's
+   * `nextRunAt` past now.
    */
-  enqueueDue(
-    now: Date,
-    allowed: (organizationIds: string[]) => Promise<string[]>,
-    limit?: number,
-  ): Promise<StartedRun[]>;
+  enqueueDue(now: Date, limit?: number): Promise<StartedRun[]>;
   /**
-   * Read the outbox after each enabled `triggered` routine's cursor, in the organizations that
-   * `allowed` keeps; start one run per trigger and closed window, and move the cursor.
+   * Read the outbox after each enabled `triggered` routine's cursor; start one run per trigger
+   * and closed window, and move the cursor.
    */
-  matchTriggered(
-    now: Date,
-    allowed: (organizationIds: string[]) => Promise<string[]>,
-    limit?: number,
-  ): Promise<StartedRun[]>;
+  matchTriggered(now: Date, limit?: number): Promise<StartedRun[]>;
   /**
-   * Install the system routines in each project of the organizations that `allowed` keeps,
-   * where they are missing. A routine installed before (also a disabled one) stays as it is.
-   * Returns how many were installed.
+   * Install the system routines in each project where they are missing, or only in the projects
+   * of the organizations that `only` keeps. A routine installed before (also a disabled one)
+   * stays as it is. Returns how many were installed.
    */
   installSystem(
     routines: readonly { key: string; fields: RoutineFields & { budgetUsd: number } }[],
-    allowed: (organizationIds: string[]) => Promise<string[]>,
     now: Date,
+    only?: (organizationIds: string[]) => Promise<string[]>,
   ): Promise<number>;
   /** The routine's runs, the newest first, with how each one went. */
   listRuns(routineId: string, limit: number): Promise<RoutineRun[]>;
@@ -185,20 +177,12 @@ export function createDrizzleRoutineStore(db: Db): RoutineStore {
 
     startRun: (routine, input, now) => db.transaction((tx) => startRun(tx, routine, input, now)),
 
-    async enqueueDue(now, allowed, limit = DUE_BATCH) {
-      const due = await db
-        .select({ organizationId: agentRoutines.organizationId })
-        .from(agentRoutines)
-        .where(dueAt(now))
-        .groupBy(agentRoutines.organizationId);
-      if (due.length === 0) return [];
-      const organizations = await allowed(due.map((row) => row.organizationId));
-      if (organizations.length === 0) return [];
+    enqueueDue(now, limit = DUE_BATCH) {
       return db.transaction(async (tx) => {
         const rows = await tx
           .select()
           .from(agentRoutines)
-          .where(and(dueAt(now), inArray(agentRoutines.organizationId, organizations)))
+          .where(dueAt(now))
           .orderBy(agentRoutines.nextRunAt)
           .limit(limit)
           .for("update", { skipLocked: true });
@@ -225,20 +209,12 @@ export function createDrizzleRoutineStore(db: Db): RoutineStore {
       });
     },
 
-    async matchTriggered(now, allowed, limit = DUE_BATCH) {
-      const waiting = await db
-        .select({ organizationId: agentRoutines.organizationId })
-        .from(agentRoutines)
-        .where(triggered())
-        .groupBy(agentRoutines.organizationId);
-      if (waiting.length === 0) return [];
-      const organizations = await allowed(waiting.map((row) => row.organizationId));
-      if (organizations.length === 0) return [];
+    matchTriggered(now, limit = DUE_BATCH) {
       return db.transaction(async (tx) => {
         const rows = await tx
           .select()
           .from(agentRoutines)
-          .where(and(triggered(), inArray(agentRoutines.organizationId, organizations)))
+          .where(triggered())
           .limit(limit)
           .for("update", { skipLocked: true });
         const started: StartedRun[] = [];
@@ -289,7 +265,7 @@ export function createDrizzleRoutineStore(db: Db): RoutineStore {
       });
     },
 
-    async installSystem(routines, allowed, now) {
+    async installSystem(routines, now, only) {
       const keys = routines.map((routine) => routine.key);
       const missing = await db
         .select({ projectId: projects.id, organizationId: projects.organizationId })
@@ -298,28 +274,29 @@ export function createDrizzleRoutineStore(db: Db): RoutineStore {
           sql`(select count(*) from ${agentRoutines} where ${agentRoutines.projectId} = ${projects.id} and ${inArray(agentRoutines.systemKey, keys)}) < ${keys.length}`,
         );
       if (missing.length === 0) return 0;
-      const organizations = new Set(
-        await allowed([...new Set(missing.map((project) => project.organizationId))]),
+      const organizations = only
+        ? new Set(await only([...new Set(missing.map((project) => project.organizationId))]))
+        : null;
+      const kept = organizations
+        ? missing.filter((project) => organizations.has(project.organizationId))
+        : missing;
+      if (kept.length === 0) return 0;
+      const values = kept.flatMap((project) =>
+        routines.map((routine) => ({
+          ...routine.fields,
+          projectId: project.projectId,
+          organizationId: project.organizationId,
+          origin: "system",
+          systemKey: routine.key,
+          ownerId: null,
+          ownerName: null,
+          userId: null,
+          nextRunAt: firstSlot(routine.fields, now),
+          eventCursor: outboxEnd(project.projectId),
+          createdAt: now,
+          updatedAt: now,
+        })),
       );
-      const values = missing
-        .filter((project) => organizations.has(project.organizationId))
-        .flatMap((project) =>
-          routines.map((routine) => ({
-            ...routine.fields,
-            projectId: project.projectId,
-            organizationId: project.organizationId,
-            origin: "system",
-            systemKey: routine.key,
-            ownerId: null,
-            ownerName: null,
-            userId: null,
-            nextRunAt: firstSlot(routine.fields, now),
-            eventCursor: outboxEnd(project.projectId),
-            createdAt: now,
-            updatedAt: now,
-          })),
-        );
-      if (values.length === 0) return 0;
       const rows = await db
         .insert(agentRoutines)
         .values(values)
