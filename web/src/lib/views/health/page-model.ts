@@ -4,6 +4,7 @@ import {
   hasModelCallsSince,
   hasRunSpansSince,
 } from "@/lib/ledger/closed-turns";
+import type { TurnSourceFilter } from "@/lib/ledger/types";
 import { getDb } from "@/lib/platform/db/client";
 import {
   type BoundReadDb,
@@ -134,6 +135,17 @@ export interface PageModelDeps {
  */
 export const FIXED_WINDOW_BUDGET_MS = 20_000;
 
+/**
+ * Thrown when the reading of one source (FCI-83) could not finish. The page never shows the whole
+ * project's figures under a source's name.
+ */
+export class SourceReadingError extends Error {
+  constructor() {
+    super("source_reading_failed");
+    this.name = "SourceReadingError";
+  }
+}
+
 /** A project without an organization (unreachable through the schema) reads nothing. */
 const NO_ORGANIZATION_LIMITS: AgentHealthLimits = {
   agentHealthSignalsShown: 0,
@@ -219,6 +231,7 @@ async function coverageFor(
   run: CompletedRun,
   until: Date,
   db: PageModelDeps["db"],
+  source?: TurnSourceFilter,
 ): Promise<ReadingCoverage | null> {
   const facts: CoverageRun = {
     readAt: run.finishedAt,
@@ -228,11 +241,14 @@ async function coverageFor(
     mix: mixOf(run.turnSourceMix),
   };
   try {
-    return await withStatementTimeout((tx) => loadReadingCoverage(projectId, facts, until, tx), {
-      operation: "agent_health_coverage",
-      db: db as BoundReadDb,
-      timeoutMs: supplementaryReadTimeoutMs(),
-    });
+    return await withStatementTimeout(
+      (tx) => loadReadingCoverage(projectId, facts, until, tx, source),
+      {
+        operation: "agent_health_coverage",
+        db: db as BoundReadDb,
+        timeoutMs: supplementaryReadTimeoutMs(),
+      },
+    );
   } catch (err) {
     logger.error({ err, project_id: projectId }, "reading coverage unreadable");
     reportServerException(err, `project:${projectId}`, { operation: "agent_health_coverage" });
@@ -282,6 +298,7 @@ async function computeFixedWindow(
   projectId: string,
   range: { since: Date; until: Date },
   deps: PageModelDeps,
+  source?: TurnSourceFilter,
 ): Promise<{ outcome: ComputeOutcome; days: number; computedAt: Date } | null> {
   const days = Math.max(1, Math.ceil((range.until.getTime() - range.since.getTime()) / DAY_MS));
   const window: SignalWindow = {
@@ -295,6 +312,7 @@ async function computeFixedWindow(
       now: deps.now,
       timeBudgetMs: FIXED_WINDOW_BUDGET_MS,
       fixedWindow: true,
+      ...(source ? { source } : {}),
     });
     return { outcome, days, computedAt: deps.now() };
   } catch (err) {
@@ -322,6 +340,7 @@ export async function loadHealthPageModel(
     lowConfidenceFloor,
     profile = null,
     range,
+    source,
   }: {
     projectId: string;
     windowDays: WindowDays;
@@ -333,6 +352,12 @@ export async function loadHealthPageModel(
     lowConfidenceFloor?: number;
     /** What the project is (RTL-410, `projectProfileFor`); null when unreadable. */
     profile?: ReadProfile | null;
+    /**
+     * One source of the project (FCI-83). The detectors then run over the shown window on that
+     * source's turns alone, whatever `healthFixedWindow` says, and the score has no history (the
+     * stored scores are the whole project's). Absent, the whole project, as before.
+     */
+    source?: TurnSourceFilter;
   },
   nodeEnv: string | undefined = process.env.NODE_ENV,
   overrides: Partial<PageModelDeps> = {},
@@ -388,15 +413,19 @@ export async function loadHealthPageModel(
     return { ...pending, ...runSpans };
   }
 
+  const bySource = hasSource(source);
   const fixedWindow = await deps.fixedWindowOn(projectId);
   const until = range?.until ?? now;
-  const fixed = fixedWindow
-    ? await computeFixedWindow(
-        projectId,
-        { since: range?.since ?? new Date(until.getTime() - windowDays * DAY_MS), until },
-        deps,
-      )
-    : null;
+  const fixed =
+    fixedWindow || bySource
+      ? await computeFixedWindow(
+          projectId,
+          { since: range?.since ?? new Date(until.getTime() - windowDays * DAY_MS), until },
+          deps,
+          bySource ? source : undefined,
+        )
+      : null;
+  if (bySource && !fixed) throw new SourceReadingError();
   const [limits, rows, names, labels, insights, muted, scoreHistory] = await Promise.all([
     deps.getLimits(projectId),
     listOpenSignals(projectId, deps.db),
@@ -404,7 +433,7 @@ export async function loadHealthPageModel(
     deps.getLabels(projectId),
     deps.getInsights(projectId),
     listMutedSignals(projectId, DISMISSABLE_KINDS, deps.db),
-    listEarlierHealthScores(projectId, SCORE_TREND_READINGS - 1, deps.db),
+    bySource ? [] : listEarlierHealthScores(projectId, SCORE_TREND_READINGS - 1, deps.db),
   ]);
   const storedRecords = rows.map(toSignalRecord).filter((r): r is SignalRecord => r !== null);
   const records = await withUnknownToolStandings(
@@ -471,7 +500,7 @@ export async function loadHealthPageModel(
     model.earlyReading
       ? earlyProgressFor(projectId, run.turnsScanned, limits.agentHealthWindowDays, now, deps.db)
       : null,
-    coverageFor(projectId, completed, fixed ? until : now, deps.db),
+    coverageFor(projectId, completed, fixed ? until : now, deps.db, bySource ? source : undefined),
   ]);
   return {
     ...model,
@@ -483,6 +512,11 @@ export async function loadHealthPageModel(
     ...(progress ? { earlyProgress: progress } : {}),
     ...(coverage ? { coverage } : {}),
   };
+}
+
+/** Whether a filter names a source; an empty one reads the whole project. */
+function hasSource(source: TurnSourceFilter | undefined): source is TurnSourceFilter {
+  return source?.agentKey !== undefined || source?.mcpServer !== undefined;
 }
 
 /** Hidden slow-tool signals, named for the "Show again" line. */

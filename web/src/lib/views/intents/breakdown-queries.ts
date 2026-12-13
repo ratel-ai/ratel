@@ -1,5 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import { sourceConditions } from "@/lib/ledger/closed-turns";
 import { traceTurns } from "@/lib/ledger/schema";
+import type { TurnSourceFilter } from "@/lib/ledger/types";
 import { getDb } from "@/lib/platform/db/client";
 import {
   type BoundReadDb,
@@ -13,6 +15,7 @@ import {
   intentEngineState,
 } from "@/lib/readings/intent-engine/schema";
 import { traceTopicInsights, traceTopics, traceTurnTopics } from "@/lib/readings/topics/schema";
+import { sourceKeyOf } from "@/lib/readings/topics/sources";
 import { topicWindow } from "@/lib/readings/topics/types";
 import { asksTree, type IntentAsksTree } from "@/lib/views/intents/asks-tree";
 import {
@@ -119,6 +122,7 @@ async function readTopicTurns(
   perIntent: number,
   db: BoundReadDb,
   budget: Budget,
+  source?: TurnSourceFilter,
 ): Promise<{ turns: TopicTurn[]; capped: Set<string> }> {
   const topics = await db
     .select({ id: traceTopics.topicId })
@@ -144,6 +148,7 @@ async function readTopicTurns(
           eq(traceTurnTopics.projectId, projectId),
           eq(traceTurnTopics.topicId, id),
           gte(traceTurnTopics.startedAt, from),
+          ...sourceConditions(source),
         ),
       )
       .orderBy(desc(traceTurnTopics.startedAt))
@@ -302,6 +307,8 @@ export async function readBreakdownInput(
     now?: Date;
     turnsPerIntent?: number /** Epoch ms the read must finish by; none, no limit. */;
     deadline?: number;
+    /** Only the turns of this source (FCI-84). */
+    source?: TurnSourceFilter;
   },
   db: BoundReadDb,
 ): Promise<BreakdownInput> {
@@ -312,6 +319,7 @@ export async function readBreakdownInput(
     options.turnsPerIntent ?? TURNS_PER_INTENT,
     db,
     budget,
+    options.source,
   );
   const asksByTopic = new Map<string, number>();
   for (const t of turns) asksByTopic.set(t.topicId, (asksByTopic.get(t.topicId) ?? 0) + 1);
@@ -405,6 +413,8 @@ export interface BreakdownReadOptions {
   timeoutMs?: number | null;
   /** The whole read's budget; {@link READ_BUDGET_MS} by default. */
   budgetMs?: number;
+  /** One source of the project (FCI-84): only the turns of that agent or MCP server are read. */
+  source?: TurnSourceFilter;
 }
 
 /**
@@ -420,12 +430,13 @@ export async function readIntentBreakdowns(
   const db = options.db ?? getDb();
   const timeoutMs =
     options.timeoutMs === undefined ? supplementaryReadTimeoutMs() : options.timeoutMs;
-  const key = await withStatementTimeout((tx) => readingKey(projectId, now, tx), {
+  const base = await withStatementTimeout((tx) => readingKey(projectId, now, tx), {
     operation: "intent_breakdown_key",
     db,
     timeoutMs,
   });
-  if (key === null) return new Map();
+  if (base === null) return new Map();
+  const key = `${base}|${sourceKeyOf(options.source) ?? "*"}`;
   const hit = cache.get(key);
   if (hit && !(hit.failed && now.getTime() - hit.at > FAILURE_TTL_MS)) return hit.breakdowns;
   const pending = inflight.get(key);
@@ -436,7 +447,12 @@ export async function readIntentBreakdowns(
       buildBreakdowns(
         await readBreakdownInput(
           projectId,
-          { now, turnsPerIntent: options.turnsPerIntent, deadline },
+          {
+            now,
+            turnsPerIntent: options.turnsPerIntent,
+            deadline,
+            ...(options.source ? { source: options.source } : {}),
+          },
           tx,
         ),
       ),

@@ -18,6 +18,7 @@ import {
   StatusChip,
   Toned,
 } from "@/components/console/agents/EntityParts";
+import { SourceViewLinks } from "@/components/console/sources/SourceViewLinks";
 import type { McpRole } from "@/lib/ingest/otlp/dimensions";
 import {
   formatDuration,
@@ -98,6 +99,7 @@ export function McpServerDetailView({
   filters,
   failed,
   now,
+  sourceViews,
 }: {
   title: string;
   listHref: string;
@@ -105,6 +107,8 @@ export function McpServerDetailView({
   filters: EntityFilterState;
   failed: boolean;
   now: string;
+  /** Health, Tasks and Intents for this source alone (FCI-85); absent hides the links. */
+  sourceViews?: { health: string; tasks: string; intents: string };
 }) {
   const server = detail?.server;
   const status = server ? mcpStatus(server.errorRate) : null;
@@ -122,6 +126,7 @@ export function McpServerDetailView({
         }
         actions={
           <>
+            {sourceViews ? <SourceViewLinks hrefs={sourceViews} /> : null}
             <EnvironmentSelect filters={filters} />
             {detail ? (
               <>

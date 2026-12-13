@@ -56,6 +56,7 @@ import type {
 import type { ReloadReach } from "./build-turn";
 import { writeTurnTracesToClickHouse } from "./clickhouse-write";
 import { otlpTurnKey } from "./run-traces";
+import { fillTurnSources } from "./sources";
 
 /**
  * The database layer of the turn ledger. Every function takes an injectable `db` so the
@@ -557,8 +558,8 @@ export interface WriteTurnPageInput {
 
 /**
  * Persist one page in one transaction: upsert every re-derived turn by
- * `(project, session, turn_key)`, replace its steps, drop orphaned turns, and advance the
- * cursor. A crash anywhere leaves the page unwritten and the cursor where it was, so the
+ * `(project, session, turn_key)`, replace its steps, fill its source (`sources.ts`), drop
+ * orphaned turns, and advance the cursor. A crash anywhere leaves the page unwritten and the cursor where it was, so the
  * next run redoes exactly this page.
  */
 export async function writeTurnPage(
@@ -622,6 +623,8 @@ export async function writeTurnPage(
           await tx.insert(traceTurnSteps).values(rows);
         }
         await writeTurnTracesToClickHouse(tx, input.projectId, turnIds);
+        // The source reads the traces of the steps just written (FCI-82).
+        await fillTurnSources(tx, input.projectId, turnIds);
         stepsWritten += steps.length;
       }
       await tx

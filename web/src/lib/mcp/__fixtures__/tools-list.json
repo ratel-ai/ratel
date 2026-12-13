@@ -2482,6 +2482,18 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50
+        },
+        "agentKey": {
+          "description": "Read only the runs of this agent (its key from list_agents).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mcpServer": {
+          "description": "Read only the runs of this MCP server (its key from list_mcp_servers).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         }
       }
     },
@@ -2726,6 +2738,18 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50
+        },
+        "agentKey": {
+          "description": "Read only the runs of this agent (its key from list_agents).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mcpServer": {
+          "description": "Read only the runs of this MCP server (its key from list_mcp_servers).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         }
       }
     },
@@ -2766,6 +2790,18 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 5
+        },
+        "agentKey": {
+          "description": "Read only the runs of this agent (its key from list_agents).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mcpServer": {
+          "description": "Read only the runs of this MCP server (its key from list_mcp_servers).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         }
       },
       "required": [
@@ -6031,7 +6067,7 @@
   {
     "name": "list_tasks",
     "title": "List tasks",
-    "description": "List the project's tasks with their runs, status, finish rate and fix counts, plus the reading's totals, its state, its coverage (the runs it read of the runs its window holds now) and the asks no task serves. Call get_task with a taskId for its steps, issues, scorers and eval set.",
+    "description": "List the project's tasks, or one agent's (agentKey) or MCP server's (mcpServer), with their runs, status, finish rate and fix counts, plus the reading's totals, its state, its coverage (the runs it read of the runs its window holds now) and the asks no task serves. Call get_task with a taskId for its steps, issues, scorers and eval set.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -6048,6 +6084,18 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50
+        },
+        "agentKey": {
+          "description": "Read only the runs of this agent (its key from list_agents).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mcpServer": {
+          "description": "Read only the runs of this MCP server (its key from list_mcp_servers).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         }
       }
     },
@@ -6081,6 +6129,18 @@
           "minLength": 1,
           "maxLength": 200,
           "description": "A task id from list_tasks."
+        },
+        "agentKey": {
+          "description": "Read only the runs of this agent (its key from list_agents).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mcpServer": {
+          "description": "Read only the runs of this MCP server (its key from list_mcp_servers).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         }
       },
       "required": [

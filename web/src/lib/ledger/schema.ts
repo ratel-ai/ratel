@@ -80,6 +80,13 @@ export const traceTurns = pgTable(
     // The task (Agent health workflow id) this run belongs to, set by each
     // signal run; null when the run matches no task.
     workflowId: text("workflow_id"),
+    // FCI-82: the source of the turn, from its root spans in `otel_spans`: the agent
+    // (`agent_key`) and the MCP server (`mcp_server`) they ran under. A root with no agent
+    // takes the agent of the trace's first span that names one. Null when no span names
+    // one (a runtime turn without trace ids, or spans not stored). Each page the build
+    // writes fills them (`turns/sources.ts`); `turns/backfill-sources.ts` fills older turns.
+    agentKey: text("agent_key"),
+    mcpServer: text("mcp_server"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -102,6 +109,11 @@ export const traceTurns = pgTable(
     // A run's turn by its `otlp:<trace id>` key, without knowing its session
     // (the Sessions list leaves out runs that already sit in a session).
     index("trace_turns_project_turn_key_idx").on(t.projectId, t.turnKey),
+    // Health, Tasks and Intents for one source (FCI-83, FCI-84).
+    index("trace_turns_project_agent_idx").on(t.projectId, t.agentKey),
+    index("trace_turns_project_mcp_server_idx")
+      .on(t.projectId, t.mcpServer)
+      .where(sql`${t.mcpServer} is not null`),
   ],
 );
 

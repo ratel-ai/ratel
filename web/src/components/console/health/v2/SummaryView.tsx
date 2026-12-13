@@ -134,6 +134,10 @@ export interface SummaryViewProps {
   /** The project has a usable API key: the states before a reading point at it (`HealthStateV2`). */
   hasApiKey?: boolean;
   now?: Date;
+  /** The source picker (FCI-85), in the header; absent hides it. */
+  sourcePicker?: ReactNode;
+  /** The page's `?source=` value, kept by the window switch; null or absent for the whole project. */
+  source?: string | null;
 }
 
 export function SummaryView({
@@ -179,10 +183,12 @@ export function SummaryView({
         actions={
           <>
             {ready ? <AnalysisStatus projectId={projectId} section="health" /> : null}
+            {props.sourcePicker ?? null}
             <WindowSwitch
               projectId={projectId}
               windowDays={model.windowDays}
               options={props.windowOptions}
+              source={props.source ?? null}
             />
             <SummaryMenu
               reportHref={ready ? props.reportHref : null}

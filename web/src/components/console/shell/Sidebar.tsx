@@ -11,9 +11,10 @@ import {
 import { DIM_FOR_SCOPE } from "@ratel/design-system/pending-reach";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import { ChevronRight, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense, use, useMemo, useState } from "react";
+import { Suspense, use, useContext, useMemo, useState } from "react";
 import {
   activeNavItemId,
   type NavItem,
@@ -21,6 +22,7 @@ import {
   railParts,
 } from "@/lib/console/navigation";
 import { railShape, shellRail, shellScope } from "@/lib/console/shell-view";
+import { carriedHref } from "@/lib/views/sources/param";
 import { AccountMenu } from "./AccountMenu";
 import { AnalysisFreshness } from "./AnalysisFreshness";
 import { NAV_ICONS } from "./nav-icons";
@@ -371,13 +373,17 @@ function RailLink({
   onNavigate?: () => void;
 }) {
   const Icon = NAV_ICONS[item.icon];
+  const keepSource = useKeepSource();
   const link = (
     <Link
       href={item.href}
       data-tour={tourAnchor(item)}
       aria-current={active ? "page" : undefined}
       aria-label={collapsed ? item.label : undefined}
-      onClick={onNavigate}
+      onClick={(event) => {
+        keepSource(event, item.href);
+        onNavigate?.();
+      }}
       className={cn(
         "group flex h-8 items-center gap-2 rounded-md px-2 text-ui font-medium outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
         collapsed && "w-8 justify-center px-0",
@@ -428,6 +434,7 @@ function RailGroup({
   const [toggled, setToggled] = useState<boolean | null>(null);
   const open = toggled ?? inside;
   const Icon = NAV_ICONS[item.icon];
+  const keepSource = useKeepSource();
   return (
     <div className={cn(SELECTION_BRANCH, "flex flex-col")}>
       <div className="group relative flex items-center">
@@ -435,7 +442,8 @@ function RailGroup({
           href={item.href}
           data-tour={tourAnchor(item)}
           aria-current={item.id === activeId ? "page" : undefined}
-          onClick={() => {
+          onClick={(event) => {
+            keepSource(event, item.href);
             setToggled(true);
             onNavigate?.();
           }}
@@ -494,7 +502,10 @@ function RailGroup({
                     href={child.href}
                     data-tour={tourAnchor(child)}
                     aria-current={active ? "page" : undefined}
-                    onClick={onNavigate}
+                    onClick={(event) => {
+                      keepSource(event, child.href);
+                      onNavigate?.();
+                    }}
                     className={cn(
                       "flex h-7 items-center gap-2 rounded-md px-2 text-ui outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
                       active
@@ -522,4 +533,22 @@ function RailGroup({
       </div>
     </div>
   );
+}
+
+/**
+ * A plain click from Health, Tasks or Intents to another of them keeps the page's `?source=`
+ * (FCI-85). Read at click time, so the shell never reads the query while it renders. A click with a
+ * modifier key opens the link as it is. The router is read from its context, which is null where no
+ * app router is mounted (the rail's placeholder, FCI-98): the links are then plain links.
+ */
+function useKeepSource(): (event: React.MouseEvent<HTMLAnchorElement>, href: string) => void {
+  const router = useContext(AppRouterContext);
+  return (event, href) => {
+    if (!router || event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const next = carriedHref(href, window.location.pathname, window.location.search);
+    if (next === href) return;
+    event.preventDefault();
+    router.push(next);
+  };
 }

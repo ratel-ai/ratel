@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { TurnSourceFilter } from "@/lib/ledger/types";
 import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
 import { loadProjectFixes } from "@/lib/mcp/operations/loop/read";
@@ -102,9 +103,12 @@ async function taskFixesFor(projectId: string) {
 }
 
 /** The Tasks page's model: `buildTaskList` with Fixes' open fixes, so fix counts match the page. */
-export async function loadTaskListModel(projectId: string): Promise<TaskListModel> {
+export async function loadTaskListModel(
+  projectId: string,
+  source?: TurnSourceFilter,
+): Promise<TaskListModel> {
   const [inputs, fixes] = await Promise.all([
-    loadTasksInputs(projectId, { selfCorrectionsTile: true }),
+    loadTasksInputs(projectId, { selfCorrectionsTile: true, ...(source ? { source } : {}) }),
     taskFixesFor(projectId),
   ]);
   return buildTaskList(inputs, { fixes });
@@ -114,8 +118,12 @@ export async function loadTaskListModel(projectId: string): Promise<TaskListMode
 export async function loadTaskPage(
   projectId: string,
   taskId: string,
+  source?: TurnSourceFilter,
 ): Promise<TaskPageRead | null> {
-  const [inputs, fixes] = await Promise.all([loadTasksInputs(projectId), taskFixesFor(projectId)]);
+  const [inputs, fixes] = await Promise.all([
+    loadTasksInputs(projectId, source ? { source } : {}),
+    taskFixesFor(projectId),
+  ]);
   const detail = buildTaskDetail(inputs, taskId, { fixes });
   const row = detail
     ? buildTaskList(inputs, { fixes }).rows.find((candidate) => candidate.id === taskId)

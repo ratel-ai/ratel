@@ -37,6 +37,7 @@ import {
   getMcpServerDetailExtras,
   type McpServerDetailExtras,
 } from "@/lib/views/project-entities/queries";
+import { sourceViewHrefs } from "@/lib/views/sources/param";
 import { type McpSearchParams, resolveMcpPageContext } from "../context";
 
 export const metadata = { title: "MCP server" };
@@ -198,6 +199,7 @@ async function McpServerPageContent({ params, searchParams }: McpServerPageProps
   return (
     <McpServerDetailView
       title={detail?.server.displayName ?? key}
+      sourceViews={sourceViewHrefs(project.id, { mcpServer: key })}
       listHref={mcpServersHref(project.id, query)}
       now={new Date().toISOString()}
       detail={model}

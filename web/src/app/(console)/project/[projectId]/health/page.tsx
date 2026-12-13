@@ -7,6 +7,7 @@ import {
   type SummaryRootCauses,
   type SummaryShare,
 } from "@/components/console/health/v2/SummaryView";
+import { SourcePicker } from "@/components/console/sources/SourcePicker";
 import { loadPanelTurn } from "@/components/console/turn-panel/load";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
@@ -80,6 +81,8 @@ import {
   type SessionIssuesSummaryModel,
 } from "@/lib/views/health/session-issues/summary-row";
 import { shareLinkOnPlan } from "@/lib/views/health/share-window";
+import { loadPickerSources } from "@/lib/views/sources/load";
+import { parseSourceParam, SOURCE_PARAM, sourceParamOf } from "@/lib/views/sources/param";
 import { buildTaskList, type TaskListModel } from "@/lib/views/tasks/model";
 import { loadTasksInputs } from "@/lib/views/tasks/page-model";
 import { loadRootCauses } from "@/lib/views/traces/sentiment/page-load";
@@ -120,6 +123,8 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
   const limits = getAgentHealthLimits(organization);
   const search = await searchParams;
   const windowDays = parseWindowDays(search.days, limits.agentHealthWindowDays);
+  // One agent or MCP server of the project (FCI-85); absent, the whole project.
+  const source = parseSourceParam(search[SOURCE_PARAM]);
   // Root cause analysis, opened over this page (from task completion): read only then.
   const rootCauseQuery = parseRootCauseQuery(search);
   const distinctId = `project:${project.id}`;
@@ -167,6 +172,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
     sessionIssues,
     rootCauses,
     oneList,
+    sources,
   ] = await Promise.all([
     loadOrFallback({
       operation: "agent_health_model",
@@ -181,6 +187,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
               windowDays,
               lowConfidenceFloor: LOW_CONFIDENCE_FLOOR,
               profile,
+              ...(source ? { source } : {}),
             },
             process.env.NODE_ENV,
             {
@@ -198,7 +205,9 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
       distinctId,
       fallback: null,
       load: () =>
-        timed("health.tasks", async () => buildTaskList(await loadTasksInputs(project.id))),
+        timed("health.tasks", async () =>
+          buildTaskList(await loadTasksInputs(project.id, source ? { source } : {})),
+        ),
     }),
     loadOrFallback<Pick<FixesModel, "open" | "applied"> | null>({
       operation: "agent_health_fixes",
@@ -273,6 +282,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
         })
       : null,
     oneListRead,
+    loadPickerSources(project.id),
   ]);
   // The example allowance, kept for when an issue is opened (the model carries none).
   const model = {
@@ -291,6 +301,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
       planWindowDays: limits.agentHealthWindowDays,
       // An operator's view queues no reading.
       readOnly: inSupportSession,
+      ...(source ? { source } : {}),
     }),
   );
 
@@ -371,6 +382,8 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
           : null
       }
       rootCauses={rootCauses}
+      sourcePicker={<SourcePicker sources={sources} />}
+      source={sourceParamOf(source)}
     />
   );
 }

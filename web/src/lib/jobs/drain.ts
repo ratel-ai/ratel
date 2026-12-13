@@ -208,6 +208,7 @@ async function runWithRetry(step: DrainStep, runner: StepRunner): ReturnType<Dra
  */
 export const DRAIN_ERROR_AREAS: Readonly<Record<string, string>> = {
   trace_turns_build_enqueue: "traceSignalErrors",
+  turn_sources_backfill_enqueue: "traceSignalErrors",
   sealed_import_expiry: "traceSignalErrors",
   trace_signal_sweep: "traceSignalErrors",
   intent_graph_fold_enqueue: "intentGraphErrors",

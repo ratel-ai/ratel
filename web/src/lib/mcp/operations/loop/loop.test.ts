@@ -1085,6 +1085,30 @@ test("list_tasks returns project tasks with a bounded page and task links", asyn
   assert.equal((result as DispatchSuccess).truncated, true);
 });
 
+test("list_tasks and get_task pass the agent or MCP server they are asked for", async () => {
+  const sources: unknown[] = [];
+  await run("list_tasks", {}, [], {
+    loadTaskList: async (_projectId, source) => {
+      sources.push(source);
+      return taskList([task]);
+    },
+  });
+  await run("list_tasks", { agentKey: "planner" }, [], {
+    loadTaskList: async (_projectId, source) => {
+      sources.push(source);
+      return taskList([task]);
+    },
+  });
+  await run("get_task", { taskId: task.id, mcpServer: "ratel-mcp" }, [], {
+    loadTaskPage: async (_projectId, _taskId, source) => {
+      sources.push(source);
+      return null;
+    },
+  });
+
+  assert.deepEqual(sources, [undefined, { agentKey: "planner" }, { mcpServer: "ratel-mcp" }]);
+});
+
 test("get_task reads the task's scorers from trace_scores, and its eval set, within the project", async () => {
   const reads: [string, string][] = [];
   const out = data<{

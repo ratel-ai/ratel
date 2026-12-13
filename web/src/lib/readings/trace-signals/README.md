@@ -31,6 +31,14 @@ persists signals and the run in one transaction. After it, the run queues `label
 when it found workflows and a model key is set, and the readings that follow through
 `computeSeams`.
 
+**One source.** A project can hold several agents and MCP servers (ADR-0028). Runs and signals stay
+per project. Health and Tasks for one source (`agentKey` or `mcpServer`, FCI-83) are read at
+request time: `computeSignals` takes a `source`, and the closed-turn reader keeps only the turns
+whose `trace_turns.agent_key` / `mcp_server` match. Health then shows the stored issues that the
+source's own turns raise, with the source's figures (`views/health/signals/fixed-window.ts`), and
+Tasks reads the latest reading's window again (`views/tasks/page-model.ts`). Without a source,
+nothing changes.
+
 **Model use.** Workflow names need a text model from the model kit (`readings/models`,
 ADR-0018): Claude with `ANTHROPIC_API_KEY` (`TRACE_WORKFLOW_LABEL_MODEL`, default
 `readings/model-defaults.ts`), or the provider `MODEL_PROVIDER` names (its model for the feature); the placement of recent asks in workflows and the "does any tool

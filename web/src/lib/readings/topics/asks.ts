@@ -56,6 +56,9 @@ export interface TopicTurn {
    * agent run, and on every turn while the flag is off.
    */
   agentRun?: "ok" | "error";
+  /** The turn's source (FCI-84): its agent and its MCP server. Absent when none is known. */
+  agentKey?: string;
+  mcpServer?: string;
 }
 
 /** A turn's ask as a reading uses it. */
