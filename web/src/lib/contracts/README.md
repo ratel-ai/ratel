@@ -39,6 +39,10 @@ open-source session and the database gate (`platform/db/request.ts`) wait on it,
 Components nothing they answer is prerendered into the build. Outside Next (a unit test, a script)
 it resolves at once; every other refusal Next raises still throws.
 
+`agent-setup-prompt.ts` is the prompt a person copies into their coding agent to set Ratel up from
+nothing (`agentSetupPrompt`): `ratel connect`, `ratel mcp add`, then `onboarding_status`. The Cloud
+edition shows it on its signed-out landing.
+
 `release-version.ts` reads the release a `service.version` names (`versionOf`,
 `releaseVersionOf`): `0.6.2+mac.3.12.0` is `3.12.0`. The trace filters show it on a chip, and
 `views/repositories/links/release-tags.ts` matches it to a repository tag.
