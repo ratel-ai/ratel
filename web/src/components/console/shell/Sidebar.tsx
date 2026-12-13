@@ -30,11 +30,13 @@ import {
   FootPlaceholder,
   RailPlaceholder,
   railClassName,
+  railRowClassName,
   railSections,
   SEARCH_BOX_CLASS_NAME,
   SearchBoxContent,
   SidebarLayout,
   SwitcherPlaceholder,
+  sectionLabelClassName,
 } from "./SidebarParts";
 import type { ShellData, ShellNav, ShellSession, ShellStatics } from "./types";
 
@@ -238,6 +240,7 @@ function Rail({
       inProject={Boolean(scope.project)}
       collapsed={collapsed}
       onNavigate={onNavigate}
+      revamp={rail.revamp}
     />
   );
 }
@@ -249,28 +252,35 @@ export function RailView({
   inProject,
   collapsed,
   onNavigate,
+  revamp = false,
 }: {
   items: readonly NavItem[];
   activeId: string | null;
   inProject: boolean;
   collapsed: boolean;
   onNavigate?: () => void;
+  /** `consoleRevamp`: Gian's row sizes and headings. */
+  revamp?: boolean;
 }) {
   return (
     <nav
       aria-label={railLandmark(inProject)}
-      className={cn(railClassName(collapsed), DIM_FOR_SCOPE)}
+      className={cn(railClassName(collapsed, revamp), DIM_FOR_SCOPE)}
     >
       {railSections(items).map(({ id, items: sectionItems }) => (
         <div key={id} className={cn("flex flex-col gap-0.5", collapsed && "items-center")}>
           {sectionItems[0]?.sectionLabel && !collapsed ? (
-            <span className="px-2 pt-1 pb-1 text-xs font-medium text-fg-faint">
-              {sectionItems[0].sectionLabel}
-            </span>
+            <span className={sectionLabelClassName(revamp)}>{sectionItems[0].sectionLabel}</span>
           ) : null}
           {sectionItems.map((item) =>
             item.children?.length && !collapsed ? (
-              <RailGroup key={item.id} item={item} activeId={activeId} onNavigate={onNavigate} />
+              <RailGroup
+                key={item.id}
+                item={item}
+                activeId={activeId}
+                onNavigate={onNavigate}
+                revamp={revamp}
+              />
             ) : (
               <RailLink
                 key={item.id}
@@ -278,6 +288,7 @@ export function RailView({
                 active={isActive(item, activeId)}
                 collapsed={collapsed}
                 onNavigate={onNavigate}
+                revamp={revamp}
               />
             ),
           )}
@@ -327,6 +338,7 @@ function Foot({
               active={isActive(item, rail.activeId)}
               collapsed={collapsed}
               onNavigate={onNavigate}
+              revamp={rail.revamp}
             />
           ))}
         </nav>
@@ -364,11 +376,13 @@ function RailLink({
   active,
   collapsed,
   onNavigate,
+  revamp = false,
 }: {
   item: NavItem;
   active: boolean;
   collapsed: boolean;
   onNavigate?: () => void;
+  revamp?: boolean;
 }) {
   const Icon = NAV_ICONS[item.icon];
   const link = (
@@ -379,7 +393,9 @@ function RailLink({
       aria-label={collapsed ? item.label : undefined}
       onClick={onNavigate}
       className={cn(
-        "group flex h-8 items-center gap-2 rounded-md px-2 text-ui font-medium outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
+        "group",
+        railRowClassName(active, revamp),
+        "rounded-md px-2 text-ui outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
         collapsed && "w-8 justify-center px-0",
         active ? "bg-selected text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
         selectionLink(active),
@@ -418,10 +434,12 @@ function RailGroup({
   item,
   activeId,
   onNavigate,
+  revamp = false,
 }: {
   item: NavItem;
   activeId: string | null;
   onNavigate?: () => void;
+  revamp?: boolean;
 }) {
   const children = item.children ?? [];
   const inside = item.id === activeId || children.some((child) => child.id === activeId);
@@ -440,7 +458,8 @@ function RailGroup({
             onNavigate?.();
           }}
           className={cn(
-            "flex h-8 flex-1 items-center gap-2 rounded-md pr-8 pl-2 text-ui font-medium outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
+            railRowClassName(item.id === activeId, revamp, { group: true }),
+            "rounded-md pr-8 pl-2 text-ui outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
             item.id === activeId
               ? "bg-selected text-fg"
               : "text-fg-muted hover:bg-hover hover:text-fg",

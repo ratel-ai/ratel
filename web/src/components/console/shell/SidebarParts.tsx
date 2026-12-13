@@ -43,12 +43,34 @@ export function SidebarLayout({
   );
 }
 
-/** The links' scrolling column. */
-export function railClassName(collapsed: boolean): string {
+/** The links' scrolling column; `consoleRevamp` spaces its sections wider (Gian's rail). */
+export function railClassName(collapsed: boolean, revamp = false): string {
   return cn(
-    "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-2 py-1",
+    "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-2 py-1",
+    revamp ? "gap-5" : "gap-4",
     collapsed && "items-center",
   );
+}
+
+/** A section's heading: quieter and tighter with `consoleRevamp`. */
+export function sectionLabelClassName(revamp = false): string {
+  return revamp
+    ? "px-2 pb-1 text-xs text-fg-subtle"
+    : "px-2 pt-1 pb-1 text-xs font-medium text-fg-faint";
+}
+
+/**
+ * A top-level row's size and weight. With `consoleRevamp` (Gian's rail) rows are 30px, the icon a
+ * little further from the word, and only the current row is medium.
+ */
+export function railRowClassName(
+  active: boolean,
+  revamp = false,
+  { group = false }: { group?: boolean } = {},
+): string {
+  const grow = group ? " flex-1" : "";
+  if (!revamp) return `flex h-8${grow} items-center gap-2 font-medium`;
+  return cn(`flex h-[30px]${grow} items-center gap-2.5`, active && "font-medium");
 }
 
 /** The foot, pinned under the links. */

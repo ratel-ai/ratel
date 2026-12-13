@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { projectRevamp } from "@/lib/console/scope/project-revamp";
 import { entitled, loadQualityContext, type QualityContext } from "@/lib/views/quality/context";
 import { loadDescriptions } from "@/lib/views/quality/load-descriptions";
 import { loadExperiments } from "@/lib/views/quality/load-experiments";
@@ -72,6 +73,7 @@ export async function QualityPage({
   return (
     <QualityFrame
       projectId={project.id}
+      revamp={await projectRevamp(project.id)}
       tabs={context.tabs}
       search={search}
       meta={{

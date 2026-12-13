@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import { RankingSkeleton } from "@/components/console/adaptive-ranking/RankingSkeleton";
 import { RankingView } from "@/components/console/adaptive-ranking/RankingView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { improvementsCrumbs } from "@/lib/console/crumbs";
+import { searchQualityParentCrumbs } from "@/lib/console/crumbs";
+import { projectRevamp } from "@/lib/console/scope/project-revamp";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { loadRanking } from "./data";
 
@@ -43,7 +44,7 @@ async function AdaptiveRankingContent({ params, searchParams }: Props) {
   return (
     <RankingView
       title="Adaptive ranking"
-      crumbs={improvementsCrumbs(data.projectId)}
+      crumbs={searchQualityParentCrumbs(data.projectId, await projectRevamp(data.projectId))}
       choices={data.choices}
       defaultKey={data.defaultKey}
       graph={data.graph}

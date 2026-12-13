@@ -18,6 +18,8 @@ import {
   StatusChip,
   Toned,
 } from "@/components/console/agents/EntityParts";
+import { agentsCrumbs } from "@/lib/console/crumbs";
+import { projectIdFromPath } from "@/lib/console/navigation";
 import type { McpRole } from "@/lib/ingest/otlp/dimensions";
 import {
   formatDuration,
@@ -90,6 +92,7 @@ export function McpServerDetailView({
   filters,
   failed,
   now,
+  revamp = false,
 }: {
   title: string;
   listHref: string;
@@ -97,6 +100,8 @@ export function McpServerDetailView({
   filters: EntityFilterState;
   failed: boolean;
   now: string;
+  /** `consoleRevamp`: the Agents group above MCP servers. */
+  revamp?: boolean;
 }) {
   const server = detail?.server;
   const status = server ? mcpStatus(server.errorRate) : null;
@@ -104,7 +109,10 @@ export function McpServerDetailView({
   return (
     <Page>
       <PageHeader
-        crumbs={[{ label: "MCP servers", href: listHref }]}
+        crumbs={[
+          ...agentsCrumbs(projectIdFromPath(listHref), revamp),
+          { label: "MCP servers", href: listHref },
+        ]}
         title={
           <span className="inline-flex items-center gap-2">
             {title}

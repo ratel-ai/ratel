@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { EntityListSkeleton } from "@/components/console/agents/AgentsSkeletons";
 import { McpServersView } from "@/components/console/mcp-servers/McpServersView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { revampForOrganization } from "@/lib/console/revamp-gate";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -102,6 +103,7 @@ async function McpServersPageContent({ params, searchParams }: McpServersPagePro
   const days = windowDays(window);
   return (
     <McpServersView
+      revamp={await revampForOrganization(organization.id)}
       now={new Date().toISOString()}
       servers={
         loaded

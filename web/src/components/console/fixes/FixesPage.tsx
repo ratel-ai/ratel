@@ -3,7 +3,7 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import Link from "next/link";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
-import { improvementsCrumbs } from "@/lib/console/crumbs";
+import { fixesParentCrumbs } from "@/lib/console/crumbs";
 import { APP_NAME } from "@/lib/platform/app-config";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import type { ReleaseMark } from "@/lib/views/fixes/release";
@@ -36,6 +36,7 @@ export function FixesPage({
   taskSimulations = false,
   progress = null,
   releases = [],
+  revamp = false,
 }: {
   projectId: string;
   model: FixesModel;
@@ -50,6 +51,8 @@ export function FixesPage({
   progress?: SectionProgress | null;
   /** The project's releases, oldest first, for the release filter; empty shows none. */
   releases?: readonly ReleaseMark[];
+  /** `consoleRevamp`: Fixes is a top entry, with no Improvements above it. */
+  revamp?: boolean;
 }) {
   const root = `/project/${encodeURIComponent(projectId)}`;
   const empty = model.open.length === 0 && model.applied.length === 0;
@@ -58,7 +61,7 @@ export function FixesPage({
     <Page>
       <PageHeader
         title="Fixes"
-        crumbs={improvementsCrumbs(projectId)}
+        crumbs={fixesParentCrumbs(projectId, revamp)}
         description={FIXES_DESCRIPTION}
         actions={<AnalysisStatus projectId={projectId} section="fixes" initial={progress} />}
       />

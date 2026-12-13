@@ -23,6 +23,15 @@ An organization holds projects, and each project is one agent's view. The projec
 | | **MCP** | How to connect an MCP client to this project. |
 | | **Settings** | General settings, **API keys**, **Notifications**, SDK events under **Developer**, and a danger zone. |
 
+With `FF_CONSOLE_REVAMP` on, the project rail has 10 entries instead, in the order of the work. The URLs stay the same:
+
+- **Overview**.
+- **Fixes**: **To review** (the Fixes list) and **Shipped** (the Ship page).
+- **Agent health**: **Issues**, **Tasks**, **Self-corrections**, and with their flags **Hallucinations** and **Sentiment analysis**.
+- **Investigate**: **Traces**, **Agents** (**All agents** and **MCP servers**, with `FF_AGENTS_PAGES`), **Intents**, and **Dashboards** (**All dashboards**, **Explore**, **Alerts**).
+- **Set up**: **Evals** (**All evals**, **Datasets**, **Sandboxes**, with `FF_EVALS`), **Catalog** (its pages, then **Search quality**, **Adaptive ranking** and the Cloud APIs pages) and **Settings**.
+- The footer: **Ask Ratel** (the Agent page, with `FF_AGENTS`) and **Connect** (the MCP page).
+
 The organization has **Projects**, **Integrations** (MCP setup for Claude Code, Claude Desktop, Cursor and VS Code) and **Settings**, with **Models** (which vendor serves each kind of model), **Slack**, **Ratel Cloud** and a danger zone.
 
 These pages appear only with their [feature](#features-and-flags) on:

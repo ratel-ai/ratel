@@ -11,7 +11,7 @@ import { commandPaletteUsed, commandSearchLabel } from "@/components/console/she
 import { ShellSkeleton } from "@/components/console/shell/ShellSkeleton";
 import { RailView, railLandmark } from "@/components/console/shell/Sidebar";
 import { RailPlaceholder } from "@/components/console/shell/SidebarParts";
-import { activeNavItemId } from "@/lib/console/navigation";
+import { activeNavItemId, consoleNav } from "@/lib/console/navigation";
 import { railShape } from "@/lib/console/shell-view";
 import { railAttributes } from "@/lib/console/sidebar-cookie";
 
@@ -125,4 +125,24 @@ test("the rail's placeholder has the rail's sections, rows and selection, before
       assert.equal(selected(placeholder), selected(rail), `${where}: the page shown`);
     }
   }
+});
+
+test("with consoleRevamp the rail takes Gian's rows and headings; without it, the old ones", () => {
+  const items = consoleNav({ projectId: "p1", additions: [], revamp: true });
+  const activeId = activeNavItemId("/project/p1/traces", items);
+  const html = (revamp: boolean) =>
+    renderToStaticMarkup(
+      createElement(RailView, { items, activeId, inProject: true, collapsed: false, revamp }),
+    );
+  const on = html(true);
+  assert.match(
+    on,
+    /flex h-\[30px\] items-center gap-2\.5 font-medium/,
+    "the current row is medium",
+  );
+  assert.match(on, /class="px-2 pb-1 text-xs text-fg-subtle">Investigate</);
+  assert.doesNotMatch(on, /flex h-8 /);
+  const off = html(false);
+  assert.match(off, /flex h-8 items-center gap-2 font-medium/);
+  assert.doesNotMatch(off, /h-\[30px\]/);
 });
