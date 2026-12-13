@@ -14,19 +14,32 @@ Every UI change in the platform, in both editions, follows this document and is 
 
 ## Principles
 
-1. **Content first, chrome recedes.** Never a card in a card.
-2. **One question per page**, answered above the fold; everything else is a drill-down.
-3. **Plain language over engine names.** No engine names, metrics, snake_case types or formulas
+Six principles decide each screen (Revamp 1, December 2026). Each one closes a cause the audit
+found.
+
+1. **Action first, then data.** Each screen says at once what needs attention, how bad it is and
+   what to do.
+2. **What is fine stays quiet.** Only the exception is signaled. If everything has a color,
+   nothing stands out.
+3. **One action per screen.** One filled button. The other actions are there, one step back.
+4. **One color, one meaning.** Green (cream in dark) acts, coral signals. Everything else is
+   neutral, so a color is seen when it appears.
+5. **One datum, one value.** The same number says the same thing on each page.
+6. **The brand is in the details.** Pixel numerals on the numbers that count, the badger at the
+   entrances. The rest is a quiet, careful interface.
+
+Working rules that follow from them:
+
+7. **Content first, chrome recedes.** Never a card in a card.
+8. **Plain language over engine names.** No engine names, metrics, snake_case types or formulas
    on default views; they go behind "Details" (see Glossary).
-4. **Show, don't explain.** At most one sentence under a title.
-5. **Color is meaning.** The UI is gray; green or cream marks the primary action, coral the
-   signal, green the focus.
-6. **No page ships with only its happy path.** The first visit, the busy day and the failure
-   are designed too.
-7. **Everything is a URL.** A copied link reopens the same view, panel and window.
-8. **Keyboard first.** ⌘K, `[` for the sidebar, `g` to jump, `j`/`k`, `Enter`, `Esc`.
-9. **Motion only shows where something went.**
-10. **One way to do each thing.** A page that needs a variant grows the primitive, never forks it.
+9. **Show, don't explain.** At most one sentence under a title.
+10. **No page ships with only its happy path.** The first visit, the busy day and the failure
+    are designed too.
+11. **Everything is a URL.** A copied link reopens the same view, panel and window.
+12. **Keyboard first.** ⌘K, `[` for the sidebar, `g` to jump, `j`/`k`, `Enter`, `Esc`.
+13. **Motion only shows where something went.**
+14. **One way to do each thing.** A page that needs a variant grows the primitive, never forks it.
 
 ## Information architecture
 
@@ -83,13 +96,31 @@ page: a scorer is picked, created and edited in place, with the scorer picker an
 
 ## Layout
 
-- **Inverted-L frame:** sidebar (240 px, 48 collapsed, a drawer on phones) and a 52 px page
+- **Inverted-L frame:** sidebar (240 px, 48 collapsed, a drawer on phones) and a 48 px page
   header; no top bar. The sidebar is the switcher and search, the scrolling list, then a footer
   pinned at the bottom: MCP, the analysis line and the account.
-- **Grid:** 4 px. Page padding 24 px (32 px from `lg`); 32 px between sections, 16 px inside, 8 px
-  between related controls.
+- **Grid:** 4 px. Page padding 24 px (32 px from `lg`); 24 px under the header; 32 px between
+  sections, 16 px inside, 8 px between related controls. `PageBody` keeps 96 px (`pb-24`) at the
+  bottom, so the agent pill never covers the last rows.
 - **Width:** reading and form pages cap at 1200 px; tables, traces and maps run full width.
-- **Density:** rows 36 px (32 compact), nav items and controls 32 px (28 small).
+- **Density:** table rows 40 px (32 compact) under a 36 px header band; filter controls and fields 32 px; header controls
+  28 px (`size="sm"`).
+- **Panels:** `rounded-lg`, 16 px inside; 24 px when the panel opens the page.
+
+### Measures
+
+| Item | Value | Where |
+|---|---|---|
+| Key numbers | Geist Pixel Square 28 px (40 px for the one a page opens on) | `.numeral`, `.numeral-lg`, `StatRow` |
+| Page header | 48 px bar, 16 px title, 14 px crumbs | `PageHeader` |
+| Field label | 13 px, main text | `Field` |
+| Small labels | 12 px, sentence case, Geist | `text-xs` |
+| Icons | 14 px beside text, 16 px in the sidebar and icon-only buttons; one 1.15 px stroke | `ratel.css`, `buttonVariants` |
+| Table row | 40 px; cells 12 px apart, 16 px from the frame; a 36 px band header | `DataTable` |
+| Radii | 4, 6, 8, 10 and 12 px only | `rounded-sm` to `rounded-xl` |
+| Panel padding | 16 px, 24 px if the panel opens the page | |
+| Shadows | Light theme only: `shadow-card` under a surface, `shadow-control` (a step stronger) under a control | `--ds-shadow-card`, `--ds-shadow-control` |
+| Dialog open | 180 ms, no blur | `DialogContent`, `ConfirmDialog` |
 
 ## Foundations
 
@@ -198,15 +229,20 @@ darker step `#ab2800`. Contrast is on the page / card / band / rail / hover.
 
 ### Typography
 
-Geist Sans; Geist Mono for ids, code and keys; Geist Pixel Square for brand moments.
+Geist Sans; Geist Mono for ids, code, keys and eyebrows; Geist Pixel Square for key numbers only,
+at large whole-pixel sizes (28 and 40 px), where it stays sharp. Words never wear the pixel face:
+a value that is not a figure ("Not measured") is quiet `text-base text-fg-subtle`. The web app
+serves the face from `public/fonts/` and preloads it (`font-display: optional`), so numbers never
+shift on first paint.
 
 | Role | Tailwind | Size / line | Weight |
 |---|---|---|---|
-| Page title | `text-xl font-semibold tracking-tight` | 20 / 28 | 600 |
-| Stat value | `text-2xl font-semibold tabular-nums` | 24 / 32 | 600 |
+| Key number | `numeral` (Geist Pixel Square) | 28 / 32 | 400 |
+| Page title | `text-base font-semibold tracking-tight` | 16 / 24 | 600 |
+| Crumb | `text-sm` | 14 / 20 | 400 |
 | Section heading | `text-sm font-semibold` | 14 / 20 | 600 |
 | Copy | `text-sm` | 14 / 20 | 400 |
-| UI (rows, nav, controls) | `text-ui` | 13 / 18 | 400, 500 active |
+| UI (rows, nav, controls, field labels) | `text-ui` | 13 / 18 | 400, 500 active and labels |
 | Meta, labels | `text-xs` | 12 / 16 | 400, 500 labels |
 | Code, ids | `font-mono text-xs` | 12 / 16 | 400 |
 
@@ -219,29 +255,41 @@ Declared exception: screens in the Micro style (see Declared exceptions) are out
 
 | Material | Radius | Elevation | Examples |
 |---|---|---|---|
-| Control | 6 px (`rounded-md`) | none | Button, input, badge, nav item, row |
-| Surface | 8 px (`rounded-lg`) | 1 px `border-line` | Section, table frame, code block |
-| Floating | 12 px (`rounded-xl`) | `border-line` + `shadow-overlay` | Popover, menu, dialog, panel |
-| Fullscreen | 16 px (`rounded-2xl`) | `shadow-dialog` | Command menu, large dialog |
+| Mark | 4 px (`rounded-sm`, `rounded-[4px]`) | none | Checkbox, segment item, focus of a link |
+| Control | 6 px (`rounded-md`) | `shadow-control` in light on fields and filled buttons | Button, input, select, badge, nav item |
+| Surface | 8 px (`rounded-lg`) | 1 px `border-line`, `bg-raised`, `shadow-card` in light | Section, table, stat row, code block |
+| Card | 10 px | as a surface | A card at work |
+| Floating | 12 px (`rounded-xl`) | `shadow-overlay` only, no border | Popover, menu, select list, dialog |
+| Side panel | 16 px (`rounded-2xl`), a declared exception | `shadow-dialog` only, no border | `Panel` |
 
-Shadows only on floating surfaces, never colored.
+Five radii only: 4, 6, 8, 10 and 12 px. One declared exception: the side `Panel` is 16 px
+(`rounded-2xl`), because it runs the full height of the window and a 12 px corner reads too tight
+there. Floating surfaces float by shadow: the shadow's own 1 px ring draws their edge, so they
+never have a second border. In dark, `overlay` sits a step lighter than `raised`. Besides them,
+two short shadows in the light theme only, none in dark: `shadow-card` under a surface on the page
+(a section, a table, a stat row) and `shadow-control`, a step stronger, under a control (a field,
+a select, a filled button, a raised segment). Never colored.
 z-index scale: `z-sticky` 10, `z-rail` 20, `z-panel` 50, `z-dialog` 60, `z-popover` 65,
 `z-toast` 70, `z-tour` 80 (anchored overlays sit above the panels and dialogs they open from). A
 Panel that opens from inside a Dialog takes `layer="dialog"`, so it shows above the Dialog.
 
 ### Icons
 
-lucide-react, 16 px (`size-4`, `strokeWidth={1.5}`), 14 px in dense rows. Nav items and icon
-buttons get one; headings and cells usually do not. Icon-only buttons have an `aria-label` and a
-tooltip.
+lucide-react, 14 px (`size-3.5`) beside text, in buttons and menu items; 16 px (`size-4`) in the
+sidebar and in icon-only buttons (`IconButton` does this). One stroke for every icon: a rule in
+`ratel.css` draws 1.15 px on screen at any size (`vector-effect: non-scaling-stroke`), so do not
+pass `strokeWidth`. Nav items and icon buttons get one; headings and cells usually do not.
+Icon-only buttons have an `aria-label` and a tooltip.
 
 ### Motion
 
 | Duration | Use |
 |---|---|
-| 120 ms | Hover color, press |
-| 160 ms | Popover, menu, tooltip |
-| 200 ms | Panel, dialog, sidebar collapse |
+| 120 ms | Hover color, press, tab and segment change |
+| 140 ms | Popover, menu, select list |
+| 180 ms | A dialog opens (`DialogContent`: from 98% size, no blur); its scrim fades in 150 ms |
+| 200 ms | Panel, sidebar collapse |
+| 220 ms | A card rises into place (`.card-enter`) |
 
 Enter with `ease-enter`, exit faster with `ease-exit`.
 
@@ -254,6 +302,7 @@ Enter with `ease-enter`, exit faster with `ease-exit`.
 | A share next to its number | A row of square pixels beside the number | `DotMeter` |
 | A trend under a stat | Columns of pixels per bucket, the latest coral | `DotSpark` |
 | Canvases, maps, empty areas | A dot grid at 8 px pitch | `dot-grid`, `dot-grid-fade` |
+| Key numbers | The figure in Geist Pixel Square, 28 px | `.numeral`, `StatRow` |
 | Status | A dot plus its word | `StatusDot` |
 | Identity | The badger mark in the shell | `BadgerMark` |
 
@@ -294,6 +343,41 @@ Built on Base UI where it has the part, styled with the tokens, merged with `cn`
 | `ScrollArea` | A row that must not wrap: it scrolls sideways, and an edge fades while there is more past it |
 | `ShareBar` | A share of a whole as one stacked bar |
 | `DotEmblem`, `DotLoader`, `DotMeter`, `DotSpark` | The brand marks |
+
+### How the components look
+
+- **Button.** `primary` is Evergreen in light and cream in dark (text contrast 12.6:1 and over
+  13:1), once per view. `secondary` is raised with a strong line, `ghost` is text. `danger` is red
+  with white text (`on-danger`). A press shrinks the button to 98%; disabled is faint text on a
+  flat gray (a secondary loses its fill), never a faded color, and a loading button keeps its
+  color. Icons are 14 px beside a label, 16 px alone.
+- **Fields, search, select.** `bg-field` (white in light), a `line-strong` border, `shadow-control`
+  in light. Focus turns the border green with a 3 px green halo (`ring-3 ring-focus/15`); an error
+  turns it red; disabled fades to half. Height 32 px. A `Field` label is 13 px in main text.
+- **SegmentedControl.** No frame: a gray strip (`selected` at 60%) with the chosen item raised on
+  `segment` (white with a shadow in light); it scrolls sideways when narrow. `LinkSwitch`, `WindowSwitch`, `ReasonBars` and `GroupDonut` share it.
+- **Switch and Checkbox.** On is coral (`switch-on`) in both themes, with a white thumb or check.
+  Off is a white thumb on gray (`chart-mark`); an empty checkbox is `field` with a `chart-mark`
+  border.
+- **Badge and StatusDot.** The neutral badge has no frame (`selected` fill at 60%), nor has `Kbd`; tones use their subtle
+  fill. Both sit on the text's middle (`align-middle`).
+- **DataTable.** Its own object: `rounded-lg` frame, `raised` surface, `shadow-card` in light, a
+  36 px `band` header, 40 px rows, cells 12 px apart and 16 px from the frame, numbers
+  right-aligned and tabular. Below 1280 px, extra columns scroll inside the frame. Inside another
+  surface (a card, a panel, a dialog) it loses its frame (`ratel.css`). Pages never wrap it in
+  another frame. A bordered box on the page takes the card's surface unless it names its own.
+- **Entity names.** `ToolPin`, `TaskPin` and `IntentPin` are plain text links, underlined on hover:
+  no frame, no icon. A tool name is mono at 12 px; another kind (a skill) keeps its icon; a task
+  keeps its color square; a tool the catalog lost reads quieter (`fg-subtle`). The three busiest
+  tasks wear `chart-1`, `chart-2` and `chart-3`, in that order; the others are neutral.
+- **Menu, select list, popover, dialog, toast, tooltip, panel.** Shadow only, no border:
+  `rounded-xl` (a panel `rounded-2xl`, a tooltip `rounded-md`). Dividers run the full width. A
+  shortcut in a menu is quiet text, not a key cap.
+- **StatRow.** White tiles in one `rounded-lg` frame with `shadow-card` in light; label 12 px; figure as `numeral` (a digit
+  before any letter); words as quiet text; `compact` inside a Panel (no card, the trend beside the
+  number).
+- **PageHeader.** A 48 px bar: crumbs 14 px, title 16 px semibold, description 13 px subtle,
+  actions at 28 px (`size="sm"`).
 
 ### Overlays: which one
 
@@ -336,8 +420,9 @@ rows, scrolls inside, and is whole at the widget's minimum size.
 **Lists.** FilterBar above, DataTable below; a row click or `Enter` opens the Panel; bulk actions
 in a bar at the bottom.
 
-**Numbers.** Labels `text-xs text-fg-subtle`, values `text-2xl font-semibold tabular-nums`,
-deltas signed with an arrow and colored only when the direction is good or bad. Abbreviated in
+**Numbers.** Labels `text-ui text-fg-muted`, figures `numeral` (the pixel face, 28 px), words in
+a number's place as quiet text, deltas signed with an arrow and colored only when the direction
+is good or bad. Abbreviated in
 stats with the suffix attached ("12.4K"), exact in tables. Counts in digits ("8 tools"); a unit
 after a non-breaking space ("12 ms"). Money in whole amounts or cents, one or the other per view.
 
@@ -396,8 +481,8 @@ Intents, then Tasks, then Issues and Self-corrections, then Fixes: one word per 
 | **Run** | One run of an eval: the rows it froze, its variants and trials, its score | | An eval's page |
 | **Baseline** | The run of an eval that the other runs compare with | | An eval's page |
 
-An intent opens onto **What they ask for**, then **Ways people ask it**. Nouns appear as pins
-with their icon, and every page links to its neighbours.
+An intent opens onto **What they ask for**, then **Ways people ask it**. Nouns appear as pins,
+plain text links to their page, and every page links to its neighbours.
 
 ### Glossary
 
@@ -463,9 +548,9 @@ memory, user input) are `#ea4e23`, `#934f00`, `#886de9`, `#197cb3`, `#239452` in
 
 WCAG 2.2 AA.
 
-- Every flow works by keyboard. Focus rings use `ring-focus` (2 px, 2 px offset) on
-  `:focus-visible`. Text fields are the exception: the caret already says where you are, so their
-  border brightens to `fg-subtle` (5.8:1) and nothing coral rings them.
+- Every flow works by keyboard. Focus is green in both themes: `ring-focus` on `:focus-visible`
+  (3 px on buttons, switches and checkboxes). A text field, search or select turns its border
+  `focus` and adds a 3 px halo (`ring-focus/15`).
 - Hit targets at least 24 px, 44 px on touch.
 - Text contrast at least 4.5:1, large text and marks 3:1 (the color table above is measured
   against `bg-app`).
@@ -487,10 +572,16 @@ WCAG 2.2 AA.
 ## Pull request checklist for UI changes
 
 - [ ] Design-system primitives and semantic tokens only.
-- [ ] Principles 2, 3, 6 and 7 hold; Accessibility and Performance met.
+- [ ] Principles 1 to 6 hold, and rules 9, 10 and 11; Accessibility and Performance met.
+- [ ] Measures match the table in Layout: 40 px rows with a band header, a 48 px header, 14 px
+      icons beside text, radii of 4 to 12 px, figures in `numeral`.
+- [ ] Checked in the gallery (`/design`) in light and dark when a primitive changed.
 - [ ] Screenshots of the empty and dense state, desktop and phone width.
 
 ## Declared exceptions
+
+**The side panel's radius.** `Panel` is 16 px (`rounded-2xl`), outside the five radii (see Radius,
+elevation, layers).
 
 **The Micro style** is the look of the screens the Cloud app built before this design system, named
 after its small mono type. Its palette is `forest`, `cream`, `canvas`, `base-deep`, `warm-muted` and
@@ -531,3 +622,4 @@ Variants for Micro screens, not for ordinary pages:
 | Primitives | `packages/design-system/src/components/` |
 | Noun pins and icons, task colors | `packages/design-system/src/components/entity.tsx`, `task-colors.ts` |
 | Console shell | `src/app/(console)/layout.tsx` |
+| Component gallery (dev only) | `web/src/app/(console)/design/`, at `/design` |

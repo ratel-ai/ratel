@@ -330,7 +330,7 @@ test("an issue's detail: its tools and task as pins, what to do, the fix that do
   const html = detail("sig-magnet-create-task");
   assertHouseStyle(`<h1></h1>${html}`, "issue detail");
   assert.match(html, /data-issue-detail="magnet"/);
-  assert.match(html, /data-issue-subject=""[^]*lucide-wrench[^]*create_task/, "the tool as a pin");
+  assert.match(html, /data-issue-subject=""[^]*font-mono[^]*create_task/, "the tool as a pin");
   assert.match(html, /Narrow create_task&#x27;s description to making new tasks/);
   assert.match(
     html,
@@ -409,7 +409,7 @@ test("an issue of several tools can be narrowed to one; a slow tool can be hidde
   );
   assert.match(
     all,
-    /aria-pressed="false"[^>]*>(?:(?!<\/button>)[^])*lucide-wrench(?:(?!<\/button>)[^])*other_tool/,
+    /aria-pressed="false"[^>]*>(?:(?!<\/button>)[^])*font-mono(?:(?!<\/button>)[^])*other_tool/,
     "each member's tools as pins",
   );
   assert.match(visibleText(all), /The worst of 2 tools\. Pick one above for its own\./);

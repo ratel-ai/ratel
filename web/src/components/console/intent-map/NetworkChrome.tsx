@@ -206,8 +206,8 @@ export function NetworkLegend({
         <li className="flex items-center gap-1.5">
           <svg aria-hidden width="22" height="8" viewBox="0 0 22 8">
             <rect x="0.5" y="0.5" width="7" height="7" rx="2" className="fill-chart-1" />
-            <rect x="7.5" y="0.5" width="7" height="7" rx="2" className="fill-chart-5" />
-            <rect x="14.5" y="0.5" width="7" height="7" rx="2" className="fill-chart-4" />
+            <rect x="7.5" y="0.5" width="7" height="7" rx="2" className="fill-chart-2" />
+            <rect x="14.5" y="0.5" width="7" height="7" rx="2" className="fill-chart-3" />
           </svg>
           {colorLabel}
         </li>

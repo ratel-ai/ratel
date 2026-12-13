@@ -3,6 +3,7 @@
 import { Select as BaseSelect } from "@base-ui/react/select";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { cn } from "../cn";
+import { FIELD_DISABLED, FIELD_SURFACE } from "./field-style";
 import { FLOATING_SURFACE } from "./popover";
 
 export type SelectOption = {
@@ -57,7 +58,9 @@ export function Select({
         id={id}
         aria-label={aria["aria-label"]}
         className={cn(
-          "inline-flex h-8 min-w-36 items-center justify-between gap-2 rounded-md border border-line-strong bg-app px-2.5 text-ui text-fg outline-none hover:border-line-active focus-visible:ring-2 focus-visible:ring-focus/40 data-disabled:opacity-50",
+          "inline-flex h-8 min-w-36 items-center justify-between gap-2 px-2.5 data-popup-open:border-line-active",
+          FIELD_SURFACE,
+          FIELD_DISABLED,
           className,
         )}
       >
@@ -79,9 +82,9 @@ export function Select({
                 ) : (
                   <BaseSelect.Group
                     key={`group:${group}`}
-                    className="mt-1 border-line border-t pt-1"
+                    className="-mx-1 mt-1 border-line border-t px-1 pt-1"
                   >
-                    <BaseSelect.GroupLabel className="px-2.5 py-1 text-xs font-medium text-fg-subtle">
+                    <BaseSelect.GroupLabel className="px-2 py-1 text-xs font-medium text-fg-subtle">
                       {group}
                     </BaseSelect.GroupLabel>
                     {items.map(item)}

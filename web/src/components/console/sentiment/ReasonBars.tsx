@@ -33,7 +33,7 @@ export function ReasonBars({
       <nav
         aria-label="Reasons of"
         className={cn(
-          "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-md border border-line bg-app p-0.5",
+          "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-md bg-selected/60 p-0.5",
           SELECTION_SCOPE,
         )}
       >
@@ -46,7 +46,7 @@ export function ReasonBars({
             className={cn(
               "inline-flex h-6 items-center gap-1.5 rounded-[4px] px-2 text-ui font-medium whitespace-nowrap transition-colors duration-120",
               FOCUS,
-              status.active ? "bg-selected text-fg" : "text-fg-muted hover:text-fg",
+              status.active ? "bg-segment text-fg shadow-control" : "text-fg-muted hover:text-fg",
               selectionLink(status.active),
             )}
           >

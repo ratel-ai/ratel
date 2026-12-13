@@ -18,23 +18,23 @@ export type LinkTone = "rest" | "lit" | "dim";
 // Written out whole so the class names exist at build time.
 const FILL: Record<GroupColor, string> = {
   "chart-1": "fill-chart-1",
-  "chart-5": "fill-chart-5",
-  "chart-4": "fill-chart-4",
+  "chart-2": "fill-chart-2",
+  "chart-3": "fill-chart-3",
 };
 const STROKE: Record<GroupColor, string> = {
   "chart-1": "stroke-chart-1",
-  "chart-5": "stroke-chart-5",
-  "chart-4": "stroke-chart-4",
+  "chart-2": "stroke-chart-2",
+  "chart-3": "stroke-chart-3",
 };
 const TINT: Record<GroupColor, string> = {
   "chart-1": "fill-chart-1/10",
-  "chart-5": "fill-chart-5/10",
-  "chart-4": "fill-chart-4/10",
+  "chart-2": "fill-chart-2/10",
+  "chart-3": "fill-chart-3/10",
 };
 const TINT_LIT: Record<GroupColor, string> = {
   "chart-1": "fill-chart-1/15",
-  "chart-5": "fill-chart-5/15",
-  "chart-4": "fill-chart-4/15",
+  "chart-2": "fill-chart-2/15",
+  "chart-3": "fill-chart-3/15",
 };
 
 /** How a home's hull is drawn: in a task's color, neutral (a task past the colored three), or Shared. */

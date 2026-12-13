@@ -52,11 +52,14 @@ export function railClassName(collapsed: boolean, revamp = false): string {
   );
 }
 
-/** A section's heading: quieter and tighter with `consoleRevamp`. */
+/**
+ * A section's heading: quieter and tighter with `consoleRevamp`. Both wear `fg-subtle`: `fg-faint`
+ * is 4.47:1 on the light rail, under AA.
+ */
 export function sectionLabelClassName(revamp = false): string {
   return revamp
     ? "px-2 pb-1 text-xs text-fg-subtle"
-    : "px-2 pt-1 pb-1 text-xs font-medium text-fg-faint";
+    : "px-2 pt-1 pb-1 text-xs font-medium text-fg-subtle";
 }
 
 /**
@@ -214,9 +217,7 @@ export function RailPlaceholder({
       {railSections(list).map(({ id, items }) => (
         <div key={id} className={cn("flex flex-col gap-0.5", collapsed && "items-center")}>
           {items[0]?.sectionLabel && !collapsed ? (
-            <span className="px-2 pt-1 pb-1 text-xs font-medium text-fg-faint">
-              {items[0].sectionLabel}
-            </span>
+            <span className={sectionLabelClassName(false)}>{items[0].sectionLabel}</span>
           ) : null}
           {items.map((item) => {
             const children = item.children ?? [];

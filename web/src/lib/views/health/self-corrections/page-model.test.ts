@@ -283,7 +283,7 @@ test("by task: color for the busiest, rate per 100 runs, and what no task handle
     page.byTask.map((row) => [row.name, row.color, row.events, row.turns, row.per100]),
     [
       ["Update work", "chart-1", 35, 200, 17.5],
-      ["Link a PR", "chart-5", 8, 50, 16],
+      ["Link a PR", "chart-2", 8, 50, 16],
     ],
   );
   assert.equal(page.byTask[0]?.href, "/project/p1/health/tasks/wf-a");

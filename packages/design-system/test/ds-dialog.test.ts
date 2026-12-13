@@ -26,3 +26,10 @@ test("a label names the dialog in place of its title", () => {
   assert.equal(props["aria-label"], "Ratel diagnostics");
   assert.ok("aria-labelledby" in props && props["aria-labelledby"] === undefined);
 });
+
+test("a dialog opens in 180 ms from 98% size, with no blur; its scrim fades in 150 ms", () => {
+  const { className } = popupProps({ title: "Rename" }) as { className: string };
+  assert.match(className, /\bduration-180\b/);
+  assert.match(className, /data-starting-style:scale-\[0\.98\]/);
+  assert.doesNotMatch(className, /blur/);
+});

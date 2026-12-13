@@ -33,7 +33,7 @@ export function WindowSwitch({
     <nav
       aria-label="Time window"
       className={cn(
-        "inline-flex items-center gap-0.5 rounded-md border border-line bg-app p-0.5",
+        "inline-flex items-center gap-0.5 rounded-md bg-selected/60 p-0.5",
         SELECTION_SCOPE,
       )}
       data-health-window={windowDays}
@@ -73,7 +73,7 @@ export function WindowSwitch({
             aria-current={active ? "true" : undefined}
             className={cn(
               item,
-              active ? "bg-selected text-fg" : "text-fg-muted hover:text-fg",
+              active ? "bg-segment text-fg shadow-control" : "text-fg-muted hover:text-fg",
               selectionLink(active),
             )}
           >

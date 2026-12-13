@@ -293,7 +293,7 @@ test("where it happens: tools, tasks and intents as pins with bars, each narrowi
   assert.match(
     where,
     new RegExp(
-      `<a (?=[^>]*href="${ROOT}/self-corrections\\?tool=update_task")[^>]*>[^]*?lucide-wrench[^]*?Update task`,
+      `<a (?=[^>]*href="${ROOT}/self-corrections\\?tool=update_task")[^>]*font-mono[^>]*>[^]*?Update task`,
     ),
     "a tool as its pin",
   );
@@ -307,7 +307,7 @@ test("where it happens: tools, tasks and intents as pins with bars, each narrowi
   assert.match(
     where,
     new RegExp(
-      `<a (?=[^>]*href="${ROOT}/self-corrections\\?topic=t-1")[^>]*>[^]*?lucide-message-square-text[^]*?Release tracking`,
+      `<a (?=[^>]*href="${ROOT}/self-corrections\\?topic=t-1")[^>]*>[^]*?Release tracking`,
     ),
     "an intent as its pin",
   );

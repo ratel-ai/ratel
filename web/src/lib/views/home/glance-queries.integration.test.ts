@@ -158,7 +158,7 @@ test("tasks: no reading, then the list as Tasks builds it, with each task's own 
     [
       // Unnamed by a model yet: its steps, in order.
       ["task-a", ["find", "assign"].join(WORKFLOW_NAME_SEPARATOR), 1, "chart-1"],
-      ["task-b", "Track a delivery", 0.75, "chart-5"],
+      ["task-b", "Track a delivery", 0.75, "chart-2"],
     ],
   );
   assert.equal(read.list.stats.finishRate, 0.9);

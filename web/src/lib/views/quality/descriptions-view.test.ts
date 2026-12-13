@@ -124,10 +124,7 @@ test("rewrites to review and applied: a tool pin, the misses in red, the replay 
   const text = visibleText(html);
   assert.match(html, /<h2[^>]*>To review \(2\)<\/h2>/);
   assert.match(html, /<caption class="sr-only">Rewrites to review<\/caption>/);
-  assert.match(
-    html,
-    /<span class="[^"]*font-mono[^"]*"><svg[^>]*lucide-wrench[\s\S]*?get_project_schedule/,
-  );
+  assert.match(html, /<span class="[^"]*font-mono[^"]*"><span[^>]*>get_project_schedule/);
   assert.match(html, /lucide-search-x[^"]*text-danger[\s\S]*?<\/svg>57<\/span>/);
   assert.match(
     html,

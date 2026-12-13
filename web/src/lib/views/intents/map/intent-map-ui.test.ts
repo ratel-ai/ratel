@@ -382,7 +382,7 @@ test("an intent's card lists its tools as pins with their calls, a shared one ma
   assert.match(html, /data-intent-card=""/);
   assert.match(html, /aria-hidden="true"/, "the readout announces it; the card is for the eye");
   assert.match(html, /Where is order 1042 for jane@acme\.io<\/span><span[^>]*>60 asks</);
-  assert.match(html, /lucide-wrench/, "tools as pins");
+  assert.match(html, /font-mono/, "tools as pins");
   assert.match(html, />lookup_order<\/span>/);
   assert.match(html, />62</);
   assert.match(html, /and 2 more tools/);

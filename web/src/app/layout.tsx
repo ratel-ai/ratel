@@ -18,6 +18,9 @@ import "./globals.css";
 // See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
 export const instant = false;
 
+/** The pixel face's public path; globals.css declares the same one. */
+const PIXEL_FONT = "/fonts/geist-pixel-square.woff2";
+
 /**
  * Read per request: the edition's link preview (its canonical origin and card words), else this
  * deployment's name and origin. The origin is runtime config, so this waits for a request.
@@ -45,6 +48,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <head>
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a constant, before paint so System never flashes dark */}
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        {/* The pixel face of key numbers (globals.css: `font-display: optional`), there for the first paint. */}
+        <link rel="preload" href={PIXEL_FONT} as="font" type="font/woff2" crossOrigin="anonymous" />
       </head>
       <body className="m-0 bg-app font-sans text-fg antialiased">
         <StaleBuildRecovery />

@@ -120,7 +120,11 @@ function StepNode({
         <span className="sr-only">Step {index + 1}: </span>
         <ToolPin
           name={step.label}
-          className={cn("h-8 gap-2 px-2.5 text-ui [&_svg]:size-3.5", mark?.pin)}
+          // A node on the task's line keeps a frame: the line runs between nodes, not names.
+          className={cn(
+            "h-8 gap-2 rounded-md border border-line bg-raised px-2.5 hover:no-underline",
+            mark?.pin,
+          )}
         />
         {mark ? <span className="sr-only">, {mark.word.toLowerCase()}</span> : null}
       </PeekLink>

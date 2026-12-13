@@ -229,7 +229,7 @@ test("each intent keeps ribbons to its few main tools; its trickles run into Oth
 });
 
 test("rows and ribbons wear their task's color: intents grouped by main task, colored tasks first; a ribbon takes its tool's", () => {
-  const ask = (id: string, volume: number, tint: "chart-1" | "chart-5" | null) => ({
+  const ask = (id: string, volume: number, tint: "chart-1" | "chart-2" | null) => ({
     id,
     label: id,
     volume,
@@ -239,7 +239,7 @@ test("rows and ribbons wear their task's color: intents grouped by main task, co
     problem: null,
     tint,
   });
-  const tool = (name: string, tint: "chart-1" | "chart-5" | null) => ({
+  const tool = (name: string, tint: "chart-1" | "chart-2" | null) => ({
     id: `tool:${name}`,
     kind: "tool" as const,
     name,
@@ -249,8 +249,8 @@ test("rows and ribbons wear their task's color: intents grouped by main task, co
     tint,
   });
   const flow = buildFlowData({
-    asks: [ask("busy", 90, null), ask("delivery", 50, "chart-1"), ask("spec", 40, "chart-5")],
-    capabilities: [tool("schedule", null), tool("track", "chart-1"), tool("spec_book", "chart-5")],
+    asks: [ask("busy", 90, null), ask("delivery", 50, "chart-1"), ask("spec", 40, "chart-2")],
+    capabilities: [tool("schedule", null), tool("track", "chart-1"), tool("spec_book", "chart-2")],
     links: [
       { ask: "busy", capability: "tool:schedule", weight: 90, share: 0 },
       { ask: "delivery", capability: "tool:track", weight: 50, share: 0 },
@@ -263,7 +263,7 @@ test("rows and ribbons wear their task's color: intents grouped by main task, co
     left.map((node) => [node.ref, node.tint]),
     [
       ["delivery", "chart-1"],
-      ["spec", "chart-5"],
+      ["spec", "chart-2"],
       ["busy", null],
     ],
   );
@@ -271,9 +271,9 @@ test("rows and ribbons wear their task's color: intents grouped by main task, co
     flow.links.map((link) => [link.target, link.tint]),
     [
       ["capability:tool:track", "chart-1"],
-      ["capability:tool:spec_book", "chart-5"],
+      ["capability:tool:spec_book", "chart-2"],
       ["capability:tool:schedule", null],
     ],
   );
-  assert.deepEqual(flowTints(flow), ["chart-1", "chart-5"]);
+  assert.deepEqual(flowTints(flow), ["chart-1", "chart-2"]);
 });

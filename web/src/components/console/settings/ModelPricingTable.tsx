@@ -176,30 +176,28 @@ export function ModelPricingTable({
             : "Their calls show Unpriced instead of a cost. An organization admin can set a price."}
         </Callout>
       ) : null}
-      <div className="rounded-lg border border-line bg-raised">
-        <DataTable
-          caption="Model prices"
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => row.model}
-          empty={
-            <EmptyState
-              title="No model calls yet"
-              description="Models show up here once your agent's calls arrive. You can price a model ahead of time."
-              action={
-                canEdit ? (
-                  <Button
-                    variant="secondary"
-                    onClick={() => setEditing({ model: "", fixedModel: false, price: null })}
-                  >
-                    Add model
-                  </Button>
-                ) : undefined
-              }
-            />
-          }
-        />
-      </div>
+      <DataTable
+        caption="Model prices"
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => row.model}
+        empty={
+          <EmptyState
+            title="No model calls yet"
+            description="Models show up here once your agent's calls arrive. You can price a model ahead of time."
+            action={
+              canEdit ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => setEditing({ model: "", fixedModel: false, price: null })}
+                >
+                  Add model
+                </Button>
+              ) : undefined
+            }
+          />
+        }
+      />
       {canEdit && rows.length > 0 ? (
         <div>
           <Button

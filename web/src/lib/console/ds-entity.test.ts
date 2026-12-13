@@ -4,7 +4,7 @@ import { IntentPin, NOUN_ICONS, TaskPin, ToolPin } from "@ratel/design-system/en
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-test("a tool, a task and an intent each read as an identity: a mark, then the name in text", () => {
+test("a tool, a task and an intent read as plain text links; a task keeps its color, a skill its book", () => {
   const tool = renderToStaticMarkup(
     createElement(ToolPin, {
       name: "track_delivery",
@@ -13,15 +13,18 @@ test("a tool, a task and an intent each read as an identity: a mark, then the na
   );
   assert.match(
     tool,
-    /^<a(?=[^>]*href="\/project\/p1\/catalogs\/tools\?highlight=track_delivery")(?=[^>]*class="[^"]*font-mono)[^>]*><svg[^>]*lucide-wrench[^>]*aria-hidden="true"[^>]*>.*<\/svg><span[^>]*>track_delivery<\/span><\/a>$/,
+    /^<a(?=[^>]*href="\/project\/p1\/catalogs\/tools\?highlight=track_delivery")(?=[^>]*class="[^"]*font-mono)(?=[^>]*hover:underline)[^>]*><span[^>]*>track_delivery<\/span><\/a>$/,
   );
+  assert.doesNotMatch(tool, /border/, "no frame");
+  const skill = renderToStaticMarkup(createElement(ToolPin, { name: "refunds", kind: "skill" }));
+  assert.match(skill, /lucide-book-open/, "a skill keeps its icon");
   const missing = renderToStaticMarkup(
     createElement(ToolPin, { name: "gone_tool", missing: true }),
   );
   assert.match(
     missing,
-    /<span class="[^"]*border-dashed[^"]*">/,
-    "a tool the catalog lost is dashed",
+    /<span class="[^"]*text-fg-subtle[^"]*">/,
+    "a tool the catalog lost reads quieter",
   );
   const task = renderToStaticMarkup(
     createElement(TaskPin, { name: "Track delivery", slot: "chart-1" }),
@@ -30,7 +33,7 @@ test("a tool, a task and an intent each read as an identity: a mark, then the na
   const intent = renderToStaticMarkup(
     createElement(IntentPin, { name: "Where is my order", href: "/project/p1/intents?peek=t_1" }),
   );
-  assert.match(intent, />Where is my order<\/span><\/a>$/);
+  assert.match(intent, /^<a[^>]*><span[^>]*>Where is my order<\/span><\/a>$/);
   // An intent's name comes from people's asks: text only, never an attribute.
   assert.doesNotMatch(intent, /="[^"]*Where is my order/);
 });

@@ -50,10 +50,11 @@ export function NounIcon({ noun, className }: { noun: Noun; className?: string }
   );
 }
 
+/** A name in a row reads as text: no frame, no icon (a skill keeps its book), underlined on hover. */
 const PIN =
-  "inline-flex h-6 min-w-0 max-w-full shrink-0 items-center gap-1.5 rounded-md border border-line bg-raised px-1.5 text-xs text-fg-muted";
+  "inline-flex h-6 min-w-0 max-w-full shrink-0 items-center gap-1.5 rounded-sm text-ui text-fg";
 const PIN_LINK =
-  "outline-none transition-colors duration-120 hover:border-line-strong hover:text-fg focus-visible:ring-2 focus-visible:ring-focus";
+  "outline-none transition-colors duration-120 underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-focus";
 
 function Pin({
   href,
@@ -62,7 +63,7 @@ function Pin({
   className,
 }: {
   href?: string;
-  mark: ReactNode;
+  mark?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
@@ -98,8 +99,10 @@ export function ToolPin({
   return (
     <Pin
       href={href}
-      mark={<NounIcon noun={kind} className="size-3" />}
-      className={cn("font-mono", missing && "border-dashed", className)}
+      // A tool is the usual case: only another kind says which.
+      mark={kind === "tool" ? null : <NounIcon noun={kind} className="size-3.5" />}
+      // A tool the catalog lost reads quieter.
+      className={cn("font-mono text-xs", missing && "text-fg-subtle", className)}
     >
       {name}
     </Pin>
@@ -145,7 +148,7 @@ export function IntentPin({
   className?: string;
 }) {
   return (
-    <Pin href={href} mark={<NounIcon noun="intent" className="size-3" />} className={className}>
+    <Pin href={href} className={className}>
       {name}
     </Pin>
   );

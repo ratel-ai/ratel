@@ -7,21 +7,14 @@
  *   @import "tailwindcss";
  *   @import "@ratel/brand/theme.css";
  *
- * The @font-face rule loads the woff2 file in this package's `assets/fonts/` by
- * relative URL; the app's bundler emits them as static assets.
+ * The pixel face's `@font-face` is the app's own: it serves the woff2 from its public path and
+ * preloads it (web/src/app/globals.css and layout.tsx), so a second face here would only be a
+ * duplicate that never loads.
  *
  * The raw `--ratel-*` brand variables remain in `tokens.css` for non-Tailwind
  * consumers; this file is the Tailwind-flavoured `@theme` mapping of the same
  * palette plus app-surface shades and fonts.
  */
-
-@font-face {
-  font-family: "Geist Pixel Square";
-  src: url("../assets/fonts/geist-pixel-square.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
 
 @theme {
   /* Geist comes from the `geist` npm package (variables wired in the app layout). */

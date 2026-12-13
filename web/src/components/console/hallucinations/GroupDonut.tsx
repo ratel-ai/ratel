@@ -60,7 +60,7 @@ export function GroupDonut({ links, total }: { links: HallucinationsLinks; total
       <nav
         aria-label="Group"
         className={cn(
-          "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-md border border-line bg-app p-0.5",
+          "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-md bg-selected/60 p-0.5",
           SELECTION_SCOPE,
         )}
       >
@@ -83,7 +83,7 @@ export function GroupDonut({ links, total }: { links: HallucinationsLinks; total
             className={cn(
               "inline-flex h-6 items-center gap-1.5 rounded-[4px] px-2 text-ui font-medium whitespace-nowrap transition-colors duration-120",
               FOCUS,
-              choice.active ? "bg-selected text-fg" : "text-fg-muted hover:text-fg",
+              choice.active ? "bg-segment text-fg shadow-control" : "text-fg-muted hover:text-fg",
               selectionLink(choice.active),
             )}
           >

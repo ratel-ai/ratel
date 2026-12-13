@@ -246,12 +246,12 @@ test("a task step is drawn as a task: its name, its color, and kind task", () =>
   };
   const layout = layoutFlow(
     stats,
-    new Map([["task:wf_track", { name: "Track material delivery", slot: "chart-5" as const }]]),
+    new Map([["task:wf_track", { name: "Track material delivery", slot: "chart-2" as const }]]),
   )!;
   const chip = layout.chips.find((c) => c.key === "task:wf_track")!;
   assert.deepEqual(
     { kind: chip.kind, label: chip.label, slot: chip.slot },
-    { kind: "task", label: "Track material delivery", slot: "chart-5" },
+    { kind: "task", label: "Track material delivery", slot: "chart-2" },
   );
 });
 

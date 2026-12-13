@@ -179,13 +179,13 @@ test("Tasks: one header, four numbers, then every task over its steps as pins, w
   assert.match(html, new RegExp(`href="${ROOT}/health/tasks/wf-release"[^>]*>Ship a release</a>`));
   assert.match(
     html,
-    /data-task-color="chart-5" class="[^"]*rounded-\[2px\]/,
+    /data-task-color="chart-2" class="[^"]*rounded-\[2px\]/,
     "the task's color, the square TaskPin wears",
   );
   // Its steps as tool pins joined by arrows: two shown, the rest folded (three from the widest screens).
   assert.match(
     html,
-    /<ol aria-label="Steps, in order"[^>]*data-step-pins="4">[^]*?lucide-wrench[^]*?>find<\/span>[^]*?lucide-arrow-right[^]*?>assign<\/span>/,
+    /<ol aria-label="Steps, in order"[^>]*data-step-pins="4">[^]*?>find<\/span>[^]*?lucide-arrow-right[^]*?>assign<\/span>/,
   );
   assert.match(
     html,
@@ -196,7 +196,7 @@ test("Tasks: one header, four numbers, then every task over its steps as pins, w
   assert.match(
     html,
     new RegExp(
-      `data-task-weakest="notify" data-weakest-failing="true">${anchor(`${ROOT}/health/tasks/wf-release?peek=step%3Anotify`, 'class="[^"]*border-danger')}<svg[^]*?>Notify team</span></a><span[^>]*>fails 40%`,
+      `data-task-weakest="notify" data-weakest-failing="true">${anchor(`${ROOT}/health/tasks/wf-release?peek=step%3Anotify`, 'class="[^"]*text-danger')}<span[^>]*>Notify team</span></a><span[^>]*>fails 40%`,
     ),
     "the weakest step is a pin that opens it on the task's page, in the danger color past the Watch line",
   );
@@ -257,9 +257,7 @@ test("the intents a task serves are pins that open on Intents: the first, and ho
   assertHouseStyle(html, "intents");
   assert.match(
     html,
-    new RegExp(
-      `${anchor(`${ROOT}/intents?peek=t-1`)}<svg[^]*?lucide-message-square-text[^]*?>Release notes</span></a>`,
-    ),
+    new RegExp(`${anchor(`${ROOT}/intents?peek=t-1`)}<span[^>]*>Release notes</span></a>`),
   );
   assert.match(
     html,
@@ -338,7 +336,7 @@ test("a task's page: a header in its color, its numbers, its steps as a drawing"
   assert.match(
     html,
     new RegExp(
-      `href="${ROOT}/health/tasks"[^>]*>Tasks</a>[^]*<h1[^>]*>[^]*?data-task-color="chart-5" class="[^"]*bg-chart-5[^]*?Ship a release`,
+      `href="${ROOT}/health/tasks"[^>]*>Tasks</a>[^]*<h1[^>]*>[^]*?data-task-color="chart-2" class="[^"]*bg-chart-2[^]*?Ship a release`,
     ),
     "the crumb leads back; the title wears its color",
   );
@@ -365,7 +363,7 @@ test("a task's page: a header in its color, its numbers, its steps as a drawing"
     ["find", "assign", "update", "notify"],
   );
   assert.equal(
-    html.match(/data-step-line="" class="[^"]*bg-chart-5/g)?.length,
+    html.match(/data-step-line="" class="[^"]*bg-chart-2/g)?.length,
     3,
     "a line between each pair of steps",
   );

@@ -247,7 +247,7 @@ function WeakestCell({ projectId, task }: { projectId: string; task: TaskRow }) 
       <ToolPin
         name={weakest.label}
         href={taskPeekHref(projectId, task.id, stepPeek(weakest.toolId))}
-        className={cn(failing && "border-danger/40 bg-danger-subtle text-fg [&_svg]:text-danger")}
+        className={cn(failing && "text-danger")}
       />
       <span className="text-xs whitespace-nowrap text-fg-muted tabular-nums">
         fails {formatShare(weakest.failureShare)}

@@ -63,9 +63,11 @@ const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35, dashboard
  * globals.css carries the Overview agent's conversation.css (about 18 KB of plain CSS, with the
  * floating agent's card pile), which every view inherits though none renders it. The MCP App
  * views are being retired, so every view gets the room instead of splitting the console's
- * stylesheet.
+ * stylesheet. The console revamp's design-system styles (FCI-34 milestone: Gian's tokens, the
+ * restyled controls, table and overlays, their `color-mix` fallbacks) add about 6 KB to every
+ * view, spread over many small rules with nothing duplicated to trim: 6 KB more.
  */
-const SHARED_EXTRA_KB = 24;
+const SHARED_EXTRA_KB = 30;
 
 /** A view's own budget from its bindings.ts, or the default, plus this edition's allowance. */
 function budgetOf(view: string): number {

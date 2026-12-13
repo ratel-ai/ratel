@@ -65,6 +65,7 @@
   --color-danger: var(--ds-danger);
   --color-danger-subtle: var(--ds-danger-subtle);
   --color-danger-fill: var(--ds-danger-fill);
+  --color-on-danger: var(--ds-on-danger);
   --color-info: var(--ds-info);
   --color-info-subtle: var(--ds-info-subtle);
   --color-chart-1: var(--ds-chart-1);
@@ -92,6 +93,8 @@
   --text-ui: 0.8125rem;
   --text-ui--line-height: 1.125rem;
 
+  --shadow-card: var(--ds-shadow-card);
+  --shadow-control: var(--ds-shadow-control);
   --shadow-overlay: var(--ds-shadow-overlay);
   --shadow-dialog: var(--ds-shadow-dialog);
 
@@ -108,20 +111,21 @@
 
   /* Three surface levels: the page, the card (raised) and the band of a table header. A field
      sits below the card, darker, so an input reads as a well. */
-  --ds-rail: #060908;
+  --ds-rail: #080a09;
   --ds-app: #0b0e0d;
   --ds-raised: #181c1a;
-  --ds-overlay: #181c1a;
+  /* What floats (menus, dialogs, panels) sits a step lighter than a raised card. */
+  --ds-overlay: #1e2321;
   --ds-band: #202523;
-  --ds-field: #101412;
+  --ds-field: oklch(0.185 0.006 168);
   /* The selected segment of a segmented control, on the band. */
   --ds-segment: #3a423d;
-  --ds-hover: #1f2421;
-  --ds-selected: #252a28;
-  /* Lines are the text color at low strength: on the card about 1.35, 1.5 and 2.45 to 1. */
-  --ds-line: #303331;
-  --ds-line-strong: #363a37;
-  --ds-line-active: #555a57;
+  --ds-hover: #232927;
+  --ds-selected: #2b322e;
+  /* Lines are the text color, see-through: the same contrast on a page, a card or a selected row. */
+  --ds-line: oklch(0.957 0.004 122 / 0.11);
+  --ds-line-strong: oklch(0.957 0.004 122 / 0.17);
+  --ds-line-active: oklch(0.957 0.004 122 / 0.28);
   /* Neutral text in four grades. On the card / band / selected: fg 15.2 / 13.7 / 12.5,
      fg-muted 8.9 / 8.0 / 7.3, fg-subtle 6.5 / 5.9 / 5.3, fg-faint 5.4 / 4.9 / 4.6. */
   --ds-fg: #f0f1ee;
@@ -132,7 +136,7 @@
   /* Cream acts: the primary button is brand cream with dark green letters (13.3:1, 11.0:1 on
      hover, which darkens). Coral signals: marks, the checked switch, a new badge. */
   --ds-accent: #eee3ce;
-  --ds-accent-hover: #ddcfb3;
+  --ds-accent-hover: #f8f0e0;
   --ds-accent-fg: #10201a;
   /* A checked switch is coral, in both themes, with a light thumb. */
   --ds-switch-on: #ed5126;
@@ -142,12 +146,12 @@
   --ds-paper: #ece2cf;
   /* Orange text, a step lighter than the mark so it clears 4.5:1 on the band and on a hovered or
      selected row (5.2 / 5.2 / 4.8; 6.1 on the page). */
-  --ds-accent-text: #f36a44;
+  --ds-accent-text: var(--ds-accent-mark);
   /* `text-accent`: orange letters. */
-  --ds-accent-link: var(--ds-accent-text);
+  --ds-accent-link: var(--ds-accent-mark);
   --ds-accent-subtle: color-mix(in oklab, #ed5126 12%, transparent);
   /* The ring of a field in focus and of keyboard focus: green, 3:1 or more on every surface. */
-  --ds-focus: #409978;
+  --ds-focus: oklch(0.62 0.1 166);
   /* Behind dialogs. */
   --ds-scrim: rgb(0 0 0 / 0.6);
   /* The badger mark's own color: brand cream, not the UI's white. */
@@ -155,15 +159,17 @@
 
   /* Status: 4.7:1 or more on every surface (danger 4.7 on selected). */
   --ds-success: #5dbf82;
-  --ds-success-subtle: color-mix(in oklab, #5dbf82 12%, transparent);
+  --ds-success-subtle: color-mix(in oklab, #5dbf82 14%, transparent);
   --ds-warning: #e0ae4f;
-  --ds-warning-subtle: color-mix(in oklab, #e0ae4f 12%, transparent);
+  --ds-warning-subtle: color-mix(in oklab, #e0ae4f 14%, transparent);
   /* Rose red, kept away from coral's orange so an error never reads as the signal. */
   --ds-danger: #f2667a;
-  --ds-danger-subtle: color-mix(in oklab, #f2667a 12%, transparent);
+  --ds-danger-subtle: color-mix(in oklab, #f2667a 14%, transparent);
   --ds-danger-fill: #d73246;
+  /* Text on a danger fill: white in both themes. */
+  --ds-on-danger: #ffffff;
   --ds-info: #8fbcbc;
-  --ds-info-subtle: color-mix(in oklab, #8fbcbc 12%, transparent);
+  --ds-info-subtle: color-mix(in oklab, #8fbcbc 14%, transparent);
 
   /* A family near the brand: green, ochre, plum, cyan and two grays. No red, so a series never
      reads as an error. */
@@ -176,8 +182,8 @@
   /* The grays of a chart: a mark that is not the point (the other bars), a fainter one, and
      the track under a meter. */
   --ds-chart-mark: #646f69;
-  --ds-chart-mark-faint: #3f4744;
-  --ds-chart-track: var(--ds-band);
+  --ds-chart-mark-faint: #454e49;
+  --ds-chart-track: #2f3633;
 
   /* Tool-family identity hues for the tool journey and step flow, in slot order: blue,
      olive, violet, cyan, magenta, azure, crimson, orchid. OKLCH L 0.52 to 0.66, checked
@@ -196,11 +202,11 @@
   /* Identity hues the console screens used before the tokens: experiment arms, event kinds,
      health tiles, the onboarding badger. Kept apart from status (success, warning, info) and
      chart slots so dark stays exactly as it was. */
-  --ds-brand-green: #239452;
+  --ds-brand-green: #5dbf82;
   --ds-muted-teal: #7ba0a0;
-  --ds-amber: #e0922f;
-  --ds-violet: #9b8cff;
-  --ds-steel: #5b9bd5;
+  --ds-amber: #e0ae4f;
+  --ds-violet: #a88bc4;
+  --ds-steel: #7d92b3;
 
   /* One-off colors the console screens used before the tokens, kept so dark stays exactly as
      it was: text on a cream chip (brand ink) and on a coral fill (brand paper), the glows of
@@ -213,28 +219,28 @@
   --ds-support-banner: oklch(76.9% 0.188 70.08);
   --ds-support-banner-fg: oklch(92.4% 0.12 95.746);
 
-  --ds-shadow-overlay: 0 0 0 1px rgb(0 0 0 / 0.35), 0 4px 8px -2px rgb(0 0 0 / 0.35),
-    0 16px 32px -8px rgb(0 0 0 / 0.55);
-  --ds-shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.4), 0 8px 16px -4px rgb(0 0 0 / 0.4),
-    0 32px 64px -12px rgb(0 0 0 / 0.65);
+  /* A field's or a raised segment's shadow: none in dark, where the border carries the edge. */
+  /* A card or table on the page: a fainter shadow than a control's. */
+  --ds-shadow-card: none;
+  --ds-shadow-control: none;
+  --ds-shadow-overlay: 0 0 0 1px rgb(240 241 238 / 0.09), 0 16px 32px -8px rgb(0 0 0 / 0.6);
+  --ds-shadow-dialog: 0 0 0 1px rgb(240 241 238 / 0.1), 0 32px 64px -12px rgb(0 0 0 / 0.7);
   /* The ink of a one-off shadow (a lifted card, a mascot's drop shadow): mix it toward transparent
      for the strength, `color-mix(in srgb, var(--ds-shadow-ink) 80%, transparent)`. */
   --ds-shadow-ink: rgb(0 0 0);
   /* The halo that keeps a label readable over any tint (the intent map): the page's far end. */
   --ds-halo: rgb(0 0 0);
 
-  /* A lifted card (`surface-lifted`): its own color, two steps above the page, with a share of
-     its tint; a soft light from above; and three shadows, contact, key and ambient. Lifted (hover,
-     focus inside, `data-lifted`), the key and the ambient shadow grow. */
-  --ds-lift-base: #1c211f;
-  --ds-lift-tint: 8%;
-  --ds-lift-tint-strong: 15%;
-  --ds-lift-sheen: 4%;
-  --ds-lift-shadow: 0 1px 1px rgb(0 0 0 / 0.5), 0 6px 12px -4px rgb(0 0 0 / 0.5),
-    0 22px 44px -16px rgb(0 0 0 / 0.7);
-  --ds-lift-shadow-up: 0 1px 1px rgb(0 0 0 / 0.5), 0 12px 20px -6px rgb(0 0 0 / 0.55),
-    0 36px 64px -18px rgb(0 0 0 / 0.8);
-  --ds-lift-shadow-mini: 0 1px 1px rgb(0 0 0 / 0.45), 0 3px 8px -2px rgb(0 0 0 / 0.5);
+  /* A lifted card (`surface-lifted`): its own color, two steps above the page, with a small share
+     of its tint when lifted; a faint light from above; a ring and a soft shadow. Lifted (hover,
+     focus inside, `data-lifted`), the shadow grows. */
+  --ds-lift-base: #1e2321;
+  --ds-lift-tint: 0%;
+  --ds-lift-tint-strong: 6%;
+  --ds-lift-sheen: 2%;
+  --ds-lift-shadow: 0 0 0 1px rgb(240 241 238 / 0.07), 0 8px 20px -12px rgb(0 0 0 / 0.6);
+  --ds-lift-shadow-up: 0 0 0 1px rgb(240 241 238 / 0.1), 0 14px 28px -14px rgb(0 0 0 / 0.7);
+  --ds-lift-shadow-mini: 0 0 0 1px rgb(240 241 238 / 0.1);
 }
 
 /*
@@ -249,7 +255,7 @@
 
   /* Neutral grays, no warm tint: a near-white page, white cards, a band for table headers and
      white fields. */
-  --ds-rail: #f1f2f1;
+  --ds-rail: #eff0ef;
   --ds-app: #f6f7f6;
   --ds-raised: #ffffff;
   --ds-overlay: #ffffff;
@@ -257,12 +263,12 @@
   --ds-field: #ffffff;
   /* The selected segment of a segmented control: white on the band, with a light shadow. */
   --ds-segment: #ffffff;
-  --ds-hover: #f0f2f0;
-  --ds-selected: #e8eae8;
-  /* Lines are the text color at low strength: on the card 1.3, 1.6 and 2.3 to 1. */
-  --ds-line: #e0e1e1;
-  --ds-line-strong: #cecece;
-  --ds-line-active: #a9acaa;
+  --ds-hover: #eeefee;
+  --ds-selected: #e2e4e2;
+  /* Lines are the text color, see-through: the same contrast on a page, a card or a selected row. */
+  --ds-line: oklch(0.2 0.006 160 / 0.13);
+  --ds-line-strong: oklch(0.2 0.006 160 / 0.21);
+  --ds-line-active: oklch(0.2 0.006 160 / 0.34);
   /* Neutral text in four grades, AA on the page / card / band / rail / hover:
      fg 16.8 / 18.0 / 16.3 / 16.0 / 15.6, fg-muted 8.8 / 9.4 / 8.6 / 8.4 / 8.2,
      fg-subtle 6.3 / 6.8 / 6.2 / 6.0 / 5.9, fg-faint 4.8 / 5.1 / 4.6 / 4.6 / 4.5. On a selected
@@ -275,22 +281,22 @@
   /* Evergreen acts: the primary button is the brand's dark green with white letters (12.8:1,
      lighter on hover at 9.8:1). Ratel Orange signals: marks, the checked switch, a new badge. */
   --ds-accent: #023a2e;
-  --ds-accent-hover: #0d4d3e;
-  --ds-accent-fg: #ffffff;
+  --ds-accent-hover: #0b4a3b;
+  --ds-accent-fg: #fbf8f1;
   /* A checked switch is coral, in both themes, with a white thumb. */
   --ds-switch-on: #ed5126;
   --ds-switch-thumb-on: #ffffff;
   /* Marks (fills, borders, strokes, icons) are Ratel Orange itself: 3.1 / 3.3 on app / raised.
      Text is Ratel Orange's hue, darkened to clear 4.5:1 on every surface (6.4 on the page, 5.5
      on selected), and on its own subtle chip over any of them. */
-  --ds-accent-mark: #f6572c;
+  --ds-accent-mark: #ed5126;
   --ds-paper: #ece2cf;
-  --ds-accent-text: #ab2800;
+  --ds-accent-text: #b0360d;
   --ds-accent-link: var(--ds-accent-text);
-  --ds-accent-subtle: color-mix(in oklab, #f6572c 14%, transparent);
+  --ds-accent-subtle: color-mix(in oklab, #ed5126 11%, transparent);
   /* The ring of a field in focus and of keyboard focus: green, 3.9:1 or more on every surface. */
   --ds-focus: #12805f;
-  --ds-scrim: rgb(0 0 0 / 0.24);
+  --ds-scrim: rgb(20 24 22 / 0.28);
   /* The badger mark on a light surface: Evergreen, not cream. */
   --ds-brand-cream: #023a2e;
 
@@ -298,15 +304,16 @@
      clears 4.5:1 on a hovered or selected row too. Danger stays rose red, away from the orange
      signal. */
   --ds-success: #17683a;
-  --ds-success-subtle: color-mix(in oklab, #17683a 12%, transparent);
+  --ds-success-subtle: color-mix(in oklab, #17683a 10%, transparent);
   --ds-warning: #7c4f00;
-  --ds-warning-subtle: color-mix(in oklab, #7c4f00 12%, transparent);
+  --ds-warning-subtle: color-mix(in oklab, #b97a10 8%, transparent);
   --ds-danger: #b01c3c;
-  --ds-danger-subtle: color-mix(in oklab, #b01c3c 12%, transparent);
+  --ds-danger-subtle: color-mix(in oklab, #b01c3c 9%, transparent);
   /* White on it: 4.8:1. */
   --ds-danger-fill: #d63045;
+  --ds-on-danger: #ffffff;
   --ds-info: #285f60;
-  --ds-info-subtle: color-mix(in oklab, #285f60 12%, transparent);
+  --ds-info-subtle: color-mix(in oklab, #285f60 11%, transparent);
 
   /* The dark family, stepped for the light page. */
   --ds-chart-1: #12805f;
@@ -316,30 +323,29 @@
   --ds-chart-5: #7d827f;
   --ds-chart-6: #4d524f;
   --ds-chart-mark: #979b98;
-  --ds-chart-mark-faint: #c9ccca;
-  --ds-chart-track: var(--ds-band);
+  --ds-chart-mark-faint: #bfc3c0;
+  --ds-chart-track: #d4d7d4;
 
   /* Neutral black, much lighter than dark: on a light gray page a strong shadow reads as dirt. */
-  --ds-shadow-overlay: 0 0 0 1px rgb(0 0 0 / 0.08), 0 4px 8px -2px rgb(0 0 0 / 0.06),
-    0 16px 32px -8px rgb(0 0 0 / 0.1);
-  --ds-shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.1), 0 8px 16px -4px rgb(0 0 0 / 0.08),
-    0 32px 64px -12px rgb(0 0 0 / 0.16);
-  /* Black at 18%: a mix of 80 to 95% lands near the dialog shadow's strength. */
-  --ds-shadow-ink: rgb(0 0 0 / 0.18);
+  /* A card or table on the page, and (a step stronger) a field, a select or a raised segment. */
+  --ds-shadow-card: 0 1px 2px rgb(20 24 22 / 0.04);
+  --ds-shadow-control: 0 1px 2px rgb(20 24 22 / 0.06);
+  --ds-shadow-overlay: 0 0 0 1px rgb(20 24 22 / 0.08), 0 4px 8px -2px rgb(20 24 22 / 0.06), 0 16px 32px -8px rgb(20 24 22 / 0.12);
+  --ds-shadow-dialog: 0 0 0 1px rgb(20 24 22 / 0.09), 0 8px 16px -4px rgb(20 24 22 / 0.08), 0 32px 64px -12px rgb(20 24 22 / 0.2);
+  /* The page's ink at 16%: a mix of 80 to 95% lands near the dialog shadow's strength. */
+  --ds-shadow-ink: rgb(20 24 22 / 0.16);
   /* The page: a light halo behind dark letters. */
   --ds-halo: #f6f7f6;
 
-  /* A lifted card on the light page: white with a share of its tint, and Evergreen shadows, so
-     the depth reads as shade and not as dirt. */
+  /* A lifted card on the light page: white, a ring and soft neutral shadows, so the depth reads as
+     shade and not as dirt. */
   --ds-lift-base: #ffffff;
-  --ds-lift-tint: 7%;
-  --ds-lift-tint-strong: 13%;
+  --ds-lift-tint: 0%;
+  --ds-lift-tint-strong: 4%;
   --ds-lift-sheen: 0%;
-  --ds-lift-shadow: 0 1px 1px rgb(2 58 46 / 0.08), 0 5px 12px -4px rgb(2 58 46 / 0.12),
-    0 20px 40px -18px rgb(2 58 46 / 0.24);
-  --ds-lift-shadow-up: 0 1px 1px rgb(2 58 46 / 0.08), 0 10px 20px -6px rgb(2 58 46 / 0.16),
-    0 34px 60px -20px rgb(2 58 46 / 0.3);
-  --ds-lift-shadow-mini: 0 1px 1px rgb(2 58 46 / 0.1), 0 3px 8px -2px rgb(2 58 46 / 0.16);
+  --ds-lift-shadow: 0 0 0 1px rgb(20 24 22 / 0.07), 0 1px 2px rgb(20 24 22 / 0.05), 0 8px 20px -12px rgb(20 24 22 / 0.14);
+  --ds-lift-shadow-up: 0 0 0 1px rgb(20 24 22 / 0.09), 0 1px 2px rgb(20 24 22 / 0.06), 0 14px 28px -14px rgb(20 24 22 / 0.2);
+  --ds-lift-shadow-mini: 0 0 0 1px rgb(20 24 22 / 0.08), 0 1px 2px rgb(20 24 22 / 0.08);
 
   /* Brand colors that do not alias to a token (packages/brand/src/theme.css), used as text in
      web/src: 6.0:1 or more on the rail. Ink is the text on a cream fill, and cream is

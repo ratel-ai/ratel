@@ -29,18 +29,18 @@ export const BADGE_RADIUS = 9;
 // A task's color, written out whole so the class names exist at build time.
 const TINT_REST: Record<MapTint, string> = {
   "chart-1": "fill-chart-1/[0.08]",
-  "chart-5": "fill-chart-5/[0.08]",
-  "chart-4": "fill-chart-4/[0.08]",
+  "chart-2": "fill-chart-2/[0.08]",
+  "chart-3": "fill-chart-3/[0.08]",
 };
 const TINT_LIT: Record<MapTint, string> = {
   "chart-1": "fill-chart-1/[0.15]",
-  "chart-5": "fill-chart-5/[0.15]",
-  "chart-4": "fill-chart-4/[0.15]",
+  "chart-2": "fill-chart-2/[0.15]",
+  "chart-3": "fill-chart-3/[0.15]",
 };
 const TINT_SOLID: Record<MapTint, string> = {
   "chart-1": "fill-chart-1",
-  "chart-5": "fill-chart-5",
-  "chart-4": "fill-chart-4",
+  "chart-2": "fill-chart-2",
+  "chart-3": "fill-chart-3",
 };
 
 /** A warning triangle on a small disc of the canvas color, pinned to an outline. */
@@ -314,13 +314,13 @@ export const SHARED_RING = 2.75;
 
 const LINE_STROKE: Record<MapTint, string> = {
   "chart-1": "stroke-chart-1",
-  "chart-5": "stroke-chart-5",
-  "chart-4": "stroke-chart-4",
+  "chart-2": "stroke-chart-2",
+  "chart-3": "stroke-chart-3",
 };
 const LINE_FILL: Record<MapTint, string> = {
   "chart-1": "fill-chart-1",
-  "chart-5": "fill-chart-5",
-  "chart-4": "fill-chart-4",
+  "chart-2": "fill-chart-2",
+  "chart-3": "fill-chart-3",
 };
 
 /**

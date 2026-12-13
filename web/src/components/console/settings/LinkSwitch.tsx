@@ -28,7 +28,7 @@ export function LinkSwitch({
     <nav
       aria-label={label}
       className={cn(
-        "inline-flex items-center gap-0.5 rounded-md border border-line bg-app p-0.5",
+        "inline-flex items-center gap-0.5 rounded-md bg-selected/60 p-0.5",
         SELECTION_SCOPE,
         className,
       )}
@@ -41,7 +41,7 @@ export function LinkSwitch({
           aria-current={option.active ? "true" : undefined}
           className={cn(
             "inline-flex h-6 items-center gap-1.5 rounded-[4px] px-2 text-ui font-medium whitespace-nowrap outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
-            option.active ? "bg-selected text-fg" : "text-fg-muted hover:text-fg",
+            option.active ? "bg-segment text-fg shadow-control" : "text-fg-muted hover:text-fg",
             selectionLink(option.active),
           )}
         >

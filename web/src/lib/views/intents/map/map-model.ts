@@ -33,7 +33,7 @@ export type MapProblem =
   | { kind: "unanswered"; rate: number };
 
 /** A task's color on the map (`lib/tasks/palette.ts`): a group's main task tints its blob, a tool's tints its mark. */
-export type MapTint = "chart-1" | "chart-5" | "chart-4";
+export type MapTint = "chart-1" | "chart-2" | "chart-3";
 
 export interface MapAsk {
   /**

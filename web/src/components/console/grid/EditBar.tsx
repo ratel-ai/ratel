@@ -32,7 +32,7 @@ export function EditModeBar({
         <section
           aria-label={label}
           data-edit-bar=""
-          className="flex h-13 items-center justify-end gap-2 border-b border-line-strong bg-app px-6 max-sm:gap-1 max-sm:px-4 lg:px-8"
+          className="flex h-12 items-center justify-end gap-2 border-b border-line-strong bg-app px-6 max-sm:gap-1 max-sm:px-4 lg:px-8"
         >
           <p className="min-w-0 flex-1 truncate text-ui text-fg-muted max-sm:hidden">
             {label}. <span className="max-lg:hidden">{note}</span>

@@ -73,7 +73,7 @@ test("the organization integrations skeleton draws a header with a description, 
 
 /** The h1 a skeleton draws, and the crumbs before it (plain text: no project yet). */
 function header(html: string): { crumbs: string[]; title: string } {
-  const crumbs = [...html.matchAll(/<span class="shrink-0 text-xl[^"]*">([^<]*)<\/span>/g)].map(
+  const crumbs = [...html.matchAll(/<span class="shrink-0 text-sm[^"]*">([^<]*)<\/span>/g)].map(
     (match) => match[1] ?? "",
   );
   return { crumbs, title: /<h1[^>]*>([^<]*)<\/h1>/.exec(html)?.[1] ?? "" };

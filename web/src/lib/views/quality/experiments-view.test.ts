@@ -169,7 +169,7 @@ test("the selection panel: both rankings side by side, marked against each other
     /<a[^>]*href="\/project\/p1\/playground\?selection=sel-1&amp;experiment=reranker-shadow"[^>]*>[\s\S]*Test this search/,
   );
   // Tools are pins.
-  assert.match(html, /<span class="[^"]*font-mono[^"]*"><svg[^>]*lucide-wrench[\s\S]*?review_pr/);
+  assert.match(html, /<span class="[^"]*font-mono[^"]*"><span[^>]*>review_pr/);
   assert.match(html, /<a[^>]*href="\/project\/p1\/traces\/abc"[^>]*>[\s\S]*Open trace/);
   const bare = render(
     createElement(DisagreementDetail, {

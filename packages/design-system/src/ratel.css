@@ -14,8 +14,6 @@
   --color-cream-dim: var(--ds-fg-muted);
   --color-warm-muted: var(--ds-fg-subtle);
   --font-display: var(--font-sans);
-  /* Geist Mono in place of the pixel face, which renders jagged in Chrome. */
-  --font-pixel: var(--font-mono);
   /* The etched dot texture: full strength behind panels and cards, soft behind a page title. */
   --pixel-grid-image: radial-gradient(circle at center, var(--color-forest-300) 1px, transparent 1.5px);
   --pixel-grid-image-soft: radial-gradient(
@@ -26,15 +24,58 @@
   --pixel-grid-size: 12px 12px;
 }
 
+/*
+ * A number that drives a decision, in the brand's pixel face (Geist Pixel Square), as on the
+ * website. Only at large whole-pixel sizes, where its square dots land on the pixel grid and stay
+ * sharp: 28 px, and 40 px for the one number a page opens on. Words never wear it.
+ */
+.numeral,
+.numeral-lg {
+  font-family: var(--font-pixel);
+  font-weight: 400;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  font-size: 28px;
+  line-height: 32px;
+}
+.numeral-lg {
+  font-size: 40px;
+  line-height: 44px;
+}
+
 /* Monospaced text and numbers in columns line their figures up. */
 .font-mono,
 .tabular {
   font-variant-numeric: tabular-nums;
 }
 
-/* Uppercase mono micro-label. */
+/*
+ * Icons draw one line at every size, as thick as the letters beside them (Geist at 13 px): 1.15 px
+ * on screen, whatever `strokeWidth` says. An icon that needs more, such as a check on a fill, sets
+ * `--icon-stroke`. Those inside a drawing scale with it. 14 px beside text, 16 px in the sidebar
+ * and in icon-only buttons.
+ */
+svg.lucide:not(svg svg) :is(path, line, polyline, polygon, rect, circle, ellipse) {
+  vector-effect: non-scaling-stroke;
+  stroke-width: var(--icon-stroke, 1.15px);
+}
+
+/* A table inside a card, a panel or a dialog: the surface around it is the frame already. */
+:is(.bg-raised, .bg-overlay, [data-slot="panel"], [role="dialog"]) [data-slot="data-table"] {
+  border-width: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* A bordered box on the page is a card: it takes the card's surface unless it names its own. */
+main :is(.rounded-lg, .rounded-xl).border.border-line:not([class*="bg-"], [data-slot]) {
+  background-color: var(--ds-raised);
+}
+
+/* Uppercase mono micro-label. It stays on the mono face: the pixel face is for numbers only. */
 .eyebrow {
-  font-family: var(--font-pixel);
+  font-family: var(--font-mono);
   -webkit-font-smoothing: antialiased;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -46,7 +87,7 @@
 @keyframes card-in {
   from {
     opacity: 0;
-    transform: translateY(18px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -56,7 +97,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .card-enter {
-    animation: card-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation: card-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 }
 
@@ -147,17 +188,15 @@
   mask-image: linear-gradient(to bottom, #000, transparent);
 }
 
-/* A dialog powers on: the panel rises from slightly small and blurred while the scrim fades in. */
+/* A dialog powers on: the panel grows from slightly small while the scrim fades in. No blur. */
 @keyframes dialog-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.97);
-    filter: blur(4px);
+    transform: scale(0.98);
   }
   to {
     opacity: 1;
     transform: none;
-    filter: blur(0);
   }
 }
 
@@ -172,11 +211,11 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .dialog-enter {
-    animation: dialog-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: dialog-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
   .dialog-scrim-enter {
-    animation: dialog-scrim-in 0.18s ease-out both;
+    animation: dialog-scrim-in 0.15s ease-out both;
   }
 }
 

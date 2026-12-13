@@ -176,7 +176,7 @@ test("the list: one row per task, busiest first, with its status, finish rate an
   );
   const release = model.rows[0]!;
   // Equal runs: the palette breaks the tie by id (lib/tasks/palette.ts), the list by status.
-  assert.equal(release.color, "chart-5");
+  assert.equal(release.color, "chart-2");
   assert.equal(model.rows[1]?.color, "chart-1");
   assert.equal(release.share, 30 / 80);
   assert.equal(release.finishRate, 18 / 30);

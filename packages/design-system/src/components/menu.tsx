@@ -33,7 +33,7 @@ export function MenuContent({
 }
 
 const ITEM =
-  "flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-ui text-fg outline-none select-none focus-visible:outline-none data-highlighted:bg-hover data-disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-fg-subtle";
+  "flex h-8 cursor-default items-center gap-2 rounded-md px-2 text-ui text-fg outline-none select-none focus-visible:outline-none data-highlighted:bg-hover data-disabled:opacity-50 [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-fg-subtle";
 
 export type MenuItemProps = BaseMenu.Item.Props & {
   icon?: ReactNode;
@@ -57,7 +57,8 @@ export function MenuItem({
     >
       {icon}
       <span className="min-w-0 flex-1 truncate">{children}</span>
-      {shortcut ? <Kbd>{shortcut}</Kbd> : null}
+      {/* In a menu a shortcut is a hint: no key around it, so the names keep the eye. */}
+      {shortcut ? <Kbd className="min-w-0 bg-transparent px-0">{shortcut}</Kbd> : null}
     </BaseMenu.Item>
   );
 }
@@ -97,7 +98,7 @@ export function MenuRadioItem({ icon, className, children, ...props }: MenuRadio
 }
 
 export function MenuSeparator() {
-  return <BaseMenu.Separator className="mx-1 my-1 h-px bg-line" />;
+  return <BaseMenu.Separator className="-mx-1 my-1 h-px bg-line" />;
 }
 
 export function MenuGroup({ label, children }: { label?: string; children: ReactNode }) {

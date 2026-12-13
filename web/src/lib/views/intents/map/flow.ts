@@ -21,7 +21,7 @@ export const OTHER_ASKS = "ask:other";
 export const OTHER_CAPABILITIES = "capability:other";
 
 /** The colored tasks in palette order; a neutral task comes after them. */
-const TINT_ORDER: Record<MapTint, number> = { "chart-1": 0, "chart-5": 1, "chart-4": 2 };
+const TINT_ORDER: Record<MapTint, number> = { "chart-1": 0, "chart-2": 1, "chart-3": 2 };
 const tintRank = (tint: MapTint | null | undefined) => (tint ? TINT_ORDER[tint] : 3);
 
 export interface FlowNode {

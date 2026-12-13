@@ -1,8 +1,8 @@
 import { type ComponentProps, type ReactNode, useId } from "react";
 import { cn } from "../cn";
+import { FIELD_DISABLED, FIELD_SURFACE } from "./field-style";
 
-const CONTROL =
-  "w-full min-w-0 rounded-md border border-line-strong bg-app text-ui text-fg placeholder:text-fg-faint outline-none transition-[border-color] duration-120 hover:border-line-active focus-visible:border-fg-subtle disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger";
+const CONTROL = cn("w-full min-w-0", FIELD_SURFACE, FIELD_DISABLED);
 
 /** A text input. 32 px tall, 16 px on touch screens so iOS never zooms. */
 export function Input({ className, type = "text", ...props }: ComponentProps<"input">) {
@@ -46,7 +46,7 @@ export function Field({ label, description, error, children, className }: FieldP
   const note = error ?? description;
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
-      <label htmlFor={id} className="text-xs font-medium text-fg-muted">
+      <label htmlFor={id} className="text-ui font-medium text-fg">
         {label}
       </label>
       {children({

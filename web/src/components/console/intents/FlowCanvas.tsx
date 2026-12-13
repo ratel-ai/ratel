@@ -32,8 +32,8 @@ const EVERYONE = "all";
 // A lit ribbon wears its source's task color; written out whole for the compiler.
 const RIBBON_LIT: Record<TaskColorSlot, string> = {
   "chart-1": "fill-chart-1/60",
-  "chart-5": "fill-chart-5/60",
-  "chart-4": "fill-chart-4/60",
+  "chart-2": "fill-chart-2/60",
+  "chart-3": "fill-chart-3/60",
 };
 
 /** What a screen reader hears before a chip's name. */
