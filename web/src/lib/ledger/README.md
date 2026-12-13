@@ -13,6 +13,7 @@ turns, never from raw events, so a 90-day window survives the 30-day event prune
 | `same-ask.ts` | whether two searches ask for the same thing: the retry, detour and first-try rules |
 | `turns/` | the pure pipeline (`normalize` → `segment` → `attribute` → `aggregate`, driven by `build-turn`), its queries, and `build-job`; test data: `real-fixtures.ts` (recorded OTLP exports) and `tool-count-fixtures.ts` (the trace shapes the tool-count tests ingest) |
 | `turns/agent-run-backfill.ts` | `pnpm backfill:agent-runs --project <id> [--apply] [--since] [--until] [--batch-size] [--pause-ms]`: writes the missing `agent_run` rows of runs that were stored before ingest wrote one for each run, when the removed `toolRunInsights` switch was off (a dry run without `--apply`; a second run adds nothing), and queues a build. The turn of a run closes when it is built, with no idle wait |
+| `turns/sources.ts` | the source of each turn: `agent_key` and `mcp_server` of its root spans in `otel_spans`, filled when the build writes a page (migration 0146 filled older turns) |
 | `closed-turns.ts`, `turn-pages.ts` | the reader the readings use: closed turns paged by `(ended_at, id)` with their steps, under a time budget |
 | `run-trigger.ts` | why a signal run was asked for; a queued build may carry such a request |
 | `register.ts` | the `build_trace_turns` job and the `trace_turns_build_enqueue` before-step |
