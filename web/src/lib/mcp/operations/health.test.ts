@@ -256,6 +256,26 @@ test("get_agent_health returns the page's summary and never asks for a reading",
   assert.equal(calls.pageState[0]!.readOnly, true);
 });
 
+test("get_agent_health reads one agent or one MCP server when asked, and the whole project otherwise", async () => {
+  const sources: unknown[] = [];
+  const { run } = harness({
+    loadHealthModel: async (_projectId, _windowDays, _limits, _profile, _range, source) => {
+      sources.push(source);
+      return model([signal(1)]);
+    },
+  });
+
+  const whole = data<{ source?: unknown }>(await run("get_agent_health", {}));
+  const server = data<{ source?: unknown }>(
+    await run("get_agent_health", { mcpServer: "ratel-mcp" }),
+  );
+  await run("get_agent_health", { agentKey: "planner" });
+
+  assert.deepEqual(sources, [undefined, { mcpServer: "ratel-mcp" }, { agentKey: "planner" }]);
+  assert.equal(whole.source, undefined);
+  assert.deepEqual(server.source, { mcpServer: "ratel-mcp" });
+});
+
 test("get_agent_health says what each turn shape means, so an aborted run reads as one", async () => {
   const aborted = {
     shape: "otel_aborted" as const,

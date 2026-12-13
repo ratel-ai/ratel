@@ -1,4 +1,5 @@
 import type { ClosedTurnPage, listClosedTurnsPage, TurnCursor } from "@/lib/ledger/closed-turns";
+import type { TurnSourceFilter } from "@/lib/ledger/types";
 
 /** Thrown by a walk that ran past its wall-clock budget; the caller marks the run as over budget rather than failed. */
 export class TimeBudgetError extends Error {
@@ -19,13 +20,13 @@ export interface TurnWalkOptions {
 /**
  * The keyset walk Agent health and the Tool Explorer both make: closed turns
  * ending in `range`, a page at a time by `(ended_at, id)`, each page handed to
- * `visit`, under a wall-clock budget checked after every page. Returns the
- * number of pages read.
+ * `visit`, under a wall-clock budget checked after every page. With
+ * `range.source`, only the turns of that source. Returns the number of pages read.
  */
 export async function walkClosedTurnPages(
   listPage: typeof listClosedTurnsPage,
   projectId: string,
-  range: { from: Date; to: Date },
+  range: { from: Date; to: Date; source?: TurnSourceFilter },
   opts: TurnWalkOptions,
   visit: (page: ClosedTurnPage) => Promise<void> | void,
 ): Promise<number> {
@@ -34,7 +35,7 @@ export async function walkClosedTurnPages(
   for (;;) {
     const page = await listPage(
       projectId,
-      { from: range.from, to: range.to, after },
+      { from: range.from, to: range.to, after, ...(range.source ? { source: range.source } : {}) },
       undefined,
       opts.pageSize,
     );

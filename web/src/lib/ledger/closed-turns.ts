@@ -1,11 +1,11 @@
-import { and, asc, eq, gte, inArray, lt, min, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt, min, type SQL, sql } from "drizzle-orm";
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { AGENT_RUN_EVENT_TYPE, isImportedSourceId } from "@/lib/ledger/constants";
 import { getDb } from "@/lib/platform/db/client";
 import { traceTurnSteps, traceTurns } from "./schema";
 import { toStepDraft } from "./turns/queries";
-import type { StepDraft, TurnDraft, TurnEndedBy } from "./types";
+import type { StepDraft, TurnDraft, TurnEndedBy, TurnSourceFilter } from "./types";
 
 /**
  * Reads of the closed-turn ledger: turns paged by `(ended_at, id)` with their steps, and
@@ -64,10 +64,13 @@ export interface ClosedTurnPage {
   next: TurnCursor | null;
 }
 
-/** One page of closed turns ending in `[from, to)`, after `after`, oldest first. */
+/**
+ * One page of closed turns ending in `[from, to)`, after `after`, oldest first. With `source`, only
+ * the turns of that source ({@link TurnSourceFilter}).
+ */
 export async function listClosedTurnsPage(
   projectId: string,
-  range: { from: Date; to: Date; after: TurnCursor | null },
+  range: { from: Date; to: Date; after: TurnCursor | null; source?: TurnSourceFilter },
   db: SignalsDb = getDb(),
   limit: number = TURN_PAGE_SIZE,
 ): Promise<ClosedTurnPage> {
@@ -103,6 +106,7 @@ export async function listClosedTurnsPage(
         gte(traceTurns.endedAt, range.from),
         lt(traceTurns.endedAt, range.to),
         keyset,
+        ...sourceConditions(range.source),
       ),
     )
     .orderBy(asc(traceTurns.endedAt), asc(traceTurns.id))
@@ -134,6 +138,15 @@ export async function listClosedTurnsPage(
     ...(isImportedSourceId(row.sourceId) ? { imported: true as const } : {}),
   }));
   return { turns, next: { endedAtRaw: last.endedAtRaw, id: last.id } };
+}
+
+/** The conditions that keep the turns of one source; none without a source. */
+export function sourceConditions(source: TurnSourceFilter | undefined): SQL[] {
+  if (!source) return [];
+  return [
+    ...(source.agentKey !== undefined ? [eq(traceTurns.agentKey, source.agentKey)] : []),
+    ...(source.mcpServer !== undefined ? [eq(traceTurns.mcpServer, source.mcpServer)] : []),
+  ];
 }
 
 /** Steps of the given turns, keyed by turn id, in ordinal order. */

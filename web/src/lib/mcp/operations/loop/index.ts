@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { TurnSourceFilter } from "@/lib/ledger/types";
 import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
 import { type HealthIssueRowsViewData, loadHealthIssueRows } from "@/lib/mcp/operations/health";
@@ -24,7 +25,7 @@ import {
   taskDetailView,
   taskListView,
 } from "@/lib/mcp/operations/loop/tasks";
-import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
+import { projectScoped, sourceOf, sourceParams, uuidParam } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows, limitParam, TruncationTracker } from "@/lib/mcp/serialize";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
@@ -96,9 +97,13 @@ import "@/lib/views/task-evals/ship";
  */
 export interface LoopOperationDeps {
   /** The Tasks page's model, fix counts included (`buildTaskList` with Fixes' open fixes). */
-  loadTaskList: (projectId: string) => Promise<TaskListModel>;
+  loadTaskList: (projectId: string, source?: TurnSourceFilter) => Promise<TaskListModel>;
   /** One task as the Task page reads it; null when the latest reading has no such task. */
-  loadTaskPage: (projectId: string, taskId: string) => Promise<TaskPageRead | null>;
+  loadTaskPage: (
+    projectId: string,
+    taskId: string,
+    source?: TurnSourceFilter,
+  ) => Promise<TaskPageRead | null>;
   /** A task's shipment markers and post-ship results, shown with its scores (eval gate on). */
   taskShipmentsFor: (projectId: string, taskId: string) => ReturnType<typeof taskShipmentsFor>;
   latestFixDraft: (projectId: string, fixId: string) => ReturnType<typeof latestFixDraft>;
@@ -522,14 +527,15 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
       domain: "observability",
       title: "List tasks",
       description:
-        "List the project's tasks with their runs, status, finish rate and fix counts, plus the reading's totals, its state, its coverage (the runs it read of the runs its window holds now) and the asks no task serves. Call get_task with a taskId for its steps, issues, scorers and eval set.",
+        "List the project's tasks, or one agent's (agentKey) or MCP server's (mcpServer), with their runs, status, finish rate and fix counts, plus the reading's totals, its state, its coverage (the runs it read of the runs its window holds now) and the asks no task serves. Call get_task with a taskId for its steps, issues, scorers and eval set.",
       keywords: ["list tasks", "workflows", "task scores"],
       scope: "project",
       mutates: false,
-      params: z.object({ ...projectScoped, limit: limitParam }),
+      params: z.object({ ...projectScoped, limit: limitParam, ...sourceParams }),
       async execute(ctx, params) {
         const tracker = new TruncationTracker();
-        const model = await deps.loadTaskList(ctx.projectId);
+        const source = sourceOf(params);
+        const model = await deps.loadTaskList(ctx.projectId, source);
         return {
           data: taskListView(ctx.projectId, model, params.limit, tracker),
           truncated: tracker.value,
@@ -552,9 +558,10 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
       params: z.object({
         ...projectScoped,
         taskId: z.string().min(1).max(200).describe("A task id from list_tasks."),
+        ...sourceParams,
       }),
       async execute(ctx, params) {
-        const read = await deps.loadTaskPage(ctx.projectId, params.taskId);
+        const read = await deps.loadTaskPage(ctx.projectId, params.taskId, sourceOf(params));
         if (!read) throw notFound("task");
         const task = read.row;
         const tracker = new TruncationTracker();
