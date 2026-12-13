@@ -6,7 +6,6 @@ import {
   McpServerDetailView,
 } from "@/components/console/mcp-servers/McpServerDetailView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { revampForOrganization } from "@/lib/console/revamp-gate";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -197,7 +196,6 @@ async function McpServerPageContent({ params, searchParams }: McpServerPageProps
 
   return (
     <McpServerDetailView
-      revamp={await revampForOrganization(organization.id)}
       title={detail?.server.displayName ?? key}
       listHref={mcpServersHref(project.id, query)}
       now={new Date().toISOString()}

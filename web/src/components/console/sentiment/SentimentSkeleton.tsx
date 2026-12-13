@@ -4,26 +4,20 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton } from "@ratel/design-system/states";
 import { useParams } from "next/navigation";
 import { SENTIMENT_DESCRIPTION } from "@/components/console/sentiment/copy";
-import { projectRoot } from "@/lib/console/navigation";
 import { agentHealthHref } from "@/lib/readings/trace-signals/view";
 
 /** The page's layout while it loads: the same header, the four numbers, the task statuses, the daily chart and the reasons table. */
 export function SentimentSkeleton({
   title = "Sentiment analysis",
   description = SENTIMENT_DESCRIPTION,
-  parent = "traces",
 }: {
   title?: string;
-  description?: string /** The page it sits under, as its breadcrumb. */;
-  parent?: "traces" | "health";
+  description?: string;
 } = {}) {
   const params = useParams<{ projectId?: string }>();
   const projectId = typeof params?.projectId === "string" ? params.projectId : null;
-  const crumb = !projectId
-    ? undefined
-    : parent === "health"
-      ? { label: "Agent health", href: agentHealthHref(projectId) }
-      : { label: "Traces", href: `${projectRoot(projectId)}/traces` };
+  // It sits under Agent health, as its breadcrumb.
+  const crumb = projectId ? { label: "Agent health", href: agentHealthHref(projectId) } : undefined;
   return (
     <Page>
       <PageHeader title={title} crumbs={crumb ? [crumb] : undefined} description={description} />

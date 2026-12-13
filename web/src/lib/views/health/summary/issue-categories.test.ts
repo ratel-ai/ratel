@@ -150,7 +150,7 @@ const category = (level: IssueCategory["level"], issues: number, lost: number | 
   lost,
 });
 
-test("consoleRevamp: categories with issues come first, most points lost first; empty ones keep their order", () => {
+test("categories with issues come first, most points lost first; empty ones keep their order", () => {
   const ordered = orderedCategories([
     category("breaks", 0, 0),
     category("misleads", 2, 2),

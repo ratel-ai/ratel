@@ -100,10 +100,6 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "rqlClickhouseShadow",
     note: "A sample of RQL runs also runs on the other engine and logs a difference in rows; the answer never changes. Off without a ClickHouse URL and the RQL password.",
   },
-  {
-    key: "consoleRevamp",
-    note: "the console revamp: the grouped sidebar, its renames and the page layout changes. Console only: no tool changes with it.",
-  },
 ];
 
 export interface AccountOperationDeps {

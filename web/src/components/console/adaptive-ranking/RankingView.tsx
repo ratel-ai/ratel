@@ -7,7 +7,7 @@ import { Callout, EmptyState } from "@ratel/design-system/states";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { GraphPicker } from "@/components/console/intents/GraphPicker";
-import { type NavCrumb, searchQualityParentCrumbs } from "@/lib/console/crumbs";
+import { catalogCrumbs, type NavCrumb } from "@/lib/console/crumbs";
 import { projectRoot } from "@/lib/console/navigation";
 import type {
   ChecklistStep,
@@ -26,12 +26,12 @@ export const RANKING_DESCRIPTION =
   "Puts the tool your agent needs first, using what people asked before.";
 
 /**
- * Improvements (Catalog with `consoleRevamp`) / Adaptive ranking: above one graph's page. Without
- * a project (the skeleton) the crumbs read as plain text, like every crumbs helper's.
+ * Catalog / Adaptive ranking: above one graph's page. Without a project (the skeleton) the crumbs
+ * read as plain text, like every crumbs helper's.
  */
-export function adaptiveRankingCrumbs(projectId?: string, revamp = false): NavCrumb[] {
+export function adaptiveRankingCrumbs(projectId?: string): NavCrumb[] {
   return [
-    ...searchQualityParentCrumbs(projectId, revamp),
+    ...catalogCrumbs(projectId),
     projectId
       ? {
           label: "Adaptive ranking",

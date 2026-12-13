@@ -67,7 +67,7 @@ export function issueCategories(
 }
 
 /**
- * `consoleRevamp` (Gian): the categories with issues first, most points lost first, so what
+ * Gian's order: the categories with issues first, most points lost first, so what
  * needs attention leads; the empty ones after them, in the levels' order. Stable.
  */
 export function orderedCategories<C extends Pick<IssueCategory, "level" | "issues" | "lost">>(

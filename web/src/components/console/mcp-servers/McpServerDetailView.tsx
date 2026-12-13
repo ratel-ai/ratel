@@ -92,7 +92,6 @@ export function McpServerDetailView({
   filters,
   failed,
   now,
-  revamp = false,
 }: {
   title: string;
   listHref: string;
@@ -100,8 +99,6 @@ export function McpServerDetailView({
   filters: EntityFilterState;
   failed: boolean;
   now: string;
-  /** `consoleRevamp`: the Agents group above MCP servers. */
-  revamp?: boolean;
 }) {
   const server = detail?.server;
   const status = server ? mcpStatus(server.errorRate) : null;
@@ -110,7 +107,7 @@ export function McpServerDetailView({
     <Page>
       <PageHeader
         crumbs={[
-          ...agentsCrumbs(projectIdFromPath(listHref), revamp),
+          ...agentsCrumbs(projectIdFromPath(listHref)),
           { label: "MCP servers", href: listHref },
         ]}
         title={

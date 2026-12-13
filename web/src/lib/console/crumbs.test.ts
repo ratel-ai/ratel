@@ -9,12 +9,7 @@ import {
   catalogCrumbs,
   dashboardsCrumbs,
   fixesCrumbs,
-  fixesParentCrumbs,
-  improvementsCrumbs,
   intentsCrumbs,
-  searchQualityParentCrumbs,
-  sentimentCrumbs,
-  shippedCrumbs,
   tracesCrumbs,
 } from "./crumbs";
 import { consoleNav, flattenNav } from "./navigation";
@@ -23,13 +18,8 @@ const P1 = "11111111-1111-4111-8111-111111111111";
 const root = `/project/${P1}`;
 
 test("a page's crumbs follow the rail's groups, linked to each group's landing page", () => {
-  assert.deepEqual(improvementsCrumbs(P1), [
-    { label: "Improvements", href: `${root}/improvement` },
-  ]);
-  assert.deepEqual(fixesCrumbs(P1), [
-    { label: "Improvements", href: `${root}/improvement` },
-    { label: "Fixes", href: `${root}/improvement/fixes` },
-  ]);
+  assert.deepEqual(fixesCrumbs(P1), [{ label: "Fixes", href: `${root}/improvement/fixes` }]);
+  assert.deepEqual(agentsCrumbs(P1), [{ label: "Agents", href: `${root}/agents` }]);
   assert.deepEqual(intentsCrumbs(P1), [{ label: "Intents", href: `${root}/intents` }]);
   assert.deepEqual(agentHealthCrumbs(P1), [{ label: "Agent health", href: `${root}/health` }]);
   assert.deepEqual(catalogCrumbs(P1), [{ label: "Catalog", href: `${root}/catalogs` }]);
@@ -40,8 +30,8 @@ test("a page's crumbs follow the rail's groups, linked to each group's landing p
 
 test("a skeleton's crumbs, without a project, carry the same words and no link", () => {
   for (const [withProject, without] of [
-    [improvementsCrumbs(P1), improvementsCrumbs()],
     [fixesCrumbs(P1), fixesCrumbs()],
+    [agentsCrumbs(P1), agentsCrumbs()],
     [intentsCrumbs(P1), intentsCrumbs()],
     [agentHealthCrumbs(P1), agentHealthCrumbs()],
     [catalogCrumbs(P1), catalogCrumbs()],
@@ -62,50 +52,17 @@ test("the project id is encoded in a crumb's link", () => {
 });
 
 test("every crumb lands on a page the rail lists, under the same name", () => {
-  const items = flattenNav(consoleNav({ projectId: P1, additions: [] }));
+  const items = flattenNav(consoleNav({ projectId: P1, additions: [], entityPages: true }));
   // A group and its first child share a path (Intents, All intents): the crumb names the group.
   const byHref = new Map<string, string>();
   for (const item of items) if (!byHref.has(item.href)) byHref.set(item.href, item.label);
   for (const crumb of [
     ...fixesCrumbs(P1),
+    ...agentsCrumbs(P1),
     ...intentsCrumbs(P1),
     ...agentHealthCrumbs(P1),
     ...catalogCrumbs(P1),
     ...tracesCrumbs(P1),
-  ]) {
-    assert.equal(byHref.get(crumb.href ?? ""), crumb.label, `${crumb.label} is a rail item`);
-  }
-});
-
-test("revamp: each moved page names its new parent, and keeps its old one with the flag off", () => {
-  const fixes = { label: "Fixes", href: `${root}/improvement/fixes` };
-  const catalog = { label: "Catalog", href: `${root}/catalogs` };
-  const improvements = { label: "Improvements", href: `${root}/improvement` };
-  assert.deepEqual(fixesParentCrumbs(P1, true), []);
-  assert.deepEqual(fixesParentCrumbs(P1, false), [improvements]);
-  assert.deepEqual(fixesCrumbs(P1, true), [fixes]);
-  assert.deepEqual(shippedCrumbs(P1, true), [fixes]);
-  assert.deepEqual(shippedCrumbs(P1, false), []);
-  assert.deepEqual(searchQualityParentCrumbs(P1, true), [catalog]);
-  assert.deepEqual(searchQualityParentCrumbs(P1, false), [improvements]);
-  assert.deepEqual(sentimentCrumbs(P1, true), [{ label: "Agent health", href: `${root}/health` }]);
-  assert.deepEqual(sentimentCrumbs(P1, false), [{ label: "Traces", href: `${root}/traces` }]);
-  assert.deepEqual(agentsCrumbs(P1, true), [{ label: "Agents", href: `${root}/agents` }]);
-  assert.deepEqual(agentsCrumbs(P1, false), []);
-});
-
-test("revamp: every crumb lands on a page the revamped rail lists, under the same name", () => {
-  const items = flattenNav(
-    consoleNav({ projectId: P1, additions: [], revamp: true, entityPages: true }),
-  );
-  const byHref = new Map<string, string>();
-  for (const item of items) if (!byHref.has(item.href)) byHref.set(item.href, item.label);
-  for (const crumb of [
-    ...fixesCrumbs(P1, true),
-    ...shippedCrumbs(P1, true),
-    ...searchQualityParentCrumbs(P1, true),
-    ...sentimentCrumbs(P1, true),
-    ...agentsCrumbs(P1, true),
   ]) {
     assert.equal(byHref.get(crumb.href ?? ""), crumb.label, `${crumb.label} is a rail item`);
   }

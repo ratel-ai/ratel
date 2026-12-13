@@ -33,10 +33,10 @@ import {
   railRowClassName,
   railSections,
   SEARCH_BOX_CLASS_NAME,
+  SECTION_LABEL_CLASS_NAME,
   SearchBoxContent,
   SidebarLayout,
   SwitcherPlaceholder,
-  sectionLabelClassName,
 } from "./SidebarParts";
 import type { ShellData, ShellNav, ShellSession, ShellStatics } from "./types";
 
@@ -63,7 +63,7 @@ export type SidebarProps = {
 
 /**
  * The left of the inverted L (DESIGN.md, Layout): where you are, search, the rail, and you. The
- * rail's `footer` items (MCP) are pinned at its foot, above the analysis line and the account. Dimmer than the page; the selection mark is the only color on it.
+ * rail's `footer` items (Ask Ratel, Connect) are pinned at its foot, above the analysis line and the account. Dimmer than the page; the selection mark is the only color on it.
  *
  * It draws at once: its edges, search and the collapse button need no read. The switcher waits
  * for the session, the links and the foot for the organization's switches, each behind its own
@@ -240,7 +240,6 @@ function Rail({
       inProject={Boolean(scope.project)}
       collapsed={collapsed}
       onNavigate={onNavigate}
-      revamp={rail.revamp}
     />
   );
 }
@@ -252,35 +251,26 @@ export function RailView({
   inProject,
   collapsed,
   onNavigate,
-  revamp = false,
 }: {
   items: readonly NavItem[];
   activeId: string | null;
   inProject: boolean;
   collapsed: boolean;
   onNavigate?: () => void;
-  /** `consoleRevamp`: Gian's row sizes and headings. */
-  revamp?: boolean;
 }) {
   return (
     <nav
       aria-label={railLandmark(inProject)}
-      className={cn(railClassName(collapsed, revamp), DIM_FOR_SCOPE)}
+      className={cn(railClassName(collapsed), DIM_FOR_SCOPE)}
     >
       {railSections(items).map(({ id, items: sectionItems }) => (
         <div key={id} className={cn("flex flex-col gap-0.5", collapsed && "items-center")}>
           {sectionItems[0]?.sectionLabel && !collapsed ? (
-            <span className={sectionLabelClassName(revamp)}>{sectionItems[0].sectionLabel}</span>
+            <span className={SECTION_LABEL_CLASS_NAME}>{sectionItems[0].sectionLabel}</span>
           ) : null}
           {sectionItems.map((item) =>
             item.children?.length && !collapsed ? (
-              <RailGroup
-                key={item.id}
-                item={item}
-                activeId={activeId}
-                onNavigate={onNavigate}
-                revamp={revamp}
-              />
+              <RailGroup key={item.id} item={item} activeId={activeId} onNavigate={onNavigate} />
             ) : (
               <RailLink
                 key={item.id}
@@ -288,7 +278,6 @@ export function RailView({
                 active={isActive(item, activeId)}
                 collapsed={collapsed}
                 onNavigate={onNavigate}
-                revamp={revamp}
               />
             ),
           )}
@@ -304,7 +293,7 @@ function isActive(item: NavItem, activeId: string | null): boolean {
   );
 }
 
-/** The foot: the rail's own links (MCP), the analysis line in a project, and the account. */
+/** The foot: the rail's own links (Ask Ratel, Connect), the analysis line in a project, and the account. */
 function Foot({
   data,
   statics,
@@ -338,7 +327,6 @@ function Foot({
               active={isActive(item, rail.activeId)}
               collapsed={collapsed}
               onNavigate={onNavigate}
-              revamp={rail.revamp}
             />
           ))}
         </nav>
@@ -376,13 +364,11 @@ function RailLink({
   active,
   collapsed,
   onNavigate,
-  revamp = false,
 }: {
   item: NavItem;
   active: boolean;
   collapsed: boolean;
   onNavigate?: () => void;
-  revamp?: boolean;
 }) {
   const Icon = NAV_ICONS[item.icon];
   const link = (
@@ -394,7 +380,7 @@ function RailLink({
       onClick={onNavigate}
       className={cn(
         "group",
-        railRowClassName(active, revamp),
+        railRowClassName(active),
         "rounded-md px-2 text-ui outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
         collapsed && "w-8 justify-center px-0",
         active ? "bg-selected text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
@@ -434,12 +420,10 @@ function RailGroup({
   item,
   activeId,
   onNavigate,
-  revamp = false,
 }: {
   item: NavItem;
   activeId: string | null;
   onNavigate?: () => void;
-  revamp?: boolean;
 }) {
   const children = item.children ?? [];
   const inside = item.id === activeId || children.some((child) => child.id === activeId);
@@ -458,7 +442,7 @@ function RailGroup({
             onNavigate?.();
           }}
           className={cn(
-            railRowClassName(item.id === activeId, revamp, { group: true }),
+            railRowClassName(item.id === activeId, { group: true }),
             "rounded-md pr-8 pl-2 text-ui outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
             item.id === activeId
               ? "bg-selected text-fg"

@@ -10,9 +10,8 @@ import {
   undoOverviewLayout,
 } from "@/app/(console)/project/[projectId]/overview-actions";
 import { CardsTop } from "@/components/console/home/focused/CardsTop";
-import { RECENT_LIMIT, type RecentWorkRow } from "@/lib/agents/cards/recent-work";
+import type { RecentWorkRow } from "@/lib/agents/cards/recent-work";
 import { AGENT_LAYOUT_CLIENT } from "@/lib/agents/overview/source";
-import { agentRecap } from "@/lib/views/home/agent-recap";
 import type { CycleNumbers } from "@/lib/views/home/cards-top";
 import { type DoneNote, doneNote } from "@/lib/views/home/done-note";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
@@ -21,7 +20,6 @@ import { type OverviewLayout, touchedItems } from "@/lib/views/overview-layout/d
 import { useAgentAsks } from "./AgentAsks";
 import { useModKey } from "./AgentComposer";
 import { AgentDoneLine } from "./AgentDoneLine";
-import { AgentRecap } from "./AgentRecap";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { RecentWork } from "./OverviewBriefing";
 
@@ -31,7 +29,7 @@ const LIVE_POLL_MS = 2_000;
 const TOUCHED_MS = 2_600;
 
 /**
- * The Overview's agent as a setup, not a chat (`overviewSetup`): a recap and the cards. The
+ * The Overview's agent as a setup, not a chat (`overviewSetup`): the cards' top and the cards. The
  * page has no text box: the member talks to the agent in the HUD (the floating agent, Cmd+E),
  * whose asks on this page know the cards in view and come back as cards, new ones or new
  * versions of these. Reply on a card opens the HUD on it, and the HUD's box takes the reply: the
@@ -50,10 +48,10 @@ export function OverviewSetupPanel({
   /** The cards the server read, shown until the page reads them itself. */
   initial: NeedsYouCard[];
   /**
-   * `consoleRevamp` (FCI-42): the headline and the cycle row over the stack, in place of the
-   * recap line. The cards that wait are counted here, live.
+   * The headline and the cycle row over the stack (FCI-42). The cards that wait are counted here,
+   * live.
    */
-  top?: { window: number } & Omit<CycleNumbers, "waiting">;
+  top: { window: number } & Omit<CycleNumbers, "waiting">;
   /** What the agent's cards came to lately, under the stack. */
   recent?: readonly RecentWorkRow[];
   /** The agent's limit state, when a cap warns or refused. */
@@ -108,9 +106,9 @@ export function OverviewSetupPanel({
   // The way to the agent: the HUD, as Cmd+E opens it.
   const askButton = (
     <Button
-      variant={top ? "secondary" : "ghost"}
+      variant="secondary"
       size="sm"
-      className={top ? "gap-1.5" : "-ml-2 h-7 gap-1.5 rounded-full px-2 text-fg-muted"}
+      className="gap-1.5"
       onClick={() => {
         if (asks.state.view === "closed") {
           asks.dispatch({ type: "click", cards: asks.waiting.length });
@@ -122,22 +120,6 @@ export function OverviewSetupPanel({
       <Kbd className={modKey ? undefined : "invisible"}>{modKey ?? "⌘"}E</Kbd>
     </Button>
   );
-  // What waits, what the agent works on now (asks and next versions), and what it finished.
-  // With `consoleRevamp` the headline and the cycle row say it instead (`CardsTop`).
-  const recap = top ? null : (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-      <AgentRecap
-        parts={agentRecap({
-          waiting: cards.length,
-          working: asks.state.asks.length + Object.keys(revisions.working).length,
-          done: recent.length + doneHere,
-          doneCapped: recent.length >= RECENT_LIMIT,
-        })}
-      />
-      {askButton}
-    </div>
-  );
-
   return (
     <section
       aria-label="The project agent"
@@ -146,21 +128,18 @@ export function OverviewSetupPanel({
       data-overview-setup
     >
       {notice ? <div className="mb-4">{notice}</div> : null}
-      {top ? (
-        <CardsTop
-          className="mb-6"
-          window={top.window}
-          cycle={{
-            runsRead: top.runsRead,
-            problemsFound: top.problemsFound,
-            waiting: cards.length,
-            // The cards finished on this visit count at once.
-            shipped: top.shipped === null ? null : top.shipped + doneHere,
-          }}
-          ask={askButton}
-        />
-      ) : null}
-      {recap && cards.length === 0 ? <div className="mb-2">{recap}</div> : null}
+      <CardsTop
+        className="mb-6"
+        window={top.window}
+        cycle={{
+          runsRead: top.runsRead,
+          problemsFound: top.problemsFound,
+          waiting: cards.length,
+          // The cards finished on this visit count at once.
+          shipped: top.shipped === null ? null : top.shipped + doneHere,
+        }}
+        ask={askButton}
+      />
       {note ? (
         <div className="mb-3">
           <AgentDoneLine key={note.title + note.word} note={note} onClose={closeNote} />
@@ -180,7 +159,6 @@ export function OverviewSetupPanel({
           linkedId={null}
           dismissErrors={asks.dismissErrors}
           title="Waiting for you"
-          leading={recap ?? undefined}
           // Reply opens the HUD on this card: its box takes the reply, and the agent makes the
           // card's next version.
           onReply={(card) => {

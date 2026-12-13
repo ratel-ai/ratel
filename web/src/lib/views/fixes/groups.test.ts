@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  FIX_GROUP_LINES,
-  FIX_GROUP_TITLES,
-  FIX_GROUPS,
-  FIX_KIND_GROUP,
-  fixGroup,
-  groupAnchor,
-} from "@/lib/views/fixes/groups";
+import { FIX_GROUP_TITLES, FIX_GROUPS, FIX_KIND_GROUP, fixGroup } from "@/lib/views/fixes/groups";
 import { FIX_KINDS } from "@/lib/views/fixes/kinds";
 
 /** Words the product never shows (DESIGN.md, The product's nouns). */
@@ -27,11 +20,7 @@ test("every kind of fix belongs to one table, by what you do with it", () => {
   assert.equal(fixGroup("fewer-results"), "ranking");
 });
 
-test("each table has its own anchor on Fixes", () => {
-  assert.equal(groupAnchor("tools"), "fixes-tools");
-});
-
-test("each table is titled by what you do there, in plain words and sentence case", () => {
+test("each group is named by what you do with the fix, in plain words and sentence case", () => {
   assert.deepEqual(Object.values(FIX_GROUP_TITLES), [
     "Update descriptions",
     "Change your tools",
@@ -39,11 +28,8 @@ test("each table is titled by what you do there, in plain words and sentence cas
     "Ranking settings",
   ]);
   for (const group of FIX_GROUPS) {
-    for (const text of [FIX_GROUP_TITLES[group], FIX_GROUP_LINES[group]]) {
-      assert.doesNotMatch(text, FORBIDDEN, text);
-      assert.equal(text[0], text[0]!.toUpperCase(), text);
-    }
-    // One line, not a paragraph.
-    assert.ok(FIX_GROUP_LINES[group].length <= 70, FIX_GROUP_LINES[group]);
+    const text = FIX_GROUP_TITLES[group];
+    assert.doesNotMatch(text, FORBIDDEN, text);
+    assert.equal(text[0], text[0]!.toUpperCase(), text);
   }
 });

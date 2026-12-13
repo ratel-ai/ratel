@@ -84,7 +84,7 @@ test("Adaptive ranking with no graph lays the setup out as a visible, numbered c
       `/project/${PROJECT}/improvement/adaptive-ranking`,
       createElement(RankingView, {
         title: "Adaptive ranking",
-        crumbs: [{ label: "Improvements", href: `/project/${PROJECT}/improvement` }],
+        crumbs: [{ label: "Catalog", href: `/project/${PROJECT}/catalogs` }],
         choices: [],
         defaultKey: "cloud",
         graph: null,
@@ -94,7 +94,7 @@ test("Adaptive ranking with no graph lays the setup out as a visible, numbered c
     ),
   );
   assert.match(html, /<h1[^>]*>Adaptive ranking<\/h1>/);
-  assert.match(html, /<a[^>]*href="\/project\/p1\/improvement"[^>]*>Improvements<\/a>/);
+  assert.match(html, /<a[^>]*href="\/project\/p1\/catalogs"[^>]*>Catalog<\/a>/);
   assert.match(html, /aria-label="Set up adaptive ranking" data-ranking-empty=""/);
   assert.match(html, />No ranking to show yet</);
   assert.match(html, /<ol aria-label="Set up adaptive ranking"/);
@@ -191,7 +191,7 @@ test("Adaptive ranking leads with whether it is served and one plain headline; t
       `/project/${PROJECT}/improvement/adaptive-ranking`,
       createElement(RankingView, {
         title: "Adaptive ranking",
-        crumbs: [{ label: "Improvements", href: `/project/${PROJECT}/improvement` }],
+        crumbs: [{ label: "Catalog", href: `/project/${PROJECT}/catalogs` }],
         choices: [],
         defaultKey: "cloud",
         graph: rankingGraph(),
@@ -247,7 +247,7 @@ test("with catalog drift on, a gone-tool warning is one sentence, its tools behi
       `/project/${PROJECT}/improvement/adaptive-ranking`,
       createElement(RankingView, {
         title: "Adaptive ranking",
-        crumbs: [{ label: "Improvements", href: `/project/${PROJECT}/improvement` }],
+        crumbs: [{ label: "Catalog", href: `/project/${PROJECT}/catalogs` }],
         choices: [],
         defaultKey: "cloud",
         graph: {

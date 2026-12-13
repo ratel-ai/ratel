@@ -1,15 +1,12 @@
 import type { FixKind } from "@/lib/views/fixes/kinds";
 
 /**
- * What a person does with a fix, which is how Fixes splits its tables:
- * update a searchable description (applied on Quality › Descriptions),
- * change their tools (a prompt for their coding agent), add a skill, or
- * change a ranking setting. Every kind belongs to exactly one group, so a
- * reader picks a table by what they are about to do, never by which engine
- * found the fix. Pure, client-safe.
+ * What a person does with a fix: update a searchable description (applied on
+ * Quality › Descriptions), change their tools (a prompt for their coding
+ * agent), add a skill, or change a ranking setting. Every kind belongs to
+ * exactly one group; the group names the fix in the Panel and picks its one
+ * action. Pure, client-safe.
  */
-
-/** In table order. */
 export const FIX_GROUPS = ["descriptions", "tools", "skills", "ranking"] as const;
 
 export type FixGroup = (typeof FIX_GROUPS)[number];
@@ -33,26 +30,13 @@ export const FIX_KIND_GROUP: Readonly<Record<FixKind, FixGroup>> = {
   "fewer-results": "ranking",
 };
 
-/** Each table's title: what you do there. */
+/** Each group's name: what you do with the fix. */
 export const FIX_GROUP_TITLES: Readonly<Record<FixGroup, string>> = {
   descriptions: "Update descriptions",
   tools: "Change your tools",
   skills: "Add skills",
   ranking: "Ranking settings",
 };
-
-/** The one line under each title. */
-export const FIX_GROUP_LINES: Readonly<Record<FixGroup, string>> = {
-  descriptions: "Words that get the right tool found. You apply them on Quality.",
-  tools: "Changes in your tool server. Copy a prompt for your coding agent.",
-  skills: "Steps your agent repeats, written down once as a skill.",
-  ranking: "How many results each search returns.",
-};
-
-/** Each table's anchor on Fixes (`#fixes-tools`). */
-export function groupAnchor(group: FixGroup): string {
-  return `fixes-${group}`;
-}
 
 export function fixGroup(kind: FixKind): FixGroup {
   return FIX_KIND_GROUP[kind];

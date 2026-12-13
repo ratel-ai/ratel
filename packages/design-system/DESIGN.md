@@ -43,11 +43,11 @@ Working rules that follow from them:
 
 ## Information architecture
 
-At most 14 project items in the rail's list (the edition's own come
-on top), under stage headings; the list scrolls when they do not fit. With `evals` on, three more
-come before Catalog: Evals, Datasets and Sandboxes, so at most 17. MCP is not in the list: it sits in
-the rail's footer and does not count. Nothing "Soon"; one home per concept and per
-editable field; items the edition lacks are not rendered; moved pages redirect.
+The project rail (Gian's, FCI-39) has 10 entries at most in its list, in the order of the work:
+decide, investigate, set up. A group's first child is its landing page; the list scrolls when the
+entries do not fit. Ask Ratel and Connect are not in the list: they sit in the rail's footer and do
+not count. Nothing "Soon"; one home per concept and per editable field; items the edition lacks are
+not rendered; moved pages redirect.
 
 | Item | Answers | Contains |
 |---|---|---|
@@ -57,15 +57,14 @@ editable field; items the edition lacks are not rendered; moved pages redirect.
 | Traces | What happened in a run? | Runs, Spans, Logs |
 | Catalog | What can my agent use? | Tools, Skills, Test |
 | Intents | What do people want, and what next? | All intents, Flows, Map |
-| Improvements | What should I change? | Fixes, Quality, Adaptive ranking |
-| MCP (rail footer) | How do I connect an agent to Ratel? | The organization's MCP connection guide, the key choice on this project |
+| Fixes | What should I change? | To review (tested fixes, then untested ones), Shipped |
+| Connect (rail footer) | How do I connect an agent to Ratel? | The organization's MCP connection guide, the key choice on this project |
 | Evals (`evals`) | How are my evals doing? | A chart of the score of each eval over its runs, then the evals; one eval has its runs |
 | Datasets (`evals`) | What inputs do my evals run? | The datasets; one dataset has its rows, or its query |
 | Sandboxes (`evals`) | What agents can an eval run? | The pushed sandboxes; one sandbox has its Playground |
-| Settings | Project configuration | General, API keys, Notifications, Developer, Danger zone; with `githubRepositories`, a `SideNav` of the sections and one panel |
+| Settings | Project configuration | A `SideNav` of the sections (General, API keys, Notifications, Developer, Danger zone; Repositories with `githubRepositories`) and one panel |
 
-With `consoleRevamp` (Gian's revamp, FCI-39), the project rail has 10 entries in the order of the
-work: decide, investigate, set up. Routes do not change, and each old page is a child of one entry:
+Routes do not change, and each page is a child of one entry:
 
 | Entry | Section | Children |
 |---|---|---|
@@ -80,13 +79,13 @@ work: decide, investigate, set up. Routes do not change, and each old page is a 
 | Catalog | Set up | Tools, Skills, Prompts, Models, Test a search, Search quality, Adaptive ranking, then the edition's setup pages (Cloud: Embeddings, Tool Picker) |
 | Settings | Set up | |
 
-The footer has Ask Ratel (`agents`) and Connect. Improvements is gone, Ship is Shipped, Quality is
-Search quality, MCP is Connect and Agent is Ask Ratel. Breadcrumbs name the new parent. The budget
-of 14 and 17 items below is for the rail without the flag.
+The footer has Ask Ratel (`agents`) and Connect. There is no Improvements entry: Fixes stands on its
+own, and Search quality and Adaptive ranking sit under Catalog. Breadcrumbs name the entry a page
+sits under.
 
-Monitor has these items, in this order: Overview, Dashboards, Explore, Agent health, Traces,
-Alerts. `/dashboards` is its own item, not Overview's. Scorers has no item and no list
-page: a scorer is picked, created and edited in place, with the scorer picker and its Panel, where it is used.
+Dashboards groups All dashboards, Explore and Alerts. `/dashboards` is its own item, not Overview's.
+Scorers has no item and no list page: a scorer is picked, created and edited in place, with the
+scorer picker and its Panel, where it is used.
 
 | Item | Answers | Contains |
 |---|---|---|
@@ -98,7 +97,7 @@ page: a scorer is picked, created and edited in place, with the scorer picker an
 
 - **Inverted-L frame:** sidebar (240 px, 48 collapsed, a drawer on phones) and a 48 px page
   header; no top bar. The sidebar is the switcher and search, the scrolling list, then a footer
-  pinned at the bottom: MCP, the analysis line and the account.
+  pinned at the bottom: Ask Ratel and Connect, the analysis line and the account.
 - **Grid:** 4 px. Page padding 24 px (32 px from `lg`); 24 px under the header; 32 px between
   sections, 16 px inside, 8 px between related controls. `PageBody` keeps 96 px (`pb-24`) at the
   bottom, so the agent pill never covers the last rows.

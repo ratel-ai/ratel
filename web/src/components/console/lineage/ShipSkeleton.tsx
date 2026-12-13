@@ -1,10 +1,9 @@
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
+import { fixesCrumbs } from "@/lib/console/crumbs";
 
-/** Ship's title and one line, drawn by the page and by its skeleton. */
-export const SHIP_TITLE = "Ship";
-/** Ship's name with `consoleRevamp` (FCI-39), under Fixes. */
-export const SHIPPED_TITLE = "Shipped";
+/** Shipped's title and one line, drawn by the page and by its skeleton. It sits under Fixes. */
+export const SHIP_TITLE = "Shipped";
 export const SHIP_DESCRIPTION = "What went live, and the fix each change came from.";
 
 const HEAD = "h-9 border-b border-line px-3 text-xs font-medium whitespace-nowrap text-fg-subtle";
@@ -20,7 +19,7 @@ export function ShipSkeleton() {
       <span role="status" className="sr-only">
         Loading shipped changes…
       </span>
-      <PageHeader title={SHIP_TITLE} description={SHIP_DESCRIPTION} />
+      <PageHeader title={SHIP_TITLE} crumbs={fixesCrumbs()} description={SHIP_DESCRIPTION} />
       <PageBody>
         <div aria-hidden className="flex flex-col gap-3">
           <div className="flex min-h-7 items-end">

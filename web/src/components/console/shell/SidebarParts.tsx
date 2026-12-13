@@ -43,36 +43,26 @@ export function SidebarLayout({
   );
 }
 
-/** The links' scrolling column; `consoleRevamp` spaces its sections wider (Gian's rail). */
-export function railClassName(collapsed: boolean, revamp = false): string {
+/** The links' scrolling column, its sections spaced wide (Gian's rail). */
+export function railClassName(collapsed: boolean): string {
   return cn(
-    "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-2 py-1",
-    revamp ? "gap-5" : "gap-4",
+    "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-2 py-1 gap-5",
     collapsed && "items-center",
   );
 }
 
-/**
- * A section's heading: quieter and tighter with `consoleRevamp`. Both wear `fg-subtle`: `fg-faint`
- * is 4.47:1 on the light rail, under AA.
- */
-export function sectionLabelClassName(revamp = false): string {
-  return revamp
-    ? "px-2 pb-1 text-xs text-fg-subtle"
-    : "px-2 pt-1 pb-1 text-xs font-medium text-fg-subtle";
-}
+/** A section's heading, quiet and tight. It wears `fg-subtle`: `fg-faint` is 4.47:1 on the light rail, under AA. */
+export const SECTION_LABEL_CLASS_NAME = "px-2 pb-1 text-xs text-fg-subtle";
 
 /**
- * A top-level row's size and weight. With `consoleRevamp` (Gian's rail) rows are 30px, the icon a
- * little further from the word, and only the current row is medium.
+ * A top-level row's size and weight (Gian's rail): rows are 30px, the icon a little away from the
+ * word, and only the current row is medium.
  */
 export function railRowClassName(
   active: boolean,
-  revamp = false,
   { group = false }: { group?: boolean } = {},
 ): string {
   const grow = group ? " flex-1" : "";
-  if (!revamp) return `flex h-8${grow} items-center gap-2 font-medium`;
   return cn(`flex h-[30px]${grow} items-center gap-2.5`, active && "font-medium");
 }
 
@@ -180,7 +170,8 @@ function RowPlaceholder({
   return (
     <span
       className={cn(
-        "flex h-8 items-center gap-2 rounded-md px-2 text-ui",
+        railRowClassName(active),
+        "rounded-md px-2 text-ui",
         collapsed && "w-8 justify-center px-0",
         active && "bg-selected",
       )}
@@ -217,7 +208,7 @@ export function RailPlaceholder({
       {railSections(list).map(({ id, items }) => (
         <div key={id} className={cn("flex flex-col gap-0.5", collapsed && "items-center")}>
           {items[0]?.sectionLabel && !collapsed ? (
-            <span className={sectionLabelClassName(false)}>{items[0].sectionLabel}</span>
+            <span className={SECTION_LABEL_CLASS_NAME}>{items[0].sectionLabel}</span>
           ) : null}
           {items.map((item) => {
             const children = item.children ?? [];
@@ -256,7 +247,7 @@ export function RailPlaceholder({
 }
 
 /**
- * The foot while the shell loads: its own links (MCP), in a project the analysis line, then the
+ * The foot while the shell loads: its own links (Ask Ratel, Connect), in a project the analysis line, then the
  * account's avatar and name.
  */
 export function FootPlaceholder({

@@ -129,37 +129,7 @@ function headers(html: string): string[] {
   );
 }
 
-test("the Sessions table puts the ID first, then status, first message, last turn, turns, duration, started, last update, tokens and cost", () => {
-  const html = renderToStaticMarkup(
-    inRouter(
-      ROOT,
-      createElement(SessionListTable, {
-        rows: [SESSION],
-        now: "2026-11-02T10:00:00.000Z",
-        openId: null,
-        onOpen: () => {},
-      }),
-    ),
-  );
-  assert.deepEqual(headers(html), [
-    "ID",
-    "Status",
-    "First message",
-    "Last turn",
-    "Turns",
-    "Duration",
-    "Started",
-    "Last update",
-    "Tokens",
-    "Cost",
-  ]);
-  assert.match(html, /data-row-id="session-0123456789"[^>]*>session-…/);
-  assert.match(html, /Failed/);
-  assert.match(html, /Where is order 1234\?/);
-  assert.match(html, /Refund it/);
-});
-
-test("consoleRevamp: the Sessions table leads with the conversation, first and last message, and ends with the ID", () => {
+test("the Sessions table leads with the conversation, first and last message, and ends with the ID", () => {
   const html = renderToStaticMarkup(
     inRouter(
       ROOT,
@@ -168,16 +138,28 @@ test("consoleRevamp: the Sessions table leads with the conversation, first and l
         now: "2026-11-02T10:00:00.000Z",
         openId: null,
         onOpen: () => {},
-        revamp: true,
       }),
     ),
   );
   const columns = headers(html);
   assert.equal(columns[0], "Conversation");
-  assert.equal(columns.at(-1), "ID");
-  assert.ok(!columns.includes("First message"));
+  assert.deepEqual(columns, [
+    "Conversation",
+    "Status",
+    "Turns",
+    "Duration",
+    "Started",
+    "Last update",
+    "Tokens",
+    "Cost",
+    "ID",
+  ]);
+  assert.match(html, /data-row-id="session-0123456789"[^>]*>session-…/);
   // First message, then an arrow and the last message beside it.
-  assert.match(html, /data-conversation=""[\s\S]*Where is order 1234\?[\s\S]*aria-label="then"[\s\S]*Refund it/);
+  assert.match(
+    html,
+    /data-conversation=""[\s\S]*Where is order 1234\?[\s\S]*aria-label="then"[\s\S]*Refund it/,
+  );
   // Only an exception takes color: a completed row is grey text, a failed row keeps its dot.
   assert.equal((html.match(/data-status-quiet=""/g) ?? []).length, 1);
   assert.match(html, /data-status-quiet="">Completed</);

@@ -34,14 +34,7 @@ export const EVAL_GATE_DESCRIPTION =
  * simulation; then the runs, each editable; then the change and earlier
  * simulations.
  */
-export function EvalGatePage({
-  model,
-  revamp = false,
-}: {
-  model: EvalGatePageModel;
-  /** `consoleRevamp`: Fixes is a top entry, with no Improvements above it. */
-  revamp?: boolean;
-}) {
+export function EvalGatePage({ model }: { model: EvalGatePageModel }) {
   const root = `/project/${encodeURIComponent(model.projectId)}`;
   const title = model.fix?.short ?? model.set?.title ?? "Eval gate";
   const pending = model.badge.state === "pending";
@@ -50,7 +43,7 @@ export function EvalGatePage({
     <Page>
       <PageHeader
         title={title}
-        crumbs={fixesCrumbs(model.projectId, revamp).map((crumb) =>
+        crumbs={fixesCrumbs(model.projectId).map((crumb) =>
           // Fixes opens this fix in the list when it is still open.
           crumb.label === "Fixes" && model.fix ? { ...crumb, href: model.fix.href } : crumb,
         )}

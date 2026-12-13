@@ -66,20 +66,6 @@ test("the rail turns on what the organization's switches turn on", () => {
   assert.ok(!ids(other).includes("evals"));
 });
 
-test("the rail carries consoleRevamp for the shown organization only", () => {
-  const scope = shellScope(SESSION, "/project/p1");
-  const rail = (ids?: string[]) =>
-    shellRail(
-      scope,
-      { hiddenOrganizationNav: {}, consoleRevampOrganizations: ids },
-      NAV,
-      "/project/p1",
-    );
-  assert.equal(rail().revamp, false);
-  assert.equal(rail(["o2"]).revamp, false);
-  assert.equal(rail(["o1"]).revamp, true);
-});
-
 test("the rail's shape before the switches: the project's sections, their labels and rows", () => {
   const shape = railShape(NAV, "/project/p1/traces");
   const switched = shellRail(
@@ -93,8 +79,8 @@ test("the rail's shape before the switches: the project's sections, their labels
     shape.list.map(({ id }) => id),
     switched.items.filter(({ section }) => section !== "footer").map(({ id }) => id),
   );
-  assert.ok(shape.list.some(({ sectionLabel }) => sectionLabel === "Monitor"));
-  assert.ok(shape.footer.length > 0, "the footer's own items (MCP)");
+  assert.ok(shape.list.some(({ sectionLabel }) => sectionLabel === "Investigate"));
+  assert.ok(shape.footer.length > 0, "the footer's own items (Connect)");
   // An organization page draws the organization's rail.
   assert.ok(railShape(NAV, "/org/acme").list.every(({ href }) => !href.startsWith("/project/")));
 });

@@ -170,14 +170,12 @@ function page(
     save = ACTIONS,
     undo = null,
     edit = false,
-    revamp = false,
     agentPanel,
   }: {
     linked?: boolean;
     save?: LayoutActions | null;
     undo?: string | null;
     edit?: boolean;
-    revamp?: boolean;
     agentPanel?: ReactNode;
   } = {},
 ): string {
@@ -190,7 +188,6 @@ function page(
       layoutActions: save,
       startEditing: edit,
       setup: "SETUP GUIDE",
-      revamp,
       ...(agentPanel ? { agentPanel } : {}),
     }),
     { pathname: `/project/${PROJECT_ID}` },
@@ -615,22 +612,18 @@ test("the sample project says so", async () => {
   assert.match(text, /Sample data/);
 });
 
-test("consoleRevamp: the sample-data notice is one line, above the cards' top (FCI-42)", async () => {
+test("the sample-data notice is one line, above the cards' top (FCI-42)", async () => {
   const demo = await load({}, { project: { ...PROJECT, isDemo: true } });
   const panel = createElement(CardsTop, {
     window: 7,
     cycle: { runsRead: 308, problemsFound: 7, waiting: 3, shipped: 1 },
   });
-  const html = page(demo, { revamp: true, agentPanel: panel });
+  const html = page(demo, { agentPanel: panel });
   const text = visibleText(html);
   assert.match(text, /Support bot is sample data: every run, cost and card here is made up\./);
   const order = ["is sample data", "3 cards wait for you", "Runs read", "Problems found"];
   const at = order.map((words) => text.indexOf(words));
   assert.ok(at.every((index) => index >= 0) && at.join() === [...at].sort((a, b) => a - b).join());
-  // Flag off: the callout, under the agent's panel, as before.
-  const off = visibleText(page(demo, { agentPanel: panel }));
-  assert.match(off, /Every run, cost and fix here is made up/);
-  assert.ok(off.indexOf("3 cards wait for you") < off.indexOf("is sample data"));
 });
 
 test("the cards' top: headline, then the cycle row in its order; no card, no claim (FCI-42)", () => {

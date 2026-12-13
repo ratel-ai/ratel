@@ -153,7 +153,6 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | `FF_OVERVIEW_SETUP` | `flags.overviewSetup` | unset | The Overview's agent without a chat: cards and no text box. Needs `agents`. Values: `true`, `1`, `false` or `0`. |
 | `FF_RQL_CLICKHOUSE` | `flags.rqlClickhouse` | unset | RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. Values: `true`, `1`, `false` or `0`. |
 | `FF_RQL_CLICKHOUSE_SHADOW` | `flags.rqlClickhouseShadow` | unset | A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. Values: `true`, `1`, `false` or `0`. |
-| `FF_CONSOLE_REVAMP` | `flags.consoleRevamp` | unset | Gian's console revamp: the grouped sidebar, its renames and the page layout changes. Values: `true`, `1`, `false` or `0`. |
 
 ## Models: Claude
 

@@ -4,33 +4,25 @@ What each page of the console shows, the features and their flags, the proactive
 and the GitHub and Slack integrations. To install Ratel, see
 [Install and run Ratel](self-hosting/install.md).
 
-An organization holds projects, and each project is one agent's view. The project rail is grouped in stages:
+An organization holds projects, and each project is one agent's view. The project rail has 10 entries, in the order of the work:
 
-| Stage | Page | What it shows |
+| Entry | Pages | What it shows |
 |---|---|---|
-| Monitor | **Overview** | The project at a glance: activity over the last 7 or 30 days, and what needs attention. |
-| | **Dashboards** | Your own charts and widgets, and scorers. A dashboard exports and imports as JSON. |
-| | **Explore** | Ad hoc queries and charts over the project's data. |
-| | **Agent health** | What your agent gets wrong: the issues, and a report that prints. |
-| | **Traces** | Every run step by step, with spans, operations and logs, a session replayed as a chat, and two traces side by side. |
-| | **Alerts** | Rules on the project's figures, with destinations such as Slack. |
-| Insights | **Tasks** | What people tried to do, down to each session, by tools or by steps. |
-| | **Intents** | What people ask for. **All intents** lists the topics, **Flows** shows what people want next, ask after ask, and **Map** lays the intents out. |
+| **Overview** | | The project at a glance: activity over the last 7 or 30 days, and what needs attention. |
+| **Fixes** | **To review** | The one list of changes that would make your agent find and finish more: tested fixes first, then the fixes not tested yet. |
+| | **Shipped** | What went live, and the fix each change came from. |
+| **Agent health** | **Issues** | What your agent gets wrong: the issues, and a report that prints. |
+| | **Tasks** | What people tried to do, down to each session, by tools or by steps. |
 | | **Self-corrections** | The times the agent retried, switched tools, gave up or apologized. |
-| Improve | **Improvements** | **Fixes** is the one list of changes that would make your agent find and finish more. **Quality** measures how well searches find the right tool, with misses, description rewrites and experiments. **Adaptive ranking** puts the tool your agent needs first, using what people asked before. |
-| Ship | **Ship** | What went live, and the fix each change came from. |
-| Other | **Catalog** | Every **tool** and **skill** your agent can use, and how each one is found. **Test a search** ranks a prompt against the live catalog, with what-if edits. |
-| | **MCP** | How to connect an MCP client to this project. |
-| | **Settings** | General settings, **API keys**, **Notifications**, SDK events under **Developer**, and a danger zone. |
-
-With `FF_CONSOLE_REVAMP` on, the project rail has 10 entries instead, in the order of the work. The URLs stay the same:
-
-- **Overview**.
-- **Fixes**: **To review** (the Fixes list) and **Shipped** (the Ship page).
-- **Agent health**: **Issues**, **Tasks**, **Self-corrections**, and with their flags **Hallucinations** and **Sentiment analysis**.
-- **Investigate**: **Traces**, **Agents** (**All agents** and **MCP servers**, with `FF_AGENTS_PAGES`), **Intents**, and **Dashboards** (**All dashboards**, **Explore**, **Alerts**).
-- **Set up**: **Evals** (**All evals**, **Datasets**, **Sandboxes**, with `FF_EVALS`), **Catalog** (its pages, then **Search quality**, **Adaptive ranking** and the Cloud APIs pages) and **Settings**.
-- The footer: **Ask Ratel** (the Agent page, with `FF_AGENTS`) and **Connect** (the MCP page).
+| Investigate: **Traces** | | Every run step by step, with spans, operations and logs, a session replayed as a chat, and two traces side by side. |
+| **Agents** | **All agents**, **MCP servers** | The agents and the MCP servers they call. |
+| **Intents** | **All intents**, **Flows**, **Map** | What people ask for: the topics, what people want next, ask after ask, and the intents laid out. |
+| **Dashboards** | **All dashboards**, **Explore**, **Alerts** | Your own charts and widgets, and scorers (a dashboard exports and imports as JSON); ad hoc queries and charts; rules on the project's figures, with destinations such as Slack. |
+| Set up: **Evals** | **All evals**, **Datasets**, **Sandboxes** | Evals, their datasets, and the sandboxes they run in. |
+| **Catalog** | **Tools**, **Skills**, **Prompts**, **Models**, **Test a search**, **Search quality**, **Adaptive ranking** | Every tool and skill your agent can use, and how each one is found. **Test a search** ranks a prompt against the live catalog, with what-if edits. **Search quality** measures how well searches find the right tool, with misses, description rewrites and experiments. **Adaptive ranking** puts the tool your agent needs first, using what people asked before. In Cloud, the APIs pages follow. |
+| **Settings** | | General settings, **API keys**, **Notifications**, SDK events under **Developer**, and a danger zone, as a section list and a panel. |
+| Footer: **Ask Ratel** | | The project agent. |
+| **Connect** | | How to connect an MCP client to this project. |
 
 The organization has **Projects**, **Integrations** (MCP setup for Claude Code, Claude Desktop, Cursor and VS Code) and **Settings**, with **Models** (which vendor serves each kind of model), **Slack**, **Ratel Cloud** and a danger zone.
 
@@ -38,16 +30,16 @@ These pages appear only with their [feature](#features-and-flags) on:
 
 | Page | Where | Feature |
 |---|---|---|
-| **Agent** | Project rail | `FF_AGENTS` |
-| **Evals**, **Datasets**, **Sandboxes** | Project rail | `FF_EVALS` |
-| **Agents**, **MCP servers** | Under Traces | `FF_AGENTS_PAGES` |
-| **Sentiment analysis** | Under Traces | `FF_SENTIMENT_ANALYSIS` |
-| **Hallucinations** | Under Insights | `FF_HALLUCINATION_DETECTION` |
+| **Ask Ratel** | Rail footer | `FF_AGENTS` |
+| **Evals**, **Datasets**, **Sandboxes** | Set up | `FF_EVALS` |
+| **Agents**, **MCP servers** | Investigate | `FF_AGENTS_PAGES` |
+| **Sentiment analysis** | Under Agent health | `FF_SENTIMENT_ANALYSIS` |
+| **Hallucinations** | Under Agent health | `FF_HALLUCINATION_DETECTION` |
 | **Repositories** | Project settings | `FF_GITHUB_REPOSITORIES` |
 
 ## Features and flags
 
-Tasks, Ship, session replay and the improvement-loop MCP tools are on for every install. Each feature behind a flag has an `FF_*` variable: `1` (or `true`) turns it on, `0` (or `false`) turns it off, and unset keeps the default below. Set it in `.env` and run `docker compose up -d --wait`. The config file key is `flags.<key>` ([web/README.md](../web/README.md#configuration)).
+Tasks, Shipped, session replay and the improvement-loop MCP tools are on for every install. Each feature behind a flag has an `FF_*` variable: `1` (or `true`) turns it on, `0` (or `false`) turns it off, and unset keeps the default below. Set it in `.env` and run `docker compose up -d --wait`. The config file key is `flags.<key>` ([web/README.md](../web/README.md#configuration)).
 
 `RATEL_EXPERIMENTAL_FEATURES=1` turns on every feature marked **experimental** at once. It does not turn on the opt-in features, which need settings of their own, and a feature's own `FF_*` value always comes first.
 
@@ -70,7 +62,6 @@ Tasks, Ship, session replay and the improvement-loop MCP tools are on for every 
 | The Overview's agent without a chat (`overviewSetup`) | `FF_OVERVIEW_SETUP` | experimental | Agents (`FF_AGENTS`) |
 | RQL on ClickHouse (`rqlClickhouse`) | `FF_RQL_CLICKHOUSE` | experimental | ClickHouse: `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`; off without them, whatever is set |
 | RQL shadow runs on the other engine (`rqlClickhouseShadow`) | `FF_RQL_CLICKHOUSE_SHADOW` | experimental | The same as RQL on ClickHouse |
-| Console revamp: grouped sidebar, renames, page layouts (`consoleRevamp`) | `FF_CONSOLE_REVAMP` | experimental | Nothing. In Cloud, Admin › Flags turns it on per organization (`cloud-console-revamp`) |
 
 An opt-in feature that is off shows what to set on its page. [docs/settings.md](settings.md#feature-flags-one-by-one) describes each flag.
 
@@ -80,7 +71,7 @@ The MCP server lists about 130 tools by default, and about 90 more with all the 
 
 Each project has a **Project Agent**, shared by its team, and each person has a **User Agent**. The agents work with the same tools as the MCP server, so they can do only what the MCP operations allow. The design is in [ADR-0016](adr/0016-agents-on-the-operations.md), the code in [web/src/lib/agents/](../web/src/lib/agents/README.md).
 
-- **Chat.** Ask the Project Agent about the project on the **Agent** page, or from the Overview.
+- **Chat.** Ask the Project Agent about the project on the **Ask Ratel** page, or from the Overview.
 - **Cards.** The agent reports a finding or proposes a change as a card. A person accepts, rejects, acks, skips or defers it. Each card has a prompt to copy into Claude Code.
 - **Routines.** A routine runs on a schedule or on events, and may make cards. Each project gets system routines: a trace sweep every 6 hours, a scorer watch, and a triage of fired alerts and bad trace windows. With GitHub repositories on, a code change watch also runs after a push to the default branch or a deployment.
 - **Approvals.** The agent changes nothing by itself. A change waits for a person: the Accept of a card, or an approval in the thread.

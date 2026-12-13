@@ -1,7 +1,7 @@
 import type { Fix } from "@/lib/views/fixes/types";
 
 /**
- * Fixes with `consoleRevamp` (Gian's proposal): two tables by what a reader
+ * Fixes (Gian's proposal): two tables by what a reader
  * can trust. A fix its source measured on past runs sits above every fix
  * nobody tested yet, so the first rows are the ones to decide on. Each row
  * says its problem in Agent health's words, and its title shows the tool

@@ -17,7 +17,7 @@ import type { TaskCompletionCard } from "@/lib/views/health/root-causes/completi
 import { TASK_FILTER_LABEL, TASK_FILTER_MEANING } from "@/lib/views/traces/sentiment/page-kinds";
 
 /**
- * `consoleRevamp` (Gian): the top of Agent health as one panel. The score ring, a headline that
+ * Gian's top of Agent health, as one panel. The score ring, a headline that
  * names what is open (`scoreHeadline`), where the top fixes take the score, and one primary
  * action, "Review the top fix"; on the right the `TaskStrip`, what this window's tasks came to.
  * A high score does not hide the open problems.

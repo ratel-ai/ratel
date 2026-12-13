@@ -44,7 +44,7 @@ export function LoadFailed({ what }: { what: string }) {
 export function QualityUnavailable() {
   return (
     <Page>
-      <PageHeader title="Quality" />
+      <PageHeader title="Search quality" />
       <PageBody>
         <Callout title="No database connected yet">
           Quality becomes available once setup finishes.
