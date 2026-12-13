@@ -1,6 +1,5 @@
 "use client";
 
-import { StatusDot } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { Checkbox } from "@ratel/design-system/checkbox";
@@ -16,7 +15,7 @@ import { formatDuration, formatInteger } from "@/lib/synthesis/traces/v2/format"
 import { experimentLabel } from "@/lib/synthesis/traces/v2/logs";
 import { TURN_NOUN as noun } from "@/lib/synthesis/traces/v2/run-noun";
 import { RUN_STATUS_LABEL, RUN_STATUS_TONE, type RunRow } from "@/lib/synthesis/traces/v2/runs";
-import { RelativeTime, ToolBadges, TruncatedText } from "./cells";
+import { QuietStatus, RelativeTime, ToolBadges, TruncatedText } from "./cells";
 import { TracesListTable } from "./TracesListTable";
 
 export type RunSort = "started" | "duration" | "tokens" | "cost";
@@ -90,21 +89,26 @@ export function RunsTable({
       header: "Status",
       width: "7.5rem",
       cell: (row) => (
-        <StatusDot tone={RUN_STATUS_TONE[row.status]} label={RUN_STATUS_LABEL[row.status]} />
+        <QuietStatus
+          quiet={row.status === "completed"}
+          tone={RUN_STATUS_TONE[row.status]}
+          label={RUN_STATUS_LABEL[row.status]}
+        />
       ),
     },
     {
       id: "run",
       header: noun.one,
       // The flexible column: it takes the room left and truncates inside it.
-      // Narrow screens scroll the table sideways rather than crush this column.
-      className: "w-full max-w-0 min-w-48",
+      // Phones drop the secondary columns (`hiddenBelow`), so this one keeps its room.
+      className: "w-full max-w-0 min-w-40",
       cell: (row) => <TruncatedText text={row.title} className="text-fg" />,
     },
     {
       id: "started",
       header: "Started",
       width: "8.5rem",
+      hiddenBelow: "lg",
       sortHref: sortHref("started"),
       defaultDirection: "desc",
       cell: (row) => <RelativeTime value={row.startedAt} now={now} />,
@@ -114,6 +118,7 @@ export function RunsTable({
       header: "Duration",
       align: "right",
       width: "6.5rem",
+      hiddenBelow: "sm",
       sortHref: sortHref("duration"),
       cell: (row) => formatDuration(row.durationMs),
     },
@@ -121,6 +126,7 @@ export function RunsTable({
       id: "tools",
       header: "Tools",
       width: "17rem",
+      hiddenBelow: "lg",
       className: "max-w-[17rem]",
       cell: (row) => <ToolBadges tools={row.tools} />,
     },
@@ -129,6 +135,7 @@ export function RunsTable({
       header: "Tokens",
       align: "right",
       width: "6.5rem",
+      hiddenBelow: "md",
       sortHref: sortHref("tokens"),
       cell: (row) => formatInteger(row.tokens),
     },
@@ -137,6 +144,7 @@ export function RunsTable({
       header: "Cost",
       align: "right",
       width: "6rem",
+      hiddenBelow: "sm",
       sortHref: sortHref("cost"),
       cell: (row) => costLabel(row.costUsd, row.unpricedCalls ?? 0),
     },
@@ -146,6 +154,7 @@ export function RunsTable({
             id: "experiment",
             header: "Experiment",
             width: "12rem",
+            hiddenBelow: "lg",
             className: "max-w-48",
             cell: (row: RunRow) => (
               <TruncatedText

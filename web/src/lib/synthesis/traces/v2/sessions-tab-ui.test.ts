@@ -159,6 +159,30 @@ test("the Sessions table puts the ID first, then status, first message, last tur
   assert.match(html, /Refund it/);
 });
 
+test("consoleRevamp: the Sessions table leads with the conversation, first and last message, and ends with the ID", () => {
+  const html = renderToStaticMarkup(
+    inRouter(
+      ROOT,
+      createElement(SessionListTable, {
+        rows: [SESSION, { ...SESSION, id: "session-done", status: "completed" }],
+        now: "2026-11-02T10:00:00.000Z",
+        openId: null,
+        onOpen: () => {},
+        revamp: true,
+      }),
+    ),
+  );
+  const columns = headers(html);
+  assert.equal(columns[0], "Conversation");
+  assert.equal(columns.at(-1), "ID");
+  assert.ok(!columns.includes("First message"));
+  // First message, then an arrow and the last message beside it.
+  assert.match(html, /data-conversation="".*Where is order 1234\?.*aria-label="then".*Refund it/s);
+  // Only an exception takes color: a completed row is grey text, a failed row keeps its dot.
+  assert.equal((html.match(/data-status-quiet=""/g) ?? []).length, 1);
+  assert.match(html, /data-status-quiet="">Completed</);
+});
+
 test("the Turns table starts with the same ID column as Sessions", () => {
   const row: RunRow = {
     id: "abcdef0123456789abcdef0123456789",

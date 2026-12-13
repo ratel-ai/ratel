@@ -1,6 +1,5 @@
 "use client";
 
-import { StatusDot } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
@@ -17,7 +16,12 @@ import Link from "next/link";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useAgentPageView } from "@/components/console/agent/PageContext";
 import { SessionChatTranscript } from "@/components/console/session-chat/SessionChatView";
-import { RelativeTime, TruncatedText } from "@/components/console/traces/cells";
+import {
+  ConversationCell,
+  QuietStatus,
+  RelativeTime,
+  TruncatedText,
+} from "@/components/console/traces/cells";
 import { useTraceNavigation } from "@/components/console/traces/navigation";
 import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
 import { TracesEmpty } from "@/components/console/traces/TracesEmpty";
@@ -97,6 +101,8 @@ export interface SessionListViewProps {
   askNote?: AskCopy | null;
   /** An agent host or a tool server (`readsAsRuns`): the side panel lists runs, not bubbles. */
   asRuns?: boolean;
+  /** `consoleRevamp` (Gian): one conversation per row, first column, the ID last. */
+  revamp?: boolean;
 }
 
 /**
@@ -279,6 +285,7 @@ function SessionList({
   emptyMessage,
   askNote = null,
   asRuns = false,
+  revamp = false,
 }: SessionListViewProps & { pending: boolean; search: string }) {
   const peek = usePeek();
   const [rows, setRows] = useState<readonly SessionListRow[]>(firstRows);
@@ -334,6 +341,7 @@ function SessionList({
         openId={peek.id}
         onOpen={(row) => peek.open(row.id)}
         emptyMessage={emptyMessage}
+        revamp={revamp}
       />
       <div
         ref={sentinel}
@@ -388,6 +396,7 @@ export function SessionListTable({
   openId,
   onOpen,
   emptyMessage = NOT_CAPTURED,
+  revamp = false,
 }: {
   rows: readonly SessionListRow[];
   now: string;
@@ -395,48 +404,72 @@ export function SessionListTable({
   onOpen: (row: SessionListRow) => void;
   /** What a session without a message reads as; "Not captured" by default. */
   emptyMessage?: string;
+  /** `consoleRevamp`: the conversation first, the ID last. */
+  revamp?: boolean;
 }) {
+  const status: Column<SessionListRow> = {
+    id: "status",
+    header: "Status",
+    width: "7.5rem",
+    cell: (row) => (
+      <QuietStatus
+        quiet={row.status === "completed"}
+        tone={SESSION_STATUS_TONE[row.status]}
+        label={SESSION_STATUS_LABEL[row.status]}
+      />
+    ),
+  };
+  const conversation: Column<SessionListRow> = {
+    id: "conversation",
+    header: "Conversation",
+    // The flexible column: it takes the room left and truncates inside it.
+    className: "w-full max-w-0 min-w-44",
+    cell: (row) => (
+      <ConversationCell
+        first={row.firstMessage}
+        last={row.lastTurn}
+        turns={row.turns}
+        empty={emptyMessage}
+      />
+    ),
+  };
   const columns: Column<SessionListRow>[] = [
-    {
-      id: "status",
-      header: "Status",
-      width: "7.5rem",
-      cell: (row) => (
-        <StatusDot
-          tone={SESSION_STATUS_TONE[row.status]}
-          label={SESSION_STATUS_LABEL[row.status]}
-        />
-      ),
-    },
-    {
-      id: "first",
-      header: "First message",
-      // The flexible column: it takes the room left and truncates inside it.
-      className: "w-full max-w-0 min-w-48",
-      cell: (row) => (
-        <TruncatedText
-          text={row.firstMessage ?? emptyMessage}
-          className={row.firstMessage ? "text-fg" : "text-fg-subtle"}
-        />
-      ),
-    },
-    {
-      id: "last",
-      header: "Last turn",
-      width: "16rem",
-      className: "max-w-64",
-      cell: (row) => (
-        <TruncatedText
-          text={row.lastTurn ?? emptyMessage}
-          className={row.lastTurn ? "text-fg-muted" : "text-fg-subtle"}
-        />
-      ),
-    },
+    ...(revamp ? [conversation, status] : [status]),
+    ...((revamp
+      ? []
+      : [
+          {
+            id: "first",
+            header: "First message",
+            // The flexible column: it takes the room left and truncates inside it.
+            className: "w-full max-w-0 min-w-48",
+            cell: (row) => (
+              <TruncatedText
+                text={row.firstMessage ?? emptyMessage}
+                className={row.firstMessage ? "text-fg" : "text-fg-subtle"}
+              />
+            ),
+          },
+          {
+            id: "last",
+            header: "Last turn",
+            width: "16rem",
+            className: "max-w-64",
+            cell: (row) => (
+              <TruncatedText
+                text={row.lastTurn ?? emptyMessage}
+                className={row.lastTurn ? "text-fg-muted" : "text-fg-subtle"}
+              />
+            ),
+            hiddenBelow: "lg",
+          },
+        ]) satisfies Column<SessionListRow>[]),
     {
       id: "turns",
       header: "Turns",
       align: "right",
       width: "4.5rem",
+      hiddenBelow: "sm",
       cell: (row) => formatInteger(row.turns),
     },
     {
@@ -444,6 +477,7 @@ export function SessionListTable({
       header: "Duration",
       align: "right",
       width: "6.5rem",
+      hiddenBelow: "sm",
       className: "whitespace-nowrap",
       cell: (row) => formatDuration(row.durationMs),
     },
@@ -451,12 +485,14 @@ export function SessionListTable({
       id: "started",
       header: "Started",
       width: "8.5rem",
+      hiddenBelow: "lg",
       cell: (row) => <RelativeTime value={row.startedAt} now={now} />,
     },
     {
       id: "updated",
       header: "Last update",
       width: "8.5rem",
+      hiddenBelow: "md",
       cell: (row) => <RelativeTime value={row.lastActivityAt} now={now} />,
     },
     {
@@ -464,6 +500,7 @@ export function SessionListTable({
       header: "Tokens",
       align: "right",
       width: "6.5rem",
+      hiddenBelow: "lg",
       cell: (row) => formatInteger(row.tokens),
     },
     {
@@ -471,12 +508,14 @@ export function SessionListTable({
       header: "Cost",
       align: "right",
       width: "6rem",
+      hiddenBelow: "sm",
       cell: (row) => formatMoney(row.costUsd),
     },
   ];
   return (
     <TracesListTable
       caption="Sessions"
+      idLast={revamp}
       idOf={(row: SessionListRow) => row.id}
       columns={columns}
       rows={rows}

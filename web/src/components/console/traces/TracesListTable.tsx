@@ -13,12 +13,16 @@ export const SHORT_ID_CHARS = 8;
 export function TracesListTable<T>({
   idOf,
   columns,
+  idLast = false,
   ...table
 }: Omit<DataTableProps<T>, "columns"> & {
   idOf: (row: T) => string;
   columns: readonly Column<T>[];
+  /** `consoleRevamp` (Gian): the conversation leads, the ID closes the row. */
+  idLast?: boolean;
 }) {
-  return <DataTable {...table} columns={[idColumn(idOf), ...columns]} />;
+  const id = idColumn(idOf);
+  return <DataTable {...table} columns={idLast ? [...columns, id] : [id, ...columns]} />;
 }
 
 /** The ID column: the first characters of the id in mono, the full id on hover. */
@@ -27,6 +31,8 @@ export function idColumn<T>(idOf: (row: T) => string): Column<T> {
     id: "id",
     header: "ID",
     width: "8.5rem",
+    // A phone reads the row without it; the Panel names the id.
+    hiddenBelow: "md",
     className: "whitespace-nowrap",
     cell: (row) => {
       const id = idOf(row);
