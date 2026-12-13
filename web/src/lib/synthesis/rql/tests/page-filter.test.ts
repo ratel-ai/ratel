@@ -29,8 +29,8 @@ const PARTS: [string, RqlPageFilter, string, unknown[]][] = [
   ["environments", { environments: ["prod"] }, `"environment" in ($3::text)`, ["prod"]],
   ["agents", { agents: ["planner"] }, `($3::text = any("agents"))`, ["planner"]],
   ["mcpServers", { mcpServers: ["orders"] }, `($3::text = any("mcp_servers"))`, ["orders"]],
-  ["status failed", { status: "failed" }, `"has_error"`, []],
-  ["status ok", { status: "ok" }, `not "has_error"`, []],
+  ["status failed", { status: "failed" }, `"run_failed"`, []],
+  ["status ok", { status: "ok" }, `not "run_failed"`, []],
   ["minCostUsd", { minCostUsd: 0.5 }, `"cost_usd" >= $3::double precision`, [0.5]],
   [
     "minTokens",

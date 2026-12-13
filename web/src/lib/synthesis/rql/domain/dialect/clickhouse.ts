@@ -268,6 +268,7 @@ export const CLICKHOUSE_LOOKUPS: Readonly<Partial<Record<string, readonly Lookup
         "agents",
         "mcp_servers",
         "trace_has_error",
+        "trace_run_failed",
         "trace_input_tokens",
         "trace_output_tokens",
         "trace_cost_usd",
