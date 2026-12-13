@@ -3,7 +3,12 @@ import { test } from "node:test";
 import type { PillarReading } from "@/lib/readings/trace-signals/health-pillars";
 import { healthScoreView, scoredIssues } from "@/lib/readings/trace-signals/health-score";
 import type { SignalKind, SignalView } from "@/lib/readings/trace-signals/view";
-import { type IssueCategory, issueCategories } from "@/lib/views/health/issue-categories";
+import {
+  type IssueCategory,
+  issueCategories,
+  orderedCategories,
+  topFix,
+} from "@/lib/views/health/issue-categories";
 import { issueRows } from "@/lib/views/health/issue-rows";
 import { signal } from "@/lib/views/health/workflows-view-fixtures";
 
@@ -137,4 +142,65 @@ test("an unknown tool whose calls ran is listed and costs no points", () => {
   assert.equal(score?.value, 100);
   assert.equal(rows[0]?.points, 0);
   assert.deepEqual(brief(categories)[0], ["breaks", 0, ["unknown_tool"], 1, false]);
+});
+
+const category = (level: IssueCategory["level"], issues: number, lost: number | null) => ({
+  level,
+  issues,
+  lost,
+});
+
+test("consoleRevamp: categories with issues come first, most points lost first; empty ones keep their order", () => {
+  const ordered = orderedCategories([
+    category("breaks", 0, 0),
+    category("misleads", 2, 2),
+    category("wastes", 0, 3),
+    category("tidies", 5, 4),
+  ]);
+  assert.deepEqual(
+    ordered.map((c) => c.level),
+    ["tidies", "misleads", "breaks", "wastes"],
+  );
+  // Ties keep the levels' order, worst first; no score reads as no points.
+  assert.deepEqual(
+    orderedCategories([category("breaks", 1, null), category("misleads", 3, null)]).map(
+      (c) => c.level,
+    ),
+    ["breaks", "misleads"],
+  );
+});
+
+const fixRow = (key: string, points: number | undefined, href: string | null, tone = "watch") => ({
+  key,
+  points,
+  tone: tone as "watch" | "fix_now" | "early",
+  fixes: href
+    ? [{ id: key, title: key, href, applied: false, description: false, issueIds: [key] }]
+    : [],
+});
+
+test("the top fix is the fix of the issue worth the most points", () => {
+  assert.equal(
+    topFix([fixRow("a", 1, "/fix/a"), fixRow("b", 3, "/fix/b"), fixRow("c", 2, "/fix/c")])?.href,
+    "/fix/b",
+  );
+  // An issue with no fix, an applied fix or a too-early issue is passed over.
+  assert.equal(
+    topFix([
+      fixRow("a", 9, null),
+      fixRow("e", 8, "/fix/e", "early"),
+      {
+        ...fixRow("d", 7, "/fix/d"),
+        fixes: [{ ...fixRow("d", 7, "/fix/d").fixes[0]!, applied: true }],
+      },
+      fixRow("b", 2, "/fix/b"),
+    ])?.href,
+    "/fix/b",
+  );
+  assert.equal(topFix([fixRow("a", 1, null)]), null);
+  // Without points (no score) the first listed wins: rows come worst first.
+  assert.equal(
+    topFix([fixRow("a", undefined, "/fix/a"), fixRow("b", undefined, "/fix/b")])?.href,
+    "/fix/a",
+  );
 });

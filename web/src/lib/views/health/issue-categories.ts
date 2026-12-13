@@ -65,3 +65,34 @@ export function issueCategories(
     };
   });
 }
+
+/**
+ * `consoleRevamp` (Gian): the categories with issues first, most points lost first, so what
+ * needs attention leads; the empty ones after them, in the levels' order. Stable.
+ */
+export function orderedCategories<C extends Pick<IssueCategory, "level" | "issues" | "lost">>(
+  categories: readonly C[],
+): C[] {
+  const withIssues = categories.filter((category) => category.issues > 0);
+  const empty = categories.filter((category) => category.issues === 0);
+  return [...[...withIssues].sort((a, b) => (b.lost ?? 0) - (a.lost ?? 0)), ...empty];
+}
+
+/**
+ * The fix "Review the top fix" opens: the first open fix of the issue worth the most points.
+ * A too-early issue, an issue with no fix and an applied fix are passed over; without points
+ * the first listed row wins, as rows come worst first. Null when no issue has an open fix.
+ */
+export function topFix(
+  rows: readonly Pick<IssueRow, "points" | "tone" | "fixes">[],
+): IssueRow["fixes"][number] | null {
+  let best: { points: number; fix: IssueRow["fixes"][number] } | null = null;
+  for (const row of rows) {
+    if (row.tone === "early") continue;
+    const fix = row.fixes.find((candidate) => !candidate.applied);
+    if (!fix) continue;
+    const points = row.points ?? 0;
+    if (!best || points > best.points) best = { points, fix };
+  }
+  return best?.fix ?? null;
+}

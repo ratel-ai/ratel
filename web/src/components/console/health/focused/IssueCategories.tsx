@@ -42,6 +42,8 @@ interface IssueCategoriesProps {
   dismissed: readonly DismissedSignal[];
   /** The reading is early (RC-225): the list is as of now, more may come. */
   calculating?: { progress: EarlyProgress | null } | null;
+  /** `consoleRevamp`: a category starts open when it lists issues, closed when it lists none. */
+  openWithIssues?: boolean;
 }
 
 /**
@@ -62,6 +64,7 @@ export function IssueCategories({
   lockedPlan = null,
   dismissed,
   calculating = null,
+  openWithIssues = false,
 }: IssueCategoriesProps) {
   const rows = categories.flatMap((category) => category.rows);
   const { open, openRow, panel } = useIssuePanel({
@@ -105,7 +108,10 @@ export function IssueCategories({
               complete={complete}
               columns={columns}
               selectedKey={openRow?.key ?? null}
-              open={toggled[category.level] ?? startsOpen(category)}
+              open={
+                toggled[category.level] ??
+                (openWithIssues ? category.issues > 0 : startsOpen(category))
+              }
               onToggle={(next) =>
                 setToggled((previous) => ({ ...previous, [category.level]: next }))
               }

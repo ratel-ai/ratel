@@ -10,6 +10,7 @@ import {
 import { loadPanelTurn } from "@/components/console/turn-panel/load";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
+import { revampForOrganization } from "@/lib/console/revamp-gate";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import type { EditionUi } from "@/lib/contracts/composition";
 import { timed } from "@/lib/contracts/timing-spans";
@@ -305,6 +306,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
       taskCompletion={taskCompletion}
       hallucinationRate={hallucinationRate}
       rootCauses={rootCauses}
+      revamp={await revampForOrganization(organization.id)}
     />
   );
 }

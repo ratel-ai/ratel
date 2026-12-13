@@ -358,3 +358,20 @@ test("runs with no tool call: how many completed, then the failed and the slow s
   assert.match(visibleText(page({ model: model([]) })), /No step inside these runs failed\./);
   assert.doesNotMatch(visibleText(page()), /Runs and their steps/, "not on a project with tools");
 });
+
+test("consoleRevamp: one panel names the open problems, offers the top fix, and orders the categories by what they cost", () => {
+  const html = page({ revamp: true });
+  assert.match(html, /data-health-headline=""/);
+  assert.match(
+    html,
+    /data-score-headline="">\d+ (issues? makes? turns fail|open issues? costs? points)\./,
+  );
+  assert.doesNotMatch(visibleText(html), /in great shape/);
+  assert.match(html, /data-top-fix=""/);
+  assert.match(visibleText(html), /Review the top fix/);
+  const levels = [...html.matchAll(/data-health-category="(\w+)"/g)].map(([, level]) => level);
+  assert.equal(levels.length, 4);
+  // Off, the old order stays: worst level first.
+  const off = [...page().matchAll(/data-health-category="(\w+)"/g)].map(([, level]) => level);
+  assert.deepEqual(off, ["breaks", "misleads", "wastes", "tidies"]);
+});
