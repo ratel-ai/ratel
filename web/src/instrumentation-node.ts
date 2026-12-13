@@ -275,6 +275,7 @@ export async function assertComposition(): Promise<void> {
     if (composition.connect) {
       const { createToolCorpus } = await import("@/lib/synthesis/tool-corpus");
       const { createImportedRuns } = await import("@/lib/ledger/imported-runs");
+      const { createTraceReanalysis } = await import("@/lib/ledger/turns/trace-reanalysis");
       const { createOnboardingService } = await import("@/lib/console/onboarding/core-service");
       const { forgetOrganization } = await import("@/lib/views/slack/forget");
       const { getConfig } = await import("@/config");
@@ -283,6 +284,7 @@ export async function assertComposition(): Promise<void> {
       composition.connect({
         toolCorpus: createToolCorpus(),
         importedRuns: createImportedRuns(),
+        traceReanalysis: createTraceReanalysis(),
         onboarding: createOnboardingService(),
         // The value the configuration forces for a core flag, for the edition's own flag reads.
         forcedFlag: (flag) => getConfig().flags[flag],
