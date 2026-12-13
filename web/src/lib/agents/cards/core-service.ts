@@ -159,6 +159,11 @@ export function toSummary(card: Card): AgentCardSummary {
     severity: card.severity,
     title: card.title,
     summary: card.summary,
+    why: card.why,
+    evidence: card.evidence.map((item) =>
+      item.value ? { label: item.label, value: item.value } : { label: item.label },
+    ),
+    visual: card.visual,
     action: card.action,
     dedupeKey: card.dedupeKey,
     createdAt: card.createdAt,

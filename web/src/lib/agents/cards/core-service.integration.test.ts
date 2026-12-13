@@ -79,6 +79,9 @@ test("a posted card is the Project Agent's, in a new thread that no member opene
   assert.equal(card?.privateTo, null);
   assert.equal(card?.runJobId, null);
   assert.equal(card?.why, "Members wait.");
+  assert.equal(posted.card.why, "Members wait.");
+  assert.deepEqual(posted.card.evidence, [{ label: "p95 this week", value: "8.2 s" }]);
+  assert.equal(posted.card.visual, null);
 
   const threads = await client.query<Record<string, unknown>>(
     "select id, agent, created_by, private_to, title, status from agent_threads",

@@ -47,6 +47,10 @@ export type AgentCardSummary = {
   severity: AgentCardSeverity;
   title: string;
   summary: string;
+  why: string | null;
+  evidence: { label: string; value?: string }[];
+  /** As the card stores it (a widget definition, trace ids, an eval). */
+  visual: unknown;
   action: { operationId: string; params: Record<string, unknown> } | null;
   dedupeKey: string | null;
   createdAt: Date;
