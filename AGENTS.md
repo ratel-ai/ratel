@@ -124,6 +124,9 @@ In a file that also has other cases, only the cases that check the rule in the t
 | `web/src/lib/console/no-cloud-docs-links.test.ts` | The open-source console does not link to the Cloud docs. |
 | `web/scripts/check-ds-tokens.test.mjs` | The console uses only design system tokens for color and text size. |
 | `packages/design-system/test/ratel-css.test.ts` | The stylesheet defines the classes that an edition uses. |
+| `packages/design-system/test/ds-chrome.test.ts`, `ds-controls.test.ts`, `ds-numerals.test.ts` | The stylesheets keep the measures and colors that `DESIGN.md` sets. |
+| `web/src/app/pixel-font.test.ts` | The app serves and preloads the brand's pixel face that `globals.css` declares. |
+| `web/src/lib/views/traces/sentiment/mood.test.ts` | Each hex fallback of the mood colors is its token's value in the design system. |
 | `mcp-apps/build.test.ts` | The MCP App views do not import `next/*` and do not copy the design system. |
 | `scripts/workflow-contracts.test.mjs` | The CI workflows keep their required jobs and gates. |
 | `scripts/ci-filters.test.mjs` | The path filter agrees with the CI workflow and the workspace packages. |
