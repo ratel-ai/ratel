@@ -218,7 +218,9 @@ ACCOUNTS=$(docker exec "$DB_CONTAINER" psql -U ratel -d ratel -Atc \
 ok "signed in as the first admin, $ADMIN_EMAIL ($(elapsed))"
 
 ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/health?days=30" >/dev/null || fail "open health"
-ab wait --text "Health score" >/dev/null || fail "health page shows no score"
+# The score panel (its ring and headline carry the label), or the Health score section of a gap.
+ab wait --fn 'document.querySelector("section[aria-label=\"Health score\"]") !== null || document.body.innerText.includes("Health score")' >/dev/null ||
+  fail "health page shows no score"
 ab screenshot "$OUT/agent-health.png" >/dev/null || fail "health screenshot"
 ok "Agent health: $(ab get text main | grep -oE '[0-9]+ turns through OpenTelemetry' | head -1) -> $OUT/agent-health.png"
 

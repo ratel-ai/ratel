@@ -41,7 +41,7 @@ The script does these steps. Each step waits for a condition, never for a fixed 
 | 4 | `mint-key.mts`: a project API key for the seeded project | a key that starts with `rtl_` |
 | 5 | `pnpm dev --port <free>` | `GET /api/health` answers 200 |
 | 6 | `POST /api/mcp` `tools/call` of `get_cost_by_day` and `run_rql`; prints both results | `ok: true`, at least one day and one row |
-| 7 | `agent-browser`: the first-run login, then `/project/<id>/health?days=30` and `/project/<id>/traces/<traceId>` | an admin account after `/setup`, the text "Health score" and "Timeline", then a screenshot of each |
+| 7 | `agent-browser`: the first-run login, then `/project/<id>/health?days=30` and `/project/<id>/traces/<traceId>` | an admin account after `/setup`, the Health score panel and the text "Timeline", then a screenshot of each |
 
 ### The first-run login (step 7)
 
