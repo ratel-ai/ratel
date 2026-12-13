@@ -253,7 +253,6 @@ test("each flag has its own env var and file key", () => {
     FF_PII_REDACTION: "1",
     FF_SENTIMENT_ANALYSIS: "1",
     FF_EVALS: "1",
-    FF_GITHUB_REPOSITORIES: "1",
     FF_HALLUCINATION_DETECTION: "1",
     FF_SESSION_ISSUES: "1",
     FF_SESSION_ISSUE_MODEL: "1",
@@ -285,9 +284,6 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "mcpApps",
       "piiRedaction",
       "evals",
-      // Linked GitHub repositories (RTL-408): commits recorded on top of evals' versions, not a
-      // switch for sandboxes or evals themselves.
-      "githubRepositories",
       "sentimentAnalysis",
       "hallucinationDetection",
       "sessionIssues",

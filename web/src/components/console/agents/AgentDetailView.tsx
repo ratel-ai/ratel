@@ -9,6 +9,7 @@ import { Callout, EmptyState } from "@ratel/design-system/states";
 import { ArrowRight, ArrowUpRight, ChevronRight, Wrench } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { SourceViewLinks } from "@/components/console/sources/SourceViewLinks";
 import {
   formatDuration,
   formatInteger,
@@ -80,6 +81,7 @@ export function AgentDetailView({
   filters,
   failed,
   now,
+  sourceViews,
 }: {
   title: string;
   listHref: string;
@@ -88,6 +90,8 @@ export function AgentDetailView({
   /** The read failed. */
   failed: boolean;
   now: string;
+  /** Health, Tasks and Intents for this source alone (FCI-85); absent hides the links. */
+  sourceViews?: { health: string; tasks: string; intents: string };
 }) {
   const agent = detail?.agent;
   const pill = agent ? agentErrorPill(agent.errorRate) : false;
@@ -109,6 +113,7 @@ export function AgentDetailView({
         }
         actions={
           <>
+            {sourceViews ? <SourceViewLinks hrefs={sourceViews} /> : null}
             <EnvironmentSelect filters={filters} />
             {detail ? (
               <Link

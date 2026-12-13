@@ -90,6 +90,8 @@ import { type FeatureFlagDeps, featureEnabled } from "@/lib/platform/experimenta
 import { archiveOperations } from "./archive";
 import { issueFindingOperations } from "./issue-finding";
 
+const SANDBOX_BUILD_PREFIX = "sandbox_build_";
+
 export interface AssembleOptions {
   /** Omit write operations, for a read-only deployment or a read-only test. */
   includeWrites?: boolean;
@@ -98,8 +100,6 @@ export interface AssembleOptions {
    * both). Off, they do not exist.
    */
   evals?: boolean;
-  /** List the linked repository tools (`githubRepositories` of the caller). Off, they do not exist. */
-  repositories?: boolean;
   /**
    * List the ClickHouse copy tools (`get_clickhouse_sync_status`, `backfill_project_telemetry`).
    * By default on exactly when the deployment has a ClickHouse URL; without one they do not exist.
@@ -167,13 +167,16 @@ export function assembleOperations(
     // The open-source edition's Members (ADR-0027); the Cloud edition has its own.
     ...(composition.edition === OSS_EDITION ? memberOperations() : []),
     ...ratelCloudOperations(),
-    ...(options.repositories ? ratelCloudSimulatedOperations() : []),
+    ...ratelCloudSimulatedOperations(),
     ...developerOperations(),
     ...toolCallOperations(),
     ...joinsOperations(),
     ...playgroundOperations(),
     ...shipOperations(),
-    ...(options.repositories ? repositoryOperations() : []),
+    // The simulated sandbox builds (`sandbox_build_*`) make sandboxes, so they come with `evals`.
+    ...repositoryOperations().filter(
+      (operation) => options.evals || !operation.id.startsWith(SANDBOX_BUILD_PREFIX),
+    ),
     ...(options.evals
       ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
       : []),
@@ -233,7 +236,6 @@ export function agentToolCount(options: AssembleOptions = {}): number {
 /** The switches that add tools to an agent's list, as the MCP route decides them. */
 const TOOL_SWITCHES = {
   evals: "evals",
-  repositories: "githubRepositories",
   sessionIssues: "sessionIssues",
   issueArchive: "sessionIssues",
 } as const satisfies Partial<Record<keyof AssembleOptions, CoreFlag>>;

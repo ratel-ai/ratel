@@ -83,14 +83,12 @@ export interface RoutineStore {
    */
   matchTriggered(now: Date, limit?: number): Promise<StartedRun[]>;
   /**
-   * Install the system routines in each project where they are missing, or only in the projects
-   * of the organizations that `only` keeps. A routine installed before (also a disabled one)
-   * stays as it is. Returns how many were installed.
+   * Install the system routines in each project where they are missing. A routine installed
+   * before (also a disabled one) stays as it is. Returns how many were installed.
    */
   installSystem(
     routines: readonly { key: string; fields: RoutineFields & { budgetUsd: number } }[],
     now: Date,
-    only?: (organizationIds: string[]) => Promise<string[]>,
   ): Promise<number>;
   /** The routine's runs, the newest first, with how each one went. */
   listRuns(routineId: string, limit: number): Promise<RoutineRun[]>;
@@ -265,7 +263,7 @@ export function createDrizzleRoutineStore(db: Db): RoutineStore {
       });
     },
 
-    async installSystem(routines, now, only) {
+    async installSystem(routines, now) {
       const keys = routines.map((routine) => routine.key);
       const missing = await db
         .select({ projectId: projects.id, organizationId: projects.organizationId })
@@ -274,14 +272,7 @@ export function createDrizzleRoutineStore(db: Db): RoutineStore {
           sql`(select count(*) from ${agentRoutines} where ${agentRoutines.projectId} = ${projects.id} and ${inArray(agentRoutines.systemKey, keys)}) < ${keys.length}`,
         );
       if (missing.length === 0) return 0;
-      const organizations = only
-        ? new Set(await only([...new Set(missing.map((project) => project.organizationId))]))
-        : null;
-      const kept = organizations
-        ? missing.filter((project) => organizations.has(project.organizationId))
-        : missing;
-      if (kept.length === 0) return 0;
-      const values = kept.flatMap((project) =>
+      const values = missing.flatMap((project) =>
         routines.map((routine) => ({
           ...routine.fields,
           projectId: project.projectId,

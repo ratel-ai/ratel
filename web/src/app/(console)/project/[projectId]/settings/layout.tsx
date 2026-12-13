@@ -6,17 +6,13 @@ import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { projectSettingsTabs } from "@/lib/console/settings/tabs";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { piiRedactionOffForAll, piiRedactionOn } from "@/lib/platform/pii-redaction-flag";
-import { repositoriesEnabledForProject } from "@/lib/views/repositories";
 
 /**
  * Project settings share one frame, so a section switch keeps it and loads only the section: the
- * shell, a section list and a panel (Gian's). Without a database each tab says so on its own page.
- * The Privacy section is there only where PII Redaction is available, and Repositories only with
- * `githubRepositories`.
+ * shell, a section list and a panel (Gian's). Without a database each tab says so on its own page. The Privacy section is there only where PII Redaction is available.
  *
  * Synchronous, so a click into Settings draws the real header at once (the tabs every project has,
- * not yet links) while the frame checks the database at request time and learns the project's
- * sections.
+ * not yet links) while the frame checks the database at request time.
  */
 export default function ProjectSettingsLayout(props: Parameters<typeof ProjectSettingsFrame>[0]) {
   return (
@@ -39,18 +35,15 @@ async function ProjectSettingsFrame({
 }) {
   if (!(await dbConfigured())) return children;
   const { projectId } = await params;
-  const repositories = await repositoriesEnabledForProject(projectId).catch(() => false);
-  const scope = await findProjectScope(projectId).catch(() => null);
   // Off for every project: no project is read for the tab.
-  const privacy =
-    scope && !piiRedactionOffForAll()
-      ? await piiRedactionOn({ projectId: scope.project.id, organizationId: scope.organization.id })
-      : false;
+  const scope = piiRedactionOffForAll()
+    ? null
+    : await findProjectScope(projectId).catch(() => null);
+  const privacy = scope
+    ? await piiRedactionOn({ projectId: scope.project.id, organizationId: scope.organization.id })
+    : false;
   return (
-    <SettingsShell
-      label="Project settings"
-      sections={projectSettingsTabs(projectId, { privacy, repositories })}
-    >
+    <SettingsShell label="Project settings" sections={projectSettingsTabs(projectId, { privacy })}>
       {children}
     </SettingsShell>
   );

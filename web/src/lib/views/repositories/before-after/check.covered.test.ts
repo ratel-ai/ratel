@@ -115,7 +115,6 @@ function drainDeps(deps: ReturnType<typeof fakeDeps>, w: FakeWorld, at: Date) {
         return id ? (w.versions.get(id) ?? null) : null;
       },
       queue: async (check: { headSha: string }) => queued.push(check.headSha),
-      enabled: async () => true,
       now: () => at,
     },
   };

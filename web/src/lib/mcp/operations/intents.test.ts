@@ -367,3 +367,38 @@ for (const { name, caller, optIn, sees } of CONTENT_CASES) {
     }
   });
 }
+
+test("list_intents and get_intent for one source read its own numbers, and the project's without one (FCI-84)", async () => {
+  const planner = { ...insights, topics: insights.topics.filter((topic) => topic.id === "refund") };
+  const breakdownSources: unknown[] = [];
+  const { run } = harness({
+    readIntents: async () => ({
+      ...read,
+      reading: {
+        insights: { ...insights, bySource: { "agent:planner": planner } },
+        computedAt: new Date("2026-11-04T00:00:00.000Z"),
+      },
+    }),
+    loadIntentBreakdown: async (_projectId, _topicId, source) => {
+      breakdownSources.push(source);
+      return breakdown;
+    },
+  });
+
+  const ids = (out: { intents: { id: string }[] }) => out.intents.map((intent) => intent.id);
+  const whole = data<{ intents: { id: string }[]; source?: unknown }>(await run("list_intents"));
+  const agent = data<{ intents: { id: string }[]; source?: unknown }>(
+    await run("list_intents", { agentKey: "planner" }),
+  );
+  const unknown = data<{ intents: { id: string }[] }>(
+    await run("list_intents", { mcpServer: "nobody" }),
+  );
+  await run("get_intent", { intentId: "refund", agentKey: "planner", examples: 0 });
+
+  assert.deepEqual(ids(whole), ["book", "refund"]);
+  assert.equal(whole.source, undefined);
+  assert.deepEqual(ids(agent), ["refund"]);
+  assert.deepEqual(agent.source, { agentKey: "planner" });
+  assert.deepEqual(ids(unknown), []);
+  assert.deepEqual(breakdownSources, [{ agentKey: "planner" }]);
+});

@@ -13,7 +13,7 @@ import { codeAgents } from "../code-agents/schema";
 import type { Candidate, LinkSource, Reason, UnlinkedKind } from "./score";
 
 /**
- * The commit that produced each trace (behind `githubRepositories`). `attribute`: the SDK sent it
+ * The commit that produced each trace. `attribute`: the SDK sent it
  * as `vcs.ref.head.revision` (confidence 1). `release_tag`: the trace's `service.version` named a
  * tag of the linked repository (`release-tags.ts`), and `ref` is that tag. `deployment`: the
  * newest successful GitHub deployment before the trace. `inferred`: Ratel guessed it from the
@@ -44,7 +44,7 @@ export type TraceCommitSource = "attribute" | "release_tag" | "deployment" | "in
 export type TraceCommitRow = typeof traceCommits.$inferSelect;
 
 /**
- * The Ratel agent key of each code agent (behind `githubRepositories`): one per code agent. The
+ * The Ratel agent key of each code agent: one per code agent. The
  * scoring (`score.ts`) writes it with the signal that weighed the most (`source`), its confidence
  * and every reason; `manual` is the customer's choice, and no scoring replaces it.
  */

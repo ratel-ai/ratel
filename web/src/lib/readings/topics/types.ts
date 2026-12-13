@@ -288,6 +288,12 @@ export interface TopicInsights {
   /** Null when sessions cannot be trusted to hold one user's turns in order. */
   flows: TopicFlows | null;
   flowsBlocked: "sessions_mixed" | null;
+  /**
+   * FCI-84: the same reading told for each source of the project (`topics/sources.ts`), keyed
+   * `agent:<key>`, `mcp:<server>`, or both joined by `|`. The topics are the project's; the
+   * numbers are those of the source's own turns. Absent when no turn has a source.
+   */
+  bySource?: Record<string, TopicInsights>;
 }
 
 /** A topic as stored in `trace_topics`. */

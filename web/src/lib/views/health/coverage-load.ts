@@ -1,5 +1,7 @@
 import { and, eq, gte, lt, sql } from "drizzle-orm";
+import { sourceConditions } from "@/lib/ledger/closed-turns";
 import { traceTurns } from "@/lib/ledger/schema";
+import type { TurnSourceFilter } from "@/lib/ledger/types";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import {
   countsTraces,
@@ -36,6 +38,8 @@ export async function loadReadingCoverage(
   run: CoverageRun,
   until: Date,
   db: CoverageDb,
+  /** One source of the project (FCI-99): its turns only, and no trace count (traces have no source). */
+  source?: TurnSourceFilter,
 ): Promise<ReadingCoverage> {
   const since = new Date(until.getTime() - run.windowDays * DAY_MS);
   const read = Math.max(run.turnsScanned, run.turnsInWindow ?? 0);
@@ -49,6 +53,7 @@ export async function loadReadingCoverage(
         eq(traceTurns.status, "closed"),
         gte(traceTurns.endedAt, since),
         lt(traceTurns.endedAt, until),
+        ...sourceConditions(source),
       ),
     )
     .limit(cap)
@@ -71,7 +76,7 @@ export async function loadReadingCoverage(
     .as("held");
   const n = { n: sql<number>`count(*)::int` };
   const [held] = await db.select(n).from(turns);
-  const [traced] = countsTraces(run.mix) ? await db.select(n).from(traces) : [];
+  const [traced] = countsTraces(run.mix) && !source ? await db.select(n).from(traces) : [];
   return readingCoverage({
     ...run,
     held: { turns: held?.n ?? 0, traces: traced?.n ?? 0, cap },

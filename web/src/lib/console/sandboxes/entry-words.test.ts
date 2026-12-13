@@ -26,14 +26,14 @@ const visible = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, 
 
 const WIZARD = "/project/p1/sandbox-builds/new/repository";
 
-function listHtml(builderAvailable: boolean, flag = true): string {
+function listHtml(builderAvailable: boolean, entry = true): string {
   return renderWithRouter(
     createElement(SandboxesList, {
       model: MODEL,
       projectName: "Agent",
       ratelUrl: "https://ratel.example",
       now: "2026-12-01T10:00:00.000Z",
-      create: flag ? { kind: "wizard", href: WIZARD } : null,
+      create: entry ? { kind: "wizard", href: WIZARD } : null,
       words: sandboxEntryWords(builderAvailable),
     }),
   );
@@ -119,18 +119,17 @@ test("with a builder the words are the simulated agent ones", () => {
   assert.match(words.githubLine, /simulated agent/);
 });
 
-test("the entry is the wizard when the flag is on and GitHub is connected or can be connected", () => {
-  const base = { enabled: true, connected: true, installUrl: null, wizardHref: WIZARD };
+test("the entry is the wizard when GitHub is connected or can be connected", () => {
+  const base = { connected: true, installUrl: null, wizardHref: WIZARD };
   assert.deepEqual(sandboxCreateEntry(base), { kind: "wizard", href: WIZARD });
   assert.deepEqual(
     sandboxCreateEntry({ ...base, connected: false, installUrl: "https://github.com/apps/x" }),
     { kind: "wizard", href: WIZARD },
   );
   assert.equal(sandboxCreateEntry({ ...base, connected: false }), null);
-  assert.equal(sandboxCreateEntry({ ...base, enabled: false }), null);
 });
 
-test("with the flag on the header and the empty state each show one New sandbox button", () => {
+test("with a GitHub entry the header and the empty state each show one New sandbox button", () => {
   for (const builder of [false, true]) {
     const html = listHtml(builder);
     assert.equal(html.match(/>New sandbox</g)?.length, 2, "header + empty state");
@@ -139,7 +138,7 @@ test("with the flag on the header and the empty state each show one New sandbox 
   }
 });
 
-test("with the flag off the list has the New sandbox dialog in the header only, as before", () => {
+test("with no GitHub entry the list has the New sandbox dialog in the header only", () => {
   const html = listHtml(false, false);
   assert.equal(html.match(/>New sandbox</g)?.length, 1);
   assert.match(

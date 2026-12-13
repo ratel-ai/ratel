@@ -24,14 +24,8 @@ export const SLACK_BOT_SCOPES = [
  */
 export const SLACK_DM_SCOPES = ["users:read", "users:read.email"] as const;
 
-/**
- * What the consent and the manifest ask for: the required scopes, then the optional DM ones only
- * when direct messages are on (`githubRepositories` for the organization). An organization that
- * connects Slack only for alerts gives no access to its workspace's emails.
- */
-export function requestedScopes(directMessages: boolean): readonly string[] {
-  return directMessages ? [...SLACK_BOT_SCOPES, ...SLACK_DM_SCOPES] : [...SLACK_BOT_SCOPES];
-}
+/** What the consent and the manifest ask for: the required scopes, then the optional DM ones. */
+export const SLACK_REQUESTED_SCOPES: readonly string[] = [...SLACK_BOT_SCOPES, ...SLACK_DM_SCOPES];
 
 /** Sign in with Slack: a person proves which Slack user they are, to link them to Ratel. */
 export const SLACK_USER_SCOPES = ["openid"] as const;
@@ -102,20 +96,15 @@ export function slackLinkStartUrl(organizationId: string, origin: string = deplo
 
 /**
  * Slack's create-app page, with everything filled in: the scopes, the install and Sign in with
- * Slack callbacks, the bot's DM, the card buttons and the DM events. With direct messages on, also
- * the optional DM scopes.
+ * Slack callbacks, the bot's DM, the card buttons, the DM events and the optional DM scopes.
  */
 export function slackManifestUrl(
   appName: string,
-  {
-    directMessages = false,
-    origin = deploymentOrigin(),
-  }: { directMessages?: boolean; origin?: string } = {},
+  { origin = deploymentOrigin() }: { origin?: string } = {},
 ): string {
   const name = appName.slice(0, MAX_APP_NAME);
-  const bot = requestedScopes(directMessages);
   // Slack's optional scopes: an installer can decline the DM scopes and still install.
-  const botScopes = directMessages ? { bot, bot_optional: [...SLACK_DM_SCOPES] } : { bot };
+  const botScopes = { bot: [...SLACK_REQUESTED_SCOPES], bot_optional: [...SLACK_DM_SCOPES] };
   const manifest = {
     display_information: { name },
     features: {

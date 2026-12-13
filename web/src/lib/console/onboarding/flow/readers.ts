@@ -25,8 +25,8 @@ import {
   sandboxFact,
 } from "./steps";
 
-/** The switches that hide steps: `githubRepositories` the github step, `evals` sandbox and evals. */
-export type StepSwitch = "githubRepositories" | "evals";
+/** The switch that hides steps: `evals` hides sandbox and evals. */
+export type StepSwitch = "evals";
 
 /** What the flow reads. Each read is of data that exists for its own feature. */
 export type OnboardingReadDeps = {
@@ -82,18 +82,13 @@ export async function readOnboardingFacts(
 ): Promise<OnboardingFacts> {
   const id = project.id;
   const subject = { organizationId: project.organizationId, projectId: id };
-  const [repositoriesOn, evalsOn] = await Promise.all([
-    deps.switchOn("githubRepositories", subject),
-    deps.switchOn("evals", subject),
-  ]);
+  const evalsOn = await deps.switchOn("evals", subject);
   const [github, slack, traces, backfill, scorer, alert, dashboards, sandbox, evals] =
     await Promise.all([
-      repositoriesOn
-        ? Promise.all([deps.linkedRepositories(id), deps.codeAgents(id), deps.detecting(id)]).then(
-            ([linkedRepositories, codeAgents, detecting]) =>
-              githubFact({ linkedRepositories, codeAgents, detecting }),
-          )
-        : undefined,
+      Promise.all([deps.linkedRepositories(id), deps.codeAgents(id), deps.detecting(id)]).then(
+        ([linkedRepositories, codeAgents, detecting]) =>
+          githubFact({ linkedRepositories, codeAgents, detecting }),
+      ),
       deps.slackInstalled(project.organizationId).then((on): StepFact => (on ? "done" : "todo")),
       deps.firstData(id).then((arrived): StepFact => (arrived ? "done" : "todo")),
       deps.backfill ? deps.backfill(id).then((fact) => fact ?? undefined) : undefined,
@@ -142,15 +137,12 @@ export async function readNamingFlow(
   deps: Pick<OnboardingReadDeps, "switchOn" | "backfill"> = defaultOnboardingReadDeps(),
 ): Promise<OnboardingFlow> {
   const subject = { organizationId: organization.organizationId };
-  const [repositoriesOn, evalsOn] = await Promise.all([
-    deps.switchOn("githubRepositories", subject),
-    deps.switchOn("evals", subject),
-  ]);
+  const evalsOn = await deps.switchOn("evals", subject);
   const todo = (shown: boolean): StepFact | undefined => (shown ? "todo" : undefined);
   return deriveFlow(
     {
       name: "todo",
-      github: todo(repositoriesOn),
+      github: "todo",
       slack: "todo",
       traces: "todo",
       backfill: todo(deps.backfill !== undefined),

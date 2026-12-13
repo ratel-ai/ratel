@@ -135,12 +135,12 @@ default and the comment above it in `config.ts`. It is generated: after a change
 setting needs a comment there, unless it is a tuning threshold.
 
 Feature flags have semantic keys (`rankingCatalogDrift`, `mcpApps`,
-`piiRedaction`, `evals`, `githubRepositories`, `sentimentAnalysis`, `hallucinationDetection`,
+`piiRedaction`, `evals`, `sentimentAnalysis`, `hallucinationDetection`,
 `healthFixedWindow`, `onboardingFlow`, `agentConnect`,
 `rqlClickhouse`, `rqlClickhouseShadow`, `agentsClickhouse`, `agentsClickhouseShadow`,
 `sessionIssues`, `sessionIssueModel`): in the file
 `flags.<key>`, in the environment `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
-`FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`,
+`FF_PII_REDACTION`, `FF_EVALS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_HEALTH_FIXED_WINDOW`,
 `FF_ONBOARDING_FLOW`, `FF_AGENT_CONNECT`,
 `FF_RQL_CLICKHOUSE`, `FF_RQL_CLICKHOUSE_SHADOW`, `FF_AGENTS_CLICKHOUSE`,
@@ -155,8 +155,8 @@ Postgres on a sample (`views/project-entities/clickhouse-switch.ts`); both are o
 `CLICKHOUSE_URL` and migrated telemetry tables. The Overview shows the agent's cards and no
 chat: an ask in the agent's HUD comes back as cards or rearranges your own Overview (with Undo),
 Reply on a card makes a card that replaces it, and Accept applies the card as it was read. `evals` gates Ratel
-sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
-the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. The Project
+sandboxes and the evals on them together. Linked GitHub repositories have no flag: the commits
+`ratel push --ci` records, and the webhook once `GITHUB_WEBHOOK_SECRET` is set. The Project
 Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)) have no flag. A flag
 takes `true`, `1`, `false` or `0`; unset, it is not forced: an edition's `featureFlags` port
 decides, and without one the open-source default of the table in the root README ("Features and
@@ -175,14 +175,13 @@ explicitly rather than leaning on the SDK's hosted default
 ([`snippet-endpoints.test.ts`](src/lib/console/onboarding/snippet-endpoints.test.ts) checks). It defaults to `http://localhost:3000`; set it in
 `.env.local`, or on the container, when the app runs anywhere else.
 
-`RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on 14 of the 16 core switches in the
+`RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on 14 of the 15 core switches in the
 open-source edition (`CORE_FLAGS` in `lib/contracts/feature-flags.ts`; `.env.example` explains each
 `FF_*` variable): adaptive ranking's catalog drift, MCP Apps (the MCP server's
 interactive `ui://` views, [`lib/mcp/apps`](src/lib/mcp/apps/README.md)), Sentiment analysis,
 Hallucination detection, Agent health's fixed window, PII Redaction, the onboarding flow,
 `ratel connect`, Session issues and their fixes with a model's support, and, where ClickHouse is set
-up, RQL and the Agents reads on ClickHouse and their shadow comparisons. It leaves the two opt-in ones off (`OSS_OPT_IN`): sandboxes and evals, and GitHub
-repositories. `sessionIssues` gates Session issues, read by rules from
+up, RQL and the Agents reads on ClickHouse and their shadow comparisons. It leaves the opt-in one off (`OSS_OPT_IN`): sandboxes and evals. `sessionIssues` gates Session issues, read by rules from
 stored traces with no model called: Agent health lists its issues and the session issues that have a
 proven fix in Ratel's groups, with one sentence naming the issues behind most failed calls; each
 signal run stores the session issues (`trace_session_issues`); Fixes lists only changes with proof

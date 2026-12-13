@@ -18,9 +18,6 @@ export const CORE_FLAGS = [
   // Ratel sandboxes and evals on them, together. Owner: rstagi. Remove once `evals` is on for every
   // organization.
   "evals",
-  // Owner: marcelloghiozzi (RTL-408). A project links its GitHub repository: each new commit is a
-  // version, and only the evals a change touches run. See docs/github-repositories.md.
-  "githubRepositories",
   "sentimentAnalysis",
   "hallucinationDetection",
   // Session issues, read from stored traces by rules (`readings/trace-problems`): the issues on
@@ -78,7 +75,7 @@ export const OSS_DEFAULT_ON: readonly CoreFlag[] = [
  * The switches that need settings of their own, each named by its own `FF_*` only:
  * `experimentalFeatures` leaves them off, and their pages say what to set.
  */
-export const OSS_OPT_IN: readonly CoreFlag[] = ["githubRepositories", "evals"];
+export const OSS_OPT_IN: readonly CoreFlag[] = ["evals"];
 
 /** Who asks. Each part is optional: a background job knows its project only. */
 export type FlagSubject = {

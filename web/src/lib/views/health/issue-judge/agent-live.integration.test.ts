@@ -491,7 +491,6 @@ test("a scripted agent that spends to its budget still records its finding; with
             {
               operations: () => [readSession, record(db)],
               evalsEnabled: async () => false,
-              repositoriesEnabled: async () => false,
             },
           );
           return warn

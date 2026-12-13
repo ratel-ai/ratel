@@ -33,7 +33,6 @@ These pages appear only with their [feature](#features-and-flags) on:
 | **Evals**, **Datasets**, **Sandboxes** | Set up | `FF_EVALS` |
 | **Sentiment analysis** | Under Agent health | `FF_SENTIMENT_ANALYSIS` |
 | **Hallucinations** | Under Agent health | `FF_HALLUCINATION_DETECTION` |
-| **Repositories** | Project settings | `FF_GITHUB_REPOSITORIES` |
 
 ## Features and flags
 
@@ -46,7 +45,6 @@ Tasks, Shipped, the eval gate, session replay and the improvement-loop MCP tools
 | Sentiment analysis (`sentimentAnalysis`) | `FF_SENTIMENT_ANALYSIS` | on | Nothing. Its closed questions about people's words use the decision model (`DECISION_PROVIDER`, or `OPENAI_API_KEY`); without one, the reading is rules and the sentiment lexicon only |
 | Hallucination detection (`hallucinationDetection`) | `FF_HALLUCINATION_DETECTION` | on | Nothing. One of its seven kinds needs Sentiment analysis's model answers |
 | MCP Apps (`mcpApps`) | `FF_MCP_APPS` | on | An MCP host that shows interactive views |
-| GitHub repositories (`githubRepositories`) | `FF_GITHUB_REPOSITORIES` | opt-in | A GitHub App: the `GITHUB_*` settings ([guide](github-repositories.md)) |
 | Sandboxes and evals (`evals`) | `FF_EVALS` | opt-in | A VM service: `RATEL_CLOUD_API_KEY` or `BOAT_API_KEY` ([guide](self-hosting/integrations.md)) |
 | Catalog drift (`rankingCatalogDrift`) | `FF_RANKING_CATALOG_DRIFT` | experimental | Nothing |
 | Health on the shown window (`healthFixedWindow`) | `FF_HEALTH_FIXED_WINDOW` | experimental | Nothing |
@@ -87,5 +85,5 @@ The limits per run and per day (`AGENTS_RUN_BUDGET_USD`, `AGENTS_RUN_MAX_STEPS`,
 
 Both need `RATEL_SECRET_KEY` (32 characters or more: `openssl rand -hex 32`), which seals the secrets that Ratel stores. Both also need an `https` address that GitHub or Slack can reach: set `BASE_URL` (or `APP_PUBLIC_URL`) to it. On a `localhost` install, Slack alerts can still post through an incoming webhook, and GitHub's webhooks can come through a forwarder.
 
-- **GitHub repositories** (`FF_GITHUB_REPOSITORIES=1` or the experimental switch): link a project to its repositories, find the agents in the code, record the commit behind each trace and comment a before/after on pull requests. You create a GitHub App once, in one click. See [Connect your GitHub repositories](github-repositories.md).
+- **GitHub repositories** (**Settings › Repositories** of a project, with no switch; it works once the `GITHUB_*` settings of a GitHub App are set): link a project to its repositories, find the agents in the code, record the commit behind each trace and comment a before/after on pull requests. You create a GitHub App once, in one click. See [Connect your GitHub repositories](github-repositories.md).
 - **Slack**: alerts to a channel, and, with the agent on, cards with buttons and the User Agent in direct messages. A proxy must let Slack's two routes through without a login (see [On a server](self-hosting/install.md#on-a-server)). See [Integrations on a self-hosted install](self-hosting/integrations.md).

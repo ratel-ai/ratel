@@ -1,3 +1,4 @@
+import type { TurnSourceFilter } from "@/lib/ledger/types";
 import {
   type BoundReadDb,
   supplementaryReadTimeoutMs,
@@ -8,6 +9,12 @@ import { getOrganizationByProjectId, type Organization } from "@/lib/platform/or
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import { loadCatalogNames } from "@/lib/readings/trace-signals/signals/analysis-context";
+import {
+  type ComputeOutcome,
+  computeSignals,
+  type SignalWindow,
+  signalWindow,
+} from "@/lib/readings/trace-signals/signals/compute";
 import { listOpenSignals } from "@/lib/readings/trace-signals/signals/queries";
 import { loadWorkflowInsights } from "@/lib/readings/trace-signals/workflows/decide-queries";
 import { loadWorkflowLabels } from "@/lib/readings/trace-signals/workflows/label-queries";
@@ -16,6 +23,7 @@ import { loadFixes } from "@/lib/views/fixes/load";
 import { fixSeams } from "@/lib/views/fixes/seams";
 import type { FixesModel } from "@/lib/views/fixes/types";
 import { loadReadingCoverage } from "@/lib/views/health/coverage-load";
+import { FIXED_WINDOW_BUDGET_MS } from "@/lib/views/health/page-model";
 import { readSelfCorrectionRate } from "@/lib/views/health/self-corrections/card";
 import { mixOf } from "@/lib/views/health/signals/page-view";
 import type { TaskFixLike } from "@/lib/views/tasks/issues";
@@ -47,6 +55,8 @@ import { tasksSeams } from "@/lib/views/tasks/seams";
  * price come through `tasksSeams` and `fixSeams` once it lands.
  */
 
+const DAY_MS = 86_400_000;
+
 export interface TasksLoadDeps {
   read: <T>(
     operation: string,
@@ -56,6 +66,12 @@ export interface TasksLoadDeps {
   latestRun: (projectId: string, db: BoundReadDb) => Promise<LatestTasksRun | null>;
   /** The longest window the project's plan lets the Self-corrections page show. */
   planWindowDays: (projectId: string) => Promise<number>;
+  /** The detectors over one window on one source's turns (FCI-83), as the signal job runs them. */
+  computeSource: (
+    projectId: string,
+    window: SignalWindow,
+    source: TurnSourceFilter,
+  ) => Promise<ComputeOutcome>;
 }
 
 const defaultDeps: TasksLoadDeps = {
@@ -70,6 +86,8 @@ const defaultDeps: TasksLoadDeps = {
     if (!organization) throw new Error("no organization for the project");
     return getAgentHealthLimits(organization).agentHealthWindowDays;
   },
+  computeSource: (projectId, window, source) =>
+    computeSignals(projectId, window, { source, timeBudgetMs: FIXED_WINDOW_BUDGET_MS }),
 };
 
 function fallback<T>(
@@ -89,16 +107,22 @@ export interface TasksLoadOptions extends Partial<TasksLoadDeps> {
    * The reading's coverage, two more counts, is read with it.
    */
   selfCorrectionsTile?: boolean;
+  /**
+   * One source of the project (FCI-83): the tasks, their runs and their figures are read again
+   * over the latest reading's window on that source's turns alone. Absent, the stored reading.
+   */
+  source?: TurnSourceFilter;
 }
 
 export async function loadTasksInputs(
   projectId: string,
-  { selfCorrectionsTile = false, ...overrides }: TasksLoadOptions = {},
+  { selfCorrectionsTile = false, source, ...overrides }: TasksLoadOptions = {},
 ): Promise<TasksInputs> {
   const deps = { ...defaultDeps, ...overrides };
-  const run = await fallback(projectId, "tasks_latest_run", null as LatestTasksRun | null, () =>
+  const stored = await fallback(projectId, "tasks_latest_run", null as LatestTasksRun | null, () =>
     deps.read("tasks_latest_run", (db) => deps.latestRun(projectId, db)),
   );
+  const run = stored && source ? await sourceRun(projectId, stored, source, deps) : stored;
   const empty: TasksInputs = {
     projectId,
     run: null,
@@ -171,6 +195,7 @@ export async function loadTasksInputs(
               },
               new Date(),
               db,
+              source,
             ),
           )
         : null,
@@ -198,6 +223,32 @@ export async function loadTasksInputs(
 }
 
 /** A task page's example runs, read when the page shows them; a failed read shows the runs without them. */
+/**
+ * The latest reading told for one source: its window read again on that source's turns. Throws
+ * when that read fails, so a source never shows the whole project's tasks.
+ */
+async function sourceRun(
+  projectId: string,
+  stored: LatestTasksRun,
+  source: TurnSourceFilter,
+  deps: TasksLoadDeps,
+): Promise<LatestTasksRun> {
+  const end = new Date(stored.windowStart.getTime() + stored.windowDays * DAY_MS);
+  const { result } = await deps.computeSource(
+    projectId,
+    signalWindow(end, stored.windowDays),
+    source,
+  );
+  return {
+    ...stored,
+    turnsScanned: result.turnsScanned,
+    turnSourceMix: result.turnSourceMix,
+    turnsInWindow: null,
+    workflows: result.summary.workflows ?? null,
+    daily: result.summary.daily,
+  };
+}
+
 export async function loadTaskExamples(
   projectId: string,
   detail: Pick<TaskDetailModel, "examples">,

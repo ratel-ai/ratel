@@ -1,4 +1,3 @@
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { RepositoriesSettings } from "@/components/console/repositories/RepositoriesSettings";
 import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
@@ -25,7 +24,6 @@ import {
   listSandboxBuilds,
   releaseServiceDeps,
   releasesFor,
-  repositoriesEnabledForProject,
   repositoryLinkDeps,
   repositoryStatusCounts,
   type SimulatedAgentView,
@@ -46,7 +44,6 @@ type RepositoriesSettingsPageProps = {
  * Settings > Repositories: connect GitHub, then the linked repositories with their code agents,
  * which a person corrects here, and the GitHub connection. The URL holds the open pane. Builds and
  * pull request checks live in Sandboxes; this page only offers the wizard before the first build.
- * With `githubRepositories` off it shows the not-found page.
  *
  * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
@@ -63,9 +60,6 @@ async function RepositoriesSettingsPageContent({
   searchParams,
 }: RepositoriesSettingsPageProps) {
   const [{ projectId }, search] = await Promise.all([params, searchParams]);
-  // The gate layout's notFound() streams after the shell while this page renders beside it, so
-  // the page checks the gate itself before it loads anything.
-  if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) notFound();
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Settings">

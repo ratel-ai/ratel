@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import type { FlagSubject } from "@/lib/contracts/feature-flags";
 import { type WebhookHandler, webhookHandlers } from "./handlers";
 import { handleWebhook, type ReceiveDeps, receiveWebhook } from "./receive";
 import type { CommitInput, RepositoryLink } from "./store";
@@ -9,7 +8,7 @@ import type { CommitInput, RepositoryLink } from "./store";
 const SECRET = "test-webhook-secret";
 const SHA = "a".repeat(40);
 const ON = "11111111-1111-4111-8111-111111111111";
-const OFF = "33333333-3333-4333-8333-333333333333";
+const OTHER = "33333333-3333-4333-8333-333333333333";
 const ORG = "22222222-2222-4222-8222-222222222222";
 
 const link = (projectId: string, over: Partial<RepositoryLink> = {}): RepositoryLink => ({
@@ -43,23 +42,17 @@ const pushBody = (branch = "main") =>
 
 const sign = (body: string) => `sha256=${createHmac("sha256", SECRET).update(body).digest("hex")}`;
 
-function fakes(links: RepositoryLink[], on: string[] = [ON]) {
+function fakes(links: RepositoryLink[]) {
   const recorded: CommitInput[] = [];
-  const asked: FlagSubject[] = [];
   const deps: ReceiveDeps = {
     secret: SECRET,
-    offForAll: () => false,
     linksForRepository: async (id) => links.filter((l) => l.repositoryId === id),
-    enabled: async (subject) => {
-      asked.push(subject);
-      return on.includes(subject.projectId ?? "");
-    },
     recordCommit: async (input) => {
       recorded.push(input);
       return { id: `commit-${recorded.length}`, created: true };
     },
   };
-  return { deps, recorded, asked };
+  return { deps, recorded };
 }
 
 const deliver = (deps: ReceiveDeps, body: string, event = "push", signature = sign(body)) =>
@@ -78,15 +71,6 @@ const request = (body: string, headers: Record<string, string> = {}) =>
     headers: { "x-github-event": "push", "x-hub-signature-256": sign(body), ...headers },
     body,
   });
-
-test("with the flag off for every organization the route does not exist, the body unread", async () => {
-  const { deps, recorded } = fakes([link(ON)]);
-  const req = request(pushBody());
-  const response = await handleWebhook(req, { ...deps, offForAll: () => true });
-  assert.equal(response.status, 404);
-  assert.equal(req.bodyUsed, false);
-  assert.equal(recorded.length, 0);
-});
 
 test("a delivery over the size cap is refused with 413, by its content-length or its body", async () => {
   const { deps, recorded } = fakes([link(ON)]);
@@ -133,11 +117,10 @@ test("a signed delivery through the route is recorded", async () => {
 });
 
 test("a delivery GitHub did not sign is refused before it is read", async () => {
-  const { deps, recorded, asked } = fakes([link(ON)]);
+  const { deps, recorded } = fakes([link(ON)]);
   const result = await deliver(deps, pushBody(), "push", "sha256=00");
   assert.equal(result.status, 401);
   assert.equal(recorded.length, 0);
-  assert.equal(asked.length, 0);
 });
 
 test("a signed body that is not JSON is a bad request", async () => {
@@ -145,32 +128,31 @@ test("a signed body that is not JSON is a bad request", async () => {
   assert.equal((await deliver(deps, "{not json")).status, 400);
 });
 
-test("a push to the default branch is queued for each project with the flag on", async () => {
-  const { deps, recorded, asked } = fakes([link(ON), link(OFF)]);
+test("a push to the default branch is queued for each project that links the repository", async () => {
+  const { deps, recorded } = fakes([link(ON), link(OTHER)]);
   const result = await deliver(deps, pushBody());
   assert.equal(result.status, 202);
   assert.deepEqual(result.body, {
-    recorded: [{ projectId: ON, commitId: "commit-1", status: "queued", created: true }],
+    recorded: [
+      { projectId: ON, commitId: "commit-1", status: "queued", created: true },
+      { projectId: OTHER, commitId: "commit-2", status: "queued", created: true },
+    ],
     skipped: [],
   });
   assert.deepEqual(
     recorded.map((c) => [c.projectId, c.sha, c.baseSha, c.branch, c.status, c.title]),
-    [[ON, SHA, "b".repeat(40), "main", "queued", "Refund once"]],
+    [
+      [ON, SHA, "b".repeat(40), "main", "queued", "Refund once"],
+      [OTHER, SHA, "b".repeat(40), "main", "queued", "Refund once"],
+    ],
   );
-  assert.deepEqual(asked, [
-    { organizationId: ORG, projectId: ON },
-    { organizationId: ORG, projectId: OFF },
-  ]);
 });
 
-test("with the flag off everywhere, a linked repository reads as an unlinked one", async () => {
-  const off = fakes([link(OFF)]);
-  const unlinked = fakes([]);
-  const a = await deliver(off.deps, pushBody());
-  const b = await deliver(unlinked.deps, pushBody());
-  assert.deepEqual(a, b);
-  assert.deepEqual(a, { status: 202, body: { ignored: "no project takes this repository" } });
-  assert.equal(off.recorded.length, 0);
+test("a repository no project links is acknowledged and ignored", async () => {
+  const { deps, recorded } = fakes([]);
+  const result = await deliver(deps, pushBody());
+  assert.deepEqual(result, { status: 202, body: { ignored: "no project takes this repository" } });
+  assert.equal(recorded.length, 0);
 });
 
 test("a branch that makes no versions is skipped, with why, and not recorded", async () => {
@@ -209,21 +191,6 @@ test("events that name no commit are acknowledged and ignored", async () => {
   const { deps, recorded } = fakes([link(ON)]);
   const result = await deliver(deps, JSON.stringify({ zen: "hi" }), "ping");
   assert.deepEqual(result, { status: 202, body: { ignored: "ping" } });
-  assert.equal(recorded.length, 0);
-});
-
-test("a flag read that fails counts as off", async () => {
-  const { deps, recorded } = fakes([link(ON)]);
-  const result = await deliver(
-    {
-      ...deps,
-      enabled: async () => {
-        throw new Error("flag service down");
-      },
-    },
-    pushBody(),
-  );
-  assert.deepEqual(result.body, { ignored: "no project takes this repository" });
   assert.equal(recorded.length, 0);
 });
 
@@ -293,8 +260,8 @@ test("a delivery whose handling fails is released, so GitHub's redelivery runs",
   assert.ok("recorded" in retried.body);
 });
 
-test("a registered handler gets the flag-on links of its event and adds its own keys", async () => {
-  const { deps, recorded } = fakes([link(ON), link(OFF)]);
+test("a registered handler gets the links of its event and adds its own keys", async () => {
+  const { deps, recorded } = fakes([link(ON), link(OTHER, { repositoryId: 5151 })]);
   const seen: string[] = [];
   const handler: WebhookHandler = {
     events: ["installation_repositories"],

@@ -3,6 +3,7 @@ import { agentHref } from "@/lib/agents/paths";
 import { composition } from "@/lib/composition/ports";
 import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
 import { enqueueBuildTraceTurnsJob } from "@/lib/ledger/turns/queries";
+import type { TurnSourceFilter } from "@/lib/ledger/types";
 import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { McpOperationError, notFound } from "@/lib/mcp/errors";
 import {
@@ -12,7 +13,7 @@ import {
   readContentOptIn,
   withheldMarker,
 } from "@/lib/mcp/operations/content-access";
-import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
+import { projectScoped, sourceOf, sourceParams, uuidParam } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows, limitParam, round, TruncationTracker } from "@/lib/mcp/serialize";
 import { resolveWindow, windowParams } from "@/lib/mcp/windows";
@@ -157,6 +158,8 @@ export interface HealthOperationDeps extends ContentAccessDeps {
     profile?: ReadProfile | null,
     /** `since`/`until` of the call; the reading uses them only with `healthFixedWindow` on. */
     range?: { since: Date; until: Date },
+    /** One source of the project (FCI-83); absent, the whole project. */
+    source?: TurnSourceFilter,
   ) => Promise<HealthPageModel | null>;
   /**
    * What content the traces hold (ADR-0020), as the page reads it: null when unreadable. Optional: absent, no profile.
@@ -231,16 +234,18 @@ export const defaultHealthDeps: HealthOperationDeps = {
   agentHealthEnabled: (projectId, organization) =>
     agentHealthEnabled(projectId, toIngestFlagOrganization(organization)),
   loadProfile: (projectId) => projectProfileFor(projectId),
-  loadHealthModel: (projectId, windowDays, limits, profile = null, range) =>
+  loadHealthModel: (projectId, windowDays, limits, profile = null, range, source) =>
     loadOrFallback<HealthPageModel | null>({
       operation: "mcp_agent_health_model",
       distinctId: `project:${projectId}`,
       fallback: null,
       // As the page reads it: example turns are read per issue (list_issue_examples).
       load: () =>
-        loadHealthPageModel({ projectId, windowDays, profile, range }, process.env.NODE_ENV, {
-          getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
-        }),
+        loadHealthPageModel(
+          { projectId, windowDays, profile, range, ...(source ? { source } : {}) },
+          process.env.NODE_ENV,
+          { getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }) },
+        ),
     }),
   listImports: (projectId) =>
     loadOrFallback<ImportSummary[] | null>({
@@ -983,9 +988,11 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         ),
         until: windowParams.until,
         limit: limitParam,
+        ...sourceParams,
       }),
       async execute(ctx, params) {
         const organization = await requireAgentHealth(deps, ctx.projectId);
+        const source = sourceOf(params);
         const limits = getAgentHealthLimits(organization);
         const windowDays = parseWindowDays(String(params.windowDays), limits.agentHealthWindowDays);
         // `healthFixedWindow`: every figure names what it stands on, and a failed or held import is
@@ -1010,6 +1017,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
             limits,
             profile,
             range ? { since: range.since, until: range.until } : undefined,
+            source,
           ),
           deps.listImports(ctx.projectId),
           deps.importSourceLabels?.() ?? {},
@@ -1024,6 +1032,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
           imports,
           planWindowDays: limits.agentHealthWindowDays,
           readOnly: true,
+          ...(source ? { source } : {}),
         });
         const openIssues = model.signals.length + model.lockedCount;
         // The Health score and the page's rows go to the view alone.
@@ -1037,6 +1046,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
           ...(view ? { view } : {}),
           data: {
             windowDays,
+            ...(source ? { source } : {}),
             ...(windowDays !== params.windowDays ? { requestedWindowDays: params.windowDays } : {}),
             windowOptions: windowOptionsForPlan(limits.agentHealthWindowDays)
               .filter((option) => !option.locked)

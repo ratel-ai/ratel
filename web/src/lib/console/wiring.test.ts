@@ -315,7 +315,7 @@ test("one console shell: only (console)/layout.tsx renders ConsoleLayout or Cons
       `${group} is a top-level route group again`,
     );
   }
-  for (const gate of ["(evals-gate)", "(sandbox-gate)", "(repositories-gate)"]) {
+  for (const gate of ["(evals-gate)", "(sandbox-gate)"]) {
     const layout = source(join("app", "(console)", gate, "project", "[projectId]", "layout.tsx"));
     assert.match(layout, /\bnotFound\(\)/, gate);
   }

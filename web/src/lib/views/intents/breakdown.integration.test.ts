@@ -114,6 +114,24 @@ test("each turn's ask is the one its Intent was read from: first search with a q
   assert.equal(input.groups.get(G2)?.named, false);
 });
 
+test("a source reads only its own turns' asks (FCI-84)", async () => {
+  const { client, db } = await setup();
+  await client.exec(`
+    update trace_turns set agent_key = 'planner'
+    where id in (select turn_id from trace_turn_topics where topic_id = 'schedule')
+  `);
+  const planner = await readBreakdownInput(
+    PROJECT,
+    { now: NOW, source: { agentKey: "planner" } },
+    db,
+  );
+  const nobody = await readBreakdownInput(PROJECT, { now: NOW, source: { mcpServer: "x" } }, db);
+  const all = await readBreakdownInput(PROJECT, { now: NOW }, db);
+  assert.deepEqual(Object.fromEntries(planner.asksByTopic), { schedule: 1 });
+  assert.equal(nobody.asksByTopic.size, 0);
+  assert.deepEqual(Object.fromEntries(all.asksByTopic), { delivery: 2, schedule: 1 });
+});
+
 test("each Intent's turns are read newest first up to the per-Intent cap, and the cap says so", async () => {
   const { db } = await setup();
   const one = await readBreakdownInput(PROJECT, { now: NOW, turnsPerIntent: 1 }, db);
