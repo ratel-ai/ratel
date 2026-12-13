@@ -225,7 +225,7 @@ export const traceFilters = {
     .boolean()
     .optional()
     .describe(
-      "Only failed runs: runs whose root span or last model call failed (a failed step the agent recovered from does not count).",
+      "Only failed runs: runs whose root span or last step (model or tool call) failed (a failed step the agent recovered from does not count).",
     ),
   experiment: z.string().max(200).optional(),
 };
@@ -1238,7 +1238,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       domain: "observability",
       title: "Run totals for a filtered set",
       description:
-        "Totals for the runs that match the list_traces filters, as the Runs page header shows: run count, failed runs (root span or last model call failed; runsWithFailedSpan counts runs with any failed span), error rate, p50/p95/p99 duration, tokens, cost, runs per day or hour. Unfiltered: get_trace_health is cheaper. Spend to quote: get_cost_by_day.",
+        "Totals for the runs that match the list_traces filters, as the Runs page header shows: run count, failed runs (root span or last step, a model or tool call, failed; runsWithFailedSpan counts runs with any failed span), error rate, p50/p95/p99 duration, tokens, cost, runs per day or hour. Unfiltered: get_trace_health is cheaper. Spend to quote: get_cost_by_day.",
       keywords: [
         "run stats",
         "filtered totals",

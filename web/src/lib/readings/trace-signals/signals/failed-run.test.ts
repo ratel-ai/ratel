@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NO_OTEL_EXTRAS, otelDayOf } from "@/lib/readings/trace-signals/signals/otel-day";
+import {
+  NO_OTEL_EXTRAS,
+  otelDayOf,
+  otelTurnExtras,
+} from "@/lib/readings/trace-signals/signals/otel-day";
 import { call, otelWorld, trace } from "@/lib/readings/trace-signals/signals/otel-test-fixtures";
 import { runFailed } from "@/lib/readings/trace-signals/signals/run-outcome";
 import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
@@ -8,8 +12,9 @@ import { buildRunSummary, type RunSpan } from "@/lib/synthesis/traces/v2/run-sum
 import { runStatus } from "@/lib/synthesis/traces/v2/runs";
 
 /**
- * FCI-40: one definition of a failed run on every page. A run failed when its last step failed
- * (its root span, its reported outcome or its last model call): `runFailed`. The Runs list, the
+ * FCI-40, FCI-73: one definition of a failed run on every page. A run failed when its root span
+ * failed, a failure was reported, or its last step (the latest model call or tool call) failed:
+ * `runFailed`. The Runs list, the
  * run summary (Traces), and the Agent health days (Overview and Health) all decide with it.
  */
 
@@ -52,18 +57,15 @@ function turnOf(calls: Parameters<typeof trace>[0]): SignalTurn {
 test("last step failed: the run failed on every surface", () => {
   const spans = [root, model("m1", 10), tool("t1", 20), model("m2", 30, 2)];
   assert.equal(buildRunSummary(spans).status, "failed");
-  assert.equal(
-    runStatus({ statusCode: 1, rootFailed: false, lastModelCallFailed: true }),
-    "failed",
-  );
+  assert.equal(runStatus({ statusCode: 1, rootFailed: false, lastStepFailed: true }), "failed");
   const turn = turnOf([call("search"), call("reply")]);
-  assert.equal(otelDayOf(turn, { ...NO_OTEL_EXTRAS, lastModelCallFailed: true }).completed, 0);
+  assert.equal(otelDayOf(turn, { ...NO_OTEL_EXTRAS, lastStepFailed: true }).completed, 0);
   assert.equal(
     runFailed({
       hasRoot: true,
       rootFailed: false,
       reported: null,
-      lastModelCallFailed: true,
+      lastStepFailed: true,
       lastModelCallCutOff: false,
     }),
     true,
@@ -78,14 +80,39 @@ test("an earlier step failed and the last step succeeded: the run did not fail",
     assert.equal(summary.status, "completed");
     assert.equal(summary.totals.failedSpans, 1, "the failed step still shows on its own");
   }
-  assert.equal(
-    runStatus({ statusCode: 1, rootFailed: false, lastModelCallFailed: false }),
-    "completed",
-  );
+  assert.equal(runStatus({ statusCode: 1, rootFailed: false, lastStepFailed: false }), "completed");
   const turn = turnOf([call("search", { error: "timeout" }), call("reply")]);
   assert.equal(otelDayOf(turn).completed, 1);
-  const lastToolFailed = turnOf([call("search"), call("reply", { error: "timeout" })]);
-  assert.equal(otelDayOf(lastToolFailed).completed, 1, "a tool call is not the run's last step");
+});
+
+test("a failed tool call is the last step when no model call comes after it", () => {
+  assert.equal(buildRunSummary([root, model("m1", 10), tool("t1", 20, 2)]).status, "failed");
+  assert.equal(
+    buildRunSummary([root, model("m1", 10), tool("t1", 20, 2), model("m2", 30)]).status,
+    "completed",
+    "the model call after it is the last step",
+  );
+});
+
+test("OpenTelemetry-only runs: the last step decides (FCI-73)", () => {
+  const day = (spec: Parameters<typeof trace>[1], calls: Parameters<typeof trace>[0]) => {
+    const world = otelWorld([trace(calls, spec)]);
+    const [one] = world.turns;
+    return otelDayOf(one!, otelTurnExtras(one!, world.facts)).completed;
+  };
+  // No model call: the tool calls are the steps.
+  assert.equal(day({}, [call("find"), call("notify")]), 1, "last step ok");
+  assert.equal(day({}, [call("find"), call("notify", { error: "timeout" })]), 0, "last failed");
+  assert.equal(day({}, [call("find", { error: "timeout" }), call("notify")]), 1, "earlier failed");
+  // With model calls: the answer after the tools is the last step, unless the run ends on a tool.
+  const failedLast = [call("find"), call("notify", { error: "timeout" })];
+  assert.equal(day({ modelCalls: 2 }, failedLast), 1, "a model call answered after it");
+  assert.equal(day({ modelCalls: 2, endsOnTool: true }, failedLast), 0, "it ended on the tool");
+  assert.equal(
+    day({ endings: [{}, { error: "overloaded" }] }, [call("find")]),
+    0,
+    "a failed last model call",
+  );
 });
 
 test("a run with no steps did not fail, unless its root did", () => {
@@ -98,7 +125,7 @@ test("a run with no steps did not fail, unless its root did", () => {
       hasRoot: true,
       rootFailed: false,
       reported: null,
-      lastModelCallFailed: false,
+      lastStepFailed: false,
       lastModelCallCutOff: false,
     }),
     false,

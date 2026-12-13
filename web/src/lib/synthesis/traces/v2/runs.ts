@@ -74,19 +74,20 @@ export function toRunRow(summary: TraceSummaryView, details?: RunDetails): RunRo
 
 /**
  * A listed run's status by the shared failed-run rule (`runStatusOf`, RP-1797): failed when its
- * root span failed or its last model call failed, not when only a step it recovered from did.
+ * root span failed or its last step (model or tool call) failed, not when only a step it
+ * recovered from did.
  * Without its top-level span it has not reported an end, so it is incomplete. A list row knows
  * no cut-off, so a run that is neither failed nor incomplete reads completed.
  */
 export function runStatus(
-  run: Pick<TraceSummaryView, "statusCode" | "rootFailed" | "lastModelCallFailed">,
+  run: Pick<TraceSummaryView, "statusCode" | "rootFailed" | "lastStepFailed">,
   hasRoot = true,
 ): RunStatus {
   const end = runStatusOf({
     hasRoot,
     rootFailed: run.rootFailed ?? run.statusCode === 2,
     reported: null,
-    lastModelCallFailed: run.lastModelCallFailed ?? false,
+    lastStepFailed: run.lastStepFailed ?? false,
     lastModelCallCutOff: false,
   });
   return end === "failed" || end === "incomplete" ? end : "completed";

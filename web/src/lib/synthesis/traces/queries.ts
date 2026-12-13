@@ -38,7 +38,7 @@ import {
   isAgentDimension,
 } from "./agent-dimensions";
 import { containsText } from "./query-text";
-import { lastModelCallFailedSql, rootFailedSql } from "./run-status-sql";
+import { lastStepFailedSql, rootFailedSql } from "./run-status-sql";
 import {
   agentDimensionExpression,
   agentDimensionFilter,
@@ -308,8 +308,8 @@ export interface TraceSummary {
   experimentArm: string | null;
   /** The representative (root) span says the run failed (`rootFailedSql`). */
   rootFailed?: boolean;
-  /** The run's last model call ended with an error status (`lastModelCallFailedSql`). */
-  lastModelCallFailed?: boolean;
+  /** The run's last step (model or tool call) ended with an error status (`lastStepFailedSql`). */
+  lastStepFailed?: boolean;
 }
 
 export interface TracePage {
@@ -703,7 +703,7 @@ export async function listTraces(
         ? sql<string>`coalesce(sum(${otelSpans.costUsd}) filter (where ${windowBounds}), 0)::text`
         : sql<string>`coalesce(sum(${otelSpans.costUsd}), 0)::text`,
       unpricedCalls: sql<number>`count(*) filter (where ${and(unpricedCall(), windowBounds)})::int`,
-      lastModelCallFailed: lastModelCallFailedSql(otelSpans),
+      lastStepFailed: lastStepFailedSql(otelSpans),
       experimentName: rankedExperimentPairs.experimentName,
       experimentArm: rankedExperimentPairs.experimentArm,
     })
@@ -737,7 +737,7 @@ export async function listTraces(
       unpricedCalls: aggregate?.unpricedCalls ?? 0,
       experimentName: aggregate?.experimentName ?? null,
       experimentArm: aggregate?.experimentArm ?? null,
-      lastModelCallFailed: aggregate?.lastModelCallFailed ?? false,
+      lastStepFailed: aggregate?.lastStepFailed ?? false,
     };
   });
   const last = items.at(-1);
@@ -1570,7 +1570,7 @@ function runMemberships(projectId: string, filters: RunMembershipFilters, db: Tr
   const duration = sql<number>`${representative(otelSpans.durationMs)}`;
   const tokens = sql<number>`coalesce(sum(coalesce(${otelSpans.inputTokens}, 0) + coalesce(${otelSpans.outputTokens}, 0)), 0)`;
   const cost = sql<number>`coalesce(sum(${otelSpans.costUsd}), 0)::float8`;
-  const failed = sql`(coalesce(${representative(rootFailedSql(otelSpans.statusCode, otelSpans.attributes))}, false) or ${lastModelCallFailedSql(otelSpans)})`;
+  const failed = sql`(coalesce(${representative(rootFailedSql(otelSpans.statusCode, otelSpans.attributes))}, false) or ${lastStepFailedSql(otelSpans)})`;
   const runConditions = [
     filters.minDurationMs !== undefined ? gte(duration, filters.minDurationMs) : undefined,
     filters.maxDurationMs !== undefined ? lte(duration, filters.maxDurationMs) : undefined,
@@ -1685,7 +1685,7 @@ function traceRollups(
     .crossJoinLateral(rootlessRepresentative);
   const selectedRoots = unionAll(rootedTraces, rootlessTraces).as("selected_trace_roots");
   // The run failed by the shared failed-run rule (`run-status-sql.ts`, `runFailed`).
-  const failed = sql`(${selectedRoots.rootFailed} or ${lastModelCallFailedSql(otelSpans)})`;
+  const failed = sql`(${selectedRoots.rootFailed} or ${lastStepFailedSql(otelSpans)})`;
 
   return db
     .select({

@@ -1,5 +1,5 @@
 -- FCI-72: rql.traces adds run_failed, the one failed-run rule (`runFailed`: the root span failed, the
--- customer reported a failure, or the last model call failed), so RQL's `where run_failed` and the
+-- customer reported a failure, or the last step failed), so RQL's `where run_failed` and the
 -- form's `status: failed` filter keep the same runs. Rows from before 0126 fall back to root_error,
 -- as `runFailedSql` reads them. CREATE OR REPLACE VIEW keeps the columns of 0122 and their order, so
 -- the grants of 0057 stay. rql.scores adds trace_run_failed, the same rule for a score's trace (false

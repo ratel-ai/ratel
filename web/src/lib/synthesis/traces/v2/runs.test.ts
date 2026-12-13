@@ -44,14 +44,14 @@ test("a run reads as its ask when captured, else as its root in plain words", ()
 
 test("status is failed for a failed root or a failed last model call, not a recovered step", () => {
   assert.equal(runStatus({ statusCode: 2 }), "failed");
-  assert.equal(runStatus({ statusCode: 1, lastModelCallFailed: true }), "failed");
+  assert.equal(runStatus({ statusCode: 1, lastStepFailed: true }), "failed");
   assert.equal(runStatus({ statusCode: 0 }), "completed", "an unset root status completed");
 });
 
 test("a run without its top-level span is incomplete, and says so with a neutral dot", () => {
   assert.equal(runStatus({ statusCode: 0 }, false), "incomplete");
   assert.equal(
-    runStatus({ statusCode: 0, lastModelCallFailed: true }, false),
+    runStatus({ statusCode: 0, lastStepFailed: true }, false),
     "failed",
     "a failed last model call still fails it",
   );

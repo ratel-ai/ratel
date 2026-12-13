@@ -230,8 +230,8 @@ test("Completed counts a run that failed on its own: its root errored or ratel.r
   const end = new Date(Math.max(...world.turns.map((t) => t.endedAt.getTime())) + 86_400_000);
   const [completed] = otelTilesFor(values, { end, days: 7, coveredFrom: values[0]!.day, floor: 1 });
   assert.equal(completed!.key, "completed");
-  // The failed last tool call is recovered from: only the 3 failed roots fail (FCI-40).
-  assert.equal(completed!.value, 7 / 10);
+  // The 3 failed roots, and the run whose last step, a tool call, failed (FCI-73).
+  assert.equal(completed!.value, 6 / 10);
   const failedRun = world.turns[6]!;
   assert.equal(otelTurnExtras(failedRun, world.facts).runFailed, true);
   assert.equal(otelDayOf(failedRun, otelTurnExtras(failedRun, world.facts)).completed, 0);

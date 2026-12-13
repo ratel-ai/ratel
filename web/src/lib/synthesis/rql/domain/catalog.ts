@@ -387,7 +387,7 @@ export const RQL_TABLES: readonly RqlTable[] = [
         name: "run_failed",
         type: "boolean",
         description:
-          "The run failed: its root span failed, a failure was reported, or its last model call failed. A failed step the agent recovered from does not count. The console's Failed filter.",
+          "The run failed: its root span failed, a failure was reported, or its last step (model or tool call) failed. A failed step the agent recovered from does not count. The console's Failed filter.",
         hints: ["failed", "status"],
       },
     ],

@@ -68,7 +68,7 @@ export const HOST_COPY: Pick<Record<SignalKind, (c: Ctx) => KindCopy>, HostKind>
         num(m, "k"),
         num(m, "n"),
       ),
-      cost: `${plural(num(m, "k"), "run", "runs")} on ${version} failed ${period}. A run fails when its last model call failed, its root span errored or its ratel.run.outcome said so.`,
+      cost: `${plural(num(m, "k"), "run", "runs")} on ${version} failed ${period}. A run fails when its last step (a model or tool call) failed, its root span errored or its ratel.run.outcome said so.`,
       fix: `Compare what changed between ${best} and ${version}, starting with the failed runs below.`,
       caveat: "Read from service.version on each run's root span.",
     };

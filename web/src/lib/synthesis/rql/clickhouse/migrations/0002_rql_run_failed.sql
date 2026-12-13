@@ -1,5 +1,5 @@
 -- FCI-72: traces adds run_failed, the one failed-run rule (as Postgres migration 0138_rql_run_failed):
--- the root span failed, the customer reported a failure, or the last model call failed. A row with no
+-- the root span failed, the customer reported a failure, or the last step failed. A row with no
 -- value falls back to root_error.
 CREATE OR REPLACE VIEW {rql_database}.traces {on_cluster} SQL SECURITY INVOKER AS
 SELECT

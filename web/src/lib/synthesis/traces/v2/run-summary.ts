@@ -185,7 +185,7 @@ export function buildRunSummary(
 
 /**
  * The run's status by the shared failed-run rule (`runStatusOf`, RP-1797): its root span failed
- * (status, `ratel.run.outcome` or a reported failure) or its last model call failed. A step the
+ * (status, `ratel.run.outcome` or a reported failure) or its last step (model or tool call) failed. A step the
  * agent recovered from does not fail it. A cut-off is not read here, as on the Runs list: a run
  * that is neither failed nor incomplete reads completed.
  */
@@ -194,14 +194,17 @@ export function summaryStatus(
   topLevel: RunSpan | undefined,
 ): RunStatus {
   const root = topLevel ?? ordered[0];
-  const lastModelCall = ordered.filter((span) => span.spanClass === "llm_call").at(-1);
+  // FCI-73: the last step is the latest-starting model call or tool call.
+  const lastStep = ordered
+    .filter((span) => span.spanClass === "llm_call" || span.spanClass === "tool")
+    .at(-1);
   const end = runStatusOf({
     hasRoot: topLevel !== undefined,
     rootFailed: root
       ? rootSaysFailed(root.statusCode, stringAttribute(root.attributes, "ratel.run.outcome"))
       : false,
     reported: root ? reportedOutcomeOf(root) : null,
-    lastModelCallFailed: lastModelCall?.statusCode === 2,
+    lastStepFailed: lastStep?.statusCode === 2,
     lastModelCallCutOff: false,
   });
   return end === "failed" || end === "incomplete" ? end : "completed";

@@ -42,7 +42,7 @@ test("a run the customer reported as completed is completed, even when a tool ca
   const turn = runTurn([call("search"), call("reply", { error: "timeout" })], "ok");
   const reported = otelDayOf(turn, {
     ...NO_OTEL_EXTRAS,
-    lastModelCallFailed: false,
+    lastStepFailed: false,
     reportedOutcome: "completed",
   });
   assert.equal(reported.completed, 1);
@@ -125,7 +125,7 @@ test("a failed last tool call the run recovered from does not fail it", () => {
 test("a failed last model call or a failed root fails the run", () => {
   const turn = runTurn([call("search"), call("reply")]);
   assert.equal(otelDayOf(turn).completed, 1);
-  assert.equal(otelDayOf(turn, { ...NO_OTEL_EXTRAS, lastModelCallFailed: true }).completed, 0);
+  assert.equal(otelDayOf(turn, { ...NO_OTEL_EXTRAS, lastStepFailed: true }).completed, 0);
   assert.equal(otelDayOf(turn, { ...NO_OTEL_EXTRAS, runFailed: true }).completed, 0);
 });
 
@@ -151,7 +151,7 @@ test("the last model call's failure reaches the turn's extras from the facts", (
     finishReason: "stop",
   });
   const failedLast = buildOtelFacts([row("m1", null), row("m2", "rate_limit")]);
-  assert.equal(otelTurnExtras(turn!, failedLast).lastModelCallFailed, true);
+  assert.equal(otelTurnExtras(turn!, failedLast).lastStepFailed, true);
   const retried = buildOtelFacts([row("m1", "rate_limit"), row("m2", null)]);
-  assert.equal(otelTurnExtras(turn!, retried).lastModelCallFailed, undefined);
+  assert.equal(otelTurnExtras(turn!, retried).lastStepFailed, undefined);
 });

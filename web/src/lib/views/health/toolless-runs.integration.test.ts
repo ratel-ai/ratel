@@ -169,9 +169,9 @@ test("a project with both kinds: Completed covers both, every other figure stays
   ]);
   const off = await loadModel(db, false);
   const on = await loadModel(db, true);
-  // A failed tool call the run recovered from does not fail it (FCI-40).
-  assert.equal(completed(off), "30 of 30 runs completed.");
-  assert.equal(completed(on), "60 of 63 runs completed.");
+  // The 5 runs whose last step, a tool call, failed are failed (FCI-73).
+  assert.equal(completed(off), "25 of 30 runs completed.");
+  assert.equal(completed(on), "55 of 63 runs completed.");
   assert.deepEqual(keys(on), ["completed", "failed_calls", "wasted_calls", "round_trips"]);
   assert.deepEqual(on.tiles.slice(1), off.tiles.slice(1));
   assert.deepEqual(on.shapes, off.shapes);

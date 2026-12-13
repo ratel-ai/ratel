@@ -5,7 +5,7 @@ import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse
 import { getDb } from "@/lib/platform/db/client";
 import { settledBefore } from "@/lib/platform/db/settled-before";
 import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
-import { lastModelCallFailedSql, rootFailedSql } from "@/lib/synthesis/traces/run-status-sql";
+import { lastStepFailedSql, rootFailedSql } from "@/lib/synthesis/traces/run-status-sql";
 import { traceSummaryCursor } from "@/lib/synthesis/traces/schema";
 
 export { settledBefore };
@@ -340,7 +340,7 @@ async function recomputeSummaries(tx: TraceSummaryExecutor, traces: ChangedTrace
         s.project_id,
         s.trace_id,
         bool_or(s.status_code = 2) as has_error,
-        ${lastModelCallFailedSql({
+        ${lastStepFailedSql({
           statusCode: sql`s.status_code`,
           spanClass: sql`s.span_class`,
           startedAt: sql`s.started_at`,

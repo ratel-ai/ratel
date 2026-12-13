@@ -5,7 +5,7 @@ import { FAILED_RUN_OUTCOMES } from "@/lib/readings/trace-signals/signals/run-ou
 /**
  * The failed-run rule (`runStatusOf` in `readings/trace-signals/signals/run-outcome.ts`) in SQL,
  * for the reads that count runs in the database: a run failed when its root span failed or its
- * last model call failed. `run-status.integration.test.ts` pins these to the pure rule.
+ * last step (model call or tool call) failed. `run-status.integration.test.ts` pins these to the pure rule.
  *
  * Only the failure half is here: a cut-off model call (aborted) needs the call's finish reason
  * and the calls before it, which only the facts read (`otel-facts.ts`) has. An aborted run is
@@ -24,16 +24,17 @@ export function rootFailedSql(statusCode: Expr, attributes: Expr): SQL<boolean> 
 }
 
 /**
- * Per trace, in a query grouped by trace over `otel_spans`: whether its last model call (the
- * latest-starting `llm_call` span) ended with an error status. False when it made none.
+ * Per trace, in a query grouped by trace over `otel_spans`: whether its last step (the
+ * latest-starting `llm_call` or `tool` span, FCI-73) ended with an error status. False when it
+ * made none.
  */
-export function lastModelCallFailedSql(span: {
+export function lastStepFailedSql(span: {
   statusCode: Expr;
   spanClass: Expr;
   startedAt: Expr;
   spanId: Expr;
 }): SQL<boolean> {
-  return sql<boolean>`coalesce((array_agg(${span.statusCode} = 2 order by ${span.startedAt} desc, ${span.spanId} desc) filter (where ${span.spanClass} = 'llm_call'))[1], false)`;
+  return sql<boolean>`coalesce((array_agg(${span.statusCode} = 2 order by ${span.startedAt} desc, ${span.spanId} desc) filter (where ${span.spanClass} in ('llm_call', 'tool')))[1], false)`;
 }
 
 /** `reportedOutcomeOf` over a span's attributes: 'completed', 'failed', 'stopped' or null. */

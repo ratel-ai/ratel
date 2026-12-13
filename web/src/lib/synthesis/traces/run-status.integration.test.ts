@@ -78,7 +78,8 @@ const RUNS: RunShape[] = [
   {
     name: "the last tool call failed",
     steps: [{ kind: "chat" }, { kind: "tool", failed: true }],
-    failed: false,
+    // FCI-73: the failed tool call is the run's last step.
+    failed: true,
   },
   {
     name: "aborted",
