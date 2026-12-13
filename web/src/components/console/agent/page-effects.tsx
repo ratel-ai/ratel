@@ -6,7 +6,7 @@ import { type ReactNode, useSyncExternalStore } from "react";
 import type { PageEffect } from "@/lib/views/home/effects";
 
 /**
- * The Overview's setup (`overviewSetup`): what an accepted card touched lights up where the
+ * The Overview's setup: what an accepted card touched lights up where the
  * Overview shows it. Every row there names what it shows (`data-entity="alert:<id> tool:<name>"`); an effect
  * finds its rows, scrolls the first into view and flashes them. A thing the column does not list
  * yet (an alert just created, before the page reads it again) gets its own row until it does

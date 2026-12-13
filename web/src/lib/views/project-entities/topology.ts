@@ -3,7 +3,7 @@ import type { getDb } from "@/lib/platform/db/client";
 import { overrideView } from "../agents/domain/overrides";
 import { rateOf } from "../agents/domain/types";
 import type { AgentStore } from "../agents/ports/store";
-import { listMcpServers } from "../mcp-servers/queries";
+import { listMcpServers, type McpServerList, type McpServerWindow } from "../mcp-servers/queries";
 import { AGENT_ERROR_PILL_RATE, type Handoff } from "./agents-model";
 import { type AgentMcpCalls, type EntityWindow, listAgentMcpCalls } from "./queries";
 
@@ -59,26 +59,49 @@ export interface TopologyRows {
   names: ReadonlyMap<string, string>;
 }
 
+/**
+ * What `readTopology` reads. `mcp` defaults to the Postgres reads on `db`; `topology-reads.ts`
+ * gives the ones the switch `agentsClickhouse` chooses (RTL-18).
+ */
+export interface TopologyDeps {
+  agents: AgentStore;
+  db: Pick<ReturnType<typeof getDb>, "execute">;
+  mcp?: {
+    servers: (projectId: string, window: McpServerWindow) => Promise<McpServerList>;
+    calls: (
+      projectId: string,
+      window: EntityWindow,
+      merges: ReadonlyMap<string, string>,
+    ) => Promise<AgentMcpCalls[]>;
+  };
+}
+
 export const MAX_TOPOLOGY_AGENTS = 12;
 export const MAX_TOPOLOGY_SERVERS = 8;
-/** The row limit of `listAgents` and `listMcpServers`. */
+/** The row limit of `readActivity` and `listMcpServers`. */
 const READ_LIMIT = 200;
 const PROJECT_NODE_ID = "project";
 
 export async function readTopology(
   projectId: string,
   window: EntityWindow,
-  deps: { agents: AgentStore; db: Pick<ReturnType<typeof getDb>, "execute"> },
+  deps: TopologyDeps,
 ): Promise<Topology> {
+  const mcpReads = deps.mcp ?? {
+    servers: (id: string, at: McpServerWindow) => listMcpServers(id, at, deps.db),
+    calls: (id: string, at: EntityWindow, merges: ReadonlyMap<string, string>) =>
+      listAgentMcpCalls(id, at, merges, deps.db),
+  };
   const view = overrideView(await deps.agents.listOverrides(projectId));
   // One after another: `db` is a bounded transaction, and a connection runs one query at a time.
   // Hidden agents count against the read's limit; the model drops them.
-  const list = await deps.agents.listAgents(projectId, window, { showHidden: true });
-  const handoffs = await deps.agents.listHandoffs(projectId, window);
-  const mcp = await listMcpServers(projectId, window, deps.db);
-  const calls = await listAgentMcpCalls(projectId, window, view.merges, deps.db);
+  const { agents, handoffs } = await deps.agents.readActivity(projectId, window, {
+    showHidden: true,
+  });
+  const mcp = await mcpReads.servers(projectId, window);
+  const calls = await mcpReads.calls(projectId, window, view.merges);
   return topologyModel({
-    agents: list.agents,
+    agents,
     handoffs,
     servers: mcp.servers,
     calls,

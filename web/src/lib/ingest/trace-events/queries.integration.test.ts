@@ -266,6 +266,47 @@ test("rejected runtime events store metadata only", async () => {
   );
 });
 
+test("a NUL or half of a surrogate pair in one event or reject does not lose the rest of the batch", async () => {
+  const { db, client } = await setup();
+  const { valid } = parseTraceEvents([
+    ev({ type: "search", query: "find\u0000 tasks", hits: [{ tool_id: "task.find" }] }),
+    ev({ type: "invoke_error", tool_id: "task.assign\ud83d", error: "timeout\u0000" }),
+    ev({ type: "search", query: "plain query", hits: [{ tool_id: "task.find" }] }),
+  ]);
+  assert.equal(valid.length, 3);
+
+  const { accepted } = await insertTraceEvents(PROJECT_ID, valid, db);
+  await insertTraceEventRejects(
+    PROJECT_ID,
+    [
+      {
+        eventId: "evt\ud83d",
+        type: "search",
+        reason: "query: required",
+        sizeBytes: 9,
+        sourceId: "s\u0000",
+      },
+    ],
+    db,
+  );
+
+  assert.equal(accepted, 3);
+  const events = await client.query<{
+    query: string | null;
+    tool_id: string | null;
+    error_message: string | null;
+  }>(`select query, tool_id, error_message from trace_events order by type, query`);
+  assert.deepEqual(events.rows, [
+    { query: null, tool_id: "task.assign�", error_message: "timeout" },
+    { query: "find tasks", tool_id: null, error_message: null },
+    { query: "plain query", tool_id: null, error_message: null },
+  ]);
+  const rejects = await client.query<{ event_id: string; source_id: string }>(
+    `select event_id, source_id from trace_event_rejects`,
+  );
+  assert.deepEqual(rejects.rows, [{ event_id: "evt�", source_id: "s" }]);
+});
+
 test("anonymous rejects with one reason stay distinct per payload but dedupe replays", async () => {
   const { db, client } = await setup();
   const reject = (payloadHash: string) => ({

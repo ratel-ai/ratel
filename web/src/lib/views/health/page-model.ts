@@ -5,10 +5,16 @@ import {
   hasRunSpansSince,
 } from "@/lib/ledger/closed-turns";
 import { getDb } from "@/lib/platform/db/client";
+import {
+  type BoundReadDb,
+  supplementaryReadTimeoutMs,
+  withStatementTimeout,
+} from "@/lib/platform/db/statement-timeout";
 import { type AgentHealthLimits, getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { reportServerException } from "@/lib/platform/telemetry";
+import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import {
   DISMISSABLE_KINDS,
   type DismissableKind,
@@ -45,17 +51,12 @@ import {
   unknownToolsToProbe,
   withToolStandings,
 } from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
-import {
-  toolRunInsightsEnabled,
-  workflowMiningFor,
-} from "@/lib/readings/trace-signals/tool-run-insights";
-import { toollessRunHealthOn } from "@/lib/readings/trace-signals/toolless-run-health";
 import type { HealthPageModel, SignalKind, WindowDays } from "@/lib/readings/trace-signals/view";
 import type { WorkflowInsights } from "@/lib/readings/trace-signals/workflows/decide";
 import { loadWorkflowInsights } from "@/lib/readings/trace-signals/workflows/decide-queries";
 import { loadWorkflowLabels } from "@/lib/readings/trace-signals/workflows/label-queries";
 import type { WorkflowLabels } from "@/lib/readings/trace-signals/workflows/name";
-import type { WorkflowConfig } from "@/lib/readings/trace-signals/workflows/types";
+import { type CoverageRun, loadReadingCoverage } from "@/lib/views/health/coverage-load";
 import { type EvidenceDb, loadEvidenceTurns } from "@/lib/views/health/evidence";
 import { MOCK_HEALTH_MODEL } from "@/lib/views/health/mock-fixture";
 import type { SignalRecord } from "@/lib/views/health/signals/claims-model";
@@ -119,18 +120,12 @@ export interface PageModelDeps {
   getInsights: (projectId: string) => Promise<WorkflowInsights | null>;
   /** `healthFixedWindow` for the project (RP-1800); off when absent. */
   fixedWindowOn: (projectId: string) => Promise<boolean>;
-  /** `toollessRunHealth` for the project. */
-  toollessRunsOn: (projectId: string) => Promise<boolean>;
-  /** Whether a run span alone makes a run (`toolRunInsights`); asked only with `toollessRunsOn`. */
-  runSpansMakeRuns: (projectId: string) => Promise<boolean>;
   /** The detectors over one window, as the signal job runs them (`computeSignals`). */
   computeWindow: (
     projectId: string,
     window: SignalWindow,
     options: Partial<ComputeDeps>,
   ) => Promise<ComputeOutcome>;
-  /** The project's workflow mining tunables, as the signal job reads them; null, the defaults. */
-  workflowMining: (projectId: string) => Promise<Partial<WorkflowConfig> | null>;
 }
 
 /**
@@ -218,6 +213,33 @@ async function earlyProgressFor(
   }
 }
 
+/** How many of the window's runs the reading read. Supplementary: a failed or slow count says nothing. */
+async function coverageFor(
+  projectId: string,
+  run: CompletedRun,
+  until: Date,
+  db: PageModelDeps["db"],
+): Promise<ReadingCoverage | null> {
+  const facts: CoverageRun = {
+    readAt: run.finishedAt,
+    windowDays: run.windowDays,
+    turnsScanned: run.turnsScanned ?? 0,
+    turnsInWindow: run.summary.turnsInWindow,
+    mix: mixOf(run.turnSourceMix),
+  };
+  try {
+    return await withStatementTimeout((tx) => loadReadingCoverage(projectId, facts, until, tx), {
+      operation: "agent_health_coverage",
+      db: db as BoundReadDb,
+      timeoutMs: supplementaryReadTimeoutMs(),
+    });
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "reading coverage unreadable");
+    reportServerException(err, `project:${projectId}`, { operation: "agent_health_coverage" });
+    return null;
+  }
+}
+
 /**
  * The signals as this reading tells them: an `unknown_tool`
  * about a tool that exists says so. Never failing the page: a bad read logs and
@@ -269,12 +291,10 @@ async function computeFixedWindow(
     days,
   };
   try {
-    const mining = await deps.workflowMining(projectId);
     const outcome = await deps.computeWindow(projectId, window, {
       now: deps.now,
       timeBudgetMs: FIXED_WINDOW_BUDGET_MS,
       fixedWindow: true,
-      ...(mining ? { workflowMining: mining } : {}),
     });
     return { outcome, days, computedAt: deps.now() };
   } catch (err) {
@@ -325,19 +345,12 @@ export async function loadHealthPageModel(
     getLabels: (id) => workflowLabelsFor(id, db),
     getInsights: (id) => insightsFor(id, db),
     fixedWindowOn: (id) => healthFixedWindowOn({ projectId: id }),
-    toollessRunsOn: (id) => toollessRunHealthOn({ projectId: id }),
-    runSpansMakeRuns: async (id) =>
-      toolRunInsightsEnabled(id, (await getOrganizationByProjectId(id)) ?? undefined),
     computeWindow: (id, window, options) => computeSignals(id, window, options),
-    workflowMining: async (id) =>
-      workflowMiningFor(id, (await getOrganizationByProjectId(id)) ?? undefined),
     ...overrides,
   };
   const now = deps.now();
-  const toollessRuns = await deps.toollessRunsOn(projectId);
-  // What a page with no reading may ask for: a run span is enough where it makes a run.
-  const runSpans =
-    toollessRuns && (await deps.runSpansMakeRuns(projectId)) ? { runSpans: true as const } : {};
+  // What a page with no reading may ask for: a run span is enough.
+  const runSpans = { runSpans: true as const };
   const run = await latestSignalRun(projectId, deps.db, "completed");
   const summary = run ? parseRunSummary(run.summary) : null;
   if (!run || !summary) {
@@ -348,12 +361,12 @@ export async function loadHealthPageModel(
       deps.db,
     );
     const since = new Date(now.getTime() - windowDays * DAY_MS);
-    // Model calls without tool spans never make a run: say so instead of waiting forever.
-    // With `runSpans` a run span makes one, so a project that sends it waits for nothing.
+    // Model calls without a tool span or a run span never make a run: say so instead of waiting
+    // forever. A run span makes one, so a project that sends it waits for nothing.
     if (
       liveTurns === 0 &&
       (await hasModelCallsSince(projectId, since, deps.db)) &&
-      !(runSpans.runSpans && (await hasRunSpansSince(projectId, since, deps.db)))
+      !(await hasRunSpansSince(projectId, since, deps.db))
     ) {
       const pending = buildHealthPageModel(
         { windowDays, run: null, liveTurns, signals: [], evidence: new Map(), names: new Map() },
@@ -450,19 +463,16 @@ export async function loadHealthPageModel(
       ...(profile ? { profile } : {}),
       ...(fixed ? { fixedWindow: true } : {}),
       ...(fixedWindow ? { healthFixedWindow: true } : {}),
-      ...(toollessRuns ? { toollessRuns: true, stepsRun: stored } : {}),
+      stepsRun: stored,
     },
     now,
   );
-  const progress = model.earlyReading
-    ? await earlyProgressFor(
-        projectId,
-        run.turnsScanned,
-        limits.agentHealthWindowDays,
-        now,
-        deps.db,
-      )
-    : null;
+  const [progress, coverage] = await Promise.all([
+    model.earlyReading
+      ? earlyProgressFor(projectId, run.turnsScanned, limits.agentHealthWindowDays, now, deps.db)
+      : null,
+    coverageFor(projectId, completed, fixed ? until : now, deps.db),
+  ]);
   return {
     ...model,
     ...runSpans,
@@ -471,6 +481,7 @@ export async function loadHealthPageModel(
     ...(fixedWindow ? { figureBasis: figureBasisOf(completed) } : {}),
     dismissed: dismissedOf(muted, names),
     ...(progress ? { earlyProgress: progress } : {}),
+    ...(coverage ? { coverage } : {}),
   };
 }
 

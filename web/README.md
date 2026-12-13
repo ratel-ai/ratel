@@ -117,7 +117,7 @@ environment, from a JSON config file, or from both:
 - **Environment**: the variables in [`.env.example`](.env.example) (`.env.local` in development, the
   container's environment in a deployment).
 - **File**: `CONFIG_PATH=/path/to/config.json`. Its shape is the schema's nested keys, for example
-  `{ "database": { "url": "postgres://…" }, "flags": { "evalGate": true } }`;
+  `{ "database": { "url": "postgres://…" }, "flags": { "evals": true } }`;
   [`config.example.json`](config.example.json) shows a few.
 - **Both**: each setting is taken from the first source that sets it: **env > file > default**. A
   blank env value counts as unset.
@@ -133,30 +133,30 @@ default and the comment above it in `config.ts`. It is generated: after a change
 `pnpm settings:generate`; `src/config-reference.test.ts` fails until you do. A new
 setting needs a comment there, unless it is a tuning threshold.
 
-Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
-`toolRunInsights`, `piiRedaction`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
-`unifiedRunStatus`, `healthFixedWindow`, `toollessRunHealth`, `agentConfig`, `onboardingFlow`, `agentConnect`,
-`overviewSetup`, `rqlClickhouse`, `rqlClickhouseShadow`,
+Feature flags have semantic keys (`rankingCatalogDrift`, `mcpApps`,
+`piiRedaction`, `evals`, `githubRepositories`, `sentimentAnalysis`, `hallucinationDetection`,
+`unifiedRunStatus`, `healthFixedWindow`, `onboardingFlow`, `agentConnect`,
+`rqlClickhouse`, `rqlClickhouseShadow`, `agentsClickhouse`, `agentsClickhouseShadow`,
 `sessionIssues`, `sessionIssueModel`): in the file
-`flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
-`FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS`, `FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
+`flags.<key>`, in the environment `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
+`FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
-`FF_TOOLLESS_RUN_HEALTH`, `FF_AGENT_CONFIG`, `FF_ONBOARDING_FLOW`, `FF_AGENT_CONNECT`, `FF_OVERVIEW_SETUP`,
-`FF_RQL_CLICKHOUSE`, `FF_RQL_CLICKHOUSE_SHADOW`,
-`FF_SESSION_ISSUES` and `FF_SESSION_ISSUE_MODEL`. `onboardingFlow` gates the onboarding steps and their MCP
+`FF_ONBOARDING_FLOW`, `FF_AGENT_CONNECT`,
+`FF_RQL_CLICKHOUSE`, `FF_RQL_CLICKHOUSE_SHADOW`, `FF_AGENTS_CLICKHOUSE`,
+`FF_AGENTS_CLICKHOUSE_SHADOW`, `FF_SESSION_ISSUES` and `FF_SESSION_ISSUE_MODEL`. `onboardingFlow` gates the onboarding steps and their MCP
 operations, and sends an empty organization to `/onboarding` instead of seeding the sample project.
 `agentConnect` gates `ratel connect`: connect codes, the device flow, `/connect` and `GET /init.sh`.
 `rqlClickhouse` runs RQL on ClickHouse and `rqlClickhouseShadow` compares the engines on a sample
 (the RQL README, "Which engine runs a query"); both are off without `CLICKHOUSE_URL` and
-`CLICKHOUSE_RQL_PASSWORD`. `overviewSetup` (with `agents`) takes the
-chat out of the Overview: the page shows the agent's cards and no text box, an ask in the agent's HUD
-comes back as cards or rearranges your own Overview (with Undo), Reply on a card makes a card that replaces it, and Accept applies the card as it
-was read. `agentConfig` gates Prompts and Models in the
-Catalog and the `GET /v1/agent-config` pull ([ADR-0019](../docs/adr/0019-prompts-and-models-in-the-catalog.md)).
-`evals` gates Ratel
+`CLICKHOUSE_RQL_PASSWORD`. `agentsClickhouse` reads the Overview map (agents and MCP servers), the
+Agents page and `list_agents` from ClickHouse and `agentsClickhouseShadow` compares them with
+Postgres on a sample (`views/project-entities/clickhouse-switch.ts`); both are off without
+`CLICKHOUSE_URL` and migrated telemetry tables. The Overview shows the agent's cards and no
+chat: an ask in the agent's HUD comes back as cards or rearranges your own Overview (with Undo),
+Reply on a card makes a card that replaces it, and Accept applies the card as it was read. `evals` gates Ratel
 sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
-the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. `agents` gates
-the Project Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)). A flag
+the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. The Project
+Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)) have no flag. A flag
 takes `true`, `1`, `false` or `0`; unset, it is not forced: an edition's `featureFlags` port
 decides, and without one the open-source default of the table in the root README ("Features and
 flags") applies, else off. `showsTurnOnState` lets the page of an opt-in feature left unset say what
@@ -174,16 +174,15 @@ explicitly rather than leaning on the SDK's hosted default
 ([`snippet-endpoints.test.ts`](src/lib/console/onboarding/snippet-endpoints.test.ts) checks). It defaults to `http://localhost:3000`; set it in
 `.env.local`, or on the container, when the app runs anywhere else.
 
-`RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on every core switch in the open-source
-edition, 28 in all (`CORE_FLAGS` in `lib/contracts/feature-flags.ts`; `.env.example` explains each
-`FF_*` variable): the eval gate, adaptive ranking's catalog drift, MCP Apps (the MCP server's
+`RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on 15 of the 17 core switches in the
+open-source edition (`CORE_FLAGS` in `lib/contracts/feature-flags.ts`; `.env.example` explains each
+`FF_*` variable): adaptive ranking's catalog drift, MCP Apps (the MCP server's
 interactive `ui://` views, [`lib/mcp/apps`](src/lib/mcp/apps/README.md)), the Agents and MCP servers
-pages, tool-run insights, sandboxes and evals, GitHub repositories, the Project Agent and the User
-Agent ([`lib/agents`](src/lib/agents/README.md)), Sentiment analysis, Hallucination detection, the
-unified run status, Agent health's fixed window and its runs with no tool call, Prompts and Models,
-PII Redaction, the Overview's agent without a chat, Session issues and their
-fixes, and, where ClickHouse is set up, RQL on
-ClickHouse and its shadow comparison. `sessionIssues` gates Session issues, read by rules from
+pages, Sentiment analysis, Hallucination detection, the unified run status, Agent health's fixed
+window and its runs with no tool call, PII Redaction, the onboarding flow, `ratel connect`, the
+Overview's agent without a chat, Session issues and their fixes, and, where ClickHouse is set up, RQL on ClickHouse and its shadow
+comparison. It leaves the two opt-in ones off (`OSS_OPT_IN`): sandboxes and evals, and GitHub
+repositories. `sessionIssues` gates Session issues, read by rules from
 stored traces with no model called: Agent health lists its issues and the session issues that have a
 proven fix in Ratel's groups, with one sentence naming the issues behind most failed calls; each
 signal run stores the session issues (`trace_session_issues`); Fixes lists only changes with proof
@@ -194,14 +193,14 @@ waits for a person or hands the work to a sub-agent is left out of the speed rul
 each at the tier its traces hold; and task completion reads a run that ended without an answer
 (`runEndedWithoutAnswer` in `readings/trace-signals/signals/cut-off.ts`) as failed.
 `get_session_issues` serves them over MCP. `sessionIssueModel` lets a model support the session
-issues: the Project Agent investigates them where `agents` is on, one model call judges them
-elsewhere, and both ask a fixed set of yes or no questions on projects that allow content; a cause
+issues: the Project Agent investigates them, or one model call judges them where the agent
+is not set up, and both ask a fixed set of yes or no questions on projects that allow content; a cause
 shows only after its check on the traces passes.
 Cloud ignores it and reads
-each flag on its own. The eval gate's pages live in the
-route group `app/(console)/(eval-gate)`, whose layout calls `notFound()` with the feature off. Evals and Datasets live in `(console)/(evals-gate)`, Sandboxes in
-`(console)/(sandbox-gate)` and Settings › Repositories in `(console)/(repositories-gate)`, each
-gated the same way under the console shell. Everything else is on for everyone, with no flag:
+each flag on its own. Evals and Datasets live in the route group `app/(console)/(evals-gate)`,
+whose layout calls `notFound()` with the feature off. Sandboxes live in `(console)/(sandbox-gate)` and
+Settings › Repositories in `(console)/(repositories-gate)`, each gated the same way under the
+console shell. Everything else is on for everyone, with no flag: the eval gate,
 session replay (with What-if and the session chat), the redesigned trace views, raw OTLP capture,
 Traces Sessions, adaptive labelling, the Health score and the quick and import first readings. The
 session pages keep their route group `(session-replay)`, and `(stage-spine)` (Tasks and Ship) is on
@@ -278,7 +277,8 @@ pnpm --filter @ratel/platform test:timings <run id> <run id> <run id>  # new tim
 
 `.github/workflows/nightly.yml` runs the whole suite each night: the files that `test:ci` runs, and the
 files of the lane (`scripts/test-shards/nightly.json`). It has no time limits. An entry that names no
-file fails each run, so remove the entry when you remove the file.
+file fails each run, so remove the entry when you remove the file. A file named `*.covered.test.ts` has
+the cases of its neighbor that a higher-level test covers: they wait there for their removal.
 
 - **A failure opens an issue.** The issue is `Nightly tests fail`. It names each failed file, its cases
   and its suite. It also names a shard that did not finish. The next failures are comments on the same
@@ -292,6 +292,8 @@ file fails each run, so remove the entry when you remove the file.
   counted. The tests that need Kafka, ClickHouse or a real Postgres do not run here, so their code
   shows too low a figure. Two runs of the same code can differ by a few lines, for example when
   a module loads lazily.
+- **The lane counts too.** To see what the coverage is without a batch, run the workflow on a temporary
+  branch that does not have the files of the batch.
 - **Why not the coverage of Node.** tsx puts a module on a few long lines. Node then counts a line as
   covered when another line of the module ran. `coverage.mjs` reads the reports of V8 itself.
 

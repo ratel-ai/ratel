@@ -326,7 +326,7 @@ export async function judgeSessionIssuesJob(
 
 /**
  * The agents layer's seam when the Project Agent investigates here: `sessionIssueModel` on for the
- * organization, the seam filled, and `agents` on with a model. Null otherwise: the judge runs.
+ * organization, the seam filled, and a model for the agent. Null otherwise: the judge runs.
  */
 async function investigationAgent(
   organization: Pick<Organization, "id"> | null,
@@ -566,7 +566,7 @@ export interface EnqueueJudgeDeps {
   /** Whether the reads are on (`sessionIssueModel`), and whether a question engine is configured. */
   readsEnabled?: (organization: Pick<Organization, "id"> | null) => Promise<boolean>;
   questionsAvailable?: () => boolean;
-  /** Whether the Project Agent investigates (`sessionIssueModel`, `agents` and a model). */
+  /** Whether the Project Agent investigates (`sessionIssueModel` and a model for the agent). */
   agentAvailable?: (organization: Pick<Organization, "id"> | null) => Promise<boolean>;
 }
 

@@ -56,6 +56,39 @@ test("a failed test still fails the run", (t) => {
   assert.match(stdout, /^ℹ fail 1$/m);
 });
 
+// Node gives a test process the exit code 1 for an error that comes after the end of a test, and marks
+// no test as failed. With the exit code 0, the run failed with "fail 0" and no file was named.
+test("a file with an error after the end of its tests keeps its exit code, so the run names the file", (t) => {
+  const { status, stdout } = runner(
+    t,
+    `import { EventEmitter } from "node:events";
+     import { after, describe } from "node:test";
+     describe("suite", () => {
+       // The error comes while the hook waits, as that of a closed connection in a teardown.
+       after(() => new Promise((resolve) => process.once("uncaughtException", resolve)));
+       test("leaves a connection", () => {
+         const connection = new EventEmitter();
+         setImmediate(() => connection.emit("error", new Error("connection terminated")));
+       });
+     });`,
+  );
+  assert.equal(status, 1);
+  assert.match(stdout, /generated asynchronous activity after the test ended/);
+  assert.match(stdout, /^✖ a\.test\.mjs /m);
+  assert.match(stdout, /^ℹ fail 1$/m);
+});
+
+test("the exit code that a test file sets is kept", async (t) => {
+  const cwd = fixture(t, `test("sets the exit code", () => { process.exitCode = 7; });`);
+  const child = spawn(process.execPath, ["--test-force-exit", "a.test.mjs"], {
+    cwd,
+    env: { ...ENV, NODE_TEST_CONTEXT: "child-v8" },
+  });
+  child.stdout.resume();
+  const [status] = await once(child, "close");
+  assert.equal(status, 7);
+});
+
 test("a process or a thread that a test starts is not changed", (t) => {
   const { status, stdout } = runner(
     t,

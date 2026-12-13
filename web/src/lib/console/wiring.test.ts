@@ -5,7 +5,6 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { CAPTURE_DIFF_LINES } from "@/components/console/health/capture-nudge-model";
 import { buildQuickstartSet } from "@/lib/console/onboarding/quickstart";
-import { sectionJobKinds } from "@/lib/views/freshness/sections";
 
 /**
  * What a page renders or a route calls, where the platform split audit (2026-11-09, against
@@ -13,8 +12,8 @@ import { sectionJobKinds } from "@/lib/views/freshness/sections";
  * run the page: it needs a database and a session. One fact per place, read off the source.
  *
  * A source check, so it is a net, not a proof: it fails when the wiring is taken out, not when
- * the wired thing stops working. That part has its own tests. The two cases that can call the
- * code (the Tasks page's freshness, the capture nudge) do.
+ * the wired thing stops working. That part has its own tests. The case that can call the code
+ * (the capture nudge) does.
  */
 
 const APP_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -29,10 +28,6 @@ function registrations(dir = join(APP_ROOT, "lib")): string[] {
   });
 }
 
-test("the Tasks page's freshness waits on the task scores, a job this edition runs", () => {
-  assert.ok(sectionJobKinds("tasks").includes("score_tasks"));
-});
-
 test("the sidebar renders the analysis freshness line inside a project", () => {
   assert.match(source("components/console/shell/Sidebar.tsx"), /<AnalysisFreshness\b/);
 });
@@ -45,10 +40,9 @@ test("Settings › API keys renders the quickstart under the key list", () => {
   assert.match(source("components/console/settings/ApiKeysSettings.tsx"), /<SdkQuickstart\b/);
 });
 
-test('a turn page offers "run to test" behind the eval gate', () => {
+test('a turn page offers "run to test"', () => {
   const page = source("app/(console)/project/[projectId]/traces/turns/[turnId]/page.tsx");
   assert.match(page, /<RunToTest\b/);
-  assert.match(page, /\bevalGateEnabledFor\(/);
 });
 
 test("the trace span inspector is given the SDK events page to link to", () => {
@@ -70,13 +64,6 @@ test("Settings › Developer builds each SDK event's trace link", () => {
 test("a project page asks for the last-project cookie when it names another project", () => {
   const layout = source("app/(console)/project/[projectId]/layout.tsx");
   assert.match(layout, /lastProjectDiffers\([^)]*\)\s*\?\s*<RememberProject\b/);
-});
-
-test("the project layout returns its page when no database is configured", () => {
-  assert.match(
-    source("app/(console)/project/[projectId]/layout.tsx"),
-    /if \(!\(await dbConfigured\(\)\)\) return children/,
-  );
 });
 
 test("project home and onboarding build the ingest address with the same function", () => {
@@ -180,10 +167,6 @@ test("every job that works on one project runs in the project log context", () =
   ]);
 });
 
-test("startup lends the edition the onboarding service with the other core services", () => {
-  assert.match(source("instrumentation-node.ts"), /\bonboarding: createOnboardingService\(\)/);
-});
-
 test('the playground page is headed "Test a search", under Catalog', () => {
   // The page and its skeleton share the title and the Catalog crumb.
   const page = source("app/(console)/project/[projectId]/playground/page.tsx");
@@ -208,25 +191,13 @@ test("the shell hands the edition's overlays and palette actions to the frame, w
   );
 });
 
-test("the shell decides agentsPages per organization and the rail reads it (RP-28)", () => {
-  assert.match(
-    source("components/console/shell/ConsoleShell.tsx"),
-    /entityPagesOrganizationIds\(organizations\)/,
-  );
-  assert.match(
-    source("lib/console/shell-view.ts"),
-    /entityPagesOrganizations\?\.includes\(organization\.id\)[\s\S]*consoleNav\(\{[\s\S]*entityPages,/,
-  );
-});
-
 test("the shell asks the edition's hidden nav in the same wait as the organization gates (RTL-862)", () => {
   const shell = source("components/console/shell/ConsoleShell.tsx");
   // A wait runs to the `]);` that ends its line: a read inside it may end in `[])` of its own.
   const waits = shell.match(/await Promise\.all\(\[[\s\S]*?\]\);$/gm) ?? [];
-  const gates = waits.find((wait) => wait.includes("agentsOrganizationIds(organizations)"));
+  const gates = waits.find((wait) => wait.includes("evalsOrganizationIds(organizations)"));
   assert.ok(gates, "the organization gates wait together");
   for (const read of [
-    "entityPagesOrganizationIds(organizations)",
     "sandboxOrganizationIds(organizations)",
     "evalsOrganizationIds(organizations)",
     "hiddenNavByOrganization(ui?.hiddenOrganizationNav, organizations)",

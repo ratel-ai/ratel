@@ -15,8 +15,7 @@ import { settle } from "@/lib/views/quality/suggestions";
 
 /**
  * The eval gate in a fix's Panel: before and after on the project's own runs,
- * said to be a simulation, with "Run simulation" and the eval's page. Shown
- * only when `cloud-eval-gate` is on (the page passes no badges otherwise).
+ * said to be a simulation, with "Run simulation" and the eval's page.
  */
 export function EvalGateSection({
   projectId,

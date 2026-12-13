@@ -74,7 +74,6 @@ const runEval = defineOperation({
 
 function registry(): Registry {
   const routines = agentRoutineOperations({
-    enabled: async () => true,
     routineDeps: (access, isAdmin) => ({
       ...access,
       isAdmin,
@@ -125,7 +124,6 @@ function accept(cardId: string, actor: string, rights: ApproverRights | null) {
     {
       getSession: async () => ({ user: { id: actor, externalId: actor, name: actor } }),
       findProjectScope: async () => ({ project: { id: PROJECT }, organization: { id: ORG } }),
-      enabled: async () => true,
       isRestricted: async () => false,
       store: createDrizzleCardStore(db),
       audit: createDrizzleAuditStore(db),
@@ -160,7 +158,7 @@ before(async () => {
     insert into agent_threads (id, project_id, organization_id, title) values ('${THREAD}', '${PROJECT}', '${ORG}', 't');
   `);
   db = drizzle(client) as unknown as ReturnType<typeof getDb>;
-  await createDrizzleRoutineStore(db).installSystem(SYSTEM_ROUTINES, async (ids) => ids, NOW);
+  await createDrizzleRoutineStore(db).installSystem(SYSTEM_ROUTINES, NOW);
 });
 
 beforeEach(async () => {

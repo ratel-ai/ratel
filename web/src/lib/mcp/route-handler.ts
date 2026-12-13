@@ -14,7 +14,6 @@ import {
 import { type McpErrorCode, McpOperationError } from "@/lib/mcp/errors";
 import { mcpLaunchAccess } from "@/lib/mcp/launch-access";
 import { buildRequestRegistry } from "@/lib/mcp/operations";
-import { agentConfigForCaller } from "@/lib/mcp/operations/agent-config";
 import { evalsForCaller } from "@/lib/mcp/operations/evals";
 import { loopReadOperations, loopWriteOperations } from "@/lib/mcp/operations/loop";
 import {
@@ -23,8 +22,6 @@ import {
 } from "@/lib/mcp/operations/loop/eval-sets";
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
 import { onboardingForCaller } from "@/lib/mcp/operations/onboarding";
-import { overviewSetupForCaller } from "@/lib/mcp/operations/overview-setup";
-import { agentsForCaller } from "@/lib/mcp/operations/project-agent";
 import { repositoriesForCaller } from "@/lib/mcp/operations/repositories";
 import { describeCaller } from "@/lib/mcp/operations/scope";
 import {
@@ -142,14 +139,8 @@ export interface McpRouteDeps {
   evals?: (auth: McpAuthContext) => Promise<boolean>;
   /** `githubRepositories`, for this caller: whether the linked repository tools exist. */
   repositories?: (auth: McpAuthContext) => Promise<boolean>;
-  /** `agents`, for this caller: whether the project agent's tools exist. */
-  agents?: (auth: McpAuthContext) => Promise<boolean>;
-  /** `agentConfig`, for this caller: whether the prompt and model tools exist. */
-  agentConfig?: (auth: McpAuthContext) => Promise<boolean>;
   /** `onboardingFlow`, for this caller: whether the onboarding tools exist. */
   onboarding?: (auth: McpAuthContext) => Promise<boolean>;
-  /** `overviewSetup`, for this caller: whether the Overview setup tools exist. */
-  overviewSetup?: (auth: McpAuthContext) => Promise<boolean>;
   /** `sessionIssues` and `sessionIssueModel`, for this caller: which session issue tools exist. */
   sessionIssueTools?: (auth: McpAuthContext) => Promise<SessionIssueTools>;
   /** The built views, checked against the registry (lib/mcp/apps/load.ts). */
@@ -508,23 +499,16 @@ async function runMessages(
   /** The client shows views: the model is told the person already sees the data. */
   clientRendersViews: boolean,
 ): Promise<JSONRPCMessage[]> {
-  const [evals, repositories, agents, agentConfig, onboarding, overviewSetup, sessionIssueTools] =
-    await Promise.all([
-      (deps.evals ?? evalsForCaller)(auth),
-      (deps.repositories ?? repositoriesForCaller)(auth),
-      (deps.agents ?? agentsForCaller)(auth),
-      (deps.agentConfig ?? agentConfigForCaller)(auth),
-      (deps.onboarding ?? ((caller) => onboardingForCaller(caller)))(auth),
-      (deps.overviewSetup ?? overviewSetupForCaller)(auth),
-      (deps.sessionIssueTools ?? sessionIssueToolsForCaller)(auth),
-    ]);
+  const [evals, repositories, onboarding, sessionIssueTools] = await Promise.all([
+    (deps.evals ?? evalsForCaller)(auth),
+    (deps.repositories ?? repositoriesForCaller)(auth),
+    (deps.onboarding ?? ((caller) => onboardingForCaller(caller)))(auth),
+    (deps.sessionIssueTools ?? sessionIssueToolsForCaller)(auth),
+  ]);
   const registry = buildRequestRegistry({
     evals,
     repositories,
-    agents,
-    agentConfig,
     onboarding,
-    overviewSetup,
     sessionIssues: sessionIssueTools.sessionIssues,
     issueArchive: sessionIssueTools.issueArchive,
   });

@@ -303,11 +303,10 @@ test("with the flag off, or agents off, no investigation starts and the judge ru
   const jobs = await client.query(`select payload from jobs where kind = '${JUDGE_JOB}'`);
   assert.equal(jobs.rows.length, 1);
 
-  // The agents layer's seam: no model or `agents` off, it is not available; it opens a thread as the routine.
+  // The agents layer's seam: with no model it is not available; it opens a thread as the routine.
   const posted: Array<Record<string, unknown>> = [];
   const seam = projectAgentInvestigations({
     modelConfigured: () => false,
-    agentsOn: async () => true,
     store: () => ({
       postMessage: async (input) => {
         posted.push(input as unknown as Record<string, unknown>);
@@ -318,11 +317,8 @@ test("with the flag off, or agents off, no investigation starts and the judge ru
     runBudgetUsd: () => 0.5,
   });
   assert.equal(await seam.available(ORG), false);
-  const withModel = projectAgentInvestigations({
-    modelConfigured: () => true,
-    agentsOn: async () => false,
-  });
-  assert.equal(await withModel.available(ORG), false);
+  const withModel = projectAgentInvestigations({ modelConfigured: () => true });
+  assert.equal(await withModel.available(ORG), true);
   assert.deepEqual(
     await seam.open({ projectId: PROJECT_ID, organizationId: ORG.id, text: "Investigate" }),
     { threadId: "t-1" },

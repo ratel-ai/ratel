@@ -10,6 +10,7 @@ import {
   isNull,
   lt,
   lte,
+  not,
   notExists,
   notInArray,
   or,
@@ -17,7 +18,7 @@ import {
   type SQLWrapper,
   sql,
 } from "drizzle-orm";
-import { alias, unionAll } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, alias, type SubqueryWithSelection, unionAll } from "drizzle-orm/pg-core";
 import { getConfig } from "@/config";
 import { CONFIG_DEFAULTS } from "@/config-defaults";
 import { GEN_AI } from "@/lib/ingest/otlp/constants";
@@ -30,6 +31,7 @@ import {
   spanRetentionDays,
 } from "@/lib/jobs/retention";
 import { getDb } from "@/lib/platform/db/client";
+import { projectParam } from "@/lib/platform/db/project-param";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
 import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
 import {
@@ -45,6 +47,7 @@ import {
   durationWithoutHumanWait,
   rolledUpToolName,
 } from "./span-dimensions";
+import { crossingTraces, isOneOf, summaryGaps } from "./summary-gaps";
 import { type TraceFilter, traceFilterMatch } from "./trace-filters";
 import { isUnpricedCall } from "./v2/cost-label";
 
@@ -445,6 +448,12 @@ export const DEFAULT_SPAN_PAGE_SIZE = 50;
 export const MAX_SPAN_PAGE_SIZE = 100;
 export const TRACE_FACET_VALUE_LIMIT = 50;
 export const OPERATION_AGGREGATE_LIMIT = 200;
+/** The limits of `traceRollups`, which a test lowers. */
+export interface TraceRollupLimits {
+  /** More traces in the window than this: no read by trace id. */
+  maxWindowTraceIds: number;
+}
+const TRACE_ROLLUP_LIMITS: TraceRollupLimits = { maxWindowTraceIds: 50_000 };
 /** The days of spans kept with `OTEL_SPAN_RETENTION_DAYS` unset, by edition (`lib/jobs/retention.ts`). */
 export const DEFAULT_OTEL_SPAN_RETENTION_DAYS = DEFAULT_SPAN_RETENTION_DAYS;
 export const OTEL_SPAN_PRUNE_BATCH_SIZE = 5_000;
@@ -472,6 +481,13 @@ const MAX_SAFE_RETENTION_DAYS = 100_000_000;
  * every span the project has ever retained. For a malformed trace straddling
  * the window boundary this surfaces the earliest in-window span rather than
  * hiding the trace because its overall-earliest span precedes the window.
+ *
+ * By start (the default sort), the page walks the roots index and stops at the
+ * page (`startedRepresentatives`): it reads the page's rows, not the window's.
+ * The other sorts rank every representative of the window. The page's numbers
+ * come from one scan of its traces' spans and one group by. The walk and the
+ * page read take the project as a parameter (`projectParam`), so a project that
+ * the planner's statistics do not know is not planned as one row.
  */
 export async function listTraces(
   projectId: string,
@@ -479,104 +495,25 @@ export async function listTraces(
   db: TraceQueriesDb = getDb(),
 ): Promise<TracePage> {
   const limit = pageSize(options.limit);
-  const {
-    dimensionTraceIds,
-    conversationTraceIds,
-    errorTraceIds,
-    experimentTraceIds,
-    facetTraceIds,
-    runTraceIds,
-  } = traceMembershipSubqueries(projectId, options, db);
-  const representativeColumns = {
-    traceId: otelSpans.traceId,
-    rootSpanId: otelSpans.spanId,
-    rootName: otelSpans.name,
-    startedAt: otelSpans.startedAt,
-    endedAt: otelSpans.endedAt,
-    durationMs: otelSpans.durationMs,
-    statusCode: otelSpans.statusCode,
-    serviceName: otelSpans.serviceName,
-    experimentName: otelSpans.experimentName,
-    experimentArm: otelSpans.experimentArm,
-    rootFailed: rootFailedSql(otelSpans.statusCode, otelSpans.attributes).as("root_failed"),
-  };
+  const memberships = traceMembershipSubqueries(projectId, options, db);
+  const sort = options.sort ?? "started";
+  const direction = options.direction ?? "desc";
+  const order = direction === "asc" ? asc : desc;
+  const before = direction === "asc" ? gt : lt;
   const windowBounds = spanWindow(projectId, options);
-  // Earliest in-window true root per trace — an index-only walk of the partial
-  // roots index, never a scan of the full span corpus.
-  const rootedTraces = db
-    .selectDistinctOn([otelSpans.traceId], representativeColumns)
-    .from(otelSpans)
-    .where(and(eq(otelSpans.projectId, projectId), isNull(otelSpans.parentSpanId), windowBounds))
-    .orderBy(asc(otelSpans.traceId), asc(otelSpans.startedAt), asc(otelSpans.spanId));
-  // Traces with no root span anywhere (malformed exports): promote their
-  // earliest in-window span. Every step here is bounded by the window — an
-  // index-only walk of the covering (project, started_at, trace_id) index
-  // minus in-window roots leaves a tiny candidate set, and only those few
-  // candidates pay the "has a root anywhere?" probe, which also keeps a trace
-  // whose root simply fell outside the window excluded (like the rooted
-  // branch). Cost stays O(in-window spans), never O(retained spans).
-  const inWindowRootTraceIds = db
-    .select({ traceId: otelSpans.traceId })
-    .from(otelSpans)
-    .where(and(eq(otelSpans.projectId, projectId), isNull(otelSpans.parentSpanId), windowBounds))
-    .groupBy(otelSpans.traceId);
-  const inWindowRootless = db
-    .select({ traceId: otelSpans.traceId })
-    .from(otelSpans)
-    .where(and(eq(otelSpans.projectId, projectId), windowBounds))
-    .groupBy(otelSpans.traceId)
-    .having(notInArray(otelSpans.traceId, inWindowRootTraceIds))
-    .as("in_window_rootless");
-  const rootProbe = alias(otelSpans, "root_probe");
-  const rootlessCandidates = db
-    .select({ traceId: inWindowRootless.traceId })
-    .from(inWindowRootless)
-    .where(
-      notExists(
-        db
-          .select({ present: sql`1` })
-          .from(rootProbe)
-          .where(
-            and(
-              eq(rootProbe.projectId, projectId),
-              eq(rootProbe.traceId, inWindowRootless.traceId),
-              isNull(rootProbe.parentSpanId),
-            ),
-          ),
-      ),
-    )
-    .as("rootless_candidates");
-  const rootlessRepresentative = db
-    .select(representativeColumns)
-    .from(otelSpans)
-    .where(
-      and(
-        eq(otelSpans.projectId, projectId),
-        windowBounds,
-        eq(otelSpans.traceId, rootlessCandidates.traceId),
-      ),
-    )
-    .orderBy(asc(otelSpans.startedAt), asc(otelSpans.spanId))
-    .limit(1)
-    .as("rootless_representative");
-  const rootlessTraces = db
-    .select({
-      traceId: rootlessRepresentative.traceId,
-      rootSpanId: rootlessRepresentative.rootSpanId,
-      rootName: rootlessRepresentative.rootName,
-      startedAt: rootlessRepresentative.startedAt,
-      endedAt: rootlessRepresentative.endedAt,
-      durationMs: rootlessRepresentative.durationMs,
-      statusCode: rootlessRepresentative.statusCode,
-      serviceName: rootlessRepresentative.serviceName,
-      experimentName: rootlessRepresentative.experimentName,
-      experimentArm: rootlessRepresentative.experimentArm,
-      rootFailed: rootlessRepresentative.rootFailed,
-    })
-    .from(rootlessCandidates)
-    .crossJoinLateral(rootlessRepresentative);
-  const representatives = unionAll(rootedTraces, rootlessTraces).as("trace_representatives");
+  const representatives =
+    sort === "started"
+      ? startedRepresentatives(
+          projectId,
+          options,
+          memberships,
+          limit,
+          await walkEnd(rootedWalk(projectId, options, memberships, limit, db), limit),
+          db,
+        )
+      : windowRepresentatives(projectId, options, db);
   const rootColumns = {
+    id: representatives.id,
     traceId: representatives.traceId,
     rootSpanId: representatives.rootSpanId,
     rootName: representatives.rootName,
@@ -587,24 +524,11 @@ export async function listTraces(
     serviceName: representatives.serviceName,
     experimentName: representatives.experimentName,
     experimentArm: representatives.experimentArm,
-    rootFailed: representatives.rootFailed,
   };
-  const sort = options.sort ?? "started";
-  const direction = options.direction ?? "desc";
-  const order = direction === "asc" ? asc : desc;
-  const before = direction === "asc" ? gt : lt;
-  const rootFilter = and(
-    options.rootName !== undefined
-      ? containsText(representatives.rootName, options.rootName)
-      : undefined,
-    errorTraceIds ? inArray(representatives.traceId, errorTraceIds) : undefined,
-    experimentTraceIds ? inArray(representatives.traceId, experimentTraceIds) : undefined,
-    dimensionTraceIds ? inArray(representatives.traceId, dimensionTraceIds) : undefined,
-    conversationTraceIds ? inArray(representatives.traceId, conversationTraceIds) : undefined,
-    facetTraceIds ? inArray(representatives.traceId, facetTraceIds) : undefined,
-    ...runTraceIds.map((ids) => inArray(representatives.traceId, ids)),
-    traceFilterMatch(projectId, options.traces, sql`${representatives.traceId}`) ?? undefined,
-  );
+  const rootFilter = representativeFilter(projectId, options, memberships, {
+    traceId: representatives.traceId,
+    rootName: representatives.rootName,
+  });
   const roots =
     sort === "tokens" || sort === "cost"
       ? await (() => {
@@ -645,25 +569,20 @@ export async function listTraces(
       : await (() => {
           const recordSort =
             sort === "started" ? representatives.startedAt : representatives.durationMs;
-          const cursorFilter = options.cursor
-            ? sort === "started"
-              ? or(
-                  before(recordSort, options.cursor.startedAt),
-                  and(
-                    eq(recordSort, options.cursor.startedAt),
-                    before(representatives.traceId, options.cursor.traceId),
-                  ),
-                )
-              : options.cursor.sortValue === undefined
-                ? sql`false`
-                : or(
-                    before(recordSort, options.cursor.sortValue),
-                    and(
-                      eq(recordSort, options.cursor.sortValue),
-                      before(representatives.traceId, options.cursor.traceId),
-                    ),
-                  )
-            : undefined;
+          const cursorFilter =
+            sort === "started"
+              ? startedCursorFilter(options, representatives)
+              : options.cursor
+                ? options.cursor.sortValue === undefined
+                  ? sql`false`
+                  : or(
+                      before(recordSort, options.cursor.sortValue),
+                      and(
+                        eq(recordSort, options.cursor.sortValue),
+                        before(representatives.traceId, options.cursor.traceId),
+                      ),
+                    )
+                : undefined;
           return db
             .select(rootColumns)
             .from(representatives)
@@ -676,81 +595,19 @@ export async function listTraces(
   if (pageRoots.length === 0) {
     return { items: [], hasMore: false, nextCursor: null };
   }
-  const pageTraceIds = pageRoots.map(({ traceId }) => traceId);
-  const activeExperimentPairFilter = and(
-    options.experiment !== undefined
-      ? containsText(otelSpans.experimentName, options.experiment)
-      : undefined,
-    options.arm !== undefined ? containsText(otelSpans.experimentArm, options.arm) : undefined,
+  const aggregateByTrace = await pageAggregates(
+    projectId,
+    options,
+    pageRoots.map(({ traceId, id }) => ({ traceId, id })),
+    db,
   );
-  const experimentPairPriority =
-    activeExperimentPairFilter === undefined
-      ? sql<number>`0`
-      : sql<number>`case when ${activeExperimentPairFilter} then 0 else 1 end`;
-  const rankedExperimentPairs = db
-    .select({
-      traceId: otelSpans.traceId,
-      experimentName: otelSpans.experimentName,
-      experimentArm: otelSpans.experimentArm,
-      pairRank:
-        sql<number>`(row_number() over (partition by ${otelSpans.traceId} order by ${experimentPairPriority}, case when ${otelSpans.parentSpanId} is null then 0 else 1 end, ${otelSpans.startedAt}, ${otelSpans.spanId}))::int`.as(
-          "pair_rank",
-        ),
-    })
-    .from(otelSpans)
-    .where(
-      and(
-        eq(otelSpans.projectId, projectId),
-        inArray(otelSpans.traceId, pageTraceIds),
-        or(isNotNull(otelSpans.experimentName), isNotNull(otelSpans.experimentArm)),
-      ),
-    )
-    .as("ranked_experiment_pairs");
-
-  // Deliberate mixed scoping: `spanCount`/`errorCount` describe the *structure*
-  // of the whole trace (a trace is one unit however its spans straddle the
-  // window), while the token/cost totals are window-bound so the tokens/cost
-  // sort ranks pages by in-window activity rather than lifetime totals.
-  const aggregates = await db
-    .select({
-      traceId: otelSpans.traceId,
-      spanCount: sql<number>`count(*)::int`,
-      errorCount: sql<number>`count(*) filter (where ${otelSpans.statusCode} = 2)::int`,
-      inputTokens: windowBounds
-        ? sql<number>`coalesce(sum(${otelSpans.inputTokens}) filter (where ${windowBounds}), 0)::float8`
-        : sql<number>`coalesce(sum(${otelSpans.inputTokens}), 0)::float8`,
-      outputTokens: windowBounds
-        ? sql<number>`coalesce(sum(${otelSpans.outputTokens}) filter (where ${windowBounds}), 0)::float8`
-        : sql<number>`coalesce(sum(${otelSpans.outputTokens}), 0)::float8`,
-      costUsd: windowBounds
-        ? sql<string>`coalesce(sum(${otelSpans.costUsd}) filter (where ${windowBounds}), 0)::text`
-        : sql<string>`coalesce(sum(${otelSpans.costUsd}), 0)::text`,
-      unpricedCalls: sql<number>`count(*) filter (where ${and(unpricedCall(), windowBounds)})::int`,
-      lastModelCallFailed: lastModelCallFailedSql(otelSpans),
-      experimentName: rankedExperimentPairs.experimentName,
-      experimentArm: rankedExperimentPairs.experimentArm,
-    })
-    .from(otelSpans)
-    .leftJoin(
-      rankedExperimentPairs,
-      and(
-        eq(rankedExperimentPairs.traceId, otelSpans.traceId),
-        eq(rankedExperimentPairs.pairRank, 1),
-      ),
-    )
-    .where(and(eq(otelSpans.projectId, projectId), inArray(otelSpans.traceId, pageTraceIds)))
-    .groupBy(
-      otelSpans.traceId,
-      rankedExperimentPairs.experimentName,
-      rankedExperimentPairs.experimentArm,
-    );
-  const aggregateByTrace = new Map(aggregates.map((aggregate) => [aggregate.traceId, aggregate]));
-  const items = pageRoots.map((root): TraceSummary => {
+  const items = pageRoots.map(({ id: _id, ...root }): TraceSummary => {
     const aggregate = aggregateByTrace.get(root.traceId);
     const inputTokens = aggregate?.inputTokens ?? 0;
     const outputTokens = aggregate?.outputTokens ?? 0;
     return {
       ...root,
+      rootFailed: aggregate?.rootFailed ?? false,
       spanCount: aggregate?.spanCount ?? 0,
       errorCount: aggregate?.errorCount ?? 0,
       inputTokens,
@@ -786,6 +643,357 @@ export async function listTraces(
           }
         : null,
   };
+}
+
+type TraceMemberships = ReturnType<typeof traceMembershipSubqueries>;
+
+/** The columns of a trace's representative span, as `listTraces` pages them. */
+function representativeColumns(spans: typeof otelSpans) {
+  return {
+    id: spans.id,
+    traceId: spans.traceId,
+    rootSpanId: spans.spanId,
+    rootName: spans.name,
+    startedAt: spans.startedAt,
+    endedAt: spans.endedAt,
+    durationMs: spans.durationMs,
+    statusCode: spans.statusCode,
+    serviceName: spans.serviceName,
+    experimentName: spans.experimentName,
+    experimentArm: spans.experimentArm,
+  };
+}
+
+/**
+ * The representatives that a page by start can hold, in two branches.
+ *
+ * Rooted: the walk of `rootedWalk`, again.
+ *
+ * Rootless: the earliest in-window span of a trace with no root at all. When the walk filled the
+ * page, such a span comes before the walk's last row only if it started between that row
+ * (`walkEnd`) and the cursor. So only the traces with a span in that slice are probed for a root.
+ */
+function startedRepresentatives(
+  projectId: string,
+  options: ListTracesOptions,
+  memberships: TraceMemberships,
+  limit: number,
+  walkEnd: Date | null,
+  db: TraceQueriesDb,
+) {
+  const project = projectParam(projectId);
+  const ascending = options.direction === "asc";
+  const slice = and(
+    walkEnd ? (ascending ? lte : gte)(otelSpans.startedAt, walkEnd) : undefined,
+    options.cursor
+      ? (ascending ? gte : lte)(otelSpans.startedAt, options.cursor.startedAt)
+      : undefined,
+  );
+  const sliceTraces = db
+    .select({ traceId: otelSpans.traceId })
+    .from(otelSpans)
+    .where(and(eq(otelSpans.projectId, project), spanWindow(projectId, options), slice))
+    .groupBy(otelSpans.traceId)
+    .as("slice_traces");
+  const rootProbe = alias(otelSpans, "root_probe");
+  // A scalar sub-select, not NOT EXISTS: one index probe per trace of the slice (about a page of
+  // them), never a join that reads every root of the project.
+  const firstRoot = db
+    .select({ spanId: rootProbe.spanId })
+    .from(rootProbe)
+    .where(
+      and(
+        eq(rootProbe.projectId, project),
+        eq(rootProbe.traceId, sliceTraces.traceId),
+        isNull(rootProbe.parentSpanId),
+      ),
+    )
+    .limit(1);
+  const rootlessCandidates = db
+    .select({ traceId: sliceTraces.traceId })
+    .from(sliceTraces)
+    .where(sql`${firstRoot} is null`)
+    .as("rootless_candidates");
+  return unionAll(
+    rootedWalk(projectId, options, memberships, limit, db),
+    rootlessTraces(projectId, options, project, rootlessCandidates, db),
+  ).as("trace_representatives");
+}
+
+/**
+ * The rooted representatives of a page by start: a walk of the roots index in the page's order. A
+ * root stays when no earlier root of its trace started in the window, and when it passes the
+ * filters and the cursor. The LIMIT ends the walk at the page, so it reads the page's roots and
+ * not the window's.
+ */
+function rootedWalk(
+  projectId: string,
+  options: ListTracesOptions,
+  memberships: TraceMemberships,
+  limit: number,
+  db: TraceQueriesDb,
+) {
+  const project = projectParam(projectId);
+  const order = options.direction === "asc" ? asc : desc;
+  const earlierRoot = alias(otelSpans, "earlier_root");
+  return db
+    .select(representativeColumns(otelSpans))
+    .from(otelSpans)
+    .where(
+      and(
+        eq(otelSpans.projectId, project),
+        isNull(otelSpans.parentSpanId),
+        spanWindow(projectId, options),
+        notExists(
+          db
+            .select({ present: sql`1` })
+            .from(earlierRoot)
+            .where(
+              and(
+                eq(earlierRoot.projectId, project),
+                eq(earlierRoot.traceId, otelSpans.traceId),
+                isNull(earlierRoot.parentSpanId),
+                spanWindow(projectId, options, earlierRoot),
+                sql`(${earlierRoot.startedAt}, ${earlierRoot.spanId}, ${earlierRoot.id}) < (${otelSpans.startedAt}, ${otelSpans.spanId}, ${otelSpans.id})`,
+              ),
+            ),
+        ),
+        representativeFilter(projectId, options, memberships, {
+          traceId: otelSpans.traceId,
+          rootName: otelSpans.name,
+        }),
+        startedCursorFilter(options, otelSpans),
+      ),
+    )
+    .orderBy(order(otelSpans.startedAt), order(otelSpans.traceId))
+    .limit(limit + 1);
+}
+
+/** The start of the walk's last row when the walk filled the page, else null. */
+async function walkEnd(walk: Promise<{ startedAt: Date }[]>, limit: number): Promise<Date | null> {
+  const rows = await walk;
+  return rows.length > limit ? (rows.at(-1)?.startedAt ?? null) : null;
+}
+
+/**
+ * Every representative of the window, for the sorts other than start: the earliest in-window root
+ * of each trace, and the earliest in-window span of each trace with no root anywhere.
+ *
+ * Every step here is bounded by the window: an index-only walk of the covering
+ * (project, started_at, trace_id) index minus in-window roots leaves a tiny candidate set, and
+ * only those few candidates pay the "has a root anywhere?" probe, which also keeps a trace whose
+ * root simply fell outside the window excluded (like the rooted branch). Cost stays O(in-window
+ * spans), never O(retained spans).
+ */
+function windowRepresentatives(projectId: string, options: ListTracesOptions, db: TraceQueriesDb) {
+  const windowBounds = spanWindow(projectId, options);
+  const rootedTraces = db
+    .selectDistinctOn([otelSpans.traceId], representativeColumns(otelSpans))
+    .from(otelSpans)
+    .where(and(eq(otelSpans.projectId, projectId), isNull(otelSpans.parentSpanId), windowBounds))
+    .orderBy(asc(otelSpans.traceId), asc(otelSpans.startedAt), asc(otelSpans.spanId));
+  const inWindowRootTraceIds = db
+    .select({ traceId: otelSpans.traceId })
+    .from(otelSpans)
+    .where(and(eq(otelSpans.projectId, projectId), isNull(otelSpans.parentSpanId), windowBounds))
+    .groupBy(otelSpans.traceId);
+  const inWindowRootless = db
+    .select({ traceId: otelSpans.traceId })
+    .from(otelSpans)
+    .where(and(eq(otelSpans.projectId, projectId), windowBounds))
+    .groupBy(otelSpans.traceId)
+    .having(notInArray(otelSpans.traceId, inWindowRootTraceIds))
+    .as("in_window_rootless");
+  const rootProbe = alias(otelSpans, "root_probe");
+  const rootlessCandidates = db
+    .select({ traceId: inWindowRootless.traceId })
+    .from(inWindowRootless)
+    .where(
+      notExists(
+        db
+          .select({ present: sql`1` })
+          .from(rootProbe)
+          .where(
+            and(
+              eq(rootProbe.projectId, projectId),
+              eq(rootProbe.traceId, inWindowRootless.traceId),
+              isNull(rootProbe.parentSpanId),
+            ),
+          ),
+      ),
+    )
+    .as("rootless_candidates");
+  return unionAll(
+    rootedTraces,
+    rootlessTraces(projectId, options, projectId, rootlessCandidates, db),
+  ).as("trace_representatives");
+}
+
+/** Each candidate trace with its earliest in-window span (a trace without a root). */
+function rootlessTraces(
+  projectId: string,
+  options: ListTracesOptions,
+  project: string | SQL,
+  candidates: SubqueryWithSelection<{ traceId: typeof otelSpans.traceId }, string>,
+  db: TraceQueriesDb,
+) {
+  const representative = db
+    .select(representativeColumns(otelSpans))
+    .from(otelSpans)
+    .where(
+      and(
+        eq(otelSpans.projectId, project),
+        spanWindow(projectId, options),
+        eq(otelSpans.traceId, candidates.traceId),
+      ),
+    )
+    .orderBy(asc(otelSpans.startedAt), asc(otelSpans.spanId))
+    .limit(1)
+    .as("rootless_representative");
+  return db
+    .select({
+      id: representative.id,
+      traceId: representative.traceId,
+      rootSpanId: representative.rootSpanId,
+      rootName: representative.rootName,
+      startedAt: representative.startedAt,
+      endedAt: representative.endedAt,
+      durationMs: representative.durationMs,
+      statusCode: representative.statusCode,
+      serviceName: representative.serviceName,
+      experimentName: representative.experimentName,
+      experimentArm: representative.experimentArm,
+    })
+    .from(candidates)
+    .crossJoinLateral(representative);
+}
+
+/** The filters of a representative: its root name, and the run filters on its trace id. */
+function representativeFilter(
+  projectId: string,
+  options: ListTracesOptions,
+  {
+    dimensionTraceIds,
+    conversationTraceIds,
+    errorTraceIds,
+    experimentTraceIds,
+    facetTraceIds,
+    runTraceIds,
+  }: TraceMemberships,
+  representative: { traceId: AnyPgColumn; rootName: AnyPgColumn },
+) {
+  return and(
+    options.rootName !== undefined
+      ? containsText(representative.rootName, options.rootName)
+      : undefined,
+    errorTraceIds ? inArray(representative.traceId, errorTraceIds) : undefined,
+    experimentTraceIds ? inArray(representative.traceId, experimentTraceIds) : undefined,
+    dimensionTraceIds ? inArray(representative.traceId, dimensionTraceIds) : undefined,
+    conversationTraceIds ? inArray(representative.traceId, conversationTraceIds) : undefined,
+    facetTraceIds ? inArray(representative.traceId, facetTraceIds) : undefined,
+    ...runTraceIds.map((ids) => inArray(representative.traceId, ids)),
+    traceFilterMatch(projectId, options.traces, sql`${representative.traceId}`) ?? undefined,
+  );
+}
+
+/** Past the cursor of a page by start: a later start, or the same start and a later trace id. */
+function startedCursorFilter(
+  { cursor, direction }: ListTracesOptions,
+  representative: { startedAt: AnyPgColumn; traceId: AnyPgColumn },
+) {
+  if (!cursor) return undefined;
+  const before = direction === "asc" ? gt : lt;
+  return or(
+    before(representative.startedAt, cursor.startedAt),
+    and(
+      eq(representative.startedAt, cursor.startedAt),
+      before(representative.traceId, cursor.traceId),
+    ),
+  );
+}
+
+interface PageAggregate {
+  traceId: string;
+  spanCount: number;
+  errorCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: string;
+  unpricedCalls: number;
+  lastModelCallFailed: boolean;
+  experimentName: string | null;
+  experimentArm: string | null;
+  rootFailed: boolean;
+}
+
+/**
+ * The numbers of a page's traces: one scan of their spans and one group by, with no join that the
+ * planner could loop over.
+ *
+ * Deliberate mixed scoping: `spanCount`/`errorCount` describe the *structure* of the whole trace
+ * (a trace is one unit however its spans straddle the window), while the token/cost totals are
+ * window-bound so the tokens/cost sort ranks pages by in-window activity rather than lifetime
+ * totals. The experiment pair is the first span with one: a span that matches the experiment
+ * filters first, then the root, then by start. `rootFailed` is the representative's (`id`).
+ */
+async function pageAggregates(
+  projectId: string,
+  options: ListTracesOptions,
+  representatives: readonly { traceId: string; id: string }[],
+  db: TraceQueriesDb,
+): Promise<Map<string, PageAggregate>> {
+  const windowBounds = spanWindow(projectId, options);
+  const activeExperimentPairFilter = and(
+    options.experiment !== undefined
+      ? containsText(otelSpans.experimentName, options.experiment)
+      : undefined,
+    options.arm !== undefined ? containsText(otelSpans.experimentArm, options.arm) : undefined,
+  );
+  const pairPriority =
+    activeExperimentPairFilter === undefined
+      ? sql<number>`0`
+      : sql<number>`case when ${activeExperimentPairFilter} then 0 else 1 end`;
+  const pairOrder = sql`${pairPriority}, case when ${otelSpans.parentSpanId} is null then 0 else 1 end, ${otelSpans.startedAt}, ${otelSpans.spanId}, ${otelSpans.id}`;
+  const hasPair = or(isNotNull(otelSpans.experimentName), isNotNull(otelSpans.experimentArm));
+  const rows = await db
+    .select({
+      traceId: otelSpans.traceId,
+      spanCount: sql<number>`count(*)::int`,
+      errorCount: sql<number>`count(*) filter (where ${otelSpans.statusCode} = 2)::int`,
+      inputTokens: windowBounds
+        ? sql<number>`coalesce(sum(${otelSpans.inputTokens}) filter (where ${windowBounds}), 0)::float8`
+        : sql<number>`coalesce(sum(${otelSpans.inputTokens}), 0)::float8`,
+      outputTokens: windowBounds
+        ? sql<number>`coalesce(sum(${otelSpans.outputTokens}) filter (where ${windowBounds}), 0)::float8`
+        : sql<number>`coalesce(sum(${otelSpans.outputTokens}), 0)::float8`,
+      costUsd: windowBounds
+        ? sql<string>`coalesce(sum(${otelSpans.costUsd}) filter (where ${windowBounds}), 0)::text`
+        : sql<string>`coalesce(sum(${otelSpans.costUsd}), 0)::text`,
+      unpricedCalls: sql<number>`count(*) filter (where ${and(unpricedCall(), windowBounds)})::int`,
+      lastModelCallFailed: lastModelCallFailedSql(otelSpans),
+      experimentName: sql<
+        string | null
+      >`(array_agg(${otelSpans.experimentName} order by ${pairOrder}) filter (where ${hasPair}))[1]`,
+      experimentArm: sql<
+        string | null
+      >`(array_agg(${otelSpans.experimentArm} order by ${pairOrder}) filter (where ${hasPair}))[1]`,
+      rootFailed: sql<boolean>`coalesce(bool_or(${rootFailedSql(otelSpans.statusCode, otelSpans.attributes)}) filter (where ${inArray(
+        otelSpans.id,
+        representatives.map(({ id }) => id),
+      )}), false)`,
+    })
+    .from(otelSpans)
+    .where(
+      and(
+        eq(otelSpans.projectId, projectParam(projectId)),
+        inArray(
+          otelSpans.traceId,
+          representatives.map(({ traceId }) => traceId),
+        ),
+      ),
+    )
+    .groupBy(otelSpans.traceId);
+  return new Map(rows.map((row) => [row.traceId, row]));
 }
 
 /** List individual project spans in a stable newest-first cursor frame. */
@@ -1003,13 +1211,19 @@ export async function getSpanAggregates(
 /**
  * Trace-grain totals filtered by root fields and matching child spans. Volume
  * is per UTC day, or per UTC hour of each day with `volumeBucket: "hour"`.
+ *
+ * A trace comes from its `otel_trace_summaries` row when that row gives the same figures as its
+ * spans, else from its spans (`summaryGaps`), so the read does not grow with the spans.
  */
 export async function getTraceAggregates(
   projectId: string,
   options: ListTracesOptions & TraceWindow & TraceVolumeOptions & RunRuleOptions,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceAggregateSummary> {
-  const rollups = traceRollups(projectId, options, db);
+  const gaps = summariesAnswer(options) ? await summaryGaps(projectId, options, db) : null;
+  const rollups = gaps
+    ? summaryTraceRollups(projectId, options, gaps, db)
+    : await traceRollups(projectId, options, db);
   const {
     dimensionTraceIds,
     conversationTraceIds,
@@ -1246,8 +1460,9 @@ export async function getTraceKpis(
   projectId: string,
   window: TraceWindow & RunRuleOptions,
   db: TraceQueriesDb = getDb(),
+  limits: TraceRollupLimits = TRACE_ROLLUP_LIMITS,
 ): Promise<TraceKpis> {
-  const rollups = traceRollups(projectId, window, db);
+  const rollups = await traceRollups(projectId, window, db, limits);
   const [row] = await db
     .select({
       traceCount: sql<number>`count(*)::int`,
@@ -1273,8 +1488,9 @@ export async function getTraceDailyAggregates(
   projectId: string,
   window: TraceWindow,
   db: TraceQueriesDb = getDb(),
+  limits: TraceRollupLimits = TRACE_ROLLUP_LIMITS,
 ): Promise<TraceDailyAggregate[]> {
-  const rollups = traceRollups(projectId, window, db);
+  const rollups = await traceRollups(projectId, window, db, limits);
   const day = sql<string>`to_char(date_trunc('day', ${rollups.startedAt} at time zone 'UTC'), 'YYYY-MM-DD')`;
   const rows = await db
     .select({
@@ -1518,7 +1734,8 @@ export async function pruneExpiredTraceSummaries(
   return deleted.length;
 }
 
-function traceMembershipSubqueries(
+/** The trace ids that each run filter of `listTraces` keeps, one subquery per filter. */
+export function traceMembershipSubqueries(
   projectId: string,
   options: ListTracesOptions,
   db: TraceQueriesDb,
@@ -1741,134 +1958,212 @@ function runMemberships(projectId: string, filters: RunMembershipFilters, db: Tr
 function spanWindow(
   projectId: string,
   { since, until, summaryWindow }: Pick<ListTracesOptions, "since" | "until" | "summaryWindow">,
+  spans: { startedAt: AnyPgColumn; traceId: AnyPgColumn } = otelSpans,
 ) {
   if (!summaryWindow || !since || !until)
     return and(
-      since ? gte(otelSpans.startedAt, since) : undefined,
-      until ? lt(otelSpans.startedAt, until) : undefined,
+      since ? gte(spans.startedAt, since) : undefined,
+      until ? lt(spans.startedAt, until) : undefined,
     );
-  return sql`${otelSpans.traceId} in (select s.trace_id from otel_trace_summaries s
+  return sql`${spans.traceId} in (select s.trace_id from otel_trace_summaries s
     where s.project_id = ${projectId}
       and s.started_at >= ${since.toISOString()}::timestamptz
       and s.started_at < ${until.toISOString()}::timestamptz)`;
 }
 
-function traceRollups(
+/**
+ * Whether a summary has what `spanRollups` gives for these options. It has no root name. Its
+ * `run_failed` is not used: a backfill can later add span attributes, which that rule reads.
+ */
+function summariesAnswer(options: ListTracesOptions): boolean {
+  return !options.rootName && !options.unifiedRunStatus && !options.summaryWindow;
+}
+
+/** `traceRollups` with the traces off their summaries, and the traces of `gaps` off their spans. */
+function summaryTraceRollups(
   projectId: string,
-  window: TraceWindow & Pick<ListTracesOptions, "summaryWindow"> & RunRuleOptions,
+  window: TraceWindow,
+  gaps: readonly string[],
   db: TraceQueriesDb,
 ) {
-  const representativeColumns = {
+  const summaries = db
+    .select({
+      traceId: otelTraceSummaries.traceId,
+      // Not in a summary (`summariesAnswer`).
+      rootName: sql<string>`null::text`.as("root_name"),
+      startedAt: sql<Date>`${otelTraceSummaries.startedAt}`.as("started_at"),
+      durationMs: sql<number>`${otelTraceSummaries.durationMs}`.as("duration_ms"),
+      hasError: sql<number>`${otelTraceSummaries.rootError}::int`.as("has_error"),
+      hasFailedSpan: sql<number>`${otelTraceSummaries.hasError}::int`.as("has_failed_span"),
+      inputTokens: sql<number>`${otelTraceSummaries.inputTokens}::float8`.as("input_tokens"),
+      outputTokens: sql<number>`${otelTraceSummaries.outputTokens}::float8`.as("output_tokens"),
+      costUsd: sql<string>`${otelTraceSummaries.costUsd}`.as("cost_usd"),
+    })
+    .from(otelTraceSummaries)
+    .where(
+      and(
+        summaryWindow(projectId, window),
+        gaps.length > 0 ? not(isOneOf(otelTraceSummaries.traceId, gaps)) : undefined,
+      ),
+    );
+  if (gaps.length === 0) return summaries.as("trace_rollups");
+  return unionAll(summaries, spanRollups(projectId, window, { traceIds: gaps }, db)).as(
+    "trace_rollups",
+  );
+}
+
+/**
+ * One row per trace of the window, off its spans: by trace id, or, past `maxWindowTraceIds`, from
+ * a scan of the window's spans and the other spans of the traces that cross its edges. Too many of
+ * those, or a window of summaries: by trace id, every one of them.
+ */
+async function traceRollups(
+  projectId: string,
+  window: RollupWindow,
+  db: TraceQueriesDb,
+  limits: TraceRollupLimits = TRACE_ROLLUP_LIMITS,
+): Promise<ReturnType<typeof summaryTraceRollups>> {
+  const traceIds = await windowTraceIds(projectId, window, db, limits.maxWindowTraceIds);
+  if (traceIds) return spanRollups(projectId, window, { traceIds }, db).as("trace_rollups");
+  const crossing = window.summaryWindow ? null : await crossingTraces(projectId, window, db);
+  const scope: RollupSpans = crossing
+    ? { crossing }
+    : { traceIds: (await windowTraceIds(projectId, window, db, null)) ?? [] };
+  return spanRollups(projectId, window, scope, db).as("trace_rollups");
+}
+
+/** The traces with a span in the window; null when there are more than `limit`. */
+async function windowTraceIds(
+  projectId: string,
+  window: RollupWindow,
+  db: TraceQueriesDb,
+  limit: number | null,
+): Promise<string[] | null> {
+  const query = db
+    .select({ traceId: otelSpans.traceId })
+    .from(otelSpans)
+    .where(and(eq(otelSpans.projectId, projectId), spanWindow(projectId, window)))
+    .groupBy(otelSpans.traceId);
+  const spans = (limit === null ? query : query.limit(limit + 1)).as("window_traces");
+  const [row] = await db
+    .select({ traceIds: sql<string[]>`coalesce(array_agg(${spans.traceId}), '{}')` })
+    .from(spans);
+  const traceIds = row?.traceIds ?? [];
+  return limit !== null && traceIds.length > limit ? null : traceIds;
+}
+
+type RollupWindow = TraceWindow & Pick<ListTracesOptions, "summaryWindow"> & RunRuleOptions;
+
+/**
+ * Which spans `spanRollups` reads: those of `traceIds`, or those of the window and of `crossing`.
+ * The second never reads by every trace id of the window, and needs a window of span times.
+ */
+type RollupSpans = { traceIds: readonly string[] } | { crossing: readonly string[] };
+
+/**
+ * The traces of `scope` that the window has, one row each.
+ *
+ * One scan and one `group by`, with no join. The planner expects one row from each scan of a
+ * project that its statistics do not know yet. It then joins such scans with nested loops, and the
+ * time grows with the square of the spans: 47 s for a new project of 560 runs.
+ */
+function spanRollups(
+  projectId: string,
+  window: RollupWindow,
+  scope: RollupSpans,
+  db: TraceQueriesDb,
+) {
+  const inWindow =
+    window.summaryWindow && "traceIds" in scope ? sql`true` : spanWindow(projectId, window);
+  const isRoot = isNull(otelSpans.parentSpanId);
+  // A trace's representative: its first root in the window, else its first span there.
+  const ofFirst = <T>(column: SQLWrapper) =>
+    sql<T>`(array_agg(${column} order by (${isRoot} and ${inWindow}) desc, (${inWindow}) desc, ${otelSpans.startedAt}, ${otelSpans.spanId}))[1]`;
+  // RP-1797: with `unifiedRunStatus` the run failed by the shared rule (`run-status-sql.ts`),
+  // else its representative (root) span reports an error (AOBS-3). The shared rule opens the
+  // `attributes`, which Postgres stores out of line: only those of the representative, by its key.
+  // cross-project: the id is of a span that this query read in its project.
+  const failed = window.unifiedRunStatus
+    ? sql`((select ${rootFailedSql(sql`r.status_code`, sql`r.attributes`)} from otel_spans r where r.id = ${ofFirst(otelSpans.id)}) or ${lastModelCallFailedSql(otelSpans)})`
+    : sql`${ofFirst(otelSpans.statusCode)} = 2`;
+  const fields = {
     traceId: otelSpans.traceId,
-    rootName: otelSpans.name,
+    rootName: ofFirst<string>(otelSpans.name).as("root_name"),
+    startedAt: ofFirst<Date>(otelSpans.startedAt).as("started_at"),
+    durationMs: ofFirst<number>(otelSpans.durationMs).as("duration_ms"),
+    // 1 when the run is an error. A failed step the agent recovered from does not fail the run.
+    hasError: sql<number>`(case when ${failed} then 1 else 0 end)::int`.as("has_error"),
+    // 1 when any span of the run reports an error, recovered from or not.
+    hasFailedSpan:
+      sql<number>`(case when bool_or(${otelSpans.statusCode} = 2) then 1 else 0 end)::int`.as(
+        "has_failed_span",
+      ),
+    inputTokens: sql<number>`coalesce(sum(${otelSpans.inputTokens}), 0)::float8`.as("input_tokens"),
+    outputTokens: sql<number>`coalesce(sum(${otelSpans.outputTokens}), 0)::float8`.as(
+      "output_tokens",
+    ),
+    costUsd: sql<string>`coalesce(sum(${otelSpans.costUsd}), 0)`.as("cost_usd"),
+  };
+  const query =
+    "traceIds" in scope
+      ? db
+          .select(fields)
+          .from(otelSpans)
+          .where(
+            and(eq(otelSpans.projectId, projectId), isOneOf(otelSpans.traceId, scope.traceIds)),
+          )
+          .$dynamic()
+      : db
+          .select(fields)
+          .from(windowSpans(projectId, window, scope.crossing, db))
+          .$dynamic();
+  return query.groupBy(otelSpans.traceId).having(
+    // A trace whose roots all start outside the window is not in it.
+    sql`bool_or(${isRoot} and ${inWindow}) or (bool_or(${inWindow}) and not bool_or(${isRoot}))`,
+  );
+}
+
+/**
+ * The spans of the window and the other spans of `crossing`, as `otel_spans`: the columns of
+ * `spanRollups`, so that its expressions read them. Two scans, one bounded by the span times.
+ */
+function windowSpans(
+  projectId: string,
+  window: RollupWindow,
+  crossing: readonly string[],
+  db: TraceQueriesDb,
+) {
+  const columns = {
+    id: otelSpans.id,
+    traceId: otelSpans.traceId,
+    spanId: otelSpans.spanId,
+    parentSpanId: otelSpans.parentSpanId,
+    name: otelSpans.name,
+    spanClass: otelSpans.spanClass,
     startedAt: otelSpans.startedAt,
     durationMs: otelSpans.durationMs,
     statusCode: otelSpans.statusCode,
-    rootFailed: rootFailedSql(otelSpans.statusCode, otelSpans.attributes).as("root_failed"),
+    inputTokens: otelSpans.inputTokens,
+    outputTokens: otelSpans.outputTokens,
+    costUsd: otelSpans.costUsd,
   };
-  const windowBounds = spanWindow(projectId, window);
-  const rootedTraces = db
-    .selectDistinctOn([otelSpans.traceId], representativeColumns)
-    .from(otelSpans)
-    .where(and(eq(otelSpans.projectId, projectId), isNull(otelSpans.parentSpanId), windowBounds))
-    .orderBy(asc(otelSpans.traceId), asc(otelSpans.startedAt), asc(otelSpans.spanId));
-  const inWindowRootTraceIds = db
-    .select({ traceId: otelSpans.traceId })
-    .from(otelSpans)
-    .where(and(eq(otelSpans.projectId, projectId), isNull(otelSpans.parentSpanId), windowBounds))
-    .groupBy(otelSpans.traceId);
-  const inWindowRootless = db
-    .select({ traceId: otelSpans.traceId })
-    .from(otelSpans)
-    .where(and(eq(otelSpans.projectId, projectId), windowBounds))
-    .groupBy(otelSpans.traceId)
-    .having(notInArray(otelSpans.traceId, inWindowRootTraceIds))
-    .as("aggregate_in_window_rootless");
-  const rootProbe = alias(otelSpans, "aggregate_root_probe");
-  const rootlessCandidates = db
-    .select({ traceId: inWindowRootless.traceId })
-    .from(inWindowRootless)
-    .where(
-      notExists(
-        db
-          .select({ present: sql`1` })
-          .from(rootProbe)
-          .where(
-            and(
-              eq(rootProbe.projectId, projectId),
-              eq(rootProbe.traceId, inWindowRootless.traceId),
-              isNull(rootProbe.parentSpanId),
-            ),
-          ),
-      ),
-    )
-    .as("aggregate_rootless_candidates");
-  const rootlessRepresentative = db
-    .select(representativeColumns)
-    .from(otelSpans)
-    .where(
-      and(
-        eq(otelSpans.projectId, projectId),
-        windowBounds,
-        eq(otelSpans.traceId, rootlessCandidates.traceId),
-      ),
-    )
-    .orderBy(asc(otelSpans.startedAt), asc(otelSpans.spanId))
-    .limit(1)
-    .as("aggregate_rootless_representative");
-  const rootlessTraces = db
-    .select({
-      traceId: rootlessRepresentative.traceId,
-      rootName: rootlessRepresentative.rootName,
-      startedAt: rootlessRepresentative.startedAt,
-      durationMs: rootlessRepresentative.durationMs,
-      statusCode: rootlessRepresentative.statusCode,
-      rootFailed: rootlessRepresentative.rootFailed,
-    })
-    .from(rootlessCandidates)
-    .crossJoinLateral(rootlessRepresentative);
-  const selectedRoots = unionAll(rootedTraces, rootlessTraces).as("selected_trace_roots");
-  // RP-1797: with `unifiedRunStatus` the run failed by the shared rule (`run-status-sql.ts`),
-  // else its representative (root) span reports an error (AOBS-3).
-  const failed = window.unifiedRunStatus
-    ? sql`(${selectedRoots.rootFailed} or ${lastModelCallFailedSql(otelSpans)})`
-    : sql`${selectedRoots.statusCode} = 2`;
-
-  return db
-    .select({
-      traceId: selectedRoots.traceId,
-      rootName: selectedRoots.rootName,
-      startedAt: selectedRoots.startedAt,
-      durationMs: selectedRoots.durationMs,
-      // 1 when the run is an error. A failed step the agent recovered from does not fail the run.
-      hasError: sql<number>`(case when ${failed} then 1 else 0 end)::int`.as("has_error"),
-      // 1 when any span of the run reports an error, recovered from or not.
-      hasFailedSpan:
-        sql<number>`(case when bool_or(${otelSpans.statusCode} = 2) then 1 else 0 end)::int`.as(
-          "has_failed_span",
+  const inWindow = spanWindow(projectId, window);
+  return unionAll(
+    db
+      .select(columns)
+      .from(otelSpans)
+      .where(and(eq(otelSpans.projectId, projectId), inWindow)),
+    db
+      .select(columns)
+      .from(otelSpans)
+      .where(
+        and(
+          eq(otelSpans.projectId, projectId),
+          isOneOf(otelSpans.traceId, crossing),
+          not(inWindow ?? sql`true`),
         ),
-      inputTokens: sql<number>`coalesce(sum(${otelSpans.inputTokens}), 0)::float8`.as(
-        "input_tokens",
       ),
-      outputTokens: sql<number>`coalesce(sum(${otelSpans.outputTokens}), 0)::float8`.as(
-        "output_tokens",
-      ),
-      costUsd: sql<string>`coalesce(sum(${otelSpans.costUsd}), 0)`.as("cost_usd"),
-    })
-    .from(selectedRoots)
-    .innerJoin(
-      otelSpans,
-      and(eq(otelSpans.projectId, projectId), eq(otelSpans.traceId, selectedRoots.traceId)),
-    )
-    .groupBy(
-      selectedRoots.traceId,
-      selectedRoots.rootName,
-      selectedRoots.startedAt,
-      selectedRoots.durationMs,
-      selectedRoots.statusCode,
-      selectedRoots.rootFailed,
-    )
-    .as("trace_rollups");
+  ).as("otel_spans");
 }
 
 /**

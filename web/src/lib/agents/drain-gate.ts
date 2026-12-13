@@ -1,22 +1,15 @@
 import { type Config, getConfig } from "@/config";
 import { agentModelConfig } from "@/lib/agents/config";
 import type { DrainStep } from "@/lib/contracts/registry";
-import { type FeatureFlagDeps, featureOffForAll } from "@/lib/platform/experimental-features";
 
 /**
- * The agents' drain steps run only while the agents can run somewhere (ADR-0016): the `agents`
- * flag is not off for every project, and the deployment has a model. Otherwise each step returns
- * at once, before any database read, so a deployment without the agents pays nothing for them.
+ * The agents' drain steps run only while the deployment has a model (ADR-0016). Otherwise each
+ * step returns at once, before any database read, so a deployment without a model key pays
+ * nothing for the agents.
  */
 
 /** Whether the agents can run in this deployment, known with no database read. */
-export function agentsCanRun(
-  deps: Partial<Omit<FeatureFlagDeps, "config">> & {
-    config?: Pick<Config, "flags" | "experimentalFeatures" | "anthropic" | "models">;
-  } = {},
-): boolean {
-  const config = deps.config ?? getConfig();
-  if (featureOffForAll("agents", { ...deps, config })) return false;
+export function agentsCanRun(config: Pick<Config, "anthropic" | "models"> = getConfig()): boolean {
   return agentModelConfig(config) !== null;
 }
 

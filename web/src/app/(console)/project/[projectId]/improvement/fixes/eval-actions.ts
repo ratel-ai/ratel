@@ -10,7 +10,6 @@ import {
   trackServerEvent,
 } from "@/lib/platform/telemetry";
 import { parseExpected } from "@/lib/views/eval-gate/defaults";
-import { evalGateEnabledFor } from "@/lib/views/eval-gate/gate";
 import {
   addRunToSet,
   ensureEvalSet,
@@ -22,7 +21,7 @@ import { getEvalSet, removeCase, updateCase } from "@/lib/views/eval-gate/store"
 import { evalHref } from "@/lib/views/eval-gate/view";
 
 /**
- * The eval gate's edits (RC-46), behind `evalGate`: run a simulation,
+ * The eval gate's edits (RC-46): run a simulation,
  * add runs (by id, or more from history), change a run's expected outcome and
  * criteria, remove a run. Any member of the project may; membership is
  * re-resolved here and the client posts only ids and the edited fields.
@@ -54,7 +53,6 @@ async function authorize(projectId: unknown, fixId: unknown): Promise<Actor | nu
     return null;
   const scope = await findProjectScope(projectId);
   if (!scope) return null;
-  if (!(await evalGateEnabledFor(scope.organization))) return null;
   return {
     externalId: scope.user.externalId,
     projectId: scope.project.id,

@@ -54,6 +54,6 @@ export const WIDGETS: Readonly<
 /** The widgets of a layout: it holds every one the server offers. */
 export function offeredTo(layout: OverviewLayout): OfferedWidgets {
   const ids = new Set(layout.map(({ id }) => id));
-  // A layout with the agent's block is the setup's (`overviewSetup`).
+  // A layout with the agent's block is the setup's.
   return offeredWidgets(ids.has("agent")).filter(({ id }) => ids.has(id));
 }

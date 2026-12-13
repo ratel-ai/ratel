@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { SandboxRun } from "@/lib/views/sandboxes";
 import {
   chooseSpread,
   DEFAULT_ROW_LIMIT,
@@ -10,6 +11,7 @@ import {
   valueRowSchema,
   valuesContent,
 } from "../domain/dataset";
+import { rowOfSandboxRun } from "../sandbox-rows";
 
 test("each kind parses, and a query kind gets the default row limit", () => {
   const parse = (query: unknown) => datasetQuerySchema.parse(query);
@@ -90,4 +92,29 @@ test("let Ratel choose: newest failed turns first, then a spread over tasks", ()
   assert.deepEqual(chooseSpread(candidates, 5), ["f-new", "f-old", "a1", "b1", "n1"]);
   assert.deepEqual(chooseSpread(candidates, 1), ["f-new"]);
   assert.deepEqual(chooseSpread(candidates, 100).length, candidates.length);
+});
+
+const run = (over: object) =>
+  ({
+    status: "completed",
+    request: { input: { message: "hi" } },
+    ...over,
+  }) as unknown as SandboxRun;
+
+test("a Playground run that has not ended gives no row, and the refusal says why", () => {
+  for (const status of ["queued", "running"]) {
+    const found = rowOfSandboxRun(run({ status }));
+    assert.equal(found.ok, false);
+    assert.match(found.ok ? "" : found.message, new RegExp(`is ${status}`));
+  }
+});
+
+test("a row copies the input, and the output of the result, else of the response, as text", () => {
+  assert.deepEqual(rowOfSandboxRun(run({ result: { output: "done" } })), {
+    ok: true,
+    input: { message: "hi" },
+    output: "done",
+  });
+  const fromResponse = rowOfSandboxRun(run({ status: "failed", response: { output: { a: 1 } } }));
+  assert.deepEqual(fromResponse.ok && fromResponse.output, '{"a":1}');
 });

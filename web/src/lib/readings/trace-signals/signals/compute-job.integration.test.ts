@@ -419,9 +419,11 @@ test("a reading that lacked turn ids is read again once enough runs carry them, 
   await client.exec(`delete from jobs where kind = 'compute_trace_signals'`);
   await computeProjectTraceSignals(PROJECT_ID, { trigger: "data_fixed" }, jobDeps(db, later));
   const summary = (await latestSignalRun(PROJECT_ID, db))?.summary as {
+    turnsInWindow?: number;
     workflows?: { basis?: { basis: string; since: string; excludedRuns: number } };
   };
   assert.equal(summary.workflows?.basis?.basis, "exact");
+  assert.equal(summary.turnsInWindow, 80, "the window's turns, with the ones left out");
   assert.equal(summary.workflows?.basis?.since, fixedAt.toISOString());
   assert.equal(summary.workflows?.basis?.excludedRuns, 50);
   assert.equal(

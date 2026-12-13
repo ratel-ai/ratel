@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
+import { cutText } from "@/lib/platform/storable";
 import { attrBool, attrString } from "./anyvalue";
 import {
   ancestorsOf,
@@ -113,7 +114,7 @@ export function toolErrorType(span: DecodedSpan): string | null {
     attrString(span.attributes, "error_type") ||
     (exception ? attrString(exception.attributes, "exception.type") : undefined) ||
     (status && status !== "success" ? status : undefined);
-  return (named ?? "error").slice(0, MAX_ERROR_TYPE);
+  return cutText(named ?? "error", MAX_ERROR_TYPE);
 }
 
 /** A result cut short (an import keeps a few kilobytes) still opens like this when it failed. */
@@ -285,7 +286,7 @@ const MAX_ARG_HASH = 64;
 
 function sentArgumentHash(span: DecodedSpan): string | null {
   const sent = attrString(span.attributes, ARG_HASH_KEY)?.trim();
-  return sent ? sent.slice(0, MAX_ARG_HASH) : null;
+  return sent ? cutText(sent, MAX_ARG_HASH) : null;
 }
 
 function argumentHash(span: DecodedSpan): string | null {
@@ -447,8 +448,8 @@ function toolRow(
     ingestSource: "otlp",
     clientEventId: `otlp:tool:${span.traceId}:${callSpan}`,
     eventId: null,
-    sourceId: attrString(span.resourceAttributes, "service.name")?.slice(0, MAX_ID) ?? null,
-    invocationId: (callId ?? span.spanId).slice(0, MAX_ID),
+    sourceId: cutText(attrString(span.resourceAttributes, "service.name"), MAX_ID),
+    invocationId: cutText(callId ?? span.spanId, MAX_ID),
     turnId: null,
     traceId: span.traceId,
     spanId: span.spanId,
@@ -471,7 +472,7 @@ function toolRow(
     catalogVersion: null,
     harness: null,
     environment: null,
-    endUserId: resolveUp(span, byId, USER_KEYS)?.slice(0, MAX_ID) ?? null,
+    endUserId: cutText(resolveUp(span, byId, USER_KEYS), MAX_ID),
     inputTokens: null,
     outputTokens: null,
     costUsd: null,

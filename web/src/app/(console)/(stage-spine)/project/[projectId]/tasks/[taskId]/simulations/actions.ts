@@ -6,7 +6,6 @@ import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { getSessionContext } from "@/lib/platform/session";
 import { reportServerException, trackServerEvent } from "@/lib/platform/telemetry";
-import { evalGateEnabledForActor } from "@/lib/views/eval-gate/gate";
 import { loadFixContext } from "@/lib/views/eval-gate/service";
 import { createFixShipment } from "@/lib/views/fixes/loop-queries";
 import { runTaskSimulation } from "@/lib/views/task-evals/simulation";
@@ -31,7 +30,6 @@ export async function changeTaskSimulationAction(
     const result = await changeTaskSimulation(input, {
       getSession: getSessionContext,
       findProjectScope,
-      enabled: evalGateEnabledForActor,
       ship: createFixShipment,
       loadFix: loadFixContext,
       run: async (fixId, options) => {

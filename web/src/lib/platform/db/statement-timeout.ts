@@ -25,6 +25,12 @@ export interface StatementTimeoutOptions {
   operation: string;
   db?: BoundReadDb;
   timeoutMs?: number | null;
+  /**
+   * False: the planner joins with hashes or merges, never with nested loops. For a read that joins
+   * many rows of one project. The planner expects one row from a project that its statistics do not
+   * know yet, and nested loops over such scans take the square of the rows.
+   */
+  nestedLoops?: boolean;
   startActiveSpan?: StartActiveSpan;
 }
 
@@ -73,10 +79,23 @@ export async function withStatementTimeout<T>(
     // whole read — otherwise `finally` ends it before the promise settles — and
     // so a thrown/cancelled read is caught here rather than escaping unmarked.
     try {
-      if (boundedTimeoutMs === null) return await read(db);
+      const settings = [
+        ...(boundedTimeoutMs === null ? [] : [["statement_timeout", String(boundedTimeoutMs)]]),
+        // The planner prices a loop that it cannot avoid so high that it would also compile the query.
+        ...(options?.nestedLoops === false
+          ? [
+              ["enable_nestloop", "off"],
+              ["jit", "off"],
+            ]
+          : []),
+      ];
+      if (settings.length === 0) return await read(db);
       return await db.transaction(async (tx) => {
         await tx.execute(
-          sql`select set_config('statement_timeout', ${String(boundedTimeoutMs)}, true)`,
+          sql`select ${sql.join(
+            settings.map(([name, value]) => sql`set_config(${name}, ${value}, true)`),
+            sql`, `,
+          )}`,
         );
         return read(tx);
       });

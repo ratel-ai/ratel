@@ -50,8 +50,8 @@ model in N of M runs", "Not counted in calls", Hypothesis, and its sessions. The
 Pareto sentence and the list's counts, and are archived and put back as any stored issue. The judge
 does not read them yet: its input (`SessionIssueInput`) holds a rule's kind only.
 
-**The Project Agent investigates (`sessionIssueModel`, RC-2080).** Where the flag and `agents` are
-on and the agent has a model, the job opens Project Agent investigations in place of the judge's one
+**The Project Agent investigates (`sessionIssueModel`, RC-2080).** Where the flag is on and the
+agent has a model, the job opens Project Agent investigations in place of the judge's one
 call (`investigate.ts`); otherwise the judge runs as before. At most 5 a run, unchanged facts
 skipped, the weak cases first: rows to look at and rows withheld for no cause, then Agent health
 issues (`trace_signals`) with no fix, then session issues with a cause and no fix, then the rest.

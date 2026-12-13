@@ -33,7 +33,6 @@ import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { reportServerException, trackServerEvent } from "@/lib/platform/telemetry";
 import { hasEffect, changeOf as simulationChangeOf } from "@/lib/views/eval-gate/change";
-import { EVAL_GATE_OFF_ERROR, evalGateEnabledForActor } from "@/lib/views/eval-gate/gate";
 import { listEvalBadges } from "@/lib/views/eval-gate/service";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import type { FixDraftRow } from "@/lib/views/fix-drafts/schema";
@@ -88,15 +87,12 @@ import "@/lib/views/task-evals/ship";
  * lives in `lib/mcp/stages.ts`, not here, so regrouping the stages changes
  * metadata and never a tool.
  *
- * Listed for everyone with app access, as the console's Fixes and Tasks are. `run_eval` and
- * `get_eval` need `evalGate`; off, they refuse with `forbidden` (`eval_gate_off`).
+ * Listed for everyone with app access, as the console's Fixes and Tasks are.
  *
- * Owned (ADR-0004): the eval gate is an env flag. `list_tasks` and
- * `get_task` read the Tasks page's model and one task's page; a task's scorers,
- * scores, eval set and shipments only with `evalGate`. A fix with tasks is simulated once per task on the task's
- * eval set (`lib/views/task-evals`); other fixes on their own eval set.
- * A fix's `draft` is its newest fix draft while the eval gate is on
- * (`evalGate`), else null.
+ * `list_tasks` and `get_task` read the Tasks page's model and one task's page, with a task's
+ * scorers, scores, eval set and shipments. A fix with tasks is simulated once per task on the
+ * task's eval set (`lib/views/task-evals`); other fixes on their own eval set. A fix's `draft` is
+ * its newest fix draft.
  */
 export interface LoopOperationDeps {
   /** The Tasks page's model, fix counts included (`buildTaskList` with Fixes' open fixes). */
@@ -129,17 +125,11 @@ export interface LoopOperationDeps {
     projectId: string,
     fix: Pick<Fix, "id" | "short">,
   ) => Promise<SimulationOutcome | null>;
-  /**
-   * `evalGate` for the caller in the project's organization
-   * (`evalGateEnabledForActor`): an OAuth user as the console decides them, an
-   * API key as `project:<id>` with the organization's properties.
-   */
-  evalGateEnabled: (projectId: string, actor: string) => Promise<boolean>;
   /** Whether archiving is on for the project (`sessionIssues`); not asked when left out (off). */
   issueArchiveEnabled?: (projectId: string) => Promise<boolean>;
   /** The archived fixes of every kind, for list_fixes with includeArchived. */
   loadArchivedFixes?: (projectId: string) => Promise<ArchivedFix[]>;
-  /** The fix's newest draft (`lib/views/fix-drafts`), read only while the eval gate is on. */
+  /** The fix's newest draft (`lib/views/fix-drafts`). */
   recordLineage: typeof recordLineage;
   createFixExperiment: typeof createFixExperiment;
   getFixExperiment: typeof getFixExperiment;
@@ -178,7 +168,6 @@ export const defaultLoopDeps: LoopOperationDeps = {
   runTaskSimulation,
   latestTaskSimulations: (projectId, fixId) => latestTaskSimulations(projectId, fixId),
   latestEval: (projectId, fix) => latestEvalOutcome(projectId, fix),
-  evalGateEnabled: (projectId, actor) => evalGateEnabledForActor(projectId, actor),
   issueArchiveEnabled: async (projectId) => {
     const organization = await getOrganizationByProjectId(projectId);
     return organization ? issueArchiveEnabled(organization) : false;
@@ -481,15 +470,6 @@ async function simulate(
 /** How often an agent should look again while a simulation runs. */
 const EVAL_POLL_SECONDS = 20;
 
-/** The eval gate is decided for this caller in the project's organization (RC-46/RC-61): off, nothing is simulated or read. */
-async function requireEvalGate(deps: LoopOperationDeps, ctx: OperationContext): Promise<string> {
-  const actor = actorOf(ctx.auth, ctx.projectId);
-  if (!(await deps.evalGateEnabled(ctx.projectId, actor))) {
-    throw new McpOperationError("forbidden", EVAL_GATE_OFF_ERROR, { reason: "eval_gate_off" });
-  }
-  return actor;
-}
-
 /**
  * A simulation as `run_eval` and `get_eval` report it, with the hint for what
  * to do next. Simulated means historical runs were replayed with the fix
@@ -542,7 +522,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
       domain: "observability",
       title: "List tasks",
       description:
-        "List the project's tasks with their runs, status, finish rate and fix counts, plus the reading's totals, its state and the asks no task serves. Call get_task with a taskId for its steps, issues, scorers and eval set.",
+        "List the project's tasks with their runs, status, finish rate and fix counts, plus the reading's totals, its state, its coverage (the runs it read of the runs its window holds now) and the asks no task serves. Call get_task with a taskId for its steps, issues, scorers and eval set.",
       keywords: ["list tasks", "workflows", "task scores"],
       scope: "project",
       mutates: false,
@@ -565,7 +545,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
       domain: "observability",
       title: "Get task",
       description:
-        "Read one task as its page shows it: steps, flow, order stability, self-corrections, issues, fixes, cost, example runs, its scorers (the ones attached to the task, each with its 7-day result and 14-day trend), and with the evalGate flag on its eval set and shipments with post-ship results. Use list_fixes for the task's fixes.",
+        "Read one task as its page shows it: steps, flow, order stability, self-corrections, issues, fixes, cost, example runs, its scorers (the ones attached to the task, each with its 7-day result and 14-day trend), its eval set, and its shipments with post-ship results. Use list_fixes for the task's fixes.",
       keywords: ["get task", "task scorers", "task eval set"],
       scope: "project",
       mutates: false,
@@ -578,12 +558,11 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
         if (!read) throw notFound("task");
         const task = read.row;
         const tracker = new TruncationTracker();
-        const enabled = await deps.evalGateEnabled(ctx.projectId, actorOf(ctx.auth, ctx.projectId));
-        // As the Task page: the task's scorers of the one model, whatever the eval gate.
+        // As the Task page: the task's scorers of the one model.
         const [scorers, evalSet, shipments] = await Promise.all([
           deps.liveTaskScorers(ctx.projectId, task.id),
-          enabled ? deps.taskEvalViewFor(ctx.projectId, task.id) : null,
-          enabled ? deps.taskShipmentsFor(ctx.projectId, task.id) : null,
+          deps.taskEvalViewFor(ctx.projectId, task.id),
+          deps.taskShipmentsFor(ctx.projectId, task.id),
         ]);
         return {
           data: {
@@ -741,8 +720,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
           (fix) => !params.insightId || fix.issues.some((issue) => issue.id === params.insightId),
         );
         const page = tracker.take(capRows(matching, params.limit));
-        const gateOn = await deps.evalGateEnabled(ctx.projectId, actorOf(ctx.auth, ctx.projectId));
-        const badges = gateOn ? await readEvalBadges(deps, ctx.projectId) : null;
+        const badges = await readEvalBadges(deps, ctx.projectId);
         const fixes = await Promise.all(
           page.map(async (fix) => ({
             ...fixRow(
@@ -750,9 +728,9 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
               fix,
               tracker,
               shippedFor(shipped, fix),
-              gateOn ? await deps.latestFixDraft(ctx.projectId, fix.id) : null,
+              await deps.latestFixDraft(ctx.projectId, fix.id),
             ),
-            evalBadge: badges ? (badges[fix.id] ?? { state: "none" }) : null,
+            evalBadge: badges[fix.id] ?? { state: "none" },
           })),
         );
         return {
@@ -784,7 +762,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
       domain: "improvement",
       title: "Get fix",
       description:
-        "Read one fix with its change, taskIds, draft, evidence, experiments and shipments. The chain lists its sources in order. A ready draft supplies the change when the eval gate is on. Pass fixId or insightId. Call run_eval to simulate the fix.",
+        "Read one fix with its change, taskIds, draft, evidence, experiments and shipments. The chain lists its sources in order. A ready draft supplies the change. Pass fixId or insightId. Call run_eval to simulate the fix.",
       keywords: ["get fix", "fix for an insight", "how do i fix"],
       scope: "project",
       mutates: false,
@@ -806,9 +784,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
           // As list_fixes reads it, so a shipment under an id merged into the fix counts here too.
           readProjectShipments(deps, ctx.projectId),
         ]);
-        const draft = (await deps.evalGateEnabled(ctx.projectId, actorOf(ctx.auth, ctx.projectId)))
-          ? await deps.latestFixDraft(ctx.projectId, fix.id)
-          : null;
+        const draft = await deps.latestFixDraft(ctx.projectId, fix.id);
         const self = fixRef(ctx.projectId, fix);
         return {
           data: {
@@ -857,7 +833,6 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
       params: z.object({ ...projectScoped, fixId: fixIdParam }),
       async execute(ctx, params) {
         const fix = await requireFix(deps, ctx.projectId, params.fixId);
-        await requireEvalGate(deps, ctx);
         if (fix.subject.tasks.length > 0) {
           const runs = await deps.latestTaskSimulations(ctx.projectId, fix.id);
           if (runs.length === 0)
@@ -893,14 +868,14 @@ export function loopWriteOperations(deps: LoopOperationDeps = defaultLoopDeps): 
       domain: "writes",
       title: "Run eval on a fix",
       description:
-        "Eval gate on a fix, not the evals_* sandbox evals: check a fix before it ships by queueing one simulation per affected task (evalGate flag). A fix without tasks uses the per-fix eval. Poll get_eval while runs are pending. If the status is drafting, read get_fix. Call run_eval when the draft is ready. Call mark_fix_shipped when the fix is live.",
+        "Eval gate on a fix, not the evals_* sandbox evals: check a fix before it ships by queueing one simulation per affected task. A fix without tasks uses the per-fix eval. Poll get_eval while runs are pending. If the status is drafting, read get_fix. Call run_eval when the draft is ready. Call mark_fix_shipped when the fix is live.",
       keywords: ["run eval", "simulate a fix", "before and after", "fix", "eval gate"],
       scope: "project",
       mutates: true,
       params: z.object({ ...projectScoped, fixId: fixIdParam }),
       async execute(ctx, params) {
         const fix = await requireFix(deps, ctx.projectId, params.fixId);
-        const actor = await requireEvalGate(deps, ctx);
+        const actor = actorOf(ctx.auth, ctx.projectId);
         if (fix.subject.tasks.length > 0) {
           const draft = await deps.latestFixDraft(ctx.projectId, fix.id);
           const change = simulationChangeOf(fix, draft?.status === "ready" ? draft.change : null);

@@ -5,7 +5,7 @@ import type { Organization } from "@/lib/platform/organizations";
  * Whether a model supports the stored session issues (`sessionIssueModel`,
  * `FF_SESSION_ISSUE_MODEL`), for the PROJECT's organization. Off by default, and off when the
  * switch cannot be read: no job is queued and no model is called then. The judge, the reads and
- * the Project Agent all read this one switch; the agent runs where `agents` is on too, and the
+ * the Project Agent all read this one switch; the agent runs where it has its model, and the
  * judge runs elsewhere (`job.ts`).
  */
 export const SESSION_ISSUE_MODEL_FLAG = "sessionIssueModel" as const;
@@ -54,7 +54,7 @@ export async function sessionIssueReadsEnabled(
 /**
  * Whether Ratel's Project Agent investigates the stored issues (`sessionIssueModel`), for the
  * PROJECT's organization. Off by default, and off when the
- * switch cannot be read. It works only where `agents` is on too: the agents layer answers that.
+ * switch cannot be read. It works only where the agent has its model: the agents layer answers that.
  */
 export const SESSION_ISSUE_AGENT_FLAG = SESSION_ISSUE_MODEL_FLAG;
 

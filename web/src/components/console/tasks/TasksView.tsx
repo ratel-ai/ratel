@@ -6,6 +6,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
 import { readingSinceText } from "@/components/console/health/section-preview-model";
+import { CoverageLine } from "@/components/console/health/v2/CoverageLine";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { TasksTable } from "@/components/console/tasks/TasksTable";
 import { TopLevelTasksTable } from "@/components/console/tasks/TopLevelTasksTable";
@@ -65,6 +66,12 @@ export function TasksView({
         }
       />
       <PageBody wide className={model.state === "ready" || stepsView ? undefined : "flex-1"}>
+        {/* The steps have a reading of their own, with its own note. */}
+        {!stepsView && model.coverage?.low ? (
+          <Callout tone="warning" title="These tasks cover a small part of your runs">
+            <CoverageLine coverage={model.coverage} now={now} />
+          </Callout>
+        ) : null}
         {stepsView ? (
           stepsView
         ) : model.state === "ready" ? (

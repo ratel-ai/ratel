@@ -1,13 +1,10 @@
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AgentChatSkeleton } from "@/components/console/agent/AgentSkeletons";
 import { AgentTab } from "@/components/console/agent/AgentTab";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentModelNotice } from "@/lib/agents/config";
-import { agentsEnabled } from "@/lib/agents/gate";
 import { agentSectionLinks } from "@/lib/agents/sections";
 import { listAgentThreads, readAgentThread } from "@/lib/agents/threads/actions";
 import { createDrizzleApprovalStore } from "@/lib/agents/threads/approvals";
@@ -16,7 +13,6 @@ import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { getDb } from "@/lib/platform/db/client";
 import { dbConfigured } from "@/lib/platform/db/request";
-import { showsTurnOnState } from "@/lib/platform/experimental-features";
 
 export const metadata = { title: "Agent" };
 
@@ -49,20 +45,9 @@ async function AgentPageContent({ params, searchParams }: AgentPageProps) {
     );
   }
   const scope = await requireProjectScope(projectId);
-  const subject = {
-    projectId: scope.project.id,
-    organizationId: scope.organization.id,
-    actor: scope.user.externalId,
-  };
-  if (!(await agentsEnabled(subject))) {
-    if (showsTurnOnState("agents")) return <FeatureOff flag="agents" />;
-    notFound();
-  }
-
   const deps = {
     getSession: async () => ({ user: scope.user }),
     findProjectScope: async () => ({ project: scope.project, organization: scope.organization }),
-    enabled: async () => true,
     isRestricted: async () => false,
     store: createDrizzleThreadStore(getDb()),
     approvals: createDrizzleApprovalStore(getDb()),

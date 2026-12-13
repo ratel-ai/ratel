@@ -32,11 +32,11 @@ RATEL_REPO="${RATEL_REPO:-https://github.com/ratel-ai/ratel.git}"
 RATEL_HUB_URL="${RATEL_HUB_URL:-https://hub.docker.com/v2/repositories/ratelai/ratel}"
 RATEL_METADATA_URL="${RATEL_METADATA_URL:-http://169.254.169.254}"
 RATEL_DMI_DIR="${RATEL_DMI_DIR:-/sys/class/dmi/id}"
-README_SERVER_URL="https://github.com/ratel-ai/ratel#on-a-server"
+README_SERVER_URL="https://github.com/ratel-ai/ratel/blob/main/docs/self-hosting/install.md#on-a-server"
 MIN_COMPOSE=2.24
 MIN_RAM_MB=4096
 MIN_DISK_MB=5120
-# The three secrets README.md "On a server" asks for, the external scheduler's bearer, and the key
+# The three secrets docs/self-hosting/install.md "On a server" asks for, the external scheduler's bearer, and the key
 # that seals sandbox secrets (base64, the others hex: see new_secret).
 ENV_SECRETS="POSTGRES_PASSWORD TRACE_SIGNALS_HASH_SALT RATEL_SECRET_KEY CRON_SECRET SANDBOX_SECRETS_KEY"
 SUDO=""
@@ -44,7 +44,7 @@ SUDO=""
 IMAGE=ratelai/ratel
 CADDY_IMAGE=caddy:2.11-alpine
 AUTH_USER=ratel
-# README.md "On a server": the SDKs and MCP clients use project API keys on these routes, and a
+# docs/self-hosting/install.md "On a server": the SDKs and MCP clients use project API keys on these routes, and a
 # monitor reads /api/health. Each prefix also opens its subpaths, but never /v1foo.
 OPEN_ROUTES="/v1 /v2 /api/v1 /api/v2 /api/mcp"
 HEALTH_ROUTE=/api/health

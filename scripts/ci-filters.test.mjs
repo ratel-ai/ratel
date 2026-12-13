@@ -85,6 +85,16 @@ test("nightly.yml sets no output: no job of ci.yml uses it", () => {
   assertFalse(r, OUTPUTS);
 });
 
+// Each leg runs this script first: it deletes the files that the hash of the leg leaves out.
+test("passed-legs.mjs sets every output, and its test sets none", () => {
+  assertTrue(on(["scripts/passed-legs.mjs"]), OUTPUTS);
+  assertFalse(on(["scripts/passed-legs.test.mjs"]), OUTPUTS);
+});
+
+test("mark-passed.yml sets no output: it writes a marker after a leg, and no leg uses it", () => {
+  assertFalse(on([".github/workflows/mark-passed.yml"]), OUTPUTS);
+});
+
 test("setup-branch-ruleset.sh sets every output", () => {
   const r = on(["scripts/setup-branch-ruleset.sh"]);
   assertTrue(r, OUTPUTS);

@@ -21,16 +21,15 @@ const listed = (options: Parameters<typeof assembleOperations>[0]) =>
 
 test("with every switch off, no session issue tool is listed", () => {
   assert.deepEqual(listed({}), []);
-  assert.deepEqual(listed({ agents: true, agentRoutines: true }), []);
+  assert.deepEqual(listed({ projectAgentToolset: true }), []);
 });
 
 test("each switch lists only its own tools", () => {
   assert.deepEqual(listed({ sessionIssues: true }), ["get_session_issues"]);
   assert.deepEqual(listed({ issueArchive: true }), ARCHIVE_TOOLS);
-  // The Project Agent's tools: in its own toolset (`agentRoutines`) only.
+  // The Project Agent's tools: in its own toolset (`projectAgentToolset`) only.
   assert.deepEqual(listed({ sessionIssueAgent: true }), []);
-  assert.deepEqual(listed({ sessionIssueAgent: true, agents: true }), []);
-  assert.deepEqual(listed({ sessionIssueAgent: true, agentRoutines: true }), AGENT_TOOLS);
+  assert.deepEqual(listed({ sessionIssueAgent: true, projectAgentToolset: true }), AGENT_TOOLS);
 });
 
 function port(on: readonly CoreFlag[], asked: string[] = []) {

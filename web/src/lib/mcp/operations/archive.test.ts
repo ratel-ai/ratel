@@ -368,7 +368,8 @@ function readFixes(params: Record<string, unknown>, on: boolean) {
     loadProjectFixes: async () => model,
     loadProjectFixesWithIntents: async () => model,
     listProjectShipments: async () => [],
-    evalGateEnabled: async () => false,
+    listEvalBadges: async () => [],
+    latestFixDraft: async () => null,
     issueArchiveEnabled: async () => on,
     loadArchivedFixes: async () => [archivedFix],
   } as unknown as LoopOperationDeps;

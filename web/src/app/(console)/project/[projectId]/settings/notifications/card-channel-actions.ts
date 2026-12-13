@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { agentsEnabled } from "@/lib/agents/gate";
 import {
   type CardChannelResult,
   readCardChannel,
@@ -21,7 +20,6 @@ function deps(projectId: string) {
     {
       getSession: getSessionContext,
       findProjectScope: (id) => findProjectScope(id),
-      enabled: (subject) => agentsEnabled(subject),
       isRestricted: isRestrictedBySupportSession,
     },
     async () => (await findProjectScope(projectId))?.role === "admin",

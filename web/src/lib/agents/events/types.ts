@@ -26,7 +26,7 @@ export type AgentEventInput = {
 
 export type AgentEvent = AgentEventInput & { id: string; seq: number; createdAt: Date };
 
-/** The projects a collect reads, with the `agents` flag on. */
+/** The projects a collect reads. */
 export type EventProject = { projectId: string; organizationId: string };
 
 export type CollectWindow = {

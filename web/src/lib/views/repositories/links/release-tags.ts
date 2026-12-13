@@ -19,11 +19,11 @@
  * which `v3.12.0-mac` names. Such a match counts {@link EMBEDDED_PENALTY} less.
  */
 
-import { embeddedVersions, releaseVersionOf, versionOf } from "@/lib/contracts/release-version";
+import { embeddedVersions, versionOf } from "@/lib/contracts/release-version";
 import type { RepositoryTag } from "../github/port";
 
+export { releaseVersionOf, versionOf } from "@/lib/contracts/release-version";
 export type { RepositoryTag };
-export { releaseVersionOf, versionOf };
 
 export type ReleaseTagMatch = { sha: string; tag: string; confidence: number };
 
@@ -47,8 +47,6 @@ const RANKS = [0.95, 0.95, 0.85, 0.7, 0.6] as const;
 
 /** How much less a release found inside the build metadata counts than the whole version. */
 const EMBEDDED_PENALTY = 0.05;
-
-const EMBEDDED = /(?<!\d)(?<!\d\.)(\d+\.\d+\.\d+(?:\.\d+)?)(?!\d|\.\d)/g;
 
 /** The commit of the tag that names `version`, with its confidence; null when none or two. */
 export function matchReleaseTag(

@@ -108,7 +108,10 @@ test("without a simulator model an exact match answers 200, other args 501 no_si
     simulate,
   });
   assert.equal(other.status, 501);
-  assert.equal((await other.json()).error, "no_simulator_model");
+  assert.deepEqual(await other.json(), {
+    error: "no_simulator_model",
+    message: "Simulated tool answers from a model are part of Ratel Cloud.",
+  });
 });
 
 /** The Ratel Cloud simulator model of the run's project, over a client that throws `error`. */

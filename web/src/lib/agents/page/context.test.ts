@@ -169,3 +169,35 @@ test("a page context keeps a saving operation only as the server declares it", (
     ],
   );
 });
+
+test("an Explore panel whose last run failed carries the error the member sees, clipped", () => {
+  const view = explorePageView({
+    range: { preset: "7d" },
+    filters: {},
+    panels: [
+      {
+        title: "Traces",
+        query: { kind: "sql", text: "select count(*) from tracez" },
+        error: "The table tracez is not an RQL table.",
+      },
+      { title: "Long", query: { kind: "funnel" }, error: "e".repeat(400) },
+      { title: "Fine", query: { kind: "funnel" } },
+    ],
+  });
+  assert.equal(view.items?.[0]?.error, "The table tracez is not an RQL table.");
+  assert.equal(view.items?.[1]?.error?.length, 300);
+  assert.equal(view.items?.[2] && "error" in view.items[2], false);
+});
+
+test("the server keeps a panel's error up to 300 characters, and the model reads it", () => {
+  const item = { kind: "panel", id: "1", title: "Traces", query: "select 1", error: "Refused." };
+  const kept = parsePageContext({ ...context, items: [item] }, PROJECT);
+  assert.deepEqual(kept?.items, [item]);
+  assert.equal(
+    parsePageContext({ ...context, items: [{ ...item, error: "e".repeat(301) }] }, PROJECT),
+    null,
+    "an oversized error",
+  );
+  const text = pageContextText({ ...context, items: [item] });
+  assert.match(text, /In view, panel 1: Traces \[select 1\]; its last run failed: Refused\./);
+});

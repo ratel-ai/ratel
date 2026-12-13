@@ -1,3 +1,4 @@
+import { cutText } from "@/lib/platform/storable";
 import { isContentFreeAttributeKey } from "./content-keys";
 import type { AttrMap, DecodedSpan } from "./types";
 
@@ -51,7 +52,7 @@ export function storedSpanEvents(span: DecodedSpan): Stored<StoredSpanEvent> {
     if (Object.keys(event.attributes).length > 0 && Object.keys(attributes).length === 0) continue;
     if (!Number.isFinite(event.timeUnixMs)) continue;
     kept.push({
-      name: event.name.slice(0, MAX_EVENT_NAME),
+      name: cutText(event.name, MAX_EVENT_NAME),
       timeUnixMs: event.timeUnixMs,
       attributes,
     });

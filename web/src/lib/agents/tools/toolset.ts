@@ -97,7 +97,7 @@ const SECRET = "[secret]";
 
 export const defaultToolsetDeps: AgentToolsetDeps = {
   // The routine tools are the agent's too: it reads the routines and proposes new ones.
-  operations: (options) => assembleOperations({ ...options, agentRoutines: true }),
+  operations: (options) => assembleOperations({ ...options, projectAgentToolset: true }),
   evalsEnabled: evalsForCaller,
   repositoriesEnabled: repositoriesForCaller,
   sessionIssueTools: sessionIssueToolsForCaller,

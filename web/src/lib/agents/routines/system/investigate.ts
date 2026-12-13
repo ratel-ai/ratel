@@ -1,7 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { getConfig } from "@/config";
 import { agentModelConfig } from "@/lib/agents/config";
-import { agentsEnabled } from "@/lib/agents/gate";
 import { agentUsage } from "@/lib/agents/schema";
 import { createDrizzleThreadStore, type ThreadStore } from "@/lib/agents/threads/store";
 import type { AgentToolset } from "@/lib/agents/tools/toolset";
@@ -20,8 +19,7 @@ import { enqueueCauseCheck } from "@/lib/views/health/issue-judge/job";
 /**
  * The system routine `investigate_session_issues` (`sessionIssueModel`): the Project Agent's side
  * of the issue investigations that `lib/views/health/issue-judge/investigate.ts` orders after
- * each signal run. It answers whether the agent can run for the organization (`agents` on and a
- * model), checks the agent's usage limit, and opens one thread per issue, whose first message
+ * each signal run. It answers whether the agent can run (a model is configured), checks the agent's usage limit, and opens one thread per issue, whose first message
  * tells the agent what to read and to end with `record_issue_finding`. When a thread's run ends,
  * `endInvestigation` stores `unclear` for an investigation that recorded nothing.
  *
@@ -36,22 +34,14 @@ export interface InvestigationAgentDeps {
   db?: () => Db;
   store?: () => Pick<ThreadStore, "postMessage">;
   modelConfigured?: () => boolean;
-  agentsOn?: (organizationId: string) => Promise<boolean>;
   budget?: (request: AgentBudgetRequest) => Promise<AgentBudgetAnswer>;
   runBudgetUsd?: () => number;
 }
 
 export function projectAgentInvestigations(deps: InvestigationAgentDeps = {}): InvestigationAgent {
   return {
-    async available(organization) {
-      if (!(deps.modelConfigured ?? (() => agentModelConfig() !== null))()) return false;
-      try {
-        return await (deps.agentsOn ?? ((organizationId) => agentsEnabled({ organizationId })))(
-          organization.id,
-        );
-      } catch {
-        return false;
-      }
+    async available() {
+      return (deps.modelConfigured ?? (() => agentModelConfig() !== null))();
     },
     async allows(organizationId, reserveUsd) {
       const answer = await (deps.budget ?? checkAgentBudget)({

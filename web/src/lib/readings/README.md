@@ -43,8 +43,8 @@ model reads each one, behind `sessionIssueModel` and a configured model),
 `enqueueTopics` (filled by `topics/register.ts`) and
 `enqueueExplore` (filled by `tool-explorer/register.ts` with the signal run's id) and
 `enqueueFixDrafts` (filled by `views/fix-drafts/register.ts`: drafts for the new rewrite fixes,
-behind the `evalGate` flag and a model key) and `enqueueTaskScores` (filled by
-`views/task-scorers/register.ts`: the project's live task scores, behind the `evalGate` flag).
+behind a model key) and `enqueueTaskScores` (filled by
+`views/task-scorers/register.ts`: the project's live task scores).
 An `unknown_tool` issue about a tool that exists (in the catalog, or with an ok call in the window: `loadSucceededTools`) is told as missing from the captured tool list and raises no "Build a tool" fix (`trace-signals/signals/unknown-tool-standing.ts`); one whose calls ran costs no Health score points.
 `models/` is the model kit (ADR-0018): `models.text(feature)` and `models.chat(feature)` give a
 feature the deployment's model for it, whoever serves it, or null. `features.ts` lists every

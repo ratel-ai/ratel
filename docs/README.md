@@ -8,8 +8,11 @@ Project documentation that doesn't belong in a code folder.
 adr/                              Architecture decision records
 perf/                             How the console's speed is measured, and main's local baseline
 assets/                           Images and other static assets
+assets/readme/                    The README's images: build.py draws the SVGs; the console tours are the Site Copilot seed
+console.md                        The console: every page, the experimental features, the agent, GitHub and Slack
 schemas/                          JSON Schemas of the platform's documents
 settings.md                       Every setting of the platform (generated from web/src/config.ts)
+self-hosting/install.md           Install and run Ratel: every install path, sign-in, models, servers, upgrades
 self-hosting/sending-data.md      Sending traces, logs, events and catalogs to a self-hosted install
 self-hosting/integrations.md      Self-hosting: feature switches, Slack, sandboxes and the Ratel Cloud services
 self-hosting/local-models.md      Self-hosting with no model key, or with Ollama or llama.cpp
@@ -23,6 +26,10 @@ github-repositories.md            Guide: connect a project to its GitHub reposit
 ```
 
 ## Guides
+
+[Install and run Ratel](self-hosting/install.md) — every way to install Ratel (the one-command installer, a VM in your cloud, one-click deploys, Docker Compose, the image alone), signing in and inviting people, the model settings, the first steps, the integrations, data retention, the demo data, running it on a server behind a proxy, backups, upgrades, supported versions and the everyday commands.
+
+[The console](console.md) — what each page shows, the features and their flags, the proactive agent, and the GitHub and Slack integrations.
 
 [Settings reference](settings.md) — every setting of the platform, by section: its environment variable, its config-file key, its default and what it does. Generated from `web/src/config.ts` with `pnpm --filter @ratel/platform settings:generate`; a test fails when they differ.
 

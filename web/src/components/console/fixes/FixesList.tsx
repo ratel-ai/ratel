@@ -113,7 +113,7 @@ export function FixesList({
 }: {
   model: FixesModel;
   now: string;
-  /** Each fix's eval gate, by fix id; null when `cloud-eval-gate` is off (no column, no section). */
+  /** Each fix's eval gate, by fix id; null shows no column and no section. */
   evalBadges?: Readonly<Record<string, EvalBadge>> | null;
   /** Each shipped fix's newest shipment, by fix id (RC-72); null when none. */
   shipped?: Readonly<Record<string, FixShipped>> | null;

@@ -13,16 +13,18 @@ import { OPERATION_DOMAINS } from "@/lib/mcp/registry";
  * the read-or-write decision to be made deliberately and reviewed, instead of
  * slipping in because nobody thought about it.
  */
-const operations = assembleOperations({
-  evals: true,
-  repositories: true,
-  agents: true,
-  sessionIssues: true,
-  issueArchive: true,
-  agentRoutines: true,
-  sessionIssueAgent: true,
-  onboarding: true,
-});
+// Every tool any caller can get: the MCP route's list with every switch on, and the Project
+// Agent's own toolset, which alone lists the session issue agent tools.
+const operations = [
+  ...assembleOperations({
+    evals: true,
+    repositories: true,
+    sessionIssues: true,
+    issueArchive: true,
+    onboarding: true,
+  }),
+  ...assembleOperations({ projectAgentToolset: true, sessionIssueAgent: true }),
+].filter((operation, i, all) => all.findIndex((other) => other.id === operation.id) === i);
 
 test("ids are unique, snake_case, and stable-looking", () => {
   const ids = operations.map((operation) => operation.id);
@@ -155,6 +157,19 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["update_skill", true],
   ["publish_skill", true],
   ["archive_skill", true],
+  // Prompts and models (ADR-0019): reads, then the writes the Catalog's pages make.
+  ["list_prompts", false],
+  ["get_prompt", false],
+  ["create_prompt", true],
+  ["edit_prompt", true],
+  ["publish_prompt", true],
+  ["archive_prompt", true],
+  ["list_models", false],
+  ["get_model", false],
+  ["create_model", true],
+  ["edit_model", true],
+  ["publish_model", true],
+  ["archive_model", true],
   ["import_skills", true],
   ["set_catalog_override", true],
   ["generate_tool_crafts", true],
@@ -199,6 +214,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["send_agent_message", true],
   ["ask_agent_in_background", true],
   ["ask_agent_interactively", true],
+  ["ask_overview", true],
   ["approve_agent_action", true],
   ["deny_agent_action", true],
   ["list_agent_threads", false],

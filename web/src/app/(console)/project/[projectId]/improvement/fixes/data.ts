@@ -3,7 +3,6 @@ import { dbConfigured } from "@/lib/platform/db/request";
 import { getLogger } from "@/lib/platform/logger";
 import type { Organization } from "@/lib/platform/organizations";
 import { reportServerException } from "@/lib/platform/telemetry";
-import { evalGateEnabledFor } from "@/lib/views/eval-gate/gate";
 import { listEvalBadges } from "@/lib/views/eval-gate/service";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import { type ArchivedFix, loadArchivedFixes } from "@/lib/views/fixes/archived";
@@ -25,8 +24,8 @@ export type FixesPageData =
       projectId: string;
       model: FixesModel;
       now: string;
-      /** Each fix's eval gate badge, by fix id; null when `evalGate` is off. */
-      evalBadges: Record<string, EvalBadge> | null;
+      /** Each fix's eval gate badge, by fix id. */
+      evalBadges: Record<string, EvalBadge>;
       /** Each shipped fix's newest shipment, by fix id. */
       shipped: Record<string, FixShipped>;
       /** Where the jobs that find fixes stand (RC-210); null when the read failed. */
@@ -50,7 +49,7 @@ export async function loadFixesPage(projectId: string): Promise<FixesPageData> {
   const now = new Date();
   const [model, evalBadges, shipped, progress, archived, releases] = await Promise.all([
     loadFixes({ projectId: project.id, organization, now }),
-    loadEvalBadges(project.id, organization, user.externalId),
+    loadEvalBadges(project.id, user.externalId),
     loadShipped(project.id, user.externalId),
     loadPageProgress(project.id, "fixes"),
     loadArchived(project.id, organization, user.externalId),
@@ -119,15 +118,13 @@ async function loadShipped(
 }
 
 /**
- * The eval gate's badges, behind `evalGate` (null when off). A failed
- * read costs the badges, never the page: every fix then reads "Not simulated".
+ * The eval gate's badges. A failed read costs the badges, never the page: every fix then reads
+ * "Not simulated".
  */
 async function loadEvalBadges(
   projectId: string,
-  organization: Organization,
   externalId: string,
-): Promise<Record<string, EvalBadge> | null> {
-  if (!(await evalGateEnabledFor(organization))) return null;
+): Promise<Record<string, EvalBadge>> {
   try {
     return await listEvalBadges(projectId);
   } catch (err) {

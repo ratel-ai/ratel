@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { resolveConfig } from "@/config";
 import type { DrainStep } from "@/lib/contracts/registry";
 import { type DrainCronDeps, runDrainTick } from "@/lib/jobs/drain";
 import type { BackgroundObservabilityDeps } from "@/lib/jobs/observability";
@@ -10,7 +9,6 @@ import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { traceSignalRuns } from "@/lib/readings/trace-signals/schema";
-import type { OrganizationFlagDeps } from "@/lib/views/task-evals/store";
 import { enqueueDueTaskScores } from "@/lib/views/task-scorers/job";
 import { taskScorersRegistration, taskScoresEnqueueStep } from "@/lib/views/task-scorers/register";
 
@@ -26,8 +24,6 @@ import { taskScorersRegistration, taskScoresEnqueueStep } from "@/lib/views/task
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const OTHER_PROJECT = "33333333-3333-4333-8333-333333333333";
-// The gate is the deployment's evalGate, not an organization flag.
-const GATE_ON: OrganizationFlagDeps = resolveConfig({ override: { flags: { evalGate: true } } });
 
 test("the task scorers register the sweep as a before-step of the drain", () => {
   assert.deepEqual(
@@ -57,7 +53,6 @@ test("each drain tick queues one score_tasks job per project per UTC day, before
         order.push("score_sweep");
         return enqueueDueTaskScores({
           db,
-          flagDeps: GATE_ON,
           now: () => now,
           observability: { trackSystemEvent: async () => undefined },
         });
