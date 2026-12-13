@@ -23,7 +23,13 @@ import {
   roundMs,
   roundUsd,
 } from "../domain/types";
-import type { AgentOverrideStore, AgentStore } from "../ports/store";
+import type {
+  AgentActivitySource,
+  AgentHandoffRow,
+  AgentOverrideStore,
+  AgentStatsRow,
+  AgentStore,
+} from "../ports/store";
 
 /**
  * The Agents page's reads over Postgres (RC-775).
@@ -55,7 +61,15 @@ const MAX_DAILY_ROWS = 5_000;
 const IS_ERROR = sql`(s.status_code = 2 or s.attributes ? 'error.type')`;
 const TOOL_NAME = sql`coalesce(nullif(s.attributes ->> 'gen_ai.tool.name', ''), regexp_replace(s.name, '^execute_tool ?', ''))`;
 
-export function createDrizzleAgentStore(db: ReadDb): AgentStore {
+/**
+ * `activity` reads the rows of `readActivity` (the list, the handoffs, the runs per day and the
+ * environments). Postgres by default; `agents/activity-source.ts` gives ClickHouse (RTL-17).
+ */
+export function createDrizzleAgentStore(
+  db: ReadDb,
+  options: { activity?: AgentActivitySource } = {},
+): AgentStore {
+  const activity = options.activity ?? postgresAgentActivity(db);
   const listOverrides = async (projectId: string): Promise<AgentOverride[]> =>
     rowsOf<OverrideRow>(await db.execute(overridesQuery(projectId))).map(toOverride);
   const listAgentEnvironments = async (projectId: string, window: AgentWindow) =>
@@ -78,19 +92,16 @@ export function createDrizzleAgentStore(db: ReadDb): AgentStore {
     async readActivity(projectId, window, options = {}): Promise<AgentActivity> {
       const view = overrideView(await listOverrides(projectId));
       const shown = visible(view, options);
-      const [row] = rowsOf<ActivityRow>(
-        await db.execute(agentActivityQuery(projectId, window, { merges: view.merges })),
-      );
-      const environments = await listAgentEnvironments(projectId, window);
+      const rows = await activity(projectId, window, view.merges);
       return {
-        agents: (row?.agents ?? [])
+        agents: rows.agents
           .map((agent) => toAgentRow(agent, view))
           .filter((agent) => shown(agent.key)),
-        environments,
-        handoffs: (row?.handoffs ?? [])
+        environments: rows.environments,
+        handoffs: rows.handoffs
           .map((edge) => toHandoff(edge, view))
           .filter((edge) => shown(edge.from) && shown(edge.to)),
-        dailyRuns: dailySeries(row?.daily ?? [], windowDays(window)),
+        dailyRuns: dailySeries(rows.daily, windowDays(window)),
       };
     },
     listOverrides,
@@ -151,6 +162,24 @@ export function createDrizzleAgentStore(db: ReadDb): AgentStore {
         (row) => row.id,
       );
     },
+  };
+}
+
+/** The activity rows from Postgres: one scan of the window's spans, then the environments. */
+export function postgresAgentActivity(db: ReadDb): AgentActivitySource {
+  return async (projectId, window, merges) => {
+    const [row] = rowsOf<ActivityRow>(
+      await db.execute(agentActivityQuery(projectId, window, { merges })),
+    );
+    const environments = rowsOf<{ environment: string }>(
+      await db.execute(agentEnvironmentsQuery(projectId, window)),
+    ).map((entry) => entry.environment);
+    return {
+      agents: row?.agents ?? [],
+      handoffs: row?.handoffs ?? [],
+      daily: row?.daily ?? [],
+      environments,
+    };
   };
 }
 
@@ -422,15 +451,7 @@ interface ActivityRow {
   daily: DailyRow[];
 }
 
-interface StatsRow {
-  key: string;
-  calls: number | string;
-  errors: number | string;
-  cost_usd: number | string | null;
-  p95_ms: number | string | null;
-  first_seen_at: Date | string;
-  last_seen_at: Date | string;
-}
+type StatsRow = AgentStatsRow;
 
 interface ToolRow {
   tool: string;
@@ -452,11 +473,7 @@ interface OverrideRow {
   merged_into: string | null;
 }
 
-interface HandoffRow {
-  from_key: string;
-  to_key: string;
-  count: number | string;
-}
+type HandoffRow = AgentHandoffRow;
 
 /** The project's agent overrides, at most a few hundred rows: one primary-key range read. */
 export function overridesQuery(projectId: string): SQL {

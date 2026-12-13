@@ -261,6 +261,8 @@ test("each flag has its own env var and file key", () => {
     FF_AGENT_CONNECT: "1",
     FF_RQL_CLICKHOUSE: "1",
     FF_RQL_CLICKHOUSE_SHADOW: "1",
+    FF_AGENTS_CLICKHOUSE: "1",
+    FF_AGENTS_CLICKHOUSE_SHADOW: "1",
   };
   const fromEnv = resolveConfig({ env }).flags;
   const fromFile = resolveConfig({
@@ -293,6 +295,8 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "agentConnect",
       "rqlClickhouse",
       "rqlClickhouseShadow",
+      "agentsClickhouse",
+      "agentsClickhouseShadow",
     ],
   );
   assert.deepEqual(Object.keys(resolveConfig().flags).sort(), [...CORE_FLAGS].sort());

@@ -5,8 +5,9 @@ import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { round } from "@/lib/mcp/serialize";
 import { resolveWindow, WINDOW_PRESETS, windowParams } from "@/lib/mcp/windows";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
+import { createAgentStore } from "@/lib/views/agents/activity-source";
 import { createDrizzleAgentStore } from "@/lib/views/agents/adapters/drizzle-store";
-import type { AgentRow } from "@/lib/views/agents/domain/types";
+import type { AgentActivity, AgentRow, AgentWindow } from "@/lib/views/agents/domain/types";
 import { agentHref, agentTracesHref } from "@/lib/views/agents/paths";
 import type { AgentStore } from "@/lib/views/agents/ports/store";
 
@@ -17,16 +18,26 @@ import type { AgentStore } from "@/lib/views/agents/ports/store";
  */
 
 export interface AgentsOperationDeps {
-  readActivity: AgentStore["readActivity"];
+  /** The activity from the store the switch `agentsClickhouse` chooses for the organization. */
+  readActivity: (
+    projectId: string,
+    window: AgentWindow,
+    organizationId: string | null,
+  ) => Promise<AgentActivity>;
   getAgent: AgentStore["getAgent"];
   now: () => Date;
 }
 
 export const defaultAgentsDeps: AgentsOperationDeps = {
-  readActivity: (projectId, window) =>
-    withStatementTimeout((db) => createDrizzleAgentStore(db).readActivity(projectId, window), {
-      operation: "mcp_list_agents",
-    }),
+  readActivity: (projectId, window, organizationId) =>
+    withStatementTimeout(
+      (db) =>
+        createAgentStore(db, {
+          projectId,
+          ...(organizationId ? { organizationId } : {}),
+        }).readActivity(projectId, window),
+      { operation: "mcp_list_agents" },
+    ),
   getAgent: (projectId, key, window) =>
     withStatementTimeout((db) => createDrizzleAgentStore(db).getAgent(projectId, key, window), {
       operation: "mcp_get_agent",
@@ -66,7 +77,11 @@ export function agentsOperations(deps: AgentsOperationDeps = defaultAgentsDeps):
           until: resolved.until,
           environment: params.environment ?? null,
         };
-        const { agents, environments, handoffs } = await deps.readActivity(ctx.projectId, window);
+        const { agents, environments, handoffs } = await deps.readActivity(
+          ctx.projectId,
+          window,
+          ctx.organizationId,
+        );
         return {
           data: {
             agents: agents.map((row) => ({

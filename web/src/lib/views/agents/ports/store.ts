@@ -57,3 +57,39 @@ export interface AgentOverrideStore {
     actor: string,
   ): Promise<{ ok: true; override: AgentOverride } | { ok: false; reason: OverrideRejection }>;
 }
+
+/**
+ * The rows behind `readActivity`, keys after merges and before names and hidden flags: the list
+ * (at most 200 agents, busiest first), the handoffs (at most 500), the runs per agent and window
+ * day, and every environment of the window's traces with an agent. Postgres or ClickHouse reads
+ * them (RTL-17); the store decorates them the same way.
+ */
+export interface AgentActivityRows {
+  agents: AgentStatsRow[];
+  handoffs: AgentHandoffRow[];
+  daily: { key: string; day: number | string; count: number | string }[];
+  environments: string[];
+}
+
+export interface AgentStatsRow {
+  key: string;
+  calls: number | string;
+  errors: number | string;
+  cost_usd: number | string | null;
+  p95_ms: number | string | null;
+  first_seen_at: Date | string;
+  last_seen_at: Date | string;
+}
+
+export interface AgentHandoffRow {
+  from_key: string;
+  to_key: string;
+  count: number | string;
+}
+
+/** Reads the activity rows of one project's window, with the project's merges (source → target). */
+export type AgentActivitySource = (
+  projectId: string,
+  window: AgentWindow,
+  merges: ReadonlyMap<string, string>,
+) => Promise<AgentActivityRows>;
