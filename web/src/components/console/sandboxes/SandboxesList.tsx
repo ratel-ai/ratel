@@ -42,7 +42,7 @@ const PENDING_STATE: Record<PendingRow["state"], { label: string; tone: Tone }> 
 
 /**
  * The Sandboxes page: one row a sandbox, the "New sandbox" dialog, and the project secrets. With
- * `create` (the flag on) the header and the empty state each show one `New sandbox` button.
+ * `create` (GitHub can be connected here) the header and the empty state each show one `New sandbox` button.
  */
 export function SandboxesList({
   model,
@@ -60,7 +60,7 @@ export function SandboxesList({
   /** ISO time the page was rendered, so relative times agree on server and client. */
   now: string;
   create?: SandboxCreateEntry;
-  /** The simulated agents in creation (`githubRepositories` on, with a builder), first in the list. */
+  /** The simulated agents in creation (with a builder), first in the list. */
   pending?: readonly PendingRow[];
   /** The words of the way into the wizard, which depend on the edition's builder. */
   words: SandboxEntryWords;

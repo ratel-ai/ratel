@@ -135,12 +135,12 @@ default and the comment above it in `config.ts`. It is generated: after a change
 setting needs a comment there, unless it is a tuning threshold.
 
 Feature flags have semantic keys (`rankingCatalogDrift`, `mcpApps`,
-`piiRedaction`, `evals`, `githubRepositories`, `sentimentAnalysis`, `hallucinationDetection`,
+`piiRedaction`, `evals`, `sentimentAnalysis`, `hallucinationDetection`,
 `unifiedRunStatus`, `healthFixedWindow`, `onboardingFlow`, `agentConnect`,
 `rqlClickhouse`, `rqlClickhouseShadow`, `agentsClickhouse`, `agentsClickhouseShadow`,
 `sessionIssues`, `sessionIssueModel`): in the file
 `flags.<key>`, in the environment `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
-`FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`,
+`FF_PII_REDACTION`, `FF_EVALS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
 `FF_ONBOARDING_FLOW`, `FF_AGENT_CONNECT`,
 `FF_RQL_CLICKHOUSE`, `FF_RQL_CLICKHOUSE_SHADOW`, `FF_AGENTS_CLICKHOUSE`,
@@ -155,8 +155,8 @@ Postgres on a sample (`views/project-entities/clickhouse-switch.ts`); both are o
 `CLICKHOUSE_URL` and migrated telemetry tables. The Overview shows the agent's cards and no
 chat: an ask in the agent's HUD comes back as cards or rearranges your own Overview (with Undo),
 Reply on a card makes a card that replaces it, and Accept applies the card as it was read. `evals` gates Ratel
-sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
-the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. The Project
+sandboxes and the evals on them together. Linked GitHub repositories have no flag: the commits
+`ratel push --ci` records, and the webhook once `GITHUB_WEBHOOK_SECRET` is set. The Project
 Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)) have no flag. A flag
 takes `true`, `1`, `false` or `0`; unset, it is not forced: an edition's `featureFlags` port
 decides, and without one the open-source default of the table in the root README ("Features and

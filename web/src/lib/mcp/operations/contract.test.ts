@@ -18,7 +18,6 @@ import { OPERATION_DOMAINS } from "@/lib/mcp/registry";
 const operations = [
   ...assembleOperations({
     evals: true,
-    repositories: true,
     sessionIssues: true,
     issueArchive: true,
     onboarding: true,
@@ -296,7 +295,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // budget and it stores the ask, so it mutates.
   ["draft_widgets", true],
   ["suggest_prompts", false],
-  // Linked GitHub repositories, behind `githubRepositories`. Linking and unlinking change links.
+  // Linked GitHub repositories. Linking and unlinking change links.
   ["repository_list", false],
   ["repository_link", true],
   ["repository_unlink", true],

@@ -54,16 +54,14 @@ export async function linkCodeAgents(
   return { linked: chosen.links.length };
 }
 
-/** Links the projects whose code agents have no link yet, for the projects with the flag on. */
+/** Links the code agents that have no link yet, in each project that has some. */
 export async function linkUnlinkedAgents(deps: {
   projectsWithUnlinked(): Promise<string[]>;
-  enabled(projectId: string): Promise<boolean>;
   link(projectId: string): Promise<{ linked: number }>;
 }): Promise<{ projects: number; linked: number }> {
   let projects = 0;
   let linked = 0;
   for (const projectId of await deps.projectsWithUnlinked()) {
-    if (!(await deps.enabled(projectId))) continue;
     projects++;
     linked += (await deps.link(projectId)).linked;
   }

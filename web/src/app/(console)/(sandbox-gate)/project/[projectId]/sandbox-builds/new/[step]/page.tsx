@@ -28,7 +28,6 @@ import {
   listProjectRepositories,
   loadSetupStatus,
   RATEL_CLOUD_SIMULATED_DISCLOSURE,
-  repositoriesEnabledForProject,
   repositoryLinkDeps,
   simulatedOffer,
   slackNotifyOptions,
@@ -49,7 +48,7 @@ type CreateSimulatedAgentPageProps = {
 };
 
 /**
- * The wizard that adds an agent from GitHub (`githubRepositories` on): Repository, Agent, Sandbox,
+ * The wizard that adds an agent from GitHub: Repository, Agent, Sandbox,
  * Build. Its words follow the edition's builder (`sandboxEntryWords`). The step is in the path and the choices in the query; a step whose earlier choice is
  * missing redirects to that step.
  *
@@ -72,17 +71,9 @@ async function CreateSimulatedAgentPageContent({
   if (!step) notFound();
   // The gate layout's notFound() streams after the shell while this page renders beside it, so
   // the page checks the gate itself before it loads anything.
-  const [sandboxesOn, repositoriesOn] = await Promise.all([
-    sandboxesEnabledForProject(projectId).catch(() => false),
-    repositoriesEnabledForProject(projectId).catch(() => false),
-  ]);
-  if (!sandboxesOn) {
+  if (!(await sandboxesEnabledForProject(projectId).catch(() => false))) {
     if (!showsTurnOnState("evals")) notFound();
     return <FeatureOff flag="evals" />;
-  }
-  if (!repositoriesOn) {
-    if (!showsTurnOnState("githubRepositories")) notFound();
-    return <FeatureOff flag="githubRepositories" title="Sandboxes" />;
   }
   if (!(await dbConfigured())) {
     return (

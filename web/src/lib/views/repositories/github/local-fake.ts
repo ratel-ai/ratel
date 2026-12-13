@@ -5,7 +5,7 @@ import { signSetupState } from "../setup-state";
 import { FakeGitHubApp } from "./fake";
 
 /**
- * A fake GitHub for local development, to walk the `githubRepositories` journey with no GitHub
+ * A fake GitHub for local development, to walk the linked repositories journey with no GitHub
  * App: `GITHUB_APP_FAKE=1` (never in production). It replaces the App with the in-memory
  * {@link FakeGitHubApp}, which holds the demo repository of `scripts/demo-github-flow.mts`
  * (`ratel-demo/support-agents`, a TypeScript and a Python agent), and the install link goes

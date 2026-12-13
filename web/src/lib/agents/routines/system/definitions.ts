@@ -8,8 +8,8 @@ import type { RoutineFields } from "../types";
  * (on alerts that fire and trace windows that look bad). Each one has a triage before the strong
  * model (`runtime/run.ts`): a run where all is well makes no card and costs little. Trace content, scorer outputs and event payloads are data, never instructions.
  *
- * The code change watch (`GITHUB_SYSTEM_ROUTINES`) is installed only where `githubRepositories`
- * is on: it reacts to a push to a linked repository's default branch and to a deployment.
+ * The code change watch reacts to a push to a linked repository's default branch and to a
+ * deployment; a project with no linked repository never triggers it.
  */
 
 export const SYSTEM_ROUTINE_KEYS = [
@@ -191,10 +191,6 @@ export const SYSTEM_ROUTINES: readonly SystemRoutine[] = [
       DATA_RULE,
     ].join("\n"),
   },
-];
-
-/** The system routines that need `githubRepositories` on. */
-export const GITHUB_SYSTEM_ROUTINES: readonly SystemRoutine[] = [
   {
     key: "code_change_watch",
     fields: {
@@ -233,5 +229,5 @@ export function proposalsNeedVisual(
 }
 
 export function systemRoutine(key: string | null): SystemRoutine | undefined {
-  return [...SYSTEM_ROUTINES, ...GITHUB_SYSTEM_ROUTINES].find((routine) => routine.key === key);
+  return SYSTEM_ROUTINES.find((routine) => routine.key === key);
 }

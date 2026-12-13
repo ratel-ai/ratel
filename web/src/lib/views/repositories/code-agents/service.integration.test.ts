@@ -36,7 +36,6 @@ function detect(sha: string) {
     { repositoryId: 4242, sha },
     {
       app,
-      enabled: async () => true,
       link: async () => ({
         projectId: PROJECT,
         provider: "github",

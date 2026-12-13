@@ -129,8 +129,8 @@ EXPOSE 8080
 CMD ["node", "server.js"]`;
 
 /**
- * How a sandbox comes to exist. With the flag off (`create` null), the dialog shows the three push
- * steps. With `githubRepositories` on, it opens a choice of two equal options (decision
+ * How a sandbox comes to exist. With `create` null (GitHub cannot be connected here), the dialog
+ * shows the three push steps. Else it opens a choice of two equal options (decision
  * sandbox-entry-choice): `Push your image` shows the same steps, and `Connect a GitHub repository`
  * opens the wizard. The dialog creates nothing. The values are the real ones of this project.
  */

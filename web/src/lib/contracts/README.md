@@ -44,7 +44,7 @@ it resolves at once; every other refusal Next raises still throws.
 `views/repositories/links/release-tags.ts` matches it to a repository tag.
 
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`:
-`rankingCatalogDrift`, `mcpApps`, `piiRedaction`, `evals`, `githubRepositories`,
+`rankingCatalogDrift`, `mcpApps`, `piiRedaction`, `evals`,
 `sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`,
 `onboardingFlow`, `agentConnect`, `rqlClickhouse`,
 `rqlClickhouseShadow`, `agentsClickhouse`, `agentsClickhouseShadow`, `sessionIssues`, `sessionIssueModel`) and the

@@ -65,11 +65,6 @@ export {
   listLinkedGithubEvents,
   MAX_EVENT_LIMIT,
 } from "./events/store";
-export {
-  repositoriesEnabledForProject,
-  repositoriesOffForAll,
-  repositoryOrganizationIds,
-} from "./gate";
 export { configuredGitHubApp } from "./github/app";
 export { completeManifest } from "./github/manifest-flow";
 export type {

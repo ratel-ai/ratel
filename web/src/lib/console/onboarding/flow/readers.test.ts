@@ -78,7 +78,7 @@ test("each step reads its own data", async () => {
   assert.equal(flow.next, null);
 });
 
-test("github is hidden with githubRepositories off, sandbox and evals with evals off", async () => {
+test("sandbox and evals are hidden with evals off; github shows for every project", async () => {
   const asked: string[] = [];
   const flow = await readOnboardingFlow(
     PROJECT,
@@ -87,15 +87,14 @@ test("github is hidden with githubRepositories off, sandbox and evals with evals
         asked.push(`${flag}:${subject.organizationId}/${subject.projectId}`);
         return false;
       },
-      linkedRepositories: async () => assert.fail("a hidden step reads nothing"),
       sandboxVersionStatuses: async () => assert.fail("a hidden step reads nothing"),
       experimentStates: async () => assert.fail("a hidden step reads nothing"),
     }),
   );
-  assert.deepEqual(asked.sort(), ["evals:o-1/p-1", "githubRepositories:o-1/p-1"]);
+  assert.deepEqual(asked, ["evals:o-1/p-1"]);
   assert.deepEqual(
     flow.steps.map((step) => step.id),
-    ["name", "slack", "traces", "backfill", "scorer", "alert", "dashboards"],
+    ["name", "github", "slack", "traces", "backfill", "scorer", "alert", "dashboards"],
   );
 });
 
@@ -151,7 +150,7 @@ test("before a project exists, the naming page's flow has every step to do, name
   assert.equal(flow.next, "name");
   // As the steps page and the features' own pages decide them, never for the person: a switch on
   // for one person only would count steps here that the project then hides.
-  assert.deepEqual(subjects, [{ organizationId: "o-1" }, { organizationId: "o-1" }]);
+  assert.deepEqual(subjects, [{ organizationId: "o-1" }]);
 });
 
 test("the naming page's flow hides what the organization's switches and the edition hide", async () => {
@@ -161,6 +160,6 @@ test("the naming page's flow hides what the organization's switches and the edit
   );
   assert.deepEqual(
     flow.steps.map(({ id }) => id),
-    ["name", "slack", "traces", "scorer", "alert", "dashboards"],
+    ["name", "github", "slack", "traces", "scorer", "alert", "dashboards"],
   );
 });

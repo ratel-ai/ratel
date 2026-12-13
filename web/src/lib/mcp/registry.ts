@@ -30,7 +30,7 @@ export type OperationDomain =
   | "sandboxes"
   /** Eval cases, eval runs and comparisons on Ratel sandbox (`evals_*`). */
   | "evals"
-  /** A project's linked GitHub repositories (`repository_*`), behind `githubRepositories`. */
+  /** A project's linked GitHub repositories (`repository_*`). */
   | "repositories"
   /** The onboarding flow (`onboarding_*`, `create_project`), behind `onboardingFlow`. */
   | "onboarding";

@@ -5,11 +5,7 @@ import { getLogger } from "@/lib/platform/logger";
 import { withRequestLog } from "@/lib/platform/request-log";
 import { getSessionContext } from "@/lib/platform/session";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
-import {
-  completeManifest,
-  manifestCallbackDeps,
-  repositoriesOffForAll,
-} from "@/lib/views/repositories";
+import { completeManifest, manifestCallbackDeps } from "@/lib/views/repositories";
 
 const logger = getLogger("repositories/app-manifest");
 
@@ -26,10 +22,10 @@ const REFUSALS: Record<number, string> = {
  * GET /api/github/app-manifest: GitHub sends the admin here after they create the App from the
  * manifest (`lib/views/repositories/github/manifest.ts`), with a one-time `code` and the signed
  * `state`. A signed-in admin who started the flow gets the App's credentials stored sealed, then
- * goes back to Settings > Repositories to install it. 404 with `githubRepositories` off.
+ * goes back to Settings > Repositories to install it.
  */
 export const GET = withRequestLog(async (request: Request) => {
-  if (!isDbConfigured() || repositoriesOffForAll()) return respond(404, REFUSALS[404]);
+  if (!isDbConfigured()) return respond(404, REFUSALS[404]);
   try {
     if (await isRestrictedBySupportSession()) return respond(403, REFUSALS[403]);
     const query = new URL(request.url).searchParams;

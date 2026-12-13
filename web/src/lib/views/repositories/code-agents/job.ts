@@ -14,7 +14,6 @@ export type DetectJobPayload = { repositoryId: number; sha?: string };
 
 export type DetectJobDeps = DetectDeps & {
   app: GitHubApp | null;
-  enabled(projectId: string): Promise<boolean>;
   link(projectId: string, repositoryId: number): Promise<ProjectRepositoryRow | null>;
   /** Links the project's code agents to their agent keys once they are stored. */
   linkAgents?(projectId: string): Promise<{ linked: number }>;
@@ -36,7 +35,6 @@ export async function runDetectJob(
   const parsed = payloadSchema.safeParse(payload);
   if (!parsed.success) throw new Error("repository_detect: unreadable payload");
   const { repositoryId, sha } = parsed.data;
-  if (!(await deps.enabled(projectId))) return { skipped: "githubRepositories is off" };
   if (!deps.app) return { skipped: "no GitHub App" };
   const link = await deps.link(projectId, repositoryId);
   if (!link) return { skipped: "repository not linked" };

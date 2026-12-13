@@ -13,7 +13,6 @@ import { createDrizzleBuildStore } from "../builder/adapters/drizzle";
 import type { RebuildLink } from "../builder/rebuild";
 import { rebuildDeps } from "../builder/wiring";
 import { codeAgents } from "../code-agents/schema";
-import { repositoriesEnabledForProject } from "../gate";
 import { configuredGitHubApp } from "../github/app";
 import { recordPushedCommit } from "../store";
 import type { CommitEvent } from "../webhook";
@@ -58,7 +57,6 @@ export function sourceBuildDeps(): SourceBuildDeps {
       await runImageBuild(projectId, { versionId }, imageBuildDeps());
     },
     queue: queueSourceBuild,
-    enabled: (projectId) => repositoriesEnabledForProject(projectId),
     onEnd: async (build) => {
       const [agent] = await db
         .select({ repositoryId: codeAgents.repositoryId })

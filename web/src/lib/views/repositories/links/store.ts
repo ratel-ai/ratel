@@ -43,10 +43,10 @@ export type TraceCommit = {
   ref: string | null;
 };
 
-/** The Postgres side of {@link TraceCommitDeps}, without the flag, the GitHub reads and the clock. */
+/** The Postgres side of {@link TraceCommitDeps}, without the GitHub reads and the clock. */
 export function traceCommitStore(
   db: Db = getDb(),
-): Omit<TraceCommitDeps, "enabled" | "tags" | "commit" | "now"> {
+): Omit<TraceCommitDeps, "tags" | "commit" | "now"> {
   return {
     async projectsWithLinks() {
       const rows = await db

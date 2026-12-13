@@ -8,7 +8,6 @@ const ALL_TOOLS = new Set([
   "whoami",
   ...assembleOperations({
     evals: true,
-    repositories: true,
     onboarding: true,
   }).map((operation) => operation.id),
 ]);

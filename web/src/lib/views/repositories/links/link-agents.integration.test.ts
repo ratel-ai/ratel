@@ -65,8 +65,6 @@ const link = (projectId: string) => linkCodeAgents(projectId, { ...store(), now:
 const drain = () =>
   linkUnlinkedAgents({
     projectsWithUnlinked: () => store().projectsWithUnlinked(),
-    // The Beluga project is linked by its own test.
-    enabled: async (projectId) => projectId === PROJECT,
     link,
   });
 
@@ -142,8 +140,8 @@ after(async () => {
 });
 
 test("an agent key that appears after the detection gets linked by the drain step", async () => {
-  // No span yet: nothing to link, and both agents wait.
-  assert.deepEqual(await drain(), { projects: 1, linked: 0 });
+  // No span yet: nothing to link, and the agents of both projects wait.
+  assert.deepEqual(await drain(), { projects: 2, linked: 0 });
   assert.deepEqual(await links(), []);
 
   await span("support-agent", {}, "gpt-5.1-2025-11-13");
@@ -152,7 +150,8 @@ test("an agent key that appears after the detection gets linked by the drain ste
   await span("papers", { "gen_ai.tool.name": "searchPapers" });
   await span("papers", { "gen_ai.tool.name": "readPaper" });
 
-  assert.deepEqual(await drain(), { projects: 1, linked: 2 });
+  // The Beluga project has no span yet: it is linked by its own test.
+  assert.deepEqual(await drain(), { projects: 2, linked: 2 });
   assert.deepEqual(await links(), [
     ["agents/research", "papers", "tools"],
     ["agents/support", "support-agent", "name"],

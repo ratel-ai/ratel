@@ -77,7 +77,6 @@ const run = (
 ) =>
   recordTraceCommits({
     ...traceCommitStore(db),
-    enabled: async () => true,
     tags,
     commit,
     now: () => NOW,
@@ -87,7 +86,6 @@ test("shape A: a trace sent with vcs.ref.head.revision on its resource gets its 
   const { client, db } = await setup();
   const result = await recordTraceCommits({
     ...traceCommitStore(db),
-    enabled: async () => true,
     tags: async () => [],
     commit: async () => null,
     now: () => NOW,
@@ -111,26 +109,11 @@ test("shape A: a trace sent with vcs.ref.head.revision on its resource gets its 
   // A second run records nothing new.
   const again = await recordTraceCommits({
     ...traceCommitStore(db),
-    enabled: async () => true,
     tags: async () => [],
     commit: async () => null,
     now: () => NOW,
   });
   assert.equal(again.recorded, 0);
-});
-
-test("a project with the flag off gets no row", async () => {
-  const { client, db } = await setup();
-  const result = await recordTraceCommits({
-    ...traceCommitStore(db),
-    enabled: async () => false,
-    tags: async () => [],
-    commit: async () => null,
-    now: () => NOW,
-  });
-  assert.deepEqual(result, { projects: 0, recorded: 0, tagged: 0, inferred: 0 });
-  const { rows } = await client.query("select * from trace_commits");
-  assert.deepEqual(rows, []);
 });
 
 test("a manual commit is never replaced", async () => {
