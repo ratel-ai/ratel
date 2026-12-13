@@ -56,6 +56,10 @@ export interface ClosedTurn
   steps: readonly StepDraft[];
   /** Set when the turn came from a one-off history import (`isImportedSourceId`), not live traffic. */
   imported?: true;
+  /** The agent of the turn's root spans (`trace_turns.agent_key`); absent when none. */
+  agentKey?: string;
+  /** The MCP server of the turn's root spans (`trace_turns.mcp_server`); absent when none. */
+  mcpServer?: string;
 }
 
 export interface ClosedTurnPage {
@@ -97,6 +101,8 @@ export async function listClosedTurnsPage(
       detour: traceTurns.detour,
       firstTry: traceTurns.firstTry,
       endedBy: traceTurns.endedBy,
+      agentKey: traceTurns.agentKey,
+      mcpServer: traceTurns.mcpServer,
     })
     .from(traceTurns)
     .where(
@@ -136,6 +142,8 @@ export async function listClosedTurnsPage(
     endedBy: (row.endedBy ?? null) as TurnEndedBy | null,
     steps: steps.get(row.id) ?? [],
     ...(isImportedSourceId(row.sourceId) ? { imported: true as const } : {}),
+    ...(row.agentKey !== null ? { agentKey: row.agentKey } : {}),
+    ...(row.mcpServer !== null ? { mcpServer: row.mcpServer } : {}),
   }));
   return { turns, next: { endedAtRaw: last.endedAtRaw, id: last.id } };
 }

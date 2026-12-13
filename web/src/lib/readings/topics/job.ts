@@ -67,6 +67,7 @@ import {
   SENTIMENT_OPTIONS,
   SENTIMENT_VERSION,
 } from "@/lib/readings/topics/sentiment";
+import { sourceReadings } from "@/lib/readings/topics/sources";
 import { buildTopicInsights, type PlacedTurn } from "@/lib/readings/topics/stats";
 import {
   isModelOnlyTurn,
@@ -329,6 +330,8 @@ export function toTopicTurn(turn: SignalTurn): TopicTurn {
       : null,
     ...(offersSkill(turn) ? { skillOffered: true } : {}),
     ...(run ? { agentRun: run.outcome === "error" ? ("error" as const) : ("ok" as const) } : {}),
+    ...(turn.agentKey !== undefined ? { agentKey: turn.agentKey } : {}),
+    ...(turn.mcpServer !== undefined ? { mcpServer: turn.mcpServer } : {}),
   };
 }
 
@@ -758,7 +761,7 @@ async function read(
     sentiment.byHash,
     sentiment.byModel,
   );
-  const insights = buildTopicInsights({
+  const insightsInput = {
     placed,
     topicIds: finalTopics.map((topic) => topic.topicId),
     window: { start: window.from, end: window.to, readFrom: start.from, capped: start.capped },
@@ -767,7 +770,13 @@ async function read(
     naming: evolved.naming,
     placement,
     namingHash: evolved.namingHash ?? reading?.insights.namingHash ?? null,
-  });
+  };
+  // The same numbers for each source's own turns (FCI-84); absent when no turn has one.
+  const bySource = sourceReadings(insightsInput);
+  const insights: TopicInsights = {
+    ...buildTopicInsights(insightsInput),
+    ...(bySource ? { bySource } : {}),
+  };
   const patterns = await readPatterns(projectId, placed, deps);
   const changedTopics: StoredTopic[] = [...evolved.created, ...evolved.renamed, ...evolved.retired];
   await deps.saveReading(projectId, {
