@@ -200,6 +200,24 @@ joins the table named, on `(project_id, trace_id)`, in place of today's subquery
 | `tool_calls` | `tool`, `status`, `duration_ms`, `occurred_at`, `source`, `trace_id`, `span_id`, `mcp_server`, `session_id`, `environment` | `tool_calls`, same name (the writer maps `type`, `took_ms`, `ingest_source` and `server`) |
 | `tool_calls` | `known_at`, `user_id` | `tool_calls.received_at`, `tool_calls.end_user_id` |
 
+### The first reader of stage 5: the agents activity
+
+Amended 2026-12-13 (RTL-17). The agents activity (the Overview map, the Agents page and
+`list_agents`: the list, the handoffs, the runs per day and the environments) reads ClickHouse
+behind the switch `agentsClickhouse`. `agentsClickhouseShadow` reads a sample of 10% from the other
+store too and logs a difference (`agents_activity_shadow_diff`); the answer never changes. Both
+are off without `CLICKHOUSE_URL` and complete telemetry migrations, and a ClickHouse read that
+fails answers from Postgres (`views/agents/activity-source.ts`).
+
+- One scan of `spans FINAL` gives the list, the runs per day and the handoffs; `traces FINAL` gives
+  the environments and the environment filter. `FINAL` was 3 times faster than a `GROUP BY` of the
+  span key with `argMax`. The `error.type` rule reads `attributes.keys`, not the values: that is
+  most of the read.
+- The process's own client reads, scoped to one project in each `WHERE`, not the RQL user.
+- Measured locally on ClickHouse 25.8, 2.5 million agent spans of one project in 7 days (28
+  attribute keys each) and 3 million spans of other projects: 1.4 s cold and 1.5 s warm on 2 CPUs
+  and 4 GB; 0.23 s cold and 0.21 s warm with no limit.
+
 ## Consequences
 
 - A deployment runs one more service. Until stage 6 it is optional; after, each deployment needs it.
