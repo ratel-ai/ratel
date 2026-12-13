@@ -93,11 +93,11 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
   },
   {
     key: "agentsClickhouse",
-    note: "The agents activity (the Overview map, the Agents page and list_agents) reads ClickHouse: the list, the handoffs, the runs per day and the environments. Off without a ClickHouse URL and migrated telemetry tables.",
+    note: "The Overview map (agents, handoffs, MCP servers and the calls to them), the Agents page and list_agents read ClickHouse. Off without a ClickHouse URL and migrated telemetry tables.",
   },
   {
     key: "agentsClickhouseShadow",
-    note: "A sample of agents activity reads also runs on the other store and logs a difference; the answer never changes. Off without a ClickHouse URL and migrated telemetry tables.",
+    note: "A sample of those reads also runs on the other store and logs a difference; the answer never changes. Off without a ClickHouse URL and migrated telemetry tables.",
   },
 ];
 

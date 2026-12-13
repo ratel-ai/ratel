@@ -29,7 +29,6 @@ import type {
   TracesIngestDiagnostics,
 } from "@/lib/synthesis/traces/queries";
 import { resolveTraceListView } from "@/lib/synthesis/traces/view";
-import { createAgentStore } from "@/lib/views/agents/activity-source";
 import type { AddedAlertRule, AlertingRule, AlertRuleCounts } from "@/lib/views/alerts/types";
 import { pageGap } from "@/lib/views/health/data-gaps-model";
 import { type IssueCategory, issueCategories } from "@/lib/views/health/issue-categories";
@@ -99,6 +98,7 @@ import {
   visibleWidgets,
 } from "@/lib/views/overview-layout/domain/layout";
 import { readTopology, type Topology } from "@/lib/views/project-entities/topology";
+import { createTopologyReads } from "@/lib/views/project-entities/topology-reads";
 
 /**
  * The recap Overview's reads: when telemetry last arrived, and what the widgets
@@ -684,13 +684,11 @@ export const FOCUSED_READS: FocusedReads = {
   topology: (at) =>
     withStatementTimeout(
       (db) =>
-        readTopology(at.projectId, at.current, {
-          agents: createAgentStore(db, {
-            organizationId: at.organization.id,
-            projectId: at.projectId,
-          }),
-          db,
-        }),
+        readTopology(
+          at.projectId,
+          at.current,
+          createTopologyReads(db, { organizationId: at.organization.id, projectId: at.projectId }),
+        ),
       {
         operation: "overview_focused_topology",
         timeoutMs: supplementaryReadTimeoutMs(),

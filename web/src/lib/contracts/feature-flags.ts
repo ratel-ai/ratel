@@ -45,11 +45,11 @@ export const CORE_FLAGS = [
   // Owner: berca (RTL-2168). A sample of RQL runs also runs on the other engine and logs a
   // difference in rows; the answer never changes. Remove with `rqlClickhouse`.
   "rqlClickhouseShadow",
-  // Owner: rstagi (RTL-17, ADR-0025 stage 5). The agents activity (the Overview map, the Agents
-  // page, `list_agents`) reads ClickHouse. Needs a ClickHouse URL and migrated telemetry tables.
-  // Remove with the Postgres side of the telemetry reads (stage 6).
+  // Owner: rstagi (RTL-17, RTL-18, ADR-0025 stage 5). The Overview map (agents and MCP servers),
+  // the Agents page and `list_agents` read ClickHouse. Needs a ClickHouse URL and migrated
+  // telemetry tables. Remove with the Postgres side of the telemetry reads (stage 6).
   "agentsClickhouse",
-  // Owner: rstagi (RTL-17). A sample of agents activity reads also runs on the other store and logs
+  // Owner: rstagi (RTL-17). A sample of these reads also runs on the other store and logs
   // a difference; the answer never changes. Remove with `agentsClickhouse`.
   "agentsClickhouseShadow",
 ] as const;

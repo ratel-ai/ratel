@@ -323,7 +323,8 @@ export function hasMcpSpansQuery(projectIds: readonly string[], now: Date): SQL 
 
 // — Helpers ——————————————————————————————————————————————————————————————————
 
-interface StatsRow {
+/** One row of `mcpServerStatsQuery`. */
+export interface StatsRow {
   key: string;
   role: McpRole;
   calls: number | string;
@@ -363,7 +364,8 @@ function serverSpans(projectId: string, window: McpServerWindow, only: McpServer
     and s.started_at >= ${window.since.toISOString()}::timestamptz and s.started_at < ${window.until.toISOString()}::timestamptz${environment}`;
 }
 
-function toServerRow(row: StatsRow): McpServerRow {
+/** A stats row as the list shows it; ClickHouse's rows (`project-entities/clickhouse-mcp.ts`) too. */
+export function toServerRow(row: StatsRow): McpServerRow {
   const calls = Number(row.calls);
   const errors = Number(row.errors);
   return {

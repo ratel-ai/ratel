@@ -55,8 +55,8 @@ Tasks, Ship, the eval gate, session replay and the improvement-loop MCP tools ar
 | `ratel connect` (`agentConnect`) | `FF_AGENT_CONNECT` | experimental | Nothing |
 | RQL on ClickHouse (`rqlClickhouse`) | `FF_RQL_CLICKHOUSE` | experimental | ClickHouse: `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`; off without them, whatever is set |
 | RQL shadow runs on the other engine (`rqlClickhouseShadow`) | `FF_RQL_CLICKHOUSE_SHADOW` | experimental | The same as RQL on ClickHouse |
-| Agents activity from ClickHouse (`agentsClickhouse`) | `FF_AGENTS_CLICKHOUSE` | experimental | ClickHouse: `CLICKHOUSE_URL` and migrated telemetry tables; off without them, whatever is set |
-| Agents activity shadow reads (`agentsClickhouseShadow`) | `FF_AGENTS_CLICKHOUSE_SHADOW` | experimental | The same as agents activity from ClickHouse |
+| Overview map, Agents page and `list_agents` from ClickHouse (`agentsClickhouse`) | `FF_AGENTS_CLICKHOUSE` | experimental | ClickHouse: `CLICKHOUSE_URL` and migrated telemetry tables; off without them, whatever is set |
+| Shadow reads of the map on the other store (`agentsClickhouseShadow`) | `FF_AGENTS_CLICKHOUSE_SHADOW` | experimental | The same as the map from ClickHouse |
 
 An opt-in feature that is off shows what to set on its page. [docs/settings.md](settings.md#feature-flags-one-by-one) describes each flag.
 

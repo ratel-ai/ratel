@@ -1,4 +1,5 @@
 import type { ClickHouseClient } from "@clickhouse/client";
+import { chTime, mergedKey, mergeParams, readRows } from "../../project-entities/clickhouse-read";
 import type { AgentWindow } from "../domain/types";
 import type { AgentActivitySource, AgentHandoffRow, AgentStatsRow } from "../ports/store";
 
@@ -42,17 +43,11 @@ const MAX_SCANNED_AGENTS = 10_000;
 const DAY_MS = 86_400_000;
 const DAY_US = 86_400_000_000;
 
-/** The settings of each read: a limit, and `FINAL` merged per partition. */
-const READ_SETTINGS = {
-  max_execution_time: 10,
-  do_not_merge_across_partitions_select_final: 1,
-} as const;
-
 /** The activity rows from ClickHouse: two queries at once, the agents and the environments. */
 export function clickHouseAgentActivity(client: ClickHouseClient): AgentActivitySource {
   return async (projectId, window, merges) => {
     const params = queryParams(projectId, window, merges);
-    const read = <T>(query: string) => rowsOf<T>(client, query, params);
+    const read = <T>(query: string) => readRows<T>(client, query, params);
     const [agents, environments] = await Promise.all([
       read<AgentScanRow>(agentsQuery(window)),
       read<{ name: string }>(ENVIRONMENTS_QUERY),
@@ -134,11 +129,6 @@ function agentSpans(window: AgentWindow): string {
     AND started_at >= {since:DateTime64(6, 'UTC')} AND started_at < {until:DateTime64(6, 'UTC')}${environment}`;
 }
 
-/** A key column read through the merges: `transform` maps each source key to its target. */
-function mergedKey(column: "agent_key" | "caller_agent_key"): string {
-  return `transform(assumeNotNull(${column}), {mergeFrom:Array(String)}, {mergeTo:Array(String)}, assumeNotNull(${column}))`;
-}
-
 // — Helpers ——————————————————————————————————————————————————————————————————
 
 /** A map of `sumMap`: its keys and their sums, in two arrays of the same length. */
@@ -202,23 +192,8 @@ function queryParams(
     until: chTime(window.until),
     environment: window.environment ?? "",
     environmentSince: chTime(new Date(window.since.getTime() - DAY_MS)),
-    mergeFrom: [...merges.keys()],
-    mergeTo: [...merges.values()],
+    ...mergeParams(merges),
   };
-}
-
-async function rowsOf<T>(
-  client: ClickHouseClient,
-  query: string,
-  params: Record<string, unknown>,
-): Promise<T[]> {
-  const result = await client.query({
-    query,
-    query_params: params,
-    format: "JSONEachRow",
-    clickhouse_settings: READ_SETTINGS,
-  });
-  return (await result.json()) as T[];
 }
 
 function toStatsRow(row: AgentScanRow): AgentStatsRow {
@@ -231,9 +206,4 @@ function toStatsRow(row: AgentScanRow): AgentStatsRow {
     first_seen_at: new Date(Number(row.first_ms)),
     last_seen_at: new Date(Number(row.last_ms)),
   };
-}
-
-/** A time as a ClickHouse `DateTime64(6, 'UTC')` parameter. */
-function chTime(at: Date): string {
-  return at.toISOString().replace("T", " ").replace("Z", "");
 }
