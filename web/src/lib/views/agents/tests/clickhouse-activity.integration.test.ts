@@ -8,6 +8,7 @@ import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import {
   buildQueuedAgentRuns,
+  markedTraceDays,
   type RollupCursor,
   recordAgentRunCoverage,
 } from "@/lib/platform/clickhouse/agent-run-rollup";
@@ -22,7 +23,7 @@ import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import "@/lib/synthesis/traces/clickhouse-write";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
-import { clickHouseAgentActivity } from "../adapters/clickhouse-activity";
+import { clickHouseAgentActivity, stringArray } from "../adapters/clickhouse-activity";
 import {
   createDrizzleAgentOverrideStore,
   createDrizzleAgentStore,
@@ -227,14 +228,14 @@ test("the rollup read gives the span read's and Postgres' figures: built, marked
   // Each trace-day was written after the migration, so the queue holds every one of them.
   await build();
   await recordAgentRunCoverage(ch.client, new Date(0));
-  assert.equal(await markedTraceDays(), 0);
+  assert.equal(await markedCount(), 0);
   await check("built");
 
   await changeSpans();
-  assert.ok((await markedTraceDays()) > 0);
+  assert.ok((await markedCount()) > 0);
   await check("changed and marked, not built");
   await build();
-  assert.equal(await markedTraceDays(), 0);
+  assert.equal(await markedCount(), 0);
   await check("built again");
 
   const overrides = createDrizzleAgentOverrideStore(db);
@@ -254,21 +255,23 @@ test("the rollup read gives the span read's and Postgres' figures: built, marked
     db,
     { onConflict: "update" },
   );
-  assert.ok((await markedTraceDays()) > 0);
+  assert.ok((await markedCount()) > 0);
   await check("merged, changed and marked");
 
-  // Traces marked while a read runs, their built rows merged away: the read runs again.
+  // Traces marked while a read runs (after it listed the marked traces), merged: the read still
+  // finds their builds, as they were when it listed them.
   await build();
-  const marks = `INSERT INTO agent_run_rollup (project_id, day, trace_id, stale, version)
-    SELECT project_id, day, trace_id, 1, toUInt64(toUnixTimestamp64Micro(now64(6)))
+  const marks = `INSERT INTO agent_run_marks (project_id, day, trace_id, version)
+    SELECT project_id, day, trace_id, toUInt64(toUnixTimestamp64Micro(now64(6)))
     FROM agent_run_rollup FINAL
-    WHERE project_id = {projectId:String} AND stale = 0 AND day = toDate({day:DateTime64(6, 'UTC')})`;
+    WHERE project_id = {projectId:String} AND day = toDate({day:DateTime64(6, 'UTC')})`;
   let marked = false;
   const racing = afterFirst(ch.client, "agent_run_rollup_coverage", async () => {
     await ch.client.command({
       query: marks,
       query_params: { projectId: PROJECT_ID, day: "2026-11-11 00:00:00" },
     });
+    await ch.client.command({ query: "OPTIMIZE TABLE agent_run_marks FINAL" });
     await ch.client.command({ query: "OPTIMIZE TABLE agent_run_rollup FINAL" });
     marked = true;
   });
@@ -304,6 +307,18 @@ function afterFirst(
     },
   });
 }
+
+test("a list of trace ids in the query text reads back as written, whatever its characters", {
+  skip,
+}, async () => {
+  const values = ["plain", "o'brien", "back\\slash", "{projectId:String}", "a\\'b", "", "ünï"];
+  const result = await ch.client.query({
+    query: `SELECT ${stringArray(values)} AS v`,
+    query_params: { projectId: "x" },
+    format: "JSONEachRow",
+  });
+  assert.deepEqual(await result.json(), [{ v: values }]);
+});
 
 /**
  * Changes after a build, as ingest and the write sites make them: a span written again unchanged,
@@ -349,10 +364,9 @@ async function changeSpans(): Promise<void> {
   await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
 }
 
-async function markedTraceDays(): Promise<number> {
+async function markedCount(): Promise<number> {
   const result = await ch.client.query({
-    query: `SELECT count() AS n FROM agent_run_rollup FINAL
-      WHERE project_id = {projectId:String} AND stale = 1`,
+    query: `SELECT count() AS n FROM (${markedTraceDays("project_id = {projectId:String}")})`,
     query_params: { projectId: PROJECT_ID },
     format: "JSONEachRow",
   });

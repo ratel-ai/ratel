@@ -53,7 +53,7 @@ after(async () => {
 
 beforeEach(async () => {
   if (skip) return;
-  for (const table of ["spans", "agent_run_rollup", "agent_run_rollup_queue"]) {
+  for (const table of ["spans", "agent_run_rollup", "agent_run_marks", "agent_run_rollup_queue"]) {
     await ch.client.command({ query: `TRUNCATE TABLE ${table}` });
   }
   await ch.client.command({ query: "TRUNCATE TABLE agent_run_rollup_coverage" });
@@ -324,14 +324,43 @@ async function insertSpans(rows: SpanRow[]): Promise<void> {
   await ch.client.insert({ table: "spans", values: rows, format: "JSONEachRow" });
 }
 
+/**
+ * The rollup as a read sees it, by day and trace: marked (`stale` 1, no runs) when the newest mark is
+ * as new as the newest build or there is no build, built otherwise; no row for a build with no runs.
+ */
 async function rollup(projectId = P): Promise<RollupRow[]> {
-  const result = await ch.client.query({
-    query: `SELECT toString(day) AS day, trace_id, stale, runs FROM agent_run_rollup FINAL
-      WHERE project_id = {projectId:String} ORDER BY day, trace_id`,
-    query_params: { projectId },
-    format: "JSONEachRow",
-  });
-  return result.json<RollupRow>();
+  const rows = async <T>(query: string) =>
+    (
+      await ch.client.query({ query, query_params: { projectId }, format: "JSONEachRow" })
+    ).json<T>();
+  const marks = await rows<{ day: string; trace_id: string; v: string }>(
+    `SELECT toString(day) AS day, trace_id, max(version) AS v FROM agent_run_marks
+      WHERE project_id = {projectId:String} GROUP BY day, trace_id`,
+  );
+  const builds = await rows<{
+    day: string;
+    trace_id: string;
+    v: string;
+    runs: Fragment[];
+  }>(
+    `SELECT toString(day) AS day, trace_id, max(version) AS v, argMax(runs, version) AS runs
+      FROM agent_run_rollup WHERE project_id = {projectId:String} GROUP BY day, trace_id`,
+  );
+  const key = (row: { day: string; trace_id: string }) => `${row.day} ${row.trace_id}`;
+  const marked = new Map(marks.map((row) => [key(row), BigInt(row.v)]));
+  const built = new Map(builds.map((row) => [key(row), row]));
+  const out: RollupRow[] = [];
+  for (const id of [...new Set([...marked.keys(), ...built.keys()])].sort()) {
+    const [day = "", trace_id = ""] = id.split(" ");
+    const mark = marked.get(id);
+    const build = built.get(id);
+    if (mark !== undefined && (!build || mark >= BigInt(build.v))) {
+      out.push({ day, trace_id, stale: 1, runs: [] });
+    } else if (build && build.runs.length > 0) {
+      out.push({ day, trace_id, stale: 0, runs: build.runs });
+    }
+  }
+  return out;
 }
 
 function fragment(

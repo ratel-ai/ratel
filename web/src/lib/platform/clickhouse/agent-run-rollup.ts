@@ -5,19 +5,22 @@ import type { ClickHouseClient } from "@clickhouse/client";
  * UTC day, built from `spans FINAL`, so the agents activity reads one row per trace and day in place
  * of each span (`views/agents/adapters/clickhouse-activity.ts`).
  *
- * A row of `agent_run_rollup` is a build or a mark:
- * - A mark (`stale = 1`, no runs): the materialized view `agent_run_rollup_marks` writes one for each
+ * Two tables, both keyed by project, UTC day and trace:
+ * - The marks (`agent_run_marks`): the materialized view `agent_run_rollup_marks` writes one for each
  *   trace-day of each write to `spans` (a new span, a new version, a delete row), with the time of
- *   the write as its version. A read reads the spans of a marked trace-day.
- * - A build (`stale = 0`): the trace's agent spans of that day, one tuple per agent, read from
- *   `spans FINAL`. Its version is the time of its read minus {@link BUILD_LAG_MS}. So it replaces
- *   only the marks written at least that long before it read, whose spans it saw, and a later mark
- *   replaces it. A trace-day with no agent span is built as a delete.
+ *   the write as its version.
+ * - The builds (`agent_run_rollup`): the trace's agent spans of that day, one tuple per agent, read
+ *   from `spans FINAL`. Its version is the time of its read minus {@link BUILD_LAG_MS}. A trace-day
+ *   with no agent span is built with no runs (not as a delete: `FINAL` keeps it, so its version
+ *   still counts against its mark).
  *
- * So a read never trusts a build that misses a write: the rows are exact whatever the build step
- * does; a late build only makes the read read more spans. The marks go to the queue
- * (`agent_run_rollup_queue`, by the view `agent_run_rollup_queue_feed`), and the build step
- * ({@link buildQueuedAgentRuns}) builds them in the order they were written.
+ * A trace-day whose mark is newer than its build is marked ({@link markedTraceDays}): a read reads
+ * its spans. So a build stands only for the marks written at least {@link BUILD_LAG_MS} before it
+ * read, whose spans it saw. The rows are exact whatever the build step does; a late build only
+ * makes reads read more spans. The marks are a table of their own, so a merge never drops a build
+ * for a mark: a read that lists the marked traces first still finds the builds of the others. The
+ * marks go to the queue (`agent_run_rollup_queue`, by the view `agent_run_rollup_queue_feed`), and the
+ * build step ({@link buildQueuedAgentRuns}) builds them in the order they were written.
  *
  * Old days: the views see only new writes. The operator builds the days written before the migration
  * with {@link buildAgentRunDay} (`scripts/build-agent-run-rollup.mts`), newest first, and records
@@ -30,6 +33,7 @@ import type { ClickHouseClient } from "@clickhouse/client";
  */
 
 export const AGENT_RUN_ROLLUP_TABLE = "agent_run_rollup";
+export const AGENT_RUN_MARKS_TABLE = "agent_run_marks";
 export const AGENT_RUN_ROLLUP_QUEUE_TABLE = "agent_run_rollup_queue";
 export const AGENT_RUN_ROLLUP_COVERAGE_TABLE = "agent_run_rollup_coverage";
 
@@ -88,8 +92,8 @@ export async function buildQueuedAgentRuns(
 
 /**
  * Builds the trace-days of one UTC day (`YYYY-MM-DD`) that have an agent span: of one project, or
- * of all. The build of old days; it writes no delete, so a mark of a trace-day with no agent span
- * stays until the build step. Returns the trace-days written.
+ * of all. The build of old days; it writes no delete, so a trace-day with a mark and no agent span
+ * stays marked until the build step. Returns the trace-days written.
  */
 export async function buildAgentRunDay(
   client: ClickHouseClient,
@@ -100,8 +104,8 @@ export async function buildAgentRunDay(
   const where = `toDate(started_at) = {day:Date}${projectId ? " AND project_id = {projectId:String}" : ""}`;
   const result = await client.command({
     query: `INSERT INTO ${AGENT_RUN_ROLLUP_TABLE}
-        (project_id, day, trace_id, stale, runs, min_received_at, version, is_deleted)
-      SELECT project_id, day, trace_id, 0, runs, min_received_at, ${buildVersion()}, 0
+        (project_id, day, trace_id, runs, min_received_at, version)
+      SELECT project_id, day, trace_id, runs, min_received_at, ${buildVersion()}
       FROM (${builtRuns(where)})`,
     query_params: { day, projectId: projectId ?? "", lagUs: lagMs * 1000 },
     clickhouse_settings: BUILD_SETTINGS,
@@ -155,7 +159,7 @@ export async function buildOldAgentRunDays(
   return out;
 }
 
-/** Records that every trace-day from `since` on has a row (a build, or a later mark). */
+/** Records that every trace-day from `since` on has a build or a later mark. */
 export async function recordAgentRunCoverage(client: ClickHouseClient, since: Date): Promise<void> {
   await client.insert({
     table: AGENT_RUN_ROLLUP_COVERAGE_TABLE,
@@ -186,23 +190,42 @@ export async function markAgentRunsReceivedBefore(
   held: readonly string[],
 ): Promise<void> {
   await client.command({
-    query: `INSERT INTO ${AGENT_RUN_ROLLUP_TABLE} (project_id, day, trace_id, stale, version)
-      SELECT project_id, day, trace_id, 1, toUInt64(toUnixTimestamp64Micro(nowInBlock64(6)))
+    query: `INSERT INTO ${AGENT_RUN_MARKS_TABLE} (project_id, day, trace_id, version)
+      SELECT project_id, day, trace_id, toUInt64(toUnixTimestamp64Micro(nowInBlock64(6)))
       FROM ${AGENT_RUN_ROLLUP_TABLE} FINAL
-      WHERE stale = 0 AND min_received_at < {cutoff:DateTime64(6, 'UTC')}
-        AND project_id NOT IN {held:Array(String)}`,
+      WHERE min_received_at < {cutoff:DateTime64(6, 'UTC')} AND project_id NOT IN {held:Array(String)}`,
     query_params: { cutoff, held: [...held] },
     clickhouse_settings: BUILD_SETTINGS,
   });
 }
 
-/** Deletes the rollup rows and the queued marks of a deleted project. */
+/**
+ * The marked trace-days among the rows that match `where` (columns of both tables: `project_id`,
+ * `day`, `trace_id`): those whose newest mark is newer than their newest build, or that have no
+ * build (its version reads as 0). A mark and a build of the same version count as a mark. Both
+ * tables are sorted by the join's key, so the join merges them in order.
+ */
+export function markedTraceDays(where: string): string {
+  return `
+    SELECT m.day AS day, m.trace_id AS trace_id
+    FROM (SELECT day, trace_id, version FROM ${AGENT_RUN_MARKS_TABLE} FINAL WHERE ${where}) AS m
+    LEFT JOIN (SELECT day, trace_id, version FROM ${AGENT_RUN_ROLLUP_TABLE} FINAL WHERE ${where}) AS b
+      ON m.day = b.day AND m.trace_id = b.trace_id
+    WHERE m.version >= b.version
+    SETTINGS join_algorithm = 'full_sorting_merge', join_use_nulls = 0`;
+}
+
+/** Deletes the builds, the marks and the queued marks of a deleted project. */
 export async function deleteAgentRunRollup(
   client: ClickHouseClient,
   projectId: string,
   onCluster = "",
 ): Promise<void> {
-  for (const table of [AGENT_RUN_ROLLUP_TABLE, AGENT_RUN_ROLLUP_QUEUE_TABLE]) {
+  for (const table of [
+    AGENT_RUN_ROLLUP_TABLE,
+    AGENT_RUN_MARKS_TABLE,
+    AGENT_RUN_ROLLUP_QUEUE_TABLE,
+  ]) {
     await client.command({
       query: `DELETE FROM ${table}${onCluster} WHERE project_id = {projectId:String}`,
       query_params: { projectId },
@@ -249,7 +272,7 @@ function builtRuns(where: string): string {
 
 /**
  * Builds the trace-days of the marks queued in `[fromUs, toUs)`: a trace-day with agent spans gets
- * its runs, one with none a delete. Returns the trace-days written.
+ * its runs, one with none no runs. Returns the trace-days written.
  */
 async function buildQueueRange(
   client: ClickHouseClient,
@@ -262,9 +285,8 @@ async function buildQueueRange(
       AND marked_at < fromUnixTimestamp64Micro({toUs:Int64}, 'UTC')`;
   const result = await client.command({
     query: `INSERT INTO ${AGENT_RUN_ROLLUP_TABLE}
-        (project_id, day, trace_id, stale, runs, min_received_at, version, is_deleted)
-      SELECT q.project_id, q.day, q.trace_id, 0, b.runs, b.min_received_at, ${buildVersion()},
-        empty(b.runs)
+        (project_id, day, trace_id, runs, min_received_at, version)
+      SELECT q.project_id, q.day, q.trace_id, b.runs, b.min_received_at, ${buildVersion()}
       FROM (${queued}) AS q
       LEFT JOIN (
         ${builtRuns(`(project_id, toDate(started_at), trace_id) IN (${queued})`)}

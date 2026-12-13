@@ -77,12 +77,17 @@ const TABLES: Record<string, Table> = {
 };
 
 /**
- * The tables ClickHouse derives from `spans` (ADR-0029): the agent run rollup, its queue and its
- * coverage, with their engines and keys; and the views that fill the first two.
+ * The tables ClickHouse derives from `spans` (ADR-0029): the agent run rollup, its marks, its queue
+ * and its coverage, with their engines and keys; and the views that fill the first two.
  */
 const DERIVED_TABLES: Record<string, { engine: string; sortingKey: string; partitionKey: string }> =
   {
     agent_run_rollup: {
+      engine: "ReplacingMergeTree",
+      sortingKey: "project_id, day, trace_id",
+      partitionKey: "toYYYYMM(day)",
+    },
+    agent_run_marks: {
       engine: "ReplacingMergeTree",
       sortingKey: "project_id, day, trace_id",
       partitionKey: "toYYYYMM(day)",
@@ -174,7 +179,7 @@ test("with a cluster, each table is Replicated and created ON CLUSTER", () => {
     const engines = [...sql.matchAll(/ENGINE = (\w+)/g)].map((match) => match[1]);
     assert.ok(engines.length > 0, migration.name);
     for (const engine of engines) assert.match(engine ?? "", /^Replicated/, migration.name);
-    if (!/agent_run_rollup/.test(sql)) {
+    if (!/agent_run_/.test(sql)) {
       assert.match(
         sql,
         /ENGINE = ReplicatedReplacingMergeTree\('[^']+', '\{replica\}', version, is_deleted\)/,

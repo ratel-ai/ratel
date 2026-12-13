@@ -86,18 +86,19 @@ complete. The test is `synthesis/rql/tests/clickhouse-readiness.integration.test
 ## The agent run rollup
 
 `agent-run-rollup.ts` and migration `0011_agent_run_rollup` (ADR-0029): `agent_run_rollup` holds,
-per project, UTC day and trace, the runs of the trace's agent spans (one tuple per agent), so the
-agents activity reads one row per trace-day in place of each span. A row is a build (from `spans
-FINAL`) or a mark: the view `agent_run_rollup_marks` writes a mark for each trace-day of each write
-to `spans`. A build's version is the time of its read minus the build lag (2 minutes), so it
-replaces only the marks whose spans it saw, and a later mark replaces it. The view
-`agent_run_rollup_queue_feed` queues each mark; the drain step `clickhouse_agent_run_rollup` builds
-the queued marks (`buildQueuedAgentRuns`) and keeps its place in `telemetry_copy_runs`
-(`agent_run_rollup_build`). A `DELETE FROM` reaches no view: the retention marks the trace-days that
-lost an agent span (`afterRetention` of the spans table), and the delete of a project deletes its
-rollup rows. The days written before the migration are built by the operator
-(`scripts/build-agent-run-rollup.mts --apply`), which records the coverage after each day; a read
-whose window starts before the coverage reads the spans.
+per project, UTC day and trace, the runs of the trace's agent spans (one tuple per agent), built
+from `spans FINAL`, so the agents activity reads one row per trace-day in place of each span. The
+view `agent_run_rollup_marks` writes a mark (`agent_run_marks`) for each trace-day of each write to
+`spans`. A build's version is the time of its read minus the build lag (2 minutes), so it stands
+only for the marks whose spans it saw; a trace-day whose mark is newer is read from the spans
+(`markedTraceDays`). The view `agent_run_rollup_queue_feed` queues each mark; the drain step
+`clickhouse_agent_run_rollup` builds the queued marks (`buildQueuedAgentRuns`) and keeps its place
+in `telemetry_copy_runs` (`agent_run_rollup_build`). A `DELETE FROM` reaches no view: the retention
+marks the trace-days that lost an agent span (`afterRetention` of the spans table), and the delete of
+a project deletes its builds and marks. The days written before the migration are built by the
+operator (`scripts/build-agent-run-rollup.mts --apply`), which records the coverage after each day;
+a read whose window starts before the coverage reads the spans. A write whose mark failed is
+repaired like any failed write that the reconcile cannot see: a backfill of the project.
 
 ## Tests
 

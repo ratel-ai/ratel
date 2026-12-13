@@ -26,21 +26,23 @@ twice, and keeps a deleted span.
 1. **A failure column.** `spans.is_error` is `MATERIALIZED status_code = 2 OR mapContains(attributes,
    'error.type')`. A read of it reads one byte per span. Parts stored before the migration compute it
    when read, until the operator runs `MATERIALIZE COLUMN`.
-2. **A run rollup, built from `spans FINAL`, never summed from blocks.** `agent_run_rollup` has one
-   row per project, UTC day and trace (`ReplacingMergeTree(version, is_deleted)`, the key of
-   `spans` without the span). A row is a build or a mark:
-   - A build holds one tuple per agent of that trace-day: the first and last span start, the last
-     span end, failed, the cost, the callers, and the callers of its `invoke_agent` spans with their
-     counts. Its version is the time of its read of `spans FINAL` minus 2 minutes (the build lag).
-     A trace-day with no agent span is built as a delete.
-   - A mark has no tuples. The view `agent_run_rollup_marks` writes one for each trace-day of each
-     write to `spans` (a new span, a version, a delete row), with the time of the block
-     (`nowInBlock64`) as its version.
+2. **A run rollup, built from `spans FINAL`, never summed from blocks.** Two tables, both keyed by
+   project, UTC day and trace (the key of `spans` without the span):
+   - `agent_run_rollup` (`ReplacingMergeTree(version)`): the builds. A build holds one
+     tuple per agent of that trace-day: the first and last span start, the last span end, failed, the
+     cost, the callers, and the callers of its `invoke_agent` spans with their counts. Its version is
+     the time of its read of `spans FINAL` minus 2 minutes (the build lag). A trace-day with no agent
+     span is built with no runs, so its version still counts against its mark.
+   - `agent_run_marks` (`ReplacingMergeTree(version)`): the marks. The view `agent_run_rollup_marks`
+     writes one for each trace-day of each write to `spans` (a new span, a version, a delete row),
+     with the time of the block (`nowInBlock64`) as its version.
 
-   So a build replaces only the marks written at least 2 minutes before its read: their spans were
-   visible to it. A later mark replaces the build. The rollup's rows are exact whatever the build
-   step does: a trace-day is either built from the deduplicated spans, or marked, and a read reads
-   the spans of a marked one. A slow or stopped build step makes reads slower, not wrong.
+   A trace-day is marked when its newest mark is as new as its newest build, or it has no build. So
+   a build stands only for the marks written at least 2 minutes before its read: their spans were
+   visible to it. The rollup's rows are exact whatever the build step does: a trace-day is either
+   built from the deduplicated spans, or marked, and a read reads the spans of a marked one. A slow
+   or stopped build step makes reads slower, not wrong. The marks are a table of their own, so a
+   merge never drops a build because of a mark.
 3. **A build step.** The view `agent_run_rollup_queue_feed` copies each mark to
    `agent_run_rollup_queue` (by the time it was written, 30-day TTL). The drain step
    `clickhouse_agent_run_rollup` builds the queued marks older than the build lag, in chunks of at
@@ -56,15 +58,23 @@ twice, and keeps a deleted span.
    window's start or end), or a marked trace-day. A run's pieces (its days) then group into the run,
    so the p95 and the runs per day are those of whole runs, after merges.
 
-   A first query lists those traces; the read gets the list as a parameter, so its two parts agree
-   on which trace each reads. A mark written after the list hides the trace's built row (a merge may
-   drop it), so the marks are listed again after the read: when a trace was marked meanwhile, the
-   read runs once more, then falls back to the span read. More than 5,000 traces to read from the
-   spans (a day written again by the reconcile) also falls back to the span read.
+   A first query lists those traces; the read gets the list in its text, so its two parts agree on
+   which trace each reads. A mark written after the list does not hide a build (marks are a table of
+   their own): the read sees that trace as it was when the list was made, as a read just before that
+   write. A build written after the list is newer and as exact. More than 5,000 traces to read from
+   the spans (a day written again by the reconcile) falls back to the span read. The list is in the
+   query text, not a parameter: a parameter goes in the URL, and a long URL may be refused on the way
+   to the server.
 6. **Deletes that are not writes.** After the retention of `spans` (rows received before the
    cutoff, outside held projects), each built trace-day that held such an agent span is marked
-   again (its `min_received_at` is kept for this). The delete of a project deletes its rollup rows
-   and its queued marks.
+   again (its `min_received_at` is kept for this). The delete of a project deletes its builds, its
+   marks and its queued marks.
+7. **A failed write.** The view runs in the insert of `spans`. When the insert of a mark fails, the
+   whole insert fails, and the dual write tries it again (three times). When every try fails, the
+   write is counted in `telemetry_write_failures`, as any failed write of telemetry. The spans may
+   be stored without their mark then; the repair is the same as for a changed span that the
+   reconcile cannot see: a backfill of the project (`backfill_project_telemetry`), which writes its
+   spans again and so marks them.
 
 ### Why not a sum or a sketch per hour
 
@@ -85,21 +95,23 @@ a 7-day window whose edges fall inside runs. The rows of the three reads are the
 Cold: the server caches and the OS page cache dropped. Warm: the median of 5 runs. Times in ms;
 "disk 125 MB/s" limits the container's reads to the baseline of a gp3 volume.
 
-| Read | Cold | Warm | Cold, disk 125 MB/s | Warm, disk 125 MB/s | Uncompressed bytes read |
-| --- | --- | --- | --- | --- | --- |
-| Before (spans, `error.type` from the attribute keys) | 807 | 781 | 2,818 | 713 | 2.0 GiB |
-| Spans, `is_error` materialized | 418 | 369 | 1,572 | 478 | 0.43 GiB |
-| Rollup, `is_error` materialized | 317 | 254 | 1,829 | 296 | 0.18 GiB |
+| Read | Cold | Warm | Cold, disk 125 MB/s | Warm, disk 125 MB/s |
+| --- | --- | --- | --- | --- |
+| Before (spans, `error.type` from the attribute keys) | 370 | 388 | 1,565 | 439 |
+| Spans, `is_error` materialized | 200 | 185 | 1,358 | 188 |
+| Rollup, `is_error` materialized | 134 | 119 | 1,481 | 122 |
 
-Warm, the rollup read is about 3 times faster and reads a tenth of the bytes. Cold on a slow
-disk it gains little: the spans of the traces it reads from the spans (here 30 marked and a few
-across an edge) cost one granule per part and column each. The rollup itself is 161 MiB for 5.9
-million spans, so it stays in the page cache. The figures on a large production project come from
+Warm, the rollup read is about 3 times faster than the read before, and it reads about a tenth
+of the bytes (0.13 GiB uncompressed in place of 1.9 GiB). Cold on a slow disk, with every cache
+dropped, the three reads cost about the same: the spans of the traces read from the spans (30
+marked, a few across an edge) cost one granule per part and column each, and the rollup's own
+parts are read from disk too. The rollup is 137 MiB for 5.9 million spans, so on a server it stays
+in the page cache. The figures of a large production project come from
 `scripts/build-agent-run-rollup.mts --check` after the build of old days.
 
 ## Consequences
 
-- Each write to `spans` writes one more small row (a mark) to the rollup and its queue.
+- Each write to `spans` writes two more small rows: a mark and its queued copy.
 - The build step reads the spans of the marked trace-days again: about one more read of each new
   span, of its narrow columns only.
 - Before the operator builds the old days, reads are as before (with `is_error`). The production

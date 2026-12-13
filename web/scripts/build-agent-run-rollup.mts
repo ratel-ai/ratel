@@ -17,7 +17,9 @@
  *                          starts at or after the coverage.
  *   --check --project <id> [--days n]
  *                          Read one project's activity of the last n days (7) from the spans and
- *                          from the rollup, print both times and whether the rows are the same.
+ *                          from the rollup, print both times and whether the rows are the same. The
+ *                          two reads run one after the other: a project that receives spans
+ *                          meanwhile can differ by those spans.
  *
  * The settings come from src/config.ts (CLICKHOUSE_URL, CLICKHOUSE_USER, CLICKHOUSE_PASSWORD,
  * CLICKHOUSE_DATABASE, CLICKHOUSE_CLUSTER). It logs counts and times only.
@@ -28,17 +30,20 @@ import { getConfig } from "../src/config";
 import {
   agentRunCoverage,
   buildOldAgentRunDays,
+  markedTraceDays,
 } from "../src/lib/platform/clickhouse/agent-run-rollup";
 import { openClickHouse } from "../src/lib/platform/clickhouse/client";
 import { quoteIdentifier } from "../src/lib/platform/clickhouse/migrate";
 import { clickHouseAgentActivity } from "../src/lib/views/agents/adapters/clickhouse-activity";
 
 const DAY_MS = 86_400_000;
+const BUILD_TIMEOUT_MS = 3_600_000;
 
 async function main() {
   const args = process.argv.slice(2);
   const settings = getConfig().telemetry.clickhouse;
-  const client = await openClickHouse(settings);
+  // A day of a large deployment can take minutes to build: no 30 s request timeout here.
+  const client = await openClickHouse({ ...settings, requestTimeoutMs: BUILD_TIMEOUT_MS });
   try {
     if (args.includes("--materialize")) return await materialize(client, settings.cluster);
     if (args.includes("--apply")) return await apply(client, Number(option(args, "--pause-ms") ?? 0));
@@ -99,8 +104,8 @@ async function status(client: ClickHouseClient) {
     (await client.query({ query, format: "JSONEachRow" })).json<Record<string, unknown>>();
   console.log(JSON.stringify({ coveredSince: coverage?.toISOString() ?? null }));
   for (const row of [
-    ...(await rows(`SELECT countIf(stale = 1) AS marked, countIf(stale = 0) AS built
-      FROM agent_run_rollup FINAL`)),
+    ...(await rows(`SELECT (SELECT count() FROM (${markedTraceDays("1")})) AS marked,
+      (SELECT count() FROM agent_run_rollup FINAL) AS built`)),
     ...(await rows(`SELECT toString(toDate(min(started_at))) AS first_span_day,
       toString(toDate(max(started_at))) AS last_span_day FROM spans`)),
     ...(await rows(`SELECT command, parts_to_do, is_done, latest_fail_reason FROM system.mutations

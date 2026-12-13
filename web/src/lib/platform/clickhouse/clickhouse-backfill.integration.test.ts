@@ -23,7 +23,7 @@ import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 import "@/lib/views/scorers/clickhouse-write";
 import { createScorer, insertTraceScores } from "@/lib/views/scorers/store";
 import { checkDraft } from "@/lib/views/scorers/test-support";
-import { buildQueuedAgentRuns, type RollupCursor } from "./agent-run-rollup";
+import { buildQueuedAgentRuns, markedTraceDays, type RollupCursor } from "./agent-run-rollup";
 import { backfillState, runBackfills, startBackfill, telemetryTables } from "./backfill";
 import {
   claimRun,
@@ -565,13 +565,15 @@ test("the retention deletes expired rows outside held projects; a deleted projec
     assert.equal(await chCount(table.copy.table, Q), 0, table.copy.table);
   }
   assert.equal(await chCount("agent_run_rollup", Q), 0);
+  assert.equal(await chCount("agent_run_marks", Q), 0);
 });
 
-/** The rows of a project's agent run rollup that hold runs (built, not marked). */
+/** The trace-days of a project's agent run rollup that a read takes runs from (built, not marked). */
 async function builtRollupRows(projectId: string): Promise<number> {
   const result = await ch.client.query({
-    query:
-      "SELECT count() AS n FROM agent_run_rollup FINAL WHERE project_id = {projectId:String} AND stale = 0",
+    query: `SELECT count() AS n FROM agent_run_rollup FINAL
+      WHERE project_id = {projectId:String} AND notEmpty(runs)
+        AND (day, trace_id) NOT IN (${markedTraceDays("project_id = {projectId:String}")})`,
     query_params: { projectId },
     format: "JSONEachRow",
   });
@@ -669,7 +671,12 @@ async function setup(): Promise<Db> {
     insert into projects (id, organization_id, name, slug) values
       ('${P}', '${ORG}', 'Agent', 'agent'), ('${Q}', '${ORG}', 'Other', 'other');
   `);
-  for (const table of [...Object.keys(COMPARED), "agent_run_rollup", "agent_run_rollup_queue"]) {
+  for (const table of [
+    ...Object.keys(COMPARED),
+    "agent_run_rollup",
+    "agent_run_marks",
+    "agent_run_rollup_queue",
+  ]) {
     await ch.client.command({ query: `TRUNCATE TABLE ${table}` });
   }
   return drizzle(client, { schema }) as unknown as Db;
