@@ -8,34 +8,23 @@ import type {
   OtelSpanConflict,
 } from "@/lib/ingest/otlp/queries";
 import type { BatchPrices } from "@/lib/ingest/pricing";
-import {
-  FOLD_TRIGGER_TYPES,
-  type IntentGraphFoldScheduleDeps,
-  isOtlpFoldTrigger,
-  scheduleIntentGraphFold,
-} from "@/lib/ingest/trace-events/fold-schedule";
-import type { ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
-import type { insertTraceEvents as insertTraceEventsFn } from "@/lib/ingest/trace-events/queries";
-import {
-  AGENT_RUN_EVENT_TYPE,
-  scheduleTraceTurnBuild,
-  type TraceTurnsIngestDeps,
-} from "@/lib/ingest/trace-events/turns-schedule";
-import type { LogError } from "@/lib/platform/logger";
 import type { Organization } from "@/lib/platform/organizations";
-import { agentHealthToolRows } from "./agent-health-bridge";
 import { type AgentSpanDedupeDeps, resolveAgentSpanDedupe } from "./agent-span-dedupe";
+import {
+  deriveAnalysisRows,
+  settleAnalyzedSessions,
+  storeAnalysisRows,
+  type TraceAnalysisContext,
+  type TraceAnalysisDeps,
+} from "./analysis-rows";
 import { attrString } from "./anyvalue";
 import { indexSpans } from "./attr-resolve";
 import { type ModelPricingIngestDeps, resolveBatchPrices } from "./batch-prices";
 import { GEN_AI } from "./constants";
-import { deriveGatewaySearches, deriveRatelSearches } from "./derive-search";
 import { deriveSpanDimensions, NO_SPAN_DIMENSIONS, type SpanDimensionsById } from "./dimensions";
 import { groupSpans } from "./group";
 import { normalizeAiSdkSpans } from "./normalize-ai-sdk";
 import { toRows } from "./reconstruct";
-import type { SettleRequest, settleRunSessions as settleRunSessionsFn } from "./run-sessions";
-import type { FindRuntimeInvokes } from "./runtime-duplicates";
 import { normalizeSemconvAliases } from "./semconv/aliases";
 import { rejoinStoredModelCalls } from "./semconv/gen-ai-log-join";
 import type { GenAiLogStore } from "./semconv/gen-ai-log-store";
@@ -97,9 +86,8 @@ export interface PersistSpansContext {
   redelivers?: boolean;
 }
 
-export interface PersistSpansDeps extends IntentGraphFoldScheduleDeps {
+export interface PersistSpansDeps extends TraceAnalysisDeps {
   insertEventsWithMetrics: typeof insertEventsWithMetricsFn;
-  insertTraceEvents: typeof insertTraceEventsFn;
   insertOtelSpans: typeof insertOtelSpansFn;
   /** Which spans are stored, for an export that the meter refuses. Absent, none is looked up. */
   findStoredOtelSpans?: typeof findStoredOtelSpansFn;
@@ -109,10 +97,6 @@ export interface PersistSpansDeps extends IntentGraphFoldScheduleDeps {
   normalizeAiSdkSpans?: typeof normalizeAiSdkSpans;
   /** The span dimension derivation (`lib/ingest/otlp/dimensions`). Absent, the real one; a test passes one that throws. */
   deriveSpanDimensions?: typeof deriveSpanDimensions;
-  traceTurns?: TraceTurnsIngestDeps;
-  findRuntimeInvokes?: FindRuntimeInvokes;
-  /** Gives a run whose own span names no session the one of its trace. Absent, it keeps its trace id. */
-  settleRunSessions?: typeof settleRunSessionsFn;
   /**
    * The agent-span dedupe's storage lookup: an agent wrapper with the run's
    * summed usage is not one more model call. `null` turns the dedupe off; only
@@ -160,9 +144,6 @@ export interface PersistSpansDeps extends IntentGraphFoldScheduleDeps {
    * read before the standard ones. Absent, or when it throws (no mapping known), the standard keys only.
    */
   attributeMappings?: (projectId: string) => Promise<AttributeMappings>;
-  logError: LogError;
-  /** Report a processing failure that did not stop the batch (or did). */
-  captureFailure: (error: unknown) => void;
 }
 
 /**
@@ -441,70 +422,41 @@ async function storeDecodedSpans(
     });
   }
 
-  // Bridge OTel hosts into the intents pipeline: lift the search_capabilities
-  // queries captured in message content into gateway_search trace events, and the
-  // SDK funnel's anchor-less `ratel.search` spans into native search events (those
-  // batches carry no LLM calls at all, so this must not hide behind rows.length).
-  // Idempotent: every derived row's id is deterministic.
-  const ratelDerived = deriveRatelSearches(analyzedSpans, receivedAt, sessionKeys);
-  // When the SDK's spans ride the same trace as the host's LLM call (capture on
-  // for both), the same search appears twice in one batch: as a captured
-  // search_capabilities tool_call AND as a ratel.search span. Keep the span row
-  // (it's richer: hit_count, took_ms) and drop the message-derived duplicate.
-  const sdkQueries = new Set(ratelDerived.map((r) => r.query).filter(Boolean));
-  const derived = [
-    ...rows
-      .flatMap((r, index) =>
-        r.event.payload && r.event.dedupeHash && !skipAnalysis.has(r.event.traceId ?? "")
-          ? deriveGatewaySearches(r.event.payload, {
-              dedupeHash: r.event.dedupeHash,
-              occurredAt: r.event.occurredAt ?? r.metric.eventTime,
-              endUserId: null,
-              sourceId:
-                attrString(calls[index]?.anchor.resourceAttributes ?? {}, "service.name") ?? null,
-            })
-          : [],
-      )
-      .filter((g) => !sdkQueries.has(g.query)),
-    ...ratelDerived,
-    // Agent health: the host's own tool-call spans as ledger invocations.
-    ...(await agentHealthToolRows(
-      analyzedSpans,
+  // The analysis steps, for the analyzed traces only (`analysis-rows.ts`).
+  const analysisContext = {
+    projectId,
+    organization,
+    endpoint,
+    foldIntentGraph,
+    redelivers,
+  } satisfies TraceAnalysisContext;
+  const derived = await deriveAnalysisRows(
+    {
       projectId,
-      {
-        traceTurns: deps.traceTurns,
-        findRuntimeInvokes: deps.findRuntimeInvokes,
-        logError,
-      },
+      spans: analyzedSpans,
+      calls: rows.flatMap((r, index) =>
+        skipAnalysis.has(r.event.traceId ?? "")
+          ? []
+          : [
+              {
+                traceId: r.event.traceId ?? null,
+                payload: r.event.payload,
+                dedupeHash: r.event.dedupeHash,
+                occurredAt: r.event.occurredAt ?? r.metric.eventTime,
+                sourceId:
+                  attrString(calls[index]?.anchor.resourceAttributes ?? {}, "service.name") ?? null,
+              },
+            ],
+      ),
       dimensions,
       receivedAt,
       sessionKeys,
-    )),
-  ];
+    },
+    deps,
+  );
   if (derived.length > 0) {
     try {
-      const stored = await deps.insertTraceEvents(projectId, derived);
-      const added = stored?.accepted ?? derived.length;
-      batch.newRows += added;
-      // A delivery that stored these rows can have ended before their jobs were queued.
-      const starting = redelivers ? derived.length : added;
-      // What the Cloud-built intent graph learns from: a plain agent trace's
-      // ask or tool call, or a runtime's own search span exported this way.
-      if (
-        foldIntentGraph &&
-        starting > 0 &&
-        derived.some((event) => FOLD_TRIGGER_TYPES.has(event.type) || isOtlpFoldTrigger(event))
-      ) {
-        await scheduleIntentGraphFold(deps, projectId, endpoint);
-      }
-      await scheduleTraceTurnBuild(deps.traceTurns, {
-        projectId: projectId,
-        organization,
-        eventTypes: derived.map((event) => event.type),
-        accepted: starting,
-        endpoint,
-        logError,
-      });
+      batch.newRows += await storeAnalysisRows(derived, analysisContext, deps);
     } catch (err) {
       logError("derived search insert failed", err, {
         project_id: projectId,
@@ -549,12 +501,11 @@ async function storeDecodedSpans(
     if (redelivers) return { ok: false, stage: "derived" };
   }
 
-  const settled = await settleSessions(
-    {
-      traceIds: tracesToSettle(analyzedSpans, derived, spanRows, sessionKeys.length > 0),
-      mapped: sessionKeys.length > 0,
-    },
-    { projectId, organization, endpoint },
+  const settled = await settleAnalyzedSessions(
+    analyzedSpans,
+    derived,
+    spanRows,
+    { projectId, organization, endpoint, sessionKeys },
     deps,
   );
   if (!settled && redelivers) return { ok: false, stage: "derived" };
@@ -580,60 +531,6 @@ async function storeDecodedSpans(
     ...(refused > 0 ? { refused } : {}),
     ...(dropped > 0 ? { dropped } : {}),
   };
-}
-
-/**
- * The traces whose run may take its session from another span (`run-sessions.ts`): those with a
- * session id in this export, or with a run that names none. Left out, the common case: the root of
- * the trace is here and names its session, which no other span changes. With a mapping only the
- * first key of the mapping is so final: that key on another span comes before any other id.
- */
-function tracesToSettle(
-  analyzed: readonly DecodedSpan[],
-  derived: readonly ParsedTraceEvent[],
-  rows: readonly OtelSpanRow[],
-  mapped: boolean,
-): string[] {
-  const roots = new Set(analyzed.filter((span) => !span.parentSpanId).map((span) => span.spanId));
-  const named = new Set<string>();
-  const traces = new Set<string>();
-  for (const { type, traceId, spanId, payload } of derived) {
-    if (type !== AGENT_RUN_EVENT_TYPE || !traceId) continue;
-    const final = mapped ? payload.session_key_rank === 0 : payload.has_session === true;
-    if (!final) traces.add(traceId);
-    else if (spanId && roots.has(spanId)) named.add(traceId);
-  }
-  const analyzedTraces = new Set(analyzed.map((span) => span.traceId));
-  for (const { traceId, sessionId } of rows)
-    if (sessionId && analyzedTraces.has(traceId)) traces.add(traceId);
-  return [...traces].filter((traceId) => !named.has(traceId));
-}
-
-/**
- * Gives the runs of these traces the session of their trace, after the export's rows and spans are
- * stored, and asks for a turn build when one changed. False when it failed: logged, and the runs
- * keep the session they have.
- */
-async function settleSessions(
-  request: SettleRequest,
-  context: Pick<PersistSpansContext, "projectId" | "organization" | "endpoint">,
-  deps: PersistSpansDeps,
-): Promise<boolean> {
-  if (request.traceIds.length === 0 || !deps.traceTurns || !deps.settleRunSessions) return true;
-  try {
-    const changed = await deps.settleRunSessions(context.projectId, request);
-    await scheduleTraceTurnBuild(deps.traceTurns, {
-      ...context,
-      eventTypes: [AGENT_RUN_EVENT_TYPE],
-      accepted: changed,
-      logError: deps.logError,
-    });
-    return true;
-  } catch (err) {
-    deps.logError("run session lookup failed", err, { project_id: context.projectId });
-    deps.captureFailure(err);
-    return false;
-  }
 }
 
 /**
