@@ -26,6 +26,15 @@ one starts, on a gap or cap, or when its session has been quiet for 30 minutes. 
 clock is receipt time, not the event's own time, so right after a seed or a backfill about
 half the turns stay open until that window passes (`TRACE_TURNS_IDLE_CLOSE_MS` shortens it).
 
+**The build reads only rows that no open transaction can still add to.** `received_at` is the start
+of the ingest transaction, not its commit, so a batch can commit after a build has read rows received
+later, and the cursor would pass it. Each page stops at a horizon (`turnEventsHorizon` in
+`turns/queries.ts`): the start of the oldest open writer of `trace_events`, or of any transaction
+younger than `TURN_BUILD_SETTLE_MS`, else now. A build that sees rows past the horizon waits up to
+that time for the horizon to pass them. `build-job.concurrency.test.ts` holds a batch open on a
+second connection (`TEST_POSTGRES_URL`), and `pnpm load-test:turn-build` counts the runs without a
+turn under concurrent ingest.
+
 **One run is one turn.** A trace with a run (an `agent_run` row) makes one turn, in the session of its run. The rows of a trace can name different sessions, as the root that
 names it often arrives last, so `turns/run-traces.ts` puts every event of the trace in the run's
 session before the segmenter groups them, and the build loads the turns of the page's traces in any
