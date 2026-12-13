@@ -3,7 +3,7 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
-import { EmptyState } from "@ratel/design-system/states";
+import { WillArrive } from "@ratel/design-system/states";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MISSING } from "@/lib/synthesis/traces/v2/format";
@@ -90,10 +90,10 @@ export function AlertsList({
       />
       <PageBody wide>
         {alerts.length === 0 ? (
-          <EmptyState
-            emblem
+          <WillArrive
             title="No alerts yet"
-            description="Pick a metric and a threshold. Ratel checks it every minute."
+            description="Pick a metric and a threshold. Ratel checks it every minute, and each alert shows here with its state and when it last changed."
+            columns={["Alert", "State", "Last change", "On"]}
             action={create}
           />
         ) : (
