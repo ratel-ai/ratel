@@ -5,7 +5,7 @@ import { TextPlaceholder } from "@ratel/design-system/states";
 import { TabNav } from "@ratel/design-system/tabs";
 import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { improvementsCrumbs } from "@/lib/console/crumbs";
+import { searchQualityParentCrumbs } from "@/lib/console/crumbs";
 import {
   type EvidenceSourceLabel,
   type Headline,
@@ -27,6 +27,7 @@ export function QualityFrame({
   headline,
   actions,
   children,
+  revamp = false,
 }: {
   projectId: string;
   tabs: readonly QualityTab[];
@@ -38,12 +39,14 @@ export function QualityFrame({
   headline?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
+  /** `consoleRevamp`: Search quality, under Catalog. */
+  revamp?: boolean;
 }) {
   return (
     <Page>
       <PageHeader
-        title="Quality"
-        crumbs={improvementsCrumbs(projectId)}
+        title={revamp ? "Search quality" : "Quality"}
+        crumbs={searchQualityParentCrumbs(projectId, revamp)}
         description={headline}
         actions={actions}
         tabs={

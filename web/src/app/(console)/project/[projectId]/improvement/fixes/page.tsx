@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { loadFixesPage } from "@/app/(console)/project/[projectId]/improvement/fixes/data";
 import { FixesNoDatabase, FixesPage } from "@/components/console/fixes/FixesPage";
 import { FixesSkeleton } from "@/components/console/fixes/FixesSkeleton";
+import { projectRevamp } from "@/lib/console/scope/project-revamp";
 
 export const metadata = { title: "Fixes" };
 
@@ -38,6 +39,7 @@ async function FixesRouteContent({ params }: FixesRouteProps) {
       taskSimulations={data.evalBadges !== null}
       progress={data.progress}
       releases={data.releases}
+      revamp={await projectRevamp(data.projectId)}
     />
   );
 }

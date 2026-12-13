@@ -51,6 +51,26 @@ editable field; items the edition lacks are not rendered; moved pages redirect.
 | Sandboxes (`evals`) | What agents can an eval run? | The pushed sandboxes; one sandbox has its Playground |
 | Settings | Project configuration | General, API keys, Notifications, Developer, Danger zone; with `githubRepositories`, a `SideNav` of the sections and one panel |
 
+With `consoleRevamp` (Gian's revamp, FCI-39), the project rail has 10 entries in the order of the
+work: decide, investigate, set up. Routes do not change, and each old page is a child of one entry:
+
+| Entry | Section | Children |
+|---|---|---|
+| Overview | | |
+| Fixes | | To review, Shipped |
+| Agent health | | Issues, Tasks, Self-corrections, Hallucinations (`hallucinationDetection`), Sentiment analysis (`sentimentAnalysis`) |
+| Traces | Investigate | |
+| Agents (`agentsPages`) | Investigate | All agents, MCP servers |
+| Intents | Investigate | All intents, Flows, Map |
+| Dashboards | Investigate | All dashboards, Explore, Alerts |
+| Evals (`evals`) | Set up | All evals, Datasets, Sandboxes |
+| Catalog | Set up | Tools, Skills, Prompts, Models, Test a search, Search quality, Adaptive ranking, then the edition's setup pages (Cloud: Embeddings, Tool Picker) |
+| Settings | Set up | |
+
+The footer has Ask Ratel (`agents`) and Connect. Improvements is gone, Ship is Shipped, Quality is
+Search quality, MCP is Connect and Agent is Ask Ratel. Breadcrumbs name the new parent. The budget
+of 14 and 17 items below is for the rail without the flag.
+
 Monitor has these items, in this order: Overview, Dashboards, Explore, Agent health, Traces,
 Alerts. `/dashboards` is its own item, not Overview's. Scorers has no item and no list
 page: a scorer is picked, created and edited in place, with the scorer picker and its Panel, where it is used.

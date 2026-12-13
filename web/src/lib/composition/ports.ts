@@ -52,6 +52,10 @@ export type NavIconName =
   | "evals"
   | "datasets"
   | "agent"
+  | "fixes"
+  | "shipped"
+  | "ask"
+  | "agents"
   | "edition";
 
 /** An organization page an edition adds: `/org/<slug>/<path>`. */

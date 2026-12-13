@@ -8,7 +8,7 @@ import { StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { Server } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { EntityFilters, WindowControl } from "@/components/console/agents/EntityFilters";
 import {
@@ -18,6 +18,8 @@ import {
   Toned,
   Trend,
 } from "@/components/console/agents/EntityParts";
+import { agentsCrumbs } from "@/lib/console/crumbs";
+import { projectIdFromPath } from "@/lib/console/navigation";
 import type { McpRole } from "@/lib/ingest/otlp/dimensions";
 import {
   formatDuration,
@@ -73,13 +75,17 @@ export function McpServersView({
   servers,
   filters,
   now,
+  revamp = false,
 }: {
   /** Null: the read failed. */
   servers: McpServerListItem[] | null;
   filters: EntityFilterState;
   now: string;
+  /** `consoleRevamp`: MCP servers sits under the Agents group, and names it. */
+  revamp?: boolean;
 }) {
   const router = useRouter();
+  const projectId = projectIdFromPath(usePathname());
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [sort, setSort] = useState<McpSort | null>(null);
@@ -95,7 +101,13 @@ export function McpServersView({
     return sort ? sortBy(kept, sort) : sortMcpServers(kept);
   }, [servers, search, status, sort]);
 
-  const header = <PageHeader title="MCP servers" actions={<WindowControl filters={filters} />} />;
+  const header = (
+    <PageHeader
+      title="MCP servers"
+      crumbs={agentsCrumbs(projectId, revamp)}
+      actions={<WindowControl filters={filters} />}
+    />
+  );
   if (servers === null) {
     return (
       <Page>
