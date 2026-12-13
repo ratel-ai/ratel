@@ -1,13 +1,18 @@
 import type { ClickHouseClient } from "@clickhouse/client";
+import { eq } from "drizzle-orm";
 import type { DrainStep, Registration } from "@/lib/contracts/registry";
 import { clickHouse } from "@/lib/platform/clickhouse/client";
 import { clickHouseWritesEnabled } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
+import { buildQueuedAgentRuns, type RollupCursor } from "./agent-run-rollup";
 import { runBackfills } from "./backfill";
 import { deleteExpired, deleteRemovedProjects, due, reconcileDue, recordRun } from "./reconcile";
+import { telemetryCopyRuns } from "./schema";
 import type { CopyDb } from "./write";
 
 const DAY_MS = 86_400_000;
+/** The row of `telemetry_copy_runs` that holds the place of the rollup build in its queue. */
+const ROLLUP_BUILD = "agent_run_rollup_build";
 
 /**
  * A step that runs only with a ClickHouse URL, on the shared client and database. Each step is
@@ -35,7 +40,8 @@ function step(
 
 /**
  * The periodic work beside the dual write to ClickHouse (ADR-0025): the rows of deleted projects,
- * the backfills that are not done, the reconciles that are due, and once a day the retention.
+ * the backfills that are not done, the reconciles that are due, the build of the agent run rollup
+ * (ADR-0029), and once a day the retention.
  * Nothing runs without a ClickHouse URL.
  */
 export const clickHouseRegistration: Registration = {
@@ -50,6 +56,10 @@ export const clickHouseRegistration: Registration = {
         : undefined;
     }),
     step("clickhouse_reconcile", (client, db) => reconcileDue(client, db)),
+    step("clickhouse_agent_run_rollup", async (client, db) => {
+      const run = await buildQueuedAgentRuns(client, copyRunCursor(db, ROLLUP_BUILD));
+      return run.statements > 0 ? { agentRunRollupTraceDays: run.traceDays } : undefined;
+    }),
     step(
       "clickhouse_retention",
       async (client, db) => {
@@ -63,3 +73,18 @@ export const clickHouseRegistration: Registration = {
     ),
   ],
 };
+
+/** A cursor kept in the `result` of a row of `telemetry_copy_runs`. */
+function copyRunCursor(db: CopyDb, name: string): RollupCursor {
+  return {
+    async read() {
+      const [row] = await db
+        .select({ result: telemetryCopyRuns.result })
+        .from(telemetryCopyRuns)
+        .where(eq(telemetryCopyRuns.name, name));
+      const at = row?.result.cursor;
+      return typeof at === "number" ? at : null;
+    },
+    save: (at) => recordRun(db, name, Date.now(), { cursor: at }),
+  };
+}

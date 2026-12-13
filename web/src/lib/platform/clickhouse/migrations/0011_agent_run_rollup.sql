@@ -11,8 +11,7 @@ ALTER TABLE spans {on_cluster} ADD COLUMN IF NOT EXISTS is_error UInt8 MATERIALI
 -- One row per project, UTC day and trace: the trace's agent spans of that day, one tuple per hour
 -- and agent. A row is either built (`stale = 0`, from `spans FINAL`) or a mark (`stale = 1`, no runs):
 -- a write to the trace's spans of that day since the build. A read takes the runs of a built row and
--- reads the spans of a marked one. `inserted_at` is when the row was written: a read sees only the
--- rows written before it starts, so its two reads of this table agree.
+-- reads the spans of a marked one. The version of a mark is the time of its write in microseconds.
 CREATE TABLE IF NOT EXISTS agent_run_rollup {on_cluster} (
   project_id String,
   day Date,
@@ -30,7 +29,6 @@ CREATE TABLE IF NOT EXISTS agent_run_rollup {on_cluster} (
     invoke_callers Array(String),
     invoke_counts Array(UInt64))),
   min_received_at Nullable(DateTime64(6, 'UTC')),
-  inserted_at DateTime64(6, 'UTC'),
   version UInt64,
   is_deleted UInt8 DEFAULT 0
 ) ENGINE = ReplacingMergeTree(version, is_deleted)
@@ -53,17 +51,17 @@ CREATE TABLE IF NOT EXISTS agent_run_rollup_coverage {on_cluster} (
 ) ENGINE = MergeTree()
 ORDER BY recorded_at;
 CREATE MATERIALIZED VIEW IF NOT EXISTS agent_run_rollup_queue_feed {on_cluster} TO agent_run_rollup_queue AS
-SELECT project_id, day, trace_id, inserted_at AS marked_at
+SELECT project_id, day, trace_id, fromUnixTimestamp64Micro(toInt64(version), 'UTC') AS marked_at
 FROM agent_run_rollup
 WHERE stale = 1;
 -- Each write to `spans` (a new span, a new version, a delete row) marks its trace-days. The time is
 -- the block's (`nowInBlock64`), not the insert's start: a long insert marks each block when it is
 -- written.
 CREATE MATERIALIZED VIEW IF NOT EXISTS agent_run_rollup_marks {on_cluster} TO agent_run_rollup AS
-SELECT project_id, day, trace_id, toUInt8(1) AS stale, inserted_at,
-  toUInt64(toUnixTimestamp64Micro(inserted_at)) AS version
+SELECT project_id, day, trace_id, toUInt8(1) AS stale, version
 FROM (
-  SELECT project_id, toDate(started_at) AS day, trace_id, nowInBlock64(6) AS inserted_at
+  SELECT project_id, toDate(started_at) AS day, trace_id,
+    toUInt64(toUnixTimestamp64Micro(nowInBlock64(6))) AS version
   FROM spans
 )
-GROUP BY project_id, day, trace_id, inserted_at;
+GROUP BY project_id, day, trace_id, version;

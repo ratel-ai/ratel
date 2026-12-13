@@ -39,12 +39,6 @@ export const AGENT_RUN_ROLLUP_COVERAGE_TABLE = "agent_run_rollup_coverage";
  */
 export const BUILD_LAG_MS = 120_000;
 
-/**
- * How far back a read of the rollup looks: it reads the rows written at least this long before it
- * starts, so its two reads of the table see the same rows.
- */
-export const READ_LAG_MS = 5_000;
-
 /** The queued marks one build statement takes at most. */
 const BUILD_CHUNK = 50_000;
 /** The time of one drain step. */
@@ -106,9 +100,8 @@ export async function buildAgentRunDay(
   const where = `toDate(started_at) = {day:Date}${projectId ? " AND project_id = {projectId:String}" : ""}`;
   const result = await client.command({
     query: `INSERT INTO ${AGENT_RUN_ROLLUP_TABLE}
-        (project_id, day, trace_id, stale, runs, min_received_at, inserted_at, version, is_deleted)
-      SELECT project_id, day, trace_id, 0, runs, min_received_at, nowInBlock64(6),
-        ${buildVersion()}, 0
+        (project_id, day, trace_id, stale, runs, min_received_at, version, is_deleted)
+      SELECT project_id, day, trace_id, 0, runs, min_received_at, ${buildVersion()}, 0
       FROM (${builtRuns(where)})`,
     query_params: { day, projectId: projectId ?? "", lagUs: lagMs * 1000 },
     clickhouse_settings: BUILD_SETTINGS,
@@ -147,9 +140,8 @@ export async function markAgentRunsReceivedBefore(
   held: readonly string[],
 ): Promise<void> {
   await client.command({
-    query: `INSERT INTO ${AGENT_RUN_ROLLUP_TABLE} (project_id, day, trace_id, stale, inserted_at, version)
-      SELECT project_id, day, trace_id, 1, nowInBlock64(6),
-        toUInt64(toUnixTimestamp64Micro(nowInBlock64(6)))
+    query: `INSERT INTO ${AGENT_RUN_ROLLUP_TABLE} (project_id, day, trace_id, stale, version)
+      SELECT project_id, day, trace_id, 1, toUInt64(toUnixTimestamp64Micro(nowInBlock64(6)))
       FROM ${AGENT_RUN_ROLLUP_TABLE} FINAL
       WHERE stale = 0 AND min_received_at < {cutoff:DateTime64(6, 'UTC')}
         AND project_id NOT IN {held:Array(String)}`,
@@ -225,9 +217,9 @@ async function buildQueueRange(
       AND marked_at < fromUnixTimestamp64Micro({toUs:Int64}, 'UTC')`;
   const result = await client.command({
     query: `INSERT INTO ${AGENT_RUN_ROLLUP_TABLE}
-        (project_id, day, trace_id, stale, runs, min_received_at, inserted_at, version, is_deleted)
-      SELECT q.project_id, q.day, q.trace_id, 0, b.runs, b.min_received_at, nowInBlock64(6),
-        ${buildVersion()}, empty(b.runs)
+        (project_id, day, trace_id, stale, runs, min_received_at, version, is_deleted)
+      SELECT q.project_id, q.day, q.trace_id, 0, b.runs, b.min_received_at, ${buildVersion()},
+        empty(b.runs)
       FROM (${queued}) AS q
       LEFT JOIN (
         ${builtRuns(`(project_id, toDate(started_at), trace_id) IN (${queued})`)}

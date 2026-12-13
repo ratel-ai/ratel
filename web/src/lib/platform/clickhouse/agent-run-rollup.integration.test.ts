@@ -273,7 +273,10 @@ function memoryCursor(): RollupCursor {
 
 /** One span row; it ends a second after it starts. */
 function span(trace: string, id: string, startedAt: string, overrides: SpanRow): SpanRow {
-  const endedAt = startedAt.replace(/:(\d\d)$/, (_all, s: string) => `:${String(Number(s) + 1).padStart(2, "0")}`);
+  const endedAt = startedAt.replace(
+    /:(\d\d)$/,
+    (_all, s: string) => `:${String(Number(s) + 1).padStart(2, "0")}`,
+  );
   return {
     project_id: P,
     trace_id: trace,

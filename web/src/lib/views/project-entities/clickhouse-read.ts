@@ -5,10 +5,14 @@ import type { ClickHouseClient } from "@clickhouse/client";
  * settings, the parameters of a window and a merge, and one read.
  */
 
-/** The settings of each read: a limit, and `FINAL` merged per partition (see `clickhouse-activity.ts`). */
+/**
+ * The settings of each read: a limit, `FINAL` merged per partition, and no `WHERE` moved before
+ * `FINAL`, so only an explicit `PREWHERE` filters rows before it (see `clickhouse-activity.ts`).
+ */
 export const READ_SETTINGS = {
   max_execution_time: 10,
   do_not_merge_across_partitions_select_final: 1,
+  optimize_move_to_prewhere_if_final: 0,
 } as const;
 
 /** A key column read through the merges: `transform` maps each source key to its target. */

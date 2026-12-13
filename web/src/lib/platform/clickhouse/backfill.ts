@@ -44,6 +44,16 @@ export type TelemetryTable = {
    * and that match `where` (ClickHouse SQL), outside the projects on hold.
    */
   retention?: { column: string; days: () => number; where?: string };
+  /**
+   * What runs after this table's retention delete, with the cutoff (ClickHouse time text) and the
+   * held projects: the upkeep of a table derived from it (the agent run rollup of `spans`), which a
+   * `DELETE` does not reach through its views.
+   */
+  afterRetention?: (
+    client: ClickHouseClient,
+    cutoff: string,
+    held: readonly string[],
+  ) => Promise<void>;
 };
 
 const tables = new Map<string, TelemetryTable>();
