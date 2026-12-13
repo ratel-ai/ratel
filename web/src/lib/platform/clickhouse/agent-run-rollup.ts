@@ -1,0 +1,278 @@
+import type { ClickHouseClient } from "@clickhouse/client";
+
+/**
+ * The agent run rollup (ADR-0029, migration `0011_agent_run_rollup`): the runs of each trace and
+ * UTC day, built from `spans FINAL`, so the agents activity reads one row per trace and day in place
+ * of each span (`views/agents/adapters/clickhouse-activity.ts`).
+ *
+ * A row of `agent_run_rollup` is a build or a mark:
+ * - A mark (`stale = 1`, no runs): the materialized view `agent_run_rollup_marks` writes one for each
+ *   trace-day of each write to `spans` (a new span, a new version, a delete row), with the time of
+ *   the write as its version. A read reads the spans of a marked trace-day.
+ * - A build (`stale = 0`): the trace's agent spans of that day, one tuple per hour and agent, read
+ *   from `spans FINAL`. Its version is the time of its read minus {@link BUILD_LAG_MS}. So it replaces
+ *   only the marks written at least that long before it read, whose spans it saw, and a later mark
+ *   replaces it. A trace-day with no agent span is built as a delete.
+ *
+ * So a read never trusts a build that misses a write: the rows are exact whatever the build step
+ * does; a late build only makes the read read more spans. The marks go to the queue
+ * (`agent_run_rollup_queue`, by the view `agent_run_rollup_queue_feed`), and the build step
+ * ({@link buildQueuedAgentRuns}) builds them in the order they were written.
+ *
+ * Old days: the views see only new writes. The operator builds the days written before the migration
+ * with {@link buildAgentRunDay} (`scripts/build-agent-run-rollup.mts`), newest first, and records
+ * each with {@link recordAgentRunCoverage}. A read whose window starts before the coverage reads the
+ * spans.
+ *
+ * Deletes that are not writes (`DELETE FROM`) do not reach the views: the retention marks the
+ * trace-days it changed ({@link markAgentRunsReceivedBefore}) and the delete of a project deletes
+ * its rows ({@link deleteAgentRunRollup}).
+ */
+
+export const AGENT_RUN_ROLLUP_TABLE = "agent_run_rollup";
+export const AGENT_RUN_ROLLUP_QUEUE_TABLE = "agent_run_rollup_queue";
+export const AGENT_RUN_ROLLUP_COVERAGE_TABLE = "agent_run_rollup_coverage";
+
+/**
+ * How long a write may take to be visible to a read of another statement (the source part of an
+ * insert block, a replica's fetch): a build trusts only the marks at least this old.
+ */
+export const BUILD_LAG_MS = 120_000;
+
+/**
+ * How far back a read of the rollup looks: it reads the rows written at least this long before it
+ * starts, so its two reads of the table see the same rows.
+ */
+export const READ_LAG_MS = 5_000;
+
+/** The queued marks one build statement takes at most. */
+const BUILD_CHUNK = 50_000;
+/** The time of one drain step. */
+const BUILD_BUDGET_MS = 20_000;
+
+/** Where the build step keeps its place in the queue: the time of the next mark, in microseconds. */
+export interface RollupCursor {
+  read(): Promise<number | null>;
+  save(markedAtUs: number): Promise<void>;
+}
+
+/** What one run of the build step did. */
+export type RollupBuild = { traceDays: number; statements: number };
+
+/**
+ * The build step: the queued marks at least `lagMs` old, oldest first, in chunks of at most
+ * {@link BUILD_CHUNK}, while the budget lasts. Each chunk rebuilds its trace-days from `spans
+ * FINAL`, then moves the cursor past them. A stop between the two builds the chunk again, which is
+ * safe.
+ */
+export async function buildQueuedAgentRuns(
+  client: ClickHouseClient,
+  cursor: RollupCursor,
+  options: { lagMs?: number; budgetMs?: number; chunk?: number; clock?: () => number } = {},
+): Promise<RollupBuild> {
+  const {
+    lagMs = BUILD_LAG_MS,
+    budgetMs = BUILD_BUDGET_MS,
+    chunk = BUILD_CHUNK,
+    clock = Date.now,
+  } = options;
+  const started = clock();
+  const out: RollupBuild = { traceDays: 0, statements: 0 };
+  let from = (await cursor.read()) ?? 0;
+  while (clock() - started < budgetMs) {
+    const upper = (await serverTimeUs(client)) - lagMs * 1000;
+    if (from >= upper) break;
+    const to = await chunkEnd(client, from, upper, chunk);
+    out.traceDays += await buildQueueRange(client, from, to, lagMs);
+    out.statements += 1;
+    from = to;
+    await cursor.save(from);
+    if (to >= upper) break;
+  }
+  return out;
+}
+
+/**
+ * Builds the trace-days of one UTC day (`YYYY-MM-DD`) that have an agent span: of one project, or
+ * of all. The build of old days; it writes no delete, so a mark of a trace-day with no agent span
+ * stays until the build step. Returns the trace-days written.
+ */
+export async function buildAgentRunDay(
+  client: ClickHouseClient,
+  day: string,
+  options: { projectId?: string; lagMs?: number } = {},
+): Promise<number> {
+  const { projectId, lagMs = BUILD_LAG_MS } = options;
+  const where = `toDate(started_at) = {day:Date}${projectId ? " AND project_id = {projectId:String}" : ""}`;
+  const result = await client.command({
+    query: `INSERT INTO ${AGENT_RUN_ROLLUP_TABLE}
+        (project_id, day, trace_id, stale, runs, min_received_at, inserted_at, version, is_deleted)
+      SELECT project_id, day, trace_id, 0, runs, min_received_at, nowInBlock64(6),
+        ${buildVersion()}, 0
+      FROM (${builtRuns(where)})`,
+    query_params: { day, projectId: projectId ?? "", lagUs: lagMs * 1000 },
+    clickhouse_settings: BUILD_SETTINGS,
+  });
+  return writtenRows(result.summary);
+}
+
+/** Records that every trace-day from `since` on has a row (a build, or a later mark). */
+export async function recordAgentRunCoverage(client: ClickHouseClient, since: Date): Promise<void> {
+  await client.insert({
+    table: AGENT_RUN_ROLLUP_COVERAGE_TABLE,
+    values: [{ covered_since: since.toISOString().replace("T", " ").replace("Z", "") }],
+    format: "JSONEachRow",
+  });
+}
+
+/** The earliest time from which the rollup has every trace-day, or null before any build of old days. */
+export async function agentRunCoverage(client: ClickHouseClient): Promise<Date | null> {
+  const result = await client.query({
+    query: `SELECT toUnixTimestamp64Milli(min(covered_since)) AS since, count() AS n
+      FROM ${AGENT_RUN_ROLLUP_COVERAGE_TABLE}`,
+    format: "JSONEachRow",
+  });
+  const [row] = await result.json<{ since: string | number; n: string | number }>();
+  return row && Number(row.n) > 0 ? new Date(Number(row.since)) : null;
+}
+
+/**
+ * After the retention of `spans` (rows received before `cutoff`, outside `held`): marks each built
+ * trace-day that held such an agent span, so reads read its spans until the build step builds it
+ * again.
+ */
+export async function markAgentRunsReceivedBefore(
+  client: ClickHouseClient,
+  cutoff: string,
+  held: readonly string[],
+): Promise<void> {
+  await client.command({
+    query: `INSERT INTO ${AGENT_RUN_ROLLUP_TABLE} (project_id, day, trace_id, stale, inserted_at, version)
+      SELECT project_id, day, trace_id, 1, nowInBlock64(6),
+        toUInt64(toUnixTimestamp64Micro(nowInBlock64(6)))
+      FROM ${AGENT_RUN_ROLLUP_TABLE} FINAL
+      WHERE stale = 0 AND min_received_at < {cutoff:DateTime64(6, 'UTC')}
+        AND project_id NOT IN {held:Array(String)}`,
+    query_params: { cutoff, held: [...held] },
+    clickhouse_settings: BUILD_SETTINGS,
+  });
+}
+
+/** Deletes the rollup rows and the queued marks of a deleted project. */
+export async function deleteAgentRunRollup(
+  client: ClickHouseClient,
+  projectId: string,
+  onCluster = "",
+): Promise<void> {
+  for (const table of [AGENT_RUN_ROLLUP_TABLE, AGENT_RUN_ROLLUP_QUEUE_TABLE]) {
+    await client.command({
+      query: `DELETE FROM ${table}${onCluster} WHERE project_id = {projectId:String}`,
+      query_params: { projectId },
+    });
+  }
+}
+
+// — Helpers ——————————————————————————————————————————————————————————————————
+
+/** `FINAL` merged per partition: the partition (month of the day) is a function of the key. */
+const BUILD_SETTINGS = { do_not_merge_across_partitions_select_final: 1 } as const;
+
+/** The version of a build: the time of its read minus the lag (`{lagUs}`), in microseconds. */
+function buildVersion(): string {
+  return "toUInt64(toUnixTimestamp64Micro(now64(6))) - {lagUs:UInt64}";
+}
+
+/**
+ * The runs of the agent spans that match `where`, one row per project, day and trace: a tuple per
+ * hour and agent, by hour then agent. The rules are those of the agents activity: a run fails on a
+ * span with `is_error`; a caller is a span's `caller_agent_key`; an invocation is an `invoke_agent`
+ * span with a caller.
+ */
+function builtRuns(where: string): string {
+  return `
+    SELECT project_id, day, trace_id,
+      arraySort(run -> (run.1, run.2), groupArray((hour, agent, first_at, last_at, ended_at, failed,
+        cost, callers, invokes.1, invokes.2))) AS runs,
+      min(min_received_at) AS min_received_at
+    FROM (
+      SELECT project_id, toDate(started_at) AS day, trace_id, toStartOfHour(started_at) AS hour,
+        assumeNotNull(agent_key) AS agent,
+        min(started_at) AS first_at, max(started_at) AS last_at, max(ended_at) AS ended_at,
+        max(is_error) AS failed, sum(cost_usd) AS cost,
+        arraySort(groupUniqArrayIf(assumeNotNull(caller_agent_key), caller_agent_key IS NOT NULL)) AS callers,
+        sumMapIf([assumeNotNull(caller_agent_key)], [toUInt64(1)],
+          caller_agent_key IS NOT NULL AND operation_name = 'invoke_agent') AS invokes,
+        min(received_at) AS min_received_at
+      FROM spans FINAL
+      WHERE agent_key IS NOT NULL AND ${where}
+      GROUP BY project_id, day, trace_id, hour, agent
+    )
+    GROUP BY project_id, day, trace_id`;
+}
+
+/**
+ * Builds the trace-days of the marks queued in `[fromUs, toUs)`: a trace-day with agent spans gets
+ * its runs, one with none a delete. Returns the trace-days written.
+ */
+async function buildQueueRange(
+  client: ClickHouseClient,
+  fromUs: number,
+  toUs: number,
+  lagMs: number,
+): Promise<number> {
+  const queued = `SELECT DISTINCT project_id, day, trace_id FROM ${AGENT_RUN_ROLLUP_QUEUE_TABLE}
+    WHERE marked_at >= fromUnixTimestamp64Micro({fromUs:Int64}, 'UTC')
+      AND marked_at < fromUnixTimestamp64Micro({toUs:Int64}, 'UTC')`;
+  const result = await client.command({
+    query: `INSERT INTO ${AGENT_RUN_ROLLUP_TABLE}
+        (project_id, day, trace_id, stale, runs, min_received_at, inserted_at, version, is_deleted)
+      SELECT q.project_id, q.day, q.trace_id, 0, b.runs, b.min_received_at, nowInBlock64(6),
+        ${buildVersion()}, empty(b.runs)
+      FROM (${queued}) AS q
+      LEFT JOIN (
+        ${builtRuns(`(project_id, toDate(started_at), trace_id) IN (${queued})`)}
+      ) AS b ON b.project_id = q.project_id AND b.day = q.day AND b.trace_id = q.trace_id`,
+    query_params: { fromUs, toUs, lagUs: lagMs * 1000 },
+    clickhouse_settings: { ...BUILD_SETTINGS, join_use_nulls: 0 },
+  });
+  return writtenRows(result.summary);
+}
+
+/**
+ * The end of the next chunk: the time of the `chunk`-th mark after `fromUs`, or `upperUs` when
+ * fewer are queued. Marks of one time are never split (they are one insert block).
+ */
+async function chunkEnd(
+  client: ClickHouseClient,
+  fromUs: number,
+  upperUs: number,
+  chunk: number,
+): Promise<number> {
+  const result = await client.query({
+    query: `SELECT toUnixTimestamp64Micro(marked_at) AS at FROM ${AGENT_RUN_ROLLUP_QUEUE_TABLE}
+      WHERE marked_at >= fromUnixTimestamp64Micro({fromUs:Int64}, 'UTC')
+        AND marked_at < fromUnixTimestamp64Micro({upperUs:Int64}, 'UTC')
+      ORDER BY marked_at
+      LIMIT 1 OFFSET {chunk:UInt64}`,
+    query_params: { fromUs, upperUs, chunk },
+    format: "JSONEachRow",
+  });
+  const [row] = await result.json<{ at: string | number }>();
+  if (!row) return upperUs;
+  const at = Number(row.at);
+  return at > fromUs ? at : fromUs + 1;
+}
+
+/** The server's time in microseconds: the clock of the marks, not the app's. */
+async function serverTimeUs(client: ClickHouseClient): Promise<number> {
+  const result = await client.query({
+    query: "SELECT toUnixTimestamp64Micro(now64(6)) AS now",
+    format: "JSONEachRow",
+  });
+  const [row] = await result.json<{ now: string | number }>();
+  return Number(row?.now);
+}
+
+function writtenRows(summary: { written_rows?: string } | undefined): number {
+  return Number(summary?.written_rows ?? 0);
+}

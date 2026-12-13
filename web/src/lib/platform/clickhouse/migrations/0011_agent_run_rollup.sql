@@ -1,0 +1,69 @@
+-- The agent run rollup (ADR-0029): the runs of each trace and day, built from `spans`, so the
+-- agents activity reads one row per trace and day in place of each span. Additive and safe to run
+-- again (IF NOT EXISTS). Each statement changes only metadata: the column is computed for the parts
+-- already stored when they are read, and the rollup fills only from new writes. The heavy steps
+-- (MATERIALIZE COLUMN, the build of old days) are operator steps, not migrations
+-- (`scripts/build-agent-run-rollup.mts`).
+--
+-- The failure rule of the agents activity, stored once per span: status 2 or an `error.type`
+-- attribute. A read of it no longer reads the attribute keys of each span.
+ALTER TABLE spans {on_cluster} ADD COLUMN IF NOT EXISTS is_error UInt8 MATERIALIZED status_code = 2 OR mapContains(attributes, 'error.type');
+-- One row per project, UTC day and trace: the trace's agent spans of that day, one tuple per hour
+-- and agent. A row is either built (`stale = 0`, from `spans FINAL`) or a mark (`stale = 1`, no runs):
+-- a write to the trace's spans of that day since the build. A read takes the runs of a built row and
+-- reads the spans of a marked one. `inserted_at` is when the row was written: a read sees only the
+-- rows written before it starts, so its two reads of this table agree.
+CREATE TABLE IF NOT EXISTS agent_run_rollup {on_cluster} (
+  project_id String,
+  day Date,
+  trace_id String,
+  stale UInt8,
+  runs Array(Tuple(
+    hour DateTime('UTC'),
+    agent String,
+    first_at DateTime64(6, 'UTC'),
+    last_at DateTime64(6, 'UTC'),
+    ended_at DateTime64(6, 'UTC'),
+    failed UInt8,
+    cost Nullable(Decimal(38, 6)),
+    callers Array(String),
+    invoke_callers Array(String),
+    invoke_counts Array(UInt64))),
+  min_received_at Nullable(DateTime64(6, 'UTC')),
+  inserted_at DateTime64(6, 'UTC'),
+  version UInt64,
+  is_deleted UInt8 DEFAULT 0
+) ENGINE = ReplacingMergeTree(version, is_deleted)
+PARTITION BY toYYYYMM(day)
+ORDER BY (project_id, day, trace_id);
+-- The marks still to build, by the time they were written: what the build step reads.
+CREATE TABLE IF NOT EXISTS agent_run_rollup_queue {on_cluster} (
+  project_id String,
+  day Date,
+  trace_id String,
+  marked_at DateTime64(6, 'UTC')
+) ENGINE = MergeTree()
+ORDER BY marked_at
+TTL toDateTime(marked_at) + INTERVAL 30 DAY;
+-- The first instant from which each trace-day has a row: the build of old days writes it. A read
+-- whose window starts earlier reads the spans.
+CREATE TABLE IF NOT EXISTS agent_run_rollup_coverage {on_cluster} (
+  covered_since DateTime64(6, 'UTC'),
+  recorded_at DateTime64(6, 'UTC') DEFAULT now64(6)
+) ENGINE = MergeTree()
+ORDER BY recorded_at;
+CREATE MATERIALIZED VIEW IF NOT EXISTS agent_run_rollup_queue_feed {on_cluster} TO agent_run_rollup_queue AS
+SELECT project_id, day, trace_id, inserted_at AS marked_at
+FROM agent_run_rollup
+WHERE stale = 1;
+-- Each write to `spans` (a new span, a new version, a delete row) marks its trace-days. The time is
+-- the block's (`nowInBlock64`), not the insert's start: a long insert marks each block when it is
+-- written.
+CREATE MATERIALIZED VIEW IF NOT EXISTS agent_run_rollup_marks {on_cluster} TO agent_run_rollup AS
+SELECT project_id, day, trace_id, toUInt8(1) AS stale, inserted_at,
+  toUInt64(toUnixTimestamp64Micro(inserted_at)) AS version
+FROM (
+  SELECT project_id, toDate(started_at) AS day, trace_id, nowInBlock64(6) AS inserted_at
+  FROM spans
+)
+GROUP BY project_id, day, trace_id, inserted_at;
