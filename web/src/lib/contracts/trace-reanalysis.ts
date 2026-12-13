@@ -15,7 +15,9 @@ export type TraceReanalysisPort = {
   /**
    * Derives and stores the analysis rows of these traces of one project. Idempotent: a trace
    * reanalyzed again writes no row and queues no build. An id with no stored span is skipped.
-   * Throws when the rows cannot be stored: call it again.
+   * Any number of ids: the core reads and writes them in parts. Throws when the rows cannot be
+   * stored: call it again. A retry after rows were stored queues no build of its own: the turn
+   * build's cron safety net reads the rows it has not built.
    */
   reanalyzeTraces(projectId: string, traceIds: readonly string[]): Promise<TraceReanalysisResult>;
 };

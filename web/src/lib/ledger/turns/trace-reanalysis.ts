@@ -8,7 +8,12 @@ import {
   settleAnalyzedSessions,
   storeAnalysisRows,
 } from "@/lib/ingest/otlp/analysis-rows";
-import { SESSION_KEYS, USER_KEYS } from "@/lib/ingest/otlp/attr-resolve";
+import {
+  MCP_SESSION_KEYS,
+  resolveUp,
+  SESSION_KEYS,
+  USER_KEYS,
+} from "@/lib/ingest/otlp/attr-resolve";
 import { RATEL } from "@/lib/ingest/otlp/constants";
 import type { SpanDimensions } from "@/lib/ingest/otlp/dimensions";
 import type { PersistSpansDeps } from "@/lib/ingest/otlp/ingest-spans";
@@ -62,6 +67,9 @@ export interface TraceReanalysisDeps {
 /** Where a model call's captured input is, and where the stored call's user messages go back. */
 const INPUT_MESSAGES = "gen_ai.input.messages";
 
+/** Traces read and written at a time. */
+export const TRACES_PER_PART = 200;
+
 /** The lane of the reanalysis, for failure reports. */
 export const TRACE_REANALYSIS_ENDPOINT = "trace_reanalysis";
 
@@ -75,14 +83,32 @@ export function createTraceReanalysis(
   };
 }
 
-/** Derives and stores the analysis rows of these traces of one project from their stored spans. */
+/**
+ * Derives and stores the analysis rows of these traces of one project from their stored spans. It
+ * reads and writes {@link TRACES_PER_PART} traces at a time, so any number of ids fits the bind
+ * limit of a query and the memory of one part.
+ */
 export async function reanalyzeStoredTraces(
   projectId: string,
   traceIds: readonly string[],
   deps: TraceReanalysisDeps,
 ): Promise<TraceReanalysisResult> {
   const ids = [...new Set(traceIds)];
-  if (ids.length === 0) return { traces: 0, spans: 0, rows: 0 };
+  const result: TraceReanalysisResult = { traces: 0, spans: 0, rows: 0 };
+  for (let start = 0; start < ids.length; start += TRACES_PER_PART) {
+    const part = await reanalyzePart(projectId, ids.slice(start, start + TRACES_PER_PART), deps);
+    result.traces += part.traces;
+    result.spans += part.spans;
+    result.rows += part.rows;
+  }
+  return result;
+}
+
+async function reanalyzePart(
+  projectId: string,
+  ids: readonly string[],
+  deps: TraceReanalysisDeps,
+): Promise<TraceReanalysisResult> {
   const stored = await storedSpans(deps.db, projectId, ids);
   if (stored.length === 0) return { traces: 0, spans: 0, rows: 0 };
   const calls = await storedCalls(deps.db, projectId, ids);
@@ -121,7 +147,9 @@ export async function reanalyzeStoredTraces(
           spans,
           calls: traceCalls,
           dimensions: new Map(rows.map((row) => [row.span_id, dimensionsOf(row)])),
-          receivedAt: new Date(Math.min(...rows.map((row) => row.received_ms))),
+          receivedAt: new Date(
+            rows.reduce((first, row) => Math.min(first, row.received_ms), Number.POSITIVE_INFINITY),
+          ),
           sessionKeys,
         },
         analysisDeps,
@@ -320,21 +348,39 @@ function putStoredContent(
  * today's mapping: a mapping applies to the traces that arrive after it (ADR-0026).
  */
 function putStoredIds(spans: DecodedSpan[], rows: readonly StoredSpanRow[]): readonly string[] {
-  const ranks = rows.flatMap((row) =>
-    row.session_key_rank === null ? [] : [row.session_key_rank],
-  );
-  const keys =
-    ranks.length === 0
-      ? []
-      : Array.from({ length: Math.max(...ranks) + 1 }, (_, i) => `reanalysis.session.${i}`);
+  const maxRank = rows.reduce((max, row) => Math.max(max, row.session_key_rank ?? -1), -1);
+  const keys = Array.from({ length: maxRank + 1 }, (_, i) => `reanalysis.session.${i}`);
+  // Decided before any span changes: a key put on an ancestor is read up by its children.
+  const byId = new Map(spans.map((span) => [span.spanId, span]));
+  const sessionKeyOf = spans.map((span, index) => {
+    const row = rows[index];
+    if (!row || row.session_id === null) return undefined;
+    if (row.session_key_rank !== null) return keys[row.session_key_rank];
+    return standardSessionKey(span, byId, row.session_id);
+  });
   spans.forEach((span, index) => {
     const row = rows[index];
     if (!row) return;
     if (row.end_user_id !== null) span.attributes[USER_KEYS[0]] = row.end_user_id;
-    const key = row.session_key_rank === null ? SESSION_KEYS[0] : keys[row.session_key_rank];
+    const key = sessionKeyOf[index];
     if (row.session_id !== null && key) span.attributes[key] = row.session_id;
   });
   return keys;
+}
+
+/**
+ * The standard key that gave the span its session: an MCP transport session (`mcp.session.id`)
+ * stays one, since a model call does not take it as its session (`derive-model-calls.ts`).
+ */
+function standardSessionKey(
+  span: DecodedSpan,
+  byId: ReadonlyMap<string, DecodedSpan>,
+  sessionId: string,
+): string {
+  if (resolveUp(span, byId, SESSION_KEYS)) return SESSION_KEYS[0];
+  return resolveUp(span, byId, MCP_SESSION_KEYS) === sessionId
+    ? MCP_SESSION_KEYS[0]
+    : SESSION_KEYS[0];
 }
 
 /** The dimensions that ingest stored for the span. */

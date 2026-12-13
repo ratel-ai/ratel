@@ -257,6 +257,39 @@ test("a session that the project's own key gave is kept, as at ingest", async ()
   assert.deepEqual(await turnsOf(db, SKIPPED), await turnsOf(db, ANALYZED));
 });
 
+test("an MCP transport session stays an MCP session, as at ingest", async () => {
+  const db = await setup();
+  // No conversation id: the run's session comes from `mcp.session.id`, which model calls ignore.
+  const spans = exportSpans().map((span) => {
+    const { "gen_ai.conversation.id": _session, ...attributes } = span.attributes;
+    if (span.spanId === "1".repeat(16)) attributes["mcp.session.id"] = "mcp-1";
+    return { ...span, attributes };
+  });
+  await ingest(db, ANALYZED, new Set(), { spans });
+  await ingest(db, SKIPPED, new Set([TRACE]), { spans });
+
+  await reanalyzeStoredTraces(SKIPPED, [TRACE], reanalysisDeps(db, { builds: 0 }));
+
+  const analyzed = await ledgerRows(db, ANALYZED);
+  assert.ok(analyzed.some((row) => row.sessionId === "mcp-1"));
+  assert.deepEqual(await ledgerRows(db, SKIPPED), analyzed);
+});
+
+test("many trace ids are read in parts", async () => {
+  const db = await setup();
+  await ingest(db, ANALYZED);
+  await ingest(db, SKIPPED, new Set([TRACE]));
+  const ids = [
+    ...Array.from({ length: 70_000 }, (_, i) => i.toString(16).padStart(32, "0")),
+    TRACE,
+  ];
+
+  const result = await reanalyzeStoredTraces(SKIPPED, ids, reanalysisDeps(db, { builds: 0 }));
+
+  assert.equal(result.traces, 1);
+  assert.deepEqual(await ledgerRows(db, SKIPPED), await ledgerRows(db, ANALYZED));
+});
+
 test("reanalyzed rows are received now, after the turn build's cursor", async () => {
   const db = await setup();
   await ingest(db, SKIPPED, new Set([TRACE]));
