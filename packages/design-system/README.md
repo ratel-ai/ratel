@@ -38,7 +38,8 @@ The rules for using them, and for any UI in the platform, are in [`DESIGN.md`](D
 | `--ds-segment` | `bg-segment` | The chosen item of a segmented control |
 | `--ds-switch-on`, `--ds-switch-thumb-on` | `bg-switch-on` | A switch or checkbox that is on: coral in both themes |
 | `--ds-on-danger` | `text-on-danger` | Text on the danger fill: white in both themes |
-| `--ds-shadow-control` | `shadow-control` | The one short shadow of fields, filled buttons, tables and stat rows; none in dark |
+| `--ds-shadow-card` | `shadow-card` | The short shadow of a surface on the page (a section, a table, a stat row); none in dark |
+| `--ds-shadow-control` | `shadow-control` | A step stronger, under a control (a field, a select, a filled button, a raised segment); none in dark |
 | `--ds-chart-1` to `-6`, `--ds-chart-mark`, `-mark-faint`, `-track` | `bg-chart-1`, ... | The chart family (DESIGN.md, Data visualization) |
 
 `--font-pixel` is the brand's Geist Pixel Square, for key numbers only.

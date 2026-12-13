@@ -50,7 +50,11 @@ export function taskColors(
   const ranked = [...tasks].sort(
     (a, b) => b.runs - a.runs || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
+  // One slot per busiest task, in order: walking the slots keeps each pair defined.
   return new Map(
-    ranked.slice(0, TASK_COLOR_SLOTS.length).map((task, i) => [task.id, TASK_COLOR_SLOTS[i]!]),
+    TASK_COLOR_SLOTS.flatMap((slot, i) => {
+      const task = ranked[i];
+      return task ? [[task.id, slot] as const] : [];
+    }),
   );
 }

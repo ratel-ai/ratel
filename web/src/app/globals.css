@@ -8,8 +8,8 @@
 /*
  * The pixel face of key numbers (`.numeral`), from this app's own public path so the root layout
  * can preload it. `optional`, as on the website: preloaded, it is there for the first paint; if it
- * is late it waits for the next page instead of shifting the numbers. Declared after the brand's
- * face of the same name, so it wins.
+ * is late it waits for the next page instead of shifting the numbers. The only face of that name:
+ * @ratel/brand declares none.
  */
 @font-face {
   font-family: "Geist Pixel Square";

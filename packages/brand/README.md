@@ -8,7 +8,7 @@ this package.
 
 | Export | Contents | For |
 |---|---|---|
-| `@ratel/brand/theme.css` | Tailwind v4 `@theme`: palette (`--color-*`), data-viz colors (`--color-ctx-*`), font stacks, `@font-face` rules | Tailwind apps; `@ratel/design-system/styles.css` imports it |
+| `@ratel/brand/theme.css` | Tailwind v4 `@theme`: palette (`--color-*`), data-viz colors (`--color-ctx-*`), font stacks (`--font-pixel` names Geist Pixel Square) | Tailwind apps; `@ratel/design-system/styles.css` imports it |
 | `@ratel/brand/tokens.css` | Raw `--ratel-*` variables on `:root` | Stylesheets without Tailwind |
 | `@ratel/brand/assets/*` | Fonts and logos | Copying into an app |
 
@@ -40,8 +40,10 @@ The same block gives light values to the brand colors that do not alias to a tok
 | Geist, Geist Mono | from the `geist` npm package | body, display and code; the app sets `--font-geist-sans` and `--font-geist-mono` |
 | Geist Pixel Square | `assets/fonts/geist-pixel-square.woff2` | pixel accents |
 
-The `@font-face` rule loads `assets/fonts/` by relative URL, and the app's bundler emits the
-file as a static asset. Nothing to copy.
+The app declares the pixel face itself: the web app serves a byte copy of the woff2 from
+`web/public/fonts/` (a test pins it to this file), declares it in `app/globals.css` with
+`font-display: optional` and preloads it in `app/layout.tsx`, so numbers never shift on first
+paint. Geist and Geist Mono come from the `geist` package.
 
 The font files in `assets/fonts/` are licensed under the SIL Open Font License 1.1
 (see [`assets/fonts/OFL.txt`](assets/fonts/OFL.txt)), not under the repository's MIT licence.

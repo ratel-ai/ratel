@@ -25,3 +25,8 @@ test("the root layout preloads the pixel face that globals.css declares, so numb
   assert.match(face, new RegExp(`url\\("${FONT}"\\)`));
   assert.match(face, /font-display: optional/);
 });
+
+test("the app's face is the only Geist Pixel Square face, so document.fonts finds it loaded", () => {
+  const brand = read("../../../packages/brand/src/theme.css").toString();
+  assert.doesNotMatch(brand, /^@font-face\s*\{/m);
+});

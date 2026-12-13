@@ -119,8 +119,8 @@ page: a scorer is picked, created and edited in place, with the scorer picker an
 | Table row | 40 px; cells 12 px apart, 16 px from the frame; a 36 px band header | `DataTable` |
 | Radii | 4, 6, 8, 10 and 12 px only | `rounded-sm` to `rounded-xl` |
 | Panel padding | 16 px, 24 px if the panel opens the page | |
-| Control shadow | One, light theme only | `shadow-control` |
-| Dialog open | 180 ms, no blur | `.dialog-enter` |
+| Shadows | Light theme only: `shadow-card` under a surface, `shadow-control` (a step stronger) under a control | `--ds-shadow-card`, `--ds-shadow-control` |
+| Dialog open | 180 ms, no blur | `DialogContent`, `ConfirmDialog` |
 
 ## Foundations
 
@@ -257,14 +257,18 @@ Declared exception: screens in the Micro style (see Declared exceptions) are out
 |---|---|---|---|
 | Mark | 4 px (`rounded-sm`, `rounded-[4px]`) | none | Checkbox, segment item, focus of a link |
 | Control | 6 px (`rounded-md`) | `shadow-control` in light on fields and filled buttons | Button, input, select, badge, nav item |
-| Surface | 8 px (`rounded-lg`) | 1 px `border-line`, `bg-raised`, `shadow-control` in light | Panel, table, stat row, code block |
+| Surface | 8 px (`rounded-lg`) | 1 px `border-line`, `bg-raised`, `shadow-card` in light | Section, table, stat row, code block |
 | Card | 10 px | as a surface | A card at work |
-| Floating | 12 px (`rounded-xl`) | `shadow-overlay` only, no border | Popover, menu, select list, dialog, panel |
+| Floating | 12 px (`rounded-xl`) | `shadow-overlay` only, no border | Popover, menu, select list, dialog |
+| Side panel | 16 px (`rounded-2xl`), a declared exception | `shadow-dialog` only, no border | `Panel` |
 
-Five radii only: 4, 6, 8, 10 and 12 px. Floating surfaces float by shadow: the shadow's own 1 px
-ring draws their edge, so they never have a second border. In dark, `overlay` sits a step lighter
-than `raised`. Besides them, one short control shadow (`shadow-control`), in the light theme
-only; never colored.
+Five radii only: 4, 6, 8, 10 and 12 px. One declared exception: the side `Panel` is 16 px
+(`rounded-2xl`), because it runs the full height of the window and a 12 px corner reads too tight
+there. Floating surfaces float by shadow: the shadow's own 1 px ring draws their edge, so they
+never have a second border. In dark, `overlay` sits a step lighter than `raised`. Besides them,
+two short shadows in the light theme only, none in dark: `shadow-card` under a surface on the page
+(a section, a table, a stat row) and `shadow-control`, a step stronger, under a control (a field,
+a select, a filled button, a raised segment). Never colored.
 z-index scale: `z-sticky` 10, `z-rail` 20, `z-panel` 50, `z-dialog` 60, `z-popover` 65,
 `z-toast` 70, `z-tour` 80 (anchored overlays sit above the panels and dialogs they open from). A
 Panel that opens from inside a Dialog takes `layer="dialog"`, so it shows above the Dialog.
@@ -283,7 +287,7 @@ Icon-only buttons have an `aria-label` and a tooltip.
 |---|---|
 | 120 ms | Hover color, press, tab and segment change |
 | 140 ms | Popover, menu, select list |
-| 180 ms | Dialog opens (`.dialog-enter`), no blur; its scrim fades in 150 ms |
+| 180 ms | A dialog opens (`DialogContent`: from 98% size, no blur); its scrim fades in 150 ms |
 | 200 ms | Panel, sidebar collapse |
 | 220 ms | A card rises into place (`.card-enter`) |
 
@@ -357,7 +361,7 @@ Built on Base UI where it has the part, styled with the tokens, merged with `cn`
   border.
 - **Badge and StatusDot.** The neutral badge has no frame (`selected` fill at 60%), nor has `Kbd`; tones use their subtle
   fill. Both sit on the text's middle (`align-middle`).
-- **DataTable.** Its own object: `rounded-lg` frame, `raised` surface, `shadow-control` in light, a
+- **DataTable.** Its own object: `rounded-lg` frame, `raised` surface, `shadow-card` in light, a
   36 px `band` header, 40 px rows, cells 12 px apart and 16 px from the frame, numbers
   right-aligned and tabular. Below 1280 px, extra columns scroll inside the frame. Inside another
   surface (a card, a panel, a dialog) it loses its frame (`ratel.css`). Pages never wrap it in
@@ -369,7 +373,7 @@ Built on Base UI where it has the part, styled with the tokens, merged with `cn`
 - **Menu, select list, popover, dialog, toast, tooltip, panel.** Shadow only, no border:
   `rounded-xl` (a panel `rounded-2xl`, a tooltip `rounded-md`). Dividers run the full width. A
   shortcut in a menu is quiet text, not a key cap.
-- **StatRow.** White tiles in one `rounded-lg` frame; label 12 px; figure as `numeral` (a digit
+- **StatRow.** White tiles in one `rounded-lg` frame with `shadow-card` in light; label 12 px; figure as `numeral` (a digit
   before any letter); words as quiet text; `compact` inside a Panel (no card, the trend beside the
   number).
 - **PageHeader.** A 48 px bar: crumbs 14 px, title 16 px semibold, description 13 px subtle,
@@ -575,6 +579,9 @@ WCAG 2.2 AA.
 - [ ] Screenshots of the empty and dense state, desktop and phone width.
 
 ## Declared exceptions
+
+**The side panel's radius.** `Panel` is 16 px (`rounded-2xl`), outside the five radii (see Radius,
+elevation, layers).
 
 **The Micro style** is the look of the screens the Cloud app built before this design system, named
 after its small mono type. Its palette is `forest`, `cream`, `canvas`, `base-deep`, `warm-muted` and

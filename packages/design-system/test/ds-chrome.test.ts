@@ -67,7 +67,7 @@ test("menus, popovers and dialogs float by shadow, with no border of their own",
 });
 
 test("a dialog opens in 180 ms with no blur, a card in 220 ms", () => {
-  const dialogIn = /@keyframes dialog-in \{[^]*?\n\}/.exec(css)?.[0] ?? "";
+  const dialogIn = /@keyframes dialog-in \{[\s\S]*?\n\}/.exec(css)?.[0] ?? "";
   assert.doesNotMatch(dialogIn, /blur/);
   assert.match(css, /animation: dialog-in 0\.18s/);
   assert.match(css, /animation: card-in 0\.22s/);

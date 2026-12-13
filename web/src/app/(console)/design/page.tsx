@@ -1,5 +1,6 @@
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { type ReactNode, Suspense } from "react";
 import { getConfig } from "@/config";
 import { ChromeGallery } from "./chrome";
@@ -28,6 +29,7 @@ export default function DesignGalleryPage() {
   return (
     <Suspense fallback={<GalleryShell />}>
       <GalleryShell>
+        <RequestTime />
         <ControlsGallery />
         <TablesGallery />
         <NumbersGallery />
@@ -36,6 +38,16 @@ export default function DesignGalleryPage() {
       </GalleryShell>
     </Suspense>
   );
+}
+
+/**
+ * The gallery reads nothing, but the root layout's metadata waits for a request
+ * (`connection()`): without one request-time read in the page's Suspense, Next reports the route's
+ * metadata as blocking a static page.
+ */
+async function RequestTime() {
+  await connection();
+  return null;
 }
 
 function GalleryShell({ children }: { children?: ReactNode }) {
