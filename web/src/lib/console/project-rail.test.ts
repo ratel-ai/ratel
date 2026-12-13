@@ -11,7 +11,7 @@ import {
   shortcutHref,
 } from "./navigation";
 
-/** The `consoleRevamp` rail (FCI-39): Gian's ten entries, decide, investigate, set up. */
+/** The project rail (Gian's, FCI-39): ten entries, decide, investigate, set up. */
 
 const P1 = "11111111-1111-4111-8111-111111111111";
 const root = `/project/${P1}`;
@@ -26,7 +26,7 @@ type Flags = {
 };
 
 function rail(flags: Flags = {}, projectGroups = createComposition("oss").projectNav) {
-  return consoleNav({ projectId: P1, additions: [], projectGroups, revamp: true, ...flags });
+  return consoleNav({ projectId: P1, additions: [], projectGroups, ...flags });
 }
 
 /** The rail as people read it: each entry, its section heading, and its children. */
@@ -86,7 +86,7 @@ function expected(flags: Flags, apis: string[] = []) {
   ];
 }
 
-test("revamp: the sidebar matches Gian's target for every combination of the page flags", () => {
+test("the rail matches Gian's target for every combination of the page flags", () => {
   const keys = ["agentPage", "entityPages", "evalsPage", "sentiment", "hallucinations"] as const;
   for (let mask = 0; mask < 2 ** keys.length; mask++) {
     const flags: Flags = Object.fromEntries(
@@ -99,7 +99,7 @@ test("revamp: the sidebar matches Gian's target for every combination of the pag
   }
 });
 
-test("revamp: ten entries at most, footer apart", () => {
+test("ten entries at most, footer apart", () => {
   const items = rail({
     agentPage: true,
     entityPages: true,
@@ -111,7 +111,7 @@ test("revamp: ten entries at most, footer apart", () => {
   assert.equal(railParts(items).list.length, 10);
 });
 
-test("revamp: Sandboxes without evals stands in Set up on its own", () => {
+test("Sandboxes without evals stands in Set up on its own", () => {
   const labels = outline(rail({ sandboxPage: true })).map(({ label }) => label);
   assert.deepEqual(labels.slice(labels.indexOf("Dashboards") + 1), [
     "Sandboxes",
@@ -121,7 +121,7 @@ test("revamp: Sandboxes without evals stands in Set up on its own", () => {
   ]);
 });
 
-test("revamp: the Cloud APIs children close Catalog, with their jumps", () => {
+test("the Cloud APIs children close Catalog, with their jumps", () => {
   const items = rail(
     {},
     createComposition("cloud", { eeComposition: createComposition("oss") }).projectNav,
@@ -132,7 +132,7 @@ test("revamp: the Cloud APIs children close Catalog, with their jumps", () => {
   assert.equal(activeNavItemId(`${root}/models/embeddings`, items), "project-models/embeddings");
 });
 
-test("revamp: every page keeps its URL, and the current page lights its own child", () => {
+test("every page keeps its URL, and the current page lights its own child", () => {
   const items = rail({
     agentPage: true,
     entityPages: true,
@@ -189,7 +189,7 @@ test("revamp: every page keeps its URL, and the current page lights its own chil
   }
 });
 
-test("revamp: each g jump still lands on its page", () => {
+test("each g jump still lands on its page", () => {
   const items = rail({ agentPage: true });
   const jumps: [string, string][] = [
     ["o", root],
@@ -210,7 +210,7 @@ test("revamp: each g jump still lands on its page", () => {
   assert.equal(new Set(keys).size, keys.length);
 });
 
-test("revamp: ⌘K lists each page once, under its new name", () => {
+test("⌘K lists each page once, under its new name", () => {
   const entries = commandEntries({
     items: rail({ agentPage: true, entityPages: true, sentiment: true }),
     projectId: P1,
@@ -235,13 +235,13 @@ test("revamp: ⌘K lists each page once, under its new name", () => {
   assert.ok(!labels.includes("Ship"));
 });
 
-test("revamp: the tour's anchors keep their items", () => {
+test("the tour's anchors keep their items", () => {
   const ids = new Set(flattenNav(rail()).map(({ id }) => id));
   for (const id of ["overview", "health", "traces", "catalog", "quality"])
     assert.ok(ids.has(id), id);
 });
 
-test("revamp: no two entries of the list share a glyph", () => {
+test("no two entries of the list share a glyph", () => {
   const icons = rail({
     agentPage: true,
     entityPages: true,
@@ -252,16 +252,10 @@ test("revamp: no two entries of the list share a glyph", () => {
   assert.equal(new Set(icons).size, icons.length);
 });
 
-test("revamp: Fixes is a hammer, Shipped a checked package, Ask Ratel a speech bubble", () => {
+test("Fixes is a hammer, Shipped a checked package, Ask Ratel a speech bubble", () => {
   const items = flattenNav(rail({ agentPage: true }));
   const icon = (id: string) => items.find((item) => item.id === id)?.icon;
   assert.equal(icon("fixes"), "fixes");
   assert.equal(icon("ship"), "shipped");
   assert.equal(icon("agent"), "ask");
-});
-
-test("revamp off: the organization rail does not change", () => {
-  const organization = (revamp: boolean) =>
-    consoleNav({ projectId: undefined, organizationSlug: "acme", additions: [], revamp });
-  assert.deepEqual(organization(true), organization(false));
 });

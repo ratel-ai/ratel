@@ -1,5 +1,4 @@
 import { FocusedGap } from "@/components/console/health/focused/FocusedGap";
-import { FocusedScore } from "@/components/console/health/focused/FocusedScore";
 import { HealthHeadline } from "@/components/console/health/focused/HealthHeadline";
 import { IssueCategories } from "@/components/console/health/focused/IssueCategories";
 import { StepReadingSection } from "@/components/console/health/v2/StepReadingSection";
@@ -18,8 +17,8 @@ import { issueCategories, orderedCategories, topFix } from "@/lib/views/health/i
 import { stepReading } from "@/lib/views/run-steps/step-reading";
 
 /**
- * Agent health: the Health score, and what costs its points, in the four
- * categories the score counts by. The header, the states before a reading and the notices about
+ * Agent health: the Health score as one headline panel (Gian's), and what costs its points, in the
+ * four categories the score counts by, those with issues first. The header, the states before a reading and the notices about
  * the data are the Summary's.
  */
 export function FocusedHealthView(props: SummaryViewProps) {
@@ -30,7 +29,6 @@ function FocusedReading(props: SummaryViewProps) {
   const { projectId, model, state, imports, inferredTools, billingHref, lockedPlan = null } = props;
   const { gap, lane, runLabel, rows, score, line } = readyReading(props);
   const progress = model.earlyProgress ?? null;
-  const revamp = props.revamp === true && score !== null;
   const categories = issueCategories(rows, score);
   return (
     <>
@@ -41,7 +39,7 @@ function FocusedReading(props: SummaryViewProps) {
         inferredTools={inferredTools}
         importIssues={props.importIssues ?? null}
       />
-      {revamp && score ? (
+      {score ? (
         <HealthHeadline
           score={score}
           early={!!model.earlyReading}
@@ -50,8 +48,6 @@ function FocusedReading(props: SummaryViewProps) {
           tasks={props.taskCompletion ?? null}
           hallucinations={props.hallucinationRate ?? null}
         />
-      ) : score ? (
-        <FocusedScore score={score} early={!!model.earlyReading} progress={progress} />
       ) : gap ? (
         <FocusedGap gap={gap} lane={lane} />
       ) : null}
@@ -62,8 +58,8 @@ function FocusedReading(props: SummaryViewProps) {
         imports={imports}
         score={score}
       />
-      {/* Behind `sentimentAnalysis` (and `hallucinationDetection` for the rate): what the window's tasks came to, right above the issues. */}
-      {revamp ? null : props.taskCompletion ? (
+      {/* Behind `sentimentAnalysis` (and `hallucinationDetection` for the rate): what the window's tasks came to, right above the issues. With a score the headline's task strip says it. */}
+      {score ? null : props.taskCompletion ? (
         <TaskCompletionRow card={props.taskCompletion} hallucinations={props.hallucinationRate} />
       ) : props.hallucinationRate ? (
         <HallucinationRateRow card={props.hallucinationRate} windowDays={model.windowDays} />
@@ -77,8 +73,8 @@ function FocusedReading(props: SummaryViewProps) {
       ) : null}
       <IssueCategories
         projectId={projectId}
-        categories={revamp ? orderedCategories(categories) : categories}
-        openWithIssues={revamp}
+        categories={score ? orderedCategories(categories) : categories}
+        openWithIssues={score !== null}
         // What a plan or a gap hides could be in any category, and the score counts what a plan hides.
         complete={model.lockedCount === 0 && gap === null}
         line={line}

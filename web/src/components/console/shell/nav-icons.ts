@@ -60,7 +60,7 @@ export const NAV_ICONS: Record<NavIconName, LucideIcon> = {
   evals: FlaskConical,
   datasets: Table2,
   agent: Bot,
-  // `consoleRevamp` (FCI-39), per Gian: Fixes, Shipped, Ask Ratel and the Agents group.
+  // Gian's rail (FCI-39): Fixes, Shipped, Ask Ratel and the Agents group.
   fixes: Hammer,
   shipped: PackageCheck,
   ask: MessageCircle,

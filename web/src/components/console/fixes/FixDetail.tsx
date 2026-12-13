@@ -15,10 +15,9 @@ import { KIND_MOTION_STYLES, KindMotion } from "./KindMotion";
 import { FIX_KIND_ICONS } from "./kind-icons";
 
 /**
- * One fix in the Panel, visual first: the kind's mark and the effect as a big
- * figure with its evidence, the actions, what it touches as pins, a rewrite's
- * before and after, the issues it resolves as compact rows, then the change.
- * The derivations and the drafted change's facts wait behind "Details".
+ * One fix in the Panel (Gian's `FixFacts`): the effect and what to do, then
+ * four sections in reading order: the problem it removes, the proof it works,
+ * the change itself, and the details behind a closed "Details".
  */
 export function FixDetail({
   fix,
@@ -26,7 +25,6 @@ export function FixDetail({
   projectId,
   gate,
   shipped = null,
-  revamp = false,
 }: {
   fix: Fix;
   actions: ReactNode;
@@ -34,58 +32,6 @@ export function FixDetail({
   gate?: ReactNode;
   /** Its newest shipment (RC-72); null when it has not shipped. */
   shipped?: FixShipped | null;
-  /** `consoleRevamp` (Gian's `FixFacts`): Problem, Proof, The change, then Details, closed. */
-  revamp?: boolean;
-}) {
-  const detail = fix.detail;
-  if (revamp) {
-    return (
-      <FixFacts fix={fix} actions={actions} projectId={projectId} gate={gate} shipped={shipped} />
-    );
-  }
-  return (
-    <div
-      className="flex flex-col gap-6"
-      data-fix-detail={fix.id}
-      data-fix-source={fix.source}
-      data-fix-group={fix.group}
-    >
-      {/* Where it came from (RC-45). */}
-      {projectId ? <FixSource projectId={projectId} fix={fix} /> : null}
-      <Hero fix={fix} actions={actions} />
-      {shipped ? <ShippedSection shipped={shipped} /> : null}
-      {gate ?? null}
-      <AffectsLinks subject={fix.subject} />
-      {detail.source === "rewrite" ? (
-        <BeforeAfter detail={detail} applied={fix.status === "applied"} />
-      ) : null}
-      <IssuesSection fix={fix} />
-      {detail.source === "craft" ? <CraftChange fix={fix} detail={detail} /> : null}
-      {detail.source === "issue" || detail.source === "intent" ? (
-        <IssueChange detail={detail} />
-      ) : null}
-      {detail.source === "craft" ? <CraftDetails detail={detail} fix={fix} /> : null}
-    </div>
-  );
-}
-
-/**
- * `consoleRevamp`: the effect and what to do, then four sections in reading
- * order: the problem it removes, the proof it works, the change itself, and
- * the details behind a closed "Details".
- */
-function FixFacts({
-  fix,
-  actions,
-  projectId,
-  gate,
-  shipped,
-}: {
-  fix: Fix;
-  actions: ReactNode;
-  projectId?: string;
-  gate?: ReactNode;
-  shipped: FixShipped | null;
 }) {
   const detail = fix.detail;
   const caption = effectCaption(fix);
@@ -99,8 +45,8 @@ function FixFacts({
       data-fix-group={fix.group}
       data-fix-facts=""
     >
-      <Hero fix={fix} actions={actions} withProof={false} />
-      <IssuesSection fix={fix} title="Problem" />
+      <Hero fix={fix} actions={actions} />
+      <IssuesSection fix={fix} />
       <DetailSection title="Proof">
         <div className="flex flex-col gap-1.5" data-fix-proof="">
           {fix.evidence ? (
@@ -118,7 +64,7 @@ function FixFacts({
         {gate ?? null}
       </DetailSection>
       {detail.source === "rewrite" ? (
-        <BeforeAfter detail={detail} applied={fix.status === "applied"} title="The change" />
+        <BeforeAfter detail={detail} applied={fix.status === "applied"} />
       ) : null}
       {detail.source === "craft" ? <CraftChange fix={fix} detail={detail} /> : null}
       {detail.source === "issue" || detail.source === "intent" ? (
@@ -148,15 +94,6 @@ function DetailSection({ title, children }: { title: string; children: ReactNode
       </h3>
       {children}
     </section>
-  );
-}
-
-/** The release it went out in, when, and its shipment on Ship with the trail back to the run. */
-function ShippedSection({ shipped }: { shipped: FixShipped }) {
-  return (
-    <DetailSection title="Shipped">
-      <ShippedRow shipped={shipped} />
-    </DetailSection>
   );
 }
 
@@ -191,19 +128,12 @@ function effectCaption(fix: Fix): string | null {
   return parts.length > 0 ? capitalize(parts.join(", ")) : null;
 }
 
-/** The kind's mark, the effect as a big figure (else what the issue costs today), the evidence, and what to do. */
-function Hero({
-  fix,
-  actions,
-  withProof = true,
-}: {
-  fix: Fix;
-  actions: ReactNode;
-  /** False when a Proof section below says the caption and the evidence. */
-  withProof?: boolean;
-}) {
+/**
+ * The kind's mark, the effect as a big figure (else what the issue costs today), and what to do.
+ * The Proof section below says the caption and the evidence.
+ */
+function Hero({ fix, actions }: { fix: Fix; actions: ReactNode }) {
   const Icon = FIX_KIND_ICONS[fix.kind];
-  const caption = effectCaption(fix);
   // Not measured: the size of the problem it removes, as Agent health counts it, says what it is worth.
   const today = fix.effect
     ? null
@@ -230,16 +160,7 @@ function Hero({
               {today.display} {today.caption}
             </p>
           ) : null}
-          {caption && withProof ? (
-            <p className="text-xs text-fg-subtle tabular-nums">{caption}</p>
-          ) : null}
           {today ? <p className="text-xs text-fg-subtle">Today, before the fix</p> : null}
-          {fix.evidence && withProof ? (
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-xs">
-              <EvidenceValue evidence={fix.evidence} className="font-medium" />
-              <span className="text-fg-subtle tabular-nums">{fix.evidence.detail}</span>
-            </p>
-          ) : null}
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">{actions}</div>
@@ -248,18 +169,10 @@ function Hero({
 }
 
 /** A rewrite's searchable description before and after, with the change marked in each; once applied, the after is now. */
-function BeforeAfter({
-  detail,
-  applied,
-  title = "Searchable description",
-}: {
-  detail: RewriteDetail;
-  applied: boolean;
-  title?: string;
-}) {
+function BeforeAfter({ detail, applied }: { detail: RewriteDetail; applied: boolean }) {
   const { row } = detail;
   return (
-    <DetailSection title={title}>
+    <DetailSection title="The change">
       <div className="flex flex-col gap-2" data-diff="">
         <figure className="flex flex-col gap-1 rounded-lg border border-line px-3 py-2.5">
           <figcaption className="text-xs text-fg-subtle">{applied ? "Before" : "Now"}</figcaption>
@@ -313,13 +226,13 @@ const LINK =
 /** Issues listed before "And N more": the worst ones, which the list is ordered by. */
 const ISSUES_SHOWN = 3;
 
-/** The issues it resolves as compact rows, each opening on Agent health; without one, the source's own why. */
-function IssuesSection({ fix, title }: { fix: Fix; title?: string }) {
+/** The problem: the issues it resolves as compact rows, each opening on Agent health; without one, the source's own why. */
+function IssuesSection({ fix }: { fix: Fix }) {
   if (fix.issues.length === 0) {
     const lines =
       fix.detail.source === "craft" && fix.detail.why.length > 0 ? fix.detail.why : [fix.why];
     return (
-      <DetailSection title={title ?? "Why"}>
+      <DetailSection title="Problem">
         <ul className="flex flex-col gap-1">
           {lines.map((line) => (
             <li key={line} className="text-ui text-fg-muted tabular-nums">
@@ -333,14 +246,7 @@ function IssuesSection({ fix, title }: { fix: Fix; title?: string }) {
   const shown = fix.issues.slice(0, ISSUES_SHOWN);
   const more = fix.issues.length - shown.length;
   return (
-    <DetailSection
-      title={
-        title ??
-        (fix.issues.length === 1
-          ? "The issue it resolves"
-          : `The ${fix.issues.length} issues it resolves`)
-      }
-    >
+    <DetailSection title="Problem">
       <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
         {shown.map((issue) => (
           <li key={issue.id}>
@@ -446,20 +352,6 @@ const REPLAY: Record<
   worse: { tone: "warning", label: "Worse in a replay of past searches" },
 };
 
-/** The specialist's numbers: how the effect adds up, the facts it stands on, and the tools as declared today. */
-function CraftDetails({ detail, fix }: { detail: CraftDetail; fix: Fix }) {
-  if (!hasCraftDetails(detail)) return null;
-  return (
-    <Disclosure
-      title="Details"
-      hint="How it adds up, and the tools today"
-      className="border-t border-line pt-3"
-    >
-      <CraftDetailsBody detail={detail} fix={fix} />
-    </Disclosure>
-  );
-}
-
 function hasCraftDetails(detail: CraftDetail): boolean {
   return (
     worthOf(detail).length > 0 ||
@@ -475,6 +367,7 @@ function worthOf(detail: CraftDetail) {
   );
 }
 
+/** The specialist's numbers: how the effect adds up, the facts it stands on, and the tools as declared today. */
 function CraftDetailsBody({ detail, fix }: { detail: CraftDetail; fix: Fix }) {
   const worth = worthOf(detail);
   const hasWorth = worth.length > 0 || detail.replay !== null;

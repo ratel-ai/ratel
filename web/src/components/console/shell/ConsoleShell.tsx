@@ -6,7 +6,6 @@ import { SignOutItem } from "@/components/console/shell/SignOutItem";
 import type { ShellSession, ShellSwitches } from "@/components/console/shell/types";
 import { agentsOrganizationIds } from "@/lib/agents/gate";
 import { composition, OSS_EDITION } from "@/lib/composition";
-import { consoleRevampOrganizationIds } from "@/lib/console/revamp-gate";
 import { type ConsoleProject, getConsoleScope } from "@/lib/console/shell-data";
 import {
   parseSidebarCollapsedCookie,
@@ -114,7 +113,6 @@ async function readSwitches(
     hallucinationOrganizations,
     hiddenOrganizationNav,
     overviewSetupOrganizations,
-    consoleRevampOrganizations,
   ] = await Promise.all([
     entityPagesOrganizationIds(organizations),
     sandboxOrganizationIds(organizations),
@@ -124,7 +122,6 @@ async function readSwitches(
     hallucinationOrganizationIds(organizations).catch(() => []),
     hiddenNavByOrganization(ui?.hiddenOrganizationNav, organizations),
     overviewSetupOrganizationIds(organizations).catch(() => []),
-    consoleRevampOrganizationIds(organizations).catch(() => []),
   ]);
   return {
     hiddenOrganizationNav,
@@ -135,7 +132,6 @@ async function readSwitches(
     sentimentOrganizations,
     hallucinationOrganizations,
     overviewSetupOrganizations,
-    consoleRevampOrganizations,
   };
 }
 

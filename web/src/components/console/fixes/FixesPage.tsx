@@ -3,7 +3,6 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import Link from "next/link";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
-import { fixesParentCrumbs } from "@/lib/console/crumbs";
 import { APP_NAME } from "@/lib/platform/app-config";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import type { ReleaseMark } from "@/lib/views/fixes/release";
@@ -14,10 +13,10 @@ import { FixesList } from "./FixesList";
 import { SavingsSummary } from "./SavingsSummary";
 
 /**
- * Fixes (DESIGN.md, One question per page): what should I change? The
- * savings lead, then the filters, one table per thing you do, and the Panel.
- * With `consoleRevamp` the list leads: tested fixes, then untested ones, and
- * the savings below.
+ * Fixes (DESIGN.md, One question per page): what should I change? Fixes is a
+ * top entry of the rail, with no crumbs above it. The list leads: the
+ * filters, tested fixes, then untested ones, and the Panel; the savings
+ * follow, quieter.
  */
 
 export const FIXES_DESCRIPTION = "Changes that would make your agent find and finish more.";
@@ -38,7 +37,6 @@ export function FixesPage({
   taskSimulations = false,
   progress = null,
   releases = [],
-  revamp = false,
 }: {
   projectId: string;
   model: FixesModel;
@@ -53,8 +51,6 @@ export function FixesPage({
   progress?: SectionProgress | null;
   /** The project's releases, oldest first, for the release filter; empty shows none. */
   releases?: readonly ReleaseMark[];
-  /** `consoleRevamp`: Fixes is a top entry, with no Improvements above it. */
-  revamp?: boolean;
 }) {
   const root = `/project/${encodeURIComponent(projectId)}`;
   const empty = model.open.length === 0 && model.applied.length === 0;
@@ -63,7 +59,6 @@ export function FixesPage({
     <Page>
       <PageHeader
         title="Fixes"
-        crumbs={fixesParentCrumbs(projectId, revamp)}
         description={FIXES_DESCRIPTION}
         actions={<AnalysisStatus projectId={projectId} section="fixes" initial={progress} />}
       />
@@ -110,7 +105,6 @@ export function FixesPage({
           </div>
         ) : (
           <>
-            {revamp ? null : <SavingsSummary savings={model.stats.savings} />}
             <FixesList
               model={model}
               now={now}
@@ -118,10 +112,9 @@ export function FixesPage({
               shipped={shipped}
               taskSimulations={taskSimulations}
               releases={releases}
-              revamp={revamp}
             />
-            {/* `consoleRevamp`: the list decides, so the savings follow it, quieter. */}
-            {revamp ? <SavingsSummary savings={model.stats.savings} quiet /> : null}
+            {/* The list decides, so the savings follow it, quieter. */}
+            <SavingsSummary savings={model.stats.savings} />
           </>
         )}
       </PageBody>

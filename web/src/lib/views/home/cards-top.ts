@@ -1,7 +1,7 @@
 import { compactCount, NO_VALUE } from "@/lib/views/home/overview-model";
 
 /**
- * The Overview's top with `consoleRevamp` (FCI-42): what waits for a decision, in card words,
+ * The Overview's top (FCI-42): what waits for a decision, in card words,
  * then one compact cycle row from the runs Ratel read to the cards it shipped. Pure.
  *
  * The cycle row's numbers, each for the Overview's window: Runs read is the window's runs (the

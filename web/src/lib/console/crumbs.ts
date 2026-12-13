@@ -13,43 +13,14 @@ function crumb(label: string, projectId: string | undefined, path: string): NavC
   return projectId ? { label, href: `${projectRoot(projectId)}${path}` } : { label };
 }
 
-/** Improvements: the group Fixes, Quality and Adaptive ranking sit in. */
-export function improvementsCrumbs(projectId?: string): NavCrumb[] {
-  return [crumb("Improvements", projectId, "/improvement")];
+/** Fixes: above a fix and what hangs off it, and above Shipped. Fixes is a top entry of its own. */
+export function fixesCrumbs(projectId?: string): NavCrumb[] {
+  return [crumb("Fixes", projectId, "/improvement/fixes")];
 }
 
-/**
- * Above the Fixes list: Improvements, or nothing with `consoleRevamp` (FCI-39), where Fixes is a
- * top entry of its own. The `revamp` argument of the helpers below is that flag for the project's
- * organization; a skeleton, which cannot know it, leaves it off.
- */
-export function fixesParentCrumbs(projectId?: string, revamp = false): NavCrumb[] {
-  return revamp ? [] : improvementsCrumbs(projectId);
-}
-
-/** (Improvements /) Fixes: above a fix and what hangs off it. */
-export function fixesCrumbs(projectId?: string, revamp = false): NavCrumb[] {
-  return [...fixesParentCrumbs(projectId, revamp), crumb("Fixes", projectId, "/improvement/fixes")];
-}
-
-/** Shipped: under Fixes with `consoleRevamp`, a page of its own without. */
-export function shippedCrumbs(projectId?: string, revamp = false): NavCrumb[] {
-  return revamp ? [crumb("Fixes", projectId, "/improvement/fixes")] : [];
-}
-
-/** Search quality and Adaptive ranking: under Catalog with `consoleRevamp`, else Improvements. */
-export function searchQualityParentCrumbs(projectId?: string, revamp = false): NavCrumb[] {
-  return revamp ? catalogCrumbs(projectId) : improvementsCrumbs(projectId);
-}
-
-/** Sentiment analysis: under Agent health with `consoleRevamp`, else Traces. */
-export function sentimentCrumbs(projectId?: string, revamp = false): NavCrumb[] {
-  return revamp ? agentHealthCrumbs(projectId) : tracesCrumbs(projectId);
-}
-
-/** MCP servers: under the Agents group with `consoleRevamp`, a page of its own without. */
-export function agentsCrumbs(projectId?: string, revamp = false): NavCrumb[] {
-  return revamp ? [crumb("Agents", projectId, "/agents")] : [];
+/** The Agents group: above MCP servers. */
+export function agentsCrumbs(projectId?: string): NavCrumb[] {
+  return [crumb("Agents", projectId, "/agents")];
 }
 
 /** Intents: above All intents, Flows and Map. */
@@ -57,12 +28,12 @@ export function intentsCrumbs(projectId?: string): NavCrumb[] {
   return [crumb("Intents", projectId, "/intents")];
 }
 
-/** Agent health: above Self-corrections and the Agent health Tasks pages. */
+/** Agent health: above Self-corrections, Sentiment analysis and the Agent health Tasks pages. */
 export function agentHealthCrumbs(projectId?: string): NavCrumb[] {
   return [crumb("Agent health", projectId, "/health")];
 }
 
-/** Catalog: above Tools, Skills and Test a search. */
+/** Catalog: above Tools, Skills, Test a search, Search quality and Adaptive ranking. */
 export function catalogCrumbs(projectId?: string): NavCrumb[] {
   return [crumb("Catalog", projectId, "/catalogs")];
 }

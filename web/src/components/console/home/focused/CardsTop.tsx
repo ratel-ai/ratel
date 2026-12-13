@@ -9,7 +9,7 @@ import {
 } from "@/lib/views/home/cards-top";
 
 /**
- * The Overview's top with `consoleRevamp` (FCI-42): the headline in card words with the way to
+ * The Overview's top (FCI-42): the headline in card words with the way to
  * the agent on its right, then the cycle row (Runs read, Problems found, Waiting for you,
  * Shipped). The card stack follows it, unchanged. The cycle row is one line of about 40 px when
  * it has room (576 px and up, a container query: the block can sit in a narrow grid cell), and a

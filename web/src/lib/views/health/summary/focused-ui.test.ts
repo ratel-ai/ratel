@@ -109,24 +109,22 @@ function assertHouseStyle(html: string) {
   assert.equal((html.match(/<h1\b/g) ?? []).length, 1, "one h1");
 }
 
-test("the score, its change and trend, then the four categories that add up to what is missing", () => {
+test("the score and its change, then the four categories that add up to what is missing", () => {
   const html = page();
   assertHouseStyle(html);
   const text = visibleText(html);
   assert.match(html, /data-health-score-ring=""/);
   assert.match(text, new RegExp(`${SCORE.value}\\s*of 100`));
   assert.match(text, /since the last reading/);
-  assert.match(html, /Health score over the last 3 readings/);
-  assert.doesNotMatch(
-    html,
-    /data-health-score-lost|data-health-score-parts|data-ring-cell="target"/,
-  );
+  assert.doesNotMatch(html, /data-health-score-lost|data-health-score-parts/);
 
   const shown = categories(html);
-  assert.deepEqual(
-    shown.map(({ level }) => level),
-    ["breaks", "misleads", "wastes", "tidies"],
-  );
+  assert.deepEqual([...shown.map(({ level }) => level)].sort(), [
+    "breaks",
+    "misleads",
+    "tidies",
+    "wastes",
+  ]);
   assert.equal(
     shown.reduce((sum, { lost }) => sum + lost, 0),
     100 - SCORE.value,
@@ -134,12 +132,12 @@ test("the score, its change and trend, then the four categories that add up to w
   for (const category of shown) {
     assert.equal(
       category.expanded,
-      category.lost > 0,
-      `${category.level} opens when it loses points`,
+      category.kinds.length > 0,
+      `${category.level} opens when it lists issues`,
     );
   }
   assert.deepEqual(shown.find(({ level }) => level === "breaks")?.rates, ["ended"]);
-  assert.match(shown[0]?.text ?? "", /Runs end well\s*91%/);
+  assert.match(shown.find(({ level }) => level === "breaks")?.text ?? "", /Runs end well\s*91%/);
   assert.deepEqual(shown.find(({ level }) => level === "wastes")?.rates, ["calls"]);
   const kinds = shown.flatMap((category) => category.kinds);
   assert.equal(kinds.length, 14, "every row, in one category");
@@ -171,14 +169,11 @@ test("a healthy category is one quiet row with a check", () => {
 });
 
 test("a link to an issue opens its category", () => {
-  const score = healthScoreView([], 100);
-  const closed = page({ model: { ...MODEL, score } });
-  assert.ok(categories(closed).every(({ expanded }) => !expanded));
-  const opened = page({ model: { ...MODEL, score } }, "peek=issue:sig-magnet-create-task");
-  assert.deepEqual(
-    categories(opened).map(({ expanded }) => expanded),
-    [false, false, true, false],
+  const opened = page({}, "peek=issue:sig-magnet-create-task");
+  const category = categories(opened).find(({ html }) =>
+    html.includes('id="signal-sig-magnet-create-task"'),
   );
+  assert.equal(category?.expanded, true);
 });
 
 test("an early reading: the ring beats, nothing claims a change, and more may come", () => {
@@ -359,8 +354,8 @@ test("runs with no tool call: how many completed, then the failed and the slow s
   assert.doesNotMatch(visibleText(page()), /Runs and their steps/, "not on a project with tools");
 });
 
-test("consoleRevamp: one panel names the open problems, offers the top fix, and orders the categories by what they cost", () => {
-  const html = page({ revamp: true });
+test("one panel names the open problems, offers the top fix, and orders the categories by what they cost", () => {
+  const html = page();
   assert.match(html, /data-health-headline=""/);
   assert.match(
     html,
@@ -369,9 +364,14 @@ test("consoleRevamp: one panel names the open problems, offers the top fix, and 
   assert.doesNotMatch(visibleText(html), /in great shape/);
   assert.match(html, /data-top-fix=""/);
   assert.match(visibleText(html), /Review the top fix/);
-  const levels = [...html.matchAll(/data-health-category="(\w+)"/g)].map(([, level]) => level);
-  assert.equal(levels.length, 4);
-  // Off, the old order stays: worst level first.
-  const off = [...page().matchAll(/data-health-category="(\w+)"/g)].map(([, level]) => level);
-  assert.deepEqual(off, ["breaks", "misleads", "wastes", "tidies"]);
+  const shown = categories(html);
+  assert.equal(shown.length, 4);
+  // The categories with issues first, most points lost first; the empty ones after them.
+  const withIssues = shown.filter(({ kinds }) => kinds.length > 0);
+  assert.deepEqual(shown.slice(0, withIssues.length), withIssues);
+  const lost = withIssues.map((category) => category.lost);
+  assert.deepEqual(
+    lost,
+    [...lost].sort((a, b) => b - a),
+  );
 });

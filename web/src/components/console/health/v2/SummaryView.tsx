@@ -128,8 +128,6 @@ export interface SummaryViewProps {
   /** The project has a usable API key: the states before a reading point at it (`HealthStateV2`). */
   hasApiKey?: boolean;
   now?: Date;
-  /** `consoleRevamp` (Gian): one headline panel with the task strip, categories with issues first. */
-  revamp?: boolean;
 }
 
 export function SummaryView({

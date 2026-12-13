@@ -5,7 +5,7 @@ import { TextPlaceholder } from "@ratel/design-system/states";
 import { TabNav } from "@ratel/design-system/tabs";
 import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { searchQualityParentCrumbs } from "@/lib/console/crumbs";
+import { catalogCrumbs } from "@/lib/console/crumbs";
 import {
   type EvidenceSourceLabel,
   type Headline,
@@ -15,7 +15,7 @@ import {
 import { percent, type QualityTab, qualityTabLinks } from "@/lib/views/quality/model";
 
 /**
- * Quality (DESIGN.md, One question per page): is the right tool ranked first,
+ * Search quality, under Catalog (DESIGN.md, One question per page): is the right tool ranked first,
  * and what should I change? The header carries the answer on every tab: the
  * headline share with its change and trend, the time window and the run menu.
  */
@@ -27,7 +27,6 @@ export function QualityFrame({
   headline,
   actions,
   children,
-  revamp = false,
 }: {
   projectId: string;
   tabs: readonly QualityTab[];
@@ -39,14 +38,12 @@ export function QualityFrame({
   headline?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
-  /** `consoleRevamp`: Search quality, under Catalog. */
-  revamp?: boolean;
 }) {
   return (
     <Page>
       <PageHeader
-        title={revamp ? "Search quality" : "Quality"}
-        crumbs={searchQualityParentCrumbs(projectId, revamp)}
+        title="Search quality"
+        crumbs={catalogCrumbs(projectId)}
         description={headline}
         actions={actions}
         tabs={

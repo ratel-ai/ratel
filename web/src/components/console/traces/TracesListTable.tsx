@@ -8,7 +8,8 @@ export const SHORT_ID_CHARS = 8;
 /**
  * The one list layout of the Traces tabs
  * (RC-503, decision sessions-first): Sessions and Turns are the same table,
- * the ID column first, then the tab's own columns. A row opens its Panel.
+ * the ID column and the tab's own columns. Turns leads with the ID; Sessions
+ * closes with it (`idLast`). A row opens its Panel.
  */
 export function TracesListTable<T>({
   idOf,
@@ -18,7 +19,7 @@ export function TracesListTable<T>({
 }: Omit<DataTableProps<T>, "columns"> & {
   idOf: (row: T) => string;
   columns: readonly Column<T>[];
-  /** `consoleRevamp` (Gian): the conversation leads, the ID closes the row. */
+  /** Sessions (Gian): the conversation leads, the ID closes the row. */
   idLast?: boolean;
 }) {
   const id = idColumn(idOf);

@@ -53,7 +53,7 @@ function headline(
 
 test("one h1, the headline with its tier, change and trend, and the tabs as links", () => {
   const html = frame(`${ROOT}/quality/experiments`, "?range=30d");
-  assert.match(html, /<h1[^>]*>Quality<\/h1>/);
+  assert.match(html, /<h1[^>]*>Search quality<\/h1>/);
   assert.equal(html.match(/<h1/g)?.length, 1);
   assert.match(html, /data-page="v2"/);
   assert.match(html, /data-headline="right-tool-first" data-tier="judged"/);

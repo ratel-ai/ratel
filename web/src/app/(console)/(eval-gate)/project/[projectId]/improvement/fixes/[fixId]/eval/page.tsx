@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { EvalGatePage } from "@/components/console/eval-gate/EvalGatePage";
 import { FixEvalSkeleton } from "@/components/console/eval-gate/EvalGateSkeleton";
-import { revampForOrganization } from "@/lib/console/revamp-gate";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { evalGateEnabledFor } from "@/lib/views/eval-gate/gate";
@@ -47,5 +46,5 @@ async function FixEvalRouteContent({ params }: FixEvalRouteProps) {
     user.externalId,
   );
   if (!fix && !model.set) notFound();
-  return <EvalGatePage model={model} revamp={await revampForOrganization(organization.id)} />;
+  return <EvalGatePage model={model} />;
 }

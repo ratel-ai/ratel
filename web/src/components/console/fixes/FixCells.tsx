@@ -20,27 +20,11 @@ import { useSavingsPeriod } from "./url";
  * the same in both places. No state, no hooks.
  */
 
-/** The kind's mark and the verb-first title, on one line; the why lives in the Panel. */
-export function FixTitleCell({ fix }: { fix: Pick<Fix, "kind" | "short"> }) {
-  const Icon = FIX_KIND_ICONS[fix.kind];
-  return (
-    <span className="flex min-w-0 items-center gap-2.5">
-      <Icon
-        aria-hidden
-        strokeWidth={1.5}
-        data-fix-kind={fix.kind}
-        className="size-4 shrink-0 text-fg-muted"
-      />
-      <span className="min-w-0 truncate font-medium text-fg">{fix.short}</span>
-    </span>
-  );
-}
-
 /** Second-line items before "+N". */
 const CONTEXT_SHOWN = 2;
 
 /**
- * `consoleRevamp` (Gian's `FixTitle`): the kind's mark, the full title with
+ * Gian's `FixTitle`: the kind's mark, the full title with
  * each tool name in mono, never cut; under it, quieter, the task and the
  * intent it serves. The kind's name is the mark's label, for screen readers.
  */
@@ -92,7 +76,10 @@ export function FixTitle({ fix }: { fix: Pick<Fix, "kind" | "kindLabel" | "title
             {context.slice(0, CONTEXT_SHOWN).map((label, index) => (
               <span
                 key={`${index}:${label}`}
-                className={cn("min-w-0 truncate", index === 0 && task && !task.label.includes(" ") ? "font-mono" : null)}
+                className={cn(
+                  "min-w-0 truncate",
+                  index === 0 && task && !task.label.includes(" ") ? "font-mono" : null,
+                )}
               >
                 {label}
               </span>
@@ -105,7 +92,7 @@ export function FixTitle({ fix }: { fix: Pick<Fix, "kind" | "kindLabel" | "title
   );
 }
 
-/** `consoleRevamp`: the problem the fix removes, in Agent health's words, and its figure in its own column. */
+/** The problem the fix removes, in Agent health's words, and its figure in its own column. */
 export function ProblemValue({ fix }: { fix: Pick<Fix, "issues" | "why"> }) {
   const problem = fixProblem(fix);
   if (!problem) return <span className="line-clamp-2 text-fg-muted">{fix.why}</span>;

@@ -55,10 +55,6 @@ export const CORE_FLAGS = [
   // Owner: berca (RTL-2168). A sample of RQL runs also runs on the other engine and logs a
   // difference in rows; the answer never changes. Remove with `rqlClickhouse`.
   "rqlClickhouseShadow",
-  // Owner: rstagi. Gian's console revamp (2026-12): the sidebar of grouped entries, its renames and
-  // the page layout changes, per organization. The new colors are not behind it. Remove once on for
-  // every organization.
-  "consoleRevamp",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

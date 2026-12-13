@@ -75,14 +75,11 @@ export function McpServersView({
   servers,
   filters,
   now,
-  revamp = false,
 }: {
   /** Null: the read failed. */
   servers: McpServerListItem[] | null;
   filters: EntityFilterState;
   now: string;
-  /** `consoleRevamp`: MCP servers sits under the Agents group, and names it. */
-  revamp?: boolean;
 }) {
   const router = useRouter();
   const projectId = projectIdFromPath(usePathname());
@@ -104,7 +101,7 @@ export function McpServersView({
   const header = (
     <PageHeader
       title="MCP servers"
-      crumbs={agentsCrumbs(projectId, revamp)}
+      crumbs={agentsCrumbs(projectId)}
       actions={<WindowControl filters={filters} />}
     />
   );

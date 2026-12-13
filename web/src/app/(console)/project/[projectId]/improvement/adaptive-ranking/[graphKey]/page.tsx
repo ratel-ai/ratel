@@ -6,7 +6,6 @@ import {
   RankingView,
 } from "@/components/console/adaptive-ranking/RankingView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { projectRevamp } from "@/lib/console/scope/project-revamp";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { loadRanking } from "../data";
 
@@ -48,7 +47,7 @@ async function IntentGraphDetailContent({ params }: Props) {
   return (
     <RankingView
       title={data.graph?.choice.label ?? graphKey}
-      crumbs={adaptiveRankingCrumbs(data.projectId, await projectRevamp(data.projectId))}
+      crumbs={adaptiveRankingCrumbs(data.projectId)}
       choices={[]}
       defaultKey={data.defaultKey}
       graph={data.graph}

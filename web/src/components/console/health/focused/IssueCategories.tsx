@@ -42,7 +42,7 @@ interface IssueCategoriesProps {
   dismissed: readonly DismissedSignal[];
   /** The reading is early (RC-225): the list is as of now, more may come. */
   calculating?: { progress: EarlyProgress | null } | null;
-  /** `consoleRevamp`: a category starts open when it lists issues, closed when it lists none. */
+  /** With a score: a category starts open when it lists issues, closed when it lists none. */
   openWithIssues?: boolean;
 }
 

@@ -98,7 +98,6 @@ export function consoleNav({
   sandboxPage = false,
   evalsPage = false,
   agentPage = false,
-  revamp = false,
 }: {
   projectId: string | undefined;
   organizationSlug?: string;
@@ -111,30 +110,25 @@ export function consoleNav({
    */
   projectGroups?: readonly ProjectNavGroup[];
   /**
-   * `agentsPages` on for the shown organization (RP-28): Agents and MCP servers under Traces.
+   * `agentsPages` on for the shown organization (RP-28): the Agents group, with All agents and MCP
+   * servers, under Investigate.
    * Upstream also needs the project's data for each (`lib/agents/navigation.ts`); here both show
    * whenever the flag is on, and each page has its own empty state.
    */
   entityPages?: boolean;
-  /** `sentimentAnalysis` on for the shown organization (RC-357): Sentiment analysis under Traces. */
+  /** `sentimentAnalysis` on for the shown organization (RC-357): Sentiment analysis under Agent health. */
   sentiment?: boolean;
-  /** `hallucinationDetection` on for the shown organization: Hallucinations under Insights. */
+  /** `hallucinationDetection` on for the shown organization: Hallucinations under Agent health. */
   hallucinations?: boolean;
-  /** `sandboxes` on for the shown organization: Sandboxes before Catalog and Settings. */
+  /** `sandboxes` on for the shown organization: Sandboxes under Evals, else on its own in Set up. */
   sandboxPage?: boolean;
-  /** `evals` on for the shown organization: Evals before Sandboxes. */
+  /** `evals` on for the shown organization: the Evals group, first in Set up. */
   evalsPage?: boolean;
   /**
-   * `agents` on for the shown organization: the Agent item at the foot of the list, right before
-   * Settings (ADR-0016). The agent reaches the member on the Overview first; its page is a quiet
-   * destination, not the head of the rail.
+   * `agents` on for the shown organization: Ask Ratel in the footer (ADR-0016). The agent reaches
+   * the member on the Overview first; its page is a quiet destination, not the head of the rail.
    */
   agentPage?: boolean;
-  /**
-   * `consoleRevamp` on for the shown organization: Gian's sidebar of grouped entries and their new
-   * names (`revampRailNav`). The organization rail does not change.
-   */
-  revamp?: boolean;
 }): NavItem[] {
   const root = projectId ? projectRoot(projectId) : null;
   const projectPage = (item: ProjectNavGroup["items"][number]): NavItem => ({
@@ -300,57 +294,47 @@ export function consoleNav({
           ],
         },
         {
-          id: "improvements",
-          label: "Improvements",
-          href: `${root}/improvement`,
-          icon: "improvements",
-          exact: true,
-          keywords: ["improve", "fixes", "proposals"],
-          children: [
-            {
-              id: "fixes",
-              label: "Fixes",
-              href: `${root}/improvement/fixes`,
-              icon: "improvements",
-              also: [`${root}/improvement/tool-explorer/suggestions`],
-              shortcut: "f",
-              keywords: [
-                "suggestions",
-                "proposals",
-                "rewrite",
-                "retire",
-                "merge",
-                "tool craft",
-                "what to change",
-              ],
-            },
-            {
-              id: "quality",
-              label: "Quality",
-              href: `${root}/quality`,
-              icon: "improvements",
-              also: [`${root}/quality`, `${root}/calibration`, `${root}/improvement/match-quality`],
-              shortcut: "q",
-              keywords: [
-                "misses",
-                "mismatches",
-                "experiments",
-                "calibration",
-                "match quality",
-                "descriptions",
-                "rewrites",
-                "searchable description",
-              ],
-            },
-            {
-              id: "adaptive-ranking",
-              label: "Adaptive ranking",
-              href: `${root}/improvement/adaptive-ranking`,
-              icon: "improvements",
-              shortcut: "a",
-              keywords: ["ranking", "boost", "recall", "intent graph"],
-            },
+          id: "fixes",
+          label: "Fixes",
+          href: `${root}/improvement/fixes`,
+          icon: "fixes",
+          also: [`${root}/improvement/tool-explorer/suggestions`],
+          shortcut: "f",
+          keywords: [
+            "suggestions",
+            "proposals",
+            "rewrite",
+            "retire",
+            "merge",
+            "tool craft",
+            "what to change",
           ],
+        },
+        {
+          id: "quality",
+          label: "Search quality",
+          href: `${root}/quality`,
+          icon: "catalog",
+          also: [`${root}/quality`, `${root}/calibration`, `${root}/improvement/match-quality`],
+          shortcut: "q",
+          keywords: [
+            "misses",
+            "mismatches",
+            "experiments",
+            "calibration",
+            "match quality",
+            "descriptions",
+            "rewrites",
+            "searchable description",
+          ],
+        },
+        {
+          id: "adaptive-ranking",
+          label: "Adaptive ranking",
+          href: `${root}/improvement/adaptive-ranking`,
+          icon: "catalog",
+          shortcut: "a",
+          keywords: ["ranking", "boost", "recall", "intent graph"],
         },
         ...projectGroups
           .filter((group) => !group.row)
@@ -365,7 +349,7 @@ export function consoleNav({
           ),
         {
           id: "mcp-setup",
-          label: "MCP",
+          label: "Connect",
           href: `${root}/mcp-setup`,
           icon: "integrations",
           keywords: [
@@ -417,11 +401,7 @@ export function consoleNav({
     hallucinations,
   };
   return [
-    ...(root && revamp
-      ? revampRailNav(root, core, setupRows, pages)
-      : root
-        ? stageRailNav(root, core, setupRows, pages)
-        : core),
+    ...(root ? projectRailNav(root, core, setupRows, pages) : core),
     ...additions.map((item) => ({
       id: `edition:${item.href}`,
       label: item.label,
@@ -444,21 +424,21 @@ type RailPages = {
 };
 
 /**
- * Gian's rail (`consoleRevamp`, FCI-39): decide, investigate, set up. Overview, Fixes and Agent
+ * The project rail (Gian's, FCI-39): decide, investigate, set up. Overview, Fixes and Agent
  * health lead; the Investigate section holds Traces, Agents, Intents and Dashboards; Set up holds
  * Evals, Catalog and Settings; Ask Ratel and Connect sit in the footer. Routes do not change: each
  * old page is a child of one of the ten entries, and each group's first child is its landing page.
  * Search quality and Adaptive ranking join Catalog, and so do the edition's setup rows' pages.
  */
-function revampRailNav(
+function projectRailNav(
   root: string,
-  classic: readonly NavItem[],
+  core: readonly NavItem[],
   setupRows: readonly NavItem[],
   { entityPages, sentiment, sandboxPage, evalsPage, agentPage, hallucinations }: RailPages,
 ): NavItem[] {
   const pick = (id: string): NavItem => {
-    const item = flattenNav(classic).find((candidate) => candidate.id === id);
-    if (!item) throw new Error(`the classic rail has no ${id}`);
+    const item = flattenNav(core).find((candidate) => candidate.id === id);
+    if (!item) throw new Error(`the core pages have no ${id}`);
     return item;
   };
   const section = (id: string, label: string, items: NavItem[]): NavItem[] =>
@@ -484,7 +464,7 @@ function revampRailNav(
         id: "fixes",
         label: "Fixes",
         href: fixes.href,
-        icon: "fixes",
+        icon: fixes.icon,
         shortcut: fixes.shortcut,
         keywords: ["improvements", "improve", ...(fixes.keywords ?? [])],
       },
@@ -498,7 +478,7 @@ function revampRailNav(
           also: [...(fixes.also ?? []), `${root}/improvement`],
           keywords: ["fixes", "proposals", "pending"],
         },
-        { ...shipItem(root), label: "Shipped", icon: "shipped" },
+        shippedItem(root),
       ],
     ),
     group({ ...health, also: undefined, keywords: health.keywords }, [
@@ -515,10 +495,10 @@ function revampRailNav(
       tasksItem(root),
       selfCorrectionsItem(root),
       ...(hallucinations ? [hallucinationsItem(root)] : []),
-      ...(sentiment ? [{ ...sentimentItem(root), icon: "health" as const }] : []),
+      ...(sentiment ? [sentimentItem(root)] : []),
     ]),
     ...section("investigate", "Investigate", [
-      { ...pick("traces"), children: undefined },
+      pick("traces"),
       ...(entityPages
         ? [
             group(
@@ -529,11 +509,7 @@ function revampRailNav(
                 icon: "agents",
                 keywords: ["agents", "mcp servers", "multi-agent"],
               },
-              entityItems(root).map((item) => ({
-                ...item,
-                icon: "agents" as const,
-                ...(item.id === "agents" ? { id: "agents-all", label: "All agents" } : {}),
-              })),
+              entityItems(root),
             ),
           ]
         : []),
@@ -553,7 +529,7 @@ function revampRailNav(
         ],
       ),
     ]),
-    ...classic.filter((item) => item.section?.startsWith("group:")),
+    ...core.filter((item) => item.section?.startsWith("group:")),
     ...section("setup", "Set up", [
       ...(evalsPage
         ? [
@@ -579,104 +555,15 @@ function revampRailNav(
         ...catalog,
         children: [
           ...(catalog.children ?? []),
-          { ...pick("quality"), label: "Search quality", icon: "catalog" },
-          { ...pick("adaptive-ranking"), icon: "catalog" },
+          pick("quality"),
+          pick("adaptive-ranking"),
           ...setupRows.flatMap((row) => row.children ?? []),
         ],
       },
       pick("settings"),
     ]),
-    ...(agentPage
-      ? [
-          {
-            ...agentItem(root),
-            label: "Ask Ratel",
-            icon: "ask" as const,
-            section: "footer" as const,
-          },
-        ]
-      : []),
-    { ...pick("mcp-setup"), label: "Connect" },
-  ];
-}
-
-/**
- * Group the project rail by stage (upstream's `stageRailNav`, in this flat model: a stage is a
- * labelled section). Monitor contains Agent health, without sub-pages, and also has Dashboards,
- * Explore and Alerts. Insights contains Tasks (`/tasks`) and Self-corrections
- * (`/self-corrections`), top-level pages that absorb their Agent health paths. Ship is new.
- * Catalog, the edition's setup rows, Agent (with the `agents` flag) and Settings close the list,
- * unlabelled; MCP sits in the footer. With `hallucinationDetection`, Hallucinations follows
- * Self-corrections under Insights.
- */
-function stageRailNav(
-  root: string,
-  classic: readonly NavItem[],
-  setupRows: readonly NavItem[],
-  { entityPages, sentiment, sandboxPage, evalsPage, agentPage, hallucinations }: RailPages,
-): NavItem[] {
-  const pick = (id: string): NavItem => {
-    const item = classic.find((candidate) => candidate.id === id);
-    if (!item) throw new Error(`the classic rail has no ${id}`);
-    return item;
-  };
-  const stage = (id: string, label: string, items: NavItem[]): NavItem[] =>
-    items.map((item, index) => ({
-      ...item,
-      section: `group:${id}` as const,
-      ...(index === 0 ? { sectionLabel: label } : {}),
-    }));
-  const classicHealth = pick("health");
-  // Root cause analysis is no rail or ⌘K destination: task completion on the Summary opens it.
-  const health: NavItem = sentiment
-    ? { ...classicHealth, also: [...(classicHealth.also ?? []), `${root}/health/root-causes`] }
-    : classicHealth;
-  const selfCorrections = selfCorrectionsItem(root);
-  const tasks = tasksItem(root);
-  const ship = shipItem(root);
-  // Upstream's entities (RC-775, RC-777) fold under Traces, so the rail keeps its budget.
-  const classicTraces = pick("traces");
-  const traces: NavItem =
-    entityPages || sentiment
-      ? {
-          ...classicTraces,
-          children: [
-            {
-              id: "traces-all",
-              label: "All traces",
-              href: classicTraces.href,
-              icon: "traces",
-            },
-            ...(sentiment ? [sentimentItem(root)] : []),
-            ...(entityPages ? entityItems(root) : []),
-          ],
-        }
-      : classicTraces;
-  const overview = pick("overview");
-  const agent: NavItem = { ...agentItem(root), section: "settings" };
-  return [
-    ...stage("monitor", "Monitor", withMonitoringPages(root, { overview, health, traces })),
-    ...stage("insights", "Insights", [
-      tasks,
-      pick("intents"),
-      selfCorrections,
-      ...(hallucinations ? [hallucinationsItem(root)] : []),
-    ]),
-    ...stage("improve", "Improve", [pick("improvements")]),
-    ...stage("ship", "Ship", [ship]),
-    ...classic.filter((item) => item.section?.startsWith("group:")),
-    ...(evalsPage
-      ? [evalsItem(root), datasetsItem(root)].map((item) => ({
-          ...item,
-          section: "settings" as const,
-        }))
-      : []),
-    ...(sandboxPage ? [{ ...sandboxesItem(root), section: "settings" as const }] : []),
-    { ...pick("catalog"), section: "settings" },
-    ...setupRows.map((item) => ({ ...item, section: "settings" as const })),
+    ...(agentPage ? [askRatelItem(root)] : []),
     pick("mcp-setup"),
-    ...(agentPage ? [agent] : []),
-    pick("settings"),
   ];
 }
 
@@ -705,27 +592,28 @@ function tasksItem(root: string): NavItem {
   };
 }
 
-/** Ship: what went live. */
-function shipItem(root: string): NavItem {
+/** Shipped: what went live, under Fixes. */
+function shippedItem(root: string): NavItem {
   return {
     id: "ship",
-    label: "Ship",
+    label: "Shipped",
     href: `${root}/ship`,
-    icon: "ship",
+    icon: "shipped",
     shortcut: "l",
     keywords: ["shipped", "live", "released", "deployed", "applied", "shipments"],
   };
 }
 
-/** The project agent (`agents`, ADR-0016). */
-function agentItem(root: string): NavItem {
+/** Ask Ratel: the project agent (`agents`, ADR-0016), in the footer. */
+function askRatelItem(root: string): NavItem {
   return {
     id: "agent",
-    label: "Agent",
+    label: "Ask Ratel",
     href: `${root}/agent`,
-    icon: "agent",
+    icon: "ask",
     shortcut: "k",
     keywords: ["project agent", "ask", "chat", "assistant", "threads"],
+    section: "footer",
   };
 }
 
@@ -762,7 +650,7 @@ function sandboxesItem(root: string): NavItem {
   };
 }
 
-/** Hallucinations (`hallucinationDetection`): what the agent made up, an Insights page. */
+/** Hallucinations (`hallucinationDetection`): what the agent made up, under Agent health. */
 function hallucinationsItem(root: string): NavItem {
   return {
     id: "health-hallucinations",
@@ -781,46 +669,35 @@ function hallucinationsItem(root: string): NavItem {
   };
 }
 
-/** Sentiment analysis (`sentimentAnalysis`, RC-357), a child of Traces. */
+/** Sentiment analysis (`sentimentAnalysis`, RC-357), under Agent health. Its URL stays under Traces. */
 function sentimentItem(root: string): NavItem {
   return {
     id: "traces-sentiment",
     label: "Sentiment analysis",
     href: `${root}/traces/sentiment`,
-    icon: "traces",
+    icon: "health",
     keywords: ["satisfaction", "sentiment", "satisfied", "unsatisfied", "how people took it"],
   };
 }
 
-/** Agents and MCP servers, children of Traces. */
+/** All agents and MCP servers, the children of the Agents group. */
 function entityItems(root: string): NavItem[] {
   return [
     {
-      id: "agents",
-      label: "Agents",
+      id: "agents-all",
+      label: "All agents",
       href: `${root}/agents`,
-      icon: "traces",
+      icon: "agents",
       keywords: ["agents", "multi-agent", "sub-agents", "handoffs", "cost", "errors"],
     },
     {
       id: "mcp-servers",
       label: "MCP servers",
       href: `${root}/mcp`,
-      icon: "traces",
+      icon: "agents",
       keywords: ["mcp", "model context protocol", "servers", "tools", "latency", "errors"],
     },
   ];
-}
-
-/**
- * Monitor with Dashboards, Explore and Alerts, each an item of its own: they are destinations as much
- * as the pages beside them.
- */
-function withMonitoringPages(
-  root: string,
-  { overview, health, traces }: { overview: NavItem; health: NavItem; traces: NavItem },
-): NavItem[] {
-  return [overview, dashboardsItem(root), exploreItem(root), health, traces, alertsItem(root)];
 }
 
 function dashboardsItem(root: string): NavItem {
@@ -906,10 +783,7 @@ export function commandEntries({
     add("Project", items);
     below("settings/api-keys", "API keys", "Settings", ["sdk", "token", "credentials", "connect"]);
     below("settings/danger", "Danger zone", "Settings", ["delete project"]);
-    // Under Quality's name in the rail shown: Search quality with `consoleRevamp`.
-    const quality =
-      flattenNav(items).find((item) => item.href === `${root}/quality`)?.label ?? "Quality";
-    below("calibration", "Experiments", quality, ["calibration", "comparison", "shadow"]);
+    below("calibration", "Experiments", "Search quality", ["calibration", "comparison", "shadow"]);
     below("runtime-events", "SDK events", "Settings", [
       "runtime events",
       "dropped",

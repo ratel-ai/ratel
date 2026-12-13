@@ -1,6 +1,6 @@
 import { PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton } from "@ratel/design-system/states";
-import { improvementsCrumbs } from "@/lib/console/crumbs";
+import { catalogCrumbs } from "@/lib/console/crumbs";
 import { QUALITY_SOURCES, qualityTabLabel, visibleTabs } from "@/lib/views/quality/model";
 import { HeadlinePlaceholder } from "./QualityFrame";
 import { QualityTabsSkeleton } from "./QualityTabsSkeleton";
@@ -8,7 +8,7 @@ import { QualityTabsSkeleton } from "./QualityTabsSkeleton";
 const TABS = visibleTabs(QUALITY_SOURCES).map((tab) => ({ tab, label: qualityTabLabel(tab) }));
 
 /**
- * Quality while it loads: the page's own header (crumbs, title, the headline's words, the tabs)
+ * Search quality while it loads: the page's own header (crumbs, title, the headline's words, the tabs)
  * with placeholders only for the share, its note and the menus, then the list, so nothing moves
  * when the data lands (DESIGN.md, Loading).
  */
@@ -17,8 +17,8 @@ export function QualitySkeleton() {
     <div data-page="v2" role="status" aria-busy="true" className="flex min-h-full flex-col">
       <span className="sr-only">Loading quality…</span>
       <PageHeader
-        title="Quality"
-        crumbs={improvementsCrumbs()}
+        title="Search quality"
+        crumbs={catalogCrumbs()}
         description={<HeadlinePlaceholder />}
         actions={
           <>

@@ -16,12 +16,7 @@ import Link from "next/link";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useAgentPageView } from "@/components/console/agent/PageContext";
 import { SessionChatTranscript } from "@/components/console/session-chat/SessionChatView";
-import {
-  ConversationCell,
-  QuietStatus,
-  RelativeTime,
-  TruncatedText,
-} from "@/components/console/traces/cells";
+import { ConversationCell, QuietStatus, RelativeTime } from "@/components/console/traces/cells";
 import { useTraceNavigation } from "@/components/console/traces/navigation";
 import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
 import { TracesEmpty } from "@/components/console/traces/TracesEmpty";
@@ -101,14 +96,12 @@ export interface SessionListViewProps {
   askNote?: AskCopy | null;
   /** An agent host or a tool server (`readsAsRuns`): the side panel lists runs, not bubbles. */
   asRuns?: boolean;
-  /** `consoleRevamp` (Gian): one conversation per row, first column, the ID last. */
-  revamp?: boolean;
 }
 
 /**
  * Traces, Sessions tab (RC-503, decisions
  * sessions-first and session-status): the first tab. One row per session,
- * newest last update first, in the table layout Turns shares (ID first). A
+ * newest last update first, in the table layout Turns shares (the ID last here). A
  * row opens the whole session as chat in the Panel.
  */
 export function SessionListView(props: SessionListViewProps) {
@@ -285,7 +278,6 @@ function SessionList({
   emptyMessage,
   askNote = null,
   asRuns = false,
-  revamp = false,
 }: SessionListViewProps & { pending: boolean; search: string }) {
   const peek = usePeek();
   const [rows, setRows] = useState<readonly SessionListRow[]>(firstRows);
@@ -341,7 +333,6 @@ function SessionList({
         openId={peek.id}
         onOpen={(row) => peek.open(row.id)}
         emptyMessage={emptyMessage}
-        revamp={revamp}
       />
       <div
         ref={sentinel}
@@ -389,14 +380,13 @@ function SessionList({
 
 const NOT_CAPTURED = "Not captured";
 
-/** The Sessions columns of decision sessions-first, after the shared ID column. */
+/** The Sessions columns of decision sessions-first: the conversation first, the shared ID column last. */
 export function SessionListTable({
   rows,
   now,
   openId,
   onOpen,
   emptyMessage = NOT_CAPTURED,
-  revamp = false,
 }: {
   rows: readonly SessionListRow[];
   now: string;
@@ -404,8 +394,6 @@ export function SessionListTable({
   onOpen: (row: SessionListRow) => void;
   /** What a session without a message reads as; "Not captured" by default. */
   emptyMessage?: string;
-  /** `consoleRevamp`: the conversation first, the ID last. */
-  revamp?: boolean;
 }) {
   const status: Column<SessionListRow> = {
     id: "status",
@@ -434,36 +422,8 @@ export function SessionListTable({
     ),
   };
   const columns: Column<SessionListRow>[] = [
-    ...(revamp ? [conversation, status] : [status]),
-    ...((revamp
-      ? []
-      : [
-          {
-            id: "first",
-            header: "First message",
-            // The flexible column: it takes the room left and truncates inside it.
-            className: "w-full max-w-0 min-w-48",
-            cell: (row) => (
-              <TruncatedText
-                text={row.firstMessage ?? emptyMessage}
-                className={row.firstMessage ? "text-fg" : "text-fg-subtle"}
-              />
-            ),
-          },
-          {
-            id: "last",
-            header: "Last turn",
-            width: "16rem",
-            className: "max-w-64",
-            cell: (row) => (
-              <TruncatedText
-                text={row.lastTurn ?? emptyMessage}
-                className={row.lastTurn ? "text-fg-muted" : "text-fg-subtle"}
-              />
-            ),
-            hiddenBelow: "lg",
-          },
-        ]) satisfies Column<SessionListRow>[]),
+    conversation,
+    status,
     {
       id: "turns",
       header: "Turns",
@@ -515,7 +475,7 @@ export function SessionListTable({
   return (
     <TracesListTable
       caption="Sessions"
-      idLast={revamp}
+      idLast
       idOf={(row: SessionListRow) => row.id}
       columns={columns}
       rows={rows}

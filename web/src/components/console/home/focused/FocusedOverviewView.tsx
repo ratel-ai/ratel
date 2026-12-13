@@ -1,9 +1,7 @@
 import { Badge, StatusDot } from "@ratel/design-system/badge";
-import { buttonVariants } from "@ratel/design-system/button-variants";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
-import { Callout } from "@ratel/design-system/states";
 import Link from "next/link";
-import { type ReactNode, Suspense } from "react";
+import type { ReactNode } from "react";
 import {
   AddWidgetDialog,
   EditBar,
@@ -48,11 +46,8 @@ export function FocusedOverviewView({
   contextPanel,
   agentPanel,
   notice,
-  revamp = false,
 }: {
   data: FocusedOverviewData;
-  /** `consoleRevamp` (FCI-42): the one-line sample-data notice above the cards' top. */
-  revamp?: boolean;
   now: Date;
   /** The Agents and MCP servers pages exist. */
   linked: boolean;
@@ -80,7 +75,6 @@ export function FocusedOverviewView({
   return (
     <OverviewFrame
       project={data.project}
-      revamp={revamp}
       initial={{ layout: data.layout, ...saved }}
       layoutActions={data.hasTelemetry ? layoutActions : null}
       telemetry={data.hasTelemetry}
@@ -108,7 +102,6 @@ export function FocusedOverviewView({
  */
 export function OverviewFrame({
   project,
-  revamp = false,
   initial,
   layoutActions,
   telemetry,
@@ -121,11 +114,6 @@ export function OverviewFrame({
   contextPanel,
 }: {
   project: FocusedOverviewData["project"];
-  /**
-   * `consoleRevamp` (FCI-42): the sample-data notice is one line above the cards' top, not a
-   * callout under them. A promise streams the notice in once the flag is read.
-   */
-  revamp?: boolean | Promise<boolean>;
   initial: LayoutSnapshot;
   /** Changes the layout; null where nobody may. */
   layoutActions: LayoutActions | null;
@@ -171,10 +159,9 @@ export function OverviewFrame({
         {/* Wide: the widget grid and the map use the whole screen, not a 1200px column. */}
         <PageBody wide>
           {onboarding}
-          {/* `consoleRevamp`: the sample-data line first, then the cards' top. */}
-          {project.isDemo ? <Demo project={project} revamp={revamp} place="top" /> : null}
+          {/* The sample-data line first (FCI-42), then the cards' top. */}
+          {project.isDemo ? <DemoLine projectId={project.id} projectName={project.name} /> : null}
           {agentPanel}
-          {project.isDemo ? <Demo project={project} revamp={revamp} place="below" /> : null}
           {body}
         </PageBody>
         {contextPanel}
@@ -313,36 +300,7 @@ function WindowSwitch({ root, window }: { root: string; window: number }) {
   );
 }
 
-type DemoProps = {
-  project: FocusedOverviewData["project"];
-  revamp: boolean | Promise<boolean>;
-  /** Above the agent's panel (the revamp's line) or below it (the callout). */
-  place: "top" | "below";
-};
-
-/** The sample-data notice in its place: a line on top with `consoleRevamp`, else the callout below. */
-function Demo(props: DemoProps) {
-  if (typeof props.revamp !== "boolean") {
-    return (
-      <Suspense fallback={null}>
-        <DemoWhenRead {...props} revamp={props.revamp} />
-      </Suspense>
-    );
-  }
-  const { project, revamp, place } = props;
-  if (revamp !== (place === "top")) return null;
-  return revamp ? (
-    <DemoLine projectId={project.id} projectName={project.name} />
-  ) : (
-    <DemoNotice projectId={project.id} projectName={project.name} />
-  );
-}
-
-async function DemoWhenRead({ revamp, ...props }: DemoProps & { revamp: Promise<boolean> }) {
-  return <Demo {...props} revamp={await revamp} />;
-}
-
-/** The sample-data notice as one quiet line (`consoleRevamp`), with the same two ways out. */
+/** The sample-data notice as one quiet line, with its two ways out: create a project, or delete this one. */
 function DemoLine({ projectId, projectName }: { projectId: string; projectName: string }) {
   const link =
     "text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg-muted";
@@ -358,29 +316,5 @@ function DemoLine({ projectId, projectName }: { projectId: string; projectName: 
       </Link>
       .
     </p>
-  );
-}
-
-function DemoNotice({ projectId, projectName }: { projectId: string; projectName: string }) {
-  return (
-    <div data-tour="demo-notice">
-      <Callout
-        title={`${projectName} is sample data`}
-        action={
-          <Link href="/onboarding" className={buttonVariants({ variant: "secondary", size: "sm" })}>
-            Create your own project
-          </Link>
-        }
-      >
-        Every run, cost and fix here is made up.{" "}
-        <Link
-          href={`/project/${encodeURIComponent(projectId)}/settings/danger`}
-          className="text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg-muted"
-        >
-          Delete it
-        </Link>{" "}
-        when you are done.
-      </Callout>
-    </div>
   );
 }

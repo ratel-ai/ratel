@@ -3,7 +3,6 @@ import { Suspense } from "react";
 import { SentimentSkeleton } from "@/components/console/sentiment/SentimentSkeleton";
 import { SentimentView } from "@/components/console/sentiment/SentimentView";
 import { loadPanelTurn } from "@/components/console/turn-panel/load";
-import { revampForOrganization } from "@/lib/console/revamp-gate";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { windowOptionsForPlan } from "@/lib/readings/trace-signals/view";
@@ -98,7 +97,6 @@ async function SentimentAnalysisPageContent({ params, searchParams }: SentimentA
       now={now.toISOString()}
       turn={turn}
       rootCauses={rootCauses}
-      revamp={await revampForOrganization(organization.id)}
     />
   );
 }
