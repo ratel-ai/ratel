@@ -37,7 +37,7 @@ export function Section({
         {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
       </div>
       {surface ? (
-        <div className="rounded-lg border border-line bg-raised shadow-control">{children}</div>
+        <div className="rounded-lg border border-line bg-raised shadow-card">{children}</div>
       ) : (
         children
       )}

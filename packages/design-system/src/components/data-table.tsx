@@ -127,7 +127,7 @@ export function DataTable<T>({
       data-slot="data-table"
       className={cn(
         // On the page the table is its own card; inside another surface ratel.css drops the frame.
-        "relative w-full rounded-lg border border-line bg-raised shadow-control max-xl:overflow-x-auto xl:overflow-clip",
+        "relative w-full rounded-lg border border-line bg-raised shadow-card max-xl:overflow-x-auto xl:overflow-clip",
         className,
       )}
     >

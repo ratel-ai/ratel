@@ -53,7 +53,7 @@ export function StatRow({
       className={cn(
         // 1 px hairlines between cells at any column count: the gaps show the line color.
         "grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line bg-clip-padding",
-        compact ? null : "shadow-control",
+        compact ? null : "shadow-card",
         // An odd count leaves a hole on two columns; the last stat takes the row.
         "max-lg:[&>*:last-child:nth-child(odd)]:col-span-2",
         columns,
