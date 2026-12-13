@@ -72,14 +72,12 @@ export async function backfillTurnSources(
     }
     afterId = last;
     if (deps.now() - startedAt >= deps.timeBudgetMs) {
-      await deps.db
-        .insert(jobs)
-        .values({
-          projectId,
-          kind: BACKFILL_TURN_SOURCES_JOB,
-          status: "queued",
-          payload: { afterId },
-        });
+      await deps.db.insert(jobs).values({
+        projectId,
+        kind: BACKFILL_TURN_SOURCES_JOB,
+        status: "queued",
+        payload: { afterId },
+      });
       logger.info({ project_id: projectId, scanned }, "turn sources backfill continues");
       return { scanned, done: false };
     }
