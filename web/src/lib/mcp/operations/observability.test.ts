@@ -212,7 +212,11 @@ test("list_traces stays compatible with a bare call and adds run details on requ
     data: { traces: Array<{ status: string; ask: string; tools: string[] }> };
   };
   const row = detailed.data.traces[0];
-  assert.equal(row.status, "failed", "a run with a failed step failed, as the Runs list says");
+  assert.equal(
+    row.status,
+    "completed",
+    "a recovered failed step does not fail the run, as the Runs list says",
+  );
   assert.ok(row.ask.length <= 241);
   assert.equal(row.tools.length, 15);
   assert.equal(detailed.truncated, true);

@@ -146,6 +146,7 @@
     },
     "tasks": null,
     "openIssueCount": 5,
+    "issueCount": 1,
     "issues": [
       {
         "id": "22222222-2222-4222-8222-222222222221",

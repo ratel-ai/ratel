@@ -18,6 +18,7 @@ import {
   type CardSurface,
   canonicalJson,
   contentKey,
+  DONE_STATUSES,
   decideFinding,
   LIVE_STATUSES,
   transition,
@@ -89,6 +90,9 @@ export type ApplyOutcome = { ok: true; result: unknown } | { ok: false; failure:
 
 export type UserCardSettings = { showResolvedByOthers: boolean };
 
+/** Cards done in a window (`countDone`): all of them, and those accepted and applied. */
+export type DoneCount = { done: number; applied: number };
+
 export interface CardStore {
   recordFinding(input: FindingInput, limits: FindingLimits): Promise<FindingResult>;
   /** A person's accept, reject or ack, in one transaction with the card row locked. */
@@ -110,6 +114,15 @@ export interface CardStore {
     projectId: string,
     options: { statuses?: readonly CardStatus[]; limit: number; viewer: string },
   ): Promise<Card[]>;
+  /**
+   * How many of the project's cards that `viewer` sees were done in `[since, until)`, by when they
+   * were done (`resolvedAt`, else `updatedAt`): every done card (`DONE_STATUSES`), and the ones
+   * accepted and applied. Exact, with no list limit.
+   */
+  countDone(
+    projectId: string,
+    window: { since: Date; until: Date; viewer: string },
+  ): Promise<DoneCount>;
   listLinks(cardIds: readonly string[]): Promise<CardLinkRow[]>;
   /** Where each card comes from (`origin.ts`), by card id; a card with none is absent. */
   origins(cardIds: readonly string[]): Promise<Map<string, CardOrigin>>;
@@ -239,6 +252,26 @@ export function createDrizzleCardStore(db: Db): CardStore {
         .orderBy(desc(agentCards.updatedAt), desc(agentCards.id))
         .limit(limit);
       return rows.map(toCard);
+    },
+
+    async countDone(projectId, { since, until, viewer }) {
+      const doneAt = sql`coalesce(${agentCards.resolvedAt}, ${agentCards.updatedAt})`;
+      const [row] = await db
+        .select({
+          done: sql<number>`count(*)::int`,
+          applied: sql<number>`(count(*) filter (where ${agentCards.status} = 'resolved' and ${agentCards.outcome} = 'accepted'))::int`,
+        })
+        .from(agentCards)
+        .where(
+          and(
+            eq(agentCards.projectId, projectId),
+            inArray(agentCards.status, [...DONE_STATUSES]),
+            or(isNull(agentCards.privateTo), eq(agentCards.privateTo, viewer)),
+            sql`${doneAt} >= ${since.toISOString()}::timestamptz`,
+            sql`${doneAt} < ${until.toISOString()}::timestamptz`,
+          ),
+        );
+      return { done: row?.done ?? 0, applied: row?.applied ?? 0 };
     },
 
     async origins(cardIds) {

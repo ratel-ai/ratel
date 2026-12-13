@@ -10,6 +10,8 @@ import type { Suggestion } from "@/lib/synthesis/dashboard";
 import type { TraceAggregateSummary, TraceDailyAggregate } from "@/lib/synthesis/traces/queries";
 import { fixHref } from "@/lib/views/fixes/href";
 import type { Fix } from "@/lib/views/fixes/types";
+import { pageGap, signalsForGap } from "@/lib/views/health/data-gaps-model";
+import { issueGroupCount } from "@/lib/views/health/issue-count";
 import { healthUnlock } from "@/lib/views/health/unlock";
 import { type Attention, buildAttention } from "@/lib/views/home/attention";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
@@ -86,7 +88,7 @@ export function overviewAttention({
   /** Cut to the plan; null when Agent health is off. Its issues are listed only once it unlocks. */
   health: Pick<
     HealthPageModel,
-    "signals" | "lockedCount" | "turns" | "floor" | "computedAt"
+    "signals" | "lockedCount" | "turns" | "floor" | "computedAt" | "workflows"
   > | null;
   healthWindow: WindowDays;
   fixes: FixesSlice | null;
@@ -118,8 +120,10 @@ export function overviewAttention({
       total: traces?.count ?? 0,
       href: `${root}/traces?range=${overviewRangeParam(window)}&errorOnly=1`,
     },
-    issues: health?.signals ?? [],
+    // What Agent health lists: a gap in the data hides the run-based issues there too.
+    issues: health ? signalsForGap(health.signals, pageGap(health)) : [],
     lockedIssues: health?.lockedCount ?? 0,
+    issueCount: health ? issueGroupCount(health) : null,
     healthLock: unlock && !unlock.unlocked ? unlock : null,
     issueHref: (issueId) => (healthHref ? issuePanelHref(healthHref, issueId) : root),
     fixHref: (issueId) => fixLinks.get(issueId) ?? null,

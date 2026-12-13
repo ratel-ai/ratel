@@ -34,12 +34,13 @@ import { TourLauncher } from "@/components/console/onboarding/TourLauncher";
 import { cardDto } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
 import { type RecentWorkRow, recentWork } from "@/lib/agents/cards/recent-work";
-import { createDrizzleCardStore } from "@/lib/agents/cards/store";
+import { createDrizzleCardStore, type DoneCount } from "@/lib/agents/cards/store";
 import { agentsEnabled } from "@/lib/agents/gate";
 import { budgetMeter } from "@/lib/agents/usage/meter";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { flowForMember } from "@/lib/console/onboarding/flow/member";
+import { revampForOrganization } from "@/lib/console/revamp-gate";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
 import { timed } from "@/lib/contracts/timing-spans";
@@ -59,11 +60,13 @@ import type { OverviewProject } from "@/lib/views/home/load";
 import type { NeedsYouLoader } from "@/lib/views/home/needs-you";
 import { type OverviewWindow, parseOverviewWindow } from "@/lib/views/home/overview-model";
 import {
+  getOverviewAttention,
   getOverviewBase,
   getOverviewContext,
   getOverviewDashboards,
   getOverviewLayout,
   getOverviewMetrics,
+  getOverviewRange,
   preloadOverview,
   type ReadWidgetId,
   requestNow,
@@ -114,8 +117,10 @@ export async function FocusedOverviewPage({
   const layoutRead = getOverviewLayout(project.id);
   const agentRead = readAgent(project.id, now);
   const linkedRead = projectEntitiesEnabled(organization);
+  // `consoleRevamp` (FCI-42): the cards' headline and the cycle row on top. A failed decision is off.
+  const revampRead = revampForOrganization(organization.id);
   // Each read is awaited by a section; none may reject unseen before its section runs.
-  for (const read of [agentRead, linkedRead]) read.catch(() => {});
+  for (const read of [agentRead, linkedRead, revampRead]) read.catch(() => {});
 
   const { layout, revision, undo, read } = await layoutRead;
   preloadOverview(
@@ -131,6 +136,7 @@ export async function FocusedOverviewPage({
     <Suspense fallback={null}>
       <AgentPanelSection
         agent={agentRead}
+        revamp={revampRead}
         projectId={project.id}
         organizationId={organization.id}
         window={window}
@@ -142,6 +148,8 @@ export async function FocusedOverviewPage({
   return (
     <OverviewFrame
       project={project}
+      // The sample-data notice streams in once the flag is read.
+      revamp={revampRead.catch(() => false)}
       initial={{ layout, revision, undo }}
       // Read-only until the data says the project has telemetry, as the loaded page always was.
       telemetry={getOverviewBase(project.id, window).then(({ hasTelemetry }) => hasTelemetry)}
@@ -270,11 +278,13 @@ async function OnboardingSection({
 
 async function AgentPanelSection({
   agent,
+  revamp,
   projectId,
   organizationId,
   window,
 }: {
   agent: AgentRead;
+  revamp: Promise<boolean>;
   projectId: string;
   organizationId: string;
   window: OverviewWindow;
@@ -282,7 +292,7 @@ async function AgentPanelSection({
   const [loaded, ui] = await agent;
   if (!loaded) return null;
   const Upsell = ui?.AgentLimitUpsell;
-  const [needsYou, recent] = await Promise.all([
+  const [needsYou, recent, top] = await Promise.all([
     readNeedsYou(projectId, loaded.load),
     loadOrFallback({
       operation: "overview_recent_work",
@@ -290,6 +300,7 @@ async function AgentPanelSection({
       fallback: [] as RecentWorkRow[],
       load: loaded.recent,
     }),
+    loaded.setup && (await revamp) ? cycleNumbers(projectId, window, loaded.done) : undefined,
   ]);
   const initial = needsYou !== "failed" ? needsYou.cards : [];
   if (loaded.setup) {
@@ -298,6 +309,7 @@ async function AgentPanelSection({
         initial={initial}
         recent={recent}
         notice={agentBudgetNotice(loaded.limit, Upsell, organizationId)}
+        {...(top ? { top } : {})}
       />
     );
   }
@@ -317,6 +329,35 @@ async function AgentPanelSection({
       notice={agentLimitNotice(loaded.limit, Upsell, organizationId)}
     />
   );
+}
+
+/**
+ * The cycle row's numbers for the window (`consoleRevamp`): the runs read, Agent health's issue
+ * count, and the cards done. Each read that fails is null, shown as a dash; the cards that wait
+ * are counted by the panel, live.
+ */
+async function cycleNumbers(
+  projectId: string,
+  window: OverviewWindow,
+  done: (range: { since: Date; until: Date }) => Promise<DoneCount>,
+) {
+  const distinctId = `project:${projectId}`;
+  const [metrics, attention, shipped] = await Promise.all([
+    getOverviewMetrics(projectId, window).catch(() => "failed" as const),
+    getOverviewAttention(projectId, window).catch(() => null),
+    loadOrFallback({
+      operation: "overview_cards_done",
+      distinctId,
+      fallback: null,
+      load: async () => (await done(await getOverviewRange(projectId, window))).done,
+    }),
+  ]);
+  return {
+    window,
+    runsRead: metrics === "failed" ? null : metrics.traces.count,
+    problemsFound: attention?.issueCount ?? null,
+    shipped,
+  };
 }
 
 /**
@@ -458,6 +499,8 @@ async function agentOnOverview(
       load: NeedsYouLoader;
       limit: AgentBudgetAnswer;
       recent: () => Promise<RecentWorkRow[]>;
+      /** The cards the member sees that were done in the range (`countDone`). */
+      done: (range: { since: Date; until: Date }) => Promise<DoneCount>;
       setup: boolean;
     }
   | undefined
@@ -490,6 +533,7 @@ async function agentOnOverview(
         }),
         { viewer: actor, now },
       ),
+    done: (range) => store.countDone(projectId, { ...range, viewer: actor }),
     load: async () => {
       const listed = await memberCards(store, projectId, actor, now);
       return { cards: listed.cards.map(cardDto), settings: listed.settings, limit };

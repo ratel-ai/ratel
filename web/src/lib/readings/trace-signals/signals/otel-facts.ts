@@ -62,8 +62,13 @@ export interface OtelTraceFact {
   reportedOutcome?: ReportedOutcome | null;
   /** The trace's last model call was cut off ({@link modelCallCutOff}). */
   aborted?: boolean;
-  /** The trace's last model call ended with an error status: the shared rule fails the run (RP-1797). */
+  /** The trace's last model call ended with an error status (RP-1797). */
   lastModelCallFailed?: boolean;
+  /**
+   * When the trace's last model call happened (epoch ms), so the last step can be told between
+   * it and the last tool call (`lastStepFailedOf`, FCI-73). Absent when the row had no time.
+   */
+  lastModelCallAt?: number;
   /**
    * A model call of the trace reported a finish reason and output tokens: the
    * export carries both, so a later call with neither is not an SDK gap.
@@ -132,6 +137,8 @@ export interface OtelFactRow {
   reportedOutcome?: ReportedOutcome | null;
   /** On a model call: its finish reason. Absent on rows ingested before it was kept. */
   finishReason?: string | null;
+  /** When the event happened (epoch ms). Absent when the reader does not say. */
+  at?: number;
 }
 
 export const OTLP_MODEL_CALL_TYPE = "otlp_model_call";
@@ -275,6 +282,8 @@ function addModelCall(facts: OtelFacts, row: OtelFactRow, intern: (name: string)
   };
   trace.aborted = modelCallCutOff(ending, trace.reportsEndings ?? false);
   trace.lastModelCallFailed = ending.failed;
+  if (row.at !== undefined) trace.lastModelCallAt = row.at;
+  else delete trace.lastModelCallAt;
   trace.reportsEndings ||=
     !ending.failed && (ending.finishReason?.trim() ?? "") !== "" && (ending.outputTokens ?? 0) > 0;
   trace.modelCalls += 1;

@@ -1,6 +1,5 @@
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
-import { unifiedRunStatusEnabled } from "@/lib/readings/trace-signals/run-status-gate";
 import { loadPayloadContentSafely } from "@/lib/synthesis/traces/payload-content";
 import {
   getTraceSpansWithTruncation,
@@ -41,15 +40,10 @@ export async function loadTraceViewProps(
     spanId: string | null;
     /** What content the traces hold (ADR-0020), read by the caller for its reader; absent or null, as before. */
     profile?: ReadProfile | null;
-    /**
-     * The `unifiedRunStatus` switch, when the caller read it for the project's organization;
-     * absent, it is read for the project alone.
-     */
-    unifiedRunStatus?: boolean;
   },
 ): Promise<TraceViewProps | null> {
   const id = traceId.toLowerCase();
-  const [load, lifecycle, payload, unified] = await Promise.all([
+  const [load, lifecycle, payload] = await Promise.all([
     withStatementTimeout((db) => getTraceSpansWithTruncation(projectId, id, db), {
       operation: "trace_detail",
     }),
@@ -57,11 +51,10 @@ export async function loadTraceViewProps(
       operation: "trace_lifecycle",
     }),
     loadPayloadContentSafely(projectId, id, "trace_payload"),
-    options.unifiedRunStatus ?? unifiedRunStatusEnabled({ projectId }),
   ]);
   if (load.spans.length === 0) return null;
   const runtimeEventsEnabled = true;
-  const summary = buildRunSummary(load.spans, 0, payload, { unifiedRunStatus: unified });
+  const summary = buildRunSummary(load.spans, 0, payload);
   const root = load.spans.find((span) => span.parentSpanId === null) ?? load.spans[0];
   return {
     projectId,

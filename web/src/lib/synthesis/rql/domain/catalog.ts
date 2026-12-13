@@ -383,6 +383,13 @@ export const RQL_TABLES: readonly RqlTable[] = [
           "The slowest time to first token of the trace's streamed model calls, in milliseconds.",
         hints: ["ttft", "time_to_first_token"],
       },
+      {
+        name: "run_failed",
+        type: "boolean",
+        description:
+          "The run failed: its root span failed, a failure was reported, or its last step (model or tool call) failed. A failed step the agent recovered from does not count. The console's Failed filter.",
+        hints: ["failed", "status"],
+      },
     ],
   },
   {
@@ -460,6 +467,12 @@ export const RQL_TABLES: readonly RqlTable[] = [
       },
       PROPERTIES,
       TASKS,
+      {
+        name: "trace_run_failed",
+        type: "boolean",
+        description:
+          "The run of the trace failed, by the console's Failed rule (false when the trace is gone).",
+      },
     ],
   },
   {

@@ -58,6 +58,7 @@ import { agentHealthEnabled, toIngestFlagOrganization } from "@/lib/views/health
 import { pageGap, signalsForGap } from "@/lib/views/health/data-gaps-model";
 import { importIssues } from "@/lib/views/health/import-issues";
 import type { ImportSummary } from "@/lib/views/health/imports-types";
+import { issueGroupCount } from "@/lib/views/health/issue-count";
 import {
   type ExampleLimits,
   type IssueExamples,
@@ -884,6 +885,8 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
                 )
               : null,
             openIssueCount: openIssues,
+            // The page's "N issues": its Issues rows, as the Overview's "Problems found" counts.
+            issueCount: issueGroupCount(model),
             issues: issues.map((signal) => withBasis(signalRow(ctx.projectId, signal, tracker))),
             lockedIssueCount: model.lockedCount,
             tooEarly: model.tooEarly.map((signal) => signalRow(ctx.projectId, signal, tracker)),

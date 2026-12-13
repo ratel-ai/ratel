@@ -133,7 +133,14 @@ function toFactRow(row: RawRow): OtelFactRow {
     startedBy: row.startedBy ?? null,
     ...(row.reportedOutcome ? { reportedOutcome: row.reportedOutcome } : {}),
     finishReason: row.finishReason ?? null,
+    ...timeOf(row.atRaw),
   };
+}
+
+/** The event's time in epoch ms, when the text parses. */
+function timeOf(raw: string): { at?: number } {
+  const at = Date.parse(raw);
+  return Number.isFinite(at) ? { at } : {};
 }
 
 /** Pages one type's rows into `add`; returns how many it read. */

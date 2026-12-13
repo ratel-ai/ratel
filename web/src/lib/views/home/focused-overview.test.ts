@@ -2,8 +2,9 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { FocusedHealthView } from "@/components/console/health/focused/FocusedHealthView";
+import { CardsTop } from "@/components/console/home/focused/CardsTop";
 import { DashboardWidgetList } from "@/components/console/home/focused/DashboardWidgetPicker";
 import { FocusedOverviewView } from "@/components/console/home/focused/FocusedOverviewView";
 import { HistoryBody } from "@/components/console/home/focused/HistoryDialog";
@@ -169,7 +170,16 @@ function page(
     save = ACTIONS,
     undo = null,
     edit = false,
-  }: { linked?: boolean; save?: LayoutActions | null; undo?: string | null; edit?: boolean } = {},
+    revamp = false,
+    agentPanel,
+  }: {
+    linked?: boolean;
+    save?: LayoutActions | null;
+    undo?: string | null;
+    edit?: boolean;
+    revamp?: boolean;
+    agentPanel?: ReactNode;
+  } = {},
 ): string {
   const html = render(
     createElement(FocusedOverviewView, {
@@ -180,6 +190,8 @@ function page(
       layoutActions: save,
       startEditing: edit,
       setup: "SETUP GUIDE",
+      revamp,
+      ...(agentPanel ? { agentPanel } : {}),
     }),
     { pathname: `/project/${PROJECT_ID}` },
   );
@@ -601,6 +613,56 @@ test("the sample project says so", async () => {
   const text = visibleText(page(await load({}, { project: { ...PROJECT, isDemo: true } })));
   assert.match(text, /Support bot is sample data/);
   assert.match(text, /Sample data/);
+});
+
+test("consoleRevamp: the sample-data notice is one line, above the cards' top (FCI-42)", async () => {
+  const demo = await load({}, { project: { ...PROJECT, isDemo: true } });
+  const panel = createElement(CardsTop, {
+    window: 7,
+    cycle: { runsRead: 308, problemsFound: 7, waiting: 3, shipped: 1 },
+  });
+  const html = page(demo, { revamp: true, agentPanel: panel });
+  const text = visibleText(html);
+  assert.match(text, /Support bot is sample data: every run, cost and card here is made up\./);
+  const order = ["is sample data", "3 cards wait for you", "Runs read", "Problems found"];
+  const at = order.map((words) => text.indexOf(words));
+  assert.ok(at.every((index) => index >= 0) && at.join() === [...at].sort((a, b) => a - b).join());
+  // Flag off: the callout, under the agent's panel, as before.
+  const off = visibleText(page(demo, { agentPanel: panel }));
+  assert.match(off, /Every run, cost and fix here is made up/);
+  assert.ok(off.indexOf("3 cards wait for you") < off.indexOf("is sample data"));
+});
+
+test("the cards' top: headline, then the cycle row in its order; no card, no claim (FCI-42)", () => {
+  const top = (waiting: number) =>
+    visibleText(
+      render(
+        createElement(CardsTop, {
+          window: 7,
+          cycle: { runsRead: 12_400, problemsFound: 7, waiting, shipped: null },
+        }),
+        { pathname: `/project/${PROJECT_ID}` },
+      ),
+    );
+  const three = top(3);
+  const steps = [
+    "3 cards wait for you",
+    "Runs read",
+    "Problems found",
+    "Waiting for you",
+    "Shipped",
+  ];
+  const at = steps.map((words) => three.indexOf(words));
+  assert.deepEqual(
+    [...at].sort((a, b) => a - b),
+    at,
+  );
+  assert.match(three, /12\.4K/);
+  assert.match(three, /Shipped\s*–/, "a number that could not be read is a dash");
+  const none = top(0);
+  assert.match(none, /No cards wait for you/);
+  assert.doesNotMatch(none, /\d+ cards? waits? for you/);
+  assert.doesNotMatch(`${three} ${none}`, /\bfix/i);
 });
 
 test("each failed read costs its own part only", async () => {

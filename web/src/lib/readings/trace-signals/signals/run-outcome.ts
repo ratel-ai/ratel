@@ -3,8 +3,8 @@
  * Pure and import-free at runtime, so browser bundles (the trace Run timeline, the MCP Apps
  * views) can use it without pulling in the server modules that `otel-facts.ts` reads.
  *
- * With the `unifiedRunStatus` switch on, every surface that counts failed runs decides with
- * {@link runStatusOf}: list_traces, get_run_stats, the Runs page and Agent health. The SQL reads
+ * Every surface that counts failed runs decides with {@link runStatusOf} (FCI-40): the Overview,
+ * list_traces, get_run_stats, the Runs page and its Failed filter, and Agent health. The SQL reads
  * (`synthesis/traces/run-status-sql.ts`) encode the same rule over `otel_spans`;
  * `run-status.integration.test.ts` pins the surfaces together.
  */
@@ -19,8 +19,11 @@ export interface RunFacts {
   rootFailed: boolean;
   /** How the customer's code said the run ended (`ratel.run.outcome`, `agent.turn.outcome`). */
   reported: ReportedOutcome | null;
-  /** The run's last model call ended with an error status. */
-  lastModelCallFailed: boolean;
+  /**
+   * The run's last step ended with an error status: the latest of its model calls and tool calls
+   * (FCI-73). A step it recovered from, one that a later step followed, does not count.
+   */
+  lastStepFailed: boolean;
   /** The run's last model call was cut off (`modelCallCutOff`): the agent gave no answer. */
   lastModelCallCutOff: boolean;
 }
@@ -41,8 +44,8 @@ export const FAILED_RUN_OUTCOMES: ReadonlySet<string> = new Set([
 
 /**
  * How a run ended. A run fails when its root span failed, the customer reported it failed, or
- * its last model call failed: an error is never outweighed. A failed step the agent recovered
- * from (a tool call, an earlier model call) does not fail the run; `runsWithFailedSpan` counts
+ * its last step (the latest model call or tool call) failed: an error is never outweighed. A
+ * failed step the agent recovered from (one a later step followed) does not fail the run; `runsWithFailedSpan` counts
  * those apart. Then the customer's word wins (stopped, completed); a run with no top-level span
  * is incomplete; a run whose last model call was cut off is aborted.
  */
@@ -56,7 +59,7 @@ export function runStatusOf(facts: RunFacts): RunEnd {
 
 /** Whether the run failed under {@link runStatusOf}. */
 export function runFailed(facts: RunFacts): boolean {
-  return facts.rootFailed || facts.reported === "failed" || facts.lastModelCallFailed;
+  return facts.rootFailed || facts.reported === "failed" || facts.lastStepFailed;
 }
 
 /** Whether a root span says its run failed: an error status, or a failed outcome. */

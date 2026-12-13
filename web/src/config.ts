@@ -114,8 +114,6 @@ const FLAG_ENV = {
   agents: "FF_AGENTS",
   /** Hallucination detection: the Hallucinations page under Agent health and the hallucination rate. */
   hallucinationDetection: "FF_HALLUCINATION_DETECTION",
-  /** One failed-run rule for `list_traces`, `get_run_stats`, the Runs page and Agent health. */
-  unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
   /** Agent health figures read the window they show. */
   healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
   /** Agent health reads the runs that call no tool. */

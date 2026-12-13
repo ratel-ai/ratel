@@ -144,6 +144,8 @@ const DATA: Omit<FocusedOverviewData, "lastEventAt"> = {
       },
     ],
     moreIssues: 2,
+    // One issue listed, two more in Agent health.
+    issueCount: 3,
     healthLock: null,
     healthHref: HEALTH,
     partial: false,
@@ -407,6 +409,7 @@ const NO_TRACES: Partial<Omit<FocusedOverviewData, "lastEventAt">> = {
   attention: {
     items: [],
     moreIssues: 0,
+    issueCount: 0,
     healthLock: null,
     healthHref: HEALTH,
     partial: false,
@@ -488,6 +491,7 @@ const fixtures: ViewFixtures = {
     attention: {
       items: [],
       moreIssues: 0,
+      issueCount: 0,
       healthLock: null,
       healthHref: HEALTH,
       partial: false,
@@ -522,6 +526,8 @@ const fixtures: ViewFixtures = {
     attention: {
       items: [],
       moreIssues: 0,
+      // Agent health still locked: no count.
+      issueCount: null,
       healthLock: { unlocked: false, turns: 36, floor: 50 },
       healthHref: HEALTH,
       partial: false,
@@ -532,6 +538,7 @@ const fixtures: ViewFixtures = {
     attention: {
       items: [],
       moreIssues: 0,
+      issueCount: 0,
       healthLock: null,
       healthHref: HEALTH,
       partial: false,

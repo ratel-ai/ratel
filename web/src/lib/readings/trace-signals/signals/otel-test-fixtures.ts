@@ -59,6 +59,11 @@ export interface OtelTraceSpec {
    * reason.
    */
   endings?: readonly OtelModelEnding[];
+  /**
+   * The run ends on its last tool call, not on a model call (FCI-73): its model calls come before
+   * its first tool call. By default they come after the last one, the run's answer.
+   */
+  endsOnTool?: boolean;
 }
 
 export interface OtelModelEnding {
@@ -135,8 +140,10 @@ function stepRows(spec: OtelTraceSpec, t: SignalTurn): OtelFactRow[] {
   });
 }
 
-function modelRows(spec: OtelTraceSpec, traceId: string): OtelFactRow[] {
+function modelRows(spec: OtelTraceSpec, traceId: string, t?: SignalTurn): OtelFactRow[] {
   const n = spec.modelCalls ?? spec.endings?.length ?? 0;
+  const times = (t?.steps ?? []).map((step) => step.occurredAt.getTime());
+  const base = spec.endsOnTool ? Math.min(...times) - n - 1 : Math.max(...times) + 1;
   return Array.from({ length: n }, (_, i) => {
     const ending = spec.endings?.[i];
     return {
@@ -151,6 +158,7 @@ function modelRows(spec: OtelTraceSpec, traceId: string): OtelFactRow[] {
       menu: spec.menu ? [...spec.menu] : null,
       startedBy: spec.startedBy ?? null,
       finishReason: ending?.finishReason ?? null,
+      ...(times.length > 0 ? { at: base + i } : {}),
     };
   });
 }
@@ -162,7 +170,7 @@ export function otelWorld(specs: readonly OtelTraceSpec[]): OtelWorld {
   const byKey = new Map(turns.map((t) => [t.turnKey, t] as const));
   const rows = specs.flatMap((spec, i) => {
     const t = byKey.get(`otlp:${ids[i]}`);
-    return [...(t ? stepRows(spec, t) : []), ...modelRows(spec, ids[i]!)];
+    return [...(t ? stepRows(spec, t) : []), ...modelRows(spec, ids[i]!, t)];
   });
   const facts = buildOtelFacts(rows);
   if (specs.some((spec) => spec.root)) {

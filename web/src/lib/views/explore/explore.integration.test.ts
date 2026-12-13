@@ -99,7 +99,8 @@ before(async () => {
       summary(2, "environment = 'prod', agents = '{a,b}', models = '{m,n}', tools = '{t,u}'"),
       summary(
         3,
-        "environment = 'prod', agents = '{a}', models = '{m}', tools = '{t}', has_error = true",
+        // A failed run (FCI-40): its run failed, not only one of its spans.
+        "environment = 'prod', agents = '{a}', models = '{m}', tools = '{t}', has_error = true, run_failed = true",
       ),
       summary(4, "environment = 'staging', agents = '{b}', models = '{n}', tools = '{u}'"),
     ].join("\n"),

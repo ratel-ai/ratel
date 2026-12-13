@@ -52,7 +52,7 @@ export const otelTraceSummaries = pgTable(
     // the run's own outcome. Null on a row last written before migration 0041.
     rootError: boolean("root_error"),
     // RAT-2130: the run failed by the shared failed-run rule (`runStatusOf`): its root span failed
-    // (`rootFailedSql`) or its last model call failed (`lastModelCallFailedSql`). The Sessions
+    // (`rootFailedSql`) or its last step (model or tool call) failed (`lastStepFailedSql`). The Sessions
     // status reads it on a session's last run. Null on a row last written before migration 0126;
     // readers fall back to `root_error`.
     runFailed: boolean("run_failed"),

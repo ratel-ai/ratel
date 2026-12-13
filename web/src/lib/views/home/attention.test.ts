@@ -63,7 +63,12 @@ const SPLIT: ContextSplit = {
 };
 
 test("nothing to say is an empty list", () => {
-  assert.deepEqual(buildAttention(input()), { items: [], moreIssues: 0, healthLock: null });
+  assert.deepEqual(buildAttention(input()), {
+    items: [],
+    moreIssues: 0,
+    healthLock: null,
+    issueCount: 0,
+  });
 });
 
 test("failing runs lead once there are enough of them, as a share with its count", () => {

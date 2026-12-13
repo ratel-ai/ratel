@@ -1,5 +1,9 @@
 import type { ReportedOutcome } from "@/lib/ingest/otlp/derive-agent-runs";
-import { type OtelFacts, otelTraceIdOf } from "@/lib/readings/trace-signals/signals/otel-facts";
+import {
+  type OtelFacts,
+  type OtelTraceFact,
+  otelTraceIdOf,
+} from "@/lib/readings/trace-signals/signals/otel-facts";
 import { runStatusOf } from "@/lib/readings/trace-signals/signals/run-outcome";
 import {
   classifyOtelTurnShape,
@@ -81,10 +85,11 @@ export interface OtelTurnExtras {
   aborted: boolean;
   /** The run's root span errored, or its `ratel.run.outcome` says it failed. Optional: absent reads as false. */
   runFailed?: boolean;
-  /** The turn's last model call failed. Optional: absent reads as false. */
-  lastModelCallFailed?: boolean;
-  /** The `unifiedRunStatus` switch: {@link completedOf} decides with the shared rule. */
-  unifiedRunStatus?: boolean;
+  /**
+   * The turn's last step failed (`lastStepFailedOf`): the latest of its model calls and tool
+   * calls. Optional: absent reads as false.
+   */
+  lastStepFailed?: boolean;
 }
 
 export const NO_OTEL_EXTRAS: OtelTurnExtras = Object.freeze({
@@ -96,14 +101,13 @@ export const NO_OTEL_EXTRAS: OtelTurnExtras = Object.freeze({
 });
 
 /**
- * How a run ended for the Completed tile. The customer's own word wins when
- * sent (`ratel.run.outcome`, `agent.turn.outcome`): `stopped` is neither
- * completed nor failed. Else a run whose last model call was cut off is
- * `aborted` (no answer, so not completed); else the run failed when its agent
- * run (the `invoke_agent` root span) ended in error, or its last tool call failed.
+ * How a run ended for the Completed tile, by the one failed-run rule (`runStatusOf`, RP-1797,
+ * FCI-40, FCI-73): the run failed when its root span failed, the customer reported it failed, or
+ * its last step (the latest model call or tool call) failed. A failed step the agent recovered
+ * from leaves the run completed. `stopped` is neither completed nor failed; a cut-off
+ * last model call is `aborted` (no answer, so not completed).
  */
 export function completedOf(
-  turn: Pick<SignalTurn, "steps">,
   reported: ReportedOutcome | null | undefined,
   aborted = false,
   /**
@@ -111,29 +115,17 @@ export function completedOf(
    * `otel_spans` (RTL-410).
    */
   rootFailed = false,
-  /**
-   * The `unifiedRunStatus` switch (RP-1797): the shared rule (`runStatusOf`) decides, which reads
-   * the root, the reported outcome and the last model call, not the steps: a failed tool call the
-   * agent recovered from leaves the run completed.
-   */
-  unified?: { lastModelCallFailed: boolean },
+  /** The run's last step ended with an error status (`lastStepFailedOf`). */
+  lastStepFailed = false,
 ): "completed" | "failed" | "stopped" | "aborted" {
-  if (unified) {
-    const end = runStatusOf({
-      hasRoot: true,
-      rootFailed,
-      reported: reported ?? null,
-      lastModelCallFailed: unified.lastModelCallFailed,
-      lastModelCallCutOff: aborted,
-    });
-    return end === "incomplete" ? "completed" : end;
-  }
-  if (reported) return reported;
-  if (aborted) return "aborted";
-  const runFailed =
-    rootFailed || turn.steps.some((step) => step.kind === "agent" && step.outcome === "error");
-  const lastFailed = turn.steps.filter(isInvoke).at(-1)?.outcome === "error";
-  return runFailed || lastFailed ? "failed" : "completed";
+  const end = runStatusOf({
+    hasRoot: true,
+    rootFailed,
+    reported: reported ?? null,
+    lastStepFailed,
+    lastModelCallCutOff: aborted,
+  });
+  return end === "incomplete" ? "completed" : end;
 }
 
 export function emptyOtelShapes(): OtelShapeCounts {
@@ -171,14 +163,18 @@ export function otelTurnExtras(
 ): OtelTurnExtras {
   const traceId = otelTraceIdOf(turn);
   const hasSession = traceId !== null && turn.sessionId !== traceId;
-  if (!facts) return { ...NO_OTEL_EXTRAS, hasSession };
+  if (!facts) {
+    return lastStepFailedOf(turn, undefined)
+      ? { ...NO_OTEL_EXTRAS, hasSession, lastStepFailed: true }
+      : { ...NO_OTEL_EXTRAS, hasSession };
+  }
   const trace = traceId ? facts.traces.get(traceId) : undefined;
   const resultsCaptured = turn.steps
     .filter(isInvoke)
     .some((step) => (facts.stepFacts.get(step.traceEventId)?.resultEmpty ?? null) !== null);
   const runFailed = traceId ? (facts.roots?.get(traceId)?.failed ?? false) : false;
   return {
-    ...(trace?.lastModelCallFailed ? { lastModelCallFailed: true } : {}),
+    ...(lastStepFailedOf(turn, trace) ? { lastStepFailed: true } : {}),
     roundTrips: trace && trace.modelCalls > 0 ? trace.modelCalls : null,
     resultsCaptured,
     menuCaptured: (trace?.menuCalls ?? 0) > 0,
@@ -190,16 +186,36 @@ export function otelTurnExtras(
 }
 
 /** How a turn's run ended, from its steps and the facts ingest recorded beside them. */
-function endOf(turn: Pick<SignalTurn, "steps">, extras: OtelTurnExtras) {
+function endOf(extras: OtelTurnExtras) {
   return completedOf(
-    turn,
     extras.reportedOutcome,
     extras.aborted,
     extras.runFailed,
-    extras.unifiedRunStatus
-      ? { lastModelCallFailed: extras.lastModelCallFailed ?? false }
-      : undefined,
+    extras.lastStepFailed,
   );
+}
+
+/**
+ * Whether a turn's last step failed (FCI-73): the latest of its tool calls (the ledger's steps)
+ * and its model calls (the facts). When the facts do not say when the last model call was, the
+ * model call counts as last: an agent's run ends on its answer. With no model call, the last tool
+ * call decides, so an OpenTelemetry run of tool spans alone fails when its last tool call failed.
+ */
+export function lastStepFailedOf(
+  turn: Pick<SignalTurn, "steps">,
+  trace:
+    | Partial<Pick<OtelTraceFact, "modelCalls" | "lastModelCallFailed" | "lastModelCallAt">>
+    | undefined,
+): boolean {
+  const lastCall = turn.steps.filter(isInvoke).at(-1);
+  const modelLast =
+    trace !== undefined &&
+    (trace.modelCalls ?? 0) > 0 &&
+    (lastCall === undefined ||
+      trace.lastModelCallAt === undefined ||
+      trace.lastModelCallAt >= lastCall.occurredAt.getTime());
+  if (modelLast) return trace?.lastModelCallFailed ?? false;
+  return lastCall?.outcome === "error";
 }
 
 /** One run with no tool call (`isToollessRun`), as its day counts it. */
@@ -207,7 +223,7 @@ export function toollessDayOf(
   turn: Pick<SignalTurn, "steps">,
   extras: OtelTurnExtras = NO_OTEL_EXTRAS,
 ): ToollessDay {
-  const ended = endOf(turn, extras);
+  const ended = endOf(extras);
   return {
     runs: 1,
     completed: ended === "completed" ? 1 : 0,
@@ -225,7 +241,7 @@ export function otelDayOf(
   const shape = classifyOtelTurnShape(turn, extras.aborted);
   const waste = turnWaste(turn, 0);
   const failed = calls.filter((call) => call.outcome === "error").length;
-  const ended = endOf(turn, extras);
+  const ended = endOf(extras);
   return {
     turns: 1,
     completed: ended === "completed" ? 1 : 0,

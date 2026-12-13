@@ -9,9 +9,11 @@ import {
   loadOverviewHistory,
   undoOverviewLayout,
 } from "@/app/(console)/project/[projectId]/overview-actions";
+import { CardsTop } from "@/components/console/home/focused/CardsTop";
 import { RECENT_LIMIT, type RecentWorkRow } from "@/lib/agents/cards/recent-work";
 import { AGENT_LAYOUT_CLIENT } from "@/lib/agents/overview/source";
 import { agentRecap } from "@/lib/views/home/agent-recap";
+import type { CycleNumbers } from "@/lib/views/home/cards-top";
 import { type DoneNote, doneNote } from "@/lib/views/home/done-note";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import type { LayoutHistoryEntry } from "@/lib/views/overview-layout/actions";
@@ -43,9 +45,15 @@ export function OverviewSetupPanel({
   initial,
   notice,
   recent = [],
+  top,
 }: {
   /** The cards the server read, shown until the page reads them itself. */
   initial: NeedsYouCard[];
+  /**
+   * `consoleRevamp` (FCI-42): the headline and the cycle row over the stack, in place of the
+   * recap line. The cards that wait are counted here, live.
+   */
+  top?: { window: number } & Omit<CycleNumbers, "waiting">;
   /** What the agent's cards came to lately, under the stack. */
   recent?: readonly RecentWorkRow[];
   /** The agent's limit state, when a cap warns or refused. */
@@ -97,9 +105,26 @@ export function OverviewSetupPanel({
         ...listed.filter((card) => card.id !== revisions.pinned),
       ]
     : listed;
+  // The way to the agent: the HUD, as Cmd+E opens it.
+  const askButton = (
+    <Button
+      variant={top ? "secondary" : "ghost"}
+      size="sm"
+      className={top ? "gap-1.5" : "-ml-2 h-7 gap-1.5 rounded-full px-2 text-fg-muted"}
+      onClick={() => {
+        if (asks.state.view === "closed") {
+          asks.dispatch({ type: "click", cards: asks.waiting.length });
+        }
+        focusHudBox();
+      }}
+    >
+      Ask the agent
+      <Kbd className={modKey ? undefined : "invisible"}>{modKey ?? "⌘"}E</Kbd>
+    </Button>
+  );
   // What waits, what the agent works on now (asks and next versions), and what it finished.
-  // Then the way to the agent: the HUD, as Cmd+E opens it.
-  const recap = (
+  // With `consoleRevamp` the headline and the cycle row say it instead (`CardsTop`).
+  const recap = top ? null : (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
       <AgentRecap
         parts={agentRecap({
@@ -109,20 +134,7 @@ export function OverviewSetupPanel({
           doneCapped: recent.length >= RECENT_LIMIT,
         })}
       />
-      <Button
-        variant="ghost"
-        size="sm"
-        className="-ml-2 h-7 gap-1.5 rounded-full px-2 text-fg-muted"
-        onClick={() => {
-          if (asks.state.view === "closed") {
-            asks.dispatch({ type: "click", cards: asks.waiting.length });
-          }
-          focusHudBox();
-        }}
-      >
-        Ask the agent
-        <Kbd className={modKey ? undefined : "invisible"}>{modKey ?? "⌘"}E</Kbd>
-      </Button>
+      {askButton}
     </div>
   );
 
@@ -134,7 +146,21 @@ export function OverviewSetupPanel({
       data-overview-setup
     >
       {notice ? <div className="mb-4">{notice}</div> : null}
-      {cards.length === 0 ? <div className="mb-2">{recap}</div> : null}
+      {top ? (
+        <CardsTop
+          className="mb-6"
+          window={top.window}
+          cycle={{
+            runsRead: top.runsRead,
+            problemsFound: top.problemsFound,
+            waiting: cards.length,
+            // The cards finished on this visit count at once.
+            shipped: top.shipped === null ? null : top.shipped + doneHere,
+          }}
+          ask={askButton}
+        />
+      ) : null}
+      {recap && cards.length === 0 ? <div className="mb-2">{recap}</div> : null}
       {note ? (
         <div className="mb-3">
           <AgentDoneLine key={note.title + note.word} note={note} onClose={closeNote} />
@@ -154,7 +180,7 @@ export function OverviewSetupPanel({
           linkedId={null}
           dismissErrors={asks.dismissErrors}
           title="Waiting for you"
-          leading={recap}
+          leading={recap ?? undefined}
           // Reply opens the HUD on this card: its box takes the reply, and the agent makes the
           // card's next version.
           onReply={(card) => {

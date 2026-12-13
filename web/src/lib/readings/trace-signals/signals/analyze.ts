@@ -175,8 +175,6 @@ export interface AnalysisOptions {
   prereqWindowMs?: number;
   /** Compact turns kept for workflow mining at most (defaults to `MAX_WORKFLOW_TURNS`). */
   maxWorkflowTurns?: number;
-  /** The `unifiedRunStatus` switch: a run's end follows the shared failed-run rule (RP-1797). */
-  unifiedRunStatus?: boolean;
   /**
    * `healthFixedWindow` (RP-1800, RP-1820): a slow task against the other tasks only; a turn a
    * shadow experiment searched for is not Blind; waits and planning tools make no repeat.
@@ -214,15 +212,12 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
   const read = (turn: SignalTurn): boolean => !exactOnly || isExactRun(turn.turnSource);
   // OTel signals read OTLP-lane turns with the facts ingest recorded beside them; none without facts.
   // The root-span facts serve the run-level issues (ADR-0020) and the shared failed-run rule
-  // (`unifiedRunStatus`, RP-1797).
+  // (`runStatusOf`, RP-1797).
   const otelFacts = context.otel ?? null;
   const otel = otelFacts ? createOtelStats() : null;
   // The run-level signals (RTL-410, ADR-0020) read the same OTLP-lane runs.
   const host = otelFacts ? createHostStats() : null;
-  const extrasOf = (turn: SignalTurn) => {
-    const extras = otelTurnExtras(turn, otelFacts);
-    return options.unifiedRunStatus ? { ...extras, unifiedRunStatus: true } : extras;
-  };
+  const extrasOf = (turn: SignalTurn) => otelTurnExtras(turn, otelFacts);
   const inWindow = (turn: SignalTurn): boolean =>
     turn.endedAt.getTime() >= context.windowStart.getTime() &&
     turn.endedAt.getTime() < context.windowEnd.getTime();

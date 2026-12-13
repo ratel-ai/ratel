@@ -305,9 +305,9 @@ function filterConditions(filter: TraceFilter, table: Exclude<Table, "prompts">)
   // The scores table copies the trace's columns: its own names for the ones a score also has.
   const column =
     table === "traces"
-      ? { hasError: "has_error", cost: "cost_usd", tokens: "input_tokens + output_tokens" }
+      ? { runFailed: "run_failed", cost: "cost_usd", tokens: "input_tokens + output_tokens" }
       : {
-          hasError: "trace_has_error",
+          runFailed: "trace_run_failed",
           cost: "trace_cost_usd",
           tokens: "trace_input_tokens + trace_output_tokens",
         };
@@ -330,8 +330,9 @@ function filterConditions(filter: TraceFilter, table: Exclude<Table, "prompts">)
   oneOf("user_id", filter.users);
   oneOf("session_id", filter.sessions);
   anyOf("tasks", filter.tasks);
-  if (filter.status === "failed") parts.push(column.hasError);
-  if (filter.status === "ok") parts.push(`not ${column.hasError}`);
+  // The one failed-run rule (FCI-40), as the form's filter reads it.
+  if (filter.status === "failed") parts.push(column.runFailed);
+  if (filter.status === "ok") parts.push(`not ${column.runFailed}`);
   const minCostUsd = positive(filter.minCostUsd);
   const minTokens = positive(filter.minTokens);
   if (minCostUsd !== null) parts.push(`${column.cost} >= ${decimal(minCostUsd)}`);

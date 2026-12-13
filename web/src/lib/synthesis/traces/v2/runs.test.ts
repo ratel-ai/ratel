@@ -35,22 +35,26 @@ test("a run reads as its ask when captured, else as its root in plain words", ()
   const named = toRunRow(summary, { tools: ["search_docs"], prompt: null });
   assert.equal(named.title, "support-agent");
   assert.equal(named.titleIsAsk, false);
-  assert.equal(named.status, "failed", "one failed step fails the run");
+  assert.equal(named.status, "completed", "a failed step the run recovered from does not fail it");
   const asked = toRunRow(summary, { tools: [], prompt: "  Where is\norder 1234?  " });
   assert.equal(asked.title, "Where is order 1234?");
   assert.equal(asked.titleIsAsk, true);
   assert.equal(toRunRow(summary).tools.length, 0, "no details: no tools, still a row");
 });
 
-test("status is failed for a failed root or any failed step", () => {
-  assert.equal(runStatus(2, 0), "failed");
-  assert.equal(runStatus(1, 3), "failed");
-  assert.equal(runStatus(0, 0), "completed", "an unset root status without errors completed");
+test("status is failed for a failed root or a failed last model call, not a recovered step", () => {
+  assert.equal(runStatus({ statusCode: 2 }), "failed");
+  assert.equal(runStatus({ statusCode: 1, lastStepFailed: true }), "failed");
+  assert.equal(runStatus({ statusCode: 0 }), "completed", "an unset root status completed");
 });
 
 test("a run without its top-level span is incomplete, and says so with a neutral dot", () => {
-  assert.equal(runStatus(0, 0, false), "incomplete");
-  assert.equal(runStatus(0, 1, false), "failed", "a failed step still fails it");
+  assert.equal(runStatus({ statusCode: 0 }, false), "incomplete");
+  assert.equal(
+    runStatus({ statusCode: 0, lastStepFailed: true }, false),
+    "failed",
+    "a failed last model call still fails it",
+  );
   const row = toRunRow({ ...summary, errorCount: 0 }, { tools: [], prompt: null, hasRoot: false });
   assert.equal(row.status, "incomplete");
   assert.equal(RUN_STATUS_LABEL[row.status], "Incomplete");

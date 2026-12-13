@@ -83,6 +83,12 @@ export const SEVERITIES: readonly CardSeverity[] = ["info", "low", "medium", "hi
 /** The statuses in which a card still waits for someone: a new finding updates it. */
 export const LIVE_STATUSES: readonly CardStatus[] = ["open", "applying"];
 
+/**
+ * The statuses of a card that is done: accepted and applied or dismissed (`resolved`), read
+ * (`acknowledged`), or failed when applied. Recent work and the Overview's Shipped count read it.
+ */
+export const DONE_STATUSES: readonly CardStatus[] = ["resolved", "acknowledged", "failed"];
+
 /** The statuses that no event leaves. */
 const FINAL_STATUSES: readonly CardStatus[] = ["resolved", "acknowledged", "superseded", "expired"];
 

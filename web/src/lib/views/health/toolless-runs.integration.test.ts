@@ -37,10 +37,10 @@ const reported = (outcome: string, over: RunSpec = {}): RunSpec => ({
   attributes: { "ratel.run.outcome": outcome },
 });
 
-async function project(runs: readonly RunSpec[], unified = false): Promise<Db> {
+async function project(runs: readonly RunSpec[]): Promise<Db> {
   const { db } = await setupDb();
   await sendRuns(db, runs);
-  await readHealth(db, { unifiedRunStatus: async () => unified });
+  await readHealth(db);
   return db;
 }
 
@@ -134,15 +134,16 @@ test("some runs failed, one was cut off: each is counted once, and the failed st
     { cutOff: true },
   ]);
   const model = await loadModel(db, true);
-  assert.equal(completed(model), "50 of 57 runs completed; 1 aborted with no answer.");
+  // An `error.type` on a run span whose status is not an error does not fail the run (FCI-40).
+  assert.equal(completed(model), "52 of 57 runs completed; 1 aborted with no answer.");
   assert.deepEqual(
     model.noToolCalls?.steps?.failed.map((s) => [s.label, s.failed, s.calls]),
     [["price_order", 4, 57]],
   );
-  assert.deepEqual(ended(model), { pillar: "ended", good: 1 - 7 / 57, n: 57 }, "the score agrees");
+  assert.deepEqual(ended(model), { pillar: "ended", good: 1 - 5 / 57, n: 57 }, "the score agrees");
 });
 
-test("the customer's reported outcome comes before the span status", async () => {
+test("the customer's reported outcome comes before a cut-off, never before an error", async () => {
   const db = await project([
     ...ok(50),
     reported("completed", { failed: true }),
@@ -150,12 +151,12 @@ test("the customer's reported outcome comes before the span status", async () =>
     reported("completed", { cutOff: true }),
     reported("stopped", { failed: true }),
   ]);
-  // The stopped run leaves the base: 50 + 2 reported completed, of 53.
-  assert.equal(completed(await loadModel(db, true)), "52 of 53 runs completed.");
+  // A failed run span fails the run whatever was reported: 50 + 1 reported completed, of 54.
+  assert.equal(completed(await loadModel(db, true)), "51 of 54 runs completed.");
 });
 
-test("with unifiedRunStatus, the shared failed-run rule decides these runs too", async () => {
-  const db = await project([...ok(50), reported("completed", { failed: true })], true);
+test("the shared failed-run rule decides these runs too", async () => {
+  const db = await project([...ok(50), reported("completed", { failed: true })]);
   assert.equal(completed(await loadModel(db, true)), "50 of 51 runs completed.");
 });
 
@@ -168,6 +169,7 @@ test("a project with both kinds: Completed covers both, every other figure stays
   ]);
   const off = await loadModel(db, false);
   const on = await loadModel(db, true);
+  // The 5 runs whose last step, a tool call, failed are failed (FCI-73).
   assert.equal(completed(off), "25 of 30 runs completed.");
   assert.equal(completed(on), "55 of 63 runs completed.");
   assert.deepEqual(keys(on), ["completed", "failed_calls", "wasted_calls", "round_trips"]);

@@ -43,6 +43,12 @@ const atFor = cache(async (projectId: string, window: OverviewWindow): Promise<O
   return overviewAt({ project, organization, window, now: requestNow() });
 });
 
+/** The window every read of the request measures: `[since, until)`. */
+export const getOverviewRange = cache(
+  async (projectId: string, window: OverviewWindow) =>
+    (await atFor(projectId, window)).scope.current,
+);
+
 const tracesFor = cache((at: OverviewAt) => readSharedTraces(at));
 const healthFor = cache((at: OverviewAt) => readSharedHealth(at));
 

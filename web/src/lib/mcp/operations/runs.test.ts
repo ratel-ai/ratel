@@ -212,6 +212,7 @@ test("get_run_summary reads a run as the panel does: ask, answer, steps in order
   const result = ok<SummaryData>(await run("get_run_summary", { traceId: TRACE.toUpperCase() }));
 
   assert.equal(result.data.traceId, TRACE, "a pasted uppercase id resolves to the stored one");
+  // The failed tool call is the run's last step: the run failed (FCI-73).
   assert.equal(result.data.status, "failed");
   assert.equal(result.data.ask, "Where is order 1234?");
   assert.equal(result.data.answer, "It shipped yesterday.");

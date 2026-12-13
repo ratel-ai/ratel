@@ -14,7 +14,7 @@ export interface RqlPageFilter {
   users?: readonly string[];
   /** Sessions: the trace's `session_id`. */
   sessions?: readonly string[];
-  /** "failed": a span of the trace failed; "ok": none did. */
+  /** "failed": the run failed by the one failed-run rule (`run_failed`); "ok": it did not. */
   status?: "failed" | "ok";
   minCostUsd?: number;
   minTokens?: number;
@@ -63,8 +63,9 @@ export function pageFilterConditions(
   anyOf("mcp_servers", filter.mcpServers);
   oneOf("user_id", filter.users);
   oneOf("session_id", filter.sessions);
-  if (filter.status === "failed") parts.push(`"has_error"`);
-  if (filter.status === "ok") parts.push(`not "has_error"`);
+  // The one failed-run rule (FCI-40), as the console's Failed filter reads it.
+  if (filter.status === "failed") parts.push(`"run_failed"`);
+  if (filter.status === "ok") parts.push(`not "run_failed"`);
   const minCostUsd = positive(filter.minCostUsd);
   if (minCostUsd !== null) parts.push(`"cost_usd" >= ${param(minCostUsd)}`);
   const minTokens = positive(filter.minTokens);

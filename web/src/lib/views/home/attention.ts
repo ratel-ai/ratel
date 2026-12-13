@@ -85,6 +85,11 @@ export interface AttentionInput {
   /** Issues the plan hides. */
   lockedIssues: number;
   /**
+   * Agent health's issue count for the same reading (`issueGroupCount`); null when Agent health is
+   * off. "Problems found" and the "N more in Agent health" link read it. Absent: the listed kinds.
+   */
+  issueCount?: number | null;
+  /**
    * Agent health still locked (`healthUnlock`): its issues are not listed, since
    * none of them can be opened yet. Null or absent when it is open or off.
    */
@@ -114,6 +119,11 @@ export interface Attention {
   items: AttentionItem[];
   /** Agent health issues past the cut, for a "N more in Agent health" link. */
   moreIssues: number;
+  /**
+   * Agent health's issue count ("Problems found"): the same number as its Issues line. Null when
+   * Agent health is off or still locked.
+   */
+  issueCount: number | null;
   /** Agent health is still locked: its progress line stands where its issues would. */
   healthLock: HealthLock | null;
 }
@@ -162,11 +172,14 @@ export function buildAttention(input: AttentionInput): Attention {
   ];
   const items = ordered.slice(0, limit);
   const shownIssues = items.filter((item) => item.key.startsWith(ISSUE_KEY)).length;
+  // Counted as Agent health counts its rows, so "shown + more" is the number it shows.
+  const issueCount =
+    healthLock || input.issueCount === null ? null : (input.issueCount ?? groups.length);
   const moreIssues =
-    input.healthHref && !healthLock
-      ? groups.length - shownIssues + Math.max(0, input.lockedIssues)
+    input.healthHref && issueCount !== null
+      ? Math.max(0, issueCount - shownIssues) + Math.max(0, input.lockedIssues)
       : 0;
-  return { items, moreIssues, healthLock };
+  return { items, moreIssues, healthLock, issueCount };
 }
 
 function errorItem({ count, total, href }: AttentionInput["errors"]): AttentionItem | null {

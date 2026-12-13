@@ -10,7 +10,7 @@ const OK: RunFacts = {
   hasRoot: true,
   rootFailed: false,
   reported: null,
-  lastModelCallFailed: false,
+  lastStepFailed: false,
   lastModelCallCutOff: false,
 };
 
@@ -18,8 +18,8 @@ test("a run whose root span failed is failed", () => {
   assert.equal(runStatusOf({ ...OK, rootFailed: true }), "failed");
 });
 
-test("a run whose last model call failed is failed, though its root span is ok", () => {
-  assert.equal(runStatusOf({ ...OK, lastModelCallFailed: true }), "failed");
+test("a run whose last step failed is failed, though its root span is ok", () => {
+  assert.equal(runStatusOf({ ...OK, lastStepFailed: true }), "failed");
 });
 
 test("a failed child span alone does not fail the run: there is no such input", () => {
@@ -45,19 +45,19 @@ test("a reported completion beats a cut-off, never an error", () => {
     "completed",
   );
   assert.equal(runStatusOf({ ...OK, reported: "completed", rootFailed: true }), "failed");
-  assert.equal(runStatusOf({ ...OK, reported: "completed", lastModelCallFailed: true }), "failed");
+  assert.equal(runStatusOf({ ...OK, reported: "completed", lastStepFailed: true }), "failed");
 });
 
 test("a run without its top-level span is incomplete unless something already failed", () => {
   assert.equal(runStatusOf({ ...OK, hasRoot: false }), "incomplete");
-  assert.equal(runStatusOf({ ...OK, hasRoot: false, lastModelCallFailed: true }), "failed");
+  assert.equal(runStatusOf({ ...OK, hasRoot: false, lastStepFailed: true }), "failed");
 });
 
 test("runFailed is true exactly when the status is failed", () => {
   const cases: RunFacts[] = [
     OK,
     { ...OK, rootFailed: true },
-    { ...OK, lastModelCallFailed: true },
+    { ...OK, lastStepFailed: true },
     { ...OK, reported: "failed" },
     { ...OK, reported: "stopped" },
     { ...OK, lastModelCallCutOff: true },
