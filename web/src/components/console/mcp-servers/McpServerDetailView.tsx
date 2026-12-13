@@ -47,6 +47,12 @@ export type McpCallingAgentItem = {
   href: string | null;
 };
 
+/** An MCP client (`claude-code`) that called the server: a caller, not an agent. */
+export type McpCallerItem = {
+  name: string;
+  calls: number;
+};
+
 export type McpRecentErrorItem = {
   tool: string;
   message: string | null;
@@ -74,6 +80,8 @@ export type McpServerDetailModel = {
   roles: { role: McpRole; href: string }[];
   tools: McpToolItem[];
   agents: McpCallingAgentItem[];
+  /** The MCP clients that called a provided server; empty for a consumed one. */
+  callers: McpCallerItem[];
   recentErrors: McpRecentErrorItem[];
   links: { traces: string; failures: string; catalog: string };
 };
@@ -149,6 +157,9 @@ export function McpServerDetailView({
               </div>
               <div className="flex w-full shrink-0 flex-col gap-4 xl:w-[22rem]">
                 <CallingAgents agents={detail.agents} total={server.calls} />
+                {detail.callers.length > 0 ? (
+                  <Callers callers={detail.callers} total={server.calls} />
+                ) : null}
                 <RecentErrors
                   errors={detail.recentErrors}
                   allHref={detail.links.failures}
@@ -347,6 +358,34 @@ function CallingAgents({
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+/** The MCP clients that called (FCI-90): listed apart, as they are no agents of the project. */
+function Callers({ callers, total }: { callers: readonly McpCallerItem[]; total: number }) {
+  return (
+    <section
+      aria-labelledby="mcp-callers-title"
+      className="rounded-lg border border-line bg-raised"
+    >
+      <h2
+        id="mcp-callers-title"
+        className="border-b border-line px-4 py-3 text-sm font-semibold text-fg"
+      >
+        Callers
+      </h2>
+      <ul className="flex flex-col gap-2 px-4 py-3">
+        {callers.map((caller) => (
+          <li key={caller.name} className="flex items-center justify-between gap-3 text-ui">
+            <span className="truncate font-medium text-fg">{caller.name}</span>
+            <span className="flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-xs text-fg-muted tabular-nums">
+              {formatInteger(caller.calls)} · {formatPercent(total > 0 ? caller.calls / total : 0)}
+              <ShareMeter share={total > 0 ? caller.calls / total : 0} className="w-16" />
+            </span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

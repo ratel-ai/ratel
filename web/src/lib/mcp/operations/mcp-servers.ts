@@ -95,8 +95,13 @@ export function mcpServersOperations(
       domain: "observability",
       title: "Get an MCP server",
       description:
-        "One MCP server from list_mcp_servers: its stats, per-tool calls, errors and p50/p95 latency, the agents that call it, and the protocol versions and transports in use when the spans name them.",
-      keywords: ["mcp server tools", "mcp tool latency", "agents calling an mcp server"],
+        "One MCP server from list_mcp_servers: its stats, per-tool calls, errors and p50/p95 latency, the agents that call it, the MCP clients that call it (callers, such as claude-code; provided side only), and the protocol versions and transports in use when the spans name them.",
+      keywords: [
+        "mcp server tools",
+        "mcp tool latency",
+        "agents calling an mcp server",
+        "mcp clients calling a server",
+      ],
       scope: "project",
       mutates: false,
       params: z.object({
@@ -132,6 +137,7 @@ export function mcpServersOperations(
               p95Ms: round(tool.p95Ms, 2),
             })),
             agents: detail.agents,
+            callers: detail.callers,
             ...(detail.protocolVersions ? { protocolVersions: detail.protocolVersions } : {}),
             ...(detail.transports ? { transports: detail.transports } : {}),
             href: mcpServerHref(ctx.projectId, detail.server.key, { role: detail.server.role }),

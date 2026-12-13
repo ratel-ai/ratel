@@ -56,6 +56,10 @@ function harness(overrides: Partial<McpServersOperationDeps> = {}) {
         roles: ["provided"],
         tools: [{ tool: "search", calls: 4, errors: 1, errorRate: 0.25, p50Ms: 200, p95Ms: 370 }],
         agents: [{ agent: "researcher", calls: 4 }],
+        callers: [
+          { client: "claude-code", calls: 3 },
+          { client: null, calls: 1 },
+        ],
       };
     },
     now: () => NOW,
@@ -112,6 +116,11 @@ test("get_mcp_server returns the tools, the calling agents and no protocol or tr
     { tool: "search", calls: 4, errors: 1, errorRate: 0.25, p50Ms: 200, p95Ms: 370 },
   ]);
   assert.deepEqual(out.agents, [{ agent: "researcher", calls: 4 }]);
+  // The MCP clients that called are callers, apart from the agents (FCI-90).
+  assert.deepEqual(out.callers, [
+    { client: "claude-code", calls: 3 },
+    { client: null, calls: 1 },
+  ]);
   assert.equal("protocolVersions" in out, false);
   assert.equal("transports" in out, false);
   assert.equal(out.tracesHref, `/project/${PROJECT}/traces/turns?facetServer=docs-mcp`);
