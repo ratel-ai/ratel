@@ -11,9 +11,10 @@ import {
 import { DIM_FOR_SCOPE } from "@ratel/design-system/pending-reach";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import { ChevronRight, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { Suspense, use, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
+import { Suspense, use, useContext, useMemo, useState } from "react";
 import {
   activeNavItemId,
   type NavItem,
@@ -537,12 +538,13 @@ function RailGroup({
 /**
  * A plain click from Health, Tasks or Intents to another of them keeps the page's `?source=`
  * (FCI-85). Read at click time, so the shell never reads the query while it renders. A click with a
- * modifier key opens the link as it is.
+ * modifier key opens the link as it is. The router is read from its context, which is null where no
+ * app router is mounted (the rail's placeholder, FCI-98): the links are then plain links.
  */
 function useKeepSource(): (event: React.MouseEvent<HTMLAnchorElement>, href: string) => void {
-  const router = useRouter();
+  const router = useContext(AppRouterContext);
   return (event, href) => {
-    if (event.defaultPrevented || event.button !== 0) return;
+    if (!router || event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const next = carriedHref(href, window.location.pathname, window.location.search);
     if (next === href) return;
