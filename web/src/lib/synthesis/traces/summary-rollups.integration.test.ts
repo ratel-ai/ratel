@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import type { getDb } from "@/lib/platform/db/client";
+import { recordStatements, rowsScanned } from "@/lib/platform/db/plan-test-support";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import {
@@ -153,7 +154,7 @@ test("a window of more runs than the id limit: the same figures, from a scan of 
     );
   }
   const window = WINDOWS[3];
-  const { statements } = await recorded(db, (logged) =>
+  const { statements } = await recordStatements(db, (logged) =>
     getTraceKpis(PROJECT_ID, window, logged, limits),
   );
   for (const statement of statements) {
@@ -182,7 +183,7 @@ test("a project the planner's statistics do not know: no step runs one time per 
 
     const window = { since: new Date(TODAY - 5 * DAY), until: new Date(TODAY) };
     for (const state of ["not swept", "swept"]) {
-      const { result, statements } = await recorded(freshDb, (db) =>
+      const { result, statements } = await recordStatements(freshDb, (db) =>
         getTraceAggregates(PROJECT_ID, window, db),
       );
       assert.equal(result.count, runsIn(rows, window).length);
@@ -215,40 +216,6 @@ async function assertFigures() {
     });
     assert.deepEqual(rest(actual), rest(expected), window.since.toISOString());
   }
-}
-
-type Statement = { sql: string; params: unknown[] };
-
-/** The statements that `read` sends. */
-async function recorded<T>(on: TestDb, read: (db: TestDb) => Promise<T>) {
-  const statements: Statement[] = [];
-  const client = (on as unknown as { $client: Parameters<typeof drizzle>[0] }).$client;
-  const logged = drizzle(client as never, {
-    schema,
-    logger: { logQuery: (sql, params) => statements.push({ sql, params }) },
-  }) as unknown as TestDb;
-  return { result: await read(logged), statements };
-}
-
-interface PlanNode {
-  "Node Type": string;
-  "Actual Rows": number;
-  "Actual Loops": number;
-  "Rows Removed by Filter"?: number;
-  Plans?: PlanNode[];
-}
-
-/** The rows that the scans of a statement read, over all of their loops. */
-async function rowsScanned(on: typeof client, { sql: text, params }: Statement) {
-  const { rows } = await on.query<{ "QUERY PLAN": { Plan: PlanNode }[] }>(
-    `explain (analyze, format json) ${text}`,
-    params as never[],
-  );
-  const walk = (node: PlanNode): number =>
-    (node["Node Type"].includes("Scan") && node["Node Type"] !== "Subquery Scan"
-      ? (node["Actual Rows"] + (node["Rows Removed by Filter"] ?? 0)) * node["Actual Loops"]
-      : 0) + (node.Plans ?? []).reduce((total, child) => total + walk(child), 0);
-  return walk(rows[0]["QUERY PLAN"][0].Plan);
 }
 
 /**

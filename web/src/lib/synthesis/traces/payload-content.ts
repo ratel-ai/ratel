@@ -11,6 +11,7 @@ import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
 import { events } from "@/lib/ingest/otlp/schema";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { getDb } from "@/lib/platform/db/client";
+import { projectParam } from "@/lib/platform/db/project-param";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
@@ -188,7 +189,7 @@ export async function listCapturedAsks(
       .from(events)
       .where(
         and(
-          eq(events.projectId, projectId),
+          eq(events.projectId, projectParam(projectId)),
           inArray(events.traceId, ids.slice(i, i + ID_CHUNK)),
           HAS_USER_TEXT,
         ),
@@ -244,7 +245,7 @@ async function derivedAsks(
       .from(traceEvents)
       .where(
         and(
-          eq(traceEvents.projectId, projectId),
+          eq(traceEvents.projectId, projectParam(projectId)),
           inArray(traceEvents.traceId, traceIds.slice(i, i + ID_CHUNK)),
           eq(traceEvents.type, OTLP_MODEL_CALL),
           sql`${DERIVED_PROMPT} <> ''`,

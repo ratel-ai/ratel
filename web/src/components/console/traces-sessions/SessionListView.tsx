@@ -79,6 +79,11 @@ export interface SessionListViewProps {
   /** The request's time, for relative times. */
   now: string;
   empty: SessionsEmptyKind | null;
+  /**
+   * The list did not load (its read failed or took too long). The summary and the filters still
+   * show, as each part of the page loads on its own.
+   */
+  unavailable?: boolean;
   /** The project has a usable API key: the "no-telemetry" state then sends the first trace. */
   hasApiKey?: boolean;
   /** The property bar's values (RC-506); null hides the bar. */
@@ -107,7 +112,7 @@ export interface SessionListViewProps {
  */
 export function SessionListView(props: SessionListViewProps) {
   const { projectId, filter, empty } = props;
-  const { search, pending, go } = useTraceNavigation();
+  const { search, pending, go, refresh } = useTraceNavigation();
   // What the agent reads of this page, and what it may do on it, as the member does.
   useAgentPageView(
     { filters: [{ field: "sessions", values: [filter] }] },
@@ -161,7 +166,20 @@ export function SessionListView(props: SessionListViewProps) {
             />
           ) : null}
         </div>
-        {empty === "no-failed" ? (
+        {props.unavailable ? (
+          // A failed read is a Callout in place; the rest of the page still works (DESIGN.md, Errors).
+          <Callout
+            tone="danger"
+            title="The sessions did not load"
+            action={
+              <Button variant="secondary" size="sm" onClick={refresh}>
+                Try again
+              </Button>
+            }
+          >
+            Reading the list took too long. The summary above still works.
+          </Callout>
+        ) : empty === "no-failed" ? (
           <div className="rounded-lg border border-line" data-sessions-empty="no-failed">
             <EmptyState
               title="No failed sessions"
