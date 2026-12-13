@@ -177,7 +177,7 @@ test("consoleRevamp: the Sessions table leads with the conversation, first and l
   assert.equal(columns.at(-1), "ID");
   assert.ok(!columns.includes("First message"));
   // First message, then an arrow and the last message beside it.
-  assert.match(html, /data-conversation="".*Where is order 1234\?.*aria-label="then".*Refund it/s);
+  assert.match(html, /data-conversation=""[\s\S]*Where is order 1234\?[\s\S]*aria-label="then"[\s\S]*Refund it/);
   // Only an exception takes color: a completed row is grey text, a failed row keeps its dot.
   assert.equal((html.match(/data-status-quiet=""/g) ?? []).length, 1);
   assert.match(html, /data-status-quiet="">Completed</);
