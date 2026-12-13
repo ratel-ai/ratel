@@ -128,7 +128,7 @@ function TasksStats({
         {
           label: "Finish rate",
           value: formatShare(stats.finishRate),
-          hint: "Ended without a failed call",
+          hint: "Last tool call worked",
         },
         {
           // The Self-corrections page's headline, counted and written as it is there.
