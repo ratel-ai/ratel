@@ -98,7 +98,7 @@ export function IntentsLegend({
   );
 }
 
-/** Under the list, numbers only: what no intent holds, and what carried nothing to read. */
+/** Above the list, numbers only: what no intent holds, and what carried nothing to read. */
 export function leftOut(summary: TopicsSummary, capped: boolean): string {
   const parts = [`${n(summary.unplaced)} of ${n(summary.turns)} asks fit no intent`];
   if (summary.noAsk > 0) parts.push(`${n(summary.noAsk)} carried no words to read`);
@@ -163,15 +163,11 @@ export function TopicsView({
           <IntentsNothingToGroup turns={reading.turns} request={requestReading} />
         ) : (
           <section aria-label="Intents" className="flex flex-col gap-3">
-            <TopicsTable
-              topics={ready.view.topics}
-              sentimentRead={summary.sentimentRead}
-              loadExamples={loadExamples}
-              loadLeads={loadLeads}
-              loadRows={loadRows}
-              loadDetail={loadDetail}
-            />
-            <div className="flex items-center gap-1.5 text-xs text-fg-subtle tabular-nums">
+            {/* Above the table (Gian): what no intent holds is read before the rows, not after them. */}
+            <div
+              className="flex items-center gap-1.5 text-xs text-fg-subtle tabular-nums"
+              data-intents-left-out=""
+            >
               <AskIcon className="size-3 text-fg-faint" />
               <p>{leftOut(summary, ready.view.capped)}</p>
               {summary.noAsk > 0 || !summary.sentimentMeasured ? (
@@ -183,6 +179,14 @@ export function TopicsView({
                 </InfoMark>
               ) : null}
             </div>
+            <TopicsTable
+              topics={ready.view.topics}
+              sentimentRead={summary.sentimentRead}
+              loadExamples={loadExamples}
+              loadLeads={loadLeads}
+              loadRows={loadRows}
+              loadDetail={loadDetail}
+            />
           </section>
         )}
       </PageBody>

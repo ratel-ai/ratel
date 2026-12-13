@@ -242,10 +242,12 @@ function IntentAsks({ topic }: { topic: TopicView }) {
         <DotSpark
           values={topic.trend}
           rows={4}
+          highlightLast={false}
           label="Asks every two days over the last 30 days"
           className="max-lg:hidden"
         />
-        <span>
+        {/* A fixed width, so the numbers line up whatever the spark beside them. */}
+        <span className="min-w-16 text-right tabular-nums">
           {n(topic.turns)}{" "}
           <span className="text-fg-subtle max-sm:sr-only">
             {topic.turns === 1 ? "ask" : "asks"}
@@ -528,7 +530,7 @@ export function TopicsTable({
             ),
             hiddenBelow: "md",
             className: "whitespace-nowrap",
-            cell: ofIntent((topic) => <SentimentBar sentiment={topic.sentiment} />),
+            cell: ofIntent((topic) => <SentimentBar sentiment={topic.sentiment} words />),
           } satisfies Column<IntentTableRow>,
         ]
       : []),

@@ -65,10 +65,12 @@ export function IntentButton({ name, onOpen }: { name: string; onOpen: () => voi
       type="button"
       onClick={onOpen}
       className="group min-w-0 max-w-full justify-self-start rounded-md outline-none focus-visible:ring-2 focus-visible:ring-focus"
+      data-intent-link=""
     >
+      {/* Underlined (Gian), so a reader sees it opens something. */}
       <IntentPin
         name={name}
-        className="transition-colors duration-120 group-hover:border-line-strong group-hover:text-fg"
+        className="underline decoration-line-strong underline-offset-2 transition-colors duration-120 group-hover:border-line-strong group-hover:text-fg group-hover:decoration-current"
       />
     </button>
   );
