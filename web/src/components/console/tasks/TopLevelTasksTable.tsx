@@ -21,9 +21,11 @@ export function TopLevelTasksTable({
     {
       id: "task",
       header: "Task",
+      // The room left, so a long chain wraps instead of pushing the status off a phone.
+      className: "w-full max-w-0 py-2",
       cell: (task) => (
-        <span className="flex min-w-0 items-center gap-2" data-task-row={task.id}>
-          <TaskDot color={task.color} />
+        <span className="flex min-w-0 items-start gap-2" data-task-row={task.id}>
+          <TaskDot color={task.color} className="mt-1.5" />
           <Link
             href={topLevelTasksHref(projectId, task.id)}
             className="min-w-0 rounded-sm text-fg outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"

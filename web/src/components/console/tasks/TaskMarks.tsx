@@ -120,13 +120,15 @@ export function ToolChain({
     <span className={cn("min-w-0 font-mono text-xs", className)} data-tool-chain={tools.length}>
       {tools.map((tool, index) => (
         <span key={`${index}:${tool}`}>
+          {/* A space before each "›", so a long chain wraps between tools, not inside one. */}
+          {index > 0 ? " " : null}
           {index > 0 ? (
-            <span aria-hidden className="px-1.5 text-fg-subtle">
+            <span aria-hidden className="pr-1.5 text-fg-subtle">
               ›
             </span>
           ) : null}
           {index > 0 ? <span className="sr-only">then</span> : null}
-          <span className="break-all">{tool}</span>
+          <span className="[overflow-wrap:anywhere]">{tool}</span>
         </span>
       ))}
     </span>

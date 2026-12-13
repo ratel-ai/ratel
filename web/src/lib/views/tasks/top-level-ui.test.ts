@@ -92,9 +92,9 @@ test("a task named by its tools reads as a chain, and only an exception stands o
     }),
   );
   assert.match(html, /data-tool-chain="3"/);
-  assert.match(html, /list_projects<\/span><\/span><span><span aria-hidden="true"[^>]*>›/);
+  assert.match(html, /list_projects<\/span><\/span><span> <span aria-hidden="true"[^>]*>›/);
   // A name of its own stays whole.
-  assert.match(html, /data-tool-chain="1"[^>]*><span><span class="break-all">Book an inspection</);
+  assert.match(html, /data-tool-chain="1"[^>]*><span><span class="\[overflow-wrap:anywhere\]">Book an inspection</);
   // Healthy: grey words, no icon. Watch: its icon and weight.
   assert.match(html, /data-task-status="healthy" class="[^"]*text-fg-subtle[^"]*">Healthy</);
   assert.match(html, /data-task-status="watch" class="[^"]*font-medium[^"]*"><svg/);
