@@ -227,7 +227,7 @@ export function observabilityOperations(
       domain: "observability",
       title: "Latency and error rate",
       description:
-        "Headline health over a window, from spans: trace count, error rate (a run failed when its root span or its last model call failed; a step it recovered from does not count), p50 and p95 latency, plus token and cost totals. The cheapest answer to how a project is performing. For spend questions prefer get_cost_by_day, which reads the metrics the customer sees on their own dashboard and works even when trace surfaces are off.",
+        "Headline health over a window, from spans: trace count, error rate (a run failed when its root span or last model call failed), p50 and p95 latency, plus token and cost totals. The cheapest answer to how a project is performing. For spend questions prefer get_cost_by_day, which reads the metrics the customer sees on their own dashboard and works even when trace surfaces are off.",
       keywords: ["latency", "p95", "slow", "error rate", "performance", "how fast"],
       scope: "project",
       mutates: false,
