@@ -140,6 +140,17 @@ test("a resolution anywhere updates the message in place with who and how", asyn
   assert.match(slack.received[0]?.params.blocks ?? "", /Rejected by Ada in the console/);
 });
 
+test("an expired card updates its message in place", async () => {
+  const created = await cards.recordFinding(finding(), limits);
+  assert.ok(created.outcome === "created");
+  slack.received = [];
+  const expired = await cards.expire(PROJECT, created.card.id);
+  assert.ok(expired.ok);
+  assert.equal(slack.received.length, 1);
+  assert.equal(slack.received[0]?.path, "/api/chat.update");
+  assert.match(slack.received[0]?.params.blocks ?? "", /not true any more/);
+});
+
 test("nothing is posted without a channel or a connection", async () => {
   const live = connection;
   connection = live ? { ...live, lost: true } : null;
