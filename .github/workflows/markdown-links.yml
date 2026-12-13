@@ -5,7 +5,8 @@ name: Markdown links
 #   network. A remote server that is down (github.com 502/503, a CDN 403) cannot fail it.
 # - `external` checks the remote URLs each night, and on a dispatch. It never runs on a pull request.
 #   Broken links on `main` open one GitHub issue with the label `broken-links`, or update the open
-#   one. A clean run on `main` closes that issue. The run itself stays green: the issue is the notice.
+#   one. A clean run on `main` closes that issue. Broken links keep the run green: the issue is the
+#   notice. An error of lychee itself fails the run.
 
 on:
   push:
@@ -49,9 +50,14 @@ jobs:
           failIfEmpty: true
 
   external:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # A fork with scheduled workflows on opens no issues on itself.
+    if: github.repository == 'ratel-ai/ratel' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # A dispatch during the cron run could open a second issue.
+    concurrency:
+      group: markdown-links-external
+      cancel-in-progress: false
     permissions:
       contents: read
       issues: write
@@ -104,8 +110,17 @@ jobs:
           number=$(gh issue list --repo "$GITHUB_REPOSITORY" --label "$ISSUE_LABEL" --state open \
             --json number --jq '.[0].number // empty')
           echo "number=$number" >> "$GITHUB_OUTPUT"
+      # lychee exits 2 on broken links. Another code is an error of lychee itself: fail the run, and
+      # open no issue.
+      - name: Fail on a lychee error
+        if: steps.lychee.outputs.exit_code != '0' && steps.lychee.outputs.exit_code != '2'
+        env:
+          EXIT_CODE: ${{ steps.lychee.outputs.exit_code }}
+        run: |
+          echo "::error::lychee failed with exit code $EXIT_CODE, which is not a broken-link result"
+          exit 1
       - name: Open or update the issue
-        if: env.ON_MAIN == 'true' && steps.lychee.outputs.exit_code != '0'
+        if: env.ON_MAIN == 'true' && steps.lychee.outputs.exit_code == '2'
         uses: peter-evans/create-issue-from-file@317443de07254248210a7c9e4ecd6633ed4822fa # v6.1.0
         with:
           title: Broken links in the Markdown docs
