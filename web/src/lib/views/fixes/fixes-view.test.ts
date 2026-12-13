@@ -143,7 +143,7 @@ test("a row: the kind's mark and the verb-first title, pins, one effect, evidenc
   const retry = rows(tools).find((row) => row.includes('data-fix-kind="fail-clearly"'))!;
   assert.match(retry, /class="[^"]*text-info[^"]*"[^>]*data-evidence="solid"/);
   // A task pin wears its task's color.
-  assert.match(retry, /class="size-2 shrink-0 rounded-\[2px\] bg-chart-4"/);
+  assert.match(retry, /class="size-2 shrink-0 rounded-\[2px\] bg-chart-3"/);
   assert.match(visibleText(retry), /Not measured/);
   // A replay does not measure token, cost or waiting savings.
   assert.match(visibleText(table(html, "descriptions")), /Not measured/);

@@ -30,7 +30,7 @@ const TASKS: TaskLookup[] = [
   {
     id: "wf-wide",
     name: "Everything",
-    color: "chart-5",
+    color: "chart-2",
     tools: ["find_task", "assign_task", "notify", "flaky_api"],
     runs: 300,
   },
@@ -249,7 +249,7 @@ test("a row's task: the one it is raised on, its folded chains' task, else the b
     fixes: [],
   });
   assert.equal(tool[0]!.task?.id, "wf-wide", "the busiest task that runs notify");
-  assert.equal(tool[0]!.task?.color, "chart-5", "with the color it wears on every page");
+  assert.equal(tool[0]!.task?.color, "chart-2", "with the color it wears on every page");
 
   const none = issueRows({
     projectId: PROJECT,

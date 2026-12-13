@@ -25,7 +25,7 @@ import type { ExplorerEdge } from "@/lib/readings/tool-explorer/types";
 import type { IntentMapModel } from "@/lib/views/intents/map/map-model";
 
 /** The hues groups wear, biggest group first: validated together against the canvas. Never more. */
-export const GROUP_COLORS = ["chart-1", "chart-5", "chart-4"] as const;
+export const GROUP_COLORS = ["chart-1", "chart-2", "chart-3"] as const;
 export type GroupColor = (typeof GROUP_COLORS)[number];
 
 /** Each tool keeps at least this many of its strongest links at rest. */

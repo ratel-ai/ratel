@@ -58,7 +58,7 @@ export function Select({
         id={id}
         aria-label={aria["aria-label"]}
         className={cn(
-          "inline-flex h-8 min-w-36 items-center justify-between gap-2 px-2.5 data-popup-open:border-focus",
+          "inline-flex h-8 min-w-36 items-center justify-between gap-2 px-2.5 data-popup-open:border-line-active",
           FIELD_SURFACE,
           FIELD_DISABLED,
           className,
@@ -82,9 +82,9 @@ export function Select({
                 ) : (
                   <BaseSelect.Group
                     key={`group:${group}`}
-                    className="mt-1 border-line border-t pt-1"
+                    className="-mx-1 mt-1 border-line border-t px-1 pt-1"
                   >
-                    <BaseSelect.GroupLabel className="px-2.5 py-1 text-xs font-medium text-fg-subtle">
+                    <BaseSelect.GroupLabel className="px-2 py-1 text-xs font-medium text-fg-subtle">
                       {group}
                     </BaseSelect.GroupLabel>
                     {items.map(item)}

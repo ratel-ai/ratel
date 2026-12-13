@@ -42,9 +42,11 @@ test("a figure is a numeral; words where a number would be stay quiet text", () 
       ],
     }),
   );
-  assert.match(html, /<span class="min-w-0 numeral text-fg">308<\/span>/);
+  assert.equal(valueKind("1.8 s"), "figure");
+  assert.equal(valueKind("v2 model"), "words");
+  assert.match(html, /<span class="min-w-0 truncate numeral text-fg">308<\/span>/);
   assert.match(
     html,
-    /<span class="min-w-0 self-center text-base text-fg-muted">Not measured<\/span>/,
+    /<span class="min-w-0 truncate text-base leading-8 text-fg-subtle">Not measured<\/span>/,
   );
 });

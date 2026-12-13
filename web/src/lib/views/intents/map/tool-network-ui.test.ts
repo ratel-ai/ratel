@@ -339,13 +339,13 @@ test("a group's hull wears its hue; text never does, and the legend's warning is
     createElement(NetworkHull, {
       id: "g1",
       path: "M0,0L10,0L10,10Z",
-      color: "chart-5",
+      color: "chart-2",
       state: "rest",
     }),
   );
   assert.match(hull, /data-hull="g1"/);
-  assert.match(hull, /fill-chart-5\/10/, "a faint tint");
-  assert.match(hull, /stroke-chart-5/);
+  assert.match(hull, /fill-chart-2\/10/, "a faint tint");
+  assert.match(hull, /stroke-chart-2/);
   const legend = renderToStaticMarkup(
     createElement(NetworkLegend, {
       groups: true,

@@ -28,11 +28,14 @@ export function WindowSwitch({
 }) {
   if (options.length === 0) return null;
   const item =
-    "inline-flex h-6 items-center gap-1 rounded-[4px] px-2 text-ui whitespace-nowrap outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus";
+    "inline-flex h-6 items-center gap-1 rounded-[4px] px-2 text-ui font-medium whitespace-nowrap outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus";
   return (
     <nav
       aria-label="Time window"
-      className={cn("inline-flex items-center gap-0.5 rounded-md bg-band p-0.5", SELECTION_SCOPE)}
+      className={cn(
+        "inline-flex items-center gap-0.5 rounded-md bg-selected/60 p-0.5",
+        SELECTION_SCOPE,
+      )}
       data-health-window={windowDays}
     >
       {options.map((option) => {

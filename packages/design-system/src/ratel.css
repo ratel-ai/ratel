@@ -50,15 +50,27 @@
 }
 
 /*
- * One stroke for every lucide icon, 1.15 px on screen at any size, close to Geist's own stem: it
- * overrides each icon's `strokeWidth`, so an icon never reads bolder than the words beside it.
- * 14 px beside text, 16 px in the sidebar and in icon-only buttons.
+ * Icons draw one line at every size, as thick as the letters beside them (Geist at 13 px): 1.15 px
+ * on screen, whatever `strokeWidth` says. An icon that needs more, such as a check on a fill, sets
+ * `--icon-stroke`. Those inside a drawing scale with it. 14 px beside text, 16 px in the sidebar
+ * and in icon-only buttons.
  */
-svg.lucide {
-  stroke-width: 1.15px;
-}
-svg.lucide :where(path, line, circle, ellipse, rect, polyline, polygon) {
+svg.lucide:not(svg svg) :is(path, line, polyline, polygon, rect, circle, ellipse) {
   vector-effect: non-scaling-stroke;
+  stroke-width: var(--icon-stroke, 1.15px);
+}
+
+/* A table inside a card, a panel or a dialog: the surface around it is the frame already. */
+:is(.bg-raised, .bg-overlay, [data-slot="panel"], [role="dialog"]) [data-slot="data-table"] {
+  border-width: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* A bordered box on the page is a card: it takes the card's surface unless it names its own. */
+main :is(.rounded-lg, .rounded-xl).border.border-line:not([class*="bg-"], [data-slot]) {
+  background-color: var(--ds-raised);
 }
 
 /* Uppercase mono micro-label. It stays on the mono face: the pixel face is for numbers only. */
@@ -75,7 +87,7 @@ svg.lucide :where(path, line, circle, ellipse, rect, polyline, polygon) {
 @keyframes card-in {
   from {
     opacity: 0;
-    transform: translateY(18px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -176,11 +188,11 @@ svg.lucide :where(path, line, circle, ellipse, rect, polyline, polygon) {
   mask-image: linear-gradient(to bottom, #000, transparent);
 }
 
-/* A dialog powers on: the panel rises from slightly small while the scrim fades in. No blur. */
+/* A dialog powers on: the panel grows from slightly small while the scrim fades in. No blur. */
 @keyframes dialog-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.97);
+    transform: scale(0.98);
   }
   to {
     opacity: 1;
@@ -203,7 +215,7 @@ svg.lucide :where(path, line, circle, ellipse, rect, polyline, polygon) {
   }
 
   .dialog-scrim-enter {
-    animation: dialog-scrim-in 0.18s ease-out both;
+    animation: dialog-scrim-in 0.15s ease-out both;
   }
 }
 

@@ -143,7 +143,7 @@ test("a fix names the tools, tasks and topics it touches, with their links and c
   const rewrite = byTitle("Rewrite lookup_order's searchable description");
   assert.deepEqual(
     rewrite.subject.tasks.map((t) => [t.id, t.color]),
-    [["wf_order", "chart-5"]],
+    [["wf_order", "chart-2"]],
   );
   assert.deepEqual(
     rewrite.subject.topics.map((t) => t.id),
@@ -155,7 +155,7 @@ test("a fix names the tools, tasks and topics it touches, with their links and c
   assert.deepEqual(
     byTitle("Make notify fail clearly").subject.tasks.map((t) => [t.id, t.color]),
     [
-      ["wf_notify", "chart-4"],
+      ["wf_notify", "chart-3"],
       ["wf_rare", null],
     ],
   );

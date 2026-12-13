@@ -180,7 +180,7 @@ test("at most three groups wear a hue, blue, magenta, then yellow, biggest first
     network.groups.map((group) => group.color),
     [...GROUP_COLORS, null, null],
   );
-  assert.deepEqual([...GROUP_COLORS], ["chart-1", "chart-5", "chart-4"]);
+  assert.deepEqual([...GROUP_COLORS], ["chart-1", "chart-2", "chart-3"]);
   assert.equal(
     network.groups[3]!.members[0],
     "tool:g3_t0",

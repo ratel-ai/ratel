@@ -105,7 +105,11 @@ export function DotMeter({
   className?: string;
 }) {
   const clamped = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
-  const lit = Math.round(clamped * cells);
+  // Every cell lit means all of it, and none means none: 96% leaves one out, 1% lights one.
+  const lit =
+    clamped === 0 || clamped === 1
+      ? clamped * cells
+      : Math.min(cells - 1, Math.max(1, Math.round(clamped * cells)));
   return (
     // biome-ignore lint/a11y/useSemanticElements: <meter> cannot hold the dots; the span carries its role.
     <span
@@ -122,7 +126,7 @@ export function DotMeter({
           aria-hidden
           className={cn(
             "size-1 rounded-[1px]",
-            index < lit ? cn("bg-current", TONE[tone]) : "bg-line-strong",
+            index < lit ? cn("bg-current", TONE[tone]) : "bg-chart-mark-faint",
           )}
         />
       ))}
@@ -180,7 +184,7 @@ export function DotSpark({
                     ? last
                       ? "bg-accent-mark"
                       : cn("bg-current", TONE[tone])
-                    : "bg-line",
+                    : "bg-chart-track",
                 )}
               />
             ))}

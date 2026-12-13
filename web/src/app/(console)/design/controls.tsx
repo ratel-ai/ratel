@@ -15,7 +15,7 @@ const BUTTON_VARIANTS = ["primary", "secondary", "ghost", "outline", "danger"] a
 /** Hover and focus forced with classes, so a still shot shows them (labels say which). */
 const HOVER = { primary: "bg-accent-hover", secondary: "border-line-active bg-hover" } as const;
 const FOCUS_RING = "ring-3 ring-focus/40";
-const FOCUS_FIELD = "border-focus ring-3 ring-focus/20";
+const FOCUS_FIELD = "border-focus ring-3 ring-focus/15";
 const TONES: readonly Tone[] = ["neutral", "success", "warning", "danger", "info", "accent"];
 type Window = "24h" | "7d" | "30d" | "90d";
 const WINDOWS: readonly { value: Window; label: string }[] = [
@@ -85,7 +85,7 @@ function Buttons() {
           <Button className={HOVER.secondary}>Copy prompt</Button>
         </State>
         <State label="pressed">
-          <Button variant="primary" className={`${HOVER.primary} translate-y-px`}>
+          <Button variant="primary" className={`${HOVER.primary} scale-[0.98]`}>
             Review the fix
           </Button>
         </State>

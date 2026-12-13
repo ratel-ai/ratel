@@ -12,7 +12,7 @@ type ToolRow = {
   tool: string;
   kind: "tool" | "skill";
   task: string;
-  slot: "chart-1" | "chart-5" | "chart-4" | null;
+  slot: "chart-1" | "chart-2" | "chart-3" | null;
   calls: number;
   failRate: number;
   missing?: boolean;
@@ -33,7 +33,7 @@ const ROWS: readonly ToolRow[] = [
     tool: "create_ticket",
     kind: "tool",
     task: "Open a ticket",
-    slot: "chart-5",
+    slot: "chart-2",
     calls: 1290,
     failRate: 0.084,
   },
@@ -42,7 +42,7 @@ const ROWS: readonly ToolRow[] = [
     tool: "refund-policy",
     kind: "skill",
     task: "Ask for a refund",
-    slot: "chart-4",
+    slot: "chart-3",
     calls: 733,
     failRate: 0.003,
   },
@@ -118,8 +118,8 @@ export function TablesGallery() {
         <State label="TaskPin, slots">
           <div className="flex flex-wrap gap-3">
             <TaskPin name="Find a page" slot="chart-1" href="#" />
-            <TaskPin name="Open a ticket" slot="chart-5" href="#" />
-            <TaskPin name="Ask for a refund" slot="chart-4" href="#" />
+            <TaskPin name="Open a ticket" slot="chart-2" href="#" />
+            <TaskPin name="Ask for a refund" slot="chart-3" href="#" />
             <TaskPin name="Track an order" slot={null} href="#" />
           </div>
         </State>

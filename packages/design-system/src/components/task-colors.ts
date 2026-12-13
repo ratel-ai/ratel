@@ -1,6 +1,6 @@
 /**
- * One color per task, the same on every page: the three busiest tasks wear chart-1 (blue),
- * chart-5 (magenta) and chart-4 (yellow), in that order; every other task is neutral. That
+ * One color per task, the same on every page: the three busiest tasks wear chart-1 (pine),
+ * chart-2 (ochre) and chart-3 (plum), in that order; every other task is neutral. That
  * three-color subset passed an all-pairs color-blind check against the canvas (DESIGN.md, Data
  * visualization), so any two of them can sit side by side. Never a fourth hue: a fourth task is
  * gray.
@@ -9,7 +9,7 @@
  * name carries the identity.
  */
 
-export const TASK_COLOR_SLOTS = ["chart-1", "chart-5", "chart-4"] as const;
+export const TASK_COLOR_SLOTS = ["chart-1", "chart-2", "chart-3"] as const;
 export type TaskColorSlot = (typeof TASK_COLOR_SLOTS)[number];
 
 /** Tailwind classes per slot, spelled out so the compiler sees them. */
@@ -23,17 +23,17 @@ export const TASK_COLOR_CLASSES: Record<
     bg: "bg-chart-1",
     bgSubtle: "bg-chart-1/15",
   },
-  "chart-5": {
-    fill: "fill-chart-5",
-    stroke: "stroke-chart-5",
-    bg: "bg-chart-5",
-    bgSubtle: "bg-chart-5/15",
+  "chart-2": {
+    fill: "fill-chart-2",
+    stroke: "stroke-chart-2",
+    bg: "bg-chart-2",
+    bgSubtle: "bg-chart-2/15",
   },
-  "chart-4": {
-    fill: "fill-chart-4",
-    stroke: "stroke-chart-4",
-    bg: "bg-chart-4",
-    bgSubtle: "bg-chart-4/15",
+  "chart-3": {
+    fill: "fill-chart-3",
+    stroke: "stroke-chart-3",
+    bg: "bg-chart-3",
+    bgSubtle: "bg-chart-3/15",
   },
   neutral: {
     fill: "fill-fg-subtle",

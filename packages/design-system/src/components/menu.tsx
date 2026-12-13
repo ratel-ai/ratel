@@ -4,6 +4,7 @@ import { Menu as BaseMenu } from "@base-ui/react/menu";
 import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "../cn";
+import { Kbd } from "./kbd";
 import { FLOATING_SURFACE } from "./popover";
 
 export const Menu = BaseMenu.Root;
@@ -56,7 +57,8 @@ export function MenuItem({
     >
       {icon}
       <span className="min-w-0 flex-1 truncate">{children}</span>
-      {shortcut ? <span className="text-xs text-fg-subtle">{shortcut}</span> : null}
+      {/* In a menu a shortcut is a hint: no key around it, so the names keep the eye. */}
+      {shortcut ? <Kbd className="min-w-0 bg-transparent px-0">{shortcut}</Kbd> : null}
     </BaseMenu.Item>
   );
 }

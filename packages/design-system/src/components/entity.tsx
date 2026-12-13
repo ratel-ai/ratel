@@ -52,9 +52,9 @@ export function NounIcon({ noun, className }: { noun: Noun; className?: string }
 
 /** A name in a row reads as text: no frame, no icon (a skill keeps its book), underlined on hover. */
 const PIN =
-  "inline-flex min-w-0 max-w-full shrink-0 items-center gap-1.5 align-middle text-ui text-fg";
+  "inline-flex h-6 min-w-0 max-w-full shrink-0 items-center gap-1.5 rounded-sm text-ui text-fg";
 const PIN_LINK =
-  "rounded-sm underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus";
+  "outline-none transition-colors duration-120 underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-focus";
 
 function Pin({
   href,
@@ -99,13 +99,10 @@ export function ToolPin({
   return (
     <Pin
       href={href}
-      mark={kind === "skill" ? <NounIcon noun="skill" /> : null}
-      // A tool the catalog lost: a dashed underline and quiet text.
-      className={cn(
-        "font-mono",
-        missing && "text-fg-subtle underline decoration-fg-faint decoration-dashed",
-        className,
-      )}
+      // A tool is the usual case: only another kind says which.
+      mark={kind === "tool" ? null : <NounIcon noun={kind} className="size-3.5" />}
+      // A tool the catalog lost reads quieter.
+      className={cn("font-mono text-xs", missing && "text-fg-subtle", className)}
     >
       {name}
     </Pin>

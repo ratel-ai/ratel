@@ -118,7 +118,7 @@ test("tasks: the finish rate as Tasks reads it, and the task that finishes least
       row("a", 218, 0.876, "chart-1"),
       row("b", 124, 1),
       row("c", 4, 0.5),
-      row("d", 101, 0.95, "chart-4"),
+      row("d", 101, 0.95, "chart-3"),
     ]),
     steps: [["x", "y"]],
   });
@@ -137,7 +137,7 @@ test("tasks: the finish rate as Tasks reads it, and the task that finishes least
   assert.deepEqual(glance.byId.d, {
     id: "d",
     name: "Task d",
-    slot: "chart-4",
+    slot: "chart-3",
     href: "/project/p1/health/tasks/d",
   });
   assert.deepEqual(glance.steps, [["x", "y"]]);

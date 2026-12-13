@@ -35,9 +35,10 @@ test("the danger button's text is white in both themes", () => {
 
 test("buttons press visibly and size their icons at 14 px", () => {
   const classes = buttonVariants({ variant: "primary" });
-  assert.match(classes, /active:translate-y-px/);
+  assert.match(classes, /active:scale-\[0\.98\]/);
   assert.match(classes, /size-3\.5/);
-  assert.doesNotMatch(classes, /opacity-50/, "disabled is a gray block, not a faded color");
+  assert.doesNotMatch(classes, /disabled:opacity-50/, "disabled is quiet text on gray, not faded");
+  assert.match(classes, /\[&:is\(:disabled,\[data-disabled\]\):not\(\[aria-busy\]\)\]:bg-selected/);
 });
 
 test("a field sits on the field surface with a green ring and halo, its label in main text", () => {
@@ -49,7 +50,7 @@ test("a field sits on the field surface with a green ring and halo, its label in
   );
   assert.match(html, /bg-field/);
   assert.match(html, /shadow-control/);
-  assert.match(html, /focus-visible:ring-3 focus-visible:ring-focus\/20/);
+  assert.match(html, /focus-visible:ring-3 focus-visible:ring-focus\/15/);
   assert.match(html, /h-8/, "height stays 32 px");
   assert.match(html, /<label[^>]*class="text-ui font-medium text-fg"/);
 });

@@ -83,7 +83,7 @@ page: a scorer is picked, created and edited in place, with the scorer picker an
   sections, 16 px inside, 8 px between related controls. `PageBody` keeps 96 px (`pb-24`) at the
   bottom, so the agent pill never covers the last rows.
 - **Width:** reading and form pages cap at 1200 px; tables, traces and maps run full width.
-- **Density:** table rows 40 px (32 compact); filter controls and fields 32 px; header controls
+- **Density:** table rows 40 px (32 compact) under a 36 px header band; filter controls and fields 32 px; header controls
   28 px (`size="sm"`).
 - **Panels:** `rounded-lg`, 16 px inside; 24 px when the panel opens the page.
 
@@ -96,7 +96,7 @@ page: a scorer is picked, created and edited in place, with the scorer picker an
 | Field label | 13 px, main text | `Field` |
 | Small labels | 12 px, sentence case, Geist | `text-xs` |
 | Icons | 14 px beside text, 16 px in the sidebar and icon-only buttons; one 1.15 px stroke | `ratel.css`, `buttonVariants` |
-| Table row | 40 px, 16 px cell padding, a band header | `DataTable` |
+| Table row | 40 px; cells 12 px apart, 16 px from the frame; a 36 px band header | `DataTable` |
 | Radii | 4, 6, 8, 10 and 12 px only | `rounded-sm` to `rounded-xl` |
 | Panel padding | 16 px, 24 px if the panel opens the page | |
 | Control shadow | One, light theme only | `shadow-control` |
@@ -211,7 +211,7 @@ darker step `#ab2800`. Contrast is on the page / card / band / rail / hover.
 
 Geist Sans; Geist Mono for ids, code, keys and eyebrows; Geist Pixel Square for key numbers only,
 at large whole-pixel sizes (28 and 40 px), where it stays sharp. Words never wear the pixel face:
-a value that is not a figure ("Not measured") is quiet `text-base text-fg-muted`. The web app
+a value that is not a figure ("Not measured") is quiet `text-base text-fg-subtle`. The web app
 serves the face from `public/fonts/` and preloads it (`font-display: optional`), so numbers never
 shift on first paint.
 
@@ -262,8 +262,8 @@ Icon-only buttons have an `aria-label` and a tooltip.
 | Duration | Use |
 |---|---|
 | 120 ms | Hover color, press, tab and segment change |
-| 160 ms | Popover, menu, tooltip |
-| 180 ms | Dialog opens (`.dialog-enter`), no blur |
+| 140 ms | Popover, menu, select list |
+| 180 ms | Dialog opens (`.dialog-enter`), no blur; its scrim fades in 150 ms |
 | 200 ms | Panel, sidebar collapse |
 | 220 ms | A card rises into place (`.card-enter`) |
 
@@ -324,30 +324,36 @@ Built on Base UI where it has the part, styled with the tokens, merged with `cn`
 
 - **Button.** `primary` is Evergreen in light and cream in dark (text contrast 12.6:1 and over
   13:1), once per view. `secondary` is raised with a strong line, `ghost` is text. `danger` is red
-  with white text (`on-danger`). A press moves the button down 1 px; disabled is a flat gray block
-  with subtle text, never a faded color. Icons are 14 px.
+  with white text (`on-danger`). A press shrinks the button to 98%; disabled is faint text on a
+  flat gray (a secondary loses its fill), never a faded color, and a loading button keeps its
+  color. Icons are 14 px beside a label, 16 px alone.
 - **Fields, search, select.** `bg-field` (white in light), a `line-strong` border, `shadow-control`
-  in light. Focus turns the border green with a 3 px green halo (`ring-3 ring-focus/20`); an error
-  turns it red. Height 32 px. A `Field` label is 13 px in main text.
-- **SegmentedControl.** No frame: a `band` strip with the chosen item raised on `segment` (white
-  with a shadow in light). `LinkSwitch`, `WindowSwitch`, `ReasonBars` and `GroupDonut` share it.
+  in light. Focus turns the border green with a 3 px green halo (`ring-3 ring-focus/15`); an error
+  turns it red; disabled fades to half. Height 32 px. A `Field` label is 13 px in main text.
+- **SegmentedControl.** No frame: a gray strip (`selected` at 60%) with the chosen item raised on
+  `segment` (white with a shadow in light); it scrolls sideways when narrow. `LinkSwitch`, `WindowSwitch`, `ReasonBars` and `GroupDonut` share it.
 - **Switch and Checkbox.** On is coral (`switch-on`) in both themes, with a white thumb or check.
-  Off is a white thumb on gray (`switch-off`); an empty checkbox is `field`.
-- **Badge and StatusDot.** The neutral badge has no frame (`selected` fill); tones use their subtle
+  Off is a white thumb on gray (`chart-mark`); an empty checkbox is `field` with a `chart-mark`
+  border.
+- **Badge and StatusDot.** The neutral badge has no frame (`selected` fill at 60%), nor has `Kbd`; tones use their subtle
   fill. Both sit on the text's middle (`align-middle`).
 - **DataTable.** Its own object: `rounded-lg` frame, `raised` surface, `shadow-control` in light, a
-  `band` header, 40 px rows, 16 px cell padding, numbers right-aligned and tabular. Below 1280 px,
-  extra columns scroll inside the frame. Inside a `Panel` it loses its frame. Pages never wrap it
-  in another frame.
+  36 px `band` header, 40 px rows, cells 12 px apart and 16 px from the frame, numbers
+  right-aligned and tabular. Below 1280 px, extra columns scroll inside the frame. Inside another
+  surface (a card, a panel, a dialog) it loses its frame (`ratel.css`). Pages never wrap it in
+  another frame. A bordered box on the page takes the card's surface unless it names its own.
 - **Entity names.** `ToolPin`, `TaskPin` and `IntentPin` are plain text links, underlined on hover:
-  no frame, no icon. A skill keeps its book icon; a task keeps its color square from the chart
-  palette; a tool the catalog lost has a dashed underline.
-- **Menu, select list, popover, dialog, panel.** `rounded-xl`, shadow only. Dividers run the full
-  width. A shortcut in a menu is quiet text, not a key cap.
-- **StatRow.** White tiles in one `rounded-lg` frame; label 13 px muted; figure as `numeral`;
-  words as quiet text; delta 13 px.
-- **PageHeader.** A 48 px bar: crumbs 14 px, title 16 px semibold, actions at 28 px
-  (`size="sm"`).
+  no frame, no icon. A tool name is mono at 12 px; another kind (a skill) keeps its icon; a task
+  keeps its color square; a tool the catalog lost reads quieter (`fg-subtle`). The three busiest
+  tasks wear `chart-1`, `chart-2` and `chart-3`, in that order; the others are neutral.
+- **Menu, select list, popover, dialog, toast, tooltip, panel.** Shadow only, no border:
+  `rounded-xl` (a panel `rounded-2xl`, a tooltip `rounded-md`). Dividers run the full width. A
+  shortcut in a menu is quiet text, not a key cap.
+- **StatRow.** White tiles in one `rounded-lg` frame; label 12 px; figure as `numeral` (a digit
+  before any letter); words as quiet text; `compact` inside a Panel (no card, the trend beside the
+  number).
+- **PageHeader.** A 48 px bar: crumbs 14 px, title 16 px semibold, description 13 px subtle,
+  actions at 28 px (`size="sm"`).
 
 ### Overlays: which one
 
@@ -520,7 +526,7 @@ WCAG 2.2 AA.
 
 - Every flow works by keyboard. Focus is green in both themes: `ring-focus` on `:focus-visible`
   (3 px on buttons, switches and checkboxes). A text field, search or select turns its border
-  `focus` and adds a 3 px halo (`ring-focus/20`).
+  `focus` and adds a 3 px halo (`ring-focus/15`).
 - Hit targets at least 24 px, 44 px on touch.
 - Text contrast at least 4.5:1, large text and marks 3:1 (the color table above is measured
   against `bg-app`).

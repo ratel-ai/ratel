@@ -13,7 +13,7 @@ const ROW: TaskRow = {
   name: "Ship a release",
   description: null,
   icon: "rocket",
-  color: "chart-5",
+  color: "chart-2",
   status: "watch",
   runs: 30,
   share: 1,

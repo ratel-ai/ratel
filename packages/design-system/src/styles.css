@@ -43,7 +43,6 @@
   --color-accent-hover: var(--ds-accent-hover);
   --color-accent-fg: var(--ds-accent-fg);
   --color-switch-on: var(--ds-switch-on);
-  --color-switch-off: var(--ds-switch-off);
   --color-switch-thumb-on: var(--ds-switch-thumb-on);
   --color-accent-mark: var(--ds-accent-mark);
   --color-paper: var(--ds-paper);
@@ -141,8 +140,6 @@
   /* A checked switch is coral, in both themes, with a light thumb. */
   --ds-switch-on: #ed5126;
   --ds-switch-thumb-on: #ffffff;
-  /* An off switch: a white thumb on gray. */
-  --ds-switch-off: #5c6560;
   --ds-accent-mark: #ed5126;
   /* The engraving's paper: the agent's portrait plate, the same in both themes. */
   --ds-paper: #ece2cf;
@@ -222,7 +219,7 @@
   --ds-support-banner-fg: oklch(92.4% 0.12 95.746);
 
   /* A field's or a raised segment's shadow: none in dark, where the border carries the edge. */
-  --ds-shadow-control: 0 0 #0000;
+  --ds-shadow-control: none;
   --ds-shadow-overlay: 0 0 0 1px rgb(0 0 0 / 0.35), 0 4px 8px -2px rgb(0 0 0 / 0.35),
     0 16px 32px -8px rgb(0 0 0 / 0.55);
   --ds-shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.4), 0 8px 16px -4px rgb(0 0 0 / 0.4),
@@ -290,7 +287,6 @@
   /* A checked switch is coral, in both themes, with a white thumb. */
   --ds-switch-on: #ed5126;
   --ds-switch-thumb-on: #ffffff;
-  --ds-switch-off: #9a9e9b;
   /* Marks (fills, borders, strokes, icons) are Ratel Orange itself: 3.1 / 3.3 on app / raised.
      Text is Ratel Orange's hue, darkened to clear 4.5:1 on every surface (6.4 on the page, 5.5
      on selected), and on its own subtle chip over any of them. */
@@ -333,7 +329,7 @@
 
   /* Neutral black, much lighter than dark: on a light gray page a strong shadow reads as dirt. */
   /* One short shadow under a field, a select and a raised segment. */
-  --ds-shadow-control: 0 1px 2px rgb(0 0 0 / 0.06);
+  --ds-shadow-control: 0 1px 2px rgb(20 24 22 / 0.06);
   --ds-shadow-overlay: 0 0 0 1px rgb(0 0 0 / 0.08), 0 4px 8px -2px rgb(0 0 0 / 0.06),
     0 16px 32px -8px rgb(0 0 0 / 0.1);
   --ds-shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.1), 0 8px 16px -4px rgb(0 0 0 / 0.08),

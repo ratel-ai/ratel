@@ -78,7 +78,11 @@ test("Needs attention is a row per thing: its mark, a few words, its pins, one n
   );
   assert.match(row, /<span class="sr-only">Watch: <\/span>/);
   assert.match(row, />Wrong tool keeps showing up<\/span>/);
-  assert.match(row, /font-mono[^"]*"><span class="min-w-0 truncate">create_task<\/span>/, "the tool as a pin");
+  assert.match(
+    row,
+    /font-mono[^"]*"><span class="min-w-0 truncate">create_task<\/span>/,
+    "the tool as a pin",
+  );
   assert.match(row, />\+2<\/span>/);
   assert.match(row, />41%<\/span><span class="[^"]*max-md:sr-only">of lists<\/span>/);
   assert.match(row, /lucide-chevron-right/);
@@ -91,7 +95,7 @@ test("rows about a task or an intent carry its pin", () => {
       key: "issue:t",
       mark: "task",
       title: "Runs that fail partway",
-      subject: { kind: "task", name: "Order materials", slot: "chart-5" },
+      subject: { kind: "task", name: "Order materials", slot: "chart-2" },
     },
     {
       key: "intent:t1",
@@ -105,16 +109,13 @@ test("rows about a task or an intent carry its pin", () => {
   );
   assert.match(
     html,
-    /lucide-list-checks[^>]*text-warning.*Runs that fail partway.*bg-chart-5[^>]*><\/span><span class="min-w-0 truncate">Order materials/,
+    /lucide-list-checks[^>]*text-warning.*Runs that fail partway.*bg-chart-2[^>]*><\/span><span class="min-w-0 truncate">Order materials/,
   );
   assert.match(
     html,
     /href="\/project\/p1\/intents\?peek=t1"><svg[^>]*lucide-message-square-text[^>]*text-warning/,
   );
-  assert.match(
-    html,
-    /"><span class="min-w-0 truncate">Equipment rental/,
-  );
+  assert.match(html, /"><span class="min-w-0 truncate">Equipment rental/);
 });
 
 test("stats carry their changes, links and sparks, and no sentences", () => {

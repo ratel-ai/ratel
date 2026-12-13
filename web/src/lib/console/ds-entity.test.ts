@@ -23,8 +23,8 @@ test("a tool, a task and an intent read as plain text links; a task keeps its co
   );
   assert.match(
     missing,
-    /<span class="[^"]*decoration-dashed[^"]*">/,
-    "a tool the catalog lost is dashed",
+    /<span class="[^"]*text-fg-subtle[^"]*">/,
+    "a tool the catalog lost reads quieter",
   );
   const task = renderToStaticMarkup(
     createElement(TaskPin, { name: "Track delivery", slot: "chart-1" }),

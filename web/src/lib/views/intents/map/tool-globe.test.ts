@@ -54,8 +54,8 @@ const CAPABILITIES = [
 ];
 const TASKS = [
   task("t_comment", 94, ["update_task", "add_comment"], "chart-1"),
-  task("t_sync", 63, ["sync_session", "add_comment"], "chart-5"),
-  task("t_new", 56, ["create_task", "add_comment"], "chart-4"),
+  task("t_sync", 63, ["sync_session", "add_comment"], "chart-2"),
+  task("t_new", 56, ["create_task", "add_comment"], "chart-3"),
   task("t_brain", 51, ["entity_lookup", "sync_session"]),
   task("t_edit", 50, ["create_task", "update_task"]),
   task("t_docs", 34, ["get_document", "update_document"]),

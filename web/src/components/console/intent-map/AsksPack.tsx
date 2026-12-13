@@ -89,40 +89,40 @@ type Tone = MapTint | "neutral";
 const FILL: Record<"intent" | "group" | "way", Record<Tone, string>> = {
   intent: {
     "chart-1": "fill-chart-1/[0.08]",
-    "chart-5": "fill-chart-5/[0.08]",
-    "chart-4": "fill-chart-4/[0.08]",
+    "chart-2": "fill-chart-2/[0.08]",
+    "chart-3": "fill-chart-3/[0.08]",
     neutral: "fill-fg/[0.045]",
   },
   group: {
     "chart-1": "fill-chart-1/[0.12]",
-    "chart-5": "fill-chart-5/[0.12]",
-    "chart-4": "fill-chart-4/[0.12]",
+    "chart-2": "fill-chart-2/[0.12]",
+    "chart-3": "fill-chart-3/[0.12]",
     neutral: "fill-fg/[0.06]",
   },
   way: {
     "chart-1": "fill-chart-1/[0.28]",
-    "chart-5": "fill-chart-5/[0.28]",
-    "chart-4": "fill-chart-4/[0.28]",
+    "chart-2": "fill-chart-2/[0.28]",
+    "chart-3": "fill-chart-3/[0.28]",
     neutral: "fill-fg/[0.14]",
   },
 };
 const FILL_LIT: Record<"intent" | "group" | "way", Record<Tone, string>> = {
   intent: {
     "chart-1": "fill-chart-1/[0.14]",
-    "chart-5": "fill-chart-5/[0.14]",
-    "chart-4": "fill-chart-4/[0.14]",
+    "chart-2": "fill-chart-2/[0.14]",
+    "chart-3": "fill-chart-3/[0.14]",
     neutral: "fill-fg/[0.08]",
   },
   group: {
     "chart-1": "fill-chart-1/[0.2]",
-    "chart-5": "fill-chart-5/[0.2]",
-    "chart-4": "fill-chart-4/[0.2]",
+    "chart-2": "fill-chart-2/[0.2]",
+    "chart-3": "fill-chart-3/[0.2]",
     neutral: "fill-fg/[0.11]",
   },
   way: {
     "chart-1": "fill-chart-1/[0.45]",
-    "chart-5": "fill-chart-5/[0.45]",
-    "chart-4": "fill-chart-4/[0.45]",
+    "chart-2": "fill-chart-2/[0.45]",
+    "chart-3": "fill-chart-3/[0.45]",
     neutral: "fill-fg/[0.24]",
   },
 };

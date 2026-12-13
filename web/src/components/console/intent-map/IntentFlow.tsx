@@ -43,13 +43,13 @@ const HEADER = 28;
 // A task's color, written out whole so the class names exist at build time.
 const RIBBON: Record<MapTint, string> = {
   "chart-1": "stroke-chart-1",
-  "chart-5": "stroke-chart-5",
-  "chart-4": "stroke-chart-4",
+  "chart-2": "stroke-chart-2",
+  "chart-3": "stroke-chart-3",
 };
 const BAR: Record<MapTint, string> = {
   "chart-1": "fill-chart-1",
-  "chart-5": "fill-chart-5",
-  "chart-4": "fill-chart-4",
+  "chart-2": "fill-chart-2",
+  "chart-3": "fill-chart-3",
 };
 
 function shorten(text: string, max: number): string {

@@ -137,12 +137,12 @@ test("an intent row carries its numbers, its tasks with their colors and names, 
   assert.deepEqual(
     pay.tasks.map((t) => [t.name, t.slot, t.share, t.href]),
     [
-      ["Check a payment", "chart-5", 0.75, "/project/p1/health/tasks/wf_b"],
+      ["Check a payment", "chart-2", 0.75, "/project/p1/health/tasks/wf_b"],
       ["z", null, 0.125, "/project/p1/health/tasks/wf_z"],
     ],
     "a fourth task is neutral",
   );
-  assert.equal(pay.slot, "chart-5", "the main task's color");
+  assert.equal(pay.slot, "chart-2", "the main task's color");
   assert.deepEqual(pay.tools, [
     {
       id: "get_payment",
@@ -191,7 +191,7 @@ test("an intent row carries its numbers, its tasks with their colors and names, 
     mostNegative: { id: "t_pay", name: "Payment status", negative: 8, measured: 20 },
   });
   assert.equal(pay.conversations, null, "a reading before conversations were counted");
-  assert.deepEqual(view.taskSlots, { wf_b: "chart-5" }, "only the tasks drawn");
+  assert.deepEqual(view.taskSlots, { wf_b: "chart-2" }, "only the tasks drawn");
 });
 
 test("an intent counts the conversations its asks were in, only where conversations can be told apart", () => {

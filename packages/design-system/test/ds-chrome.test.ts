@@ -17,7 +17,7 @@ const COLUMNS: Column<Row>[] = [
   { id: "runs", header: "Runs", align: "right", cell: (row) => row.runs },
 ];
 
-test("a table is its own framed object: a band header, 40 px rows, 16 px cell padding", () => {
+test("a table is its own framed object: a band header, 40 px rows, 16 px at its edges", () => {
   const html = renderToStaticMarkup(
     createElement(DataTable<Row>, {
       caption: "Tasks",
@@ -30,11 +30,20 @@ test("a table is its own framed object: a band header, 40 px rows, 16 px cell pa
     }),
   );
   assert.match(html, /data-slot="data-table" class="[^"]*rounded-lg border border-line bg-raised/);
-  assert.match(html, /<th[^>]*class="[^"]*h-10[^"]*bg-band[^"]*px-4/);
-  assert.equal(html.match(/<td class="h-10 [^"]*px-4/g)?.length, 4, "every cell is 40 px tall");
+  assert.match(html, /<th[^>]*class="[^"]*h-9[^"]*bg-band[^"]*first:pl-4 last:pr-4/);
+  assert.equal(
+    html.match(/<td class="h-10 [^"]*first:pl-4 last:pr-4/g)?.length,
+    4,
+    "every cell is 40 px tall, 16 px from the frame",
+  );
   assert.match(html, /<td class="[^"]*text-right tabular-nums[^"]*">218</, "numbers sit right");
   assert.match(html, /max-xl:overflow-x-auto/, "below 1280 px the table scrolls inside itself");
-  assert.match(html, /in-data-\[slot=panel\]:border-0/, "inside a panel it loses its frame");
+  const css = readFileSync(new URL("../src/ratel.css", import.meta.url), "utf8");
+  assert.match(
+    css,
+    /:is\(\.bg-raised, \.bg-overlay, \[data-slot="panel"\], \[role="dialog"\]\) \[data-slot="data-table"\] \{\s*border-width: 0;/,
+    "inside another surface it loses its frame",
+  );
 });
 
 test("the page header is a 48 px bar with a 16 px title and 14 px crumbs", () => {
@@ -65,8 +74,10 @@ test("a dialog opens in 180 ms with no blur, a card in 220 ms", () => {
 });
 
 test("every lucide icon draws one 1.15 px stroke", () => {
-  assert.match(css, /svg\.lucide \{\s*stroke-width: 1\.15px;/);
-  assert.match(css, /vector-effect: non-scaling-stroke/);
+  assert.match(
+    css,
+    /vector-effect: non-scaling-stroke;\s*stroke-width: var\(--icon-stroke, 1\.15px\);/,
+  );
 });
 
 test("an icon alone in a button is 16 px, beside a label 14 px", async () => {

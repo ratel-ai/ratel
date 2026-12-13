@@ -123,15 +123,11 @@ export function DataTable<T>({
   }
 
   return (
-    // The table is its own object: a frame, the raised surface and one short shadow (light only).
-    // `overflow-clip` rounds the corners without making a scroll container, so the header still
-    // sticks to the page; only below 1280 px do the extra columns scroll inside the frame. Inside a
-    // panel the panel is the frame, so the table drops its own.
     <div
       data-slot="data-table"
       className={cn(
-        "w-full overflow-clip rounded-lg border border-line bg-raised shadow-control max-xl:overflow-x-auto max-xl:overflow-y-hidden",
-        "in-data-[slot=panel]:rounded-none in-data-[slot=panel]:border-0 in-data-[slot=panel]:bg-transparent in-data-[slot=panel]:shadow-none",
+        // On the page the table is its own card; inside another surface ratel.css drops the frame.
+        "relative w-full rounded-lg border border-line bg-raised shadow-control max-xl:overflow-x-auto xl:overflow-clip",
         className,
       )}
     >
@@ -151,7 +147,7 @@ export function DataTable<T>({
                   }
                   style={column.width ? { width: column.width } : undefined}
                   className={cn(
-                    "sticky top-0 z-sticky h-10 border-b border-line bg-band px-4 font-normal whitespace-nowrap text-fg-muted",
+                    "sticky top-0 z-sticky h-9 border-b border-line bg-band px-3 text-xs font-medium whitespace-nowrap text-fg-muted first:pl-4 last:pr-4",
                     align,
                     column.hiddenBelow && HIDDEN_BELOW[column.hiddenBelow],
                     column.headerClassName,
@@ -191,7 +187,7 @@ export function DataTable<T>({
                           : undefined
                       }
                       className={cn(
-                        "inline-flex items-center gap-1 rounded outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus",
+                        "relative inline-flex items-center gap-1 rounded outline-none after:absolute after:-inset-x-1 after:-inset-y-2 hover:text-fg focus-visible:ring-2 focus-visible:ring-focus",
                         sorted && "text-fg",
                       )}
                     >
@@ -219,7 +215,7 @@ export function DataTable<T>({
                       key={column.id}
                       className={cn(
                         rowHeight,
-                        "border-b border-line px-4 group-last/row:border-b-0",
+                        "border-b border-line px-3 group-last/row:border-b-0 first:pl-4 last:pr-4",
                         column.hiddenBelow && HIDDEN_BELOW[column.hiddenBelow],
                       )}
                     >
@@ -264,7 +260,7 @@ export function DataTable<T>({
                         key={column.id}
                         className={cn(
                           rowHeight,
-                          "border-b border-line px-4 text-fg group-last/row:border-b-0",
+                          "border-b border-line px-3 text-fg group-last/row:border-b-0 first:pl-4 last:pr-4",
                           column.align === "right" && "text-right tabular-nums",
                           column.hiddenBelow && HIDDEN_BELOW[column.hiddenBelow],
                           column.className,

@@ -139,8 +139,8 @@ export function MapLegend({
         <li className="flex items-center gap-1.5">
           <svg aria-hidden width="22" height="8" viewBox="0 0 22 8">
             <circle cx="4" cy="4" r="3.5" className="fill-chart-1" />
-            <circle cx="11" cy="4" r="3.5" className="fill-chart-5" />
-            <circle cx="18" cy="4" r="3.5" className="fill-chart-4" />
+            <circle cx="11" cy="4" r="3.5" className="fill-chart-2" />
+            <circle cx="18" cy="4" r="3.5" className="fill-chart-3" />
           </svg>
           Task
         </li>
