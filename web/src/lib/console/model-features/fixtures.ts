@@ -7,6 +7,7 @@ import type { LabelInput } from "@/lib/readings/trace-signals/workflows/label";
 import type { AnalystContext } from "@/lib/synthesis/match-quality/context";
 import type { Candidate, CorpusEntry } from "@/lib/synthesis/match-quality/types";
 import type { RunRecord, ToolDef } from "@/lib/views/eval-gate/types";
+import type { JudgePromptInput } from "@/lib/views/health/issue-judge/judge";
 
 /**
  * One small example per feature, for the live feature check (`checks.ts`). Each is a case a
@@ -223,3 +224,78 @@ export const SENTIMENT_ASK = "That's still wrong, the inspection is not booked a
 export const SENTIMENT_EXPECTED = "negative";
 /** The outcome questions' check reads the same message as a reaction to the turn before it. */
 export const OUTCOME_EXPECTED = "unsatisfied";
+
+const JUDGE_AT = Date.UTC(2026, 10, 9, 12);
+const judgeIssue = {
+  kind: "error_group",
+  subjectKey: "find_booking|f1",
+  toolIds: ["find_booking"],
+  severity: "high",
+  occurrences: 4,
+  calls: 4,
+  sessions: 2,
+  toolMs: 900,
+  argsBytes: 120,
+  costUsd: null,
+  metrics: {},
+  windowDays: 30,
+} as const;
+
+/**
+ * The issue judge's check: a tool that fails the same way in two sessions, where the agent sends
+ * the reference in lower case. A working model cites the failing calls (`e2`, `e5`).
+ */
+export const JUDGE_CASE: JudgePromptInput = {
+  row: {
+    ...judgeIssue,
+    toolIds: [...judgeIssue.toolIds],
+    errorKey: "f1",
+    errorTemplate: "booking <id> not found: references are upper case",
+    errorClass: "not_found",
+    hint: null,
+  } as unknown as JudgePromptInput["row"],
+  input: {
+    ...judgeIssue,
+    id: "i1",
+    firstSeenAt: JUDGE_AT,
+    lastSeenAt: JUDGE_AT,
+  } as unknown as JudgePromptInput["input"],
+  tools: [
+    { id: "find_booking", name: "find_booking", description: "Find a booking by its reference." },
+  ],
+  sessions: ["s1", "s2"].map((sessionId, n) => ({
+    sessionId,
+    issueEventIds: [n === 0 ? "e2" : "e5"],
+    steps: [
+      {
+        eventId: n === 0 ? "e1" : "e4",
+        kind: "search" as const,
+        at: new Date(JUDGE_AT).toISOString(),
+        issue: false,
+        hits: ["find_booking"],
+      },
+      {
+        eventId: n === 0 ? "e2" : "e5",
+        kind: "call" as const,
+        at: new Date(JUDGE_AT + 1000).toISOString(),
+        issue: true,
+        tool: "find_booking",
+        outcome: "error",
+        tookMs: 200,
+        error: "booking <id> not found: references are upper case",
+      },
+    ],
+  })),
+};
+
+/** The issue check: a session where the agent sends the reference in lower case, and the call fails. */
+export const ISSUE_CHECK_QUESTION = "Does the agent send the booking reference in lower case?";
+/** The statement of a fixed read (`session_issue_reads`) the session fixture makes true. */
+export const READ_CHECK_STATEMENT =
+  "The agent said the task was done, and a call it needed had failed or was never made.";
+/** The question of an issue Ratel's agent proposed (`session_issue_found`) the session fixture makes true. */
+export const FOUND_CHECK_QUESTION = "Did a lookup of a booking fail in this run?";
+export const ISSUE_CHECK_SESSION = [
+  '{"kind":"search","at":"2026-11-09T12:00:00.000Z","hits":["find_booking"]}',
+  '{"kind":"call","at":"2026-11-09T12:00:01.000Z","tool":"find_booking","outcome":"error","error":"booking abc123 not found: references are upper case"}',
+].join("\n");

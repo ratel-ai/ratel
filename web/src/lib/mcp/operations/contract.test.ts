@@ -13,11 +13,18 @@ import { OPERATION_DOMAINS } from "@/lib/mcp/registry";
  * the read-or-write decision to be made deliberately and reviewed, instead of
  * slipping in because nobody thought about it.
  */
-const operations = assembleOperations({
-  evals: true,
-  repositories: true,
-  onboarding: true,
-});
+// Every tool any caller can get: the MCP route's list with every switch on, and the Project
+// Agent's own toolset, which alone lists the session issue agent tools.
+const operations = [
+  ...assembleOperations({
+    evals: true,
+    repositories: true,
+    sessionIssues: true,
+    issueArchive: true,
+    onboarding: true,
+  }),
+  ...assembleOperations({ projectAgentToolset: true, sessionIssueAgent: true }),
+].filter((operation, i, all) => all.findIndex((other) => other.id === operation.id) === i);
 
 test("ids are unique, snake_case, and stable-looking", () => {
   const ids = operations.map((operation) => operation.id);
@@ -181,6 +188,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_agent_health", false],
   ["list_issue_examples", false],
   ["get_self_corrections", false],
+  ["get_session_issues", false],
   ["list_intents", false],
   ["get_intent", false],
   ["get_experiment", false],
@@ -225,6 +233,11 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // Writes the console offers: hide a slow signal, ask for a reading, review a
   // description rewrite, start a metered quality analysis.
   ["set_health_signal_hidden", true],
+  ["set_fix_archived", true],
+  ["set_issue_archived", true],
+  // The project agent's own investigation record (sessionIssueModel): refused to every other caller.
+  ["record_issue_finding", false],
+  ["propose_session_issue", false],
   ["request_analysis", true],
   ["review_description_rewrite", true],
   ["run_quality_analysis", true],

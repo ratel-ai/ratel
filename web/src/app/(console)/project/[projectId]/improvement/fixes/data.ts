@@ -1,9 +1,11 @@
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { getLogger } from "@/lib/platform/logger";
+import type { Organization } from "@/lib/platform/organizations";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { listEvalBadges } from "@/lib/views/eval-gate/service";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
+import { type ArchivedFix, loadArchivedFixes } from "@/lib/views/fixes/archived";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { listProjectShipments } from "@/lib/views/fixes/loop-queries";
 import type { ReleaseMark } from "@/lib/views/fixes/release";
@@ -11,6 +13,8 @@ import { type FixShipped, shippedByFix } from "@/lib/views/fixes/shipped";
 import type { FixesModel } from "@/lib/views/fixes/types";
 import type { SectionProgress } from "@/lib/views/freshness/model";
 import { loadPageProgress } from "@/lib/views/freshness/page";
+import { sessionIssueAgentEnabled } from "@/lib/views/health/issue-judge/gate";
+import { issueArchiveEnabled } from "@/lib/views/health/session-issues/gate";
 import { releaseServiceDeps, releasesFor } from "@/lib/views/repositories";
 
 export type FixesPageData =
@@ -26,6 +30,8 @@ export type FixesPageData =
       shipped: Record<string, FixShipped>;
       /** Where the jobs that find fixes stand (RC-210); null when the read failed. */
       progress: SectionProgress | null;
+      /** The archived fixes with "Unarchive" (`sessionIssues`); null when the switch is off. Empty when the read failed. */
+      archived: ArchivedFix[] | null;
       /** The project's releases, oldest first, for the release filter; empty when none shows. */
       releases: ReleaseMark[];
     };
@@ -41,11 +47,12 @@ export async function loadFixesPage(projectId: string): Promise<FixesPageData> {
   if (!(await dbConfigured())) return { kind: "no-db" };
   const { project, organization, user } = await requireProjectScope(projectId);
   const now = new Date();
-  const [model, evalBadges, shipped, progress, releases] = await Promise.all([
+  const [model, evalBadges, shipped, progress, archived, releases] = await Promise.all([
     loadFixes({ projectId: project.id, organization, now }),
     loadEvalBadges(project.id, user.externalId),
     loadShipped(project.id, user.externalId),
     loadPageProgress(project.id, "fixes"),
+    loadArchived(project.id, organization, user.externalId),
     loadReleases(project.id),
   ]);
   return {
@@ -56,8 +63,27 @@ export async function loadFixesPage(projectId: string): Promise<FixesPageData> {
     evalBadges,
     shipped,
     progress,
+    archived,
     releases,
   };
+}
+
+/** The archived fixes, behind `sessionIssues` (null when off). A failed read costs the list, never the page. */
+async function loadArchived(
+  projectId: string,
+  organization: Organization,
+  externalId: string,
+): Promise<ArchivedFix[] | null> {
+  if (!(await issueArchiveEnabled(organization))) return null;
+  try {
+    // Fail closed: off, no fix of the Project Agent is read.
+    const agentFixes = await sessionIssueAgentEnabled(organization);
+    return await loadArchivedFixes(projectId, undefined, agentFixes ? { agentFixes } : {});
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "archived fixes read failed");
+    reportServerException(err, externalId, { project_id: projectId, operation: "fixes_archived" });
+    return [];
+  }
 }
 
 /**

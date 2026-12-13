@@ -37,6 +37,8 @@ export interface DraftFixInput {
   measured: boolean;
   /** Its replay came out worse: ranks last. */
   worse?: boolean;
+  /** What its replay did to every stored search; absent on a replay stored before they were counted. */
+  searches?: { fixed: number; broken: number; brokenOther: number; of: number };
   /** How often it applies, for ranking measured fixes. */
   score: number;
 }

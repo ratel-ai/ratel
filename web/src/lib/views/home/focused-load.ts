@@ -6,6 +6,7 @@ import {
 } from "@/lib/platform/db/statement-timeout";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import type { RecentBurst } from "@/lib/readings/session-issues/bursts";
 import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import {
   type AgentHealthPlanLimits,
@@ -73,6 +74,7 @@ import {
   readAddedAlerts,
   readAlerting,
   readAlertRuleCounts,
+  readBursts,
   readDailyAggregates,
   readDailyTraces,
   readFixes,
@@ -239,6 +241,8 @@ export interface FocusedReads {
   topology: (at: OverviewReadScope) => Promise<Topology>;
   fixes: (at: OverviewReadScope) => Promise<FixesSlice>;
   pendingRewrites: (at: OverviewReadScope) => Promise<number>;
+  /** The day's error bursts, behind `sessionIssues`; left out, none are read. */
+  bursts?: (at: OverviewReadScope) => Promise<readonly RecentBurst[]>;
   intents: (at: OverviewReadScope) => Promise<IntentsRead | null>;
   tasks: (at: OverviewReadScope) => Promise<TasksRead | null>;
   dailyAggregates: (at: OverviewReadScope) => Promise<DailyAggregateRow[]>;
@@ -545,9 +549,14 @@ export async function loadAttention(
     read(at, "tasks", (run) => run(at.scope)),
     read(at, "dailyAggregates", (run) => run(at.scope)),
   ]);
+  // A failed read drops the row, never the list; it does not make the list partial.
+  const bursts = at.reads.bursts
+    ? await read(at, "bursts", (run) => (run ? run(at.scope) : Promise.resolve([])))
+    : [];
   const { project, window, windowDays, range } = at;
   const dashboard = buildDashboardModel(aggregates === FAILED ? [] : aggregates, [...range.days]);
   const attention = overviewAttention({
+    bursts: bursts === FAILED ? [] : bursts,
     projectId: project.id,
     window,
     traces: orNull(traces),
@@ -697,6 +706,7 @@ export const FOCUSED_READS: FocusedReads = {
     ),
   fixes: readFixes,
   pendingRewrites: readPendingRewrites,
+  bursts: readBursts,
   intents: readIntentsGlance,
   tasks: readTasksGlance,
   dailyAggregates: readDailyAggregates,

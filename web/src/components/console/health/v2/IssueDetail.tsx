@@ -11,6 +11,7 @@ import { ArrowUpRight, EyeOff, PenLine } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { dismissSlowSignalAction } from "@/app/(console)/project/[projectId]/health/signal-actions";
+import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
 import { groupFixLead, memberLabel, primaryOf } from "@/components/console/health/problem-groups";
 import { storyDay } from "@/components/console/health/TurnStory";
 import { type ExamplesCache, IssueExamples } from "@/components/console/health/v2/IssueExamples";
@@ -51,6 +52,8 @@ export function IssueDetail({
   lockedPlan = null,
   focusExamples,
   cache,
+  archiveMember = null,
+  tracesFirst = false,
 }: {
   projectId: string;
   row: IssueRow;
@@ -63,8 +66,21 @@ export function IssueDetail({
   /** Opened from "See turns": bring the examples into view. */
   focusExamples: boolean;
   cache: ExamplesCache;
+  /**
+   * Archive one tool (or pair) of a row of several (`sessionIssues`): each in the Tools list gets
+   * the archive box. `gone` are those archived here and not yet read again; the Panel leaves them out.
+   */
+  archiveMember?: { gone: ReadonlySet<string>; onArchive: (memberId: string) => void } | null;
+  /** The example turns right under what to do, as "Traces" (`sessionIssues`): the evidence before the numbers. */
+  tracesFirst?: boolean;
 }) {
-  const { group } = row;
+  const live = archiveMember
+    ? row.group.members.filter((member) => !archiveMember.gone.has(member.id))
+    : row.group.members;
+  const group =
+    live.length > 0 && live.length < row.group.members.length
+      ? { ...row.group, members: live }
+      : row.group;
   const several = group.members.length > 1;
   const lead = primaryOf(group);
   const [picked, setPicked] = useState<string | null>(
@@ -86,6 +102,28 @@ export function IssueDetail({
     if (focusExamples && examplesRef.current) scrollIntoPanel(examplesRef.current);
   }, [focusExamples]);
 
+  const examples = (
+    <section
+      ref={examplesRef}
+      aria-labelledby={`${row.key}-examples`}
+      className="flex scroll-mt-4 flex-col gap-2"
+      data-issue-traces={tracesFirst ? "first" : undefined}
+    >
+      <h3 id={`${row.key}-examples`} className="text-sm font-semibold text-fg">
+        {tracesFirst ? "Traces" : "Example turns"}
+      </h3>
+      <IssueExamples
+        projectId={projectId}
+        members={shownMembers}
+        labelTools={shownMembers.length > 1}
+        examplesAllowed={examplesAllowed}
+        upgradeHref={upgradeHref}
+        lockedPlan={lockedPlan}
+        cache={cache}
+      />
+    </section>
+  );
+
   return (
     <div className="flex flex-col gap-6" data-issue-detail={row.kind}>
       {/* Where it came from (RC-45). */}
@@ -105,12 +143,23 @@ export function IssueDetail({
         ) : null}
       </section>
 
-      {several ? (
+      {tracesFirst ? examples : null}
+
+      {/* A row of several keeps its Tools list while one is left, so the last can be archived from it too. */}
+      {several || (archiveMember && row.group.members.length > 1) ? (
         <Members
           members={group.members}
           task={row.task}
           selectedId={selected?.id ?? null}
           onPick={setPicked}
+          onArchive={
+            archiveMember
+              ? (id) => {
+                  if (picked === id) setPicked(null);
+                  archiveMember.onArchive(id);
+                }
+              : null
+          }
         />
       ) : null}
 
@@ -132,24 +181,7 @@ export function IssueDetail({
         ) : null}
       </section>
 
-      <section
-        ref={examplesRef}
-        aria-labelledby={`${row.key}-examples`}
-        className="flex scroll-mt-4 flex-col gap-2"
-      >
-        <h3 id={`${row.key}-examples`} className="text-sm font-semibold text-fg">
-          Example turns
-        </h3>
-        <IssueExamples
-          projectId={projectId}
-          members={shownMembers}
-          labelTools={shownMembers.length > 1}
-          examplesAllowed={examplesAllowed}
-          upgradeHref={upgradeHref}
-          lockedPlan={lockedPlan}
-          cache={cache}
-        />
-      </section>
+      {tracesFirst ? null : examples}
 
       <Numbers
         signal={selected ?? lead}
@@ -307,18 +339,20 @@ function HideSlow({ projectId, signal }: { projectId: string; signal: SignalView
   );
 }
 
-/** Every tool of the row, with its own number; one picked narrows the panel to it. */
+/** Every tool of the row, with its own number; one picked narrows the panel to it. With `onArchive`, each can be archived alone. */
 function Members({
   members,
   task,
   selectedId,
   onPick,
+  onArchive = null,
 }: {
   members: readonly SignalView[];
   /** The row's task, so a member raised on it wears its color. */
   task: IssueRow["task"];
   selectedId: string | null;
   onPick: (id: string | null) => void;
+  onArchive?: ((id: string) => void) | null;
 }) {
   const item = (active: boolean) =>
     cn(
@@ -329,20 +363,22 @@ function Members({
     <section aria-label="Tools" className="flex flex-col gap-1">
       <h3 className="text-sm font-semibold text-fg">Tools</h3>
       <ul className="flex flex-col">
-        <li>
-          <button
-            type="button"
-            aria-pressed={selectedId === null}
-            onClick={() => onPick(null)}
-            className={item(selectedId === null)}
-          >
-            <span className="min-w-0 flex-1">
-              All {members.length} {memberNoun(members, members.length)}
-            </span>
-          </button>
-        </li>
+        {members.length > 1 ? (
+          <li>
+            <button
+              type="button"
+              aria-pressed={selectedId === null}
+              onClick={() => onPick(null)}
+              className={item(selectedId === null)}
+            >
+              <span className="min-w-0 flex-1">
+                All {members.length} {memberNoun(members, members.length)}
+              </span>
+            </button>
+          </li>
+        ) : null}
         {members.map((member) => (
-          <li key={member.id}>
+          <li key={member.id} className="flex items-center gap-1">
             <button
               type="button"
               aria-pressed={selectedId === member.id}
@@ -354,6 +390,9 @@ function Members({
                 {clampFigures(member.figure.display)}
               </span>
             </button>
+            {onArchive ? (
+              <ArchiveButton data-member-archive={member.id} onClick={() => onArchive(member.id)} />
+            ) : null}
           </li>
         ))}
       </ul>

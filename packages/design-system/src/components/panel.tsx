@@ -3,10 +3,24 @@
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useRef } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+} from "react";
 import { cn } from "../cn";
 import { IconButton } from "./button";
-import { canStep, eventFromInside, isTypingTarget, PEEK_PARAM, withPeek } from "./peek";
+import {
+  canStep,
+  eventFromInside,
+  isTypingTarget,
+  keepsPanelOpen,
+  PEEK_PARAM,
+  withPeek,
+} from "./peek";
 
 export type PanelProps = {
   open: boolean;
@@ -25,6 +39,11 @@ export type PanelProps = {
   layer?: "panel" | "dialog";
   /** Where focus lands on open, when the body has one obvious first field. Defaults to the first control. */
   initialFocus?: RefObject<HTMLElement | null>;
+  /**
+   * Close on a click outside it, on the page's own space or text (`keepsPanelOpen`): another row
+   * still switches it, and a control or another overlay leaves it open. Off by default.
+   */
+  closeOnOutsideClick?: boolean;
   children: ReactNode;
   className?: string;
 };
@@ -48,10 +67,25 @@ export function Panel({
   size = "default",
   layer = "panel",
   initialFocus,
+  closeOnOutsideClick = false,
   children,
   className,
 }: PanelProps) {
   const lastStepAt = useRef<number | null>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const onChange = useRef(onOpenChange);
+  onChange.current = onOpenChange;
+  useEffect(() => {
+    if (!open || !closeOnOutsideClick) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (popup.current && target instanceof Node && popup.current.contains(target)) return;
+      if (keepsPanelOpen(target)) return;
+      onChange.current(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [open, closeOnOutsideClick]);
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (!eventFromInside(event)) return;
     if (event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target)) return;
@@ -72,6 +106,7 @@ export function Panel({
     >
       <BaseDialog.Portal>
         <BaseDialog.Popup
+          ref={popup}
           onKeyDown={onKeyDown}
           initialFocus={initialFocus}
           className={cn(

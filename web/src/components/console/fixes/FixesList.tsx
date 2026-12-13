@@ -1,8 +1,9 @@
 "use client";
 
-import { StatusDot } from "@ratel/design-system/badge";
+import { StatusDot, type Tone } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
+import { cn } from "@ratel/design-system/cn";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { FilterBar, FilterChip } from "@ratel/design-system/filter-bar";
 import { Panel, usePeek } from "@ratel/design-system/panel";
@@ -16,7 +17,14 @@ import { ArrowUpRight, CircleCheck, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useMemo, useState, useTransition } from "react";
-import { dismissDraftedFixAction } from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
+import {
+  decideSessionIssueFixAction,
+  dismissDraftedFixAction,
+  reopenSessionIssueFixAction,
+  setFixArchivedAction,
+} from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
+import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
+import { useUntilRead } from "@/components/console/archive/use-until-read";
 import { EvalBadgeValue } from "@/components/console/eval-gate/EvalBadge";
 import { EvalGateSection } from "@/components/console/eval-gate/EvalGateSection";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
@@ -25,12 +33,14 @@ import { nothingToSimulate } from "@/lib/views/eval-gate/method";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import { evalHref } from "@/lib/views/eval-gate/view";
 import { type Acted, withActed } from "@/lib/views/fixes/acted";
+import type { FixRef } from "@/lib/views/fixes/archive";
 import {
   FIX_GROUP_LINES,
   FIX_GROUP_TITLES,
   FIX_GROUPS,
   type FixGroup,
   groupAnchor,
+  PROVEN_TOOLS_LINE,
 } from "@/lib/views/fixes/groups";
 import { descriptionHref, type FixFilters, hasFilters, NO_FILTERS } from "@/lib/views/fixes/href";
 import { FIX_KIND_LABELS, FIX_KINDS, type FixKind } from "@/lib/views/fixes/kinds";
@@ -43,6 +53,7 @@ import {
   releaseOptions,
 } from "@/lib/views/fixes/release";
 import { filterFixes, findFix } from "@/lib/views/fixes/select";
+import { type FixVerdict, weekly } from "@/lib/views/fixes/session-effect";
 import { type FixShipped, shippedFor, shippedLabel } from "@/lib/views/fixes/shipped";
 import type { Fix, FixesModel } from "@/lib/views/fixes/types";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
@@ -64,6 +75,15 @@ const RELEASE_SIDES: { value: ReleaseSide; label: string }[] = [
 ];
 
 const ALL = "all";
+
+/** An applied fix's verdict as status: working is green, still happening a warning, the rest neutral. */
+const VERDICT_TONE: Readonly<Record<FixVerdict, Exclude<Tone, "accent">>> = {
+  working: "success",
+  better: "warning",
+  same: "warning",
+  worse: "danger",
+  early: "neutral",
+};
 
 /** What a row's one action says, per table: the same on every row of it. */
 const ROW_ACTION: Readonly<Record<FixGroup, string>> = {
@@ -88,6 +108,7 @@ export function FixesList({
   evalBadges = null,
   shipped = null,
   taskSimulations = false,
+  archive = false,
   releases = [],
 }: {
   model: FixesModel;
@@ -97,6 +118,8 @@ export function FixesList({
   /** Each shipped fix's newest shipment, by fix id (RC-72); null when none. */
   shipped?: Readonly<Record<string, FixShipped>> | null;
   taskSimulations?: boolean;
+  /** `sessionIssues`: "Dismiss" reads "Archive", and its toast offers Undo. Off, as before. */
+  archive?: boolean;
   /** The project's releases, oldest first; empty shows no release menu. */
   releases?: readonly ReleaseMark[];
 }) {
@@ -104,7 +127,8 @@ export function FixesList({
   const peek = usePeek();
   const [filters, setFilters, hrefWith] = useFixFilters();
   const [, startTransition] = useTransition();
-  const [acted, setActed] = useState<ReadonlyMap<string, Acted>>(new Map());
+  // What was done here and not yet read again; a new read (after Put back, too) says it all.
+  const [acted, setActed] = useUntilRead<ReadonlyMap<string, Acted>>(model, () => new Map());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [lastId, setLastId] = useState<string | null>(null);
   const at = useMemo(() => new Date(now), [now]);
@@ -119,9 +143,15 @@ export function FixesList({
     (section) =>
       section.fixes.length > 0 || (section.group === "descriptions" && applied.length > 0),
   );
-  const ordered = sections.flatMap((section) => section.fixes);
-  const current = findFix([...lists.open, ...lists.applied], peek.id);
-  const showing = current ?? findFix([...model.open, ...model.applied], lastId);
+  // Session issues' fixes marked applied, each measured; one just reopened leaves until the list is read again.
+  const measured = filterFixes(
+    (model.measured ?? []).filter((fix) => !acted.has(fix.id)),
+    filters,
+  );
+  const ordered = [...sections.flatMap((section) => section.fixes), ...measured];
+  const current = findFix([...lists.open, ...lists.applied, ...measured], peek.id);
+  const showing =
+    current ?? findFix([...model.open, ...model.applied, ...(model.measured ?? [])], lastId);
 
   const openRow = (id: string) => {
     setLastId(id);
@@ -163,12 +193,167 @@ export function FixesList({
         toast({ title: "Couldn't dismiss the fix", description: outcome.message, tone: "danger" });
         return;
       }
+      toast(
+        archive
+          ? {
+              title: "Fix archived",
+              description: "Find it under Archived to unarchive it.",
+              action: {
+                label: "Undo",
+                onClick: () =>
+                  undoArchive(fix, { kind: "drafted_fix", proposalId: fix.sourceId }, before),
+              },
+            }
+          : {
+              title: "Fix dismissed",
+              description: "Later readings won't draft this change again.",
+            },
+      );
+      router.refresh();
+    });
+  };
+
+  /** Undo of an archive: the fix is put back, and its row returns. */
+  const undoArchive = (fix: Fix, ref: FixRef, before: Acted | null) => {
+    startTransition(async () => {
+      const outcome = await settle(() => setFixArchivedAction(model.projectId, ref, false));
+      if (!outcome.ok) {
+        toast({
+          title: "Couldn't unarchive the fix",
+          description: outcome.message,
+          tone: "danger",
+        });
+        return;
+      }
+      mark(fix.id, before);
+      router.refresh();
+    });
+  };
+
+  /**
+   * A session issue's fix, decided: dismissed, or its change marked as made.
+   * Either way it leaves the list at once and the stored issue keeps the
+   * decision, so a later reading does not bring it back.
+   */
+  const decideSessionFix = (fix: Fix, decision: "dismissed" | "applied") => {
+    const before = acted.get(fix.id) ?? null;
+    const ids = [
+      fix.sourceId,
+      ...fix.aliases.flatMap((alias) =>
+        alias.startsWith("session:") ? [alias.slice("session:".length)] : [],
+      ),
+    ];
+    setBusyRow(fix.id, true);
+    if (current?.id === fix.id) peek.close();
+    mark(fix.id, "dismissed");
+    startTransition(async () => {
+      const outcome = await settle(() =>
+        decideSessionIssueFixAction(model.projectId, ids, decision),
+      );
+      setBusyRow(fix.id, false);
+      if (!outcome.ok) {
+        mark(fix.id, before);
+        toast({
+          title:
+            decision === "applied"
+              ? "Couldn't mark the fix as applied"
+              : "Couldn't dismiss the fix",
+          description: outcome.message,
+          tone: "danger",
+        });
+        return;
+      }
+      toast(
+        decision === "applied"
+          ? {
+              title: "Fix marked as applied",
+              description:
+                "It moved to Applied, where later readings say how often the issue happens since.",
+            }
+          : archive
+            ? {
+                title: "Fix archived",
+                description: "Find it under Archived to unarchive it.",
+                action: {
+                  label: "Undo",
+                  onClick: () => undoArchive(fix, { kind: "session_fix", issueIds: ids }, before),
+                },
+              }
+            : {
+                title: "Fix dismissed",
+                description: "Later readings won't bring this issue's fix back.",
+              },
+      );
+      router.refresh();
+    });
+  };
+
+  /** An applied session fix, reopened: the change was not made after all, or did not hold. Its issue is open again. */
+  const reopenSessionFix = (fix: Fix) => {
+    const before = acted.get(fix.id) ?? null;
+    setBusyRow(fix.id, true);
+    if (current?.id === fix.id) peek.close();
+    mark(fix.id, "reverted");
+    startTransition(async () => {
+      const outcome = await settle(() =>
+        reopenSessionIssueFixAction(model.projectId, [fix.sourceId]),
+      );
+      setBusyRow(fix.id, false);
+      if (!outcome.ok) {
+        mark(fix.id, before);
+        toast({ title: "Couldn't reopen the fix", description: outcome.message, tone: "danger" });
+        return;
+      }
       toast({
-        title: "Fix dismissed",
-        description: "Later readings won't draft this change again.",
+        title: "Fix reopened",
+        description: "Its issue is open again, and its fix is back in the list.",
       });
       router.refresh();
     });
+  };
+
+  /**
+   * `sessionIssues`: how a row archives its fix, as its Panel does; null where it cannot. A session
+   * issue's fix is archived while it is open, a drafted change here (a rewrite on Quality).
+   */
+  const archiveOf = (fix: Fix): (() => void) | null => {
+    if (!archive || !fix.actions.dismiss) return null;
+    if (fix.source === "session") {
+      return fix.status === "applied" ? null : () => decideSessionFix(fix, "dismissed");
+    }
+    return fix.source === "craft" ? () => dismiss(fix) : null;
+  };
+
+  /**
+   * The row's action, and beside it the archive box where the fix can be archived. Proven fixes
+   * (`sessionIssues`): the box shows only while the row is hovered, focused or open.
+   */
+  const rowActions = (fix: Fix) => {
+    const onArchive = archiveOf(fix);
+    return (
+      <span className="flex items-center justify-end gap-1">
+        {rowAction(fix)}
+        {onArchive ? (
+          <span
+            className={cn(
+              model.provenOnly &&
+                "opacity-0 transition-opacity duration-120 group-hover/fix-row:opacity-100 group-focus-within/fix-row:opacity-100 group-data-selected/fix-row:opacity-100",
+            )}
+            data-fix-row-archive-hover={model.provenOnly ? "" : undefined}
+          >
+            <ArchiveButton
+              data-fix-row-archive=""
+              disabled={busy.has(fix.id)}
+              onClick={(event) => {
+                // The row opens the fix's Panel: archiving from the row does not open it too.
+                event.stopPropagation();
+                onArchive();
+              }}
+            />
+          </span>
+        ) : null}
+      </span>
+    );
   };
 
   /** The one action a row shows: the same for every row of its table. */
@@ -185,7 +370,8 @@ export function FixesList({
         </Link>
       );
     }
-    return fix.actions.copy ? (
+    // Proven fixes: the instructions are copied from the fix's Panel, where they are shown.
+    return fix.actions.copy && !model.provenOnly ? (
       <CopyChangeButton
         text={fix.actions.copy.text}
         label={ROW_ACTION[fix.group]}
@@ -197,6 +383,31 @@ export function FixesList({
 
   /** The Panel's actions: the row's, as the primary one, Mark as shipped, and Dismiss where the fix can be dismissed. An applied fix has no ship button: it already shows on Ship. */
   const panelActions = (fix: Fix): ReactNode => {
+    // A session issue's fix marked applied: when, and the way back.
+    if (fix.status === "applied" && fix.source === "session") {
+      return (
+        <>
+          {fix.appliedAt ? (
+            <span className="text-ui text-fg-muted">
+              Marked applied{" "}
+              <time dateTime={fix.appliedAt} title={formatTimestamp(fix.appliedAt)}>
+                {relativeTimeLabel(new Date(fix.appliedAt), at)}
+              </time>
+            </span>
+          ) : null}
+          {fix.actions.reopen ? (
+            <Button
+              size="md"
+              variant="secondary"
+              disabled={busy.has(fix.id)}
+              onClick={() => reopenSessionFix(fix)}
+            >
+              Reopen
+            </Button>
+          ) : null}
+        </>
+      );
+    }
     if (fix.status === "applied") {
       return (
         <>
@@ -218,16 +429,62 @@ export function FixesList({
         </>
       );
     }
+    // A session issue's fix: the prompt, then the two decisions its stored issue keeps. Proven
+    // fixes show the instructions in the Panel, with their own copy button.
+    if (fix.source === "session") {
+      return (
+        <>
+          {fix.actions.copy && !model.provenOnly ? (
+            <CopyChangeButton
+              text={fix.actions.copy.text}
+              label={ROW_ACTION[fix.group]}
+              size="md"
+              variant="primary"
+            />
+          ) : null}
+          {fix.actions.markApplied ? (
+            <Button
+              size="md"
+              variant="secondary"
+              disabled={busy.has(fix.id)}
+              onClick={() => decideSessionFix(fix, "applied")}
+            >
+              Mark applied
+            </Button>
+          ) : null}
+          {fix.actions.dismiss ? (
+            archive ? (
+              <ArchiveButton
+                size="icon"
+                disabled={busy.has(fix.id)}
+                onClick={() => decideSessionFix(fix, "dismissed")}
+              />
+            ) : (
+              <Button
+                size="md"
+                variant="ghost"
+                disabled={busy.has(fix.id)}
+                onClick={() => decideSessionFix(fix, "dismissed")}
+              >
+                Dismiss
+              </Button>
+            )
+          ) : null}
+        </>
+      );
+    }
     // A rewrite is dismissed where it is applied, on Quality; a drafted change here.
     const dismissable = fix.actions.dismiss && fix.source === "craft";
     const shipButton = (
       <MarkShippedButton projectId={model.projectId} fix={fix} shipped={shippedFor(shipped, fix)} />
     );
-    const dismissButton = dismissable ? (
+    const dismissButton = !dismissable ? null : archive ? (
+      <ArchiveButton size="icon" disabled={busy.has(fix.id)} onClick={() => dismiss(fix)} />
+    ) : (
       <Button size="md" variant="ghost" disabled={busy.has(fix.id)} onClick={() => dismiss(fix)}>
         Dismiss
       </Button>
-    ) : null;
+    );
     if (fix.group === "descriptions") {
       return (
         <>
@@ -245,7 +502,7 @@ export function FixesList({
     }
     return (
       <>
-        {fix.actions.copy ? (
+        {fix.actions.copy && !model.provenOnly ? (
           <CopyChangeButton
             text={fix.actions.copy.text}
             label={ROW_ACTION[fix.group]}
@@ -269,44 +526,63 @@ export function FixesList({
   );
   // The title is short and the pins carry the names, so from xl the pins get the room. Narrower
   // (the rail takes 240 px from md) the pins sit under the title, so equal titles stay apart.
+  const evidenceColumn: Column<Fix> = {
+    id: "evidence",
+    header: "Evidence",
+    hiddenBelow: "lg",
+    className: "min-w-24",
+    cell: (fix) => <EvidenceValue evidence={fix.evidence} />,
+  };
+  // Proven fixes (`sessionIssues`): the evidence first, no Affects column and no pins under the
+  // title (the Panel names what a fix touches), and the action column only as wide as it needs.
+  const proven = model.provenOnly === true;
   const columns: readonly Column<Fix>[] = [
+    ...(proven ? [{ ...evidenceColumn, className: "w-px whitespace-nowrap" }] : []),
     {
       id: "fix",
       header: "Fix",
-      // min-width beats max-width: the title keeps its room and still truncates inside it.
-      className: "max-w-0 max-xl:w-full xl:min-w-72",
+      // min-width beats max-width: the title keeps its room and still truncates inside it. Proven,
+      // the title takes the spare width, so the effect sits at the right beside the action.
+      className: proven ? "w-full max-w-0 xl:min-w-72" : "max-w-0 max-xl:w-full xl:min-w-72",
       cell: (fix) => (
         <span className="flex min-w-0 flex-col gap-1.5 max-xl:py-2">
-          <ShippedTitle fix={fix} shipped={shippedFor(shipped, fix)} />
-          <span className="flex min-w-0 pl-6.5 xl:hidden">{pins(fix)}</span>
+          <ShippedTitle fix={fix} shipped={shippedFor(shipped, fix)} named={proven} />
+          {proven ? null : <span className="flex min-w-0 pl-6.5 xl:hidden">{pins(fix)}</span>}
           <span className="pl-6.5 sm:hidden">
-            <EffectValue effect={fix.effect} gain={fix.gain} />
+            <EffectValue effect={fix.effect} gain={fix.gain} icons={model.provenOnly} />
           </span>
         </span>
       ),
     },
-    {
-      id: "affects",
-      header: "Affects",
-      className: "w-full max-w-0 max-xl:hidden",
-      headerClassName: "max-xl:hidden",
-      cell: (fix) => pins(fix),
-    },
+    ...(proven
+      ? []
+      : [
+          {
+            id: "affects",
+            header: "Affects",
+            className: "w-full max-w-0 max-xl:hidden",
+            headerClassName: "max-xl:hidden",
+            cell: (fix) => pins(fix),
+          } satisfies Column<Fix>,
+        ]),
     // Fixed widths (min-width, which the full-width pins column cannot squeeze), so every table lines up.
     {
       id: "effect",
       header: "Effect",
       hiddenBelow: "sm",
-      className: "max-w-64 min-w-52 py-2",
-      cell: (fix) => <EffectValue effect={fix.effect} gain={fix.gain} />,
+      // Proven, the icons lean right, beside the action.
+      ...(proven ? { align: "right" as const } : {}),
+      className: proven ? "w-px whitespace-nowrap py-2" : "max-w-64 min-w-52 py-2",
+      cell: (fix) => (
+        <EffectValue
+          effect={fix.effect}
+          gain={fix.gain}
+          icons={model.provenOnly}
+          className={proven ? "flex-nowrap justify-end" : undefined}
+        />
+      ),
     },
-    {
-      id: "evidence",
-      header: "Evidence",
-      hiddenBelow: "lg",
-      className: "min-w-24",
-      cell: (fix) => <EvidenceValue evidence={fix.evidence} />,
-    },
+    ...(proven ? [] : [evidenceColumn]),
     ...(evalBadges
       ? [
           {
@@ -324,10 +600,82 @@ export function FixesList({
       id: "action",
       header: <span className="sr-only">Action</span>,
       align: "right",
-      className: "min-w-46",
+      className: proven ? "w-px whitespace-nowrap" : "min-w-46",
       // On a phone the row opens the Panel, where the same action leads.
       hiddenBelow: "sm",
-      cell: (fix) => <span className="flex justify-end">{rowAction(fix)}</span>,
+      cell: (fix) => rowActions(fix),
+    },
+  ];
+
+  /** An applied fix's row: what was counted before, what since, and what that says. */
+  const measuredOf = (fix: Fix) =>
+    fix.detail.source === "session" ? (fix.detail.measured ?? null) : null;
+  const rate = (side: { times: number; days: number; perWeek: number } | null) =>
+    side ? (
+      <span
+        className="text-fg tabular-nums"
+        title={`${Math.round(side.times).toLocaleString("en-US")} in ${Math.round(Math.max(side.days, 1))} days`}
+      >
+        {weekly(side.perWeek)} a week
+      </span>
+    ) : (
+      <span className="text-fg-faint">Not read yet</span>
+    );
+  const measuredColumns: readonly Column<Fix>[] = [
+    {
+      id: "fix",
+      header: "Fix",
+      className: "max-w-0 max-xl:w-full xl:min-w-72",
+      cell: (fix) => (
+        <span className="flex min-w-0 flex-col gap-1.5 max-xl:py-2">
+          <FixTitleCell fix={rowTitle(fix, proven)} />
+          {proven ? null : <span className="flex min-w-0 pl-6.5 xl:hidden">{pins(fix)}</span>}
+        </span>
+      ),
+    },
+    ...(proven
+      ? []
+      : [
+          {
+            id: "affects",
+            header: "Affects",
+            className: "w-full max-w-0 max-xl:hidden",
+            headerClassName: "max-xl:hidden",
+            cell: (fix) => pins(fix),
+          } satisfies Column<Fix>,
+        ]),
+    // A fix with a target shows its own number before and since; the rest, how often the issue happens a week.
+    {
+      id: "before",
+      header: "Before",
+      hiddenBelow: "sm",
+      className: "min-w-28 whitespace-nowrap",
+      cell: (fix) => measuredOf(fix)?.target?.before ?? rate(measuredOf(fix)?.before ?? null),
+    },
+    {
+      id: "since",
+      header: "Since applied",
+      hiddenBelow: "sm",
+      className: "min-w-28 whitespace-nowrap",
+      cell: (fix) => {
+        const target = measuredOf(fix)?.target;
+        return target
+          ? (target.since ?? <span className="text-fg-faint">Not read yet</span>)
+          : rate(measuredOf(fix)?.since ?? null);
+      },
+    },
+    {
+      id: "result",
+      header: "Result",
+      className: "min-w-44 whitespace-nowrap",
+      cell: (fix) => {
+        const result = measuredOf(fix);
+        return result ? (
+          <span data-fix-verdict={result.verdict}>
+            <StatusDot tone={VERDICT_TONE[result.verdict]} label={result.label} />
+          </span>
+        ) : null;
+      },
     },
   ];
 
@@ -372,6 +720,7 @@ export function FixesList({
             <GroupSection
               group={group}
               count={fixes.length}
+              proven={proven}
               aside={
                 group === "descriptions" ? (
                   <DescriptionsAside
@@ -390,6 +739,7 @@ export function FixesList({
                   rowKey={(fix) => fix.id}
                   selectedKey={current?.id ?? null}
                   onRowOpen={(fix) => openRow(fix.id)}
+                  rowClassName={proven ? () => "group/fix-row" : undefined}
                 />
               ) : (
                 <div className="rounded-lg border border-line">
@@ -404,7 +754,32 @@ export function FixesList({
           </div>
         ))
       )}
+      {measured.length > 0 ? (
+        <div id="fixes-applied" className="scroll-mt-6" data-fix-measured={measured.length}>
+          <Section
+            title={
+              <span className="inline-flex items-center gap-2">
+                <CircleCheck aria-hidden strokeWidth={1.5} className="size-4 text-fg-muted" />
+                Applied
+                <span className="font-normal text-fg-subtle tabular-nums">{measured.length}</span>
+              </span>
+            }
+            description="Fixes you marked applied. Each reading counts how often the issue happens since."
+          >
+            <DataTable
+              caption="Applied fixes, newest first"
+              columns={measuredColumns}
+              rows={measured}
+              rowKey={(fix) => fix.id}
+              selectedKey={current?.id ?? null}
+              onRowOpen={(fix) => openRow(fix.id)}
+            />
+          </Section>
+        </div>
+      ) : null}
       <Panel
+        // Proven fixes (`sessionIssues`): a click on the page outside the Panel closes it.
+        closeOnOutsideClick={model.provenOnly === true}
         open={current !== null}
         onOpenChange={(next) => {
           if (!next) peek.close();
@@ -420,6 +795,7 @@ export function FixesList({
             fix={showing}
             actions={panelActions(showing)}
             projectId={model.projectId}
+            proven={model.provenOnly}
             shipped={shippedFor(shipped, showing)}
             gate={
               evalBadges ? (
@@ -463,11 +839,14 @@ function GroupSection({
   group,
   count,
   aside,
+  proven = false,
   children,
 }: {
   group: FixGroup;
   count: number;
   aside: ReactNode;
+  /** Proven fixes (`sessionIssues`): the tools line points to the Panel's instructions. */
+  proven?: boolean;
   children: ReactNode;
 }) {
   const Icon = FIX_GROUP_ICONS[group];
@@ -480,7 +859,7 @@ function GroupSection({
           <span className="font-normal text-fg-subtle tabular-nums">{count}</span>
         </span>
       }
-      description={FIX_GROUP_LINES[group]}
+      description={proven && group === "tools" ? PROVEN_TOOLS_LINE : FIX_GROUP_LINES[group]}
       actions={aside}
     >
       {children}
@@ -532,11 +911,24 @@ function subtitleOf(fix: Fix, shipped: FixShipped | null): string {
 }
 
 /** The title, and "Shipped in v2.5.0" beside it once `mark_fix_shipped` recorded it (RC-72); unshipped, the title alone, as before. */
-function ShippedTitle({ fix, shipped }: { fix: Fix; shipped: FixShipped | null }) {
-  if (!shipped) return <FixTitleCell fix={fix} />;
+/** Proven fixes (`sessionIssues`): with no pins beside it, the row's title names the tools itself. */
+function rowTitle(fix: Fix, named: boolean): Pick<Fix, "kind" | "short"> {
+  return named ? { kind: fix.kind, short: fix.title } : fix;
+}
+
+function ShippedTitle({
+  fix,
+  shipped,
+  named = false,
+}: {
+  fix: Fix;
+  shipped: FixShipped | null;
+  named?: boolean;
+}) {
+  if (!shipped) return <FixTitleCell fix={rowTitle(fix, named)} />;
   return (
     <span className="flex min-w-0 items-center gap-3">
-      <FixTitleCell fix={fix} />
+      <FixTitleCell fix={rowTitle(fix, named)} />
       <span className="shrink-0" data-fix-shipped={shipped.version}>
         <StatusDot tone="success" label={shippedLabel(shipped)} className="text-xs" />
       </span>

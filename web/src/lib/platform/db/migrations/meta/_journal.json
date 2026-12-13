@@ -981,6 +981,48 @@
       "when": 1797130864574,
       "tag": "0139_spans_mcp_client",
       "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1797130864575,
+      "tag": "0140_trace_session_issues",
+      "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1797130864576,
+      "tag": "0141_session_issue_findings",
+      "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1797130864577,
+      "tag": "0142_session_issue_archive",
+      "breakpoints": true
+    },
+    {
+      "idx": 143,
+      "version": "7",
+      "when": 1797130864578,
+      "tag": "0143_session_issue_agent",
+      "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1797130864579,
+      "tag": "0144_session_issue_proposals",
+      "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1797130864580,
+      "tag": "0145_session_issue_open_once",
+      "breakpoints": true
     }
   ]
 }
