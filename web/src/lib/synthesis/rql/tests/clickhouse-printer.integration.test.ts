@@ -33,7 +33,8 @@ const TRACE_COLUMNS = `
   duration_ms Float64, has_error Bool, input_tokens Int64, output_tokens Int64, cost_usd Float64,
   models Array(String), tools Array(String), agents Array(String), mcp_servers Array(String),
   tasks Array(String), service_name Nullable(String), environment Nullable(String),
-  session_id Nullable(String), user_id Nullable(String), properties Map(String, String)`;
+  session_id Nullable(String), user_id Nullable(String), properties Map(String, String),
+  run_failed Bool`;
 
 before(async () => {
   if (CLICKHOUSE_SKIP) return;
@@ -74,6 +75,7 @@ before(async () => {
     session_id: null,
     user_id: null,
     properties: {},
+    run_failed: false,
     ...rest,
   });
   await client.insert({
@@ -94,6 +96,7 @@ before(async () => {
       }),
       trace("t2", "2026-11-25 01:50:00.000", {
         has_error: true,
+        run_failed: true,
         input_tokens: 200,
         output_tokens: 20,
         cost_usd: 1.5,
@@ -117,6 +120,7 @@ before(async () => {
       // Before the window: no query reads it.
       trace("t4", "2026-11-24 23:00:00.000", {
         has_error: true,
+        run_failed: true,
         cost_usd: 9,
         models: ["gpt-4o"],
         session_id: "s1",

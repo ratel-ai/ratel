@@ -229,13 +229,15 @@ function pageFilterCondition(table: RqlTable, params: Params, filter: RqlQueryFi
 /**
  * A column Postgres reads from another table: in ClickHouse it comes from a lookup view of the
  * RQL database (`clickhouse/migrations/`), joined by `on` only when a query names it. `when`
- * keeps the value for some rows only, as the Postgres view does.
+ * keeps the value for some rows only, as the Postgres view does. `missing` gives a column's value
+ * for a row with no match, where the Postgres view gives one (a `coalesce`) and not null.
  */
 interface Lookup {
   view: string;
   on: readonly string[];
   columns: readonly string[];
   when?: string;
+  missing?: Readonly<Record<string, string>>;
 }
 
 const TRACE_TASKS: Lookup = { view: "lookup_trace_tasks", on: ["trace_id"], columns: ["tasks"] };
@@ -274,6 +276,8 @@ export const CLICKHOUSE_LOOKUPS: Readonly<Partial<Record<string, readonly Lookup
         "trace_cost_usd",
         "properties",
       ],
+      // Postgres: `coalesce(..., false)` when the trace is gone, as the form's status filter reads it.
+      missing: { trace_run_failed: "false" },
     },
     TRACE_TASKS,
   ],
@@ -300,7 +304,9 @@ function source(table: RqlTable, named: ReadonlySet<string>, params: Params): st
   lookups.forEach((lookup, i) => {
     const alias = quote(`lookup_${i + 1}`);
     for (const column of lookup.columns.filter((name) => named.has(name))) {
-      const value = `${alias}.${quote(column)}`;
+      const found = `${alias}.${quote(column)}`;
+      const fallback = lookup.missing?.[column];
+      const value = fallback === undefined ? found : `ifNull(${found}, ${fallback})`;
       columns.push(
         `${lookup.when ? `if(${lookup.when}, ${value}, NULL)` : value} as ${quote(column)}`,
       );
