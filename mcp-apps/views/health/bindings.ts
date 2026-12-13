@@ -14,7 +14,8 @@ const view: ViewBindings = {
   // The issue Panel is base-ui's Dialog (~100 KB with its floating-ui), as in the list view.
   // +70 KB since RW-26: Geist and Geist Mono, inlined in every view (~62 KB of base64).
   // +20 KB since RW-42: views compile the console's own app/globals.css (one stylesheet), ~17 KB more CSS.
-  budgetKb: 590,
+  // +10 KB: Agent health's issues in Ratel's groups, with the session issue rows (`sessionIssues`).
+  budgetKb: 600,
   bindings: [{ tool: "get_agent_health", config: {} }],
 };
 

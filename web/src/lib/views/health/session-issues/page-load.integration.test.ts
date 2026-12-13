@@ -397,7 +397,7 @@ test("the Summary's block read fails as nothing to show, under the supplementary
   await assert.rejects(loadSessionIssuesSummary(request, failing), /statement timeout/);
   assert.deepEqual(
     timeouts,
-    [String(supplementaryReadTimeoutMs())],
+    ["statement_timeout", String(supplementaryReadTimeoutMs())],
     "bounded by the supplementary read timeout",
   );
 

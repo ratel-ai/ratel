@@ -304,7 +304,7 @@ test("the read is bounded by the supplementary timeout, and a failed read is no 
     loadRecentBursts({ projectId: PROJECT_ID, now: NOW }, failing),
     /statement timeout/,
   );
-  assert.deepEqual(timeouts, [String(supplementaryReadTimeoutMs())]);
+  assert.deepEqual(timeouts, ["statement_timeout", String(supplementaryReadTimeoutMs())]);
 
   const reported: string[] = [];
   const bursts = await loadOrFallback<RecentBurst[]>(
