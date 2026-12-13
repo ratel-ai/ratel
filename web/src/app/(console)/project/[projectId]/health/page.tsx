@@ -301,6 +301,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
       planWindowDays: limits.agentHealthWindowDays,
       // An operator's view queues no reading.
       readOnly: inSupportSession,
+      ...(source ? { source } : {}),
     }),
   );
 

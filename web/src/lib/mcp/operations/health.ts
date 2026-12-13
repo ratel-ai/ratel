@@ -1031,6 +1031,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
           imports,
           planWindowDays: limits.agentHealthWindowDays,
           readOnly: true,
+          ...(source ? { source } : {}),
         });
         const openIssues = model.signals.length + model.lockedCount;
         // The Health score and the page's rows go to the view alone.

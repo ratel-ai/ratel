@@ -231,6 +231,7 @@ async function coverageFor(
   run: CompletedRun,
   until: Date,
   db: PageModelDeps["db"],
+  source?: TurnSourceFilter,
 ): Promise<ReadingCoverage | null> {
   const facts: CoverageRun = {
     readAt: run.finishedAt,
@@ -240,11 +241,14 @@ async function coverageFor(
     mix: mixOf(run.turnSourceMix),
   };
   try {
-    return await withStatementTimeout((tx) => loadReadingCoverage(projectId, facts, until, tx), {
-      operation: "agent_health_coverage",
-      db: db as BoundReadDb,
-      timeoutMs: supplementaryReadTimeoutMs(),
-    });
+    return await withStatementTimeout(
+      (tx) => loadReadingCoverage(projectId, facts, until, tx, source),
+      {
+        operation: "agent_health_coverage",
+        db: db as BoundReadDb,
+        timeoutMs: supplementaryReadTimeoutMs(),
+      },
+    );
   } catch (err) {
     logger.error({ err, project_id: projectId }, "reading coverage unreadable");
     reportServerException(err, `project:${projectId}`, { operation: "agent_health_coverage" });
@@ -496,7 +500,7 @@ export async function loadHealthPageModel(
     model.earlyReading
       ? earlyProgressFor(projectId, run.turnsScanned, limits.agentHealthWindowDays, now, deps.db)
       : null,
-    coverageFor(projectId, completed, fixed ? until : now, deps.db),
+    coverageFor(projectId, completed, fixed ? until : now, deps.db, bySource ? source : undefined),
   ]);
   return {
     ...model,
