@@ -1,6 +1,6 @@
 import { cutText } from "@/lib/platform/storable";
 import { attrString } from "../anyvalue";
-import { firstString, MCP_SESSION_KEYS } from "../attr-resolve";
+import { AGENT_KEYS, firstString, MCP_SESSION_KEYS } from "../attr-resolve";
 import { toolNameOf, toolSpanDialect } from "../span-facts";
 import type { DecodedSpan } from "../types";
 import { type DetectSource, entityKey } from "./keys";
@@ -56,6 +56,15 @@ const MAX_SESSION_ID = 256;
 /** The MCP transport session the span itself names (`mcp.session.id`), or null. */
 export function mcpSessionIdOf(span: DecodedSpan): string | null {
   return cutText(firstString(span.attributes, MCP_SESSION_KEYS), MAX_SESSION_ID);
+}
+
+/**
+ * The MCP client that made a provided call, or null. The server's MCP session
+ * names it in the agent attribute (`gen_ai.agent.name`, from the client's
+ * user agent: `lib/mcp/telemetry/session.ts`); it is a caller, not an agent.
+ */
+export function mcpClientOf(span: DecodedSpan): string | null {
+  return isMcpServerSpan(span) ? entityKey(firstString(span.attributes, AGENT_KEYS)) : null;
 }
 
 /** An MCP request span of kind SERVER: the exporting process is the MCP server. */

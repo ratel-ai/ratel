@@ -197,6 +197,10 @@ export const otelSpans = pgTable(
     // The MCP transport session (`mcp.session.id`). `attributes` keeps that key
     // only on tool spans, so ingest stores it here. The backfill does not fill it.
     mcpSessionId: text("mcp_session_id"),
+    // The MCP client that made a provided call (`claude-code`, from `gen_ai.agent.name` on the
+    // server span): a caller of the server, never an agent (FCI-90). Null on other spans, and on
+    // spans stored before migration 0139.
+    mcpClient: text("mcp_client"),
     // RTL-321: the conversation and the customer's end user the span ran for, with
     // the values `trace_events.session_id` / `end_user_id` get (the project's own keys, then
     // `SESSION_KEYS`, then `MCP_SESSION_KEYS`, and `USER_KEYS`, read up the span's ancestors and

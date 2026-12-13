@@ -2274,7 +2274,7 @@
   {
     "name": "get_mcp_server",
     "title": "Get an MCP server",
-    "description": "One MCP server from list_mcp_servers: its stats, per-tool calls, errors and p50/p95 latency, the agents that call it, and the protocol versions and transports in use when the spans name them.",
+    "description": "One MCP server from list_mcp_servers: its stats, per-tool calls, errors and p50/p95 latency, the agents that call it, the MCP clients that call it (callers, such as claude-code; provided side only), and the protocol versions and transports in use when the spans name them.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
