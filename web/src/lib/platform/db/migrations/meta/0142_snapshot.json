@@ -1,6 +1,6 @@
 {
-  "id": "ce4fe121-4efb-4748-a4ef-a152b468265d",
-  "prevId": "feff3371-e59e-4f93-b0e8-6f42ad471658",
+  "id": "feff3371-e59e-4f93-b0e8-6f42ad471658",
+  "prevId": "d8106d2f-589b-4aa1-8a43-82aa83c64c77",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4996,6 +4996,12 @@
         "properties": {
           "name": "properties",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mcp_client": {
+          "name": "mcp_client",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -23389,37 +23395,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'judge'"
-        },
-        "thread_id": {
-          "name": "thread_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "agent_group": {
-          "name": "agent_group",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fixed_group": {
-          "name": "fixed_group",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "signal_id": {
-          "name": "signal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -23483,10 +23458,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "session_issue_findings_source_check": {
-          "name": "session_issue_findings_source_check",
-          "value": "\"session_issue_findings\".\"source\" in ('judge', 'agent')"
-        },
         "session_issue_findings_verdict_check": {
           "name": "session_issue_findings_verdict_check",
           "value": "\"session_issue_findings\".\"verdict\" in ('real', 'normal', 'unclear')"
@@ -23604,161 +23575,11 @@
       "checkConstraints": {
         "session_issue_judge_calls_purpose_check": {
           "name": "session_issue_judge_calls_purpose_check",
-          "value": "\"session_issue_judge_calls\".\"purpose\" in ('judge', 'check', 'investigate')"
+          "value": "\"session_issue_judge_calls\".\"purpose\" in ('judge', 'check')"
         },
         "session_issue_judge_calls_status_check": {
           "name": "session_issue_judge_calls_status_check",
           "value": "\"session_issue_judge_calls\".\"status\" in ('reserved', 'spent', 'failed')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.session_issue_investigations": {
-      "name": "session_issue_investigations",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "issue_kind": {
-          "name": "issue_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "subject_key": {
-          "name": "subject_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "signal_id": {
-          "name": "signal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "facts_hash": {
-          "name": "facts_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rank": {
-          "name": "rank",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fixed_group": {
-          "name": "fixed_group",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "thread_id": {
-          "name": "thread_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reservation_id": {
-          "name": "reservation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'open'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "finished_at": {
-          "name": "finished_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "session_issue_investigations_thread_idx": {
-          "name": "session_issue_investigations_thread_idx",
-          "columns": [
-            {
-              "expression": "thread_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "session_issue_investigations_project_idx": {
-          "name": "session_issue_investigations_project_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "session_issue_investigations_project_id_projects_id_fk": {
-          "name": "session_issue_investigations_project_id_projects_id_fk",
-          "tableFrom": "session_issue_investigations",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "session_issue_investigations_status_check": {
-          "name": "session_issue_investigations_status_check",
-          "value": "\"session_issue_investigations\".\"status\" in ('open', 'recorded', 'unclear')"
         }
       },
       "isRLSEnabled": false

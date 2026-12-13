@@ -1,6 +1,6 @@
 {
-  "id": "feff3371-e59e-4f93-b0e8-6f42ad471658",
-  "prevId": "d8106d2f-589b-4aa1-8a43-82aa83c64c77",
+  "id": "d8106d2f-589b-4aa1-8a43-82aa83c64c77",
+  "prevId": "65fc4a59-81e8-4df0-8013-838ce0032ce8",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4996,6 +4996,12 @@
         "properties": {
           "name": "properties",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mcp_client": {
+          "name": "mcp_client",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -23014,24 +23020,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'open'"
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "archived_by": {
-          "name": "archived_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fix_archived_at": {
-          "name": "fix_archived_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         },
         "severity": {
           "name": "severity",

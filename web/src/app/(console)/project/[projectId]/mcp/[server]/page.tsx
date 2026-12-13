@@ -175,6 +175,10 @@ async function McpServerPageContent({ params, searchParams }: McpServerPageProps
             role: agent === null ? null : roleOf(agent),
             href: agent === null ? null : agentHref(project.id, agent, query),
           })),
+        callers: detail.callers.map((caller) => ({
+          name: caller.client ?? "No client named",
+          calls: caller.calls,
+        })),
         recentErrors: (extras?.recent ?? []).map((error) => ({
           tool: error.tool,
           message: error.message,

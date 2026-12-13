@@ -75,12 +75,21 @@ export interface McpCallingAgent {
   calls: number;
 }
 
+/** An MCP client (`claude-code`) that called a provided server: a caller, never an agent (FCI-90). */
+export interface McpCaller {
+  /** Null: the call's span names no client. */
+  client: string | null;
+  calls: number;
+}
+
 export interface McpServerDetail {
   server: McpServerRow;
   /** The roles the server has in the window, busiest first. */
   roles: McpRole[];
   tools: McpToolStat[];
   agents: McpCallingAgent[];
+  /** The MCP clients that called, busiest first. Empty for a consumed server: only the server's span names its client. */
+  callers: McpCaller[];
   /**
    * `mcp.protocol.version` and `network.transport` in use. Absent (not empty)
    * when no span of the window keeps them: `otel_spans.attributes` keeps
@@ -98,6 +107,7 @@ const DAY_MS = 86_400_000;
 const MAX_SERVERS = 200;
 const MAX_TOOLS = 200;
 const MAX_AGENTS = 50;
+const MAX_CALLERS = 50;
 const MAX_ENVIRONMENTS = 50;
 const MAX_FACET_VALUES = 20;
 
@@ -141,7 +151,7 @@ export async function getMcpServer(
   const server = ref.role ? roles.find((row) => row.role === ref.role) : roles[0];
   if (!server) return null;
   const target = { key: server.key, role: server.role };
-  const [tools, facets, agents] = await Promise.all([
+  const [tools, facets, agents, callers] = await Promise.all([
     db.execute(mcpToolsQuery(projectId, target, window)).then((result) => rowsOf<ToolRow>(result)),
     db
       .execute(mcpFacetsQuery(projectId, target, window))
@@ -149,6 +159,11 @@ export async function getMcpServer(
     db
       .execute(mcpAgentsQuery(projectId, target, window))
       .then((result) => rowsOf<AgentRow>(result)),
+    target.role === "provided"
+      ? db
+          .execute(mcpCallersQuery(projectId, target, window))
+          .then((result) => rowsOf<CallerRow>(result))
+      : Promise.resolve([]),
   ]);
   const facet = (name: FacetRow["facet"]) =>
     facets
@@ -161,6 +176,7 @@ export async function getMcpServer(
     roles: roles.map((row) => row.role),
     tools: tools.map(toToolStat),
     agents: agents.map((row) => ({ agent: row.agent, calls: Number(row.calls) })),
+    callers: callers.map((row) => ({ client: row.client, calls: Number(row.calls) })),
     ...(protocolVersions.length > 0 ? { protocolVersions } : {}),
     ...(transports.length > 0 ? { transports } : {}),
   };
@@ -304,6 +320,22 @@ export function mcpAgentsQuery(
   `;
 }
 
+/** The MCP clients that called a provided server: its own spans name them (`mcp_client`). */
+export function mcpCallersQuery(
+  projectId: string,
+  ref: Required<McpServerRef>,
+  window: McpServerWindow,
+): SQL {
+  return sql`
+    select s.mcp_client as client, count(*)::int as calls
+    from otel_spans s
+    where ${serverSpans(projectId, window, ref)}
+    group by 1
+    order by calls desc, client nulls last
+    limit ${MAX_CALLERS}
+  `;
+}
+
 /** The projects with an MCP span since {@link MCP_NAV_WINDOW_DAYS} days before `now`. */
 export function hasMcpSpansQuery(projectIds: readonly string[], now: Date): SQL {
   const since = new Date(now.getTime() - MCP_NAV_WINDOW_DAYS * DAY_MS);
@@ -347,6 +379,11 @@ interface ToolRow {
 interface FacetRow {
   facet: "protocol" | "transport";
   value: string;
+  calls: number | string;
+}
+
+interface CallerRow {
+  client: string | null;
   calls: number | string;
 }
 

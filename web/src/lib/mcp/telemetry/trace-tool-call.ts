@@ -12,6 +12,7 @@ import {
   GEN_AI_TOOL_CALL_RESULT,
   GEN_AI_TOOL_NAME,
 } from "@ratel-ai/telemetry";
+import { isSelfTelemetryProject } from "@/lib/contracts/self-telemetry";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { isStatementTimeout, McpOperationError } from "@/lib/mcp/errors";
 import { getLogger } from "@/lib/platform/logger";
@@ -30,7 +31,8 @@ import { mcpClientName, mcpCredentialId, mcpSessionId } from "./session";
  *
  * Each span carries the call's arguments and result, capped at
  * `MAX_CONTENT_CHARS`. It is exported only when
- * `RATEL_SELF_TELEMETRY_MCP_API_KEY` holds a key (./export.ts).
+ * `RATEL_SELF_TELEMETRY_MCP_API_KEY` holds a key (./export.ts). A call on the self-telemetry
+ * project itself (`RATEL_SELF_TELEMETRY_PROJECT_ID`) makes no span, so it cannot loop.
  *
  * The span is a root and is never made active: the request's own spans
  * (Postgres, HTTP) keep their parent in the self-telemetry traces, and each tool call is its own
@@ -97,6 +99,8 @@ export async function traceMcpToolCall<T extends { data: unknown }>(
 async function startToolSpan(call: McpToolCall, deps: McpToolTelemetryDeps): Promise<Span | null> {
   // No project (an OAuth caller's list_projects): nothing to file the span under.
   if (!call.projectId) return null;
+  // The self-telemetry project itself: its span would land in that project and feed its own runs.
+  if (isSelfTelemetryProject(call.projectId)) return null;
   try {
     const headers = await readHeaders(deps);
     const client = mcpClientName(headers);

@@ -2,7 +2,7 @@ import { ancestorsOf } from "../attr-resolve";
 import type { DecodedSpan } from "../types";
 import { agentKeyOf } from "./agent";
 import type { DetectSource } from "./keys";
-import { isMcpServerSpan, type McpRole, mcpOf, mcpSessionIdOf } from "./mcp";
+import { isMcpServerSpan, type McpRole, mcpClientOf, mcpOf, mcpSessionIdOf } from "./mcp";
 
 /**
  * The one place OTLP ingest decides which entity a span belongs to: its agent,
@@ -40,6 +40,8 @@ export interface SpanDimensions {
   mcpRole: McpRole | null;
   /** The MCP transport session of the span: its own `mcp.session.id` attribute. */
   mcpSessionId: string | null;
+  /** The MCP client that made a provided call (`claude-code`): a caller, never an agent. */
+  mcpClient: string | null;
 }
 
 /** Span id to the span's dimensions, for the spans of one export. */
@@ -54,6 +56,7 @@ export const NO_DIMENSIONS: SpanDimensions = {
   mcpServerSource: null,
   mcpRole: null,
   mcpSessionId: null,
+  mcpClient: null,
 };
 
 /** The map of an export whose dimensions could not be derived: no span has an entry. */
@@ -70,10 +73,12 @@ export function deriveSpanDimensions(
     // An MCP server span is where another process starts: the spans at and
     // under it do not take the agent of the caller's spans above it, and the
     // server's service is no agent. So the answer is the same whether the
-    // client's spans came in the same export or not.
+    // client's spans came in the same export or not. The server span itself
+    // is not read either: its agent attribute names the MCP client that
+    // called (`mcpClient`), not an agent.
     const lineage = [span, ...ancestorsOf(span, index)];
     const serverAt = lineage.findIndex(isMcpServerSpan);
-    const agent = agentKeyOf(serverAt < 0 ? lineage : lineage.slice(0, serverAt + 1), {
+    const agent = agentKeyOf(serverAt < 0 ? lineage : lineage.slice(0, serverAt), {
       serviceIsAgent: serverAt < 0,
     });
     const mcp = mcpOf(span);
@@ -85,6 +90,7 @@ export function deriveSpanDimensions(
       mcpServerSource: mcp?.source ?? null,
       mcpRole: mcp?.role ?? null,
       mcpSessionId: mcpSessionIdOf(span),
+      mcpClient: mcpClientOf(span),
     });
   }
   // The caller needs every span's own key first.
