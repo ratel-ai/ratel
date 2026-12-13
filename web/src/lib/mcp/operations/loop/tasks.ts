@@ -140,6 +140,7 @@ export function taskListView(
     blocked: model.blocked,
     windowDays: model.windowDays,
     readAt: model.readAt?.toISOString() ?? null,
+    coverage: model.coverage ?? null,
     stats: model.stats,
     unserved: {
       measured: model.unserved.measured,

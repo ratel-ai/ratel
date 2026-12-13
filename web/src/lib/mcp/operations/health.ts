@@ -32,6 +32,7 @@ import {
   TOPIC_READING_COOLDOWN_MS,
 } from "@/lib/readings/topics/queries";
 import { signalsTitle } from "@/lib/readings/trace-signals/claims";
+import { coverageRuns } from "@/lib/readings/trace-signals/coverage";
 import { DISMISSABLE_KINDS, isDismissable } from "@/lib/readings/trace-signals/dismiss";
 import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import { gainOf, type HealthScoreView } from "@/lib/readings/trace-signals/health-score";
@@ -566,6 +567,17 @@ function healthHint(
   state: HealthPageState | null,
   openIssues: number,
 ): string {
+  const next = nextHint(model, state, openIssues);
+  return model.coverage?.low
+    ? `The score, tiles and issues read ${coverageRuns(model.coverage)}: do not report them for all runs. ${next}`
+    : next;
+}
+
+function nextHint(
+  model: HealthPageModel,
+  state: HealthPageState | null,
+  openIssues: number,
+): string {
   if (
     state?.kind === "building" &&
     !state.working &&
@@ -753,7 +765,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
       domain: "observability",
       title: "Get agent health",
       description:
-        "Read Agent health over 7, 30 or 90 days. It returns the tiles, turn shapes, flow map, capture level, setup, page state, issues and recent imports. When no run calls a tool, it can return steps in place of shapes. The plan limits the open issues. The Aborted shape counts runs whose last model call was cut off. The Completed tile does not count them. Call list_issue_examples for an issue's turns.",
+        "Read Agent health over 7, 30 or 90 days. It returns the tiles, turn shapes, flow map, setup, page state, issues, imports, and coverage (runs read of runs held). When no run calls a tool, steps can replace shapes. The plan limits the open issues. The Aborted shape counts runs whose last model call was cut off. The Completed tile does not count them. Call list_issue_examples for an issue's turns.",
       keywords: [
         "health summary",
         "turn shapes",
@@ -843,6 +855,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
             turns: model.turns,
             floor: model.floor,
             computedAt: model.computedAt,
+            ...(model.coverage ? { coverage: model.coverage } : {}),
             signalWindowDays: model.signalWindowDays,
             ...(basis
               ? {

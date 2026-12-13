@@ -6,6 +6,7 @@ import {
 } from "@/lib/platform/db/statement-timeout";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import {
   type AgentHealthPlanLimits,
   agentHealthHref,
@@ -113,6 +114,8 @@ export type HealthCard =
       kind: "score";
       score: NonNullable<HealthPageModel["score"]>;
       early: boolean;
+      /** Set while the reading covers a small part of the runs: the gauge then gives no verdict. */
+      lowCoverage?: ReadingCoverage;
       /** Read below the usual floor (`LOW_CONFIDENCE_FLOOR`): a first look, which claims no change. */
       lowConfidence: HealthPageModel["lowConfidence"] | null;
       /** The points each level of the score costs. */
@@ -634,6 +637,7 @@ export function healthCard(model: HealthPageModel | null): HealthCard {
       kind: "score",
       score: model.score,
       early: !!model.earlyReading,
+      ...(model.coverage?.low ? { lowCoverage: model.coverage } : {}),
       lowConfidence: model.lowConfidence ?? null,
       lost: issueCategories([], model.score).map(({ level, label, lost }) => ({
         level,
