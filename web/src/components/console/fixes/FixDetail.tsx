@@ -78,7 +78,8 @@ export function FixDetail({
       {detail.source === "session" && detail.agent ? <AgentFinding agent={detail.agent} /> : null}
       <DetailSection title="Proof">
         <div className="flex flex-col gap-1.5" data-fix-proof="">
-          {fix.evidence ? (
+          {/* Proven fixes: `ProvenHero` already shows the evidence. */}
+          {fix.evidence && !proven ? (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui">
               <EvidenceValue evidence={fix.evidence} className="font-medium" />
               <span className="text-fg-muted tabular-nums">{fix.evidence.detail}</span>

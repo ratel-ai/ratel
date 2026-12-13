@@ -1829,8 +1829,9 @@ function spanWindow(
 
 /**
  * Whether a summary has what `spanRollups` gives for these options. It has no root name. Its
- * `run_failed` is the one failed-run rule, as RQL and the sessions read it: a backfill that later
- * adds span attributes shows when the summary is refreshed.
+ * `run_failed` is the one failed-run rule, as RQL and the Sessions page read it. A summary keeps the
+ * value of its last sweep: a row swept before a change of the rule, or before a backfill of span
+ * attributes (which keeps `received_at`), keeps its old value until a sweep writes it again.
  */
 function summariesAnswer(options: ListTracesOptions): boolean {
   return !options.rootName && !options.summaryWindow;
