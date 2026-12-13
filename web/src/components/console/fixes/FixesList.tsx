@@ -657,13 +657,6 @@ function measuredColumns(
       className: "min-w-24",
       cell: (fix) => <EvidenceValue evidence={fix.evidence} />,
     },
-    {
-      id: "evidence",
-      header: "Evidence",
-      hiddenBelow: "lg",
-      className: "min-w-24",
-      cell: (fix) => <EvidenceValue evidence={fix.evidence} />,
-    },
     ...(evalBadges
       ? [
           {

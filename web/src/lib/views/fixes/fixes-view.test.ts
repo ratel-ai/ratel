@@ -120,6 +120,19 @@ test("tested fixes sit above untested ones, each table titled and counted", () =
   assert.match(html, /<caption class="sr-only">Tested on your past runs<\/caption>/);
   assert.match(html, /<caption class="sr-only">Not tested yet<\/caption>/);
   assert.ok(html.indexOf('data-fix-tested="tested"') < html.indexOf('data-fix-tested="untested"'));
+  // Each column once: a tested table reads its effect, an untested one leaves it out.
+  const headers = (group: "tested" | "untested") =>
+    [...table(html, group).matchAll(/<th[^>]*>(.*?)<\/th>/g)].map(([, cell]) =>
+      visibleText(cell).trim(),
+    );
+  assert.deepEqual(headers("tested"), [
+    "Fix",
+    "Problem",
+    "Problem size",
+    "Measured effect",
+    "Evidence",
+  ]);
+  assert.deepEqual(headers("untested"), ["Fix", "Problem", "Problem size", "Evidence"]);
   // Nothing measured: one table, the untested one.
   assert.doesNotMatch(page(), /data-fix-tested="tested"/);
 });
