@@ -7,7 +7,7 @@ import { EmptyState } from "@ratel/design-system/states";
 import { ChartLine } from "lucide-react";
 import { useId, useState } from "react";
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
-import { percent, plural } from "@/components/console/sentiment/copy";
+import { PANEL, percent, plural } from "@/components/console/sentiment/copy";
 import { areaPath, gapSegments, labelEvery, smoothPath } from "@/lib/platform/chart";
 import { dayStops, MOOD_STOPS, moodColor } from "@/lib/views/traces/sentiment/mood";
 import { type DayPoint, SMOOTHING_DAYS } from "@/lib/views/traces/sentiment/overview";
@@ -46,7 +46,7 @@ export function DailyTrend({ days }: { days: readonly DayPoint[] }) {
           description="The line appears once people say how a turn went, in their words or in what the agent's next reply shows."
         />
       ) : (
-        <div className="flex flex-col gap-3" data-sentiment-daily="">
+        <div className={cn(PANEL, "flex flex-col gap-3")} data-sentiment-daily="" data-panel="">
           {table ? null : (
             <div aria-hidden className="flex items-center gap-2 text-xs text-fg-subtle">
               <span>Unsatisfied</span>

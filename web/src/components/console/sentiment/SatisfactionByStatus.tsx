@@ -3,7 +3,7 @@ import { Section } from "@ratel/design-system/section";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import { ListChecks } from "lucide-react";
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
-import { percent, plural, STATUS_COLOR } from "@/components/console/sentiment/copy";
+import { PANEL, percent, plural, STATUS_COLOR } from "@/components/console/sentiment/copy";
 import { RootCauseLink } from "@/components/console/sentiment/RootCausesHost";
 import { SatisfactionScore } from "@/components/console/sentiment/SatisfactionScore";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
@@ -30,62 +30,67 @@ export function SatisfactionByStatus({
   if (overview.satisfaction.answers === 0) return null;
   return (
     <Section title={<NounTitle icon={ListChecks}>Satisfaction by task status</NounTitle>}>
-      <table className="w-full table-fixed text-left text-ui" data-sentiment-by-status="">
-        <caption className="sr-only">Satisfaction by task status</caption>
-        <thead className="border-b border-line text-xs text-fg-subtle">
-          <tr>
-            <th scope="col" className={HEAD}>
-              Task status
-            </th>
-            <th scope="col" className={cn(HEAD, "w-28 text-right max-sm:hidden")}>
-              Tasks
-            </th>
-            <th scope="col" className={cn(HEAD, "w-40 pl-3 text-right sm:w-56")}>
-              Satisfaction
-            </th>
-            <th scope="col" className={cn(HEAD, "w-28 pl-3 text-right max-sm:hidden")}>
-              Based on
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {overview.statuses.map((status) => (
-            <tr
-              key={status.filter}
-              className={cn(
-                "relative border-b border-line",
-                hrefOf(status.filter) && "transition-colors duration-120 hover:bg-hover",
-              )}
-              data-satisfaction-status={status.filter}
-            >
-              <td className="py-2">
-                <span className="flex min-w-0 items-center gap-3">
-                  <span
-                    aria-hidden
-                    className={cn("size-2 shrink-0 rounded-[2px]", STATUS_COLOR[status.filter].bg)}
-                  />
-                  <Tooltip content={TASK_FILTER_MEANING[status.filter]}>
-                    <StatusLabel filter={status.filter} href={hrefOf(status.filter)} />
-                  </Tooltip>
-                </span>
-              </td>
-              <td className="py-2 text-right text-fg-muted tabular-nums max-sm:hidden">
-                {formatCount(status.tasks)}
-              </td>
-              <td className="py-2 pl-3 text-right">
-                {status.score === null ? (
-                  <span className="text-xs text-fg-subtle">No answers</span>
-                ) : (
-                  <SatisfactionScore score={status.score} />
-                )}
-              </td>
-              <td className="py-2 pl-3 text-right text-xs text-fg-subtle tabular-nums max-sm:hidden">
-                {status.answers === 0 ? "None" : plural(status.answers, "answer")}
-              </td>
+      <div className={PANEL} data-panel="">
+        <table className="w-full table-fixed text-left text-ui" data-sentiment-by-status="">
+          <caption className="sr-only">Satisfaction by task status</caption>
+          <thead className="border-b border-line text-xs text-fg-subtle">
+            <tr>
+              <th scope="col" className={HEAD}>
+                Task status
+              </th>
+              <th scope="col" className={cn(HEAD, "w-28 text-right max-sm:hidden")}>
+                Tasks
+              </th>
+              <th scope="col" className={cn(HEAD, "w-40 pl-3 text-right sm:w-56")}>
+                Satisfaction
+              </th>
+              <th scope="col" className={cn(HEAD, "w-28 pl-3 text-right max-sm:hidden")}>
+                Based on
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {overview.statuses.map((status) => (
+              <tr
+                key={status.filter}
+                className={cn(
+                  "relative border-b border-line",
+                  hrefOf(status.filter) && "transition-colors duration-120 hover:bg-hover",
+                )}
+                data-satisfaction-status={status.filter}
+              >
+                <td className="py-2">
+                  <span className="flex min-w-0 items-center gap-3">
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "size-2 shrink-0 rounded-[2px]",
+                        STATUS_COLOR[status.filter].bg,
+                      )}
+                    />
+                    <Tooltip content={TASK_FILTER_MEANING[status.filter]}>
+                      <StatusLabel filter={status.filter} href={hrefOf(status.filter)} />
+                    </Tooltip>
+                  </span>
+                </td>
+                <td className="py-2 text-right text-fg-muted tabular-nums max-sm:hidden">
+                  {formatCount(status.tasks)}
+                </td>
+                <td className="py-2 pl-3 text-right">
+                  {status.score === null ? (
+                    <span className="text-xs text-fg-subtle">No answers</span>
+                  ) : (
+                    <SatisfactionScore score={status.score} />
+                  )}
+                </td>
+                <td className="py-2 pl-3 text-right text-xs text-fg-subtle tabular-nums max-sm:hidden">
+                  {status.answers === 0 ? "None" : plural(status.answers, "answer")}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </Section>
   );
 }

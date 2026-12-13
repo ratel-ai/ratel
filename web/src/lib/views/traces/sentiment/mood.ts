@@ -5,11 +5,11 @@
  * satisfaction faces use (below 40%, 40 to 70%, from 70%).
  */
 export const MOOD_STOPS: ReadonlyArray<{ at: number; color: string; hex: string }> = [
-  { at: 0, color: "var(--ds-danger)", hex: "#f75b6b" },
-  { at: 0.3, color: "var(--ds-danger)", hex: "#f75b6b" },
-  { at: 0.55, color: "var(--ds-warning)", hex: "#edb345" },
-  { at: 0.8, color: "var(--ds-success)", hex: "#5ac576" },
-  { at: 1, color: "var(--ds-success)", hex: "#5ac576" },
+  { at: 0, color: "var(--ds-danger)", hex: "#f2667a" },
+  { at: 0.3, color: "var(--ds-danger)", hex: "#f2667a" },
+  { at: 0.55, color: "var(--ds-warning)", hex: "#e0ae4f" },
+  { at: 0.8, color: "var(--ds-success)", hex: "#5dbf82" },
+  { at: 1, color: "var(--ds-success)", hex: "#5dbf82" },
 ];
 
 const channel = (hex: string, i: number): number =>

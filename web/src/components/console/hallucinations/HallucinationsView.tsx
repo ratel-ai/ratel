@@ -15,7 +15,7 @@ import { GroupDonut } from "@/components/console/hallucinations/GroupDonut";
 import { KindPanel } from "@/components/console/hallucinations/KindPanel";
 import { KindTable } from "@/components/console/hallucinations/KindTable";
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
-import { percent, plural } from "@/components/console/sentiment/copy";
+import { PANEL, percent, plural } from "@/components/console/sentiment/copy";
 import { LinkSwitch, type LinkSwitchOption } from "@/components/console/settings/LinkSwitch";
 import type { PanelTurn } from "@/components/console/turn-panel/useTurnPanel";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
@@ -133,7 +133,9 @@ function Body({
             title={<NounTitle icon={ChartBarBig}>Groups</NounTitle>}
             description="Each group's share of every hallucination in this window. Point at a slice for its share. Pick a group to see its kinds, and a kind to narrow the table."
           >
-            <GroupDonut links={links} total={totals.occurrences} />
+            <div className={PANEL} data-panel="">
+              <GroupDonut links={links} total={totals.occurrences} />
+            </div>
           </Section>
           <Section
             title={<NounTitle icon={TriangleAlert}>Hallucinations by group</NounTitle>}

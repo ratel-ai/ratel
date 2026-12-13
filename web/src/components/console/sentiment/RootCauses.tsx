@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
 import {
   money,
+  PANEL,
   percent,
   plural,
   READ_BY_MEANING,
@@ -116,7 +117,9 @@ function Body({
             description="No task was left undone, and none needed a retry, a correction or a repeat."
           />
         ) : (
-          <ReasonBars statuses={links.reasonStatuses} reasons={links.reasonChoices} />
+          <div className={PANEL} data-panel="">
+            <ReasonBars statuses={links.reasonStatuses} reasons={links.reasonChoices} />
+          </div>
         )}
       </Section>
       {overview.failure.tasks + overview.friction.tasks > 0 ? (

@@ -3,7 +3,7 @@ import { LinkPending } from "@ratel/design-system/link-pending";
 import { SELECTION_SCOPE, selectionLink } from "@ratel/design-system/link-selection";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import Link from "next/link";
-import { percent, STATUS_COLOR } from "@/components/console/sentiment/copy";
+import { percent, STATUS_SERIES } from "@/components/console/sentiment/copy";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import type { ReasonChoiceView } from "@/lib/views/traces/sentiment/page-links";
 
@@ -52,10 +52,7 @@ export function ReasonBars({
           >
             <LinkPending reach="region" />
             {status.key === "not_completed" || status.key === "completed_after_friction" ? (
-              <span
-                aria-hidden
-                className={cn("size-2 rounded-[2px]", STATUS_COLOR[status.key].bg)}
-              />
+              <span aria-hidden className={cn("size-2 rounded-[2px]", STATUS_SERIES[status.key])} />
             ) : null}
             {status.label}
             <span className="text-xs text-fg-subtle tabular-nums">{formatCount(status.tasks)}</span>
@@ -81,11 +78,11 @@ export function ReasonBars({
                 <span className={cn("truncate", reason.active ? "font-medium text-fg" : "text-fg")}>
                   {reason.label}
                 </span>
-                <span className="h-3 w-full rounded-[3px] bg-raised" aria-hidden>
+                <span className="h-3 w-full rounded-[3px] bg-chart-track" aria-hidden>
                   <span
                     className={cn(
                       "block h-full rounded-[3px]",
-                      reason.result ? STATUS_COLOR[reason.result].bg : "bg-fg-faint",
+                      reason.result ? STATUS_SERIES[reason.result] : "bg-chart-5",
                     )}
                     style={{ width: `${Math.max(2, (reason.tasks / most) * 100)}%` }}
                   />

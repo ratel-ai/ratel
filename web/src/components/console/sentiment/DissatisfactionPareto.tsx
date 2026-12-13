@@ -5,7 +5,7 @@ import { Tooltip } from "@ratel/design-system/tooltip";
 import { ChartBarDecreasing, ChevronRight } from "lucide-react";
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
 import { CausePanel } from "@/components/console/sentiment/CausePanel";
-import { NO_CAUSE_LABEL, percent, plural } from "@/components/console/sentiment/copy";
+import { NO_CAUSE_LABEL, PANEL, percent, plural } from "@/components/console/sentiment/copy";
 import { FoldGroup } from "@/components/console/sentiment/FoldGroup";
 import type { PanelTurn } from "@/components/console/turn-panel/useTurnPanel";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
@@ -48,103 +48,105 @@ export function DissatisfactionPareto({
   const most = Math.max(1, ...problems.map((problem) => problem.turns));
   return (
     <Section title={<NounTitle icon={ChartBarDecreasing}>What drives dissatisfaction</NounTitle>}>
-      <p className="text-ui text-fg-muted" data-sentiment-pareto-summary="">
-        <span className="font-semibold text-fg tabular-nums">
-          {formatCount(vital)} of {plural(problems.length, "cause")}
-        </span>{" "}
-        {vital === 1 ? "is" : "are"} behind{" "}
-        <span className="font-semibold text-fg tabular-nums">{percent(reached)}</span> of{" "}
-        {plural(turns, "unsatisfied turn")}
-        {lead[0] ? (
-          <>
-            . The largest,{" "}
-            <span className={lead[0].cause ? "text-fg" : "text-fg-subtle"}>
-              {problemLabel(lead[0])}
-            </span>
-            , alone is behind {percent(lead[0].share)}.
-          </>
-        ) : (
-          "."
-        )}
-      </p>
-      <ul className="flex flex-col border-t border-line" data-sentiment-pareto="">
-        {groups
-          .filter((total) => total.turns > 0)
-          .map((total) => {
-            const inGroup = problems.filter(
-              (problem) => dissatisfactionGroupOf(problem.cause) === total.group,
-            );
-            return (
-              <li key={total.group} className="border-b border-line">
-                <FoldGroup
-                  data-dissatisfaction-group={total.group}
-                  headingClassName="grid cursor-pointer grid-cols-[1.5rem_minmax(10rem,22rem)_1fr_3rem_3.5rem_4rem] items-center gap-3 rounded-sm py-2 text-ui outline-none transition-colors duration-150 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus max-sm:grid-cols-[1.25rem_1fr_2.5rem_3.5rem]"
-                  heading={
-                    <>
-                      <ChevronRight
-                        aria-hidden
-                        className="size-3.5 justify-self-end text-fg-subtle transition-transform duration-300 ease-out group-data-[open=true]/fold:rotate-90 motion-reduce:transition-none"
-                      />
-                      <Tooltip content={DISSATISFACTION_GROUP_MEANING[total.group]}>
-                        <span className="flex min-w-0 items-baseline gap-2">
-                          <span
-                            className={cn(
-                              "truncate font-medium",
-                              total.group === "other" ? "text-fg-muted" : "text-fg",
-                            )}
-                          >
-                            {DISSATISFACTION_GROUP_LABEL[total.group]}
-                          </span>
-                          <span className="text-xs text-fg-subtle">
-                            {plural(inGroup.length, "cause")}
-                          </span>
-                        </span>
-                      </Tooltip>
-                      <span
-                        className="h-2.5 w-full rounded-[3px] bg-raised max-sm:hidden"
-                        aria-hidden
-                      >
-                        <span
-                          className={cn("block h-full rounded-[3px]", GROUP_BAR[total.group])}
-                          style={{ width: `${Math.max(2, (total.turns / turns) * 100)}%` }}
+      <div className={cn(PANEL, "flex flex-col gap-3")} data-panel="">
+        <p className="text-ui text-fg-muted" data-sentiment-pareto-summary="">
+          <span className="font-semibold text-fg tabular-nums">
+            {formatCount(vital)} of {plural(problems.length, "cause")}
+          </span>{" "}
+          {vital === 1 ? "is" : "are"} behind{" "}
+          <span className="font-semibold text-fg tabular-nums">{percent(reached)}</span> of{" "}
+          {plural(turns, "unsatisfied turn")}
+          {lead[0] ? (
+            <>
+              . The largest,{" "}
+              <span className={lead[0].cause ? "text-fg" : "text-fg-subtle"}>
+                {problemLabel(lead[0])}
+              </span>
+              , alone is behind {percent(lead[0].share)}.
+            </>
+          ) : (
+            "."
+          )}
+        </p>
+        <ul className="flex flex-col border-t border-line" data-sentiment-pareto="">
+          {groups
+            .filter((total) => total.turns > 0)
+            .map((total) => {
+              const inGroup = problems.filter(
+                (problem) => dissatisfactionGroupOf(problem.cause) === total.group,
+              );
+              return (
+                <li key={total.group} className="border-b border-line">
+                  <FoldGroup
+                    data-dissatisfaction-group={total.group}
+                    headingClassName="grid cursor-pointer grid-cols-[1.5rem_minmax(10rem,22rem)_1fr_3rem_3.5rem_4rem] items-center gap-3 rounded-sm py-2 text-ui outline-none transition-colors duration-150 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus max-sm:grid-cols-[1.25rem_1fr_2.5rem_3.5rem]"
+                    heading={
+                      <>
+                        <ChevronRight
+                          aria-hidden
+                          className="size-3.5 justify-self-end text-fg-subtle transition-transform duration-300 ease-out group-data-[open=true]/fold:rotate-90 motion-reduce:transition-none"
                         />
-                      </span>
-                      <span className="text-right font-medium text-fg tabular-nums">
-                        {formatCount(total.turns)}
-                      </span>
-                      <span className="text-right text-fg-muted tabular-nums">
-                        {percent(total.share)}
-                      </span>
-                      <span className="max-sm:hidden" />
-                    </>
-                  }
-                >
-                  <ol className="flex flex-col pb-2 pl-4">
-                    {inGroup.map((problem) => (
-                      <Row
-                        key={problem.key}
-                        rank={problems.indexOf(problem) + 1}
-                        problem={problem}
-                        most={most}
-                        quiet={!problem.vital}
-                      />
-                    ))}
-                  </ol>
-                </FoldGroup>
-              </li>
-            );
-          })}
-      </ul>
+                        <Tooltip content={DISSATISFACTION_GROUP_MEANING[total.group]}>
+                          <span className="flex min-w-0 items-baseline gap-2">
+                            <span
+                              className={cn(
+                                "truncate font-medium",
+                                total.group === "other" ? "text-fg-muted" : "text-fg",
+                              )}
+                            >
+                              {DISSATISFACTION_GROUP_LABEL[total.group]}
+                            </span>
+                            <span className="text-xs text-fg-subtle">
+                              {plural(inGroup.length, "cause")}
+                            </span>
+                          </span>
+                        </Tooltip>
+                        <span
+                          className="h-2.5 w-full rounded-[3px] bg-chart-track max-sm:hidden"
+                          aria-hidden
+                        >
+                          <span
+                            className={cn("block h-full rounded-[3px]", GROUP_BAR[total.group])}
+                            style={{ width: `${Math.max(2, (total.turns / turns) * 100)}%` }}
+                          />
+                        </span>
+                        <span className="text-right font-medium text-fg tabular-nums">
+                          {formatCount(total.turns)}
+                        </span>
+                        <span className="text-right text-fg-muted tabular-nums">
+                          {percent(total.share)}
+                        </span>
+                        <span className="max-sm:hidden" />
+                      </>
+                    }
+                  >
+                    <ol className="flex flex-col pb-2 pl-4">
+                      {inGroup.map((problem) => (
+                        <Row
+                          key={problem.key}
+                          rank={problems.indexOf(problem) + 1}
+                          problem={problem}
+                          most={most}
+                          quiet={!problem.vital}
+                        />
+                      ))}
+                    </ol>
+                  </FoldGroup>
+                </li>
+              );
+            })}
+        </ul>
+      </div>
       <CausePanel projectId={projectId} problems={problems} now={now} turn={turn} />
     </Section>
   );
 }
 
-/** Each group's bar: the agent's in the danger colour, the system's in the warning colour, the rest grey. */
+/** Each group's bar, in the chart family (no red series): the agent's, the system's, the rest grey. */
 const GROUP_BAR: Record<DissatisfactionGroup, string> = {
-  agent: "bg-danger",
-  system: "bg-warning",
-  other: "bg-fg-faint",
+  agent: "bg-chart-3",
+  system: "bg-chart-2",
+  other: "bg-chart-5",
 };
 
 function problemLabel(problem: DissatisfactionProblem): string {
@@ -196,11 +198,11 @@ function Row({
           {label}
         </PeekLink>
       </Tooltip>
-      <span className="h-2.5 w-full rounded-[3px] bg-raised max-sm:hidden" aria-hidden>
+      <span className="h-2.5 w-full rounded-[3px] bg-chart-track max-sm:hidden" aria-hidden>
         <span
           className={cn(
             "block h-full rounded-[3px]",
-            quiet || !problem.cause ? "bg-fg-faint" : "bg-danger",
+            quiet || !problem.cause ? "bg-chart-5" : "bg-chart-3",
           )}
           style={{ width: `${Math.max(2, (problem.turns / most) * 100)}%` }}
         />
