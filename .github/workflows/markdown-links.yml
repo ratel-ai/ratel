@@ -1,9 +1,18 @@
 name: Markdown links
 
+# Two jobs:
+# - `links` checks each push, pull request and dispatch offline: local files and anchors only, no
+#   network. A remote server that is down (github.com 502/503, a CDN 403) cannot fail it.
+# - `external` checks the remote URLs each night, and on a dispatch. It never runs on a pull request.
+#   Broken links on `main` open one GitHub issue with the label `broken-links`, or update the open
+#   one. A clean run on `main` closes that issue. The run itself stays green: the issue is the notice.
+
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "41 2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -11,9 +20,12 @@ permissions:
 
 jobs:
   links:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
       - name: Check Markdown links
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
@@ -24,16 +36,87 @@ jobs:
           # entry in one commit fails on its own new links, and only stops failing once
           # merged. Remapping checks the same paths and fragments against the PR's own
           # tree, which catches typos earlier and drops the merge-order dependency.
+          # `--offline` skips each link that is still remote after the remap.
           args: >-
+            --offline
             --no-progress
             --hidden
             --include-fragments=anchor-only
-            --max-retries 5
-            --retry-wait-time 5
-            --timeout 30
             --root-dir "${{ github.workspace }}"
             --remap 'https://github.com/ratel-ai/ratel/blob/main/(.*) file://${{ github.workspace }}/$1'
             .
           fail: true
           failIfEmpty: true
+
+  external:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    env:
+      ISSUE_LABEL: broken-links
+      ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+      # A new key each run, so each run saves its cache. lychee drops the entries older than
+      # `--max-cache-age` and never caches a 4xx or 5xx, so a broken link is checked again each night.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lycheecache
+          key: lychee-${{ github.run_id }}
+          restore-keys: lychee-
+      - name: Check external links
+        id: lychee
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          # CHANGELOG.md is left out: release-please writes its ~230 commit, issue and compare
+          # links from the repository itself, and they made most of the github.com 502/503 noise.
+          # 429 (rate limit) counts as alive: the server answered.
+          args: >-
+            --no-progress
+            --hidden
+            --include-fragments=anchor-only
+            --cache
+            --max-cache-age 3d
+            --cache-exclude-status '400..'
+            --max-retries 5
+            --retry-wait-time 10
+            --timeout 30
+            --accept '100..=103,200..=299,429'
+            --exclude-path CHANGELOG.md
+            --root-dir "${{ github.workspace }}"
+            --remap 'https://github.com/ratel-ai/ratel/blob/main/(.*) file://${{ github.workspace }}/$1'
+            .
+          output: lychee/out.md
+          fail: false
+          failIfEmpty: true
           token: "${{ github.token }}"
+      - name: Find the open issue
+        id: issue
+        if: env.ON_MAIN == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --label "$ISSUE_LABEL" --state open \
+            --json number --jq '.[0].number // empty')
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+      - name: Open or update the issue
+        if: env.ON_MAIN == 'true' && steps.lychee.outputs.exit_code != '0'
+        uses: peter-evans/create-issue-from-file@317443de07254248210a7c9e4ecd6633ed4822fa # v6.1.0
+        with:
+          title: Broken links in the Markdown docs
+          content-filepath: lychee/out.md
+          labels: ${{ env.ISSUE_LABEL }}
+          issue-number: ${{ steps.issue.outputs.number }}
+      - name: Close the issue
+        if: env.ON_MAIN == 'true' && steps.lychee.outputs.exit_code == '0' && steps.issue.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.issue.outputs.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue close "$NUMBER" --repo "$GITHUB_REPOSITORY" --comment "The nightly link check passed: $RUN_URL"
