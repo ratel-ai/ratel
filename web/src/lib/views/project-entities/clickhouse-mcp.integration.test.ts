@@ -3,7 +3,6 @@ import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { type ConfigOverride, resolveConfig } from "@/config";
-import { OSS_EDITION } from "@/lib/composition/ports";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import {
@@ -125,37 +124,30 @@ test("ClickHouse gives the Postgres servers list: each side's stats, sessions, v
   }
 });
 
-test("with the switch on, the whole map reads ClickHouse: no statement to Postgres names a telemetry table", {
+test("with ClickHouse ready, the whole map reads ClickHouse: no statement to Postgres names a telemetry table", {
   skip,
 }, async () => {
-  const subject = { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID };
   const statements = recordStatements(client);
   try {
-    const read = (flags: ConfigOverride["flags"]) => {
+    const read = (telemetry: ConfigOverride["telemetry"]) => {
       statements.length = 0;
-      const config = resolveConfig({
-        override: {
-          flags,
-          telemetry: { clickhouse: { ...ch.settings } },
-        } as ConfigOverride,
-      });
+      const config = resolveConfig({ override: { telemetry } as ConfigOverride });
       return readTopology(
         PROJECT_ID,
         WINDOW,
-        createTopologyReads(db as unknown as BoundReadDb, subject, {
+        createTopologyReads(db as unknown as BoundReadDb, {
           config,
-          flags: { config, edition: OSS_EDITION, port: undefined, decisions: undefined },
           client: async () => ch.client,
           failed: (error) => assert.fail(String(error)),
         }),
       ).then((topology) => ({ topology, statements: [...statements] }));
     };
-    const off = await read({});
+    const off = await read({ clickhouse: { ...ch.settings, url: "" } });
     assert.ok(
       off.statements.some((text) => /\botel_spans\b/.test(text)),
-      "off reads Postgres",
+      "without ClickHouse it reads Postgres",
     );
-    const on = await read({ agentsClickhouse: true });
+    const on = await read({ clickhouse: { ...ch.settings } });
     assert.deepEqual(on.topology, off.topology);
     assert.ok(on.topology.nodes.some((node) => node.kind === "mcp"));
     assert.ok(on.topology.edges.some((edge) => edge.kind === "handoff"));

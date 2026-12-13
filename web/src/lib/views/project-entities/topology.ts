@@ -61,7 +61,7 @@ export interface TopologyRows {
 
 /**
  * What `readTopology` reads. `mcp` defaults to the Postgres reads on `db`; `topology-reads.ts`
- * gives the ones the switch `agentsClickhouse` chooses (RTL-18).
+ * gives the ones from ClickHouse when the deployment can read it (RTL-18).
  */
 export interface TopologyDeps {
   agents: AgentStore;

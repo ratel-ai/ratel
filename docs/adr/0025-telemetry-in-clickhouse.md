@@ -202,14 +202,19 @@ joins the table named, on `(project_id, trace_id)`, in place of today's subquery
 
 ### The first readers of stage 5: the Overview map and the Agents page
 
-Amended 2026-12-13 (RTL-17, RTL-18). The Overview map reads ClickHouse behind the switch
-`agentsClickhouse`: the agents activity (the list, the handoffs, the runs per day and the
-environments, also for the Agents page and `list_agents`), the MCP servers and the calls of each
-agent to each server. `agentsClickhouseShadow` reads a sample of 10% from the other store too and
-logs a difference (`<read>_shadow_diff`); the answer never changes. Both are off without
-`CLICKHOUSE_URL` and complete telemetry migrations, and a ClickHouse read that fails answers from
-Postgres (`views/project-entities/clickhouse-switch.ts`). With the switch on, the map reads no
-telemetry table of Postgres.
+Amended 2026-12-13 (RTL-17, RTL-18). The Overview map reads ClickHouse whenever the deployment
+can read it (`CLICKHOUSE_URL` and complete telemetry migrations, `clickHouseReadyForReads`): the
+agents activity (the list, the handoffs, the runs per day and the environments, also for the
+Agents page and `list_agents`), the MCP servers and the calls of each agent to each server.
+Without a ready ClickHouse (the open-source and self-hosted installs), these reads stay on
+Postgres, and a ClickHouse read that fails answers from Postgres
+(`views/project-entities/store-choice.ts`). With ClickHouse ready, the map reads no telemetry table
+of Postgres.
+
+The rollout first had two feature switches: one for the ClickHouse read and one for a shadow mode
+that also read a 10% sample from the other store and logged a difference. Production ran with both
+on, then the switches and the shadow mode were removed: the read is always on when ClickHouse is
+ready.
 
 - One scan of `spans FINAL` gives the list, the runs per day and the handoffs; `traces FINAL` gives
   the environments and the environment filter. `FINAL` was 3 times faster than a `GROUP BY` of the

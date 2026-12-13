@@ -9,7 +9,7 @@ import {
   OSS_OPT_IN,
 } from "@/lib/contracts/feature-flags";
 import { timed } from "@/lib/contracts/timing-spans";
-import { clickHouseReadyForReads, clickHouseReadyForRql } from "@/lib/platform/clickhouse/client";
+import { clickHouseReadyForRql } from "@/lib/platform/clickhouse/client";
 
 /**
  * The settings a flag reads (`web/src/config.ts`): its forced value, `experimentalFeatures`, and
@@ -21,14 +21,11 @@ export type FlagConfig = Pick<Config, "flags" | "experimentalFeatures"> &
 /**
  * The switches that need a part of the deployment: off where it is missing, whatever forces them
  * (a flag, `RATEL_EXPERIMENTAL_FEATURES=1` or the edition), so every reader and `get_flag_status`
- * say the same. RQL runs on ClickHouse only with a ClickHouse URL and the RQL password; the agents
- * activity only with a ClickHouse URL and migrated telemetry tables.
+ * say the same. RQL runs on ClickHouse only with a ClickHouse URL and the RQL password.
  */
 const DEPLOYMENT_NEEDS: Partial<Record<CoreFlag, (config: FlagConfig) => boolean>> = {
   rqlClickhouse: clickHouseReadyForRql,
   rqlClickhouseShadow: clickHouseReadyForRql,
-  agentsClickhouse: clickHouseReadyForReads,
-  agentsClickhouseShadow: clickHouseReadyForReads,
 };
 
 /** Whether this deployment has what the switch needs. */

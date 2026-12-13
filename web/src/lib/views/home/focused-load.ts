@@ -691,19 +691,11 @@ export const FOCUSED_READS: FocusedReads = {
   // The same reading as Agent health's.
   health: readHealth,
   topology: (at) =>
-    withStatementTimeout(
-      (db) =>
-        readTopology(
-          at.projectId,
-          at.current,
-          createTopologyReads(db, { organizationId: at.organization.id, projectId: at.projectId }),
-        ),
-      {
-        operation: "overview_focused_topology",
-        timeoutMs: supplementaryReadTimeoutMs(),
-        db: at.db,
-      },
-    ),
+    withStatementTimeout((db) => readTopology(at.projectId, at.current, createTopologyReads(db)), {
+      operation: "overview_focused_topology",
+      timeoutMs: supplementaryReadTimeoutMs(),
+      db: at.db,
+    }),
   fixes: readFixes,
   pendingRewrites: readPendingRewrites,
   bursts: readBursts,
