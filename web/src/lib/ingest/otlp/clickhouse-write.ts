@@ -135,6 +135,13 @@ function inDays(
     from ${sql.raw(a)} where ${t} >= ${from}::timestamptz and ${t} < ${to}::timestamptz ${more}`;
 }
 
+/** The UTC day of the project's first row whose `time` (of alias `a`) is in `[from, to)`. */
+function nextDay(a: string, time: string, from: string, to: string, more: SQL): SQL {
+  const t = sql.raw(time);
+  return sql`select ((min(${t})) at time zone 'UTC')::date::text as day
+    from ${sql.raw(a)} where ${t} >= ${from}::timestamptz and ${t} < ${to}::timestamptz ${more}`;
+}
+
 registerTelemetryTable({
   copy: spansReader,
   chDay: "started_at",
@@ -148,6 +155,8 @@ registerTelemetryTable({
       to,
       sql`and s.project_id = ${projectId}::uuid`,
     ),
+  pgNextDay: (projectId, from, to) =>
+    nextDay("otel_spans s", "s.started_at", from, to, sql`and s.project_id = ${projectId}::uuid`),
   reconcile: true,
   receivedColumn: "received_at",
   retention: { column: "received_at", days: spanDays },
@@ -166,6 +175,8 @@ registerTelemetryTable({
       to,
       sql`and l.project_id = ${projectId}::uuid`,
     ),
+  pgNextDay: (projectId, from, to) =>
+    nextDay("otel_logs l", "l.occurred_at", from, to, sql`and l.project_id = ${projectId}::uuid`),
   reconcile: true,
   receivedColumn: "received_at",
   retention: { column: "received_at", days: logDays },

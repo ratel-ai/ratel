@@ -251,6 +251,8 @@ export const otelSpans = pgTable(
     // trace_id rides along so window scans that only need trace ids (e.g. the
     // rootless-trace candidate probe in listTraces) stay index-only.
     index("otel_spans_project_started_trace_idx").on(t.projectId, t.startedAt, t.traceId),
+    // The ClickHouse reconcile counts a project's spans per day and receipt time: an index-only scan.
+    index("otel_spans_project_started_received_idx").on(t.projectId, t.startedAt, t.receivedAt),
     index("otel_spans_project_roots_started_idx")
       .on(t.projectId, t.startedAt)
       .where(sql`${t.parentSpanId} is null`),

@@ -1,0 +1,14 @@
+-- Production, 2026-12-12: the ClickHouse reconcile (`platform/clickhouse/reconcile.ts`) counted a
+-- project's spans per day, only those received before its cutoff. No index had `received_at`
+-- after `(project_id, started_at)`, so the count read each span row of its window and passed the
+-- statement timeout. With this index, each count of the reconcile is an index-only scan.
+-- The build scans otel_spans one time, and the migrator runs every pending migration in one
+-- transaction, where a plain CREATE INDEX blocks writes to the table for that scan. To avoid the
+-- block on a large database, run this on production before the deploy, outside a transaction (psql
+-- autocommit):
+--   CREATE INDEX CONCURRENTLY IF NOT EXISTS "otel_spans_project_started_received_idx" ON "otel_spans" USING btree ("project_id","started_at","received_at");
+-- The statement below is then a no-op. If a CONCURRENTLY build fails it leaves an INVALID index,
+-- and the statement below does not repair it: DROP INDEX CONCURRENTLY it and run it again. This
+-- gives true when the index is ready:
+--   SELECT indisvalid FROM pg_index WHERE indexrelid = 'otel_spans_project_started_received_idx'::regclass;
+CREATE INDEX IF NOT EXISTS "otel_spans_project_started_received_idx" ON "otel_spans" USING btree ("project_id","started_at","received_at");
