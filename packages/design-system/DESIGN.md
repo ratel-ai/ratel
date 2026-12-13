@@ -505,6 +505,7 @@ plain text links to their page, and every page links to its neighbours.
 | `index_churn`, `skill_churn` / `events_dropped` | "Catalog changed" / "Events dropped" |
 | Runtime events, facts lane | "SDK events" |
 | Trace (root) | "Run" in lists, "Trace" in detail |
+| `runFailed` (root span error, reported failure, or failed last model call) | "Failed run": its last step failed. A step it recovered from does not count. The Overview, Traces (and its Failed filter), Agent health and the MCP operations count with this one rule |
 | Query intent, ask group on Intents, topic | "Intent" |
 | Intent engine level 1 / level 0 / level 2 | "What they ask for" / "Ways people ask it" / not shown |
 | Multi-intent frame | "Also wanted in the same ask" |

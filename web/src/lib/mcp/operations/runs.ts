@@ -24,11 +24,6 @@ import {
 } from "@/lib/mcp/windows";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
-import {
-  readUnifiedRunStatus,
-  type UnifiedRunStatusRead,
-  unifiedRunStatusFor,
-} from "@/lib/readings/trace-signals/run-status-gate";
 import { summarizeTraceForComparison } from "@/lib/synthesis/traces/comparison";
 import {
   type ListProjectEventsOptions,
@@ -56,7 +51,6 @@ import {
   type ListTracesOptions,
   listSpans,
   listTraceLifecycleEvents,
-  type RunRuleOptions,
   type SpanPage,
   type TraceAggregateSummary,
   type TraceLifecycleEvent,
@@ -144,10 +138,8 @@ export interface RunsOperationDeps extends ContentAccessDeps {
   ) => Promise<ProjectEventPage>;
   getTraceAggregates: (
     projectId: string,
-    options: ListTracesOptions & TraceWindow & TraceVolumeOptions & RunRuleOptions,
+    options: ListTracesOptions & TraceWindow & TraceVolumeOptions,
   ) => Promise<TraceAggregateSummary>;
-  /** The `unifiedRunStatus` switch for the project; absent reads as off. */
-  unifiedRunStatus?: UnifiedRunStatusRead;
   loadTurnDetail: (projectId: string, turnId: string) => Promise<TurnDetail | null>;
   /** The turn page's gate. Retired to always-on, kept so the two cannot drift. */
   agentHealthEnabled: (projectId: string, organizationId: string | null) => Promise<boolean>;
@@ -210,7 +202,6 @@ export const defaultRunsDeps: RunsOperationDeps = {
     withStatementTimeout((db) => getTraceAggregates(projectId, options, db), {
       operation: "mcp_trace_filtered_aggregates",
     }),
-  unifiedRunStatus: readUnifiedRunStatus,
   loadTurnDetail: (projectId, turnId) =>
     withStatementTimeout((db) => loadTurnDetail(projectId, turnId, db), {
       operation: "mcp_trace_turn_detail",
@@ -234,7 +225,7 @@ export const traceFilters = {
     .boolean()
     .optional()
     .describe(
-      "Only failed runs: with the unifiedRunStatus switch, runs whose root span or last model call failed; else traces containing an error span.",
+      "Only failed runs: runs whose root span or last model call failed (a failed step the agent recovered from does not count).",
     ),
   experiment: z.string().max(200).optional(),
 };
@@ -263,10 +254,8 @@ export const runFilterParams = {
 };
 
 /**
- * The page's "Add filter" facets. Off the `unifiedRunStatus` switch they match individual spans:
- * on a run list a run is kept when at least one of its spans matches all of them. With it, each
- * one matches on the run (RP-1798): any span for a status, service or environment, and the
- * run's own duration, tokens and cost for the ranges.
+ * The page's "Add filter" facets. Each one matches on the run (RP-1798): any span for a status,
+ * service or environment, and the run's own duration, tokens and cost for the ranges.
  */
 export const spanFacetParams = {
   status: z
@@ -284,29 +273,15 @@ export const spanFacetParams = {
     .max(20)
     .optional()
     .describe("Exact deployment environments, any of."),
-  minDurationMs: z
-    .number()
-    .min(0)
-    .optional()
-    .describe(
-      "Duration at least this, in ms: the run's with the unifiedRunStatus switch, else one span's.",
-    ),
+  minDurationMs: z.number().min(0).optional().describe("Duration at least this, in ms: the run's."),
   maxDurationMs: z.number().min(0).optional(),
   minTokens: z
     .number()
     .min(0)
     .optional()
-    .describe(
-      "Tokens (input plus output) at least this: the run's total with the unifiedRunStatus switch, else one span's.",
-    ),
+    .describe("Tokens (input plus output) at least this: the run's total."),
   maxTokens: z.number().min(0).optional(),
-  minCostUsd: z
-    .number()
-    .min(0)
-    .optional()
-    .describe(
-      "Cost at least this, in USD: the run's total with the unifiedRunStatus switch, else one span's.",
-    ),
+  minCostUsd: z.number().min(0).optional().describe("Cost at least this, in USD: the run's total."),
   maxCostUsd: z.number().min(0).optional(),
 };
 
@@ -583,13 +558,8 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       }),
       async execute(ctx, params) {
         const { traceId, load } = await loadTrace(ctx.projectId, params.traceId, "run");
-        const [payload, unified] = await Promise.all([
-          deps.loadPayloadContent(ctx.projectId, traceId),
-          unifiedRunStatusFor(ctx, deps),
-        ]);
-        const summary = buildRunSummary(load.spans, params.maxSteps, payload, {
-          unifiedRunStatus: unified,
-        });
+        const payload = await deps.loadPayloadContent(ctx.projectId, traceId);
+        const summary = buildRunSummary(load.spans, params.maxSteps, payload);
         const content = await mayReadContent(ctx, deps);
         const tracker = new TruncationTracker();
         tracker.mark(load.truncated || summary.hiddenStepCount > 0);
@@ -1268,7 +1238,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       domain: "observability",
       title: "Run totals for a filtered set",
       description:
-        "Totals for the runs that match the list_traces filters, as the Runs page header shows: run count, failed runs (root span error; under unifiedRunStatus also a failed last model call, and runsWithFailedSpan counts runs with any failed span), error rate, p50/p95/p99 duration, tokens, cost, runs per day or hour. Unfiltered: get_trace_health is cheaper. Spend to quote: get_cost_by_day.",
+        "Totals for the runs that match the list_traces filters, as the Runs page header shows: run count, failed runs (root span or last model call failed; runsWithFailedSpan counts runs with any failed span), error rate, p50/p95/p99 duration, tokens, cost, runs per day or hour. Unfiltered: get_trace_health is cheaper. Spend to quote: get_cost_by_day.",
       keywords: [
         "run stats",
         "filtered totals",
@@ -1297,13 +1267,11 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
         const query = resolveRunListQuery(ctx.projectId, params, window);
         const days = (window.until.getTime() - window.since.getTime()) / DAY_MS;
         const hourly = params.bucket === "hour" && days <= HOURLY_VOLUME_MAX_DAYS;
-        const unified = await unifiedRunStatusFor(ctx, deps);
         const aggregate = await deps.getTraceAggregates(ctx.projectId, {
           ...query.queryOptions,
           since: window.since,
           until: window.until,
           volumeBucket: hourly ? "hour" : "day",
-          ...(unified ? { unifiedRunStatus: true } : {}),
         });
 
         const hints = [
@@ -1320,7 +1288,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
             source: "spans" as const,
             runs: aggregate.count,
             failedRuns: aggregate.errorCount,
-            ...(unified ? { runsWithFailedSpan: aggregate.failedSpanCount ?? 0 } : {}),
+            runsWithFailedSpan: aggregate.failedSpanCount ?? 0,
             errorRate: round(aggregate.errorRate),
             p50DurationMs: round(aggregate.p50DurationMs, 1),
             p95DurationMs: round(aggregate.p95DurationMs, 1),

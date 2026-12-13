@@ -265,6 +265,29 @@ const SHA_B = "b".repeat(40);
  * The seeded traces with a release and a commit: trace 1 release 3.10.2, commit A (tag v3.10.2);
  * trace 2 release 3.11.0, commit B (no tag); trace 3 release 3.11.0, no commit.
  */
+test("Status is Failed keeps failed runs, not runs with a failed step they recovered from (FCI-40)", async () => {
+  const { client, db } = await seeded();
+  try {
+    // Trace 3: a span failed, but its root and its last model call did not.
+    await client.exec(
+      `update otel_trace_summaries set has_error = true, run_failed = false where trace_id = '${traceId(3)}'`,
+    );
+    const ids = async (traces: ListTracesOptions["traces"]) =>
+      (await listTraces(PROJECT_ID, { ...WINDOW, traces }, db)).items
+        .map((item) => item.traceId)
+        .sort();
+    assert.deepEqual(await ids({ status: "failed" }), [traceId(2)]);
+    assert.deepEqual(await ids({ status: "ok" }), [traceId(1), traceId(3)]);
+    const sessions = async (traces: ListSessionListOptions["traces"]) =>
+      (await listSessionList(PROJECT_ID, { filter: "all", now: NOW, traces }, db)).items
+        .map((row) => row.id)
+        .sort();
+    assert.deepEqual(await sessions({ status: "failed" }), ["session-a"]);
+  } finally {
+    await client.close();
+  }
+});
+
 async function seededWithReleases() {
   const { client, db } = await seeded();
   await client.exec(`

@@ -212,7 +212,8 @@ test("the OpenTelemetry band reads completed, failed calls, wasted calls and rou
     ["completed", "failed_calls", "wasted_calls", "round_trips"],
   );
   const [completed, failed, , trips] = tiles;
-  assert.equal(completed!.value, 6 / 8);
+  // A failed tool call the run recovered from does not fail it (FCI-40).
+  assert.equal(completed!.value, 1);
   assert.equal(failed!.value, 2 / 16);
   assert.equal(trips!.value, (6 * 2 + 2 * 4) / 8);
   assert.equal(trips!.unit, "per_turn");
@@ -229,7 +230,8 @@ test("Completed counts a run that failed on its own: its root errored or ratel.r
   const end = new Date(Math.max(...world.turns.map((t) => t.endedAt.getTime())) + 86_400_000);
   const [completed] = otelTilesFor(values, { end, days: 7, coveredFrom: values[0]!.day, floor: 1 });
   assert.equal(completed!.key, "completed");
-  assert.equal(completed!.value, 6 / 10);
+  // The failed last tool call is recovered from: only the 3 failed roots fail (FCI-40).
+  assert.equal(completed!.value, 7 / 10);
   const failedRun = world.turns[6]!;
   assert.equal(otelTurnExtras(failedRun, world.facts).runFailed, true);
   assert.equal(otelDayOf(failedRun, otelTurnExtras(failedRun, world.facts)).completed, 0);

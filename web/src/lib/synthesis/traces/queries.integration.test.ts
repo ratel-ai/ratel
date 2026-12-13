@@ -893,11 +893,12 @@ test("getTraceAggregates keeps trace grain while filtering on matching child spa
     db,
   );
 
-  // The failed child does not fail the run: only its root span's status does (AOBS-3).
+  // The failed child does not fail the run (the one failed-run rule, FCI-40); it counts apart.
   assert.deepEqual(aggregate, {
     count: 1,
     errorCount: 0,
     errorRate: 0,
+    failedSpanCount: 1,
     p50DurationMs: 100,
     p95DurationMs: 100,
     p99DurationMs: 100,
@@ -1572,7 +1573,7 @@ test("listTraces filters representative roots by time window and name", async ()
   );
 });
 
-test("listTraces errorOnly includes a trace when any child span errored", async () => {
+test("listTraces errorOnly keeps a failed run, not a run whose child span alone errored", async () => {
   const { db } = await readOnlySetup();
   await insertOtelSpans(
     PROJECT_ID,
@@ -1604,11 +1605,8 @@ test("listTraces errorOnly includes a trace when any child span errored", async 
   );
 
   const page = await listTraces(PROJECT_ID, { errorOnly: true }, db);
-
-  assert.deepEqual(
-    page.items.map(({ traceId: id }) => id),
-    [traceId(51)],
-  );
+  // FCI-40: the child span errored, but the run's root and last model call did not.
+  assert.deepEqual(page.items, []);
 });
 
 test("listTraces filters traces by dimensions found only on child spans", async () => {

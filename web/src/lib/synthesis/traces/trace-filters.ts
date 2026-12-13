@@ -1,6 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import type { TraceFacetValue } from "@/lib/synthesis/traces/queries";
+import { runFailedSql } from "@/lib/synthesis/traces/v2/session-status-sql";
 import { resolveTraceRange } from "@/lib/synthesis/traces/view";
 
 /**
@@ -34,7 +35,7 @@ export interface TraceFilter {
    * `githubRepositories`) names one of them. A trace with no row has no commit.
    */
   commits?: readonly string[];
-  /** "failed": any span reported an error; "ok": none did. */
+  /** "failed": the run failed by the one failed-run rule (`runFailedSql`); "ok": it did not. */
   status?: "failed" | "ok";
   minCostUsd?: number;
   minTokens?: number;
@@ -121,9 +122,9 @@ export function traceFilterCondition(
     inTasks(projectId, filter.tasks),
     inCommits(filter.commits),
     filter.status === "failed"
-      ? sql`s.has_error`
+      ? runFailedSql("s")
       : filter.status === "ok"
-        ? sql`not s.has_error`
+        ? sql`not ${runFailedSql("s")}`
         : null,
     minCostUsd !== null ? sql`s.cost_usd >= ${minCostUsd}` : null,
     minTokens !== null ? sql`s.input_tokens + s.output_tokens >= ${minTokens}` : null,

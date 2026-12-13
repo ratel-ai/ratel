@@ -43,7 +43,6 @@ import {
   type OutcomeBudget,
   recordOutcomesForRun,
 } from "@/lib/readings/trace-signals/outcomes/run-job";
-import { readUnifiedRunStatus } from "@/lib/readings/trace-signals/run-status-gate";
 import { readRunSteps } from "@/lib/readings/trace-signals/run-steps/read";
 import type { StoredRunSteps } from "@/lib/readings/trace-signals/run-steps/types";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
@@ -192,11 +191,6 @@ export interface ComputeJobDeps {
     input: HallucinationRunInput,
     budget: HallucinationBudget,
   ) => Promise<HallucinationRunResult | null>;
-  /**
-   * The `unifiedRunStatus` switch for the project's organization (RP-1797): Agent health counts
-   * failed runs with the shared rule. Absent (a test's deps), off.
-   */
-  unifiedRunStatus?: (projectId: string, organizationId: string | null) => Promise<boolean>;
   /** Queue the topic reading that follows every run; a seam the topics registration fills. */
   enqueueTopics?: (projectId: string) => Promise<unknown>;
   /** Queue the tool-explorer run that reads this run's ledger window; a seam its registration fills. */
@@ -282,7 +276,6 @@ function defaultDeps(config: Config): ComputeJobDeps {
     // Imports are the edition's: without an importer, no import is ever running.
     importRunning: (projectId) => editionImportRunning(projectId),
     enqueueFullReading: (projectId) => enqueueComputeJobFn(projectId, "full_reading"),
-    unifiedRunStatus: readUnifiedRunStatus,
     fixedWindow: (projectId) => healthFixedWindowOn({ projectId }),
     toollessRuns: (projectId) => toollessRunHealthOn({ projectId }),
     readRunSteps: (projectId, window) => readRunSteps(projectId, window),
@@ -429,14 +422,10 @@ export async function computeProjectTraceSignals(
     window_days: days,
   };
   try {
-    const unified =
-      (await deps.unifiedRunStatus?.(projectId, organization?.id ?? null).catch(() => false)) ??
-      false;
     const fixedWindow = (await deps.fixedWindow?.(projectId)) ?? false;
     const { result, fingerprint } = await deps.compute(projectId, window, {
       now: deps.now,
       timeBudgetMs: deps.timeBudgetMs,
-      ...(unified ? { unifiedRunStatus: true } : {}),
       ...(fixedWindow ? { fixedWindow: true } : {}),
     });
     // The alert is for workflows hidden by mixed runs; once turn ids carry the reading it has nothing to say.
