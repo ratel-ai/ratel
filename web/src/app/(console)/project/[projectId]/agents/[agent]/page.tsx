@@ -29,6 +29,7 @@ import {
   toolFailureKey,
 } from "@/lib/views/project-entities/agents-model";
 import { listAgentToolFailures, listAgentTools } from "@/lib/views/project-entities/queries";
+import { sourceViewHrefs } from "@/lib/views/sources/param";
 import { type AgentsSearchParams, resolveAgentsPageContext } from "../context";
 
 export const metadata = { title: "Agent" };
@@ -174,6 +175,7 @@ async function AgentPageContent({ params, searchParams }: AgentPageProps) {
   return (
     <AgentDetailView
       title={detail?.agent.displayName ?? key}
+      sourceViews={sourceViewHrefs(project.id, { agentKey: key })}
       listHref={agentsHref(project.id, query)}
       now={new Date().toISOString()}
       detail={model}

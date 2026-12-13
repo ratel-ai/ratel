@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { RunStepsView } from "@/components/console/run-steps/RunStepsView";
 import { LinkSwitch } from "@/components/console/settings/LinkSwitch";
+import { SourcePicker } from "@/components/console/sources/SourcePicker";
 import { TasksSkeleton } from "@/components/console/tasks/TasksSkeleton";
 import { TasksNoDatabase, TasksView } from "@/components/console/tasks/TasksView";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
@@ -9,6 +10,13 @@ import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { loadPageProgress } from "@/lib/views/freshness/page";
 import { loadRunSteps } from "@/lib/views/run-steps/load";
 import { parseSequenceIndex, parseTasksView, tasksHref } from "@/lib/views/run-steps/paths";
+import { loadPickerSources } from "@/lib/views/sources/load";
+import {
+  parseSourceParam,
+  SOURCE_PARAM,
+  sourceParamOf,
+  withSourceParam,
+} from "@/lib/views/sources/param";
 import { buildTaskList } from "@/lib/views/tasks/model";
 import { loadTaskFixes, loadTasksInputs } from "@/lib/views/tasks/page-model";
 
@@ -41,8 +49,11 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
   const { project, organization } = await requireProjectScope(projectId);
   const search = await searchParams;
   const view = parseTasksView(search.view);
-  const [inputs, fixes, progress, steps] = await Promise.all([
-    loadTasksInputs(project.id, { selfCorrectionsTile: true }),
+  // One agent or MCP server of the project (FCI-85); absent, the whole project.
+  const source = parseSourceParam(search[SOURCE_PARAM]);
+  const sourceParam = sourceParamOf(source);
+  const [inputs, fixes, progress, steps, sources] = await Promise.all([
+    loadTasksInputs(project.id, { selfCorrectionsTile: true, ...(source ? { source } : {}) }),
     loadTaskFixes(project.id, organization),
     loadPageProgress(project.id, "tasks"),
     view === "steps"
@@ -53,16 +64,28 @@ async function TasksPageContent({ params, searchParams }: TasksPageProps) {
           load: () => loadRunSteps(project.id),
         })
       : Promise.resolve(null),
+    loadPickerSources(project.id),
   ]);
   const model = buildTaskList(inputs, { fixes });
   const viewSwitch = (
-    <LinkSwitch
-      label="Tasks by"
-      options={[
-        { href: tasksHref(project.id, "tools"), label: "By tools", active: view === "tools" },
-        { href: tasksHref(project.id, "steps"), label: "By steps", active: view === "steps" },
-      ]}
-    />
+    <div className="flex items-center gap-2">
+      <SourcePicker sources={sources} />
+      <LinkSwitch
+        label="Tasks by"
+        options={[
+          {
+            href: withSourceParam(tasksHref(project.id, "tools"), sourceParam),
+            label: "By tools",
+            active: view === "tools",
+          },
+          {
+            href: withSourceParam(tasksHref(project.id, "steps"), sourceParam),
+            label: "By steps",
+            active: view === "steps",
+          },
+        ]}
+      />
+    </div>
   );
   const stepsView = steps ? (
     <RunStepsView

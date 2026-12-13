@@ -10,6 +10,12 @@ import { TasksNoDatabase } from "@/components/console/tasks/TasksView";
 import { TaskView } from "@/components/console/tasks/TaskView";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
+import {
+  parseSourceParam,
+  SOURCE_PARAM,
+  sourceParamOf,
+  withSourceParam,
+} from "@/lib/views/sources/param";
 import { taskEvalSetFor } from "@/lib/views/task-evals/store";
 import { buildTaskDetail, taskNames } from "@/lib/views/tasks/model";
 import { loadTaskExamples, loadTaskFixes, loadTasksInputs } from "@/lib/views/tasks/page-model";
@@ -19,6 +25,7 @@ export const metadata = { title: "Task" };
 
 type TaskPageProps = {
   params: Promise<{ projectId: string; taskId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 /**
@@ -35,16 +42,18 @@ export default function TaskPage(props: TaskPageProps) {
   );
 }
 
-async function TaskPageContent({ params }: TaskPageProps) {
+async function TaskPageContent({ params, searchParams }: TaskPageProps) {
   if (!(await dbConfigured())) return <TasksNoDatabase />;
   const { projectId, taskId } = await params;
   const { project, organization } = await requireProjectScope(projectId);
+  // The source chosen on the Tasks list (FCI-85): the task's runs and figures are that source's.
+  const source = parseSourceParam((await searchParams)[SOURCE_PARAM]);
   const [inputs, fixes] = await Promise.all([
-    loadTasksInputs(project.id),
+    loadTasksInputs(project.id, source ? { source } : {}),
     loadTaskFixes(project.id, organization),
   ]);
   const task = buildTaskDetail(inputs, taskId, { fixes });
-  const listHref = topLevelTasksHref(project.id);
+  const listHref = withSourceParam(topLevelTasksHref(project.id), sourceParamOf(source));
   if (!task)
     return (
       <TaskGone

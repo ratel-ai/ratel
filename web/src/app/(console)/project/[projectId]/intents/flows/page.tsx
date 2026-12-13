@@ -38,7 +38,7 @@ async function FlowsPageContent({ params }: FlowsPageProps) {
     <FlowsView
       projectId={data.projectId}
       reading={data.reading}
-      loadExamples={loadTopicExamplesAction.bind(null, data.projectId)}
+      loadExamples={loadTopicExamplesAction.bind(null, data.projectId, null)}
       requestReading={requestTopicReadingAction.bind(null, data.projectId)}
     />
   );
