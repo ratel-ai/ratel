@@ -229,6 +229,12 @@ export const otelSpans = pgTable(
     index("otel_spans_project_mcp_server_started_idx")
       .on(t.projectId, t.mcpServer, t.startedAt)
       .where(sql`${t.mcpServer} is not null`),
+    // The failed spans alone, each with its agent and trace. `attributes` is stored out of line,
+    // so a test for `error.type` on every span of a window reads many times the pages of the rows.
+    // A read uses this index only when its WHERE repeats the predicate as it is here.
+    index("otel_spans_project_errors_started_idx")
+      .on(t.projectId, t.startedAt, t.agentKey, t.traceId)
+      .where(sql`(${t.statusCode} = 2 or ${t.attributes} ? 'error.type')`),
     // RTL-321: a session's spans in time order.
     index("otel_spans_project_session_started_idx")
       .on(t.projectId, t.sessionId, t.startedAt)

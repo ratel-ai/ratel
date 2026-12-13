@@ -967,6 +967,13 @@
       "when": 1797095188044,
       "tag": "0137_turn_events_agent_run_index",
       "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1797099306686,
+      "tag": "0138_span_errors_index",
+      "breakpoints": true
     }
   ]
 }

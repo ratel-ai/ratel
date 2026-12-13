@@ -10,6 +10,7 @@ import {
   isNull,
   lt,
   lte,
+  not,
   notExists,
   notInArray,
   or,
@@ -45,6 +46,7 @@ import {
   durationWithoutHumanWait,
   rolledUpToolName,
 } from "./span-dimensions";
+import { crossingTraces, isOneOf, summaryGaps } from "./summary-gaps";
 import { type TraceFilter, traceFilterMatch } from "./trace-filters";
 import { isUnpricedCall } from "./v2/cost-label";
 
@@ -445,6 +447,12 @@ export const DEFAULT_SPAN_PAGE_SIZE = 50;
 export const MAX_SPAN_PAGE_SIZE = 100;
 export const TRACE_FACET_VALUE_LIMIT = 50;
 export const OPERATION_AGGREGATE_LIMIT = 200;
+/** The limits of `traceRollups`, which a test lowers. */
+export interface TraceRollupLimits {
+  /** More traces in the window than this: no read by trace id. */
+  maxWindowTraceIds: number;
+}
+const TRACE_ROLLUP_LIMITS: TraceRollupLimits = { maxWindowTraceIds: 50_000 };
 /** The days of spans kept with `OTEL_SPAN_RETENTION_DAYS` unset, by edition (`lib/jobs/retention.ts`). */
 export const DEFAULT_OTEL_SPAN_RETENTION_DAYS = DEFAULT_SPAN_RETENTION_DAYS;
 export const OTEL_SPAN_PRUNE_BATCH_SIZE = 5_000;
@@ -1003,13 +1011,19 @@ export async function getSpanAggregates(
 /**
  * Trace-grain totals filtered by root fields and matching child spans. Volume
  * is per UTC day, or per UTC hour of each day with `volumeBucket: "hour"`.
+ *
+ * A trace comes from its `otel_trace_summaries` row when that row gives the same figures as its
+ * spans, else from its spans (`summaryGaps`), so the read does not grow with the spans.
  */
 export async function getTraceAggregates(
   projectId: string,
   options: ListTracesOptions & TraceWindow & TraceVolumeOptions & RunRuleOptions,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceAggregateSummary> {
-  const rollups = traceRollups(projectId, options, db);
+  const gaps = summariesAnswer(options) ? await summaryGaps(projectId, options, db) : null;
+  const rollups = gaps
+    ? summaryTraceRollups(projectId, options, gaps, db)
+    : await traceRollups(projectId, options, db);
   const {
     dimensionTraceIds,
     conversationTraceIds,
@@ -1246,8 +1260,9 @@ export async function getTraceKpis(
   projectId: string,
   window: TraceWindow & RunRuleOptions,
   db: TraceQueriesDb = getDb(),
+  limits: TraceRollupLimits = TRACE_ROLLUP_LIMITS,
 ): Promise<TraceKpis> {
-  const rollups = traceRollups(projectId, window, db);
+  const rollups = await traceRollups(projectId, window, db, limits);
   const [row] = await db
     .select({
       traceCount: sql<number>`count(*)::int`,
@@ -1273,8 +1288,9 @@ export async function getTraceDailyAggregates(
   projectId: string,
   window: TraceWindow,
   db: TraceQueriesDb = getDb(),
+  limits: TraceRollupLimits = TRACE_ROLLUP_LIMITS,
 ): Promise<TraceDailyAggregate[]> {
-  const rollups = traceRollups(projectId, window, db);
+  const rollups = await traceRollups(projectId, window, db, limits);
   const day = sql<string>`to_char(date_trunc('day', ${rollups.startedAt} at time zone 'UTC'), 'YYYY-MM-DD')`;
   const rows = await db
     .select({
@@ -1753,122 +1769,199 @@ function spanWindow(
       and s.started_at < ${until.toISOString()}::timestamptz)`;
 }
 
-function traceRollups(
+/**
+ * Whether a summary has what `spanRollups` gives for these options. It has no root name. Its
+ * `run_failed` is not used: a backfill can later add span attributes, which that rule reads.
+ */
+function summariesAnswer(options: ListTracesOptions): boolean {
+  return !options.rootName && !options.unifiedRunStatus && !options.summaryWindow;
+}
+
+/** `traceRollups` with the traces off their summaries, and the traces of `gaps` off their spans. */
+function summaryTraceRollups(
   projectId: string,
-  window: TraceWindow & Pick<ListTracesOptions, "summaryWindow"> & RunRuleOptions,
+  window: TraceWindow,
+  gaps: readonly string[],
   db: TraceQueriesDb,
 ) {
-  const representativeColumns = {
+  const summaries = db
+    .select({
+      traceId: otelTraceSummaries.traceId,
+      // Not in a summary (`summariesAnswer`).
+      rootName: sql<string>`null::text`.as("root_name"),
+      startedAt: sql<Date>`${otelTraceSummaries.startedAt}`.as("started_at"),
+      durationMs: sql<number>`${otelTraceSummaries.durationMs}`.as("duration_ms"),
+      hasError: sql<number>`${otelTraceSummaries.rootError}::int`.as("has_error"),
+      hasFailedSpan: sql<number>`${otelTraceSummaries.hasError}::int`.as("has_failed_span"),
+      inputTokens: sql<number>`${otelTraceSummaries.inputTokens}::float8`.as("input_tokens"),
+      outputTokens: sql<number>`${otelTraceSummaries.outputTokens}::float8`.as("output_tokens"),
+      costUsd: sql<string>`${otelTraceSummaries.costUsd}`.as("cost_usd"),
+    })
+    .from(otelTraceSummaries)
+    .where(
+      and(
+        summaryWindow(projectId, window),
+        gaps.length > 0 ? not(isOneOf(otelTraceSummaries.traceId, gaps)) : undefined,
+      ),
+    );
+  if (gaps.length === 0) return summaries.as("trace_rollups");
+  return unionAll(summaries, spanRollups(projectId, window, { traceIds: gaps }, db)).as(
+    "trace_rollups",
+  );
+}
+
+/**
+ * One row per trace of the window, off its spans: by trace id, or, past `maxWindowTraceIds`, from
+ * a scan of the window's spans and the other spans of the traces that cross its edges. Too many of
+ * those, or a window of summaries: by trace id, every one of them.
+ */
+async function traceRollups(
+  projectId: string,
+  window: RollupWindow,
+  db: TraceQueriesDb,
+  limits: TraceRollupLimits = TRACE_ROLLUP_LIMITS,
+): Promise<ReturnType<typeof summaryTraceRollups>> {
+  const traceIds = await windowTraceIds(projectId, window, db, limits.maxWindowTraceIds);
+  if (traceIds) return spanRollups(projectId, window, { traceIds }, db).as("trace_rollups");
+  const crossing = window.summaryWindow ? null : await crossingTraces(projectId, window, db);
+  const scope: RollupSpans = crossing
+    ? { crossing }
+    : { traceIds: (await windowTraceIds(projectId, window, db, null)) ?? [] };
+  return spanRollups(projectId, window, scope, db).as("trace_rollups");
+}
+
+/** The traces with a span in the window; null when there are more than `limit`. */
+async function windowTraceIds(
+  projectId: string,
+  window: RollupWindow,
+  db: TraceQueriesDb,
+  limit: number | null,
+): Promise<string[] | null> {
+  const query = db
+    .select({ traceId: otelSpans.traceId })
+    .from(otelSpans)
+    .where(and(eq(otelSpans.projectId, projectId), spanWindow(projectId, window)))
+    .groupBy(otelSpans.traceId);
+  const spans = (limit === null ? query : query.limit(limit + 1)).as("window_traces");
+  const [row] = await db
+    .select({ traceIds: sql<string[]>`coalesce(array_agg(${spans.traceId}), '{}')` })
+    .from(spans);
+  const traceIds = row?.traceIds ?? [];
+  return limit !== null && traceIds.length > limit ? null : traceIds;
+}
+
+type RollupWindow = TraceWindow & Pick<ListTracesOptions, "summaryWindow"> & RunRuleOptions;
+
+/**
+ * Which spans `spanRollups` reads: those of `traceIds`, or those of the window and of `crossing`.
+ * The second never reads by every trace id of the window, and needs a window of span times.
+ */
+type RollupSpans = { traceIds: readonly string[] } | { crossing: readonly string[] };
+
+/**
+ * The traces of `scope` that the window has, one row each.
+ *
+ * One scan and one `group by`, with no join. The planner expects one row from each scan of a
+ * project that its statistics do not know yet. It then joins such scans with nested loops, and the
+ * time grows with the square of the spans: 47 s for a new project of 560 runs.
+ */
+function spanRollups(
+  projectId: string,
+  window: RollupWindow,
+  scope: RollupSpans,
+  db: TraceQueriesDb,
+) {
+  const inWindow =
+    window.summaryWindow && "traceIds" in scope ? sql`true` : spanWindow(projectId, window);
+  const isRoot = isNull(otelSpans.parentSpanId);
+  // A trace's representative: its first root in the window, else its first span there.
+  const ofFirst = <T>(column: SQLWrapper) =>
+    sql<T>`(array_agg(${column} order by (${isRoot} and ${inWindow}) desc, (${inWindow}) desc, ${otelSpans.startedAt}, ${otelSpans.spanId}))[1]`;
+  // RP-1797: with `unifiedRunStatus` the run failed by the shared rule (`run-status-sql.ts`),
+  // else its representative (root) span reports an error (AOBS-3). The shared rule opens the
+  // `attributes`, which Postgres stores out of line: only those of the representative, by its key.
+  // cross-project: the id is of a span that this query read in its project.
+  const failed = window.unifiedRunStatus
+    ? sql`((select ${rootFailedSql(sql`r.status_code`, sql`r.attributes`)} from otel_spans r where r.id = ${ofFirst(otelSpans.id)}) or ${lastModelCallFailedSql(otelSpans)})`
+    : sql`${ofFirst(otelSpans.statusCode)} = 2`;
+  const fields = {
     traceId: otelSpans.traceId,
-    rootName: otelSpans.name,
+    rootName: ofFirst<string>(otelSpans.name).as("root_name"),
+    startedAt: ofFirst<Date>(otelSpans.startedAt).as("started_at"),
+    durationMs: ofFirst<number>(otelSpans.durationMs).as("duration_ms"),
+    // 1 when the run is an error. A failed step the agent recovered from does not fail the run.
+    hasError: sql<number>`(case when ${failed} then 1 else 0 end)::int`.as("has_error"),
+    // 1 when any span of the run reports an error, recovered from or not.
+    hasFailedSpan:
+      sql<number>`(case when bool_or(${otelSpans.statusCode} = 2) then 1 else 0 end)::int`.as(
+        "has_failed_span",
+      ),
+    inputTokens: sql<number>`coalesce(sum(${otelSpans.inputTokens}), 0)::float8`.as("input_tokens"),
+    outputTokens: sql<number>`coalesce(sum(${otelSpans.outputTokens}), 0)::float8`.as(
+      "output_tokens",
+    ),
+    costUsd: sql<string>`coalesce(sum(${otelSpans.costUsd}), 0)`.as("cost_usd"),
+  };
+  const query =
+    "traceIds" in scope
+      ? db
+          .select(fields)
+          .from(otelSpans)
+          .where(
+            and(eq(otelSpans.projectId, projectId), isOneOf(otelSpans.traceId, scope.traceIds)),
+          )
+          .$dynamic()
+      : db
+          .select(fields)
+          .from(windowSpans(projectId, window, scope.crossing, db))
+          .$dynamic();
+  return query.groupBy(otelSpans.traceId).having(
+    // A trace whose roots all start outside the window is not in it.
+    sql`bool_or(${isRoot} and ${inWindow}) or (bool_or(${inWindow}) and not bool_or(${isRoot}))`,
+  );
+}
+
+/**
+ * The spans of the window and the other spans of `crossing`, as `otel_spans`: the columns of
+ * `spanRollups`, so that its expressions read them. Two scans, one bounded by the span times.
+ */
+function windowSpans(
+  projectId: string,
+  window: RollupWindow,
+  crossing: readonly string[],
+  db: TraceQueriesDb,
+) {
+  const columns = {
+    id: otelSpans.id,
+    traceId: otelSpans.traceId,
+    spanId: otelSpans.spanId,
+    parentSpanId: otelSpans.parentSpanId,
+    name: otelSpans.name,
+    spanClass: otelSpans.spanClass,
     startedAt: otelSpans.startedAt,
     durationMs: otelSpans.durationMs,
     statusCode: otelSpans.statusCode,
-    rootFailed: rootFailedSql(otelSpans.statusCode, otelSpans.attributes).as("root_failed"),
+    inputTokens: otelSpans.inputTokens,
+    outputTokens: otelSpans.outputTokens,
+    costUsd: otelSpans.costUsd,
   };
-  const windowBounds = spanWindow(projectId, window);
-  const rootedTraces = db
-    .selectDistinctOn([otelSpans.traceId], representativeColumns)
-    .from(otelSpans)
-    .where(and(eq(otelSpans.projectId, projectId), isNull(otelSpans.parentSpanId), windowBounds))
-    .orderBy(asc(otelSpans.traceId), asc(otelSpans.startedAt), asc(otelSpans.spanId));
-  const inWindowRootTraceIds = db
-    .select({ traceId: otelSpans.traceId })
-    .from(otelSpans)
-    .where(and(eq(otelSpans.projectId, projectId), isNull(otelSpans.parentSpanId), windowBounds))
-    .groupBy(otelSpans.traceId);
-  const inWindowRootless = db
-    .select({ traceId: otelSpans.traceId })
-    .from(otelSpans)
-    .where(and(eq(otelSpans.projectId, projectId), windowBounds))
-    .groupBy(otelSpans.traceId)
-    .having(notInArray(otelSpans.traceId, inWindowRootTraceIds))
-    .as("aggregate_in_window_rootless");
-  const rootProbe = alias(otelSpans, "aggregate_root_probe");
-  const rootlessCandidates = db
-    .select({ traceId: inWindowRootless.traceId })
-    .from(inWindowRootless)
-    .where(
-      notExists(
-        db
-          .select({ present: sql`1` })
-          .from(rootProbe)
-          .where(
-            and(
-              eq(rootProbe.projectId, projectId),
-              eq(rootProbe.traceId, inWindowRootless.traceId),
-              isNull(rootProbe.parentSpanId),
-            ),
-          ),
-      ),
-    )
-    .as("aggregate_rootless_candidates");
-  const rootlessRepresentative = db
-    .select(representativeColumns)
-    .from(otelSpans)
-    .where(
-      and(
-        eq(otelSpans.projectId, projectId),
-        windowBounds,
-        eq(otelSpans.traceId, rootlessCandidates.traceId),
-      ),
-    )
-    .orderBy(asc(otelSpans.startedAt), asc(otelSpans.spanId))
-    .limit(1)
-    .as("aggregate_rootless_representative");
-  const rootlessTraces = db
-    .select({
-      traceId: rootlessRepresentative.traceId,
-      rootName: rootlessRepresentative.rootName,
-      startedAt: rootlessRepresentative.startedAt,
-      durationMs: rootlessRepresentative.durationMs,
-      statusCode: rootlessRepresentative.statusCode,
-      rootFailed: rootlessRepresentative.rootFailed,
-    })
-    .from(rootlessCandidates)
-    .crossJoinLateral(rootlessRepresentative);
-  const selectedRoots = unionAll(rootedTraces, rootlessTraces).as("selected_trace_roots");
-  // RP-1797: with `unifiedRunStatus` the run failed by the shared rule (`run-status-sql.ts`),
-  // else its representative (root) span reports an error (AOBS-3).
-  const failed = window.unifiedRunStatus
-    ? sql`(${selectedRoots.rootFailed} or ${lastModelCallFailedSql(otelSpans)})`
-    : sql`${selectedRoots.statusCode} = 2`;
-
-  return db
-    .select({
-      traceId: selectedRoots.traceId,
-      rootName: selectedRoots.rootName,
-      startedAt: selectedRoots.startedAt,
-      durationMs: selectedRoots.durationMs,
-      // 1 when the run is an error. A failed step the agent recovered from does not fail the run.
-      hasError: sql<number>`(case when ${failed} then 1 else 0 end)::int`.as("has_error"),
-      // 1 when any span of the run reports an error, recovered from or not.
-      hasFailedSpan:
-        sql<number>`(case when bool_or(${otelSpans.statusCode} = 2) then 1 else 0 end)::int`.as(
-          "has_failed_span",
+  const inWindow = spanWindow(projectId, window);
+  return unionAll(
+    db
+      .select(columns)
+      .from(otelSpans)
+      .where(and(eq(otelSpans.projectId, projectId), inWindow)),
+    db
+      .select(columns)
+      .from(otelSpans)
+      .where(
+        and(
+          eq(otelSpans.projectId, projectId),
+          isOneOf(otelSpans.traceId, crossing),
+          not(inWindow ?? sql`true`),
         ),
-      inputTokens: sql<number>`coalesce(sum(${otelSpans.inputTokens}), 0)::float8`.as(
-        "input_tokens",
       ),
-      outputTokens: sql<number>`coalesce(sum(${otelSpans.outputTokens}), 0)::float8`.as(
-        "output_tokens",
-      ),
-      costUsd: sql<string>`coalesce(sum(${otelSpans.costUsd}), 0)`.as("cost_usd"),
-    })
-    .from(selectedRoots)
-    .innerJoin(
-      otelSpans,
-      and(eq(otelSpans.projectId, projectId), eq(otelSpans.traceId, selectedRoots.traceId)),
-    )
-    .groupBy(
-      selectedRoots.traceId,
-      selectedRoots.rootName,
-      selectedRoots.startedAt,
-      selectedRoots.durationMs,
-      selectedRoots.statusCode,
-      selectedRoots.rootFailed,
-    )
-    .as("trace_rollups");
+  ).as("otel_spans");
 }
 
 /**

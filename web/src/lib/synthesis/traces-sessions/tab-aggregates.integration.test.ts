@@ -5,6 +5,7 @@ import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 import type { SessionsDb } from "./cursor";
 import { getLogsAggregate, getSessionsAggregate, getSpansAggregate } from "./tab-aggregates";
 
@@ -65,6 +66,49 @@ test("getSessionsAggregate reads an empty window as zeros and never another proj
       { count: 1, failed: 0 },
       "session-x (a child span of its trace 1 failed there, not the run); run 7 has no session",
     );
+  } finally {
+    await client.close();
+  }
+});
+
+test("getSessionsAggregate gives the cost of the spans before, at and after a summary sweep", async () => {
+  const { client, db } = await seeded();
+  const read = async () => {
+    const { costUsd, ...rest } = await getSessionsAggregate(PROJECT_ID, WINDOW, db);
+    return { ...rest, cost: costUsd.toFixed(6) };
+  };
+  try {
+    // Older runs of no session in the window: their summaries are not read.
+    await insertOtelSpans(
+      PROJECT_ID,
+      Array.from({ length: 40 }, (_, n) =>
+        span(1_000 + n, { at: T0 - 10 * DAY + n * 60_000, costUsd: "1" }),
+      ),
+      db,
+    );
+    const unswept = await read();
+    assert.equal(unswept.cost, "0.020000");
+    await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+    assert.deepEqual(await read(), unswept);
+    const summaries = await summaryRowsRead(client, (logged) =>
+      getSessionsAggregate(PROJECT_ID, WINDOW, logged),
+    );
+    assert.ok(summaries <= 3, `${summaries} summaries read for the 3 runs of the sessions`);
+
+    await client.exec(
+      `update otel_trace_summaries set cost_usd = cost_usd + 5 where trace_id = '${traceId(2)}'`,
+    );
+    assert.equal((await read()).cost, "5.020000", "a swept run's cost is read from its summary");
+
+    await insertOtelSpans(
+      PROJECT_ID,
+      [
+        span(14, { traceId: traceId(1), parentSpanId: spanId(10), at: T0 + 4, costUsd: "0.3" }),
+        span(22, { traceId: traceId(2), parentSpanId: spanId(20), at: T0 + 4, costUsd: "0.1" }),
+      ],
+      db,
+    );
+    assert.equal((await read()).cost, "0.420000", "a run with later spans is read from its spans");
   } finally {
     await client.close();
   }
@@ -211,6 +255,41 @@ async function seeded(): Promise<{
       ].join(",\n      ")};
   `);
   return { client, db };
+}
+
+interface PlanNode {
+  "Node Type": string;
+  "Relation Name"?: string;
+  "Actual Rows": number;
+  "Actual Loops": number;
+  "Rows Removed by Filter"?: number;
+  Plans?: PlanNode[];
+}
+
+/** The rows of `otel_trace_summaries` that the statements of `read` scan, over all their loops. */
+async function summaryRowsRead(
+  client: Awaited<ReturnType<typeof createMigratedPGlite>>,
+  read: (db: TestDb) => Promise<unknown>,
+): Promise<number> {
+  const statements: { sql: string; params: unknown[] }[] = [];
+  const logged = drizzle(client, {
+    schema,
+    logger: { logQuery: (text, params) => statements.push({ sql: text, params }) },
+  }) as unknown as TestDb;
+  await read(logged);
+  const walk = (node: PlanNode): number =>
+    (node["Relation Name"] === "otel_trace_summaries"
+      ? (node["Actual Rows"] + (node["Rows Removed by Filter"] ?? 0)) * node["Actual Loops"]
+      : 0) + (node.Plans ?? []).reduce((total, child) => total + walk(child), 0);
+  let rows = 0;
+  for (const { sql: text, params } of statements) {
+    const { rows: plan } = await client.query<{ "QUERY PLAN": { Plan: PlanNode }[] }>(
+      `explain (analyze, format json) ${text}`,
+      params as never[],
+    );
+    rows += walk(plan[0]["QUERY PLAN"][0].Plan);
+  }
+  return rows;
 }
 
 function iso(offset: number): string {
