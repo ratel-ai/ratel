@@ -1,3 +1,4 @@
+import { DONE_STATUSES } from "@/lib/agents/cards/domain";
 import type { Card } from "@/lib/agents/cards/types";
 import { agentHref } from "@/lib/agents/paths";
 
@@ -63,7 +64,7 @@ export function recentWork(
 }
 
 function finished(card: FinishedCard): boolean {
-  return card.status === "resolved" || card.status === "acknowledged" || card.status === "failed";
+  return DONE_STATUSES.includes(card.status);
 }
 
 function came(card: FinishedCard): RecentWorkRow["came"] {

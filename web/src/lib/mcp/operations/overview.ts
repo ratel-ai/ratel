@@ -836,6 +836,9 @@ function attentionView(attention: FocusedAttention, root: string) {
   return {
     rows: attention.items.map((item) => attentionRow(item, root)),
     moreIssues: attention.moreIssues,
+    // Agent health's issue count for the same reading (`issueGroupCount`): the Overview's
+    // "Problems found". Null when Agent health is off or still locked.
+    issueCount: attention.issueCount,
     // Agent health still locked: its issues are not listed until it opens (`healthUnlock`).
     ...(attention.healthLock
       ? {

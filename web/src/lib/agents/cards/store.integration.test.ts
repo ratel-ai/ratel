@@ -282,3 +282,50 @@ test("a short id finds the cards of the project that the viewer sees, two at mos
   assert.deepEqual(await store.cardIdsByShortId(OTHER_PROJECT, "aaaaaaaa", "user_ana"), []);
   assert.deepEqual(await store.cardIdsByShortId(PROJECT, "aaaaaaab", "user_ana"), []);
 });
+
+test("countDone gives the exact number of cards finished in a window, past any list limit (FCI-41)", async () => {
+  const made: string[] = [];
+  for (let index = 0; index < 9; index += 1) {
+    const result = await store.recordFinding(finding({ dedupeKey: `done-${index}` }), {
+      ...limits,
+      dailyCap: 20,
+    });
+    assert.ok(result.outcome === "created");
+    made.push(result.card.id);
+  }
+  const inWindow = "2026-12-10T12:00:00Z";
+  const set = (id: string, values: string) =>
+    client.exec(`update agent_cards set ${values} where id = '${id}'`);
+  // Done in the window: 3 accepted and applied, 1 dismissed, 1 read, 1 failed when applied.
+  for (const id of made.slice(0, 3))
+    await set(id, `status = 'resolved', outcome = 'accepted', resolved_at = '${inWindow}'`);
+  await set(made[3]!, `status = 'resolved', outcome = 'rejected', resolved_at = '${inWindow}'`);
+  await set(made[4]!, `status = 'acknowledged', resolved_at = '${inWindow}'`);
+  await set(made[5]!, `status = 'failed', outcome = 'accepted', resolved_at = '${inWindow}'`);
+  // Not counted: still open, applied before the window, and a private card of another member.
+  await set(made[6]!, `status = 'open'`);
+  await set(
+    made[7]!,
+    `status = 'resolved', outcome = 'accepted', resolved_at = '2026-11-01T00:00:00Z'`,
+  );
+  await set(
+    made[8]!,
+    `status = 'resolved', outcome = 'accepted', resolved_at = '${inWindow}', private_to = 'ben'`,
+  );
+  const window = {
+    since: new Date("2026-12-06T00:00:00Z"),
+    until: new Date("2026-12-13T00:00:00Z"),
+  };
+  assert.deepEqual(await store.countDone(PROJECT, { ...window, viewer: "ana" }), {
+    done: 6,
+    applied: 3,
+  });
+  assert.deepEqual(await store.countDone(PROJECT, { ...window, viewer: "ben" }), {
+    done: 7,
+    applied: 4,
+  });
+  assert.deepEqual(await store.countDone(OTHER_PROJECT, { ...window, viewer: "ana" }), {
+    done: 0,
+    applied: 0,
+  });
+});
