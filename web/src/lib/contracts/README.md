@@ -123,6 +123,11 @@ job; its optional `registerSourceIds` names the source ids the importer stores r
 the ledger and Agent health treat as imports (any other id is live telemetry). `imported-runs.ts` declares the decoded span structurally, so the edition never imports the
 ingest types.
 
+`CoreServices.traceReanalysis` (`trace-reanalysis.ts`) analyzes traces that ingest stored as
+`ingested_only`, later, from their stored spans: `reanalyzeTraces(projectId, traceIds)` writes the
+ledger rows that ingest writes for an analyzed trace (`ingest/otlp/analysis-rows.ts`) and queues
+the turn build. It is idempotent. The edition marks the traces analyzed before it calls it.
+
 The optional `importRunning` port answers whether an import is storing runs for a project right
 now, so an Agent health reading made meanwhile is marked early. The optional `runningImport`
 names the running import with how many runs it has stored, for Agent health's "Importing

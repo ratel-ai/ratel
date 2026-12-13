@@ -505,7 +505,7 @@ async function storeDecodedSpans(
     analyzedSpans,
     derived,
     spanRows,
-    { projectId, organization, endpoint, sessionKeys },
+    { projectId, organization, endpoint, mapped: sessionKeys.length > 0 },
     deps,
   );
   if (!settled && redelivers) return { ok: false, stage: "derived" };

@@ -174,12 +174,12 @@ export async function settleAnalyzedSessions(
   derived: readonly ParsedTraceEvent[],
   spanSessions: readonly SpanSession[],
   context: Pick<TraceAnalysisContext, "projectId" | "organization" | "endpoint"> & {
-    sessionKeys: readonly string[];
+    /** The sessions can come from the project's own session id keys (ADR-0026). */
+    mapped: boolean;
   },
   deps: Pick<TraceAnalysisDeps, "traceTurns" | "settleRunSessions" | "logError" | "captureFailure">,
 ): Promise<boolean> {
-  const { sessionKeys, ...scope } = context;
-  const mapped = sessionKeys.length > 0;
+  const { mapped, ...scope } = context;
   return settleSessions(
     { traceIds: tracesToSettle(analyzed, derived, spanSessions, mapped), mapped },
     scope,

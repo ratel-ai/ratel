@@ -24,6 +24,7 @@ import type { SlackAppPort } from "@/lib/contracts/slack-app";
 import type { TelemetryPort } from "@/lib/contracts/telemetry";
 import type { ToolCorpusPort } from "@/lib/contracts/tool-corpus";
 import type { TraceMeteringPort } from "@/lib/contracts/trace-metering";
+import type { TraceReanalysisPort } from "@/lib/contracts/trace-reanalysis";
 import type { UsageLimitsPort } from "@/lib/contracts/usage-limits";
 import type { WorkspaceNamePort } from "@/lib/contracts/workspace-name";
 
@@ -296,6 +297,11 @@ export type CoreServices = {
    * type-checks.
    */
   remoteVms?: () => RemoteVmProvider | null;
+  /**
+   * The analysis of stored traces that ingest did not analyze (`trace-reanalysis.ts`). Optional so
+   * an edition built against an older core still type-checks; the core always lends it.
+   */
+  traceReanalysis?: TraceReanalysisPort;
 };
 
 export type CompositionPorts = {
