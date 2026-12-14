@@ -141,7 +141,9 @@ parse_args() {
       --dir=*) INSTALL_DIR="${1#*=}" ;;
       -y | --yes) ASSUME_YES=1 ;;
       # "—demo" (an em dash, U+2014) is --demo as docs and chat apps print it: people paste it.
+      # Pasted "sh -s -- --demo" reads "sh -s — —demo", and sh passes the lone "—" on.
       --demo | —demo) WITH_DEMO=1 ;;
+      —) ;;
       --access) [ $# -ge 2 ] || usage_error "--access needs a value"; ACCESS="$2"; shift ;;
       --access=*) ACCESS="${1#*=}" ;;
       --domain) [ $# -ge 2 ] || usage_error "--domain needs a value"; DOMAIN="$2"; shift ;;

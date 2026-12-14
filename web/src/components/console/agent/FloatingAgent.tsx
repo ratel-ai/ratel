@@ -335,6 +335,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             ) : null}
             <AgentComposer
               {...composerProps}
+              // A new draft is a new box: the composer reads `initialDraft` once.
+              key={draft}
               // A hint's prompt, when Cmd+E opened the box from it: in the box, not sent.
               initialDraft={draft}
               examples={examples}

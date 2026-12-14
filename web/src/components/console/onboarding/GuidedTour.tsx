@@ -337,8 +337,21 @@ export function GuidedTour({
         first.focus();
       }
     }
+    // The page is inert while the tour runs, its agent shortcut too: ⌘E (Ctrl+E) would open the
+    // agent behind the scrim and take the focus out of the card. Caught before the page's own
+    // listeners on `document` hear it.
+    function onAgentKey(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "e") {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
+    window.addEventListener("keydown", onAgentKey, true);
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onAgentKey, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [steps, finish]);
 
   const viewport =

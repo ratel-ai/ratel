@@ -32,6 +32,8 @@ export const FAILING_TOOL = "track_material_delivery";
 /** The tools the catalog offers and the plan never calls. */
 export const UNUSED_TOOLS = ["export_project_report", "update_daily_log"] as const;
 
+/** Every thread the demo may write; a rerun deletes them all, also the ones it no longer writes. */
+const THREAD_KEYS = ["alert", "unused-tools", "week", "chat"] as const;
 const AGENT = "project";
 const AGENT_AUTHOR = "project-agent";
 const DAY_MS = 86_400_000;
@@ -91,7 +93,7 @@ export async function seedSiteCopilotAgent(
     await tx.delete(agentThreads).where(
       inArray(
         agentThreads.id,
-        rows.threads.map((row) => row.id as string),
+        THREAD_KEYS.map((key) => siteAgentId(input.projectId, `thread:${key}`)),
       ),
     );
     await tx.delete(agentMemoryItems).where(
@@ -126,7 +128,12 @@ export function planSiteCopilotAgent(
   const at = (hoursAgo: number) => new Date(nowMs - hoursAgo * 3_600_000);
   const rows: SiteAgentRows = { threads: [], messages: [], cards: [], memory: [] };
 
-  const thread = (key: string, title: string, hoursAgo: number, createdBy: string | null) => {
+  const thread = (
+    key: (typeof THREAD_KEYS)[number],
+    title: string,
+    hoursAgo: number,
+    createdBy: string | null,
+  ) => {
     rows.threads.push({
       id: id(`thread:${key}`),
       projectId,
@@ -189,7 +196,7 @@ export function planSiteCopilotAgent(
 
   if (facts.toolFailures > 0) {
     const alertThread = thread("alert", `Alert on ${FAILING_TOOL} failures`, 3, null);
-    const summary = `${facts.toolFailures} of ${facts.toolCalls} calls of ${FAILING_TOOL} failed in 30 days (${failureRate}). Accept to get an alert when more than 15% of its calls fail in an hour.`;
+    const summary = `${facts.toolFailures} of ${facts.toolCalls} calls of ${FAILING_TOOL} failed in 30 days (${failureRate}). Accept to get an alert when more than 15% of the runs that call it have an error in an hour.`;
     message(alertThread, "alert", "agent", [{ type: "text", text: summary }], 3);
     card(
       "alert",
@@ -197,7 +204,7 @@ export function planSiteCopilotAgent(
       {
         kind: "proposal",
         severity: "high",
-        title: `Alert when ${FAILING_TOOL} fails`,
+        title: `Alert on ${FAILING_TOOL} errors`,
         summary,
         why: "When supplier tracking is down, every delivery question fails or waits 30 s. Today nobody hears of it before a superintendent does.",
         evidence: [
@@ -221,7 +228,7 @@ export function planSiteCopilotAgent(
           params: {
             action: "create",
             alert: {
-              name: `${FAILING_TOOL} failures`,
+              name: `Errors in runs that call ${FAILING_TOOL}`,
               query: {
                 version: 1,
                 kind: "metric",

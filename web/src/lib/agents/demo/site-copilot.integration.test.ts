@@ -59,5 +59,11 @@ test("the project agent's demo fills Needs you, a chat and Memory from the seede
   // A rerun writes the same rows again, not a second copy.
   await seedSiteCopilotAgent(input, db);
   assert.deepEqual(await tables(), once);
+
+  // Two months on, no call failed in the window: the alert card goes, and nothing is left of it.
+  await seedSiteCopilotAgent({ ...input, nowMs: anchorMs + 60 * 86_400_000 }, db);
+  const later = await db.select().from(agentCards);
+  assert.deepEqual(later.map((card) => card.kind).sort(), ["notification", "notification"]);
+  assert.equal((await tables()).threads, once.threads - 1);
   await client.close();
 });

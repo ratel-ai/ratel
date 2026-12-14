@@ -56,6 +56,8 @@ export interface TourStep {
 export const AGENT_TOUR_TARGET = "project-agent";
 /** The demo's question for the agent. The demo seed answers it in a chat (`agents/demo/site-copilot.ts`). */
 export const DEMO_AGENT_QUESTION = "Why does track_material_delivery fail so often?";
+/** The tour covers the page, so the agent opens after it. */
+const OPEN_AGENT = "After the tour, click it or press ⌘E (Ctrl+E on Windows and Linux).";
 const NO_MODEL =
   "This install has no model for the agent yet: set ANTHROPIC_API_KEY (or ANTHROPIC_BACKEND=bedrock) in .env and restart.";
 
@@ -107,7 +109,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     id: "agent-needs-you",
     target: "needs-you",
     title: "The agent leaves cards for you",
-    body: "It read the demo's traces and found that track_material_delivery fails often. Accept its card to create that alert (no model call), or Copy prompt to hand the card to Claude Code.",
+    body: "Here the agent left cards from the demo's traces. Accept a proposal to apply it, with no model call, or use Copy prompt to hand a card to Claude Code.",
     placement: "bottom",
     demoOnly: true,
   },
@@ -115,16 +117,16 @@ export const TOUR_STEPS: readonly TourStep[] = [
     id: "agent-widget",
     target: AGENT_TOUR_TARGET,
     title: "Ask the project agent",
-    body: "It reads this project's traces, health and context. Click it or press ⌘E. Enter asks in the background and the answer comes back as a card; ⌘Enter works with you on this page.",
-    bodyWithoutModel: `It reads this project's traces, health and context. Click it or press ⌘E. ${NO_MODEL} Until then it says what to set, and its cards still work.`,
+    body: `It reads this project's traces, health and context. ${OPEN_AGENT} Enter works with you on this page. ⌘Enter asks in the background, and the answer comes back as a card.`,
+    bodyWithoutModel: `It reads this project's traces, health and context. ${OPEN_AGENT} ${NO_MODEL} Until then it answers with what to set, and its cards still work.`,
     placement: "top",
   },
   {
     id: "agent-try",
     target: AGENT_TOUR_TARGET,
     title: "Try a question about the demo",
-    body: `Ask “${DEMO_AGENT_QUESTION}” The agent opens the failed traces and answers from them.`,
-    bodyWithoutModel: `Ask “${DEMO_AGENT_QUESTION}” ${NO_MODEL} Its earlier answer to the same question is on the Agent page.`,
+    body: `Ask the agent puts “${DEMO_AGENT_QUESTION}” in its box. Send it: the agent reads the failed traces and answers from them.`,
+    bodyWithoutModel: `Ask the agent puts “${DEMO_AGENT_QUESTION}” in its box. ${NO_MODEL} Without a model, a sent question gets only a note on what to set.`,
     placement: "top",
     demoOnly: true,
     agentPrompt: { label: "Ask the agent", prompt: DEMO_AGENT_QUESTION },
