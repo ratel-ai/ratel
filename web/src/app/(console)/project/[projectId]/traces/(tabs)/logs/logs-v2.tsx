@@ -11,6 +11,8 @@ import {
 } from "@/lib/synthesis/traces/events-view";
 import type { TraceFacetValue } from "@/lib/synthesis/traces/queries";
 import { hasFilters, searchFromParams } from "@/lib/synthesis/traces/v2/filters";
+import { traceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
+import { resolveWidgetRange } from "@/lib/views/dashboards/range";
 import { exploreTracesHref } from "@/lib/views/explore/links";
 
 /**
@@ -44,14 +46,11 @@ export async function LogsPageV2({
     <LogsView
       projectId={project.id}
       // Explore reads spans: the logs' filters are not span filters, so only the window carries over.
-      actions={<ExploreLink href={exploreTracesHref(project.id, "", view.range)} />}
+      actions={
+        <ExploreLink href={exploreTracesHref(project.id, "", resolveWidgetRange(params, now))} />
+      }
       now={now.toISOString()}
-      timeWindow={{
-        preset: view.range.preset,
-        from: view.range.from,
-        to: view.range.to,
-        today: now.toISOString().slice(0, 10),
-      }}
+      timeWindow={traceTimeWindow(params, view.range, now)}
       logs={page.items.map((item) => ({ ...item, occurredAt: item.occurredAt.toISOString() }))}
       experiments={experimentValues(
         page.items.flatMap((item) => (item.experimentName ? [item.experimentName] : [])),

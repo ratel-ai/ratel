@@ -128,6 +128,63 @@ test("pages by last update with a cursor, and Failed keeps only failed sessions"
   }
 });
 
+test("a window keeps the sessions whose last activity is in it: the start is in, the end is out (RTL-25)", async () => {
+  const { client, db } = await seeded();
+  try {
+    const list = async (since: number, until: number, extra = {}) =>
+      (
+        await listSessionList(
+          PROJECT_ID,
+          { filter: "all", now: NOW, since: at(since), until: at(until), ...extra },
+          db,
+        )
+      ).items.map((row) => row.id);
+    // session-b's last activity is T0+5 s (in at the start); session-a's is T0+10.1 s (out at the end).
+    assert.deepEqual(await list(5_000, 10_100), ["session-b"]);
+    // session-a started at T0, before the window: it is in by its last activity, with its whole duration.
+    assert.deepEqual(await list(5_001, 10_101), ["session-a"]);
+    const spanning = (
+      await listSessionList(
+        PROJECT_ID,
+        { filter: "all", now: NOW, since: at(5_001), until: at(10_101) },
+        db,
+      )
+    ).items[0];
+    assert.equal(spanning?.startedAt, iso(0), "a session spanning the start keeps its first turn");
+    assert.deepEqual(await list(600_000, 700_000), [], "an empty window lists nothing");
+    assert.deepEqual(await list(0, 600_000, { filter: "failed" }), ["session-a"]);
+    // Pages stay inside the window.
+    const first = await listSessionList(
+      PROJECT_ID,
+      { filter: "all", now: NOW, since: at(0), until: at(10_101), limit: 1 },
+      db,
+    );
+    assert.deepEqual(
+      first.items.map((row) => row.id),
+      ["session-a"],
+    );
+    const second = await listSessionList(
+      PROJECT_ID,
+      {
+        filter: "all",
+        now: NOW,
+        since: at(0),
+        until: at(10_101),
+        limit: 1,
+        cursor: first.nextCursor,
+      },
+      db,
+    );
+    assert.deepEqual(
+      second.items.map((row) => row.id),
+      ["session-b"],
+    );
+    assert.equal(second.nextCursor, null, "nothing after the window's last session");
+  } finally {
+    await client.close();
+  }
+});
+
 test("the Failed filter finds the failed sessions once per page, not once per walked turn", () => {
   const text = JSON.stringify(sessionListPageQuery(PROJECT_ID, "failed", null, 51));
   assert.match(text, /failed_sessions as \(/);
@@ -359,6 +416,10 @@ async function seeded(): Promise<{
       ('${turn(3)}', '${PROJECT_ID}', 1, 'search', 'search', '44444444-4444-4444-8444-444444444441', '${iso(4_100)}', '${iso(4_100)}');
   `);
   return { client, db };
+}
+
+function at(offset: number): Date {
+  return new Date(T0 + offset);
 }
 
 function iso(offset: number): string {

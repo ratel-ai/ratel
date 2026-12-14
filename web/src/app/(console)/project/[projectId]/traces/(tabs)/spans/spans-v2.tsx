@@ -32,8 +32,8 @@ import {
   presetCovering,
   searchFromParams,
 } from "@/lib/synthesis/traces/v2/filters";
+import { traceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
 import {
-  exactInstants,
   resolveOperationsView,
   resolveSpanListView,
   resolveTraceRange,
@@ -41,7 +41,7 @@ import {
   type TraceListSearchParams,
   toSpanSummaryView,
 } from "@/lib/synthesis/traces/view";
-import { exactly } from "@/lib/views/dashboards/range";
+import { resolveWidgetRange } from "@/lib/views/dashboards/range";
 import { exploreTracesHref } from "@/lib/views/explore/links";
 
 /** The Spans filters Explore reads the same way: model, service, environment and errors only. */
@@ -75,7 +75,6 @@ export async function SpansPageV2({
   const groupBy =
     requestedGroup && GROUPS.has(requestedGroup) ? (requestedGroup as OperationGroupBy) : null;
   const view = resolveSpanListView(params, now);
-  const exact = exactInstants(params);
   const operationsView = groupBy ? resolveOperationsView(params, now) : null;
   const distinctId = `project:${project.id}`;
   const timeoutMs = supplementaryReadTimeoutMs();
@@ -160,17 +159,12 @@ export async function SpansPageV2({
           href={exploreTracesHref(
             project.id,
             exploreSearch(searchFromParams(params)),
-            exact ? exactly(exact.since, exact.until) : view.range,
+            resolveWidgetRange(params, now),
           )}
         />
       }
       now={now.toISOString()}
-      timeWindow={{
-        preset: view.range.preset,
-        from: view.range.from,
-        to: view.range.to,
-        today: now.toISOString().slice(0, 10),
-      }}
+      timeWindow={traceTimeWindow(params, view.range, now)}
       facets={facets}
       groupBy={groupBy}
       noDimensionValue={noDimensionValue}

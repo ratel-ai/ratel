@@ -301,6 +301,14 @@ function renderEmptySessions(empty: SessionListViewProps["empty"]): string {
     inRouter(
       ROOT,
       createElement(SessionListView, {
+        timeWindow: {
+          preset: "7d",
+          from: "2026-10-09",
+          to: "2026-10-15",
+          today: "2026-10-15",
+          since: "2026-10-09T00:00:00.000Z",
+          until: "2026-10-16T00:00:00.000Z",
+        },
         projectId: PROJECT,
         filter: "all",
         rows: [],

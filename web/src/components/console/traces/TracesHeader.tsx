@@ -143,29 +143,6 @@ export function TimeWindowMenu({
   );
 }
 
-/** A tab's list time window, as the summary card's time control: Today and the presets. */
-export function ListTimeWindowMenu({
-  timeWindow,
-  onSearchChange,
-}: {
-  timeWindow: TimeWindow;
-  /** Applies a new query string (the page owns navigation and its pending state). */
-  onSearchChange: (next: SearchUpdate) => void;
-}) {
-  return (
-    <TimeWindowMenu
-      timeWindow={timeWindow}
-      align="start"
-      onToday={() =>
-        onSearchChange((current) =>
-          withSelectedDays(current, { from: timeWindow.today, to: timeWindow.today }),
-        )
-      }
-      onSelect={(preset) => onSearchChange((current) => withRangePreset(current, preset))}
-    />
-  );
-}
-
 function Spacer() {
   return <span aria-hidden className="size-3.5" />;
 }

@@ -76,6 +76,12 @@ export interface ListSessionListOptions {
   now?: Date;
   /** RC-505 property filters: a session matches when any of its turns does. */
   traces?: TraceFilter;
+  /**
+   * RTL-25: the tab's window. A session is in it when its last activity (its latest turn's end,
+   * open or closed) is at or after `since` and before `until`, the Sessions summary's rule.
+   */
+  since?: Date;
+  until?: Date;
 }
 
 export const SESSION_LIST_PAGE_SIZE = 50;
@@ -103,6 +109,7 @@ export async function listSessionList(
         decodeSessionsCursor(options.cursor),
         limit + 1,
         options.traces,
+        options.since && options.until ? { since: options.since, until: options.until } : undefined,
       ),
     ),
   );
@@ -141,7 +148,8 @@ export function loadSessionListPage(
 }
 
 /**
- * Session heads past the cursor: each session's latest turn, open or closed.
+ * Session heads past the cursor: each session's latest turn, open or closed, and with a window
+ * only those whose end is in it (a session is in a window by its last activity).
  * Closed heads walk backwards on `trace_turns_closed_ended_idx` under the
  * LIMIT; open heads (few: one per live session) join them. Turns keyed by
  * their own trace id (no session id) are skipped.
@@ -152,6 +160,7 @@ export function sessionListPageQuery(
   cursor: SessionsCursor | null,
   limit: number,
   traces?: TraceFilter,
+  window?: { since: Date; until: Date },
 ): SQL {
   const matches = traceFilterCondition(projectId, traces);
   // Failed sessions are found once per page (RAT-2130: the sessions whose last
@@ -174,6 +183,7 @@ export function sessionListPageQuery(
     return sql`select t.session_id as id, t.ended_at
       from trace_turns t
       where t.project_id = ${project} and t.status = ${status} and t.turn_key <> ${OTLP_KEY} || t.session_id
+        ${window ? sql`and t.ended_at >= ${window.since.toISOString()}::timestamptz and t.ended_at < ${window.until.toISOString()}::timestamptz` : sql``}
         ${cursor ? sql`and t.ended_at <= ${cursor.at}::timestamptz and (t.ended_at < ${cursor.at}::timestamptz or t.session_id collate "C" < ${cursor.id})` : sql``}
         and not exists (
           select 1 from trace_turns n

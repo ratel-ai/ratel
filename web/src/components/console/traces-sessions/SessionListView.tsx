@@ -22,6 +22,7 @@ import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
 import { TracesEmpty } from "@/components/console/traces/TracesEmpty";
 import { TracesListTable } from "@/components/console/traces/TracesListTable";
 import { TracesTabLayout } from "@/components/console/traces/TracesTabLayout";
+import { TracesTimePicker } from "@/components/console/traces/TracesTimePicker";
 import type { TraceFilterFacets } from "@/lib/synthesis/traces/trace-filters";
 import { rollupFilterQuery, withoutFilters } from "@/lib/synthesis/traces/v2/filters";
 import { formatDuration, formatInteger, formatMoney } from "@/lib/synthesis/traces/v2/format";
@@ -30,6 +31,7 @@ import type {
   SessionListRow,
   SessionStatus,
 } from "@/lib/synthesis/traces/v2/sessions-list";
+import type { TraceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
 import {
   SESSION_ID_ATTRIBUTE,
   SESSION_ID_PROMPT,
@@ -72,6 +74,8 @@ export interface SessionListViewProps {
   projectId: string;
   /** The header's right side: Explore. */
   actions?: ReactNode;
+  /** The tab's window (RTL-25): the list, the filters and the summary read it. */
+  timeWindow: TraceTimeWindow;
   filter: SessionsFilter;
   rows: readonly SessionListRow[];
   nextCursor: string | null;
@@ -137,7 +141,13 @@ export function SessionListView(props: SessionListViewProps) {
       projectId={projectId}
       search={search}
       explore={props.actions}
-      summary={<TabSummary projectId={projectId} tab="sessions" />}
+      summary={
+        <TabSummary
+          projectId={projectId}
+          tab="sessions"
+          timeControl={<TracesTimePicker timeWindow={props.timeWindow} onSearchChange={go} />}
+        />
+      }
       filters={
         <div className="contents" data-sessions-filters>
           <SegmentedControl
@@ -221,7 +231,7 @@ export function SessionListView(props: SessionListViewProps) {
       ) : (
         <SessionList
           // A new first page (another filter, or a refresh) starts the list again.
-          key={`${filter}:${props.rows[0]?.id ?? ""}:${props.nextCursor ?? ""}`}
+          key={`${filter}:${props.timeWindow.since}:${props.timeWindow.until}:${props.rows[0]?.id ?? ""}:${props.nextCursor ?? ""}`}
           {...props}
           search={search}
           pending={pending}
@@ -700,6 +710,12 @@ async function fetchSessionListPage(
   const params = rollupFilterQuery(search, { entities });
   params.set(SESSIONS_FILTER_PARAM, filter);
   params.set("cursor", cursor);
+  // RTL-25: and the same window.
+  const current = new URLSearchParams(search.replace(/^\?/, ""));
+  for (const name of ["range", "from", "to"]) {
+    const value = current.get(name);
+    if (value !== null) params.set(name, value);
+  }
   const response = await fetch(
     `/api/projects/${encodeURIComponent(projectId)}/traces/sessions?${params.toString()}`,
   );

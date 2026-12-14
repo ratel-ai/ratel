@@ -68,7 +68,14 @@ function runsProps(overrides: Partial<RunsViewProps> = {}): RunsViewProps {
   return {
     projectId: PROJECT,
     now: NOW,
-    timeWindow: { preset: "7d", from: "2026-10-09", to: "2026-10-15", today: "2026-10-15" },
+    timeWindow: {
+      preset: "7d",
+      from: "2026-10-09",
+      to: "2026-10-15",
+      today: "2026-10-15",
+      since: "2026-10-09T00:00:00.000Z",
+      until: "2026-10-16T00:00:00.000Z",
+    },
     rows: [
       run(TRACE_A, {
         status: "failed",
@@ -147,12 +154,26 @@ test("the Runs page is one frame: a single h1, its tabs, one filter row, the num
 
 test("a one-day window on today reads as Today; other custom windows show their days and a way back", () => {
   const today = renderRuns("?range=custom&from=2026-10-15&to=2026-10-15", {
-    timeWindow: { preset: "custom", from: "2026-10-15", to: "2026-10-15", today: "2026-10-15" },
+    timeWindow: {
+      preset: "custom",
+      from: "2026-10-15",
+      to: "2026-10-15",
+      today: "2026-10-15",
+      since: "2026-10-15T00:00:00.000Z",
+      until: "2026-10-16T00:00:00.000Z",
+    },
   });
   assert.match(today, /aria-label="Time window: Today \(UTC\)"/);
   assert.doesNotMatch(today, />Reset range</, "today is a window, not a zoom");
   const oneDay = renderRuns("?range=custom&from=2026-10-15&to=2026-10-15", {
-    timeWindow: { preset: "custom", from: "2026-10-15", to: "2026-10-15", today: "2026-10-15" },
+    timeWindow: {
+      preset: "custom",
+      from: "2026-10-15",
+      to: "2026-10-15",
+      today: "2026-10-15",
+      since: "2026-10-15T00:00:00.000Z",
+      until: "2026-10-16T00:00:00.000Z",
+    },
     volume: buildVolumeModel({
       from: "2026-10-15",
       to: "2026-10-15",
@@ -170,7 +191,14 @@ test("a one-day window on today reads as Today; other custom windows show their 
     "a wider window zooms on a bar",
   );
   const zoomed = renderRuns("?range=custom&from=2026-10-09&to=2026-10-11", {
-    timeWindow: { preset: "custom", from: "2026-10-09", to: "2026-10-11", today: "2026-10-15" },
+    timeWindow: {
+      preset: "custom",
+      from: "2026-10-09",
+      to: "2026-10-11",
+      today: "2026-10-15",
+      since: "2026-10-09T00:00:00.000Z",
+      until: "2026-10-12T00:00:00.000Z",
+    },
   });
   assert.match(zoomed, /aria-label="Time window: Oct 9 to Oct 11"/);
   assert.match(zoomed, />Reset range</);

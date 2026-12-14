@@ -47,12 +47,9 @@ const TOP_GROUPS = 3;
 const LIST_RANGE_PARAMS = ["range", "from", "to"] as const;
 
 /**
- * The summary at the top of a Traces tab (RC-331):
- * a timeframe and that tab's own numbers and volume. The timeframe lives in
- * `?window=` and changes in place (a history update, not a navigation), so
- * the tab's list under it is not read again. With `timeControl` (RTL-25: Spans
- * and Logs), the summary reads the list's own range instead, and that control,
- * the list's time window, takes the timeframe's place: the tab has one time control.
+ * The summary at the top of a Traces tab (RC-331): that tab's own numbers and volume, in the
+ * tab's one window (RTL-25: `range`, `from` and `to`, the same interval its list reads). The
+ * picker that sets the window sits in the card's time slot.
  */
 export function TabSummary({
   projectId,
@@ -61,19 +58,16 @@ export function TabSummary({
 }: {
   projectId: string;
   tab: TracesTab;
-  /** The list's time window control; absent, the summary has its own `?window=` timeframe. */
-  timeControl?: ReactNode;
+  /** The tab's time picker. */
+  timeControl: ReactNode;
 }) {
   const searchParams = useSearchParams();
-  const pathname = usePathname();
-  const listScoped = timeControl !== undefined;
-  const window = listScoped ? null : parseTracesWindow(searchParams.getAll(TRACES_WINDOW_PARAM));
-  const timeQuery = listScoped ? listRangeQuery(searchParams) : `${TRACES_WINDOW_PARAM}=${window}`;
+  const timeQuery = listRangeQuery(searchParams);
   // The answer is kept with the window it was read for: a new window reads as loading until its own answer arrives.
   const key = `${projectId}:${tab}:${timeQuery}`;
   const [loaded, setLoaded] = useState<{ key: string; state: TabSummaryState } | null>(null);
   const state: TabSummaryState =
-    loaded?.key === key ? loaded.state : { status: "loading", tab, window };
+    loaded?.key === key ? loaded.state : { status: "loading", tab, window: null };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -88,70 +82,36 @@ export function TabSummary({
           state:
             response.ok && body.ok && body.data
               ? body.data
-              : { status: "unavailable", tab, window },
+              : { status: "unavailable", tab, window: null },
         });
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         console.error("traces tab summary read failed", error);
-        setLoaded({ key, state: { status: "unavailable", tab, window } });
+        setLoaded({ key, state: { status: "unavailable", tab, window: null } });
       });
     return () => controller.abort();
-  }, [projectId, tab, timeQuery, window]);
+  }, [projectId, tab, timeQuery]);
 
-  return (
-    <TabSummaryView
-      state={state}
-      timeControl={timeControl}
-      onWindowChange={(next) => {
-        // In place: Next keeps useSearchParams in step with history updates, and the page is not re-rendered.
-        globalThis.history.replaceState(
-          null,
-          "",
-          `${pathname}${withTracesWindow(searchParams.toString(), next)}`,
-        );
-      }}
-    />
-  );
+  return <TabSummaryView state={state} timeControl={timeControl} />;
 }
 
 /** The summary as drawn, for a given state. */
 export function TabSummaryView({
   state,
-  onWindowChange,
   timeControl,
 }: {
   state: TabSummaryState;
-  onWindowChange: (window: TracesWindow) => void;
-  /** The list's time window control, in the timeframe's place. */
-  timeControl?: ReactNode;
+  /** The tab's time picker. */
+  timeControl: ReactNode;
 }) {
   const { unit, errors } = VOLUME_UNIT[state.tab];
   return (
     <SummaryCard
       label={`${TAB_LABEL[state.tab]} summary`}
       tab={state.tab}
-      window={state.window ?? undefined}
-      scope={state.window === null ? "list" : undefined}
-      time={
-        state.window === null ? (
-          timeControl
-        ) : (
-          <>
-            {/* The picked timeframe says it on screen. */}
-            <h2 className="sr-only">{TRACES_WINDOW_LABEL[state.window]}</h2>
-            <SegmentedControl
-              label="Timeframe"
-              value={state.window}
-              onValueChange={onWindowChange}
-              options={TRACES_WINDOWS.map((window) => ({
-                value: window,
-                label: SHORT_LABEL[window],
-              }))}
-            />
-          </>
-        )
-      }
+      scope="list"
+      time={timeControl}
       numbers={<Numbers state={state} />}
       chart={
         state.status === "ok" ? (

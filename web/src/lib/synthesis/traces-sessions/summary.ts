@@ -9,8 +9,8 @@ import { reportServerException } from "@/lib/platform/telemetry";
 import { formatSpanKind } from "@/lib/synthesis/traces/format";
 import {
   buildVolumeModel,
+  clipVolumeModel,
   needsHourlyVolume,
-  type VolumeModel,
 } from "@/lib/synthesis/traces/v2/volume";
 import { resolveTraceRange } from "@/lib/synthesis/traces/view";
 import {
@@ -116,7 +116,7 @@ export async function loadTabSummary(
     volumeBucket: bucketOf(timeframe),
   };
   const volume = (points: SessionsAggregate["volume"]) =>
-    withinWindow(
+    clipVolumeModel(
       buildVolumeModel({ from: range.from, to: range.to, points }),
       range.since,
       range.until,
@@ -193,16 +193,6 @@ function supplementary<T>(tab: TracesTab, read: (db: BoundReadDb) => Promise<T>)
     // The Sessions summary joins the turns, traces and summaries of every session of the window.
     nestedLoops: tab !== "sessions",
   });
-}
-
-/** The model's buckets cover whole UTC days; the chart draws only those the timeframe touches. */
-function withinWindow(model: VolumeModel, since: Date, until: Date): VolumeModel {
-  return {
-    ...model,
-    buckets: model.buckets.filter(
-      (bucket) => bucket.endMs > since.getTime() && bucket.startMs < until.getTime(),
-    ),
-  };
 }
 
 /** Severity numbers folded into OTel levels, in level order; levels with no records are left out. */

@@ -21,13 +21,14 @@ import { withCursor, withoutCursor, withoutFilters } from "@/lib/synthesis/trace
 import { formatTimestamp, shortId } from "@/lib/synthesis/traces/v2/format";
 import { experimentLabel, logPresentation } from "@/lib/synthesis/traces/v2/logs";
 import { TURN_NOUN } from "@/lib/synthesis/traces/v2/run-noun";
+import type { TraceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
 import { RelativeTime, TruncatedText } from "./cells";
 import { useTraceNavigation } from "./navigation";
 import { ListFooter } from "./RunsTable";
 import { SpanAttributesList } from "./SpanInspector";
 import { TraceFilterBar } from "./TraceFilterBar";
-import { ListTimeWindowMenu, type TimeWindow } from "./TracesHeader";
 import { TracesTabLayout } from "./TracesTabLayout";
+import { TracesTimePicker } from "./TracesTimePicker";
 
 /** A log row as the page sends it: dates as ISO strings. */
 export interface LogRow {
@@ -50,7 +51,7 @@ export interface LogsViewProps {
   /** The header's right side: Explore. */
   actions?: ReactNode;
   now: string;
-  timeWindow: TimeWindow;
+  timeWindow: TraceTimeWindow;
   logs: readonly LogRow[];
   experiments: readonly TraceFacetValue[];
   nextCursor: string | null;
@@ -140,7 +141,7 @@ export function LogsView(props: LogsViewProps) {
         <TabSummary
           projectId={projectId}
           tab="logs"
-          timeControl={<ListTimeWindowMenu timeWindow={timeWindow} onSearchChange={go} />}
+          timeControl={<TracesTimePicker timeWindow={timeWindow} onSearchChange={go} />}
         />
       }
       filters={

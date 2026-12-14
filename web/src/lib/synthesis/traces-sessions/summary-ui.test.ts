@@ -12,6 +12,7 @@ import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { LogsView } from "@/components/console/traces/LogsView";
 import { RunsView } from "@/components/console/traces/RunsView";
 import { SpansView } from "@/components/console/traces/SpansView";
+import { TracesTimePicker } from "@/components/console/traces/TracesTimePicker";
 import { MINI_VOLUME_HEIGHT } from "@/components/console/traces-sessions/MiniVolume";
 import { SessionListView } from "@/components/console/traces-sessions/SessionListView";
 import {
@@ -21,7 +22,7 @@ import {
 import { EMPTY_TRACE_AGGREGATE, EMPTY_TRACE_FACETS } from "@/lib/synthesis/traces/queries";
 import { runStats } from "@/lib/synthesis/traces/v2/runs";
 import { buildVolumeModel } from "@/lib/synthesis/traces/v2/volume";
-import { TRACES_WINDOWS, type TracesWindow } from "./timeframe";
+import type { TracesWindow } from "./timeframe";
 
 /** RC-312, RC-331: the summary inside each Traces tab, rendered as the app renders it. */
 
@@ -32,7 +33,14 @@ const TIME_WINDOW = {
   from: "2026-11-02",
   to: "2026-11-08",
   today: "2026-11-08",
+  since: "2026-11-02T00:00:00.000Z",
+  until: "2026-11-09T00:00:00.000Z",
 };
+/** The tab's picker, as each tab draws it in the summary's time slot. */
+const PICKER = createElement(TracesTimePicker, {
+  timeWindow: TIME_WINDOW,
+  onSearchChange: () => {},
+});
 const VOLUME = buildVolumeModel({
   from: "2026-11-08",
   to: "2026-11-08",
@@ -71,7 +79,7 @@ function text(html: string): string {
 }
 
 function summary(state: TabSummaryState): string {
-  return renderToStaticMarkup(createElement(TabSummaryView, { state, onWindowChange: () => {} }));
+  return renderToStaticMarkup(createElement(TabSummaryView, { state, timeControl: PICKER }));
 }
 
 function ok(tab: "sessions" | "spans" | "logs", window: TracesWindow = "7d"): TabSummaryState {
@@ -125,6 +133,7 @@ const VIEWS = {
   sessions: () =>
     createElement(SessionListView, {
       projectId: PROJECT,
+      timeWindow: TIME_WINDOW,
       actions: EXPLORE,
       filter: "all",
       rows: [],
@@ -183,18 +192,15 @@ const VIEWS = {
 
 function tab(name: keyof typeof VIEWS): string {
   const path = `/project/${PROJECT}/traces${name === "sessions" ? "" : `/${name}`}`;
-  return renderToStaticMarkup(inRouter(path, "?window=30d", VIEWS[name]()));
+  return renderToStaticMarkup(inRouter(path, "?range=7d", VIEWS[name]()));
 }
 
-test("each tab's summary shows each timeframe, picked, with only that tab's numbers", () => {
-  for (const window of TRACES_WINDOWS) {
-    const html = summary(ok("sessions", window));
-    assert.match(html, new RegExp(`data-tab-summary="sessions" data-window="${window}"`));
-    assert.match(text(html), /24 hours 7 days 30 days/, "the three timeframes");
-    assert.equal(
-      html.match(/aria-pressed="true"[^>]*>([^<]*)/)?.[1],
-      { "24h": "24 hours", "7d": "7 days", "30d": "30 days" }[window],
-    );
+test("each tab's summary has the tab's picker on top and only that tab's numbers (RTL-25)", () => {
+  for (const name of ["sessions", "spans", "logs"] as const) {
+    const html = summary(ok(name));
+    assert.match(html, new RegExp(`data-tab-summary="${name}" data-summary-scope="list"`));
+    assert.match(html, /data-summary-time[^>]*>.*aria-label="Time window: Last 7 days"/);
+    assert.doesNotMatch(html, /aria-label="Timeframe"/, "no second time control");
   }
   assert.match(
     text(summary(ok("sessions"))),
@@ -258,25 +264,24 @@ test("an empty timeframe's chart says there is nothing, with no scale", () => {
 
 test("while reading, and when the aggregate was too slow, the summary says so and is not an error page", () => {
   assert.match(
-    text(summary({ status: "loading", tab: "spans", window: "30d" })),
-    /Reading last 30 days/,
+    text(summary({ status: "loading", tab: "spans", window: null })),
+    /Reading this window/,
   );
-  const slow = summary({ status: "unavailable", tab: "logs", window: "24h" });
+  const slow = summary({ status: "unavailable", tab: "logs", window: null });
   assert.match(slow, /data-summary-state="unavailable"/);
   assert.match(
     text(slow),
-    /The numbers for last 24 hours are not available right now\. The list below still works\./,
+    /The numbers for this window are not available right now\. The list below still works\./,
   );
-  assert.match(text(slow), /24 hours 7 days 30 days/, "the timeframe can still change");
+  assert.match(slow, /aria-label="Time window: Last 7 days"/, "the window can still change");
 });
 
 test("each tab has its own summary under the tabs, and nothing above the tabs, with no flag (RC-591)", () => {
-  assert.match(tab("sessions"), /data-tab-summary="sessions" data-window="30d"/);
-  for (const name of ["spans", "logs"] as const)
+  for (const name of ["sessions", "spans", "logs"] as const)
     assert.match(
       tab(name),
       new RegExp(`data-tab-summary="${name}" data-summary-scope="list"`),
-      `${name}: the summary reads the list's own window, not ?window= (RTL-25)`,
+      `${name}: the summary reads the tab's one window (RTL-25)`,
     );
   for (const name of ["sessions", "spans", "logs"] as const) {
     const html = tab(name);
@@ -323,7 +328,7 @@ test("every Traces tab puts each control in the same place (RTL-25)", () => {
     const time = html.slice(at("data-summary-time"), at('data-summary-state="'));
     assert.match(
       time,
-      name === "sessions" ? /aria-label="Timeframe"/ : /aria-label="Time window: Last 7 days"/,
+      /aria-label="Time window: Last 7 days"/,
       `${name}: one time control, on top of the numbers`,
     );
     assert.equal(

@@ -36,6 +36,7 @@ import {
   toggleCompare,
   withCompareSelection,
 } from "@/lib/synthesis/traces/v2/runs";
+import { isTraceToday, type TraceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
 import {
   type VolumeModel,
   withDefaultRange,
@@ -47,8 +48,8 @@ import { CompareBar, ListFooter, type RunSort, RunsTable } from "./RunsTable";
 import { fetchRunSummary } from "./run-summary-client";
 import { TraceFilterBar } from "./TraceFilterBar";
 import { TracesEmpty, type TracesEmptyKind } from "./TracesEmpty";
-import { isToday, ListTimeWindowMenu, type TimeWindow } from "./TracesHeader";
 import { TracesTabLayout } from "./TracesTabLayout";
+import { TracesTimePicker } from "./TracesTimePicker";
 
 /** A calibration running in this window, in plain words (DESIGN.md, Glossary: arm is "variant"). */
 export interface RunningExperiment {
@@ -61,11 +62,9 @@ export interface RunsViewProps {
   projectId: string;
   /** The header's right side: Explore. */
   actions?: ReactNode;
-  /** The exact instants of a window from a link, said beside the time window. */
-  rangeNote?: ReactNode;
   /** The request time, so relative times render the same on server and client. */
   now: string;
-  timeWindow: TimeWindow;
+  timeWindow: TraceTimeWindow;
   rows: readonly RunRow[];
   /** Null when the window's numbers could not be read: the list still works. */
   stats: readonly RunStat[] | null;
@@ -175,13 +174,9 @@ export function RunsView(props: RunsViewProps) {
         tab="turns"
         time={
           <>
-            <ListTimeWindowMenu timeWindow={timeWindow} onSearchChange={go} />
-            {props.rangeNote ? (
-              <span className="text-xs text-fg-subtle" data-range-note>
-                {props.rangeNote}
-              </span>
-            ) : null}
-            {timeWindow.preset === "custom" && !isToday(timeWindow) ? (
+            <TracesTimePicker timeWindow={timeWindow} onSearchChange={go} />
+            {(timeWindow.preset === "custom" || timeWindow.preset === "exact") &&
+            !isTraceToday(timeWindow) ? (
               <Button
                 variant="ghost"
                 size="sm"

@@ -190,6 +190,11 @@ export type TraceSpanView = Omit<
 /** Window every telemetry surface falls back to when `?range=` is absent or invalid. */
 export const DEFAULT_TRACE_RANGE: RangePreset = "7d";
 
+/** RTL-25: the rolling last 24 hours, a Traces-only preset that ends now rather than on a day. */
+export const ROLLING_DAY_RANGE = "24h";
+/** A Traces window's quick preset: a day-based one, or the rolling last 24 hours. */
+export type TraceRangePreset = RangePreset | typeof ROLLING_DAY_RANGE;
+
 const DAY_MS = 86_400_000;
 const MAX_TRACE_RANGE_DAYS = 372;
 const MAX_TRACE_DAY = "9999-12-30";
@@ -802,6 +807,13 @@ function isInstant(value: unknown): value is string {
 }
 
 export function resolveTraceRange(params: TraceListSearchParams, now: Date): ResolvedRange {
+  if (textParam(params.range) === ROLLING_DAY_RANGE) {
+    // RTL-25: the 24 hours before now, by the instant, read like an exact range (its days are only
+    // what the chart and the labels know). The Traces picker names it from the URL.
+    const since = new Date(now.getTime() - DAY_MS);
+    const days = resolveTraceRange({ range: "custom", from: utcDay(since), to: utcDay(now) }, now);
+    return { ...days, since, until: now, label: "last 24 hours" };
+  }
   const exact = exactInstants(params);
   if (exact) {
     // Its days are what the charts and the labels know; the window is the instants.

@@ -12,7 +12,6 @@ import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import { getTracesIngestDiagnostics } from "@/lib/synthesis/traces/queries";
 import {
-  defaultTraceFilterFacetWindow,
   EMPTY_TRACE_FILTER_FACETS,
   getTraceFilterFacets,
 } from "@/lib/synthesis/traces/trace-filters";
@@ -25,12 +24,15 @@ import {
   loadSessionListPage,
   type SessionListPage as SessionsPage,
 } from "@/lib/synthesis/traces/v2/sessions-list";
+import { traceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
+import { resolveTraceRange } from "@/lib/synthesis/traces/view";
 import {
   parseSessionsFilter,
   SESSIONS_FILTER_PARAM,
   type SessionsEmptyKind,
   sessionsEmptyKind,
 } from "@/lib/synthesis/traces-sessions/view";
+import { resolveWidgetRange } from "@/lib/views/dashboards/range";
 import { exploreTracesHref } from "@/lib/views/explore/links";
 import { askCopy, firstMessageFallback, readsAsRuns } from "@/lib/views/project-profile/copy";
 import { withReleaseSideFilter } from "@/lib/views/traces/release-side-filter";
@@ -38,7 +40,8 @@ import { SessionListView } from "./SessionListView";
 
 /**
  * The Sessions tab (RC-503): the first page of
- * sessions, newest last update first, under All or Failed. Further pages load
+ * sessions, newest last update first, under All or Failed, whose last activity is in the tab's
+ * window (RTL-25). Further pages load
  * as the person scrolls (`/api/projects/:id/traces/sessions`).
  */
 export async function SessionListPage({
@@ -56,6 +59,8 @@ export async function SessionListPage({
 
   const filter = parseSessionsFilter(searchParams[SESSIONS_FILTER_PARAM]);
   const now = new Date();
+  // RTL-25: the tab's one window, the same interval for the list, the facets and the summary.
+  const range = resolveTraceRange(searchParams, now);
   // RC-506: the property filters, matched on the per-trace rollup.
   const search = searchFromParams(searchParams);
   // RC-790: the Agent and MCP server filters. Always on here: the core has no
@@ -75,7 +80,14 @@ export async function SessionListPage({
         operation: "traces_session_list_page",
         distinctId,
         fallback: null,
-        load: () => loadSessionListPage(project.id, { filter, now, traces }),
+        load: () =>
+          loadSessionListPage(project.id, {
+            filter,
+            now,
+            traces,
+            since: range.since,
+            until: range.until,
+          }),
       }),
     ),
     timed("traces.facets", () =>
@@ -83,13 +95,13 @@ export async function SessionListPage({
         operation: "trace_filter_facets",
         distinctId,
         fallback: EMPTY_TRACE_FILTER_FACETS,
-        // Sessions have no time window: the facets use the Turns default range.
+        // The filters offer the values seen in the tab's window.
         load: () =>
           withStatementTimeout(
             (db) =>
               getTraceFilterFacets(
                 project.id,
-                defaultTraceFilterFacetWindow(now),
+                { since: range.since, until: range.until },
                 db,
                 undefined,
                 // RAT-2217: the Release and Commit filters offer the window's releases and commits.
@@ -126,7 +138,12 @@ export async function SessionListPage({
   return (
     <SessionListView
       projectId={project.id}
-      actions={<ExploreLink href={exploreTracesHref(project.id, search, null)} />}
+      actions={
+        <ExploreLink
+          href={exploreTracesHref(project.id, search, resolveWidgetRange(searchParams, now))}
+        />
+      }
+      timeWindow={traceTimeWindow(searchParams, range, now)}
       filter={filter}
       rows={page?.items ?? []}
       nextCursor={page?.nextCursor ?? null}

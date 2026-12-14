@@ -34,7 +34,12 @@ import {
   withoutRollupFilters,
 } from "@/lib/synthesis/traces/v2/filters";
 import { runStats, toRunRow } from "@/lib/synthesis/traces/v2/runs";
-import { buildVolumeModel, needsHourlyVolume } from "@/lib/synthesis/traces/v2/volume";
+import { traceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
+import {
+  buildVolumeModel,
+  clipVolumeModel,
+  needsHourlyVolume,
+} from "@/lib/synthesis/traces/v2/volume";
 import {
   exactInstants,
   resolveTraceListView,
@@ -43,7 +48,7 @@ import {
   type TraceListSearchParams,
   toTraceSummaryView,
 } from "@/lib/synthesis/traces/view";
-import { exactly } from "@/lib/views/dashboards/range";
+import { resolveWidgetRange } from "@/lib/views/dashboards/range";
 import { exploreTracesHref } from "@/lib/views/explore/links";
 import { withReleaseSideFilter } from "@/lib/views/traces/release-side-filter";
 import { traceProfileFor } from "@/lib/views/traces/trace-profile";
@@ -240,23 +245,11 @@ export async function RunsPageV2({
       profile={profile}
       actions={
         <ExploreLink
-          href={exploreTracesHref(
-            project.id,
-            search,
-            exact ? exactly(exact.since, exact.until) : view.range,
-          )}
+          href={exploreTracesHref(project.id, search, resolveWidgetRange(params, now))}
         />
       }
-      rangeNote={
-        exact ? `${instantLabel(exact.since)} to ${instantLabel(exact.until)} UTC` : undefined
-      }
       now={now.toISOString()}
-      timeWindow={{
-        preset: view.range.preset,
-        from: view.range.from,
-        to: view.range.to,
-        today: now.toISOString().slice(0, 10),
-      }}
+      timeWindow={traceTimeWindow(params, view.range, now)}
       rows={page.items.map((item) =>
         toRunRow(
           toTraceSummaryView(item),
@@ -272,7 +265,16 @@ export async function RunsPageV2({
       stats={aggregate ? runStats(aggregate) : null}
       volume={
         aggregate
-          ? buildVolumeModel({ from: view.range.from, to: view.range.to, points: aggregate.volume })
+          ? // RTL-25: the chart covers the window itself, not the whole days around it.
+            clipVolumeModel(
+              buildVolumeModel({
+                from: view.range.from,
+                to: view.range.to,
+                points: aggregate.volume,
+              }),
+              view.range.since,
+              view.range.until,
+            )
           : null
       }
       detailsUnavailable={tools === null || asks === null}
@@ -313,9 +315,4 @@ function windowQuery(range: { preset: string; from: string; to: string }): strin
   return range.preset === "custom"
     ? `?range=custom&from=${range.from}&to=${range.to}`
     : `?range=${range.preset}`;
-}
-
-/** "2026-11-24 12:00": seconds only where there are some. */
-function instantLabel(at: Date): string {
-  return at.toISOString().slice(0, 19).replace("T", " ").replace(/:00$/, "");
 }
