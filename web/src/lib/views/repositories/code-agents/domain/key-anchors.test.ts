@@ -83,6 +83,19 @@ describe("findKeyAnchors", () => {
     ]);
   });
 
+  test("a JSX prop is no declaration: the constant wins over a badge that shows the key", () => {
+    const sources = new Map([
+      [
+        "web/src/a/Badge.tsx",
+        'export const Badge = () => (\n  <Pill\n    kind="agent_run"\n  />\n);\nconst B = () => <Pill\n    kind="agent_run" />;\n',
+      ],
+      ["web/src/b/store.ts", 'export const AGENT_RUN_JOB = "agent_run";\n'],
+    ]);
+    assert.deepEqual(findKeyAnchors(keys(["agent_run"]), sources), [
+      { agentKey: "agent_run", path: "web/src/b/store.ts" },
+    ]);
+  });
+
   test("a key the code never writes as a string has no anchor", () => {
     const sources = new Map([["src/a.ts", "const agent_run = 1; // agent_run\n"]]);
     assert.deepEqual(findKeyAnchors(keys(["agent_run"]), sources), []);

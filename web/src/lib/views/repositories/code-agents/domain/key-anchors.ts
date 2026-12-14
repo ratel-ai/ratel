@@ -24,11 +24,12 @@ const MIN_KEY_LENGTH = 3;
 const NEAR_WEIGHT = 0.5;
 
 /**
- * The code just before a string that declares it: `const JOB = `, a Python `JOB = ` at the start
- * of a line, or a keyword argument `name=`.
+ * The code just before a string that declares it. TypeScript and JavaScript: `const JOB = ` (a JSX
+ * prop `kind="…"` is no declaration). Python: `JOB = ` at the start of a line, or a keyword
+ * argument `name=`.
  */
-const ASSIGNED =
-  /(\b(?:const|let|var)\s+[\w$]+(?:\s*:[^=;\n]+)?\s*|(?:^|\n)[ \t]*[\w.]+\s*|[(,]\s*\w+)=\s*$/;
+const ASSIGNED_TS = /\b(?:const|let|var)\s+[\w$]+(?:\s*:[^=;\n]+)?\s*=\s*$/;
+const ASSIGNED_PY = /((?:^|\n)[ \t]*[\w.]+\s*|[(,]\s*\w+\s*)=\s*$/;
 /** The code just before a string that is a property's value: `feature: `. */
 const PROPERTY = /[\w$"'`]\s*:\s*$/;
 
@@ -84,11 +85,12 @@ function hitsOf(
   const out = new Map<string, Hit[]>();
   for (const [path, text] of sources) {
     const { skeleton, strings } = scan(path, text);
+    const assigned = path.endsWith(".py") ? ASSIGNED_PY : ASSIGNED_TS;
     const byKey = new Map<string, Hit>();
     for (const string of strings) {
       if (!wanted.has(string.content)) continue;
       const before = skeleton.slice(Math.max(0, string.start - 200), string.start);
-      const strength = ASSIGNED.test(before) ? 3 : PROPERTY.test(before) ? 2 : 1;
+      const strength = assigned.test(before) ? 3 : PROPERTY.test(before) ? 2 : 1;
       const hit = byKey.get(string.content) ?? { path, strength, count: 0 };
       hit.strength = Math.max(hit.strength, strength);
       hit.count++;
