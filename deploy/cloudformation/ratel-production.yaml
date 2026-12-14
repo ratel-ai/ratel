@@ -376,9 +376,17 @@ Resources:
               - Effect: Allow
                 Action: "kafka:GetBootstrapBrokers"
                 Resource: "*"
+  # The helper's log group belongs to the stack, so a delete of the stack leaves none behind.
+  HelperLogs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      RetentionInDays: 14
   Helper:
     Type: AWS::Lambda::Function
     Properties:
+      LoggingConfig: { LogGroup: !Ref HelperLogs }
       Runtime: python3.13
       Handler: index.handler
       Timeout: 60
