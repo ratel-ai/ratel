@@ -160,7 +160,7 @@ behind fails the write, and the queue tries the batch again. A failed quorum can
 replica: the next try finds it stored. `select_sequential_consistency` is not used: after a failed
 quorum it returned no row for writes that were confirmed. `read-after-write.integration.test.ts` runs
 on two replicas (`test-cluster/docker-compose.yml`; run it with `--test-force-exit`). Migration
-`0013_logs_attributes_json` stores the jsonb text of a log's attributes, so a read gives their types
+`0014_logs_attributes_json` stores the jsonb text of a log's attributes, so a read gives their types
 back (the Map holds text only). With the setting on, a replay in mode REBUILD is refused (it removes
 Postgres rows; use FILL) and the dimensions backfill does nothing.
 
