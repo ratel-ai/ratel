@@ -3,7 +3,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { ConfigError, getConfig, resetConfigForTests, resolveConfig } from "@/config";
+import {
+  ConfigError,
+  checkClickHouseRequired,
+  getConfig,
+  resetConfigForTests,
+  resolveConfig,
+} from "@/config";
 import { CORE_FLAGS } from "@/lib/contracts/feature-flags";
 
 const dir = mkdtempSync(path.join(tmpdir(), "ratel-config-"));
@@ -419,6 +425,15 @@ test("CLICKHOUSE_ONLY is off by default and stops the start without CLICKHOUSE_U
     env: { CLICKHOUSE_ONLY: "true", CLICKHOUSE_URL: "http://localhost:8123" },
   }).telemetry.clickhouse;
   assert.equal(on.only, true);
+});
+
+test("a server does not start without CLICKHOUSE_URL: the error names the setting", () => {
+  const error = configErrorOf(() => checkClickHouseRequired(resolveConfig()));
+  assert.equal(error.path, "telemetry.clickhouse.url");
+  assert.match(error.message, /CLICKHOUSE_URL \(or "telemetry\.clickhouse\.url" in the config file\) is not set/);
+  assert.doesNotThrow(() =>
+    checkClickHouseRequired(resolveConfig({ env: { CLICKHOUSE_URL: "http://localhost:8123" } })),
+  );
 });
 
 test("ClickHouse is off by default and reads its settings from the environment or the file", () => {

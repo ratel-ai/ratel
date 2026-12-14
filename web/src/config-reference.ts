@@ -94,7 +94,7 @@ export const OUTSIDE_CONFIG: readonly SettingRow[] = [
   outside(
     "RATEL_CLICKHOUSE_PORT",
     "`8123`",
-    "With `docker-compose.clickhouse.yml`: the host port of ClickHouse, bound to 127.0.0.1.",
+    "The host port of ClickHouse, bound to 127.0.0.1.",
   ),
   outside(
     "CONFIG_PATH",

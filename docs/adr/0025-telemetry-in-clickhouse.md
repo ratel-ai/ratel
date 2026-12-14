@@ -139,6 +139,9 @@ LTS release) next to Postgres and gives `web` and `worker` its URL:
 It stays an overlay, as Kafka is, until ClickHouse is required (stage 6). Then the service moves
 into `docker-compose.yml`, and `install.sh` and the cloud-init of `deploy/terraform/` start it.
 
+Since 2026-12-14 ClickHouse is required: the service is in `docker-compose.yml`, the overlay file
+is removed, and a server does not start without `telemetry.clickhouse.url`.
+
 The CI job `clickhouse` runs the ClickHouse tests against a service container and is in the needs
 of `ci-gate`.
 

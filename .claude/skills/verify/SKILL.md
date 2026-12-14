@@ -1,7 +1,7 @@
 ---
 name: verify
 description: >-
-  Start the Ratel platform (web/, OSS edition) on a throwaway Postgres with the seeded Site Copilot
+  Start the Ratel platform (web/, OSS edition) on a throwaway Postgres and ClickHouse with the seeded Site Copilot
   project, call the MCP tools get_cost_by_day and run_rql over HTTP, make the first admin on the
   /setup page and sign in, and take screenshots of the Agent health page and of one trace page. Run it before each commit and before each PR that
   changes web/. Use it also to make the proof of work of a PR. It never runs a test suite.
@@ -17,7 +17,8 @@ checkout (dependencies installed) and must finish in under 5 minutes.
 - Needs: Docker running, `pnpm install` done, `jq`, `python3`, `curl`, `openssl` and `agent-browser` on the `PATH`.
 - Test data: the Site Copilot seed (`web/scripts/seed.mts`). It sends synthetic OTLP spans through
   the real traces route. Never use real user data.
-- The script makes its own database. It never touches `DATABASE_URL` from `web/.env.local`.
+- The script makes its own Postgres and ClickHouse (ClickHouse is required). It never touches
+  `DATABASE_URL` or `CLICKHOUSE_URL` from `web/.env.local`.
 
 ## 2. Run
 
@@ -29,8 +30,7 @@ VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
   Never use a folder that git tracks.
 - `--turns N`: the turns to seed. Default 200, enough for a 30-day health reading.
 - `--keep`: leave the app and the database up after a PASS. The script prints how to stop them.
-- `--clickhouse-only`: a throwaway ClickHouse too, with `telemetry.clickhouse.only` on
-  (`CLICKHOUSE_ONLY=1`). Before step 6 it waits for the summary sweep (a minute: the sweep reads a
+- `--clickhouse-only`: `telemetry.clickhouse.only` on (`CLICKHOUSE_ONLY=1`). Before step 6 it waits for the summary sweep (a minute: the sweep reads a
   span once it is 60 s old). A step 8 then fails unless `otel_spans`, `otel_logs`,
   `otel_trace_summaries`, `trace_scores`, `trace_events` and `trace_event_hits` hold 0 rows, and
   ClickHouse holds the project's spans, traces and trace events. The counts are in
@@ -42,7 +42,7 @@ The script does these steps. Each step waits for a condition, never for a fixed 
 
 | Step | What it does | Pass when |
 |---|---|---|
-| 1 | `postgres:16-alpine` in Docker, tmpfs, free port | `pg_isready` |
+| 1 | `postgres:16-alpine` and `clickhouse-server:25.8-alpine` in Docker, tmpfs, free ports | `pg_isready`, ClickHouse `/ping` |
 | 2 | `pnpm migrate` | exit 0 |
 | 3 | `pnpm seed --turns 200 --drain 4` with `TRACE_TURNS_IDLE_CLOSE_MS=1000` | a project id and a root span |
 | 4 | `mint-key.mts`: a project API key for the seeded project | a key that starts with `rtl_` |

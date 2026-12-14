@@ -84,7 +84,7 @@ Where telemetry is stored besides Postgres (ADR-0025).
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `CLICKHOUSE_URL` | `telemetry.clickhouse.url` | unset | **Secret.** The HTTP interface, e.g. `http://localhost:8123`. |
+| `CLICKHOUSE_URL` | `telemetry.clickhouse.url` | unset | **Secret.** The HTTP interface, e.g. `http://localhost:8123`. Required at start. |
 | `CLICKHOUSE_USER` | `telemetry.clickhouse.user` | unset | The user the app writes and reads as. |
 | `CLICKHOUSE_PASSWORD` | `telemetry.clickhouse.password` | unset | **Secret.** That user's password. |
 | `CLICKHOUSE_DATABASE` | `telemetry.clickhouse.database` | `ratel` | The database of the telemetry tables. |
@@ -403,7 +403,7 @@ Docker Compose, Next and the collector read these themselves.
 | `POSTGRES_PASSWORD` |  | `ratel` | **Secret.** The database password. Read only when the database is first created. Letters and digits only: it goes into a connection URL. |
 | `RATEL_PORT` |  | `3000` | The host port of the console, bound to 127.0.0.1. Change `BASE_URL` with it. |
 | `RATEL_DB_PORT` |  | `5432` | The host port of Postgres, bound to 127.0.0.1. |
-| `RATEL_CLICKHOUSE_PORT` |  | `8123` | With `docker-compose.clickhouse.yml`: the host port of ClickHouse, bound to 127.0.0.1. |
+| `RATEL_CLICKHOUSE_PORT` |  | `8123` | The host port of ClickHouse, bound to 127.0.0.1. |
 | `CONFIG_PATH` |  | unset | A JSON file with the keys of this reference (`{ "database": { "url": "…" } }`). Precedence: env > file > default. |
 | `NODE_ENV` |  | `production` in the image | Next's own. `local-docker` sandboxes are refused in production. |
 | `GITHUB_APP_FAKE` |  | unset | Local development only: `1` puts an in-memory GitHub behind linked repositories (`docs/github-repositories.md`). Ignored in production. |

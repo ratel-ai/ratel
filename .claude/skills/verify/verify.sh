@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smoke test of the Ratel platform (web/, OSS edition) from end to end:
-#   1. a throwaway Postgres in Docker on a free port
+#   1. a throwaway Postgres and a throwaway ClickHouse in Docker on free ports
 #   2. the migrations
 #   3. the Site Copilot seed (OTLP spans through the real traces route) and its drain ticks
 #   4. a project API key for MCP
@@ -15,7 +15,7 @@
 #   --keep       leave the app and the database up at the end (prints how to stop them)
 #   --turns N    turns to seed (default 200: enough for a 30-day health reading)
 #   --clickhouse-only
-#                a throwaway ClickHouse too, with `telemetry.clickhouse.only` on (CLICKHOUSE_ONLY=1).
+#                `telemetry.clickhouse.only` on (CLICKHOUSE_ONLY=1).
 #                A last step then counts the six Postgres trace tables of decision events-move:
 #                each must hold 0 rows, and ClickHouse the spans, traces and trace events.
 #   --no-browser skip step 7 (CI has no agent-browser)
@@ -87,7 +87,7 @@ cleanup() {
   local code=$?
   if [[ $KEEP == 1 && $RESULT == PASS ]]; then
     echo
-    echo "kept: app http://localhost:${WEB_PORT:-?}  database $DB_CONTAINER"
+    echo "kept: app http://localhost:${WEB_PORT:-?}  database $DB_CONTAINER  clickhouse $CH_CONTAINER"
     echo "stop: kill $DEV_PID; docker rm -f $DB_CONTAINER $CH_CONTAINER; agent-browser --session $BROWSER_SESSION close"
   else
     if [[ $BROWSER == 1 ]]; then agent-browser --session "$BROWSER_SESSION" close >/dev/null 2>&1 || true; fi
@@ -130,7 +130,7 @@ ONLY_TABLES=(otel_spans otel_logs otel_trace_summaries trace_scores trace_events
 
 # ---- 1. database ------------------------------------------------------------------------------
 
-step 1/7 "Postgres in Docker"
+step 1/7 "Postgres and ClickHouse in Docker"
 TOOLS=(docker pnpm jq curl python3)
 [[ $BROWSER == 1 ]] && TOOLS+=(agent-browser)
 for tool in "${TOOLS[@]}"; do
@@ -149,25 +149,23 @@ export DATABASE_URL="postgres://ratel:ratel@127.0.0.1:$DB_PORT/ratel"
 export DATABASE_SSL=disable
 # The OSS edition: its local organization is what the seed and the key use.
 unset RATEL_COMPOSITION
-# Only the ClickHouse of --clickhouse-only: never one from the shell.
+# Only the throwaway ClickHouse below: never one from the shell. ClickHouse is required.
 unset CLICKHOUSE_URL CLICKHOUSE_USER CLICKHOUSE_PASSWORD CLICKHOUSE_DATABASE CLICKHOUSE_CLUSTER \
   CLICKHOUSE_READS CLICKHOUSE_RQL_PASSWORD CLICKHOUSE_ONLY
 
-if [[ $CLICKHOUSE_ONLY_RUN == 1 ]]; then
-  CH_PORT=$(free_port)
+CH_PORT=$(free_port)
   # Access management: the migration creates the RQL user.
-  docker run -d --rm --name "$CH_CONTAINER" --ulimit nofile=262144:262144 \
-    -e CLICKHOUSE_USER=ratel -e CLICKHOUSE_PASSWORD=ratel -e CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 \
-    -p "127.0.0.1:$CH_PORT:8123" clickhouse/clickhouse-server:25.8-alpine >/dev/null ||
-    fail "docker run clickhouse"
-  wait_until 90 curl -sf "http://127.0.0.1:$CH_PORT/ping" || fail "ClickHouse not ready in 90s"
-  export CLICKHOUSE_URL="http://127.0.0.1:$CH_PORT"
-  export CLICKHOUSE_USER=ratel
-  export CLICKHOUSE_PASSWORD=ratel
-  export CLICKHOUSE_RQL_PASSWORD="$(openssl rand -hex 16)"
-  export CLICKHOUSE_ONLY=1
-  ok "$CH_CONTAINER on 127.0.0.1:$CH_PORT, CLICKHOUSE_ONLY=1 ($(elapsed))"
-fi
+docker run -d --rm --name "$CH_CONTAINER" --ulimit nofile=262144:262144 \
+  -e CLICKHOUSE_USER=ratel -e CLICKHOUSE_PASSWORD=ratel -e CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 \
+  -p "127.0.0.1:$CH_PORT:8123" --tmpfs /var/lib/clickhouse clickhouse/clickhouse-server:25.8-alpine >/dev/null ||
+  fail "docker run clickhouse"
+wait_until 90 curl -sf "http://127.0.0.1:$CH_PORT/ping" || fail "ClickHouse not ready in 90s"
+export CLICKHOUSE_URL="http://127.0.0.1:$CH_PORT"
+export CLICKHOUSE_USER=ratel
+export CLICKHOUSE_PASSWORD=ratel
+export CLICKHOUSE_RQL_PASSWORD="$(openssl rand -hex 16)"
+if [[ $CLICKHOUSE_ONLY_RUN == 1 ]]; then export CLICKHOUSE_ONLY=1; fi
+ok "$CH_CONTAINER on 127.0.0.1:$CH_PORT, CLICKHOUSE_ONLY=$CLICKHOUSE_ONLY_RUN ($(elapsed))"
 
 # ---- 2. migrations ----------------------------------------------------------------------------
 
@@ -184,11 +182,7 @@ step 3/7 "Seed Site Copilot: $TURNS turns over 30 days, 4 drain ticks"
 grep -E '^ +(project|sent|stored|drained|agent health):' "$OUT/seed.log" | sed 's/^ */  /'
 PROJECT_ID=$(sed -n 's/^ *project \([0-9a-f-]*\)$/\1/p' "$OUT/seed.log")
 [[ -n $PROJECT_ID ]] || fail "no project id in the seed output"
-if [[ $CLICKHOUSE_ONLY_RUN == 1 ]]; then
-  TRACE_ID=$(ch_at "SELECT trace_id FROM spans FINAL WHERE project_id = '$PROJECT_ID' AND parent_span_id IS NULL ORDER BY trace_id LIMIT 1")
-else
-  TRACE_ID=$(psql_at "select trace_id from otel_spans where project_id = '$PROJECT_ID' and parent_span_id is null order by trace_id limit 1")
-fi
+TRACE_ID=$(ch_at "SELECT trace_id FROM spans FINAL WHERE project_id = '$PROJECT_ID' AND parent_span_id IS NULL ORDER BY trace_id LIMIT 1")
 [[ -n $TRACE_ID ]] || fail "no root span stored"
 ok "project $PROJECT_ID, trace $TRACE_ID ($(elapsed))"
 

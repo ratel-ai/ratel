@@ -87,7 +87,7 @@ if [ -n "${GITHUB_ACTIONS:-}" ]; then
   echo "::add-mask::$admin_password"
   echo "::add-mask::$api_key"
 fi
-for name in POSTGRES_PASSWORD TRACE_SIGNALS_HASH_SALT RATEL_SECRET_KEY CRON_SECRET; do
+for name in POSTGRES_PASSWORD TRACE_SIGNALS_HASH_SALT RATEL_SECRET_KEY CRON_SECRET CLICKHOUSE_PASSWORD CLICKHOUSE_RQL_PASSWORD; do
   set_env "$name" "$(random_hex)"
 done
 set_env SANDBOX_SECRETS_KEY "$(openssl rand -base64 32)"

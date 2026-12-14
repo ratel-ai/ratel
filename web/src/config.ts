@@ -422,12 +422,12 @@ export const CONFIG_SCHEMA = schema({
   /** Where telemetry is stored besides Postgres (ADR-0025). */
   telemetry: {
     /**
-     * The ClickHouse server of the telemetry tables. Unset `url`: no ClickHouse, the app runs on
-     * Postgres alone and never loads `@clickhouse/client`. Set, the process that migrates Postgres
-     * also migrates ClickHouse at boot (`lib/platform/clickhouse/migrate.ts`).
+     * The ClickHouse server of the telemetry tables. Required: a server does not start without
+     * `url`. The process that migrates Postgres also migrates ClickHouse at boot
+     * (`lib/platform/clickhouse/migrate.ts`).
      */
     clickhouse: {
-      /** The HTTP interface, e.g. `http://localhost:8123`. */
+      /** The HTTP interface, e.g. `http://localhost:8123`. Required at start. */
       url: optional("CLICKHOUSE_URL", trimmed, { sensitive: true }),
       /** The user the app writes and reads as. */
       user: optional("CLICKHOUSE_USER", trimmed),
@@ -1115,6 +1115,20 @@ function checkKafkaWriter(kafka: Config["ingest"]["kafka"]): void {
   throw new ConfigError(
     `INGEST_KAFKA_WRITE=1 needs ${env} (or "ingest.kafka.${key}" in the config file); unset INGEST_KAFKA_WRITE to store directly.`,
     `ingest.kafka.${key}`,
+    false,
+  );
+}
+
+/**
+ * ClickHouse is the store of the trace data and is required (ADR-0025): a server that starts
+ * without `telemetry.clickhouse.url` refuses to serve. A boot check, not a rule of
+ * `resolveConfig`: tests and scripts resolve settings without a server.
+ */
+export function checkClickHouseRequired(config: Config): void {
+  if (config.telemetry.clickhouse.url) return;
+  throw new ConfigError(
+    'CLICKHOUSE_URL (or "telemetry.clickhouse.url" in the config file) is not set: ClickHouse is required, it stores the trace data. Start it with `docker compose up -d clickhouse` and set CLICKHOUSE_URL (for example http://localhost:8123), CLICKHOUSE_USER and CLICKHOUSE_PASSWORD.',
+    "telemetry.clickhouse.url",
     false,
   );
 }

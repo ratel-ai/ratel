@@ -205,13 +205,17 @@ export async function reportRequestError(
 }
 
 /**
- * This process's settings (`web/src/config.ts`), read first at boot. An invalid value exits with
- * the ConfigError that names it, like a bad composition: never serve a misconfigured server.
+ * This process's settings (`web/src/config.ts`), read first at boot. An invalid value, or no
+ * `telemetry.clickhouse.url` (ClickHouse is required), exits with the ConfigError that names it,
+ * like a bad composition: never serve a misconfigured server.
  */
 export async function bootConfig(): Promise<Config> {
   try {
-    const { getConfig } = await import("@/config");
-    return getConfig();
+    const { checkClickHouseRequired, getConfig } = await import("@/config");
+    const config = getConfig();
+    // `next build` has no server to reach: only a process that serves checks.
+    if (process.env.NEXT_PHASE !== "phase-production-build") checkClickHouseRequired(config);
+    return config;
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);
