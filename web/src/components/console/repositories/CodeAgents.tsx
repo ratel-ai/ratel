@@ -232,7 +232,7 @@ function CorrectAgent({
         </Field>
         <Field
           label="Agent key"
-          description="The agent of its traces. Ratel decides from the name, the repository, the framework, the tools and the model, and says why above."
+          description="The agent of its traces. Ratel decides from the key its code sets, the name, the repository, the framework, the tools and the model, and says why above."
         >
           {(control) => (
             <Select
