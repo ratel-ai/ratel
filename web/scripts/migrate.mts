@@ -9,7 +9,8 @@
  * serves against a mismatched schema. With `telemetry.clickhouse.url` (CLICKHOUSE_URL) it also
  * applies the ClickHouse telemetry migrations (ADR-0025). A ClickHouse failure is logged
  * (`clickhouse_migration_failed`) and the step still succeeds: Postgres is the record, and the app
- * leaves ClickHouse unused until its migrations are complete.
+ * leaves ClickHouse unused until its migrations are complete. With `telemetry.clickhouse.only`
+ * (CLICKHOUSE_ONLY=1) ClickHouse is the only store of the trace data, and its failure fails the step.
  */
 import { getConfig } from "../src/config";
 import { runClickHouseMigrations, runMigrationStep } from "../src/lib/platform/clickhouse/migrate";
@@ -36,6 +37,7 @@ async function main() {
           () => migrateRqlClickHouse({ settings }),
         ]
       : [],
+    clickHouseRequired: settings.only,
     onClickHouseFailure: (fault) =>
       console.error(JSON.stringify({ event: "clickhouse_migration_failed", ...fault })),
   });

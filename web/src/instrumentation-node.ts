@@ -355,7 +355,7 @@ export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promis
     }
     // The telemetry tables in ClickHouse (ADR-0025), only with `telemetry.clickhouse.url`: the
     // driver loads in here, never without one. A failure is logged and the server goes on with
-    // Postgres; the readiness check below keeps ClickHouse unused.
+    // Postgres; the readiness check below keeps ClickHouse unused. With CLICKHOUSE_ONLY it stops.
     const { clickHouseMigratesOnBoot } = await import("@/lib/jobs/boot-plan");
     if (clickHouseMigratesOnBoot()) {
       const { runClickHouseMigrations, runMigrationStep } = await import(
@@ -369,6 +369,8 @@ export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promis
           () => runClickHouseMigrations({ settings }),
           () => migrateRqlClickHouse({ settings }),
         ],
+        // ClickHouse as the only store of the trace data: a server must not start without it.
+        clickHouseRequired: settings.only,
       });
       if (!failure) console.log("[clickhouse] telemetry tables and RQL views are up to date");
     }
