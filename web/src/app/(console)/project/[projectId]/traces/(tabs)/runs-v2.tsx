@@ -41,7 +41,6 @@ import {
   needsHourlyVolume,
 } from "@/lib/synthesis/traces/v2/volume";
 import {
-  exactInstants,
   resolveTraceListView,
   resolveTraceRange,
   serializeTraceCursor,
@@ -95,7 +94,6 @@ export async function RunsPageV2({
       traceFilterFromSearch(search, filterOptions),
     ),
   };
-  const exact = exactInstants(params);
   const distinctId = `project:${project.id}`;
   const timeoutMs = supplementaryReadTimeoutMs();
   const hourly = needsHourlyVolume(view.range.days.length);

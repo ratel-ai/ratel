@@ -131,6 +131,7 @@ export function SpansView(props: SpansViewProps) {
         <TabSummary
           projectId={projectId}
           tab="spans"
+          timeWindow={timeWindow}
           timeControl={<TracesTimePicker timeWindow={timeWindow} onSearchChange={go} />}
         />
       }

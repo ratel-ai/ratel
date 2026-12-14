@@ -7,10 +7,8 @@ import { TabNav } from "@ratel/design-system/tabs";
 import { CalendarRange, Check, ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { RANGE_PRESETS, type RangePreset } from "@/lib/synthesis/dashboard";
-import { tabSearch, withRangePreset } from "@/lib/synthesis/traces/v2/filters";
+import { tabSearch } from "@/lib/synthesis/traces/v2/filters";
 import { formatDayRange } from "@/lib/synthesis/traces/v2/format";
-import { withSelectedDays } from "@/lib/synthesis/traces/v2/volume";
-import type { SearchUpdate } from "./navigation";
 import { TRACES_HEADER_CLASS, TRACES_TAB_LABELS, TRACES_TITLE } from "./TracesSkeletons";
 
 export interface TimeWindow {

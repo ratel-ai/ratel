@@ -141,6 +141,7 @@ export function LogsView(props: LogsViewProps) {
         <TabSummary
           projectId={projectId}
           tab="logs"
+          timeWindow={timeWindow}
           timeControl={<TracesTimePicker timeWindow={timeWindow} onSearchChange={go} />}
         />
       }

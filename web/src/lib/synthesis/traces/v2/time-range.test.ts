@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveTraceRange } from "../view";
+import { resolveTraceListView, resolveTraceRange } from "../view";
 import {
   fromUtcInput,
   legacyWindowSearch,
@@ -120,4 +120,28 @@ test("the picker's window names the interval every read of the tab uses", () => 
     traceTimeWindowLabel(window({ range: "custom", from: "2026-11-02", to: "2026-11-04" })),
     "Nov 2 to Nov 4",
   );
+});
+
+test("Last 24 hours selects turns by the same rule as an exact range and Explore", () => {
+  assert.equal(resolveTraceListView({ range: "24h" }, NOW).queryOptions.summaryWindow, true);
+  assert.equal(
+    resolveTraceListView(
+      { range: "exact", from: "2026-11-07T10:30:00.000Z", to: "2026-11-08T10:30:00.000Z" },
+      NOW,
+    ).queryOptions.summaryWindow,
+    true,
+  );
+  assert.equal(resolveTraceListView({ range: "7d" }, NOW).queryOptions.summaryWindow, undefined);
+});
+
+test("a repeated range reads as its first value everywhere, the label included", () => {
+  const params = { range: ["24h", "7d"] };
+  const range = resolveTraceRange(params, NOW);
+  assert.equal(range.since.toISOString(), "2026-11-07T10:30:00.000Z");
+  assert.equal(traceTimeWindowLabel(traceTimeWindow(params, range, NOW)), "Last 24 hours");
+});
+
+test("an old link's unknown window is dropped, never read off the object's prototype", () => {
+  assert.equal(legacyWindowSearch("?window=__proto__"), "");
+  assert.equal(legacyWindowSearch("?window=toString&show=failed"), "?show=failed");
 });

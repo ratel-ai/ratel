@@ -1,21 +1,17 @@
 "use client";
 
 import { cn } from "@ratel/design-system/cn";
-import { SegmentedControl } from "@ratel/design-system/tabs";
-import { usePathname, useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { formatDuration, formatInteger, formatMoney } from "@/lib/synthesis/traces/v2/format";
+import type { TraceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
+import { EXACT_RANGE } from "@/lib/synthesis/traces/view";
 import {
-  parseTracesWindow,
   SUMMARY_SCOPE_LIST,
   SUMMARY_SCOPE_PARAM,
   TRACES_WINDOW_LABEL,
-  TRACES_WINDOW_PARAM,
-  TRACES_WINDOWS,
   type TracesTab,
   type TracesTabSummary,
   type TracesWindow,
-  withTracesWindow,
 } from "@/lib/synthesis/traces-sessions/timeframe";
 import { MiniVolume } from "./MiniVolume";
 
@@ -24,11 +20,6 @@ export type TabSummaryState =
   | TracesTabSummary
   | { status: "loading"; tab: TracesTab; window: TracesWindow | null };
 
-const SHORT_LABEL: Readonly<Record<TracesWindow, string>> = {
-  "24h": "24 hours",
-  "7d": "7 days",
-  "30d": "30 days",
-};
 const TAB_LABEL: Readonly<Record<TracesTab, string>> = {
   sessions: "Sessions",
   spans: "Spans",
@@ -43,9 +34,6 @@ const VOLUME_UNIT: Readonly<Record<TracesTab, { unit: string; errors: string }>>
 /** Kinds and levels shown by name; the rest are counted in the total. */
 const TOP_GROUPS = 3;
 
-/** The list's time parameters the summary forwards with `?scope=list`. */
-const LIST_RANGE_PARAMS = ["range", "from", "to"] as const;
-
 /**
  * The summary at the top of a Traces tab (RC-331): that tab's own numbers and volume, in the
  * tab's one window (RTL-25: `range`, `from` and `to`, the same interval its list reads). The
@@ -54,15 +42,23 @@ const LIST_RANGE_PARAMS = ["range", "from", "to"] as const;
 export function TabSummary({
   projectId,
   tab,
+  timeWindow,
   timeControl,
 }: {
   projectId: string;
   tab: TracesTab;
+  /** The interval the page resolved: the summary reads these instants, as the list does. */
+  timeWindow: Pick<TraceTimeWindow, "since" | "until">;
   /** The tab's time picker. */
   timeControl: ReactNode;
 }) {
-  const searchParams = useSearchParams();
-  const timeQuery = listRangeQuery(searchParams);
+  // The page's own instants, not the URL's range again: a rolling window moves with each render.
+  const timeQuery = new URLSearchParams({
+    [SUMMARY_SCOPE_PARAM]: SUMMARY_SCOPE_LIST,
+    range: EXACT_RANGE,
+    from: timeWindow.since,
+    to: timeWindow.until,
+  }).toString();
   // The answer is kept with the window it was read for: a new window reads as loading until its own answer arrives.
   const key = `${projectId}:${tab}:${timeQuery}`;
   const [loaded, setLoaded] = useState<{ key: string; state: TabSummaryState } | null>(null);
@@ -328,14 +324,4 @@ function Groups({
       </dd>
     </div>
   );
-}
-
-/** The list's `range`, `from` and `to`, with `scope=list`: the summary reads the list's own window. */
-function listRangeQuery(searchParams: URLSearchParams): string {
-  const query = new URLSearchParams({ [SUMMARY_SCOPE_PARAM]: SUMMARY_SCOPE_LIST });
-  for (const name of LIST_RANGE_PARAMS) {
-    const value = searchParams.get(name);
-    if (value !== null) query.set(name, value);
-  }
-  return query.toString();
 }

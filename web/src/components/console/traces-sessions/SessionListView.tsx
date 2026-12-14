@@ -23,8 +23,13 @@ import { TracesEmpty } from "@/components/console/traces/TracesEmpty";
 import { TracesListTable } from "@/components/console/traces/TracesListTable";
 import { TracesTabLayout } from "@/components/console/traces/TracesTabLayout";
 import { TracesTimePicker } from "@/components/console/traces/TracesTimePicker";
+import type { RangePreset } from "@/lib/synthesis/dashboard";
 import type { TraceFilterFacets } from "@/lib/synthesis/traces/trace-filters";
-import { rollupFilterQuery, withoutFilters } from "@/lib/synthesis/traces/v2/filters";
+import {
+  rollupFilterQuery,
+  withoutFilters,
+  withRangePreset,
+} from "@/lib/synthesis/traces/v2/filters";
 import { formatDuration, formatInteger, formatMoney } from "@/lib/synthesis/traces/v2/format";
 import type {
   SessionListPage,
@@ -76,6 +81,10 @@ export interface SessionListViewProps {
   actions?: ReactNode;
   /** The tab's window (RTL-25): the list, the filters and the summary read it. */
   timeWindow: TraceTimeWindow;
+  /** The latest session activity in any window, when this window is empty. */
+  latestAt?: string | null;
+  /** A wider preset that holds the latest session, when this window is empty. */
+  widerPreset?: { id: RangePreset; label: string } | null;
   filter: SessionsFilter;
   rows: readonly SessionListRow[];
   nextCursor: string | null;
@@ -145,6 +154,7 @@ export function SessionListView(props: SessionListViewProps) {
         <TabSummary
           projectId={projectId}
           tab="sessions"
+          timeWindow={props.timeWindow}
           timeControl={<TracesTimePicker timeWindow={props.timeWindow} onSearchChange={go} />}
         />
       }
@@ -226,7 +236,21 @@ export function SessionListView(props: SessionListViewProps) {
         </div>
       ) : empty ? (
         <div className="rounded-lg border border-line bg-raised" data-sessions-empty={empty}>
-          <TracesEmpty kind={empty} unit="runs" projectId={projectId} hasApiKey={props.hasApiKey} />
+          <TracesEmpty
+            kind={empty}
+            unit={empty === "outside-window" ? "sessions" : "runs"}
+            projectId={projectId}
+            hasApiKey={props.hasApiKey}
+            latestAt={props.latestAt}
+            onWiden={
+              props.widerPreset
+                ? {
+                    label: `Show ${props.widerPreset.label.toLowerCase()}`,
+                    run: () => go((current) => withRangePreset(current, props.widerPreset!.id)),
+                  }
+                : undefined
+            }
+          />
         </div>
       ) : (
         <SessionList

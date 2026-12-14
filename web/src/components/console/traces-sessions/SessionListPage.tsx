@@ -10,6 +10,7 @@ import {
 } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
+import { RANGE_PRESETS } from "@/lib/synthesis/dashboard";
 import { getTracesIngestDiagnostics } from "@/lib/synthesis/traces/queries";
 import {
   EMPTY_TRACE_FILTER_FACETS,
@@ -17,6 +18,7 @@ import {
 } from "@/lib/synthesis/traces/trace-filters";
 import {
   hasFilters,
+  presetCovering,
   searchFromParams,
   traceFilterFromSearch,
 } from "@/lib/synthesis/traces/v2/filters";
@@ -119,19 +121,36 @@ export async function SessionListPage({
   ]);
   // RC-752: turns with no session read "No sessions yet", not "No turns yet".
   let empty: SessionsEmptyKind | null = null;
+  let latestSessionAt: string | null = null;
   if (page && page.items.length === 0) {
     const filtered = hasFilters("rollup", search, filterOptions);
-    const diagnostics =
-      filtered || filter === "failed"
-        ? { hasEvents: false, hasSpans: false }
-        : await timed("traces.diagnostics", () => getTracesIngestDiagnostics(project.id));
+    const unfiltered = !filtered && filter !== "failed";
+    const [diagnostics, latest] = unfiltered
+      ? await Promise.all([
+          timed("traces.diagnostics", () => getTracesIngestDiagnostics(project.id)),
+          // RTL-25: the latest session in any window, so an empty window says so.
+          loadOrFallback<SessionsPage | null>({
+            operation: "traces_session_list_latest",
+            distinctId,
+            fallback: null,
+            load: () => loadSessionListPage(project.id, { filter, now, limit: 1 }),
+          }),
+        ])
+      : [{ hasEvents: false, hasSpans: false }, null];
+    latestSessionAt = latest?.items[0]?.lastActivityAt ?? null;
     empty = sessionsEmptyKind({
       filter,
       filtered,
       hasEvents: diagnostics.hasEvents,
       hasSpans: diagnostics.hasSpans,
+      latestSessionAt,
     });
   }
+  const wider = presetCovering(
+    latestSessionAt,
+    range.preset,
+    (preset) => resolveTraceRange({ range: preset }, now).from,
+  );
   // Nothing sent yet: the empty state points at the key onboarding made, or asks for one.
   const hasApiKey = empty === "no-telemetry" && (await hasUsableApiKey(project.id));
 
@@ -144,6 +163,15 @@ export async function SessionListPage({
         />
       }
       timeWindow={traceTimeWindow(searchParams, range, now)}
+      latestAt={latestSessionAt}
+      widerPreset={
+        wider
+          ? {
+              id: wider,
+              label: RANGE_PRESETS.find((preset) => preset.id === wider)?.label ?? wider,
+            }
+          : null
+      }
       filter={filter}
       rows={page?.items ?? []}
       nextCursor={page?.nextCursor ?? null}

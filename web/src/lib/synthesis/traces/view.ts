@@ -267,7 +267,8 @@ export function resolveTraceListView(
     queryOptions: {
       since: range.since,
       until: range.until,
-      ...(exactInstants(params) ? { summaryWindow: true } : {}),
+      // Two instants (an exact range, or the rolling last 24 hours) select runs by their start.
+      ...(exactInstants(params) || isRollingDay(params) ? { summaryWindow: true } : {}),
       rootName: rootName || undefined,
       ...(name ? { spanName: name } : {}),
       ...(model ? { model } : {}),
@@ -806,8 +807,13 @@ function isInstant(value: unknown): value is string {
   return typeof value === "string" && INSTANT.test(value) && !Number.isNaN(Date.parse(value));
 }
 
+/** Whether the window is the rolling last 24 hours (`range=24h`, its first value). */
+export function isRollingDay(params: TraceListSearchParams): boolean {
+  return textParam(params.range) === ROLLING_DAY_RANGE;
+}
+
 export function resolveTraceRange(params: TraceListSearchParams, now: Date): ResolvedRange {
-  if (textParam(params.range) === ROLLING_DAY_RANGE) {
+  if (isRollingDay(params)) {
     // RTL-25: the 24 hours before now, by the instant, read like an exact range (its days are only
     // what the chart and the labels know). The Traces picker names it from the URL.
     const since = new Date(now.getTime() - DAY_MS);

@@ -2,6 +2,7 @@ import { RANGE_PRESETS, type ResolvedRange } from "@/lib/synthesis/dashboard";
 import {
   EXACT_RANGE,
   exactInstants,
+  isRollingDay,
   ROLLING_DAY_RANGE,
   type TraceListSearchParams,
   type TraceRangePreset,
@@ -77,7 +78,7 @@ export function legacyWindowSearch(search: string): string | null {
   const window = params.get(LEGACY_WINDOW_PARAM);
   if (window === null) return null;
   params.delete(LEGACY_WINDOW_PARAM);
-  const range = LEGACY_WINDOWS[window];
+  const range = Object.hasOwn(LEGACY_WINDOWS, window) ? LEGACY_WINDOWS[window] : null;
   if (!params.has("range") && range) params.set("range", range);
   return query(params);
 }
@@ -91,7 +92,7 @@ export function traceTimeWindow(
   return {
     preset: exactInstants(params)
       ? EXACT_RANGE
-      : params.range === ROLLING_DAY_RANGE
+      : isRollingDay(params)
         ? ROLLING_DAY_RANGE
         : range.preset,
     from: range.from,

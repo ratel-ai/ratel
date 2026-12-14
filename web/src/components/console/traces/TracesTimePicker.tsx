@@ -50,7 +50,11 @@ export function TracesTimePicker({
         <span className="tabular-nums">{label}</span>
         <ChevronDown className="size-3.5 text-fg-subtle" aria-hidden />
       </PopoverTrigger>
-      <PopoverContent align="start" className="flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-3">
+      <PopoverContent
+        align="start"
+        title="Time window"
+        className="flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-3"
+      >
         <div role="group" aria-label="Quick ranges" className="flex flex-col">
           <QuickRange
             label={TRACE_TODAY_LABEL}
@@ -134,27 +138,32 @@ function CustomRange({
       aria-label="Custom range"
       className="flex flex-col gap-2 border-t border-line pt-3"
     >
-      <p className="text-xs text-fg-subtle">Custom range, in UTC</p>
+      <p className="text-xs text-fg-subtle">Custom range, in UTC. The end is not included.</p>
       <Field label="Start">
         {(control) => (
           <Input
             {...control}
+            aria-invalid={error ? true : undefined}
             type="datetime-local"
             value={start}
             onChange={(event) => setStart(event.target.value)}
           />
         )}
       </Field>
-      <Field label="End" error={error}>
+      <Field label="End">
         {(control) => (
           <Input
             {...control}
+            aria-invalid={error ? true : undefined}
             type="datetime-local"
             value={end}
             onChange={(event) => setEnd(event.target.value)}
           />
         )}
       </Field>
+      <p role="alert" className="min-h-4 text-xs text-danger">
+        {error}
+      </p>
       <Button type="submit" variant="primary" size="sm" className="self-end">
         Apply
       </Button>
