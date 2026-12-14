@@ -370,9 +370,7 @@ function Category({
               open && "rotate-90",
             )}
           />
-          <span
-            className={cn("font-semibold", category.healthy ? "text-fg-muted" : "text-fg")}
-          >
+          <span className={cn("font-semibold", category.healthy ? "text-fg-muted" : "text-fg")}>
             {category.label}
           </span>
           {category.healthy ? null : (

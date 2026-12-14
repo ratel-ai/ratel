@@ -440,7 +440,10 @@ test("the score card leads to the top fix and says what the top fixes reach, onl
   const inCard = card.slice(0, card.indexOf("</section>"));
   const target = SCORE.value + SCORE.topGain;
   assert.ok(SCORE.topGain >= 1, "the fixture wins points back");
-  assert.match(visibleText(inCard), new RegExp(`Fix the top 3 issues to reach\\s*${target}\\s*\\.`));
+  assert.match(
+    visibleText(inCard),
+    new RegExp(`Fix the top 3 issues to reach\\s*${target}\\s*\\.`),
+  );
   // The button opens the first fix the list shows.
   const first = html.match(
     /data-issue-action="(?:fix|description)"[^>]*href="([^"]+)"|href="([^"]+)"[^>]*data-issue-action="(?:fix|description)"/,
