@@ -149,3 +149,17 @@ counts are those of `on conflict do nothing`), and the sorting key drops any tha
 once. A failed write throws after three tries, so the batch fails and the queue tries it again. The
 backfill and the reconcile copy only the tables that stay in both stores (`copiedTables`): a copy of
 the four tables would delete each ClickHouse row that Postgres lacks.
+
+The ingest reads stored spans and logs from ClickHouse with the setting on (`onlyReadClient()`; the
+reads are in `ingest/otlp/clickhouse-reads.ts` and `ingest/attribute-mappings/clickhouse-reads.ts`),
+and the telemetry reads are on ClickHouse (`telemetryReadStore`). Some reads look for a row the same
+batch wrote a moment before (a log joined to its span). The one rule for this is
+`readAfterWriteSettings`: on a cluster, each write of the setting waits for every replica of the shard
+(`insert_quorum` = the replica count), so a read on any replica sees it. A replica that is down or
+behind fails the write, and the queue tries the batch again. A failed quorum can leave the row on one
+replica: the next try finds it stored. `select_sequential_consistency` is not used: after a failed
+quorum it returned no row for writes that were confirmed. `read-after-write.integration.test.ts` runs
+on two replicas (`test-cluster/docker-compose.yml`; run it with `--test-force-exit`). Migration
+`0013_logs_attributes_json` stores the jsonb text of a log's attributes, so a read gives their types
+back (the Map holds text only). With the setting on, a replay in mode REBUILD is refused (it removes
+Postgres rows; use FILL) and the dimensions backfill does nothing.

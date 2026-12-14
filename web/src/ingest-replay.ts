@@ -10,6 +10,7 @@ import { toolCallsReader } from "@/lib/ingest/trace-events/clickhouse-write";
 import { deterministicEventId, parseTraceEvents } from "@/lib/ingest/trace-events/parse";
 import { MAX_BATCH_EVENTS, parseRuntimeEventsBody } from "@/lib/ingest/trace-events/route-handler";
 import { traceTasksReader } from "@/lib/ledger/turns/clickhouse-write";
+import { clickHouseOnly } from "@/lib/platform/clickhouse/only";
 import {
   executeAndWrite,
   withClickHouseWrites,
@@ -124,6 +125,19 @@ export function traceIdsOf(envelope: Envelope): string[] {
 const CHUNK = 500;
 
 /**
+ * A REBUILD removes the range's rows from Postgres and reads the stored spans there. With ClickHouse
+ * as the only store of spans and logs (`telemetry.clickhouse.only`) those rows are not in Postgres:
+ * it would remove nothing and keep the old rows. FILL works as with Postgres (it stores through the
+ * ingest, which writes ClickHouse).
+ */
+function refuseRebuildWithClickHouseOnly(): void {
+  if (clickHouseOnly())
+    throw new Error(
+      "CLICKHOUSE_ONLY: a REBUILD removes Postgres rows, and the spans and logs are in ClickHouse only; replay with --mode fill",
+    );
+}
+
+/**
  * Takes the traces out of a REBUILD that have a stored span no replayed envelope holds: stored before
  * their organization was on a topic, or while this runs. Removing them would lose that span. They are
  * filled instead. Returns how many.
@@ -155,6 +169,7 @@ export async function keepPartialTraces(db: ReplayDb, range: ReplayRange): Promi
  * again. Readings that jobs make over the whole window (intents, health) follow when those jobs run.
  */
 export async function removeRange(db: ReplayDb, range: ReplayRange): Promise<void> {
+  refuseRebuildWithClickHouseOnly();
   // ClickHouse (ADR-0025): each removed row, and the task lists of the traces, once all is removed.
   await withClickHouseWrites(db, () => removeRangeRows(db, range));
 }
@@ -290,6 +305,7 @@ export async function rebuildRange(
   range: ReplayRange,
   options: RebuildOptions = {},
 ): Promise<{ keptTraces: number; attempts: number }> {
+  refuseRebuildWithClickHouseOnly();
   const { attempts = 5, backoffMs = 250, sleep = wait, onRetry } = options;
   for (let attempt = 1; ; attempt += 1) {
     // `keepPartialTraces` takes traces out of the range: of a try that rolled back, none.

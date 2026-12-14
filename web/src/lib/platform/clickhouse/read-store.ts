@@ -11,7 +11,8 @@ const forced = new AsyncLocalStorage<TelemetryReadStore>();
 
 /**
  * The store of the trace reads: Postgres without a ClickHouse URL, else
- * `telemetry.clickhouse.reads` (CLICKHOUSE_READS, `clickhouse` by default). Until the telemetry
+ * `telemetry.clickhouse.reads` (CLICKHOUSE_READS, `clickhouse` by default), and always ClickHouse
+ * with `telemetry.clickhouse.only`. Otherwise, until the telemetry
  * migrations are complete (`readiness-state.ts`) ClickHouse gets no write, so the reads stay on
  * Postgres too. `withTelemetryReads` picks one for the reads inside it, as the tests that compare
  * both stores do.
@@ -21,6 +22,8 @@ export function telemetryReadStore(): TelemetryReadStore {
   if (!settings.url) return "postgres";
   const store = forced.getStore();
   if (store) return store;
+  // ClickHouse is the only store of the trace data (`telemetry.clickhouse.only`).
+  if (settings.only) return "clickhouse";
   return settings.reads === "clickhouse" && clickHouseMigrated() ? "clickhouse" : "postgres";
 }
 

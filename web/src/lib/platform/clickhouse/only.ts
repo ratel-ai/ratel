@@ -1,4 +1,4 @@
-import type { ClickHouseClient } from "@clickhouse/client";
+import type { ClickHouseClient, ClickHouseSettings } from "@clickhouse/client";
 import { getConfig } from "@/config";
 import { clickHouse } from "@/lib/platform/clickhouse/client";
 import { quoteIdentifier } from "@/lib/platform/clickhouse/migrate";
@@ -91,7 +91,9 @@ export function pgJsonTextOrNull(value: unknown): string | null {
 /** A jsonb object as `chMap` makes it: a string value as is, another as its jsonb text. */
 export function chMapOf(value: Record<string, unknown> | null | undefined): Record<string, string> {
   const map: Record<string, string> = {};
-  for (const [key, item] of Object.entries(value ?? {})) {
+  // In the key order of `jsonb`, as the read-back of the stored row gives it: a Map keeps its order.
+  const entries = Object.entries(value ?? {}).sort(([a], [b]) => jsonbKeyOrder(a, b));
+  for (const [key, item] of entries) {
     if (item === undefined) continue;
     map[key] = typeof item === "string" ? item : pgJsonText(item);
   }
@@ -129,6 +131,47 @@ export function numericText(
   return sign === "-" && scaled !== ZERO ? `-${out}` : out;
 }
 
+// --- read after write --------------------------------------------------------------------------------
+
+/** How long a write of the setting waits for every replica to confirm it. */
+const QUORUM_TIMEOUT_MS = 10_000;
+
+let replicaCount: { cluster: string; count: Promise<number> } | undefined;
+
+/**
+ * The rule that lets a read see the rows the same batch wrote a moment before, on any replica (a log
+ * joined to its span, the session of a run): with a cluster (`telemetry.clickhouse.cluster`), each
+ * write of the setting waits until every replica of the shard holds it (`insert_quorum` = the
+ * replicas). A lagging replica fails the write after {@link QUORUM_TIMEOUT_MS}, so the batch is
+ * tried again; a read then needs no setting of its own. Without a cluster there is one server, and
+ * a write that returned is read at once. `select_sequential_consistency` is not used: with parallel
+ * quorum writes it can return no row for a write that is confirmed (`read-after-write` test).
+ */
+export async function readAfterWriteSettings(
+  client: ClickHouseClient,
+): Promise<ClickHouseSettings> {
+  const cluster = getConfig().telemetry.clickhouse.cluster;
+  if (!cluster) return {};
+  if (replicaCount?.cluster !== cluster) {
+    const count = client
+      .query({
+        query: `SELECT count() AS n FROM system.clusters
+          WHERE cluster = {cluster:String} AND shard_num = 1`,
+        query_params: { cluster },
+        format: "JSONEachRow",
+      })
+      .then(async (result) => Number(((await result.json()) as { n: string }[])[0]?.n ?? 1));
+    replicaCount = { cluster, count };
+    count.catch(() => {
+      replicaCount = undefined;
+    });
+  }
+  const replicas = await replicaCount.count;
+  return replicas > 1
+    ? { insert_quorum: String(replicas), insert_quorum_timeout: QUORUM_TIMEOUT_MS }
+    : {};
+}
+
 // --- the write ---------------------------------------------------------------------------------------
 
 /** A ClickHouse row of a builder. Fields that start with `_` are the write's own, not written. */
@@ -161,6 +204,14 @@ export async function onlyClient(): Promise<ClickHouseClient> {
   const client = await clickHouse();
   if (!client) throw new Error("CLICKHOUSE_ONLY is on without a ClickHouse client");
   return client;
+}
+
+/**
+ * The client of a read that stored rows of the four tables need when ClickHouse is their only
+ * store, or null to read Postgres as before (the setting is off). Throws as {@link onlyClient}.
+ */
+export async function onlyReadClient(): Promise<ClickHouseClient | null> {
+  return clickHouseOnly() ? onlyClient() : null;
 }
 
 /** The waits before the second and the third try, in ms (as the dual write). */

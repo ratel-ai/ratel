@@ -1,7 +1,9 @@
 import { and, eq, inArray } from "drizzle-orm";
+import { genAiLogsOf, spansOfTraces } from "@/lib/ingest/otlp/clickhouse-reads";
 import { modelCallsReader } from "@/lib/ingest/otlp/clickhouse-write";
 import type { EventWithMetric } from "@/lib/ingest/otlp/queries";
 import { eventMetrics, events, type OtelSpan, otelLogs, otelSpans } from "@/lib/ingest/otlp/schema";
+import { onlyReadClient } from "@/lib/platform/clickhouse/only";
 import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import { GEN_AI_LOG_EVENT_NAMES } from "../log-rows";
@@ -49,6 +51,9 @@ async function findGenAiLogs(
   db: Db,
 ): Promise<StoredGenAiLog[]> {
   if (keys.length === 0) return [];
+  // ClickHouse is the only store of logs (`telemetry.clickhouse.only`).
+  const client = await onlyReadClient();
+  if (client) return genAiLogsOf(client, projectId, keys);
   const wanted = new Set(keys.map((key) => `${key.traceId}:${key.spanId}`));
   const rows = await db
     .select({
@@ -77,6 +82,9 @@ async function findGenAiLogs(
 
 async function findOtelSpans(projectId: string, traceIds: string[], db: Db): Promise<OtelSpan[]> {
   if (traceIds.length === 0) return [];
+  // ClickHouse is the only store of spans (`telemetry.clickhouse.only`).
+  const client = await onlyReadClient();
+  if (client) return spansOfTraces(client, projectId, traceIds);
   return db
     .select()
     .from(otelSpans)

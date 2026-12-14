@@ -924,7 +924,7 @@ export async function countToolCalls(
 
 // --- one trace --------------------------------------------------------------------------------
 
-type FullSpanRow = Omit<
+export type FullSpanRow = Omit<
   OtelSpan,
   | "receivedAt"
   | "startedAt"
@@ -945,16 +945,9 @@ type FullSpanRow = Omit<
   properties: Record<string, string>;
 };
 
-/** One trace's spans in display order, at most `limit` of them; none when ClickHouse has none. */
-export async function getTraceSpans(
-  db: Db,
-  projectId: string,
-  traceId: string,
-  limit: number,
-): Promise<OtelSpan[]> {
-  const rows = await chRows<FullSpanRow>(
-    db,
-    ch`SELECT id, project_id AS projectId, received_at AS receivedAt, trace_id AS traceId,
+/** The columns of a whole `spans` row, named as `OtelSpan` names them; {@link toOtelSpan} reads them. */
+export const FULL_SPAN_COLUMNS =
+  raw(`id, project_id AS projectId, received_at AS receivedAt, trace_id AS traceId,
         span_id AS spanId, event_id AS eventId, source_id AS sourceId,
         parent_span_id AS parentSpanId, name, kind, span_class AS spanClass,
         started_at AS startedAt, ended_at AS endedAt, duration_ms AS durationMs,
@@ -973,13 +966,11 @@ export async function getTraceSpans(
         mcp_server_source AS mcpServerSource, mcp_role AS mcpRole,
         mcp_session_id AS mcpSessionId, mcp_client AS mcpClient, session_id AS sessionId,
         session_key_rank AS sessionKeyRank, end_user_id AS endUserId,
-        events, links, properties
-      FROM spans FINAL
-      WHERE project_id = ${projectId} AND trace_id = ${traceId}
-      ORDER BY started_at ASC, span_id ASC
-      LIMIT ${raw(String(limit))}`,
-  );
-  return rows.map(({ attributesJson, ...row }) => ({
+        events, links, properties`);
+
+/** A whole `spans` row as Postgres's `otel_spans` row. */
+export function toOtelSpan({ attributesJson, ...row }: FullSpanRow): OtelSpan {
+  return {
     ...row,
     receivedAt: fromChDateTime(row.receivedAt),
     startedAt: fromChDateTime(row.startedAt),
@@ -993,7 +984,25 @@ export async function getTraceSpans(
     links: row.links ? JSON.parse(row.links) : null,
     // A Map has no NULL: an empty one is a span with no property values.
     properties: Object.keys(row.properties).length > 0 ? row.properties : null,
-  }));
+  };
+}
+
+/** One trace's spans in display order, at most `limit` of them; none when ClickHouse has none. */
+export async function getTraceSpans(
+  db: Db,
+  projectId: string,
+  traceId: string,
+  limit: number,
+): Promise<OtelSpan[]> {
+  const rows = await chRows<FullSpanRow>(
+    db,
+    ch`SELECT ${FULL_SPAN_COLUMNS}
+      FROM spans FINAL
+      WHERE project_id = ${projectId} AND trace_id = ${traceId}
+      ORDER BY started_at ASC, span_id ASC
+      LIMIT ${raw(String(limit))}`,
+  );
+  return rows.map(toOtelSpan);
 }
 
 /** `listTraceLifecycleEvents` on ClickHouse. */

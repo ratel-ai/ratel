@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { ClickHouseClient } from "@clickhouse/client";
+import type { ClickHouseClient, ClickHouseSettings } from "@clickhouse/client";
 import { type SQL, sql } from "drizzle-orm";
 import { clickHouse, clickHouseEnabled } from "@/lib/platform/clickhouse/client";
 import { quoteIdentifier } from "@/lib/platform/clickhouse/migrate";
@@ -9,6 +9,7 @@ import {
   isOnlyTable,
   ONLY_TABLES,
   type OnlyTable,
+  readAfterWriteSettings,
   withOnlyRetries,
   writeVersion,
 } from "@/lib/platform/clickhouse/only";
@@ -125,6 +126,7 @@ export async function insertClickHouseRows(
   client: ClickHouseClient,
   table: string,
   rows: readonly CopyRow[],
+  settings: ClickHouseSettings = {},
 ): Promise<void> {
   if (rows.length === 0) return;
   const values = rows.map((row) =>
@@ -135,7 +137,7 @@ export async function insertClickHouseRows(
     values,
     format: "JSONEachRow",
     // Many small writes: ClickHouse batches them, and the write returns once they are stored.
-    clickhouse_settings: { async_insert: 1, wait_for_async_insert: 1 },
+    clickhouse_settings: { async_insert: 1, wait_for_async_insert: 1, ...settings },
   });
 }
 
@@ -198,6 +200,7 @@ export async function deleteMovedClickHouseRows(
   sortKey: SortKey,
   rows: readonly CopyRow[],
   version: number,
+  settings: ClickHouseSettings = {},
 ): Promise<void> {
   if (rows.length === 0) return;
   const name = quoteIdentifier(table);
@@ -228,6 +231,7 @@ export async function deleteMovedClickHouseRows(
         AND arrayConcat([toString(${keyExpr})], ${sortKeySql(sortKey)}) IN {moved:Array(Array(String))}
       ORDER BY version DESC
       LIMIT 1 BY ${keyExpr}, ${sortKeySql(sortKey)}`,
+    clickhouse_settings: settings,
     query_params: {
       version,
       projectId,
@@ -443,7 +447,9 @@ async function writeOnlyNow({ db, writer, projectId, rows, moved }: OnlyWrite): 
       projectId,
       chunk.length,
       async (client) => {
-        await insertClickHouseRows(client, writer.table, chunk as CopyRow[]);
+        // With a cluster, every replica holds the rows when this returns (`readAfterWriteSettings`).
+        const settings = await readAfterWriteSettings(client);
+        await insertClickHouseRows(client, writer.table, chunk as CopyRow[], settings);
         if (moved && writer.sortKey) {
           await deleteMovedClickHouseRows(
             client,
@@ -453,6 +459,7 @@ async function writeOnlyNow({ db, writer, projectId, rows, moved }: OnlyWrite): 
             writer.sortKey,
             chunk as CopyRow[],
             writeVersion(),
+            settings,
           );
         }
       },

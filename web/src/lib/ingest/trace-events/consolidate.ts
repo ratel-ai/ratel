@@ -536,6 +536,12 @@ async function upsertExperimentLogs(
 
 const LOGS = { ...logsReader, table: "logs" } as const;
 
+/** A stored log's attributes as Postgres held them; a row written before `attributes_json` has its Map. */
+function storedAttributes(row: BuiltRow): Record<string, unknown> {
+  const json = typeof row.attributes_json === "string" ? row.attributes_json : "";
+  return json ? (JSON.parse(json) as Record<string, unknown>) : { ...(row.attributes as object) };
+}
+
 /**
  * `upsertExperimentLogs` with ClickHouse as the only store: the same merge as the Postgres upsert,
  * on the row ClickHouse holds. An append-only batch writes the logs ClickHouse does not hold yet.
@@ -587,6 +593,10 @@ async function upsertExperimentLogsInClickHouse(
         ...(old.attributes as Record<string, string>),
         ...(next.attributes as Record<string, string>),
       },
+      attributes_json: pgJsonText({
+        ...storedAttributes(old),
+        ...row.attributes,
+      }),
       version,
       is_deleted: 0,
       _key: row.id,
