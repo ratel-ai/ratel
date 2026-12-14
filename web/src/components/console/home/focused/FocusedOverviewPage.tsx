@@ -93,6 +93,7 @@ export async function FocusedOverviewPage({
   peek,
   offerTour,
   inSupportSession,
+  recordTour,
 }: {
   project: OverviewProject;
   organization: LoadOrganization;
@@ -100,6 +101,8 @@ export async function FocusedOverviewPage({
   peek: string | string[] | undefined;
   offerTour: boolean;
   inSupportSession: boolean;
+  /** Whether finishing the tour is recorded. Default: outside a support session. */
+  recordTour?: boolean;
 }) {
   const window = parseOverviewWindow(range);
   const now = requestNow();
@@ -161,7 +164,7 @@ export async function FocusedOverviewPage({
             isDemoProject={project.isDemo}
             agentHasModel={agentModelConfig() !== null}
             surface="project_home"
-            record={!inSupportSession}
+            record={recordTour ?? !inSupportSession}
           />
         </span>
       }

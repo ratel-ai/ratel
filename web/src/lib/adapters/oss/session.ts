@@ -107,8 +107,16 @@ export function createOssSession(deps: OssSessionDeps): SessionPort {
       const account = await member(LOCAL_ORGANIZATION_ID, userId);
       return account ? [{ organization: deps.organization(), role: account.role }] : [];
     },
+    // The demo visitor is read-only: the core refuses it what it refuses a support session
+    // (credentials, deletes, runs that cost). No query while demo links are off.
     async actingAs() {
-      return null;
+      if (!demoLaunch()) return null;
+      const db = deps.db();
+      if (!db) return null;
+      const account = await sessionAccount(db, await deps.token(), new Date(), true);
+      return account?.externalId === DEMO_VISITOR_EXTERNAL_ID
+        ? { kind: "demo", targetId: account.id, readOnly: true }
+        : null;
     },
   };
 }

@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { getConfig } from "@/config";
 import { accountsDb, accountsDbConfigured } from "@/lib/adapters/oss/accounts/db";
+import { demoOpen } from "@/lib/adapters/oss/accounts/demo-state";
 import { oidcSettings } from "@/lib/adapters/oss/accounts/oidc";
 import { safeNext } from "@/lib/adapters/oss/accounts/routes";
 import { countAccounts } from "@/lib/adapters/oss/accounts/store";
@@ -48,6 +49,8 @@ export default async function LoginPage({
   const config = getConfig();
   const provider = oidcSettings(config) ? config.login.oidc.name || "your identity provider" : null;
   const oidcError = error ? OIDC_ERRORS[error] : undefined;
+  // The hint only while a demo link would open: links on, and every project a demo.
+  const demoHint = await demoOpen(accountsDb(), config.login.demoLaunch === true);
   return (
     <AuthCard eyebrow="Ratel" title="Sign in">
       {oidcError ? (
@@ -80,7 +83,7 @@ export default async function LoginPage({
           },
         ]}
       />
-      {config.login.demoLaunch === true ? (
+      {demoHint ? (
         <aside className="mt-6 rounded-xl border border-line bg-canvas px-4 py-3 text-sm text-fg-muted">
           <p className="font-medium text-fg">Here for the demo?</p>
           <p className="mt-1">

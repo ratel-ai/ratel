@@ -39,11 +39,13 @@ export type Session = {
 };
 
 /**
- * An operator acting inside another organization or as another user (Cloud support sessions).
- * `null` for everyone else. Writes are refused while one is active.
+ * An operator acting inside another organization or as another user (Cloud support sessions), or
+ * the open-source demo visitor (`demo`, ADR-0027), who looks at the demo and changes nothing a
+ * support session may not change. `null` for everyone else. Writes are refused while one is
+ * active.
  */
 export type ActingAs = {
-  kind: "organization" | "user";
+  kind: "organization" | "user" | "demo";
   targetId: string;
   readOnly: boolean;
 } | null;

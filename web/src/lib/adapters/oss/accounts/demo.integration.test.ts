@@ -181,6 +181,8 @@ describe("demo visitor's session", () => {
     const session = await launched(db);
     await addProject(db, REAL_PROJECT, "checkout-agent", false);
     assert.equal(await sessionAccount(db, session, NOW, true), null);
+    await db.execute(sql`delete from projects where id = ${REAL_PROJECT}`);
+    assert.equal(await sessionAccount(db, session, NOW, true), null, "and does not come back");
   });
 
   it("ends when demo links are turned off", async () => {

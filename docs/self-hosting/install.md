@@ -141,7 +141,7 @@ The link opens only demo data. It works only while all of these are true, and th
 - The install has an admin. Before one exists, the setup page comes first.
 - Every project is a demo. As soon as a project that is not a demo exists (your own agent sends its first traces, or you make a project), the demo visitor's sessions end and new links are refused. Sign in as the admin from then on.
 
-The demo visitor appears on **Organization › Members**. It cannot be made an admin. Remove it to end its sessions at once, or set `RATEL_DEMO_LAUNCH=0` and restart to turn the links off. The token of a link is made in Postgres and only its hash is kept. A release before demo links prints the admin's password as before.
+The demo visitor is read-only: it looks at the demo and takes the tour, but cannot make API keys, delete, or start runs that call a model. Sign in as the admin for those. The demo visitor appears on **Organization › Members**. It cannot be made an admin. Remove it to end its sessions at once, or set `RATEL_DEMO_LAUNCH=0` and restart to turn the links off. The token of a link is made in Postgres and only its hash is kept. A release before demo links prints the admin's password as before.
 
 To add people, an admin opens **Organization › Members** and makes an invite link, for a member or an admin. No email is sent: copy the link and send it yourself. It works once, within 7 days; the new person chooses their name, email and password. With `--access public`, the link opens only after the proxy's login (user `ratel`), as every console page does: send that user and password with the link, on a private channel. On the same page an admin changes a person's role or removes them. The last admin always stays. A project API key is never an admin over MCP.
 

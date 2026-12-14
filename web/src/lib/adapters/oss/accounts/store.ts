@@ -153,7 +153,11 @@ export async function sessionAccount(
     .where(and(eq(localSessions.tokenHash, tokenHash(token)), gt(localSessions.expiresAt, now)));
   if (!row) return null;
   if (row.externalId !== DEMO_VISITOR_EXTERNAL_ID) return asAccount(row);
-  if (!(await demoOpen(db, demoLaunch))) return null;
+  if (!(await demoOpen(db, demoLaunch))) {
+    // Closed for good: a session does not come back if the real project goes or links turn on again.
+    await db.delete(localSessions).where(eq(localSessions.accountId, row.id));
+    return null;
+  }
   return { ...asAccount(row), role: "member" };
 }
 

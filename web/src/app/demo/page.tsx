@@ -7,7 +7,12 @@ import { OSS_EDITION } from "@/lib/composition";
 import { composition } from "@/lib/composition/ports";
 import { launchDemoAction } from "./actions";
 
-export const metadata: Metadata = { title: "Open the Ratel demo", robots: { index: false } };
+// No Referer: the token is in this page's address.
+export const metadata: Metadata = {
+  title: "Open the Ratel demo",
+  robots: { index: false },
+  referrer: "no-referrer",
+};
 // @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
 // Remove this opt-out after verifying the segment passes validation without it.
 // See: https://nextjs.org/docs/app/guides/migrating-to-cache-components

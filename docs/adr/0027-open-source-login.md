@@ -91,7 +91,11 @@ of these are true on each request:
 2. The install has an admin, so the setup page stays first.
 3. Every project is a demo (`projects.is_demo`), and one exists. A real project closes the demo.
 
-The demo visitor is always a member, whatever its row says, and cannot be made an admin. Work
+The demo visitor is always a member, whatever its row says, and cannot be made an admin. It is
+also read-only: the session port's `actingAs` answers `kind: "demo"`, so the core refuses it every
+write that it refuses a support session (API keys and other credentials, deletes, runs that call a
+model). The guided tour still starts for it. A closed demo deletes the visitor's sessions, so they
+do not come back when the real project goes or the setting returns. Work
 with no session (an agent's background run) does not reach it once the demo closes. Making a link
 needs shell access to the host, as a password reset does. No request header opens it: the token
 is the only credential. A demo visitor on an install with real data would need a project scope in

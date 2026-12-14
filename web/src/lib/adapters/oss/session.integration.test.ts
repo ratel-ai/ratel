@@ -72,7 +72,7 @@ describe("oss session", () => {
   });
 
   it("is the demo visitor, a member, only while demo links are on and every project is a demo", async () => {
-    const { db } = await fixture();
+    const { db, admin: fixtureAdmin } = await fixture();
     const project = (id: string, slug: string, isDemo: boolean) =>
       db.execute(
         sql`insert into projects (id, organization_id, name, slug, is_demo) values (${id}, ${LOCAL_ORGANIZATION_ID}, ${slug}, ${slug}, ${isDemo})`,
@@ -94,12 +94,28 @@ describe("oss session", () => {
     const session = await port.resolveSession();
     assert.equal(session?.user.externalId, DEMO_VISITOR_EXTERNAL_ID);
     assert.equal(session?.role, "member");
+    // Read-only: every write that a support session may not do is refused to the visitor too.
+    assert.deepEqual(await port.actingAs(), {
+      kind: "demo",
+      targetId: session?.user.id,
+      readOnly: true,
+    });
     assert.deepEqual(await port.userMemberships?.(DEMO_VISITOR_EXTERNAL_ID), [
       { organization: ORGANIZATION, role: "member" },
     ]);
 
+    const admin = createOssSession({
+      db: () => db,
+      token: async () => adminToken,
+      demoLaunch: () => true,
+      organization: () => ORGANIZATION,
+    });
+    const adminToken = (await createSession(db, fixtureAdmin.id)).token;
+    assert.equal(await admin.actingAs(), null, "an admin is not restricted");
+
     demoLaunch = false;
     assert.equal(await port.resolveSession(), null, "links turned off");
+    assert.equal(await port.actingAs(), null);
     demoLaunch = true;
     await project("22222222-2222-4222-8222-222222222222", "checkout-agent", false);
     assert.equal(await port.resolveSession(), null, "a real project arrived");
