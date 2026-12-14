@@ -38,14 +38,12 @@ export default async function OnboardingPage({
   searchParams: Promise<{ organization?: string | string[] }>;
 }) {
   const requestedOrganization = (await searchParams).organization;
-  let formOrganization:
-    | { id: string; name: string; slug: string; isFirstProject: boolean }
-    | undefined;
-  // The workspace's name beside the project's, prefilled, when this person is the one to name it
-  // (`workspaceNameAsked`); null otherwise.
-  let workspaceName: string | null = null;
-  // The flow's steps beside the naming step, while the project does not exist yet.
-  let namingTotal = 1;
+  // No database or no session: nothing here can work, so the console entry (`/`) says why. The
+  // proxy already sends a signed-out page load to the login; this covers a session it let through
+  // that does not resolve.
+  if (!(await dbConfigured())) redirect("/");
+  const ctx = await getSessionContext();
+  if (!ctx) redirect("/");
 
   // Guard: this screen only makes sense when the account can actually create a
   // project. If it's already at its plan's project cap, there's nothing to set up
@@ -59,55 +57,52 @@ export default async function OnboardingPage({
   // via `useActionState` (CreateProjectForm hands it to the flow's traces step in memory). So `createProjectAction`
   // must not revalidate this route: a re-render here would hit this guard (now at
   // cap) and redirect away before the key is ever displayed.
-  if (await dbConfigured()) {
-    const ctx = await getSessionContext();
-    if (ctx) {
-      // Upstream's: a requested organization is any the reader belongs to, else a 404.
-      const { organization, role } =
-        typeof requestedOrganization === "string"
-          ? await requireOrganizationScope(requestedOrganization)
-          : ctx;
-      const projects = await listProjectsForOrganization(organization.id);
-      const quota = checkQuota(organization, "maxProjects", billableProjectCount(projects));
-      if (!quota.ok) {
-        await trackProductEvent(
-          "quota_limit_hit",
-          { externalId: ctx.user.externalId, orgId: organization.id },
-          { limit: "maxProjects", cap: quota.limit },
-        );
-        redirect(
-          `/org/${encodeURIComponent(organization.slug)}?${PROJECT_LIMIT_PARAM}=${PROJECT_LIMIT_VALUE}`,
-        );
-      }
-      // An organization with no project gets its sample project now, after this response: it is
-      // there when the person reaches the sample step, and the naming step never waits for it.
-      // The provisioner claims the organization's one seed first, so a reload seeds nothing.
-      const sampleComing = projects.length === 0;
-      if (sampleComing) {
-        const externalId = ctx.user.externalId;
-        after(() => ensureSampleProject({ organization, externalId }));
-      }
-      namingTotal = firstRun(
-        await readNamingFlow({ organizationId: organization.id, sampleComing }),
-      ).steps.length;
-      const port = composition.workspaceName;
-      workspaceName = await workspaceNameAsked({
-        ownProjects: projects.filter((project) => !project.isDemo).length,
-        role,
-        proposal: port
-          ? () =>
-              port.proposal({ organizationId: organization.id, externalId: ctx.user.externalId })
-          : undefined,
-        personName: ctx.user.name,
-      });
-      formOrganization = {
-        id: organization.id,
-        name: organization.name,
-        slug: organization.slug,
-        isFirstProject: projects.length === 0,
-      };
-    }
+  // Upstream's: a requested organization is any the reader belongs to, else a 404.
+  const { organization, role } =
+    typeof requestedOrganization === "string"
+      ? await requireOrganizationScope(requestedOrganization)
+      : ctx;
+  const projects = await listProjectsForOrganization(organization.id);
+  const quota = checkQuota(organization, "maxProjects", billableProjectCount(projects));
+  if (!quota.ok) {
+    await trackProductEvent(
+      "quota_limit_hit",
+      { externalId: ctx.user.externalId, orgId: organization.id },
+      { limit: "maxProjects", cap: quota.limit },
+    );
+    redirect(
+      `/org/${encodeURIComponent(organization.slug)}?${PROJECT_LIMIT_PARAM}=${PROJECT_LIMIT_VALUE}`,
+    );
   }
+  // An organization with no project gets its sample project now, after this response: it is
+  // there when the person reaches the sample step, and the naming step never waits for it. The
+  // provisioner claims the organization's one seed first, so a reload seeds nothing.
+  const sampleComing = projects.length === 0;
+  if (sampleComing) {
+    const externalId = ctx.user.externalId;
+    after(() => ensureSampleProject({ organization, externalId }));
+  }
+  // The first run's steps beside the naming step, while the project does not exist yet.
+  const namingTotal = firstRun(
+    await readNamingFlow({ organizationId: organization.id, sampleComing }),
+  ).steps.length;
+  const port = composition.workspaceName;
+  // The workspace's name beside the project's, prefilled, when this person is the one to name it
+  // (`workspaceNameAsked`); null otherwise.
+  const workspaceName = await workspaceNameAsked({
+    ownProjects: projects.filter((project) => !project.isDemo).length,
+    role,
+    proposal: port
+      ? () => port.proposal({ organizationId: organization.id, externalId: ctx.user.externalId })
+      : undefined,
+    personName: ctx.user.name,
+  });
+  const formOrganization = {
+    id: organization.id,
+    name: organization.name,
+    slug: organization.slug,
+    isFirstProject: projects.length === 0,
+  };
 
   const ui = await composition.ui?.();
   const ConsoleAccessGate = ui?.ConsoleAccessGate;
