@@ -141,7 +141,8 @@ export function OverviewSetupPanel({
         </div>
       ) : null}
       {/* With no card the stack says so: an empty space here reads as a page that did not load. */}
-      <div className="mb-6">
+      {/* The tour's Needs you step lights up the cards, only while some wait (`tour-steps.ts`). */}
+      <div className="mb-6" data-tour={cards.length > 0 ? "needs-you" : undefined}>
         <NeedsYouCards
           // A card that arrives, or a card's next version, opens the stack again at the top.
           key={revisions.pinned ?? asks.state.arrived ?? "stack"}

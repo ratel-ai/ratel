@@ -652,3 +652,15 @@ test("tucked away, a question sent from the page works in the background and sta
   });
   assert.deepEqual([here.tucked, here.view], [false, "chat"]);
 });
+
+test("a question handed to the agent (the tour's) opens the box, never the small chat or a close", () => {
+  for (const view of ["closed", "cards", "composer", "chat"] as const) {
+    const session = { threadId: "t1", question: "q", working: false };
+    const opened = widgetReducer(at(view, { session, peek: null }), { type: "ask", cards: 0 });
+    assert.equal(opened.view, "composer", view);
+    assert.deepEqual(opened.session, session, "the member's chat stays, only out of view");
+  }
+  assert.equal(widgetReducer(CLOSED, { type: "ask", cards: 3 }).view, "cards");
+  const tucked = widgetReducer(at("closed", { tucked: true }), { type: "ask", cards: 0 });
+  assert.deepEqual([tucked.tucked, tucked.view], [false, "composer"]);
+});

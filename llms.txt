@@ -37,7 +37,7 @@ docker compose up -d --wait
 
 The console is then on port 3000 of that machine. `--wait` returns once the application is healthy, so its exit code is reliable. The command is safe to run again, and migrations run on boot.
 
-Optional demo data, a sample project with 30 days of agent activity. Running it again replaces that project:
+Optional demo data, a sample project with 30 days of agent activity and the project agent's cards, chat and memory (no model call). Running it again replaces that project:
 
 ```sh
 docker compose --profile demo run --rm demo

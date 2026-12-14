@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.16.0](https://github.com/ratel-ai/ratel/compare/v0.15.0...v0.16.0) (2026-12-14)
+
+
+### Features
+
+* **demo:** project agent demo data, tour steps and —demo installer alias ([#787](https://github.com/ratel-ai/ratel/issues/787)) ([b62b7e1](https://github.com/ratel-ai/ratel/commit/b62b7e1774cb71115b899fb8730b2e72b22086bf))
+* **deploy:** AWS production templates, and a playground stack that waits for the install ([#782](https://github.com/ratel-ai/ratel/issues/782)) ([6f4c4df](https://github.com/ratel-ai/ratel/commit/6f4c4df6f78750e0c055273953e7ab64f836792a))
+* **repositories:** shorter PR comment that says a merge is not a deploy ([#783](https://github.com/ratel-ai/ratel/issues/783)) ([3e3b72a](https://github.com/ratel-ai/ratel/commit/3e3b72a1f5798fe35060edc5de4eacddd95c3c11))
+
 ## [0.15.0](https://github.com/ratel-ai/ratel/compare/v0.14.0...v0.15.0) (2026-12-14)
 
 

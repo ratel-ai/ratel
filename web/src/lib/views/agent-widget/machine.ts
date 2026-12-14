@@ -56,6 +56,12 @@ export type WidgetState = {
 export type WidgetEvent =
   | { type: "toggle"; cards: number }
   | { type: "click"; cards: number }
+  /**
+   * A question handed to the agent from elsewhere (the tour's last step): the box opens with it,
+   * over the cards when some wait. It never closes the widget, and a chat stays as it is, only
+   * out of view.
+   */
+  | { type: "ask"; cards: number }
   /** New in the small chat: the member leaves the session, which goes on, for the box. */
   | { type: "new"; cards: number; at?: number }
   /** A click on a chat the member left: it is the session again, in the small chat. */
@@ -108,6 +114,7 @@ const STATUS_LENGTH = 60;
 const BY_MEMBER: ReadonlySet<WidgetEvent["type"]> = new Set([
   "toggle",
   "click",
+  "ask",
   "new",
   "reopen",
   "peek",
@@ -132,6 +139,8 @@ function step(state: WidgetState, event: WidgetEvent): WidgetState {
         view: state.view === "closed" ? opened(state, event.cards) : "closed",
         peek: null,
       };
+    case "ask":
+      return { ...state, view: event.cards > 0 ? "cards" : "composer", peek: null };
     case "new": {
       // Looking at background work: back to the box, all else as it is.
       if (state.peek) {
