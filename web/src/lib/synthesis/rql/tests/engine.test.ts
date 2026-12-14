@@ -161,6 +161,7 @@ async function runWith(
   switches: ConfigOverride,
   random: number,
   alert = false,
+  clickhouse: Partial<typeof READY> & { only?: boolean } = READY,
 ): Promise<{
   answer: unknown[][];
   pg: { runs: number };
@@ -178,7 +179,7 @@ async function runWith(
   });
   const runDeps: Partial<RqlRunDeps> = {
     executors: { postgres: async () => pg, clickhouse: async () => ch },
-    engine: deps(switches),
+    engine: deps(switches, clickhouse as Partial<typeof READY>),
     random: () => random,
     shadow: (observation) => {
       shadows.push(observation);
@@ -202,6 +203,17 @@ test("the switch chooses the executor of a run", async () => {
   assert.equal(on.pg.runs, 0);
   const alert = await runWith({ flags: { rqlClickhouse: true } }, 0.99, true);
   assert.deepEqual(alert.answer, [["from postgres"]]);
+});
+
+test("an alert run answers from ClickHouse with the setting on, and from Postgres with it off", async () => {
+  // The setting on: the alert answers from ClickHouse, with the switch off, and Postgres never runs.
+  const only = await runWith({}, 0.01, true, { ...READY, only: true });
+  assert.deepEqual(only.answer, [["from clickhouse"]]);
+  assert.deepEqual([only.pg.runs, only.ch.runs], [0, 1]);
+  // The setting off and ClickHouse configured, the switch on too: Postgres answers.
+  const both = await runWith({ flags: { rqlClickhouse: true } }, 0.01, true, READY);
+  assert.deepEqual(both.answer, [["from postgres"]]);
+  assert.deepEqual([both.pg.runs, both.ch.runs], [1, 0]);
 });
 
 test("the shadow mode runs the other engine on a sample and never changes the answer", async () => {
