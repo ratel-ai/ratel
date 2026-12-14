@@ -466,13 +466,19 @@ describe("the code-key signal", () => {
       const count = 1 + Math.floor(random() * 10);
       while (names.size < count) {
         const sep = ["_", "-", "."][Math.floor(random() * 3)];
-        names.add(`${word()}${sep}${word()}${random() < 0.3 ? `${sep}${word()}` : ""}`);
+        // One word, or words that share a stem once `agent` is dropped (`support`, `support_agent`).
+        names.add(
+          random() < 0.3
+            ? word()
+            : `${word()}${sep}${word()}${random() < 0.3 ? `${sep}${word()}` : ""}`,
+        );
       }
       const all = [...names];
       const keys = all.map((agentKey, i) =>
         key({
           agentKey,
           callers: i > 0 && random() < 0.5 ? [all[Math.floor(random() * i)]] : [],
+          scopes: random() < 0.5 ? ["ai"] : [],
         }),
       );
       const agents = all.map((agentKey, i) =>
@@ -485,8 +491,19 @@ describe("the code-key signal", () => {
           framework: "vercel-ai",
         }),
       );
-      const { links, unlinked } = chooseLinks(agents, keys);
-      assert.deepEqual(unlinked, [], all.join(" "));
+      // The app's folder agent, kept by a person's correction: it takes no key of a keyed agent.
+      const folderAgent = agent({
+        id: "folder",
+        name: "web",
+        folder: "web",
+        framework: "vercel-ai",
+      });
+      const { links, unlinked } = chooseLinks([...agents, folderAgent], keys);
+      assert.deepEqual(
+        unlinked.map((u) => u.codeAgentId),
+        ["folder"],
+        all.join(" "),
+      );
       assert.deepEqual(
         links.map((link) => [link.codeAgentId, link.agentKey, link.source]).sort(),
         agents.map((a) => [a.id, a.agentKey, "code-key"]).sort(),

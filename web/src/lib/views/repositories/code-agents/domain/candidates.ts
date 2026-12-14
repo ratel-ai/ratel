@@ -156,27 +156,33 @@ export function findCandidates(
  * The agents found where the code sets an agent key of the traces: one per anchor, in the project
  * that holds the anchor's file. The project must hold an agent by {@link findCandidates} (its
  * framework is the agent's), or the anchor's file must import an agent framework itself. An anchor
- * outside any project, or in a project with no agent framework, is no agent.
+ * outside any project, or in a project with no agent framework, is no agent: `eligible` says it
+ * before the anchors are chosen, so a key goes to a file that can hold its agent.
  */
 export function keyedCandidates(
-  anchors: readonly KeyAnchor[],
   files: readonly TreeFile[],
   byFolder: readonly Candidate[],
   contents: ReadonlyMap<string, string>,
-): Candidate[] {
+): { eligible(path: string): boolean; candidate(anchor: KeyAnchor): Candidate | null } {
   const projects = projectsOf(files);
-  return anchors.flatMap((anchor) => {
-    const language = LANGUAGES.find((lang) => isSource(anchor.path, lang));
-    const project = language ? ownerOf(anchor.path, language, projects) : null;
-    if (!language || !project) return [];
-    const own = importedFrameworks(language, contents.get(anchor.path) ?? "")[0];
+  const placeOf = (path: string) => {
+    const language = LANGUAGES.find((lang) => isSource(path, lang));
+    const project = language ? ownerOf(path, language, projects) : null;
+    if (!language || !project) return null;
+    const own = importedFrameworks(language, contents.get(path) ?? "")[0];
     const folderAgent = byFolder.find(
       (c) => c.language === language && c.folder === project.folder,
     );
     const framework = own ?? folderAgent?.framework;
-    if (!framework) return [];
-    return [
-      {
+    return framework ? { language, project, framework } : null;
+  };
+  return {
+    eligible: (path) => placeOf(path) !== null,
+    candidate(anchor) {
+      const place = placeOf(anchor.path);
+      if (!place) return null;
+      const { language, project, framework } = place;
+      return {
         folder: project.folder,
         language,
         agentKey: anchor.agentKey,
@@ -185,9 +191,9 @@ export function keyedCandidates(
         manifestPath: project.manifestPath,
         dockerfilePath: nearest(files, project.folder, isDockerfile),
         configPath: nearest(files, project.folder, isRatelConfig),
-      },
-    ];
-  });
+      };
+    },
+  };
 }
 
 /** Whether a path is a source of a project of the tree: no test, no dependency, no secret. */

@@ -3,9 +3,10 @@ import { createGunzip } from "node:zlib";
 
 /**
  * Reads text files out of a repository's gzipped tarball, as GitHub's archive gives it: the files
- * under one top folder (`<owner>-<repo>-<sha>/`), long paths in pax or GNU headers. It streams
- * the archive and keeps only the files `keep` names and `accept` takes, at most `maxFileBytes` each: a large
- * repository is read in one request without its whole text in memory.
+ * under one top folder (`<owner>-<repo>-<sha>/`), long paths in pax or GNU headers. The archive
+ * itself is in memory (the GitHub client gives it whole; the caller caps its size), but it is
+ * unpacked as a stream and only the files that `keep` names and `accept` takes are kept, at most
+ * `maxFileBytes` each: the unpacked repository is never in memory.
  */
 
 export type TarballRead = {
@@ -26,7 +27,9 @@ export async function readTarballFiles(
   const files = new Map<string, string>();
   let buffer = Buffer.alloc(0);
   let longPath: string | null = null;
-  const gunzip = Readable.from([Buffer.from(tarball)]).pipe(createGunzip());
+  const gunzip = Readable.from([
+    Buffer.from(tarball.buffer, tarball.byteOffset, tarball.byteLength),
+  ]).pipe(createGunzip());
   // One entry at a time: a header, then its body rounded up to whole blocks.
   let pending: { path: string; type: string; size: number; skip: number } | null = null;
   for await (const chunk of gunzip) {
