@@ -191,7 +191,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       domain: "repositories",
       title: "List linked repositories",
       description:
-        "Use this tool to see the GitHub repositories of a project. It returns the linked repositories of this project with their App installation and default branch (where Ratel finds and builds agents), the GitHub App installations connected to the project's organization (each project of the organization sees the same ones), and the repositories of those installations that this project has not linked yet.",
+        "Use this tool to see the GitHub repositories of a project. It returns this project's linked repositories with their installation and default branch, the GitHub App installations connected to the project's organization (each project of it sees the same ones), and the repositories of those installations that this project has not linked yet.",
       keywords: ["github", "repositories", "linked repositories", "github app"],
       scope: "project",
       mutates: false,
@@ -274,7 +274,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       domain: "repositories",
       title: "Disconnect a GitHub installation",
       description:
-        "Use this tool to take a GitHub App installation away from the project's organization: no project of the organization can link its repositories any more. It is refused while a project of the organization links a repository through it; the error names those projects, and repository_unlink unlinks each one. It changes nothing on GitHub (the App stays installed there). Give an installationId from the installations of repository_list. Changes data.",
+        "Use this tool to disconnect a GitHub App installation from the project's organization, so no project of it links its repositories. Refused while a project links a repository through it: the error names those projects (unlink there first). The App stays installed on GitHub. Give an installationId from repository_list. Changes data.",
       keywords: ["disconnect github", "remove installation", "github connection"],
       scope: "project",
       mutates: true,
