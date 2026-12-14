@@ -380,7 +380,7 @@ export async function signInIdentity(
   } catch (error) {
     // Two sign-ins of one new person at once: the other one made the account.
     const made = await findAccountByEmail(db, identity.email);
-    if (made) return { ok: true, account: made };
+    if (made && made.externalId !== DEMO_VISITOR_EXTERNAL_ID) return { ok: true, account: made };
     throw error;
   }
 }

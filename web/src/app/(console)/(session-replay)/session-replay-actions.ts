@@ -4,7 +4,10 @@ import { revalidatePath } from "next/cache";
 import { changeTaskEvalAction } from "@/app/(console)/(stage-spine)/project/[projectId]/tasks/[taskId]/eval-actions";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { getSessionContext } from "@/lib/platform/session";
-import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
+import {
+  isRestrictedBySupportSession,
+  SUPPORT_SESSION_RESTRICTED_MESSAGE,
+} from "@/lib/platform/support-session";
 import { trackServerEvent } from "@/lib/platform/telemetry";
 import { resolveFixChange } from "@/lib/views/eval-gate/seams";
 import { loadFixContext } from "@/lib/views/eval-gate/service";
@@ -18,6 +21,8 @@ import {
   type WhatIfDeps,
   type WhatIfRunView,
 } from "@/lib/views/session-replay/what-if";
+
+const READ_ONLY = { ok: false, error: SUPPORT_SESSION_RESTRICTED_MESSAGE } as const;
 
 /**
  * Server actions for session replay (RC-144). Each one checks the caller's
@@ -51,6 +56,8 @@ export async function setContentOptInAction(
 
 /** Queue a What-if run: fork one model call with a change and sample it k times. */
 export async function submitWhatIfAction(input: unknown): Promise<ActionResult<WhatIfRunView>> {
+  // Samples a model: never in a read-only session (support, or the open-source demo visitor).
+  if (await isRestrictedBySupportSession()) return READ_ONLY;
   return submitWhatIf(input, whatIfDeps());
 }
 
@@ -67,6 +74,7 @@ export async function addWhatIfToEvalSetAction(
   projectId: string,
   runId: string,
 ): Promise<ActionResult<string>> {
+  if (await isRestrictedBySupportSession()) return READ_ONLY;
   return addWhatIfToEvalSet(projectId, runId, whatIfDeps());
 }
 

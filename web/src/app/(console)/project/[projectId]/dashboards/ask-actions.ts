@@ -133,7 +133,8 @@ export async function askSuggestionsAction(
   input: { target: AskTarget; dashboardId: string | null; title?: string },
 ): Promise<Suggestions> {
   const none: Suggestions = { prompts: [], source: "fixed" };
-  const scope = await askScope(projectId, false);
+  // The decision model picks them, and a read-only session may not ask for a draft anyway.
+  const scope = await askScope(projectId, true);
   if (typeof scope === "string") return none;
   const dashboardId = input.dashboardId ? parseProjectUuid(input.dashboardId) : null;
   try {
