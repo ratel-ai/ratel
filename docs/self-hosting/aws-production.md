@@ -42,7 +42,7 @@ and this stack puts the console on a public load balancer, so the template refus
 3. For HTTPS, set **Domain** and **HostedZoneId** (a public Route 53 zone of yours that holds the
    domain). Without them the console answers on HTTP only, on the load balancer's own name: use
    that for a first look, not for real data.
-4. Tick the IAM box and choose **Create stack**. It takes about 16 minutes, and about 30 more with
+4. Tick the IAM box and choose **Create stack**. It takes about 16 minutes, and about 20 more with
    Kafka. The stack reports `CREATE_COMPLETE` only when `web` is healthy behind the load balancer.
 5. Open the output **Url**. Sign in as **AdminEmail**, with the password that the output
    **AdminPassword** links to in Secrets Manager ("Retrieve secret value").

@@ -110,7 +110,7 @@ Parameters:
     Type: String
     Default: "false"
     AllowedValues: ["true", "false"]
-    Description: "true: an Amazon MSK cluster of two brokers is the ingest queue. The routes publish each accepted request and the worker stores it. It adds about 30 minutes to the launch."
+    Description: "true: an Amazon MSK cluster of two brokers is the ingest queue. The routes publish each accepted request and the worker stores it. It adds about 20 minutes to the launch."
   KafkaInstanceType:
     Type: String
     Default: kafka.t3.small

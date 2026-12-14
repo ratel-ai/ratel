@@ -1,6 +1,6 @@
 # Launch a CloudFormation template for real in a test AWS account, check it, and delete it
 # (deploy/cloudformation/launch-test.sh). By hand only: a run creates paid resources, and a
-# production run takes about 30 minutes (about 90 with Kafka).
+# production run takes about 30 minutes with its delete (about 60 with Kafka).
 #
 # One-time setup (the owner, in a test account that holds no production):
 #   1. Create an IAM role that GitHub OIDC for ratel-ai/ratel on main can assume, allowed to create
