@@ -92,6 +92,10 @@ const changes = {
     legs: [],
   },
   "the README (a script test reads it)": { files: { "README.md": "x" }, legs: ["platform-checks"] },
+  "the AWS production guide and the upload workflow (a script test reads them)": {
+    files: { "docs/self-hosting/aws-production.md": "x", ".github/workflows/deploy-templates.yml": "x" },
+    legs: ["platform-checks"],
+  },
   "a JSON schema under docs/ (a test reads it)": {
     files: { "docs/schemas/query.schema.json": "x" },
     legs: NAMES,
