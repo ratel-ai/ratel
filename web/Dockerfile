@@ -109,6 +109,9 @@ RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack 
   /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 RUN groupadd --system --gid 1001 ratel \
   && useradd --system --uid 1001 --gid ratel ratel
+# Apache-2.0 section 4: each copy of the image carries the licence and the NOTICE (with its
+# third-party attributions). Owned by root, so the runtime user can read them and not change them.
+COPY LICENSE NOTICE ./
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
@@ -141,6 +144,8 @@ CMD ["node", "web/server.js"]
 
 # One-shot demo data: the source tree with its dev tools, so the runtime targets stay without them.
 FROM source AS demo
+# As in runtime: the licence and the NOTICE at /app.
+COPY LICENSE NOTICE ./
 ENV NODE_ENV=production
 ENV RATEL_COMPOSITION=oss
 WORKDIR /app/web
