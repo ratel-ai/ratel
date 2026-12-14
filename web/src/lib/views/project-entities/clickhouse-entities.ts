@@ -1,7 +1,7 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import type { McpRole } from "@/lib/ingest/otlp/dimensions";
 import { fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
-import { ENVIRONMENT, IS_ERROR, windowParams, withoutServerPrefix } from "./clickhouse-mcp";
+import { ENVIRONMENT, IS_ERROR, windowParams, withoutServerPrefix } from "./clickhouse-mcp-detail";
 import { chTime, mergedKey, mergeParams, readRows } from "./clickhouse-read";
 import type { EntityWindow } from "./queries";
 

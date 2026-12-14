@@ -428,7 +428,9 @@ jobs:
           src/lib/views/dashboards/widget-reads-clickhouse.integration.test.ts
           src/lib/views/traces/telemetry-readers-clickhouse.integration.test.ts
           src/lib/views/agents/tests/clickhouse-activity.integration.test.ts
+          src/lib/views/agents/tests/clickhouse-agent-reads.integration.test.ts
           src/lib/views/project-entities/clickhouse-mcp.integration.test.ts
+          src/lib/views/project-entities/clickhouse-entities.integration.test.ts
           src/lib/views/repositories/clickhouse-reads.integration.test.ts
           src/lib/views/session-replay/clickhouse-reads.integration.test.ts
           src/lib/views/task-evals/clickhouse-readers.integration.test.ts

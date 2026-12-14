@@ -5,7 +5,6 @@ import { drizzle } from "drizzle-orm/pglite";
 import { type ConfigOverride, resolveConfig } from "@/config";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
-import { withTelemetryReads } from "@/lib/platform/clickhouse/read-store";
 import {
   CLICKHOUSE_SKIP,
   createTestClickHouse,
@@ -16,22 +15,9 @@ import type { getDb } from "@/lib/platform/db/client";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import {
-  getMcpServer,
-  listMcpEnvironments,
-  listMcpServers,
-  type McpServerWindow,
-  projectsWithMcpSpans,
-} from "../mcp-servers/queries";
+import { listMcpServers, type McpServerWindow } from "../mcp-servers/queries";
 import { clickHouseAgentMcpCalls, clickHouseMcpServers } from "./clickhouse-mcp";
-import {
-  countAgentMcpServers,
-  getMcpServerDetailExtras,
-  listAgentMcpCalls,
-  listAgentToolFailures,
-  listAgentTools,
-  listMcpServerExtras,
-} from "./queries";
+import { listAgentMcpCalls } from "./queries";
 import { readTopology } from "./topology";
 import { createTopologyReads } from "./topology-reads";
 
@@ -131,141 +117,11 @@ test("ClickHouse gives the Postgres servers list: each side's stats, sessions, v
   const fromClickHouse = clickHouseMcpServers(ch.client);
   const windows: McpServerWindow[] = [WINDOW, { ...WINDOW, environment: "staging" }];
   for (const window of windows) {
-    const expected = await withTelemetryReads("postgres", () =>
-      listMcpServers(PROJECT_ID, window, db),
-    );
+    const expected = await listMcpServers(PROJECT_ID, window, db);
     assert.ok(expected.servers.length >= SERVERS.length * 2 - 1);
     assert.ok(expected.servers.some((row) => row.version !== null));
     assert.deepEqual(await fromClickHouse(PROJECT_ID, window), expected, window.environment ?? "");
   }
-});
-
-test("RTL-2248: a server's page, the environments, the list and the nav check read ClickHouse as Postgres", {
-  skip,
-}, async () => {
-  const both = async <T>(name: string, read: () => Promise<T>): Promise<T> => {
-    const expected = await withTelemetryReads("postgres", read);
-    const actual = await withTelemetryReads("clickhouse", read);
-    assert.deepEqual(actual, expected, name);
-    return expected;
-  };
-  const windows: McpServerWindow[] = [
-    WINDOW,
-    { ...WINDOW, environment: "staging" },
-    { since: new Date(T0 + 6 * HOUR), until: new Date(T0 + 13 * HOUR) },
-  ];
-  let detailed = 0;
-  for (const window of windows) {
-    const label = `${window.environment ?? ""} ${window.since.toISOString()}`;
-    await both(`listMcpServers ${label}`, () => listMcpServers(PROJECT_ID, window, db));
-    await both(`listMcpEnvironments ${label}`, () => listMcpEnvironments(PROJECT_ID, window, db));
-    for (const key of [...SERVERS, "none"])
-      for (const role of [undefined, "provided", "consumed"] as const) {
-        const detail = await both(`getMcpServer ${key} ${role} ${label}`, () =>
-          getMcpServer(PROJECT_ID, { key, ...(role ? { role } : {}) }, window, db),
-        );
-        if (detail && detail.tools.length > 0 && detail.agents.length > 0) detailed++;
-      }
-  }
-  assert.ok(detailed > 10, "server pages with tools and agents");
-  const projects = await both("projectsWithMcpSpans", () =>
-    projectsWithMcpSpans(
-      ["44444444-4444-4444-8444-444444444444", PROJECT_ID, OTHER_PROJECT_ID],
-      db,
-      new Date(T0 + 24 * HOUR),
-    ),
-  );
-  assert.deepEqual(projects, [PROJECT_ID, OTHER_PROJECT_ID]);
-});
-
-test("RTL-2248: the agents' tools and failures, the MCP counts and the servers' extras read ClickHouse as Postgres", {
-  skip,
-}, async () => {
-  const both = async <T>(name: string, read: () => Promise<T>): Promise<T> => {
-    const expected = await withTelemetryReads("postgres", read);
-    const actual = await withTelemetryReads("clickhouse", read);
-    assert.deepEqual(actual, expected, name);
-    return expected;
-  };
-  // An agent's own tool calls, two days on: an MCP tool by its prefixed name, a local one by its
-  // span name, failures with a message, an input and an output to cut.
-  const toolWindow = { since: new Date(T0 + 48 * HOUR), until: new Date(T0 + 72 * HOUR) };
-  await insertOtelSpans(
-    PROJECT_ID,
-    Array.from({ length: 40 }, (_, n) =>
-      span(
-        "f".repeat(30) + n.toString(16).padStart(2, "0"),
-        `00007fff${n.toString(16).padStart(8, "0")}`,
-        T0 + 48 * HOUR + n * 60_000,
-        {
-          agentKey: n % 3 === 0 ? "b" : "a",
-          agentSource: "sdk",
-          spanClass: "tool",
-          name: n % 2 === 0 ? "execute_tool mcp__docs__search" : "execute_tool lookup",
-          mcpServer: n % 2 === 0 ? "docs" : null,
-          mcpRole: n % 2 === 0 ? "consumed" : null,
-          durationMs: 10 + ((n * 37) % 300),
-          statusCode: n % 4 === 0 ? 2 : 1,
-          attributes: {
-            ...(n % 5 === 0 ? { "error.type": n % 10 === 0 ? "timeout" : "" } : {}),
-            ...(n % 4 === 0 ? { "error.message": `failed ${"x".repeat(n * 30)}` } : {}),
-            ...(n % 3 === 0 ? { "gen_ai.tool.call.arguments": { q: "y".repeat(700) } } : {}),
-            "gen_ai.tool.call.result": `result ${n}`,
-          },
-        },
-      ),
-    ),
-    db,
-  );
-  const windows: McpServerWindow[] = [
-    WINDOW,
-    { ...WINDOW, environment: "staging" },
-    { since: new Date(T0 + 6 * HOUR), until: new Date(T0 + 13 * HOUR) },
-    toolWindow,
-  ];
-  let failures = 0;
-  for (const window of windows) {
-    const label = `${window.environment ?? ""} ${window.since.toISOString()}`;
-    for (const merges of [new Map<string, string>(), new Map([["b", "a"]])]) {
-      await both(`countAgentMcpServers ${label}`, () =>
-        countAgentMcpServers(PROJECT_ID, window, merges, db),
-      );
-      await both(`listAgentMcpCalls ${label}`, async () =>
-        sorted(await listAgentMcpCalls(PROJECT_ID, window, merges, db)),
-      );
-    }
-    for (const sources of [["a"], ["a", "b"], ["parent-agent"]]) {
-      await both(`listAgentTools ${sources} ${label}`, async () =>
-        (await listAgentTools(PROJECT_ID, sources, window, db))
-          .map((row) => JSON.stringify(row))
-          .sort(),
-      );
-      const failed = await both(`listAgentToolFailures ${sources} ${label}`, () =>
-        listAgentToolFailures(PROJECT_ID, sources, window, db),
-      );
-      failures += failed.length;
-    }
-    const extras = await both(`listMcpServerExtras ${label}`, () =>
-      listMcpServerExtras(PROJECT_ID, window, db),
-    );
-    for (const id of extras.keys()) {
-      const [key = "", role = "consumed"] = id.split("|");
-      await both(`getMcpServerDetailExtras ${id} ${label}`, () =>
-        getMcpServerDetailExtras(
-          PROJECT_ID,
-          { key, role: role as "consumed" | "provided" },
-          window,
-          db,
-        ),
-      );
-    }
-  }
-  assert.ok(failures > 5, "failed tool calls read");
-  const tools = await listAgentTools(PROJECT_ID, ["a", "b"], toolWindow, db);
-  assert.deepEqual(tools.map((row) => [row.tool, row.server]).sort(), [
-    ["lookup", null],
-    ["search", "docs"],
-  ]);
 });
 
 test("with ClickHouse ready, the whole map reads ClickHouse: no statement to Postgres names a telemetry table", {

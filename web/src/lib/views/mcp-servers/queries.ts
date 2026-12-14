@@ -2,7 +2,10 @@ import { type SQL, sql } from "drizzle-orm";
 import type { McpRole } from "@/lib/ingest/otlp/dimensions";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
-import type { McpServerReads } from "../project-entities/clickhouse-mcp";
+import {
+  clickHouseMcpServerReads,
+  type McpServerReads,
+} from "../project-entities/clickhouse-mcp-detail";
 
 /**
  * The MCP servers of a project as entities (RC-777): each server a project
@@ -118,8 +121,8 @@ const IS_ERROR = sql`(s.status_code = 2 or s.attributes ? 'error.type')`;
 
 /**
  * The ClickHouse reads of these pages when the trace reads use ClickHouse (RTL-2248), else null:
- * each read below then runs its Postgres query. Imported when used: `clickhouse-mcp.ts` imports
- * this module.
+ * each read below then runs its Postgres query. The list is the Overview map's reader,
+ * `clickhouse-mcp.ts`, imported when used: it imports this module.
  */
 async function clickHouseReads(): Promise<{
   reads: McpServerReads;
@@ -127,9 +130,7 @@ async function clickHouseReads(): Promise<{
 } | null> {
   const client = await telemetryReadClient();
   if (!client) return null;
-  const { clickHouseMcpServerReads, clickHouseMcpServers } = await import(
-    "../project-entities/clickhouse-mcp"
-  );
+  const { clickHouseMcpServers } = await import("../project-entities/clickhouse-mcp");
   return { reads: clickHouseMcpServerReads(client), list: clickHouseMcpServers(client) };
 }
 
