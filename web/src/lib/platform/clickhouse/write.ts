@@ -5,7 +5,6 @@ import { clickHouse, clickHouseEnabled } from "@/lib/platform/clickhouse/client"
 import { quoteIdentifier } from "@/lib/platform/clickhouse/migrate";
 import {
   type BuiltRow,
-  clickHouseOnly,
   isOnlyTable,
   ONLY_TABLES,
   type OnlyTable,
@@ -18,27 +17,24 @@ import type { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 
 /**
- * The dual write of telemetry (ADR-0025): each write goes to Postgres, the record, and then at once
- * to ClickHouse. Each ClickHouse table is a `ReplacingMergeTree(version, is_deleted)`, so a row
- * written again with a higher `version` replaces the old one, and one with `is_deleted = 1`
- * deletes it.
+ * The ClickHouse writes of telemetry (ADR-0025). Each ClickHouse table is a
+ * `ReplacingMergeTree(version, is_deleted)`, so a row written again with a higher `version`
+ * replaces the old one, and one with `is_deleted = 1` deletes it.
  *
- * A write site names the rows it changed (`writeClickHouse`); the table's reader reads them from
- * Postgres as they are now and writes them to ClickHouse, a row Postgres no longer has as a
- * delete. The version of a row is the time of the Postgres statement that read it, in
- * microseconds, taken before the read: a row read later, so newer, always has the higher version.
- * Two writers of one row, a backfill and the live writes can therefore run together.
+ * The trace data (the tables of `ONLY_TABLES`, `only.ts`) is stored in ClickHouse only: its write
+ * sites build the rows and write them with `writeClickHouseRows`. A failed write is tried three
+ * times, then logged, counted (`telemetry_write_failures`) and thrown: the batch fails and the
+ * queue tries it again.
+ *
+ * The other tables (`scorers`, `model_calls`, `trace_tasks`) are copies of Postgres rows that RQL
+ * and the trace readers join: a write site names the rows it changed (`writeClickHouse`), and the
+ * table's reader reads them from Postgres as they are now and writes them, a row Postgres no
+ * longer has as a delete. The version is the time of the Postgres statement that read it. A failed
+ * copy is tried three times, then logged and counted; the caller goes on, and the next change of
+ * the row writes it again.
  *
  * A write inside `withClickHouseWrites` waits until its work (the Postgres transaction) is done,
- * so ClickHouse never holds a row Postgres rolled back. A failed write is tried three times, then
- * logged and counted (`telemetry_write_failures`); the caller goes on. The reconcile and the
- * backfill repair what it missed. Without a ClickHouse URL nothing runs and the driver is never
- * loaded.
- *
- * With `telemetry.clickhouse.only` (`only.ts`), the four tables of `ONLY_TABLES` have no Postgres
- * row to read back: their write sites build the rows and write them with `writeClickHouseRows`,
- * which waits for the work in the same way but throws when the write fails. A read-back of one of
- * them (`writeClickHouse`) then throws instead of turning each key into a delete.
+ * so ClickHouse never holds a row Postgres rolled back.
  */
 
 const logger = getLogger("clickhouse-write");
@@ -322,14 +318,12 @@ const pendingWrites = new AsyncLocalStorage<Pending>();
  */
 export async function withClickHouseWrites<T>(db: ReadDb, work: () => Promise<T>): Promise<T> {
   if (pendingWrites.getStore()) return work();
-  const only = clickHouseOnly();
-  if (!only && !clickHouseWritesEnabled()) return work();
   const pending: Pending = { db, writes: [], only: [] };
   const result = await pendingWrites.run(pending, work);
   if (clickHouseWritesEnabled()) {
     for (const write of pending.writes) await writeNow(pending.db, write.reader, write.rows);
   }
-  // With the setting on, these throw: the unit of work fails and is tried again.
+  // These throw: the unit of work fails and is tried again.
   for (const write of pending.only) await writeOnlyNow(write);
   return result;
 }
@@ -368,7 +362,7 @@ export async function writeClickHouseWhere(
   reader: TableReader,
   select: SQL,
 ): Promise<void> {
-  if (!clickHouseWritesEnabled() && !clickHouseOnly()) return;
+  if (!clickHouseWritesEnabled()) return;
   const rows = await selectRows<{ project_id: string; row_key: string }>(
     db,
     sql`select distinct m.project_id::text as project_id, m.row_key::text as row_key
@@ -405,15 +399,14 @@ export async function executeAndWrite(
 }
 
 /**
- * With the setting on, Postgres holds no row of the four tables, so a read-back would write each
- * key as a delete: it throws. A site that changes rows of them builds the rows instead
- * (`writeClickHouseRows`).
+ * Postgres holds no row of the trace data, so a read-back would write each key as a delete: it
+ * throws. A site that changes rows of them builds the rows instead (`writeClickHouseRows`).
  */
 function refuseOnlyReadBack(table: CopiedTable): void {
-  if (!isOnlyTable(table) || !clickHouseOnly()) return;
+  if (!isOnlyTable(table)) return;
   if (stagedTables.getStore()?.has(table)) return;
   throw new Error(
-    `CLICKHOUSE_ONLY: ${ONLY_TABLES[table]} has no Postgres rows to write to ClickHouse; build the ${table} rows (writeClickHouseRows)`,
+    `${ONLY_TABLES[table]} has no Postgres rows to write to ClickHouse; build the ${table} rows (writeClickHouseRows)`,
   );
 }
 
@@ -435,8 +428,8 @@ export function runWithStagedTables<T>(
 export type OnlyWriter = Pick<TableReader, "keyExpr" | "sortKey"> & { table: OnlyTable };
 
 /**
- * Writes rows that a write site built (each table's builder) to one of the four tables, with the
- * setting `telemetry.clickhouse.only` on: no Postgres read. Inside `withClickHouseWrites` it waits
+ * Writes rows that a write site built (each table's builder) to a table of the trace data: no
+ * Postgres read. Inside `withClickHouseWrites` it waits
  * until the work is done; outside, it writes at once. A failure throws after three tries
  * (`ClickHouseOnlyWriteError`). With `moved`, a row whose sorting key changed (a rewritten span
  * with another start) is deleted under its old key. `db`, when given, counts a failure in

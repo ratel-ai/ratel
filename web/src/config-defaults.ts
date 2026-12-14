@@ -48,7 +48,6 @@ export const CONFIG_DEFAULTS = {
       database: "ratel",
       requestTimeoutMs: 30_000,
       rqlUser: "ratel_rql",
-      only: false,
     },
   },
   ingest: {

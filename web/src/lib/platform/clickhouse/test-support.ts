@@ -134,7 +134,7 @@ let processClickHouse: TestClickHouse | undefined;
 /**
  * The ClickHouse of this test process: a migrated throwaway database on the server of
  * `TEST_CLICKHOUSE_URL`, made once by the test preload (`scripts/test-clickhouse.mts`), which
- * points the deployment's settings at it with `telemetry.clickhouse.only` on. Undefined without
+ * points the deployment's settings at it. Undefined without
  * `TEST_CLICKHOUSE_URL`.
  */
 export function testProcessClickHouse(): TestClickHouse | undefined {
@@ -146,7 +146,6 @@ export async function useTestClickHouseForProcess(): Promise<TestClickHouse | un
   if (!TEST_CLICKHOUSE_URL) return undefined;
   processClickHouse ??= await createTestClickHouse();
   await setClickHouseForWrites(processClickHouse.settings);
-  process.env.CLICKHOUSE_ONLY = "1";
   resetConfigForTests();
   return processClickHouse;
 }
