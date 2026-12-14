@@ -17,6 +17,8 @@ import {
   channelListed,
   codeAgentPatchSchema,
   commitChangeDeps,
+  type DisconnectResult,
+  disconnectInstallation,
   finishedSetup,
   GITHUB_EVENT_TYPES,
   type GithubEventFilter,
@@ -35,11 +37,13 @@ import {
   type NotifyChoice,
   openSetupPullRequest,
   type PullRequestCheckView,
+  projectOrganizationId,
   provisionCiKey,
   type RepositorySetupDeps,
   ratelBuilds,
   readCommitChange,
   redetectRepository,
+  repositoryConnectionDeps,
   repositoryLinkDeps,
   repositorySetupDeps,
   SANDBOX_PATHS,
@@ -63,13 +67,19 @@ export type KeysActAsAdmin = (organizationId: string) => Promise<boolean>;
 
 /**
  * The linked GitHub repositories of a project, as Settings > Repositories shows and changes them.
- * Installing the Ratel GitHub App needs a browser: the console's Install button. A repository can be linked only from an installation the project
- * was granted there.
+ * Connecting the Ratel GitHub App needs a browser (GitHub's install page or its authorization):
+ * the console's `Connect GitHub`. An installation is connected to the organization, so each of its
+ * projects can link a repository from it.
  */
 export interface RepositoryOperationDeps {
   /** Whether a full-access key acts as an admin of the organization (`SessionPort.keysActAsAdmin`). */
   keysActAsAdmin: KeysActAsAdmin;
   links(): LinkDeps;
+  connection: {
+    /** The project's organization. */
+    organizationOf(projectId: string): Promise<string | null>;
+    disconnect(organizationId: string, installationId: number): Promise<DisconnectResult>;
+  };
   codeAgents: {
     list(projectId: string, repositoryId?: number): Promise<CodeAgentList>;
     update(
@@ -124,6 +134,11 @@ export interface RepositoryOperationDeps {
 const defaultDeps: RepositoryOperationDeps = {
   keysActAsAdmin: editionKeysActAsAdmin,
   links: repositoryLinkDeps,
+  connection: {
+    organizationOf: (projectId) => projectOrganizationId(projectId),
+    disconnect: (organizationId, installationId) =>
+      disconnectInstallation({ organizationId, installationId }, repositoryConnectionDeps()),
+  },
   codeAgents: {
     list: (projectId, repositoryId) => listCodeAgents(projectId, { repositoryId }),
     update: (projectId, codeAgentId, patch) => updateCodeAgent(projectId, codeAgentId, patch),
@@ -167,7 +182,7 @@ const notifyParam = z
   );
 
 const INSTALL_HINT =
-  "To reach more repositories, a person installs the GitHub App from Settings > Repositories in the console.";
+  "To reach more repositories, a person connects GitHub from Settings > Repositories in the console: a new installation, or one that exists on GitHub. The connection is for the whole organization.";
 
 export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps): McpOperation[] {
   return [
@@ -176,7 +191,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       domain: "repositories",
       title: "List linked repositories",
       description:
-        "Use this tool to see the GitHub repositories of a project. It returns the linked repositories with their App installation and default branch (where Ratel finds and builds agents), the installations of the project, and the repositories of those installations that are not linked yet.",
+        "Use this tool to see the GitHub repositories of a project. It returns the linked repositories of this project with their App installation and default branch (where Ratel finds and builds agents), the GitHub App installations connected to the project's organization (each project of the organization sees the same ones), and the repositories of those installations that this project has not linked yet.",
       keywords: ["github", "repositories", "linked repositories", "github app"],
       scope: "project",
       mutates: false,
@@ -201,7 +216,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       domain: "repositories",
       title: "Link a repository",
       description:
-        "Use this tool to link a GitHub repository to a project, so Ratel reads its code at each commit. Give a repositoryId from the available list of repository_list. Ratel takes its name and default branch from GitHub. Changes data.",
+        "Use this tool to link a GitHub repository to a project, so Ratel reads its code at each commit. Give a repositoryId from the available list of repository_list: a repository of an installation connected to the project's organization. The link is for this project only. Ratel takes its name and default branch from GitHub. Changes data.",
       keywords: ["link repository", "connect repository"],
       scope: "project",
       mutates: true,
@@ -221,7 +236,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
             ? new McpOperationError("unavailable", "The GitHub App is not set up on this install.")
             : new McpOperationError(
                 "not_found",
-                `No installation of this project has repository ${params.repositoryId}. ${INSTALL_HINT}`,
+                `No installation connected to this project's organization has repository ${params.repositoryId}. ${INSTALL_HINT}`,
               );
         }
         await observe(deps, ctx, "feature.repositories.linked", {
@@ -236,7 +251,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       domain: "repositories",
       title: "Unlink a repository",
       description:
-        "Use this tool to unlink a GitHub repository from a project. Ratel stops reading it for the project. The commits it recorded stay. Changes data.",
+        "Use this tool to unlink a GitHub repository from a project. Ratel stops reading it for this project only; the organization keeps its GitHub connection. The commits it recorded stay. Changes data.",
       keywords: ["unlink repository", "disconnect repository"],
       scope: "project",
       mutates: true,
@@ -252,6 +267,45 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
           repository_id: params.repositoryId,
         });
         return { data: { unlinked: params.repositoryId } };
+      },
+    }),
+    defineOperation({
+      id: "repository_disconnect_installation",
+      domain: "repositories",
+      title: "Disconnect a GitHub installation",
+      description:
+        "Use this tool to take a GitHub App installation away from the project's organization: no project of the organization can link its repositories any more. It is refused while a project of the organization links a repository through it; the error names those projects, and repository_unlink unlinks each one. It changes nothing on GitHub (the App stays installed there). Give an installationId from the installations of repository_list. Changes data.",
+      keywords: ["disconnect github", "remove installation", "github connection"],
+      scope: "project",
+      mutates: true,
+      params: z.object({
+        ...projectScoped,
+        installationId: z
+          .number()
+          .int()
+          .positive()
+          .describe("GitHub's id of the installation. repository_list gives the ids."),
+      }),
+      async execute(ctx, params) {
+        await requireAdmin(ctx, deps.keysActAsAdmin, "disconnects a GitHub installation");
+        const organizationId =
+          ctx.organizationId ?? (await deps.connection.organizationOf(ctx.projectId));
+        if (!organizationId) throw notFound("project");
+        const result = await deps.connection.disconnect(organizationId, params.installationId);
+        if (!result.ok && result.reason === "linked") {
+          throw new McpOperationError(
+            "conflict",
+            `These projects link repositories through installation ${params.installationId}: ${result.projects.join(", ")}. Unlink them first (repository_unlink in each project).`,
+          );
+        }
+        if (!result.ok) throw notFound("connected installation");
+        await observe(deps, ctx, "feature.repositories.installation_disconnected", {
+          installation_id: params.installationId,
+        });
+        return {
+          data: { disconnected: params.installationId },
+          hint: "The installation stays on GitHub. To remove it there, uninstall the App on GitHub.",
+        };
       },
     }),
     defineOperation({

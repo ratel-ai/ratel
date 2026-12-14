@@ -1,15 +1,16 @@
 import type { AccountType, GitHubApp, InstallationRepository } from "./github/port";
-import type { ProjectGithubInstallationRow, ProjectRepositoryRow } from "./schema";
+import type { OrganizationGithubInstallationRow, ProjectRepositoryRow } from "./schema";
 import type { LinkInput } from "./store";
 
 /**
  * The repositories of a project as the console and MCP show and change them. A project links a
- * repository only from an installation it was granted (`setup.ts`), and the name and the default
- * branch come from GitHub, never from the caller.
+ * repository only from an installation its organization connected (`setup.ts`, `connection.ts`),
+ * and the name and the default branch come from GitHub, never from the caller.
  */
 export type LinkDeps = {
   app: GitHubApp | null;
-  installations(projectId: string): Promise<ProjectGithubInstallationRow[]>;
+  /** The installations the project's organization connected. */
+  installations(projectId: string): Promise<OrganizationGithubInstallationRow[]>;
   links(projectId: string): Promise<ProjectRepositoryRow[]>;
   link(input: LinkInput): Promise<void>;
   unlink(projectId: string, repositoryId: number): Promise<boolean>;
@@ -44,7 +45,10 @@ export type ProjectRepositories = {
     reachable: boolean;
   }>;
   linked: LinkedRepository[];
-  /** The repositories of the granted installations that the project has not linked. */
+  /**
+   * The repositories of the organization's installations that the project has not linked. Each
+   * project of the organization sees the same ones.
+   */
   available: AvailableRepository[];
 };
 
@@ -137,7 +141,7 @@ export function unlinkProjectRepository(
  * account's type, read from the owner of any of its repositories (they all share the owner).
  */
 async function reachableRepositories(
-  grants: readonly ProjectGithubInstallationRow[],
+  grants: readonly OrganizationGithubInstallationRow[],
   app: GitHubApp | null,
 ): Promise<Map<number, ReachableInstallation>> {
   const reachable = new Map<number, ReachableInstallation>();

@@ -51,7 +51,7 @@ export class FakeGitHubApp implements GitHubApp {
   readonly pullRequests = new Map<string, Array<PullRequestInput & PullRequest>>();
   /** How many tokens the fake minted, per installation. */
   readonly mintedTokens = new Map<number, number>();
-  /** The installations each OAuth code reports, as `userInstallation` reads them. */
+  /** The installations each OAuth code reports, as `userInstallations` reads them. */
   readonly userCodes = new Map<string, UserInstallation[]>();
   readonly #installations = new Map<number, FakeRepository[]>();
   #keyPair: { publicKey: Uint8Array; privateKey: Uint8Array } | null = null;
@@ -76,10 +76,13 @@ export class FakeGitHubApp implements GitHubApp {
     return new InstallationToken(`ghs_fake_${installationId}_${count}`, expiresAt);
   }
 
-  async userInstallation(code: string, installationId: number): Promise<UserInstallation | null> {
+  async userInstallations(code: string): Promise<UserInstallation[]> {
     const installations = this.userCodes.get(code);
-    if (!installations) throw new GitHubAppError("userInstallation", 401);
-    return installations.find((installation) => installation.id === installationId) ?? null;
+    if (!installations) throw new GitHubAppError("userInstallations", 401);
+    return installations.map((installation) => ({
+      ...installation,
+      repositoryIds: [...installation.repositoryIds],
+    }));
   }
 
   async listInstallationRepositories(installationId: number): Promise<InstallationRepository[]> {

@@ -96,8 +96,9 @@ test("the signed state carries returnTo to the setup, and a returnTo of another 
   const deps = {
     secret: SECRET,
     app,
-    isMember: async () => true,
+    organizationOf: async () => "22222222-2222-4222-8222-222222222222",
     grantInstallation: async () => {},
+    offerInstallations: async () => "offer-1",
     now: () => NOW,
   };
   const run = (returnTo?: string) =>
@@ -113,13 +114,14 @@ test("the signed state carries returnTo to the setup, and a returnTo of another 
   const wizard = `/project/${PROJECT}/sandbox-builds/new/repository`;
   assert.deepEqual(await run(wizard), {
     ok: true,
+    kind: "granted",
     projectId: PROJECT,
     installationId: 77,
     account: "acme",
     returnTo: wizard,
   });
   const other = await run(`/project/${OTHER}/sandbox-builds/new`);
-  assert.ok(other.ok && other.returnTo === null);
+  assert.ok(other.ok && other.kind === "granted" && other.returnTo === null);
   const none = await run();
-  assert.ok(none.ok && none.returnTo === null);
+  assert.ok(none.ok && none.kind === "granted" && none.returnTo === null);
 });
