@@ -21,7 +21,7 @@ function deps(app: FakeGitHubApp, grants: OrganizationGithubInstallationRow[]): 
     app,
     installations: async () => grants,
     links: async () => [],
-    link: async () => {},
+    link: async () => true,
     unlink: async () => false,
   };
 }

@@ -12,7 +12,8 @@ export type LinkDeps = {
   /** The installations the project's organization connected. */
   installations(projectId: string): Promise<OrganizationGithubInstallationRow[]>;
   links(projectId: string): Promise<ProjectRepositoryRow[]>;
-  link(input: LinkInput): Promise<void>;
+  /** Writes the link; false when the organization's grant no longer holds the repository. */
+  link(input: LinkInput): Promise<boolean>;
   unlink(projectId: string, repositoryId: number): Promise<boolean>;
   /** Queues the detection of the repository's code agents. A failure never fails the link. */
   detect?(projectId: string, repositoryId: number): Promise<void>;
@@ -96,7 +97,7 @@ export async function linkProjectRepository(
     .find((candidate) => candidate.repositoryId === input.repositoryId);
   if (!repository) return { ok: false, reason: "not_available" };
   const existing = rows.find((row) => row.repositoryId === input.repositoryId);
-  await deps.link({
+  const linked = await deps.link({
     projectId: input.projectId,
     repositoryId: repository.repositoryId,
     fullName: repository.fullName,
@@ -112,6 +113,8 @@ export async function linkProjectRepository(
         }
       : {}),
   });
+  // A disconnect that committed while GitHub answered took the grant away.
+  if (!linked) return { ok: false, reason: "not_available" };
   await deps.detect?.(input.projectId, repository.repositoryId).catch(() => undefined);
   return {
     ok: true,

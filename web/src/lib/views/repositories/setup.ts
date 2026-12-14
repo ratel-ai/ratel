@@ -31,6 +31,8 @@ export type SetupInput = {
   state: string | null;
   code: string | null;
   installationId: string | null;
+  /** GitHub's `setup_action`: `install`, `update`, or absent after an authorization. */
+  setupAction?: string | null;
   /** The person signed in now, or null. */
   sessionUserId: string | null;
 };
@@ -83,6 +85,14 @@ export type SetupResult =
     }
   | {
       ok: true;
+      /**
+       * GitHub's own `Configure` page (not a link of Ratel) changed an installation: there is no
+       * state, so nothing is connected. The installation's webhook already tells Ratel the change.
+       */
+      kind: "updated";
+    }
+  | {
+      ok: true;
       /** Send the person to GitHub's OAuth authorization with this state. */
       kind: "authorize";
       state: string;
@@ -98,6 +108,7 @@ export type SetupResult =
 
 export async function completeSetup(input: SetupInput, deps: SetupDeps): Promise<SetupResult> {
   if (!deps.secret || !deps.app) return refuse("not_configured", 404);
+  if (!input.state && input.setupAction === "update") return { ok: true, kind: "updated" };
   const state = verifySetupState(input.state, deps.secret, deps.now?.() ?? Date.now());
   if (!state) return refuse("bad_state", 400);
   if (!input.sessionUserId) return refuse("not_signed_in", 401);

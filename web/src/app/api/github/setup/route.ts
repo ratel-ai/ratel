@@ -42,6 +42,7 @@ export const GET = withRequestLog(async (request: Request) => {
         state: query.get("state"),
         code: query.get("code"),
         installationId: query.get("installation_id"),
+        setupAction: query.get("setup_action"),
         sessionUserId: session?.user.id ?? null,
       },
       await setupCallbackDeps(),
@@ -49,6 +50,10 @@ export const GET = withRequestLog(async (request: Request) => {
     if (!result.ok) {
       logger.info({ reason: result.reason }, "github_setup_refused");
       return respond(result.status, REFUSALS[result.status] ?? REFUSALS[404]);
+    }
+    if (result.kind === "updated") {
+      logger.info({ setup_action: "update" }, "github_setup_updated");
+      return respond(303, null, "/");
     }
     if (result.kind === "authorize") {
       const authorize = await githubAuthorizeLink(result.state);

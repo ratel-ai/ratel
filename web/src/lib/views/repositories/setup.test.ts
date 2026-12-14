@@ -126,3 +126,13 @@ test("without the OAuth client or the App, setup does not exist", async () => {
     status: 404,
   });
 });
+
+test("GitHub's own Configure, with no state of Ratel, connects nothing and is not an error", async () => {
+  const { deps, grants } = setup();
+  const updated = await completeSetup(call({ state: null, setupAction: "update" }), deps);
+  assert.deepEqual(updated, { ok: true, kind: "updated" });
+  // An install with no state stays a bad link.
+  const install = await completeSetup(call({ state: null, setupAction: "install" }), deps);
+  assert.deepEqual(install, { ok: false, reason: "bad_state", status: 400 });
+  assert.equal(grants.length, 0);
+});

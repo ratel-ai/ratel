@@ -244,7 +244,7 @@ function ConnectCard({
       <p className="text-xs text-fg-subtle">
         {GITHUB_PAGE_HELP}
         {existingUrl
-          ? " The App is already installed on GitHub? Use an existing installation lists the installations your GitHub account can access."
+          ? " Already installed on GitHub? “Use an existing installation” lists the installations that your GitHub account can access."
           : ""}
       </p>
     </div>

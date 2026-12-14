@@ -78,7 +78,7 @@ const linkDeps = (): LinkDeps => ({
   app,
   installations: (projectId) => store.projectInstallations(projectId, db),
   links: (projectId) => store.listRepositoryLinks(projectId, db),
-  link: (input) => store.linkRepository(input, db),
+  link: (input) => store.linkGrantedRepository(input, db),
   unlink: (projectId, repositoryId) => store.unlinkRepository(projectId, repositoryId, db),
 });
 
@@ -408,3 +408,40 @@ test("the migration copies each project's grants to its organization, once, keep
 function repo(id: number, fullName: string) {
   return { id, fullName, defaultBranch: "main", private: true, commits: {} };
 }
+
+test("a grant that old code writes during the rollout still reaches the organization", async () => {
+  // A container of the release before writes the project grant after the copy ran.
+  await client.exec(`
+    insert into project_github_installations
+      (project_id, installation_id, account, repository_ids, push_access, granted_by) values
+      ('${STAGING}', 77, 'acme', '{4242}', true, 'user_ana');
+    update project_github_installations set repository_ids = '{4242,5151}', push_access = false
+      where project_id = '${STAGING}';
+  `);
+  const [row] = await store.organizationInstallations(ORG, db);
+  assert.deepEqual(row?.repositoryIds, [4242, 5151]);
+  // 5151 came only with a grant without the push check.
+  assert.deepEqual(row?.pushRepositoryIds, [4242]);
+});
+
+test("a link lands only while the organization's grant holds the repository: a disconnect that won the race leaves no link", async () => {
+  await callback({});
+  const input = {
+    projectId: STAGING,
+    repositoryId: 4242,
+    fullName: "acme/support-agent",
+    installationId: 77,
+    defaultBranch: "main",
+    linkedBy: "user_ana",
+  };
+  // The disconnect commits while the link still talks to GitHub.
+  await store.disconnectOrganizationInstallation(ORG, 77, db);
+  assert.equal(await store.linkGrantedRepository(input, db), false);
+  assert.deepEqual(await store.listRepositoryLinks(STAGING, db), []);
+
+  await callback({});
+  assert.equal(await store.linkGrantedRepository(input, db), true);
+  // A repository the grant does not hold, or another organization's project, gets no link.
+  assert.equal(await store.linkGrantedRepository({ ...input, repositoryId: 6262 }, db), false);
+  assert.equal(await store.linkGrantedRepository({ ...input, projectId: STRANGER }, db), false);
+});

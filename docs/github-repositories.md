@@ -40,7 +40,7 @@ The file-by-file detail is in
    name.
 4. Click **Create GitHub App** on GitHub. GitHub sends you back to Ratel, and Ratel stores the App's
    id, private key and secrets, sealed with `RATEL_SECRET_KEY`.
-5. Continue with [2. Install the App](#2-install-the-app-and-link-repositories).
+5. Continue with [2. Connect GitHub](#2-connect-github-and-link-repositories).
 
 The page says what is missing when the button cannot work: no `RATEL_SECRET_KEY`, or you are not an
 admin.

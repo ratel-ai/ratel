@@ -33,7 +33,7 @@ const deps = (): LinkDeps => ({
   app,
   installations: (projectId) => store.projectInstallations(projectId, db),
   links: (projectId) => store.listRepositoryLinks(projectId, db),
-  link: (input) => store.linkRepository(input, db),
+  link: (input) => store.linkGrantedRepository(input, db),
   unlink: (projectId, repositoryId) => store.unlinkRepository(projectId, repositoryId, db),
 });
 

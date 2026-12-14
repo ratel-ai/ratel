@@ -25,7 +25,7 @@ import {
   disconnectOrganizationInstallation,
   findInstallationOffer,
   grantOrganizationInstallation,
-  linkRepository,
+  linkGrantedRepository,
   listRepositoryLinks,
   organizationInstallations,
   projectInstallations,
@@ -48,7 +48,7 @@ export function repositoryLinkDeps(): LinkDeps {
     app: configuredGitHubApp(),
     installations: (projectId) => projectInstallations(projectId),
     links: (projectId) => listRepositoryLinks(projectId),
-    link: (input) => linkRepository(input),
+    link: (input) => linkGrantedRepository(input),
     unlink: (projectId, repositoryId) => unlinkRepository(projectId, repositoryId),
     detect: async (projectId, repositoryId) => {
       await queueDetection({ projectId, repositoryId });

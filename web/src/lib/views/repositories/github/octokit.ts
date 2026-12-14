@@ -112,7 +112,8 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
           octokit.rest.apps.listInstallationsForAuthenticatedUser,
           { per_page: 100 },
         );
-        return Promise.all(
+        // One installation GitHub refuses (suspended, SAML SSO, a limit) never hides the others.
+        const settled = await Promise.allSettled(
           installations.map(async (installation) => {
             const repositories = await octokit.paginate(
               octokit.rest.apps.listInstallationReposForAuthenticatedUser,
@@ -130,6 +131,7 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
             };
           }),
         );
+        return settled.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
       }),
 
     listInstallationRepositories: (installationId) =>

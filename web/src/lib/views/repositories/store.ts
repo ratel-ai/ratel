@@ -64,6 +64,41 @@ export async function linkRepository(input: LinkInput, db: RepositoryDb = getDb(
 }
 
 /**
+ * Links a repository only while the project's organization holds it in its grant of the
+ * installation; false otherwise. The grant row is locked (`for share`) until the link is written,
+ * so a disconnect (`disconnectOrganizationInstallation`, which locks it `for update`) either runs
+ * first, and this finds no grant, or waits, and then finds the link and refuses.
+ */
+export async function linkGrantedRepository(
+  input: LinkInput,
+  db: Pick<ReturnType<typeof getDb>, "transaction"> = getDb(),
+): Promise<boolean> {
+  if (input.installationId === null) return false;
+  const installationId = input.installationId;
+  return db.transaction(async (tx) => {
+    const [grant] = await tx
+      .select({ installationId: organizationGithubInstallations.installationId })
+      .from(organizationGithubInstallations)
+      .innerJoin(
+        projects,
+        eq(projects.organizationId, organizationGithubInstallations.organizationId),
+      )
+      .where(
+        and(
+          eq(projects.id, input.projectId),
+          eq(organizationGithubInstallations.installationId, installationId),
+          sql`${input.repositoryId} = any(${organizationGithubInstallations.repositoryIds})`,
+        ),
+      )
+      .limit(1)
+      .for("share", { of: organizationGithubInstallations });
+    if (!grant) return false;
+    await linkRepository(input, tx);
+    return true;
+  });
+}
+
+/**
  * Unlinks one repository and revokes its CI key, in one transaction. The delete returns the key
  * that the link names at that moment and locks the row: a CI key setup that runs at the same
  * time either stores its key first (the delete returns it, and it is revoked) or finds no link.
@@ -381,51 +416,48 @@ export type DisconnectResult =
 
 /**
  * Takes an installation away from an organization, only while no project of the organization
- * links a repository through it: the check and the delete are one statement, so a link made at
- * the same time either blocks it or finds no installation. Disconnecting never unlinks.
+ * links a repository through it. The grant row is locked (`for update`) first, so a link written
+ * at the same time (`linkGrantedRepository`, which locks it `for share`) is either seen here, and
+ * the disconnect refuses, or finds no grant. Disconnecting never unlinks.
  */
 export async function disconnectOrganizationInstallation(
   organizationId: string,
   installationId: number,
-  db: RepositoryDb = getDb(),
+  db: Pick<ReturnType<typeof getDb>, "transaction"> = getDb(),
 ): Promise<DisconnectResult> {
-  const linkedThrough = and(
-    eq(projects.organizationId, organizationId),
-    eq(projectRepositories.installationId, installationId),
+  const grantOf = and(
+    eq(organizationGithubInstallations.organizationId, organizationId),
+    eq(organizationGithubInstallations.installationId, installationId),
   );
-  const removed = await db
-    .delete(organizationGithubInstallations)
-    .where(
-      and(
-        eq(organizationGithubInstallations.organizationId, organizationId),
-        eq(organizationGithubInstallations.installationId, installationId),
-        sql`not exists (${db
-          .select({ one: sql`1` })
-          .from(projectRepositories)
-          .innerJoin(projects, eq(projects.id, projectRepositories.projectId))
-          .where(linkedThrough)})`,
-      ),
-    )
-    .returning({ installationId: organizationGithubInstallations.installationId });
-  if (removed.length > 0) return { ok: true };
-  const [grant] = await db
-    .select({ installationId: organizationGithubInstallations.installationId })
-    .from(organizationGithubInstallations)
-    .where(
-      and(
-        eq(organizationGithubInstallations.organizationId, organizationId),
-        eq(organizationGithubInstallations.installationId, installationId),
-      ),
-    )
-    .limit(1);
-  if (!grant) return { ok: false, reason: "not_found" };
-  const linked = await db
-    .select({ name: projects.name })
-    .from(projectRepositories)
-    .innerJoin(projects, eq(projects.id, projectRepositories.projectId))
-    .where(linkedThrough)
-    .orderBy(asc(projects.name));
-  return { ok: false, reason: "linked", projects: [...new Set(linked.map(({ name }) => name))] };
+  return db.transaction(async (tx) => {
+    const [grant] = await tx
+      .select({ installationId: organizationGithubInstallations.installationId })
+      .from(organizationGithubInstallations)
+      .where(grantOf)
+      .limit(1)
+      .for("update");
+    if (!grant) return { ok: false, reason: "not_found" } as const;
+    const linked = await tx
+      .select({ name: projects.name })
+      .from(projectRepositories)
+      .innerJoin(projects, eq(projects.id, projectRepositories.projectId))
+      .where(
+        and(
+          eq(projects.organizationId, organizationId),
+          eq(projectRepositories.installationId, installationId),
+        ),
+      )
+      .orderBy(asc(projects.name));
+    if (linked.length > 0) {
+      return {
+        ok: false,
+        reason: "linked",
+        projects: [...new Set(linked.map(({ name }) => name))],
+      } as const;
+    }
+    await tx.delete(organizationGithubInstallations).where(grantOf);
+    return { ok: true } as const;
+  });
 }
 
 /** Keeps the installations GitHub listed for a person, for 10 minutes; returns the offer's id. */

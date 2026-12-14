@@ -253,6 +253,7 @@ function fakes(keysActAsAdmin = true) {
           linkedAt: new Date("2026-11-30T10:00:00Z"),
           ...input,
         } as ProjectRepositoryRow);
+        return true;
       },
       unlink: async (projectId, repositoryId) => {
         const index = rows.findIndex(
