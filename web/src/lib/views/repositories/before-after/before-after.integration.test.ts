@@ -295,8 +295,8 @@ test("a pull request goes from the webhook to done with a run before and after",
   assert.equal(building.state, "waiting_image");
   // The pushed diff changes the agent's tool: the comment names it, from the code_agents row.
   assert.equal(comments(12).length, 1);
-  assert.match(comments(12)[0].body, /\*\*Support agent\*\* at the repository's root/);
-  assert.match(comments(12)[0].body, /tool `refund_order` changed/);
+  assert.match(comments(12)[0].body, /\*\*Support agent\*\* \(repo root\)/);
+  assert.match(comments(12)[0].body, /tool `refund_order`/);
   assert.doesNotMatch(comments(12)[0].body, /Gone agent/);
   assert.match(comments(12)[0].body, /Ratel waits for the image of `aaaaaaa`/);
   assert.deepEqual(await drain(), { timedOut: 0, requeued: 0, done: 0, failed: 0 });
@@ -407,7 +407,7 @@ test("a pull request goes from the webhook to done with a run before and after",
   assert.equal(comments(12).length, 1);
   assert.equal(comments(12)[0].id, done.id);
   assert.match(comments(12)[0].body, /Ratel waits for the image of `ddddddd`/);
-  assert.match(comments(12)[0].body, /code changed in `agent.py`/);
+  assert.match(comments(12)[0].body, /code in `agent.py`/);
 
   // A third commit that only changes docs writes nothing: the comment stays as it was.
   const kept = comments(12)[0].body;
