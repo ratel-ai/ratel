@@ -3,7 +3,7 @@ import { fake, serve, withRatel } from "@ratel-ai/vercel-ai-sdk";
 import { CONFIG_DEFAULTS } from "@/config-defaults";
 import { AGENT_MODEL_DEFAULTS } from "@/lib/agents/config";
 import { createProjectAgent, NO_MODEL_TEXT, RECALL_CONTEXT } from "@/lib/agents/runtime/agent";
-import { type AgentModel, aiSdkAgentModel } from "@/lib/agents/runtime/model";
+import { type AgentModel, aiSdkAgentModel, type StepUsage } from "@/lib/agents/runtime/model";
 import { createMemoryThreadStore } from "@/lib/agents/threads/test-support";
 import { type AgentThread, messageText } from "@/lib/agents/threads/types";
 import {
@@ -131,6 +131,12 @@ serve(
       text: lastUserText(messages),
     });
     if (!posted.runJobId) throw new Error("the sandbox thread started no run");
+    const price = (model: string, usage: StepUsage) =>
+      ratelBudgetCostFor(model, {
+        input_tokens: usage.inputTokens,
+        output_tokens: usage.outputTokens,
+        cached_tokens: usage.cachedTokens,
+      }) ?? 0;
     const agent = createProjectAgent({
       store,
       model: agentModel(),
@@ -138,17 +144,14 @@ serve(
       models: { cheap: AGENT_MODEL_DEFAULTS.cheap, strong },
       budgetUsd: DEFAULTS.runBudgetUsd,
       maxSteps: DEFAULTS.runMaxSteps,
-      price: (model, usage) =>
-        ratelBudgetCostFor(model, {
-          input_tokens: usage.inputTokens,
-          output_tokens: usage.outputTokens,
-          cached_tokens: usage.cachedTokens,
-        }) ?? 0,
-      track: async (_model, call) => {
+      price,
+      // Each model call's tokens and cost go in the run's usage, for the cost scorers.
+      track: async (model, call) => {
         const result = await call();
         recordUsage({
           inputTokens: result.usage.inputTokens,
           outputTokens: result.usage.outputTokens,
+          costUsd: price(model, result.usage),
         });
         return result;
       },
