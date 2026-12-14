@@ -10,6 +10,7 @@ import {
   mintConnectCode,
   readPendingDevice,
 } from "./console";
+import { initialProjectChoice, NEW_PROJECT } from "./project-choice";
 import type { ConnectGrant, NewConnectGrant } from "./schema";
 
 const NOW = new Date("2026-12-10T12:00:00Z");
@@ -235,4 +236,25 @@ test("no project is made for a device not waiting, an organization that is off, 
   });
   assert.deepEqual(refused, { ok: false, error: "Name is too long (max 60 characters)." });
   assert.deepEqual(made, []);
+});
+
+test("/connect preselects the linked project, else a new one for a suggested name or no own project", () => {
+  const own = { id: "own" };
+  const sample = { id: "sample", sample: true };
+  const choice = (over: Partial<Parameters<typeof initialProjectChoice>[0]>) =>
+    initialProjectChoice({
+      projects: [sample, own],
+      initialProjectId: null,
+      suggestedName: "",
+      organizationCount: 1,
+      ...over,
+    });
+  assert.equal(choice({ initialProjectId: "own", suggestedName: "shop" }), "own");
+  assert.equal(choice({ suggestedName: "shop" }), NEW_PROJECT, "a new repo gets a new project");
+  assert.equal(choice({ suggestedName: "  " }), "own");
+  assert.equal(choice({ initialProjectId: "gone" }), "own");
+  assert.equal(choice({ projects: [sample] }), NEW_PROJECT);
+  assert.equal(choice({ suggestedName: "shop", organizationCount: 0 }), "own");
+  assert.equal(choice({ projects: [sample], organizationCount: 0 }), "sample");
+  assert.equal(choice({ projects: [], organizationCount: 0 }), "");
 });

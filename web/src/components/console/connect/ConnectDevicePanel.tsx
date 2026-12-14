@@ -14,14 +14,12 @@ import {
   denyDeviceAction,
 } from "@/app/(console)/connect/actions";
 import type { PendingDeviceView } from "@/lib/console/connect/console";
+import { initialProjectChoice, NEW_PROJECT } from "@/lib/console/connect/project-choice";
 import { CONNECT_PAGE_DESCRIPTION, CONNECT_PAGE_TITLE } from "./copy";
 
 type ProjectOption = { id: string; name: string; group?: string; sample?: boolean };
 
 type Outcome = { decision: "approved"; projectName: string } | { decision: "denied" };
-
-/** The project choice that makes a new project instead. */
-const NEW_PROJECT = "new";
 
 const STAMP = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit",
@@ -53,12 +51,13 @@ export function ConnectDevicePanel({
 }) {
   const router = useRouter();
   const [typed, setTyped] = useState(code);
-  // With no project of their own (none, or the sample only), a person names a new one.
-  const ownProject = projects.find((project) => !project.sample);
-  const [projectId, setProjectId] = useState(
-    projects.find((project) => project.id === initialProjectId)?.id ??
-      (ownProject ? ownProject.id : organizations.length > 0 ? NEW_PROJECT : projects[0]?.id) ??
-      "",
+  const [projectId, setProjectId] = useState(() =>
+    initialProjectChoice({
+      projects,
+      initialProjectId,
+      suggestedName,
+      organizationCount: organizations.length,
+    }),
   );
   const [name, setName] = useState(suggestedName);
   const [organizationId, setOrganizationId] = useState(organizations[0]?.id ?? "");
