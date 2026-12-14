@@ -66,8 +66,8 @@ export function FocusedOverviewView({
   /** The `?peek=context` panel, rendered by the page. */
   contextPanel?: ReactNode;
   /**
-   * The project agent's panel (the `agents` flag): above the widgets, or in the grid's agent cell
-   * when the layout has one (`overviewSetup`).
+   * The project agent's panel: above the widgets, or in the grid's agent cell
+   * when the layout has one.
    */
   agentPanel?: ReactNode;
   /** Shown above the widgets once data is in, e.g. spans that carry no model call. */
@@ -111,6 +111,7 @@ export function OverviewFrame({
   status,
   actions,
   agentPanel,
+  onboarding,
   body,
   contextPanel,
 }: {
@@ -126,6 +127,8 @@ export function OverviewFrame({
   /** Header actions owned by the page, after `status`. */
   actions?: ReactNode;
   agentPanel?: ReactNode;
+  /** The setup steps left (`OnboardingChecklist`), above the agent panel. */
+  onboarding?: ReactNode;
   /** The widgets, or the setup guide (`OverviewBody`). */
   body: ReactNode;
   contextPanel?: ReactNode;
@@ -157,6 +160,7 @@ export function OverviewFrame({
         </HeaderInEditMode>
         {/* Wide: the widget grid and the map use the whole screen, not a 1200px column. */}
         <PageBody wide>
+          {onboarding}
           {agentPanel}
           {project.isDemo ? <DemoNotice projectId={project.id} projectName={project.name} /> : null}
           {body}
@@ -183,7 +187,7 @@ export function OverviewStatus({ data, now }: { data: FocusedOverviewBase; now: 
 }
 
 /**
- * Whether the layout holds the agent's block (`overviewSetup`): the agent's panel is then a cell
+ * Whether the layout holds the agent's block: the agent's panel is then a cell
  * of the grid, which the member and the agent arrange like any widget.
  */
 export function agentInGrid(layout: FocusedOverviewData["layout"]): boolean {

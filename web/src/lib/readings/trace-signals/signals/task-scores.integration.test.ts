@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveConfig } from "@/config";
 import { listInFlightJobs } from "@/lib/jobs/queries";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
 import {
@@ -15,7 +14,7 @@ import { enqueueScoreTasksJob } from "@/lib/views/task-scorers/job";
 
 const NOW = new Date("2026-09-02T00:00:00Z");
 
-test("completed signal runs queue task scores only with the eval gate on", async () => {
+test("completed signal runs queue task scores", async () => {
   const { client, db } = await setupDb();
   try {
     await seedLedger(
@@ -25,18 +24,9 @@ test("completed signal runs queue task scores only with the eval gate on", async
         fresh().search(["find_task", "assign_task"]).invoke("find_task").invoke("assign_task"),
       ),
     );
-    // Owned (ADR-0004): the gate is the configured evalGate flag, not an organization flag.
-    let flagDeps = resolveConfig({ override: { flags: { evalGate: false } } });
     const deps = jobDeps(db, NOW, [], {
-      enqueueTaskScores: (projectId) => enqueueScoreTasksJob(projectId, { db, flagDeps }),
+      enqueueTaskScores: (projectId) => enqueueScoreTasksJob(projectId, { db }),
     });
-    assert.equal(
-      (await computeProjectTraceSignals(PROJECT_ID, { trigger: "scheduled" }, deps)).outcome,
-      "completed",
-    );
-    assert.deepEqual(await listInFlightJobs(PROJECT_ID, db), []);
-
-    flagDeps = resolveConfig({ override: { flags: { evalGate: true } } });
     assert.equal(
       (await computeProjectTraceSignals(PROJECT_ID, { trigger: "scheduled" }, deps)).outcome,
       "completed",

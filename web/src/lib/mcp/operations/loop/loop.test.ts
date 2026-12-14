@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { resolveConfig } from "@/config";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { type DispatchSuccess, dispatchOperation } from "@/lib/mcp/dispatch";
 import {
@@ -161,6 +160,7 @@ const fix: Fix = {
   detail: { source: "issue", changes: ["Retry hold_fare with backoff."], caveat: null },
   rank: { tier: 1, score: 0.3, count: 41 },
   appliedAt: null,
+  foundAt: null,
 };
 
 const task: TaskRow = {
@@ -212,6 +212,13 @@ function taskList(rows: TaskRow[]): TaskListModel {
     },
     readingSince: null,
     excludedRuns: 0,
+    coverage: {
+      readAt: "2026-11-01T00:00:00.000Z",
+      windowDays: 30,
+      runsRead: 60,
+      runsInWindow: 400,
+      low: true,
+    },
   };
 }
 
@@ -390,7 +397,6 @@ function deps(events: Tracked[], over: Partial<LoopOperationDeps> = {}): LoopOpe
     runTaskSimulation: async () => ({ status: "queued", runs: [] }),
     latestTaskSimulations: async () => [],
     latestEval: async (_projectId, f) => simulated(f.id),
-    evalGateEnabled: async () => true,
     recordLineage: async (input) => input.object,
     createFixExperiment: async (input) => ({ row: experimentRow({ ...input }) }),
     getFixExperiment: async (_projectId, id) => (id === EXPERIMENT ? experimentRow() : null),
@@ -591,38 +597,6 @@ test("run_eval goes through the eval gate as mcp in the background, reports befo
   assert.equal(events[0]!.properties.simulated, true);
 });
 
-test("run_eval asks the eval gate for the caller in the project before simulating", async () => {
-  const asked: [string, string][] = [];
-  await run("run_eval", { fixId: fix.id }, [], {
-    evalGateEnabled: async (projectId, actor) => {
-      asked.push([projectId, actor]);
-      return true;
-    },
-  });
-  assert.deepEqual(asked, [[PROJECT, `project:${PROJECT}`]]);
-});
-
-test("run_eval refuses cleanly when the eval gate is off for the caller, and simulates nothing", async () => {
-  const events: Tracked[] = [];
-  let simulations = 0;
-  const result = await run("run_eval", { fixId: fix.id }, events, {
-    evalGateEnabled: async () => false,
-    runSimulation: async (fixId) => {
-      simulations += 1;
-      return simulated(fixId);
-    },
-  });
-  assert.equal(result.ok, false);
-  assert.deepEqual(result, {
-    ok: false,
-    error: "forbidden",
-    message: "The eval gate is off for this organization.",
-    reason: "eval_gate_off",
-  });
-  assert.equal(simulations, 0);
-  assert.equal(events.length, 0);
-});
-
 test("run_eval refuses a fix with nothing to simulate with why, and records no run (RC-77)", async () => {
   const events: Tracked[] = [];
   const result = await run("run_eval", { fixId: fix.id }, events, {
@@ -716,13 +690,11 @@ test("get_eval reads the fix's latest simulation without starting one", async ()
   assert.equal(out.eval.before.passRate, 0.55);
 });
 
-test("get_eval says when the fix was never simulated, and refuses when the eval gate is off", async () => {
+test("get_eval says when the fix was never simulated", async () => {
   const never = data<{ eval: null }>(
     await run("get_eval", { fixId: fix.id }, [], { latestEval: async () => null }),
   );
   assert.equal(never.eval, null);
-  const off = await run("get_eval", { fixId: fix.id }, [], { evalGateEnabled: async () => false });
-  assert.equal((off as { error: string }).error, "forbidden");
 });
 
 test("an unreliable replay reports no before and after, and is not a simulation", async () => {
@@ -1088,23 +1060,6 @@ test("a draft that is not ready is shown, but the fix's own change stays", async
   assert.deepEqual(one.fix.change.steps, ["Retry hold_fare with backoff."]);
 });
 
-test("fix drafts remain unread when the eval gate is off", async () => {
-  const over: Partial<LoopOperationDeps> = {
-    evalGateEnabled: async () => false,
-    latestFixDraft: async () => {
-      throw new Error("The draft read must not run.");
-    },
-  };
-  assert.equal(
-    data<{ fixes: { draft: null }[] }>(await run("list_fixes", {}, [], over)).fixes[0]!.draft,
-    null,
-  );
-  assert.equal(
-    data<{ fix: { draft: null } }>(await run("get_fix", { fixId: fix.id }, [], over)).fix.draft,
-    null,
-  );
-});
-
 // The task loop (upstream #318): the task tools, and a fix with tasks simulated once per task.
 const TASK = task;
 
@@ -1128,6 +1083,30 @@ test("list_tasks returns project tasks with a bounded page and task links", asyn
   assert.equal(out.tasks[0]!.runs, 42);
   assert.equal(out.tasks[0]!.href, `/project/${PROJECT}/tasks/book-flight`);
   assert.equal((result as DispatchSuccess).truncated, true);
+});
+
+test("list_tasks and get_task pass the agent or MCP server they are asked for", async () => {
+  const sources: unknown[] = [];
+  await run("list_tasks", {}, [], {
+    loadTaskList: async (_projectId, source) => {
+      sources.push(source);
+      return taskList([task]);
+    },
+  });
+  await run("list_tasks", { agentKey: "planner" }, [], {
+    loadTaskList: async (_projectId, source) => {
+      sources.push(source);
+      return taskList([task]);
+    },
+  });
+  await run("get_task", { taskId: task.id, mcpServer: "ratel-mcp" }, [], {
+    loadTaskPage: async (_projectId, _taskId, source) => {
+      sources.push(source);
+      return null;
+    },
+  });
+
+  assert.deepEqual(sources, [undefined, { agentKey: "planner" }, { mcpServer: "ratel-mcp" }]);
 });
 
 test("get_task reads the task's scorers from trace_scores, and its eval set, within the project", async () => {
@@ -1167,38 +1146,6 @@ test("get_task reads the task's scorers from trace_scores, and its eval set, wit
     ((await run("get_task", { taskId: "foreign-task" })) as { error: string }).error,
     "not_found",
   );
-});
-
-test("with the eval gate off, get_task still returns the task's scorers, as its page does", async () => {
-  const unavailable = async (): Promise<never> => {
-    throw new Error("The read must not run.");
-  };
-  const out = data<{ task: { scorers: { id: string }[]; evalSet: null } }>(
-    await run("get_task", { taskId: task.id }, [], {
-      evalGateEnabled: async () => false,
-      taskEvalViewFor: unavailable,
-      liveTaskScorers: async () => [
-        {
-          id: "s1",
-          name: "Run time",
-          kind: "preset",
-          summary: "Run time at most 2.0 s",
-          verdict: true,
-          sampleRate: 100,
-          tasks: [task.id],
-          enabled: true,
-          offAfterConversion: false,
-          week: null,
-          trend: [],
-        },
-      ],
-    }),
-  );
-  assert.deepEqual(
-    out.task.scorers.map((scorer) => scorer.id),
-    ["s1"],
-  );
-  assert.equal(out.task.evalSet, null);
 });
 
 function taskFix(): Fix {
@@ -1351,20 +1298,6 @@ test("get_eval reads task results without queuing a simulation", async () => {
   assert.deepEqual(out.eval.tasks[0]!.breakdown, { task: { ends_well: { before, after } } });
 });
 
-test("run_eval with tasks refuses before queuing when the eval gate is off", async () => {
-  const result = await run("run_eval", { fixId: fix.id }, [], {
-    loadProjectFixes: async () => ({ ...model, open: [taskFix()] }),
-    evalGateEnabled: async () => false,
-    runTaskSimulation: async () => {
-      throw new Error("The task simulation must not run.");
-    },
-    runSimulation: async () => {
-      throw new Error("The per-fix simulation must not run.");
-    },
-  });
-  assert.equal((result as { reason: string }).reason, "eval_gate_off");
-});
-
 test("run_eval refuses an unsupported task fix with its reason before queuing", async () => {
   const result = await run("run_eval", { fixId: fix.id }, [], {
     loadProjectFixes: async () => ({ ...model, open: [{ ...taskFix(), kind: "split" }] }),
@@ -1411,10 +1344,9 @@ test("MCP task reads, simulations and shipments use the existing stores without 
   const ORG = "99999999-9999-4999-8999-999999999999";
   const OTHER = "88888888-8888-4888-8888-888888888888";
   const boundFix = taskFix();
-  // Owned (ADR-0004): the gate is the evalGate flag in the configuration; OSS organizations have no plan.
+  // Owned (ADR-0004): OSS organizations have no plan.
   const taskDeps = {
     db,
-    flagDeps: resolveConfig({ override: { flags: { evalGate: true } } }),
     loadFix: async (projectId: string) => ({ projectId, fix: boundFix }),
     observability: { trackSystemEvent: async () => {} },
   };
@@ -1550,6 +1482,7 @@ test("list_tasks returns the Tasks page's state, totals and unserved asks beside
     state: string;
     windowDays: number;
     readAt: string;
+    coverage: { runsRead: number; runsInWindow: number; low: boolean };
     stats: { tasks: number; allRuns: number };
     unserved: {
       measured: boolean;
@@ -1561,6 +1494,10 @@ test("list_tasks returns the Tasks page's state, totals and unserved asks beside
   assert.equal(out.windowDays, 30);
   assert.equal(out.readAt, "2026-11-01T00:00:00.000Z");
   assert.equal(out.stats.allRuns, 60);
+  assert.deepEqual(
+    [out.coverage.runsRead, out.coverage.runsInWindow, out.coverage.low],
+    [60, 400, true],
+  );
   assert.deepEqual(out.unserved.asks, [
     { title: "Refund a ticket", runs: 3, reason: "no_tool", others: 1 },
   ]);
@@ -1616,7 +1553,7 @@ test("get_task returns the Task page's detail: steps, flow, order, corrections, 
   assert.equal((result as DispatchSuccess).truncated, true);
 });
 
-test("get_task reads shipments with post-ship results only when the eval gate is on", async () => {
+test("get_task reads shipments with post-ship results", async () => {
   const shipment = {
     id: SHIPMENT,
     fixId: fix.id,
@@ -1634,21 +1571,12 @@ test("get_task reads shipments with post-ship results only when the eval gate is
       },
     },
   };
-  const on = data<{ task: { shipments: { version: string; comparison: unknown }[] } }>(
-    await run("get_task", { taskId: task.id }, [], { taskShipmentsFor: async () => [shipment] }),
-  );
+  const on = data<{
+    task: { shipments: { version: string; comparison: unknown }[]; steps: unknown[] };
+  }>(await run("get_task", { taskId: task.id }, [], { taskShipmentsFor: async () => [shipment] }));
   assert.equal(on.task.shipments[0]!.version, "v3");
   assert.deepEqual(on.task.shipments[0]!.comparison, shipment.comparison);
-  const off = data<{ task: { shipments: null; steps: unknown[] } }>(
-    await run("get_task", { taskId: task.id }, [], {
-      evalGateEnabled: async () => false,
-      taskShipmentsFor: async () => {
-        throw new Error("The read must not run.");
-      },
-    }),
-  );
-  assert.equal(off.task.shipments, null);
-  assert.equal(off.task.steps.length, 1, "the task's own reading needs no gate");
+  assert.equal(on.task.steps.length, 1);
 });
 
 test("list_fixes filters by kind, tool and intent as Fixes does, reading intents only when filtered on", async () => {
@@ -1749,15 +1677,6 @@ test("list_fixes returns the Fixes page's savings scaled to the period, and each
 
   const none = data<{ fixes: { evalBadge: unknown }[] }>(await run("list_fixes", {}));
   assert.deepEqual(none.fixes[0]!.evalBadge, { state: "none" });
-  const off = data<{ fixes: { evalBadge: unknown }[] }>(
-    await run("list_fixes", {}, [], {
-      evalGateEnabled: async () => false,
-      listEvalBadges: async () => {
-        throw new Error("The badges must not be read.");
-      },
-    }),
-  );
-  assert.equal(off.fixes[0]!.evalBadge, null);
   const failing = data<{ fixes: { evalBadge: unknown }[] }>(
     await run("list_fixes", {}, [], {
       listEvalBadges: async () => Promise.reject(new Error("timeout")),

@@ -962,7 +962,7 @@ export async function getTraceSpans(
         attrs_truncated AS attrsTruncated, agent_key AS agentKey, agent_source AS agentSource,
         caller_agent_key AS callerAgentKey, mcp_server AS mcpServer,
         mcp_server_source AS mcpServerSource, mcp_role AS mcpRole,
-        mcp_session_id AS mcpSessionId, session_id AS sessionId,
+        mcp_session_id AS mcpSessionId, mcp_client AS mcpClient, session_id AS sessionId,
         session_key_rank AS sessionKeyRank, end_user_id AS endUserId,
         events, links, properties
       FROM spans FINAL

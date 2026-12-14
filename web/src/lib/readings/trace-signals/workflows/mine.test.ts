@@ -15,16 +15,16 @@ const cores = (result: WorkflowMiningResult) =>
 const find = (result: WorkflowMiningResult, tool: string): Workflow | undefined =>
   result.workflows.find((w) => w.coreTools.includes(tool));
 
-test("support floor: 9 turns of a group are not a workflow, 10 are", () => {
-  const below = mineWorkflows([...many(9, () => wfTurn(["a", "b", "c"])), ...noise(30, "n")]);
+test("support floor: 2 turns of a group are not a workflow, 3 are", () => {
+  const below = mineWorkflows([...many(2, () => wfTurn(["a", "b", "c"])), ...noise(30, "n")]);
   assert.equal(below.workflows.length, 0);
-  assert.equal(below.supportFloor, 10);
-  const at = mineWorkflows([...many(10, () => wfTurn(["a", "b", "c"])), ...noise(30, "n")]);
+  assert.equal(below.supportFloor, 3);
+  const at = mineWorkflows([...many(3, () => wfTurn(["a", "b", "c"])), ...noise(30, "n")]);
   assert.deepEqual(cores(at), ["a,b,c"]);
-  assert.equal(at.workflows[0]!.runs, 10);
+  assert.equal(at.workflows[0]!.runs, 3);
 });
 
-test("support floor: the 1% share wins over 10 once there are enough multi-tool turns", () => {
+test("support floor: the 1% share wins over 3 once there are enough multi-tool turns", () => {
   const result = mineWorkflows([...many(15, () => wfTurn(["a", "b", "c"])), ...noise(2_000, "n")]);
   assert.equal(result.supportFloor, 21, "1% of 2015 multi-tool turns, rounded up");
   assert.equal(result.workflows.length, 0);

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { DrizzleQueryError } from "drizzle-orm";
+import { composition } from "@/lib/composition/ports";
 import {
   reportServerException,
   SERVER_EVENT_NAMES,
@@ -61,4 +63,25 @@ test("trackProductEvent hands the typed properties to the tracker unchanged", as
     },
   );
   assert.deepEqual(seen, [["api_key_expired", { projectId: "p1" }, { key_prefix: "rtl_x" }]]);
+});
+
+test("a failed query reaches the exception tracker without its parameters", () => {
+  const seen: unknown[] = [];
+  const telemetry = composition.telemetry;
+  composition.telemetry = {
+    ...telemetry,
+    reportException: (error) => {
+      seen.push(error);
+    },
+  };
+  try {
+    reportServerException(
+      new DrizzleQueryError("select 1 where id = $1", ["secret-id"]),
+      "system:cron",
+      {},
+    );
+  } finally {
+    composition.telemetry = telemetry;
+  }
+  assert.equal((seen[0] as Error).message, "Failed query: select 1 where id = $1");
 });

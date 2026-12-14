@@ -2,12 +2,13 @@
  * The commit of a trace the SDK sent none for (decision commit-attribute). Pure: the drain step
  * `trace_commits` gives it the trace and the GitHub events of its code agent's repository.
  *
- * - The newest successful deployment (`deployment_status` `success`) at or before the trace start:
+ * - The newest successful deployment (source `deployment`) (`deployment_status` `success`) at or before the trace start:
  *   confidence 0.7. When the trace and the deployment both name an environment, they must match,
  *   and a match is 0.8; a deployment in another environment is passed over. A trace with no
  *   environment takes only the deployments of the default branch: a pull request's preview is not
  *   its commit.
- * - Else the newest push to the repository's default branch at or before the trace start: 0.4.
+ * - Else the newest push to the repository's default branch at or before the trace start: 0.4,
+ *   source `inferred` (a guess from the time).
  * - Else no commit.
  */
 
@@ -27,7 +28,8 @@ export type DeploymentCandidate = {
 /** A push to the default branch, by its new head. */
 export type PushCandidate = { sha: string; occurredAt: Date };
 
-export type InferredCommit = { sha: string; confidence: number };
+/** The commit, and what gave it: a deployment GitHub reported, or a push (a guess from the time). */
+export type InferredCommit = { sha: string; confidence: number; from: "deployment" | "push" };
 
 export const DEPLOYMENT_CONFIDENCE = 0.7;
 export const ENVIRONMENT_MATCH_CONFIDENCE = 0.8;
@@ -52,10 +54,11 @@ export function inferCommit(
     return {
       sha: deployment.sha,
       confidence: matched ? ENVIRONMENT_MATCH_CONFIDENCE : DEPLOYMENT_CONFIDENCE,
+      from: "deployment",
     };
   }
   const push = newestBefore(pushes, trace.startedAt);
-  return push ? { sha: push.sha, confidence: PUSH_CONFIDENCE } : null;
+  return push ? { sha: push.sha, confidence: PUSH_CONFIDENCE, from: "push" } : null;
 }
 
 /** The newest candidate at or before `at`. */

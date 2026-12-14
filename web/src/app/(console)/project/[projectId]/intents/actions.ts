@@ -3,11 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { findProjectScope, requireProjectScope } from "@/lib/console/scope/project-scope";
 import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
+import type { TurnSourceFilter } from "@/lib/ledger/types";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { getSessionContext } from "@/lib/platform/session";
 import { reportServerException, trackServerEvent } from "@/lib/platform/telemetry";
 import { enqueueAssignTopicsJob, loadTopicReading } from "@/lib/readings/topics/queries";
+import { insightsForSource } from "@/lib/readings/topics/sources";
 import type { IntentAsksTree } from "@/lib/views/intents/asks-tree";
 import type { IntentBreakdown, IntentBreakdownSummary } from "@/lib/views/intents/breakdown";
 import {
@@ -24,6 +26,7 @@ import {
   pickLeads,
 } from "@/lib/views/intents/topics-examples";
 import { type IntentStepsRead, loadIntentSteps } from "@/lib/views/intents/topics-steps-load";
+import { parseSourceParam } from "@/lib/views/sources/param";
 
 /**
  * The server calls the Intents pages make. Each re-resolves the session and
@@ -42,12 +45,19 @@ import { type IntentStepsRead, loadIntentSteps } from "@/lib/views/intents/topic
 
 const logger = getLogger("topics/actions");
 
+/** The breakdown read's options for the page's `?source=` value (FCI-85); none for the whole project. */
+function sourceOptions(source: string | null): { source?: TurnSourceFilter } {
+  const parsed = parseSourceParam(source);
+  return parsed ? { source: parsed } : {};
+}
+
 const NOT_FOUND = { ok: false, message: "Not found." } as const;
 
 export type ExamplesResult = { ok: true; examples: ExampleAsk[] } | { ok: false; message: string };
 
 export async function loadTopicExamplesAction(
   projectId: string,
+  source: string | null,
   target: ExampleTarget,
 ): Promise<ExamplesResult> {
   if (!isDbConfigured()) return { ok: false, message: "No database connected." };
@@ -57,7 +67,10 @@ export async function loadTopicExamplesAction(
     if (!scope) return NOT_FOUND;
     const reading = await loadTopicReading(scope.project.id);
     if (!reading) return { ok: true, examples: [] };
-    const ids = exampleTurnIds(reading.insights, target);
+    const ids = exampleTurnIds(
+      insightsForSource(reading.insights, parseSourceParam(source)),
+      target,
+    );
     return { ok: true, examples: await loadExampleAsks(scope.project.id, ids) };
   } catch (error) {
     logger.error({ err: error, project_id: projectId }, "topic examples read failed");
@@ -71,7 +84,10 @@ export type LeadsResult =
   | { ok: false; message: string };
 
 /** One example ask per intent, by intent id: the second line of each row on All intents. */
-export async function loadIntentLeadsAction(projectId: string): Promise<LeadsResult> {
+export async function loadIntentLeadsAction(
+  projectId: string,
+  source: string | null,
+): Promise<LeadsResult> {
   if (!isDbConfigured()) return { ok: false, message: "No database connected." };
   if (!(await getSessionContext())) return { ok: false, message: "Not signed in." };
   try {
@@ -79,7 +95,7 @@ export async function loadIntentLeadsAction(projectId: string): Promise<LeadsRes
     if (!scope) return NOT_FOUND;
     const reading = await loadTopicReading(scope.project.id);
     if (!reading) return { ok: true, leads: {} };
-    const candidates = leadTurnIds(reading.insights);
+    const candidates = leadTurnIds(insightsForSource(reading.insights, parseSourceParam(source)));
     const read = await loadExampleAsks(scope.project.id, [...candidates.values()].flat());
     return { ok: true, leads: pickLeads(candidates, read) };
   } catch (error) {
@@ -105,6 +121,7 @@ const TOPIC_ID_MAX = 128;
  */
 export async function loadIntentDetailAction(
   projectId: string,
+  source: string | null,
   topicId: string,
 ): Promise<IntentDetailResult> {
   if (typeof topicId !== "string" || topicId.length === 0 || topicId.length > TOPIC_ID_MAX) {
@@ -116,7 +133,7 @@ export async function loadIntentDetailAction(
     const scope = await findProjectScope(projectId);
     if (!scope) return NOT_FOUND;
     const [breakdown, steps] = await Promise.all([
-      loadIntentBreakdown(scope.project.id, topicId),
+      loadIntentBreakdown(scope.project.id, topicId, sourceOptions(source)),
       loadIntentSteps(scope.project.id, topicId),
     ]);
     return { ok: true, breakdown, steps };
@@ -132,7 +149,10 @@ export type IntentRowsResult =
   | { ok: false; message: string };
 
 /** What each intent's asks are for, by intent id: the rows a chevron opens on All intents. */
-export async function loadIntentRowsAction(projectId: string): Promise<IntentRowsResult> {
+export async function loadIntentRowsAction(
+  projectId: string,
+  source: string | null,
+): Promise<IntentRowsResult> {
   if (!isDbConfigured()) return { ok: false, message: "No database connected." };
   if (!(await getSessionContext())) return { ok: false, message: "Not signed in." };
   try {
@@ -140,7 +160,9 @@ export async function loadIntentRowsAction(projectId: string): Promise<IntentRow
     if (!scope) return NOT_FOUND;
     return {
       ok: true,
-      rows: Object.fromEntries(await loadIntentBreakdownSummary(scope.project.id)),
+      rows: Object.fromEntries(
+        await loadIntentBreakdownSummary(scope.project.id, sourceOptions(source)),
+      ),
     };
   } catch (error) {
     logger.error({ err: error, project_id: projectId }, "intent rows read failed");

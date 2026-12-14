@@ -109,7 +109,7 @@ export function TabSummaryView({
       aria-label={`${TAB_LABEL[state.tab]} summary`}
       data-tab-summary={state.tab}
       data-window={state.window}
-      className="flex flex-col gap-3 rounded-lg border border-line bg-raised px-4 py-3"
+      className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4 shadow-card lg:min-h-32 lg:flex-row lg:items-end lg:gap-10"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-ui font-medium text-fg">{TRACES_WINDOW_LABEL[state.window]}</h2>
@@ -129,7 +129,7 @@ function Body({ state }: { state: TabSummaryState }): ReactNode {
   if (state.status === "loading") {
     return (
       <p
-        className="flex min-h-20 items-center text-ui text-fg-subtle"
+        className="flex min-h-13 items-center text-ui text-fg-subtle"
         aria-busy="true"
         data-summary-state="loading"
       >
@@ -140,7 +140,7 @@ function Body({ state }: { state: TabSummaryState }): ReactNode {
   if (state.status === "unavailable") {
     return (
       <p
-        className="flex min-h-20 items-center text-ui text-fg-subtle"
+        className="flex min-h-13 items-center text-ui text-fg-subtle"
         data-summary-state="unavailable"
       >
         The numbers for {TRACES_WINDOW_LABEL[state.window].toLowerCase()} are not available right
@@ -168,7 +168,7 @@ function Body({ state }: { state: TabSummaryState }): ReactNode {
 export function SummaryNumbers({ figures, chart }: { figures: ReactNode; chart: ReactNode }) {
   return (
     <div className="flex flex-col gap-x-8 gap-y-3 lg:flex-row lg:items-end" data-summary-state="ok">
-      <dl className="flex shrink-0 flex-wrap gap-x-6 gap-y-2">{figures}</dl>
+      <dl className="flex shrink-0 flex-wrap items-start gap-x-7 gap-y-2">{figures}</dl>
       {chart}
     </div>
   );

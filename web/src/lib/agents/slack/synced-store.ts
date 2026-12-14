@@ -1,5 +1,4 @@
 import { type CardStore, createDrizzleCardStore } from "@/lib/agents/cards/store";
-import { agentsEnabled } from "@/lib/agents/gate";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { deploymentOrigin } from "@/lib/views/slack/app";
@@ -20,12 +19,6 @@ export function slackSyncDeps(db: ReturnType<typeof getDb> = getDb()): SyncDeps 
   return {
     store: createDrizzleSlackCardStore(db),
     workspace: slackWorkspace(),
-    enabled: (card) =>
-      agentsEnabled({
-        projectId: card.projectId,
-        organizationId: card.organizationId,
-        actor: `project:${card.projectId}`,
-      }).catch(() => false),
     origin: deploymentOrigin(),
     log: (fields, event) => logger.warn(fields, event),
   };

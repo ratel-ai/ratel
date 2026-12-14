@@ -15,15 +15,12 @@ import type { LineageRef } from "./types";
  * the loop recorded or, without one, from the issue that names the fix. An
  * eval is not on that chain (it comes from the fix, the shipment does not
  * come from it), so the newest eval recorded for the trail's fix is placed
- * right after the fix, when the eval gate is on for the reader.
+ * right after the fix.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export interface TrailContext extends LineageContext {
-  /** May the trail name the fix's eval? Only with `cloud-eval-gate` on, where its page exists. Defaults to false. */
-  evals?: boolean;
-}
+export type TrailContext = LineageContext;
 
 /**
  * `source` is the shipment's source as Ship's list already names it: a step
@@ -40,7 +37,7 @@ export async function shipmentTrail(
       ? { ...ref, label: source.label }
       : ref,
   );
-  if (!ctx.evals || chain.some((ref) => ref.kind === "eval")) return chain;
+  if (chain.some((ref) => ref.kind === "eval")) return chain;
   const at = chain.findIndex((ref) => ref.kind === "fix");
   if (at < 0) return chain;
   const step = await evalOfFix(db, ctx.projectId, chain[at]!.id);

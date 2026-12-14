@@ -16,7 +16,6 @@ import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
-import { evalGateEnabledFor } from "@/lib/views/eval-gate/gate";
 import { fixHref } from "@/lib/views/fixes/href";
 import { lineageShowsTraces } from "@/lib/views/lineage/plan";
 import { loadShipments, type ShipmentRow } from "@/lib/views/lineage/shipments";
@@ -77,23 +76,16 @@ async function ShipPageContent({
           operation: "ship_lineage_chain",
           distinctId,
           fallback: opened.source ? [opened.source, opened.ref] : [opened.ref],
-          load: async () => {
-            const evals = await evalGateEnabledFor(organization).catch(() => false);
-            return withStatementTimeout(
+          load: () =>
+            withStatementTimeout(
               (db) =>
                 shipmentTrail(
                   opened.ref,
-                  {
-                    projectId: project.id,
-                    traces: lineageShowsTraces(organization),
-                    evals,
-                    db,
-                  },
+                  { projectId: project.id, traces: lineageShowsTraces(organization), db },
                   opened.source,
                 ),
               { operation: "ship_lineage_chain" },
-            );
-          },
+            ),
         }),
       }
     : null;

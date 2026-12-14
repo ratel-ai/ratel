@@ -9,7 +9,11 @@ import type { CopyDb } from "./write";
 
 const DAY_MS = 86_400_000;
 
-/** A step that runs only with a ClickHouse URL, on the shared client and database. */
+/**
+ * A step that runs only with a ClickHouse URL, on the shared client and database. Each step is
+ * idempotent (counts and compare-and-repair, copies by key, deletes of what is due), so a
+ * short-lived connection failure gets one retry in the same tick.
+ */
 function step(
   name: string,
   run: (client: ClickHouseClient, db: CopyDb) => Promise<Record<string, unknown> | undefined>,
@@ -18,6 +22,7 @@ function step(
   return {
     name,
     phase: "after",
+    retryOnTransient: true,
     ...(retentionOnly ? { retentionOnly } : {}),
     run: async () => {
       if (!clickHouseWritesEnabled()) return undefined;

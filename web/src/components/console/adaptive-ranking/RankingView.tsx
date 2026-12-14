@@ -175,7 +175,7 @@ function GraphReading({ graph }: { graph: RankingGraphView }) {
 
       <Section title="How far it has learned">
         <dl className="grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-1.5 rounded-lg border border-line p-4">
+          <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-raised p-4">
             <dt className="text-xs font-medium text-fg-subtle">Learned</dt>
             <dd className="flex items-center gap-3">
               <span className="text-2xl font-semibold tracking-tight text-fg tabular-nums">
@@ -191,7 +191,7 @@ function GraphReading({ graph }: { graph: RankingGraphView }) {
               Of ask groups seen often enough to count in full.
             </dd>
           </div>
-          <div className="flex flex-col gap-1.5 rounded-lg border border-line p-4">
+          <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-raised p-4">
             <dt className="text-xs font-medium text-fg-subtle">Room used</dt>
             <dd className="flex items-center gap-3">
               <span className="text-2xl font-semibold tracking-tight text-fg tabular-nums">
@@ -228,7 +228,7 @@ export function RankingEmpty({ steps }: { steps: readonly ChecklistStep[] }) {
     <section
       aria-label="Set up adaptive ranking"
       data-ranking-empty=""
-      className="flex flex-col gap-6 rounded-lg border border-line p-6"
+      className="flex flex-col gap-6 rounded-lg border border-line bg-raised p-6"
     >
       <EmptyState
         emblem

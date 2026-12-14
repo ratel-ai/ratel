@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
+import { recordStatements, rowsScanned } from "@/lib/platform/db/plan-test-support";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { SessionsDb } from "@/lib/synthesis/traces-sessions/cursor";
@@ -157,6 +158,83 @@ test("the page query reads only the turn ledger and the trace rollup", () => {
   assert.match(text, /otel_trace_summaries/);
   assert.doesNotMatch(text, /otel_spans|\bevents\b/);
 });
+
+test("a project the planner's statistics do not know: a page reads its own sessions, Failed reads the project once", async () => {
+  // The statistics know the other project only, as after a load that no ANALYZE has seen. The
+  // planner then expects one row from each read of the project.
+  const client = await createMigratedPGlite();
+  const db = drizzle(client, { schema }) as unknown as TestDb;
+  await client.exec(`
+    insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
+    insert into projects (id, organization_id, name, slug) values
+      ('${PROJECT_ID}', '${ORGANIZATION_ID}', 'Agent', 'agent'),
+      ('${OTHER_PROJECT_ID}', '${ORGANIZATION_ID}', 'Other', 'other');
+  `);
+  await client.exec(manySessions(OTHER_PROJECT_ID, 300));
+  await client.exec("vacuum analyze");
+  await client.exec(manySessions(PROJECT_ID, 3000));
+  const [{ rows: projectRows }] = [
+    await client.query<{ n: number }>(
+      `select ((select count(*) from trace_turns where project_id = $1) + (select count(*) from trace_turn_steps where project_id = $1)
+        + (select count(*) from trace_events where project_id = $1) + (select count(*) from otel_trace_summaries where project_id = $1)
+        + (select count(*) from otel_spans where project_id = $1))::int as n`,
+      [PROJECT_ID],
+    ),
+  ];
+  const all = projectRows[0].n;
+
+  const page = await recordStatements(db, (on) =>
+    listSessionList(PROJECT_ID, { filter: "all", limit: 10, now: NOW }, on),
+  );
+  assert.equal(page.result.items.length, 10);
+  for (const statement of page.statements) {
+    const scanned = await rowsScanned(client, statement);
+    assert.ok(scanned <= all / 2, `All: ${scanned} of ${all} rows, ${statement.sql}`);
+  }
+  const failed = await recordStatements(db, (on) =>
+    listSessionList(PROJECT_ID, { filter: "failed", limit: 10, now: NOW }, on),
+  );
+  assert.equal(failed.result.items.length, 10);
+  assert.ok(failed.result.items.every((row) => row.status === "failed"));
+  for (const statement of failed.statements) {
+    const scanned = await rowsScanned(client, statement);
+    assert.ok(scanned <= 2 * all, `Failed: ${scanned} of ${all} rows, ${statement.sql}`);
+  }
+});
+
+/**
+ * `count` OTLP sessions of 1 or 2 turns, one run each: a root and a model call with the ask, an
+ * agent-run step and a tool step. Every seventh run failed.
+ */
+function manySessions(project: string, count: number): string {
+  const run = `select n, md5('${project}' || n) as trace, 'conv-' || (n - n % 2 * (n % 3 = 0)::int) as session,
+      timestamptz '${iso(0)}' - n * interval '1 minute' as at, n % 7 = 0 as failed
+    from generate_series(1, ${count}) n`;
+  const ask = JSON.stringify([
+    { role: "user", parts: [{ type: "text", content: "Where is my order?" }] },
+  ]);
+  return `
+    insert into trace_turns (id, project_id, session_id, turn_key, turn_source, lane, status, started_at, ended_at, last_received_at, error_count)
+    select md5(trace || 'turn')::uuid, '${project}', session, 'otlp:' || trace, 'otlp', 'otlp', 'closed', at, at + interval '5 s', at + interval '5 s', failed::int
+    from (${run}) r;
+    insert into trace_events (id, project_id, type, client_event_id, trace_id, occurred_at, payload)
+    select md5(trace || 'event' || j)::uuid, '${project}', case when j = 0 then 'agent_run' else 'invoke_end' end, trace || j, trace, at, '{}'
+    from (${run}) r, generate_series(0, 1) j;
+    insert into trace_turn_steps (turn_id, project_id, ordinal, kind, event_type, trace_event_id, occurred_at, received_at)
+    select md5(trace || 'turn')::uuid, '${project}', j, case when j = 0 then 'agent' else 'invoke' end,
+      case when j = 0 then 'agent_run' else 'invoke_end' end, md5(trace || 'event' || j)::uuid, at, at
+    from (${run}) r, generate_series(0, 1) j;
+    insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error, run_failed, input_tokens, output_tokens, cost_usd, spans_max_received_at)
+    select '${project}', trace, at, 5000, failed, failed, 10, 5, 0.01, at from (${run}) r;
+    insert into otel_spans (id, project_id, trace_id, span_id, parent_span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, attributes)
+    select md5(trace || 'span' || j)::uuid, '${project}', trace, substr(md5(trace || j), 1, 16),
+      case when j = 0 then null else substr(md5(trace || 0), 1, 16) end,
+      case when j = 0 then 'invoke_agent support-agent' else 'chat' end, 1, case when j = 0 then 'other' else 'llm_call' end,
+      at, at + interval '5 s', 5000, case when j = 0 and failed then 2 else 1 end,
+      case when j = 0 then '{}'::jsonb else jsonb_build_object('gen_ai.input.messages', '${ask}') end
+    from (${run}) r, generate_series(0, 1) j;
+  `;
+}
 
 function pick(row: SessionListRow) {
   const {

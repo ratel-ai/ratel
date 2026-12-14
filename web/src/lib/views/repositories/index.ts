@@ -65,11 +65,6 @@ export {
   listLinkedGithubEvents,
   MAX_EVENT_LIMIT,
 } from "./events/store";
-export {
-  repositoriesEnabledForProject,
-  repositoriesOffForAll,
-  repositoryOrganizationIds,
-} from "./gate";
 export { configuredGitHubApp } from "./github/app";
 export { completeManifest } from "./github/manifest-flow";
 export type {
@@ -110,9 +105,17 @@ export {
   type RatelCloudSimulatedView,
   setRatelCloudSimulatedFor,
 } from "./ratel-cloud/wiring";
+export { releaseContextFor, releasesFor } from "./releases/service";
+export type { Release, ReleaseContext } from "./releases/timeline";
+export { releaseServiceDeps } from "./releases/wiring";
 export { safeReturnTo, setupLanding } from "./return-to";
 export { completeSetup, type SetupDeps, type SetupInput, type SetupResult } from "./setup";
 export * from "./setup/index";
+export {
+  MAX_COUNTED_TRACES,
+  type RepositoryCounts,
+  repositoryStatusCounts,
+} from "./status/counts";
 export {
   commitChangeDeps,
   type GitHubAppSetupView,

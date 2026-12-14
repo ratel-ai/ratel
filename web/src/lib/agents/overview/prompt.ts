@@ -1,7 +1,7 @@
 import { canonicalJson } from "@/lib/agents/cards/domain";
 
 /**
- * What an Overview run is told (`overviewSetup`). The member works on the Overview's cards, not in
+ * What an Overview run is told. The member works on the Overview's cards, not in
  * a chat: an edit of a card asks for that card's next version, which replaces it; an ask in the
  * HUD gets cards back, new ones or replacements of the cards in view, and may rearrange the
  * member's own Overview at once (`layout.ts`), which they take back with Undo. The run is a background ask

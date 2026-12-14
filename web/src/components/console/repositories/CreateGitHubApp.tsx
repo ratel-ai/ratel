@@ -23,7 +23,7 @@ export function CreateGitHubApp({
   restricted: boolean;
 }) {
   return (
-    <div className="flex flex-col items-start gap-4 rounded-lg border border-line p-5">
+    <div className="flex flex-col items-start gap-4 rounded-lg border border-line bg-raised p-5">
       <div className="flex flex-col gap-1">
         <p className="text-sm text-fg">This install has no GitHub App yet.</p>
         <p className="text-ui text-fg-muted">{explanation(setup)}</p>

@@ -10,6 +10,7 @@ import {
   type WindowDays,
   type WindowOption,
 } from "@/lib/readings/trace-signals/view";
+import { withSourceParam } from "@/lib/views/sources/param";
 
 /**
  * 7, 30 or 90 days, as links (the window is URL state, `?days=`), in the segmented look every
@@ -21,10 +22,13 @@ export function WindowSwitch({
   projectId,
   windowDays,
   options,
+  source = null,
 }: {
   projectId: string;
   windowDays: WindowDays;
   options: readonly WindowOption[];
+  /** The page's `?source=` value (FCI-85), kept by each window's link; null for the whole project. */
+  source?: string | null;
 }) {
   if (options.length === 0) return null;
   const item =
@@ -68,7 +72,7 @@ export function WindowSwitch({
         return (
           <Link
             key={option.days}
-            href={agentHealthHref(projectId, option.days)}
+            href={withSourceParam(agentHealthHref(projectId, option.days), source)}
             scroll={false}
             aria-current={active ? "true" : undefined}
             className={cn(

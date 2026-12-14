@@ -21,7 +21,6 @@ The file-by-file detail is in
 
 | Need | Why |
 |---|---|
-| `FF_GITHUB_REPOSITORIES=true`, or `RATEL_EXPERIMENTAL_FEATURES=1` | The feature is behind this flag. Set it in the install's `.env` and run `docker compose up -d --wait`. With it off, **Settings › Repositories** and the GitHub routes answer 404. |
 | `RATEL_SECRET_KEY` (32 or more characters, `openssl rand -hex 32`) | Ratel keeps the App's private key and secrets sealed with it. Not needed when you set the `GITHUB_*` variables yourself. |
 | `APP_PUBLIC_URL` | The address that GitHub calls (webhook) and sends people back to (setup). Without it, Ratel uses `BASE_URL`. On `localhost`, see [Receive webhooks on localhost](#receive-webhooks-on-localhost). |
 | A proxy rule, behind a login | GitHub's webhook comes to `/api/v1/github/webhook`, which must pass without the login. A proxy that lets `/api/v1` through (as `install.sh --access public` does) needs no other rule. `/api/github/setup` is a page that the person's browser opens, so it keeps the login. |
@@ -29,7 +28,7 @@ The file-by-file detail is in
 
 ## 1. Create your GitHub App
 
-**Local development without an App:** set `GITHUB_APP_FAKE=1` (with `FF_GITHUB_REPOSITORIES`, never in production). It puts an in-memory GitHub behind the console. `Connect GitHub` installs it at once, and it holds one repository, `ratel-demo/support-agents`, the demo repository of `web/scripts/demo-github-flow.mts`. What it is given (pull requests, secrets) lives in the server's memory until a restart.
+**Local development without an App:** set `GITHUB_APP_FAKE=1` (never in production). It puts an in-memory GitHub behind the console. `Connect GitHub` installs it at once, and it holds one repository, `ratel-demo/support-agents`, the demo repository of `web/scripts/demo-github-flow.mts`. What it is given (pull requests, secrets) lives in the server's memory until a restart.
 
 ### With one click (recommended)
 
@@ -189,7 +188,7 @@ In the App's settings, **Advanced › Recent Deliveries** shows each delivery an
 |---|---|
 | 202 | Ratel took the delivery. |
 | 401 | The signature does not match: the webhook secret in GitHub is not the one Ratel has. |
-| 404 | No webhook secret on the install, or the feature is off (neither `FF_GITHUB_REPOSITORIES` nor `RATEL_EXPERIMENTAL_FEATURES` is on). |
+| 404 | No webhook secret on the install. |
 | 413 | The body is over 25 MB. |
 
 You can redeliver a delivery from there. Ratel handles each delivery id once.

@@ -6,6 +6,7 @@ import { createFakeSimulatorModel } from "@/lib/contracts/simulator-model.fake";
 
 process.env.RATEL_COMPOSITION = "oss";
 const { createComposition } = await import("@/lib/composition");
+const { ossSession } = await import("@/lib/adapters/oss/session");
 const { drainSteps, jobHandlers, liveJobIds } = await import("@/lib/composition/registry");
 const { allowsInward, scanEeBoundary } = await import("../../../../scripts/check-ee-boundary.mjs");
 
@@ -80,15 +81,25 @@ describe("createComposition", () => {
   it("assembles the OSS edition with the five ports", async () => {
     const composition = createComposition("oss");
     assert.equal(composition.edition, "Ratel OSS");
-    assert.deepEqual(composition.organizationNav, []);
+    assert.deepEqual(
+      composition.organizationNav.map((item) => item.path),
+      ["team"],
+      "the open-source login's Members",
+    );
     assert.deepEqual(composition.projectNav, []);
-    const session = await composition.session.resolveSession();
-    assert.equal(session?.user.name, "Local operator");
+    // The open-source login (ADR-0027): Cloud never gets it, as the next test shows.
+    assert.equal(composition.session, ossSession);
     assert.equal(await composition.session.actingAs(), null);
     assert.equal(composition.entitlements.planId({ id: "org" }), "oss");
     assert.deepEqual(await composition.entitlements.checkEventQuota({ id: "org" }), { ok: true });
     assert.equal(composition.embeddingProvider.local, true);
     assert.deepEqual(composition.registry.registrations(), []);
+  });
+
+  it("never gives the Cloud edition the open-source login (ADR-0027)", () => {
+    const composition = createComposition("cloud", { eeComposition: cloudPorts });
+    assert.equal(composition.session, cloudPorts.session);
+    assert.notEqual(composition.session, ossSession);
   });
 
   it("assembles the Cloud edition from the seam", async () => {
@@ -277,6 +288,7 @@ describe("registry root", () => {
     assert.deepEqual(Object.keys(jobHandlers()).sort(), [
       "agent_run",
       "assign_topics",
+      "backfill_turn_sources",
       "build_trace_turns",
       "categorize_queries",
       "cluster_intents",
@@ -286,6 +298,7 @@ describe("registry root", () => {
       "explore_tool_usage",
       "fill_trace_properties",
       "fold_intent_graph",
+      "judge_session_issues",
       "label_workflows",
       "match_quality_run",
       "refresh_task_eval_set",
@@ -313,6 +326,7 @@ describe("registry root", () => {
         "before:ingest_batches_reap",
         "before:ingest_queue_depth",
         "before:trace_turns_build_enqueue",
+        "before:turn_sources_backfill_enqueue",
         "before:query_categorizations_enqueue",
         "before:intent_graph_fold_enqueue",
         "before:intent_engine_enqueue",

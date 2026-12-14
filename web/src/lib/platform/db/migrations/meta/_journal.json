@@ -918,6 +918,125 @@
       "when": 1796934272318,
       "tag": "0130_decision_mappings",
       "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1796989689401,
+      "tag": "0131_code_agent_link_reasons",
+      "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1796991104757,
+      "tag": "0132_trace_commit_ref",
+      "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1797011467827,
+      "tag": "0133_onboarding_skipped_steps_connect_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "7",
+      "when": 1797062171882,
+      "tag": "0134_install_defaults",
+      "breakpoints": true
+    },
+    {
+      "idx": 135,
+      "version": "7",
+      "when": 1797062172882,
+      "tag": "0135_local_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "7",
+      "when": 1797062173882,
+      "tag": "0136_local_invites",
+      "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1797095188044,
+      "tag": "0137_turn_events_agent_run_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1797099306686,
+      "tag": "0138_span_errors_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1797130864574,
+      "tag": "0139_spans_mcp_client",
+      "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1797130864575,
+      "tag": "0140_trace_session_issues",
+      "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1797130864576,
+      "tag": "0141_session_issue_findings",
+      "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1797130864577,
+      "tag": "0142_session_issue_archive",
+      "breakpoints": true
+    },
+    {
+      "idx": 143,
+      "version": "7",
+      "when": 1797130864578,
+      "tag": "0143_session_issue_agent",
+      "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1797130864579,
+      "tag": "0144_session_issue_proposals",
+      "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1797130864580,
+      "tag": "0145_session_issue_open_once",
+      "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1797171527791,
+      "tag": "0146_trace_turn_sources",
+      "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1797173405675,
+      "tag": "0147_otel_spans_started_received_index",
+      "breakpoints": true
     }
   ]
 }

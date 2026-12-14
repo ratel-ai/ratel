@@ -49,7 +49,7 @@ export function CatalogSkeleton({ page }: { page: keyof typeof HEADERS }) {
         </div>
       ) : (
         <div aria-hidden className="flex flex-col gap-6 px-6 py-6 lg:px-8">
-          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line bg-clip-padding lg:grid-cols-4">
             {Array.from({ length: 4 }, (_, index) => (
               <div key={index} className="flex h-24 flex-col gap-2 bg-app p-4">
                 <Skeleton className="h-3 w-16" />
@@ -58,7 +58,7 @@ export function CatalogSkeleton({ page }: { page: keyof typeof HEADERS }) {
             ))}
           </div>
           <Skeleton className="h-8 w-72" />
-          <div className="divide-y divide-line rounded-lg border border-line">
+          <div className="divide-y divide-line rounded-lg border border-line bg-raised">
             {Array.from({ length: 10 }, (_, index) => (
               <div key={index} className="flex h-9 items-center gap-4 px-4">
                 <Skeleton className="h-3.5 w-40" />

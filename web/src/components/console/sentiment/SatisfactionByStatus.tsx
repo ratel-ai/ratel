@@ -11,7 +11,7 @@ import type { Overview } from "@/lib/views/traces/sentiment/overview";
 import { TASK_FILTER_LABEL, TASK_FILTER_MEANING } from "@/lib/views/traces/sentiment/page-kinds";
 import type { TaskFilter } from "@/lib/views/traces/sentiment/page-paths";
 
-const HEAD = "py-2 font-medium";
+const HEAD = "h-9 bg-band font-medium first:pl-4 last:pr-4";
 
 /**
  * How satisfied people were in each task status: satisfied of the turns

@@ -57,14 +57,12 @@ function setup() {
       ...projectAgentOperations({
         store: () => memory.store,
         approvals: () => approvals,
-        enabled: async () => true,
         scheduleRun: (projectId) => scheduled.push(projectId),
         usageByAgent: async () => [],
         checkBudget: async () => ({ allowed: true }) as never,
         now: () => new Date(),
       }),
       ...agentApprovalOperations({
-        enabled: async () => true,
         approvalDeps: (access) => ({
           ...access,
           threads: memory.store,

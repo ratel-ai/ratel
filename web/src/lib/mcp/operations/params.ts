@@ -39,3 +39,34 @@ export const endUserIdParam = z
 
 /** Every project-scoped operation starts from this shape. */
 export const projectScoped = { projectId: projectIdParam };
+
+/**
+ * One source of the project (FCI-83): an agent or an MCP server, by the keys `list_agents` and
+ * `list_mcp_servers` return. Health, Tasks and Intents then read only that source's runs.
+ */
+export const sourceParams = {
+  agentKey: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe("Read only the runs of this agent (its key from list_agents)."),
+  mcpServer: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe("Read only the runs of this MCP server (its key from list_mcp_servers)."),
+};
+
+/** The source a call names, or undefined for the whole project. */
+export function sourceOf(params: {
+  agentKey?: string | undefined;
+  mcpServer?: string | undefined;
+}): { agentKey?: string; mcpServer?: string } | undefined {
+  if (params.agentKey === undefined && params.mcpServer === undefined) return undefined;
+  return {
+    ...(params.agentKey !== undefined ? { agentKey: params.agentKey } : {}),
+    ...(params.mcpServer !== undefined ? { mcpServer: params.mcpServer } : {}),
+  };
+}

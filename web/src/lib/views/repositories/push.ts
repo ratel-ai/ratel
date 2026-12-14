@@ -1,5 +1,4 @@
 import { z } from "zod";
-import type { FlagSubject } from "@/lib/contracts/feature-flags";
 import type { PushedCommitInput } from "./store";
 
 /**
@@ -41,7 +40,6 @@ export const pushedGitSchema = z.object({
 export const MAX_DIFF_BYTES = 524_288;
 
 export type PushDeps = {
-  enabled(subject: FlagSubject): Promise<boolean>;
   recordPushedCommit(input: PushedCommitInput): Promise<{ id: string }>;
   /**
    * Queues again the pull request checks that wait for the image of this commit (`before-after/`).
@@ -53,7 +51,6 @@ export type PushDeps = {
 };
 
 export type PushInput = {
-  organizationId: string;
   projectId: string;
   versionId: string;
   /** The push body's `git`, as sent, with its diff. */
@@ -63,10 +60,6 @@ export type PushInput = {
 export type PushResult = { recorded: true; commitId: string } | { recorded: false; reason: string };
 
 export async function recordPush(input: PushInput, deps: PushDeps): Promise<PushResult> {
-  const subject = { organizationId: input.organizationId, projectId: input.projectId };
-  if (!(await deps.enabled(subject).catch(() => false))) {
-    return { recorded: false, reason: "flag off" };
-  }
   const sent = input.git;
   if (!sent || typeof sent !== "object" || !("repository" in sent)) {
     return { recorded: false, reason: "no repository" };

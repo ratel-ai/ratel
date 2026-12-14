@@ -37,8 +37,6 @@ export type ShellSession = {
 export type ShellSwitches = {
   /** The edition's `hiddenOrganizationNav` paths, per organization slug. */
   hiddenOrganizationNav: Record<string, readonly string[]>;
-  /** The organizations with `agentsPages` on: their rail shows Agents and MCP servers under Traces. */
-  entityPagesOrganizations?: readonly string[];
   /** `sentimentAnalysis` (RC-357): the organizations whose projects show Sentiment analysis under Traces. */
   sentimentOrganizations?: readonly string[];
   /** `hallucinationDetection`: the organizations whose projects show Hallucinations under Agent health. */
@@ -47,12 +45,6 @@ export type ShellSwitches = {
   sandboxOrganizations?: readonly string[];
   /** The organizations with `evals` on: their rail shows Evals. */
   evalsOrganizations?: readonly string[];
-  /** The organizations with `agents` on: their rail shows the Agent tab. */
-  agentOrganizations?: readonly string[];
-  /** The organizations with `agentConfig` on: their rail shows Prompts and Models under Catalog. */
-  agentConfigOrganizations?: readonly string[];
-  /** `overviewSetup`: the organizations where a Reply on a card asks for its next version. */
-  overviewSetupOrganizations?: readonly string[];
 };
 
 /** The edition's pages in the rail: known before anything is read. */
@@ -106,10 +98,6 @@ export type ShellRail = {
   activeId: string | null;
   /** Inside a project ⌘K reaches the organization's pages too. */
   organizationItems: NavItem[];
-  /** The `agents` switch for the shown organization: the Agent tab and the floating agent. */
-  agentPage: boolean;
-  /** `overviewSetup` for the shown organization: a Reply on a card asks for its next version. */
-  cardVersions: boolean;
 };
 
 export function shellRail(
@@ -125,29 +113,22 @@ export function shellRail(
     nav.organizationNav,
     (organizationSlug && switches.hiddenOrganizationNav[organizationSlug]) || [],
   );
-  const entityPages = Boolean(
-    organization && switches.entityPagesOrganizations?.includes(organization.id),
-  );
   const sentiment = Boolean(
     organization && switches.sentimentOrganizations?.includes(organization.id),
   );
   const hallucinations = Boolean(
     organization && switches.hallucinationOrganizations?.includes(organization.id),
   );
-  const agentPage = on(switches.agentOrganizations);
   const items = consoleNav({
     projectId: project?.id,
     organizationSlug: organizationSlug ?? undefined,
     additions: nav.editionNav,
     organizationAdditions: organizationNav,
     projectGroups: nav.projectNav,
-    entityPages,
     sentiment,
     hallucinations,
     sandboxPage: on(switches.sandboxOrganizations),
     evalsPage: on(switches.evalsOrganizations),
-    agentPage,
-    agentConfigPages: on(switches.agentConfigOrganizations),
   });
   const organizationItems = project
     ? consoleNav({
@@ -161,8 +142,6 @@ export function shellRail(
     items,
     activeId: activeNavItemId(pathname, items),
     organizationItems,
-    agentPage,
-    cardVersions: on(switches.overviewSetupOrganizations),
   };
 }
 

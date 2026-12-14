@@ -2,11 +2,12 @@ import { type SQL, sql } from "drizzle-orm";
 import type { McpRole } from "@/lib/ingest/otlp/dimensions";
 import type { getDb } from "@/lib/platform/db/client";
 import type { AgentToolEntry, AgentToolFailure } from "./agents-model";
+import { type DailyRow, dailySeries, dayOf, windowDays } from "./days";
 
 /**
  * What the Agents and MCP servers pages read beyond `views/agents` and
- * `views/mcp-servers` (RP-28, the approved RP-25 design): runs and calls per
- * day for the sparklines, an agent's tools with their MCP server, the tools
+ * `views/mcp-servers` (RP-28, the approved RP-25 design): the MCP servers each
+ * agent calls, a server's calls per day for the sparklines, an agent's tools with their MCP server, the tools
  * and agents of each server, and the error text of failed calls.
  *
  * The error text is the span's `error.type` attribute, the one error field an
@@ -26,13 +27,6 @@ export interface EntityWindow {
   /** Exclusive. */
   until: Date;
   environment?: string | null;
-}
-
-export interface AgentListExtras {
-  /** Runs per day of the window, oldest first, by agent key (after merges). */
-  daily: Map<string, number[]>;
-  /** The MCP servers each agent calls. */
-  mcpServers: Map<string, number>;
 }
 
 /** The calls of one agent to one MCP server. */
@@ -106,26 +100,17 @@ const PARENT_JOIN = sql`left join lateral (
       limit 1
     ) p on s.parent_span_id is not null`;
 
-/** The days of the window: one sparkline point each. */
-export function windowDays(window: EntityWindow): number {
-  return Math.max(1, Math.ceil((window.until.getTime() - window.since.getTime()) / DAY_MS));
-}
-
-/** Runs per day and MCP servers per agent, for the list. Merged keys read as their target. */
-export async function listAgentExtras(
+/** How many MCP servers each agent calls, by agent key. Merged keys read as their target. */
+export async function countAgentMcpServers(
   projectId: string,
   window: EntityWindow,
   merges: ReadonlyMap<string, string>,
   db: ReadDb,
-): Promise<AgentListExtras> {
-  const [daily, servers] = await Promise.all([
-    db.execute(agentDailyRunsQuery(projectId, window, merges)).then(rowsOf<DailyRow>),
-    db.execute(agentMcpServerCountsQuery(projectId, window, merges)).then(rowsOf<CountRow>),
-  ]);
-  return {
-    daily: series(daily, windowDays(window)),
-    mcpServers: new Map(servers.map((row) => [row.key, Number(row.count)])),
-  };
+): Promise<Map<string, number>> {
+  const rows = rowsOf<CountRow>(
+    await db.execute(agentMcpServerCountsQuery(projectId, window, merges)),
+  );
+  return new Map(rows.map((row) => [row.key, Number(row.count)]));
 }
 
 /** Who calls which MCP server, busiest first. Merged keys read as their target. */
@@ -207,7 +192,7 @@ export async function listMcpServerExtras(
     db.execute(mcpReachQuery(projectId, window)).then(rowsOf<ReachRow>),
     db.execute(mcpLastErrorsQuery(projectId, window)).then(rowsOf<LastErrorRow>),
   ]);
-  const days = series(
+  const days = dailySeries(
     daily.map((row) => ({ ...row, key: mcpServerId(row.key, row.role) })),
     windowDays(window),
   );
@@ -281,28 +266,6 @@ export function mcpServerId(key: string, role: string): string {
 }
 
 // — Queries, exported for the read-budget test ————————————————————————————————
-
-/** Runs (agent × trace) per agent and day; a run's day is its first span's. */
-export function agentDailyRunsQuery(
-  projectId: string,
-  window: EntityWindow,
-  merges: ReadonlyMap<string, string> = new Map(),
-): SQL {
-  const merge = mergeJoin(merges);
-  return sql`
-    with runs as (
-      select ${merge.key} as agent_key, s.trace_id, min(s.started_at) as started_at
-      from otel_spans s${merge.join}
-      where ${agentSpans(projectId, window)}
-      group by 1, s.trace_id
-    )
-    select r.agent_key as key, ${dayOf(sql`r.started_at`, window)} as day, count(*)::int as count
-    from runs r
-    group by 1, 2
-    order by 1, 2
-    limit ${MAX_ROWS}
-  `;
-}
 
 /** How many MCP servers each agent calls (its client-side MCP spans). */
 export function agentMcpServerCountsQuery(
@@ -626,12 +589,6 @@ export function mcpRecentErrorsQuery(
 
 // — Helpers ——————————————————————————————————————————————————————————————————
 
-interface DailyRow {
-  key: string;
-  day: number | string;
-  count: number | string;
-}
-
 interface CountRow {
   key: string;
   count: number | string;
@@ -737,11 +694,6 @@ function withoutServerPrefix(raw: SQL, server: SQL): SQL {
     end, ''), '(unnamed)')`;
 }
 
-/** The window day (0 = the first) a timestamp falls in. */
-function dayOf(column: SQL, window: EntityWindow): SQL {
-  return sql`floor(extract(epoch from (${column} - ${window.since.toISOString()}::timestamptz)) / 86400)::int`;
-}
-
 /** The agent key read through the merges, as `views/agents` reads it. */
 function mergeJoin(
   merges: ReadonlyMap<string, string>,
@@ -763,18 +715,6 @@ function inList(values: readonly string[]): SQL {
     values.map((value) => sql`${value}`),
     sql`, `,
   )})`;
-}
-
-function series(rows: readonly DailyRow[], days: number): Map<string, number[]> {
-  const out = new Map<string, number[]>();
-  for (const row of rows) {
-    const day = Number(row.day);
-    if (day < 0 || day >= days) continue;
-    const values = out.get(row.key) ?? new Array(days).fill(0);
-    values[day] += Number(row.count);
-    out.set(row.key, values);
-  }
-  return out;
 }
 
 function groupReach(

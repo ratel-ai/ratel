@@ -6,7 +6,7 @@ const logger = getLogger("repositories/source-build");
 
 /**
  * `push` and `pull_request`: starts the source builds of the `Build on Ratel` agents that the change
- * touches (`source-build/triggers.ts`), for each flag-on project that links the repository. Its
+ * touches (`source-build/triggers.ts`), for each project that links the repository. Its
  * answer adds `sourceBuilds`. It runs before the before/after, which waits for these builds.
  */
 export const sourceBuildHandler: WebhookHandler = {

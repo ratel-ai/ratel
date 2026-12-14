@@ -6,8 +6,7 @@ import {
 
 /**
  * "Changes before this alert": the pushes, merged pull requests and deployments of the project's
- * linked repositories in the hour before the alert fired, read through `listGithubEvents` (behind
- * `githubRepositories`; the page asks only with the flag on).
+ * linked repositories in the hour before the alert fired, read through `listGithubEvents`.
  */
 
 export type AlertChange = {

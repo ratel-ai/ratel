@@ -1,4 +1,5 @@
 import { type TaskColorSlot, taskColors } from "@ratel/design-system/task-colors";
+import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import { SIGNAL_CATALOG } from "@/lib/readings/trace-signals/signals/catalog";
 import type {
   StoredWorkflow,
@@ -144,6 +145,8 @@ export interface TasksInputs {
   /** Null until topics have been assigned for the project. */
   topics: ReadonlyMap<string, readonly TaskTopic[]> | null;
   price: RoundTripPrice | null;
+  /** How many of the window's runs the reading read; null when not counted or not asked for. */
+  coverage?: ReadingCoverage | null;
 }
 
 /* - Shared pieces ------------------------------------------------------------ */
@@ -456,6 +459,8 @@ export interface TaskListModel {
   /** Read from runs with exact boundaries since this date, when guessed runs were left out, and how many were. */
   readingSince: string | null;
   excludedRuns: number;
+  /** How many of the window's runs the reading read, as Agent health says it; null when unknown. */
+  coverage?: ReadingCoverage | null;
 }
 
 export const LIST_TOPICS = 2;
@@ -538,6 +543,7 @@ export function buildTaskList(inputs: TasksInputs, options: TaskFixesOption = {}
     unserved: unservedOf(inputs.insights),
     readingSince: basis.readingSince,
     excludedRuns: basis.excludedRuns,
+    coverage: inputs.coverage ?? null,
   };
 }
 

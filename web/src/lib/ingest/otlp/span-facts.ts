@@ -1,3 +1,4 @@
+import { cutText } from "@/lib/platform/storable";
 import { attrString } from "./anyvalue";
 import { parsedValue } from "./attr-resolve";
 import { AGENT_DIMENSION, EXECUTE_TOOL, GEN_AI, NON_ROUND_TRIP_OPERATIONS } from "./constants";
@@ -53,12 +54,12 @@ const MAX_TOOL_NAME = 256;
 export function toolNameOf(span: DecodedSpan): string | null {
   for (const key of TOOL_NAME_KEYS) {
     const value = attrString(span.attributes, key)?.trim();
-    if (value) return value.slice(0, MAX_TOOL_NAME);
+    if (value) return cutText(value, MAX_TOOL_NAME);
   }
   for (const prefix of NAME_PREFIXES) {
     if (span.name.startsWith(prefix)) {
       const suffix = span.name.slice(prefix.length).trim();
-      if (suffix) return suffix.slice(0, MAX_TOOL_NAME);
+      if (suffix) return cutText(suffix, MAX_TOOL_NAME);
     }
   }
   return null;
@@ -79,15 +80,15 @@ const MCP_TOOL_NAME = /^mcp__(.+?)__./;
  */
 export function mcpServerOf(span: DecodedSpan, toolName: string | null): string | null {
   const named = attrString(span.attributes, AGENT_DIMENSION.mcpServer)?.trim();
-  if (named) return named.slice(0, MAX_DIMENSION);
+  if (named) return cutText(named, MAX_DIMENSION);
   const parsed = toolName?.match(MCP_TOOL_NAME)?.[1];
-  return parsed ? parsed.slice(0, MAX_DIMENSION) : null;
+  return parsed ? cutText(parsed, MAX_DIMENSION) : null;
 }
 
 /** The skill a span loaded or ran under (`ratel.skill.name`, AOBS-5), or null. */
 export function skillNameOf(span: DecodedSpan): string | null {
   return (
-    attrString(span.attributes, AGENT_DIMENSION.skillName)?.trim().slice(0, MAX_DIMENSION) || null
+    cutText(attrString(span.attributes, AGENT_DIMENSION.skillName)?.trim(), MAX_DIMENSION) || null
   );
 }
 
@@ -114,7 +115,7 @@ function definitionName(entry: unknown): string | undefined {
   const record = parsed as Record<string, unknown>;
   const fn = record.function as Record<string, unknown> | undefined;
   const name = record.name ?? fn?.name;
-  return typeof name === "string" && name.trim() ? name.trim().slice(0, MAX_MENU_NAME) : undefined;
+  return typeof name === "string" && name.trim() ? cutText(name.trim(), MAX_MENU_NAME) : undefined;
 }
 
 function definitionList(span: DecodedSpan): unknown[] {

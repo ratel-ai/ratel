@@ -1,6 +1,7 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { evalHref, runHref } from "@/lib/views/evals/paths";
 import { callText } from "@/lib/views/home/card-buttons";
 import type { NeedsYouCard, NeedsYouVisual } from "@/lib/views/home/needs-you";
@@ -17,6 +18,7 @@ export function AgentCardDetails({
   projectId,
   card,
   wide,
+  preview = false,
 }: {
   id: string;
   open: boolean;
@@ -24,6 +26,8 @@ export function AgentCardDetails({
   card: NeedsYouCard;
   /** The large card: the evidence takes two columns on a wide screen. */
   wide: boolean;
+  /** A card that is not made yet: its trace and eval references are words, not links. */
+  preview?: boolean;
 }) {
   return (
     <div id={id} className={open ? "flex flex-col gap-2.5 pt-1" : "hidden"} data-card-details>
@@ -38,13 +42,14 @@ export function AgentCardDetails({
               {item.label}
               {item.value ? <span className="font-medium text-fg">: {item.value}</span> : null}
               {item.traceIds?.map((traceId) => (
-                <Link
+                <RefLink
                   key={traceId}
                   href={traceHref(projectId, traceId)}
+                  preview={preview}
                   className="ml-2 text-accent-mark hover:underline"
                 >
                   {traceId.slice(0, 8)}
-                </Link>
+                </RefLink>
               ))}
             </li>
           ))}
@@ -54,7 +59,7 @@ export function AgentCardDetails({
         <ul className="flex flex-wrap gap-2 text-ui">
           {card.visual.map((visual) => (
             <li key={JSON.stringify(visual)}>
-              <VisualRef projectId={projectId} visual={visual} />
+              <VisualRef projectId={projectId} visual={visual} preview={preview} />
             </li>
           ))}
         </ul>
@@ -71,7 +76,15 @@ export function hasCardDetails(
   return Boolean(card.why || card.evidence.length > 0 || card.visual?.length || card.action);
 }
 
-function VisualRef({ projectId, visual }: { projectId: string; visual: NeedsYouVisual }) {
+function VisualRef({
+  projectId,
+  visual,
+  preview,
+}: {
+  projectId: string;
+  visual: NeedsYouVisual;
+  preview: boolean;
+}) {
   // A chip of the card: a ground, no border.
   const chip = cn(buttonVariants({ variant: "ghost", size: "sm" }), "bg-fg/6 text-fg");
   switch (visual.type) {
@@ -79,30 +92,57 @@ function VisualRef({ projectId, visual }: { projectId: string; visual: NeedsYouV
       return (
         <span className="flex flex-wrap gap-1">
           {visual.traceIds.map((traceId) => (
-            <Link key={traceId} href={traceHref(projectId, traceId)} className={chip}>
+            <RefLink
+              key={traceId}
+              href={traceHref(projectId, traceId)}
+              preview={preview}
+              className={chip}
+            >
               Trace {traceId.slice(0, 8)}
-            </Link>
+            </RefLink>
           ))}
         </span>
       );
     case "eval":
       return (
-        <Link
+        <RefLink
           href={
             visual.runId
               ? runHref(projectId, visual.evalId, visual.runId)
               : evalHref(projectId, visual.evalId)
           }
+          preview={preview}
           className={chip}
         >
           Eval result
-        </Link>
+        </RefLink>
       );
     case "widget": {
       const title = typeof visual.definition.title === "string" ? visual.definition.title : "Chart";
       return <span className={chip}>Chart: {title}</span>;
     }
   }
+}
+
+/** A reference of the card: a link, or its words only in a preview (no navigation, no prefetch). */
+function RefLink({
+  href,
+  preview,
+  className,
+  children,
+}: {
+  href: string;
+  preview: boolean;
+  className: string;
+  children: ReactNode;
+}) {
+  return preview ? (
+    <span className={className}>{children}</span>
+  ) : (
+    <Link href={href} className={className}>
+      {children}
+    </Link>
+  );
 }
 
 /** A proposal's operation call as a diff: what it adds. */

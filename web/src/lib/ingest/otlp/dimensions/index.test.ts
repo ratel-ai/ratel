@@ -264,6 +264,7 @@ test("a span with no agent and no service has no key", () => {
     mcpServerSource: null,
     mcpRole: null,
     mcpSessionId: null,
+    mcpClient: null,
   });
 });
 
@@ -468,4 +469,44 @@ test("a span's MCP session is its own mcp.session.id, whatever its role (RC-811)
   assert.equal(dims.get(ROOT)?.mcpSessionId, "sess-1");
   assert.equal(dims.get(MID)?.mcpSessionId, null, "a child does not take its parent's session");
   assert.equal(dims.get(LEAF)?.mcpSessionId?.length, 256);
+});
+
+test("a provided MCP span's gen_ai.agent.name is its client, not an agent: it and its children get no agent key from it", () => {
+  const dims = derive([
+    span(ROOT, {
+      kind: 2,
+      name: "execute_tool list_traces",
+      attributes: { "mcp.method.name": "tools/call", "gen_ai.agent.name": " claude-code " },
+      resourceAttributes: { "service.name": "ratel-app" },
+    }),
+    span(LEAF, {
+      parentSpanId: ROOT,
+      name: "db.query",
+      resourceAttributes: { "service.name": "ratel-app" },
+    }),
+  ]);
+  assert.deepEqual(keyOf(dims, ROOT), { key: null, source: null });
+  assert.deepEqual(keyOf(dims, LEAF), { key: null, source: null });
+  assert.equal(dims.get(ROOT)?.mcpClient, "claude-code");
+  assert.equal(dims.get(ROOT)?.mcpRole, "provided");
+  assert.equal(dims.get(LEAF)?.mcpClient, null, "the client is kept on the provided span only");
+});
+
+test("an agent span keeps gen_ai.agent.name as its agent key and has no MCP client", () => {
+  const dims = derive([
+    span(ROOT, { attributes: { "gen_ai.agent.name": "researcher" } }),
+    span(LEAF, {
+      parentSpanId: ROOT,
+      kind: 3,
+      attributes: { "mcp.method.name": "tools/call", "gen_ai.agent.name": "researcher" },
+    }),
+  ]);
+  assert.deepEqual(keyOf(dims, ROOT), { key: "researcher", source: "semconv" });
+  assert.deepEqual(keyOf(dims, LEAF), { key: "researcher", source: "semconv" });
+  assert.equal(dims.get(ROOT)?.mcpClient, null);
+  assert.equal(
+    dims.get(LEAF)?.mcpClient,
+    null,
+    "a consumed call's agent is an agent, not a client",
+  );
 });

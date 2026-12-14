@@ -4,8 +4,17 @@ import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { FilterBar, FilterChip, SearchInput } from "@ratel/design-system/filter-bar";
 import { Popover, PopoverContent, PopoverTrigger } from "@ratel/design-system/popover";
+import { SegmentedControl } from "@ratel/design-system/tabs";
 import { Check, ChevronLeft, ChevronRight, ListFilter } from "lucide-react";
-import { type ReactNode, useEffect, useEffectEvent, useMemo, useReducer, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useReducer,
+  useState,
+} from "react";
 import {
   type FilterField,
   filterChips,
@@ -21,17 +30,31 @@ import {
 } from "@/lib/synthesis/traces/v2/filters";
 import { formatInteger } from "@/lib/synthesis/traces/v2/format";
 import {
+  type ReleaseSide,
+  releaseSideOf,
+  withReleaseSide,
+} from "@/lib/synthesis/traces/v2/release-side";
+import {
   needsUrlSync,
   searchBoxReducer,
   searchBoxState,
   searchToSend,
 } from "@/lib/synthesis/traces/v2/search-box";
+import { FILTER_FIELD_ICONS } from "./filter-field-icons";
 import type { SearchUpdate } from "./navigation";
 
 /** How long typing rests before the list follows it. */
 const SEARCH_DEBOUNCE_MS = 300;
 /** Values a field lists before its own search box appears. */
 const SEARCHABLE_AFTER = 8;
+/** The Release chip's key: the property parameter it reads. */
+const RELEASE_CHIP = "prop.release";
+/** The switch beside a picked release (RAT-2231), as Fixes has it. */
+const RELEASE_SIDES: { value: ReleaseSide; label: string }[] = [
+  { value: "before", label: "Before" },
+  { value: "during", label: "During" },
+  { value: "after", label: "After" },
+];
 
 const SEARCH_PLACEHOLDER: Readonly<Record<TraceTab, string>> = {
   runs: "Search by name…",
@@ -86,13 +109,26 @@ export function TraceFilterBar({
         : undefined,
     [facets.task],
   );
-  const options = useMemo(() => ({ entities, taskNames }), [entities, taskNames]);
+  // RAT-2217: a Commit chip reads as the commit's tag, when the window's commits name one.
+  const commitNames = useMemo(
+    () =>
+      facets.commit
+        ? Object.fromEntries(facets.commit.map(({ value, label }) => [value, label ?? value]))
+        : undefined,
+    [facets.commit],
+  );
+  const options = useMemo(
+    () => ({ entities, taskNames, commitNames }),
+    [entities, taskNames, commitNames],
+  );
   const chips = useMemo(() => filterChips(tab, search, options), [tab, search, options]);
   const fields = useMemo(
     () => filterFields(tab, search, facets, options).filter(({ id }) => !only || only.includes(id)),
     [tab, search, facets, options, only],
   );
   const filtered = hasFilters(tab, search, options);
+  // RAT-2231: a page that offers the Release filter offers its side too, once one release is picked.
+  const releaseSide = tab === "rollup" && facets.release ? releaseSideOf(search) : null;
 
   // What the box shows is kept apart from what the URL says (lib/traces/v2/
   // search-box.ts): typing never waits for a navigation to land, and the URL
@@ -139,13 +175,24 @@ export function TraceFilterBar({
       chips={
         <>
           {chips.map((chip) => (
-            <FilterChip
-              key={chip.key}
-              field={chip.field}
-              value={chip.value}
-              title={chip.value}
-              onRemove={() => onSearchChange((current) => withoutChip(current, chip))}
-            />
+            <Fragment key={chip.key}>
+              <FilterChip
+                field={chip.field}
+                value={chip.value}
+                title={chip.value}
+                onRemove={() => onSearchChange((current) => withoutChip(current, chip))}
+              />
+              {chip.key === RELEASE_CHIP && releaseSide ? (
+                <SegmentedControl
+                  label="Before, during or after the release"
+                  options={RELEASE_SIDES}
+                  value={releaseSide.side}
+                  onValueChange={(side: ReleaseSide) =>
+                    onSearchChange((current) => withReleaseSide(current, side))
+                  }
+                />
+              ) : null}
+            </Fragment>
           ))}
         </>
       }
@@ -332,6 +379,7 @@ function AddFilter({
                   }}
                   className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-ui text-fg outline-none hover:bg-hover focus-visible:bg-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
                 >
+                  <FieldIcon id={item.id} />
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
                   {isSwitch(item) ? (
                     <span className="text-xs text-fg-subtle">
@@ -353,4 +401,10 @@ function AddFilter({
 /** A one-value field (Failed only, Logs without a run) toggles from the field list. */
 function isSwitch(field: FilterField): boolean {
   return field.options.length === 1 && (field.id === "status" || field.id === "unlinked");
+}
+
+/** A field's icon on the left of its menu item (RAT-2220). */
+function FieldIcon({ id }: { id: keyof typeof FILTER_FIELD_ICONS }) {
+  const Icon = FILTER_FIELD_ICONS[id];
+  return <Icon aria-hidden className="size-4 shrink-0 text-fg-muted" strokeWidth={1.5} />;
 }

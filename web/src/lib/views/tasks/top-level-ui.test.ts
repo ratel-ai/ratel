@@ -75,3 +75,22 @@ test("a missing top-level task links back to the top-level list", () => {
   assert.match(html, new RegExp(`href="${ROOT}"`));
   assert.doesNotMatch(html, /\/health\/tasks|Agent health<\/a>/);
 });
+
+test("Tasks says when its reading covers a small part of the runs, and nothing when it covers them", () => {
+  const coverage = {
+    readAt: NOW.toISOString(),
+    windowDays: 30,
+    runsRead: 50,
+    runsInWindow: 4_000,
+    low: true,
+  };
+  const draw = (model: TaskListModel) =>
+    render(createElement(TasksView, { projectId: PROJECT_ID, model, now: NOW, topLevel: true }), {
+      pathname: "/",
+      search: "",
+    });
+  const low = draw({ ...MODEL, coverage });
+  assert.match(low, /data-reading-coverage="50\/4000"/);
+  assert.match(low, /50 of the 4,000 runs in the last 30 days/);
+  assert.equal(draw({ ...MODEL, coverage: { ...coverage, low: false } }), draw(MODEL));
+});

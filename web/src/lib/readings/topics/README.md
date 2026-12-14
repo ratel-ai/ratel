@@ -17,6 +17,12 @@ queued by each signal run through `computeSeams.enqueueTopics`, which `register.
 | `patterns.ts`, `flows.ts`, `stats.ts` | each topic's tool pattern (the signal run's helper tools set aside), the flows, the per-topic numbers |
 | `job.ts`, `queries.ts`, `schema.ts`, `register.ts` | the reading, its reads and writes, the three tables, the registration |
 
+**By source.** Topics are clustered over the whole project, so one name means one thing in every
+agent and MCP server. Each placed turn knows its source through its `trace_turns` row
+(`agent_key`, `mcp_server`), so the job also tells the reading over each source's own turns
+(`sources.ts`, at most 20 sources) and stores it in `TopicInsights.bySource`. `list_intents` and
+`get_intent` with `agentKey` or `mcpServer` read those numbers. With no source, nothing changes.
+
 **Model use.** Placement and sentiment ask the judge through `readings/decisions`
 (`OPENAI_API_KEY`; `TOPICS_MAX_JUDGE_TOKENS` caps a reading); names need
 a text model from the model kit (`readings/models`, ADR-0018): Claude with `ANTHROPIC_API_KEY`

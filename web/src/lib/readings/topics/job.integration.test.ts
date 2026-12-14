@@ -690,3 +690,31 @@ test("a signal run stored before the helper set was kept reads no patterns; an e
   await client.query(`delete from trace_signal_runs`);
   assert.equal(await loadHelperTools(PROJECT_ID, db), null, "no run at all: unknown");
 });
+
+test("each source gets the reading of its own turns, and the project's reading does not change (FCI-84)", async () => {
+  const { client, db } = await seed();
+  await assignProjectTopics(PROJECT_ID, deps(db, []));
+  const before = await loadTopicReading(PROJECT_ID, db);
+  assert.ok(before);
+  assert.equal(before.insights.bySource, undefined, "no turn has a source: nothing more is stored");
+
+  await client.exec(`
+    delete from trace_topic_insights; delete from trace_turn_topics; delete from trace_topics;
+    update trace_turns set agent_key = 'planner'
+      where id in (select turn_id from trace_turn_steps where target_id = 'track_delivery');
+    update trace_turns set mcp_server = 'inspect-mcp'
+      where id in (select turn_id from trace_turn_steps where target_id = 'book_inspection');
+  `);
+  await assignProjectTopics(PROJECT_ID, deps(db, []));
+  const after = await loadTopicReading(PROJECT_ID, db);
+  assert.ok(after);
+
+  const { bySource, ...project } = after.insights;
+  assert.deepEqual(project, before.insights, "the project's own numbers are today's");
+  assert.deepEqual(Object.keys(bySource ?? {}).sort(), ["agent:planner", "mcp:inspect-mcp"]);
+  const busy = (key: string) =>
+    (bySource?.[key]?.topics ?? []).filter((t) => t.turns > 0).map((t) => t.tools[0]?.id);
+  assert.deepEqual(busy("agent:planner"), ["track_delivery"]);
+  assert.deepEqual(busy("mcp:inspect-mcp"), ["book_inspection"]);
+  assert.equal(bySource?.["agent:planner"]?.turns, 6);
+});

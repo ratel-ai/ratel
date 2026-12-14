@@ -197,6 +197,10 @@ export const otelSpans = pgTable(
     // The MCP transport session (`mcp.session.id`). `attributes` keeps that key
     // only on tool spans, so ingest stores it here. The backfill does not fill it.
     mcpSessionId: text("mcp_session_id"),
+    // The MCP client that made a provided call (`claude-code`, from `gen_ai.agent.name` on the
+    // server span): a caller of the server, never an agent (FCI-90). Null on other spans, and on
+    // spans stored before migration 0139.
+    mcpClient: text("mcp_client"),
     // RTL-321: the conversation and the customer's end user the span ran for, with
     // the values `trace_events.session_id` / `end_user_id` get (the project's own keys, then
     // `SESSION_KEYS`, then `MCP_SESSION_KEYS`, and `USER_KEYS`, read up the span's ancestors and
@@ -229,6 +233,12 @@ export const otelSpans = pgTable(
     index("otel_spans_project_mcp_server_started_idx")
       .on(t.projectId, t.mcpServer, t.startedAt)
       .where(sql`${t.mcpServer} is not null`),
+    // The failed spans alone, each with its agent and trace. `attributes` is stored out of line,
+    // so a test for `error.type` on every span of a window reads many times the pages of the rows.
+    // A read uses this index only when its WHERE repeats the predicate as it is here.
+    index("otel_spans_project_errors_started_idx")
+      .on(t.projectId, t.startedAt, t.agentKey, t.traceId)
+      .where(sql`(${t.statusCode} = 2 or ${t.attributes} ? 'error.type')`),
     // RTL-321: a session's spans in time order.
     index("otel_spans_project_session_started_idx")
       .on(t.projectId, t.sessionId, t.startedAt)
@@ -241,6 +251,8 @@ export const otelSpans = pgTable(
     // trace_id rides along so window scans that only need trace ids (e.g. the
     // rootless-trace candidate probe in listTraces) stay index-only.
     index("otel_spans_project_started_trace_idx").on(t.projectId, t.startedAt, t.traceId),
+    // The ClickHouse reconcile counts a project's spans per day and receipt time: an index-only scan.
+    index("otel_spans_project_started_received_idx").on(t.projectId, t.startedAt, t.receivedAt),
     index("otel_spans_project_roots_started_idx")
       .on(t.projectId, t.startedAt)
       .where(sql`${t.parentSpanId} is null`),

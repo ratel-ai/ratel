@@ -8,6 +8,8 @@
 FROM node:24-trixie-slim AS base
 RUN corepack enable && corepack prepare pnpm@10.28.2 --activate
 WORKDIR /app
+# `next build` sends no usage data to Vercel from this image, nor the demo built from it.
+ENV NEXT_TELEMETRY_DISABLED=1
 
 # --- deps: workspace manifests only, then filtered install -----------------
 FROM base AS deps
@@ -37,6 +39,9 @@ COPY scripts/link-ee.mjs scripts/
 # tabs from an older deploy reload. Empty = unset (local). Both editions build from here.
 ARG NEXT_DEPLOYMENT_ID=
 ENV NEXT_DEPLOYMENT_ID=$NEXT_DEPLOYMENT_ID
+# No Turbopack cache on disk (next.config.ts): no later build can read it from a layer, and the
+# write makes a build on 4 CPUs about 20 s slower.
+ENV BUILD_CACHE=0
 
 # --- build-oss: strip commercial routes, never had ee/ source -------------
 FROM source AS build-oss
@@ -118,6 +123,10 @@ COPY --from=build-oss --chown=ratel:ratel /app/web/.next/standalone ./
 COPY --from=build-oss --chown=ratel:ratel /app/web/.next/static ./web/.next/static
 COPY --from=build-oss --chown=ratel:ratel /app/web/public ./web/public
 ENV RATEL_COMPOSITION=oss
+# A deployment, not a laptop: public default secrets stop the start unless
+# RATEL_INSECURE_DEFAULTS=1 (lib/platform/deployment-config.ts). BASE_URL is the public origin.
+# The cloud target leaves APP_ENV to its deployment.
+ENV APP_ENV=production
 USER ratel
 CMD ["node", "web/server.js"]
 

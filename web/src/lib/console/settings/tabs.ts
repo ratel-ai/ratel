@@ -37,11 +37,11 @@ export type SettingsSection = TabLink & { label: string; icon: SettingsIcon; des
 /**
  * General, API keys, Privacy (PII Redaction, only where the `piiRedaction` switch is on),
  * Notifications (the alert destinations), Developer (SDK events), Repositories (the linked GitHub
- * repositories, with `githubRepositories` on) and Danger zone.
+ * repositories) and Danger zone.
  */
 export function projectSettingsTabs(
   projectId: string,
-  options: { privacy?: boolean; repositories?: boolean } = {},
+  options: { privacy?: boolean } = {},
 ): SettingsSection[] {
   const root = projectSettingsRoot(projectId);
   const repositories: SettingsSection = {
@@ -84,7 +84,7 @@ export function projectSettingsTabs(
       icon: "developer",
       description: "The SDK events that this project receives.",
     },
-    ...(options.repositories ? [repositories] : []),
+    repositories,
     {
       href: `${root}/danger`,
       label: "Danger zone",

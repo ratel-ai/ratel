@@ -73,9 +73,8 @@ export function isModelOnlyTurn(id: string): boolean {
 
 /**
  * Where a turn's ask was read from: the SDK turn scope's user message, an OTel
- * prompt, the agent's first search, or `derived` for a tool-only run (RC-743,
- * flag `cloud-tool-run-insights`): its task's name or its tool path, never the
- * user's words (`derived-asks.ts`).
+ * prompt, the agent's first search, or `derived` for a tool-only run (RC-743):
+ * its task's name or its tool path, never the user's words (`derived-asks.ts`).
  */
 export type AskSourceKind = "user" | "prompt" | "search" | "derived";
 
@@ -289,6 +288,12 @@ export interface TopicInsights {
   /** Null when sessions cannot be trusted to hold one user's turns in order. */
   flows: TopicFlows | null;
   flowsBlocked: "sessions_mixed" | null;
+  /**
+   * FCI-84: the same reading told for each source of the project (`topics/sources.ts`), keyed
+   * `agent:<key>`, `mcp:<server>`, or both joined by `|`. The topics are the project's; the
+   * numbers are those of the source's own turns. Absent when no turn has a source.
+   */
+  bySource?: Record<string, TopicInsights>;
 }
 
 /** A topic as stored in `trace_topics`. */

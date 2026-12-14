@@ -7,7 +7,7 @@ import {
   trace,
 } from "@opentelemetry/api";
 import { composition } from "@/lib/composition/ports";
-import { MODEL_CALL_TRACER, selfTelemetryProjectId } from "@/lib/contracts/self-telemetry";
+import { isSelfTelemetryProject, MODEL_CALL_TRACER } from "@/lib/contracts/self-telemetry";
 import type {
   ModelCallMeta,
   ModelCallRecord,
@@ -303,8 +303,7 @@ function startModelCallSpan(meta: ModelCallMeta, startTime?: number): Span | und
   try {
     if (meta.payer !== "ratel") return undefined;
     const projectId = meta.projectId ?? currentLogContext().project_id ?? null;
-    const ownProject = selfTelemetryProjectId();
-    if (ownProject && projectId === ownProject) return undefined;
+    if (isSelfTelemetryProject(projectId)) return undefined;
     const operation = operationOf(meta.provider);
     const tracer = tracerOverride ?? trace.getTracer(MODEL_CALL_TRACER);
     return tracer.startSpan(

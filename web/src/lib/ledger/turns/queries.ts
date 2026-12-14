@@ -26,6 +26,8 @@ import {
   TURN_BUILD_ERROR_BACKOFF_MS,
   TURN_BUILD_PAGE_LIMIT,
   TURN_BUILD_SEED_WINDOW_DAYS,
+  TURN_BUILD_SETTLE_MS,
+  TURN_BUILD_SETTLE_POLL_MS,
   TURN_EVENT_TYPES,
   TURN_IDLE_CLOSE_MS,
 } from "../constants";
@@ -54,6 +56,7 @@ import type {
 import type { ReloadReach } from "./build-turn";
 import { writeTurnTracesToClickHouse } from "./clickhouse-write";
 import { otlpTurnKey } from "./run-traces";
+import { fillTurnSources } from "./sources";
 
 /**
  * The database layer of the turn ledger. Every function takes an injectable `db` so the
@@ -123,8 +126,27 @@ export interface TurnEventPageRow extends TurnEventRow {
 }
 
 /**
+ * How a page read waits for the open transactions that started before rows it can already see.
+ * The defaults are the build's; a test that runs no concurrent transaction needs none of them.
+ */
+export interface TurnEventsSettle {
+  /** The longest wait. 0: read up to the horizon and do not wait. */
+  waitMs?: number;
+  pollMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/**
  * One page of turn events received after `since`, oldest first by
- * `(received_at, event time, id)`.
+ * `(received_at, event time, id)`, and received before the horizon (`turnEventsHorizon`).
+ *
+ * `received_at` is the start of the ingest transaction, not its commit. A batch that commits
+ * after this read can still hold rows older than rows this read sees. A page that went past
+ * them would move the cursor past them, and no later build would read them. So a page stops at
+ * the horizon: before every transaction that can still add rows. When the page is short and
+ * rows past the horizon are already visible, it waits up to `settle.waitMs` until the horizon
+ * passes them, so that the build that ingest asks for after a commit also reads that commit.
+ * When the wait ends first, the build of the transaction that held it back reads them.
  *
  * Tie completion: every event of one ingest request shares the insert transaction's
  * `received_at`, so a page that ends mid-timestamp would split a batch, and the strict
@@ -132,18 +154,18 @@ export interface TurnEventPageRow extends TurnEventRow {
  * remainder of the last timestamp is appended, so the cursor always lands on a complete
  * boundary. A page is therefore at most `limit + one batch`.
  *
- * `types` defaults to {@link TURN_EVENT_TYPES}, the partial index's list. A
- * project with `toolRunInsights` on also reads agent runs
- * (`TURN_EVENT_TYPES_WITH_AGENT_RUNS`, RC-742); that wider list cannot use
- * the partial index.
+ * Call it outside a transaction: each statement must see the transactions that are open now.
  */
 export async function listTurnEventsPage(
   projectId: string,
   since: Date | string,
   db: TraceTurnsDb = getDb(),
   limit: number = TURN_BUILD_PAGE_LIMIT,
-  types: readonly string[] = TURN_EVENT_TYPES,
+  settle: TurnEventsSettle = {},
 ): Promise<TurnEventPageRow[]> {
+  const waitMs = settle.waitMs ?? TURN_BUILD_SETTLE_MS;
+  const pollMs = settle.pollMs ?? TURN_BUILD_SETTLE_POLL_MS;
+  const sleep = settle.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const after = cursorValue(since);
   const analyzed = await analyzedTraceCondition(projectId, traceEvents.traceId);
   const columns = {
@@ -176,34 +198,111 @@ export async function listTurnEventsPage(
     >`case when ${traceEvents.type} = ${AGENT_RUN_EVENT_TYPE} then ${traceEvents.payload} ->> 'agent' end`,
     analysisSkipped: analyzed ? sql<boolean>`not ${analyzed}` : sql<boolean>`false`,
   };
-  const inTypes = inArray(traceEvents.type, [...types]);
+  const inTypes = inArray(traceEvents.type, [...TURN_EVENT_TYPES]);
   const eventTime = sql`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
-  const page = await db
-    .select(columns)
-    .from(traceEvents)
-    .where(
-      and(eq(traceEvents.projectId, projectId), inTypes, sql`${traceEvents.receivedAt} > ${after}`),
+  // The newest row past the horizon at the first short read: the wait ends once the horizon passes it.
+  let held: string | null = null;
+  for (let waited = 0; ; waited += pollMs) {
+    const horizon = await turnEventsHorizon(db, held);
+    const page = await db
+      .select(columns)
+      .from(traceEvents)
+      .where(
+        and(
+          eq(traceEvents.projectId, projectId),
+          inTypes,
+          sql`${traceEvents.receivedAt} > ${after}`,
+          sql`${traceEvents.receivedAt} < ${horizon.before}::timestamptz`,
+        ),
+      )
+      .orderBy(asc(traceEvents.receivedAt), asc(eventTime), asc(traceEvents.id))
+      .limit(limit);
+    const rows = page.map(toPageRow);
+    const last = rows[rows.length - 1];
+    if (rows.length >= limit && last) {
+      // Re-read the whole last timestamp rather than "after the last id": the
+      // page's tail is ordered by event time, not id, so an id cut would be wrong.
+      const seen = new Set(rows.map((r) => r.id));
+      const rest = await db
+        .select(columns)
+        .from(traceEvents)
+        .where(
+          and(
+            eq(traceEvents.projectId, projectId),
+            inTypes,
+            sql`${traceEvents.receivedAt} = ${last.receivedAtRaw}::timestamptz`,
+          ),
+        )
+        .orderBy(asc(eventTime), asc(traceEvents.id));
+      return rows.concat(rest.map(toPageRow).filter((r) => !seen.has(r.id)));
+    }
+    if (held === null) held = await newestReceivedFrom(db, projectId, horizon.before);
+    else if (horizon.covers) return rows;
+    if (held === null || waited >= waitMs) return rows;
+    await sleep(pollMs);
+  }
+}
+
+/**
+ * The newest `received_at` a build may read up to (exclusive), as Postgres text: now, or the
+ * start of an earlier transaction that can still commit turn events. Such a transaction is one
+ * that holds a write lock on `trace_events`, at any age, or any transaction younger than
+ * {@link TURN_BUILD_SETTLE_MS}: an ingest takes its `received_at` when it starts and its lock
+ * only at its first write. A writer whose start this role cannot see holds the build at once.
+ * `covers`: the horizon is past `held`.
+ *
+ * Its own statement, before the read: a statement takes its snapshot before it reads the
+ * activity, so a transaction that commits in between would be neither seen nor waited for.
+ */
+async function turnEventsHorizon(
+  db: TraceTurnsDb,
+  held: string | null,
+): Promise<{ before: string; covers: boolean }> {
+  const result = await db.execute(sql`
+    with horizon as (
+      select least(
+        now(),
+        (select min(coalesce(a.xact_start, '-infinity'::timestamptz))
+          from pg_locks l left join pg_stat_activity a on a.pid = l.pid
+          where l.locktype = 'relation'
+            and l.database = (select oid from pg_database where datname = current_database())
+            and l.relation = 'trace_events'::regclass
+            and l.mode = 'RowExclusiveLock'
+            and l.pid is distinct from pg_backend_pid()),
+        (select min(a.xact_start) from pg_stat_activity a
+          where a.datname = current_database()
+            and a.backend_type = 'client backend'
+            and a.pid <> pg_backend_pid()
+            and a.xact_start > now() - make_interval(secs => ${TURN_BUILD_SETTLE_MS / 1000}))
+      ) as at
     )
-    .orderBy(asc(traceEvents.receivedAt), asc(eventTime), asc(traceEvents.id))
-    .limit(limit);
-  const rows = page.map(toPageRow);
-  const last = rows[rows.length - 1];
-  if (rows.length < limit || !last) return rows;
-  // Re-read the whole last timestamp rather than "after the last id": the
-  // page's tail is ordered by event time, not id, so an id cut would be wrong.
-  const seen = new Set(rows.map((r) => r.id));
-  const rest = await db
-    .select(columns)
+    select at::text as before, coalesce(at > ${held}::timestamptz, false) as covers from horizon`);
+  // `execute` gives `{ rows }` on both drivers (node-postgres and PGlite).
+  const [row] = ((result as { rows?: unknown[] }).rows ?? result) as Array<{
+    before: string;
+    covers: boolean;
+  }>;
+  if (!row) throw new Error("turn events horizon returned no row");
+  return row;
+}
+
+/** The newest `received_at` of the project's visible turn events from `from` on, or null when none. */
+async function newestReceivedFrom(
+  db: TraceTurnsDb,
+  projectId: string,
+  from: string,
+): Promise<string | null> {
+  const [row] = await db
+    .select({ at: sql<string | null>`max(${traceEvents.receivedAt})::text` })
     .from(traceEvents)
     .where(
       and(
         eq(traceEvents.projectId, projectId),
-        inTypes,
-        sql`${traceEvents.receivedAt} = ${last.receivedAtRaw}::timestamptz`,
+        inArray(traceEvents.type, [...TURN_EVENT_TYPES]),
+        sql`${traceEvents.receivedAt} >= ${from}::timestamptz`,
       ),
-    )
-    .orderBy(asc(eventTime), asc(traceEvents.id));
-  return rows.concat(rest.map(toPageRow).filter((r) => !seen.has(r.id)));
+    );
+  return row?.at ?? null;
 }
 
 function toPageRow<T extends { receivedAt: Date | string; occurredAt: Date | string | null }>(
@@ -459,8 +558,8 @@ export interface WriteTurnPageInput {
 
 /**
  * Persist one page in one transaction: upsert every re-derived turn by
- * `(project, session, turn_key)`, replace its steps, drop orphaned turns, and advance the
- * cursor. A crash anywhere leaves the page unwritten and the cursor where it was, so the
+ * `(project, session, turn_key)`, replace its steps, fill its source (`sources.ts`), drop
+ * orphaned turns, and advance the cursor. A crash anywhere leaves the page unwritten and the cursor where it was, so the
  * next run redoes exactly this page.
  */
 export async function writeTurnPage(
@@ -524,6 +623,8 @@ export async function writeTurnPage(
           await tx.insert(traceTurnSteps).values(rows);
         }
         await writeTurnTracesToClickHouse(tx, input.projectId, turnIds);
+        // The source reads the traces of the steps just written (FCI-82).
+        await fillTurnSources(tx, input.projectId, turnIds);
         stepsWritten += steps.length;
       }
       await tx

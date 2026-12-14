@@ -1,0 +1,46 @@
+name: mark passed
+
+# Reusable only. ci.yml calls it once for each leg that passed: it writes the marker that lets a later
+# run with the same inputs skip that leg (scripts/passed-legs.mjs). The AWS role is here and not in the
+# leg, so the code under test and its packages never run beside it.
+#
+# No `permissions` here: the job has those of the job that calls it (contents: read, id-token: write).
+# A called workflow that asks for more than its caller has stops the whole run before it starts.
+on:
+  workflow_call:
+    inputs:
+      leg:
+        description: The leg of ci.yml that passed
+        required: true
+        type: string
+      hash:
+        description: The hash of its inputs, from the job passed-legs
+        required: true
+        type: string
+
+jobs:
+  mark:
+    # A pull request from a fork writes no marker. ci.yml gives it no hash, so it does not come here;
+    # this line says it again.
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Without its marker the leg runs again next time: never a reason for a red run.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the role of the markers
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.CI_MARKERS_ROLE_ARN }}
+          aws-region: ${{ vars.CI_MARKERS_REGION }}
+          retry-max-attempts: 2
+      - name: Write the marker
+        env:
+          LEG: ${{ inputs.leg }}
+          HASH: ${{ inputs.hash }}
+          MARKERS_BUCKET: ${{ vars.CI_MARKERS_BUCKET }}
+          MARKERS_REGION: ${{ vars.CI_MARKERS_REGION }}
+        run: node scripts/passed-legs.mjs mark "$LEG" "$HASH"

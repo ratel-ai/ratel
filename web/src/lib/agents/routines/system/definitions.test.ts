@@ -3,12 +3,7 @@ import { test } from "node:test";
 import type { AgentEvent } from "@/lib/agents/events/types";
 import { matchesTrigger, planTriggeredRuns } from "../triggers";
 import { routineFieldsSchema } from "../types";
-import {
-  GITHUB_SYSTEM_ROUTINES,
-  proposalsNeedVisual,
-  SYSTEM_ROUTINES,
-  systemRoutine,
-} from "./definitions";
+import { proposalsNeedVisual, SYSTEM_ROUTINES, systemRoutine } from "./definitions";
 import { systemRoutinesInstallStep } from "./install";
 
 const event = (over: Partial<AgentEvent>): AgentEvent => ({
@@ -31,7 +26,7 @@ const reacts = (key: string, e: AgentEvent) =>
   (systemRoutine(key)?.fields.triggers ?? []).some((trigger) => matchesTrigger(trigger, e));
 
 test("each system routine is a valid routine", () => {
-  for (const routine of [...SYSTEM_ROUTINES, ...GITHUB_SYSTEM_ROUTINES]) {
+  for (const routine of SYSTEM_ROUTINES) {
     assert.ok(routineFieldsSchema.safeParse(routine.fields).success, routine.key);
   }
 });
@@ -96,26 +91,20 @@ test("the code change watch reacts to a push to the default branch and to a fini
   assert.ok((settled?.settleMinutes ?? 0) > 0, "a deployment waits for data");
 });
 
-test("the code change watch is installed only where githubRepositories is on too", async () => {
-  const installed: Array<{ keys: string[]; organizations: string[] }> = [];
+test("the install step installs every system routine, the code change watch included, in one call", async () => {
+  const installed: string[][] = [];
   const step = systemRoutinesInstallStep({
     store: () => ({
-      installSystem: async (routines, allowed) => {
-        installed.push({
-          keys: routines.map((routine) => routine.key),
-          organizations: await allowed(["org-a", "org-b", "org-c"]),
-        });
+      installSystem: async (routines) => {
+        installed.push(routines.map((routine) => routine.key));
         return 0;
       },
     }),
-    allowed: async (ids) => ids.filter((id) => id !== "org-c"),
-    repositories: async (ids) => ids.filter((id) => id === "org-a" || id === "org-c"),
     now: () => new Date(),
   });
   await step.run();
   assert.deepEqual(installed, [
-    { keys: ["trace_sweep", "scorer_watch", "event_triage"], organizations: ["org-a", "org-b"] },
-    { keys: ["code_change_watch"], organizations: ["org-a"] },
+    ["trace_sweep", "scorer_watch", "event_triage", "code_change_watch"],
   ]);
 });
 

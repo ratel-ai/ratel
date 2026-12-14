@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { resolveConfig } from "@/config";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite, MIGRATIONS_DIR } from "@/lib/platform/db/test-support";
@@ -365,10 +364,8 @@ test("with the one model on, a queued daily score job writes nothing", async () 
   const { client, db } = await setup();
   try {
     await addRun(client, 1, 1000);
-    const flagDeps = resolveConfig({ override: { flags: { evalGate: true } } });
     const result = await scoreTasksJob(PROJECT, {
       db,
-      flagDeps,
       scorersOn: async () => true,
       observability: { trackSystemEvent: async () => {} },
     });

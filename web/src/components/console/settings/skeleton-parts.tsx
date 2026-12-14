@@ -82,7 +82,7 @@ export function SkeletonStats({ count = 3 }: { count?: number }) {
   return (
     <div
       className={cn(
-        "grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line",
+        "grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line bg-clip-padding",
         count >= 4 ? "lg:grid-cols-4" : "lg:grid-cols-3",
       )}
     >
@@ -110,7 +110,7 @@ export function SkeletonField({ wide = false }: { wide?: boolean }) {
 /** A CodeBlock: the bar, then a few lines. */
 export function SkeletonCode({ lines = 6 }: { lines?: number }) {
   return (
-    <div className="overflow-hidden rounded-lg border border-line">
+    <div className="overflow-hidden rounded-lg border border-line bg-raised">
       <div className="flex h-10 items-center gap-2 border-b border-line px-3">
         <Skeleton className="h-3 w-16" />
         <Skeleton className="ml-auto h-6 w-28" />

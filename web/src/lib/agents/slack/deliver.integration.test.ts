@@ -28,7 +28,6 @@ let client: PGlite;
 let cards: CardStore;
 let slackCards: SlackCardStore;
 let slack: Awaited<ReturnType<typeof fakeSlack>>;
-let enabled: boolean;
 let connection: SealedSlackConnection | null;
 let logged: string[];
 
@@ -67,7 +66,6 @@ beforeEach(async () => {
     channel: { channelId: "C0000001", channelName: "agent" },
     actor: "ext-admin",
   });
-  enabled = true;
   logged = [];
   connection = {
     organizationId: ORG,
@@ -142,10 +140,18 @@ test("a resolution anywhere updates the message in place with who and how", asyn
   assert.match(slack.received[0]?.params.blocks ?? "", /Rejected by Ada in the console/);
 });
 
-test("nothing is posted with the flag off, without a channel or a connection", async () => {
-  enabled = false;
-  await cards.recordFinding(finding({ dedupeKey: "a" }), limits);
-  enabled = true;
+test("an expired card updates its message in place", async () => {
+  const created = await cards.recordFinding(finding(), limits);
+  assert.ok(created.outcome === "created");
+  slack.received = [];
+  const expired = await cards.expire(PROJECT, created.card.id);
+  assert.ok(expired.ok);
+  assert.equal(slack.received.length, 1);
+  assert.equal(slack.received[0]?.path, "/api/chat.update");
+  assert.match(slack.received[0]?.params.blocks ?? "", /not true any more/);
+});
+
+test("nothing is posted without a channel or a connection", async () => {
   const live = connection;
   connection = live ? { ...live, lost: true } : null;
   await cards.recordFinding(finding({ dedupeKey: "b" }), limits);
@@ -202,7 +208,6 @@ function deps(): SyncDeps {
       call: slackCaller(slack.url, 500),
       key: KEY,
     },
-    enabled: async () => enabled,
     origin: "https://ratel.test",
     log: (_fields, event) => {
       logged.push(event);

@@ -2,7 +2,8 @@
 
 ## Status
 
-Proposed
+Accepted. On for every project: it first shipped behind one switch, `agentConfig` (Ratel Cloud's
+`cloud-agent-config`), and the switch is removed.
 
 ## Context
 
@@ -36,8 +37,8 @@ agent fetches the published ones through the SDK and reads them locally on each 
   The SDK fetches at start, checks again on a timer, keeps the last good copy on any failure, and
   uses the fallback in the code when an item is missing or the platform cannot be reached.
 - **At most 500 live items of each kind per project**, so the body the SDK fetches stays bounded.
-- **Behind the `agentConfig` switch.** The pages, the session routes, the MCP operations and the
-  pull answer 404 (or are not listed) while it is off.
+- **On for every project.** It first shipped behind the `agentConfig` switch; the pages, the
+  session routes, the MCP operations and the pull now need no switch.
 - **The contract is the SDK's (ADR-0007).** The same schema and vectors are
   `protocol/agent-config/v1/` in `ratel-sdk`; a change starts there and stays additive. The SDKs
   read it as `platform.experimentalAgentConfig` (TypeScript) and
