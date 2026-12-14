@@ -50,8 +50,6 @@ function tabs(): string[] {
   const header = createElement(TracesHeader, {
     projectId: PROJECT,
     search: "",
-    timeWindow: null,
-    onSearchChange: () => {},
   });
   const html = renderToStaticMarkup(inRouter(ROOT, header));
   return [...html.matchAll(/<a[^>]*href="([^"]+)"[^>]*>([^<]+)</g)].map(

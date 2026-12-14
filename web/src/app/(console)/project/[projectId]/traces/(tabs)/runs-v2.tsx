@@ -239,20 +239,16 @@ export async function RunsPageV2({
       projectId={project.id}
       profile={profile}
       actions={
-        <>
-          {exact ? (
-            <span className="text-xs text-fg-subtle">
-              {instantLabel(exact.since)} to {instantLabel(exact.until)} UTC
-            </span>
-          ) : null}
-          <ExploreLink
-            href={exploreTracesHref(
-              project.id,
-              search,
-              exact ? exactly(exact.since, exact.until) : view.range,
-            )}
-          />
-        </>
+        <ExploreLink
+          href={exploreTracesHref(
+            project.id,
+            search,
+            exact ? exactly(exact.since, exact.until) : view.range,
+          )}
+        />
+      }
+      rangeNote={
+        exact ? `${instantLabel(exact.since)} to ${instantLabel(exact.until)} UTC` : undefined
       }
       now={now.toISOString()}
       timeWindow={{

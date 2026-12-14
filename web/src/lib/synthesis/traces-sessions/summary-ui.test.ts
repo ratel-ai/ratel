@@ -8,7 +8,9 @@ import {
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { LogsView } from "@/components/console/traces/LogsView";
+import { RunsView } from "@/components/console/traces/RunsView";
 import { SpansView } from "@/components/console/traces/SpansView";
 import { MINI_VOLUME_HEIGHT } from "@/components/console/traces-sessions/MiniVolume";
 import { SessionListView } from "@/components/console/traces-sessions/SessionListView";
@@ -16,7 +18,8 @@ import {
   type TabSummaryState,
   TabSummaryView,
 } from "@/components/console/traces-sessions/TabSummary";
-import { EMPTY_TRACE_FACETS } from "@/lib/synthesis/traces/queries";
+import { EMPTY_TRACE_AGGREGATE, EMPTY_TRACE_FACETS } from "@/lib/synthesis/traces/queries";
+import { runStats } from "@/lib/synthesis/traces/v2/runs";
 import { buildVolumeModel } from "@/lib/synthesis/traces/v2/volume";
 import { TRACES_WINDOWS, type TracesWindow } from "./timeframe";
 
@@ -116,19 +119,41 @@ function ok(tab: "sessions" | "spans" | "logs", window: TracesWindow = "7d"): Ta
   };
 }
 
+const EXPLORE = createElement(ExploreLink, { href: `/project/${PROJECT}/explore` });
+
 const VIEWS = {
   sessions: () =>
     createElement(SessionListView, {
       projectId: PROJECT,
+      actions: EXPLORE,
       filter: "all",
       rows: [],
       nextCursor: null,
       now: NOW,
       empty: null,
     }),
+  turns: () =>
+    createElement(RunsView, {
+      projectId: PROJECT,
+      actions: EXPLORE,
+      now: NOW,
+      timeWindow: TIME_WINDOW,
+      rows: [],
+      stats: runStats({ ...EMPTY_TRACE_AGGREGATE, count: 52 }),
+      volume: VOLUME,
+      facets: EMPTY_TRACE_FACETS,
+      sort: { id: "started", direction: "desc" },
+      nextCursor: null,
+      paged: false,
+      empty: null,
+      latestRunAt: null,
+      widerPreset: null,
+      experiment: null,
+    }),
   spans: () =>
     createElement(SpansView, {
       projectId: PROJECT,
+      actions: EXPLORE,
       now: NOW,
       timeWindow: TIME_WINDOW,
       facets: EMPTY_TRACE_FACETS,
@@ -145,6 +170,7 @@ const VIEWS = {
   logs: () =>
     createElement(LogsView, {
       projectId: PROJECT,
+      actions: EXPLORE,
       now: NOW,
       timeWindow: TIME_WINDOW,
       logs: [],
@@ -244,16 +270,66 @@ test("while reading, and when the aggregate was too slow, the summary says so an
   assert.match(text(slow), /24 hours 7 days 30 days/, "the timeframe can still change");
 });
 
-test("each tab has its own summary under the tabs, with the URL's timeframe, and nothing above the tabs, with no flag (RC-591)", () => {
+test("each tab has its own summary under the tabs, and nothing above the tabs, with no flag (RC-591)", () => {
+  assert.match(tab("sessions"), /data-tab-summary="sessions" data-window="30d"/);
+  for (const name of ["spans", "logs"] as const)
+    assert.match(
+      tab(name),
+      new RegExp(`data-tab-summary="${name}" data-summary-scope="list"`),
+      `${name}: the summary reads the list's own window, not ?window= (RTL-25)`,
+    );
   for (const name of ["sessions", "spans", "logs"] as const) {
     const html = tab(name);
     assert.equal(html.match(/data-tab-summary="/g)?.length, 1, `${name}: one summary`);
-    assert.match(html, new RegExp(`data-tab-summary="${name}" data-window="30d"`));
     const tabs = html.indexOf('aria-label="Traces sections"');
     assert.ok(tabs >= 0, `${name}: the tabs are drawn`);
     assert.ok(
       html.indexOf("data-tab-summary") > tabs,
       `${name}: the summary sits inside the tab, under the tabs`,
+    );
+  }
+});
+
+test("every Traces tab puts each control in the same place (RTL-25)", () => {
+  for (const name of ["sessions", "turns", "spans", "logs"] as const) {
+    const html = tab(name);
+    const at = (marker: string) => {
+      const index = html.indexOf(marker);
+      assert.ok(index >= 0, `${name}: has ${marker}`);
+      return index;
+    };
+    const order = [
+      "<h1",
+      ">Explore<",
+      'aria-label="Traces sections"',
+      'data-traces-slot="summary"',
+      "data-summary-time",
+      'data-summary-state="',
+      "data-summary-chart",
+      'data-traces-slot="filters"',
+      'data-traces-slot="table"',
+    ].map(at);
+    assert.deepEqual(
+      order,
+      [...order].sort((left, right) => left - right),
+      `${name}: title, Explore, tabs, then time and numbers left of the chart, then filters over the table`,
+    );
+    const header = html.slice(0, at('data-traces-slot="summary"'));
+    assert.doesNotMatch(
+      header,
+      /Time window:|aria-label="Timeframe"/,
+      `${name}: no time control in the header`,
+    );
+    const time = html.slice(at("data-summary-time"), at('data-summary-state="'));
+    assert.match(
+      time,
+      name === "sessions" ? /aria-label="Timeframe"/ : /aria-label="Time window: Last 7 days"/,
+      `${name}: one time control, on top of the numbers`,
+    );
+    assert.equal(
+      html.match(/aria-label="Timeframe"|aria-label="Time window:/g)?.length,
+      1,
+      `${name}: exactly one time control`,
     );
   }
 });

@@ -1,3 +1,4 @@
+import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { SpansView } from "@/components/console/traces/SpansView";
 import type { TracesEmptyKind } from "@/components/console/traces/TracesEmpty";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
@@ -39,6 +40,7 @@ import {
   type TraceListSearchParams,
   toSpanSummaryView,
 } from "@/lib/synthesis/traces/view";
+import { exploreTracesHref } from "@/lib/views/explore/links";
 
 /** Name, model and tool, and the coding-agent dimensions (AOBS-5). */
 const GROUPS: ReadonlySet<string> = new Set(["name", "model", "tool", ...AGENT_DIMENSIONS]);
@@ -146,6 +148,9 @@ export async function SpansPageV2({
   return (
     <SpansView
       projectId={project.id}
+      actions={
+        <ExploreLink href={exploreTracesHref(project.id, searchFromParams(params), view.range)} />
+      }
       now={now.toISOString()}
       timeWindow={{
         preset: view.range.preset,

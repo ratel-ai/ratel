@@ -5,7 +5,6 @@ import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import type { Column } from "@ratel/design-system/data-table";
-import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Panel, usePeek } from "@ratel/design-system/panel";
 import { Pending } from "@ratel/design-system/pending";
 import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
@@ -21,8 +20,8 @@ import { RelativeTime, TruncatedText } from "@/components/console/traces/cells";
 import { useTraceNavigation } from "@/components/console/traces/navigation";
 import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
 import { TracesEmpty } from "@/components/console/traces/TracesEmpty";
-import { TracesHeader } from "@/components/console/traces/TracesHeader";
 import { TracesListTable } from "@/components/console/traces/TracesListTable";
+import { TracesTabLayout } from "@/components/console/traces/TracesTabLayout";
 import type { TraceFilterFacets } from "@/lib/synthesis/traces/trace-filters";
 import { rollupFilterQuery, withoutFilters } from "@/lib/synthesis/traces/v2/filters";
 import { formatDuration, formatInteger, formatMoney } from "@/lib/synthesis/traces/v2/format";
@@ -71,7 +70,7 @@ export type LoadSessionPanelChat = (
 
 export interface SessionListViewProps {
   projectId: string;
-  /** More actions for the page header. */
+  /** The header's right side: Explore. */
   actions?: ReactNode;
   filter: SessionsFilter;
   rows: readonly SessionListRow[];
@@ -134,17 +133,13 @@ export function SessionListView(props: SessionListViewProps) {
     },
   );
   return (
-    <Page>
-      <TracesHeader
-        projectId={projectId}
-        search={search}
-        timeWindow={null}
-        onSearchChange={go}
-        actions={props.actions}
-      />
-      <PageBody wide className="gap-4">
-        <TabSummary projectId={projectId} tab="sessions" />
-        <div className="flex flex-wrap items-center gap-2" data-sessions-filters>
+    <TracesTabLayout
+      projectId={projectId}
+      search={search}
+      explore={props.actions}
+      summary={<TabSummary projectId={projectId} tab="sessions" />}
+      filters={
+        <div className="contents" data-sessions-filters>
           <SegmentedControl
             label="Show sessions"
             value={filter}
@@ -166,77 +161,73 @@ export function SessionListView(props: SessionListViewProps) {
             />
           ) : null}
         </div>
-        {props.unavailable ? (
-          // A failed read is a Callout in place; the rest of the page still works (DESIGN.md, Errors).
-          <Callout
-            tone="danger"
-            title="The sessions did not load"
+      }
+    >
+      {props.unavailable ? (
+        // A failed read is a Callout in place; the rest of the page still works (DESIGN.md, Errors).
+        <Callout
+          tone="danger"
+          title="The sessions did not load"
+          action={
+            <Button variant="secondary" size="sm" onClick={refresh}>
+              Try again
+            </Button>
+          }
+        >
+          Reading the list took too long. The summary above still works.
+        </Callout>
+      ) : empty === "no-failed" ? (
+        <div className="rounded-lg border border-line bg-raised" data-sessions-empty="no-failed">
+          <EmptyState
+            title="No failed sessions"
+            description="No session ended on a failed run."
             action={
-              <Button variant="secondary" size="sm" onClick={refresh}>
-                Try again
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => go((current) => withSessionsFilter(current, "all"))}
+              >
+                Show all sessions
               </Button>
             }
-          >
-            Reading the list took too long. The summary above still works.
-          </Callout>
-        ) : empty === "no-failed" ? (
-          <div className="rounded-lg border border-line bg-raised" data-sessions-empty="no-failed">
-            <EmptyState
-              title="No failed sessions"
-              description="No session ended on a failed run."
-              action={
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => go((current) => withSessionsFilter(current, "all"))}
-                >
-                  Show all sessions
-                </Button>
-              }
-            />
-          </div>
-        ) : empty === "filtered" ? (
-          <div className="rounded-lg border border-line bg-raised" data-sessions-empty="filtered">
-            <EmptyState
-              title="No sessions match"
-              description="No session has a turn that matches these filters."
-              action={
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() =>
-                    go((current) => withoutFilters("rollup", current, { entities: props.entities }))
-                  }
-                >
-                  Clear filters
-                </Button>
-              }
-            />
-          </div>
-        ) : empty === "no-sessions" ? (
-          <div className="rounded-lg border border-line" data-sessions-empty="no-sessions">
-            <NoSessionsEmpty projectId={projectId} />
-          </div>
-        ) : empty ? (
-          <div className="rounded-lg border border-line bg-raised" data-sessions-empty={empty}>
-            <TracesEmpty
-              kind={empty}
-              unit="runs"
-              projectId={projectId}
-              hasApiKey={props.hasApiKey}
-            />
-          </div>
-        ) : (
-          <SessionList
-            // A new first page (another filter, or a refresh) starts the list again.
-            key={`${filter}:${props.rows[0]?.id ?? ""}:${props.nextCursor ?? ""}`}
-            {...props}
-            search={search}
-            pending={pending}
           />
-        )}
-      </PageBody>
-    </Page>
+        </div>
+      ) : empty === "filtered" ? (
+        <div className="rounded-lg border border-line bg-raised" data-sessions-empty="filtered">
+          <EmptyState
+            title="No sessions match"
+            description="No session has a turn that matches these filters."
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  go((current) => withoutFilters("rollup", current, { entities: props.entities }))
+                }
+              >
+                Clear filters
+              </Button>
+            }
+          />
+        </div>
+      ) : empty === "no-sessions" ? (
+        <div className="rounded-lg border border-line" data-sessions-empty="no-sessions">
+          <NoSessionsEmpty projectId={projectId} />
+        </div>
+      ) : empty ? (
+        <div className="rounded-lg border border-line bg-raised" data-sessions-empty={empty}>
+          <TracesEmpty kind={empty} unit="runs" projectId={projectId} hasApiKey={props.hasApiKey} />
+        </div>
+      ) : (
+        <SessionList
+          // A new first page (another filter, or a refresh) starts the list again.
+          key={`${filter}:${props.rows[0]?.id ?? ""}:${props.nextCursor ?? ""}`}
+          {...props}
+          search={search}
+          pending={pending}
+        />
+      )}
+    </TracesTabLayout>
   );
 }
 

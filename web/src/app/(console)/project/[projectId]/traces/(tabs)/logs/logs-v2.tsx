@@ -1,3 +1,4 @@
+import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { LogsView } from "@/components/console/traces/LogsView";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -10,6 +11,7 @@ import {
 } from "@/lib/synthesis/traces/events-view";
 import type { TraceFacetValue } from "@/lib/synthesis/traces/queries";
 import { hasFilters, searchFromParams } from "@/lib/synthesis/traces/v2/filters";
+import { exploreTracesHref } from "@/lib/views/explore/links";
 
 /**
  * The v2 Logs page's data: the v1 log list. The search box's `name` filters
@@ -41,6 +43,8 @@ export async function LogsPageV2({
   return (
     <LogsView
       projectId={project.id}
+      // Explore reads spans: the logs' filters are not span filters, so only the window carries over.
+      actions={<ExploreLink href={exploreTracesHref(project.id, "", view.range)} />}
       now={now.toISOString()}
       timeWindow={{
         preset: view.range.preset,

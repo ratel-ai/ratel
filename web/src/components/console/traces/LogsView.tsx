@@ -6,14 +6,13 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { CodeBlock } from "@ratel/design-system/code";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
-import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Panel, usePeek } from "@ratel/design-system/panel";
 import { Pending } from "@ratel/design-system/pending";
 import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { EmptyState } from "@ratel/design-system/states";
 import { BookOpen } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { TabSummary } from "@/components/console/traces-sessions/TabSummary";
 import { TRACES_DOCS } from "@/lib/console/docs-links";
 import { formatAttributeValue } from "@/lib/synthesis/traces/format";
@@ -27,7 +26,8 @@ import { useTraceNavigation } from "./navigation";
 import { ListFooter } from "./RunsTable";
 import { SpanAttributesList } from "./SpanInspector";
 import { TraceFilterBar } from "./TraceFilterBar";
-import { type TimeWindow, TracesHeader } from "./TracesHeader";
+import { ListTimeWindowMenu, type TimeWindow } from "./TracesHeader";
+import { TracesTabLayout } from "./TracesTabLayout";
 
 /** A log row as the page sends it: dates as ISO strings. */
 export interface LogRow {
@@ -47,6 +47,8 @@ export interface LogRow {
 
 export interface LogsViewProps {
   projectId: string;
+  /** The header's right side: Explore. */
+  actions?: ReactNode;
   now: string;
   timeWindow: TimeWindow;
   logs: readonly LogRow[];
@@ -130,15 +132,18 @@ export function LogsView(props: LogsViewProps) {
   ];
 
   return (
-    <Page>
-      <TracesHeader
-        projectId={projectId}
-        search={search}
-        timeWindow={timeWindow}
-        onSearchChange={go}
-      />
-      <PageBody wide className="gap-6">
-        <TabSummary projectId={projectId} tab="logs" />
+    <TracesTabLayout
+      projectId={projectId}
+      search={search}
+      explore={props.actions}
+      summary={
+        <TabSummary
+          projectId={projectId}
+          tab="logs"
+          timeControl={<ListTimeWindowMenu timeWindow={timeWindow} onSearchChange={go} />}
+        />
+      }
+      filters={
         <TraceFilterBar
           tab="logs"
           search={search}
@@ -154,96 +159,98 @@ export function LogsView(props: LogsViewProps) {
           }}
           onSearchChange={go}
         />
-        <section
-          aria-label="Logs"
-          className={cn("flex flex-col gap-3", DIMMING_REGION)}
-          aria-busy={pending || undefined}
+      }
+      after={
+        <Panel
+          open={peek.id !== null && index >= 0}
+          onOpenChange={(open) => {
+            if (!open) peek.close();
+          }}
+          title={shown ? logPresentation(shown.eventName).label : "Log"}
+          subtitle={shown ? formatTimestamp(shown.occurredAt) : undefined}
+          actions={
+            shown?.traceId ? (
+              <Link
+                href={`${tracesPath}/${encodeURIComponent(shown.traceId)}${listSearch}`}
+                className={buttonVariants({ variant: "secondary", size: "sm" })}
+              >
+                Open run
+              </Link>
+            ) : null
+          }
+          onPrevious={index > 0 ? () => peek.open(logs[index - 1].id) : undefined}
+          onNext={
+            index >= 0 && index < logs.length - 1 ? () => peek.open(logs[index + 1].id) : undefined
+          }
         >
-          <Pending when={pending} reach="region" />
-          {logs.length === 0 ? (
-            <div className="rounded-lg border border-line bg-raised">
-              {props.filtered ? (
-                <EmptyState
-                  title="No logs match"
-                  description="Nothing in this window matches these filters."
-                  action={
-                    <Button
-                      variant="secondary"
-                      onClick={() => go((current) => withoutFilters("logs", current))}
-                    >
-                      Clear filters
-                    </Button>
-                  }
-                />
-              ) : (
-                <EmptyState
-                  emblem
-                  title="No logs in this window"
-                  description="Ratel SDK records, like experiment results and delayed outcomes, show up here as they arrive."
-                  action={
-                    <a
-                      href={TRACES_DOCS}
-                      target="_blank"
-                      rel="noreferrer"
-                      className={buttonVariants({ variant: "secondary" })}
-                    >
-                      <BookOpen aria-hidden />
-                      Read the docs
-                    </a>
-                  }
-                />
-              )}
-            </div>
-          ) : (
-            <>
-              <DataTable
-                caption="Logs, newest first"
-                columns={columns}
-                rows={logs}
-                rowKey={(log) => log.id}
-                onRowOpen={(log) => peek.open(log.id)}
-                selectedKey={peek.id}
-              />
-              <ListFooter
-                count={logs.length}
-                noun="log"
-                nextHref={
-                  props.nextCursor !== null
-                    ? `${pathname}${withCursor(search, props.nextCursor)}`
-                    : null
-                }
-                firstHref={props.paged ? `${pathname}${listSearch}` : null}
-              />
-            </>
-          )}
-        </section>
-      </PageBody>
-
-      <Panel
-        open={peek.id !== null && index >= 0}
-        onOpenChange={(open) => {
-          if (!open) peek.close();
-        }}
-        title={shown ? logPresentation(shown.eventName).label : "Log"}
-        subtitle={shown ? formatTimestamp(shown.occurredAt) : undefined}
-        actions={
-          shown?.traceId ? (
-            <Link
-              href={`${tracesPath}/${encodeURIComponent(shown.traceId)}${listSearch}`}
-              className={buttonVariants({ variant: "secondary", size: "sm" })}
-            >
-              Open run
-            </Link>
-          ) : null
-        }
-        onPrevious={index > 0 ? () => peek.open(logs[index - 1].id) : undefined}
-        onNext={
-          index >= 0 && index < logs.length - 1 ? () => peek.open(logs[index + 1].id) : undefined
-        }
+          {shown ? <LogDetails log={shown} /> : null}
+        </Panel>
+      }
+    >
+      <section
+        aria-label="Logs"
+        className={cn("flex flex-col gap-3", DIMMING_REGION)}
+        aria-busy={pending || undefined}
       >
-        {shown ? <LogDetails log={shown} /> : null}
-      </Panel>
-    </Page>
+        <Pending when={pending} reach="region" />
+        {logs.length === 0 ? (
+          <div className="rounded-lg border border-line bg-raised">
+            {props.filtered ? (
+              <EmptyState
+                title="No logs match"
+                description="Nothing in this window matches these filters."
+                action={
+                  <Button
+                    variant="secondary"
+                    onClick={() => go((current) => withoutFilters("logs", current))}
+                  >
+                    Clear filters
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                emblem
+                title="No logs in this window"
+                description="Ratel SDK records, like experiment results and delayed outcomes, show up here as they arrive."
+                action={
+                  <a
+                    href={TRACES_DOCS}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={buttonVariants({ variant: "secondary" })}
+                  >
+                    <BookOpen aria-hidden />
+                    Read the docs
+                  </a>
+                }
+              />
+            )}
+          </div>
+        ) : (
+          <>
+            <DataTable
+              caption="Logs, newest first"
+              columns={columns}
+              rows={logs}
+              rowKey={(log) => log.id}
+              onRowOpen={(log) => peek.open(log.id)}
+              selectedKey={peek.id}
+            />
+            <ListFooter
+              count={logs.length}
+              noun="log"
+              nextHref={
+                props.nextCursor !== null
+                  ? `${pathname}${withCursor(search, props.nextCursor)}`
+                  : null
+              }
+              firstHref={props.paged ? `${pathname}${listSearch}` : null}
+            />
+          </>
+        )}
+      </section>
+    </TracesTabLayout>
   );
 }
 
