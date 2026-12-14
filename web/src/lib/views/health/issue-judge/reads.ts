@@ -1,5 +1,7 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { ClosedQuestionClient } from "@/lib/contracts/closed-questions";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import {
@@ -109,6 +111,40 @@ export async function listReadRuns(
   limit: number,
 ): Promise<ReadRun[]> {
   if (limit <= 0) return [];
+  const client = await telemetryReadClient();
+  if (client) {
+    // The same runs from ClickHouse's `trace_events` (RTL-2267): `last_at` rounds to the
+    // millisecond as Postgres's bigint cast does, and the sample order hashes the same md5 text.
+    const rows = await chRows<{ session_id: string; flagged: number; last_at: number }>(
+      client,
+      ch`WITH runs AS (
+          SELECT session_id,
+            max(error_message IS NOT NULL
+              OR (JSONHas(payload, 'error') AND JSONType(payload, 'error') != 'Null')) AS failed,
+            max(type = 'otlp_model_call') AS has_model,
+            argMax(type, (event_time, id)) AS last_type,
+            argMax(JSONExtract(payload, 'finish_reason', 'Nullable(String)'), (event_time, id))
+              AS last_finish,
+            intDiv(toUnixTimestamp64Micro(max(event_time)) + 500, 1000) AS last_at
+          FROM trace_events FINAL
+          WHERE project_id = ${projectId} AND session_id IS NOT NULL
+            AND event_time >= ${window.from} AND event_time <= ${window.to}
+          GROUP BY session_id
+        )
+        SELECT session_id, last_at,
+          (failed OR (has_model AND (last_type != 'otlp_model_call'
+            OR ifNull(last_finish, '') NOT IN ${[...ANSWERED]}))) AS flagged
+        FROM runs
+        ORDER BY flagged DESC, if(flagged, last_at, NULL) DESC NULLS LAST,
+          lower(hex(MD5(session_id))), session_id
+        LIMIT ${raw(String(Math.trunc(limit)))}`,
+    );
+    return rows.map((row) => ({
+      sessionId: row.session_id,
+      flagged: Boolean(row.flagged),
+      lastAt: Number(row.last_at),
+    }));
+  }
   const time = sql`coalesce(occurred_at, received_at)`;
   const answered = sql.join(
     ANSWERED.map((reason) => sql`${reason}`),

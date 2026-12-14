@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
 import { eventMetrics, events, otelLogs } from "@/lib/ingest/otlp/schema";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
 import { ch, chRows, fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
@@ -206,28 +206,14 @@ async function loadSearchEvents(
   db: ReplayDb,
 ): Promise<Map<string, SearchEvent>> {
   const out = new Map<string, SearchEvent>();
-  for (let i = 0; i < eventIds.length; i += ID_CHUNK) {
-    const rows = await db
-      .select({
-        id: traceEvents.id,
-        traceId: traceEvents.traceId,
-        occurredAt: traceEvents.occurredAt,
-        query: traceEvents.query,
-      })
-      .from(traceEvents)
-      .where(
-        and(
-          eq(traceEvents.projectId, projectId),
-          inArray(traceEvents.id, eventIds.slice(i, i + ID_CHUNK)),
-        ),
-      );
-    for (const row of rows)
-      out.set(row.id, {
-        traceId: row.traceId,
-        occurredAt: row.occurredAt,
-        key: queryKey(row.query),
-      });
-  }
+  const rows = await readTraceEvents(db, projectId, { ids: eventIds }, [
+    "id",
+    "traceId",
+    "occurredAt",
+    "query",
+  ]);
+  for (const row of rows)
+    out.set(row.id, { traceId: row.traceId, occurredAt: row.occurredAt, key: queryKey(row.query) });
   return out;
 }
 

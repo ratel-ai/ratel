@@ -70,12 +70,14 @@ export function sessionFailedByLastRunSql(turns: string, lastRun: string): SQL<b
  * One row per turn and summarized trace, then one group by per session: no join reads a CTE, so
  * the planner cannot loop over a whole-project list. The project is a parameter
  * (`projectParam`): each trace finds its summary by its key, also in a project that the
- * statistics do not know.
+ * statistics do not know. `events` stands for `trace_events` (on ClickHouse, the events of the
+ * project's steps, `clickhouse/step-events.ts`).
  */
 export function failedSessionsByLastRunCte(
   projectId: string,
   otlpKey: string,
   summaries: string | SQL = "otel_trace_summaries",
+  events: string | SQL = "trace_events",
 ): SQL {
   const project = projectParam(projectId);
   return sql`with session_runs as (
@@ -89,7 +91,7 @@ export function failedSessionsByLastRunCte(
       select f.session_id, f.id, f.ended_at, f.error_count, s.trace_id, s.started_at, ${runFailedSql("s")}
       from trace_turns f
       join trace_turn_steps st on st.project_id = f.project_id and st.turn_id = f.id
-      join trace_events e on e.project_id = st.project_id and e.id = st.trace_event_id
+      join ${relation(events)} e on e.project_id = st.project_id and e.id = st.trace_event_id
       join ${relation(summaries)} s on s.project_id = e.project_id and s.trace_id = e.trace_id
       where f.project_id = ${project}
         -- The steps of an otlp: turn carry the trace of its key (rule 4 of ledger/turns/segment.ts).

@@ -2,6 +2,8 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { projectRoot } from "@/lib/console/navigation";
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { agentRunAsk } from "@/lib/readings/topics/agent-asks";
 import {
@@ -140,28 +142,43 @@ export async function loadExampleAsks(
   });
 }
 
-/** The prompt the first model call of each trace carried. */
+/**
+ * The prompt the first model call of each trace carried. The calls come from ClickHouse when the
+ * trace reads use it (RTL-2267): a prompt that is not JSON text reads as its JSON, as `->>` gives.
+ */
 async function modelOnlyPrompts(
   projectId: string,
   traceIds: readonly string[],
   db: LabelDb,
 ): Promise<Map<string, string>> {
+  const client = traceIds.length > 0 ? await telemetryReadClient() : null;
   const at = sql`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
-  const rows = await db
-    .select({
-      traceId: traceEvents.traceId,
-      prompt: sql<string | null>`${traceEvents.payload} ->> 'prompt'`,
-    })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        eq(traceEvents.type, OTLP_MODEL_CALL),
-        inArray(traceEvents.traceId, [...traceIds]),
-        sql`${traceEvents.payload} ? 'prompt'`,
-      ),
-    )
-    .orderBy(asc(at));
+  const rows = client
+    ? await chRows<{ traceId: string | null; prompt: string | null }>(
+        client,
+        ch`SELECT trace_id AS traceId,
+            multiIf(JSONType(payload, 'prompt') = 'String', JSONExtractString(payload, 'prompt'),
+              JSONType(payload, 'prompt') = 'Null', NULL, JSONExtractRaw(payload, 'prompt')) AS prompt
+          FROM trace_events FINAL
+          WHERE project_id = ${projectId} AND type = ${OTLP_MODEL_CALL}
+            AND trace_id IN ${[...traceIds]} AND JSONHas(payload, 'prompt')
+          ORDER BY event_time`,
+      )
+    : await db
+        .select({
+          traceId: traceEvents.traceId,
+          prompt: sql<string | null>`${traceEvents.payload} ->> 'prompt'`,
+        })
+        .from(traceEvents)
+        .where(
+          and(
+            eq(traceEvents.projectId, projectId),
+            eq(traceEvents.type, OTLP_MODEL_CALL),
+            inArray(traceEvents.traceId, [...traceIds]),
+            sql`${traceEvents.payload} ? 'prompt'`,
+          ),
+        )
+        .orderBy(asc(at));
   const out = new Map<string, string>();
   for (const row of rows)
     if (row.traceId && row.prompt && !out.has(row.traceId)) out.set(row.traceId, row.prompt);
