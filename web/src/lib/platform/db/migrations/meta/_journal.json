@@ -1037,6 +1037,13 @@
       "when": 1797173405675,
       "tag": "0147_otel_spans_started_received_index",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1797245977219,
+      "tag": "0148_otel_spans_tool_naming_indexes",
+      "breakpoints": true
     }
   ]
 }

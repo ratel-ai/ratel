@@ -239,6 +239,18 @@ export const otelSpans = pgTable(
     index("otel_spans_project_errors_started_idx")
       .on(t.projectId, t.startedAt, t.agentKey, t.traceId)
       .where(sql`(${t.statusCode} = 2 or ${t.attributes} ? 'error.type')`),
+    // Trace signals' tool naming (`readToolNaming`): per trace, its tool spans and those naming no
+    // agent. Both counts are index-only scans; without them the read opened `attributes` of every
+    // span in the window and passed the statement timeout. A read uses each only when its WHERE
+    // repeats the predicate as it is here.
+    index("otel_spans_project_tools_started_idx")
+      .on(t.projectId, t.startedAt, t.traceId)
+      .where(sql`${t.operationName} = 'execute_tool'`),
+    index("otel_spans_project_unnamed_tools_started_idx")
+      .on(t.projectId, t.startedAt, t.traceId)
+      .where(
+        sql`${t.operationName} = 'execute_tool' and not (${t.attributes} ? 'gen_ai.agent.name')`,
+      ),
     // RTL-321: a session's spans in time order.
     index("otel_spans_project_session_started_idx")
       .on(t.projectId, t.sessionId, t.startedAt)
