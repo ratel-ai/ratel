@@ -8,6 +8,7 @@ import {
   pendingPollMs,
   shouldRefresh,
 } from "./model";
+import { ANALYSIS_SECTIONS, isAnalysisSection } from "./sections";
 
 const NOW = Date.parse("2026-10-29T12:00:00Z");
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -89,4 +90,26 @@ test("a page is pending only while its jobs are queued or running", () => {
   assert.equal(analysisPending(null), false);
   assert.equal(analysisPending({ lastDoneAt: null, pending: 0 }), false);
   assert.equal(analysisPending({ lastDoneAt: null, pending: 1 }), true);
+});
+
+test("only known sections are accepted from a URL", () => {
+  assert.equal(isAnalysisSection("intents"), true);
+  assert.equal(isAnalysisSection("toString"), false);
+  assert.equal(isAnalysisSection(""), false);
+  assert.equal(isAnalysisSection(null), false);
+});
+
+test("no page waits on turn builds or on work a person watches in place", () => {
+  const excluded = [
+    "build_trace_turns",
+    "simulate_fix_eval",
+    "simulate_task_eval",
+    "what_if_step",
+    "refresh_task_eval_set",
+    "run_import",
+  ];
+  for (const [section, kinds] of Object.entries(ANALYSIS_SECTIONS)) {
+    for (const kind of excluded)
+      assert.ok(!(kinds as readonly string[]).includes(kind), `${section} lists ${kind}`);
+  }
 });

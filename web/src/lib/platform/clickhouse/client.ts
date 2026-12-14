@@ -50,6 +50,18 @@ export function clickHouseReadyForRql(
   return clickHouseMigrated([TELEMETRY_JOURNAL, RQL_JOURNAL_TABLE]);
 }
 
+/**
+ * Whether this deployment can read the telemetry tables of ClickHouse: a ClickHouse URL and
+ * complete migrations of the telemetry tables (`readiness-state.ts`). With it, the Overview map,
+ * the Agents page and `list_agents` read ClickHouse; without it, they read Postgres.
+ */
+export function clickHouseReadyForReads(
+  config: Partial<Pick<Config, "telemetry">> = getConfig(),
+): boolean {
+  if (!config.telemetry?.clickhouse.url) return false;
+  return clickHouseMigrated([TELEMETRY_JOURNAL]);
+}
+
 let shared: Promise<ClickHouseClient> | undefined;
 
 /** The process's one client for the configured database; null without a ClickHouse URL. */

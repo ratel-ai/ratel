@@ -40,11 +40,11 @@ export function RunsSkeleton({
       <TracesHeaderSkeleton tab={tab} />
       <PageBody wide className="gap-6">
         <div className="flex items-center gap-2">
-          <Skeleton className="h-8 w-64" />
+          <Skeleton className="h-8 w-28" />
           <Skeleton className="h-7 w-20" />
         </div>
         <div className="flex flex-col gap-8">
-          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line bg-clip-padding lg:grid-cols-5">
             {Array.from({ length: 5 }, (_, index) => (
               <div key={index} className="flex flex-col gap-2 bg-app p-4">
                 <Skeleton className="h-3 w-16" />
@@ -79,7 +79,7 @@ export function ListSkeleton({
       <TracesHeaderSkeleton tab={tab} />
       <PageBody wide className="gap-6">
         <div className="flex items-center gap-2">
-          <Skeleton className="h-8 w-64" />
+          <Skeleton className="h-8 w-28" />
           <Skeleton className="h-7 w-20" />
         </div>
         <TableSkeleton columns={["w-20", "flex-1", "w-24", "w-20", "w-14", "w-14"]} />
@@ -112,7 +112,7 @@ export function TraceSkeleton({ className }: { className?: string }) {
         }
       />
       <PageBody wide className="gap-6">
-        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line bg-clip-padding lg:grid-cols-5">
           {Array.from({ length: 5 }, (_, index) => (
             <div key={index} className="flex flex-col gap-2 bg-app p-4">
               <Skeleton className="h-3 w-16" />
@@ -122,7 +122,7 @@ export function TraceSkeleton({ className }: { className?: string }) {
         </div>
         <TabNavSkeleton label="Trace sections" labels={TRACE_TAB_LABELS} />
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
-          <div className="flex flex-col rounded-lg border border-line">
+          <div className="flex flex-col rounded-lg border border-line bg-raised">
             {Array.from({ length: 10 }, (_, index) => (
               <div
                 key={index}

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import { SpanStatusCode } from "@opentelemetry/api";
 import {
   BasicTracerProvider,
   InMemorySpanExporter,
   SimpleSpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
+import { resetConfigForTests } from "@/config";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { McpOperationError } from "@/lib/mcp/errors";
 import { MCP_TOOL_TRACER } from "./export";
@@ -28,6 +29,11 @@ const call: McpToolCall = {
   projectId: "proj-1",
   organizationId: "org-1",
 };
+
+afterEach(() => {
+  delete process.env.RATEL_SELF_TELEMETRY_PROJECT_ID;
+  resetConfigForTests();
+});
 
 function harness(headers: Record<string, string> = {}) {
   const exporter = new InMemorySpanExporter();
@@ -155,4 +161,23 @@ test("telemetry failures never fail the call", async () => {
   const returned = await traceMcpToolCall(call, async () => ({ data: 1 }), deps);
   assert.deepEqual(returned, { data: 1 });
   assert.equal(exporter.getFinishedSpans().length, 1);
+});
+
+test("a call on the self-telemetry project itself is not traced, so it cannot loop", async () => {
+  process.env.RATEL_SELF_TELEMETRY_PROJECT_ID = "own-project";
+  resetConfigForTests();
+  const { exporter, deps, asked } = harness();
+  const result = { data: "ok" };
+  const returned = await traceMcpToolCall(
+    { ...call, projectId: "own-project" },
+    async () => result,
+    deps,
+  );
+  assert.equal(returned, result);
+  assert.equal(exporter.getFinishedSpans().length, 0);
+  assert.deepEqual(asked, []);
+
+  await traceMcpToolCall(call, async () => result, deps);
+  assert.equal(exporter.getFinishedSpans().length, 1);
+  assert.equal(exporter.getFinishedSpans()[0].attributes["ratel.cloud.project_id"], "proj-1");
 });

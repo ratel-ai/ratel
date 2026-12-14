@@ -2,7 +2,7 @@
 
 The drafted text of a fix whose change is a rewrite: a better tool description, or the words
 that tell two tools apart. With a ready draft, the eval gate simulates the drafted change
-instead of refusing the fix as "nothing to simulate". Everything runs only when the eval gate is on (`evalGate`, `eval-gate/gate.ts`).
+instead of refusing the fix as "nothing to simulate".
 
 | File | What it holds |
 |---|---|
@@ -16,7 +16,7 @@ instead of refusing the fix as "nothing to simulate". Everything runs only when 
 The table comes with `jobs_draft_fix_pending_idx` on `jobs` (`lib/jobs/schema.ts`): at most one
 queued or running `draft_fix` job per fix.
 
-**Owned (ADR-0004).** Every file but `change.test.ts` (copied). The gate reads `env`; the core has no `organizations` table, so the budget lock
+**Owned (ADR-0004).** Every file. The gate reads `env`; the core has no `organizations` table, so the budget lock
 is an advisory lock (`eval-gate/store.ts#lockOrganizationSpend`); `model-call` has no `payer`.
 With no model key (or the placeholder key), nothing is queued, reserved, written or sent.
 `job.integration.test.ts` adds the no-key, stand-in, seam and index cases.

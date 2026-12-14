@@ -13,11 +13,17 @@ import { OPERATION_DOMAINS } from "@/lib/mcp/registry";
  * the read-or-write decision to be made deliberately and reviewed, instead of
  * slipping in because nobody thought about it.
  */
-const operations = assembleOperations({
-  evals: true,
-  repositories: true,
-  agents: true,
-});
+// Every tool any caller can get: the MCP route's list with every switch on, and the Project
+// Agent's own toolset, which alone lists the session issue agent tools.
+const operations = [
+  ...assembleOperations({
+    evals: true,
+    sessionIssues: true,
+    issueArchive: true,
+    onboarding: true,
+  }),
+  ...assembleOperations({ projectAgentToolset: true, sessionIssueAgent: true }),
+].filter((operation, i, all) => all.findIndex((other) => other.id === operation.id) === i);
 
 test("ids are unique, snake_case, and stable-looking", () => {
   const ids = operations.map((operation) => operation.id);
@@ -67,7 +73,7 @@ test("every params schema converts to JSON Schema for discovery", () => {
 });
 
 /** A feature domain keeps its reads and writes together; each write still declares `mutates`. */
-const FEATURE_DOMAINS = new Set(["sandboxes", "evals", "repositories"]);
+const FEATURE_DOMAINS = new Set(["sandboxes", "evals", "repositories", "onboarding"]);
 
 test("write operations are exactly those declaring mutates", () => {
   const mutating = operations
@@ -101,6 +107,10 @@ test("read-only assembly drops every mutating operation", () => {
  */
 const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["list_projects", false],
+  ["onboarding_setup_guide", false],
+  ["create_project", true],
+  ["onboarding_status", false],
+  ["onboarding_skip_step", true],
   ["get_project_overview", false],
   ["get_overview", false],
   ["list_overview_changes", false],
@@ -146,6 +156,19 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["update_skill", true],
   ["publish_skill", true],
   ["archive_skill", true],
+  // Prompts and models (ADR-0019): reads, then the writes the Catalog's pages make.
+  ["list_prompts", false],
+  ["get_prompt", false],
+  ["create_prompt", true],
+  ["edit_prompt", true],
+  ["publish_prompt", true],
+  ["archive_prompt", true],
+  ["list_models", false],
+  ["get_model", false],
+  ["create_model", true],
+  ["edit_model", true],
+  ["publish_model", true],
+  ["archive_model", true],
   ["import_skills", true],
   ["set_catalog_override", true],
   ["generate_tool_crafts", true],
@@ -164,6 +187,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_agent_health", false],
   ["list_issue_examples", false],
   ["get_self_corrections", false],
+  ["get_session_issues", false],
   ["list_intents", false],
   ["get_intent", false],
   ["get_experiment", false],
@@ -189,6 +213,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["send_agent_message", true],
   ["ask_agent_in_background", true],
   ["ask_agent_interactively", true],
+  ["ask_overview", true],
   ["approve_agent_action", true],
   ["deny_agent_action", true],
   ["list_agent_threads", false],
@@ -207,6 +232,11 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // Writes the console offers: hide a slow signal, ask for a reading, review a
   // description rewrite, start a metered quality analysis.
   ["set_health_signal_hidden", true],
+  ["set_fix_archived", true],
+  ["set_issue_archived", true],
+  // The project agent's own investigation record (sessionIssueModel): refused to every other caller.
+  ["record_issue_finding", false],
+  ["propose_session_issue", false],
   ["request_analysis", true],
   ["review_description_rewrite", true],
   ["run_quality_analysis", true],
@@ -265,7 +295,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // budget and it stores the ask, so it mutates.
   ["draft_widgets", true],
   ["suggest_prompts", false],
-  // Linked GitHub repositories, behind `githubRepositories`. Linking and unlinking change links.
+  // Linked GitHub repositories. Linking and unlinking change links.
   ["repository_list", false],
   ["repository_link", true],
   ["repository_unlink", true],
@@ -330,6 +360,11 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["save_agent_memory", true],
   ["change_agent_memory", true],
   ["delete_agent_memory", true],
+  // The open-source edition's Members (ADR-0027): list reads; the rest change a person or a link.
+  ["list_members", false],
+  ["change_member_role", true],
+  ["remove_member", true],
+  ["revoke_member_invite", true],
 ];
 
 test("the operation contract matches the reviewed snapshot", () => {

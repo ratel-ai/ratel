@@ -65,7 +65,7 @@ export function DescriptionsView({
         </Callout>
       ) : null}
       {hasRewrites ? null : (
-        <div className="rounded-lg border border-line">
+        <div className="rounded-lg border border-line bg-raised">
           {emptyState(phase, data.run?.declinedReason ?? null, analyse)}
         </div>
       )}

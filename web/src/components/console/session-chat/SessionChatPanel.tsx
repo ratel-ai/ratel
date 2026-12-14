@@ -241,7 +241,7 @@ function WorkBody({
 const SPLIT_PARTS = [
   { key: "thinkingMs", label: "Thinking", className: "bg-fg-faint" },
   { key: "toolMs", label: "Tool calls", className: "bg-fg-muted" },
-  { key: "searchMs", label: "Tool search", className: "bg-line-active" },
+  { key: "searchMs", label: "Tool search", className: "bg-mark" },
   { key: "decisionMs", label: "Decisions", className: "bg-info/50" },
 ] as const;
 

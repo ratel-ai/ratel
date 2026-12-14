@@ -17,8 +17,8 @@ const DEPLOYMENT_TONE: Record<string, Tone> = {
 
 /**
  * "Changes before this alert": the pushes, merged pull requests and deployments of the linked
- * repositories in the hour before the alert fired, newest first. The page renders it only with
- * `githubRepositories` on and an alert that fired.
+ * repositories in the hour before the alert fired, newest first. The page renders it only for an
+ * alert that fired.
  */
 export function ChangesBeforeAlert({
   firedAt,

@@ -25,7 +25,7 @@ export const OVERVIEW_WIDGETS = [
   "health",
   "attention",
   "alerts",
-  // The project agent's briefing and cards, offered only on the Overview's setup (`overviewSetup`).
+  // The project agent's briefing and cards, offered only on the Overview's setup.
   "agent",
 ] as const;
 export type OverviewWidgetId = (typeof OVERVIEW_WIDGETS)[number];
@@ -118,7 +118,7 @@ const AGENT_WIDGET = {
   arrivesInPlace: true,
 } as const satisfies OverviewWidget;
 
-/** The Overview's setup (`overviewSetup`): the agent's block, then the widgets as they are. */
+/** The Overview's setup: the agent's block, then the widgets as they are. */
 export const SETUP_CATALOG: OfferedWidgets = [
   AGENT_WIDGET,
   ...WIDGET_CATALOG.map((widget) => ({
@@ -127,7 +127,7 @@ export const SETUP_CATALOG: OfferedWidgets = [
   })),
 ];
 
-/** The widgets offered to a person: the setup's, when its switch is on for them. */
+/** The widgets offered to a person: the setup's, when the agents are on for them. */
 export function offeredWidgets(setup: boolean): OfferedWidgets {
   return setup ? SETUP_CATALOG : WIDGET_CATALOG;
 }

@@ -100,8 +100,7 @@ import {
   startSignalRun as startSignalRunFn,
 } from "@/lib/readings/trace-signals/signals/queries";
 import { withStoredToolStandings } from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
-import { workflowMiningFor } from "@/lib/readings/trace-signals/tool-run-insights";
-import { dailyFor, toollessRunHealthOn } from "@/lib/readings/trace-signals/toolless-run-health";
+import { dailyFor } from "@/lib/readings/trace-signals/toolless-run-health";
 import {
   FIRST_READING_FLOOR,
   SIGNAL_KINDS,
@@ -112,7 +111,6 @@ import {
   type PlacementWriteResult,
   writeTaskPlacement as writeTaskPlacementFn,
 } from "@/lib/readings/trace-signals/workflows/place-queries";
-import type { WorkflowConfig } from "@/lib/readings/trace-signals/workflows/types";
 
 /**
  * The `compute_trace_signals` job: one signal run for one project.
@@ -131,7 +129,8 @@ import type { WorkflowConfig } from "@/lib/readings/trace-signals/workflows/type
  * Logs and events carry counts only: no query text, no end-user ids.
  *
  * Owned (ADR-0004): Agent health is on for every project here, so there is no flag gate.
- * The readings that follow a run (live task scores, topics, the tool explorer, fix drafts) are seams: each one's
+ * The readings that follow a run (live task scores, topics, the tool explorer, fix drafts, the stored
+ * session issues) are seams: each one's
  * registration fills its enqueue in {@link computeSeams} when it lands, and a run with
  * the seam unset simply queues nothing.
  */
@@ -207,6 +206,21 @@ export interface ComputeJobDeps {
   enqueueFixDrafts?: (projectId: string) => Promise<unknown>;
   /** Queue live task scores after placement and signal persistence. The queue checks the organization flag. */
   enqueueTaskScores?: (projectId: string) => Promise<unknown>;
+  /**
+   * Store the window's session issues once the run is persisted; a seam Session issues'
+   * registration fills (`views/health/session-issues/register.ts`). Null when `sessionIssues` is
+   * off for the project's organization: nothing is read or written then.
+   */
+  storeSessionIssues?: (
+    organization: { id: string } | null,
+    input: SessionIssuesReading,
+  ) => Promise<SessionIssuesStored | null>;
+  /**
+   * Queue the issue judge once the session issues are stored; a seam the issue judge's
+   * registration fills (`views/health/issue-judge/register.ts`). It checks `sessionIssueModel` and
+   * whether a model is configured: with either missing, nothing is queued.
+   */
+  enqueueIssueJudge?: (projectId: string, organization: { id: string } | null) => Promise<unknown>;
   /** Whether an import is storing runs for the project right now. */
   importRunning: (projectId: string) => Promise<boolean>;
   /** Queue the full-window run that follows a quick first reading. */
@@ -219,34 +233,44 @@ export interface ComputeJobDeps {
     pillars: readonly PillarReading[],
     basis?: ScoreBasis,
   ) => Promise<unknown>;
-  /**
-   * Workflow mining tunables for the project (RC-725, `toolRunInsights`
-   * via `workflowMiningFor`); null, the defaults.
-   */
-  workflowMining?: (
-    projectId: string,
-    organization: unknown,
-  ) => Promise<Partial<WorkflowConfig> | null>;
   /** `healthFixedWindow` for the project (RP-1800): a slow task against the others, calls work as the span tools count. */
   fixedWindow?: (projectId: string) => Promise<boolean>;
-  /**
-   * `toollessRunHealth` for the project: the stored Health score counts the runs that call no
-   * tool. Absent (a test's deps), off.
-   */
-  toollessRuns?: (projectId: string) => Promise<boolean>;
   /** The window's spans folded into step sequences (ADR-0020), stored as `summary.runSteps`. */
   readRunSteps?: (projectId: string, window: { start: Date; end: Date }) => Promise<StoredRunSteps>;
   now: () => Date;
   timeBudgetMs: number;
 }
 
+/** The reading the session issues' store step takes: the run and its window. */
+export interface SessionIssuesReading {
+  projectId: string;
+  runId: string;
+  window: { start: Date; end: Date };
+  windowDays: number;
+  now: Date;
+}
+
+/** What the store step reports back, for the run's log line. */
+export interface SessionIssuesStored {
+  issues: number;
+  opened: number;
+  resolved: number;
+  capped: boolean;
+}
+
 /**
- * The enqueues of the readings that follow a signal run. Empty until their registrations
- * assign them, so this module never imports a reading that may not have landed.
+ * The enqueues of the readings that follow a signal run, and the session issues' store step.
+ * Empty until their registrations assign them, so this module never imports a reading that may
+ * not have landed.
  */
 export const computeSeams: Pick<
   ComputeJobDeps,
-  "enqueueTopics" | "enqueueExplore" | "enqueueFixDrafts" | "enqueueTaskScores"
+  | "enqueueTopics"
+  | "enqueueExplore"
+  | "enqueueFixDrafts"
+  | "enqueueTaskScores"
+  | "storeSessionIssues"
+  | "enqueueIssueJudge"
 > = {};
 
 /** The turn build's seed window: what a project's first build reads. */
@@ -292,10 +316,8 @@ function defaultDeps(config: Config): ComputeJobDeps {
     // Imports are the edition's: without an importer, no import is ever running.
     importRunning: (projectId) => editionImportRunning(projectId),
     enqueueFullReading: (projectId) => enqueueComputeJobFn(projectId, "full_reading"),
-    workflowMining: (projectId, organization) => workflowMiningFor(projectId, organization, config),
     unifiedRunStatus: readUnifiedRunStatus,
     fixedWindow: (projectId) => healthFixedWindowOn({ projectId }),
-    toollessRuns: (projectId) => toollessRunHealthOn({ projectId }),
     readRunSteps: (projectId, window) => readRunSteps(projectId, window),
     storeHealthScore: async (projectId, runId, turnsRead, pillars, basis = {}) => {
       const records = (await listOpenSignalsFn(projectId)).flatMap(scoredRecordOf);
@@ -440,7 +462,6 @@ export async function computeProjectTraceSignals(
     window_days: days,
   };
   try {
-    const mining = (await deps.workflowMining?.(projectId, organization)) ?? null;
     const unified =
       (await deps.unifiedRunStatus?.(projectId, organization?.id ?? null).catch(() => false)) ??
       false;
@@ -448,7 +469,6 @@ export async function computeProjectTraceSignals(
     const { result, fingerprint } = await deps.compute(projectId, window, {
       now: deps.now,
       timeBudgetMs: deps.timeBudgetMs,
-      ...(mining ? { workflowMining: mining } : {}),
       ...(unified ? { unifiedRunStatus: true } : {}),
       ...(fixedWindow ? { fixedWindow: true } : {}),
     });
@@ -558,8 +578,7 @@ export async function computeProjectTraceSignals(
     // An early reading's score is provisional: the change and the trend compare full readings only.
     if (!earlyReading) {
       // The measured half reads what this run stored, over its own window, as the page does.
-      const toolless = (await deps.toollessRuns?.(projectId)) ?? false;
-      const daily = dailyFor(result.summary.daily, toolless);
+      const daily = dailyFor(result.summary.daily);
       const scoreWindow = { end: window.end, days };
       const pillars = outcomePillars(
         {
@@ -573,6 +592,13 @@ export async function computeProjectTraceSignals(
       const basis = scoreBasisOf({ daily }, scoreWindow);
       await storeHealthScoreFor(projectId, run.id, result.turnsScanned, pillars, basis, deps);
     }
+    await sessionIssuesFor(
+      projectId,
+      organization,
+      { runId: run.id, window, windowDays: days },
+      startedAt,
+      deps,
+    );
     // The full window follows a quick week at once; an early reading for a
     // backlog or an import waits for them instead (the build's drain hook).
     if (early?.quickDays) await queueFullReading(projectId, deps);
@@ -942,6 +968,76 @@ async function storeHealthScoreFor(
   } catch (err) {
     logger.error({ err, project_id: projectId, run_id: runId }, "health score store failed");
     reportServerException(err, `project:${projectId}`, { operation: "trace_signals_health_score" });
+  }
+}
+
+/**
+ * Best-effort: session issues are one more reading of the same window, stored for Fixes. A
+ * failure is logged and never fails the run, which is already persisted; a run that has used its
+ * time budget skips the step, and the next run stores them. With the seam unset, nothing runs.
+ */
+async function sessionIssuesFor(
+  projectId: string,
+  organization: { id: string } | null | undefined,
+  reading: { runId: string; window: { start: Date; end: Date }; windowDays: number },
+  startedAt: Date,
+  deps: Pick<ComputeJobDeps, "storeSessionIssues" | "enqueueIssueJudge" | "now" | "timeBudgetMs">,
+): Promise<void> {
+  if (!deps.storeSessionIssues) return;
+  const fields = {
+    project_id: projectId,
+    run_id: reading.runId,
+    window_days: reading.windowDays,
+  };
+  let stored: SessionIssuesStored | null;
+  try {
+    const now = deps.now();
+    if (now.getTime() - startedAt.getTime() >= deps.timeBudgetMs) {
+      logger.warn(fields, "session issues store skipped over time budget");
+      return;
+    }
+    stored = await deps.storeSessionIssues(organization ?? null, {
+      projectId,
+      runId: reading.runId,
+      window: reading.window,
+      windowDays: reading.windowDays,
+      now,
+    });
+    if (stored) {
+      logger.info(
+        {
+          ...fields,
+          issues: stored.issues,
+          issues_new: stored.opened,
+          issues_resolved: stored.resolved,
+          capped: stored.capped,
+        },
+        "session issues stored",
+      );
+    }
+  } catch (err) {
+    logger.error({ err, ...fields }, "session issues store failed");
+    reportServerException(err, `project:${projectId}`, {
+      operation: "trace_signals_session_issues",
+    });
+    return;
+  }
+  if (stored) await queueIssueJudge(projectId, organization ?? null, deps);
+}
+
+/** Best-effort: the judge reads what the run stored, so a failed enqueue never fails the run. */
+async function queueIssueJudge(
+  projectId: string,
+  organization: { id: string } | null,
+  deps: Pick<ComputeJobDeps, "enqueueIssueJudge">,
+): Promise<void> {
+  try {
+    await deps.enqueueIssueJudge?.(projectId, organization);
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "session issue judge enqueue failed");
+    reportServerException(err, `project:${projectId}`, {
+      operation: "judge_session_issues_enqueue",
+    });
   }
 }
 

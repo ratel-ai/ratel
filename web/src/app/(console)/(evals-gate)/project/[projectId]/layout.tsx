@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import ProjectLayout from "@/app/(console)/project/[projectId]/layout";
+import { FeatureOff } from "@/components/console/shell/FeatureOff";
+import { showsTurnOnState } from "@/lib/platform/experimental-features";
 import { evalsEnabledForProject } from "@/lib/views/evals/gate";
 
 // @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
@@ -11,7 +13,7 @@ export const instant = false;
 /**
  * The pages of evals: the console behind the flag, under the shared console shell so a
  * navigation to or from them keeps the sidebar mounted. With the flag off a page shows the
- * console's not-found page; the shell has already streamed, so the status stays 200 and the page
+ * console's not-found page, or, in the open-source edition, says what to set (`FeatureOff`); the shell has already streamed, so the status stays 200 and the page
  * carries `noindex`.
  */
 export default async function GatedProjectLayout(props: {
@@ -19,6 +21,9 @@ export default async function GatedProjectLayout(props: {
   params: Promise<{ projectId: string }>;
 }) {
   const { projectId } = await props.params;
-  if (!(await evalsEnabledForProject(projectId))) notFound();
+  if (!(await evalsEnabledForProject(projectId))) {
+    if (!showsTurnOnState("evals")) notFound();
+    return ProjectLayout({ ...props, children: <FeatureOff flag="evals" title="Evals" /> });
+  }
   return ProjectLayout(props);
 }

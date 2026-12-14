@@ -6,7 +6,6 @@ import {
   credentialMayReadContent,
   withheldMarker,
 } from "@/lib/mcp/operations/content-access";
-import { mcpActor } from "@/lib/mcp/operations/health";
 import { projectScoped } from "@/lib/mcp/operations/params";
 import { sessionChatView } from "@/lib/mcp/operations/session-chat-view";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
@@ -20,7 +19,6 @@ import { getOrganizationByProjectId, type Organization } from "@/lib/platform/or
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
-import { evalGateEnabledForActor } from "@/lib/views/eval-gate/gate";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { loadAnalysisFreshness, loadSectionProgress } from "@/lib/views/freshness/load";
 import {
@@ -106,11 +104,10 @@ export interface LoadedSession {
 
 export interface ShipOperationDeps {
   getOrganization: (projectId: string) => Promise<Organization | null>;
-  evalGateEnabled: (projectId: string, actor: string) => Promise<boolean>;
   loadShipments: (projectId: string) => Promise<ShipmentRow[]>;
   shipmentTrail: (
     shipment: ShipmentRow,
-    ctx: { projectId: string; traces: boolean; evals: boolean },
+    ctx: { projectId: string; traces: boolean },
   ) => Promise<LineageRef[]>;
   resolveLineage: (
     ref: LineageRef,
@@ -212,7 +209,6 @@ async function readSession(
 
 export const defaultShipDeps: ShipOperationDeps = {
   getOrganization: (projectId) => getOrganizationByProjectId(projectId),
-  evalGateEnabled: (projectId, actor) => evalGateEnabledForActor(projectId, actor),
   loadShipments: (projectId) =>
     withStatementTimeout((db) => loadShipments(projectId, db), { operation: "ship_shipments" }),
   shipmentTrail: (shipment, ctx) =>
@@ -341,20 +337,6 @@ async function requireOrganization(
   return organization;
 }
 
-async function evalsFor(
-  deps: ShipOperationDeps,
-  projectId: string,
-  actor: string,
-): Promise<boolean> {
-  try {
-    return await deps.evalGateEnabled(projectId, actor);
-  } catch (err) {
-    // The trail only loses its eval step, as on the page.
-    logger.error({ err, project_id: projectId }, "eval gate decision failed for ship trail");
-    return false;
-  }
-}
-
 function textView(text: StepText, tracker: TruncationTracker) {
   const kept = text.messages.slice(-MESSAGES_SHOWN);
   tracker.mark(kept.length < text.messages.length);
@@ -434,7 +416,6 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
         limit: limitParam,
       }),
       async execute(ctx, params) {
-        const actor = mcpActor(ctx.auth, ctx.projectId);
         const organization = await requireOrganization(deps, ctx.projectId);
         const tracker = new TruncationTracker();
         const all = await deps.loadShipments(ctx.projectId);
@@ -446,7 +427,6 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
         const trailCtx = {
           projectId: ctx.projectId,
           traces: lineageShowsTraces(organization),
-          evals: await evalsFor(deps, ctx.projectId, actor),
         };
         const shipments = [];
         // One after another: each trail is its own bounded read.

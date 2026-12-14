@@ -4,7 +4,9 @@ import { enqueueJob } from "@/lib/jobs/queries";
 import { jobs } from "@/lib/jobs/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { sandboxVersions } from "@/lib/views/sandboxes/schema";
+import { codeAgents } from "../code-agents/schema";
 import { repositoryCommits } from "../schema";
+import type { AgentFacts } from "./agents";
 import type {
   BeforeAfterDeps,
   BeforeAfterPayload,
@@ -215,6 +217,34 @@ export async function resumeWaitingChecks(
   const waiting = await checkStore(db).waitingFor(input.projectId, input.repositoryId, input.sha);
   for (const check of waiting) await queueBeforeAfter(check, db, { replace: false });
   return waiting.length;
+}
+
+/** The code agents of a repository that its last detection found (not `missing`). */
+export function agentFacts(db: Db = getDb()) {
+  return async (projectId: string, repositoryId: number): Promise<AgentFacts[]> => {
+    const rows = await db
+      .select({
+        name: codeAgents.name,
+        folder: codeAgents.folder,
+        model: codeAgents.model,
+        prompts: codeAgents.prompts,
+        tools: codeAgents.tools,
+      })
+      .from(codeAgents)
+      .where(
+        and(
+          eq(codeAgents.projectId, projectId),
+          eq(codeAgents.repositoryId, repositoryId),
+          ne(codeAgents.status, "missing"),
+        ),
+      )
+      .orderBy(asc(codeAgents.folder), asc(codeAgents.language));
+    return rows.map((row) => ({
+      ...row,
+      prompts: row.prompts.map(({ name, text }) => ({ name, text })),
+      tools: row.tools.map((tool) => tool.name),
+    }));
+  };
 }
 
 function toCheck(row: PullRequestCheckRow): Check {

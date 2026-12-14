@@ -1,6 +1,5 @@
 "use server";
 
-import { agentsEnabled } from "@/lib/agents/gate";
 import {
   finishPageCommand,
   listPageCommands,
@@ -40,9 +39,9 @@ const logger = getLogger("agents/actions");
 
 /** The approve and deny actions: the approver's current role in the project's organization. */
 function approvalDeps() {
-  const { getSession, findProjectScope: scopeOf, enabled, isRestricted } = deps();
+  const { getSession, findProjectScope: scopeOf, isRestricted } = deps();
   return approvalActionDeps(
-    { getSession, findProjectScope: scopeOf, enabled, isRestricted },
+    { getSession, findProjectScope: scopeOf, isRestricted },
     async ({ projectId }) => {
       const scope = await findProjectScope(projectId);
       return scope ? { kind: "member", role: scope.role } : null;
@@ -54,7 +53,6 @@ function deps(): AgentActionDeps {
   return {
     getSession: getSessionContext,
     findProjectScope: (projectId) => findProjectScope(projectId),
-    enabled: (subject) => agentsEnabled(subject),
     isRestricted: isRestrictedBySupportSession,
     store: createDrizzleThreadStore(getDb()),
     approvals: createDrizzleApprovalStore(getDb()),
@@ -196,11 +194,10 @@ export async function finishPageCommandAction(input: {
 }
 
 function pageCommandDeps(): PageCommandDeps {
-  const { getSession, findProjectScope: scopeOf, enabled, isRestricted, store } = deps();
+  const { getSession, findProjectScope: scopeOf, isRestricted, store } = deps();
   return {
     getSession,
     findProjectScope: scopeOf,
-    enabled,
     isRestricted,
     threads: store,
     commands: createDrizzleUiCommandStore(getDb()),

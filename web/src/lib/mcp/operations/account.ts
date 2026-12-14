@@ -47,7 +47,6 @@ import { budgetLine, type RunBudget } from "@/lib/views/quality/run-menu";
  * the edition's value for this organization and caller, after any value the operator forced.
  */
 const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
-  { key: "evalGate", note: "simulations, eval sets and task scores before a fix ships" },
   {
     key: "rankingCatalogDrift",
     note: "adaptive ranking warns only about tools a published catalog dropped, and prunes them on rebuild",
@@ -55,14 +54,6 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
   {
     key: "mcpApps",
     note: "this MCP server publishes interactive ui:// views (MCP Apps) and points its tools at them",
-  },
-  {
-    key: "agentsPages",
-    note: "the Agents and MCP servers pages, their tools (list_agents, get_agent, list_mcp_servers, get_mcp_server) and agent overrides",
-  },
-  {
-    key: "toolRunInsights",
-    note: "tool-run insights: Tasks from small projects, derived asks for tool-only runs, agent runs from invoke_* root spans, Agent health from 10 turns",
   },
   {
     key: "sentimentAnalysis",
@@ -73,6 +64,14 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     note: "The console's Hallucinations page under Agent health, its rate on the Summary, its markers in Traces and its bookmarks in session replay. No tool reads it yet.",
   },
   {
+    key: "sessionIssues",
+    note: "Session issues, read from stored traces by rules: Agent health lists its issues and the session issues with a proven fix in Ratel's groups; Fixes lists only changes with proof in the traces, and a fix marked applied is measured before and since; a person can archive an issue or a fix and put it back; task completion reads a run that ended without an answer as failed. get_session_issues, list_fixes, get_fix, set_issue_archived and set_fix_archived read it. No model call.",
+  },
+  {
+    key: "sessionIssueModel",
+    note: "A model supports the session issues after the signal run: Ratel's Project Agent investigates them where it has its model (record_issue_finding, propose_session_issue), one model call judges them elsewhere, and both ask yes or no questions of runs on projects that allow content. A cause shows only after its check on the traces passes. Nothing runs without a model.",
+  },
+  {
     key: "unifiedRunStatus",
     note: "one failed-run rule (the root span failed, or the last model call failed) for list_traces, get_run_stats, the Runs page and Agent health; get_run_stats adds runsWithFailedSpan",
   },
@@ -81,20 +80,16 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     note: "Agent health figures read the window they show: get_agent_health takes since and until, its issues are recomputed on that window, and each figure names its window, turnsScanned and computedAt.",
   },
   {
-    key: "toollessRunHealth",
-    note: "Agent health of runs that call no tool, with toolRunInsights on. The Completed tile and the Health score count these runs. When no run calls a tool, get_agent_health gives the failed steps and the slow steps in place of the shapes and the flow map.",
+    key: "onboardingFlow",
+    note: "the onboarding flow: onboarding_setup_guide, onboarding_status, create_project and onboarding_skip_step, and an empty organization opening /onboarding instead of getting the sample project",
   },
   {
-    key: "agentConfig",
-    note: "Prompts and Models in the Catalog: list_prompts, create_prompt, list_models, create_model and their edit, publish and archive tools, and GET /v1/agent-config, where the SDK fetches the published ones",
+    key: "agentConnect",
+    note: "ratel connect: single-use connect codes minted in the console, the device flow approved on /connect, and GET /init.sh, which write a project's ingest key into .env. No tool mints a code: it is a credential shown only to a person.",
   },
   {
     key: "piiRedaction",
     note: "PII Redaction: the Privacy tab in a project's Settings, and redaction of the telemetry of a project that turned it on there, before it is stored. No tool reads or changes a project's choice.",
-  },
-  {
-    key: "overviewSetup",
-    note: "the Overview's agent without a chat (with agents): ask_overview asks with the cards in view and gets cards back or a rearranged Overview, or with replace makes a card that replaces one; resolve_agent_card takes the card's seen key and refuses a card changed since",
   },
   {
     key: "rqlClickhouse",

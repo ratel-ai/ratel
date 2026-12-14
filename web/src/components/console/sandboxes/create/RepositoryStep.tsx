@@ -53,7 +53,7 @@ export function RepositoryStep(props: {
           </Button>
         }
       >
-        <p className="rounded-lg border border-line px-4 py-3 text-ui text-fg-muted">
+        <p className="rounded-lg border border-line bg-raised px-4 py-3 text-ui text-fg-muted">
           GitHub brings you back to this step. Then pick the repository of your agent.
         </p>
       </WizardFrame>
@@ -176,7 +176,7 @@ function RepositoryChoice({
           }))}
         />
       ) : (
-        <p className="rounded-lg border border-line px-4 py-3 text-ui text-fg-muted">
+        <p className="rounded-lg border border-line bg-raised px-4 py-3 text-ui text-fg-muted">
           {repositories.length === 0
             ? "The GitHub App reaches no repository yet. Add one with Manage GitHub access."
             : "No repository matches."}

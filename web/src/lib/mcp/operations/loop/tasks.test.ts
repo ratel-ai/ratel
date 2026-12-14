@@ -82,6 +82,7 @@ const fix: Fix = {
   detail: { source: "issue", changes: [], caveat: null },
   rank: { tier: 1, score: 1, count: 1 },
   appliedAt: null,
+  foundAt: null,
 };
 const other: Fix = {
   ...fix,
@@ -168,7 +169,6 @@ function deps(events: Tracked[], over: Partial<TaskOperationDeps> = {}): TaskOpe
   };
   return {
     ...defaultTaskDeps,
-    evalGateEnabled: async () => true,
     loadProjectFixes: async () => model,
     taskSimulationListFor: async () => [
       {
@@ -221,52 +221,6 @@ function error(result: Awaited<ReturnType<typeof run>>) {
   assert.equal(result.ok, false, JSON.stringify(result));
   return result as unknown as { error: string; reason?: string; message: string };
 }
-
-const WRITES: [string, Record<string, unknown>][] = [
-  ["change_task_scorer", { taskId: TASK, kind: "ends_well", enabled: true }],
-  ["change_task_eval_set", { taskId: TASK, action: "refresh" }],
-  ["draft_task_test", { taskId: TASK, runId: RUN }],
-  [
-    "change_task_simulation",
-    { taskId: TASK, fixId: FIX, action: "draft", change: { patches: { find_flight: "Find." } } },
-  ],
-];
-
-test("every task tool refuses with eval_gate_off and calls nothing", async () => {
-  const touched: string[] = [];
-  const spy = (name: string) => async (): Promise<never> => {
-    touched.push(name);
-    throw new Error("must not run");
-  };
-  const quiet: Partial<TaskOperationDeps> = {
-    changeTaskScorer: spy("scorer"),
-    changeTaskEval: spy("eval"),
-    draftTaskTest: spy("draft"),
-    changeTaskSimulation: spy("simulation"),
-    taskSimulationListFor: spy("list"),
-    loadProjectFixes: spy("fixes"),
-  };
-  for (const [id, params] of [
-    ...WRITES,
-    ["list_task_simulations", { taskId: TASK }] as [string, Record<string, unknown>],
-  ]) {
-    const events: Tracked[] = [];
-    const gateOff = error(
-      await run(id, params, events, { ...quiet, evalGateEnabled: async () => false }),
-    );
-    assert.deepEqual([gateOff.error, gateOff.reason], ["forbidden", "eval_gate_off"], id);
-    assert.equal(events.length, 0, id);
-  }
-  assert.deepEqual(touched, []);
-});
-
-test("the eval gate is asked for the caller in the project", async () => {
-  const asked: string[] = [];
-  await run("list_task_simulations", { taskId: TASK }, [], {
-    evalGateEnabled: async (projectId, actor) => (asked.push(`gate ${projectId} ${actor}`), true),
-  });
-  assert.deepEqual(asked, [`gate ${PROJECT} ${ACTOR}`]);
-});
 
 test("list_task_simulations lists each fix's latest simulation with stale and a link, cutting long text", async () => {
   const result = await run("list_task_simulations", { taskId: TASK });

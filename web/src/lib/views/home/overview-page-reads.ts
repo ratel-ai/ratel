@@ -34,7 +34,7 @@ export const getOverviewLayout = cache((projectId: string) =>
   timed("overview.layout", () => pageLayout(projectId)),
 );
 
-/** The signed-in person has the Overview's setup on (`overviewSetup`). */
+/** The signed-in person has the agents on: the Overview's setup. */
 export const getOverviewSetup = cache((projectId: string) => setupFor(projectId));
 
 /** Where the page reads: one object per request, which keys the shared reads below. */
@@ -73,7 +73,7 @@ export const getOverviewDashboards = perRequest("dashboards", async (at, project
 );
 export const getOverviewContext = perRequest("context", loadContext);
 
-/** The widgets with a read of their own: the agent's block (`overviewSetup`) is the agent's panel. */
+/** The widgets with a read of their own: the agent's block is the agent's panel. */
 export type ReadWidgetId = Exclude<OverviewWidgetId, "agent">;
 
 /** Each widget's own read. */

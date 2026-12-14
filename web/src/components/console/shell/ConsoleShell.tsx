@@ -2,10 +2,9 @@ import { cookies } from "next/headers";
 import type { ComponentType, ReactNode } from "react";
 import { AppFrame } from "@/components/console/shell/AppFrame";
 import { ProjectSwitcher } from "@/components/console/shell/ProjectSwitcher";
+import { SignOutItem } from "@/components/console/shell/SignOutItem";
 import type { ShellSession, ShellSwitches } from "@/components/console/shell/types";
-import { agentsOrganizationIds } from "@/lib/agents/gate";
-import { agentConfigOrganizationIds } from "@/lib/catalog/agent-config/gate";
-import { composition } from "@/lib/composition";
+import { composition, OSS_EDITION } from "@/lib/composition";
 import { type ConsoleProject, getConsoleScope } from "@/lib/console/shell-data";
 import {
   parseSidebarCollapsedCookie,
@@ -17,8 +16,6 @@ import { productName } from "@/lib/platform/product-name";
 import { hallucinationOrganizationIds } from "@/lib/readings/trace-signals/hallucinations/gate";
 import { sentimentOrganizationIds } from "@/lib/readings/trace-signals/outcomes/gate";
 import { evalsOrganizationIds } from "@/lib/views/evals/gate";
-import { overviewSetupOrganizationIds } from "@/lib/views/overview-layout/setup-gate";
-import { entityPagesOrganizationIds } from "@/lib/views/project-entities/nav";
 import { sandboxOrganizationIds } from "@/lib/views/sandboxes/gate";
 
 /**
@@ -61,7 +58,11 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
               }
             : null,
           accountMenuItems: AccountMenuItems ? <AccountMenuItems /> : null,
-          accountMenuEndItems: AccountMenuEndItems ? <AccountMenuEndItems /> : null,
+          accountMenuEndItems: AccountMenuEndItems ? (
+            <AccountMenuEndItems />
+          ) : composition.edition === OSS_EDITION ? (
+            <SignOutItem />
+          ) : null,
           overlays: ConsoleOverlays ? <ConsoleOverlays /> : null,
           commandActions: ui?.commandActions ?? [],
           initiallyCollapsed: parseSidebarCollapsedCookie(
@@ -101,36 +102,24 @@ async function readSwitches(
   organizations: ShellSession["organizations"],
 ): Promise<ShellSwitches> {
   const [
-    entityPagesOrganizations,
     sandboxOrganizations,
     evalsOrganizations,
-    agentOrganizations,
     sentimentOrganizations,
     hallucinationOrganizations,
     hiddenOrganizationNav,
-    agentConfigOrganizations,
-    overviewSetupOrganizations,
   ] = await Promise.all([
-    entityPagesOrganizationIds(organizations),
     sandboxOrganizationIds(organizations),
     evalsOrganizationIds(organizations),
-    agentsOrganizationIds(organizations),
     sentimentOrganizationIds(organizations).catch(() => []),
     hallucinationOrganizationIds(organizations).catch(() => []),
     hiddenNavByOrganization(ui?.hiddenOrganizationNav, organizations),
-    agentConfigOrganizationIds(organizations).catch(() => []),
-    overviewSetupOrganizationIds(organizations).catch(() => []),
   ]);
   return {
     hiddenOrganizationNav,
-    entityPagesOrganizations,
     sandboxOrganizations,
     evalsOrganizations,
-    agentOrganizations,
     sentimentOrganizations,
     hallucinationOrganizations,
-    agentConfigOrganizations,
-    overviewSetupOrganizations,
   };
 }
 

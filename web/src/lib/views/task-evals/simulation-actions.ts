@@ -39,7 +39,6 @@ export interface TaskSimulationActionDeps {
     projectId: string,
     userId: string,
   ): Promise<{ project: { id: string }; organization: { id: string } } | null>;
-  enabled(projectId: string, actor: string): Promise<boolean>;
   loadFix(projectId: string, fixId: string): Promise<{ projectId: string; fix: Fix } | null>;
   run(
     fixId: string,
@@ -50,7 +49,7 @@ export interface TaskSimulationActionDeps {
   now?: () => Date;
 }
 
-/** Check membership and the flag before reading or editing a simulation. */
+/** Check membership before reading or editing a simulation. */
 export async function changeTaskSimulation(
   raw: unknown,
   deps: TaskSimulationActionDeps,
@@ -62,8 +61,6 @@ export async function changeTaskSimulation(
   const scope = await deps.findProjectScope(input.projectId, session.user.id);
   if (!scope) return { ok: false, error: "You cannot edit this project's simulations." };
   const actor = session.user.externalId;
-  if (!(await deps.enabled(scope.project.id, actor)))
-    return { ok: false, error: "Simulations are off for this project." };
   const ctx = await deps.loadFix(scope.project.id, input.fixId);
   if (
     !ctx ||

@@ -113,9 +113,143 @@ test("one failing step is recorded under its name and the tick stays ok", async 
   assert.deepEqual(order, ["before_one", "drain", "after_one", "prune"]);
   assert.equal(summary.steps.broken, null);
   assert.deepEqual(summary.errors, { broken: "sweep exploded" });
-  assert.deepEqual(observed.captures, [
-    { error: thrown, distinctId: "system:cron", properties: { step: "broken" } },
+});
+
+/** A tick of one step, with its own failure streaks, warnings and no wait before a retry. */
+function oneStep(run: DrainStep["run"], fields: Partial<DrainStep> = {}) {
+  const observed = observability();
+  const warnings: Array<{ message: string; fields: Record<string, unknown> }> = [];
+  const waits: number[] = [];
+  const deps: DrainCronDeps = {
+    steps: [{ ...step("flaky", "after", run), ...fields }],
+    drainProjectJobs: async () => ({ done: 0, failed: 0 }),
+    retentionEnabled: true,
+    observability: observed.deps,
+    stepFailures: new Map(),
+    logWarn: (message, f) => warnings.push({ message, fields: f }),
+    sleep: async (ms) => {
+      waits.push(ms);
+    },
+  };
+  return { deps, observed, warnings, waits };
+}
+
+test("a step that fails once logs a warning with its name and reports nothing", async () => {
+  const thrown = new Error("sweep exploded");
+  const { deps, observed, warnings } = oneStep(async () => {
+    throw thrown;
+  });
+  await runDrainTick(deps);
+
+  assert.deepEqual(observed.captures, []);
+  assert.deepEqual(warnings, [
+    {
+      message: "drain step failed",
+      fields: { step: "flaky", consecutive_failures: 1, err: thrown },
+    },
   ]);
+});
+
+test("a step that fails in two ticks in a row is reported, and each failure after it", async () => {
+  const thrown = new Error("sweep exploded");
+  const { deps, observed } = oneStep(async () => {
+    throw thrown;
+  });
+  await runDrainTick(deps);
+  await runDrainTick(deps);
+  await runDrainTick(deps);
+
+  assert.deepEqual(observed.captures, [
+    {
+      error: thrown,
+      distinctId: "system:cron",
+      properties: { step: "flaky", consecutive_failures: 2 },
+    },
+    {
+      error: thrown,
+      distinctId: "system:cron",
+      properties: { step: "flaky", consecutive_failures: 3 },
+    },
+  ]);
+});
+
+test("a step that works again starts its count again", async () => {
+  let runs = 0;
+  const { deps, observed } = oneStep(async () => {
+    runs++;
+    if (runs === 2) return 1;
+    throw new Error("sweep exploded");
+  });
+  await runDrainTick(deps); // fails
+  await runDrainTick(deps); // works
+  await runDrainTick(deps); // fails: the first of a new streak
+  assert.deepEqual(observed.captures, []);
+});
+
+test("a step marked safe to retry runs once more after a short-lived failure", async () => {
+  let runs = 0;
+  const { deps, observed, warnings, waits } = oneStep(
+    async () => {
+      runs++;
+      if (runs === 1) throw new Error("Timeout error.");
+      return 5;
+    },
+    { retryOnTransient: true },
+  );
+  const summary = await runDrainTick(deps);
+
+  assert.equal(runs, 2);
+  assert.equal(summary.steps.flaky, 5);
+  assert.equal(summary.errors, undefined);
+  assert.equal(waits.length, 1);
+  assert.ok((waits[0] ?? 0) > 0);
+  assert.deepEqual(observed.captures, []);
+  assert.equal(warnings[0]?.message, "drain step retried");
+  assert.equal(warnings[0]?.fields.step, "flaky");
+});
+
+test("a retry that fails too is one failure of the tick", async () => {
+  let runs = 0;
+  const { deps, observed } = oneStep(
+    async () => {
+      runs++;
+      throw new Error("Timeout error.");
+    },
+    { retryOnTransient: true },
+  );
+  await runDrainTick(deps);
+  assert.equal(runs, 2);
+  assert.deepEqual(observed.captures, []);
+  await runDrainTick(deps);
+  assert.equal(runs, 4);
+  assert.equal(observed.captures.length, 1);
+});
+
+test("no retry for a step not marked safe, nor for a failure that is not short-lived", async () => {
+  let unmarked = 0;
+  await runDrainTick(
+    oneStep(async () => {
+      unmarked++;
+      throw new Error("Timeout error.");
+    }).deps,
+  );
+  assert.equal(unmarked, 1);
+
+  let slow = 0;
+  const statementTimeout = Object.assign(
+    new Error("canceling statement due to statement timeout"),
+    { code: "57014" },
+  );
+  await runDrainTick(
+    oneStep(
+      async () => {
+        slow++;
+        throw new Error("Failed query: select 1\nparams: ", { cause: statementTimeout });
+      },
+      { retryOnTransient: true },
+    ).deps,
+  );
+  assert.equal(slow, 1);
 });
 
 test("the heartbeat event always fires, flat numbers included, and a drain failure marks it not ok", async () => {
@@ -184,9 +318,54 @@ test("the heartbeat carries upstream's per-area error lists; a step upstream did
   assert.equal("qualityErrors" in heartbeat, false, "an area with no failure is left out");
 });
 
-test("data retention is opt-in", () => {
-  assert.equal(dataRetentionEnabled(config({})), false);
-  assert.equal(dataRetentionEnabled(config({ DATA_RETENTION_ENABLED: "0" })), false);
-  assert.equal(dataRetentionEnabled(config({ DATA_RETENTION_ENABLED: "1" })), true);
-  assert.equal(dataRetentionEnabled(config({ DATA_RETENTION_ENABLED: " 1 " })), true);
+test("DATA_RETENTION_ENABLED decides when set, in every edition", async () => {
+  const install = async () => "on";
+  for (const edition of ["Ratel OSS", "Ratel"]) {
+    const at = (env: Record<string, string>) =>
+      dataRetentionEnabled({ config: config(env), edition, readInstallDefault: install });
+    assert.equal(await at({ DATA_RETENTION_ENABLED: "0" }), false);
+    assert.equal(await at({ DATA_RETENTION_ENABLED: "1" }), true);
+    assert.equal(await at({ DATA_RETENTION_ENABLED: " 1 " }), true);
+  }
+});
+
+test("a tick asks a retention function once, and a failed answer deletes nothing", async () => {
+  const order: string[] = [];
+  let asked = 0;
+  const summary = await runDrainTick(
+    tick(order, {
+      retentionEnabled: async () => {
+        asked += 1;
+        throw new Error("database down");
+      },
+      observability: observability().deps,
+    }),
+  );
+  assert.equal(asked, 1);
+  assert.equal(summary.retention, false);
+  assert.equal(summary.steps.prune, "skipped");
+});
+
+test("the heartbeat's error lists carry a failed query without its parameters", async () => {
+  const observed = observability();
+  const summary = await runDrainTick(
+    tick([], {
+      observability: observed.deps,
+      stepFailures: new Map(),
+      logWarn: () => {},
+      steps: [
+        step("trace_summary_refresh", "after", async () => {
+          throw new Error("Failed query: select 1 where id = $1\nparams: project-a");
+        }),
+      ],
+    }),
+  );
+  assert.deepEqual(observed.events[0]?.properties.traceSummaryErrors, [
+    "trace_summary_refresh: Failed query: select 1 where id = $1",
+  ]);
+  // The summary keeps the full text.
+  assert.equal(
+    summary.errors?.trace_summary_refresh,
+    "Failed query: select 1 where id = $1\nparams: project-a",
+  );
 });

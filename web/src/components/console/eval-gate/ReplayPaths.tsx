@@ -41,7 +41,7 @@ export function ReplayPathsSection({
       description="The tools each run called, in order: as recorded, then as the model called them without and with the fix. A run counts only when the replay without the fix took the recorded path."
     >
       <ul
-        className="divide-y divide-line overflow-hidden rounded-lg border border-line"
+        className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-raised"
         data-replay-paths
       >
         {rows.map((row) => (

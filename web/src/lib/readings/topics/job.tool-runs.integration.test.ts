@@ -34,12 +34,12 @@ import {
 } from "@/lib/readings/trace-signals/workflows/label-queries";
 
 /**
- * RC-743, flag `cloud-tool-run-insights`: a tool-only run (an MCP server's
+ * RC-743: a tool-only run (an MCP server's
  * calls: no user message, no prompt, no search) has no ask, so a reading put
- * every such turn in `no_ask` and made no intent. With the flag on, such a
- * turn reads a derived ask: its task's name when the task is labelled, else
+ * every such turn in `no_ask` and made no intent. Such a turn
+ * reads a derived ask: its task's name when the task is labelled, else
  * its tool path. The ask is stored with the source `derived`, never read as
- * the user's words. With the flag off, the reading is as before.
+ * the user's words.
  */
 
 const START = Date.parse("2026-09-01T09:00:00Z");
@@ -88,7 +88,7 @@ async function seed(): Promise<{ client: PGlite; db: Db; labelled: string }> {
   return { client, db, labelled: labelled!.id };
 }
 
-function deps(db: Db, toolRuns: boolean): Partial<AssignTopicsDeps> {
+function deps(db: Db): Partial<AssignTopicsDeps> {
   return {
     now: () => NOW,
     readingStart: (p, w, max) => readingStart(p, w, max, db),
@@ -108,7 +108,6 @@ function deps(db: Db, toolRuns: boolean): Partial<AssignTopicsDeps> {
     saveVerdicts: (p, hash, model, rows) => saveVerdicts(p, hash, model, rows, db),
     saveReading: (p, reading) => saveTopicReading(p, reading, db),
     loadCarried: (p, hashes) => loadCarriedVerdicts(p, hashes, db),
-    toolRunInsights: async () => toolRuns,
     loadTaskLabels: (p) => loadWorkflowLabels(p, db),
     judge: null,
     sentimentJudge: null,
@@ -118,9 +117,9 @@ function deps(db: Db, toolRuns: boolean): Partial<AssignTopicsDeps> {
   };
 }
 
-test("flag on: tool-only runs read a derived ask (task name, else tool path) and make intents", async () => {
+test("tool-only runs read a derived ask (task name, else tool path) and make intents", async () => {
   const { client, db, labelled } = await seed();
-  const result = await assignProjectTopics(PROJECT_ID, deps(db, true));
+  const result = await assignProjectTopics(PROJECT_ID, deps(db));
   assert.equal(result.turns, 13);
   assert.ok(result.topics >= 2, `expected intents, got ${result.topics}`);
 
@@ -164,13 +163,4 @@ test("flag on: tool-only runs read a derived ask (task name, else tool path) and
     hashText(normalizeAsk("Review failing traces")),
     "a labelled task's run reads the task's name",
   );
-});
-
-test("flag off: tool-only runs stay without an ask, as before", async () => {
-  const { db } = await seed();
-  const result = await assignProjectTopics(PROJECT_ID, deps(db, false));
-  assert.equal(result.topics, 0);
-  const reading = await loadTopicReading(PROJECT_ID, db);
-  assert.equal(reading?.insights.verdicts.no_ask, 13);
-  assert.equal(reading?.insights.sources.derived ?? 0, 0);
 });

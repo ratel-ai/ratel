@@ -1,5 +1,5 @@
 /**
- * What an accepted card touched, for the Overview's side column (`overviewSetup`): every row
+ * What an accepted card touched, for the Overview's side column: every row
  * there names what it shows (`data-entity="alert:<id> tool:<name>"`), and an effect lights its
  * rows up. A thing the column does not list yet (an alert just created, with no data) carries a
  * label for a row of its own.

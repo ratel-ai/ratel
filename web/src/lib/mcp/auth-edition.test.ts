@@ -3,7 +3,7 @@ import { afterEach, test } from "node:test";
 import { composition } from "@/lib/composition";
 import type { McpOAuthPort } from "@/lib/contracts/mcp-oauth";
 import { authenticateMcpRequest, defaultAuthDeps, editionOAuthVerifier } from "@/lib/mcp/auth";
-import { APP_NAME } from "@/lib/platform/app-config";
+import { APP_NAME, BASE_URL } from "@/lib/platform/app-config";
 import { resolvePlanId } from "@/lib/platform/entitlements";
 
 /**
@@ -79,7 +79,7 @@ test("an invalid token and an unlinked identity are both 401s, each saying what 
   assert.equal(unlinked.error.code, "unauthorized");
   assert.equal(
     unlinked.error.message,
-    `No ${APP_NAME} account is linked to this identity. Sign in to the console once, then retry.`,
+    `No ${APP_NAME} account is linked to this identity. Open ${BASE_URL} once to finish signing up, then authenticate again.`,
   );
 });
 

@@ -43,7 +43,6 @@ async function setup(options: { actor?: string; refuse?: string } = {}) {
   const deps: ApprovalActionDeps = {
     getSession: async () => ({ user: { id: actor, externalId: actor, name: "Ana" } }),
     findProjectScope: async () => ({ project: { id: PROJECT }, organization: { id: ORG } }),
-    enabled: async () => true,
     isRestricted: async () => false,
     threads: threads.store,
     approvals,

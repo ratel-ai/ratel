@@ -13,7 +13,7 @@ export function SelfCorrectionsSkeleton() {
       <PageBody>
         <div
           aria-hidden
-          className="flex flex-col gap-5 rounded-lg border border-line bg-raised p-5"
+          className="flex flex-col gap-5 rounded-lg border border-line bg-raised p-4 shadow-card"
         >
           <div className="flex flex-wrap items-end justify-between gap-6">
             <div className="flex items-end gap-6">

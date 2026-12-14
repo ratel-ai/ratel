@@ -5,7 +5,6 @@ import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavaila
 import { SlackAppSettings } from "@/components/console/slack/SlackAppSettings";
 import { APP_NAME } from "@/lib/platform/app-config";
 import { dbConfigured } from "@/lib/platform/db/request";
-import { featureEnabled } from "@/lib/platform/experimental-features";
 import { secretBoxConfigured } from "@/lib/platform/secret-box";
 import { slackAgentAppSetup, slackManifestUrl, slackRedirectUrl } from "@/lib/views/slack/app";
 import { slackAppAdmin } from "@/lib/views/slack/app-actions";
@@ -41,20 +40,13 @@ async function OrganizationSlackPageContent({ params }: OrganizationSlackPagePro
   const { orgSlug } = await params;
   const admin = await slackAppAdmin(orgSlug, slackAppAccess);
   if (!admin) notFound();
-  // The agents' buttons, DMs and Sign in with Slack: only with their flag on.
-  const agents = await slackAppAccess.agents(admin).catch(() => false);
   return (
     <SlackAppSettings
       orgSlug={orgSlug}
       clientId={await savedClientId(admin.organizationId)}
       redirectUrl={slackRedirectUrl()}
-      agentSetup={agents ? slackAgentAppSetup() : null}
-      manifestUrl={slackManifestUrl(APP_NAME, {
-        agents,
-        directMessages: await featureEnabled("githubRepositories", {
-          organizationId: admin.organizationId,
-        }),
-      })}
+      agentSetup={slackAgentAppSetup()}
+      manifestUrl={slackManifestUrl(APP_NAME)}
       canStore={secretBoxConfigured()}
     />
   );

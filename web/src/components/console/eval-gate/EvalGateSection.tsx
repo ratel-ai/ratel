@@ -15,8 +15,7 @@ import { settle } from "@/lib/views/quality/suggestions";
 
 /**
  * The eval gate in a fix's Panel: before and after on the project's own runs,
- * said to be a simulation, with "Run simulation" and the eval's page. Shown
- * only when `cloud-eval-gate` is on (the page passes no badges otherwise).
+ * said to be a simulation, with "Run simulation" and the eval's page.
  */
 export function EvalGateSection({
   projectId,
@@ -58,7 +57,7 @@ export function EvalGateSection({
   return (
     <section aria-label="Eval gate" className="flex flex-col gap-2" data-eval-gate={current.state}>
       <h3 className="text-xs font-medium text-fg-subtle">Eval gate</h3>
-      <div className="flex flex-col gap-3 rounded-lg border border-line px-3 py-3">
+      <div className="flex flex-col gap-3 rounded-lg border border-line bg-raised px-3 py-3">
         <div className="flex items-start gap-3">
           <FlaskConical
             aria-hidden

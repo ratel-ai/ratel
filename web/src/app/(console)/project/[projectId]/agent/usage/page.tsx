@@ -3,7 +3,6 @@ import { Suspense } from "react";
 import { AgentSectionSkeleton } from "@/components/console/agent/AgentSkeletons";
 import { AgentUsageView } from "@/components/console/agent/AgentUsage";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { agentsEnabled } from "@/lib/agents/gate";
 import { agentSectionLinks } from "@/lib/agents/sections";
 import { readAgentUsage } from "@/lib/agents/usage/actions";
 import { agentUsageByAgent } from "@/lib/agents/usage/store";
@@ -43,13 +42,6 @@ async function AgentUsagePageContent({ params, searchParams }: AgentUsagePagePro
     );
   }
   const scope = await requireProjectScope(projectId);
-  const subject = {
-    projectId: scope.project.id,
-    organizationId: scope.organization.id,
-    actor: scope.user.externalId,
-  };
-  if (!(await agentsEnabled(subject))) notFound();
-
   const [read, ui] = await Promise.all([
     readAgentUsage(
       { projectId: scope.project.id, windowDays: query.window === "30" ? 30 : 7 },
@@ -59,7 +51,6 @@ async function AgentUsagePageContent({ params, searchParams }: AgentUsagePagePro
           project: scope.project,
           organization: scope.organization,
         }),
-        enabled: async () => true,
         isRestricted: async () => false,
         usageView: async () => (scope.role === "admin" ? "organization" : "none"),
         usageByAgent: (organizationId, since) => agentUsageByAgent(getDb(), organizationId, since),

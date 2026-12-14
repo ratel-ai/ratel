@@ -46,6 +46,10 @@ export interface LatestTasksRun {
   windowStart: Date;
   finishedAt: Date | null;
   turnsScanned: number;
+  /** Turn counts by source, untrusted JSON. */
+  turnSourceMix: unknown;
+  /** Closed turns the window held, when the run left some out. */
+  turnsInWindow: number | null;
   /** `summary.workflows`, untrusted JSON. */
   workflows: unknown;
   /** `summary.daily`, for the project's model round-trip price. */
@@ -63,6 +67,8 @@ export async function loadLatestTasksRun(
       windowStart: traceSignalRuns.windowStart,
       finishedAt: traceSignalRuns.finishedAt,
       turnsScanned: traceSignalRuns.turnsScanned,
+      turnSourceMix: traceSignalRuns.turnSourceMix,
+      turnsInWindow: sql<number | null>`(${traceSignalRuns.summary} ->> 'turnsInWindow')::int`,
       workflows: sql<unknown>`${traceSignalRuns.summary} -> 'workflows'`,
       daily: sql<unknown>`${traceSignalRuns.summary} -> 'daily'`,
     })

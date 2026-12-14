@@ -8,7 +8,6 @@ import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { projects } from "@/lib/platform/projects/schema";
 import { parseChange } from "@/lib/views/eval-gate/change";
-import { EVAL_GATE_OFF_ERROR, evalGateEnabledForActor } from "@/lib/views/eval-gate/gate";
 import type { EvalModels } from "@/lib/views/eval-gate/models";
 import { resolveFixChange } from "@/lib/views/eval-gate/seams";
 import { type FixContext, loadFixContext, resolveFixProject } from "@/lib/views/eval-gate/service";
@@ -58,12 +57,10 @@ export async function runTaskSimulation(fixId: string, options: TaskSimulationOp
   if (!projectId) throw new Error("No project has this fix.");
   const actor =
     options.actor ?? (options.trigger === "mcp" ? `project:${projectId}` : "system:task-evals");
-  if (!(await evalGateEnabledForActor(projectId, actor, db, deps.flagDeps)))
-    throw new Error(EVAL_GATE_OFF_ERROR);
   const ctx = await (deps.loadFix ?? loadFixContext)(projectId, fixId);
   if (!ctx || ctx.projectId !== projectId)
     throw new Error("This fix does not exist in the project.");
-  // Owned (ADR-0004): the gate is evalGate, so the flag deps are the environment it reads.
+  // Owned (ADR-0004): the flag deps are the configuration, which names the draft model.
   const resolved = await resolveFixChange(projectId, ctx.fix, { db, actor, config: deps.flagDeps });
   if (resolved.status === "drafting")
     return { status: "drafting" as const, runs: [] as TaskEvalRunRow[] };

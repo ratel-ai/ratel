@@ -6,7 +6,7 @@ const logger = getLogger("repositories/rebuild");
 
 /**
  * `push` and `pull_request`: starts the builds of the simulated sandboxes the change needs
- * (`builder/rebuild.ts`, decision rebuild-rule), for each flag-on project that links the
+ * (`builder/rebuild.ts`, decision rebuild-rule), for each project that links the
  * repository. Its answer adds `builds`; a project of a deployment with no builder says
  * `refused: "builder_unavailable"`.
  */

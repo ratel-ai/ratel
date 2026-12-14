@@ -4,15 +4,10 @@ import { Button } from "@ratel/design-system/button";
 import { DotLoader } from "@ratel/design-system/dot-matrix";
 import { Callout } from "@ratel/design-system/states";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
-import {
-  firstDataArrivedAction,
-  sendTestTraceAction,
-} from "@/app/(console)/project/[projectId]/setup-actions";
+import { useState, useTransition } from "react";
+import { sendTestTraceAction } from "@/app/(console)/project/[projectId]/setup-actions";
+import { useFirstDataPoll } from "@/components/console/onboarding/use-first-data-poll";
 import type { TestTraceResult } from "@/lib/console/onboarding/test-trace";
-
-/** How often the wait asks whether the first data is in: under the ~5 s a person waits. */
-export const FIRST_DATA_POLL_MS = 2_500;
 
 /**
  * Step 3 of the setup guide: a live wait that replaces the guide with the Overview as soon as the
@@ -24,28 +19,7 @@ export function FirstDataWait({ projectId }: { projectId: string }) {
   const [result, setResult] = useState<TestTraceResult | null>(null);
   const [sending, startSending] = useTransition();
 
-  useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = async () => {
-      if (stopped) return;
-      if (document.visibilityState === "visible") {
-        const { arrived } = await firstDataArrivedAction(projectId).catch(() => ({
-          arrived: false,
-        }));
-        if (arrived && !stopped) {
-          router.refresh();
-          return;
-        }
-      }
-      if (!stopped) timer = setTimeout(tick, FIRST_DATA_POLL_MS);
-    };
-    timer = setTimeout(tick, FIRST_DATA_POLL_MS);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [projectId, router]);
+  useFirstDataPoll(projectId);
 
   const send = () =>
     startSending(async () => {

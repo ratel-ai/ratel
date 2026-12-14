@@ -1,0 +1,16 @@
+-- The turn build reads a project's turn events in received order, from its cursor forward. The
+-- partial index of 0004 ("trace_events_project_received_turn_idx") has no agent_run in its list, so
+-- a build that also reads agent runs cannot use it and sorts every turn event of the project. This
+-- index has the full list. Postgres can also use it for a query on fewer of its types, so it serves
+-- the code before and after the change. The index of 0004 stays: a later migration drops it, when
+-- this one is valid on each database.
+-- The build scans trace_events one time, and the migrator runs every pending migration in one
+-- transaction, where a plain CREATE INDEX blocks writes to the table for that scan. To avoid the
+-- block on a large database, run this on production before the deploy, outside a transaction (psql
+-- autocommit):
+--   CREATE INDEX CONCURRENTLY IF NOT EXISTS "trace_events_project_received_run_turn_idx" ON "trace_events" USING btree ("project_id","received_at","id") WHERE "trace_events"."type" in ('search', 'skill_search', 'gateway_search', 'invoke_start', 'invoke_end', 'invoke_error', 'gateway_invoke', 'gateway_error', 'skill_invoke', 'agent_run');
+-- The statement below is then a no-op. If a CONCURRENTLY build fails it leaves an INVALID index,
+-- and the statement below does not repair it: DROP INDEX CONCURRENTLY it and run it again. This
+-- gives true when the index is ready:
+--   SELECT indisvalid FROM pg_index WHERE indexrelid = 'trace_events_project_received_run_turn_idx'::regclass;
+CREATE INDEX IF NOT EXISTS "trace_events_project_received_run_turn_idx" ON "trace_events" USING btree ("project_id","received_at","id") WHERE "trace_events"."type" in ('search', 'skill_search', 'gateway_search', 'invoke_start', 'invoke_end', 'invoke_error', 'gateway_invoke', 'gateway_error', 'skill_invoke', 'agent_run');

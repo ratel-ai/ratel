@@ -2,6 +2,7 @@ import { NounIcon } from "@ratel/design-system/entity";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
 import {
   IntentsNoReading,
@@ -122,9 +123,12 @@ export function TopicsView({
   loadRows,
   loadDetail,
   requestReading,
+  sourcePicker,
 }: {
   projectId: string;
   reading: IntentsReading;
+  /** The source picker (FCI-85), in the header; absent hides it. */
+  sourcePicker?: ReactNode;
   loadExamples: ExamplesLoad;
   loadLeads: LeadsLoad;
   loadRows: RowsLoad;
@@ -149,9 +153,12 @@ export function TopicsView({
           />
         }
         actions={
-          <AnalysisStatus projectId={projectId} section="intents">
-            <ReadingAge reading={reading} />
-          </AnalysisStatus>
+          <>
+            {sourcePicker ?? null}
+            <AnalysisStatus projectId={projectId} section="intents">
+              <ReadingAge reading={reading} />
+            </AnalysisStatus>
+          </>
         }
       />
       <PageBody wide className={ready && summary ? undefined : "flex-1"}>

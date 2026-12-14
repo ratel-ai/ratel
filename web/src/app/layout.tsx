@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { Fragment, type ReactNode } from "react";
+import { CardPreviewSeam } from "@/components/console/agent/card-preview-seam";
 import { StaleBuildRecovery } from "@/components/console/stale-build-recovery";
 import { composition } from "@/lib/composition";
 import { railAttributes } from "@/lib/console/sidebar-cookie";
@@ -12,6 +13,7 @@ import { htmlThemeAttributes, THEME_SCRIPT } from "@/lib/console/theme/theme";
 import { APP_NAME, appConfigScript, BASE_URL } from "@/lib/platform/app-config";
 import { defaultLinkPreview, siteMetadata } from "@/lib/platform/site-metadata";
 import "./globals.css";
+import "../components/console/agent/conversation.css";
 
 // @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
 // Remove this opt-out after verifying the segment passes validation without it.
@@ -48,6 +50,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       </head>
       <body className="m-0 bg-app font-sans text-fg antialiased">
         <StaleBuildRecovery />
+        <CardPreviewSeam />
         <RequestRoot>{children}</RequestRoot>
       </body>
     </html>

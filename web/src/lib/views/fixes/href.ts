@@ -2,7 +2,7 @@ import { type FixKind, parseFixKind } from "@/lib/views/fixes/kinds";
 
 /**
  * Where Fixes lives and how other pages point into it: the list, a filter
- * (`?kind=`, `?task=`, `?tool=`, `?topic=`) and an open fix (`?peek=`), plus
+ * (`?kind=`, `?task=`, `?tool=`, `?topic=`, `?release=`) and an open fix (`?peek=`), plus
  * the neighbours a fix links back to. Pure and client-safe, so any page can
  * build a link without loading anything.
  */
@@ -21,9 +21,17 @@ export interface FixFilters {
   tool: string | null;
   /** An intent id (Intents; `lib/topics` in code, hence the parameter's name). */
   topic: string | null;
+  /** `after:<release>` or `before:<release>` (`release.ts`), as the URL holds it. */
+  release: string | null;
 }
 
-export const NO_FILTERS: FixFilters = { kind: null, task: null, tool: null, topic: null };
+export const NO_FILTERS: FixFilters = {
+  kind: null,
+  task: null,
+  tool: null,
+  topic: null,
+  release: null,
+};
 
 /** The list, filtered and with a fix open: every part optional. */
 export function fixHref(
@@ -56,6 +64,7 @@ export function parseFixFilters(query: Query): FixFilters {
     task: first(query.task),
     tool: first(query.tool),
     topic: first(query.topic),
+    release: first(query.release),
   };
 }
 
@@ -64,7 +73,8 @@ export function hasFilters(filters: FixFilters): boolean {
     filters.kind !== null ||
     filters.task !== null ||
     filters.tool !== null ||
-    filters.topic !== null
+    filters.topic !== null ||
+    filters.release !== null
   );
 }
 

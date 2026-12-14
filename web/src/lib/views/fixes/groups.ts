@@ -29,6 +29,18 @@ export const FIX_KIND_GROUP: Readonly<Record<FixKind, FixGroup>> = {
   preload: "tools",
   split: "tools",
   prerequisite: "tools",
+  faster: "tools",
+  rename: "tools",
+  // The account is the user's to connect; saying that the tool needs one is a change to the tool.
+  connect: "tools",
+  // An output limit, a run's limits or a page size: set where the agent and its tools are configured.
+  limit: "tools",
+  // A call the agent's code makes itself, where its model call decides nothing: set where the agent runs.
+  direct: "tools",
+  // The model a task runs on: set where the agent is configured.
+  model: "tools",
+  // A change the agent wrote from the traces: made in the agent or its tools.
+  agent_fix: "tools",
   skill: "skills",
   "fewer-results": "ranking",
 };
@@ -49,21 +61,15 @@ export const FIX_GROUP_LINES: Readonly<Record<FixGroup, string>> = {
   ranking: "How many results each search returns.",
 };
 
-/** Each table's anchor on Fixes (`#fixes-tools`), so the numbers above can jump to it. */
+/** Proven fixes (`sessionIssues`): the tools line, where a fix's Panel shows the instructions to copy. */
+export const PROVEN_TOOLS_LINE =
+  "Changes in your tool server. Open one for the instructions for your coding agent.";
+
+/** Each table's anchor on Fixes (`#fixes-tools`). */
 export function groupAnchor(group: FixGroup): string {
   return `fixes-${group}`;
 }
 
 export function fixGroup(kind: FixKind): FixGroup {
   return FIX_KIND_GROUP[kind];
-}
-
-/** The fixes of each group, in their list order; groups in table order, empty ones left out. */
-export function groupFixes<T extends { group: FixGroup }>(
-  fixes: readonly T[],
-): { group: FixGroup; fixes: T[] }[] {
-  return FIX_GROUPS.map((group) => ({
-    group,
-    fixes: fixes.filter((fix) => fix.group === group),
-  })).filter((entry) => entry.fixes.length > 0);
 }

@@ -32,18 +32,19 @@ RATEL_REPO="${RATEL_REPO:-https://github.com/ratel-ai/ratel.git}"
 RATEL_HUB_URL="${RATEL_HUB_URL:-https://hub.docker.com/v2/repositories/ratelai/ratel}"
 RATEL_METADATA_URL="${RATEL_METADATA_URL:-http://169.254.169.254}"
 RATEL_DMI_DIR="${RATEL_DMI_DIR:-/sys/class/dmi/id}"
-README_SERVER_URL="https://github.com/ratel-ai/ratel#on-a-server"
+README_SERVER_URL="https://github.com/ratel-ai/ratel/blob/main/docs/self-hosting/install.md#on-a-server"
 MIN_COMPOSE=2.24
 MIN_RAM_MB=4096
 MIN_DISK_MB=5120
-# The three secrets README.md "On a server" asks for, and the external scheduler's bearer.
-ENV_SECRETS="POSTGRES_PASSWORD TRACE_SIGNALS_HASH_SALT RATEL_SECRET_KEY CRON_SECRET"
+# The three secrets docs/self-hosting/install.md "On a server" asks for, the external scheduler's bearer, and the key
+# that seals sandbox secrets (base64, the others hex: see new_secret).
+ENV_SECRETS="POSTGRES_PASSWORD TRACE_SIGNALS_HASH_SALT RATEL_SECRET_KEY CRON_SECRET SANDBOX_SECRETS_KEY"
 SUDO=""
 # The published image, and the public access mode: docker-compose.caddy.yml runs this image in front of web.
 IMAGE=ratelai/ratel
 CADDY_IMAGE=caddy:2.11-alpine
 AUTH_USER=ratel
-# README.md "On a server": the SDKs and MCP clients use project API keys on these routes, and a
+# docs/self-hosting/install.md "On a server": the SDKs and MCP clients use project API keys on these routes, and a
 # monitor reads /api/health. Each prefix also opens its subpaths, but never /v1foo.
 OPEN_ROUTES="/v1 /v2 /api/v1 /api/v2 /api/mcp"
 HEALTH_ROUTE=/api/health
@@ -51,6 +52,10 @@ HEALTH_ROUTE=/api/health
 # Ratel checks the signature. Exact paths: the install and sign-in callbacks keep the login.
 SIGNED_ROUTES="/api/integrations/slack/events /api/integrations/slack/interactions"
 NEW_PASSWORD=""
+# The console's first admin (docs/adr/0027-open-source-login.md): a new .env gets this email and a
+# new password, printed once at the end.
+ADMIN_EMAIL="${RATEL_ADMIN_EMAIL:-admin@localhost}"
+NEW_ADMIN_PASSWORD=""
 
 main() {
   parse_args "$@"
@@ -507,6 +512,8 @@ check_downgrade() {
 write_env() {
   if [ -f "$1/.env" ]; then
     ok ".env exists. Keeping it."
+    drop_placeholder_keys "$1/.env"
+    add_sandbox_secrets_key "$1/.env"
     return 0
   fi
   tmp="$1/.env.tmp.$$"
@@ -515,17 +522,31 @@ write_env() {
     umask 077
     cat "$1/.env.example" >"$tmp"
     for name in $ENV_SECRETS; do
-      secret=$(random_hex)
+      secret=$(new_secret "$name")
       if grep -q "^$name=" "$tmp"; then
-        sed "s/^$name=.*/$name=$secret/" "$tmp" >"$tmp.next" && mv "$tmp.next" "$tmp"
+        # | as the delimiter: a base64 secret has / and +, never |.
+        sed "s|^$name=.*|$name=$secret|" "$tmp" >"$tmp.next" && mv "$tmp.next" "$tmp"
       else
         printf '\n%s=%s\n' "$name" "$secret" >>"$tmp"
       fi
     done
   )
   mv "$tmp" "$1/.env"
-  ok "Created .env with new random secrets ($(echo "$ENV_SECRETS" | sed 's/ /, /g'))."
+  NEW_ADMIN_PASSWORD=$(random_hex | cut -c1-24)
+  set_env_line "$1/.env" RATEL_ADMIN_EMAIL "$ADMIN_EMAIL"
+  set_env_line "$1/.env" RATEL_ADMIN_PASSWORD "$NEW_ADMIN_PASSWORD"
+  ok "Created .env with new random secrets ($(echo "$ENV_SECRETS" | sed 's/ /, /g'), and the console admin's password)."
   info "Keep a copy of .env: a lost TRACE_SIGNALS_HASH_SALT splits old hashes from new, and a lost RATEL_SECRET_KEY opens no stored Slack secret."
+}
+
+# Releases 0.6.0 to 0.12.0 put ANTHROPIC_API_KEY=sk-ant-… in .env.example, so an .env made from
+# them holds a key no request can carry (the … is not ASCII) and every model call fails. Removes
+# each *_API_KEY line whose value has the … character; a real key never has it.
+drop_placeholder_keys() {
+  if grep -q '^[A-Z0-9_]*_API_KEY=.*…' "$1"; then
+    sed '/^[A-Z0-9_]*_API_KEY=.*…/d' "$1" >"$1.next" && cat "$1.next" >"$1" && rm -f "$1.next"
+    ok "Removed a placeholder model key from .env (it came from .env.example and cannot work)."
+  fi
 }
 
 # Pins the release in .env, or adds the build override for a source build, and names the compose
@@ -543,6 +564,35 @@ configure_compose() {
   set_env_line "$1/.env" RATEL_VERSION "$VERSION"
   set_env_line "$1/.env" COMPOSE_FILE "$files"
   if [ -n "$VERSION" ]; then ok "RATEL_VERSION=$VERSION in .env"; fi
+}
+
+# A new value for the secret `$1`: 32 random bytes, in base64 for SANDBOX_SECRETS_KEY (what
+# lib/platform/sealed-secrets.ts reads), in hex for the others.
+new_secret() {
+  if [ "$1" = SANDBOX_SECRETS_KEY ]; then random_base64; else random_hex; fi
+}
+
+# An .env from before the installer generated SANDBOX_SECRETS_KEY gets one. Nothing can have been
+# sealed without it, so a new key loses nothing. A set key is kept.
+add_sandbox_secrets_key() {
+  # Set means a value other than empty or quoted empty ("" or ''); a quoted key is kept as it is.
+  grep -q "^SANDBOX_SECRETS_KEY=[\"']\\{0,1\\}[^\"'[:space:]]" "$1" && return 0
+  secret=$(random_base64)
+  if grep -q '^SANDBOX_SECRETS_KEY=' "$1"; then
+    sed "s|^SANDBOX_SECRETS_KEY=.*|SANDBOX_SECRETS_KEY=$secret|" "$1" >"$1.next" && cat "$1.next" >"$1" && rm -f "$1.next"
+  else
+    printf '\nSANDBOX_SECRETS_KEY=%s\n' "$secret" >>"$1"
+  fi
+  ok "Added a new SANDBOX_SECRETS_KEY to .env."
+}
+
+random_base64() {
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -base64 32
+  else
+    head -c 32 /dev/urandom | base64 | tr -d '\n'
+    echo
+  fi
 }
 
 random_hex() {
@@ -655,11 +705,30 @@ print_summary() {
   else
     print_private_access "$cloud" "$port" "$url"
   fi
+  print_console_login "$url"
   info ""
   info "Upgrade:  rerun the installer with the same --dir"
   info "Backup:   cd $INSTALL_DIR && ${SUDO}docker compose exec -T db pg_dump -U ratel ratel > ratel.sql"
   info "Logs:     cd $INSTALL_DIR && ${SUDO}docker compose logs -f web worker"
+  info "Lost password: cd $INSTALL_DIR && ${SUDO}sh scripts/reset-password.sh <email>"
   info "Stop:     cd $INSTALL_DIR && ${SUDO}docker compose down"
+}
+
+# The console's own login (ADR-0027), in front of which public mode also puts Caddy's.
+print_console_login() {
+  info ""
+  admin=$(env_value RATEL_ADMIN_EMAIL "")
+  if [ -n "$NEW_ADMIN_PASSWORD" ]; then
+    info "Console:  sign in as $admin with the password $NEW_ADMIN_PASSWORD"
+    info "          Shown once. It is also RATEL_ADMIN_PASSWORD in $INSTALL_DIR/.env, read only until"
+    info "          the first admin exists: you may delete that line after you sign in."
+  elif [ -n "$admin" ]; then
+    info "Console:  sign in as $admin (its first password is RATEL_ADMIN_PASSWORD in $INSTALL_DIR/.env)"
+  else
+    info "Console:  sign in at $1. With no admin yet (an upgrade from a release without a login), it"
+    info "          opens the setup page; the one-time token is in the log:"
+    info "          cd $INSTALL_DIR && ${SUDO}docker compose logs web | grep setup"
+  fi
 }
 
 print_public_access() {
@@ -675,6 +744,10 @@ print_public_access() {
   info ""
   info "The SDK and MCP routes ($OPEN_ROUTES) and $HEALTH_ROUTE pass without the login:"
   info "they use project API keys. Slack's signed requests to the Slack app pass too."
+  info ""
+  info "Invites:  an invite link opens only after this login, as every console page does. So send"
+  info "          this user and password with each invite link, on a private channel. The person"
+  info "          then chooses their own Ratel password."
 }
 
 print_private_access() {
@@ -684,7 +757,7 @@ print_private_access() {
   if [ "$cloud" != local ]; then
     ip=$(public_ip "$cloud")
     info ""
-    info "The console has no login, so it listens on 127.0.0.1 only. From your laptop, tunnel to it:"
+    info "The console listens on 127.0.0.1 only. From your laptop, tunnel to it:"
     info "  ssh -L $port:127.0.0.1:$port ${SUDO_USER:-$(id -un)}@${ip:-<public-ip>}"
     info "then open http://localhost:$port"
   fi

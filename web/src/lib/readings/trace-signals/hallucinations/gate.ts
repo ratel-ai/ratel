@@ -9,10 +9,10 @@ import { getOrganizationByProjectId } from "@/lib/platform/organizations";
  * fills them. Decided for the PROJECT's organization, never a person's active
  * one, so a rollout targets organizations by `organization_id`.
  *
- * Owned (ADR-0004): the switch is the core's `hallucinationDetection`, off by
- * default. Without the edition's flags port it is one switch for the
- * deployment, read from the configuration (or `experimentalFeatures` in the
- * open-source edition); with it, the edition decides it for the organization
+ * Owned (ADR-0004): the switch is the core's `hallucinationDetection`, on by
+ * default in the open-source edition (`OSS_DEFAULT_ON`) and off by default in
+ * the others. Without the edition's flags port it is one switch for the
+ * deployment, read from the configuration; with it, the edition decides it for the organization
  * (`featureEnabled`), after any value the operator forced. The last argument
  * of each check is the flag read's deps.
  */

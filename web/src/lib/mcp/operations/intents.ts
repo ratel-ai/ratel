@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { TurnSourceFilter } from "@/lib/ledger/types";
 import { notFound } from "@/lib/mcp/errors";
 import {
   type ContentAccessDeps,
@@ -7,7 +8,7 @@ import {
   readContentOptIn,
   withheldMarker,
 } from "@/lib/mcp/operations/content-access";
-import { projectScoped } from "@/lib/mcp/operations/params";
+import { projectScoped, sourceOf, sourceParams } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { capRows, limitParam, round, TruncationTracker } from "@/lib/mcp/serialize";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
@@ -18,6 +19,7 @@ import {
   type TaskSummary,
   topicReadingInFlight,
 } from "@/lib/readings/topics/queries";
+import { insightsForSource } from "@/lib/readings/topics/sources";
 import type {
   FlowStats,
   StoredTopic,
@@ -67,7 +69,11 @@ export interface IntentsRead {
 export interface IntentsOperationDeps extends ContentAccessDeps {
   readIntents: (projectId: string) => Promise<IntentsRead>;
   /** Null when the engine placed nothing in the intent, or the read failed (logged where it is read). */
-  loadIntentBreakdown: (projectId: string, topicId: string) => Promise<IntentBreakdown | null>;
+  loadIntentBreakdown: (
+    projectId: string,
+    topicId: string,
+    source?: TurnSourceFilter,
+  ) => Promise<IntentBreakdown | null>;
   loadIntentSteps: (projectId: string, topicId: string) => Promise<IntentStepsRead>;
   loadExampleAsks: (projectId: string, ids: readonly string[]) => Promise<ExampleAsk[]>;
 }
@@ -86,7 +92,8 @@ export const defaultIntentsDeps: IntentsOperationDeps = {
       },
       { operation: "topics_reading" },
     ),
-  loadIntentBreakdown: (projectId, topicId) => loadIntentBreakdown(projectId, topicId),
+  loadIntentBreakdown: (projectId, topicId, source) =>
+    loadIntentBreakdown(projectId, topicId, source ? { source } : {}),
   loadIntentSteps: (projectId, topicId) => loadIntentSteps(projectId, topicId),
   loadExampleAsks: (projectId, ids) => loadExampleAsks(projectId, ids),
   contentOptIn: readContentOptIn,
@@ -105,6 +112,18 @@ const SAMPLES_SHOWN = 2;
 const ASK_CHARS = 200;
 const LABEL_CHARS = 160;
 const DESCRIPTION_CHARS = 300;
+
+/**
+ * The read told for one source (FCI-84): the topics are the project's, the numbers are the source's
+ * own (`TopicInsights.bySource`). The steps an intent is done in stay the project's.
+ */
+function forSource(read: IntentsRead, source: TurnSourceFilter | undefined): IntentsRead {
+  if (!source || !read.reading) return read;
+  return {
+    ...read,
+    reading: { ...read.reading, insights: insightsForSource(read.reading.insights, source) },
+  };
+}
 
 function intentHref(projectId: string, topicId: string): string {
   return `${intentsRoot(projectId)}?peek=${encodeURIComponent(topicId)}`;
@@ -328,9 +347,11 @@ export function intentsOperations(deps: IntentsOperationDeps = defaultIntentsDep
           .default(true)
           .describe("Include the Flows: where conversations go, step by step."),
         limit: limitParam,
+        ...sourceParams,
       }),
       async execute(ctx, params) {
-        const read = await deps.readIntents(ctx.projectId);
+        const source = sourceOf(params);
+        const read = forSource(await deps.readIntents(ctx.projectId), source);
         if (!read.reading) {
           return {
             data: { status: "none", inFlight: read.inFlight, intents: [] },
@@ -346,6 +367,7 @@ export function intentsOperations(deps: IntentsOperationDeps = defaultIntentsDep
         return {
           data: {
             status: "ready",
+            ...(source ? { source } : {}),
             computedAt: computedAt.toISOString(),
             inFlight: read.inFlight,
             windowDays: view.windowDays,
@@ -385,9 +407,11 @@ export function intentsOperations(deps: IntentsOperationDeps = defaultIntentsDep
           .max(5)
           .default(3)
           .describe("Example asks to include (0 to 5)."),
+        ...sourceParams,
       }),
       async execute(ctx, params) {
-        const read = await deps.readIntents(ctx.projectId);
+        const source = sourceOf(params);
+        const read = forSource(await deps.readIntents(ctx.projectId), source);
         if (!read.reading) throw notFound("intent");
         const view = viewOf(ctx.projectId, { ...read, reading: read.reading });
         const topic = view.topics.find((item) => item.id === params.intentId);
@@ -401,7 +425,7 @@ export function intentsOperations(deps: IntentsOperationDeps = defaultIntentsDep
               )
             : [];
         const [breakdown, steps, examples] = await Promise.all([
-          deps.loadIntentBreakdown(ctx.projectId, topic.id),
+          deps.loadIntentBreakdown(ctx.projectId, topic.id, source),
           deps.loadIntentSteps(ctx.projectId, topic.id),
           exampleIds.length > 0
             ? deps.loadExampleAsks(ctx.projectId, exampleIds)
@@ -411,6 +435,7 @@ export function intentsOperations(deps: IntentsOperationDeps = defaultIntentsDep
         const names = new Map(view.topics.map((item) => [item.id, item.name]));
         return {
           data: {
+            ...(source ? { source } : {}),
             intent: intentRow(ctx.projectId, topic, tracker),
             breakdown: breakdown ? breakdownView(breakdown, names, tracker, content) : null,
             steps: stepsView(steps),

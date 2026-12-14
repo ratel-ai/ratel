@@ -83,7 +83,7 @@ export function EvalGatePage({ model }: { model: EvalGatePageModel }) {
         )}
 
         {!model.set ? (
-          <div className="rounded-lg border border-line">
+          <div className="rounded-lg border border-line bg-raised">
             <EmptyState
               emblem
               title="Not simulated yet"
@@ -325,7 +325,7 @@ function ChangeSection({ model, root }: { model: EvalGatePageModel; root: string
 function HistorySection({ history }: { history: EvalRunSummary[] }) {
   return (
     <Section title="Earlier simulations">
-      <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+      <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-raised">
         {history.map((run) => {
           const verdict = run.verdict ? VERDICT_WORDS[run.verdict] : null;
           return (

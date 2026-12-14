@@ -405,7 +405,7 @@ export function GuidedTour({ offer, isDemoProject, surface, onFinish }: GuidedTo
         tabIndex={-1}
         style={{ top: card.top, left: card.left }}
         className={cn(
-          "pointer-events-auto absolute w-[min(21rem,calc(100vw-2rem))] rounded-xl border border-line bg-overlay p-4 text-fg shadow-dialog outline-none",
+          "pointer-events-auto absolute w-[min(21rem,calc(100vw-2rem))] rounded-xl bg-overlay p-4 text-fg shadow-dialog outline-none",
           // Rises in a beat after the dim; between steps it glides with the spotlight.
           "transition-[top,left,opacity,translate] duration-500 ease-enter motion-reduce:transition-none",
           phase === "open" ? "translate-y-0 opacity-100" : "translate-y-1.5 opacity-0",
@@ -440,7 +440,7 @@ export function GuidedTour({ offer, isDemoProject, surface, onFinish }: GuidedTo
                 key={dot.id}
                 className={cn(
                   "size-1.5 rounded-full transition-colors duration-200",
-                  dotIndex === index ? "bg-accent-mark" : "bg-line-strong",
+                  dotIndex === index ? "bg-accent-mark" : "bg-mark-faint",
                 )}
               />
             ))}

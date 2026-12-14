@@ -16,7 +16,11 @@ import type { SignalFixRoute, TurnSourceMix } from "@/lib/readings/trace-signals
 
 /** Tunables of {@link mineWorkflows}. Every field has a default in {@link DEFAULT_WORKFLOW_CONFIG}. */
 export interface WorkflowConfig {
-  /** Fewest turns that must contain an itemset for it to be a candidate. */
+  /**
+   * Fewest turns that must contain an itemset for it to be a candidate, and fewest runs of one
+   * agent that make its task (`agent-tasks.ts`). Three (RC-725), so a project with a few dozen
+   * multi-tool runs has tasks; past 300 such runs `minShare` is the floor of a tool task.
+   */
   minSupport: number;
   /** ...and the fewest as a share of multi-tool turns; the larger floor wins. */
   minShare: number;
@@ -44,15 +48,10 @@ export interface WorkflowConfig {
   coreShare: number;
   /** ...and in at least this share (below core) is optional. */
   optionalShare: number;
-  /**
-   * Tool-less agent runs form one task per agent, at `minSupport` runs
-   * (`agent-tasks.ts`, RC-747). On only with `cloud-tool-run-insights`.
-   */
-  agentTasks: boolean;
 }
 
 export const DEFAULT_WORKFLOW_CONFIG: Readonly<WorkflowConfig> = Object.freeze({
-  minSupport: 10,
+  minSupport: 3,
   minShare: 0.01,
   minSize: 2,
   maxSize: 8,
@@ -65,7 +64,6 @@ export const DEFAULT_WORKFLOW_CONFIG: Readonly<WorkflowConfig> = Object.freeze({
   closedRatio: 0.85,
   coreShare: 0.7,
   optionalShare: 0.2,
-  agentTasks: false,
 });
 
 /** The step fields mining and health read; a full `StepDraft` satisfies it. */

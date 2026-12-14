@@ -337,7 +337,6 @@ function drainDeps(runner: ReplayRunner = replay()): BuildDrainDeps {
     saveToolNotes: toolNotesWriter(t.db),
     recordVersion: commitVersionWriter(t.db),
     observeReady: async () => {},
-    enabled: async () => true,
     now: () => NOW,
   };
 }

@@ -1,6 +1,5 @@
 "use server";
 
-import { agentsEnabled } from "@/lib/agents/gate";
 import {
   changeAgentRoutine,
   createAgentRoutine,
@@ -34,7 +33,6 @@ function deps(projectId: string) {
     {
       getSession: getSessionContext,
       findProjectScope: (id) => findProjectScope(id),
-      enabled: (subject) => agentsEnabled(subject),
       isRestricted: isRestrictedBySupportSession,
     },
     {

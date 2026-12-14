@@ -1,8 +1,10 @@
 import { and, desc, eq, gt, gte, inArray, or, sql } from "drizzle-orm";
 import { STALE_JOB_MS } from "@/lib/jobs/queries";
 import { jobs } from "@/lib/jobs/schema";
+import { sourceConditions } from "@/lib/ledger/closed-turns";
 import { IMPORTED_SOURCE_IDS, TURN_IDLE_CLOSE_MS } from "@/lib/ledger/constants";
 import { traceTurns } from "@/lib/ledger/schema";
+import type { TurnSourceFilter } from "@/lib/ledger/types";
 import { getDb } from "@/lib/platform/db/client";
 import { traceSignalRuns } from "@/lib/readings/trace-signals/schema";
 import { COMPUTE_JOB_KIND, STALE_RUN_MS } from "@/lib/readings/trace-signals/signals/queries";
@@ -90,6 +92,7 @@ export async function countUnreadClosedTurns(
   projectId: string,
   from: Date,
   db: LedgerFactsDb = getDb(),
+  source?: TurnSourceFilter,
 ): Promise<number> {
   const readingStarted = db
     .select({ at: sql`coalesce(${traceSignalRuns.startedAt}, ${traceSignalRuns.createdAt})` })
@@ -105,6 +108,7 @@ export async function countUnreadClosedTurns(
         eq(traceTurns.projectId, projectId),
         eq(traceTurns.status, "closed"),
         gte(traceTurns.endedAt, from),
+        ...sourceConditions(source),
         sql`${traceTurns.updatedAt} > coalesce((${readingStarted}), '-infinity'::timestamptz)`,
       ),
     );
@@ -138,13 +142,19 @@ export async function loadRunFacts(
 
 export async function loadLedgerFacts(
   projectId: string,
-  options: { now?: Date; countImported?: boolean; windowDays?: WindowDays } = {},
+  options: {
+    now?: Date;
+    countImported?: boolean;
+    windowDays?: WindowDays;
+    /** One source of the project (FCI-99): its turns only. The runs stay the project's. */
+    source?: TurnSourceFilter;
+  } = {},
   db: LedgerFactsDb = getDb(),
 ): Promise<LedgerFacts> {
   const now = options.now ?? new Date();
   const horizon = ledgerWindowStart(now, LEDGER_HORIZON_DAYS);
   const idleBefore = new Date(now.getTime() - TURN_IDLE_CLOSE_MS);
-  const project = eq(traceTurns.projectId, projectId);
+  const project = and(eq(traceTurns.projectId, projectId), ...sourceConditions(options.source));
   const [closed, open, imported, newest, runs, unreadClosed] = await Promise.all([
     db
       .select({ day: endedDay, n: sql<number>`count(*)::int` })
@@ -182,7 +192,12 @@ export async function loadLedgerFacts(
       .where(and(project, eq(traceTurns.status, "closed"))),
     loadRunFacts(projectId, now, db),
     options.windowDays
-      ? countUnreadClosedTurns(projectId, ledgerWindowStart(now, options.windowDays), db)
+      ? countUnreadClosedTurns(
+          projectId,
+          ledgerWindowStart(now, options.windowDays),
+          db,
+          options.source,
+        )
       : Promise.resolve(0),
   ]);
   // The driver hands a timestamp back as a Date or as text, depending on the client.

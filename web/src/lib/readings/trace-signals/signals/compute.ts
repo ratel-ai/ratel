@@ -4,12 +4,12 @@ import {
   TURN_PAGE_SIZE,
 } from "@/lib/ledger/closed-turns";
 import { walkClosedTurnPages } from "@/lib/ledger/turn-pages";
+import type { TurnSourceFilter } from "@/lib/ledger/types";
 import { loadAnalysisContext as loadAnalysisContextFn } from "@/lib/readings/trace-signals/signals/analysis-context";
 import { type AnalysisResult, createAnalysis } from "@/lib/readings/trace-signals/signals/analyze";
 import { DEFAULT_FLOORS, type Floors } from "@/lib/readings/trace-signals/signals/catalog";
 import { linkRunsPage as linkRunsPageFn } from "@/lib/readings/trace-signals/signals/linked-runs-query";
 import type { AnalysisContext, SignalTurn } from "@/lib/readings/trace-signals/signals/types";
-import type { WorkflowConfig } from "@/lib/readings/trace-signals/workflows/types";
 
 /**
  * The compute pass over the stored ledger: page closed turns by `(ended_at,
@@ -113,8 +113,6 @@ export interface ComputeDeps {
   timeBudgetMs: number;
   pageSize: number;
   floors: Floors;
-  /** Workflow mining tunables over the defaults (RC-725, `cloud-tool-run-insights`); absent, the defaults. */
-  workflowMining?: Partial<WorkflowConfig>;
   /** The `unifiedRunStatus` switch for the project (RP-1797); absent, off. */
   unifiedRunStatus?: boolean;
   /**
@@ -122,6 +120,11 @@ export interface ComputeDeps {
    * the RP-1801 Blind and repeat rules. Absent, as before.
    */
   fixedWindow?: boolean;
+  /**
+   * One source of the project (FCI-83): the passes read only its turns, so every figure, issue and
+   * task is that source's. Absent, every turn, as before.
+   */
+  source?: TurnSourceFilter;
 }
 
 function defaultDeps(): ComputeDeps {
@@ -171,7 +174,6 @@ export async function computeSignals(
   const analysis = createAnalysis(context, {
     floors: deps.floors,
     scanStart: window.scanStart,
-    ...(deps.workflowMining ? { workflowMining: deps.workflowMining } : {}),
     ...(deps.unifiedRunStatus ? { unifiedRunStatus: true } : {}),
     ...(deps.fixedWindow ? { fixedWindow: true } : {}),
   });
@@ -192,7 +194,7 @@ export async function computeSignals(
     pages += await walkClosedTurnPages(
       deps.listPage,
       projectId,
-      { from, to: window.end },
+      { from, to: window.end, ...(deps.source ? { source: deps.source } : {}) },
       walkOptions,
       async (page) => {
         const turns = linked ? await deps.linkPage(projectId, page.turns) : page.turns;

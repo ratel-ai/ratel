@@ -1047,3 +1047,20 @@ function spanId(value: number): string {
 function traceId(value: number): string {
   return value.toString(16).padStart(32, "0");
 }
+
+test("experiment detection query materializes trace-root stages", async () => {
+  const queries: string[] = [];
+  const client = {
+    async query(query: string) {
+      queries.push(query);
+      return { rows: [] };
+    },
+  } as unknown as PGlite;
+  const db = drizzle({ client, schema }) as unknown as ExperimentQueriesDb;
+
+  await listExperimentDetectionAggregates(PROJECT_ID, WINDOW, db);
+
+  assert.equal(queries.length, 1);
+  assert.match(queries[0]!, /with "experiment_detection_window_traces" as materialized \(/i);
+  assert.match(queries[0]!, /"experiment_detection_reps" as materialized \(/i);
+});

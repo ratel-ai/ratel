@@ -39,6 +39,12 @@ import {
   DRAFT_MAX_TOKENS,
   draftModelFromEnv,
 } from "@/lib/views/fix-drafts/model";
+import {
+  checkAnswer,
+  JUDGE_MAX_TOKENS,
+  JUDGE_SCHEMA,
+  judgePrompt,
+} from "@/lib/views/health/issue-judge/judge";
 import { testProposalSchema } from "@/lib/views/task-evals/test-proposal";
 import * as F from "./fixtures";
 
@@ -310,6 +316,27 @@ const TEXT_CHECKS: Check[] = [
         : { ok: false, answer: `not a test: ${short(proposal.error.issues[0]?.message ?? "")}` };
     },
   },
+  {
+    id: "session_issue_judge",
+    label: "Session issue judge",
+    feature: "session_issue_judge",
+    kind: "text",
+    async run(target) {
+      const model = textModel("session_issue_judge", target);
+      const reply = await model.complete({
+        ...judgePrompt(F.JUDGE_CASE),
+        schema: JUDGE_SCHEMA,
+        effort: "low",
+        maxTokens: JUDGE_MAX_TOKENS,
+        maxRetries: 0,
+      });
+      const answer = checkAnswer(reply.text, F.JUDGE_CASE.sessions);
+      if (!answer) return { ok: false, answer: `unreadable answer: ${short(reply.text)}` };
+      return answer.citations.length > 0 && answer.verdict === "real"
+        ? { ok: true, answer: short(answer.cause ?? answer.problem) }
+        : { ok: false, answer: `${answer.verdict}, ${answer.citations.length} valid citations` };
+    },
+  },
 ];
 
 /* - Decisions --------------------------------------------------------------- */
@@ -386,6 +413,12 @@ const OUTCOME_CHECK_OPTIONS: readonly CorpusEntry[] = [
   ),
 ];
 
+/** The issue judge's check of a cause: a yes or no question about one session's steps. */
+const ISSUE_CHECK_OPTIONS: readonly CorpusEntry[] = [
+  outcomeOption("yes", "Yes", "Yes: the session's steps show it."),
+  outcomeOption("no", "No", "No: the session's steps do not show it."),
+];
+
 const DECISION_CHECKS: Check[] = [
   decision("match_quality_judge", "Decision: which tool", () => ({
     options: F.TOOL_CORPUS,
@@ -415,6 +448,33 @@ const DECISION_CHECKS: Check[] = [
     options: [...OUTCOME_CHECK_OPTIONS],
     cases: askCases([{ hash: askHash({ ask: F.SENTIMENT_ASK }), text: F.SENTIMENT_ASK }]),
     expected: F.OUTCOME_EXPECTED,
+  })),
+  decision("session_issue_check", "Decision: a cause in a session", () => ({
+    framing: { about: CLOSED_QUESTION_ABOUT, question: F.ISSUE_CHECK_QUESTION },
+    options: [...ISSUE_CHECK_OPTIONS],
+    cases: askCases([
+      { hash: askHash({ ask: F.ISSUE_CHECK_SESSION }), text: F.ISSUE_CHECK_SESSION },
+    ]),
+    expected: "yes",
+  })),
+  decision("session_issue_reads", "Decision: a fixed read of a run", () => ({
+    framing: {
+      about: CLOSED_QUESTION_ABOUT,
+      question: `Is this statement true of the run? ${F.READ_CHECK_STATEMENT}`,
+    },
+    options: [...ISSUE_CHECK_OPTIONS],
+    cases: askCases([
+      { hash: askHash({ ask: F.ISSUE_CHECK_SESSION }), text: F.ISSUE_CHECK_SESSION },
+    ]),
+    expected: "yes",
+  })),
+  decision("session_issue_found", "Decision: an issue the agent proposed", () => ({
+    framing: { about: CLOSED_QUESTION_ABOUT, question: F.FOUND_CHECK_QUESTION },
+    options: [...ISSUE_CHECK_OPTIONS],
+    cases: askCases([
+      { hash: askHash({ ask: F.ISSUE_CHECK_SESSION }), text: F.ISSUE_CHECK_SESSION },
+    ]),
+    expected: "yes",
   })),
 ];
 

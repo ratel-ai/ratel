@@ -355,20 +355,18 @@ test("get_flag_status lists every live flag, and still answers when one cannot b
     .sort();
   // Owned: the deployment's configured switches, not upstream's flag service.
   assert.deepEqual(keys, [
-    "agentConfig",
-    "agentsPages",
-    "evalGate",
+    "agentConnect",
     "hallucinationDetection",
     "healthFixedWindow",
     "mcpApps",
-    "overviewSetup",
+    "onboardingFlow",
     "piiRedaction",
     "rankingCatalogDrift",
     "rqlClickhouse",
     "rqlClickhouseShadow",
     "sentimentAnalysis",
-    "toolRunInsights",
-    "toollessRunHealth",
+    "sessionIssueModel",
+    "sessionIssues",
     "unifiedRunStatus",
   ]);
 });

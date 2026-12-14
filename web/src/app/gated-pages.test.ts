@@ -11,12 +11,6 @@ const APP = import.meta.dirname;
 
 const GATED_GROUPS = [
   {
-    root: "(console)/(repositories-gate)/project/[projectId]",
-    gate: "repositoriesEnabledForProject",
-    // Pages that only redirect and load nothing.
-    redirectOnly: ["settings/repositories/setup"],
-  },
-  {
     root: "(console)/(sandbox-gate)/project/[projectId]",
     gate: "sandboxesEnabledForProject",
     redirectOnly: ["sandbox-builds/new"],

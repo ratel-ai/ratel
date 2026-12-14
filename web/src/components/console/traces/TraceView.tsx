@@ -10,6 +10,7 @@ import { Tabs } from "@ratel/design-system/tabs";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { useAgentHintOnOpen } from "@/components/console/agent/PageContext";
 import { tracesCrumbs } from "@/lib/console/crumbs";
 import {
   buildTraceContentView,
@@ -25,7 +26,12 @@ import type { RunEvent, RunMetrics } from "@/lib/synthesis/traces/v2/run-metrics
 import { TURN_NOUN as noun } from "@/lib/synthesis/traces/v2/run-noun";
 import type { RunTotals } from "@/lib/synthesis/traces/v2/run-summary";
 import { INCOMPLETE_HINT, RUN_STATUS_LABEL, type RunStatus } from "@/lib/synthesis/traces/v2/runs";
-import { STEP_KIND_LABEL, type StepKind, stepKind } from "@/lib/synthesis/traces/v2/span-kind";
+import {
+  STEP_KIND_LABEL,
+  type StepKind,
+  stepKind,
+  stringAttribute,
+} from "@/lib/synthesis/traces/v2/span-kind";
 import {
   crowdedFolds,
   nearestVisible,
@@ -37,6 +43,7 @@ import {
   type QueryUpdates,
   withQueryUpdates,
 } from "@/lib/synthesis/traces/v2/url-writer";
+import type { TraceSpanView } from "@/lib/synthesis/traces/view";
 import type { TraceWaterfallView } from "@/lib/synthesis/traces/waterfall";
 import { readsAsRuns } from "@/lib/views/project-profile/copy";
 import type { TraceSession } from "@/lib/views/session-chat/trace-session";
@@ -86,7 +93,7 @@ export interface TraceViewProps {
   session?: TraceSession | null;
   /** The scorers' results of this trace, under its numbers. */
   scores?: ReactNode;
-  /** The commit that produced this trace, under its numbers (`githubRepositories`). */
+  /** The commit that produced this trace, under its numbers. */
   commit?: ReactNode;
   /**
    * Read the run's raw spans from the app's raw route (views redesign). Off in
@@ -121,6 +128,11 @@ export function TraceView(props: TraceViewProps) {
     [rows, payloadContent],
   );
   const runMetrics = props.runMetrics ?? null;
+  // A failed run: the tucked-away agent may offer to say why.
+  useAgentHintOnOpen(
+    props.status === "failed" ? "trace-failed" : null,
+    props.status === "failed" ? { id: props.traceId, error: firstError(rows) } : undefined,
+  );
   // Each step's events, for its markers on the time axis and its inspector.
   const eventsBySpan = useMemo(() => {
     const bySpan = new Map<string, RunEvent[]>();
@@ -504,4 +516,20 @@ function summarizeKinds(kinds: readonly StepKind[]): string {
       return `${formatInteger(count)} ${count === 1 ? label : kind === "search" ? "searches" : `${label}s`}`;
     })
     .join(", ");
+}
+
+/**
+ * What the first failed step says, as its inspector shows it: the error type, else the error's
+ * message. Undefined when no step recorded one.
+ */
+function firstError(rows: readonly { span: TraceSpanView }[]): string | undefined {
+  for (const { span } of rows) {
+    if (span.statusCode !== 2) continue;
+    const said =
+      stringAttribute(span.attributes, "error.type") ??
+      stringAttribute(span.attributes, "error.message") ??
+      stringAttribute(span.attributes, "exception.message");
+    if (said) return said;
+  }
+  return undefined;
 }

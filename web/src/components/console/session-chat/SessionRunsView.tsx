@@ -67,7 +67,7 @@ function RunRow({ projectId, run }: { projectId: string; run: SessionRun }) {
   const href = `/project/${encodeURIComponent(projectId)}/traces/${encodeURIComponent(run.traceId)}`;
   return (
     <li
-      className="flex flex-col gap-2 rounded-xl border border-line bg-raised px-4 py-3"
+      className="flex flex-col gap-2 rounded-lg border border-line bg-raised px-4 py-3"
       data-session-run={run.failed ? "failed" : "ok"}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

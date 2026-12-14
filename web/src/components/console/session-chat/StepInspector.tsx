@@ -84,12 +84,12 @@ const PART_CLASS: Record<LensPart, string> = {
   system: "bg-info",
   skills: "bg-success",
   memory: "bg-fg-muted",
-  tools_used: "bg-line-active",
+  tools_used: "bg-mark",
   tools_unused: "bg-warning",
   history: "bg-fg-faint",
-  tool_results: "bg-line-strong",
+  tool_results: "bg-mark-faint",
   user_input: "bg-fg",
-  unattributed: "bg-line",
+  unattributed: "bg-mark-track",
 };
 
 const TAG_WORDS: Record<ToolTag, string> = {
