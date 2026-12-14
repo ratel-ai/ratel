@@ -1,6 +1,6 @@
 import { PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton } from "@ratel/design-system/states";
-import { FIXES_DESCRIPTION } from "./FixesPage";
+import { FIXES_DESCRIPTION, FIXES_HEADER } from "./FixesPage";
 
 /**
  * Fixes while it loads: the real header, the count and the filters, and the two tables (tested,
@@ -11,7 +11,7 @@ export function FixesSkeleton() {
     <div data-page="v2" role="status" aria-busy="true" className="flex min-h-full flex-col">
       <span className="sr-only">Loading fixes…</span>
       {/* The header is the page's own: nothing in it waits on data. */}
-      <PageHeader title="Need you" description={FIXES_DESCRIPTION} />
+      <PageHeader className={FIXES_HEADER} title="Need you" description={FIXES_DESCRIPTION} />
       <div aria-hidden className="flex flex-col gap-8 px-6 py-6 lg:px-8">
         <div className="flex flex-wrap items-center gap-3">
           <Skeleton className="size-2" />

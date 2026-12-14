@@ -23,6 +23,13 @@ import { SavingsSummary } from "./SavingsSummary";
 
 export const FIXES_DESCRIPTION = "Changes that would make your agent find and finish more.";
 
+/**
+ * This page's header in the redesign's type (Gian's PageHeader): the title at -0.01em, the line
+ * under it at the `text-ui` size in `fg-subtle`. Scoped here: the shared PageHeader keeps its defaults.
+ */
+export const FIXES_HEADER =
+  "[&_h1]:tracking-[-0.01em] [&>p]:-mt-1.5 [&>p]:text-ui [&>p]:text-fg-subtle";
+
 const SOURCE_WORDS: Record<FixSource, string> = {
   rewrite: "description rewrites",
   craft: "changes drafted from your tasks",
@@ -64,6 +71,7 @@ export function FixesPage({
   return (
     <Page>
       <PageHeader
+        className={FIXES_HEADER}
         title="Need you"
         description={FIXES_DESCRIPTION}
         actions={<AnalysisStatus projectId={projectId} section="fixes" initial={progress} />}
@@ -128,7 +136,7 @@ function listOf(items: readonly string[]): string {
 export function FixesNoDatabase() {
   return (
     <Page>
-      <PageHeader title="Need you" description={FIXES_DESCRIPTION} />
+      <PageHeader className={FIXES_HEADER} title="Need you" description={FIXES_DESCRIPTION} />
       <PageBody>
         <Callout tone="warning" title="No database connected yet">
           Fixes become available once setup finishes.
