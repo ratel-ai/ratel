@@ -10,6 +10,13 @@ import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
 import {
+  parsedJson,
+  payloadIs,
+  payloadJsonIf,
+  payloadText,
+  TRACE_EVENTS,
+} from "@/lib/readings/trace-event-reads";
+import {
   createOtelFactsBuilder,
   OTEL_FACT_TYPES,
   OTLP_MODEL_CALL_TYPE,
@@ -119,7 +126,7 @@ async function readPage(
     .limit(PAGE_SIZE);
 }
 
-function toFactRow(row: RawRow): OtelFactRow {
+function toFactRow(row: OtelFactRow): OtelFactRow {
   return {
     id: row.id,
     type: row.type,
@@ -138,6 +145,61 @@ function toFactRow(row: RawRow): OtelFactRow {
   };
 }
 
+type ChFactRow = Omit<OtelFactRow, "menu" | "resultEmpty" | "resultNoSuchTool"> & {
+  menu: string | null;
+  resultEmpty: boolean | number | null;
+  resultNoSuchTool: boolean | number;
+};
+
+/** ClickHouse (ADR-0025): one type's rows, in the same order and bound, in one read. */
+async function readTypeFromClickHouse(
+  client: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
+  projectId: string,
+  type: (typeof OTEL_FACT_TYPES)[number],
+  range: { from: Date; to: Date },
+  budget: number,
+  emitterArgHash: boolean,
+): Promise<OtelFactRow[]> {
+  if (budget <= 0) return [];
+  const argHash = emitterArgHash
+    ? ch`coalesce(${payloadText("sent_arg_hash")}, ${payloadText("arg_hash")})`
+    : payloadText("arg_hash");
+  const carriesFact =
+    type === OTLP_MODEL_CALL_TYPE
+      ? raw("1")
+      : type === AGENT_RUN_EVENT_TYPE
+        ? payloadIs("string", "reported_outcome")
+        : ch`error_message IS NOT NULL OR ${payloadIs("boolean", "result_empty")}
+            OR ${payloadText("result_no_such_tool")} = 'true' OR ${argHash} IS NOT NULL
+            OR ${payloadIs("string", "agent")}`;
+  const rows = await chRows<ChFactRow>(
+    client,
+    ch`SELECT id, type, trace_id AS traceId, error_message AS errorType,
+        if(${payloadIs("boolean", "result_empty")}, JSONExtractBool(payload, 'result_empty'), NULL)
+          AS resultEmpty,
+        coalesce(${payloadText("result_no_such_tool")} = 'true', false) AS resultNoSuchTool,
+        ${argHash} AS argHash, input_tokens AS inputTokens, output_tokens AS outputTokens,
+        ${payloadJsonIf("array", "menu")} AS menu, ${payloadText("agent")} AS agent,
+        multiIf(${payloadText("started_by")} = 'system', 'system',
+          ${payloadIs("string", "prompt")}, 'person', NULL) AS startedBy,
+        if(${payloadText("reported_outcome")} IN ('completed', 'failed', 'stopped'),
+          ${payloadText("reported_outcome")}, NULL) AS reportedOutcome,
+        ${payloadText("finish_reason")} AS finishReason
+      FROM ${TRACE_EVENTS}
+      WHERE project_id = ${projectId} AND type = ${type}
+        AND event_time >= ${range.from} AND event_time < ${range.to}
+        AND ingest_source = 'otlp' AND (${carriesFact})
+      ORDER BY event_time, id
+      LIMIT ${raw(String(Math.trunc(budget)))}`,
+  );
+  return rows.map((row) => ({
+    ...row,
+    resultEmpty: row.resultEmpty === null ? null : Boolean(row.resultEmpty),
+    resultNoSuchTool: Boolean(row.resultNoSuchTool),
+    menu: parsedJson<string[]>(row.menu),
+  }));
+}
+
 /** Pages one type's rows into `add`; returns how many it read. */
 async function readType(
   projectId: string,
@@ -148,6 +210,19 @@ async function readType(
   db: OtelFactsDb,
   emitterArgHash = false,
 ): Promise<number> {
+  const client = await telemetryReadClient();
+  if (client) {
+    const rows = await readTypeFromClickHouse(
+      client,
+      projectId,
+      type,
+      range,
+      budget,
+      emitterArgHash,
+    );
+    for (const row of rows) add(toFactRow(row));
+    return rows.length;
+  }
   let read = 0;
   let after: Cursor | null = null;
   while (read < budget) {
