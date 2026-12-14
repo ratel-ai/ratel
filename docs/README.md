@@ -16,6 +16,7 @@ self-hosting/install.md           Install and run Ratel: every install path, sig
 self-hosting/sending-data.md      Sending traces, logs, events and catalogs to a self-hosted install
 self-hosting/integrations.md      Self-hosting: feature switches, Slack, sandboxes and the Ratel Cloud services
 self-hosting/local-models.md      Self-hosting with no model key, or with Ollama or llama.cpp
+self-hosting/aws-production.md    Self-hosting for production on AWS: ECS, RDS, ClickHouse and optional Kafka
 self-hosting/kafka.md             Self-hosting: Kafka as the ingest queue (INGEST_KAFKA_WRITE)
 self-hosting/ingest-queue.md      Self-hosting: choose direct ingest, the Postgres queue or Kafka
 geography.md                      Where traces come from: the map widget and its data

@@ -219,7 +219,10 @@ model-call seam. The open-source edition has none: nothing is asked and the read
 `trace-metering.ts` and `analysis-filter.ts` are optional ports with an open-source default, so
 `composition.traceMetering` and `composition.analysisFilter` are always there. The first decides
 each trace live ingest receives (`analyzed`, `ingested_only` or `dropped`); a metered organization
-is not rejected by the monthly event cap. The second is the SQL condition that keeps the analysis
+is not rejected by the monthly event cap. Its optional `admission` is that organization's door:
+`refuseNewTraces` (every new trace would be dropped, so ingest answers 429 instead) and `spanRate`
+(spans a minute across its projects, for secret keys); absent or failing, ingest admits
+(`ADMIT_ALL`, RAT-2276). The second is the SQL condition that keeps the analysis
 queries (the turn build, partial readings, the inferred tool share, match quality's searches) off
 a trace that was not analyzed; they apply it through `platform/analysis-filter.ts`. The defaults
 meter nothing and filter nothing.
