@@ -6,11 +6,13 @@ import type { PersistSpansDeps } from "@/lib/ingest/otlp/ingest-spans";
 import { settleRunSessions } from "@/lib/ingest/otlp/run-sessions";
 import type { AttrMap, DecodedSpan } from "@/lib/ingest/otlp/types";
 import { piiIngest } from "@/lib/ingest/pii/ingest";
+import { traceEventsReader } from "@/lib/ingest/trace-events/clickhouse-write";
 import { withoutSupersededOtlpEvents } from "@/lib/ingest/trace-events/consolidate";
 import { deterministicEventId, type ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import { AGENT_RUN_EVENT_TYPE } from "@/lib/ledger/constants";
 import { analyzedTraceCondition, andAnalyzedTrace } from "@/lib/platform/analysis-filter";
+import { writeClickHouse } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import { storableRow } from "@/lib/platform/storable";
 import { enqueueBuildTraceTurnsJob } from "./queries";
@@ -453,11 +455,16 @@ async function redatePassedRuns(
     if (passed.length === 0) return;
     for (let i = 0; i < passed.length; i += AGENT_RUN_BACKFILL_BATCH_SIZE) {
       const ids = passed.slice(i, i + AGENT_RUN_BACKFILL_BATCH_SIZE);
-      // clickhouse-write: ClickHouse holds only the tool calls of `trace_events`, and a run is none.
       const [last] = rowsOf<{ at: string }>(
         await db.execute(
           sql`update trace_events set received_at = now() where project_id = ${options.projectId}::uuid and id in ${uuids(ids)} returning received_at::text as at`,
         ),
+      );
+      // The new receipt time, to ClickHouse (ADR-0025). A run is no search and no tool call.
+      await writeClickHouse(
+        db,
+        traceEventsReader,
+        ids.map((id) => ({ projectId: options.projectId, key: id })),
       );
       if (last && result.writtenPeriod) result.writtenPeriod.last = last.at;
     }
