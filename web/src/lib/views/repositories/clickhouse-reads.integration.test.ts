@@ -14,7 +14,9 @@ import {
 import { spanTraceSource } from "./builder/adapters/drizzle";
 import { listCodeAgents } from "./code-agents/service";
 import { codeAgentLinkStore, traceCommitStore } from "./links/store";
+import { listReleases } from "./releases/store";
 import { recordingStore } from "./simulators/adapters/drizzle-store";
+import { repositoryStatusCounts } from "./status/counts";
 
 /**
  * The trace reads of the repository views give the same answer from ClickHouse as from Postgres
@@ -136,6 +138,27 @@ test("the builder's replay cases and the simulators' tool calls", { skip }, asyn
       ["c3", "refund", {}, "refunded"],
     ],
   );
+});
+
+test("RTL-2248: the releases and a repository's status counts", { skip }, async () => {
+  const releases = await same("listReleases", () =>
+    listReleases(PROJECT, { now: NOW, days: 30 }, db),
+  );
+  assert.ok(releases.length >= 2, "releases read");
+  assert.ok(
+    releases.some((row) => row.commit !== null),
+    "a release with a commit",
+  );
+  await same("listReleases 2 days", () => listReleases(PROJECT, { now: NOW, days: 2 }, db));
+  for (const agentKeys of [["support"], ["helper"], ["support", "helper"], [], ["nobody"]]) {
+    const counts = await same(`repositoryStatusCounts ${agentKeys}`, () =>
+      repositoryStatusCounts({ projectId: PROJECT, repositoryId: 4242, agentKeys, now: NOW }, db),
+    );
+    if (agentKeys.length === 1 && agentKeys[0] === "support") {
+      assert.deepEqual(counts.withCommit, { inferred: 1, attribute: 1 });
+      assert.ok(counts.uncommitted, "a trace with no commit");
+    }
+  }
 });
 
 async function same<T>(label: string, read: () => Promise<T>): Promise<T> {
@@ -263,6 +286,9 @@ async function seed(): Promise<void> {
   await database.client.exec(`
     update otel_trace_summaries set updated_at = started_at + interval '5 minutes'
       where project_id = '${PROJECT}';
+    update otel_trace_summaries set properties = '{"release": "1.0.0"}' where trace_id in ('c6', 'c4');
+    update otel_trace_summaries set properties = '{"release": "1.1.0"}' where trace_id = 'c7';
+    update otel_trace_summaries set properties = '{"release": " "}' where trace_id = 'c3';
     insert into project_repositories (project_id, repository_id, full_name, installation_id, default_branch, linked_by) values
       ('${PROJECT}', 4242, 'acme/support', 77, 'main', 'user_1'),
       ('${PROJECT}', 5151, 'acme/helper', 77, 'trunk', 'user_1');

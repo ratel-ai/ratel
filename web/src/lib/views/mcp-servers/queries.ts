@@ -1,6 +1,8 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { McpRole } from "@/lib/ingest/otlp/dimensions";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
+import type { McpServerReads } from "../project-entities/clickhouse-mcp";
 
 /**
  * The MCP servers of a project as entities (RC-777): each server a project
@@ -114,12 +116,31 @@ const MAX_FACET_VALUES = 20;
 const ENVIRONMENT = sql`coalesce(s.attributes ->> 'deployment.environment.name', s.attributes ->> 'deployment.environment')`;
 const IS_ERROR = sql`(s.status_code = 2 or s.attributes ? 'error.type')`;
 
+/**
+ * The ClickHouse reads of these pages when the trace reads use ClickHouse (RTL-2248), else null:
+ * each read below then runs its Postgres query. Imported when used: `clickhouse-mcp.ts` imports
+ * this module.
+ */
+async function clickHouseReads(): Promise<{
+  reads: McpServerReads;
+  list: (projectId: string, window: McpServerWindow) => Promise<McpServerList>;
+} | null> {
+  const client = await telemetryReadClient();
+  if (!client) return null;
+  const { clickHouseMcpServerReads, clickHouseMcpServers } = await import(
+    "../project-entities/clickhouse-mcp"
+  );
+  return { reads: clickHouseMcpServerReads(client), list: clickHouseMcpServers(client) };
+}
+
 /** The project's MCP servers in the window, busiest first. */
 export async function listMcpServers(
   projectId: string,
   window: McpServerWindow,
   db: ReadDb = getDb(),
 ): Promise<McpServerList> {
+  const ch = await clickHouseReads();
+  if (ch) return ch.list(projectId, window);
   const [stats, environments] = await Promise.all([
     db.execute(mcpServerStatsQuery(projectId, window)).then((result) => rowsOf<StatsRow>(result)),
     listMcpEnvironments(projectId, window, db),
@@ -133,6 +154,8 @@ export async function listMcpEnvironments(
   window: McpServerWindow,
   db: ReadDb = getDb(),
 ): Promise<string[]> {
+  const ch = await clickHouseReads();
+  if (ch) return ch.reads.environments(projectId, window);
   return rowsOf<{ environment: string }>(
     await db.execute(mcpEnvironmentsQuery(projectId, window)),
   ).map((row) => row.environment);
@@ -145,12 +168,24 @@ export async function getMcpServer(
   window: McpServerWindow,
   db: ReadDb = getDb(),
 ): Promise<McpServerDetail | null> {
-  const roles = rowsOf<StatsRow>(
-    await db.execute(mcpServerStatsQuery(projectId, window, { key: ref.key })),
+  const ch = (await clickHouseReads())?.reads;
+  const roles = (
+    ch
+      ? await ch.roles(projectId, ref.key, window)
+      : rowsOf<StatsRow>(await db.execute(mcpServerStatsQuery(projectId, window, { key: ref.key })))
   ).map(toServerRow);
   const server = ref.role ? roles.find((row) => row.role === ref.role) : roles[0];
   if (!server) return null;
   const target = { key: server.key, role: server.role };
+  if (ch) {
+    const [tools, facets, agents, callers] = await Promise.all([
+      ch.tools(projectId, target, window),
+      ch.facets(projectId, target, window),
+      ch.agents(projectId, target, window),
+      target.role === "provided" ? ch.callers(projectId, target, window) : Promise.resolve([]),
+    ]);
+    return serverDetail(server, roles, tools, facets, agents, callers);
+  }
   const [tools, facets, agents, callers] = await Promise.all([
     db.execute(mcpToolsQuery(projectId, target, window)).then((result) => rowsOf<ToolRow>(result)),
     db
@@ -165,6 +200,17 @@ export async function getMcpServer(
           .then((result) => rowsOf<CallerRow>(result))
       : Promise.resolve([]),
   ]);
+  return serverDetail(server, roles, tools, facets, agents, callers);
+}
+
+function serverDetail(
+  server: McpServerRow,
+  roles: McpServerRow[],
+  tools: ToolRow[],
+  facets: FacetRow[],
+  agents: AgentRow[],
+  callers: CallerRow[],
+): McpServerDetail {
   const facet = (name: FacetRow["facet"]) =>
     facets
       .filter((row) => row.facet === name)
@@ -198,6 +244,12 @@ export async function projectsWithMcpSpans(
   now: Date = new Date(),
 ): Promise<string[]> {
   if (projectIds.length === 0) return [];
+  const ch = await clickHouseReads();
+  if (ch)
+    return ch.reads.projectsWithMcpSpans(
+      projectIds,
+      new Date(now.getTime() - MCP_NAV_WINDOW_DAYS * DAY_MS),
+    );
   const rows = rowsOf<{ id: string }>(await db.execute(hasMcpSpansQuery(projectIds, now)));
   return rows.map((row) => row.id);
 }
