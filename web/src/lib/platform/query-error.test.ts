@@ -4,10 +4,12 @@ import { DrizzleQueryError } from "drizzle-orm";
 import { messageWithoutQueryParams, withoutQueryParams } from "./query-error";
 
 const SQL = "select d.day::text as day, count(*)::int as n from otel_spans where project_id = $1";
+// A value no file path holds, so the stack frames cannot contain it.
+const PARAM = "param-value-7f3c9e";
 
 test("a failed query keeps its shape and loses its parameters", () => {
   const cause = new Error("canceling statement due to statement timeout");
-  const error = new DrizzleQueryError(SQL, ["project-a", "2026-12-01"], cause);
+  const error = new DrizzleQueryError(SQL, [PARAM, "2026-12-01"], cause);
   const reported = withoutQueryParams(error) as Error & { params?: unknown };
 
   assert.equal(reported.message, `Failed query: ${SQL}`);
@@ -15,10 +17,10 @@ test("a failed query keeps its shape and loses its parameters", () => {
   assert.equal(reported.name, error.name);
   assert.ok(reported instanceof DrizzleQueryError);
   assert.equal(reported.params, undefined);
-  assert.ok(!reported.stack?.includes("project-a"));
+  assert.ok(!reported.stack?.includes(PARAM));
   assert.ok(reported.stack?.includes(`Failed query: ${SQL}`));
   // The original keeps the full text for the log.
-  assert.ok(error.message.includes("project-a"));
+  assert.ok(error.message.includes(PARAM));
 });
 
 test("two runs of one query with other parameters report one message", () => {

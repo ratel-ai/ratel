@@ -33,6 +33,7 @@ import { cardDto } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
 import { type RecentWorkRow, recentWork } from "@/lib/agents/cards/recent-work";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
+import { agentModelConfig } from "@/lib/agents/config";
 import { budgetMeter } from "@/lib/agents/usage/meter";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
@@ -158,6 +159,7 @@ export async function FocusedOverviewPage({
           <TourLauncher
             autoStart={offerTour}
             isDemoProject={project.isDemo}
+            agentHasModel={agentModelConfig() !== null}
             surface="project_home"
             record={!inSupportSession}
           />

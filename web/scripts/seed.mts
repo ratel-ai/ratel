@@ -27,7 +27,9 @@
  * `trace_events` and `otel_spans` get exactly the rows live ingest writes, and the
  * turn-ledger build is enqueued the way the route enqueues it. Idempotent: the project
  * is deleted (with everything it owns) and created again under the same id before
- * anything is sent. The rest of the pipeline joins as its modules land.
+ * anything is sent. The rest of the pipeline joins as its modules land. Then the project agent's
+ * demo rows (`lib/agents/demo/site-copilot.ts`): cards in Needs you, an answered chat and
+ * Memory, written from the sent traces with no model call.
  *
  * Refuses a database that is not on this machine. Prints counts, never text.
  */
@@ -36,6 +38,7 @@ import { assertLocalDatabase } from "@/lib/console/seed/local-database";
 import { settleProjectQueue } from "@/lib/console/seed/settle-queue";
 import { resolveSeedOrganization } from "@/lib/console/seed/replace-project";
 import { parseSeedArgs } from "@/lib/console/seed/seed-args";
+import { seedSiteCopilotAgent } from "@/lib/agents/demo/site-copilot";
 import { SITE_COPILOT_DAYS } from "@/lib/console/seed/site-copilot-otlp";
 import { SITE_COPILOT_PROJECT_NAME, seedSiteCopilot } from "@/lib/console/seed/site-copilot-seed";
 import { runDrainTick } from "@/lib/jobs/drain";
@@ -153,7 +156,13 @@ async function seed() {
   // One tick drains only the jobs queued before it started, so build, run and what the run
   // queues take one tick each (one more when the idle close is what closes the last turns).
   const ticks = await drain(args.drain, seeded.projectId);
-  return { org, windowDays, ...seeded, ticks, stored: await storedCounts(seeded.projectId) };
+  // What the project agent would have left by now (Needs you, a chat, Memory), from the
+  // traces just sent and with no model call: the demo has no model key.
+  const agent = await seedSiteCopilotAgent(
+    { projectId: seeded.projectId, organizationId: org.id, nowMs: seeded.rendered.window.endMs },
+    db,
+  );
+  return { org, windowDays, ...seeded, ticks, agent, stored: await storedCounts(seeded.projectId) };
 }
 
 function report(out: Awaited<ReturnType<typeof seed>>): string {
@@ -211,6 +220,7 @@ function report(out: Awaited<ReturnType<typeof seed>>): string {
         .map(([verdict, n]) => `${verdict} ${n}`)
         .join(", ") || "none"
     }`,
+    `   project agent: ${out.agent.cards} cards in Needs you, ${out.agent.threads} threads (${out.agent.messages} messages), ${out.agent.memory} memory items`,
     `   failed calls: ${top(s.failedCalls, 12)}`,
     `   after a failure: retried ${s.behaviors.retry}, switched ${s.behaviors.switch}, gave up ${s.behaviors.gaveUp}`,
     `   tasks planted (runs): ${top(s.chains, 9)}`,
