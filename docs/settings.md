@@ -403,6 +403,7 @@ Docker Compose, Next and the collector read these themselves.
 | `POSTGRES_PASSWORD` |  | `ratel` | **Secret.** The database password. Read only when the database is first created. Letters and digits only: it goes into a connection URL. |
 | `RATEL_PORT` |  | `3000` | The host port of the console, bound to 127.0.0.1. Change `BASE_URL` with it. |
 | `RATEL_DB_PORT` |  | `5432` | The host port of Postgres, bound to 127.0.0.1. |
+| `CLICKHOUSE_VERSION` |  | `25.8-alpine` | The tag of the `clickhouse/clickhouse-server` image that Docker Compose runs. |
 | `RATEL_CLICKHOUSE_PORT` |  | `8123` | The host port of ClickHouse, bound to 127.0.0.1. |
 | `CONFIG_PATH` |  | unset | A JSON file with the keys of this reference (`{ "database": { "url": "…" } }`). Precedence: env > file > default. |
 | `NODE_ENV` |  | `production` in the image | Next's own. `local-docker` sandboxes are refused in production. |
