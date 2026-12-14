@@ -1,6 +1,7 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { eq, lte, sql } from "drizzle-orm";
 import { getConfig } from "@/config";
+import { deleteAgentRunRollup } from "@/lib/platform/clickhouse/agent-run-rollup";
 import { quoteIdentifier } from "@/lib/platform/clickhouse/migrate";
 import { telemetryCopyRuns, telemetryProjectDeletes } from "@/lib/platform/clickhouse/schema";
 import { getLogger } from "@/lib/platform/logger";
@@ -331,7 +332,8 @@ export async function reconcileDue(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function onCluster(): string {
+/** The ` ON CLUSTER …` of the deployment's DDL and deletes, or empty. */
+export function onCluster(): string {
   const cluster = getConfig().telemetry.clickhouse.cluster;
   return cluster ? ` ON CLUSTER ${quoteIdentifier(cluster)}` : "";
 }
@@ -366,12 +368,26 @@ export async function deleteExpired(
           ${table.retention.where ? `AND (${table.retention.where})` : ""}`,
       query_params: { cutoff, held },
     });
+    try {
+      await table.afterRetention?.(client, cutoff, held, onCluster());
+    } catch (error) {
+      // The upkeep of a derived table must not stop the retention of the next tables. The next
+      // day's run does it again (its cutoff is later).
+      logger.warn({
+        event: "clickhouse_retention_upkeep_failed",
+        table: table.copy.table,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
     out[table.copy.table] = 1;
   }
   return out;
 }
 
-/** Deletes the ClickHouse rows of each project deleted in Postgres; returns how many projects. */
+/**
+ * Deletes the ClickHouse rows of each project deleted in Postgres, its agent run rollup too; returns
+ * how many projects.
+ */
 export async function deleteRemovedProjects(client: ClickHouseClient, db: CopyDb): Promise<number> {
   const removed = await db.select().from(telemetryProjectDeletes);
   for (const { projectId } of removed) {
@@ -382,6 +398,7 @@ export async function deleteRemovedProjects(client: ClickHouseClient, db: CopyDb
         query_params: { projectId },
       });
     }
+    await deleteAgentRunRollup(client, projectId, onCluster());
     await db
       .delete(telemetryProjectDeletes)
       .where(eq(telemetryProjectDeletes.projectId, projectId));

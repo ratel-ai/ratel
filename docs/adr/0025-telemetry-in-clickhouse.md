@@ -238,6 +238,10 @@ ready.
   time. A materialized column for `error.type` and `gen_ai.tool.name` would remove it (a migration,
   not done).
 
+Amended 2026-12-14 ([ADR 0029](0029-agent-run-rollup.md)): the agents activity reads a run rollup
+(`agent_run_rollup`, built from `spans FINAL`) and the spans of only the traces that need them, and
+the failure rule is the column `spans.is_error`.
+
 ## Consequences
 
 - A deployment runs one more service. Until stage 6 it is optional; after, each deployment needs it.

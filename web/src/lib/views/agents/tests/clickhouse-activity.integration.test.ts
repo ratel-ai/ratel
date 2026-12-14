@@ -1,15 +1,25 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import type { ClickHouseClient } from "@clickhouse/client";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
+import {
+  buildQueuedAgentRuns,
+  markedTraceDays,
+  type RollupCursor,
+  recordAgentRunCoverage,
+  stringArray,
+} from "@/lib/platform/clickhouse/agent-run-rollup";
 import {
   CLICKHOUSE_SKIP,
   createTestClickHouse,
   setClickHouseForWrites,
   type TestClickHouse,
 } from "@/lib/platform/clickhouse/test-support";
+import { writeClickHouse } from "@/lib/platform/clickhouse/write";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import "@/lib/synthesis/traces/clickhouse-write";
@@ -23,7 +33,8 @@ import type { AgentWindow } from "../domain/types";
 
 /**
  * RTL-17: the agents activity (the list, the handoffs, the runs per day and the environments) read
- * from ClickHouse gives the same figures as the Postgres read. The spans reach both stores through
+ * from ClickHouse gives the same figures as the Postgres read; ADR-0029: so does the read of the
+ * agent run rollup, after a build, with trace-days marked since it, and after the next build. The spans reach both stores through
  * the dual write (ADR-0025). Against `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
  */
 
@@ -160,6 +171,276 @@ test("ClickHouse reads the newest version of a span, not a moved or replaced one
   assert.deepEqual(activity.dailyRuns.get("mover"), [0, 1]);
   assert.deepEqual(activity, await createDrizzleAgentStore(db).readActivity(PROJECT_ID, window));
 });
+
+test("the rollup read gives the span read's and Postgres' figures: built, marked, rebuilt, at odd window edges", {
+  skip,
+}, async () => {
+  const postgres = createDrizzleAgentStore(db);
+  const reads = {
+    spans: createDrizzleAgentStore(db, {
+      activity: clickHouseAgentActivity(ch.client, { read: "spans" }),
+    }),
+    rollup: createDrizzleAgentStore(db, {
+      activity: clickHouseAgentActivity(ch.client, { read: "rollup" }),
+    }),
+  };
+  const windows: [string, AgentWindow][] = [
+    ["the whole window", WINDOW],
+    ["staging only", { ...WINDOW, environment: "staging" }],
+    ["an environment with no trace", { ...WINDOW, environment: "nowhere" }],
+    ["two weeks", { since: new Date(T0 - 2 * DAY), until: new Date(T0 + 12 * DAY) }],
+    [
+      "edges inside runs",
+      { since: new Date(T0 + DAY + 30 * 60_000), until: new Date(T0 + 2 * DAY + 7 * HOUR) },
+    ],
+    [
+      "edges at odd times",
+      {
+        since: new Date(T0 + 17 * 60_000 + 23_456),
+        until: new Date(T0 + 2 * DAY + 13 * HOUR + 41 * 60_000 + 7_890),
+      },
+    ],
+    [
+      "odd edges, prod only",
+      {
+        since: new Date(T0 + 17 * 60_000 + 23_456),
+        until: new Date(T0 + 2 * DAY + 13 * HOUR + 41 * 60_000 + 7_890),
+        environment: "prod",
+      },
+    ],
+    ["ninety minutes", { since: new Date(T0 + 10 * 60_000), until: new Date(T0 + 100 * 60_000) }],
+  ];
+  const check = async (label: string) => {
+    for (const [name, window] of windows) {
+      for (const showHidden of [true, false]) {
+        const expected = await postgres.readActivity(PROJECT_ID, window, { showHidden });
+        for (const [read, store] of Object.entries(reads)) {
+          const actual = await store.readActivity(PROJECT_ID, window, { showHidden });
+          assert.deepEqual(
+            actual,
+            expected,
+            `${label}, ${name}, ${read} read, showHidden ${showHidden}`,
+          );
+        }
+      }
+    }
+  };
+  const cursor = memoryCursor();
+  const build = () => buildQueuedAgentRuns(ch.client, cursor, { lagMs: 0 });
+
+  // The migration covered all time (no span yet then). Without coverage the rollup read refuses.
+  await ch.client.command({ query: "TRUNCATE TABLE agent_run_rollup_coverage" });
+  await assert.rejects(reads.rollup.readActivity(PROJECT_ID, WINDOW), /does not cover/);
+  await insertOtelSpans(PROJECT_ID, workflowRuns(), db);
+  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+  // Each trace-day was written after the migration, so the queue holds every one of them.
+  await build();
+  await recordAgentRunCoverage(ch.client, new Date(0));
+  assert.equal(await markedCount(), 0);
+  const workflows = await postgres.readActivity(PROJECT_ID, WINDOW);
+  assert.ok(workflows.agents.some((row) => row.key === "pipeline" && row.workflow));
+  assert.ok(workflows.agents.some((row) => row.key === "reviewer" && !row.workflow));
+  await check("built");
+
+  await changeSpans();
+  assert.ok((await markedCount()) > 0);
+  await check("changed and marked, not built");
+  await build();
+  assert.equal(await markedCount(), 0);
+  await check("built again");
+
+  const overrides = createDrizzleAgentOverrideStore(db);
+  await overrides.changeOverride(PROJECT_ID, { agentKey: "writer", mergedInto: null }, "user_1");
+  await overrides.changeOverride(
+    PROJECT_ID,
+    { agentKey: "critic", mergedInto: "supervisor" },
+    "user_1",
+  );
+  await overrides.changeOverride(PROJECT_ID, { agentKey: "planner", hidden: false }, "user_1");
+  await check("critic merged into its caller, writer split again");
+  await insertOtelSpans(
+    PROJECT_ID,
+    variedSpans()
+      .slice(100, 130)
+      .map((row) => ({ ...row, costUsd: "0.003" })),
+    db,
+    { onConflict: "update" },
+  );
+  assert.ok((await markedCount()) > 0);
+  await check("merged, changed and marked");
+
+  // Traces marked while a read runs (after it listed the marked traces), merged: the read still
+  // finds their builds, as they were when it listed them.
+  await build();
+  const marks = `INSERT INTO agent_run_marks (project_id, day, trace_id, version)
+    SELECT project_id, day, trace_id, toUInt64(toUnixTimestamp64Micro(now64(6)))
+    FROM agent_run_rollup FINAL
+    WHERE project_id = {projectId:String} AND day = toDate({day:DateTime64(6, 'UTC')})`;
+  let marked = false;
+  const racing = afterFirst(ch.client, "agent_run_rollup_coverage", async () => {
+    await ch.client.command({
+      query: marks,
+      query_params: { projectId: PROJECT_ID, day: "2026-11-11 00:00:00" },
+    });
+    await ch.client.command({ query: "OPTIMIZE TABLE agent_run_marks FINAL" });
+    await ch.client.command({ query: "OPTIMIZE TABLE agent_run_rollup FINAL" });
+    marked = true;
+  });
+  const racingRead = createDrizzleAgentStore(db, {
+    activity: clickHouseAgentActivity(racing, { read: "rollup" }),
+  });
+  assert.deepEqual(
+    await racingRead.readActivity(PROJECT_ID, WINDOW),
+    await postgres.readActivity(PROJECT_ID, WINDOW),
+  );
+  assert.ok(marked);
+
+  // A long list of traces to read from the spans (a day written again): 4,900 marked trace-days of
+  // 32-character ids, more than the default `max_query_size` holds twice.
+  await ch.client.command({
+    query: `INSERT INTO agent_run_marks (project_id, day, trace_id, version)
+      SELECT {projectId:String}, toDate('2026-11-11'), lower(hex(MD5(toString(number)))),
+        toUInt64(toUnixTimestamp64Micro(now64(6)))
+      FROM numbers(4900)`,
+    query_params: { projectId: PROJECT_ID },
+  });
+  assert.deepEqual(
+    await reads.rollup.readActivity(PROJECT_ID, WINDOW),
+    await postgres.readActivity(PROJECT_ID, WINDOW),
+    "4,900 traces read from the spans",
+  );
+});
+
+/** The client, with `hook` run once after its first query that names `text` returns. */
+function afterFirst(
+  client: ClickHouseClient,
+  text: string,
+  hook: () => Promise<void>,
+): ClickHouseClient {
+  let done = false;
+  return new Proxy(client, {
+    get(target, name, receiver) {
+      const value = Reflect.get(target, name, receiver);
+      if (name !== "query" || typeof value !== "function") return value;
+      return async (params: { query: string }) => {
+        const result = await value.call(target, params);
+        if (!done && params.query.includes(text)) {
+          done = true;
+          await hook();
+        }
+        return result;
+      };
+    },
+  });
+}
+
+test("a list of trace ids in the query text reads back as written, whatever its characters", {
+  skip,
+}, async () => {
+  const values = ["plain", "o'brien", "back\\slash", "{projectId:String}", "a\\'b", "", "ünï"];
+  const result = await ch.client.query({
+    query: `SELECT ${stringArray(values)} AS v`,
+    query_params: { projectId: "x" },
+    format: "JSONEachRow",
+  });
+  assert.deepEqual(await result.json(), [{ v: values }]);
+});
+
+/**
+ * Workflow runs: `pipeline` starts at a root `invoke_workflow` span late on one day and goes on
+ * after midnight (its root span is in another day piece than its other spans); `reviewer` runs a
+ * nested `invoke_workflow` step (it has a parent), which does not make it a workflow.
+ */
+function workflowRuns(): NewOtelSpan[] {
+  const midnight = 2 * DAY - 9 * HOUR; // T0 is 09:00: the second midnight after it.
+  return [
+    span(9_200, {
+      at: midnight - 2 * 60_000,
+      traceId: traceId(9_200),
+      agentKey: "pipeline",
+      operationName: "invoke_workflow",
+    }),
+    span(9_201, { at: midnight + 60_000, traceId: traceId(9_200), agentKey: "pipeline" }),
+    span(9_202, { at: midnight + 3 * 60_000, traceId: traceId(9_200), agentKey: "pipeline" }),
+    span(9_203, {
+      at: midnight - 60_000,
+      traceId: traceId(9_203),
+      agentKey: "reviewer",
+      operationName: "invoke_agent",
+    }),
+    span(9_204, {
+      at: midnight + 30_000,
+      traceId: traceId(9_203),
+      agentKey: "reviewer",
+      operationName: "invoke_workflow",
+      parentSpanId: spanId(9_203),
+    }),
+  ];
+}
+
+/**
+ * Changes after a build, as ingest and the write sites make them: a span written again unchanged,
+ * new versions (cost, status, `error.type`, agent, no agent, caller), a span moved to the next day,
+ * deleted spans and a new trace.
+ */
+async function changeSpans(): Promise<void> {
+  const varied = variedSpans();
+  const at = (index: number) => varied[index] as NewOtelSpan;
+  const changed: NewOtelSpan[] = [
+    ...varied.slice(0, 20),
+    { ...at(20), costUsd: "0.25" },
+    { ...at(21), statusCode: 2, attributes: { "deployment.environment": "prod" } },
+    { ...at(22), statusCode: 1, attributes: { ...at(22).attributes, "error.type": "late" } },
+    { ...at(23), agentKey: "critic" },
+    { ...at(24), agentKey: null, callerAgentKey: null },
+    { ...at(25), callerAgentKey: "critic", operationName: "invoke_agent" },
+    {
+      ...at(26),
+      startedAt: new Date(at(26).startedAt.getTime() + DAY),
+      endedAt: new Date(at(26).endedAt.getTime() + DAY),
+    },
+    span(9_100, { at: DAY + 2 * HOUR, traceId: traceId(9_100), agentKey: "critic" }),
+    span(9_101, {
+      at: DAY + 2 * HOUR + 5,
+      traceId: traceId(9_100),
+      agentKey: "critic",
+      callerAgentKey: "supervisor",
+      operationName: "invoke_agent",
+      attributes: { "error.type": "boom" },
+    }),
+  ];
+  await insertOtelSpans(PROJECT_ID, changed, db, { onConflict: "update" });
+  const gone = varied.slice(40, 46).map((row) => row.id);
+  await client.query(
+    `delete from otel_spans where id in (${gone.map((id) => `'${id}'`).join(", ")})`,
+  );
+  await writeClickHouse(
+    db,
+    spansReader,
+    gone.map((key) => ({ projectId: PROJECT_ID, key })),
+  );
+  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+}
+
+async function markedCount(): Promise<number> {
+  const result = await ch.client.query({
+    query: `SELECT count() AS n FROM (${markedTraceDays("project_id = {projectId:String}")})`,
+    query_params: { projectId: PROJECT_ID },
+    format: "JSONEachRow",
+  });
+  const [row] = await result.json<{ n: string }>();
+  return Number(row?.n);
+}
+
+function memoryCursor(): RollupCursor {
+  let at: number | null = null;
+  return {
+    read: async () => at,
+    save: async (next) => {
+      at = next;
+    },
+  };
+}
 
 // — Seed ————————————————————————————————————————————————————————————————————
 
