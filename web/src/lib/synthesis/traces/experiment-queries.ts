@@ -10,6 +10,7 @@ import { SelectionProxyHandler } from "drizzle-orm/selection-proxy";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { deterministicEventId } from "@/lib/ingest/trace-events/parse";
 import { traceEventHits } from "@/lib/ingest/trace-events/schema";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import {
   type ExperimentDetectionAggregates,
@@ -22,6 +23,7 @@ import type {
   ExperimentArmAggregate,
   MultiArmTraceCount,
 } from "@/lib/synthesis/experiments/types";
+import * as fromClickHouse from "./clickhouse/experiment-queries";
 import {
   getExperimentConversionMetrics,
   getExperimentLifecycleDiagnostics,
@@ -75,6 +77,12 @@ export async function listExperimentDetectionAggregates(
   window: ExperimentWindow,
   db: ExperimentQueriesDb = getDb(),
 ): Promise<ExperimentDetectionAggregates> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    return foldExperimentTraceArms(
+      await fromClickHouse.listExperimentTraceArms(clickHouse, projectId, window),
+    );
+  }
   const selectedRoots = selectedTraceRoots(projectId, window, db, "experiment_detection");
   const grainRows = await db
     .select({
@@ -132,6 +140,10 @@ export async function getArmMetricAggregates(
   window: ExperimentWindow,
   db: ExperimentQueriesDb = getDb(),
 ): Promise<ArmMetricAggregate[]> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    return fromClickHouse.getArmMetricAggregates(clickHouse, projectId, experimentName, window);
+  }
   const selectedRoots = selectedTraceRoots(projectId, window, db, "experiment_metrics");
   const rankedArmRoots = db
     .select({
@@ -259,43 +271,13 @@ export async function listArmSearchSpans(
   window: ExperimentWindow,
   db: ExperimentQueriesDb = getDb(),
 ): Promise<ArmSearchSpan[]> {
-  const selectedRoots = selectedTraceRoots(projectId, window, db, "experiment_searches");
-  const rows = await db
-    .select({
-      arm: otelSpans.experimentArm,
-      traceId: otelSpans.traceId,
-      spanId: otelSpans.spanId,
-      reportedHitCount: otelSpans.searchHitCount,
-    })
-    .from(selectedRoots)
-    .innerJoin(
-      otelSpans,
-      and(eq(otelSpans.projectId, projectId), eq(otelSpans.traceId, selectedRoots.traceId)),
-    )
-    .where(
-      and(
-        eq(otelSpans.experimentName, experimentName),
-        isNotNull(otelSpans.experimentArm),
-        NON_BLANK_EXPERIMENT_NAME,
-        NON_BLANK_EXPERIMENT_ARM,
-        eq(otelSpans.spanClass, "ratel_search"),
-      ),
-    )
-    .orderBy(
-      asc(otelSpans.experimentArm),
-      asc(selectedRoots.startedAt),
-      asc(otelSpans.traceId),
-      asc(otelSpans.startedAt),
-      asc(otelSpans.spanId),
-    );
-  const searchSpans: ArmSearchSpan[] = rows.map((row) => ({
-    arm: row.arm!,
-    traceId: row.traceId,
-    spanId: row.spanId,
-    reportedHitCount: row.reportedHitCount,
-    hits: [],
-  }));
+  const clickHouse = await telemetryReadClient();
+  const rows = clickHouse
+    ? await fromClickHouse.listArmSearchSpanRows(clickHouse, projectId, experimentName, window)
+    : await postgresArmSearchSpanRows(projectId, experimentName, window, db);
+  const searchSpans: ArmSearchSpan[] = rows.map((row) => ({ ...row, hits: [] }));
 
+  // The hits stay in Postgres (`trace_event_hits`) on both stores.
   for (let offset = 0; offset < searchSpans.length; offset += HIT_QUERY_BATCH_SIZE) {
     const spansByEventId = new Map<string, ArmSearchSpan[]>();
     for (const span of searchSpans.slice(offset, offset + HIT_QUERY_BATCH_SIZE)) {
@@ -341,6 +323,49 @@ export async function listArmSearchSpans(
   }
 
   return searchSpans;
+}
+
+async function postgresArmSearchSpanRows(
+  projectId: string,
+  experimentName: string,
+  window: ExperimentWindow,
+  db: ExperimentQueriesDb,
+): Promise<Omit<ArmSearchSpan, "hits">[]> {
+  const selectedRoots = selectedTraceRoots(projectId, window, db, "experiment_searches");
+  const rows = await db
+    .select({
+      arm: otelSpans.experimentArm,
+      traceId: otelSpans.traceId,
+      spanId: otelSpans.spanId,
+      reportedHitCount: otelSpans.searchHitCount,
+    })
+    .from(selectedRoots)
+    .innerJoin(
+      otelSpans,
+      and(eq(otelSpans.projectId, projectId), eq(otelSpans.traceId, selectedRoots.traceId)),
+    )
+    .where(
+      and(
+        eq(otelSpans.experimentName, experimentName),
+        isNotNull(otelSpans.experimentArm),
+        NON_BLANK_EXPERIMENT_NAME,
+        NON_BLANK_EXPERIMENT_ARM,
+        eq(otelSpans.spanClass, "ratel_search"),
+      ),
+    )
+    .orderBy(
+      asc(otelSpans.experimentArm),
+      asc(selectedRoots.startedAt),
+      asc(otelSpans.traceId),
+      asc(otelSpans.startedAt),
+      asc(otelSpans.spanId),
+    );
+  return rows.map((row) => ({
+    arm: row.arm!,
+    traceId: row.traceId,
+    spanId: row.spanId,
+    reportedHitCount: row.reportedHitCount,
+  }));
 }
 
 // Picks one representative root per in-window trace and keeps it only when the
