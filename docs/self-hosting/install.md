@@ -22,7 +22,7 @@ curl -fsSL https://raw.githubusercontent.com/ratel-ai/ratel/main/install.sh | sh
 
 The installer works on macOS and Linux, on your machine or on a cloud VM. It checks Docker, Compose, RAM and disk, clones the repo at the latest release into `~/ratel` (`/opt/ratel` as root), creates `.env` with random secrets, pulls the published image of that release, starts the stack and waits for `/api/health`. On a Linux server with no Docker it offers to install Docker with Docker's `get.docker.com` script. On a cloud VM it prints the `ssh -L` tunnel command to reach the console. Run it again to upgrade: it pulls the image of the latest release and restarts. This also upgrades an install that was built from source. It keeps the data volume and the values in your `.env` (it sets `RATEL_VERSION` and `COMPOSE_FILE`), and it stops if the checkout has local changes or is newer than the release.
 
-Options, after `sh -s --`: `--version <X.Y.Z>` (default: the latest release; `edge` is the last build of `main`), `--ref <branch|sha>` (build that from source instead, about 5 minutes), `--dir <path>`, `--yes` (ask nothing) and `--demo` (load the demo data). For example:
+Options, after `sh -s --`: `--version <X.Y.Z>` (default: the latest release; `edge` is the last build of `main`), `--ref <branch|sha>` (build that from source instead, about 5 minutes), `--dir <path>`, `--yes` (ask nothing) and `--demo` (load the demo data; `—demo` with an em dash, as docs and chat apps print it, works too). For example:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ratel-ai/ratel/main/install.sh | sh -s -- --yes --demo
@@ -176,7 +176,7 @@ A new install deletes spans and logs older than 90 days, so its disk does not fi
 docker compose --profile demo run --rm demo
 ```
 
-A fresh install seeds this sample project, Site Copilot, by itself the first time the console opens with no project: 30 days of agent activity, marked as sample data, seeded once per organization (deleting it does not bring it back). Some pages fill in over the next couple of minutes. This command replaces it with a fresh copy, or restores it after a delete.
+A fresh install seeds this sample project, Site Copilot, by itself the first time the console opens with no project: 30 days of agent activity, marked as sample data, seeded once per organization (deleting it does not bring it back). Some pages fill in over the next couple of minutes. This command replaces it with a fresh copy, or restores it after a delete. Its copy also has what the project agent would have found by now, with no model call: three cards in Needs you (Accept on the alert card creates a real alert), an answered chat on the Agent page and the agent's Memory. The guided tour (**Take the tour** on the Overview) ends on the agent and puts a question about the demo in its box. The agent answers only with a model: set `ANTHROPIC_API_KEY` (or `ANTHROPIC_BACKEND=bedrock`) in `.env`; without one it says what to set.
 
 ## On a server
 

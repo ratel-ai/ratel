@@ -24,6 +24,7 @@ import {
 import { readStoredFlag, writeStoredFlag } from "@/components/console/health/use-stored-flag";
 import { pageIdentity } from "@/lib/agents/page/context";
 import { pageExamples, pagePlaceholder } from "@/lib/views/agent-chat/examples";
+import { AGENT_ASK_EVENT, type AgentAskDetail } from "@/lib/views/agent-widget/ask-request";
 import { edgeLook, edgeRises, HIDE_HINT_KEY, hideHint } from "@/lib/views/agent-widget/edge";
 import {
   type Answered,
@@ -202,6 +203,16 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   useEffect(() => {
     if (!boxShown) setDraft("");
   }, [boxShown]);
+  // A question handed over from the page (the tour's last step): the box opens with it, not sent.
+  useEffect(() => {
+    if (away) return;
+    function onAsk(event: Event) {
+      setDraft((event as CustomEvent<AgentAskDetail>).detail.draft);
+      dispatch?.({ type: "ask", cards: count });
+    }
+    window.addEventListener(AGENT_ASK_EVENT, onAsk);
+    return () => window.removeEventListener(AGENT_ASK_EVENT, onAsk);
+  }, [away, dispatch, count]);
   useGrowFromEdge(root, tucked, view, reducedMotion, growOrigin);
   // With the cards open the toasts are the front of their pile: the cards step back as many.
   const toastsInFront = useToastCount();
@@ -374,6 +385,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           // the hover (`usePillActive`).
           hidden={pillAway}
           inert={tucked}
+          // The tour's agent steps light the pill up (`tour-steps.ts`); tucked away, they drop.
+          data-tour="project-agent"
           {...tuck.active.bind}
           className={cn(
             "relative pointer-events-auto",

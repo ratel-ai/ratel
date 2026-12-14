@@ -16,6 +16,7 @@ import {
   resolveTourSteps,
   TOUR_STEPS,
   type TourStep,
+  tourStepsFor,
 } from "@/lib/console/onboarding/tour-steps";
 import { track } from "@/lib/platform/track-client";
 
@@ -51,12 +52,17 @@ export interface GuidedTourProps {
   offer: boolean;
   /** Included so demo-only steps are dropped for a real project. */
   isDemoProject: boolean;
+  /** Whether the project agent has a model: without one its steps say what to set. */
+  agentHasModel: boolean;
   /** Analytics label for where the tour ran. */
   surface: string;
-  /** Persists the outcome. Resolves once the write lands. */
+  /**
+   * Persists the outcome. Resolves once the write lands. `agentPrompt`: the reader left on the
+   * step's agent button, so the question goes into the agent's box.
+   */
   onFinish: (
     status: OnboardingTourStatus,
-    detail: { lastStepId: string; stepsViewed: number },
+    detail: { lastStepId: string; stepsViewed: number; agentPrompt?: string },
   ) => Promise<void> | void;
 }
 
@@ -127,7 +133,13 @@ function useTweenedRect(goal: Rect | null, from: () => Rect, duration: number): 
   return rect;
 }
 
-export function GuidedTour({ offer, isDemoProject, surface, onFinish }: GuidedTourProps) {
+export function GuidedTour({
+  offer,
+  isDemoProject,
+  agentHasModel,
+  surface,
+  onFinish,
+}: GuidedTourProps) {
   const [steps, setSteps] = useState<TourStep[] | null>(null);
   const [index, setIndex] = useState(0);
   const [target, setTarget] = useState<Rect | null>(null);
@@ -147,7 +159,7 @@ export function GuidedTour({ offer, isDemoProject, surface, onFinish }: GuidedTo
     if (!offer) return;
     let cancelled = false;
     let frame = 0;
-    const candidates = TOUR_STEPS.filter((step) => !step.demoOnly || isDemoProject);
+    const candidates = tourStepsFor(TOUR_STEPS, { isDemoProject, agentHasModel });
     const measure = () =>
       candidates
         .map((step) =>
@@ -197,7 +209,7 @@ export function GuidedTour({ offer, isDemoProject, surface, onFinish }: GuidedTo
       window.clearTimeout(timer);
       cancelAnimationFrame(frame);
     };
-  }, [offer, isDemoProject, surface]);
+  }, [offer, isDemoProject, agentHasModel, surface]);
 
   const step = steps?.[index];
 
@@ -255,7 +267,7 @@ export function GuidedTour({ offer, isDemoProject, surface, onFinish }: GuidedTo
   }, [step, ready]);
 
   const finish = useCallback(
-    (status: OnboardingTourStatus) => {
+    (status: OnboardingTourStatus, agentPrompt?: string) => {
       if (finishing.current) return;
       finishing.current = true;
       const lastStepId = steps?.[index]?.id ?? "unknown";
@@ -264,7 +276,12 @@ export function GuidedTour({ offer, isDemoProject, surface, onFinish }: GuidedTo
       // then the parent unmounts it.
       setPhase("leaving");
       window.setTimeout(
-        () => void onFinish(status, { lastStepId, stepsViewed }),
+        () =>
+          void onFinish(status, {
+            lastStepId,
+            stepsViewed,
+            ...(agentPrompt ? { agentPrompt } : {}),
+          }),
         prefersReducedMotion() ? 0 : LEAVE_MS,
       );
     },
@@ -456,12 +473,22 @@ export function GuidedTour({ offer, isDemoProject, surface, onFinish }: GuidedTo
               </Button>
             )}
             <Button
-              variant="primary"
+              variant={step.agentPrompt ? "secondary" : "primary"}
               size="sm"
               onClick={() => (last ? finish("completed") : setIndex((current) => current + 1))}
             >
               {last ? "Finish tour" : "Next"}
             </Button>
+            {step.agentPrompt && (
+              // Ends the tour with the question in the agent's box. The reader sends it.
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => finish("completed", step.agentPrompt?.prompt)}
+              >
+                {step.agentPrompt.label}
+              </Button>
+            )}
           </div>
         </div>
       </div>
