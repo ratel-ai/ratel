@@ -11,9 +11,12 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { ch, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import { scorersReader, scoresReader } from "@/lib/views/scorers/clickhouse-write";
+import { scorerSummariesCh, scorerTrendCh, scoresCh } from "./clickhouse-reads";
 import { scoreKey } from "./clickhouse-write";
 import { parseDefinition, parseFilter, TASK_SCORERS_ACTOR } from "./config";
 import { type ScorerRow, traceScorers, traceScorerTasks, traceScores } from "./schema";
@@ -325,17 +328,21 @@ export async function scorerSummaries(
   db: ScorerDb = getDb(),
   taskId?: string,
 ): Promise<Map<string, ScorerSummary>> {
-  const rows = await db
-    .select({ scorerId: traceScores.scorerId, ...summaryColumns })
-    .from(traceScores)
-    .where(
-      and(
-        eq(traceScores.projectId, projectId),
-        gte(traceScores.traceStartedAt, since),
-        ofTask(projectId, taskId),
-      ),
-    )
-    .groupBy(traceScores.scorerId);
+  // The results come from ClickHouse when the telemetry reads go there (ADR-0025).
+  const client = await telemetryReadClient();
+  const rows = client
+    ? await scorerSummariesCh(client, projectId, since, taskId)
+    : await db
+        .select({ scorerId: traceScores.scorerId, ...summaryColumns })
+        .from(traceScores)
+        .where(
+          and(
+            eq(traceScores.projectId, projectId),
+            gte(traceScores.traceStartedAt, since),
+            ofTask(projectId, taskId),
+          ),
+        )
+        .groupBy(traceScores.scorerId);
   return new Map(rows.map(({ scorerId, ...summary }) => [scorerId, summary]));
 }
 
@@ -347,6 +354,8 @@ export async function scorerTrend(
   db: ScorerDb = getDb(),
   taskId?: string,
 ): Promise<(ScorerSummary & { day: string })[]> {
+  const client = await telemetryReadClient();
+  if (client) return scorerTrendCh(client, projectId, scorerId, since, taskId);
   const day = sql<string>`to_char(${traceScores.traceStartedAt} at time zone 'UTC', 'YYYY-MM-DD')`;
   return db
     .select({ day, ...summaryColumns })
@@ -375,6 +384,23 @@ export async function latestScores(
   limit: number,
   db: ScorerDb = getDb(),
 ): Promise<LatestScore[]> {
+  const client = await telemetryReadClient();
+  if (client)
+    return (
+      await scoresCh(
+        client,
+        projectId,
+        ch`scorer_id = ${scorerId}`,
+        raw(`ORDER BY trace_started_at DESC, trace_id DESC LIMIT ${Math.trunc(limit)}`),
+      )
+    ).map(({ traceId, traceStartedAt, scoredAt, value, passed, confidence }) => ({
+      traceId,
+      traceStartedAt,
+      scoredAt,
+      value,
+      passed,
+      confidence,
+    }));
   return db
     .select({
       traceId: traceScores.traceId,
@@ -401,6 +427,32 @@ export async function scoresOfTrace(
   traceId: string,
   db: ScorerDb = getDb(),
 ): Promise<ScoreOfTrace[]> {
+  const client = await telemetryReadClient();
+  if (client) {
+    // The results from ClickHouse, the scorers (their names and order) from Postgres.
+    const scores = await scoresCh(client, projectId, ch`trace_id = ${traceId}`);
+    if (scores.length === 0) return [];
+    const byScorer = new Map(scores.map((score) => [score.scorerId, score]));
+    const scorers = await db
+      .select({ id: traceScorers.id, name: traceScorers.name })
+      .from(traceScorers)
+      .where(inArray(traceScorers.id, [...byScorer.keys()]))
+      .orderBy(asc(traceScorers.name), asc(traceScorers.id));
+    return scorers.flatMap(({ id, name }) => {
+      const score = byScorer.get(id);
+      return score
+        ? [
+            {
+              scorerId: id,
+              scorerName: name,
+              value: score.value,
+              passed: score.passed,
+              confidence: score.confidence,
+            },
+          ]
+        : [];
+    });
+  }
   return db
     .select({
       scorerId: traceScorers.id,
@@ -422,6 +474,21 @@ export async function scoredTraceIds(
   db: ScorerDb = getDb(),
 ): Promise<Set<string>> {
   if (traceIds.length === 0) return new Set();
+  const client = await telemetryReadClient();
+  if (client) {
+    // The scorer's project bounds the read: the results are kept by project.
+    const [scorer] = await db
+      .select({ projectId: traceScorers.projectId })
+      .from(traceScorers)
+      .where(eq(traceScorers.id, scorerId));
+    if (!scorer) return new Set();
+    const scores = await scoresCh(
+      client,
+      scorer.projectId,
+      ch`scorer_id = ${scorerId} AND trace_id IN ${[...traceIds]}`,
+    );
+    return new Set(scores.map((score) => score.traceId));
+  }
   const rows = await db
     .select({ traceId: traceScores.traceId })
     .from(traceScores)
