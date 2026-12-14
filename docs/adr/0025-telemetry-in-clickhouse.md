@@ -176,6 +176,8 @@ skip index on the row id of `spans` and `logs`. Each one is
 | `model_calls` | `events` joined to `event_metrics` | `(project_id, dedupe_hash)` | none | minmax `occurred_at` |
 | `tool_calls` | `trace_events` of type `invoke_end` / `invoke_error` with a tool | `(project_id, id)` | none | minmax `occurred_at` |
 | `trace_tasks` | the turn ledger (`trace_turns`, `trace_turn_steps`) | `(project_id, trace_id)` | none | minmax `trace_started_at` |
+| `trace_events` | `trace_events`, every row, `payload` as JSON text | `(project_id, id)` | none: a rewrite moves the time | minmax `event_time` |
+| `trace_event_hits` | `trace_event_hits`, with its event's time | `(project_id, trace_event_id, rank)` | none | minmax `event_time` |
 
 A row whose key changes (a span whose start moves to another day) is a new row: the writer
 deletes the old one (`is_deleted = 1`). `model_calls.dedupe_hash` is the event id when the call
@@ -199,6 +201,10 @@ Amended 2026-12-12 (RTL-2227), after production measured the cleanup and the rec
   days, passed the statement timeout on 2026-12-12. Postgres now counts spans and logs one day
   per statement, only on the days that have rows, and the spans' count reads an index with
   `received_at` (migration `0147`).
+- Amended 2026-12-14 (RTL-2264): `trace_events` and `trace_event_hits` hold every row of their
+  Postgres tables, by the same dual write, backfill and reconcile (migration `0013_trace_events`).
+  An event's time can change (a rewrite in place), so it is not in the sorting key. Nothing reads
+  them yet; Postgres stays the record.
 
 ### Where each RQL column comes from
 

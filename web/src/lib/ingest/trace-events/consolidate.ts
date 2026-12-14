@@ -2,7 +2,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { logsReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { type NewOtelLog, otelLogs } from "@/lib/ingest/otlp/schema";
 import { runtimeEventSources } from "@/lib/ingest/runtime-events/schema";
-import { writeToolCallsToClickHouse } from "@/lib/ingest/trace-events/clickhouse-write";
+import { writeTraceEventsToClickHouse } from "@/lib/ingest/trace-events/clickhouse-write";
 import { deterministicEventId, type ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
 import {
   intentGraphRuntimeStatus,
@@ -172,15 +172,15 @@ export async function consolidateTraceEvents(
       appendOnly,
     );
     const inserted = [...byId.values()].filter(({ row }) => insertedIds.has(row.id));
-    // New and rewritten tool calls, to ClickHouse (ADR-0025).
-    await writeToolCallsToClickHouse(
+    const insertedFacts = inserted.filter(({ event }) => event.ingestSource === "runtime");
+
+    await insertHits(projectId, inserted, tx);
+    // New and rewritten events, their hits and tool calls, to ClickHouse (ADR-0025).
+    await writeTraceEventsToClickHouse(
       tx,
       projectId,
       inserted.map(({ row }) => ({ id: row.id, type: row.type, toolId: row.toolId ?? null })),
     );
-    const insertedFacts = inserted.filter(({ event }) => event.ingestSource === "runtime");
-
-    await insertHits(projectId, inserted, tx);
     if (!appendOnly) await upsertSources(projectId, insertedFacts, tx, options.receivedAt);
     await upsertToolCounters(projectId, insertedFacts, tx, options.receivedAt);
     await upsertExperimentLogs(projectId, insertedFacts, tx, appendOnly);
@@ -196,7 +196,7 @@ export async function consolidateTraceEvents(
     return { accepted: insertedIds.size };
   };
 
-  // The tool calls and logs it wrote go to ClickHouse once the transaction commits (ADR-0025).
+  // The events, hits, tool calls and logs it wrote go to ClickHouse once the transaction commits (ADR-0025).
   const { transaction, execute } = db;
   if (!transaction) return run(db as TraceTransaction);
   const inTransaction = (): Promise<{ accepted: number }> =>
@@ -225,8 +225,8 @@ async function deleteSupersededOtlpOverlaps(
       ),
     )
     .returning({ id: traceEvents.id, type: traceEvents.type, toolId: traceEvents.toolId });
-  // The superseded tool calls are deleted in ClickHouse too (ADR-0025).
-  await writeToolCallsToClickHouse(db, projectId, deleted);
+  // The superseded events are deleted in ClickHouse too, with their hits and tool calls (ADR-0025).
+  await writeTraceEventsToClickHouse(db, projectId, deleted);
 }
 
 /** `otlp_model_call` (`lib/otlp/derive-model-calls.ts`): Agent health's model round trips. */
@@ -285,7 +285,7 @@ export async function withoutSupersededOtlpEvents(
   });
 }
 
-// clickhouse-write: the caller writes the tool calls this inserts or rewrites (writeToolCallsToClickHouse).
+// clickhouse-write: the caller writes the events this inserts or rewrites (writeTraceEventsToClickHouse).
 async function insertParents(
   rows: NewTraceEvent[],
   db: TraceTransaction,
@@ -315,7 +315,7 @@ async function insertParents(
       });
       continue;
     }
-    // clickhouse-write: the caller writes the tool calls this inserts or rewrites.
+    // clickhouse-write: the caller writes the events this inserts or rewrites.
     const inserted = await db
       .insert(traceEvents)
       .values(chunk)
@@ -384,6 +384,7 @@ async function insertHits(
     })),
   );
   for (let offset = 0; offset < rows.length; offset += HIT_INSERT_CHUNK_SIZE) {
+    // clickhouse-write: the caller writes the hits of the events it stored (writeTraceEventsToClickHouse).
     await db
       .insert(traceEventHits)
       .values(rows.slice(offset, offset + HIT_INSERT_CHUNK_SIZE))

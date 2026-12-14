@@ -1,6 +1,6 @@
 # platform/clickhouse
 
-The telemetry store (ADR-0025): the client, the migrations of the eight telemetry tables, the dual
+The telemetry store (ADR-0025): the client, the migrations of the ten telemetry tables, the dual
 write from each Postgres write site, the backfill, the reconcile and the retention. The row for this
 folder in `../README.md` describes each file.
 
@@ -25,7 +25,8 @@ The counts must not differ only because rows arrive while the reconcile counts (
 production on 2026-12-11 a busy project had 26 to 49 more spans in ClickHouse each hour, and each
 run copied that day again). So it counts ClickHouse first: the dual write follows the Postgres
 commit, so a row that arrives between the counts is in Postgres, never only in ClickHouse. A table
-with a `receivedColumn` (`spans`, `logs`, `model_calls`, `tool_calls`) compares only rows
+with a `receivedColumn` (`spans`, `logs`, `model_calls`, `tool_calls`, `trace_events`,
+`trace_event_hits`) compares only rows
 received more than 5 minutes ago (`RECONCILE_SETTLE_MS`). A day that differs is counted once more
 before the repair; a difference that is gone then (a dual write that landed, a span written again)
 is none. `traces`, `scores` and `scorers` have no receipt time that stays, so they rely on the
@@ -45,6 +46,20 @@ is an index-only scan of `otel_spans_project_started_received_idx` (migration `0
 span row only on a page that the visibility map does not show as all-visible, which can be many
 pages of the newest day. The logs' count still reads each log row, one day per statement.
 ClickHouse counts the whole window in one query.
+
+## Trace events and their hits
+
+`trace_events` and `trace_event_hits` (migration `0013_trace_events`, RTL-2264) hold every row of
+their Postgres tables; nothing reads them yet, and Postgres stays the record. An event's time can
+change (an SDK event rewrites the legacy row of the same id in place; the agent-run backfill sets
+`received_at` again), so the sorting key is the project and the id, with no partition by month, as
+`tool_calls`. A hit is keyed by its event and rank, and carries its event's time, `received_at`
+and `ingest_source`, so the backfill and the reconcile go by day and the retention deletes the hits
+of the SDK's own events with them. The write key of a hit is its event's id: one write syncs all
+the hits of an event. A deleted event deletes its hits and its tool call too (the reader's
+`cascade`). Postgres counts the events one day per statement, a branch per `ingest_source`, so
+each branch is a range scan of `trace_events_project_ingest_time_idx`; it counts the hits from the
+searches of the day (`trace_events_project_type_time_idx`).
 
 ## The cleanup of moved rows
 
