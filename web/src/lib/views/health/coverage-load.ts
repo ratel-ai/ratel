@@ -2,6 +2,8 @@ import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { sourceConditions } from "@/lib/ledger/closed-turns";
 import { traceTurns } from "@/lib/ledger/schema";
 import type { TurnSourceFilter } from "@/lib/ledger/types";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import {
   countsTraces,
@@ -15,7 +17,8 @@ import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
 /**
  * Counts what a reading's window holds now, for its coverage. Two range counts on
  * one row per run (`trace_turns_closed_ended_idx`, then the trace rollup's
- * `(project_id, started_at)`), never the spans, and each stops at a limit.
+ * `(project_id, started_at)`), never the spans, and each stops at a limit. With the trace reads on
+ * ClickHouse, the traces are counted there (RTL-2248).
  */
 
 /** Rows one count reads at most, unless twice the runs read is more. */
@@ -76,7 +79,21 @@ export async function loadReadingCoverage(
     .as("held");
   const n = { n: sql<number>`count(*)::int` };
   const [held] = await db.select(n).from(turns);
-  const [traced] = countsTraces(run.mix) && !source ? await db.select(n).from(traces) : [];
+  const client = countsTraces(run.mix) && !source ? await telemetryReadClient() : null;
+  const [traced] =
+    !countsTraces(run.mix) || source
+      ? []
+      : client
+        ? await chRows<{ n: number }>(
+            client,
+            ch`SELECT count() AS n FROM (
+              SELECT 1 FROM traces FINAL
+              WHERE project_id = ${projectId} AND started_at >= ${since} AND started_at < ${until}
+                AND (llm_calls > 0 OR tool_calls > 0 OR notEmpty(agents) OR notEmpty(models)
+                  OR notEmpty(tools))
+              LIMIT ${raw(String(Math.trunc(cap)))})`,
+          )
+        : await db.select(n).from(traces);
   return readingCoverage({
     ...run,
     held: { turns: held?.n ?? 0, traces: traced?.n ?? 0, cap },

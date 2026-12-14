@@ -1,7 +1,16 @@
-import { and, desc, eq, gte, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
+import { fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
+import {
+  chAgentKeyProfiles,
+  chPendingTraces,
+  chUnversionedTraces,
+  chVersionedTraces,
+  pageThrough,
+} from "../clickhouse-reads";
 import { codeAgents } from "../code-agents/schema";
 import { githubEvents } from "../events/schema";
 import { projectRepositories, repositoryCommits } from "../schema";
@@ -16,7 +25,10 @@ import type {
   VersionedTrace,
 } from "./trace-commits";
 
-type Db = Pick<ReturnType<typeof getDb>, "select" | "insert" | "selectDistinct" | "delete">;
+type Db = Pick<
+  ReturnType<typeof getDb>,
+  "select" | "insert" | "selectDistinct" | "delete" | "execute"
+>;
 
 /** The most agent keys one scoring reads. */
 const MAX_AGENT_KEYS = 200;
@@ -56,6 +68,13 @@ export function traceCommitStore(
     },
 
     async pendingTraces(projectId, since, limit): Promise<PendingTrace[]> {
+      const client = await telemetryReadClient();
+      if (client)
+        return pageThrough(
+          (offset, size) => chPendingTraces(client, projectId, since, offset, size),
+          (rows) => withWeakCommit(db, projectId, rows, ["inferred", "deployment", "release_tag"]),
+          limit,
+        );
       // The span attribute itself, not a trace property: `commit` stays the customer's own key.
       // The root span first, on the index that orders a trace's spans root first.
       const commit = sql<string>`(
@@ -90,6 +109,20 @@ export function traceCommitStore(
     },
 
     async versionedTraces(projectId, since, limit): Promise<VersionedTrace[]> {
+      const client = await telemetryReadClient();
+      if (client) {
+        const rows = await pageThrough(
+          (offset, size) => chVersionedTraces(client, projectId, since, offset, size),
+          (page) => withWeakCommit(db, projectId, page, ["inferred", "deployment"]),
+          limit,
+        );
+        return rows.map((row) => ({
+          traceId: row.traceId,
+          version: row.version,
+          services: [row.service, row.namespace].filter((name): name is string => Boolean(name)),
+          agents: row.agents,
+        }));
+      }
       // The root span's version first, as the commit above; only a release or a sha.
       const release = sql<{
         version: string;
@@ -182,6 +215,8 @@ export function traceCommitStore(
     },
 
     async unattributedTraces(projectId, since, limit): Promise<UnattributedTrace[]> {
+      const client = await telemetryReadClient();
+      if (client) return chUnattributedTraces(client, db, projectId, since, limit);
       const rows = await db
         .select({
           traceId: otelTraceSummaries.traceId,
@@ -354,6 +389,137 @@ export function traceCommitStore(
   };
 }
 
+/**
+ * The rows of `rows` (ClickHouse traces) with no recorded commit, or one of a `weaker` source: the
+ * Postgres half of the `trace_commits` join.
+ */
+async function withWeakCommit<T extends { traceId: string }>(
+  db: Db,
+  projectId: string,
+  rows: T[],
+  weaker: readonly string[],
+): Promise<T[]> {
+  const ids = [...new Set(rows.map((row) => row.traceId))];
+  const stored = ids.length
+    ? await db
+        .select({ traceId: traceCommits.traceId, source: traceCommits.source })
+        .from(traceCommits)
+        .where(and(eq(traceCommits.projectId, projectId), inArray(traceCommits.traceId, ids)))
+    : [];
+  const sourceOf = new Map(stored.map((row) => [row.traceId, row.source]));
+  return rows.filter((row) => {
+    const source = sourceOf.get(row.traceId);
+    return source === undefined || weaker.includes(source);
+  });
+}
+
+/**
+ * `unattributedTraces` with the traces in ClickHouse: the linked agent keys from Postgres, the
+ * changed traces of those keys with no release from ClickHouse, then (in Postgres) one row per
+ * trace and linked code agent with no recorded commit and an event `inferCommit` can use.
+ */
+async function chUnattributedTraces(
+  client: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
+  db: Db,
+  projectId: string,
+  since: Date,
+  limit: number,
+): Promise<UnattributedTrace[]> {
+  const links = await db
+    .select({
+      agentKey: codeAgentLinks.agentKey,
+      codeAgentId: codeAgents.id,
+      repositoryId: codeAgents.repositoryId,
+      defaultBranch: projectRepositories.defaultBranch,
+    })
+    .from(codeAgentLinks)
+    .innerJoin(codeAgents, eq(codeAgents.id, codeAgentLinks.codeAgentId))
+    .innerJoin(
+      projectRepositories,
+      and(
+        eq(projectRepositories.projectId, codeAgents.projectId),
+        eq(projectRepositories.repositoryId, codeAgents.repositoryId),
+      ),
+    )
+    .where(eq(codeAgentLinks.projectId, projectId))
+    .orderBy(codeAgents.id);
+  if (links.length === 0) return [];
+  type Candidate = UnattributedTrace & { started: string; defaultBranch: string };
+  const rows = await pageThrough<Candidate>(
+    async (offset, size) => {
+      const traces = await chUnversionedTraces(
+        client,
+        projectId,
+        since,
+        [...new Set(links.map((link) => link.agentKey))],
+        offset,
+        size,
+      );
+      return traces.flatMap((trace) =>
+        links
+          .filter((link) => trace.agents.includes(link.agentKey))
+          .map((link) => ({
+            traceId: trace.traceId,
+            started: trace.started,
+            startedAt: fromChDateTime(trace.started),
+            environment: trace.environment,
+            repositoryId: link.repositoryId,
+            defaultBranch: link.defaultBranch,
+          })),
+      );
+    },
+    async (candidates) => {
+      const kept = await db.execute<{ i: number }>(sql`
+        select c.i from jsonb_to_recordset(${JSON.stringify(
+          candidates.map((candidate, i) => ({
+            i,
+            trace_id: candidate.traceId,
+            started_at: `${candidate.started}+00`,
+            environment: candidate.environment,
+            repository_id: candidate.repositoryId,
+            default_branch: candidate.defaultBranch,
+          })),
+        )}::jsonb) as c (i int, trace_id text, started_at timestamptz, environment text,
+          repository_id bigint, default_branch text)
+        where not exists (
+            select 1 from ${traceCommits} tc
+            where tc.project_id = ${projectId} and tc.trace_id = c.trace_id
+          )
+          and exists (
+            select 1 from ${githubEvents} e
+            where e.project_id = ${projectId}
+              and e.repository_id = c.repository_id
+              and e.sha is not null
+              and e.occurred_at <= c.started_at
+              and (
+                (e.type = 'push' and e.branch = c.default_branch)
+                or (
+                  e.type = 'deployment_status' and e.conclusion = 'success'
+                  and case
+                    when nullif(trim(c.environment), '') is null
+                      then e.branch = c.default_branch
+                    else nullif(trim(e.environment), '') is null
+                      or lower(trim(e.environment)) = lower(trim(c.environment))
+                  end
+                )
+              )
+          )`);
+      const keep = new Set(kept.rows.map((row) => Number(row.i)));
+      return candidates.filter((_, i) => keep.has(i));
+    },
+    limit,
+  );
+  const seen = new Set<string>();
+  return rows
+    .filter((row) => !seen.has(row.traceId) && seen.add(row.traceId))
+    .map(({ traceId, startedAt, environment, repositoryId }) => ({
+      traceId,
+      startedAt,
+      environment,
+      repositoryId,
+    }));
+}
+
 /** The commit of a trace, or null when none is recorded. */
 export async function traceCommitOf(
   projectId: string,
@@ -419,6 +585,8 @@ export function codeAgentLinkStore(db: Db = getDb()): Omit<LinkAgentsDeps, "now"
       const prompt = sql`left(${otelSpans.attributes}->>'gen_ai.system_instructions', 4000)`;
       // Prompts are long: only the last day's count, the rest reads 7 days.
       const promptSince = new Date(Math.max(since.getTime(), Date.now() - 24 * 60 * 60_000));
+      const client = await telemetryReadClient();
+      if (client) return chAgentKeyProfiles(client, projectId, since, promptSince, MAX_AGENT_KEYS);
       const rows = await db
         .select({
           agentKey: sql<string>`${otelSpans.agentKey}`,
