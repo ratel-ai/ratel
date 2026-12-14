@@ -385,9 +385,9 @@ function RailLink({
         onNavigate?.();
       }}
       className={cn(
-        "group flex h-8 items-center gap-2 rounded-md px-2 text-ui font-medium outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
+        "group flex h-[30px] items-center gap-2.5 rounded-md px-2 text-ui outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
         collapsed && "w-8 justify-center px-0",
-        active ? "bg-selected text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
+        active ? "bg-selected font-medium text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
         selectionLink(active),
       )}
     >
@@ -448,9 +448,9 @@ function RailGroup({
             onNavigate?.();
           }}
           className={cn(
-            "flex h-8 flex-1 items-center gap-2 rounded-md pr-8 pl-2 text-ui font-medium outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
+            "flex h-[30px] flex-1 items-center gap-2.5 rounded-md pr-8 pl-2 text-ui outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
             item.id === activeId
-              ? "bg-selected text-fg"
+              ? "bg-selected font-medium text-fg"
               : "text-fg-muted hover:bg-hover hover:text-fg",
             selectionLink(item.id === activeId),
           )}

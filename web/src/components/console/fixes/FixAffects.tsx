@@ -71,7 +71,7 @@ function rowPins(subject: FixSubject): { pins: PinSpec[]; more: number } {
   return { pins: shown, more: Math.max(0, tools.length - ROW_PINS) };
 }
 
-const PIN_HOVER = "group-hover/pin:border-line-strong group-hover/pin:text-fg";
+const PIN_HOVER = "h-5 text-xs text-fg-subtle group-hover/pin:text-fg group-hover/pin:underline";
 
 /** One table row's subject as pins on one line; a click filters the list to that tool, task or intent. */
 export function AffectsPins({
@@ -86,7 +86,7 @@ export function AffectsPins({
   const { pins, more } = rowPins(subject);
   if (pins.length === 0) return <span className="text-fg-faint">Whole project</span>;
   return (
-    <span className="flex min-w-0 items-center gap-1">
+    <span className="flex h-5 min-w-0 items-center gap-3">
       {pins.map((spec) => (
         <a
           key={spec.key}

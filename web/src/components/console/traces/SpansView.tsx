@@ -150,7 +150,7 @@ export function SpansView(props: SpansViewProps) {
           }
         />
         {empty && props.noDimensionValue && isAgentDimension(groupBy) ? (
-          <div className="rounded-lg border border-line">
+          <div className="rounded-lg border border-line bg-raised">
             <EmptyState
               icon={Layers}
               title={`No ${AGENT_DIMENSION_LABEL[groupBy].toLowerCase()} on these spans`}
@@ -166,7 +166,7 @@ export function SpansView(props: SpansViewProps) {
             />
           </div>
         ) : empty ? (
-          <div className="rounded-lg border border-line">
+          <div className="rounded-lg border border-line bg-raised">
             <TracesEmpty
               kind={empty}
               unit="spans"

@@ -28,7 +28,7 @@ export function FocusedScore({
     <section
       aria-label="Health score"
       data-health-score={score.value}
-      className="flex flex-col gap-6 rounded-lg border border-line bg-raised p-5 sm:flex-row sm:items-center sm:gap-8 sm:p-6"
+      className="rounded-lg border border-line bg-raised shadow-card"
     >
       <ScoreRing
         value={score.value}

@@ -37,7 +37,7 @@ export function issueColumns(
     {
       id: "issue",
       header: "Issue",
-      className: "w-full max-w-0 min-w-32",
+      className: "w-full max-w-0 min-w-40 pl-4",
       cell: (row) => <IssueCell row={row} />,
     },
     {
@@ -101,7 +101,7 @@ function IssueCell({ row }: { row: IssueRow }) {
       <Icon
         aria-hidden
         strokeWidth={1.5}
-        className="size-4 shrink-0 text-fg-muted"
+        className="size-4 shrink-0 text-fg-subtle"
         data-issue-icon={row.kind}
       />
       <span className="flex min-w-0 flex-col">

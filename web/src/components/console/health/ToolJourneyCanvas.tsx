@@ -525,7 +525,7 @@ export function ToolJourneyCanvas({
             aria-label={`Back to ${scroll.prev.label}`}
             onClick={() => scroll.prev && scroll.goTo(scroll.prev.left)}
             style={{ left: 50, top: JOURNEY_MAP_TOP - 6 }}
-            className="absolute z-20 inline-flex size-6 items-center justify-center rounded-md border border-line bg-overlay text-fg-muted shadow-overlay hover:text-fg focus-visible:outline focus-visible:outline-focus"
+            className="absolute z-20 inline-flex size-6 items-center justify-center rounded-md bg-overlay text-fg-muted shadow-overlay hover:text-fg focus-visible:outline focus-visible:outline-focus"
           >
             <ChevronLeft aria-hidden className="size-3.5" />
           </button>
@@ -540,7 +540,7 @@ export function ToolJourneyCanvas({
               type="button"
               data-journey-next={scroll.next.label}
               onClick={() => scroll.next && scroll.goTo(scroll.next.left)}
-              className="pointer-events-auto inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-md border border-line bg-overlay py-0.5 pl-2 pr-1 text-xs text-fg-muted shadow-overlay hover:text-fg focus-visible:outline focus-visible:outline-focus"
+              className="pointer-events-auto inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-md bg-overlay py-0.5 pl-2 pr-1 text-xs text-fg-muted shadow-overlay hover:text-fg focus-visible:outline focus-visible:outline-focus"
             >
               {scroll.next.label}
               <ChevronRight aria-hidden className="size-3.5" />

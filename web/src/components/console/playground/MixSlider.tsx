@@ -46,7 +46,7 @@ export function MixSlider({
         </span>
       </div>
       <Slider.Control className="flex h-4 w-full items-center">
-        <Slider.Track className="h-1 w-full rounded-full bg-line-strong select-none">
+        <Slider.Track className="h-1 w-full rounded-full bg-mark-faint select-none">
           <Slider.Indicator className="rounded-full bg-fg-muted" />
           <Slider.Thumb className="size-3.5 rounded-full border border-line-active bg-fg outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-overlay" />
         </Slider.Track>

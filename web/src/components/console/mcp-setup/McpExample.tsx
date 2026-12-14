@@ -78,7 +78,7 @@ export function McpExample() {
 /** The tool groups the server exposes, each with a few real tool names. */
 export function McpCapabilities() {
   return (
-    <ul className="grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2 lg:grid-cols-3">
+    <ul className="grid gap-px overflow-hidden rounded-lg border border-line bg-line bg-clip-padding sm:grid-cols-2 lg:grid-cols-3">
       {MCP_CAPABILITY_GROUPS.map((group) => (
         <li key={group.title} className="flex flex-col gap-2 bg-app p-4">
           <div>

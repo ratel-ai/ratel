@@ -160,5 +160,5 @@ export function TimeWindowMenu({
 }
 
 function Spacer() {
-  return <span aria-hidden className="size-4" />;
+  return <span aria-hidden className="size-3.5" />;
 }

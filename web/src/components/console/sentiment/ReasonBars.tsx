@@ -46,7 +46,7 @@ export function ReasonBars({
             className={cn(
               "inline-flex h-6 items-center gap-1.5 rounded-[4px] px-2 text-ui font-medium whitespace-nowrap transition-colors duration-120",
               FOCUS,
-              status.active ? "bg-selected text-fg" : "text-fg-muted hover:text-fg",
+              status.active ? "bg-segment text-fg shadow-control" : "text-fg-muted hover:text-fg",
               selectionLink(status.active),
             )}
           >
@@ -73,7 +73,7 @@ export function ReasonBars({
                 className={cn(
                   "grid grid-cols-[minmax(8rem,14rem)_1fr_3rem_3rem] items-center gap-3 rounded-md px-2 py-1.5 text-ui transition-colors duration-120 max-sm:grid-cols-[minmax(6rem,9rem)_1fr_2.5rem]",
                   FOCUS,
-                  reason.active ? "bg-selected" : "hover:bg-hover",
+                  reason.active ? "bg-segment shadow-control" : "hover:bg-hover",
                   selectionLink(reason.active),
                 )}
               >

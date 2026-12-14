@@ -125,7 +125,7 @@ export function Reply({
             {run.traceId ? (
               <Link
                 href={`/project/${projectId}/traces/${run.traceId}`}
-                className="text-accent-fg underline-offset-2 hover:underline"
+                className="text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg-muted"
               >
                 Trace
               </Link>
