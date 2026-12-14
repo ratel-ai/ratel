@@ -299,6 +299,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["repository_list", false],
   ["repository_link", true],
   ["repository_unlink", true],
+  ["repository_disconnect_installation", true],
   ["repository_setup_status", false],
   ["repository_set_sandbox_path", true],
   ["repository_set_image_source", true],

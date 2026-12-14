@@ -1,3 +1,4 @@
+import type { ClickHouseClient } from "@clickhouse/client";
 import {
   and,
   asc,
@@ -19,9 +20,12 @@ import { GEN_AI } from "@/lib/ingest/otlp/constants";
 import { EMITTER_COST_KEYS, plausibleCostUsd } from "@/lib/ingest/otlp/emitter-cost";
 import { eventMetrics, events, otelSpans } from "@/lib/ingest/otlp/schema";
 import { costFor, extendsByDate, type PriceBook, resolvePrice } from "@/lib/ingest/pricing";
+import { onlyReadClient } from "@/lib/platform/clickhouse/only";
+import { all, type ChSql, ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
+import { stageTraces, withClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
 import { recomputeTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 
 /**
@@ -140,6 +144,7 @@ export async function repriceProjectModel(
   const spans = await repriceSpans(
     db,
     and(eq(otelSpans.projectId, projectId), startsWith(otelSpans.model, model)),
+    ch`project_id = ${projectId} AND startsWith(model, ${model})`,
     write,
     log,
   );
@@ -173,6 +178,7 @@ export async function repriceUnpriced(
   const spans = await repriceSpans(
     db,
     and(isNull(otelSpans.costUsd), projectId ? eq(otelSpans.projectId, projectId) : undefined),
+    all(ch`cost_usd IS NULL`, projectId ? ch`project_id = ${projectId}` : undefined),
     write,
     log,
   );
@@ -235,9 +241,23 @@ export async function repriceStored(
           )
         : undefined,
     );
+  const excluded =
+    excludeOrganizationIds.length > 0
+      ? (
+          await db
+            .select({ id: projects.id })
+            .from(projects)
+            .where(inArray(projects.organizationId, [...excludeOrganizationIds]))
+        ).map((row) => row.id)
+      : [];
   const spans = await repriceSpans(
     db,
     and(isNotNull(otelSpans.costUsd), scope(otelSpans.projectId)),
+    all(
+      ch`cost_usd IS NOT NULL`,
+      projectId ? ch`project_id = ${projectId}` : undefined,
+      excluded.length > 0 ? ch`project_id NOT IN ${excluded}` : undefined,
+    ),
     writer("spans"),
     log,
   );
@@ -280,6 +300,9 @@ const STALE = Symbol("stale");
 interface PricedRow {
   id: string;
   projectId: string;
+  /** The call's trace and span: a span's own, or the anchor span of an event. */
+  traceId?: string | null;
+  spanId?: string | null;
   model: string | null;
   inputTokens: number | null;
   outputTokens: number | null;
@@ -295,49 +318,64 @@ interface PricedRow {
 async function repriceSpans(
   db: RepriceDb,
   where: SQL | undefined,
+  /** `where` on ClickHouse's `spans`, for the setting `telemetry.clickhouse.only`. */
+  chWhere: ChSql,
   write: PageWriter,
   log?: RepriceOptions["log"],
 ): Promise<number | typeof STALE> {
   let changed = 0;
   let after: string | null = null;
+  const client = await onlyReadClient();
   for (;;) {
-    const rows: PricedRow[] = await db
-      .select({
-        id: otelSpans.id,
-        projectId: otelSpans.projectId,
-        model: otelSpans.model,
-        inputTokens: otelSpans.inputTokens,
-        outputTokens: otelSpans.outputTokens,
-        cachedTokens: otelSpans.cachedTokens,
-        written: sql<string | null>`${otelSpans.attributes} ->> ${CACHE_WRITE_KEY}`,
-        emitterCosts: EMITTER_COSTS,
-        costUsd: otelSpans.costUsd,
-      })
-      .from(otelSpans)
-      .where(and(where, hasUsage(otelSpans), after ? gt(otelSpans.id, after) : undefined))
-      .orderBy(asc(otelSpans.id))
-      .limit(PAGE);
+    const rows: PricedRow[] = client
+      ? await clickHouseSpanPage(client, chWhere, after)
+      : await db
+          .select({
+            id: otelSpans.id,
+            projectId: otelSpans.projectId,
+            model: otelSpans.model,
+            inputTokens: otelSpans.inputTokens,
+            outputTokens: otelSpans.outputTokens,
+            cachedTokens: otelSpans.cachedTokens,
+            written: sql<string | null>`${otelSpans.attributes} ->> ${CACHE_WRITE_KEY}`,
+            emitterCosts: EMITTER_COSTS,
+            costUsd: otelSpans.costUsd,
+          })
+          .from(otelSpans)
+          .where(and(where, hasUsage(otelSpans), after ? gt(otelSpans.id, after) : undefined))
+          .orderBy(asc(otelSpans.id))
+          .limit(PAGE);
     if (rows.length === 0) return changed;
     after = rows[rows.length - 1]!.id;
-    const written = await write(rows, async (tx, updates) => {
-      const result = await tx.execute(sql`
+    const traceOf = new Map(rows.map((row) => [row.id, row]));
+    const written = await write(rows, (tx, updates) =>
+      // With ClickHouse as the only store, the update runs on a stage of the page's traces.
+      withClickHouseStage(tx, async () => {
+        await stageTraces(
+          updates.flatMap((update) => {
+            const row = traceOf.get(update.id);
+            return row?.traceId ? [{ projectId: row.projectId, traceId: row.traceId }] : [];
+          }),
+        );
+        const result = await tx.execute(sql`
         update ${otelSpans} as t set cost_usd = v.cost::numeric
         from (values ${valuesList(updates)}) as v(id, cost)
         where t.id = v.id::uuid
         returning t.id, t.project_id, t.trace_id`);
-      const traces = (
-        result as unknown as { rows: Array<{ id: string; project_id: string; trace_id: string }> }
-      ).rows;
-      await writeClickHouse(
-        tx,
-        spansReader,
-        traces.map((row) => ({ projectId: row.project_id, key: row.id })),
-      );
-      await recomputeTraceSummaries(
-        tx,
-        traces.map((trace) => ({ projectId: trace.project_id, traceId: trace.trace_id })),
-      );
-    });
+        const traces = (
+          result as unknown as { rows: Array<{ id: string; project_id: string; trace_id: string }> }
+        ).rows;
+        await writeClickHouse(
+          tx,
+          spansReader,
+          traces.map((row) => ({ projectId: row.project_id, key: row.id })),
+        );
+        await recomputeTraceSummaries(
+          tx,
+          traces.map((trace) => ({ projectId: trace.project_id, traceId: trace.trace_id })),
+        );
+      }),
+    );
     if (written === STALE) return STALE;
     changed += written;
     log?.info(`… spans: ${changed} with a new cost`);
@@ -352,6 +390,7 @@ async function repriceEvents(
 ): Promise<number | typeof STALE> {
   let changed = 0;
   let after: string | null = null;
+  const client = await onlyReadClient();
   for (;;) {
     // The cache-write count is not an `events` column: ingest read it off the
     // anchor span, which the event keeps by trace and span id.
@@ -359,6 +398,8 @@ async function repriceEvents(
       .select({
         id: events.id,
         projectId: events.projectId,
+        traceId: events.traceId,
+        spanId: events.spanId,
         model: events.model,
         inputTokens: events.inputTokens,
         outputTokens: events.outputTokens,
@@ -384,6 +425,8 @@ async function repriceEvents(
       .orderBy(asc(events.id))
       .limit(PAGE);
     if (rows.length === 0) return changed;
+    // With ClickHouse as the only store, the anchor span's keys come from ClickHouse.
+    if (client) await anchorSpanKeys(client, rows);
     after = rows[rows.length - 1]!.id;
     const written = await write(rows, async (tx, updates) => {
       const repriced = await tx.execute(sql`
@@ -544,4 +587,77 @@ function valuesList(updates: readonly CostUpdate[]): SQL {
     updates.map((update) => sql`(${update.id}, ${update.cost})`),
     sql`, `,
   );
+}
+
+/** The keys a price reads off a span, as ClickHouse's `spans` holds them (`->>` of the Map). */
+const CH_WRITTEN = raw(
+  `if(mapContains(attributes, '${CACHE_WRITE_KEY}'), attributes['${CACHE_WRITE_KEY}'], NULL)`,
+);
+const CH_EMITTER_COSTS = raw(
+  `[${EMITTER_COST_KEYS.map((key) => `if(mapContains(attributes, '${key}'), attributes['${key}'], NULL)`).join(", ")}]`,
+);
+
+type ChPricedRow = Omit<PricedRow, "inputTokens" | "outputTokens" | "cachedTokens"> & {
+  inputTokens: string | number | null;
+  outputTokens: string | number | null;
+  cachedTokens: string | number | null;
+};
+
+/** A page of `repriceSpans` from ClickHouse's `spans`: the same rows, in the same order. */
+async function clickHouseSpanPage(
+  client: ClickHouseClient,
+  where: ChSql,
+  after: string | null,
+): Promise<PricedRow[]> {
+  const rows = await chRows<ChPricedRow>(
+    client,
+    ch`SELECT id, project_id AS projectId, trace_id AS traceId, span_id AS spanId, model,
+        input_tokens AS inputTokens, output_tokens AS outputTokens, cached_tokens AS cachedTokens,
+        ${CH_WRITTEN} AS written, ${CH_EMITTER_COSTS} AS emitterCosts,
+        if(cost_usd IS NULL, NULL, toDecimalString(cost_usd, 6)) AS costUsd
+      FROM spans FINAL
+      WHERE is_deleted = 0 AND ${where}
+        AND model IS NOT NULL AND (input_tokens IS NOT NULL OR output_tokens IS NOT NULL)
+        AND id > ${after ?? ""}
+      ORDER BY id
+      LIMIT ${raw(String(PAGE))}`,
+  );
+  const count = (value: string | number | null) => (value === null ? null : Number(value));
+  return rows.map((row) => ({
+    ...row,
+    inputTokens: count(row.inputTokens),
+    outputTokens: count(row.outputTokens),
+    cachedTokens: count(row.cachedTokens),
+  }));
+}
+
+/** Sets `written` and `emitterCosts` of event rows from their anchor spans in ClickHouse. */
+async function anchorSpanKeys(client: ClickHouseClient, rows: PricedRow[]): Promise<void> {
+  const byProject = new Map<string, PricedRow[]>();
+  for (const row of rows) {
+    if (!row.traceId || !row.spanId) continue;
+    byProject.set(row.projectId, [...(byProject.get(row.projectId) ?? []), row]);
+  }
+  for (const [projectId, list] of byProject) {
+    const spans = await chRows<{
+      traceId: string;
+      spanId: string;
+      written: string | null;
+      emitterCosts: (string | null)[];
+    }>(
+      client,
+      ch`SELECT trace_id AS traceId, span_id AS spanId, ${CH_WRITTEN} AS written,
+          ${CH_EMITTER_COSTS} AS emitterCosts
+        FROM spans FINAL
+        WHERE is_deleted = 0 AND project_id = ${projectId}
+          AND trace_id IN ${[...new Set(list.map((row) => row.traceId as string))]}
+          AND span_id IN ${[...new Set(list.map((row) => row.spanId as string))]}`,
+    );
+    const found = new Map(spans.map((span) => [`${span.traceId}:${span.spanId}`, span]));
+    for (const row of list) {
+      const span = found.get(`${row.traceId}:${row.spanId}`);
+      row.written = span?.written ?? null;
+      row.emitterCosts = span ? span.emitterCosts : row.emitterCosts;
+    }
+  }
 }

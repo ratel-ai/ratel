@@ -2,11 +2,11 @@ import { Suspense } from "react";
 import { RankingSkeleton } from "@/components/console/adaptive-ranking/RankingSkeleton";
 import { RankingView } from "@/components/console/adaptive-ranking/RankingView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { improvementsCrumbs } from "@/lib/console/crumbs";
+import { catalogCrumbs } from "@/lib/console/crumbs";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { loadRanking } from "./data";
 
-export const metadata = { title: "Adaptive ranking" };
+export const metadata = { title: "Adaptive Ranking" };
 
 type Props = {
   params: Promise<{ projectId: string }>;
@@ -25,7 +25,7 @@ export default function AdaptiveRankingPage(props: Props) {
 async function AdaptiveRankingContent({ params, searchParams }: Props) {
   if (!(await dbConfigured())) {
     return (
-      <DatabaseUnavailable title="Adaptive ranking">
+      <DatabaseUnavailable title="Tools & Skills">
         Adaptive ranking becomes available once setup finishes.
       </DatabaseUnavailable>
     );
@@ -42,8 +42,9 @@ async function AdaptiveRankingContent({ params, searchParams }: Props) {
   });
   return (
     <RankingView
-      title="Adaptive ranking"
-      crumbs={improvementsCrumbs(data.projectId)}
+      title="Tools & Skills"
+      projectId={data.projectId}
+      crumbs={catalogCrumbs(data.projectId)}
       choices={data.choices}
       defaultKey={data.defaultKey}
       graph={data.graph}

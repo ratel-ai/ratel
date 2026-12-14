@@ -45,6 +45,14 @@ export function localFakeInstallLink(input: {
   return `/api/github/setup?${query}`;
 }
 
+/**
+ * Where GitHub's authorization goes with the fake: the setup route with the fake's code and no
+ * installation, as GitHub sends a person back after they authorize the App.
+ */
+export function localFakeAuthorizeLink(state: string): string {
+  return `/api/github/setup?${new URLSearchParams({ code: LOCAL_FAKE_GITHUB.code, state })}`;
+}
+
 /** The fake App with the demo repository at one commit on `main`. */
 export function localFakeGitHubApp(): FakeGitHubApp {
   const files: Record<string, string> = JSON.parse(

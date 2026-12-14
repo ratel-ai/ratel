@@ -2,6 +2,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { executeAndWrite } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
+import { onClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
 import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
 import {
   type ChangedTrace,
@@ -30,7 +31,7 @@ import {
  * - The end user is the raw `trace_events.end_user_id`, the value ingest stores.
  */
 
-export type SessionUserBackfillDb = Pick<ReturnType<typeof getDb>, "execute">;
+export type SessionUserBackfillDb = Pick<ReturnType<typeof getDb>, "execute" | "transaction">;
 
 export interface SessionUserBackfillOptions {
   /** One project only. Absent, every project. */
@@ -72,8 +73,13 @@ export async function backfillSessionUserIds(
   for (;;) {
     const batch = await nextBatch(db, projectId, after, batchSize);
     if (batch.length === 0) return progress;
-    progress.spans += await fillSpans(db, batch, apply);
-    progress.summaries += await fillSummaries(db, batch, apply);
+    // With ClickHouse as the only store, on a stage of the batch's traces (`clickhouse-stage.ts`).
+    const filled = await onClickHouseStage(db, batch, async (on) => ({
+      spans: await fillSpans(on, batch, apply),
+      summaries: await fillSummaries(on, batch, apply),
+    }));
+    progress.spans += filled.spans;
+    progress.summaries += filled.summaries;
     progress.traces += batch.length;
     progress.batches += 1;
     onBatch?.({ ...progress });
@@ -137,6 +143,7 @@ async function fillSpans(
     where s.project_id = v.project_id and s.trace_id = v.trace_id
       and ((s.session_id is null and v.session_id is not null)
         or (s.end_user_id is null and v.end_user_id is not null))`;
+  // clickhouse-only: its caller runs it on a stage (onClickHouseStage).
   const result = apply
     ? await executeAndWrite(
         db,
@@ -176,6 +183,7 @@ async function fillSummaries(
     where t.project_id = f.project_id and t.trace_id = f.trace_id
       and ((t.session_id is null and f.session_id is not null)
         or (t.end_user_id is null and f.end_user_id is not null))`;
+  // clickhouse-only: its caller runs it on a stage (onClickHouseStage).
   const result = apply
     ? await executeAndWrite(
         db,

@@ -22,6 +22,7 @@ import {
 } from "@/lib/ingest/properties/store";
 import { executeAndWrite } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
+import { onClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
 
 /**
  * The fill of the sender's own span attributes (RTL-1775) for spans stored before ingest kept them:
@@ -120,6 +121,7 @@ export async function backfillSpanAttributes(
     const page = await readOtlpRawExportPage(db, { projectId, since, after, limit: pageSize });
     if (page.length === 0) return progress;
     const rebuilt = new Map<string, AttrMap>();
+    const traceOf = new Map<string, string>();
     for (const row of page) {
       if (row.signal !== "traces") continue;
       progress.exports += 1;
@@ -129,18 +131,24 @@ export async function backfillSpanAttributes(
         continue;
       }
       // A span resent in two exports: its first row, as ingest keeps the first one.
-      for (const [id, attributes] of keptAttributes(projectId, spans, geo))
+      for (const [id, attributes] of keptAttributes(projectId, spans, geo, traceOf))
         if (!rebuilt.has(id)) rebuilt.set(id, attributes);
       // The spans as ingest captures them: normalized, without the location keys.
       await properties.capture(projectId, spans);
     }
     if (rebuilt.size > 0) {
-      const stored = await readStoredSpans(db, projectId, [...rebuilt.keys()]);
-      progress.storedSpans += stored.length;
-      const fills = stored.flatMap((span) => fillOf(span, rebuilt.get(span.id) ?? {}));
-      progress.spans += fills.length;
-      progress.keys += fills.reduce((sum, fill) => sum + Object.keys(fill.added).length, 0);
-      if (apply && fills.length > 0) await writeFills(db, projectId, fills);
+      const traces = [...new Set([...rebuilt.keys()].map((id) => traceOf.get(id) ?? ""))].map(
+        (traceId) => ({ projectId, traceId }),
+      );
+      // With ClickHouse as the only store, on a stage of the page's traces (`clickhouse-stage.ts`).
+      await onClickHouseStage(db, traces, async (on) => {
+        const stored = await readStoredSpans(on, projectId, [...rebuilt.keys()]);
+        progress.storedSpans += stored.length;
+        const fills = stored.flatMap((span) => fillOf(span, rebuilt.get(span.id) ?? {}));
+        progress.spans += fills.length;
+        progress.keys += fills.reduce((sum, fill) => sum + Object.keys(fill.added).length, 0);
+        if (apply && fills.length > 0) await writeFills(on, projectId, fills);
+      });
     }
     progress.batches += 1;
     onBatch?.({ ...progress });
@@ -184,6 +192,8 @@ function keptAttributes(
   projectId: string,
   spans: DecodedSpan[],
   geo: GeoAttributes,
+  /** Filled with the trace of each span row. */
+  traceOf: Map<string, string>,
 ): Map<string, AttrMap> {
   try {
     normalizeAiSdkSpans(spans);
@@ -196,6 +206,7 @@ function keptAttributes(
     for (const key of unstored) delete map[key];
   const out = new Map<string, AttrMap>();
   for (const row of toOtelSpanRows(projectId, spans)) {
+    traceOf.set(row.id, row.traceId);
     const kept = Object.entries(row.attributes).filter(([key]) => isKeptAttributeKey(key));
     if (kept.length > 0) out.set(row.id, Object.fromEntries(kept) as AttrMap);
   }
@@ -301,6 +312,7 @@ async function writeFills(
     ),
     sql`, `,
   );
+  // clickhouse-only: its caller runs it on a stage (onClickHouseStage).
   await executeAndWrite(
     db,
     spansReader,

@@ -4,7 +4,7 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton } from "@ratel/design-system/states";
 import { useParams } from "next/navigation";
 import { HALLUCINATIONS_DESCRIPTION } from "@/components/console/hallucinations/copy";
-import { agentHealthHref } from "@/lib/readings/trace-signals/view";
+import { insightsCrumbs } from "@/lib/console/crumbs";
 
 /**
  * The Hallucinations page while it loads, in its own shape: the header under
@@ -18,9 +18,7 @@ export function HallucinationsSkeleton() {
     <Page>
       <PageHeader
         title="Hallucinations"
-        crumbs={
-          projectId ? [{ label: "Agent health", href: agentHealthHref(projectId) }] : undefined
-        }
+        crumbs={projectId ? insightsCrumbs(projectId) : undefined}
         description={HALLUCINATIONS_DESCRIPTION}
       />
       <PageBody wide>

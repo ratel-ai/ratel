@@ -37,29 +37,24 @@ export async function CatalogHomeV2Page({
     // The explorer fills the screen under the header, and each pane scrolls on its own.
     <Page className="lg:h-[calc(100dvh-var(--support-bar,0px))]">
       <PageHeader
-        title="Catalog"
+        title="Context"
         description={
           agentConfig
             ? "Every tool, skill, prompt and model your agent uses, and how each one reaches it."
             : CATALOG_DESCRIPTION
         }
         actions={
-          <>
-            <Link href={`${root}/playground`} className={buttonVariants({ variant: "secondary" })}>
-              Test a search
+          agentConfig ? (
+            <NewCatalogItemMenu root={root} />
+          ) : (
+            <Link
+              href={`${root}/catalogs/skills?new=1`}
+              className={buttonVariants({ variant: "secondary" })}
+            >
+              <Plus aria-hidden strokeWidth={1.5} />
+              New skill
             </Link>
-            {agentConfig ? (
-              <NewCatalogItemMenu root={root} />
-            ) : (
-              <Link
-                href={`${root}/catalogs/skills?new=1`}
-                className={buttonVariants({ variant: "secondary" })}
-              >
-                <Plus aria-hidden strokeWidth={1.5} />
-                New skill
-              </Link>
-            )}
-          </>
+          )
         }
       />
       <CatalogHome

@@ -410,6 +410,17 @@ test("an OIDC issuer without its client or without allowed users fails at boot",
   );
 });
 
+test("CLICKHOUSE_ONLY is off by default and stops the start without CLICKHOUSE_URL", () => {
+  assert.equal(resolveConfig().telemetry.clickhouse.only, false);
+  const error = configErrorOf(() => resolveConfig({ env: { CLICKHOUSE_ONLY: "1" } }));
+  assert.equal(error.path, "telemetry.clickhouse.url");
+  assert.match(error.message, /CLICKHOUSE_ONLY=1 needs CLICKHOUSE_URL/);
+  const on = resolveConfig({
+    env: { CLICKHOUSE_ONLY: "true", CLICKHOUSE_URL: "http://localhost:8123" },
+  }).telemetry.clickhouse;
+  assert.equal(on.only, true);
+});
+
 test("ClickHouse is off by default and reads its settings from the environment or the file", () => {
   const off = resolveConfig().telemetry.clickhouse;
   assert.equal(off.url, undefined);

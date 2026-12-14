@@ -1,7 +1,17 @@
 import { type SQL, sql } from "drizzle-orm";
 import { getConfig } from "@/config";
+import type { NewOtelLog, NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import { spanRetentionDays } from "@/lib/jobs/retention";
+import { markAgentRunsReceivedBefore } from "@/lib/platform/clickhouse/agent-run-rollup";
 import { registerTelemetryTable } from "@/lib/platform/clickhouse/backfill";
+import {
+  type BuiltRow,
+  chMapOf,
+  chTimeOf,
+  numericText,
+  pgJsonText,
+  pgJsonTextOrNull,
+} from "@/lib/platform/clickhouse/only";
 import {
   type CopyRow,
   chMap,
@@ -43,7 +53,8 @@ function logColumns(version: number): SQL {
     l.source_id, l.ingest_source, l.severity_number, l.service_name, l.scope_name,
     l.body::text as body, l.experiment_name, l.experiment_arm, l.experiment_role,
     l.experiment_selection_id, l.experiment_attrs::text as experiment_attrs,
-    ${chMap(sql`l.attributes`)} as attributes, l.attrs_truncated,
+    ${chMap(sql`l.attributes`)} as attributes, l.attributes::text as attributes_json,
+    l.attrs_truncated,
     ${chTime(sql`l.received_at`)} as received_at, ${version}::int8 as version, 0 as is_deleted,
     l.id::text as _key`;
 }
@@ -73,6 +84,113 @@ export const logsReader: TableReader = {
         where l.project_id = ${projectId}::uuid and l.id in ${keyList(keys, "uuid")}`,
     ),
 };
+
+/**
+ * The `spans` row of a span as Postgres would store it, without a Postgres read: the builder of
+ * the setting `telemetry.clickhouse.only` (`platform/clickhouse/only.ts`). Same columns, same
+ * defaults and same text as {@link spansReader} gives for the stored row (`only-builders`
+ * integration test). `receivedAt` stands for the column's `now()` when the row has none.
+ */
+export function buildSpanRow(
+  row: NewOtelSpan & { projectId: string },
+  version: number,
+  receivedAt: Date,
+): BuiltRow {
+  const nullable = <T>(value: T | null | undefined): T | null => value ?? null;
+  return {
+    project_id: row.projectId,
+    trace_id: row.traceId,
+    span_id: row.spanId,
+    id: row.id,
+    parent_span_id: nullable(row.parentSpanId),
+    event_id: nullable(row.eventId),
+    source_id: nullable(row.sourceId),
+    name: row.name,
+    kind: row.kind,
+    span_class: row.spanClass,
+    started_at: chTimeOf(row.startedAt),
+    ended_at: chTimeOf(row.endedAt),
+    duration_ms: row.durationMs,
+    ttft_ms: nullable(row.ttftMs),
+    status_code: row.statusCode,
+    service_name: nullable(row.serviceName),
+    scope_name: nullable(row.scopeName),
+    operation_name: nullable(row.operationName),
+    provider_name: nullable(row.providerName),
+    model: nullable(row.model),
+    input_tokens: nullable(row.inputTokens),
+    output_tokens: nullable(row.outputTokens),
+    cached_tokens: nullable(row.cachedTokens),
+    reasoning_tokens: nullable(row.reasoningTokens),
+    cost_usd: numericText(row.costUsd, 6),
+    search_origin: nullable(row.searchOrigin),
+    search_target: nullable(row.searchTarget),
+    search_query: nullable(row.searchQuery),
+    search_top_k: nullable(row.searchTopK),
+    search_hit_count: nullable(row.searchHitCount),
+    experiment_name: nullable(row.experimentName),
+    experiment_arm: nullable(row.experimentArm),
+    experiment_role: nullable(row.experimentRole),
+    experiment_attrs: pgJsonText(row.experimentAttrs ?? {}),
+    attributes: chMapOf(row.attributes),
+    attributes_json: pgJsonText(row.attributes),
+    attrs_truncated: row.attrsTruncated ?? false,
+    agent_key: nullable(row.agentKey),
+    agent_source: nullable(row.agentSource),
+    caller_agent_key: nullable(row.callerAgentKey),
+    mcp_server: nullable(row.mcpServer),
+    mcp_server_source: nullable(row.mcpServerSource),
+    mcp_role: nullable(row.mcpRole),
+    mcp_session_id: nullable(row.mcpSessionId),
+    mcp_client: nullable(row.mcpClient),
+    session_id: nullable(row.sessionId),
+    session_key_rank: nullable(row.sessionKeyRank),
+    end_user_id: nullable(row.endUserId),
+    events: pgJsonTextOrNull(row.events),
+    links: pgJsonTextOrNull(row.links),
+    properties: chMapOf(row.properties),
+    received_at: chTimeOf(row.receivedAt ?? receivedAt),
+    version,
+    is_deleted: 0,
+    _key: row.id,
+  };
+}
+
+/** The `logs` row of a log as Postgres would store it: as {@link buildSpanRow}, for `logs`. */
+export function buildLogRow(
+  row: NewOtelLog & { projectId: string },
+  version: number,
+  receivedAt: Date,
+): BuiltRow {
+  const nullable = <T>(value: T | null | undefined): T | null => value ?? null;
+  return {
+    project_id: row.projectId,
+    occurred_at: chTimeOf(row.occurredAt),
+    trace_id: row.traceId ?? "",
+    id: row.id,
+    span_id: nullable(row.spanId),
+    event_name: row.eventName,
+    event_id: nullable(row.eventId),
+    source_id: nullable(row.sourceId),
+    ingest_source: nullable(row.ingestSource),
+    severity_number: row.severityNumber ?? 0,
+    service_name: nullable(row.serviceName),
+    scope_name: nullable(row.scopeName),
+    body: row.body === undefined || row.body === null ? null : pgJsonText(row.body),
+    experiment_name: nullable(row.experimentName),
+    experiment_arm: nullable(row.experimentArm),
+    experiment_role: nullable(row.experimentRole),
+    experiment_selection_id: nullable(row.experimentSelectionId),
+    experiment_attrs: pgJsonText(row.experimentAttrs ?? {}),
+    attributes: chMapOf(row.attributes),
+    attributes_json: pgJsonText(row.attributes),
+    attrs_truncated: row.attrsTruncated ?? false,
+    received_at: chTimeOf(row.receivedAt ?? receivedAt),
+    version,
+    is_deleted: 0,
+    _key: row.id,
+  };
+}
 
 /** A context source's tokens of the `event_metrics` row aliased `m`, 0 when it has none. */
 function categoryTokens(name: string): SQL {
@@ -160,6 +278,8 @@ registerTelemetryTable({
   reconcile: true,
   receivedColumn: "received_at",
   retention: { column: "received_at", days: spanDays },
+  // The rollup of `spans` (ADR-0029): the trace-days that lost an agent span are built again.
+  afterRetention: markAgentRunsReceivedBefore,
 });
 
 registerTelemetryTable({

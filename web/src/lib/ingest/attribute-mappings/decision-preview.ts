@@ -1,7 +1,9 @@
 import { type SQL, sql } from "drizzle-orm";
 import { type DecisionSpan, type FoundDecision, numberOf } from "@/lib/ingest/decisions/decision";
 import { mappedDecisions } from "@/lib/ingest/decisions/mapped";
+import { onlyReadClient } from "@/lib/platform/clickhouse/only";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
+import { decisionSpans, recentTraces, toolCallsOf } from "./clickhouse-reads";
 import { type DecisionField, type DecisionMapping, decisionKeys, evidenceKeys } from "./decision";
 import { PREVIEW_DAYS, PREVIEW_LIMITS, type PreviewOptions } from "./preview";
 
@@ -81,6 +83,30 @@ export async function previewDecisionMapping(
 ): Promise<DecisionPreview> {
   const limits = { ...PREVIEW_LIMITS, ...over };
   const from = new Date(now.getTime() - PREVIEW_DAYS * 86_400_000);
+  const client = await onlyReadClient();
+  if (client) {
+    const { traces, more } = await recentTraces(client, projectId, { from, to: now }, limits);
+    const spans = await decisionSpans(
+      client,
+      projectId,
+      traces,
+      evidenceKeys([mapping]),
+      [...decisionKeys(mapping).map(({ key }) => key), "ratel.decision.name", "gen_ai.agent.name"],
+      limits.spans + 1,
+    );
+    const toolCalls = mapping.afterTool
+      ? await toolCallsOf(client, projectId, traces, mapping.afterTool)
+      : new Map<string, number>();
+    return {
+      window: { from: from.toISOString(), to: now.toISOString() },
+      ...summarizeDecisionPreview(mapping, {
+        traces: traces.length,
+        sampled: more || spans.length > limits.spans,
+        spans: spans.slice(0, limits.spans),
+        toolCalls,
+      }),
+    };
+  }
   const sample = await withStatementTimeout(
     async (tx) => {
       const [row] = rowsOf<{ traces: string[] | null; more: boolean }>(
