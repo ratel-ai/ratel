@@ -266,9 +266,7 @@ export function RailView({
       {railSections(items).map(({ id, items: sectionItems }) => (
         <div key={id} className={cn("flex flex-col gap-0.5", collapsed && "items-center")}>
           {sectionItems[0]?.sectionLabel && !collapsed ? (
-            <span className="px-2 pt-1 pb-1 text-xs font-medium text-fg-faint">
-              {sectionItems[0].sectionLabel}
-            </span>
+            <span className="px-2 pb-1 text-xs text-fg-subtle">{sectionItems[0].sectionLabel}</span>
           ) : null}
           {sectionItems.map((item) =>
             item.children?.length && !collapsed ? (
