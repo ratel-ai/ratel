@@ -85,7 +85,7 @@ function agentsQuery(window: AgentWindow): string {
     FROM (
       SELECT agent, trace_id,
         max(failed) AS failed,
-        countIf(operation_name = 'invoke_workflow' AND parent_span_id IS NULL) > 0 AS has_workflow,
+        countIf(root_workflow) > 0 AS has_workflow,
         sum(cost_usd) AS cost,
         dateDiff('microsecond', min(started_at), max(ended_at)) / 1000 AS duration_ms,
         min(started_at) AS first_seen_at,
@@ -97,6 +97,7 @@ function agentsQuery(window: AgentWindow): string {
         SELECT ${mergedKey("agent_key")} AS agent, ${mergedKey("caller_agent_key")} AS caller,
           caller_agent_key IS NOT NULL AND caller != agent AS handoff,
           trace_id, operation_name, cost_usd, started_at, ended_at,
+          operation_name = 'invoke_workflow' AND parent_span_id IS NULL AS root_workflow,
           status_code = 2 OR has(attributes.keys, 'error.type') AS failed
         FROM spans FINAL
         WHERE ${agentSpans(window)}
