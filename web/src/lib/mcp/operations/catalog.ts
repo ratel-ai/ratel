@@ -45,6 +45,11 @@ import {
 import { listRuntimeCatalogOverrides } from "@/lib/ingest/runtime-catalog/override-queries";
 import { notFound } from "@/lib/mcp/errors";
 import { endUserIdParam, projectScoped, uuidParam } from "@/lib/mcp/operations/params";
+import {
+  listSkillRunCountsCh,
+  listTelemetryDeclaredToolsCh,
+  onTraceStore,
+} from "@/lib/mcp/operations/trace-events-clickhouse";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import {
   capRows,
@@ -97,9 +102,17 @@ export const defaultCatalogDeps: CatalogOperationDeps = {
   listSyncedTools,
   listObservedTools,
   listToolDefinitions,
-  listTelemetryDeclaredTools: (projectId) => listTelemetryDeclaredTools(projectId),
+  listTelemetryDeclaredTools: (projectId) =>
+    onTraceStore(
+      () => listTelemetryDeclaredTools(projectId),
+      (client) => listTelemetryDeclaredToolsCh(client, projectId),
+    ),
   listRuntimeCatalogOverrides,
-  listSkillRunCounts: (projectId) => listSkillRunCounts(projectId),
+  listSkillRunCounts: (projectId) =>
+    onTraceStore(
+      () => listSkillRunCounts(projectId),
+      (client) => listSkillRunCountsCh(client, projectId),
+    ),
   loadToolsCatalog,
   // The organization argument is unused by the loader; bodies are left out, as on the Catalog home.
   loadSkillsCatalog: (projectId) => loadSkillsCatalog(projectId, null, { bodies: false }),

@@ -4,6 +4,7 @@ import { otelLogs, otelSpans } from "@/lib/ingest/otlp/schema";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import * as fromClickHouse from "@/lib/synthesis/traces/clickhouse/readers";
+import { stepEventsOfIds } from "@/lib/synthesis/traces/clickhouse/step-events";
 import {
   getSpanAggregates,
   type TraceQueriesDb,
@@ -84,7 +85,7 @@ export async function getSessionsAggregate(
       : sql`null::int`;
   const inWindow = (column: SQL) =>
     sql`${column} >= ${since.toISOString()}::timestamptz and ${column} < ${until.toISOString()}::timestamptz`;
-  const sessionTraces = sql`
+  const turnsCtes = sql`
     with active as (
       select t.session_id from trace_turns t
       where t.project_id = ${projectId} and t.status = 'closed' and ${inWindow(sql`t.ended_at`)} and t.turn_key <> ${OTLP_KEY} || t.session_id
@@ -96,13 +97,24 @@ export async function getSessionsAggregate(
       select t.id, t.session_id, t.turn_key, t.started_at, t.ended_at, t.error_count
       from trace_turns t join active a on a.session_id = t.session_id
       where t.project_id = ${projectId}
-    ),
+    )`;
+  // On ClickHouse, the events of the window's sessions' steps come from ClickHouse.
+  const clickHouse = await telemetryReadClient();
+  const events = await stepEventsOfIds(
+    clickHouse,
+    projectId,
+    sql`${turnsCtes} select st.trace_event_id as id from turns u
+      join trace_turn_steps st on st.project_id = ${projectId} and st.turn_id = u.id
+      where u.turn_key not like ${`${OTLP_KEY}%`}`,
+    db,
+  );
+  const sessionTraces = sql`${turnsCtes},
     session_traces as (
       select u.session_id, substr(u.turn_key, ${OTLP_KEY.length + 1}) as trace_id from turns u where u.turn_key like ${`${OTLP_KEY}%`}
       union
       select u.session_id, e.trace_id from turns u
       join trace_turn_steps st on st.project_id = ${projectId} and st.turn_id = u.id
-      join trace_events e on e.project_id = st.project_id and e.id = st.trace_event_id
+      join ${events} e on e.project_id = st.project_id and e.id = st.trace_event_id
       where e.trace_id is not null
         -- The steps of an otlp: turn carry the trace of its key (rule 4 of ledger/turns/segment.ts).
         and u.turn_key not like ${`${OTLP_KEY}%`}
@@ -114,7 +126,6 @@ export async function getSessionsAggregate(
     )`;
   // On ClickHouse: the sessions' trace ids from the ledger, then their summary rows and their
   // spans' cost from ClickHouse, joined in Postgres as the rows of `otel_trace_summaries` are.
-  const clickHouse = await telemetryReadClient();
   const summaries = clickHouse
     ? await clickHouseSessionSummaries(clickHouse, projectId, sessionTraces, db)
     : null;
