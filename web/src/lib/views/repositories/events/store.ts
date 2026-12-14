@@ -15,6 +15,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
+import { agentScopeFolder } from "../code-agents/adapters/scope";
 import { codeAgents } from "../code-agents/schema";
 import { projectRepositories } from "../schema";
 import type { RepositoryDb } from "../store";
@@ -213,7 +214,7 @@ export async function codeAgentFolders(
   db: RepositoryDb = getDb(),
 ): Promise<Array<{ id: string; folder: string }>> {
   return db
-    .select({ id: codeAgents.id, folder: codeAgents.folder })
+    .select({ id: codeAgents.id, folder: agentScopeFolder })
     .from(codeAgents)
     .where(and(eq(codeAgents.projectId, projectId), eq(codeAgents.repositoryId, repositoryId)))
     .orderBy(asc(codeAgents.folder));

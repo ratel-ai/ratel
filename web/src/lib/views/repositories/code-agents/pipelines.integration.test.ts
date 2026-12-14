@@ -5,6 +5,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { getDb } from "@/lib/platform/db/client";
 import * as platform from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { changedAgents } from "../before-after/agents";
+import { agentFacts } from "../before-after/store";
 import { FakeGitHubApp } from "../github/fake";
 import { linkCodeAgents, traceKeysOf } from "../links/link-agents";
 import { codeAgentLinkStore } from "../links/store";
@@ -314,6 +316,90 @@ describe("an app with five pipelines", () => {
     await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
     await client.exec("delete from otel_spans;");
     await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    assert.deepEqual(
+      (await agents()).map((row) => [row.agentKey, row.status]),
+      [["draft_fix", "detected"]],
+    );
+  });
+
+  test("a key goes to a file of a project with an agent, not to a shared package's constant", async () => {
+    await span("draft_fix");
+    const files = {
+      ...PIPELINES_REPO,
+      "packages/shared/package.json": JSON.stringify({ name: "shared" }),
+      "packages/shared/src/kinds.ts": 'export const DRAFT_FIX = "draft_fix";\n',
+    };
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps({ app: app(files) }));
+    assert.deepEqual(
+      (await agents()).map((row) => [row.agentKey, row.entryPoint]),
+      [["draft_fix", "web/src/lib/views/fix-drafts/resolve.ts"]],
+    );
+  });
+
+  test("a pull request changes the pipelines whose code it touches, not every agent of the app", async () => {
+    for (const [parent, child] of PIPELINES) {
+      await span(parent);
+      await span(child, parent);
+    }
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    const facts = await agentFacts(db)(PROJECT, REPOSITORY_ID);
+    const change = changedAgents(
+      [
+        {
+          path: "web/src/lib/readings/topics/job.ts",
+          oldPath: "web/src/lib/readings/topics/job.ts",
+          status: "modified",
+          binary: false,
+          added: ["const x = 1;"],
+          removed: [],
+        },
+      ],
+      facts,
+    );
+    assert.deepEqual(change.map((agent) => agent.name).sort(), ["assign_topics", "topics_names"]);
+  });
+
+  test("a person who confirms a keyed agent's own key keeps that agent", async () => {
+    await span("draft_fix");
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    await client.exec("update code_agent_links set source = 'manual';");
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    assert.deepEqual(
+      (await agents()).map((row) => [row.agentKey, row.status]),
+      [["draft_fix", "detected"]],
+    );
+    assert.deepEqual((await linked()).draft_fix?.source, "manual");
+  });
+
+  test("a folder agent a person corrected stays beside the keyed agents of its app", async () => {
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    await client.exec(`update code_agents set name = 'Web app', manual = '{"name":"Web app"}';`);
+    await span("draft_fix");
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    assert.deepEqual(
+      (await agents()).map((row) => [row.agentKey, row.name, row.status]),
+      [
+        ["", "Web app", "detected"],
+        ["draft_fix", "draft_fix", "detected"],
+      ],
+    );
+  });
+
+  test("a failed key search marks nothing missing and brings no folder agent back", async () => {
+    await span("draft_fix");
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    const broken = app();
+    broken.downloadTarball = () =>
+      Promise.reject(Object.assign(new Error("Bad gateway <html>"), { status: 502 }));
+    const result = await runDetectJob(
+      PROJECT,
+      { repositoryId: REPOSITORY_ID },
+      deps({ app: broken }),
+    );
+    assert.equal(
+      (result as { keySearchError: string | null }).keySearchError,
+      "the code was not searched for agent keys: HTTP 502",
+    );
     assert.deepEqual(
       (await agents()).map((row) => [row.agentKey, row.status]),
       [["draft_fix", "detected"]],

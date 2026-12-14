@@ -99,7 +99,7 @@ function byEvidence(a: Hit, b: Hit): number {
  * The source with its comments blanked out and its strings kept: `//` and `/* *\/` for
  * TypeScript and JavaScript, `#` for Python. A comment marker inside a string stays.
  */
-export function withoutComments(path: string, text: string): string {
+function withoutComments(path: string, text: string): string {
   const python = path.endsWith(".py");
   let out = "";
   let quote: string | null = null;

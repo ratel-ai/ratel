@@ -29,6 +29,8 @@ export type RepositorySnapshot = {
 };
 
 const FULL_SHA = /^[0-9a-f]{40}$/;
+/** The largest gzipped tarball a search reads: ratel-ai/ratel's is about 35 MB. */
+export const MAX_TARBALL_BYTES = 150 * 1024 * 1024;
 
 /**
  * Reads a linked repository at a commit, as the App's installation on it. The commit must be a
@@ -50,6 +52,12 @@ export async function readRepositoryAt(
     tree: [...tree.entries].sort((a, b) => a.path.localeCompare(b.path)),
     truncated: tree.truncated,
     readFile: (path) => app.readFile(repository, sha, path),
-    readFiles: async (read) => readTarballFiles(await app.downloadTarball(repository, sha), read),
+    readFiles: async (read) => {
+      const tarball = await app.downloadTarball(repository, sha);
+      if (tarball.byteLength > MAX_TARBALL_BYTES) {
+        throw new Error(`The tarball is past the limit: ${tarball.byteLength} bytes`);
+      }
+      return readTarballFiles(tarball, read);
+    },
   };
 }
