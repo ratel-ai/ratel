@@ -100,6 +100,10 @@ test("ClickHouse gives the Postgres figures: windows, environments, window edges
   const whole = await postgres.readActivity(PROJECT_ID, WINDOW);
   // The seed has what the rules decide on: failures by status and by `error.type` alone, handoffs
   // counted by `invoke_agent` and by traces, two environments and more than one day.
+  assert.deepEqual(
+    whole.agents.filter((row) => row.workflow).map((row) => row.key),
+    [AGENTS[0]],
+  );
   assert.ok(whole.agents.some((row) => row.errors > 0 && row.errors < row.calls));
   assert.ok(whole.handoffs.length >= 4);
   assert.deepEqual(whole.environments, ["prod", "staging"]);
@@ -227,10 +231,15 @@ test("the rollup read gives the span read's and Postgres' figures: built, marked
   // The migration covered all time (no span yet then). Without coverage the rollup read refuses.
   await ch.client.command({ query: "TRUNCATE TABLE agent_run_rollup_coverage" });
   await assert.rejects(reads.rollup.readActivity(PROJECT_ID, WINDOW), /does not cover/);
+  await insertOtelSpans(PROJECT_ID, workflowRuns(), db);
+  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
   // Each trace-day was written after the migration, so the queue holds every one of them.
   await build();
   await recordAgentRunCoverage(ch.client, new Date(0));
   assert.equal(await markedCount(), 0);
+  const workflows = await postgres.readActivity(PROJECT_ID, WINDOW);
+  assert.ok(workflows.agents.some((row) => row.key === "pipeline" && row.workflow));
+  assert.ok(workflows.agents.some((row) => row.key === "reviewer" && !row.workflow));
   await check("built");
 
   await changeSpans();
@@ -338,6 +347,38 @@ test("a list of trace ids in the query text reads back as written, whatever its 
 });
 
 /**
+ * Workflow runs: `pipeline` starts at a root `invoke_workflow` span late on one day and goes on
+ * after midnight (its root span is in another day piece than its other spans); `reviewer` runs a
+ * nested `invoke_workflow` step (it has a parent), which does not make it a workflow.
+ */
+function workflowRuns(): NewOtelSpan[] {
+  const midnight = 2 * DAY - 9 * HOUR; // T0 is 09:00: the second midnight after it.
+  return [
+    span(9_200, {
+      at: midnight - 2 * 60_000,
+      traceId: traceId(9_200),
+      agentKey: "pipeline",
+      operationName: "invoke_workflow",
+    }),
+    span(9_201, { at: midnight + 60_000, traceId: traceId(9_200), agentKey: "pipeline" }),
+    span(9_202, { at: midnight + 3 * 60_000, traceId: traceId(9_200), agentKey: "pipeline" }),
+    span(9_203, {
+      at: midnight - 60_000,
+      traceId: traceId(9_203),
+      agentKey: "reviewer",
+      operationName: "invoke_agent",
+    }),
+    span(9_204, {
+      at: midnight + 30_000,
+      traceId: traceId(9_203),
+      agentKey: "reviewer",
+      operationName: "invoke_workflow",
+      parentSpanId: spanId(9_203),
+    }),
+  ];
+}
+
+/**
  * Changes after a build, as ingest and the write sites make them: a span written again unchanged,
  * new versions (cost, status, `error.type`, agent, no agent, caller), a span moved to the next day,
  * deleted spans and a new trace.
@@ -432,19 +473,29 @@ async function seeded(): Promise<{ client: PGlite; db: TestDb }> {
 
 /**
  * 60 traces over three days, 10 spans each: failures by status, by `error.type` only and by both,
- * nested callers, self-calls, spans with no agent, runs across midnight, and two environments.
+ * nested callers, self-calls, nested workflow steps, spans with no agent, runs across midnight, and two environments.
  */
 function variedSpans(): NewOtelSpan[] {
   return Array.from({ length: 600 }, (_, index) => {
     const agent = (index * 7 + Math.floor(index / 10)) % 5;
     const trace = index % 60;
+    const nestedWorkflow = agent === 1 && index % 4 === 1;
     return span(5_000 + index, {
       at: ((index * 37) % 72) * HOUR + index * 11,
       traceId: traceId(5_000 + trace),
       durationMs: 50 + ((index * 131) % 4_000),
       agentKey: AGENTS[agent] ?? null,
       callerAgentKey: index % 3 === 0 ? null : (AGENTS[(agent + (index % 3)) % 4] ?? null),
-      operationName: index % 4 === 0 ? "invoke_agent" : null,
+      operationName:
+        agent === 0
+          ? "invoke_workflow"
+          : index % 4 === 0
+            ? "invoke_agent"
+            : nestedWorkflow
+              ? "invoke_workflow"
+              : null,
+      // A workflow step nested in an agent's run: it does not make that agent a workflow.
+      parentSpanId: nestedWorkflow ? spanId(4_999) : null,
       costUsd: index % 2 === 0 ? String((index % 17) / 1_000_000) : null,
       statusCode: index % 41 === 0 ? 2 : 1,
       attributes: {

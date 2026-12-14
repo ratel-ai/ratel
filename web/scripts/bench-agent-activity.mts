@@ -192,9 +192,9 @@ async function beforeRead(client: ClickHouseClient) {
   const merged = (column: string) =>
     `transform(assumeNotNull(${column}), {mergeFrom:Array(String)}, {mergeTo:Array(String)}, assumeNotNull(${column}))`;
   const [agents] = await Promise.all([
-    readRows<{ key: string; calls: string; errors: string; cost_usd: number; p95_ms: number; first_ms: string; last_ms: string }>(
+    readRows<{ key: string; workflow: number; calls: string; errors: string; cost_usd: number; p95_ms: number; first_ms: string; last_ms: string }>(
       client,
-      `SELECT agent AS key, count() AS calls, countIf(failed) AS errors, toFloat64(sum(cost)) AS cost_usd,
+      `SELECT agent AS key, max(has_workflow) AS workflow, count() AS calls, countIf(failed) AS errors, toFloat64(sum(cost)) AS cost_usd,
         quantileExactInclusive(0.95)(duration_ms) AS p95_ms,
         toUnixTimestamp64Milli(min(first_seen_at)) AS first_ms,
         toUnixTimestamp64Milli(max(last_seen_at)) AS last_ms,
@@ -202,7 +202,8 @@ async function beforeRead(client: ClickHouseClient) {
         sumMap(callers, arrayWithConstant(length(callers), toUInt64(1))) AS caller_traces,
         sumMap(invokers, arrayWithConstant(length(invokers), toUInt64(1))) AS caller_invocations
       FROM (
-        SELECT agent, trace_id, max(failed) AS failed, sum(cost_usd) AS cost,
+        SELECT agent, trace_id, max(failed) AS failed, countIf(root_workflow) > 0 AS has_workflow,
+          sum(cost_usd) AS cost,
           dateDiff('microsecond', min(started_at), max(ended_at)) / 1000 AS duration_ms,
           min(started_at) AS first_seen_at, max(started_at) AS last_seen_at,
           intDiv(dateDiff('microsecond', {since:DateTime64(6, 'UTC')}, min(started_at)), 86400000000) AS day,
@@ -212,6 +213,7 @@ async function beforeRead(client: ClickHouseClient) {
           SELECT ${merged("agent_key")} AS agent, ${merged("caller_agent_key")} AS caller,
             caller_agent_key IS NOT NULL AND caller != agent AS handoff,
             trace_id, operation_name, cost_usd, started_at, ended_at,
+            operation_name = 'invoke_workflow' AND parent_span_id IS NULL AS root_workflow,
             status_code = 2 OR has(attributes.keys, 'error.type') AS failed
           FROM spans FINAL
           WHERE project_id = {projectId:String} AND agent_key IS NOT NULL
@@ -233,6 +235,7 @@ async function beforeRead(client: ClickHouseClient) {
   ]);
   return agents.slice(0, 200).map((row) => ({
     key: row.key,
+    workflow: Boolean(Number(row.workflow)),
     calls: Number(row.calls),
     errors: Number(row.errors),
     cost_usd: row.cost_usd,

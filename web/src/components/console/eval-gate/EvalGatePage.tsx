@@ -43,10 +43,7 @@ export function EvalGatePage({ model }: { model: EvalGatePageModel }) {
     <Page>
       <PageHeader
         title={title}
-        crumbs={fixesCrumbs(model.projectId).map((crumb) =>
-          // Fixes opens this fix in the list when it is still open.
-          crumb.label === "Fixes" && model.fix ? { ...crumb, href: model.fix.href } : crumb,
-        )}
+        crumbs={fixesCrumbs(model.projectId, model.fix?.href)}
         description={EVAL_GATE_DESCRIPTION}
         actions={
           model.set ? (

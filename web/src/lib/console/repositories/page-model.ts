@@ -87,7 +87,11 @@ export function detectionLine(
       busy: false,
     };
   }
-  return { text: agentsFoundLine(agents), busy: false };
+  const problem =
+    status?.state === "done" && status.problem
+      ? ` Ratel could not read all of it: ${status.problem}.`
+      : "";
+  return { text: `${agentsFoundLine(agents)}${problem}`, busy: false };
 }
 
 /** "3 tools · 1 MCP server · 1 provider": the tools of a code agent by kind, or null for none. */

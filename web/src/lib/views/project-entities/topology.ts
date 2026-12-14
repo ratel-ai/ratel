@@ -93,13 +93,14 @@ export async function readTopology(
       listAgentMcpCalls(id, at, merges, deps.db),
   };
   const view = overrideView(await deps.agents.listOverrides(projectId));
-  // One after another: `db` is a bounded transaction, and a connection runs one query at a time.
+  // At once: the ClickHouse reads run in parallel. The reads of Postgres share `db`, a bounded
+  // transaction, whose client queues them and runs one at a time.
   // Hidden agents count against the read's limit; the model drops them.
-  const { agents, handoffs } = await deps.agents.readActivity(projectId, window, {
-    showHidden: true,
-  });
-  const mcp = await mcpReads.servers(projectId, window);
-  const calls = await mcpReads.calls(projectId, window, view.merges);
+  const [{ agents, handoffs }, mcp, calls] = await Promise.all([
+    deps.agents.readActivity(projectId, window, { showHidden: true }),
+    mcpReads.servers(projectId, window),
+    mcpReads.calls(projectId, window, view.merges),
+  ]);
   return topologyModel({
     agents,
     handoffs,

@@ -3,7 +3,6 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import Link from "next/link";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
-import { improvementsCrumbs } from "@/lib/console/crumbs";
 import { APP_NAME } from "@/lib/platform/app-config";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import type { ArchivedFix } from "@/lib/views/fixes/archived";
@@ -63,8 +62,7 @@ export function FixesPage({
   return (
     <Page>
       <PageHeader
-        title="Fixes"
-        crumbs={improvementsCrumbs(projectId)}
+        title="Need you"
         description={FIXES_DESCRIPTION}
         actions={<AnalysisStatus projectId={projectId} section="fixes" initial={progress} />}
       />
@@ -97,16 +95,6 @@ export function FixesPage({
                   Open Agent health
                 </Link>
               }
-              secondary={
-                model.rewritesOn ? (
-                  <Link
-                    href={`${root}/quality`}
-                    className="rounded-md text-ui text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
-                  >
-                    Analyse searches on Quality
-                  </Link>
-                ) : null
-              }
             />
           </div>
         ) : (
@@ -138,7 +126,7 @@ function listOf(items: readonly string[]): string {
 export function FixesNoDatabase() {
   return (
     <Page>
-      <PageHeader title="Fixes" description={FIXES_DESCRIPTION} />
+      <PageHeader title="Need you" description={FIXES_DESCRIPTION} />
       <PageBody>
         <Callout tone="warning" title="No database connected yet">
           Fixes become available once setup finishes.

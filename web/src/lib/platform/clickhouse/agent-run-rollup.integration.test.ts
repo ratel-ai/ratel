@@ -31,6 +31,7 @@ type Fragment = {
   last_at: string;
   ended_at: string;
   failed: number;
+  root_workflow: number;
   cost: number | null;
   callers: string[];
   invoke_callers: string[];
@@ -430,6 +431,7 @@ function fragment(
     last_at: `${day} ${last}.000000`,
     ended_at: `${day} ${ended}.000000`,
     failed: 0,
+    root_workflow: 0,
     cost: null,
     callers: [],
     invoke_callers: [],

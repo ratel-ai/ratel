@@ -881,14 +881,6 @@ export function agentHealthRedirectTarget(
 }
 
 /**
- * Where the Observability "Insights" teaser sends a visitor: Agent health once it
- * is on for the project, nowhere (the teaser renders) otherwise.
- */
-export function insightsRedirectTarget(projectId: string, agentHealthOn: boolean): string | null {
-  return agentHealthOn ? agentHealthHref(projectId) : null;
-}
-
-/**
  * One example turn in Traces: every call it made, in order, with the step the
  * signal is about highlighted and scrolled to. It works for every turn the
  * ledger kept (declared, inferred or OTLP, with or without a trace id), which

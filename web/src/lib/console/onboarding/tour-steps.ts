@@ -67,15 +67,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: "v2-catalog",
     target: "nav-catalog",
-    title: "Catalog: what your agent can use",
-    body: "Your tools and skills, the one description you edit, and a search box to test how they are found.",
-    placement: "right",
-  },
-  {
-    id: "v2-quality",
-    target: "nav-quality",
-    title: "Quality: was the right tool picked",
-    body: "Searches that missed, the rewrites that would fix them, and the experiments behind both.",
+    title: "Context: what your agent can use",
+    body: "Review prompts, tools, skills and models. Open Tools & Skills to see Adaptive Ranking.",
     placement: "right",
   },
   {

@@ -5,7 +5,7 @@ import { TextPlaceholder } from "@ratel/design-system/states";
 import { TabNav } from "@ratel/design-system/tabs";
 import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { improvementsCrumbs } from "@/lib/console/crumbs";
+import { catalogCrumbs } from "@/lib/console/crumbs";
 import {
   type EvidenceSourceLabel,
   type Headline,
@@ -43,7 +43,7 @@ export function QualityFrame({
     <Page>
       <PageHeader
         title="Quality"
-        crumbs={improvementsCrumbs(projectId)}
+        crumbs={catalogCrumbs(projectId)}
         description={headline}
         actions={actions}
         tabs={

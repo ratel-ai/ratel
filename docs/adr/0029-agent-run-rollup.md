@@ -32,8 +32,10 @@ twice, and keeps a deleted span.
 2. **A run rollup, built from `spans FINAL`, never summed from blocks.** Two tables, both keyed by
    project, UTC day and trace (the key of `spans` without the span):
    - `agent_run_rollup` (`ReplacingMergeTree(version)`): the builds. A build holds one
-     tuple per agent of that trace-day: the first and last span start, the last span end, failed, the
-     cost, the callers, and the callers of its `invoke_agent` spans with their counts. Its version is
+     tuple per agent of that trace-day: the first and last span start, the last span end, failed,
+     `root_workflow` (one of its spans is a root `invoke_workflow` span), the cost, the callers, and
+     the callers of its `invoke_agent` spans with their counts. A run is a workflow's when one of its
+     pieces has `root_workflow`, and an agent is a workflow when one of its runs is. Its version is
      the time of its read of `spans FINAL` minus 2 minutes (the build lag). A trace-day with no agent
      span is built with no runs, so its version still counts against its mark.
    - `agent_run_marks` (`ReplacingMergeTree(version)`): the marks. The view `agent_run_rollup_marks`

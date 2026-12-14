@@ -5,7 +5,10 @@ import type { CodeAgentPrompt, CodeAgentTool } from "./domain/facts";
 import type { ManualFields } from "./domain/merge";
 
 /**
- * The agents a linked repository's code holds, one row per folder and language. The detection (`detect.ts`) writes them at a commit, `detected_at_sha`.
+ * The agents a linked repository's code holds, one row per folder, language and agent key. An
+ * agent found by its folder has the key `""`; an agent found where the code sets an agent key of
+ * the project's traces has that key, and one app folder can hold many. The detection
+ * (`detect.ts`) writes them at a commit, `detected_at_sha`.
  * `manual` holds the fields the customer fixed, with their values: a detection never overwrites
  * them. An agent the last detection did not find stays, `missing`. Unlinking keeps the rows.
  */
@@ -21,6 +24,11 @@ export const codeAgents = pgTable(
     folder: text("folder").notNull(),
     /** `python` or `typescript` (JavaScript counts as TypeScript). */
     language: text("language").notNull(),
+    /**
+     * The agent key of the traces that its code sets as a string (`entry_point` is the file that
+     * sets it), or `""` for an agent found by its folder.
+     */
+    agentKey: text("agent_key").notNull().default(""),
     name: text("name").notNull(),
     entryPoint: text("entry_point").notNull(),
     framework: text("framework").notNull(),
@@ -45,7 +53,13 @@ export const codeAgents = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("code_agents_folder_idx").on(t.projectId, t.repositoryId, t.language, t.folder),
+    uniqueIndex("code_agents_folder_key_idx").on(
+      t.projectId,
+      t.repositoryId,
+      t.language,
+      t.folder,
+      t.agentKey,
+    ),
   ],
 );
 

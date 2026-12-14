@@ -316,19 +316,21 @@ function buildVersion(): string {
 /**
  * The runs of the agent spans that match `where`, one row per project, day and trace: a tuple per
  * agent, by agent. The rules are those of the agents activity: a run fails on a
- * span with `is_error`; a caller is a span's `caller_agent_key`; an invocation is an `invoke_agent`
+ * span with `is_error`; a run is a workflow's when one of its spans is a root `invoke_workflow` span; a caller is a span's `caller_agent_key`; an invocation is an `invoke_agent`
  * span with a caller.
  */
 function builtRuns(where: string): string {
   return `
     SELECT project_id, day, trace_id,
-      arraySort(run -> run.1, groupArray((agent, first_at, last_at, ended_at, failed, cost, callers,
-        invokes.1, invokes.2))) AS runs,
+      arraySort(run -> run.1, groupArray((agent, first_at, last_at, ended_at, failed, root_workflow, cost,
+        callers, invokes.1, invokes.2))) AS runs,
       min(min_received_at) AS min_received_at
     FROM (
       SELECT project_id, toDate(started_at) AS day, trace_id, assumeNotNull(agent_key) AS agent,
         min(started_at) AS first_at, max(started_at) AS last_at, max(ended_at) AS ended_at,
-        max(is_error) AS failed, sum(cost_usd) AS cost,
+        max(is_error) AS failed,
+        max(ifNull(operation_name = 'invoke_workflow', 0) AND parent_span_id IS NULL) AS root_workflow,
+        sum(cost_usd) AS cost,
         arraySort(groupUniqArrayIf(assumeNotNull(caller_agent_key), caller_agent_key IS NOT NULL)) AS callers,
         sumMapIf([assumeNotNull(caller_agent_key)], [toUInt64(1)],
           caller_agent_key IS NOT NULL AND operation_name = 'invoke_agent') AS invokes,

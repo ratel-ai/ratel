@@ -128,13 +128,15 @@ async function rollupAgents(
 // — Queries ————————————————————————————————————————————————————————————————————
 
 /**
- * One row per agent after merges, busiest first: runs, failed runs, cost, p95 run latency, first
+ * One row per agent after merges, busiest first: whether one of its runs is a workflow's (a root
+ * `invoke_workflow` span), runs, failed runs, cost, p95 run latency, first
  * and last seen; its runs per window day (`days`: the days and their runs; a run's day is its first
  * span's); and its callers (`caller_traces`: the runs with a span of that caller, and
  * `caller_invocations`: the `invoke_agent` spans of that caller).
  *
  * `pieces` gives one row per piece of a run (the run in one UTC day, or all of it): the agent after
- * merges, the trace, the first and last span start, the last span end, failed (0 or 1), the cost,
+ * merges, the trace, the first and last span start, the last span end, failed (0 or 1),
+ * `root_workflow` (1 when one of its spans is a root `invoke_workflow` span), the cost,
  * the callers before merges (`raw_callers`), and the callers of its `invoke_agent` spans before
  * merges with their counts (`raw_invoke_callers`, `raw_invoke_counts`).
  */
@@ -143,6 +145,7 @@ function agentsQuery(pieces: string): string {
     `transform(${column}, {mergeFrom:Array(String)}, {mergeTo:Array(String)}, ${column})`;
   return `
     SELECT agent AS key,
+      max(has_workflow) AS workflow,
       count() AS calls,
       countIf(failed) AS errors,
       toFloat64(sum(cost)) AS cost_usd,
@@ -155,6 +158,7 @@ function agentsQuery(pieces: string): string {
     FROM (
       SELECT agent, trace_id,
         max(failed) AS failed,
+        max(root_workflow) AS has_workflow,
         sum(cost) AS cost,
         dateDiff('microsecond', min(first_at), max(ended_at)) / 1000 AS duration_ms,
         min(first_at) AS first_seen_at,
@@ -164,7 +168,7 @@ function agentsQuery(pieces: string): string {
         groupArrayArray(invoke_callers) AS invoke_keys,
         groupArrayArray(invoke_counts) AS invoke_values
       FROM (
-        SELECT agent, trace_id, first_at, last_at, ended_at, failed, cost,
+        SELECT agent, trace_id, first_at, last_at, ended_at, failed, root_workflow, cost,
           arrayFilter(c -> c != agent, arrayMap(c -> ${merged("c")}, raw_callers)) AS callers,
           arrayMap(c -> ${merged("c")}, raw_invoke_callers) AS mapped_invoke_callers,
           arrayFilter(c -> c != agent, mapped_invoke_callers) AS invoke_callers,
@@ -193,7 +197,7 @@ function rollupAgentsQuery(window: AgentWindow, spanTraces: readonly string[]): 
   const built = `
     SELECT transform(run.agent, {mergeFrom:Array(String)}, {mergeTo:Array(String)}, run.agent) AS agent,
       trace_id, run.first_at AS first_at, run.last_at AS last_at, run.ended_at AS ended_at,
-      run.failed AS failed, run.cost AS cost, run.callers AS raw_callers,
+      run.failed AS failed, run.root_workflow AS root_workflow, run.cost AS cost, run.callers AS raw_callers,
       run.invoke_callers AS raw_invoke_callers, run.invoke_counts AS raw_invoke_counts
     FROM (
       SELECT trace_id, runs FROM ${AGENT_RUN_ROLLUP_TABLE} FINAL
@@ -240,12 +244,14 @@ const FAILED_FROM_KEYS = "status_code = 2 OR has(attributes.keys, 'error.type')"
 /** The pieces of the spans that match `where`: one per agent after merges and trace; `failed` is the failure rule. */
 function spanPieces(where: string, failed: string): string {
   return `
-    SELECT agent, trace_id, first_at, last_at, ended_at, failed, cost, raw_callers,
+    SELECT agent, trace_id, first_at, last_at, ended_at, failed, root_workflow, cost, raw_callers,
       invokes.1 AS raw_invoke_callers, invokes.2 AS raw_invoke_counts
     FROM (
       SELECT ${mergedKey("agent_key")} AS agent, trace_id,
         min(started_at) AS first_at, max(started_at) AS last_at, max(ended_at) AS ended_at,
-        max(${failed}) AS failed, sum(cost_usd) AS cost,
+        max(${failed}) AS failed,
+        max(ifNull(operation_name = 'invoke_workflow', 0) AND parent_span_id IS NULL) AS root_workflow,
+        sum(cost_usd) AS cost,
         groupUniqArrayIf(assumeNotNull(caller_agent_key), caller_agent_key IS NOT NULL) AS raw_callers,
         sumMapIf([assumeNotNull(caller_agent_key)], [toUInt64(1)],
           caller_agent_key IS NOT NULL AND operation_name = 'invoke_agent') AS invokes
@@ -318,6 +324,7 @@ async function rollupPlan(
 type SumMap = [(string | number)[], (string | number)[]];
 
 interface AgentScanRow {
+  workflow: number;
   key: string;
   calls: string | number;
   errors: string | number;
@@ -382,6 +389,7 @@ function queryParams(
 function toStatsRow(row: AgentScanRow): AgentStatsRow {
   return {
     key: row.key,
+    workflow: Boolean(Number(row.workflow)),
     calls: Number(row.calls),
     errors: Number(row.errors),
     cost_usd: row.cost_usd,

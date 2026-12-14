@@ -1,17 +1,19 @@
 import type { AccountType, GitHubApp, InstallationRepository } from "./github/port";
-import type { ProjectGithubInstallationRow, ProjectRepositoryRow } from "./schema";
+import type { OrganizationGithubInstallationRow, ProjectRepositoryRow } from "./schema";
 import type { LinkInput } from "./store";
 
 /**
  * The repositories of a project as the console and MCP show and change them. A project links a
- * repository only from an installation it was granted (`setup.ts`), and the name and the default
- * branch come from GitHub, never from the caller.
+ * repository only from an installation its organization connected (`setup.ts`, `connection.ts`),
+ * and the name and the default branch come from GitHub, never from the caller.
  */
 export type LinkDeps = {
   app: GitHubApp | null;
-  installations(projectId: string): Promise<ProjectGithubInstallationRow[]>;
+  /** The installations the project's organization connected. */
+  installations(projectId: string): Promise<OrganizationGithubInstallationRow[]>;
   links(projectId: string): Promise<ProjectRepositoryRow[]>;
-  link(input: LinkInput): Promise<void>;
+  /** Writes the link; false when the organization's grant no longer holds the repository. */
+  link(input: LinkInput): Promise<boolean>;
   unlink(projectId: string, repositoryId: number): Promise<boolean>;
   /** Queues the detection of the repository's code agents. A failure never fails the link. */
   detect?(projectId: string, repositoryId: number): Promise<void>;
@@ -44,7 +46,10 @@ export type ProjectRepositories = {
     reachable: boolean;
   }>;
   linked: LinkedRepository[];
-  /** The repositories of the granted installations that the project has not linked. */
+  /**
+   * The repositories of the organization's installations that the project has not linked. Each
+   * project of the organization sees the same ones.
+   */
   available: AvailableRepository[];
 };
 
@@ -92,7 +97,7 @@ export async function linkProjectRepository(
     .find((candidate) => candidate.repositoryId === input.repositoryId);
   if (!repository) return { ok: false, reason: "not_available" };
   const existing = rows.find((row) => row.repositoryId === input.repositoryId);
-  await deps.link({
+  const linked = await deps.link({
     projectId: input.projectId,
     repositoryId: repository.repositoryId,
     fullName: repository.fullName,
@@ -108,6 +113,8 @@ export async function linkProjectRepository(
         }
       : {}),
   });
+  // A disconnect that committed while GitHub answered took the grant away.
+  if (!linked) return { ok: false, reason: "not_available" };
   await deps.detect?.(input.projectId, repository.repositoryId).catch(() => undefined);
   return {
     ok: true,
@@ -137,7 +144,7 @@ export function unlinkProjectRepository(
  * account's type, read from the owner of any of its repositories (they all share the owner).
  */
 async function reachableRepositories(
-  grants: readonly ProjectGithubInstallationRow[],
+  grants: readonly OrganizationGithubInstallationRow[],
   app: GitHubApp | null,
 ): Promise<Map<number, ReachableInstallation>> {
   const reachable = new Map<number, ReachableInstallation>();

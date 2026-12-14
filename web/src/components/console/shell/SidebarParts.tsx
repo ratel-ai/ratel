@@ -192,9 +192,7 @@ export function RailPlaceholder({
       {railSections(list).map(({ id, items }) => (
         <div key={id} className={cn("flex flex-col gap-0.5", collapsed && "items-center")}>
           {items[0]?.sectionLabel && !collapsed ? (
-            <span className="px-2 pt-1 pb-1 text-xs font-medium text-fg-faint">
-              {items[0].sectionLabel}
-            </span>
+            <span className="px-2 pb-1 text-xs text-fg-subtle">{items[0].sectionLabel}</span>
           ) : null}
           {items.map((item) => {
             const children = item.children ?? [];

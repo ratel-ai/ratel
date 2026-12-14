@@ -10,7 +10,7 @@ history holds the earlier records and how they changed.
 | [0003](0003-two-editions-one-application.md) | Two editions, one application: Cloud modules in a private checkout at `ee/src` (Superseded by 0022) |
 | [0004](0004-layered-core-and-module-ownership.md) | A layered core, and modules that own their schema |
 | [0005](0005-background-worker.md) | Background work runs in a worker process, chosen by `APP_ROLE` |
-| [0006](0006-licensing.md) | Licensing: MIT, no copyleft |
+| [0006](0006-licensing.md) | Licensing: Apache-2.0 for all components, no copyleft |
 | [0007](0007-sdk-wire-contracts.md) | The platform serves the SDK's wire contracts |
 | [0008](0008-single-ci-gate.md) | One required `ci-gate` check |
 | [0009](0009-queued-ingest.md) | Ingest accepts a batch fast and a fair queue persists it |

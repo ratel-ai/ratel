@@ -184,6 +184,9 @@ function agentsLine(input: ChecklistInput, agents: Agents): Body {
       const why = `The last read didn't run: ${input.detection.reason}.`;
       return notOk("partial", `${found}; the last read didn't run.`, why, find);
     }
+    if (input.detection?.state === "done" && input.detection.problem) {
+      return notOk("partial", `${found}; the last read was not complete.`, line.text, find);
+    }
     return ok(`${plural(agents.length, "agent")} at ${newestSha(agents)}`);
   }
   if (input.detection?.state === "done") {

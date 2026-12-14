@@ -143,6 +143,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     { none: "the code is a credential, shown only to a person in the console" },
   "app/(console)/connect/actions.ts#approveDeviceAction": CONNECT_CONSENT,
   "app/(console)/connect/actions.ts#denyDeviceAction": CONNECT_CONSENT,
+  // The project half is `create_project`; the approval in the same click is the consent above.
+  "app/(console)/connect/actions.ts#createProjectAndApproveDeviceAction": CONNECT_CONSENT,
   "lib/ingest/pii/actions.ts#changePiiSettings": PRIVACY,
   "app/(console)/project/[projectId]/settings/privacy/actions.ts#savePiiSettingsAction": PRIVACY,
   "lib/views/sandboxes/ratel-cloud-status.ts#ratelCloudStatus": "get_ratel_cloud_status",
@@ -150,6 +152,12 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "repository_link",
   "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#unlinkRepositoryAction":
     "repository_unlink",
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#connectInstallationAction":
+    {
+      none: "The installations come from the person's own GitHub authorization in a browser (OAuth), which an MCP client cannot give.",
+    },
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#disconnectInstallationAction":
+    "repository_disconnect_installation",
   "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#updateCodeAgentAction":
     "code_agent_update",
   "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#redetectCodeAgentsAction":

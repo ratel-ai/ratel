@@ -44,7 +44,7 @@ The `@font-face` rule loads `assets/fonts/` by relative URL, and the app's bundl
 file as a static asset. Nothing to copy.
 
 The font files in `assets/fonts/` are licensed under the SIL Open Font License 1.1
-(see [`assets/fonts/OFL.txt`](assets/fonts/OFL.txt)), not under the repository's MIT licence.
+(see [`assets/fonts/OFL.txt`](assets/fonts/OFL.txt)), not under the repository's Apache 2.0 licence.
 
 ## Assets
 

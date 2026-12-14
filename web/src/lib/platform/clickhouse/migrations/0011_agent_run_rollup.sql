@@ -11,7 +11,8 @@
 -- only the keys, but then an insert that leaves out `attributes` fails.)
 ALTER TABLE spans {on_cluster} ADD COLUMN IF NOT EXISTS is_error UInt8 MATERIALIZED status_code = 2 OR mapContains(attributes, 'error.type');
 -- The builds: one row per project, UTC day and trace, with the trace's agent spans of that day,
--- one tuple per agent, read from `spans FINAL`. Its version is the time of that read minus the
+-- one tuple per agent, read from `spans FINAL`. `root_workflow` is 1 when one of the agent's spans
+-- is a root `invoke_workflow` span (no parent). Its version is the time of that read minus the
 -- build lag, in microseconds. A trace-day with no agent span is built with no runs.
 CREATE TABLE IF NOT EXISTS agent_run_rollup {on_cluster} (
   project_id String,
@@ -23,6 +24,7 @@ CREATE TABLE IF NOT EXISTS agent_run_rollup {on_cluster} (
     last_at DateTime64(6, 'UTC'),
     ended_at DateTime64(6, 'UTC'),
     failed UInt8,
+    root_workflow UInt8,
     cost Nullable(Decimal(38, 6)),
     callers Array(String),
     invoke_callers Array(String),
