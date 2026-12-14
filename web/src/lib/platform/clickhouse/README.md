@@ -11,7 +11,7 @@ Each write site writes the rows it changed to ClickHouse right after its Postgre
 `executeAndWrite`). The write reads the rows back from Postgres, so ClickHouse holds what Postgres
 committed. A write that fails three times is logged (`clickhouse_write_failed`) and counted in
 `telemetry_write_failures` (`get_clickhouse_sync_status` shows it); Postgres keeps the rows.
-Without `CLICKHOUSE_URL` nothing is written and the driver is not loaded.
+ClickHouse is required: a server does not start without `CLICKHOUSE_URL` (`checkClickHouseRequired` in `config.ts`). Scripts and tests without it write nothing and never load the driver.
 
 ## What the reconcile finds
 
@@ -120,8 +120,11 @@ repaired like any failed write that the reconcile cannot see: a backfill of the 
 
 ## Tests
 
-They need `TEST_CLICKHOUSE_URL` (the CI job `clickhouse` runs `*.test.ts` of this folder against a
-fresh `clickhouse-server:25.8-alpine`); without it they skip.
+They need `TEST_CLICKHOUSE_URL`: `test-support.ts` is the one shared way for the web suite to get a
+ClickHouse, and every CI job that runs web tests starts a fresh `clickhouse-server:25.8-alpine`
+(`platform-test`, `kafka-ingest`, `clickhouse`, the nightly run). On a laptop, `docker compose up -d
+clickhouse` and `TEST_CLICKHOUSE_URL=http://ratel:ratel@localhost:8123`. Without it they skip on a
+laptop and fail in CI (`clickHouseSkip`).
 
 - `write.test.ts`: the write itself without a server (no URL, the wait for the commit, the retries,
   and the cleanup of moved rows: no `FINAL`, no delete row when nothing moved).

@@ -106,7 +106,7 @@ Then open **http://localhost:3000** and sign in with the admin email and passwor
 | **A VM in your cloud** | `curl -fsSL https://raw.githubusercontent.com/ratel-ai/ratel/main/deploy.sh \| sh` finds your AWS, Google Cloud, Azure, DigitalOcean or Hetzner login and sets up a VM with TLS and a login. |
 | **One click** | <img src="docs/assets/readme/logo-aws.svg" height="16" alt="" align="absmiddle"> [Deploy on AWS](https://console.aws.amazon.com/cloudformation/home#/stacks/quickcreate?templateURL=https%3A%2F%2Fratel-public-templates.s3.amazonaws.com%2Fcloudformation%2Fratel.yaml&stackName=ratel)&nbsp;&nbsp;&nbsp;&nbsp;<img src="docs/assets/readme/logo-azure.svg" height="16" alt="" align="absmiddle"> [Deploy on Azure](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fratel-ai%2Fratel%2Fmain%2Fdeploy%2Fazure%2Fazuredeploy.json)&nbsp;&nbsp;&nbsp;&nbsp;<img src="docs/assets/readme/logo-gcp.svg" height="16" alt="" align="absmiddle"> [Deploy on Google Cloud](https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https%3A%2F%2Fgithub.com%2Fratel-ai%2Fratel&cloudshell_git_branch=main&cloudshell_tutorial=deploy%2Fcloudshell%2Ftutorial.md&show=terminal) |
 | **By hand** | `git clone https://github.com/ratel-ai/ratel.git && cd ratel && docker compose up -d --wait` |
-| **Only the image** | `ratelai/ratel` on Docker Hub, for linux/amd64 and linux/arm64, with any Postgres 16. |
+| **Only the image** | `ratelai/ratel` on Docker Hub, for linux/amd64 and linux/arm64, with any Postgres 16 and ClickHouse 25.8 (`CLICKHOUSE_URL` is required). |
 
 Every option, the server setup, backups and upgrades are in **[Install and run Ratel](docs/self-hosting/install.md)**.
 
@@ -186,7 +186,7 @@ The console's **Integrations** page has the setup for each client. [How the MCP 
   <tr>
     <td width="33%" valign="top">
       <h3>Your data stays home</h3>
-      One app and one Postgres, on your own machines. The install sends nothing to Ratel, and a model sees your traces only if you give Ratel its key.
+      One app with its Postgres and ClickHouse, on your own machines. The install sends nothing to Ratel, and a model sees your traces only if you give Ratel its key.
     </td>
     <td width="33%" valign="top">
       <h3>Any model, or none</h3>

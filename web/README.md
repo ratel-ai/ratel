@@ -99,11 +99,11 @@ weigh most, and writes `.perf/analyze.json` with the commit it measured. `next a
 step of these pages with a timing span (`src/lib/contracts/timing-spans.ts`), and `next dev` prints one
 `[perf]` line per span.
 
-Local development uses Postgres from the root `docker-compose.yml`. From the repository root, with Node 24+, pnpm 10.28+ and Docker:
+Local development uses Postgres and ClickHouse from the root `docker-compose.yml`. ClickHouse is required: the server does not start without `CLICKHOUSE_URL`, which `web/.env.example` sets. From the repository root, with Node 24+, pnpm 10.28+ and Docker:
 
 ```sh
 pnpm install
-docker compose up db                       # Postgres 16 on localhost:5432
+docker compose up -d db clickhouse         # Postgres 16 on localhost:5432, ClickHouse on localhost:8123
 cp web/.env.example web/.env.local
 pnpm --filter @ratel/platform dev          # http://localhost:3000; migrates on boot, then serves
 docker compose -f docker-compose.yml -f docker-compose.build.yml up --build  # or the whole OSS edition in containers, http://localhost:3000

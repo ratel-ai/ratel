@@ -289,7 +289,7 @@ jobs:
       - name: Shellcheck install.sh and reset-password.sh
         run: shellcheck -s sh install.sh scripts/reset-password.sh
 
-  # @ratel/platform tests (PGlite), sharded like private platform-tests. A WASM crash
+  # @ratel/platform tests (PGlite, and the ClickHouse the trace data needs), sharded like private platform-tests. A WASM crash
   # then hits one shard. Shard names stay off the ruleset; ci-gate needs this job id.
   # web/scripts/test-shards/ splits the files by measured time. When the shards drift apart, run
   # `pnpm --filter @ratel/platform test:timings <run id> …` and commit the new times. The slow files
@@ -304,6 +304,17 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    services:
+      clickhouse: &clickhouse-service
+        image: clickhouse/clickhouse-server:25.8-alpine
+        env:
+          CLICKHOUSE_USER: ratel
+          CLICKHOUSE_PASSWORD: ratel
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+        ports: ["8123:8123"]
+        options: >-
+          --ulimit nofile=262144:262144
+          --health-cmd "wget -qO- http://127.0.0.1:8123/ping" --health-interval 2s --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - run: node scripts/passed-legs.mjs prune platform-test .
@@ -318,6 +329,7 @@ jobs:
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_SHARD: ${{ matrix.shard }}/10
+          TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
         run: pnpm --filter @ratel/platform test:ci
 
   # Kafka ingest on real servers (ADR-0010): the driver's conformance, that what it stores is what a
@@ -356,6 +368,7 @@ jobs:
           KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
           KAFKA_MESSAGE_MAX_BYTES: 8388608
         ports: ["9092:9092"]
+      clickhouse: *clickhouse-service
     steps:
       - uses: actions/checkout@v4
       - run: node scripts/passed-legs.mjs prune kafka-ingest .
@@ -371,6 +384,7 @@ jobs:
           NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_KAFKA_BROKERS: localhost:9092
           TEST_POSTGRES_URL: postgres://ratel@localhost:5432/ratel
+          TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
         run: >
           pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
           --test-shard=${{ matrix.shard }}/2
@@ -381,7 +395,8 @@ jobs:
   # The ClickHouse telemetry store (ADR-0025): the migration runner, the test helper, the read
   # side of RQL (views, the user of RQL and its row policies, the executor) and the telemetry
   # readers of the console, each compared on both stores, against a real server.
-  # The other suites skip their ClickHouse tests without TEST_CLICKHOUSE_URL.
+  # ClickHouse is required (ADR-0025): every job that runs web tests starts it, and a test in CI
+  # fails rather than skip without TEST_CLICKHOUSE_URL (`lib/platform/clickhouse/test-support.ts`).
   # Shard 1 also runs the app with `telemetry.clickhouse.only` on (the verify skill), and ends with
   # a count of the six Postgres trace tables: each must hold 0 rows.
   clickhouse:
@@ -395,16 +410,7 @@ jobs:
       matrix:
         shard: [1, 2]
     services:
-      clickhouse:
-        image: clickhouse/clickhouse-server:25.8-alpine
-        env:
-          CLICKHOUSE_USER: ratel
-          CLICKHOUSE_PASSWORD: ratel
-          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
-        ports: ["8123:8123"]
-        options: >-
-          --ulimit nofile=262144:262144
-          --health-cmd "wget -qO- http://127.0.0.1:8123/ping" --health-interval 2s --health-retries 30
+      clickhouse: *clickhouse-service
     steps:
       - uses: actions/checkout@v4
       - run: node scripts/passed-legs.mjs prune clickhouse .

@@ -430,7 +430,10 @@ test("CLICKHOUSE_ONLY is off by default and stops the start without CLICKHOUSE_U
 test("a server does not start without CLICKHOUSE_URL: the error names the setting", () => {
   const error = configErrorOf(() => checkClickHouseRequired(resolveConfig()));
   assert.equal(error.path, "telemetry.clickhouse.url");
-  assert.match(error.message, /CLICKHOUSE_URL \(or "telemetry\.clickhouse\.url" in the config file\) is not set/);
+  assert.match(
+    error.message,
+    /CLICKHOUSE_URL \(or "telemetry\.clickhouse\.url" in the config file\) is not set/,
+  );
   assert.doesNotThrow(() =>
     checkClickHouseRequired(resolveConfig({ env: { CLICKHOUSE_URL: "http://localhost:8123" } })),
   );
