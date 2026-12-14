@@ -35,15 +35,12 @@ export function TourLauncher({
   autoStart,
   isDemoProject,
   agentHasModel,
-  readOnly = false,
   surface,
   record = true,
 }: {
   autoStart: boolean;
   isDemoProject: boolean;
   agentHasModel: boolean;
-  /** A reader who may not change anything (the open-source demo visitor): read-only step text. */
-  readOnly?: boolean;
   surface: string;
   record?: boolean;
 }) {
@@ -92,7 +89,6 @@ export function TourLauncher({
           offer
           isDemoProject={isDemoProject}
           agentHasModel={agentHasModel}
-          readOnly={readOnly}
           surface={surface}
           onFinish={handleFinish}
         />

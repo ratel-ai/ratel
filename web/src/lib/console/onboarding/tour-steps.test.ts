@@ -253,23 +253,3 @@ test("a target needs a box and must not sit in a folded subtree", () => {
   assert.equal(isSpotlightable({ width: 0, height: 0 }, false), false);
   assert.equal(isSpotlightable({ width: 200, height: 0 }, false), false);
 });
-
-// The open-source demo visitor is read-only (ADR-0027): no step asks it to send, accept or edit.
-test("for a read-only reader, no step asks to send, accept or edit, and each says how to do it", () => {
-  for (const agentHasModel of [true, false]) {
-    const steps = tourStepsFor(TOUR_STEPS, { isDemoProject: true, agentHasModel, readOnly: true });
-    for (const step of steps) {
-      assert.doesNotMatch(step.body, /Send it|Accept a proposal|Edit to add/, step.id);
-    }
-    for (const id of ["v2-overview", "agent-needs-you", "agent-widget", "agent-try"]) {
-      assert.match(steps.find((step) => step.id === id)?.body ?? "", /sign in as the admin/i, id);
-    }
-    assert.equal(
-      steps.at(-1)?.agentPrompt?.prompt,
-      DEMO_AGENT_QUESTION,
-      "the question still shows",
-    );
-  }
-  const writable = tourStepsFor(TOUR_STEPS, { isDemoProject: true, agentHasModel: true });
-  assert.doesNotMatch(writable.map((step) => step.body).join(" "), /sign in as the admin/i);
-});

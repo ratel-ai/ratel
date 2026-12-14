@@ -15,14 +15,6 @@ export async function isRestrictedBySupportSession(): Promise<boolean> {
 }
 
 /**
- * Whether the reader is the open-source demo visitor (ADR-0027): restricted as a support session
- * is, but here to be shown around, so the guided tour still starts and records.
- */
-export async function isDemoVisitor(): Promise<boolean> {
-  return (await composition.session.actingAs())?.kind === "demo";
-}
-
-/**
  * The support session that restricts this request: the one the edition resolved, or, when it only
  * sees a marker it can't resolve (a stale or forged cookie, which upstream also refuses on), a
  * read-only session with no target. Null when there is none. What write paths that take an

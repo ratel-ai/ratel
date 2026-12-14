@@ -5,10 +5,6 @@ import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import {
-  isRestrictedBySupportSession,
-  SUPPORT_SESSION_RESTRICTED_MESSAGE,
-} from "@/lib/platform/support-session";
-import {
   reportServerException,
   type ServerEventName,
   trackServerEvent,
@@ -95,9 +91,6 @@ export async function runFixSimulationAction(
 ): Promise<EvalActionResult> {
   const actor = await authorize(projectId, fixId);
   if (!actor) return DENIED;
-  // Calls a model: never in a read-only session (support, or the open-source demo visitor).
-  if (await isRestrictedBySupportSession())
-    return { ok: false, message: SUPPORT_SESSION_RESTRICTED_MESSAGE };
   try {
     const outcome = await runSimulation(fixId, {
       projectId: actor.projectId,
@@ -131,9 +124,6 @@ export async function createEvalSetAction(
 ): Promise<EvalActionResult> {
   const actor = await authorize(projectId, fixId);
   if (!actor) return DENIED;
-  // May queue a fix draft, which calls a model: never in a read-only session.
-  if (await isRestrictedBySupportSession())
-    return { ok: false, message: SUPPORT_SESSION_RESTRICTED_MESSAGE };
   try {
     const ctx = await loadFixContext(actor.projectId, fixId);
     if (!ctx) return { ok: false, message: "This fix isn't open any more." };
@@ -158,9 +148,6 @@ export async function addRunsFromHistoryAction(
 ): Promise<EvalActionResult> {
   const actor = await authorize(projectId, fixId);
   if (!actor) return DENIED;
-  // May queue a fix draft, which calls a model: never in a read-only session.
-  if (await isRestrictedBySupportSession())
-    return { ok: false, message: SUPPORT_SESSION_RESTRICTED_MESSAGE };
   try {
     const ctx = await loadFixContext(actor.projectId, fixId);
     if (!ctx)
@@ -193,9 +180,6 @@ export async function addEvalRunAction(
 ): Promise<EvalActionResult> {
   const actor = await authorize(projectId, fixId);
   if (!actor || typeof runOrTraceId !== "string") return DENIED;
-  // May queue a fix draft, which calls a model: never in a read-only session.
-  if (await isRestrictedBySupportSession())
-    return { ok: false, message: SUPPORT_SESSION_RESTRICTED_MESSAGE };
   const value = runOrTraceId.trim();
   if (!value || value.length > 200) return { ok: false, message: "Paste a run id or a trace id." };
   try {

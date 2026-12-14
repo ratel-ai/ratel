@@ -48,11 +48,6 @@ export interface TourStep {
   demoOnly?: boolean;
   /** The body when this deployment has no model for the agent (`agentModelConfig`). */
   bodyWithoutModel?: string;
-  /**
-   * The body for a reader who may look but not change (the open-source demo visitor, ADR-0027),
-   * when `body` asks for a change. It wins over `bodyWithoutModel`.
-   */
-  bodyReadOnly?: string;
   /** A button that ends the tour and opens the project agent with `prompt` in its box, not sent. */
   agentPrompt?: { label: string; prompt: string };
 }
@@ -63,8 +58,6 @@ export const AGENT_TOUR_TARGET = "project-agent";
 export const DEMO_AGENT_QUESTION = "Why does track_material_delivery fail so often?";
 /** The tour covers the page, so the agent opens after it. */
 const OPEN_AGENT = "After the tour, click it or press ⌘E (Ctrl+E on Windows and Linux).";
-/** What a read-only reader does to make a change. */
-const READ_ONLY = "This demo is read-only: sign in as the admin to change it.";
 const NO_MODEL =
   "This install has no model for the agent yet: set ANTHROPIC_API_KEY (or ANTHROPIC_BACKEND=bedrock) in .env and restart.";
 
@@ -74,7 +67,6 @@ export const TOUR_STEPS: readonly TourStep[] = [
     target: "nav-overview",
     title: "Overview: how this project is doing",
     body: "The numbers, your agents and MCP servers, the Health score and what needs attention. Edit to add, remove, move and resize the widgets.",
-    bodyReadOnly: `The numbers, your agents and MCP servers, the Health score and what needs attention. ${READ_ONLY}`,
     placement: "right",
   },
   {
@@ -118,7 +110,6 @@ export const TOUR_STEPS: readonly TourStep[] = [
     target: "needs-you",
     title: "The agent leaves cards for you",
     body: "Here the agent left cards from the demo's traces. Accept a proposal to apply it, with no model call, or use Copy prompt to hand a card to Claude Code.",
-    bodyReadOnly: `Here the agent left cards from the demo's traces. Use Copy prompt to hand a card to Claude Code. ${READ_ONLY}`,
     placement: "bottom",
     demoOnly: true,
   },
@@ -128,7 +119,6 @@ export const TOUR_STEPS: readonly TourStep[] = [
     title: "Ask the project agent",
     body: `It reads this project's traces, health and context. ${OPEN_AGENT} Enter works with you on this page. ⌘Enter asks in the background, and the answer comes back as a card.`,
     bodyWithoutModel: `It reads this project's traces, health and context. ${OPEN_AGENT} ${NO_MODEL} Until then it answers with what to set, and its cards still work.`,
-    bodyReadOnly: `It reads this project's traces, health and context. ${OPEN_AGENT} Its Agent page has a chat it already answered. To ask it yourself, sign in as the admin.`,
     placement: "top",
   },
   {
@@ -137,7 +127,6 @@ export const TOUR_STEPS: readonly TourStep[] = [
     title: "Try a question about the demo",
     body: `Ask the agent puts “${DEMO_AGENT_QUESTION}” in its box. Send it: the agent reads the failed traces and answers from them.`,
     bodyWithoutModel: `Ask the agent puts “${DEMO_AGENT_QUESTION}” in its box. ${NO_MODEL} Without a model, a sent question gets only a note on what to set.`,
-    bodyReadOnly: `Ask the agent puts “${DEMO_AGENT_QUESTION}” in its box. This demo is read-only, so it does not send: the answered chat on the Agent page shows what it says. To send it, sign in as the admin.`,
     placement: "top",
     demoOnly: true,
     agentPrompt: { label: "Ask the agent", prompt: DEMO_AGENT_QUESTION },
@@ -146,24 +135,17 @@ export const TOUR_STEPS: readonly TourStep[] = [
 
 /**
  * The steps for this project and deployment, before the page is read: the demo's steps only on
- * the demo project, the read-only text for a reader who may not change anything, else the agent's
- * no-model text when the agent has no model.
+ * the demo project, and the agent's no-model text when the agent has no model.
  */
 export function tourStepsFor(
   steps: readonly TourStep[],
-  {
-    isDemoProject,
-    agentHasModel,
-    readOnly = false,
-  }: { isDemoProject: boolean; agentHasModel: boolean; readOnly?: boolean },
+  { isDemoProject, agentHasModel }: { isDemoProject: boolean; agentHasModel: boolean },
 ): TourStep[] {
   return steps
     .filter((step) => !step.demoOnly || isDemoProject)
-    .map((step) => {
-      if (readOnly && step.bodyReadOnly) return { ...step, body: step.bodyReadOnly };
-      if (!agentHasModel && step.bodyWithoutModel) return { ...step, body: step.bodyWithoutModel };
-      return step;
-    });
+    .map((step) =>
+      !agentHasModel && step.bodyWithoutModel ? { ...step, body: step.bodyWithoutModel } : step,
+    );
 }
 
 /**

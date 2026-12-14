@@ -9,7 +9,7 @@ import { shouldOfferTour } from "@/lib/console/onboarding/tour-state";
 import { readTourStatus } from "@/lib/console/onboarding/tour-status";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
-import { isDemoVisitor, isRestrictedBySupportSession } from "@/lib/platform/support-session";
+import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 
 export const metadata = { title: "Project home" };
 
@@ -55,11 +55,7 @@ async function ProjectHomeContent({ params, searchParams }: ProjectHomePageProps
     edition: composition.session.tourStatus,
     cookie: () => cookieStore.get(TOUR_STATUS_COOKIE)?.value,
   });
-  // The demo visitor is restricted the same way, but came to be shown around.
-  const [inSupportSession, demoVisitor] = await Promise.all([
-    isRestrictedBySupportSession(),
-    isDemoVisitor(),
-  ]);
+  const inSupportSession = await isRestrictedBySupportSession();
   const { range, peek } = await searchParams;
   return (
     <FocusedOverviewPage
@@ -67,9 +63,7 @@ async function ProjectHomeContent({ params, searchParams }: ProjectHomePageProps
       organization={organization}
       range={range}
       peek={peek}
-      offerTour={(demoVisitor || !inSupportSession) && shouldOfferTour(tourStatus)}
-      recordTour={demoVisitor || !inSupportSession}
-      readOnlyTour={inSupportSession}
+      offerTour={!inSupportSession && shouldOfferTour(tourStatus)}
       inSupportSession={inSupportSession}
     />
   );

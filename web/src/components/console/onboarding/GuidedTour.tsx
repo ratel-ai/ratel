@@ -54,8 +54,6 @@ export interface GuidedTourProps {
   isDemoProject: boolean;
   /** Whether the project agent has a model: without one its steps say what to set. */
   agentHasModel: boolean;
-  /** Read-only step text, for a reader who may not change anything. */
-  readOnly?: boolean;
   /** Analytics label for where the tour ran. */
   surface: string;
   /**
@@ -139,7 +137,6 @@ export function GuidedTour({
   offer,
   isDemoProject,
   agentHasModel,
-  readOnly = false,
   surface,
   onFinish,
 }: GuidedTourProps) {
@@ -162,7 +159,7 @@ export function GuidedTour({
     if (!offer) return;
     let cancelled = false;
     let frame = 0;
-    const candidates = tourStepsFor(TOUR_STEPS, { isDemoProject, agentHasModel, readOnly });
+    const candidates = tourStepsFor(TOUR_STEPS, { isDemoProject, agentHasModel });
     const measure = () =>
       candidates
         .map((step) =>
@@ -212,7 +209,7 @@ export function GuidedTour({
       window.clearTimeout(timer);
       cancelAnimationFrame(frame);
     };
-  }, [offer, isDemoProject, agentHasModel, readOnly, surface]);
+  }, [offer, isDemoProject, agentHasModel, surface]);
 
   const step = steps?.[index];
 
