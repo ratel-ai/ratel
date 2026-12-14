@@ -91,12 +91,14 @@ of these are true on each request:
 2. The install has an admin, so the setup page stays first.
 3. Every project is a demo (`projects.is_demo`), and one exists. A real project closes the demo.
 
-The demo visitor is always a member, whatever its row says, and cannot be made an admin. It is
-also read-only: the session port's `actingAs` answers `kind: "demo"`, so the core refuses it every
-write that it refuses a support session (API keys and other credentials, deletes, runs that call a
-model). The guided tour still starts for it, with steps that ask for no change. OIDC never signs
-in as it. A closed demo deletes the visitor's sessions, so they
-do not come back when the real project goes or the setting returns. Work
+The demo visitor is always a member, whatever its row says, and cannot be made an admin. On the
+sample project it has a member's permissions, under the same checks, quotas and budgets: it writes,
+makes API keys, runs evaluations and the playground, and talks to the project agent, which calls
+the configured model. It cannot create a project (`SessionPort.mayCreateProjects`): a new project
+would end its demo, and the key that comes with one would outlive the demo in a project that is
+not a sample. Its keys are keys of a demo project, so they never reach a real project. A closed
+demo deletes the visitor's sessions, so they do not come back when the real project goes or the
+setting returns. OIDC never signs in as it. Work
 with no session (an agent's background run) does not reach it once the demo closes. Making a link
 needs shell access to the host, as a password reset does. No request header opens it: the token
 is the only credential. A demo visitor on an install with real data would need a project scope in

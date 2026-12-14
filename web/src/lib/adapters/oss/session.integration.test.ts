@@ -94,12 +94,8 @@ describe("oss session", () => {
     const session = await port.resolveSession();
     assert.equal(session?.user.externalId, DEMO_VISITOR_EXTERNAL_ID);
     assert.equal(session?.role, "member");
-    // Read-only: every write that a support session may not do is refused to the visitor too.
-    assert.deepEqual(await port.actingAs(), {
-      kind: "demo",
-      targetId: session?.user.id,
-      readOnly: true,
-    });
+    // A normal member of the sample project: no support-session treatment.
+    assert.equal(await port.actingAs(), null);
     assert.deepEqual(await port.userMemberships?.(DEMO_VISITOR_EXTERNAL_ID), [
       { organization: ORGANIZATION, role: "member" },
     ]);
@@ -112,6 +108,9 @@ describe("oss session", () => {
     });
     const adminToken = (await createSession(db, fixtureAdmin.id)).token;
     assert.equal(await admin.actingAs(), null, "an admin is not restricted");
+    // Member parity on the sample project, but no new project: it would outlive the demo.
+    assert.equal(await port.mayCreateProjects?.(), false);
+    assert.equal(await admin.mayCreateProjects?.(), true);
 
     demoLaunch = false;
     assert.equal(await port.resolveSession(), null, "links turned off");
