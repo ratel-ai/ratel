@@ -283,6 +283,21 @@ test("the rollup read gives the span read's and Postgres' figures: built, marked
     await postgres.readActivity(PROJECT_ID, WINDOW),
   );
   assert.ok(marked);
+
+  // A long list of traces to read from the spans (a day written again): 4,900 marked trace-days of
+  // 32-character ids, more than the default `max_query_size` holds twice.
+  await ch.client.command({
+    query: `INSERT INTO agent_run_marks (project_id, day, trace_id, version)
+      SELECT {projectId:String}, toDate('2026-11-11'), lower(hex(MD5(toString(number)))),
+        toUInt64(toUnixTimestamp64Micro(now64(6)))
+      FROM numbers(4900)`,
+    query_params: { projectId: PROJECT_ID },
+  });
+  assert.deepEqual(
+    await reads.rollup.readActivity(PROJECT_ID, WINDOW),
+    await postgres.readActivity(PROJECT_ID, WINDOW),
+    "4,900 traces read from the spans",
+  );
 });
 
 /** The client, with `hook` run once after its first query that names `text` returns. */

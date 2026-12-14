@@ -6,8 +6,10 @@
 -- (`scripts/build-agent-run-rollup.mts`).
 --
 -- The failure rule of the agents activity, stored once per span: status 2 or an `error.type`
--- attribute. A read of it no longer reads the attribute keys of each span.
-ALTER TABLE spans {on_cluster} ADD COLUMN IF NOT EXISTS is_error UInt8 MATERIALIZED status_code = 2 OR mapContains(attributes, 'error.type');
+-- attribute. A read of it no longer reads the attribute keys of each span. Until a part has the
+-- column (MATERIALIZE COLUMN), a read computes it from the keys only (`attributes.keys`), as the
+-- read before it did.
+ALTER TABLE spans {on_cluster} ADD COLUMN IF NOT EXISTS is_error UInt8 MATERIALIZED status_code = 2 OR has(attributes.keys, 'error.type');
 -- The builds: one row per project, UTC day and trace, with the trace's agent spans of that day,
 -- one tuple per agent, read from `spans FINAL`. Its version is the time of that read minus the
 -- build lag, in microseconds. A trace-day with no agent span is built with no runs.

@@ -70,8 +70,13 @@ const MAX_DAILY_ROWS = 5_000;
 const MAX_ENVIRONMENTS = 50;
 /** The agents the scan returns before the cut to {@link MAX_AGENTS}: the handoffs need them all. */
 const MAX_SCANNED_AGENTS = 10_000;
-/** The traces a rollup read reads from the spans at most: a parameter of the query. */
+/** The traces a rollup read reads from the spans at most: a list in the query's text, twice. */
 const MAX_SPAN_TRACES = 5_000;
+/**
+ * The size of the rollup read's text at most (`max_query_size`, 256 KiB by default): the list of
+ * {@link MAX_SPAN_TRACES} trace ids twice, of up to 64 characters each, and the rest.
+ */
+const ROLLUP_QUERY_SIZE = 4 * 1024 * 1024;
 const DAY_MS = 86_400_000;
 const DAY_US = 86_400_000_000;
 
@@ -107,7 +112,9 @@ async function rollupAgents(
 ): Promise<AgentScanRow[]> {
   const spanTraces = await rollupPlan(client, window, params);
   if (spanTraces)
-    return readRows<AgentScanRow>(client, rollupAgentsQuery(window, spanTraces), params);
+    return readRows<AgentScanRow>(client, rollupAgentsQuery(window, spanTraces), params, {
+      max_query_size: ROLLUP_QUERY_SIZE,
+    });
   if (required) throw new Error("the agent run rollup does not cover the window");
   return readRows<AgentScanRow>(client, spanAgentsQuery(window), params);
 }

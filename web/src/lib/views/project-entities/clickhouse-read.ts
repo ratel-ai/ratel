@@ -25,17 +25,18 @@ export function mergeParams(merges: ReadonlyMap<string, string>): Record<string,
   return { mergeFrom: [...merges.keys()], mergeTo: [...merges.values()] };
 }
 
-/** The rows of one query, as JSON objects. */
+/** The rows of one query, as JSON objects. `settings` add to {@link READ_SETTINGS}. */
 export async function readRows<T>(
   client: ClickHouseClient,
   query: string,
   params: Record<string, unknown>,
+  settings: Record<string, number | string> = {},
 ): Promise<T[]> {
   const result = await client.query({
     query,
     query_params: params,
     format: "JSONEachRow",
-    clickhouse_settings: READ_SETTINGS,
+    clickhouse_settings: { ...READ_SETTINGS, ...settings },
   });
   return (await result.json()) as T[];
 }

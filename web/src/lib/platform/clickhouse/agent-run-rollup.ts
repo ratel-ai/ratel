@@ -44,7 +44,7 @@ export const AGENT_RUN_ROLLUP_COVERAGE_TABLE = "agent_run_rollup_coverage";
 export const BUILD_LAG_MS = 120_000;
 
 /** The queued marks one build statement takes at most. */
-const BUILD_CHUNK = 50_000;
+const BUILD_CHUNK = 20_000;
 /** The time of one drain step. */
 const BUILD_BUDGET_MS = 20_000;
 
@@ -117,10 +117,10 @@ export async function buildAgentRunDay(
 export type OldDaysBuild = { days: number; traceDays: number; coveredSince: Date | null };
 
 /**
- * The build of the days written before the migration (the operator step): each day of `spans`, from
- * the newest to the oldest, and after each one the coverage from that day on. It goes on below the
- * coverage, so a stopped run resumes where it stopped. Past the oldest day it records the coverage
- * of all time. `onDay` hears of each day; `pauseMs` waits between days.
+ * The build of the days written before the migration (the operator step): each day that has spans,
+ * from the newest to the oldest, and after each one the coverage from that day on. It goes on below
+ * the coverage, so a stopped run resumes where it stopped. Past the oldest day it records the
+ * coverage of all time (also when `spans` is empty). `onDay` hears of each day; `pauseMs` waits between days.
  */
 export async function buildOldAgentRunDays(
   client: ClickHouseClient,
@@ -132,25 +132,23 @@ export async function buildOldAgentRunDays(
 ): Promise<OldDaysBuild> {
   const { lagMs, pauseMs = 0, onDay } = options;
   const out: OldDaysBuild = { days: 0, traceDays: 0, coveredSince: await agentRunCoverage(client) };
+  // The days that have spans, newest first: a span with a wrong time (1970, a year ahead) adds one
+  // day, not every day between.
   const result = await client.query({
-    query: `SELECT toString(toDate(min(started_at))) AS first, toString(toDate(max(started_at))) AS last,
-      count() AS n FROM spans`,
+    query: "SELECT DISTINCT toString(toDate(started_at)) AS day FROM spans ORDER BY day DESC",
     format: "JSONEachRow",
   });
-  const [range] = await result.json<{ first: string; last: string; n: string | number }>();
-  if (range && Number(range.n) > 0) {
-    let day = out.coveredSince ? dayBefore(out.coveredSince) : range.last;
-    while (day >= range.first) {
-      const traceDays = await buildAgentRunDay(client, day, { lagMs });
-      const since = new Date(`${day}T00:00:00.000Z`);
-      await recordAgentRunCoverage(client, since);
-      out.days += 1;
-      out.traceDays += traceDays;
-      out.coveredSince = since;
-      onDay?.(day, traceDays);
-      day = dayBefore(since);
-      if (pauseMs > 0) await new Promise((resolve) => setTimeout(resolve, pauseMs));
-    }
+  const below = out.coveredSince ? dayBefore(out.coveredSince) : null;
+  for (const { day } of await result.json<{ day: string }>()) {
+    if (below !== null && day > below) continue;
+    const traceDays = await buildAgentRunDay(client, day, { lagMs });
+    const since = new Date(`${day}T00:00:00.000Z`);
+    await recordAgentRunCoverage(client, since);
+    out.days += 1;
+    out.traceDays += traceDays;
+    out.coveredSince = since;
+    onDay?.(day, traceDays);
+    if (pauseMs > 0) await new Promise((resolve) => setTimeout(resolve, pauseMs));
   }
   if (out.coveredSince?.getTime() !== 0) {
     out.coveredSince = new Date(0);
