@@ -57,11 +57,16 @@ test("an answer the alert cannot hold is refused, never repaired by a guess", ()
     answer({ threshold: -1 }),
     answer({ threshold: "ten" }),
     answer({ windowMinutes: 30 }),
-    answer({ name: "" }),
     answer({ measure: "none" }),
   ]) {
     assert.equal(parseAlertWords(bad).ok, false, bad);
   }
+});
+
+test("a draft with no name is named after what it watches", () => {
+  const parsed = parseAlertWords(answer({ name: " " }));
+  assert.ok(parsed.ok);
+  assert.equal(parsed.draft.name, "Error rate");
 });
 
 test("a name is kept to the alerts page's length", () => {

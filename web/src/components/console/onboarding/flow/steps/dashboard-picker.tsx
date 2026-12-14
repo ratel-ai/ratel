@@ -277,7 +277,7 @@ function DraftReview({
       />
       <ul aria-label="Charts" className="flex flex-col gap-1">
         {draft.widgets.map((widget, index) => (
-          <li key={`${index}-${widget.title}`}>
+          <li key={`${widget.title}|${widget.query.text}`}>
             <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-1 py-1 text-ui text-fg hover:bg-hover/60">
               <input
                 type="checkbox"

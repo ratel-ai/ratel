@@ -115,8 +115,9 @@ export function parseAlertWords(text: string): AlertWordsParse {
   const threshold = answer.threshold;
   if (typeof threshold !== "number" || !Number.isFinite(threshold) || threshold < 0)
     return { ok: false };
-  const name = typeof answer.name === "string" ? answer.name.trim() : "";
-  if (!name) return { ok: false };
+  // A draft with no name is named after what it watches: the person can change it before adding it.
+  const name =
+    (typeof answer.name === "string" ? answer.name.trim() : "") || MEASURES[measure].label;
   return {
     ok: true,
     draft: {
