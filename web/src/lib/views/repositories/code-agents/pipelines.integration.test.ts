@@ -8,6 +8,8 @@ import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { changedAgents } from "../before-after/agents";
 import { agentFacts } from "../before-after/store";
 import { FakeGitHubApp } from "../github/fake";
+import { TarballTooLargeError } from "../github/port";
+import { MAX_TARBALL_BYTES } from "../github/read";
 import { linkCodeAgents, traceKeysOf } from "../links/link-agents";
 import { codeAgentLinkStore } from "../links/store";
 import type { ProjectRepositoryRow } from "../schema";
@@ -357,6 +359,57 @@ describe("an app with five pipelines", () => {
       facts,
     );
     assert.deepEqual(change.map((agent) => agent.name).sort(), ["assign_topics", "topics_names"]);
+    // A shared helper of the app that no pipeline's folder holds is each pipeline's.
+    const shared = changedAgents(
+      [
+        {
+          path: "web/src/lib/platform/model-call.ts",
+          oldPath: "web/src/lib/platform/model-call.ts",
+          status: "modified",
+          binary: false,
+          added: ["const y = 2;"],
+          removed: [],
+        },
+      ],
+      facts,
+    );
+    assert.equal(shared.length, 10);
+  });
+
+  test("a tarball past the limit stops the key search, named in the result", async () => {
+    await span("draft_fix");
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    const big = app();
+    const limits: (number | undefined)[] = [];
+    big.downloadTarball = async (_repository, _sha, options) => {
+      limits.push(options?.maxBytes);
+      throw new TarballTooLargeError(options?.maxBytes ?? 0);
+    };
+    const result = await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps({ app: big }));
+    assert.deepEqual(limits, [MAX_TARBALL_BYTES]);
+    assert.equal(
+      (result as { keySearchError: string | null }).keySearchError,
+      "the code was not searched for agent keys: the repository is too large",
+    );
+    assert.deepEqual(
+      (await agents()).map((row) => [row.agentKey, row.status]),
+      [["draft_fix", "detected"]],
+    );
+  });
+
+  test("a folder agent linked to a key no code sets stays beside the keyed agents", async () => {
+    await span("acme-web-main");
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    assert.equal((await linked())["web/src/lib/agents/runtime/run.ts"]?.key, "acme-web-main");
+    await span("draft_fix");
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    assert.deepEqual(
+      (await agents()).map((row) => [row.agentKey, row.status]),
+      [
+        ["", "detected"],
+        ["draft_fix", "detected"],
+      ],
+    );
   });
 
   test("a person who confirms a keyed agent's own key keeps that agent", async () => {

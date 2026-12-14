@@ -20,6 +20,7 @@ import { codeAgents } from "../code-agents/schema";
 import { projectRepositories } from "../schema";
 import type { RepositoryDb } from "../store";
 import type { GithubEventSummary, GithubEventType } from "./normalize";
+import type { AgentFolder } from "./rows";
 import { type GithubEventRow, githubEvents } from "./schema";
 
 /** One event as the read port returns it (see "For the Project Agent" in the module README). */
@@ -212,12 +213,21 @@ export async function codeAgentFolders(
   projectId: string,
   repositoryId: number,
   db: RepositoryDb = getDb(),
-): Promise<Array<{ id: string; folder: string }>> {
-  return db
-    .select({ id: codeAgents.id, folder: agentScopeFolder })
+): Promise<AgentFolder[]> {
+  const rows = await db
+    .select({
+      id: codeAgents.id,
+      folder: agentScopeFolder,
+      agentKey: codeAgents.agentKey,
+      appFolder: codeAgents.folder,
+    })
     .from(codeAgents)
     .where(and(eq(codeAgents.projectId, projectId), eq(codeAgents.repositoryId, repositoryId)))
     .orderBy(asc(codeAgents.folder));
+  return rows.map(({ agentKey, appFolder, ...row }) => ({
+    ...row,
+    ...(agentKey ? { appFolder } : {}),
+  }));
 }
 
 function view(row: GithubEventRow): GithubEventView {

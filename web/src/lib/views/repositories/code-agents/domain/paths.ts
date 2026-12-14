@@ -119,6 +119,20 @@ export function isSource(path: string, language: Language): boolean {
   return !TEST_FILE.test(basename(path)) && !TEST_DIR.test(path);
 }
 
+/**
+ * Test data, mocks, seeds and stories: they copy the strings of the real code, so the search of
+ * the agent keys never reads them (`fixtures.ts`, `user.fixture.ts`, `__mocks__/`, `seed/`).
+ */
+const FIXTURE_DIR =
+  /(^|\/)(__fixtures__|__mocks__|fixtures?|mocks?|seeds?|stories|storybook|testdata|test-support)\//;
+const FIXTURE_FILE =
+  /(^|[._-])(fixtures?|mocks?|seeds?|stories|test-support|fake)(\.[\w-]+)?\.[cm]?[jt]sx?$|^(fixtures?|mocks?|seeds?|fake)\.py$/;
+
+/** Whether a path is test data, a mock, a seed or a story: no agent key is searched in it. */
+export function isFixturePath(path: string): boolean {
+  return FIXTURE_DIR.test(path) || FIXTURE_FILE.test(basename(path));
+}
+
 /** Lock files: long, and they say nothing the manifest does not. */
 export function isLockFile(path: string): boolean {
   return /^(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|poetry\.lock|uv\.lock|Pipfile\.lock)$/.test(

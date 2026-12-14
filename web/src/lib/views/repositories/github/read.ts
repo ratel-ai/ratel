@@ -52,12 +52,10 @@ export async function readRepositoryAt(
     tree: [...tree.entries].sort((a, b) => a.path.localeCompare(b.path)),
     truncated: tree.truncated,
     readFile: (path) => app.readFile(repository, sha, path),
-    readFiles: async (read) => {
-      const tarball = await app.downloadTarball(repository, sha);
-      if (tarball.byteLength > MAX_TARBALL_BYTES) {
-        throw new Error(`The tarball is past the limit: ${tarball.byteLength} bytes`);
-      }
-      return readTarballFiles(tarball, read);
-    },
+    readFiles: async (read) =>
+      readTarballFiles(
+        await app.downloadTarball(repository, sha, { maxBytes: MAX_TARBALL_BYTES }),
+        read,
+      ),
   };
 }

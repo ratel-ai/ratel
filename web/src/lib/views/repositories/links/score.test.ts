@@ -453,6 +453,24 @@ describe("the code-key signal", () => {
     assert.equal(scorePair(pipeline, key({ agentKey: "intent_names" }), MANY).score, 0);
   });
 
+  test("an agent whose code sets the key links to it over a framework conflict", () => {
+    const pipeline = agent({
+      id: "c1",
+      name: "triage",
+      agentKey: "triage",
+      entryPoint: "web/triage.ts",
+      framework: "vercel-ai",
+    });
+    const { links } = chooseLinks(
+      [pipeline, agent({ id: "c2", name: "triage", folder: "triage", framework: "langgraph" })],
+      [key({ agentKey: "triage", scopes: ["langgraph"] })],
+    );
+    assert.deepEqual(
+      links.map((link) => [link.codeAgentId, link.source]),
+      [["c1", "code-key"]],
+    );
+  });
+
   test("property: keyed agents of random pipelines each link to their own key, never a key twice", () => {
     let seed = 42;
     const random = () => {
