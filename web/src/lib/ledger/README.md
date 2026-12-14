@@ -38,3 +38,12 @@ session (`loadRunTraceTurns`). A turn moves when ingest finds the session later
 the ledger has enough closed turns) and `onBacklogProgress` (a first reading from the last
 week while an older backlog still builds). `readings/trace-signals/register.ts` sets them when the
 registry loads; the ledger never imports L4. Owned files and why are listed in `lib/README.md`.
+
+**With `telemetry.clickhouse.only` (`CLICKHOUSE_ONLY=1`).** Trace events live in ClickHouse only
+(RTL-2269), so the build reads them there (`turns/clickhouse-reads.ts`): the event page, its hits,
+the unbuilt count, the due projects and `hasEventsSince`. The turns, steps and the build cursor stay
+in Postgres. The page horizon is the same: an event writer takes `lock table trace_events in row
+exclusive mode` in its Postgres transaction and stamps `received_at` from the Postgres clock, so the
+oldest open writer still holds back the page. `turns/sources.ts` reads the event traces and spans
+from ClickHouse, and `trace_tasks` are built from the ClickHouse events. The agent-run backfill
+refuses to run with the setting on (it walks the spans in Postgres).

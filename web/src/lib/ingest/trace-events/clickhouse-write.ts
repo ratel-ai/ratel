@@ -146,7 +146,7 @@ export type BuildableHit = {
 const nullable = <T>(value: T | null | undefined): T | null => value ?? null;
 
 /** An event's time, the `coalesce(occurred_at, received_at)` of the readers. */
-function eventTime(row: BuildableTraceEvent, receivedAt: Date): Date {
+function eventTime(row: BuildableTraceEvent, receivedAt: Date | string): Date | string {
   return row.occurredAt ?? row.receivedAt ?? receivedAt;
 }
 
@@ -159,7 +159,7 @@ function eventTime(row: BuildableTraceEvent, receivedAt: Date): Date {
 export function buildTraceEventRow(
   row: BuildableTraceEvent,
   version: number,
-  receivedAt: Date,
+  receivedAt: Date | string,
 ): BuiltRow {
   const received = row.receivedAt ?? receivedAt;
   return {
@@ -213,7 +213,7 @@ export function buildTraceEventHitRows(
   event: BuildableTraceEvent,
   hits: readonly BuildableHit[],
   version: number,
-  receivedAt: Date,
+  receivedAt: Date | string,
 ): BuiltRow[] {
   const received = event.receivedAt ?? receivedAt;
   return hits.map((hit) => ({
@@ -243,7 +243,7 @@ export function isToolCall(row: { type: string | null; toolId?: string | null })
 export function buildToolCallRow(
   row: BuildableTraceEvent,
   version: number,
-  receivedAt: Date,
+  receivedAt: Date | string,
 ): BuiltRow | null {
   if (!isToolCall(row)) return null;
   const received = row.receivedAt ?? receivedAt;

@@ -1,4 +1,5 @@
 import type { ClickHouseClient } from "@clickhouse/client";
+import { type SQL, sql } from "drizzle-orm";
 import {
   type BuildableHit,
   type BuildableTraceEvent,
@@ -38,9 +39,38 @@ export type CandidateEvent = { row: BuildableTraceEvent; hits: readonly Buildabl
 export type ClickHousePlan = {
   /** The ids the batch stores (new and rewritten), as Postgres's `returning`. */
   stored: Set<string>;
-  /** Writes the deletes, the hits, the tool calls and the events. Throws when a write fails. */
-  write(): Promise<void>;
+  /**
+   * Writes the deletes, the hits, the tool calls and the events, received at `receivedAt` (a Date,
+   * or a time text of `eventWriteStamp`). Throws when a write fails.
+   */
+  write(receivedAt?: Date | string): Promise<void>;
 };
+
+type ExecuteDb = { execute: (query: SQL) => Promise<unknown> };
+
+/**
+ * The turn build reads events up to the start of the oldest open transaction that writes
+ * `trace_events` (`turnEventsHorizon` in `ledger/turns/queries.ts`), found by its lock. With the
+ * events in ClickHouse alone, a transaction that writes them takes the same lock first, so the
+ * build waits for it as for a Postgres write. Call it inside the transaction.
+ */
+export async function lockTraceEventWrites(tx: ExecuteDb): Promise<void> {
+  await tx.execute(sql`lock table trace_events in row exclusive mode`);
+}
+
+/**
+ * The receipt time of events written now, from the Postgres clock (`clock_timestamp()`), as
+ * ClickHouse time text with its microseconds: later than the start of the transaction, as the
+ * build's horizon needs, whatever the clock of this host.
+ */
+export async function eventWriteStamp(tx: ExecuteDb): Promise<string> {
+  const result = (await tx.execute(
+    sql`select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') as at`,
+  )) as { rows: { at: string }[] };
+  const at = result.rows[0]?.at;
+  if (!at) throw new Error("the Postgres clock gave no time");
+  return at;
+}
 
 /** Runs a read of the setting, tried three times; then it throws and fails the batch. */
 function read<T>(
@@ -160,14 +190,14 @@ export async function planTraceEventsInClickHouse(
           ),
         );
 
-  const receivedAt = new Date();
+  // The receipt time is the write's (`write`), as Postgres's `now()` of a new or rewritten row.
   const toStore = [...fresh, ...rewritten].map(({ row, hits }) => ({
-    row: { ...row, receivedAt },
+    row: { ...row, receivedAt: undefined },
     hits,
   }));
   return {
     stored: new Set(toStore.map(({ row }) => row.id)),
-    write: async () => {
+    write: async (receivedAt: Date | string = new Date()) => {
       if (toStore.length === 0 && deleted.size === 0) return;
       const deleteVersion = writeVersion();
       const gone = [...deleted];
