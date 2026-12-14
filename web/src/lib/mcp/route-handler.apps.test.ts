@@ -25,7 +25,6 @@ import { createTokenBucketRateLimiter } from "@/lib/platform/rate-limit";
 // operator's ClickHouse tools (monitoring/clickhouse.test.ts has them), and these tests read no
 // telemetry.
 delete process.env.CLICKHOUSE_URL;
-delete process.env.CLICKHOUSE_ONLY;
 resetConfigForTests();
 
 /**

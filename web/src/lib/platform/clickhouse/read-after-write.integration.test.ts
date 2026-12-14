@@ -16,7 +16,7 @@ import { ClickHouseOnlyWriteError, readAfterWriteSettings } from "./only";
 import { CLICKHOUSE_SKIP, setClickHouseForWrites, testClickHouseSettings } from "./test-support";
 
 /**
- * RTL-2250, the read-after-write rule of `telemetry.clickhouse.only` on a cluster: a write waits
+ * RTL-2250, the read-after-write rule on a cluster: a write waits
  * for every replica (`readAfterWriteSettings`), so a read on any replica sees a row the same batch
  * wrote, and a replica that cannot take the write fails the batch, which the queue tries again.
  * Needs two replicas of one shard (`test-cluster/docker-compose.yml`): `TEST_CLICKHOUSE_URL` on
@@ -57,7 +57,6 @@ before(async () => {
   });
   restore = await setClickHouseForWrites(settings);
   process.env.CLICKHOUSE_CLUSTER = CLUSTER;
-  process.env.CLICKHOUSE_ONLY = "1";
   resetConfigForTests();
   pglite = await createMigratedPGlite();
   await pglite.exec(`
@@ -70,7 +69,6 @@ before(async () => {
 after(async () => {
   if (skip) return;
   delete process.env.CLICKHOUSE_CLUSTER;
-  delete process.env.CLICKHOUSE_ONLY;
   await restore();
   try {
     await writer.command({

@@ -112,7 +112,7 @@ test("a failed ClickHouse migration ends the step with success, or fails it when
     onClickHouseFailure: (fault) => logged.push(fault),
   });
   assert.equal(failure?.error, "ClickHouse refused the statement");
-  // CLICKHOUSE_ONLY: ClickHouse is the only store of the trace data, so the deploy stops.
+  // ClickHouse is the only store of the trace data, so the boot and the deploy stop.
   await assert.rejects(
     runMigrationStep({
       postgres: async () => undefined,
