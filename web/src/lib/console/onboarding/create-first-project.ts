@@ -31,8 +31,6 @@ export type CreateProjectState =
       apiKey: string;
       /** Whether the edition kept the key, so the reveal says it can be shown again later. */
       keyRevealable: boolean;
-      /** Whether the key reveal shows "What Ratel will read" and the content-capture opt-in. */
-      showCaptureConsent: boolean;
     };
 
 export { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/api-key-actions";
@@ -240,6 +238,5 @@ export async function createFirstProject(
     slug: project.slug,
     apiKey: key.plaintext,
     keyRevealable,
-    showCaptureConsent: true,
   };
 }

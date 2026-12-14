@@ -83,7 +83,7 @@ docker compose up -d --wait
 
 This pulls `ratelai/ratel` at `RATEL_VERSION`: the value in `.env`, else the default in `docker-compose.yml`, which each release sets. Open `http://localhost:3000`.
 
-With no configuration, the console, ingest, the MCP server and the sample project work, and the readings that need a model report themselves skipped. Some parts need settings in `.env`:
+With no configuration, the console, ingest and the MCP server work, and the readings that need a model report themselves skipped. Some parts need settings in `.env`:
 
 | To use | Set |
 |---|---|
@@ -196,7 +196,7 @@ A new install deletes spans and logs older than 90 days, so its disk does not fi
 docker compose --profile demo run --rm demo
 ```
 
-A fresh install seeds this sample project, Site Copilot, by itself the first time the console opens with no project: 30 days of agent activity, marked as sample data, seeded once per organization (deleting it does not bring it back). Some pages fill in over the next couple of minutes. This command replaces it with a fresh copy, or restores it after a delete. Its copy also has what the project agent would have found by now, with no model call: three cards in Needs you (Accept on the alert card creates a real alert), an answered chat on the Agent page and the agent's Memory. The guided tour (**Take the tour** on the Overview) ends on the agent and puts a question about the demo in its box. The agent answers only with a model: set `ANTHROPIC_API_KEY` (or `ANTHROPIC_BACKEND=bedrock`) in `.env`; without one it says what to set.
+A fresh install has no project: the console opens the onboarding, where you set up your own agent. This command seeds the sample project, Site Copilot: 30 days of agent activity, marked as sample data. Some pages fill in over the next couple of minutes. Run it again for a fresh copy, or to restore it after a delete. Its copy also has what the project agent would have found by now, with no model call: three cards in Needs you (Accept on the alert card creates a real alert), an answered chat on the Agent page and the agent's Memory. The guided tour (**Take the tour** on the Overview) ends on the agent and puts a question about the demo in its box. The agent answers only with a model: set `ANTHROPIC_API_KEY` (or `ANTHROPIC_BACKEND=bedrock`) in `.env`; without one it says what to set.
 
 ## On a server
 

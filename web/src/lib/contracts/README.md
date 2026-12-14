@@ -269,8 +269,8 @@ first. Its rail entries come from `composition.projectNav`. The open-source edit
 (`metadataBase`, OpenGraph, Twitter card); without it they name this deployment (`APP_NAME`,
 `BASE_URL`); the root layout reads it per request, after `connection()`. `RootProvider` renders
 inside the root layout's request boundary, after `connection()`, so it may read the environment and
-the request. `OnboardingArt` replaces the first-run screen's backdrop and card emblem; without it
-the static dot field and the badger mark stay. `accountNote` is a line under the name and email at
+the request. `OnboardingArt` replaces the first-run screen's backdrop; without it the core's soft light stays.
+Its `Emblem` is optional and the core no longer draws it. `accountNote` is a line under the name and email at
 the top of the account menu (Cloud's "Local session (auth bypassed)").
 
 `TelemetryPort` has two optional members for the edition's analytics. `reportRequestError` takes an
