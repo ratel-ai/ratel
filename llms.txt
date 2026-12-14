@@ -81,4 +81,4 @@ Create an API key in the project's **Settings › API keys**, set it as `RATEL_A
 - [ADR-0022](https://github.com/ratel-ai/ratel/blob/main/docs/adr/0022-edition-folder.md) and [ADR-0004](https://github.com/ratel-ai/ratel/blob/main/docs/adr/0004-layered-core-and-module-ownership.md): how the platform is built.
 - [AGENTS.md](https://github.com/ratel-ai/ratel/blob/main/AGENTS.md): for coding agents working inside this repository.
 - [Contributing](https://github.com/ratel-ai/ratel/blob/main/CONTRIBUTING.md)
-- [License](https://github.com/ratel-ai/ratel/blob/main/LICENSE.md)
+- [License](https://github.com/ratel-ai/ratel/blob/main/LICENSE)

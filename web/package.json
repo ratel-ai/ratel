@@ -2,7 +2,7 @@
   "name": "@ratel/platform",
   "version": "0.14.0",
   "private": true,
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "dev": "node ../scripts/link-ee.mjs --auto && pnpm mcp-apps:build && next dev",
