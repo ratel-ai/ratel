@@ -10,12 +10,14 @@ export interface GitHubApp {
   /** A token for one installation. Cached until 5 minutes before it expires. */
   installationToken(installationId: number): Promise<InstallationToken>;
   /**
-   * One installation as GitHub reports it for the person who signed in, with the repositories of
-   * it that the person can reach; null when GitHub does not report it for them. `code` is the
-   * OAuth code GitHub gives the setup URL after an install. An installation can cover a whole
-   * organization while the person reaches one repository of it: only those repositories count.
+   * The installations of this App that GitHub reports for the person who signed in
+   * (`GET /user/installations`), each with the repositories of it that the person can push to.
+   * `code` is the OAuth code GitHub gives the setup URL after an install, an update or an
+   * authorization: it is traded once, and the person's token lives only for this call. An
+   * installation can cover a whole organization while the person reaches one repository of it:
+   * only those repositories count. A bad code throws.
    */
-  userInstallation(code: string, installationId: number): Promise<UserInstallation | null>;
+  userInstallations(code: string): Promise<UserInstallation[]>;
   /** The repositories the customer gave the installation. */
   listInstallationRepositories(installationId: number): Promise<InstallationRepository[]>;
   /** The full sha of a branch's head commit. */

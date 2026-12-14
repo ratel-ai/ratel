@@ -40,6 +40,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   repository_list: null,
   repository_link: null,
   repository_unlink: null,
+  repository_disconnect_installation: null,
   repository_setup_status: null,
   repository_set_sandbox_path: null,
   repository_provision_ci_key: null,
