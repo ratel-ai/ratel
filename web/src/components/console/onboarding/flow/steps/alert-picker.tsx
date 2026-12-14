@@ -7,7 +7,7 @@ import { Select } from "@ratel/design-system/select";
 import { toast } from "@ratel/design-system/toast";
 import { Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   changeAlertAction,
   changeDestinationAction,
@@ -28,7 +28,9 @@ import {
   watchQuery,
   watchValue,
 } from "@/lib/views/alerts/words";
+import { dismissStarterDraft, useStarterDraft } from "../starter-drafts";
 import { StepCta } from "../step-cta";
+import { AgentDraftNote } from "./agent-draft-note";
 import { ChoiceOption } from "./choice-option";
 
 /** Where the new alert posts: the project's destinations, or the Slack channel of its agent's cards. */
@@ -36,8 +38,9 @@ export type AlertTarget =
   | { kind: "destinations"; ids: string[]; label: string }
   | { kind: "channel"; channelId: string; label: string };
 
-/** The source of the alert under review: the person's words, or a suggestion's id. */
+/** The source of the alert under review: the person's words, the agent's draft, or a suggestion's id. */
 const WORDS = "words";
+const AGENT = "agent";
 
 type Review = { source: string; name: string; condition: AlertCondition };
 
@@ -46,8 +49,9 @@ type Review = { source: string; name: string; condition: AlertCondition };
  * project agent's model drafts it (`draftAlertAction`). Under the field, the ready-made alerts
  * where the project's numbers make one (a base). Either one opens the same review: its name, what
  * it watches (a closed list of metrics), above or below a line over a window, and a preview. No
- * query shows, also in an error. Nothing is added until "Add alert", with the alerts page's own
- * actions; then the flow goes on. Without a model and without a suggestion, the review starts at
+ * query shows, also in an error. With a project description, the step opens on the project
+ * agent's draft (`useStarterDraft`), until the person picks another or starts over. Nothing is
+ * added until "Add alert", with the alerts page's own actions; then the flow goes on. Without a model and without a suggestion, the review starts at
  * the error rate.
  */
 export function AlertPicker({
@@ -74,17 +78,28 @@ export function AlertPicker({
   );
   const [thresholdMissing, setThresholdMissing] = useState(false);
   const [adding, setAdding] = useState(false);
+  const field = useId();
+  // The newest ask: an older answer that comes back later is dropped.
+  const asking = useRef(0);
+  const agent = useStarterDraft(projectId, "alert");
+  const agentDraft = agent?.status === "ready" ? agent.draft : undefined;
+  // The agent's draft opens the review once, when the person has not chosen anything yet.
+  useEffect(() => {
+    if (agentDraft) setReview((current) => current ?? reviewOf(AGENT, agentDraft));
+  }, [agentDraft]);
   // With no field and no suggestion, the review is the whole step.
   const shown = review ?? (!canDescribe && starters.length === 0 ? ownReview() : null);
   const threshold = shown ? conditionThreshold(shown.condition) : null;
   const name = shown?.name.trim() ?? "";
 
   async function draftFromWords() {
-    if (!words.trim()) return;
+    if (!words.trim() || drafting) return;
+    const ask = ++asking.current;
     setDrafting(true);
     setProblem(null);
     try {
       const result = await draftAlertAction(projectId, words);
+      if (ask !== asking.current) return;
       if (result.status === "not_set_up") {
         setCanDescribe(false);
         return;
@@ -95,8 +110,10 @@ export function AlertPicker({
       }
       setThresholdMissing(false);
       setReview(reviewOf(WORDS, result.draft));
+    } catch {
+      if (ask === asking.current) setProblem("Could not draft the alert. Try again.");
     } finally {
-      setDrafting(false);
+      if (ask === asking.current) setDrafting(false);
     }
   }
 
@@ -146,9 +163,11 @@ export function AlertPicker({
         <legend className="sr-only">Alert</legend>
         {canDescribe ? (
           <div className="flex flex-col gap-3">
+            <label htmlFor={field} className="text-sm font-medium text-fg-muted">
+              Describe the alert
+            </label>
             <Textarea
-              aria-label="Describe the alert"
-              autoFocus
+              id={field}
               value={words}
               onChange={(event) => setWords(event.currentTarget.value)}
               onKeyDown={(event) => {
@@ -176,7 +195,16 @@ export function AlertPicker({
             ) : null}
           </div>
         ) : null}
-        {shown?.source === WORDS ? (
+        {agent?.status === "pending" || shown?.source === AGENT ? (
+          <AgentDraftNote
+            pending={agent?.status === "pending" && !shown}
+            onDismiss={() => {
+              dismissStarterDraft(projectId, "alert");
+              setReview(null);
+            }}
+          />
+        ) : null}
+        {shown?.source === WORDS || shown?.source === AGENT ? (
           <AlertReview
             projectId={projectId}
             review={shown}
@@ -195,6 +223,10 @@ export function AlertPicker({
                 group="alert"
                 selected={shown?.source === item.id}
                 onSelect={() => {
+                  // A pending draft does not replace this choice when it comes back.
+                  asking.current += 1;
+                  setDrafting(false);
+                  setProblem(null);
                   setThresholdMissing(false);
                   setReview(reviewOf(item.id, item.draft));
                 }}
@@ -205,7 +237,7 @@ export function AlertPicker({
             ))}
           </div>
         ) : null}
-        {shown && shown.source !== WORDS ? (
+        {shown && shown.source !== WORDS && shown.source !== AGENT ? (
           <AlertReview
             projectId={projectId}
             review={shown}

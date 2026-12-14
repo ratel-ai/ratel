@@ -19,7 +19,7 @@ import { metricOfForm, queryName } from "@/lib/views/dashboards/widget";
 import { MetricChart } from "../dashboards/MetricChart";
 
 const PREVIEW_DELAY_MS = 200;
-const PLAIN_ERROR = "The numbers could not be read now. The alert still works once you add it.";
+const PLAIN_ERROR = "The numbers for this alert could not be read now. Try again later.";
 const NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 });
 
 /** The last 7 days of the metric, with the threshold as a line; the value of RQL text now. */

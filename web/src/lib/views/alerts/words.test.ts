@@ -55,6 +55,7 @@ test("an answer the alert cannot hold is refused, never repaired by a guess", ()
     answer({ measure: "latency", aggregation: "sum" }),
     answer({ operator: "equals" }),
     answer({ threshold: -1 }),
+    answer({ threshold: 500 }),
     answer({ threshold: "ten" }),
     answer({ windowMinutes: 30 }),
     answer({ measure: "none" }),

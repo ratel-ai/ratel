@@ -1,4 +1,10 @@
-import { type Aggregation, MEASURES, type MeasureId, metricQuery } from "@/lib/contracts/query";
+import {
+  AGGREGATIONS,
+  type Aggregation,
+  MEASURES,
+  type MeasureId,
+  metricQuery,
+} from "@/lib/contracts/query";
 import { getMetric } from "@/lib/synthesis/metrics/catalog";
 import { formQuery } from "@/lib/views/dashboards/metric-rql";
 import { formOf } from "@/lib/views/dashboards/widget";
@@ -39,7 +45,7 @@ export const ALERT_WORDS_SCHEMA = {
   properties: {
     name: { type: "string" },
     measure: { type: "string", enum: WATCHED },
-    aggregation: { type: "string" },
+    aggregation: { type: "string", enum: [...AGGREGATIONS] },
     operator: { type: "string", enum: [...ALERT_OPERATORS] },
     threshold: { type: "number" },
     windowMinutes: { type: "integer", enum: [...ALERT_WINDOWS] },
@@ -80,6 +86,7 @@ export function alertWordsRequest(words: string) {
   return {
     system: [
       "You turn one sentence into one alert on an AI agent's traces.",
+      "The sentence may describe the agent instead of an alert: then pick the one alert that matters most for such an agent.",
       "Pick exactly one measure and one of its aggregations from this list:",
       measures,
       `operator: ${ALERT_OPERATORS.join(" or ")}. windowMinutes: one of ${ALERT_WINDOWS.join(", ")}.`,
@@ -115,6 +122,9 @@ export function parseAlertWords(text: string): AlertWordsParse {
   const threshold = answer.threshold;
   if (typeof threshold !== "number" || !Number.isFinite(threshold) || threshold < 0)
     return { ok: false };
+  const ratio = getMetric(measure)?.unit === "ratio";
+  // A rate is a percent: one over 100 is no rate.
+  if (ratio && threshold > 100) return { ok: false };
   // A draft with no name is named after what it watches: the person can change it before adding it.
   const name =
     (typeof answer.name === "string" ? answer.name.trim() : "") || MEASURES[measure].label;
@@ -124,7 +134,7 @@ export function parseAlertWords(text: string): AlertWordsParse {
       name: name.slice(0, MAX_ALERT_NAME),
       query: metricAlertQuery(measure, aggregation),
       operator,
-      threshold: getMetric(measure)?.unit === "ratio" ? threshold / 100 : threshold,
+      threshold: ratio ? threshold / 100 : threshold,
       windowMinutes,
     },
   };

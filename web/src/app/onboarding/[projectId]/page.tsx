@@ -10,7 +10,7 @@ import { STEP_PANELS } from "@/components/console/onboarding/flow/steps";
 import { OnboardingBackground } from "@/components/console/onboarding/OnboardingBackground";
 import { composition } from "@/lib/composition";
 import { projectRoot } from "@/lib/console/navigation";
-import { RUNNING_LABEL, stepHref } from "@/lib/console/onboarding/flow/guidance";
+import { AGENT_HINT, RUNNING_LABEL, stepHref } from "@/lib/console/onboarding/flow/guidance";
 import { flowForMember } from "@/lib/console/onboarding/flow/member";
 import { skippable } from "@/lib/console/onboarding/flow/steps";
 import {
@@ -46,7 +46,7 @@ type Props = {
  */
 export default function OnboardingFlowPage(props: Props) {
   return (
-    <main className="relative flex min-h-dvh items-start justify-center px-4 py-10 sm:items-center sm:px-6 sm:py-16">
+    <main className="relative flex min-h-dvh items-start justify-center px-4 py-10 sm:px-6 sm:pt-[12vh] sm:pb-16">
       <OnboardingBackground />
       <div className="relative z-10 w-full">
         <Suspense fallback={<OnboardingFlowSkeleton />}>
@@ -77,9 +77,11 @@ async function FlowContent({ params, searchParams }: Props) {
 
   const view = (
     <OnboardingFlowView
+      flow={project.id}
       step={selected}
       closeHref={dashboard}
       place={stepPlace(flow, selected)}
+      guide={{ intro: false, text: AGENT_HINT[selected] }}
       panel={
         <Panel
           project={{ id: project.id, name: project.name, slug: project.slug }}

@@ -3,6 +3,7 @@ import { cn } from "@ratel/design-system/cn";
 import { X } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { AgentGuide } from "./AgentGuide";
 import { FlowCard, FlowPending, FlowProgress, SmoothHeight, StepContent } from "./StepMotion";
 
 /**
@@ -21,12 +22,16 @@ const BODY = "flex min-w-0 flex-col gap-8 [&>section>header>h1]:pr-10";
  * fills as the steps go by. From one step to the next the card stays in place (`StepMotion`).
  */
 export function OnboardingFlowView({
+  flow,
   step,
   closeHref,
   place,
   panel,
   actions,
+  guide,
 }: {
+  /** The flow: the project's id, or "new" on the naming step (`FlowCard`). */
+  flow: string;
   /** The step shown: a new one fades in (`StepMotion`). */
   step: string;
   /** Leaves the flow (the project's dashboard); none on a first project. */
@@ -35,9 +40,11 @@ export function OnboardingFlowView({
   place: { index: number; total: number };
   panel: ReactNode;
   actions?: ReactNode;
+  /** What the project agent says over the step; on the first step, its introduction. */
+  guide?: { intro: boolean; text: string };
 }) {
   return (
-    <FlowCard className="mx-auto flex w-full max-w-xl flex-col">
+    <FlowCard flow={flow} className="mx-auto flex w-full max-w-xl flex-col">
       <div className={CARD}>
         <FlowProgress index={place.index} total={place.total} />
         {closeHref ? (
@@ -54,6 +61,12 @@ export function OnboardingFlowView({
           </Link>
         ) : null}
         <SmoothHeight>
+          {/* Inside the measured box, so a change of the guide's size is a transition too. */}
+          {guide ? (
+            <div className="mb-6 pr-10">
+              <AgentGuide step={step} intro={guide.intro} text={guide.text} />
+            </div>
+          ) : null}
           <StepContent step={step} index={place.index}>
             <div className={BODY}>
               {panel}

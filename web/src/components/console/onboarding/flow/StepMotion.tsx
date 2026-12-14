@@ -18,15 +18,36 @@ type Way = "forward" | "back";
 
 /** What the card showed last, across mounts of the page. One flow is open at a time. */
 const last: {
+  /** The flow shown: a project's id, or "new" before the project exists. */
+  flow: string | null;
   entered: boolean;
   height: number | null;
   fill: number | null;
   step: { id: string; index: number } | null;
-} = { entered: false, height: null, fill: null, step: null };
+} = { flow: null, entered: false, height: null, fill: null, step: null };
 
-/** The card: it enters once per visit, never again on a step's own mount. */
-export function FlowCard({ className, children }: { className: string; children: ReactNode }) {
-  const [enters] = useState(() => !last.entered);
+/**
+ * The card: it enters once per visit, never again on a step's own mount. Another project's flow,
+ * or a new project's naming step, is another visit: what the card showed last is forgotten. The
+ * naming step and the steps of the project it makes are one visit.
+ */
+export function FlowCard({
+  flow,
+  className,
+  children,
+}: {
+  flow: string;
+  className: string;
+  children: ReactNode;
+}) {
+  const [enters] = useState(() => {
+    // Read before the card's parts read `last`: they render after it.
+    const another =
+      flow === "new" || (last.flow !== null && last.flow !== "new" && last.flow !== flow);
+    if (another) Object.assign(last, { entered: false, height: null, fill: null, step: null });
+    last.flow = flow;
+    return !last.entered;
+  });
   useEffect(() => {
     last.entered = true;
   }, []);

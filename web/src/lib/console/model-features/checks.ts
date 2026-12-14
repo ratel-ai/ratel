@@ -27,6 +27,7 @@ import {
   parseAnalystResponse,
 } from "@/lib/synthesis/match-quality/analyst";
 import { buildAnalystPrompt } from "@/lib/synthesis/match-quality/context";
+import { alertWordsRequest, parseAlertWords } from "@/lib/views/alerts/words";
 import { describeSide } from "@/lib/views/eval-gate/judge";
 import {
   resolveEvalModels,
@@ -45,6 +46,7 @@ import {
   JUDGE_SCHEMA,
   judgePrompt,
 } from "@/lib/views/health/issue-judge/judge";
+import { parseScorerWords, scorerWordsRequest } from "@/lib/views/scorers/words";
 import { testProposalSchema } from "@/lib/views/task-evals/test-proposal";
 import * as F from "./fixtures";
 
@@ -335,6 +337,44 @@ const TEXT_CHECKS: Check[] = [
       return answer.citations.length > 0 && answer.verdict === "real"
         ? { ok: true, answer: short(answer.cause ?? answer.problem) }
         : { ok: false, answer: `${answer.verdict}, ${answer.citations.length} valid citations` };
+    },
+  },
+  {
+    id: "alert_draft",
+    label: "Alert from words",
+    feature: "alert_draft",
+    kind: "text",
+    async run(target) {
+      const model = textModel("alert_draft", target);
+      const reply = await model.complete({
+        ...alertWordsRequest("Tell me when more than 5% of runs fail in an hour."),
+        effort: "low",
+        maxTokens: 400,
+        maxRetries: 0,
+      });
+      const parsed = parseAlertWords(reply.text);
+      return parsed.ok
+        ? { ok: true, answer: parsed.draft.name }
+        : { ok: false, answer: `not an alert: ${short(reply.text)}` };
+    },
+  },
+  {
+    id: "scorer_draft",
+    label: "Scorer from words",
+    feature: "scorer_draft",
+    kind: "text",
+    async run(target) {
+      const model = textModel("scorer_draft", target);
+      const reply = await model.complete({
+        ...scorerWordsRequest("A support agent for an online shop that refunds orders."),
+        effort: "low",
+        maxTokens: 500,
+        maxRetries: 0,
+      });
+      const parsed = parseScorerWords(reply.text);
+      return parsed.ok
+        ? { ok: true, answer: parsed.draft.name }
+        : { ok: false, answer: `not a scorer: ${short(reply.text)}` };
     },
   },
 ];

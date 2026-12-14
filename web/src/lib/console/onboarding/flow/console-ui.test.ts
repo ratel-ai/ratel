@@ -132,7 +132,7 @@ test("the scorer step asks for the person's words first, the starters the traces
       }),
     );
   const withContent = scorer(true);
-  const field = withContent.indexOf('aria-label="What a good run does"');
+  const field = withContent.indexOf("What does a good run do?");
   assert.ok(field >= 0, "the field is there");
   assert.ok(field < withContent.indexOf("Answers the request"), "the field comes first");
   assert.match(withContent, /Or start from a suggestion/);
@@ -150,7 +150,7 @@ test("the dashboards step asks for words first, two or three templates under the
     { id: "cost", name: "Cost", description: "Spend by model.", missing: [] },
     { id: "quality", name: "Quality", description: "Traces.", missing: ["No traces yet"] },
   ]);
-  const field = some.indexOf('aria-label="Describe the dashboard"');
+  const field = some.indexOf(">Describe the dashboard<");
   assert.ok(field >= 0 && field < some.indexOf("Cost"), "the field comes first");
   assert.match(some, />Generate</);
   assert.match(some, /Or start from a template/);
@@ -173,7 +173,7 @@ test("the alert step asks for words first, the ready-made alerts on a base under
       describe: true,
     }),
   );
-  const field = out.indexOf('aria-label="Describe the alert"');
+  const field = out.indexOf(">Describe the alert<");
   assert.ok(field >= 0 && field < out.indexOf("Error rate goes up"), "the field comes first");
   assert.match(out, /Draft alert/);
   assert.match(out, /Above 9% over 1 hour\. Now 4\.2%\./);

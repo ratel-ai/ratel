@@ -142,6 +142,15 @@ export const FEATURES = [
     does: "Drafts an alert from a sentence, on the project agent's model",
   },
   {
+    id: "scorer_draft",
+    kind: "text",
+    tier: "fast",
+    // The project agent's own model, as `alert_draft`.
+    settings: ["models.agentCheap"],
+    claudeDefault: HAIKU,
+    does: "Drafts a scorer's criteria from a sentence, on the project agent's model",
+  },
+  {
     id: "session_issue_judge",
     kind: "text",
     tier: "standard",

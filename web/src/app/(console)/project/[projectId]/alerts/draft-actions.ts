@@ -1,9 +1,7 @@
 "use server";
 
-import { findProjectScope } from "@/lib/console/scope/project-scope";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { onboardingDraftScope } from "@/lib/console/onboarding/flow/draft-scope";
 import { getLogger } from "@/lib/platform/logger";
-import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { type AlertDraftResult, draftAlert } from "@/lib/views/alerts/draft-actions";
 
@@ -11,22 +9,19 @@ const logger = getLogger("alerts/draft-actions");
 
 /**
  * An alert drafted from the person's words (the onboarding alert step). It saves nothing: the
- * step shows the draft, and the person adds it with `changeAlertAction`. A support session reads
- * only: it may not ask, since a draft is a model call.
+ * step shows the draft, and the person adds it with `changeAlertAction`.
  */
 export async function draftAlertAction(
   projectId: string,
   words: string,
 ): Promise<AlertDraftResult> {
-  if (!isDbConfigured()) return { status: "invalid", message: "No database is connected." };
-  const scope = await findProjectScope(projectId);
-  if (!scope) return { status: "invalid", message: "You cannot read this project." };
-  if (await isRestrictedBySupportSession())
-    return { status: "invalid", message: "A support session cannot ask for a draft." };
+  const scope = await onboardingDraftScope(projectId);
+  if (typeof scope === "string") return { status: "invalid", message: scope };
   try {
     return await draftAlert({
       projectId: scope.project.id,
       actor: scope.user.externalId,
+      surface: "console",
       words: String(words ?? ""),
     });
   } catch (err) {

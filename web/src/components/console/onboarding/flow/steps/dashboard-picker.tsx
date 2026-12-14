@@ -6,7 +6,7 @@ import { Input, Textarea } from "@ratel/design-system/input";
 import { toast } from "@ratel/design-system/toast";
 import { Check, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { changeDashboardAction } from "@/app/(console)/project/[projectId]/dashboards/actions";
 import {
   draftWidgetsAction,
@@ -20,13 +20,17 @@ import {
 import type { RangePreset } from "@/lib/synthesis/dashboard";
 import { draftedDashboard } from "@/lib/views/ask/build";
 import type { DraftedWidget } from "@/lib/views/ask/domain";
+import { dismissStarterDraft, useStarterDraft } from "../starter-drafts";
 import { StepCta } from "../step-cta";
+import { AgentDraftNote } from "./agent-draft-note";
 import { ChoiceOption } from "./choice-option";
 
 /** The choice of the dashboard drafted from the person's words. */
 const DRAFT = "draft";
 
 type Draft = {
+  /** The project agent drafted it from the project's description (`useStarterDraft`). */
+  fromAgent?: boolean;
   askId: string;
   widgets: DraftedWidget[];
   range: RangePreset | null;
@@ -41,7 +45,9 @@ type Draft = {
  * model drafts its charts (`draftWidgetsAction`), and the person names it and picks the charts to
  * keep. Under the field, two or three templates of the templates page. Nothing is made until "Add
  * dashboard", with the dashboards page's own action; then the flow goes on. No query shows: a
- * chart is its title. Without a model the field is a name, and the dashboard starts empty.
+ * chart is its title. With a project description, the step opens on the project agent's draft
+ * (`useStarterDraft`) until the person generates another or starts over. Without a model the
+ * field is a name, and the dashboard starts empty.
  */
 export function DashboardPicker({
   projectId,
@@ -65,6 +71,27 @@ export function DashboardPicker({
   const [problem, setProblem] = useState<string | null>(null);
   const [chosen, setPicked] = useState<string>(DRAFT);
   const [adding, setAdding] = useState(false);
+  const field = useId();
+  // The newest ask: an older answer that comes back later is dropped.
+  const asking = useRef(0);
+  const agent = useStarterDraft(projectId, "dashboard");
+  const agentDraft = agent?.status === "ready" ? agent.draft : undefined;
+  // The agent's draft opens the review once, when the person has no draft of their own yet.
+  useEffect(() => {
+    if (!agentDraft) return;
+    setDraft(
+      (current) =>
+        current ?? {
+          fromAgent: true,
+          askId: agentDraft.askId,
+          widgets: agentDraft.widgets,
+          range: agentDraft.range,
+          kept: agentDraft.widgets.map(() => true),
+          leftOut: agentDraft.leftOut,
+        },
+    );
+    setTitle((current) => current || agentDraft.title);
+  }, [agentDraft]);
   // A refresh can bring a shorter list: a template no longer on it falls back to the field.
   const picked = choices.some((item) => item.id === chosen) ? chosen : DRAFT;
   const keptWidgets = draft ? draft.widgets.filter((_, index) => draft.kept[index]) : [];
@@ -74,7 +101,8 @@ export function DashboardPicker({
 
   async function generate() {
     const text = words.trim();
-    if (!text) return;
+    if (!text || drafting) return;
+    const ask = ++asking.current;
     setDrafting(true);
     setProblem(null);
     setPicked(DRAFT);
@@ -85,6 +113,11 @@ export function DashboardPicker({
         words: text,
         range: { from: "", to: "" },
       });
+      if (ask !== asking.current) {
+        if (result.status === "drafted")
+          void setAskOutcomeAction(projectId, result.askId, "discarded");
+        return;
+      }
       if (result.status === "not_set_up") {
         setCanDescribe(false);
         return;
@@ -109,8 +142,10 @@ export function DashboardPicker({
         leftOut: result.refused.length,
       });
       setTitle((current) => current || dashboardTitleFrom(text));
+    } catch {
+      if (ask === asking.current) setProblem("Could not generate the dashboard. Try again.");
     } finally {
-      setDrafting(false);
+      if (ask === asking.current) setDrafting(false);
     }
   }
 
@@ -132,7 +167,11 @@ export function DashboardPicker({
             : { projectId, action: "create-template", template: picked },
       );
       if (!result.ok) {
-        toast({ title: "Couldn't add the dashboard", description: result.error, tone: "danger" });
+        toast({
+          title: "Couldn't add the dashboard",
+          description: plainDashboardError(result.error),
+          tone: "danger",
+        });
         return;
       }
       if (draft) {
@@ -162,9 +201,12 @@ export function DashboardPicker({
               picked !== DRAFT && "opacity-60",
             )}
           >
+            <label htmlFor={field} className="text-sm font-medium text-fg-muted">
+              Describe the dashboard
+            </label>
+            {agent?.status === "pending" && !draft ? <AgentDraftNote pending /> : null}
             <Textarea
-              aria-label="Describe the dashboard"
-              autoFocus
+              id={field}
               value={words}
               onChange={(event) => setWords(event.currentTarget.value)}
               onFocus={() => setPicked(DRAFT)}
@@ -189,6 +231,17 @@ export function DashboardPicker({
               <p role="status" className="text-xs text-fg-subtle">
                 {problem}
               </p>
+            ) : null}
+            {draft?.fromAgent && picked === DRAFT ? (
+              <AgentDraftNote
+                pending={false}
+                onDismiss={() => {
+                  dismissStarterDraft(projectId, "dashboard");
+                  void setAskOutcomeAction(projectId, draft.askId, "discarded");
+                  setDraft(null);
+                  setTitle("");
+                }}
+              />
             ) : null}
             {draft && picked === DRAFT ? (
               <DraftReview
@@ -262,10 +315,14 @@ function DraftReview({
   onTitle: (title: string) => void;
   onKeep: (index: number) => void;
 }) {
+  const nameField = useId();
   return (
     <div className="flex flex-col gap-3 rounded-xl p-4 ring-1 ring-line/60">
+      <label htmlFor={nameField} className="text-sm font-medium text-fg-muted">
+        Name
+      </label>
       <Input
-        aria-label="Dashboard name"
+        id={nameField}
         autoComplete="off"
         data-1p-ignore
         data-lpignore="true"
@@ -308,4 +365,11 @@ function DraftReview({
       </p>
     </div>
   );
+}
+
+/** A save error as the person reads it: one that names a query or its text is said plainly. */
+function plainDashboardError(error: string): string {
+  return /\b(rql|sql|select|query|compile|column|syntax)\b/i.test(error)
+    ? "Could not add the dashboard. Try again."
+    : error;
 }

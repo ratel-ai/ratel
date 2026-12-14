@@ -5,14 +5,16 @@ import { cn } from "@ratel/design-system/cn";
 import { Textarea } from "@ratel/design-system/input";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { changeScorerAction } from "@/app/(console)/project/[projectId]/scorers/actions";
 import {
   customDraft,
   type ScorerStarter,
   starterDraft,
 } from "@/lib/console/onboarding/flow/scorer-starters";
+import { dismissStarterDraft, useStarterDraft } from "../starter-drafts";
 import { StepCta } from "../step-cta";
+import { AgentDraftNote } from "./agent-draft-note";
 import { ChoiceOption as Option } from "./choice-option";
 
 /** The choice of the person's own words: the field above the suggestions. */
@@ -21,8 +23,10 @@ const OWN = "own";
 /**
  * The scorer step done in place: the person says first what a good run does; the ready-made
  * scorers the project's traces can carry sit under the field, as suggestions. Typing picks the
- * person's own words; a suggestion picks itself. Nothing is added until "Add scorer", with the
- * scorers page's own action (`changeScorerAction`); then the flow goes on.
+ * person's own words; a suggestion picks itself. With a project description, the field opens on
+ * the project agent's draft (`useStarterDraft`), until the person types or starts over. Nothing is
+ * added until "Add scorer", with the scorers page's own action (`changeScorerAction`); then the
+ * flow goes on.
  */
 export function ScorerPicker({
   projectId,
@@ -40,8 +44,24 @@ export function ScorerPicker({
   const picked = starters.some((item) => item.id === chosen) ? chosen : OWN;
   const [criteria, setCriteria] = useState("");
   const [adding, setAdding] = useState(false);
+  const field = useId();
+  const agent = useStarterDraft(projectId, "scorer");
+  const agentDraft = agent?.status === "ready" ? agent.draft : undefined;
+  // The agent's draft fills an empty field once; the person's own words are never replaced.
+  useEffect(() => {
+    if (agentDraft) setCriteria((current) => current || agentDraft.criteria);
+  }, [agentDraft]);
+  const fromAgent = !!agentDraft && criteria === agentDraft.criteria;
   const starter = starters.find((item) => item.id === picked);
-  const draft = picked === OWN ? customDraft(criteria) : starter ? starterDraft(starter) : null;
+  const own = customDraft(criteria);
+  const draft =
+    picked === OWN
+      ? own && fromAgent && agentDraft
+        ? { ...own, name: agentDraft.name }
+        : own
+      : starter
+        ? starterDraft(starter)
+        : null;
   async function add() {
     if (!draft) return;
     setAdding(true);
@@ -63,19 +83,32 @@ export function ScorerPicker({
     <div className="flex flex-col gap-5">
       <fieldset className="flex flex-col gap-5" disabled={adding}>
         <legend className="sr-only">Scorer</legend>
-        <Textarea
-          aria-label="What a good run does"
-          autoFocus
-          value={criteria}
-          onChange={(event) => {
-            setCriteria(event.currentTarget.value);
-            setPicked(OWN);
-          }}
-          onFocus={() => setPicked(OWN)}
-          placeholder="The agent confirms the order number before it refunds anything."
-          maxLength={5_000}
-          className={cn("min-h-24 transition-opacity", picked !== OWN && "opacity-60")}
-        />
+        <div className="flex flex-col gap-2">
+          <label htmlFor={field} className="text-sm font-medium text-fg-muted">
+            What does a good run do?
+          </label>
+          {agent?.status === "pending" || fromAgent ? (
+            <AgentDraftNote
+              pending={agent?.status === "pending"}
+              onDismiss={() => {
+                dismissStarterDraft(projectId, "scorer");
+                setCriteria("");
+              }}
+            />
+          ) : null}
+          <Textarea
+            id={field}
+            value={criteria}
+            onChange={(event) => {
+              setCriteria(event.currentTarget.value);
+              setPicked(OWN);
+            }}
+            onFocus={() => setPicked(OWN)}
+            placeholder="The agent confirms the order number before it refunds anything."
+            maxLength={5_000}
+            className={cn("min-h-24 transition-opacity", picked !== OWN && "opacity-60")}
+          />
+        </div>
         {starters.length > 0 ? (
           <div className="flex flex-col gap-2">
             <p className="text-xs font-medium text-fg-subtle">Or start from a suggestion</p>
