@@ -1,6 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import { projectParam } from "@/lib/platform/db/project-param";
 import type { TraceSummaryRow } from "../clickhouse/readers";
+import { jsonRowsRelation } from "../clickhouse/step-events";
 
 /**
  * A session's failure by its last run (RAT-2130): a session
@@ -43,9 +44,12 @@ export function lastRunCte(
  * trace ids from the ledger, these rows from ClickHouse, then runs its Postgres query on them.
  */
 export function summaryRowsRelation(projectId: string, rows: readonly TraceSummaryRow[]): SQL {
-  return sql`(select ${projectId}::uuid as project_id, x.* from jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
-    as x(trace_id text, started_at timestamptz, input_tokens bigint, output_tokens bigint,
-      cost_usd numeric, run_failed boolean, root_error boolean))`;
+  return jsonRowsRelation(
+    rows,
+    `x(trace_id text, started_at timestamptz, input_tokens bigint, output_tokens bigint,
+      cost_usd numeric, run_failed boolean, root_error boolean)`,
+    sql`${projectId}::uuid as project_id, x.*`,
+  );
 }
 
 function relation(summaries: string | SQL): SQL {

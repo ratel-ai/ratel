@@ -207,3 +207,13 @@ Rollout notes for `CLICKHOUSE_ONLY` (known limits):
   stored and does not count it again.
 - The summary sweep trails by at least 60 s (`CLICKHOUSE_VISIBILITY_LAG_MS`).
 - A replay in mode REBUILD is refused, and the Site Copilot quality seed does not run.
+
+## The way back (`copy-back.ts`)
+
+The reverse of the backfill, for an operator who goes back from ClickHouse as the only store to
+both stores. `copy_back_project_telemetry` starts it for a project and a range of UTC days; the
+drain step `clickhouse_copy_back` copies a day per drain, newest first, of `spans`, `logs`,
+`traces`, `scores`, `trace_events` and `trace_event_hits` into their Postgres tables. It upserts
+the live rows, writes nothing when the values are the same, and never deletes. Its state is the row
+`copy_back:<project id>` of `telemetry_copy_runs`, shown by `get_clickhouse_sync_status`
+(`copyBack`). The steps are in `platform/README.md` ("The way back").
