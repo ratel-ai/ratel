@@ -7962,6 +7962,41 @@
     }
   },
   {
+    "name": "draft_alert",
+    "title": "Draft an alert from words",
+    "description": "Drafts one alert from a sentence: a name, a metric query, above or below, a threshold in the metric's unit (a rate from 0 to 1) and a window. summary reads the condition in words. Calls the project agent's model. Saves nothing: keep it with change_alert (create), adding destinationIds.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "words": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "What the alert watches and when it fires, at most 500 characters."
+        }
+      },
+      "required": [
+        "words"
+      ]
+    },
+    "annotations": {
+      "title": "Draft an alert from words",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "list_dashboard_templates",
     "title": "List dashboard templates",
     "description": "The dashboard templates in the order of the console's templates page (defaults first, then by name): id, name, category, widgets, the data each needs and whether this project has it. search finds words in a name, description, tag or widget title; category keeps one category. import_dashboard with template makes a dashboard from one.",

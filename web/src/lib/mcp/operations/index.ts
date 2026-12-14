@@ -33,6 +33,7 @@ import {
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
 import { mcpServersOperations } from "@/lib/mcp/operations/mcp-servers";
 import { memberOperations } from "@/lib/mcp/operations/members";
+import { alertDraftOperations } from "@/lib/mcp/operations/monitoring/alert-draft";
 import { alertReadOperations, alertWriteOperations } from "@/lib/mcp/operations/monitoring/alerts";
 import { askOperations } from "@/lib/mcp/operations/monitoring/ask";
 import {
@@ -200,6 +201,7 @@ export function assembleOperations(
     ...dashboardReadOperations(),
     ...rqlOperations(),
     ...askOperations(),
+    ...alertDraftOperations(),
     ...dashboardTemplateOperations(),
     ...locationReadOperations(),
     ...propertyReadOperations(),
