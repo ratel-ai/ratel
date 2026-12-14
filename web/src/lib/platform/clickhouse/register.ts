@@ -22,6 +22,8 @@ const DAY_MS = 86_400_000;
 const ROLLUP_BUILD = "agent_run_rollup_build";
 /** The row of `telemetry_copy_runs` of the daily prune of the rollup. */
 const ROLLUP_PRUNE = "agent_run_rollup_prune";
+/** The rows of each rollup table one prune run deletes at most. */
+const PRUNE_LIMIT = 50_000;
 
 /**
  * A step that runs only with a ClickHouse URL, on the shared client and database. Each step is
@@ -72,8 +74,14 @@ export const clickHouseRegistration: Registration = {
     step("clickhouse_agent_run_prune", async (client, db) => {
       const now = Date.now();
       if (!(await due(db, ROLLUP_PRUNE, DAY_MS, now))) return undefined;
-      const pruned = await pruneAgentRunRollup(client, { onCluster: onCluster() });
-      await recordRun(db, ROLLUP_PRUNE, now, pruned);
+      const pruned = await pruneAgentRunRollup(client, {
+        onCluster: onCluster(),
+        limit: PRUNE_LIMIT,
+      });
+      // A run that hit its limit leaves rows: the next tick runs again, until one finds fewer.
+      if (pruned.marks < PRUNE_LIMIT && pruned.builds < PRUNE_LIMIT) {
+        await recordRun(db, ROLLUP_PRUNE, now, pruned);
+      }
       return { agentRunRollupPrunedMarks: pruned.marks, agentRunRollupPrunedBuilds: pruned.builds };
     }),
     step(

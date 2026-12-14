@@ -48,7 +48,7 @@ twice, and keeps a deleted span.
    merge never drops a build because of a mark.
 3. **A build step.** The view `agent_run_rollup_queue_feed` copies each mark to
    `agent_run_rollup_queue` (by the time it was written, 30-day TTL). The drain step
-   `clickhouse_agent_run_rollup` builds the queued marks older than the build lag, in chunks of at
+   `clickhouse_agent_run_rollup` builds the queued marks older than the build lag, in chunks of
    about 20,000 (the marks of one insert block are never split), oldest first, in its 20 s budget,
    and keeps its place in `telemetry_copy_runs`.
 4. **Coverage.** The views see only writes after the migration. The operator builds the older days
@@ -81,9 +81,10 @@ twice, and keeps a deleted span.
    next day's run marks again. The delete of a project deletes its builds, its marks and its queued
    marks. Once a day the drain step `clickhouse_agent_run_prune` deletes the rows that reads no
    longer need, on days before yesterday: each mark older than its build, then each build with no
-   runs and no mark. A read sees the same trace-days before and after. It lists the rows, then
-   deletes them by literal keys without waiting (a mutation with a subquery is refused on a
-   replicated table).
+   runs and no mark. A read sees the same trace-days before and after. It lists at most 50,000 rows
+   of each table, then deletes them by keys written in the query text, 1,000 a statement, without
+   waiting (a mutation with a subquery is refused on a replicated table, and a parameter over 128 KiB
+   by the server). A run that reaches the limit runs again at the next tick.
 7. **A failed write.** The view runs in the insert of `spans`. When the insert of a mark fails, the
    whole insert fails, and the dual write tries it again (three times). When every try fails, the
    write is counted in `telemetry_write_failures`, as any failed write of telemetry. The spans may

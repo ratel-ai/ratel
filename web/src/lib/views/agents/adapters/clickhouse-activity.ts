@@ -2,7 +2,9 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import {
   AGENT_RUN_ROLLUP_COVERAGE_TABLE,
   AGENT_RUN_ROLLUP_TABLE,
+  LIST_QUERY_SIZE,
   markedTraceDays,
+  stringArray,
 } from "@/lib/platform/clickhouse/agent-run-rollup";
 import { chTime, mergedKey, mergeParams, readRows } from "../../project-entities/clickhouse-read";
 import type { AgentWindow } from "../domain/types";
@@ -74,11 +76,6 @@ const MAX_ENVIRONMENTS = 50;
 const MAX_SCANNED_AGENTS = 10_000;
 /** The traces a rollup read reads from the spans at most: a list in the query's text, twice. */
 const MAX_SPAN_TRACES = 5_000;
-/**
- * The size of the rollup read's text at most (`max_query_size`, 256 KiB by default): the list of
- * {@link MAX_SPAN_TRACES} trace ids twice, of up to 64 characters each, and the rest.
- */
-const ROLLUP_QUERY_SIZE = 4 * 1024 * 1024;
 const DAY_MS = 86_400_000;
 const DAY_US = 86_400_000_000;
 
@@ -116,7 +113,7 @@ async function rollupAgents(
   if (spanTraces) {
     try {
       return await readRows<AgentScanRow>(client, rollupAgentsQuery(window, spanTraces), params, {
-        max_query_size: ROLLUP_QUERY_SIZE,
+        max_query_size: LIST_QUERY_SIZE,
       });
     } catch (error) {
       // A list too long for the query (very long trace ids): the span read answers.
@@ -315,14 +312,6 @@ async function rollupPlan(
   if (window.since.getTime() < Number(row.covered_ms)) return null;
   const spanTraces = [...new Set([...row.marked, ...row.edges])];
   return spanTraces.length > MAX_SPAN_TRACES ? null : spanTraces;
-}
-
-/** A ClickHouse `Array(String)` literal: each value quoted, with `\\` and `'` escaped. */
-export function stringArray(values: readonly string[]): string {
-  const quoted = values.map(
-    (value) => `'${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`,
-  );
-  return `CAST([${quoted.join(", ")}] AS Array(String))`;
 }
 
 /** A map of `sumMap`: its keys and their sums, in two arrays of the same length. */

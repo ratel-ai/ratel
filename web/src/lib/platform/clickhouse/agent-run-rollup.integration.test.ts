@@ -294,6 +294,29 @@ test("the prune drops the marks older than their build and the builds with no ru
   assert.deepEqual(await tableRows("agent_run_rollup"), [`${D1} t1`, `${D2} t7`]);
 });
 
+test("the prune deletes thousands of rows in one run, in batches", { skip }, async () => {
+  await ch.client.command({
+    query: `INSERT INTO spans (project_id, trace_id, span_id, id, started_at, ended_at, received_at, agent_key, version)
+      SELECT {projectId:String}, concat('trace-', toString(number)), 's', toString(number),
+        toDateTime64('${D1} 10:00:00', 6, 'UTC'), toDateTime64('${D1} 10:00:01', 6, 'UTC'),
+        toDateTime64('${D1} 10:00:00', 6, 'UTC'), 'planner', 1
+      FROM numbers(2500)`,
+    query_params: { projectId: P },
+  });
+  await buildQueuedAgentRuns(ch.client, memoryCursor(), { lagMs: 0 });
+  assert.deepEqual(await pruneAgentRunRollup(ch.client, { wait: true }), {
+    marks: 2500,
+    builds: 0,
+  });
+  assert.deepEqual(await tableRows("agent_run_marks"), []);
+  assert.equal((await rollup()).length, 2500);
+  // A run that hits its limit leaves the rest to the next one.
+  assert.deepEqual(await pruneAgentRunRollup(ch.client, { wait: true, limit: 10 }), {
+    marks: 0,
+    builds: 0,
+  });
+});
+
 test("the delete of a project deletes its rollup rows and its queued marks", { skip }, async () => {
   await insertSpans([
     span("t1", "a1", `${D1} 10:05:00`, { agent_key: "planner" }),

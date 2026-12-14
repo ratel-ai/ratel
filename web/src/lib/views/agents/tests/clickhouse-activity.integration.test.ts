@@ -11,6 +11,7 @@ import {
   markedTraceDays,
   type RollupCursor,
   recordAgentRunCoverage,
+  stringArray,
 } from "@/lib/platform/clickhouse/agent-run-rollup";
 import {
   CLICKHOUSE_SKIP,
@@ -23,7 +24,7 @@ import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import "@/lib/synthesis/traces/clickhouse-write";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
-import { clickHouseAgentActivity, stringArray } from "../adapters/clickhouse-activity";
+import { clickHouseAgentActivity } from "../adapters/clickhouse-activity";
 import {
   createDrizzleAgentOverrideStore,
   createDrizzleAgentStore,

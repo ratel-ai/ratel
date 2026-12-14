@@ -128,8 +128,8 @@ fresh `clickhouse-server:25.8-alpine`); without it they skip.
   project deletes, and drains right after ClickHouse comes on (six projects, a mocked clock): each drain
   stays in its budget, each backfill goes on from its stored day and reaches `finishedAt`.
 - `agent-run-rollup.integration.test.ts`: the marks of each write (a version, a move, a delete),
-  the build step and its lag, the build of old days and its coverage, the retention and the delete of
-  a project.
+  the build step and its lag, the build of old days and its coverage, the retention, the prune (also
+  of thousands of rows) and the delete of a project.
 - `tables.integration.test.ts`: the tables of the migrations (and the rollup's), and the `id` index (run twice; with
   a cluster when `TEST_CLICKHOUSE_CLUSTER` names one with Keeper and the `{shard}` and `{replica}`
   macros, which the CI server has not).

@@ -50,6 +50,17 @@ const BUILD_CHUNK = 20_000;
 /** The time of one drain step. */
 const BUILD_BUDGET_MS = 20_000;
 
+/** The size of a query text with a list of keys in it at most (`max_query_size`, 256 KiB by default). */
+export const LIST_QUERY_SIZE = 4 * 1024 * 1024;
+
+/** A ClickHouse `Array(String)` literal: each value quoted, with `\\` and `'` escaped. */
+export function stringArray(values: readonly string[]): string {
+  const quoted = values.map(
+    (value) => `'${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`,
+  );
+  return `CAST([${quoted.join(", ")}] AS Array(String))`;
+}
+
 /** Where the build step keeps its place in the queue: the time of the next mark, in microseconds. */
 export interface RollupCursor {
   read(): Promise<number | null>;
@@ -216,7 +227,7 @@ export function markedTraceDays(where: string): string {
 }
 
 /** The rows one prune statement deletes at most. */
-const PRUNE_BATCH = 5_000;
+const PRUNE_BATCH = 1_000;
 
 /**
  * Deletes the rows a read no longer needs, on days before yesterday: each mark older than its
@@ -227,7 +238,7 @@ const PRUNE_BATCH = 5_000;
  * build is deleted by its key, so no older build of that trace-day comes back; a build written
  * meanwhile has a newer mark, so that trace-day is read from the spans. The deletes do not wait for
  * their mutations (`lightweight_deletes_sync = 0`; `wait`: they do). At most `limit` rows of each
- * table a run.
+ * table a run: the drain step runs it again on its next tick until a run finds fewer.
  * Returns the rows it deleted.
  */
 export async function pruneAgentRunRollup(
@@ -391,7 +402,11 @@ async function serverTimeUs(client: ClickHouseClient): Promise<number> {
   return Number(row?.now);
 }
 
-/** Lightweight deletes of the rows whose `keyExpr` is one of `keys`, a batch at a time. */
+/**
+ * Lightweight deletes of the rows whose `keyExpr` is one of `keys`, a batch at a time. The keys are
+ * in the query text, not a parameter: a parameter goes in the URL, and the server refuses a field
+ * over 128 KiB.
+ */
 async function deleteByKeys(
   client: ClickHouseClient,
   table: string,
@@ -401,9 +416,11 @@ async function deleteByKeys(
 ): Promise<void> {
   for (let at = 0; at < keys.length; at += PRUNE_BATCH) {
     await client.command({
-      query: `DELETE FROM ${table} WHERE ${keyExpr} IN {keys:Array(String)}`,
-      query_params: { keys: keys.slice(at, at + PRUNE_BATCH) },
-      clickhouse_settings: { lightweight_deletes_sync: wait ? "2" : "0" },
+      query: `DELETE FROM ${table} WHERE ${keyExpr} IN ${stringArray(keys.slice(at, at + PRUNE_BATCH))}`,
+      clickhouse_settings: {
+        lightweight_deletes_sync: wait ? "2" : "0",
+        max_query_size: String(LIST_QUERY_SIZE),
+      },
     });
   }
 }
