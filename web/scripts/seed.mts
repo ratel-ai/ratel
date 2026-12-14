@@ -28,7 +28,7 @@
  * turn-ledger build is enqueued the way the route enqueues it. Idempotent: the project
  * is deleted (with everything it owns) and created again under the same id before
  * anything is sent. The rest of the pipeline joins as its modules land. Then the project agent's
- * demo rows (`lib/console/seed/site-copilot-agent.ts`): cards in Needs you, an answered chat and
+ * demo rows (`lib/agents/demo/site-copilot.ts`): cards in Needs you, an answered chat and
  * Memory, written from the sent traces with no model call.
  *
  * Refuses a database that is not on this machine. Prints counts, never text.
@@ -38,7 +38,7 @@ import { assertLocalDatabase } from "@/lib/console/seed/local-database";
 import { settleProjectQueue } from "@/lib/console/seed/settle-queue";
 import { resolveSeedOrganization } from "@/lib/console/seed/replace-project";
 import { parseSeedArgs } from "@/lib/console/seed/seed-args";
-import { seedSiteCopilotAgent } from "@/lib/console/seed/site-copilot-agent";
+import { seedSiteCopilotAgent } from "@/lib/agents/demo/site-copilot";
 import { SITE_COPILOT_DAYS } from "@/lib/console/seed/site-copilot-otlp";
 import { SITE_COPILOT_PROJECT_NAME, seedSiteCopilot } from "@/lib/console/seed/site-copilot-seed";
 import { runDrainTick } from "@/lib/jobs/drain";

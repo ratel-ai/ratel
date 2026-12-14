@@ -10,8 +10,8 @@ import { DEMO_AGENT_QUESTION } from "@/lib/console/onboarding/tour-steps";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import { seedSiteCopilotAgent } from "./site-copilot-agent";
-import { seedSiteCopilot } from "./site-copilot-seed";
+import { seedSiteCopilot } from "@/lib/console/seed/site-copilot-seed";
+import { seedSiteCopilotAgent } from "./site-copilot";
 
 const ORG = LOCAL_ORGANIZATION_ID;
 

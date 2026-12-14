@@ -54,7 +54,7 @@ export interface TourStep {
 
 /** The floating agent's anchor (`FloatingAgent.tsx`). */
 export const AGENT_TOUR_TARGET = "project-agent";
-/** The demo's question for the agent. The demo seed answers it in a chat (`seed/site-copilot-agent.ts`). */
+/** The demo's question for the agent. The demo seed answers it in a chat (`agents/demo/site-copilot.ts`). */
 export const DEMO_AGENT_QUESTION = "Why does track_material_delivery fail so often?";
 const NO_MODEL =
   "This install has no model for the agent yet: set ANTHROPIC_API_KEY (or ANTHROPIC_BACKEND=bedrock) in .env and restart.";
