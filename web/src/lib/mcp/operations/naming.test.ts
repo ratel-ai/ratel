@@ -22,7 +22,6 @@ import { assembleOperations } from "@/lib/mcp/operations";
 // The flagged tools too: their names must route as well as the rest.
 const operations = assembleOperations({
   evals: true,
-  onboarding: true,
 });
 const byId = new Map(operations.map((operation) => [operation.id, operation]));
 

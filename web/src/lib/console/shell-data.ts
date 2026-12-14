@@ -1,6 +1,4 @@
 import { cache } from "react";
-import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
-import { ensureSampleProject } from "@/lib/console/onboarding/provision-sample";
 import { timed } from "@/lib/contracts/timing-spans";
 import { dbConfigured } from "@/lib/platform/db/request";
 import type { OrgRole } from "@/lib/platform/organization";
@@ -53,12 +51,6 @@ export type ConsoleScope = {
 export type ConsoleScopeDeps = {
   listProjects(organizationId: string): Promise<Project[]>;
   listProjectsForOrganizations(organizationIds: readonly string[]): Promise<Project[]>;
-  ensureSampleProject: typeof ensureSampleProject;
-  /**
-   * The `onboardingFlow` switch for the organization. On, an empty organization gets no sample
-   * project, so the console entry (`entryHref`) opens /onboarding. Absent: off.
-   */
-  onboardingFlow?: (organizationId: string) => Promise<boolean>;
 };
 
 const toConsoleProject = ({ id, name, organizationId, slug, isDemo }: Project): ConsoleProject => ({
@@ -83,9 +75,6 @@ export const getConsoleScope = cache(
       return loadConsoleScope(context, {
         listProjects: (id) => listProjectsForOrganization(id),
         listProjectsForOrganizations: (ids) => listProjectsForOrganizations(ids),
-        ensureSampleProject,
-        onboardingFlow: (organizationId) =>
-          onboardingFlowEnabled({ organizationId, actor: context.user.externalId }),
       });
     }),
 );
@@ -99,21 +88,12 @@ export async function loadConsoleScope(
   const others = context.memberships
     .map(({ organization }) => organization.id)
     .filter((id) => id !== active);
-  const [activeProjects, otherProjects] = await Promise.all([
+  const [projects, otherProjects] = await Promise.all([
     deps.listProjects(active),
     others.length > 0 ? deps.listProjectsForOrganizations(others) : Promise.resolve([]),
   ]);
-  let projects = activeProjects;
-  // An empty organization gets the sample project here, so its very first render already has
-  // something to read; the provisioner seeds once per organization and never blocks the visit.
-  // Behind `onboardingFlow` it gets none: it sets up its own agent at /onboarding first.
-  if (projects.length === 0 && !(await deps.onboardingFlow?.(active))) {
-    const seeded = await deps.ensureSampleProject({
-      organization: context.organization,
-      externalId: context.user.externalId,
-    });
-    if (seeded) projects = await deps.listProjects(active);
-  }
+  // An empty organization gets no sample project: the console entry (`entryHref`) opens
+  // /onboarding, where it sets up its own agent first.
   const byOrganization = (id: string) =>
     (id === active ? projects : otherProjects.filter((p) => p.organizationId === id)).map(
       toConsoleProject,

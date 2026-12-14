@@ -68,7 +68,6 @@ const registry = buildRegistry(
   [
     ...buildRequestRegistry({
       evals: true,
-      onboarding: true,
     }).values(),
   ].map(stubbed),
 );

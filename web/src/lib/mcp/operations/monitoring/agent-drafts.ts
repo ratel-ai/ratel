@@ -1,10 +1,8 @@
 import { z } from "zod";
-import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
-import { forbidden, invalidParams, McpOperationError } from "@/lib/mcp/errors";
-import { mcpActor } from "@/lib/mcp/operations/health";
+import { invalidParams, McpOperationError } from "@/lib/mcp/errors";
 import { monitoringCaller } from "@/lib/mcp/operations/monitoring/deps";
 import { projectScoped } from "@/lib/mcp/operations/params";
-import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
+import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { type AlertDraftDeps, draftAlert } from "@/lib/views/alerts/draft-actions";
 import { ALERT_WORDS_MAX } from "@/lib/views/alerts/words";
 import { draftScorer, type ScorerDraftDeps } from "@/lib/views/scorers/draft-actions";
@@ -12,24 +10,14 @@ import { SCORER_WORDS_MAX } from "@/lib/views/scorers/words";
 
 /**
  * `draft_alert` and `draft_scorer`: one alert or one scorer drafted from a sentence on the project
- * agent's model, as the onboarding flow's steps draft them. They exist with the onboarding tools
- * (`onboardingFlow`). They save nothing: the caller keeps a draft with `change_alert` or
+ * agent's model, as the onboarding flow's steps draft them. They are listed with the onboarding
+ * tools. They save nothing: the caller keeps a draft with `change_alert` or
  * `change_scorer`. Each is a model call Ratel pays for, under the limits of Ask in words, so they
  * mutate: an API key needs `mcp:write`.
  */
 export function agentDraftOperations(
   deps: () => AlertDraftDeps & ScorerDraftDeps = () => ({}),
-  enabled: typeof onboardingFlowEnabled = onboardingFlowEnabled,
 ): McpOperation[] {
-  /** Listed when the flag is on in any of the caller's organizations: checked for this project too. */
-  const requireOn = async (ctx: OperationContext) => {
-    const on = await enabled({
-      ...(ctx.organizationId ? { organizationId: ctx.organizationId } : {}),
-      projectId: ctx.projectId,
-      actor: mcpActor(ctx.auth, ctx.projectId),
-    });
-    if (!on) throw forbidden("The onboarding flow is off for this project.");
-  };
   return [
     defineOperation({
       id: "draft_alert",
@@ -45,7 +33,6 @@ export function agentDraftOperations(
         words: wordsParam(ALERT_WORDS_MAX, "What the alert watches and when it fires"),
       }),
       async execute(ctx, params) {
-        await requireOn(ctx);
         const caller = monitoringCaller(ctx);
         const result = await draftAlert(
           { projectId: caller.projectId, actor: caller.actor, surface: "mcp", words: params.words },
@@ -72,7 +59,6 @@ export function agentDraftOperations(
         words: wordsParam(SCORER_WORDS_MAX, "What a good run does, or what the agent does"),
       }),
       async execute(ctx, params) {
-        await requireOn(ctx);
         const caller = monitoringCaller(ctx);
         const result = await draftScorer(
           { projectId: caller.projectId, actor: caller.actor, surface: "mcp", words: params.words },

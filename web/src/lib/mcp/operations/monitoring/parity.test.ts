@@ -23,7 +23,6 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const operations = new Map(
   assembleOperations({
     evals: true,
-    onboarding: true,
     clickhouse: true,
   }).map((operation) => [operation.id, operation]),
 );
