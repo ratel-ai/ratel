@@ -7,6 +7,13 @@ import {
   listTopSearchQueries,
 } from "@/lib/ingest/trace-events/queries";
 import { endUserIdParam, projectScoped } from "@/lib/mcp/operations/params";
+import {
+  listSearchQueriesForSkillHitCh,
+  listSkillsSearchedButNeverInvokedCh,
+  listTopErroringToolsCh,
+  listTopSearchQueriesCh,
+  onTraceStore,
+} from "@/lib/mcp/operations/trace-events-clickhouse";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { capRows, limitParam, TruncationTracker } from "@/lib/mcp/serialize";
 import { resolveWindow, WINDOW_PRESETS, windowParams } from "@/lib/mcp/windows";
@@ -29,11 +36,28 @@ export interface JoinsOperationDeps {
   listSkills: typeof listSkills;
 }
 
+/** Each telemetry read from ClickHouse when the trace reads use it (RTL-2268), else Postgres. */
 export const defaultJoinsDeps: JoinsOperationDeps = {
-  listSkillsSearchedButNeverInvoked,
-  listTopSearchQueries,
-  listTopErroringTools,
-  listSearchQueriesForSkillHit,
+  listSkillsSearchedButNeverInvoked: (projectId, opts) =>
+    onTraceStore(
+      () => listSkillsSearchedButNeverInvoked(projectId, opts),
+      (client) => listSkillsSearchedButNeverInvokedCh(client, projectId, opts),
+    ),
+  listTopSearchQueries: (projectId, opts) =>
+    onTraceStore(
+      () => listTopSearchQueries(projectId, opts),
+      (client) => listTopSearchQueriesCh(client, projectId, opts),
+    ),
+  listTopErroringTools: (projectId, opts) =>
+    onTraceStore(
+      () => listTopErroringTools(projectId, opts),
+      (client) => listTopErroringToolsCh(client, projectId, opts),
+    ),
+  listSearchQueriesForSkillHit: (projectId, skillId, limit, opts) =>
+    onTraceStore(
+      () => listSearchQueriesForSkillHit(projectId, skillId, limit, opts),
+      (client) => listSearchQueriesForSkillHitCh(client, projectId, skillId, limit, opts),
+    ),
   listSkills,
 };
 

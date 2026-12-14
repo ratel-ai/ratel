@@ -4,9 +4,11 @@ import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { REPOSITORY_SANDBOX_BUILD_JOB } from "@/lib/jobs/kinds";
 import { jobs } from "@/lib/jobs/schema";
 import { generateApiKey } from "@/lib/platform/api-keys";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 import { apiKeys } from "@/lib/platform/projects/schema";
 import { sandboxes, sandboxVersions } from "@/lib/views/sandboxes/schema";
+import { chAgentTraceCount, chAgentTraceIds, chCaseSpans } from "../../clickhouse-reads";
 import { codeAgents } from "../../code-agents/schema";
 import { codeAgentLinks } from "../../links/schema";
 import { projectRepositories, repositoryCommits } from "../../schema";
@@ -305,6 +307,14 @@ export function spanTraceSource(db: Db, now: () => Date = () => new Date()): Tra
   const redactor = createRecordingRedactor();
   return {
     async count(projectId, agentKey) {
+      const client = await telemetryReadClient();
+      if (client)
+        return chAgentTraceCount(
+          client,
+          projectId,
+          agentKey,
+          new Date(now().getTime() - TRACE_WINDOW_MS),
+        );
       const [row] = await db
         .select({ n: sql<number>`count(distinct ${otelSpans.traceId})::int` })
         .from(otelSpans)
@@ -319,40 +329,52 @@ export function spanTraceSource(db: Db, now: () => Date = () => new Date()): Tra
     },
 
     async cases(projectId, agentKey, limit) {
-      const traces = await db
-        .select({ traceId: otelSpans.traceId })
-        .from(otelSpans)
-        .where(
-          and(
-            eq(otelSpans.projectId, projectId),
-            eq(otelSpans.agentKey, agentKey),
-            gte(otelSpans.startedAt, new Date(now().getTime() - TRACE_WINDOW_MS)),
-          ),
-        )
-        .groupBy(otelSpans.traceId)
-        .orderBy(desc(sql`max(${otelSpans.startedAt})`))
-        .limit(limit);
+      const client = await telemetryReadClient();
+      const since = new Date(now().getTime() - TRACE_WINDOW_MS);
+      const traces = client
+        ? (await chAgentTraceIds(client, projectId, agentKey, since, limit)).map((traceId) => ({
+            traceId,
+          }))
+        : await db
+            .select({ traceId: otelSpans.traceId })
+            .from(otelSpans)
+            .where(
+              and(
+                eq(otelSpans.projectId, projectId),
+                eq(otelSpans.agentKey, agentKey),
+                gte(otelSpans.startedAt, since),
+              ),
+            )
+            .groupBy(otelSpans.traceId)
+            .orderBy(desc(sql`max(${otelSpans.startedAt})`))
+            .limit(limit);
       if (traces.length === 0) return [];
-      const spans = await db
-        .select({
-          traceId: otelSpans.traceId,
-          tool: sql<string | null>`${otelSpans.attributes}->>'gen_ai.tool.name'`,
-          args: sql<unknown>`${otelSpans.attributes}->'gen_ai.tool.call.arguments'`,
-          result: sql<unknown>`${otelSpans.attributes}->'gen_ai.tool.call.result'`,
-          input: sql<unknown>`${otelSpans.attributes}->'gen_ai.input.messages'`,
-          output: sql<unknown>`${otelSpans.attributes}->'gen_ai.output.messages'`,
-        })
-        .from(otelSpans)
-        .where(
-          and(
-            eq(otelSpans.projectId, projectId),
-            inArray(
-              otelSpans.traceId,
-              traces.map((t) => t.traceId),
-            ),
-          ),
-        )
-        .orderBy(otelSpans.startedAt);
+      const spans = client
+        ? await chCaseSpans(
+            client,
+            projectId,
+            traces.map((t) => t.traceId),
+          )
+        : await db
+            .select({
+              traceId: otelSpans.traceId,
+              tool: sql<string | null>`${otelSpans.attributes}->>'gen_ai.tool.name'`,
+              args: sql<unknown>`${otelSpans.attributes}->'gen_ai.tool.call.arguments'`,
+              result: sql<unknown>`${otelSpans.attributes}->'gen_ai.tool.call.result'`,
+              input: sql<unknown>`${otelSpans.attributes}->'gen_ai.input.messages'`,
+              output: sql<unknown>`${otelSpans.attributes}->'gen_ai.output.messages'`,
+            })
+            .from(otelSpans)
+            .where(
+              and(
+                eq(otelSpans.projectId, projectId),
+                inArray(
+                  otelSpans.traceId,
+                  traces.map((t) => t.traceId),
+                ),
+              ),
+            )
+            .orderBy(otelSpans.startedAt);
       return traces.map(({ traceId }) => {
         const own = spans.filter((span) => span.traceId === traceId);
         const firstInput = own.find((span) => span.input != null)?.input;

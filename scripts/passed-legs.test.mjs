@@ -92,6 +92,10 @@ const changes = {
     legs: [],
   },
   "the README (a script test reads it)": { files: { "README.md": "x" }, legs: ["platform-checks"] },
+  "the verify script (the run with the setting on reads it)": {
+    files: { ".claude/skills/verify/verify.sh": "x", ".claude/skills/verify/mint-key.mts": "x" },
+    legs: ["clickhouse"],
+  },
   "the AWS production guide and the upload workflow (a script test reads them)": {
     files: { "docs/self-hosting/aws-production.md": "x", ".github/workflows/deploy-templates.yml": "x" },
     legs: ["platform-checks"],

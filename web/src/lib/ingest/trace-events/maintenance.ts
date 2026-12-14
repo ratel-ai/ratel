@@ -37,6 +37,8 @@ export async function pruneExpiredRuntimeEvents(
     .orderBy(asc(traceEvents.receivedAt), asc(traceEvents.id))
     .limit(PRUNE_BATCH_SIZE);
   // clickhouse-write: a retention prune; the ClickHouse retention job deletes the same rows.
+  // clickhouse-only: with the setting on Postgres holds none, and the ClickHouse retention of
+  // trace_events and trace_event_hits still runs (decision only-failure-rules, rule 3).
   const deleted = await db
     .delete(traceEvents)
     .where(inArray(traceEvents.id, expiredIds))

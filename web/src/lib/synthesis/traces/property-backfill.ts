@@ -8,8 +8,11 @@ import { type OtlpRawExportBody, readOtlpRawExportPage } from "@/lib/ingest/otlp
 import { propertyValues, storedPropertyNames } from "@/lib/ingest/properties/keys";
 import { standardProperty } from "@/lib/ingest/properties/standard";
 import { loadIndexedProperties } from "@/lib/ingest/properties/store";
+import { onlyReadClient } from "@/lib/platform/clickhouse/only";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { executeAndWrite } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
+import { onClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
 import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
 import { TRACE_PROPERTIES } from "@/lib/synthesis/traces/summary-refresh";
 
@@ -30,7 +33,10 @@ import { TRACE_PROPERTIES } from "@/lib/synthesis/traces/summary-refresh";
  *   runs again for these traces.
  */
 
-export type PropertyBackfillDb = Pick<ReturnType<typeof getDb>, "execute" | "select">;
+export type PropertyBackfillDb = Pick<
+  ReturnType<typeof getDb>,
+  "execute" | "select" | "transaction"
+>;
 
 export interface PropertyBackfillOptions {
   projectId: string;
@@ -117,8 +123,12 @@ export async function backfillTraceProperties(
     // A span resent in two exports: its first values, as ingest keeps the first row.
     const unique = [...new Map(fills.reverse().map((fill) => [fill.id, fill])).values()];
     if (unique.length > 0) {
-      progress.spans += await fillSpans(db, projectId, unique, apply);
-      progress.summaries += await fillSummaries(db, projectId, unique, apply);
+      // With ClickHouse as the only store, on a stage of the page's traces (`clickhouse-stage.ts`).
+      const traces = [...new Set(unique.map((fill) => fill.traceId))];
+      await onClickHouseStage(db, staged(projectId, traces), async (on) => {
+        progress.spans += await fillSpans(on, projectId, unique, apply);
+        progress.summaries += await fillSummaries(on, projectId, unique, apply);
+      });
     }
     progress.batches += 1;
     onBatch?.({ ...progress });
@@ -127,22 +137,31 @@ export async function backfillTraceProperties(
   const keys = [...filled].flatMap((name) => standardProperty(name)?.keys ?? [name]);
   let afterTrace = "";
   for (;;) {
-    const traces = await readOlderTraces(db, { projectId, since, keys, afterTrace, pageSize });
-    if (traces.length === 0) return progress;
-    progress.storedTraces += traces.length;
-    const spans = await readStoredSpans(db, projectId, traces);
-    const byTrace = new Map(spans.map((span) => [span.spanId, span.traceId]));
-    const fills = [...propertyValues(spans, filled)].map(([spanId, values]) => {
-      const traceId = byTrace.get(spanId) ?? "";
-      return { id: otelSpanRowId(projectId, { traceId, spanId }), traceId, values };
+    const { traces, last } = await readOlderTraces(db, {
+      projectId,
+      since,
+      keys,
+      afterTrace,
+      pageSize,
     });
-    if (fills.length > 0) {
-      progress.spans += await fillSpans(db, projectId, fills, apply);
-      progress.summaries += await fillSummaries(db, projectId, fills, apply);
-    }
+    if (last === null) return progress;
+    progress.storedTraces += traces.length;
+    if (traces.length > 0)
+      await onClickHouseStage(db, staged(projectId, traces), async (on) => {
+        const spans = await readStoredSpans(on, projectId, traces);
+        const byTrace = new Map(spans.map((span) => [span.spanId, span.traceId]));
+        const fills = [...propertyValues(spans, filled)].map(([spanId, values]) => {
+          const traceId = byTrace.get(spanId) ?? "";
+          return { id: otelSpanRowId(projectId, { traceId, spanId }), traceId, values };
+        });
+        if (fills.length > 0) {
+          progress.spans += await fillSpans(on, projectId, fills, apply);
+          progress.summaries += await fillSummaries(on, projectId, fills, apply);
+        }
+      });
     progress.batches += 1;
     onBatch?.({ ...progress });
-    afterTrace = traces[traces.length - 1];
+    afterTrace = last;
   }
 }
 
@@ -195,7 +214,36 @@ async function readOlderTraces(
     afterTrace: string;
     pageSize: number;
   },
-): Promise<string[]> {
+): Promise<{ traces: string[]; last: string | null }> {
+  const client = await onlyReadClient();
+  if (client) {
+    // The same page from ClickHouse's spans; the traces a raw export holds are left out after.
+    const page = (
+      await chRows<{ trace_id: string }>(
+        client,
+        ch`SELECT DISTINCT trace_id FROM spans FINAL
+          WHERE is_deleted = 0 AND project_id = ${query.projectId}
+            AND trace_id > ${query.afterTrace} AND started_at >= ${query.since}
+            AND hasAny(mapKeys(attributes), ${[...query.keys]})
+          ORDER BY trace_id
+          LIMIT ${raw(String(query.pageSize))}`,
+      )
+    ).map((row) => row.trace_id);
+    if (page.length === 0) return { traces: [], last: null };
+    const held = new Set(
+      rowsOf<{ trace_id: string }>(
+        await db.execute(sql`
+          select distinct t.trace_id from otlp_raw_exports r, unnest(r.trace_ids) as t(trace_id)
+          where r.project_id = ${query.projectId}::uuid and r.signal = 'traces'
+            and r.received_at >= ${query.since.toISOString()}::timestamptz
+            and t.trace_id = any(${sql`array[${sql.join(
+              page.map((traceId) => sql`${traceId}`),
+              sql`, `,
+            )}]::text[]`})`),
+      ).map((row) => row.trace_id),
+    );
+    return { traces: page.filter((traceId) => !held.has(traceId)), last: page.at(-1) ?? null };
+  }
   const result = await db.execute(sql`
     select distinct trace_id from otel_spans
     where project_id = ${query.projectId}::uuid
@@ -212,7 +260,12 @@ async function readOlderTraces(
           and r.trace_ids @> array[otel_spans.trace_id])
     order by trace_id
     limit ${query.pageSize}`);
-  return rowsOf<{ trace_id: string }>(result).map((row) => row.trace_id);
+  const traces = rowsOf<{ trace_id: string }>(result).map((row) => row.trace_id);
+  return { traces, last: traces.at(-1) ?? null };
+}
+
+function staged(projectId: string, traces: readonly string[]) {
+  return traces.map((traceId) => ({ projectId, traceId }));
 }
 
 /** The stored spans of these traces, as the spans `propertyValues` reads: ids and attributes. */
@@ -274,6 +327,7 @@ async function fillSpans(
       and exists (
         select 1 from jsonb_object_keys(v.properties) k
         where not coalesce(s.properties, '{}'::jsonb) ? k)`;
+  // clickhouse-only: its caller runs it on a stage (onClickHouseStage).
   const result = apply
     ? await executeAndWrite(
         db,
@@ -308,6 +362,7 @@ async function fillSummaries(
   const missing = (properties: SQL) => sql`exists (
       select 1 from jsonb_object_keys(${properties}) k where not t.properties ? k)`;
   if (apply) {
+    // clickhouse-only: its caller runs it on a stage (onClickHouseStage).
     const result = await executeAndWrite(
       db,
       tracesReader,

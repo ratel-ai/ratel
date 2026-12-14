@@ -1,5 +1,7 @@
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
+import { ch } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import { loadErrorMessages } from "@/lib/readings/trace-signals/outcomes/run-queries";
 import {
@@ -12,6 +14,7 @@ import {
   loadTurnTraces,
 } from "@/lib/readings/trace-signals/self-corrections/run-queries";
 import { loadAskSourcesByTurn } from "@/lib/readings/trace-signals/workflows/label-queries";
+import { traceEventsFrom } from "@/lib/views/traces/trace-events-table";
 
 /**
  * One turn read on demand for the Traces turn view (`loadTurnConversation`):
@@ -77,12 +80,21 @@ async function nextMessage(
   turn: { sessionId: string; turnKey: string; startedAt: Date },
 ): Promise<string | null> {
   const own = turn.turnKey.slice(DECLARED.length);
+  const to = new Date(turn.startedAt.getTime() + DAY_MS);
+  // The turn scopes come from ClickHouse when the trace reads use it (RTL-2267).
+  const events = await traceEventsFrom(
+    await telemetryReadClient(),
+    projectId,
+    ch`type = 'turn_start' AND session_id = ${turn.sessionId}
+      AND event_time > ${turn.startedAt} AND event_time < ${to}`,
+    ["project_id", "type", "session_id", "turn_id", "occurred_at", "received_at", "payload"],
+  );
   const result = await db.execute<{ message: string | null }>(sql`
     select e.payload ->> 'user_message' as message
-      from trace_events e
+      from ${events} e
      where e.project_id = ${projectId}::uuid and e.type = 'turn_start' and e.session_id = ${turn.sessionId}
        and coalesce(e.occurred_at, e.received_at) > ${turn.startedAt.toISOString()}::timestamptz
-       and coalesce(e.occurred_at, e.received_at) < ${new Date(turn.startedAt.getTime() + DAY_MS).toISOString()}::timestamptz
+       and coalesce(e.occurred_at, e.received_at) < ${to.toISOString()}::timestamptz
        and coalesce(e.turn_id, e.payload ->> 'turn_id') is distinct from ${own}
        and coalesce(e.payload ->> 'user_message', '') <> ''
      order by coalesce(e.occurred_at, e.received_at)

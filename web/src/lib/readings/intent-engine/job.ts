@@ -377,6 +377,7 @@ async function run(
       const hits = await deps.listHits(
         rows.filter((r) => r.type === "search" || r.type === "skill_search").map((r) => r.id),
         tx,
+        projectId,
       );
       const traces = [
         ...new Set(

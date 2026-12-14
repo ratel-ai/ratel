@@ -1,7 +1,10 @@
 import { sql } from "drizzle-orm";
 import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
+import { clickHouseOnly, onlyReadClient } from "@/lib/platform/clickhouse/only";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { executeAndWrite } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
+import { onClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
 import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
 
 /**
@@ -10,7 +13,7 @@ import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
  * as detected, and no other project is read or written.
  */
 
-export type PropertyValuesDb = Pick<ReturnType<typeof getDb>, "execute">;
+export type PropertyValuesDb = Pick<ReturnType<typeof getDb>, "execute" | "transaction">;
 
 export const ERASE_BATCH_SIZE = 5_000;
 
@@ -19,6 +22,59 @@ export async function erasePropertyValues(
   projectId: string,
   name: string,
   batchSize = ERASE_BATCH_SIZE,
+): Promise<{ spans: number; traces: number }> {
+  if (clickHouseOnly()) return eraseOnClickHouse(db, projectId, name, batchSize);
+  return erasePostgres(db, projectId, name, batchSize);
+}
+
+/**
+ * The erase with ClickHouse as the only store: the traces of the project that hold the key in
+ * `spans` or `traces`, a page at a time, each erased on a stage (`clickhouse-stage.ts`) with the
+ * statements of {@link erasePostgres}. The stage writes the changed rows as new versions.
+ */
+async function eraseOnClickHouse(
+  db: PropertyValuesDb,
+  projectId: string,
+  name: string,
+  batchSize: number,
+): Promise<{ spans: number; traces: number }> {
+  const client = await onlyReadClient();
+  if (!client) throw new Error("CLICKHOUSE_ONLY: no ClickHouse client for the property erase");
+  const total = { spans: 0, traces: 0 };
+  let after = "";
+  for (;;) {
+    const page = (
+      await chRows<{ trace_id: string }>(
+        client,
+        ch`SELECT DISTINCT trace_id FROM (
+            SELECT trace_id FROM spans FINAL
+            WHERE project_id = ${projectId} AND is_deleted = 0 AND mapContains(properties, ${name})
+            UNION ALL
+            SELECT trace_id FROM traces FINAL
+            WHERE project_id = ${projectId} AND is_deleted = 0 AND mapContains(properties, ${name}))
+          WHERE trace_id > ${after}
+          ORDER BY trace_id
+          LIMIT ${raw(String(batchSize))}`,
+      )
+    ).map((row) => row.trace_id);
+    const last = page.at(-1);
+    if (last === undefined) return total;
+    const erased = await onClickHouseStage(
+      db,
+      page.map((traceId) => ({ projectId, traceId })),
+      (staged) => erasePostgres(staged, projectId, name, batchSize),
+    );
+    total.spans += erased.spans;
+    total.traces += erased.traces;
+    after = last;
+  }
+}
+
+async function erasePostgres(
+  db: Pick<PropertyValuesDb, "execute">,
+  projectId: string,
+  name: string,
+  batchSize: number,
 ): Promise<{ spans: number; traces: number }> {
   let spans = 0;
   for (;;) {

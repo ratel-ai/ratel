@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { registerTelemetryTable } from "@/lib/platform/clickhouse/backfill";
+import { type BuiltRow, chTimeOf } from "@/lib/platform/clickhouse/only";
 import {
   type CopyRow,
   chTime,
@@ -7,6 +8,7 @@ import {
   selectRows,
   type TableReader,
 } from "@/lib/platform/clickhouse/write";
+import type { traceScores } from "@/lib/views/scorers/schema";
 
 /**
  * The ClickHouse copies of `trace_scorers` (to `scorers`) and `trace_scores` (to `scores`),
@@ -37,6 +39,32 @@ export const scoresReader: TableReader = {
           and s.scorer_id::text || ':' || s.trace_id in ${keyList(keys)}`,
     ),
 };
+
+/**
+ * The `scores` row of a score as Postgres would store it, without a Postgres read: the builder of
+ * the setting `telemetry.clickhouse.only` (`platform/clickhouse/only.ts`). Same columns, defaults
+ * and text as {@link scoresReader} (`only-builders` integration test). `scoredAt` stands for the
+ * column's `now()` when the score has none.
+ */
+export function buildScoreRow(
+  score: typeof traceScores.$inferInsert,
+  version: number,
+  scoredAt: Date,
+): BuiltRow {
+  return {
+    project_id: score.projectId,
+    trace_started_at: chTimeOf(score.traceStartedAt),
+    scorer_id: score.scorerId,
+    trace_id: score.traceId,
+    value: score.value,
+    passed: score.passed ?? null,
+    confidence: score.confidence ?? null,
+    scored_at: chTimeOf(score.scoredAt ?? scoredAt),
+    version,
+    is_deleted: 0,
+    _key: scoreKey(score.scorerId, score.traceId),
+  };
+}
 
 export const scorersReader: TableReader = {
   table: "scorers",

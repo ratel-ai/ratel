@@ -1,5 +1,7 @@
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { ClosedQuestionClient } from "@/lib/contracts/closed-questions";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import {
@@ -139,13 +141,40 @@ export interface CheckIssue {
   issueSessionIds?: readonly string[];
 }
 
+/**
+ * The sessions with events in the window (of these tools, when given), newest first, from
+ * ClickHouse's `trace_events` (RTL-2267).
+ */
+async function chWindowSessions(
+  projectId: string,
+  window: ProblemWindow,
+  limit: number,
+  toolIds?: readonly string[],
+): Promise<string[] | null> {
+  const client = await telemetryReadClient();
+  if (!client) return null;
+  const rows = await chRows<{ session_id: string }>(
+    client,
+    ch`SELECT session_id FROM trace_events FINAL
+      WHERE project_id = ${projectId} AND session_id IS NOT NULL
+        ${toolIds ? ch`AND tool_id IN ${[...toolIds]}` : ch``}
+        AND event_time >= ${window.from} AND event_time <= ${window.to}
+      GROUP BY session_id
+      ORDER BY max(event_time) DESC, session_id
+      LIMIT ${raw(String(Math.trunc(limit)))}`,
+  );
+  return rows.map((row) => row.session_id);
+}
+
 /** The sessions with any event in the window, newest first: for an issue that names no tool. */
-async function listRecentSessions(
+export async function listRecentSessions(
   db: BoundReadDb,
   projectId: string,
   window: ProblemWindow,
   limit: number,
 ): Promise<string[]> {
+  const fromCh = await chWindowSessions(projectId, window, limit);
+  if (fromCh) return fromCh;
   const time = sql`coalesce(occurred_at, received_at)`;
   const result = await db.execute<{ session_id: string }>(sql`
     select session_id from trace_events
@@ -168,6 +197,8 @@ export async function listToolSessions(
   limit: number,
 ): Promise<string[]> {
   if (!toolIds.length) return [];
+  const fromCh = await chWindowSessions(projectId, window, limit, toolIds);
+  if (fromCh) return fromCh;
   const time = sql`coalesce(occurred_at, received_at)`;
   const result = await db.execute<{ session_id: string }>(sql`
     select session_id from trace_events

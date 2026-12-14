@@ -1,6 +1,8 @@
 import { and, desc, eq, gte, isNull, lt, or } from "drizzle-orm";
 import { otelLogs } from "@/lib/ingest/otlp/schema";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
+import * as fromClickHouse from "./clickhouse/readers";
 import { containsText } from "./query-text";
 
 export type EventQueriesDb = Pick<ReturnType<typeof getDb>, "select">;
@@ -45,14 +47,38 @@ export interface ProjectEventPage {
 export const DEFAULT_EVENT_PAGE_SIZE = 50;
 export const MAX_EVENT_PAGE_SIZE = 100;
 
-/** List project-scoped retained events in newest-first order. */
+/**
+ * List project-scoped retained events in newest-first order. From ClickHouse `logs` when the read
+ * store says so (`platform/clickhouse/read-store.ts`).
+ */
 export async function listProjectEvents(
   projectId: string,
   options: ListProjectEventsOptions = {},
   db: EventQueriesDb = getDb(),
 ): Promise<ProjectEventPage> {
   const limit = eventPageSize(options.limit);
-  const rows = await db
+  const clickHouse = await telemetryReadClient();
+  const rows = clickHouse
+    ? await fromClickHouse.listProjectEvents(clickHouse, projectId, options, limit)
+    : await postgresEvents(projectId, options, limit, db);
+  const hasMore = rows.length > limit;
+  const items = rows.slice(0, limit);
+  const last = items.at(-1);
+
+  return {
+    items,
+    hasMore,
+    nextCursor: hasMore && last ? { occurredAt: last.occurredAt, id: last.id } : null,
+  };
+}
+
+async function postgresEvents(
+  projectId: string,
+  options: ListProjectEventsOptions,
+  limit: number,
+  db: EventQueriesDb,
+): Promise<ProjectEventSummary[]> {
+  return db
     .select({
       id: otelLogs.id,
       occurredAt: otelLogs.occurredAt,
@@ -94,15 +120,6 @@ export async function listProjectEvents(
     )
     .orderBy(desc(otelLogs.occurredAt), desc(otelLogs.id))
     .limit(limit + 1);
-  const hasMore = rows.length > limit;
-  const items = rows.slice(0, limit);
-  const last = items.at(-1);
-
-  return {
-    items,
-    hasMore,
-    nextCursor: hasMore && last ? { occurredAt: last.occurredAt, id: last.id } : null,
-  };
 }
 
 function eventPageSize(limit: number | undefined): number {

@@ -50,7 +50,7 @@ import {
   setClickHouseForWrites,
   type TestClickHouse,
 } from "./test-support";
-import { selectRows } from "./write";
+import { COPIED_TABLES, selectRows } from "./write";
 
 /**
  * Each write site that changes telemetry in place, run through its own function against Postgres
@@ -614,16 +614,7 @@ function sqlRaw(text: string) {
 }
 
 async function setup(): Promise<{ client: PGlite; db: Db }> {
-  for (const table of [
-    "spans",
-    "traces",
-    "logs",
-    "scores",
-    "scorers",
-    "model_calls",
-    "tool_calls",
-    "trace_tasks",
-  ]) {
+  for (const table of COPIED_TABLES) {
     await ch.client.command({ query: `TRUNCATE TABLE ${table}` });
   }
   return setupDb();
