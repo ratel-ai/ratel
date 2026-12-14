@@ -83,6 +83,24 @@ test("an alert run stays on Postgres with the switch on", async () => {
   assert.equal(await chooseRqlEngine({ ...run, alert: true }, SUBJECT, on), "postgres");
 });
 
+test("with ClickHouse as the only store, RQL answers from ClickHouse, an alert too, and the shadow mode is off", async () => {
+  const only = deps({ flags: { rqlClickhouseShadow: true } }, { ...READY, only: true } as never);
+  const run = { table: "traces" as const, checked: true };
+  // The switch `rqlClickhouse` is off: the setting alone sends RQL to ClickHouse.
+  assert.equal(await chooseRqlEngine({ ...run, alert: false }, SUBJECT, only), "clickhouse");
+  assert.equal(await chooseRqlEngine({ ...run, alert: true }, SUBJECT, only), "clickhouse");
+  // A table RQL does not have on ClickHouse yet, and an unchecked query, stay on Postgres.
+  assert.equal(
+    await chooseRqlEngine({ ...run, table: "tool_calls", alert: false }, SUBJECT, only),
+    "postgres",
+  );
+  assert.equal(
+    await chooseRqlEngine({ ...run, alert: false, checked: false }, SUBJECT, only),
+    "postgres",
+  );
+  assert.equal(await rqlShadowOn(SUBJECT, only), false);
+});
+
 test("same rows: any order, numbers to 9 digits", () => {
   assert.ok(
     sameRows(

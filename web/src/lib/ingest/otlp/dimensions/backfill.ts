@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { deriveSpanDimensions, type SpanDimensions } from "@/lib/ingest/otlp/dimensions";
+import { clickHouseOnly } from "@/lib/platform/clickhouse/only";
 import { executeAndWrite } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import { indexSpans } from "../attr-resolve";
@@ -94,6 +95,9 @@ export async function backfillEntityDimensions(
   }: EntityDimensionsBackfillOptions,
 ): Promise<EntityDimensionsBackfillResult> {
   const progress: EntityDimensionsBackfillResult = { traces: 0, spans: 0, batches: 0 };
+  // With ClickHouse as the only store (`telemetry.clickhouse.only`) every span is written with its
+  // dimensions (ingest derives them), and Postgres keeps no span to fill.
+  if (clickHouseOnly()) return progress;
   let after: TraceKey = { projectId: NIL_UUID, traceId: "" };
   for (;;) {
     const batch = await nextBatch(db, { projectId, before }, after, batchSize);
@@ -227,6 +231,7 @@ async function writeUpdates(
       sql`, `,
     );
     // Still empty: a span ingest filled since the read keeps its value.
+    // clickhouse-only: the backfill does nothing with the setting on: ingest stores the dimensions.
     await executeAndWrite(
       db,
       spansReader,

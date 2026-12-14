@@ -35,6 +35,8 @@ export type CodeAgentView = {
   repository: string | null;
   folder: string;
   language: string;
+  /** The agent key of the traces that its code sets at `entryPoint`; null for an agent found by its folder. */
+  codeKey: string | null;
   name: string;
   entryPoint: string;
   framework: string;
@@ -68,6 +70,8 @@ export type CodeAgentList = {
   agents: CodeAgentView[];
   /** The agent keys of the project's spans in the last 30 days, to choose a link from. */
   agentKeys: string[];
+  /** The last detection of each repository, by repository id: what it found or could not read. */
+  detections?: Record<number, DetectionStatus>;
 };
 
 const KEY_WINDOW_MS = 30 * 24 * 60 * 60_000;
@@ -169,6 +173,7 @@ export async function listCodeAgents(
       codeAgents.repositoryId,
       codeAgents.folder,
       codeAgents.language,
+      codeAgents.agentKey,
     );
   const since = new Date((options.now ?? new Date()).getTime() - KEY_WINDOW_MS);
   const client = await telemetryReadClient();
@@ -192,6 +197,11 @@ export async function listCodeAgents(
       ...viewOf(row),
     })),
     agentKeys: keys.map((row) => row.agentKey).sort(),
+    detections: Object.fromEntries(
+      Object.entries(await listDetectionStatuses(projectId, db)).filter(
+        ([id]) => options.repositoryId === undefined || Number(id) === options.repositoryId,
+      ),
+    ),
   };
 }
 
@@ -215,6 +225,7 @@ function viewOf(row: AgentRow): CodeAgentView {
     repository: row.repository,
     folder: row.agent.folder,
     language: row.agent.language,
+    codeKey: row.agent.agentKey || null,
     name: row.agent.name,
     entryPoint: row.agent.entryPoint,
     framework: row.agent.framework,

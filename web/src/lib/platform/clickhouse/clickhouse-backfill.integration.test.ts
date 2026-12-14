@@ -23,6 +23,7 @@ import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 import "@/lib/views/scorers/clickhouse-write";
 import { createScorer, insertTraceScores } from "@/lib/views/scorers/store";
 import { checkDraft } from "@/lib/views/scorers/test-support";
+import { buildQueuedAgentRuns, markedTraceDays, type RollupCursor } from "./agent-run-rollup";
 import { backfillState, runBackfills, startBackfill, telemetryTables } from "./backfill";
 import {
   claimRun,
@@ -31,6 +32,7 @@ import {
   reconcile,
   reconcileDue,
 } from "./reconcile";
+import { copyRunCursor } from "./register";
 import {
   CLICKHOUSE_SKIP,
   createTestClickHouse,
@@ -621,6 +623,18 @@ function slowInserts(client: TestClickHouse["client"], ms: number): TestClickHou
   });
 }
 
+test("the build of the agent run rollup keeps its place in telemetry_copy_runs", {
+  skip,
+}, async () => {
+  const db = await setup();
+  const cursor = copyRunCursor(db, "agent_run_rollup_build");
+  assert.equal(await cursor.read(), null);
+  await cursor.save(1_796_000_000_000_001);
+  assert.equal(await cursor.read(), 1_796_000_000_000_001);
+  await cursor.save(1_796_000_000_000_002);
+  assert.equal(await cursor.read(), 1_796_000_000_000_002);
+});
+
 test("the retention deletes expired rows outside held projects; a deleted project loses its rows", {
   skip,
 }, async () => {
@@ -629,10 +643,16 @@ test("the retention deletes expired rows outside held projects; a deleted projec
   await seed(db, Q);
   await backfill(db, P);
   await backfill(db, Q);
+  await buildQueuedAgentRuns(ch.client, memoryCursor(), { lagMs: 0 });
+  assert.equal(await builtRollupRows(P), 1);
+  assert.equal(await builtRollupRows(Q), 1);
   // Q is on hold: its rows stay, however old.
   await db.execute(sql`insert into org_holds (project_id) values (${Q}::uuid)`);
   // Every seeded span was received on 2026-12-01..03; 30 days later they are past the retention.
   await deleteExpired(ch.client, db, Date.UTC(2027, 3, 1));
+  // The rollup of P's expired agent span is marked, so it is read from the spans again.
+  assert.equal(await builtRollupRows(P), 0);
+  assert.equal(await builtRollupRows(Q), 1);
   assert.equal(await chCount("spans", P), 0);
   assert.equal(await chCount("logs", P), 0);
   assert.equal(await chCount("traces", P), 0);
@@ -646,7 +666,32 @@ test("the retention deletes expired rows outside held projects; a deleted projec
   for (const table of telemetryTables()) {
     assert.equal(await chCount(table.copy.table, Q), 0, table.copy.table);
   }
+  assert.equal(await chCount("agent_run_rollup", Q), 0);
+  assert.equal(await chCount("agent_run_marks", Q), 0);
 });
+
+/** The trace-days of a project's agent run rollup that a read takes runs from (built, not marked). */
+async function builtRollupRows(projectId: string): Promise<number> {
+  const result = await ch.client.query({
+    query: `SELECT count() AS n FROM agent_run_rollup FINAL
+      WHERE project_id = {projectId:String} AND notEmpty(runs)
+        AND (project_id, day, trace_id) NOT IN (${markedTraceDays("project_id = {projectId:String}")})`,
+    query_params: { projectId },
+    format: "JSONEachRow",
+  });
+  const [row] = await result.json<{ n: string }>();
+  return Number(row?.n);
+}
+
+function memoryCursor(): RollupCursor {
+  let at: number | null = null;
+  return {
+    read: async () => at,
+    save: async (next) => {
+      at = next;
+    },
+  };
+}
 
 async function backfill(db: Db, projectId: string): Promise<void> {
   await startBackfill(ch.client, db, projectId, NOW);
@@ -742,7 +787,12 @@ async function setup(): Promise<Db> {
     insert into projects (id, organization_id, name, slug) values
       ('${P}', '${ORG}', 'Agent', 'agent'), ('${Q}', '${ORG}', 'Other', 'other');
   `);
-  for (const table of Object.keys(COMPARED)) {
+  for (const table of [
+    ...Object.keys(COMPARED),
+    "agent_run_rollup",
+    "agent_run_marks",
+    "agent_run_rollup_queue",
+  ]) {
     await ch.client.command({ query: `TRUNCATE TABLE ${table}` });
   }
   return drizzle(client, { schema }) as unknown as Db;
@@ -753,7 +803,7 @@ async function seed(db: Db, projectId = P): Promise<void> {
   await insertOtelSpans(
     projectId,
     [
-      span(1, "t1", "2026-12-01T10:00:00Z", { model: "m-a", inputTokens: 5 }),
+      span(1, "t1", "2026-12-01T10:00:00Z", { model: "m-a", inputTokens: 5, agentKey: "planner" }),
       span(2, "t1", "2026-12-01T10:00:01Z", { parentSpanId: spanId(1) }),
       span(3, "t2", "2026-12-02T10:00:00Z", { model: "m-b", inputTokens: 7 }),
       span(4, "t3", "2026-12-03T10:00:00Z"),

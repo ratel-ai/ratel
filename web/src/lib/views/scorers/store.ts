@@ -11,11 +11,21 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import {
+  clickHouseOnly,
+  storedClickHouseKeys,
+  withOnlyRetries,
+  writeVersion,
+} from "@/lib/platform/clickhouse/only";
 import { ch, raw } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
-import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
+import {
+  withClickHouseWrites,
+  writeClickHouse,
+  writeClickHouseRows,
+} from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
-import { scorersReader, scoresReader } from "@/lib/views/scorers/clickhouse-write";
+import { buildScoreRow, scorersReader, scoresReader } from "@/lib/views/scorers/clickhouse-write";
 import { scorerSummariesCh, scorerTrendCh, scoresCh } from "./clickhouse-reads";
 import { scoreKey } from "./clickhouse-write";
 import { parseDefinition, parseFilter, TASK_SCORERS_ACTOR } from "./config";
@@ -297,6 +307,8 @@ export async function insertTraceScores(
   db: ScorerDb = getDb(),
 ): Promise<number> {
   if (scores.length === 0) return 0;
+  // ClickHouse is the only store (`telemetry.clickhouse.only`): no Postgres row.
+  if (clickHouseOnly()) return insertTraceScoresInClickHouse(scores, db);
   return withClickHouseWrites(db, () =>
     db.transaction(async (tx) => {
       const added = await tx
@@ -319,6 +331,44 @@ export async function insertTraceScores(
       return added.length;
     }),
   );
+}
+
+const SCORES = { ...scoresReader, table: "scores" } as const;
+
+/**
+ * `insertTraceScores` with ClickHouse as the only store: each score ClickHouse does not hold yet is
+ * built (`buildScoreRow`) and written; a scored trace keeps its first score, as `on conflict do
+ * nothing`. Returns the scores added. A failed ClickHouse read or write throws.
+ */
+async function insertTraceScoresInClickHouse(
+  scores: readonly NewTraceScore[],
+  db: ScorerDb,
+): Promise<number> {
+  const byProject = new Map<string, Map<string, NewTraceScore>>();
+  for (const score of scores) {
+    const project = byProject.get(score.projectId) ?? new Map<string, NewTraceScore>();
+    const key = scoreKey(score.scorerId, score.traceId);
+    if (!project.has(key)) project.set(key, score);
+    byProject.set(score.projectId, project);
+  }
+  const version = writeVersion();
+  const scoredAt = new Date();
+  let added = 0;
+  for (const [projectId, project] of byProject) {
+    const keys = [...project.keys()];
+    const stored = await withOnlyRetries("scores", projectId, keys.length, (client) =>
+      storedClickHouseKeys(client, "scores", scoresReader.keyExpr, projectId, keys),
+    );
+    const fresh = keys.filter((key) => !stored.has(key));
+    await writeClickHouseRows(
+      db,
+      SCORES,
+      projectId,
+      fresh.map((key) => buildScoreRow(project.get(key) as NewTraceScore, version, scoredAt)),
+    );
+    added += fresh.length;
+  }
+  return added;
 }
 
 /** Per scorer id, its results of traces that started at or after `since`; with a task, only of its traces. */

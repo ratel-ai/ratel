@@ -85,11 +85,11 @@ function rows(html: string): string[] {
   return body.split("<tr").slice(1);
 }
 
-test("one h1 under its crumb, one sentence, the savings, then the tables", () => {
+test("one h1 without the old group, one sentence, the savings, then the tables", () => {
   const html = page();
   assert.equal(html.match(/<h1/g)?.length, 1);
-  assert.match(html, /<h1[^>]*>Fixes<\/h1>/);
-  assert.match(html, /<a[^>]*href="\/project\/p1\/improvement"[^>]*>Improvements<\/a>/);
+  assert.match(html, /<h1[^>]*>Need you<\/h1>/);
+  assert.doesNotMatch(html, /<a[^>]*href="\/project\/p1\/improvement"[^>]*>Improvements<\/a>/);
   assert.match(html, /Changes that would make your agent find and finish more\./);
   const text = visibleText(html);
   // No row of numbers above the savings (RAT-2221).
@@ -246,7 +246,7 @@ test("with nothing to fix, the empty state says what fills it", () => {
   assert.match(text, /No fixes yet/);
   assert.match(text, /Fixes appear when Agent health finds an issue with a clear change/);
   assert.match(empty, /<a[^>]*href="\/project\/p1\/health"[^>]*>Open Agent health<\/a>/);
-  assert.match(empty, /href="\/project\/p1\/quality"[^>]*>Analyse searches on Quality/);
+  assert.doesNotMatch(empty, /href="\/project\/p1\/quality"[^>]*>Analyse searches on Quality/);
   assert.doesNotMatch(empty, /Open fixes/, "no row of zeros above an empty state");
 });
 

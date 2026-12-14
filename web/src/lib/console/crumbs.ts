@@ -13,14 +13,18 @@ function crumb(label: string, projectId: string | undefined, path: string): NavC
   return projectId ? { label, href: `${projectRoot(projectId)}${path}` } : { label };
 }
 
-/** Improvements: the group Fixes, Quality and Adaptive ranking sit in. */
-export function improvementsCrumbs(projectId?: string): NavCrumb[] {
-  return [crumb("Improvements", projectId, "/improvement")];
+/**
+ * Improvements: above Need you, Shipped, a fix and what hangs off it. Above one fix, `fixHref`
+ * opens that fix in the list while it is still open.
+ */
+export function fixesCrumbs(projectId?: string, fixHref?: string | null): NavCrumb[] {
+  const group = crumb("Improvements", projectId, "/improvement/fixes");
+  return [fixHref && projectId ? { ...group, href: fixHref } : group];
 }
 
-/** Improvements / Fixes: above a fix and what hangs off it. */
-export function fixesCrumbs(projectId?: string): NavCrumb[] {
-  return [...improvementsCrumbs(projectId), crumb("Fixes", projectId, "/improvement/fixes")];
+/** Insights: above Self-corrections, Hallucinations and Sentiment; the group opens on Tasks. */
+export function insightsCrumbs(projectId?: string): NavCrumb[] {
+  return [crumb("Insights", projectId, "/tasks")];
 }
 
 /** Intents: above All intents, Flows and Map. */
@@ -30,12 +34,12 @@ export function intentsCrumbs(projectId?: string): NavCrumb[] {
 
 /** Agent health: above Self-corrections and the Agent health Tasks pages. */
 export function agentHealthCrumbs(projectId?: string): NavCrumb[] {
-  return [crumb("Agent health", projectId, "/health")];
+  return [crumb("Agent Health", projectId, "/health")];
 }
 
-/** Catalog: above Tools, Skills and Test a search. */
+/** Context: above prompts, tools, skills and models. */
 export function catalogCrumbs(projectId?: string): NavCrumb[] {
-  return [crumb("Catalog", projectId, "/catalogs")];
+  return [crumb("Context", projectId, "/catalogs")];
 }
 
 /** Traces: above a trace, a turn, Compare. */

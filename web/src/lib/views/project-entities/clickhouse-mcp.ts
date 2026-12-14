@@ -56,6 +56,21 @@ const ENVIRONMENT = `multiIf(
     NULL)`;
 const IS_ERROR = `(status_code = 2 OR has(attributes.keys, 'error.type'))`;
 
+/**
+ * Keeps the traces with an MCP span in the window: a filter on the sorting key, so that a read of
+ * `spans FINAL` skips the granules of every other trace. Without it, `FINAL` reads each column a
+ * query names (the attributes, most of all) of every span of the window before its filter on
+ * `mcp_server`, which is not in the key. The subquery reads small columns and no `FINAL`: it keeps
+ * the traces of old versions too, a superset, and the outer read's own filters keep the answer
+ * exact. All versions of a row share its key, so the skipped granules hold no version of a kept
+ * row. The environment is left out: it is read from the attributes.
+ */
+export const MCP_TRACES_FILTER = `
+    AND trace_id IN (
+      SELECT trace_id FROM spans
+      WHERE project_id = {projectId:String} AND mcp_server IS NOT NULL
+        AND started_at >= {since:DateTime64(6, 'UTC')} AND started_at < {until:DateTime64(6, 'UTC')})`;
+
 /** The servers list from ClickHouse: the stats and the environments, at once. */
 export function clickHouseMcpServers(client: ClickHouseClient): McpServersSource {
   return async (projectId, window) => {
@@ -124,7 +139,7 @@ function serverStatsQuery(window: McpServerWindow): string {
       argMaxIf(attributes['service.version'], started_at,
         mcp_role = 'provided' AND mapContains(attributes, 'service.version')) AS version${environments}
     FROM spans FINAL
-    WHERE ${mcpSpans(window)}
+    WHERE ${mcpSpans(window)}${MCP_TRACES_FILTER}
     GROUP BY key, role
     ORDER BY calls DESC, key, role`;
 }
@@ -135,7 +150,7 @@ const ENVIRONMENTS_QUERY = `
   FROM spans FINAL
   WHERE project_id = {projectId:String} AND mcp_server IS NOT NULL
     AND started_at >= {since:DateTime64(6, 'UTC')} AND started_at < {until:DateTime64(6, 'UTC')}
-    AND ${ENVIRONMENT} IS NOT NULL
+    AND ${ENVIRONMENT} IS NOT NULL${MCP_TRACES_FILTER}
   ORDER BY value
   LIMIT ${MAX_ENVIRONMENTS}`;
 
@@ -286,7 +301,7 @@ function callsQuery(window: EntityWindow): string {
         (status_code = 2 OR has(attributes.keys, 'error.type')) AS failed,
         agent_key, caller_agent_key
       FROM spans FINAL
-      WHERE ${mcpSpans(window)}
+      WHERE ${mcpSpans(window)}${MCP_TRACES_FILTER}
     ) AS s
     LEFT JOIN (
       SELECT trace_id AS parent_trace, span_id AS parent_span, any(agent_key) AS parent_agent,
@@ -294,7 +309,7 @@ function callsQuery(window: EntityWindow): string {
       FROM spans FINAL
       WHERE project_id = {projectId:String}
         AND started_at >= {parentSince:DateTime64(6, 'UTC')} AND started_at < {until:DateTime64(6, 'UTC')}
-        AND (agent_key IS NOT NULL OR caller_agent_key IS NOT NULL)
+        AND (agent_key IS NOT NULL OR caller_agent_key IS NOT NULL)${MCP_TRACES_FILTER}
         -- Only the parents of the calls that name no agent and no caller: no other call reads one.
         AND (trace_id, span_id) IN (
           SELECT trace_id, assumeNotNull(parent_span_id) FROM spans

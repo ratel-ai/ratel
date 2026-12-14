@@ -82,6 +82,7 @@ export function testClickHouseSettings(
     reads: "clickhouse",
     rqlUser: "ratel_rql",
     rqlPassword: undefined,
+    only: false,
     ...overrides,
   };
 }

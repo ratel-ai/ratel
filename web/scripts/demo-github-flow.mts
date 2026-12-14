@@ -959,6 +959,7 @@ async function seedTraces(input: {
       model?: string,
       statusCode = 0,
     ) =>
+      // clickhouse-only: a demo on a local Postgres, never on a deployment with the setting on.
       client.query(
         `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, model, attributes, agent_key)
          values ($1, $2, $3, $4, $5, 1, 'genai', $6, $6, 1, $10, $7, $8, $9)`,

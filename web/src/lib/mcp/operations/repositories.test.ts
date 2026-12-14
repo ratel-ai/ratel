@@ -72,8 +72,23 @@ function fakes(keysActAsAdmin = true) {
   const callers: Array<string | null> = [];
   const eventCalls: unknown[] = [];
   const commitCalls: unknown[] = [];
+  /** The installations the organization connected. */
+  const connected = [77];
   const deps: RepositoryOperationDeps = {
     keysActAsAdmin: async () => keysActAsAdmin,
+    connection: {
+      organizationOf: async (projectId) => (projectId === PROJECT ? "org-1" : null),
+      disconnect: async (organizationId, installationId) => {
+        if (organizationId !== "org-1" || !connected.includes(installationId)) {
+          return { ok: false, reason: "not_found" };
+        }
+        if (rows.some((row) => row.installationId === installationId)) {
+          return { ok: false, reason: "linked", projects: ["ratel-app-staging"] };
+        }
+        connected.splice(connected.indexOf(installationId), 1);
+        return { ok: true };
+      },
+    },
     codeAgents: {
       list: async (_projectId, repositoryId) => ({
         agents: agents.filter(
@@ -218,17 +233,16 @@ function fakes(keysActAsAdmin = true) {
     },
     links: () => ({
       app,
-      installations: async (projectId) => [
-        {
-          projectId,
-          installationId: 77,
+      installations: async () =>
+        connected.map((installationId) => ({
+          organizationId: "org-1",
+          installationId,
           account: "acme",
           repositoryIds: [4242, 5151],
-          pushAccess: true,
+          pushRepositoryIds: [4242, 5151],
           grantedBy: "u",
           grantedAt: new Date(),
-        },
-      ],
+        })),
       links: async (projectId) => rows.filter((row) => row.projectId === projectId),
       link: async (input: LinkInput) => {
         rows.push({
@@ -239,6 +253,7 @@ function fakes(keysActAsAdmin = true) {
           linkedAt: new Date("2026-11-30T10:00:00Z"),
           ...input,
         } as ProjectRepositoryRow);
+        return true;
       },
       unlink: async (projectId, repositoryId) => {
         const index = rows.findIndex(
@@ -333,6 +348,30 @@ test("a full-access project key is refused for link and unlink where keys are no
     assert.deepEqual([refused.ok, (refused as { error?: string }).error], [false, "forbidden"], id);
   }
   assert.equal(rows.length, 0, "a key's link writes nothing");
+});
+
+test("repository_disconnect_installation refuses while a project links through it, then disconnects it from the organization", async () => {
+  const { call, events } = fakes();
+  await call("repository_link", { repositoryId: 4242 });
+  const refused = await call("repository_disconnect_installation", { installationId: 77 });
+  assert.deepEqual([refused.ok, (refused as { error?: string }).error], [false, "conflict"]);
+  assert.match((refused as { message: string }).message, /ratel-app-staging/);
+
+  await call("repository_unlink", { repositoryId: 4242 });
+  const done = await call("repository_disconnect_installation", { installationId: 77 });
+  assert.equal(done.ok, true);
+  assert.ok(events.includes("feature.repositories.installation_disconnected"));
+  const listed = await call("repository_list");
+  assert.deepEqual((listed as { data: { installations: unknown[] } }).data.installations, []);
+  const again = await call("repository_disconnect_installation", { installationId: 77 });
+  assert.deepEqual([again.ok, (again as { error?: string }).error], [false, "not_found"]);
+});
+
+test("only an organization admin disconnects an installation", async () => {
+  const { call } = fakes();
+  const member: McpAuthContext = { ...auth, scopes: ["repositories:write"] } as McpAuthContext;
+  const refused = await call("repository_disconnect_installation", { installationId: 77 }, member);
+  assert.deepEqual([refused.ok, (refused as { error?: string }).error], [false, "forbidden"]);
 });
 
 test("a repository outside the project's installations is not found", async () => {

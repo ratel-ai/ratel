@@ -17,7 +17,7 @@ import { changeScorerAction } from "@/app/(console)/project/[projectId]/scorers/
 import { formatInteger, formatPercent, MISSING, shortId } from "@/lib/synthesis/traces/v2/format";
 import { addScorerHref, dashboardsHref } from "@/lib/views/dashboards/links";
 import { KIND_LABELS } from "@/lib/views/scorers/format";
-import { traceHref } from "@/lib/views/scorers/paths";
+import { scorersHref, traceHref } from "@/lib/views/scorers/paths";
 import type { TraceScore } from "@/lib/views/scorers/types";
 import { topLevelTasksHref } from "@/lib/views/tasks/paths";
 import { RelativeTime } from "../traces/cells";
@@ -89,7 +89,7 @@ export function ScorerDetail({
   return (
     <Page>
       <PageHeader
-        crumbs={[{ label: "Dashboards", href: dashboardsHref(projectId) }]}
+        crumbs={[{ label: "Scorers", href: scorersHref(projectId) }]}
         title={scorer.name}
         description={scorer.summary}
         actions={
@@ -223,7 +223,7 @@ function DeleteScorer({
       return;
     }
     toast({ title: `Deleted ${scorer.name}` });
-    router.push(dashboardsHref(projectId));
+    router.push(scorersHref(projectId));
   }
 
   return (

@@ -1,7 +1,10 @@
+import type { ClickHouseClient } from "@clickhouse/client";
 import { and, asc, desc, eq, gte, isNotNull, or, sql } from "drizzle-orm";
 import { projectModelPrices } from "@/lib/ingest/model-pricing/schema";
 import { events, otelSpans } from "@/lib/ingest/otlp/schema";
 import type { ModelPrice, PriceOverrides } from "@/lib/ingest/pricing";
+import { onlyReadClient } from "@/lib/platform/clickhouse/only";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import type { getDb } from "@/lib/platform/db/client";
 
 /**
@@ -113,24 +116,28 @@ export async function listSeenModels(
   const unpriced = (cost: typeof otelSpans.costUsd | typeof events.costUsd) =>
     sql<number>`(count(*) filter (where ${cost} is null))::int`;
 
-  const spanRows = await db
-    .select({
-      model: sql<string>`${otelSpans.model}`,
-      calls,
-      unpricedCalls: unpriced(otelSpans.costUsd),
-    })
-    .from(otelSpans)
-    .where(
-      and(
-        eq(otelSpans.projectId, projectId),
-        gte(otelSpans.startedAt, since),
-        isNotNull(otelSpans.model),
-        or(isNotNull(otelSpans.inputTokens), isNotNull(otelSpans.outputTokens)),
-      ),
-    )
-    .groupBy(otelSpans.model)
-    .orderBy(desc(calls), asc(otelSpans.model))
-    .limit(MAX_SEEN_MODELS);
+  // ClickHouse is the only store of spans (`telemetry.clickhouse.only`).
+  const client = await onlyReadClient();
+  const spanRows = client
+    ? await seenSpanModels(client, projectId, since)
+    : await db
+        .select({
+          model: sql<string>`${otelSpans.model}`,
+          calls,
+          unpricedCalls: unpriced(otelSpans.costUsd),
+        })
+        .from(otelSpans)
+        .where(
+          and(
+            eq(otelSpans.projectId, projectId),
+            gte(otelSpans.startedAt, since),
+            isNotNull(otelSpans.model),
+            or(isNotNull(otelSpans.inputTokens), isNotNull(otelSpans.outputTokens)),
+          ),
+        )
+        .groupBy(otelSpans.model)
+        .orderBy(desc(calls), asc(otelSpans.model))
+        .limit(MAX_SEEN_MODELS);
   const eventRows = await db
     .select({ model: sql<string>`${events.model}`, calls, unpricedCalls: unpriced(events.costUsd) })
     .from(events)
@@ -158,4 +165,23 @@ export async function listSeenModels(
   return [...byModel.values()]
     .sort((a, b) => b.calls - a.calls || a.model.localeCompare(b.model))
     .slice(0, MAX_SEEN_MODELS);
+}
+
+/** The span half of {@link listSeenModels} on ClickHouse, with the same counts and order. */
+async function seenSpanModels(
+  client: ClickHouseClient,
+  projectId: string,
+  since: Date,
+): Promise<SeenModel[]> {
+  return chRows<SeenModel>(
+    client,
+    ch`SELECT assumeNotNull(model) AS model, toInt64(count()) AS calls,
+        toInt64(countIf(cost_usd IS NULL)) AS unpricedCalls
+      FROM spans FINAL
+      WHERE project_id = ${projectId} AND started_at >= ${since} AND model IS NOT NULL
+        AND (input_tokens IS NOT NULL OR output_tokens IS NOT NULL)
+      GROUP BY model
+      ORDER BY calls DESC, model ASC
+      LIMIT ${raw(String(MAX_SEEN_MODELS))}`,
+  );
 }
