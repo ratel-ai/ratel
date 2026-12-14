@@ -125,9 +125,14 @@ test("an empty organization gets no sample project: the console entry opens /onb
     role: "admin",
     memberships: [{ organization: empty, role: "admin" }],
   };
+  const reads: string[] = [];
   const scope = await loadConsoleScope(session, {
-    listProjects: async () => [],
+    listProjects: async (id) => {
+      reads.push(id);
+      return [];
+    },
     listProjectsForOrganizations: async () => [],
   });
   assert.deepEqual(scope.projects, []);
+  assert.deepEqual(reads, ["o-empty"], "one read, no seed and no second read");
 });

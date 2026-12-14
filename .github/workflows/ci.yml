@@ -642,7 +642,7 @@ jobs:
           docker compose --profile demo build demo & demo=$!
           docker compose up --detach --wait --wait-timeout 180
           wait $demo
-      - name: Console and sample project
+      - name: Console and onboarding
         run: |
           # The admin of the step before, from .env: a step does not see the variables of another one.
           # The password is masked there.
@@ -687,26 +687,27 @@ jobs:
           jar.save(ignore_discard=True)
           print("signed in")
           PY
-          # `/` streams its redirect to the project (HTTP 200, docs/adr/0023-streamed-not-found.md),
-          # so curl follows it as the browser does: the target is in the page's NEXT_REDIRECT.
+          # `/` streams its redirect (HTTP 200, docs/adr/0023-streamed-not-found.md), so curl
+          # follows it as the browser does: the target is in the page's NEXT_REDIRECT. An empty
+          # organization gets no sample project: the entry is the onboarding.
           root=$(curl --fail --silent --show-error --cookie "$jar" http://127.0.0.1:3000/)
           target=$(grep -o -m1 'NEXT_REDIRECT;[a-z]*;/[^;]*' <<<"$root" | cut -d';' -f3)
-          test -n "$target"
+          echo "/ signed in: $target"
+          test "$target" = "/onboarding"
           # Read the whole page before matching: the console streams, and grep --quiet stops
           # reading at the first match, which fails curl's next write under pipefail.
-          grep --quiet 'CI &amp; Co' <<<"$(curl --fail --silent --show-error --location --cookie "$jar" "http://127.0.0.1:3000$target")"
+          grep --quiet 'What does your agent do?' <<<"$(curl --fail --silent --show-error --location --cookie "$jar" "http://127.0.0.1:3000$target")"
           # The organization is a constant and the accounts are the login's own `local_*`
-          # tables: the open-source schema has none of Cloud's identity tables. The first signed-in
-          # visit seeds the sample project (one project, one seed mark), and only once: a restart
-          # and a second visit add nothing.
+          # tables: the open-source schema has none of Cloud's identity tables. A signed-in visit
+          # seeds nothing (no project, no seed mark), also after a restart and a second visit.
           counts() {
             docker compose exec -T db psql -U ratel -d ratel -Atc \
               "select (select count(*) from information_schema.tables where table_schema = 'public' and table_name in ('organizations', 'users', 'memberships')), (select count(*) from projects), (select count(*) from sample_project_seeds)"
           }
-          test "$(counts)" = "0|1|1"
+          test "$(counts)" = "0|0|0"
           docker compose up --detach --wait --wait-timeout 120
           curl --fail --silent --show-error --location --output /dev/null --cookie "$jar" http://127.0.0.1:3000/
-          test "$(counts)" = "0|1|1"
+          test "$(counts)" = "0|0|0"
       - name: Demo data
         run: |
           docker compose --profile demo run --rm demo
