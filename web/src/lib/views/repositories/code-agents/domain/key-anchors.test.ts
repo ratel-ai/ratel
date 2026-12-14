@@ -10,6 +10,7 @@ describe("findKeyAnchors", () => {
     const sources = new Map([
       [
         "web/src/jobs/schema.ts",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: the source text of a SQL template.
         "// the `cluster_intents` job\nindex.where(sql`${t.kind} = 'cluster_intents'`);\n",
       ],
       [
