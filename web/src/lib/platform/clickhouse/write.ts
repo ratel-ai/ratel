@@ -344,6 +344,8 @@ export async function writeClickHouse(
 ): Promise<void> {
   if (rows.length === 0) return;
   refuseOnlyReadBack(reader.table);
+  // A stage writes its rows when it ends (`withClickHouseStage`).
+  if (isOnlyTable(reader.table) && stagedTables.getStore()?.has(reader.table)) return;
   if (!clickHouseWritesEnabled()) return;
   const pending = pendingWrites.getStore();
   if (pending) {
@@ -406,9 +408,24 @@ export async function executeAndWrite(
  */
 function refuseOnlyReadBack(table: CopiedTable): void {
   if (!isOnlyTable(table) || !clickHouseOnly()) return;
+  if (stagedTables.getStore()?.has(table)) return;
   throw new Error(
     `CLICKHOUSE_ONLY: ${ONLY_TABLES[table]} has no Postgres rows to write to ClickHouse; build the ${table} rows (writeClickHouseRows)`,
   );
+}
+
+/**
+ * The tables of the four whose Postgres rows are a stage here: temporary copies of ClickHouse rows
+ * that a job changes in place with its own SQL (`synthesis/traces/clickhouse-stage.ts`). A read-back
+ * of them is allowed, and their writes wait for the stage, which writes the rows that changed.
+ */
+const stagedTables = new AsyncLocalStorage<ReadonlySet<OnlyTable>>();
+
+export function runWithStagedTables<T>(
+  tables: ReadonlySet<OnlyTable>,
+  work: () => Promise<T>,
+): Promise<T> {
+  return stagedTables.run(tables, work);
 }
 
 /** What a write of built rows needs of its table: the reader's table, key and sorting key. */
