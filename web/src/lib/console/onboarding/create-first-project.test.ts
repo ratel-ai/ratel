@@ -165,15 +165,15 @@ test("a reader who may not create projects gets neither a project nor a key", as
     mayCreateProjects: false,
   });
   const result = await createFirstProject({ name: "Support Copilot" }, h.deps);
-  assert.equal(result.ok, false);
-  assert.match(result.ok ? "" : result.error, /sign in as an admin/i);
+  assert.ok(result && !result.ok);
+  assert.match(result.error, /sign in as an admin/i);
   assert.deepEqual(h.created, []);
   assert.deepEqual(h.keys, []);
   const without = await createProjectWithoutKey({ name: "Support Copilot" }, h.deps);
   assert.equal(without.ok, false);
   assert.deepEqual(h.created, []);
   const allowed = harness({ mayCreateProjects: true });
-  assert.equal((await createFirstProject({ name: "Support Copilot" }, allowed.deps)).ok, true);
+  assert.equal((await createFirstProject({ name: "Support Copilot" }, allowed.deps))?.ok, true);
 });
 
 test("the plan's project cap refuses and is counted without the demo project", async () => {
