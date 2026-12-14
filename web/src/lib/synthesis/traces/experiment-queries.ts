@@ -10,6 +10,8 @@ import { SelectionProxyHandler } from "drizzle-orm/selection-proxy";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { deterministicEventId } from "@/lib/ingest/trace-events/parse";
 import { traceEventHits } from "@/lib/ingest/trace-events/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import {
   type ExperimentDetectionAggregates,
@@ -22,6 +24,7 @@ import type {
   ExperimentArmAggregate,
   MultiArmTraceCount,
 } from "@/lib/synthesis/experiments/types";
+import * as fromClickHouse from "./clickhouse/experiment-queries";
 import {
   getExperimentConversionMetrics,
   getExperimentLifecycleDiagnostics,
@@ -75,6 +78,12 @@ export async function listExperimentDetectionAggregates(
   window: ExperimentWindow,
   db: ExperimentQueriesDb = getDb(),
 ): Promise<ExperimentDetectionAggregates> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    return foldExperimentTraceArms(
+      await fromClickHouse.listExperimentTraceArms(clickHouse, projectId, window),
+    );
+  }
   const selectedRoots = selectedTraceRoots(projectId, window, db, "experiment_detection");
   const grainRows = await db
     .select({
@@ -132,6 +141,10 @@ export async function getArmMetricAggregates(
   window: ExperimentWindow,
   db: ExperimentQueriesDb = getDb(),
 ): Promise<ArmMetricAggregate[]> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    return fromClickHouse.getArmMetricAggregates(clickHouse, projectId, experimentName, window);
+  }
   const selectedRoots = selectedTraceRoots(projectId, window, db, "experiment_metrics");
   const rankedArmRoots = db
     .select({
@@ -259,6 +272,86 @@ export async function listArmSearchSpans(
   window: ExperimentWindow,
   db: ExperimentQueriesDb = getDb(),
 ): Promise<ArmSearchSpan[]> {
+  const clickHouse = await telemetryReadClient();
+  const rows = clickHouse
+    ? await fromClickHouse.listArmSearchSpanRows(clickHouse, projectId, experimentName, window)
+    : await postgresArmSearchSpanRows(projectId, experimentName, window, db);
+  const searchSpans: ArmSearchSpan[] = rows.map((row) => ({ ...row, hits: [] }));
+
+  // The hits of the search spans' events: from ClickHouse `trace_event_hits` when the trace reads
+  // use it (RTL-2268), else from Postgres.
+  for (let offset = 0; offset < searchSpans.length; offset += HIT_QUERY_BATCH_SIZE) {
+    const spansByEventId = new Map<string, ArmSearchSpan[]>();
+    for (const span of searchSpans.slice(offset, offset + HIT_QUERY_BATCH_SIZE)) {
+      const eventId = deterministicEventId(projectId, `otlp:span:${span.traceId}:${span.spanId}`);
+      const eventSpans = spansByEventId.get(eventId) ?? [];
+      eventSpans.push(span);
+      spansByEventId.set(eventId, eventSpans);
+    }
+    const eventIds = [...spansByEventId.keys()];
+    const hitRows = clickHouse
+      ? await chRows<ArmSearchHitRow>(
+          clickHouse,
+          ch`SELECT trace_event_id AS traceEventId, rank, target_type AS targetType,
+              target_id AS targetId, score
+            FROM trace_event_hits FINAL
+            WHERE project_id = ${projectId} AND trace_event_id IN ${eventIds}
+              AND target_type IN ('tool', 'skill')
+            ORDER BY trace_event_id, rank, target_type, target_id`,
+        )
+      : await db
+          .select({
+            traceEventId: traceEventHits.traceEventId,
+            rank: traceEventHits.rank,
+            targetType: traceEventHits.targetType,
+            targetId: traceEventHits.targetId,
+            score: traceEventHits.score,
+          })
+          .from(traceEventHits)
+          .where(
+            and(
+              eq(traceEventHits.projectId, projectId),
+              inArray(traceEventHits.traceEventId, eventIds),
+              inArray(traceEventHits.targetType, ["tool", "skill"]),
+            ),
+          )
+          .orderBy(
+            asc(traceEventHits.traceEventId),
+            asc(traceEventHits.rank),
+            asc(traceEventHits.targetType),
+            asc(traceEventHits.targetId),
+          );
+
+    for (const hit of hitRows) {
+      if (hit.targetType !== "tool" && hit.targetType !== "skill") continue;
+      for (const span of spansByEventId.get(hit.traceEventId) ?? []) {
+        span.hits.push({
+          type: hit.targetType,
+          id: hit.targetId,
+          rank: hit.rank,
+          score: hit.score,
+        });
+      }
+    }
+  }
+
+  return searchSpans;
+}
+
+type ArmSearchHitRow = {
+  traceEventId: string;
+  rank: number;
+  targetType: string;
+  targetId: string;
+  score: number | null;
+};
+
+async function postgresArmSearchSpanRows(
+  projectId: string,
+  experimentName: string,
+  window: ExperimentWindow,
+  db: ExperimentQueriesDb,
+): Promise<Omit<ArmSearchSpan, "hits">[]> {
   const selectedRoots = selectedTraceRoots(projectId, window, db, "experiment_searches");
   const rows = await db
     .select({
@@ -288,59 +381,12 @@ export async function listArmSearchSpans(
       asc(otelSpans.startedAt),
       asc(otelSpans.spanId),
     );
-  const searchSpans: ArmSearchSpan[] = rows.map((row) => ({
+  return rows.map((row) => ({
     arm: row.arm!,
     traceId: row.traceId,
     spanId: row.spanId,
     reportedHitCount: row.reportedHitCount,
-    hits: [],
   }));
-
-  for (let offset = 0; offset < searchSpans.length; offset += HIT_QUERY_BATCH_SIZE) {
-    const spansByEventId = new Map<string, ArmSearchSpan[]>();
-    for (const span of searchSpans.slice(offset, offset + HIT_QUERY_BATCH_SIZE)) {
-      const eventId = deterministicEventId(projectId, `otlp:span:${span.traceId}:${span.spanId}`);
-      const eventSpans = spansByEventId.get(eventId) ?? [];
-      eventSpans.push(span);
-      spansByEventId.set(eventId, eventSpans);
-    }
-    const hitRows = await db
-      .select({
-        traceEventId: traceEventHits.traceEventId,
-        rank: traceEventHits.rank,
-        targetType: traceEventHits.targetType,
-        targetId: traceEventHits.targetId,
-        score: traceEventHits.score,
-      })
-      .from(traceEventHits)
-      .where(
-        and(
-          eq(traceEventHits.projectId, projectId),
-          inArray(traceEventHits.traceEventId, [...spansByEventId.keys()]),
-          inArray(traceEventHits.targetType, ["tool", "skill"]),
-        ),
-      )
-      .orderBy(
-        asc(traceEventHits.traceEventId),
-        asc(traceEventHits.rank),
-        asc(traceEventHits.targetType),
-        asc(traceEventHits.targetId),
-      );
-
-    for (const hit of hitRows) {
-      if (hit.targetType !== "tool" && hit.targetType !== "skill") continue;
-      for (const span of spansByEventId.get(hit.traceEventId) ?? []) {
-        span.hits.push({
-          type: hit.targetType,
-          id: hit.targetId,
-          rank: hit.rank,
-          score: hit.score,
-        });
-      }
-    }
-  }
-
-  return searchSpans;
 }
 
 // Picks one representative root per in-window trace and keeps it only when the

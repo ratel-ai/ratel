@@ -1,4 +1,6 @@
 import { and, asc, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
+import { chTime } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
@@ -6,6 +8,7 @@ import { CLOSED_SINCE_SLACK_MS } from "@/lib/readings/trace-signals/sweep";
 import { settledBefore } from "@/lib/synthesis/traces/summary-refresh";
 import type { EvalDb } from "@/lib/views/eval-gate/runs";
 import { runCheck } from "./check";
+import { type SweepCursor, sweepSliceCh, tracesOfTasksCh } from "./clickhouse-reads";
 import { JUDGE_BATCH_SIZE, type JudgeDeps, judgeTraces, resolveJudgeEngine } from "./judge";
 import { openRunTraces, scorePresetTraces } from "./preset";
 import { inSample } from "./sample";
@@ -180,16 +183,11 @@ async function sweepOneBatch(
   );
   if (lock?.locked !== true) return null;
 
-  const slice = rowsOf<{
-    trace_id: string;
-    updated_at: string;
-    matches: boolean;
-    cursor_at: string;
-    cursor_trace_id: string;
-    judge_attempts: number;
-    recent: boolean;
-  }>(
-    await tx.execute(sql`
+  const client = await telemetryReadClient();
+  const slice: SliceRow[] = client
+    ? await sliceFromClickHouse(client, tx, scorer, batchSize, settleMs)
+    : rowsOf<SliceRow>(
+        await tx.execute(sql`
       select s.trace_id, s.updated_at::text as updated_at,
         s.updated_at > now() - ${sql.raw(String(OPEN_RUN_HOLD_MS))} * interval '1 millisecond' as recent,
         c.cursor_at::text as cursor_at, c.cursor_trace_id, c.judge_attempts,
@@ -202,7 +200,7 @@ async function sweepOneBatch(
         ${scorer.tasks ? sql`and s.updated_at < ${placedBefore(scorer.projectId)}` : sql``}
       order by s.updated_at, s.trace_id
       limit ${batchSize}`),
-  );
+      );
   const sampled = slice.filter(
     (row) => row.matches && inSample(scorer.id, row.trace_id, scorer.sampleRate),
   );
@@ -251,6 +249,67 @@ async function sweepOneBatch(
   const scores = scoresOf(scorer, traces, outcomes);
   const written = await insertTraceScores(scores, tx);
   return { ...batch, written, skipped: traces.length - scores.length, toJudge: [] };
+}
+
+type SliceRow = {
+  trace_id: string;
+  updated_at: string;
+  matches: boolean;
+  cursor_at: string;
+  cursor_trace_id: string;
+  judge_attempts: number;
+  recent: boolean;
+};
+
+/**
+ * The slice on ClickHouse (ADR-0025): the scorer's cursor, the clock and the bounds are read in
+ * Postgres (in the sweep's transaction, as the Postgres slice reads them), the traces in
+ * ClickHouse, then the scorer's tasks from ClickHouse's `trace_tasks` for the traces of the slice
+ * only (RTL-2285: the Postgres `trace_events` that `taskTraces` joins gets no new rows once
+ * ClickHouse is the only store).
+ */
+async function sliceFromClickHouse(
+  client: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
+  tx: ScorerDb,
+  scorer: Scorer,
+  batchSize: number,
+  settleMs: number,
+): Promise<SliceRow[]> {
+  const [cursor] = rowsOf<
+    SweepCursor & { cursorAtText: string; judgeAttempts: number; placed: string | null }
+  >(
+    await tx.execute(sql`
+      select ${chTime(sql`c.cursor_at`)} as "cursorAt", c.cursor_at::text as "cursorAtText",
+        c.cursor_trace_id as "cursorTraceId", c.judge_attempts as "judgeAttempts",
+        ${chTime(sql`c.created_at`)} as "createdAt", ${chTime(sql`now()`)} as "now",
+        ${chTime(settledBefore(settleMs))} as "settled",
+        ${scorer.tasks ? chTime(placedBefore(scorer.projectId)) : sql`null`} as "placed"
+      from trace_scorers c
+      where c.id = ${scorer.id} and c.enabled`),
+  );
+  if (!cursor) return [];
+  const rows = await sweepSliceCh(
+    client,
+    scorer.projectId,
+    scorer.filter,
+    { ...cursor, placed: scorer.tasks ? cursor.placed : undefined },
+    OPEN_RUN_HOLD_MS,
+    batchSize,
+  );
+  let inTasks: Set<string> | null = null;
+  if (scorer.tasks) {
+    const candidates = rows.filter((row) => row.matches).map((row) => row.trace_id);
+    inTasks = await tracesOfTasksCh(client, scorer.projectId, scorer.tasks, candidates);
+  }
+  return rows.map((row) => ({
+    trace_id: row.trace_id,
+    updated_at: row.updated_at,
+    recent: row.recent,
+    matches: row.matches && (inTasks === null || inTasks.has(row.trace_id)),
+    cursor_at: cursor.cursorAtText,
+    cursor_trace_id: cursor.cursorTraceId,
+    judge_attempts: cursor.judgeAttempts,
+  }));
 }
 
 /**

@@ -4,6 +4,7 @@ import {
   RING_CELLS,
   ringCells,
   scoreCopy,
+  scoreLead,
 } from "@/components/console/health/v2/health-score-model";
 import { outcomeScore } from "@/lib/readings/trace-signals/health-outcomes";
 import {
@@ -377,4 +378,80 @@ test("v2 words: what the score is made of, and how it is weighed", () => {
     [],
     "no rates: no parts, the issues are the score",
   );
+});
+
+test("the card's lead: the goal only when a fix wins a point, the first fix in page order only when one opens", () => {
+  const rows = (...actions: Array<{ kind: string; href?: string; title?: string }>) => ({
+    rows: actions.map(({ title = "Issue", ...action }) => ({ title, action })),
+  });
+  const issues = [
+    issue("a", "error_loop", 100),
+    issue("b", "buried_tool", 100),
+    issue("c", "padding_share", 300),
+  ];
+  const view = healthScoreView(issues, 1_000);
+  const lead = scoreLead(scoreCopy(view), [
+    rows({ kind: "turns" }, { kind: "details" }),
+    rows({ kind: "fix", href: "/fixes?peek=fx-1", title: "Retries after errors" }),
+    rows({ kind: "description", href: "/quality/descriptions?tool=t" }),
+  ] as never);
+  assert.deepEqual(lead.goal, {
+    lead: "Fix the top 3 issues to reach",
+    target: view.value + view.topGain,
+  });
+  assert.deepEqual(lead.topFix, { href: "/fixes?peek=fx-1", title: "Retries after errors" });
+
+  // A description update counts as a fix too, when it comes first.
+  assert.deepEqual(
+    scoreLead(scoreCopy(view), [
+      rows({ kind: "description", href: "/q", title: "Rename" }),
+    ] as never).topFix,
+    { href: "/q", title: "Rename" },
+  );
+
+  // No row opens a fix: no button. No open issue: no goal and no button.
+  assert.equal(scoreLead(scoreCopy(view), [rows({ kind: "turns" })] as never).topFix, null);
+  assert.deepEqual(scoreLead(scoreCopy(healthScoreView([], 1_000)), []), {
+    goal: null,
+    topFix: null,
+  });
+
+  // With Ratel's groups, the issue the list says to fix first leads, also a session issue with a fix.
+  const groups = [
+    {
+      rows: [
+        { key: "r1", title: "First in order", action: { kind: "fix", href: "/f1" } },
+        { key: "r2", title: "Named first", action: { kind: "fix", href: "/f2" } },
+      ],
+      sessionRows: [{ id: "s1", title: "Never works", fix: { href: "/s1" } }],
+    },
+  ] as never;
+  assert.deepEqual(scoreLead(scoreCopy(view), groups, ["r2"]).topFix, {
+    href: "/f2",
+    title: "Named first",
+  });
+  assert.deepEqual(scoreLead(scoreCopy(view), groups, ["s1"]).topFix, {
+    href: "/s1",
+    title: "Never works",
+  });
+  // The one named first is not listed, or opens no fix: the first fix in order.
+  assert.deepEqual(scoreLead(scoreCopy(view), groups, ["missing"]).topFix, {
+    href: "/f1",
+    title: "First in order",
+  });
+  const turnsFirst = [
+    {
+      rows: [
+        { key: "t", title: "Turns only", action: { kind: "turns" } },
+        { key: "f", title: "Has a fix", action: { kind: "fix", href: "/f" } },
+      ],
+    },
+  ] as never;
+  assert.deepEqual(scoreLead(scoreCopy(view), turnsFirst, ["t"]).topFix, {
+    href: "/f",
+    title: "Has a fix",
+  });
+
+  // Issues that win no whole point back have no target: no number is made up.
+  assert.equal(scoreLead({ goalLead: null, target: null }, []).goal, null);
 });

@@ -5,6 +5,7 @@ import {
 } from "@/lib/console/seed/site-copilot-quality";
 import { logsReader, spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { otelLogs, otelSpans } from "@/lib/ingest/otlp/schema";
+import { clickHouseOnly } from "@/lib/platform/clickhouse/only";
 import { writeClickHouse } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import { apiKeys } from "@/lib/platform/projects/schema";
@@ -47,6 +48,7 @@ export interface SiteQualityReset {
  * on the turns. Match quality data on this project is the seed's to replace.
  */
 export async function resetSiteQuality(projectId: string, db: Db): Promise<SiteQualityReset> {
+  refuseWithClickHouseOnly();
   const applied = await db
     .select({
       entryId: matchQualityProposals.entryId,
@@ -72,6 +74,7 @@ export async function resetSiteQuality(projectId: string, db: Db): Promise<SiteQ
     .delete(matchQualityLabels)
     .where(eq(matchQualityLabels.projectId, projectId))
     .returning({ id: matchQualityLabels.id });
+  // clickhouse-only: the seed refuses to run with the setting on (refuseWithClickHouseOnly).
   const logs = await db
     .delete(otelLogs)
     .where(
@@ -83,6 +86,7 @@ export async function resetSiteQuality(projectId: string, db: Db): Promise<SiteQ
     logsReader,
     logs.map((row) => ({ projectId, key: row.id })),
   );
+  // clickhouse-only: the seed refuses to run with the setting on (refuseWithClickHouseOnly).
   const spans = await db
     .update(otelSpans)
     .set({ experimentName: null, experimentArm: null, experimentRole: null })
@@ -114,6 +118,7 @@ export async function rootSpanStarts(
   traceIds: readonly string[],
   db: Db,
 ): Promise<Map<string, Date>> {
+  refuseWithClickHouseOnly();
   const starts = new Map<string, Date>();
   const unique = [...new Set(traceIds)];
   for (let offset = 0; offset < unique.length; offset += CHUNK) {
@@ -146,9 +151,11 @@ export async function tagExperimentTraces(
   traceIds: readonly string[],
   db: Db,
 ): Promise<number> {
+  refuseWithClickHouseOnly();
   let tagged = 0;
   const unique = [...new Set(traceIds)];
   for (let offset = 0; offset < unique.length; offset += CHUNK) {
+    // clickhouse-only: the seed refuses to run with the setting on (refuseWithClickHouseOnly).
     const rows = await db
       .update(otelSpans)
       .set({
@@ -172,4 +179,16 @@ export async function tagExperimentTraces(
     tagged += rows.length;
   }
   return tagged;
+}
+
+/**
+ * The seed reads and changes Postgres spans and logs in place. With `telemetry.clickhouse.only`
+ * Postgres holds none, so it stops at once instead of changing nothing: run it on a deployment
+ * that writes both stores.
+ */
+function refuseWithClickHouseOnly(): void {
+  if (clickHouseOnly())
+    throw new Error(
+      "CLICKHOUSE_ONLY: the Site Copilot quality seed changes Postgres spans and logs; run it with CLICKHOUSE_ONLY off",
+    );
 }

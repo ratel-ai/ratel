@@ -1,6 +1,7 @@
 import { and, asc, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { alias as aliasTable } from "drizzle-orm/pg-core";
 import { otelLogs } from "@/lib/ingest/otlp/schema";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import type { ExperimentWindow } from "@/lib/synthesis/experiments/service";
 import type {
@@ -9,6 +10,7 @@ import type {
   ExperimentLifecycleArmMetrics,
   ExperimentLifecycleDiagnostics,
 } from "@/lib/synthesis/experiments/types";
+import * as fromClickHouse from "./clickhouse/experiment-queries";
 
 export type ExperimentLifecycleQueriesDb = Pick<ReturnType<typeof getDb>, "select">;
 
@@ -46,6 +48,67 @@ export async function listExperimentLifecycleArmMetrics(
   window: ExperimentWindow,
   db: ExperimentLifecycleQueriesDb = getDb(),
 ): Promise<ExperimentLifecycleArmMetrics[]> {
+  const clickHouse = await telemetryReadClient();
+  const [rows, dropReasons] = clickHouse
+    ? await Promise.all([
+        fromClickHouse.lifecycleArmRows(
+          clickHouse,
+          projectId,
+          experimentName,
+          window,
+          {
+            top1: TOP1_KEY,
+            exactOrder: EXACT_ORDER_KEY,
+            jaccard: JACCARD_KEY,
+            agreementK: AGREEMENT_K_KEY,
+          },
+          { arm: ARM_EVENT_NAMES, skip: SKIP_EVENT, fallback: FALLBACK_EVENT, drop: DROP_EVENT },
+        ),
+        fromClickHouse.dropReasonRows(
+          clickHouse,
+          projectId,
+          experimentName,
+          window,
+          DROP_EVENT,
+          DROP_REASON_KEY,
+        ),
+      ])
+    : [
+        await postgresLifecycleArmRows(projectId, experimentName, window, db),
+        await listDropReasons(projectId, experimentName, window, db),
+      ];
+  const reasonsByArm = new Map<string, Record<string, number>>();
+  for (const row of dropReasons) {
+    const reasons = reasonsByArm.get(row.arm) ?? {};
+    reasons[row.reason] = row.count;
+    reasonsByArm.set(row.arm, reasons);
+  }
+
+  return rows.map((row) => {
+    const denominator = row.comparisonCount + row.dropCount + row.skipCount;
+    return {
+      arm: row.arm,
+      role: "shadow",
+      comparisonCount: row.comparisonCount,
+      top1Rate: row.top1Rate,
+      exactOrderRate: row.exactOrderRate,
+      averageJaccardAtK: row.averageJaccardAtK,
+      agreementK: row.agreementK,
+      skipCount: row.skipCount,
+      fallbackCount: row.fallbackCount,
+      dropCount: row.dropCount,
+      dropsByReason: reasonsByArm.get(row.arm) ?? {},
+      shadowCoverage: denominator === 0 ? null : row.comparisonCount / denominator,
+    };
+  });
+}
+
+async function postgresLifecycleArmRows(
+  projectId: string,
+  experimentName: string,
+  window: ExperimentWindow,
+  db: ExperimentLifecycleQueriesDb,
+) {
   const comparisonCount = sql<number>`count(*) filter (where ${otelLogs.eventName} = ${COMPARISON_EVENT})::int`;
   const skipCount = sql<number>`count(*) filter (where ${otelLogs.eventName} = ${SKIP_EVENT})::int`;
   const fallbackCount = sql<number>`count(*) filter (where ${otelLogs.eventName} = ${FALLBACK_EVENT})::int`;
@@ -91,31 +154,7 @@ export async function listExperimentLifecycleArmMetrics(
     )
     .groupBy(otelLogs.experimentArm, otelLogs.experimentRole)
     .orderBy(asc(otelLogs.experimentArm));
-  const dropReasons = await listDropReasons(projectId, experimentName, window, db);
-  const reasonsByArm = new Map<string, Record<string, number>>();
-  for (const row of dropReasons) {
-    const reasons = reasonsByArm.get(row.arm) ?? {};
-    reasons[row.reason] = row.count;
-    reasonsByArm.set(row.arm, reasons);
-  }
-
-  return rows.map((row) => {
-    const denominator = row.comparisonCount + row.dropCount + row.skipCount;
-    return {
-      arm: row.arm!,
-      role: "shadow",
-      comparisonCount: row.comparisonCount,
-      top1Rate: row.top1Rate,
-      exactOrderRate: row.exactOrderRate,
-      averageJaccardAtK: row.averageJaccardAtK,
-      agreementK: row.agreementK,
-      skipCount: row.skipCount,
-      fallbackCount: row.fallbackCount,
-      dropCount: row.dropCount,
-      dropsByReason: reasonsByArm.get(row.arm!) ?? {},
-      shadowCoverage: denominator === 0 ? null : row.comparisonCount / denominator,
-    };
-  });
+  return rows.map(({ role: _role, ...row }) => ({ ...row, arm: row.arm! }));
 }
 
 /** Aggregate delayed outcomes and later invocations by the arm that served. */
@@ -125,6 +164,77 @@ export async function getExperimentConversionMetrics(
   window: ExperimentWindow,
   db: ExperimentLifecycleQueriesDb = getDb(),
 ): Promise<ExperimentConversionMetrics> {
+  const clickHouse = await telemetryReadClient();
+  const { outcomes, labels, invocations, ranks, invocationTotals } = clickHouse
+    ? await fromClickHouse
+        .conversionRows(clickHouse, projectId, experimentName, window, {
+          results: RESULTS_EVENT,
+          fallback: FALLBACK_EVENT,
+          outcome: OUTCOME_EVENT,
+          invocation: INVOCATION_EVENT,
+          fallbackEffectiveArm: FALLBACK_EFFECTIVE_ARM_KEY,
+          outcomeLabel: OUTCOME_LABEL_KEY,
+          outcomeScore: OUTCOME_SCORE_KEY,
+          invocationAttributed: INVOCATION_ATTRIBUTED_KEY,
+          effectiveArm: EFFECTIVE_ARM_KEY,
+          invocationRank: INVOCATION_RANK_KEY,
+          invocationAgeMs: INVOCATION_AGE_MS_KEY,
+        })
+        .then((rows) => ({ ...rows, invocationTotals: rows.totals }))
+    : await postgresConversionRows(projectId, experimentName, window, db);
+  const outcomesByArm = new Map<string, ExperimentArmConversionMetrics>();
+  for (const row of outcomes) {
+    if (row.arm === null) continue;
+    outcomesByArm.set(
+      row.arm,
+      emptyConversionArm(row.arm, {
+        outcomeCount: row.outcomeCount,
+        unlabeledOutcomeCount: row.unlabeledOutcomeCount,
+        averageOutcomeScore: row.averageOutcomeScore,
+      }),
+    );
+  }
+  for (const row of labels) {
+    if (row.arm === null || row.label === null) continue;
+    const arm = outcomesByArm.get(row.arm) ?? emptyConversionArm(row.arm);
+    arm.outcomesByLabel[row.label] = row.count;
+    outcomesByArm.set(row.arm, arm);
+  }
+  for (const row of invocations) {
+    if (row.arm === null) continue;
+    const arm = outcomesByArm.get(row.arm) ?? emptyConversionArm(row.arm);
+    arm.invocationCount = row.invocationCount;
+    arm.servedInvocationCount = row.servedInvocationCount;
+    arm.notServedInvocationCount = row.notServedInvocationCount;
+    arm.averageInvocationAgeMs = row.averageInvocationAgeMs;
+    outcomesByArm.set(row.arm, arm);
+  }
+  for (const row of ranks) {
+    if (row.arm === null || row.rank === null) continue;
+    const arm = outcomesByArm.get(row.arm) ?? emptyConversionArm(row.arm);
+    arm.invocationRankHistogram[String(row.rank)] = row.count;
+    outcomesByArm.set(row.arm, arm);
+  }
+
+  const invocationCount = invocationTotals?.invocationCount ?? 0;
+  const attributedInvocationCount = invocationTotals?.attributedInvocationCount ?? 0;
+  return {
+    arms: [...outcomesByArm.values()].sort((left, right) => compareStrings(left.arm, right.arm)),
+    invocationCount,
+    attributedInvocationCount,
+    unattributedInvocationCount: invocationCount - attributedInvocationCount,
+    invocationAttributionRate:
+      invocationCount === 0 ? null : attributedInvocationCount / invocationCount,
+    unresolvedOutcomeCount: outcomes.find((row) => row.arm === null)?.outcomeCount ?? 0,
+  };
+}
+
+async function postgresConversionRows(
+  projectId: string,
+  experimentName: string,
+  window: ExperimentWindow,
+  db: ExperimentLifecycleQueriesDb,
+) {
   const outcomeRows = experimentOutcomes(projectId, experimentName, window, db);
   const invocationRows = experimentInvocations(projectId, experimentName, window, db);
   const [outcomes, labels, invocations, ranks, [invocationTotals]] = await Promise.all([
@@ -174,51 +284,7 @@ export async function getExperimentConversionMetrics(
       .from(invocationRows),
   ]);
 
-  const outcomesByArm = new Map<string, ExperimentArmConversionMetrics>();
-  for (const row of outcomes) {
-    if (row.arm === null) continue;
-    outcomesByArm.set(
-      row.arm,
-      emptyConversionArm(row.arm, {
-        outcomeCount: row.outcomeCount,
-        unlabeledOutcomeCount: row.unlabeledOutcomeCount,
-        averageOutcomeScore: row.averageOutcomeScore,
-      }),
-    );
-  }
-  for (const row of labels) {
-    if (row.arm === null || row.label === null) continue;
-    const arm = outcomesByArm.get(row.arm) ?? emptyConversionArm(row.arm);
-    arm.outcomesByLabel[row.label] = row.count;
-    outcomesByArm.set(row.arm, arm);
-  }
-  for (const row of invocations) {
-    if (row.arm === null) continue;
-    const arm = outcomesByArm.get(row.arm) ?? emptyConversionArm(row.arm);
-    arm.invocationCount = row.invocationCount;
-    arm.servedInvocationCount = row.servedInvocationCount;
-    arm.notServedInvocationCount = row.notServedInvocationCount;
-    arm.averageInvocationAgeMs = row.averageInvocationAgeMs;
-    outcomesByArm.set(row.arm, arm);
-  }
-  for (const row of ranks) {
-    if (row.arm === null || row.rank === null) continue;
-    const arm = outcomesByArm.get(row.arm) ?? emptyConversionArm(row.arm);
-    arm.invocationRankHistogram[String(row.rank)] = row.count;
-    outcomesByArm.set(row.arm, arm);
-  }
-
-  const invocationCount = invocationTotals?.invocationCount ?? 0;
-  const attributedInvocationCount = invocationTotals?.attributedInvocationCount ?? 0;
-  return {
-    arms: [...outcomesByArm.values()].sort((left, right) => compareStrings(left.arm, right.arm)),
-    invocationCount,
-    attributedInvocationCount,
-    unattributedInvocationCount: invocationCount - attributedInvocationCount,
-    invocationAttributionRate:
-      invocationCount === 0 ? null : attributedInvocationCount / invocationCount,
-    unresolvedOutcomeCount: outcomes.find((row) => row.arm === null)?.outcomeCount ?? 0,
-  };
+  return { outcomes, labels, invocations, ranks, invocationTotals };
 }
 
 /** Probe whether arm-anchored lifecycle events reached this project and window. */
@@ -227,6 +293,10 @@ export async function getExperimentLifecycleDiagnostics(
   window: ExperimentWindow,
   db: ExperimentLifecycleQueriesDb = getDb(),
 ): Promise<ExperimentLifecycleDiagnostics> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    return fromClickHouse.lifecycleDiagnostics(clickHouse, projectId, window, ARM_EVENT_NAMES);
+  }
   const [row] = await db
     .select({
       hasLifecycleEvents: sql<boolean>`coalesce(bool_or(

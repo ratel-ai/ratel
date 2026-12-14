@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { events } from "@/lib/ingest/otlp/schema";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { listSessionTurns } from "@/lib/readings/tool-explorer/ledger";
@@ -152,18 +152,8 @@ async function loadTraceIds(
   db: ReplayDb,
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  for (let i = 0; i < eventIds.length; i += ID_CHUNK) {
-    const rows = await db
-      .select({ id: traceEvents.id, traceId: traceEvents.traceId })
-      .from(traceEvents)
-      .where(
-        and(
-          eq(traceEvents.projectId, projectId),
-          inArray(traceEvents.id, eventIds.slice(i, i + ID_CHUNK)),
-        ),
-      );
-    for (const row of rows) out.set(row.id, row.traceId ?? "");
-  }
+  const rows = await readTraceEvents(db, projectId, { ids: eventIds }, ["id", "traceId"]);
+  for (const row of rows) out.set(row.id, row.traceId ?? "");
   return out;
 }
 

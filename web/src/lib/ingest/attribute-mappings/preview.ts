@@ -1,6 +1,8 @@
 import { type SQL, sql } from "drizzle-orm";
+import { onlyReadClient } from "@/lib/platform/clickhouse/only";
 import type { getDb } from "@/lib/platform/db/client";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
+import { previewRows } from "./clickhouse-reads";
 
 /**
  * What a session mapping would do, read from the spans a project stored in the last days: how many
@@ -29,7 +31,7 @@ const NEARLY = 0.9;
  * What a mask leaves of a value (`ingest/pii/mask.ts`): a label (`[EMAIL]`) or starred characters.
  * Not a hashed token (`[EMAIL_3f9a1c]`), which is one for each value.
  */
-const MASK = String.raw`\[(?![A-Z0-9_]+_[0-9a-f]{6,16}\])[A-Z][A-Z0-9_]*\]|\*`;
+export const MASK = String.raw`\[(?![A-Z0-9_]+_[0-9a-f]{6,16}\])[A-Z][A-Z0-9_]*\]|\*`;
 /** A key on fewer of the traces than this leaves most of them as they are. */
 const FEW = 0.5;
 
@@ -106,6 +108,14 @@ export async function previewSessionKeys(
 ): Promise<SessionPreview> {
   const limits = { ...PREVIEW_LIMITS, ...over };
   const from = new Date(now.getTime() - PREVIEW_DAYS * 86_400_000);
+  const client = await onlyReadClient();
+  if (client) {
+    const { rows, sampled } = await previewRows(client, projectId, keys, { from, to: now }, limits);
+    return {
+      window: { from: from.toISOString(), to: now.toISOString() },
+      ...summarizePreview(keys, rows, sampled),
+    };
+  }
   const result = await withStatementTimeout(
     (tx) => tx.execute(previewQuery(projectId, keys, { from, to: now }, limits)),
     {

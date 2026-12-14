@@ -1,5 +1,5 @@
-import { and, asc, eq } from "drizzle-orm";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { sessionPageTitle } from "@/lib/synthesis/traces/v2/run-noun";
@@ -96,18 +96,24 @@ async function findTraceTurn(
     )
     .limit(1);
   if (otlp) return otlp;
+  const events = await readTraceEvents(db, projectId, { traceIds: [traceId] }, ["id"]);
+  if (events.length === 0) return null;
   const [runtime] = await db
     .select({ id: traceTurns.id, sessionId: traceTurns.sessionId })
-    .from(traceEvents)
-    .innerJoin(
-      traceTurnSteps,
-      and(eq(traceTurnSteps.projectId, projectId), eq(traceTurnSteps.traceEventId, traceEvents.id)),
-    )
+    .from(traceTurnSteps)
     .innerJoin(
       traceTurns,
       and(eq(traceTurns.projectId, projectId), eq(traceTurns.id, traceTurnSteps.turnId)),
     )
-    .where(and(eq(traceEvents.projectId, projectId), eq(traceEvents.traceId, traceId)))
+    .where(
+      and(
+        eq(traceTurnSteps.projectId, projectId),
+        inArray(
+          traceTurnSteps.traceEventId,
+          events.map((event) => event.id),
+        ),
+      ),
+    )
     .orderBy(asc(traceTurns.startedAt))
     .limit(1);
   return runtime ?? null;

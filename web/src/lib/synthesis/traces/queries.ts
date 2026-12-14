@@ -30,6 +30,7 @@ import {
   defaultSpanRetentionDays,
   spanRetentionDays,
 } from "@/lib/jobs/retention";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { projectParam } from "@/lib/platform/db/project-param";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
@@ -39,6 +40,7 @@ import {
   type AgentDimensionFilters,
   isAgentDimension,
 } from "./agent-dimensions";
+import * as fromClickHouse from "./clickhouse/queries";
 import { containsText } from "./query-text";
 import { lastModelCallFailedSql, rootFailedSql } from "./run-status-sql";
 import {
@@ -48,7 +50,7 @@ import {
   rolledUpToolName,
 } from "./span-dimensions";
 import { crossingTraces, isOneOf, summaryGaps } from "./summary-gaps";
-import { type TraceFilter, traceFilterMatch } from "./trace-filters";
+import { commitTracesOf, type TraceFilter, traceFilterMatch } from "./trace-filters";
 import { isUnpricedCall } from "./v2/cost-label";
 
 export type TraceQueriesDb = Pick<ReturnType<typeof getDb>, "select" | "selectDistinctOn">;
@@ -495,6 +497,120 @@ export async function listTraces(
   db: TraceQueriesDb = getDb(),
 ): Promise<TracePage> {
   const limit = pageSize(options.limit);
+  const sort = options.sort ?? "started";
+  // ADR-0025 stage 5: the same page from ClickHouse when the switch says so (`platform/clickhouse/read-store.ts`).
+  const clickHouse = await telemetryReadClient();
+  const { hasMore, pageRoots, aggregateByTrace } = clickHouse
+    ? await clickHouseTracePage(
+        clickHouse,
+        projectId,
+        { ...options, commitTraces: await commitTracesOf(projectId, options.traces, db) },
+        limit,
+      )
+    : await postgresTracePage(projectId, options, limit, db);
+  if (pageRoots.length === 0) {
+    return { items: [], hasMore: false, nextCursor: null };
+  }
+  const items = pageRoots.map((root): TraceSummary => {
+    const aggregate = aggregateByTrace.get(root.traceId);
+    const inputTokens = aggregate?.inputTokens ?? 0;
+    const outputTokens = aggregate?.outputTokens ?? 0;
+    return {
+      ...root,
+      rootFailed: aggregate?.rootFailed ?? false,
+      spanCount: aggregate?.spanCount ?? 0,
+      errorCount: aggregate?.errorCount ?? 0,
+      inputTokens,
+      outputTokens,
+      totalTokens: inputTokens + outputTokens,
+      costUsd: Number(aggregate?.costUsd ?? 0),
+      unpricedCalls: aggregate?.unpricedCalls ?? 0,
+      experimentName: aggregate?.experimentName ?? null,
+      experimentArm: aggregate?.experimentArm ?? null,
+      lastModelCallFailed: aggregate?.lastModelCallFailed ?? false,
+    };
+  });
+  const last = items.at(-1);
+
+  return {
+    items,
+    hasMore,
+    nextCursor:
+      hasMore && last
+        ? {
+            startedAt: last.startedAt,
+            traceId: last.traceId,
+            ...(sort === "started"
+              ? {}
+              : {
+                  sortValue:
+                    sort === "duration"
+                      ? last.durationMs
+                      : sort === "tokens"
+                        ? last.totalTokens
+                        : last.costUsd,
+                }),
+          }
+        : null,
+  };
+}
+
+type TracePageRoot = Omit<
+  TraceSummary,
+  | "rootFailed"
+  | "spanCount"
+  | "errorCount"
+  | "inputTokens"
+  | "outputTokens"
+  | "totalTokens"
+  | "costUsd"
+  | "unpricedCalls"
+  | "lastModelCallFailed"
+>;
+
+/** The roots of one page of `listTraces` and their numbers: `hasMore` when a root follows the page. */
+interface TracePageRows {
+  hasMore: boolean;
+  pageRoots: TracePageRoot[];
+  aggregateByTrace: Map<string, PageAggregate>;
+}
+
+/** One page of `listTraces` from ClickHouse: the roots, then the numbers of the page's traces. */
+async function clickHouseTracePage(
+  clickHouse: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
+  projectId: string,
+  options: ListTracesOptions & fromClickHouse.WithCommitTraces,
+  limit: number,
+): Promise<TracePageRows> {
+  const roots = await fromClickHouse.listTraceRoots(clickHouse, projectId, options, limit);
+  const pageRoots = roots.slice(0, limit);
+  if (pageRoots.length === 0) return { hasMore: false, pageRoots: [], aggregateByTrace: new Map() };
+  const aggregates = await fromClickHouse.tracePageAggregates(
+    clickHouse,
+    projectId,
+    options,
+    pageRoots.map(({ traceId }) => traceId),
+  );
+  const rootFailed = new Map(pageRoots.map((root) => [root.traceId, root.rootFailed]));
+  return {
+    hasMore: roots.length > limit,
+    pageRoots: pageRoots.map(({ rootFailed: _rootFailed, ...root }) => root),
+    aggregateByTrace: new Map(
+      aggregates.map((aggregate) => [
+        aggregate.traceId,
+        { ...aggregate, rootFailed: rootFailed.get(aggregate.traceId) ?? false },
+      ]),
+    ),
+  };
+}
+
+/** One page of `listTraces` from Postgres: the representatives, then the numbers of the page's traces. */
+async function postgresTracePage(
+  projectId: string,
+  options: ListTracesOptions,
+  limit: number,
+  db: TraceQueriesDb,
+): Promise<TracePageRows> {
   const memberships = traceMembershipSubqueries(projectId, options, db);
   const sort = options.sort ?? "started";
   const direction = options.direction ?? "desc";
@@ -592,57 +708,14 @@ export async function listTraces(
         })();
   const hasMore = roots.length > limit;
   const pageRoots = roots.slice(0, limit);
-  if (pageRoots.length === 0) {
-    return { items: [], hasMore: false, nextCursor: null };
-  }
+  if (pageRoots.length === 0) return { hasMore: false, pageRoots: [], aggregateByTrace: new Map() };
   const aggregateByTrace = await pageAggregates(
     projectId,
     options,
     pageRoots.map(({ traceId, id }) => ({ traceId, id })),
     db,
   );
-  const items = pageRoots.map(({ id: _id, ...root }): TraceSummary => {
-    const aggregate = aggregateByTrace.get(root.traceId);
-    const inputTokens = aggregate?.inputTokens ?? 0;
-    const outputTokens = aggregate?.outputTokens ?? 0;
-    return {
-      ...root,
-      rootFailed: aggregate?.rootFailed ?? false,
-      spanCount: aggregate?.spanCount ?? 0,
-      errorCount: aggregate?.errorCount ?? 0,
-      inputTokens,
-      outputTokens,
-      totalTokens: inputTokens + outputTokens,
-      costUsd: Number(aggregate?.costUsd ?? 0),
-      unpricedCalls: aggregate?.unpricedCalls ?? 0,
-      experimentName: aggregate?.experimentName ?? null,
-      experimentArm: aggregate?.experimentArm ?? null,
-      lastModelCallFailed: aggregate?.lastModelCallFailed ?? false,
-    };
-  });
-  const last = items.at(-1);
-
-  return {
-    items,
-    hasMore,
-    nextCursor:
-      hasMore && last
-        ? {
-            startedAt: last.startedAt,
-            traceId: last.traceId,
-            ...(sort === "started"
-              ? {}
-              : {
-                  sortValue:
-                    sort === "duration"
-                      ? last.durationMs
-                      : sort === "tokens"
-                        ? last.totalTokens
-                        : last.costUsd,
-                }),
-          }
-        : null,
-  };
+  return { hasMore, pageRoots: pageRoots.map(({ id: _id, ...root }) => root), aggregateByTrace };
 }
 
 type TraceMemberships = ReturnType<typeof traceMembershipSubqueries>;
@@ -918,7 +991,7 @@ interface PageAggregate {
   errorCount: number;
   inputTokens: number;
   outputTokens: number;
-  costUsd: string;
+  costUsd: string | number;
   unpricedCalls: number;
   lastModelCallFailed: boolean;
   experimentName: string | null;
@@ -1003,6 +1076,11 @@ export async function listSpans(
   db: TraceQueriesDb = getDb(),
 ): Promise<SpanPage> {
   const limit = spanPageSize(options.limit);
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    const rows = await fromClickHouse.listSpanRows(clickHouse, projectId, options, limit);
+    return spanPage(rows.slice(0, limit), rows.length > limit, options.sort ?? "started");
+  }
   const toolName = sql<string | null>`${otelSpans.attributes} ->> 'gen_ai.tool.name'`;
   const sort = options.sort ?? "started";
   const direction = options.direction ?? "desc";
@@ -1060,7 +1138,6 @@ export async function listSpans(
       order(otelSpans.id),
     )
     .limit(limit + 1);
-  const hasMore = rows.length > limit;
   const items = rows.slice(0, limit).map((row): SpanSummary => {
     const inputTokens = row.inputTokens ?? 0;
     const outputTokens = row.outputTokens ?? 0;
@@ -1073,6 +1150,11 @@ export async function listSpans(
       unpriced: isUnpricedCall(row),
     };
   });
+  return spanPage(items, rows.length > limit, sort);
+}
+
+/** A page of spans with the cursor of its last row. */
+function spanPage(items: SpanSummary[], hasMore: boolean, sort: RecordSort): SpanPage {
   const last = items.at(-1);
 
   return {
@@ -1122,15 +1204,42 @@ export async function getTraceFacets(
   ] as const satisfies readonly TraceFacetDimension[];
   const selectedDimensions = dimensions.filter(([facet]) => hasActiveFacetFilter(options, facet));
   const sharedDimensions = dimensions.filter(([facet]) => !hasActiveFacetFilter(options, facet));
+  const clickHouse = await telemetryReadClient();
   const rows = (
-    await Promise.all([
-      ...(sharedDimensions.length > 0
-        ? [countFacetValues(projectId, options, sharedDimensions, db)]
-        : []),
-      ...selectedDimensions.map((dimension) =>
-        countFacetValues(projectId, options, [dimension], db, dimension[0]),
-      ),
-    ])
+    await Promise.all(
+      clickHouse
+        ? [
+            ...(sharedDimensions.length > 0
+              ? [
+                  fromClickHouse.countFacetValues(
+                    clickHouse,
+                    projectId,
+                    options,
+                    sharedDimensions.map(([facet]) => facet),
+                    TRACE_FACET_VALUE_LIMIT,
+                  ),
+                ]
+              : []),
+            ...selectedDimensions.map(([facet]) =>
+              fromClickHouse.countFacetValues(
+                clickHouse,
+                projectId,
+                options,
+                [facet],
+                TRACE_FACET_VALUE_LIMIT,
+                facet,
+              ),
+            ),
+          ]
+        : [
+            ...(sharedDimensions.length > 0
+              ? [countFacetValues(projectId, options, sharedDimensions, db)]
+              : []),
+            ...selectedDimensions.map((dimension) =>
+              countFacetValues(projectId, options, [dimension], db, dimension[0]),
+            ),
+          ],
+    )
   ).flat();
   const facets = structuredClone(EMPTY_TRACE_FACETS);
 
@@ -1152,6 +1261,8 @@ export async function getSpanAggregates(
   options: TraceFacetOptions & TraceVolumeOptions = {},
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceAggregateSummary> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) return fromClickHouse.getSpanAggregates(clickHouse, projectId, options);
   const count = sql<number>`count(*)::int`;
   const errorCount = sql<number>`count(*) filter (where ${otelSpans.statusCode} = 2)::int`;
   const totalTokens = sql<number>`coalesce(sum(coalesce(${otelSpans.inputTokens}, 0) + coalesce(${otelSpans.outputTokens}, 0)), 0)::float8`;
@@ -1220,6 +1331,13 @@ export async function getTraceAggregates(
   options: ListTracesOptions & TraceWindow & TraceVolumeOptions & RunRuleOptions,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceAggregateSummary> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    return fromClickHouse.getTraceAggregates(clickHouse, projectId, {
+      ...options,
+      commitTraces: await commitTracesOf(projectId, options.traces, db),
+    });
+  }
   const gaps = summariesAnswer(options) ? await summaryGaps(projectId, options, db) : null;
   const rollups = gaps
     ? summaryTraceRollups(projectId, options, gaps, db)
@@ -1299,6 +1417,10 @@ export async function listOperations(
   options: ListOperationsOptions = {},
   db: TraceQueriesDb = getDb(),
 ): Promise<OperationAggregate[]> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    return fromClickHouse.listOperations(clickHouse, projectId, options, OPERATION_AGGREGATE_LIMIT);
+  }
   const groupBy = options.groupBy ?? "name";
   const groupKey = isAgentDimension(groupBy)
     ? agentDimensionExpression(groupBy)
@@ -1376,6 +1498,8 @@ export async function countToolCalls(
   until?: Date,
   db: TraceQueriesDb = getDb(),
 ): Promise<Map<string, number>> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) return fromClickHouse.countToolCalls(clickHouse, projectId, since, until);
   const tool = rolledUpToolName();
   const rows = await db
     .select({ tool, calls: sql<number>`count(*)::int` })
@@ -1413,12 +1537,20 @@ export async function getTraceSpansWithTruncation(
   traceId: string,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceSpanLoad> {
-  const rows = await db
-    .select()
-    .from(otelSpans)
-    .where(and(eq(otelSpans.projectId, projectId), eq(otelSpans.traceId, traceId)))
-    .orderBy(asc(otelSpans.startedAt), asc(otelSpans.spanId))
-    .limit(TRACE_SPAN_LIMIT + 1);
+  const clickHouse = await telemetryReadClient();
+  // A trace ClickHouse has no span of (a write the reconcile has not repaired yet) reads Postgres.
+  const fromCh = clickHouse
+    ? await fromClickHouse.getTraceSpans(clickHouse, projectId, traceId, TRACE_SPAN_LIMIT + 1)
+    : [];
+  const rows =
+    fromCh.length > 0
+      ? fromCh
+      : await db
+          .select()
+          .from(otelSpans)
+          .where(and(eq(otelSpans.projectId, projectId), eq(otelSpans.traceId, traceId)))
+          .orderBy(asc(otelSpans.startedAt), asc(otelSpans.spanId))
+          .limit(TRACE_SPAN_LIMIT + 1);
 
   return {
     spans: rows.slice(0, TRACE_SPAN_LIMIT),
@@ -1432,6 +1564,17 @@ export async function listTraceLifecycleEvents(
   traceId: string,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceLifecycleEvent[]> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    const events = await fromClickHouse.listTraceLifecycleEvents(
+      clickHouse,
+      projectId,
+      traceId,
+      TRACE_LIFECYCLE_EVENT_NAMES,
+    );
+    // None in ClickHouse can be a write it missed: Postgres is still the record.
+    if (events.length > 0) return events;
+  }
   return db
     .select({
       id: otelLogs.id,
@@ -1462,6 +1605,8 @@ export async function getTraceKpis(
   db: TraceQueriesDb = getDb(),
   limits: TraceRollupLimits = TRACE_ROLLUP_LIMITS,
 ): Promise<TraceKpis> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) return fromClickHouse.getTraceKpis(clickHouse, projectId, window);
   const rollups = await traceRollups(projectId, window, db, limits);
   const [row] = await db
     .select({
@@ -1490,6 +1635,8 @@ export async function getTraceDailyAggregates(
   db: TraceQueriesDb = getDb(),
   limits: TraceRollupLimits = TRACE_ROLLUP_LIMITS,
 ): Promise<TraceDailyAggregate[]> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) return fromClickHouse.getTraceDailyAggregates(clickHouse, projectId, window);
   const rollups = await traceRollups(projectId, window, db, limits);
   const day = sql<string>`to_char(date_trunc('day', ${rollups.startedAt} at time zone 'UTC'), 'YYYY-MM-DD')`;
   const rows = await db
@@ -1525,6 +1672,8 @@ export async function getTraceKpisFromSummaries(
   window: TraceWindow,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceKpis> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) return fromClickHouse.getTraceKpisFromSummaries(clickHouse, projectId, window);
   const [row] = await db
     .select({
       traceCount: sql<number>`count(*)::int`,
@@ -1552,6 +1701,10 @@ export async function getTraceDailyAggregatesFromSummaries(
   window: TraceWindow,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceDailyAggregate[]> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    return fromClickHouse.getTraceDailyAggregatesFromSummaries(clickHouse, projectId, window);
+  }
   const day = sql<string>`to_char(date_trunc('day', ${otelTraceSummaries.startedAt} at time zone 'UTC'), 'YYYY-MM-DD')`;
   const rows = await db
     .select({
@@ -1576,6 +1729,7 @@ export async function getTracesIngestDiagnostics(
   projectId: string,
   db: TraceQueriesDb = getDb(),
 ): Promise<TracesIngestDiagnostics> {
+  const clickHouse = await telemetryReadClient();
   const [eventRows, spanRows] = await Promise.all([
     db
       .select({
@@ -1585,12 +1739,14 @@ export async function getTracesIngestDiagnostics(
       })
       .from(events)
       .where(eq(events.projectId, projectId)),
-    db
-      .select({
-        latest: sql<string | Date | null>`max(${otelSpans.startedAt})`,
-      })
-      .from(otelSpans)
-      .where(eq(otelSpans.projectId, projectId)),
+    clickHouse
+      ? fromClickHouse.latestSpanAt(clickHouse, projectId).then((latest) => [{ latest }])
+      : db
+          .select({
+            latest: sql<string | Date | null>`max(${otelSpans.startedAt})`,
+          })
+          .from(otelSpans)
+          .where(eq(otelSpans.projectId, projectId)),
   ]);
   const latestEventAt = dateOrNull(eventRows[0]?.latest);
   const latestSpanAt = dateOrNull(spanRows[0]?.latest);
@@ -1625,6 +1781,7 @@ export async function pruneExpiredOtelSpans(
     .orderBy(asc(otelSpans.receivedAt), asc(otelSpans.id))
     .limit(OTEL_SPAN_PRUNE_BATCH_SIZE);
   // clickhouse-write: a retention prune; the ClickHouse retention job deletes the same rows.
+  // clickhouse-only: with the setting on, that job alone deletes them; this one finds no row.
   const deleted = await db
     .delete(otelSpans)
     .where(inArray(otelSpans.id, expiredIds))
@@ -1654,6 +1811,7 @@ export async function pruneExpiredOtelLogs(
     .orderBy(asc(otelLogs.receivedAt), asc(otelLogs.id))
     .limit(OTEL_LOG_PRUNE_BATCH_SIZE);
   // clickhouse-write: a retention prune; the ClickHouse retention job deletes the same rows.
+  // clickhouse-only: with the setting on, that job alone deletes them; this one finds no row.
   const deleted = await db
     .delete(otelLogs)
     .where(inArray(otelLogs.id, expiredIds))
@@ -1725,6 +1883,7 @@ export async function pruneExpiredTraceSummaries(
     )
     .limit(TRACE_SUMMARY_PRUNE_BATCH_SIZE);
   // clickhouse-write: a retention prune; the ClickHouse retention job deletes the same rows.
+  // clickhouse-only: with the setting on, that job alone deletes them; this one finds no row.
   const deleted = await db
     .delete(otelTraceSummaries)
     // Composite key, so the batch is matched row-wise rather than by an id list.

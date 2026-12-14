@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.17.0](https://github.com/ratel-ai/ratel/compare/v0.16.0...v0.17.0) (2026-12-14)
+
+
+### Features
+
+* **demo:** open the local demo without a login ([#794](https://github.com/ratel-ai/ratel/issues/794)) ([ba11ad3](https://github.com/ratel-ai/ratel/commit/ba11ad3cd0fd4872bdc5c25e599c57f8613a52f0))
+* **web:** read Codex CLI model and tool calls from its trace events ([#797](https://github.com/ratel-ai/ratel/issues/797)) ([8fae136](https://github.com/ratel-ai/ratel/commit/8fae1360f525465702a455c7d462de3aed897b27)), closes [#793](https://github.com/ratel-ai/ratel/issues/793)
+* **web:** trace data in ClickHouse, with ClickHouse as the only store when a deployment says so ([#790](https://github.com/ratel-ai/ratel/issues/790)) ([ed0d4d6](https://github.com/ratel-ai/ratel/commit/ed0d4d68b685ef82a43d991b3cc57328ab5793cb))
+
+
+### Bug Fixes
+
+* **agent:** keep the HUD hide badge on the pill's corner ([#788](https://github.com/ratel-ai/ratel/issues/788)) ([9e062cc](https://github.com/ratel-ai/ratel/commit/9e062ccc45349ff3d28d7cdbd4f616e86c08ec1e))
+* **health:** align partial score card ([#789](https://github.com/ratel-ai/ratel/issues/789)) ([1652761](https://github.com/ratel-ai/ratel/commit/16527613413bfc52178447a86e2279f47cf4af4b))
+
 ## [0.16.0](https://github.com/ratel-ai/ratel/compare/v0.15.0...v0.16.0) (2026-12-14)
 
 

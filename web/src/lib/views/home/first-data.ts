@@ -1,6 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import {
   getTracesIngestDiagnostics,
@@ -44,6 +46,15 @@ export async function hasModelCall(
   projectId: string,
   db: Pick<ReturnType<typeof getDb>, "select"> = getDb(),
 ): Promise<boolean> {
+  const client = await telemetryReadClient();
+  if (client) {
+    const rows = await chRows<{ one: number }>(
+      client,
+      ch`SELECT 1 AS one FROM trace_events FINAL
+        WHERE project_id = ${projectId} AND type = ${OTLP_MODEL_CALL} LIMIT 1`,
+    );
+    return rows.length > 0;
+  }
   const rows = await db
     .select({ id: traceEvents.id })
     .from(traceEvents)

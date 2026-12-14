@@ -29,7 +29,7 @@ history holds the earlier records and how they changed.
 | [0022](0022-edition-folder.md) | An edition is a folder that `RATEL_EDITION_DIR` names: one generic extension point for the build |
 | [0023](0023-streamed-not-found.md) | A streamed not-found answers 200 with noindex: no route group, second shell or proxy only for a status |
 | [0024](0024-pii-redaction.md) | PII Redaction: rules in the ingest path mask personal data before anything is stored |
-| [0025](0025-telemetry-in-clickhouse.md) | Telemetry (spans, logs, trace summaries, scores) is stored in ClickHouse, and RQL runs there; Postgres keeps the rest |
+| [0025](0025-telemetry-in-clickhouse.md) | Telemetry (spans, logs, trace summaries, scores, trace events and their hits) is stored in ClickHouse, and RQL runs there; with `CLICKHOUSE_ONLY` ClickHouse is the only store of these six tables; Postgres keeps the rest |
 | [0026](0026-project-attribute-mappings.md) | A project can name the attribute keys of a concept: its own keys first, then the OpenTelemetry key, then the known framework keys |
 | [0027](0027-open-source-login.md) | The open-source console has a built-in login with named accounts, an admin and members |
 | [0028](0028-one-project-per-repository.md) | A project is one repository in one environment; its agents and its MCP server are sources inside it (changes 0017's "Projects stay separate") |

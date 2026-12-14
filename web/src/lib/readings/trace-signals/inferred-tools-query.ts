@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
 import { andAnalyzedTrace } from "@/lib/platform/analysis-filter";
+import { analysisReadClient } from "@/lib/platform/clickhouse/analyzed";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { getDb } from "@/lib/platform/db/client";
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
 
@@ -25,7 +27,20 @@ export async function loadInferredToolShare(
   options: { now: Date; windowDays: WindowDays },
   db: InferredToolsDb = getDb(),
 ): Promise<InferredToolShare> {
-  const since = new Date(options.now.getTime() - options.windowDays * DAY_MS).toISOString();
+  const sinceAt = new Date(options.now.getTime() - options.windowDays * DAY_MS);
+  const client = await analysisReadClient(projectId);
+  if (client) {
+    const [row] = await chRows<{ tool_spans: number; inferred: number }>(
+      client,
+      ch`SELECT count() AS tool_spans,
+          countIf(attributes['ratel.tool.inferred'] = 'true') AS inferred
+        FROM spans FINAL
+        WHERE project_id = ${projectId} AND started_at >= ${sinceAt}
+          AND operation_name = 'execute_tool'`,
+    );
+    return { toolSpans: Number(row?.tool_spans ?? 0), inferred: Number(row?.inferred ?? 0) };
+  }
+  const since = sinceAt.toISOString();
   const result = await db.execute(sql`
     select count(*)::int as tool_spans,
       count(*) filter (where attributes->>'ratel.tool.inferred' = 'true')::int as inferred

@@ -43,7 +43,7 @@ import { readVersion, selectRows, syncKeys } from "./write";
 
 /**
  * The backfill, the reconcile and the deletes beside the dual write to ClickHouse (ADR-0025), with
- * every one of the eight tables, on Postgres (PGlite) and the ClickHouse of `TEST_CLICKHOUSE_URL`;
+ * every one of the ten tables, on Postgres (PGlite) and the ClickHouse of `TEST_CLICKHOUSE_URL`;
  * without it, nothing runs here. The seeds stand for history from before the dual write: they are
  * written with no ClickHouse URL, so only the backfill brings them to ClickHouse.
  */
@@ -78,12 +78,23 @@ after(async () => {
 
 const skip = CLICKHOUSE_SKIP;
 
-test("each of the eight tables is registered for the backfill", () => {
+test("each of the ten tables is registered for the backfill", () => {
   assert.deepEqual(
     telemetryTables()
       .map((table) => table.copy.table)
       .sort(),
-    ["logs", "model_calls", "scorers", "scores", "spans", "tool_calls", "trace_tasks", "traces"],
+    [
+      "logs",
+      "model_calls",
+      "scorers",
+      "scores",
+      "spans",
+      "tool_calls",
+      "trace_event_hits",
+      "trace_events",
+      "trace_tasks",
+      "traces",
+    ],
   );
 });
 
@@ -196,6 +207,97 @@ test("the reconcile logs nothing for equal stores, and logs and repairs a day th
   await assertSame(db, P);
   assert.deepEqual((await reconcile(ch.client, db, window)).differences, []);
 });
+
+test("the backfill of trace events from an empty ClickHouse, while new events arrive, ends with the rows of Postgres", {
+  skip,
+}, async () => {
+  const db = await setup();
+  await seed(db);
+  await startBackfill(ch.client, db, P, NOW);
+  // A clock that runs out after the first day (2026-12-04): the run stops there.
+  let ticks = 0;
+  await runBackfills(ch.client, db, { timeBudgetMs: 1, now: () => (ticks++ < 2 ? 0 : 1) });
+  assert.equal((await backfillState(db, P))?.nextDay, "2026-12-03");
+
+  // New events arrive through the dual write: on a day the backfill still has to do, on one it
+  // did, and an OTLP row that the SDK's own event then supersedes (a delete).
+  const back = await setClickHouseForWrites(ch.settings);
+  try {
+    const { valid } = parseTraceEvents([
+      liveSearch("live-1", Date.UTC(2026, 11, 1, 15)),
+      liveSearch("live-2", Date.UTC(2026, 11, 4, 8)),
+    ]);
+    await insertTraceEvents(
+      P,
+      valid.map((event) => ({ ...event, ingestSource: "runtime" as const })),
+      db as never,
+    );
+    const otlp = parseTraceEvents([liveSearch("live-3", Date.UTC(2026, 11, 2, 15))]).valid;
+    await insertTraceEvents(
+      P,
+      otlp.map((event) => ({
+        ...event,
+        ingestSource: "otlp" as const,
+        clientEventId: `otlp:${event.clientEventId}`,
+      })),
+      db as never,
+    );
+    await insertTraceEvents(
+      P,
+      otlp.map((event) => ({ ...event, ingestSource: "runtime" as const })),
+      db as never,
+    );
+  } finally {
+    await back();
+  }
+  assert.equal(await chCount("trace_events", P), 3, "the new events are in ClickHouse at once");
+
+  await runBackfills(ch.client, db);
+  assert.equal((await backfillState(db, P))?.nextDay, null);
+  await assertSame(db, P);
+  assert.equal(await chCount("trace_events", P), 5);
+  assert.equal(await chCount("trace_event_hits", P), 2 + 3 * 2);
+});
+
+test("the reconcile reports and repairs a missing day of trace events and their hits", {
+  skip,
+}, async () => {
+  const db = await setup();
+  await seed(db);
+  await backfill(db, P);
+  const logged: Record<string, unknown>[] = [];
+  const log = (_: string, fields: Record<string, unknown>) => {
+    logged.push(fields);
+  };
+  const window = { from: "2026-11-01", to: "2026-12-05", projectIds: [P], log };
+  for (const table of ["trace_events", "trace_event_hits"]) {
+    await ch.client.command({
+      query: `DELETE FROM ${table} WHERE toDate(event_time) = '2026-12-02'`,
+    });
+  }
+  const found = await reconcile(ch.client, db, window);
+  assert.deepEqual(logged, [
+    { projectId: P, table: "trace_events", day: "2026-12-02", postgres: 1, clickhouse: 0 },
+    { projectId: P, table: "trace_event_hits", day: "2026-12-02", postgres: 2, clickhouse: 0 },
+  ]);
+  assert.equal(found.repaired, 2);
+  await assertSame(db, P);
+  assert.deepEqual((await reconcile(ch.client, db, window)).differences, []);
+});
+
+/** A search with two hits, received when it happened (settled for the reconcile). */
+function liveSearch(eventId: string, ts: number): Record<string, unknown> {
+  return {
+    v: 2,
+    ts,
+    session_id: "s",
+    source_id: "live",
+    event_id: eventId,
+    type: "search",
+    query: "q",
+    hits: [{ tool_id: "a", score: 1 }, { tool_id: "b" }],
+  };
+}
 
 /**
  * Staging, 2026-12-11 (RTL-2207): 256 model calls whose metrics' event time is past midnight of
@@ -473,9 +575,9 @@ test("drains right after ClickHouse comes on stay in their budget, and the backf
       await deleteRemovedProjects(slow, db);
       await runBackfills(slow, db);
       await reconcileDue(slow, db);
-      // Each step may pass its budget by the one project-day it was in: 8 tables of 2 s.
+      // Each step may pass its budget by the one project-day it was in: 10 tables of 2 s.
       const took = Date.now() - begin;
-      assert.ok(took <= 2 * (budget + 16_000), `drain ${drains} took ${took / 1000} s`);
+      assert.ok(took <= 2 * (budget + 20_000), `drain ${drains} took ${took / 1000} s`);
       // A drain goes on from the day each backfill stored, never from its start again.
       const states = await Promise.all(all.map((projectId) => backfillState(db, projectId)));
       for (const state of states) {
@@ -642,6 +744,20 @@ const COMPARED: Record<string, { pg: (p: string) => string; ch: (p: string) => s
       and type in ('invoke_end', 'invoke_error') and tool_id is not null`,
     ch: (p) => `SELECT id AS k, tool AS a FROM tool_calls FINAL WHERE project_id = '${p}'`,
   },
+  trace_events: {
+    pg: (p) => `select id::text as k, type || ':' || to_char(received_at at time zone 'UTC',
+        'YYYY-MM-DD HH24:MI:SS.US') as a from trace_events where project_id = '${p}'`,
+    ch: (
+      p,
+    ) => `SELECT id AS k, concat(type, ':', toString(received_at)) AS a FROM trace_events FINAL
+      WHERE project_id = '${p}'`,
+  },
+  trace_event_hits: {
+    pg: (p) => `select trace_event_id::text || ':' || rank as k, target_id as a
+      from trace_event_hits where project_id = '${p}'`,
+    ch: (p) => `SELECT concat(trace_event_id, ':', toString(rank)) AS k, target_id AS a
+      FROM trace_event_hits FINAL WHERE project_id = '${p}'`,
+  },
   trace_tasks: {
     pg: (p) => `select substr(turn_key, 6) as k, workflow_id as a from trace_turns
       where project_id = '${p}' and workflow_id is not null`,
@@ -770,6 +886,17 @@ async function seed(db: Db, projectId = P): Promise<void> {
       type: "invoke_end",
       tool_id: "search",
       trace_id: "t3",
+    },
+    {
+      v: 2,
+      ts: Date.UTC(2026, 11, 2, 9, 30),
+      session_id: "s",
+      source_id: "w",
+      event_id: `${projectId}-e2`,
+      type: "search",
+      query: "find",
+      hits: [{ tool_id: "search", score: 0.8 }, { tool_id: "fetch" }],
+      trace_id: "t2",
     },
   ]);
   await insertTraceEvents(

@@ -1,7 +1,10 @@
 import { sql } from "drizzle-orm";
 import type { GeographyQuery } from "@/lib/contracts/query";
 import { addressResolution } from "@/lib/ingest/geo/address";
+import { ch, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
+import { countLocatedCh } from "@/lib/synthesis/metrics/clickhouse";
 import { type MetricsDb, measureBy, rowsOf } from "@/lib/synthesis/metrics/query";
 import { withClause } from "@/lib/synthesis/traces/trace-filter-clauses";
 import { type TraceFilter, traceFilterCondition } from "@/lib/synthesis/traces/trace-filters";
@@ -41,14 +44,26 @@ export async function runGeography(
   const places = await measureBy(
     projectId,
     { measures, filters },
-    { group: { column, array: false }, where, limit: PLACE_LIMIT },
+    {
+      group: { column, array: false },
+      where,
+      limit: PLACE_LIMIT,
+      clickhouse: {
+        group: { column: raw(country ? "geo_region" : "geo_country"), array: false },
+        where: country ? ch`geo_country = ${country}` : raw("geo_country IS NOT NULL"),
+      },
+    },
     scope,
     db,
   );
   const { scorer: _, ...own } = filters;
-  const condition = traceFilterCondition(projectId, withClause<TraceFilter>(own, scope.filter));
-  const [count] = rowsOf<{ matched: number | string; located: number | string }>(
-    await db.execute(sql`
+  const filter = withClause<TraceFilter>(own, scope.filter);
+  const condition = traceFilterCondition(projectId, filter);
+  const client = await telemetryReadClient();
+  const [count] = client
+    ? [await countLocatedCh(client, projectId, filter, scope, country)]
+    : rowsOf<{ matched: number | string; located: number | string }>(
+        await db.execute(sql`
       select count(*)::int as matched, count(${column})::int as located
       from otel_trace_summaries s
       where s.project_id = ${projectId}
@@ -56,7 +71,7 @@ export async function runGeography(
         and s.started_at < ${scope.until.toISOString()}::timestamptz
         ${country ? sql`and s.geo_country = ${country}` : sql``}
         ${condition ? sql`and ${condition}` : sql``}`),
-  );
+      );
   return {
     kind: "geography",
     places: places.map(({ group, value, samples }) => ({ code: group, value, samples })),

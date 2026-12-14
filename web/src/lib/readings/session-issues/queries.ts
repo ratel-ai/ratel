@@ -1,5 +1,14 @@
 import { type SQL, sql } from "drizzle-orm";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
+import {
+  EVENT_TIME_MS_INT,
+  payloadHas,
+  payloadIs,
+  payloadText,
+  TRACE_EVENTS,
+} from "@/lib/readings/trace-event-reads";
 import {
   DEFAULT_PROBLEM_THRESHOLDS,
   type ProblemThresholds,
@@ -116,7 +125,63 @@ interface StoredRow extends Record<string, unknown> {
   trace_id: string | null;
   finish_reason: string | null;
   result_error: string | null;
-  result_captured: boolean | null;
+  result_captured: boolean | number | null;
+}
+
+type ChClient = NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>;
+
+/**
+ * `problemEventsQuery` on ClickHouse (ADR-0025): the same rows from the copy of the events, and
+ * each model call's cached input from its span there, in a second read.
+ */
+async function problemEventsFromClickHouse(
+  client: ChClient,
+  projectId: string,
+  window: ProblemWindow,
+  limit: number,
+  sessionId?: string,
+): Promise<StoredRow[]> {
+  const rows = await chRows<StoredRow & { span_id: string | null }>(
+    client,
+    ch`SELECT id, type, session_id, ${EVENT_TIME_MS_INT} AS at_ms, invocation_id, tool_id, took_ms,
+        leftUTF8(coalesce(error_message, ${payloadText("error")}), ${raw(String(MAX_ERROR_CHARS))}) AS error,
+        if(${payloadIs("number", "args_size_bytes")}, JSONExtractFloat(payload, 'args_size_bytes'), NULL)
+          AS args_bytes,
+        ${payloadText("arg_hash")} AS arg_hash, ${payloadText("requested_tool_id")} AS requested_tool_id,
+        ${payloadText("model")} AS model, coalesce(harness, ${payloadText("agent")}) AS segment,
+        trace_id, span_id, ${payloadText("finish_reason")} AS finish_reason,
+        ${payloadText("result_error")} AS result_error,
+        ${payloadHas("result_empty")} AS result_captured,
+        input_tokens, output_tokens, cost_usd, CAST(NULL, 'Nullable(Int64)') AS cached_tokens
+      FROM ${TRACE_EVENTS}
+      WHERE project_id = ${projectId} AND type IN ${[...PROBLEM_EVENT_TYPES]}
+        AND ${sessionId === undefined ? ch`session_id IS NOT NULL` : ch`session_id = ${sessionId}`}
+        AND event_time >= ${window.from} AND event_time <= ${window.to}
+      ORDER BY event_time DESC, id DESC
+      LIMIT ${raw(String(Math.trunc(limit)))}`,
+  );
+  const calls = rows.filter(
+    (row) => row.type === MODEL_CALL_TYPE && row.trace_id !== null && row.span_id !== null,
+  );
+  const cached = new Map<string, number | null>();
+  for (let i = 0; i < calls.length; i += 1_000) {
+    const chunk = calls.slice(i, i + 1_000);
+    const spans = await chRows<{ trace_id: string; span_id: string; cached: number | null }>(
+      client,
+      ch`SELECT trace_id, span_id, any(cached_tokens) AS cached FROM spans FINAL
+        WHERE project_id = ${projectId} AND trace_id IN ${[...new Set(chunk.map((row) => row.trace_id as string))]}
+          AND span_id IN ${[...new Set(chunk.map((row) => row.span_id as string))]}
+        GROUP BY trace_id, span_id`,
+    );
+    for (const span of spans) cached.set(`${span.trace_id}\u0000${span.span_id}`, span.cached);
+  }
+  return rows.map(({ span_id, ...row }) => ({
+    ...row,
+    cached_tokens:
+      row.type === MODEL_CALL_TYPE && row.trace_id !== null && span_id !== null
+        ? (cached.get(`${row.trace_id}\u0000${span_id}`) ?? null)
+        : null,
+  }));
 }
 
 const numberOrNull = (value: string | number | null): number | null => {
@@ -157,11 +222,13 @@ async function readEvents(
   sessionId?: string,
 ): Promise<ProblemEventsRead> {
   // One more than the limit, to know whether anything was left out.
-  const result = await db.execute<StoredRow>(
-    problemEventsQuery(projectId, window, limit + 1, sessionId),
-  );
-  const truncated = result.rows.length > limit;
-  const rows = (truncated ? result.rows.slice(0, limit) : result.rows).map((row) => ({
+  const client = await telemetryReadClient();
+  const stored = client
+    ? await problemEventsFromClickHouse(client, projectId, window, limit + 1, sessionId)
+    : (await db.execute<StoredRow>(problemEventsQuery(projectId, window, limit + 1, sessionId)))
+        .rows;
+  const truncated = stored.length > limit;
+  const rows = (truncated ? stored.slice(0, limit) : stored).map((row) => ({
     id: row.id,
     type: row.type,
     sessionId: row.session_id,
@@ -183,7 +250,7 @@ async function readEvents(
     finishReason: row.finish_reason,
     // Set only where the result was read, so rows of events without one are as before.
     ...(row.result_error ? { resultError: row.result_error } : {}),
-    ...(row.result_captured === true ? { resultCaptured: true } : {}),
+    ...(row.result_captured === true || row.result_captured === 1 ? { resultCaptured: true } : {}),
   }));
   return { rows, truncated };
 }
@@ -210,6 +277,20 @@ export async function readToolMedians(
     toolIds.map((toolId) => sql`${toolId}`),
     sql`, `,
   );
+  const client = await telemetryReadClient();
+  if (client) {
+    // ClickHouse (ADR-0025): the lower middle value, as `percentile_disc(0.5)`.
+    const rows = await chRows<{ tool_id: string; median_ms: number }>(
+      client,
+      ch`SELECT tool_id, quantileExactLow(0.5)(took_ms) AS median_ms FROM ${TRACE_EVENTS}
+        WHERE project_id = ${projectId} AND type IN ${[...CALL_END_EVENT_TYPES]}
+          AND tool_id IN ${[...toolIds]} AND session_id IS NOT NULL AND took_ms IS NOT NULL
+          AND event_time >= ${window.from} AND event_time <= ${window.to}
+        GROUP BY tool_id
+        HAVING count() >= ${t.slowMinToolCalls}`,
+    );
+    return new Map(rows.map((row) => [row.tool_id, Number(row.median_ms)]));
+  }
   const result = await db.execute<{ tool_id: string; median_ms: string | number }>(sql`
     select tool_id, percentile_disc(0.5) within group (order by took_ms) as median_ms
       from trace_events

@@ -4,9 +4,18 @@ import type { ReportedOutcome } from "@/lib/ingest/otlp/derive-agent-runs";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { AGENT_RUN_EVENT_TYPE } from "@/lib/ingest/trace-events/turns-schedule";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
+import {
+  parsedJson,
+  payloadIs,
+  payloadJsonIf,
+  payloadText,
+  TRACE_EVENTS,
+} from "@/lib/readings/trace-event-reads";
 import {
   createOtelFactsBuilder,
   OTEL_FACT_TYPES,
@@ -117,7 +126,7 @@ async function readPage(
     .limit(PAGE_SIZE);
 }
 
-function toFactRow(row: RawRow): OtelFactRow {
+function toFactRow(row: OtelFactRow): OtelFactRow {
   return {
     id: row.id,
     type: row.type,
@@ -136,6 +145,61 @@ function toFactRow(row: RawRow): OtelFactRow {
   };
 }
 
+type ChFactRow = Omit<OtelFactRow, "menu" | "resultEmpty" | "resultNoSuchTool"> & {
+  menu: string | null;
+  resultEmpty: boolean | number | null;
+  resultNoSuchTool: boolean | number;
+};
+
+/** ClickHouse (ADR-0025): one type's rows, in the same order and bound, in one read. */
+async function readTypeFromClickHouse(
+  client: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
+  projectId: string,
+  type: (typeof OTEL_FACT_TYPES)[number],
+  range: { from: Date; to: Date },
+  budget: number,
+  emitterArgHash: boolean,
+): Promise<OtelFactRow[]> {
+  if (budget <= 0) return [];
+  const argHash = emitterArgHash
+    ? ch`coalesce(${payloadText("sent_arg_hash")}, ${payloadText("arg_hash")})`
+    : payloadText("arg_hash");
+  const carriesFact =
+    type === OTLP_MODEL_CALL_TYPE
+      ? raw("1")
+      : type === AGENT_RUN_EVENT_TYPE
+        ? payloadIs("string", "reported_outcome")
+        : ch`error_message IS NOT NULL OR ${payloadIs("boolean", "result_empty")}
+            OR ${payloadText("result_no_such_tool")} = 'true' OR ${argHash} IS NOT NULL
+            OR ${payloadIs("string", "agent")}`;
+  const rows = await chRows<ChFactRow>(
+    client,
+    ch`SELECT id, type, trace_id AS traceId, error_message AS errorType,
+        if(${payloadIs("boolean", "result_empty")}, JSONExtractBool(payload, 'result_empty'), NULL)
+          AS resultEmpty,
+        coalesce(${payloadText("result_no_such_tool")} = 'true', false) AS resultNoSuchTool,
+        ${argHash} AS argHash, input_tokens AS inputTokens, output_tokens AS outputTokens,
+        ${payloadJsonIf("array", "menu")} AS menu, ${payloadText("agent")} AS agent,
+        multiIf(${payloadText("started_by")} = 'system', 'system',
+          ${payloadIs("string", "prompt")}, 'person', NULL) AS startedBy,
+        if(${payloadText("reported_outcome")} IN ('completed', 'failed', 'stopped'),
+          ${payloadText("reported_outcome")}, NULL) AS reportedOutcome,
+        ${payloadText("finish_reason")} AS finishReason
+      FROM ${TRACE_EVENTS}
+      WHERE project_id = ${projectId} AND type = ${type}
+        AND event_time >= ${range.from} AND event_time < ${range.to}
+        AND ingest_source = 'otlp' AND (${carriesFact})
+      ORDER BY event_time, id
+      LIMIT ${raw(String(Math.trunc(budget)))}`,
+  );
+  return rows.map((row) => ({
+    ...row,
+    resultEmpty: row.resultEmpty === null ? null : Boolean(row.resultEmpty),
+    resultNoSuchTool: Boolean(row.resultNoSuchTool),
+    menu: parsedJson<string[]>(row.menu),
+  }));
+}
+
 /** Pages one type's rows into `add`; returns how many it read. */
 async function readType(
   projectId: string,
@@ -146,6 +210,19 @@ async function readType(
   db: OtelFactsDb,
   emitterArgHash = false,
 ): Promise<number> {
+  const client = await telemetryReadClient();
+  if (client) {
+    const rows = await readTypeFromClickHouse(
+      client,
+      projectId,
+      type,
+      range,
+      budget,
+      emitterArgHash,
+    );
+    for (const row of rows) add(toFactRow(row));
+    return rows.length;
+  }
   let read = 0;
   let after: Cursor | null = null;
   while (read < budget) {
@@ -184,6 +261,38 @@ async function readRoots(
   db: OtelFactsDb,
 ): Promise<Map<string, OtelRootFact>> {
   const roots = new Map<string, OtelRootFact>();
+  const client = await telemetryReadClient();
+  if (client) {
+    // ClickHouse (ADR-0025, stage 5): the same roots in the same order, in one bounded read.
+    const rows = await chRows<{
+      trace_id: string;
+      status_code: number;
+      operation: string | null;
+      outcome: string | null;
+      run_version: string | null;
+      run_attrs: boolean;
+    }>(
+      client,
+      ch`SELECT trace_id, status_code, operation_name AS operation,
+          if(mapContains(attributes, 'ratel.run.outcome'), attributes['ratel.run.outcome'], NULL) AS outcome,
+          if(mapContains(attributes, 'service.version'), attributes['service.version'], NULL) AS run_version,
+          hasAny(mapKeys(attributes), ['ratel.run.outcome', 'ratel.run.tool_calls',
+            'ratel.run.tool_errors', 'ratel.run.place']) AS run_attrs
+        FROM spans FINAL
+        WHERE project_id = ${projectId} AND parent_span_id IS NULL
+          AND started_at >= ${range.from} AND started_at < ${range.to}
+        ORDER BY started_at, id
+        LIMIT ${raw(String(Math.max(0, Math.trunc(budget))))}`,
+    );
+    for (const row of rows)
+      roots.set(row.trace_id, {
+        failed: rootFailed(row.status_code, row.outcome),
+        version: row.run_version?.trim() ? row.run_version.trim().slice(0, 64) : null,
+        runAttrs: Boolean(row.run_attrs),
+        agentRun: row.operation === "invoke_agent",
+      });
+    return roots;
+  }
   let after: { atRaw: string; id: string } | null = null;
   while (roots.size < budget) {
     const keyset: ReturnType<typeof sql> | undefined = after
@@ -239,6 +348,22 @@ async function readToolNaming(
   db: OtelFactsDb,
 ): Promise<Map<string, { tools: number; unnamed: number }>> {
   if (budget <= 0) return new Map();
+  const client = await telemetryReadClient();
+  if (client) {
+    const rows = await chRows<{ trace_id: string; tools: number; unnamed: number }>(
+      client,
+      ch`SELECT trace_id, count() AS tools,
+          countIf(NOT mapContains(attributes, 'gen_ai.agent.name')) AS unnamed
+        FROM spans FINAL
+        WHERE project_id = ${projectId} AND operation_name = 'execute_tool'
+          AND started_at >= ${range.from} AND started_at < ${range.to}
+        GROUP BY trace_id
+        LIMIT ${raw(String(Math.trunc(budget)))}`,
+    );
+    return new Map(
+      rows.map((row) => [row.trace_id, { tools: Number(row.tools), unnamed: Number(row.unnamed) }]),
+    );
+  }
   const rows = await db
     .select({
       traceId: otelSpans.traceId,
