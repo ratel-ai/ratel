@@ -165,6 +165,16 @@ once. A failed write throws after three tries, so the batch fails and the queue 
 backfill and the reconcile copy only the tables that stay in both stores (`copiedTables`): a copy of
 the four tables would delete each ClickHouse row that Postgres lacks.
 
+Trace events joined the setting in RTL-2269: `trace_events`, `trace_event_hits` and `tool_calls`
+(whose source is `trace_events`) are in `ONLY_TABLES` too. The consolidation
+(`ingest/trace-events/clickhouse-only.ts`) reads the stored events from ClickHouse first: a stored id
+is not stored again and not counted, an SDK event rewrites a stored event of another source and
+keeps its hits, and the OTLP events it replaces are deleted with their hits and tool calls. It writes
+last, inside the Postgres transaction of the batch (`writeClickHouseRows` with `now`): a failed write
+rolls back the tool counters and sources of the batch, and the queue tries it again. The retention
+of the three tables still runs. `trace_event_rejects`, `tool_usage_counters` and
+`intent_graph_runtime_status` stay in Postgres.
+
 The ingest reads stored spans and logs from ClickHouse with the setting on (`onlyReadClient()`; the
 reads are in `ingest/otlp/clickhouse-reads.ts` and `ingest/attribute-mappings/clickhouse-reads.ts`),
 and the telemetry reads are on ClickHouse (`telemetryReadStore`). Some reads look for a row the same

@@ -2,6 +2,8 @@ import { and, asc, eq, gte, inArray, lt, min, type SQL, sql } from "drizzle-orm"
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { AGENT_RUN_EVENT_TYPE, isImportedSourceId } from "@/lib/ledger/constants";
+import { chHasEventsSince } from "@/lib/ledger/turns/clickhouse-reads";
+import { onlyReadClient } from "@/lib/platform/clickhouse/only";
 import { getDb } from "@/lib/platform/db/client";
 import { traceTurnSteps, traceTurns } from "./schema";
 import { toStepDraft } from "./turns/queries";
@@ -228,6 +230,9 @@ async function hasEventsSince(
   since: Date,
   db: Pick<SignalsDb, "select">,
 ): Promise<boolean> {
+  // ClickHouse is the only store of the events (`telemetry.clickhouse.only`).
+  const client = await onlyReadClient();
+  if (client) return chHasEventsSince(client, projectId, type, since);
   const rows = await db
     .select({ one: sql`1` })
     .from(traceEvents)

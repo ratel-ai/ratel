@@ -440,19 +440,21 @@ export type OnlyWriter = Pick<TableReader, "keyExpr" | "sortKey"> & { table: Onl
  * until the work is done; outside, it writes at once. A failure throws after three tries
  * (`ClickHouseOnlyWriteError`). With `moved`, a row whose sorting key changed (a rewritten span
  * with another start) is deleted under its old key. `db`, when given, counts a failure in
- * `telemetry_write_failures`.
+ * `telemetry_write_failures`. With `now`, it writes at once also inside `withClickHouseWrites`: a
+ * failure then fails the transaction around it too (the trace events, whose Postgres counters must
+ * not commit without them).
  */
 export async function writeClickHouseRows(
   db: ReadDb | null,
   writer: OnlyWriter,
   projectId: string,
   rows: readonly BuiltRow[],
-  { moved = false }: { moved?: boolean } = {},
+  { moved = false, now = false }: { moved?: boolean; now?: boolean } = {},
 ): Promise<void> {
   if (rows.length === 0) return;
   const write: OnlyWrite = { db, writer, projectId, rows: [...rows], moved };
   const pending = pendingWrites.getStore();
-  if (pending) {
+  if (pending && !now) {
     pending.only.push(write);
     return;
   }

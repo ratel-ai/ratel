@@ -41,7 +41,14 @@ import {
 
 const P = "11111111-1111-4111-8111-111111111111";
 const ORG = "22222222-2222-4222-8222-222222222222";
-const ONLY_TABLES = ["otel_spans", "otel_logs", "otel_trace_summaries", "trace_scores"];
+const ONLY_TABLES = [
+  "otel_spans",
+  "otel_logs",
+  "otel_trace_summaries",
+  "trace_scores",
+  "trace_events",
+  "trace_event_hits",
+];
 
 let ch: TestClickHouse;
 let restore: () => Promise<void>;
@@ -67,11 +74,20 @@ function setOnly(on: boolean): void {
 }
 
 async function truncate(): Promise<void> {
-  for (const table of ["spans", "logs", "traces", "scores", "model_calls", "tool_calls"])
+  for (const table of [
+    "spans",
+    "logs",
+    "traces",
+    "scores",
+    "model_calls",
+    "tool_calls",
+    "trace_events",
+    "trace_event_hits",
+  ])
     await ch.client.command({ query: `TRUNCATE TABLE ${table}` });
 }
 
-/** What the run stored: Postgres less the four tables and the jobs, and ClickHouse's spans and logs. */
+/** What the run stored: Postgres less the only tables and the jobs, and ClickHouse's rows of them. */
 async function stored(deployment: Deployment) {
   const { jobs: _jobs, ...tables } = await dumpTables(deployment);
   for (const name of ONLY_TABLES) delete tables[name];
@@ -84,6 +100,13 @@ async function stored(deployment: Deployment) {
       `SELECT * EXCEPT (id, version, received_at, occurred_at),
         if(event_name = 'ratel.note', NULL, occurred_at) AS occurred -- a note with no time takes the time of ingest
       FROM logs FINAL WHERE is_deleted = 0`,
+    ),
+    // RTL-2269: the trace events the OTLP bridge makes are in ClickHouse alone with the setting on.
+    trace_events: await chRows(
+      "SELECT * EXCEPT (version, received_at) FROM trace_events FINAL WHERE is_deleted = 0",
+    ),
+    trace_event_hits: await chRows(
+      "SELECT * EXCEPT (id, version, received_at) FROM trace_event_hits FINAL WHERE is_deleted = 0",
     ),
   };
 }
@@ -143,8 +166,9 @@ test("with the setting on, a replay in mode FILL restores what is missing and co
     const usage = await usageOf(deployment);
     assert.equal(before.spans.length, 1);
     assert.equal(before.logs.length, 3);
-    // Lost rows: the span and the logs are gone from ClickHouse.
-    for (const table of ["spans", "logs"])
+    assert.ok(before.trace_events.length > 0, "the bridge made trace events");
+    // Lost rows: the span, the logs and the trace events are gone from ClickHouse.
+    for (const table of ["spans", "logs", "trace_events", "trace_event_hits"])
       await ch.client.command({
         query: `ALTER TABLE ${table} DELETE WHERE 1 SETTINGS mutations_sync = 2`,
       });
@@ -154,13 +178,13 @@ test("with the setting on, a replay in mode FILL restores what is missing and co
     // A second FILL finds everything there and adds no row.
     await deliver(replayHandler(deployment), envelopes);
     assert.deepEqual(await stored(deployment), before);
-    for (const table of ["spans", "logs"]) {
+    for (const table of ["spans", "logs", "trace_events"]) {
       const [row] = (await (
         await ch.client.query({ query: `SELECT count() AS n FROM ${table}`, format: "JSONEachRow" })
       ).json()) as { n: string }[];
       assert.equal(
         Number(row?.n),
-        before[table as "spans" | "logs"].length,
+        before[table as "spans" | "logs" | "trace_events"].length,
         `${table}: the second FILL wrote no row`,
       );
     }
