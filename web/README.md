@@ -142,8 +142,7 @@ Feature flags have semantic keys (`rankingCatalogDrift`, `mcpApps`,
 `FF_PII_REDACTION`, `FF_EVALS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
 `FF_AGENT_CONNECT`,
-`FF_RQL_CLICKHOUSE`, `FF_RQL_CLICKHOUSE_SHADOW`, `FF_SESSION_ISSUES` and `FF_SESSION_ISSUE_MODEL`. An empty organization opens `/onboarding` instead of getting the sample
-project.
+`FF_RQL_CLICKHOUSE`, `FF_RQL_CLICKHOUSE_SHADOW`, `FF_SESSION_ISSUES` and `FF_SESSION_ISSUE_MODEL`.
 `agentConnect` gates `ratel connect`: connect codes, the device flow, `/connect` and `GET /init.sh`.
 `rqlClickhouse` runs RQL on ClickHouse and `rqlClickhouseShadow` compares the engines on a sample
 (the RQL README, "Which engine runs a query"); both are off without `CLICKHOUSE_URL` and

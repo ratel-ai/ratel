@@ -115,7 +115,7 @@ Every option, the server setup, backups and upgrades are in **[Install and run R
 
 ### Send your first trace
 
-Create a key in **Settings › API keys**. If your agent already runs OpenTelemetry, point it at Ratel. You need no Ratel package:
+The console's onboarding creates your first project and its key (later keys are in **Settings › API keys**). If your agent already runs OpenTelemetry, point it at Ratel. You need no Ratel package:
 
 ```sh
 export RATEL_API_KEY=rtl_...
