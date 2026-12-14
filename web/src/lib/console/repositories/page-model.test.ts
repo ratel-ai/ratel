@@ -68,6 +68,16 @@ test("the detection line says what Ratel is doing", () => {
     text: "1 agent found at 76e27c1.",
     busy: false,
   });
+  assert.deepEqual(
+    detectionLine(
+      { state: "done", sha, found: 1, at: "x", problem: "the model call failed: 529" },
+      [agent],
+    ),
+    {
+      text: "1 agent found at 76e27c1. Ratel could not read all of it: the model call failed: 529.",
+      busy: false,
+    },
+  );
   assert.deepEqual(detectionLine({ state: "done", sha, found: 0, at: "x" }, []), {
     text: "Ratel read abcdef0 and found no agent. It looks for code that imports an agent framework, such as the Claude Agent SDK, Anthropic SDK, OpenAI Agents SDK, LangGraph, LangChain, Mastra, CrewAI, Pydantic AI or the Vercel AI SDK.",
     busy: false,
