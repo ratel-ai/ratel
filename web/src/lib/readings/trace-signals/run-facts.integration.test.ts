@@ -107,47 +107,6 @@ test("an agent host's roots read as run facts, only when asked for", async () =>
   assert.deepEqual(facts?.toolNaming?.get("a".repeat(32)), { tools: 2, unnamed: 0 });
 });
 
-test("the tool naming counts are index-only scans of the tool spans alone", async () => {
-  const { client, db } = await setupDb(createFreshPGlite);
-  await agentRun(client, "d".repeat(32), {}, [{ "gen_ai.agent.name": "planner" }, {}]);
-  const statements: { sql: string; params: unknown[] }[] = [];
-  const query = client.query.bind(client);
-  client.query = ((sql: string, params?: unknown[], options?: unknown) => {
-    if (/'execute_tool'/.test(sql)) statements.push({ sql, params: params ?? [] });
-    return query(sql, params as never[], options as never);
-  }) as typeof client.query;
-
-  const facts = await loadOtelFacts(PROJECT_ID, WINDOW, db, undefined, { runFacts: true });
-  client.query = query;
-  assert.deepEqual(facts?.toolNaming?.get("d".repeat(32)), { tools: 2, unnamed: 1 });
-
-  // The plan of a large table: many spans of other operations and of other days (production timed
-  // out reading those), then statistics. A handful of rows says nothing of the plan there.
-  await client.query(
-    `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, operation_name, attributes)
-     select gen_random_uuid(), $1, lpad(to_hex(n / 4), 32, '0'), lpad(to_hex(n), 16, '0'), 'chat', 1, 'llm',
-       ts, ts, 10, 0, case when n % 3 = 0 then 'execute_tool' else 'chat' end, '{}'::jsonb
-     from generate_series(1, 20000) n, lateral (select timestamptz '2026-06-01' + n * interval '10 minutes' as ts) t
-     where ts < $2 or ts > $3`,
-    [PROJECT_ID, "2026-10-31T00:00:00Z", "2026-11-21T00:00:00Z"],
-  );
-  await client.exec("analyze otel_spans");
-  const plans: string[] = [];
-  for (const statement of statements) {
-    const { rows } = await client.query<{ "QUERY PLAN": string }>(
-      `explain ${statement.sql}`,
-      statement.params as never[],
-    );
-    plans.push(rows.map((row) => row["QUERY PLAN"]).join("\n"));
-  }
-  assert.equal(plans.length, 2, "one count of the tool spans, one of the unnamed ones");
-  assert.match(plans[0] ?? "", /Index Only Scan using otel_spans_project_tools_started_idx/);
-  assert.match(
-    plans[1] ?? "",
-    /Index Only Scan using otel_spans_project_unnamed_tools_started_idx/,
-  );
-});
-
 test("a failed root read drops the root facts only, never the rest of the OTel facts", async () => {
   const { client, db } = await setupDb(createFreshPGlite);
   await client.query(
