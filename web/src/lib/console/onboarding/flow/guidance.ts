@@ -45,7 +45,7 @@ export const STEP_GUIDANCE: Readonly<Record<OnboardingStepId, StepGuidance>> = {
   traces: {
     title: "Connect your agent",
     by: "agent",
-    action: `Run \`${CONNECT_COMMAND}\` in the agent's folder: a person approves it in the browser and the CLI keeps the project's key. Then instrument the agent with the Ratel SDK and run it once. Never ask for a key or pass one to a tool.`,
+    action: `Run \`${CONNECT_COMMAND}\` in the agent's folder: a person approves it in the browser and the CLI keeps the project's key. Then instrument the agent with the Ratel SDK and run it once. If the install answers 404 (\`ratel connect\` is off there), a person creates a key in Settings › API keys and \`get_sdk_setup\` gives the snippets. Never ask for a key or pass one to a tool.`,
     command: CONNECT_COMMAND,
     tools: ["get_traces_ingest_diagnostics"],
   },
@@ -172,7 +172,7 @@ Call \`onboarding_status\` again after each step, until \`complete\` is true.
 
 ## 3. The first trace
 
-Run \`${CONNECT_COMMAND}\` in the agent's folder. A person approves it in the browser, and the CLI keeps the project's key where the SDK reads it. Never ask for a key, never put one in a tool call, a file you commit or a message.
+Run \`${CONNECT_COMMAND}\` in the agent's folder. A person approves it in the browser, and the CLI keeps the project's key where the SDK reads it. If the install answers 404, \`ratel connect\` is off there: a person creates a key in Settings › API keys and puts it in the agent's environment, and \`get_sdk_setup\` gives the snippets. Never ask for a key, never put one in a tool call, a file you commit or a message.
 
 ## 4. Evals
 

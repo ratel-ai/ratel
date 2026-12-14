@@ -17,7 +17,7 @@ pnpm perf:analyze                # first-load JavaScript of the four pages
 ```
 
 `perf:seed` creates the database `ratel_perf` on the server of `DATABASE_URL` (or uses
-`PERF_DATABASE_URL`), migrates it and seeds the onboarding's sample project (Site Copilot, 400
+`PERF_DATABASE_URL`), migrates it and seeds the sample project (Site Copilot, 400
 turns) in the open-source operator's organization, drains its jobs so Agent health has a reading,
 and adds a dashboard of eight widgets from the Cost template. A rerun replaces the project. The ids
 go to `web/.perf/seed.json`. `--cloud` seeds the same into the organization of the Cloud edition's
@@ -97,8 +97,8 @@ differ by a third, so read a change there with `--rounds 2` and `--runs 20` befo
 For the edition's spans too (`ee.gate.*`, `ee.session`, `ee.nav.hidden`, `ee.platform_admin`), run
 the Cloud edition (ee/src checked out, `RATEL_COMPOSITION=cloud`, `DEV_AUTH_BYPASS=1`) against a
 database that has its tables: for `ratel_perf`, apply them once with
-`DATABASE_URL=… npx tsx src/src/db/migrate-cli.ts` in `ee/`, run `pnpm perf:seed --cloud` for the
-dev user's sample project, then open the console.
+`DATABASE_URL=… npx tsx src/src/db/migrate-cli.ts` in `ee/`, open the console once (it makes the
+dev user), then run `pnpm perf:seed --cloud` for the dev user's sample project.
 
 ## Another target
 
