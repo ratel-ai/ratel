@@ -136,3 +136,20 @@ test("with onboardingFlow off for the project, the drafts are refused and call n
   }
   assert.equal(asked.length, 0);
 });
+
+test("a model call that fails keeps its reservation in the day's spend, as a widget draft does", async () => {
+  current = {
+    provider: "anthropic",
+    model: "claude-haiku-5-5",
+    async complete() {
+      throw new Error("upstream 529");
+    },
+  };
+  const failed = (await m.call("draft_scorer", {
+    words: "a shop's support agent",
+  })) as DispatchFailure;
+  assert.equal(failed.error, "unavailable");
+  const [row] = await m.db.select().from(askRequests);
+  assert.equal(row?.target, "scorer");
+  assert.ok((row?.usd ?? 0) > 0, `kept ${row?.usd}`);
+});

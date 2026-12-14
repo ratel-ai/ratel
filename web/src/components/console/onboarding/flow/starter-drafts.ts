@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { draftStartersAction, type StarterDraftsResult } from "@/app/onboarding/actions";
+import type { StarterDraftsResult } from "@/lib/console/onboarding/flow/starter-setup";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
 import type { AlertWordsDraft } from "@/lib/views/alerts/words";
 import type { DraftedWidget } from "@/lib/views/ask/domain";
@@ -54,7 +54,8 @@ export function startStarterDrafts(
   projectName: string,
 ): void {
   const text = description.trim();
-  if (typeof window === "undefined" || !text || read(projectId)) return;
+  // A tab that keeps nothing would lose the drafts it pays for: none are asked.
+  if (typeof window === "undefined" || !text || !storage() || read(projectId)) return;
   // Also when the tab keeps nothing (a blocked storage): one ask per project while it runs.
   if (KINDS.some((kind) => inFlight.has(`${projectId}:${kind}`))) return;
   write(projectId, {
@@ -63,9 +64,14 @@ export function startStarterDrafts(
     alert: { status: "pending" },
     dashboard: { status: "pending" },
   });
-  // One action for the three: the browser sends Server Actions one at a time.
+  // One request for the three, and not a Server Action: the browser sends those one at a time.
   for (const kind of KINDS) inFlight.add(`${projectId}:${kind}`);
-  void draftStartersAction(projectId, text)
+  void fetch(`/onboarding/${encodeURIComponent(projectId)}/starter-drafts`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ description: text }),
+  })
+    .then((response) => (response.ok ? (response.json() as Promise<StarterDraftsResult>) : null))
     .catch(() => null)
     .then((result) => {
       for (const kind of KINDS) {

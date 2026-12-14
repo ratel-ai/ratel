@@ -5,7 +5,7 @@ import { cn } from "@ratel/design-system/cn";
 import { Textarea } from "@ratel/design-system/input";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { changeScorerAction } from "@/app/(console)/project/[projectId]/scorers/actions";
 import {
   customDraft,
@@ -50,13 +50,13 @@ export function ScorerPicker({
   // The agent's draft fills an empty field once; the person's own words are never replaced.
   // Whether the field started from the agent's draft: its name stays while the person edits it.
   const [startedFromAgent, setStartedFromAgent] = useState(false);
+  // The field as typed, for the effect below: it fills only an empty field, once.
+  const typed = useRef(criteria);
+  typed.current = criteria;
   useEffect(() => {
-    if (!agentDraft) return;
-    setCriteria((current) => {
-      if (current) return current;
-      setStartedFromAgent(true);
-      return agentDraft.criteria;
-    });
+    if (!agentDraft || typed.current) return;
+    setStartedFromAgent(true);
+    setCriteria(agentDraft.criteria);
   }, [agentDraft]);
   const fromAgent = !!agentDraft && criteria === agentDraft.criteria;
   const agentNamed = !!agentDraft && startedFromAgent && criteria.trim() !== "";
@@ -110,6 +110,8 @@ export function ScorerPicker({
             value={criteria}
             onChange={(event) => {
               setCriteria(event.currentTarget.value);
+              // An emptied field is the person's own from now on, and so is its name.
+              if (!event.currentTarget.value.trim()) setStartedFromAgent(false);
               setPicked(OWN);
             }}
             onFocus={() => setPicked(OWN)}

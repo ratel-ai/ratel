@@ -6,7 +6,6 @@ import {
   type CreateProjectState as FirstProjectState,
   SUPPORT_SESSION_RESTRICTED_MESSAGE,
 } from "@/lib/console/onboarding/create-first-project";
-import { onboardingDraftScope } from "@/lib/console/onboarding/flow/draft-scope";
 import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
 import { sandboxVersionStatuses } from "@/lib/console/onboarding/flow/queries";
 import { skipOnboardingStep } from "@/lib/console/onboarding/flow/skip";
@@ -24,12 +23,8 @@ import {
 } from "@/lib/platform/projects/queries";
 import { getSessionContext } from "@/lib/platform/session";
 import { supportSessionActingAs } from "@/lib/platform/support-session";
-import { reportServerException, trackProductEvent } from "@/lib/platform/telemetry";
-import { type AlertDraftResult, draftAlert } from "@/lib/views/alerts/draft-actions";
-import { type DraftResult, draftWidgets } from "@/lib/views/ask/draft";
-import { ASK_MAX_WORDS } from "@/lib/views/ask/limits";
+import { trackProductEvent } from "@/lib/platform/telemetry";
 import { sandboxesEnabledForProject } from "@/lib/views/sandboxes/gate";
-import { draftScorer, type ScorerDraftResult } from "@/lib/views/scorers/draft-actions";
 
 // A declaration, not `export type { … }`: the server-action transform keeps a bare re-export as a
 // runtime binding, which fails at module evaluation.
@@ -140,55 +135,4 @@ export async function sandboxStepFactAction(projectId: string): Promise<{ fact: 
   } catch {
     return { fact: null };
   }
-}
-
-export type StarterDraftsResult = {
-  scorer: ScorerDraftResult;
-  alert: AlertDraftResult;
-  dashboard: DraftResult;
-};
-
-const NO_STARTER = { status: "invalid", message: "No draft." } as const;
-
-/**
- * The starter setup of a new project from its description: a scorer, an alert and a dashboard,
- * drafted on the server at the same time, in one action (the browser sends its Server Actions one
- * at a time, so three would hold up every later click of the flow). Each is a draft only, under
- * the limits of Ask in words; nothing is saved. An agent asks for the same with `draft_scorer`,
- * `draft_alert` and `draft_widgets`.
- */
-export async function draftStartersAction(
-  projectId: string,
-  description: string,
-): Promise<StarterDraftsResult | null> {
-  const scope = await onboardingDraftScope(projectId);
-  if (typeof scope === "string") return null;
-  const words = String(description ?? "").trim();
-  const subject = {
-    projectId: scope.project.id,
-    actor: scope.user.externalId,
-    surface: "console" as const,
-  };
-  const dashboardWords = `A dashboard to watch this agent: ${words}`;
-  const settled = await Promise.allSettled([
-    draftScorer({ ...subject, words }),
-    draftAlert({ ...subject, words }),
-    draftWidgets({
-      ...subject,
-      target: "dashboard",
-      dashboardId: null,
-      // The prefix only when it fits the limit of Ask in words.
-      words: dashboardWords.length <= ASK_MAX_WORDS ? dashboardWords : words,
-    }),
-  ]);
-  for (const result of settled) {
-    if (result.status === "rejected")
-      reportServerException(result.reason, "system:onboarding", { operation: "starter_drafts" });
-  }
-  const [scorer, alert, dashboard] = settled;
-  return {
-    scorer: scorer.status === "fulfilled" ? scorer.value : NO_STARTER,
-    alert: alert.status === "fulfilled" ? alert.value : NO_STARTER,
-    dashboard: dashboard.status === "fulfilled" ? dashboard.value : NO_STARTER,
-  };
 }
