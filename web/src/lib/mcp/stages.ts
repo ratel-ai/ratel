@@ -56,6 +56,11 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   github_commit_get: null,
   code_agent_update: null,
   code_agent_redetect: null,
+  // The onboarding flow: setting up a project, outside the loop.
+  onboarding_setup_guide: null,
+  onboarding_status: null,
+  onboarding_skip_step: null,
+  create_project: null,
 
   // Monitor: what the agent did, and whether data is arriving.
   list_tasks: "monitor",
@@ -152,6 +157,8 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   list_attribute_keys: "monitor",
   run_rql: "monitor",
   draft_widgets: "monitor",
+  draft_alert: "monitor",
+  draft_scorer: "monitor",
   suggest_prompts: "monitor",
 
   // Insights: what the data says is wrong or worth changing.

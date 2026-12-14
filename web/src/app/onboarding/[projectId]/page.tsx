@@ -11,7 +11,7 @@ import { OnboardingBackground } from "@/components/console/onboarding/Onboarding
 import { composition } from "@/lib/composition";
 import { projectRoot } from "@/lib/console/navigation";
 import { AGENT_HINT, RUNNING_LABEL, stepHref } from "@/lib/console/onboarding/flow/guidance";
-import { flowForMember } from "@/lib/console/onboarding/flow/member";
+import { readOnboardingFlow } from "@/lib/console/onboarding/flow/readers";
 import { skippable } from "@/lib/console/onboarding/flow/steps";
 import {
   flowHref,
@@ -41,8 +41,7 @@ type Props = {
 /**
  * The onboarding flow after the project is named: one step at a time (`?step=<id>`, else the next
  * one), alone on the page, with where it sits in the flow under it. It reads `readOnboardingFlow`, the model the MCP
- * tool `onboarding_status` returns. Behind `onboardingFlow`; off, the page is not found. Outside
- * the console shell, like `/onboarding`. The header draws before any read.
+ * tool `onboarding_status` returns. Outside the console shell, like `/onboarding`. The header draws before any read.
  */
 export default function OnboardingFlowPage(props: Props) {
   return (
@@ -60,9 +59,8 @@ export default function OnboardingFlowPage(props: Props) {
 async function FlowContent({ params, searchParams }: Props) {
   if (!(await dbConfigured())) notFound();
   const { projectId } = await params;
-  const { project, organization, user } = await requireProjectScope(projectId);
-  const flow = await flowForMember(project, user.externalId);
-  if (!flow) notFound();
+  const { project, organization } = await requireProjectScope(projectId);
+  const flow = await readOnboardingFlow(project);
 
   const selected = selectStep(flow, (await searchParams).step);
   const state = flow.steps.find((step) => step.id === selected)?.state ?? "todo";

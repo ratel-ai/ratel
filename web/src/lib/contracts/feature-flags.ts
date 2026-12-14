@@ -38,10 +38,6 @@ export const CORE_FLAGS = [
   // the shown window, a slow task compared with the other tasks, Calls work as the span tools count
   // failures. Remove once on for every organization.
   "healthFixedWindow",
-  // Owner: marcelloghiozzi. The onboarding flow: its steps read from the project's data, the
-  // onboarding MCP operations, and an empty organization landing on /onboarding instead of the
-  // sample project. Remove once on for every organization.
-  "onboardingFlow",
   // Owner: marcelloghiozzi. `ratel connect`: a coding agent gets a project's ingest key into `.env`
   // without the key passing through the model (connect codes, the device flow, `/init.sh`). Remove
   // once on for every organization.

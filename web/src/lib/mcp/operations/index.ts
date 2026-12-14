@@ -120,8 +120,6 @@ export interface AssembleOptions {
    * `projectAgentToolset`: only the Project Agent's own toolset may call them. Off, they do not exist.
    */
   sessionIssueAgent?: boolean;
-  /** List the onboarding tools (`onboardingFlow` of the caller). Off, they do not exist. */
-  onboarding?: boolean;
 }
 
 /** The session issues tool `sessionIssues` lists; the rest of Agent health's tools are always listed. */
@@ -143,7 +141,8 @@ export function assembleOperations(
   const includeWrites = options.includeWrites ?? true;
   const core = [
     ...scopeOperations(),
-    ...(options.onboarding ? [...onboardingOperations(), ...agentDraftOperations()] : []),
+    ...onboardingOperations(),
+    ...agentDraftOperations(),
     ...overviewOperations(),
     ...catalogOperations(),
     ...agentConfigOperations(),
