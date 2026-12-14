@@ -83,7 +83,7 @@ export function GroupDonut({ links, total }: { links: HallucinationsLinks; total
             className={cn(
               "inline-flex h-6 items-center gap-1.5 rounded-[4px] px-2 text-ui font-medium whitespace-nowrap transition-colors duration-120",
               FOCUS,
-              choice.active ? "bg-selected text-fg" : "text-fg-muted hover:text-fg",
+              choice.active ? "bg-segment text-fg shadow-control" : "text-fg-muted hover:text-fg",
               selectionLink(choice.active),
             )}
           >
@@ -93,7 +93,7 @@ export function GroupDonut({ links, total }: { links: HallucinationsLinks; total
           </Link>
         ))}
       </nav>
-      <div className="flex flex-wrap items-center gap-x-10 gap-y-6">
+      <div className="flex flex-wrap items-center gap-x-10 gap-y-6 rounded-lg border border-line bg-raised p-4 shadow-card">
         <div className="relative size-44 shrink-0" data-hallucination-donut="">
           <svg
             viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}

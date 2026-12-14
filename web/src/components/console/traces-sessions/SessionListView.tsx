@@ -180,7 +180,7 @@ export function SessionListView(props: SessionListViewProps) {
             Reading the list took too long. The summary above still works.
           </Callout>
         ) : empty === "no-failed" ? (
-          <div className="rounded-lg border border-line" data-sessions-empty="no-failed">
+          <div className="rounded-lg border border-line bg-raised" data-sessions-empty="no-failed">
             <EmptyState
               title="No failed sessions"
               description="No session ended on a failed run."
@@ -196,7 +196,7 @@ export function SessionListView(props: SessionListViewProps) {
             />
           </div>
         ) : empty === "filtered" ? (
-          <div className="rounded-lg border border-line" data-sessions-empty="filtered">
+          <div className="rounded-lg border border-line bg-raised" data-sessions-empty="filtered">
             <EmptyState
               title="No sessions match"
               description="No session has a turn that matches these filters."
@@ -218,7 +218,7 @@ export function SessionListView(props: SessionListViewProps) {
             <NoSessionsEmpty projectId={projectId} />
           </div>
         ) : empty ? (
-          <div className="rounded-lg border border-line" data-sessions-empty={empty}>
+          <div className="rounded-lg border border-line bg-raised" data-sessions-empty={empty}>
             <TracesEmpty
               kind={empty}
               unit="runs"

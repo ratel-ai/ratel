@@ -43,13 +43,13 @@ export function Checkbox({
       // Only when set: Base UI lets even an undefined prop replace its own tab stop.
       {...(tabIndex === undefined ? {} : { tabIndex })}
       aria-label={label ? undefined : ariaLabel}
-      className="flex size-4 shrink-0 items-center justify-center rounded border border-line-active bg-app text-accent-fg outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-app data-checked:border-accent data-checked:bg-accent data-indeterminate:border-accent data-indeterminate:bg-accent data-disabled:opacity-50"
+      className="flex size-4 shrink-0 items-center justify-center rounded border border-mark bg-field text-switch-thumb-on outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-app data-checked:border-on data-checked:bg-on data-indeterminate:border-on data-indeterminate:bg-on data-disabled:opacity-50"
     >
       <BaseCheckbox.Indicator className="flex data-unchecked:hidden">
         {indeterminate ? (
-          <Minus className="size-3" aria-hidden />
+          <Minus className="size-3 [--icon-stroke:1.75px]" aria-hidden />
         ) : (
-          <Check className="size-3" aria-hidden />
+          <Check className="size-3 [--icon-stroke:1.75px]" aria-hidden />
         )}
       </BaseCheckbox.Indicator>
     </BaseCheckbox.Root>
@@ -98,9 +98,9 @@ export function Switch({
         onCheckedChange={(next) => onCheckedChange?.(next)}
         disabled={disabled}
         name={name}
-        className="relative flex h-5 w-8 shrink-0 rounded-full border border-line-strong bg-selected p-0.5 outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-app data-checked:border-accent data-checked:bg-accent data-disabled:opacity-50"
+        className="relative flex h-5 w-8 shrink-0 rounded-full border border-transparent bg-mark p-0.5 outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-app data-checked:border-on data-checked:bg-on data-disabled:opacity-50"
       >
-        <BaseSwitch.Thumb className="size-3.5 rounded-full bg-fg shadow-sm transition-[translate] duration-120 ease-enter data-checked:translate-x-3 data-checked:bg-switch-thumb-on motion-reduce:transition-none" />
+        <BaseSwitch.Thumb className="size-3.5 rounded-full bg-switch-thumb-on shadow-sm transition-[translate] duration-120 ease-enter data-checked:translate-x-3 motion-reduce:transition-none" />
       </BaseSwitch.Root>
       {label}
     </label>

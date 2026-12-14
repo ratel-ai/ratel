@@ -47,7 +47,7 @@ export function RankingList({
         <h3 className="min-w-0 truncate text-xs font-medium text-fg-subtle">{title}</h3>
         {badge}
       </div>
-      <ol className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+      <ol className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-raised">
         {rows.length === 0 ? <li className="px-3 py-2 text-ui text-fg-subtle">{empty}</li> : null}
         {rows.map((row) => (
           <li

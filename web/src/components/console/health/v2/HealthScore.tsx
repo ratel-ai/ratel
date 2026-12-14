@@ -51,8 +51,8 @@ const TONE_BG: Readonly<Record<ScoreTone, string>> = {
 const LOST_BG: Readonly<Record<IssueHarm, string>> = {
   breaks: "bg-fg-subtle",
   misleads: "bg-fg-faint",
-  wastes: "bg-line-active",
-  tidies: "bg-line-strong",
+  wastes: "bg-mark",
+  tidies: "bg-mark-faint",
 };
 
 export function HealthScore({
@@ -230,7 +230,7 @@ function RingPixel({
         ? "fill-accent-mark"
         : cell.state === "target"
           ? "fill-current opacity-30"
-          : "fill-line-strong";
+          : "fill-mark-faint";
   return (
     <rect
       x={cell.x - PIXEL / 2}

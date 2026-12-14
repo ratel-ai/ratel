@@ -57,7 +57,7 @@ export function EvalGateSection({
   return (
     <section aria-label="Eval gate" className="flex flex-col gap-2" data-eval-gate={current.state}>
       <h3 className="text-xs font-medium text-fg-subtle">Eval gate</h3>
-      <div className="flex flex-col gap-3 rounded-lg border border-line px-3 py-3">
+      <div className="flex flex-col gap-3 rounded-lg border border-line bg-raised px-3 py-3">
         <div className="flex items-start gap-3">
           <FlaskConical
             aria-hidden

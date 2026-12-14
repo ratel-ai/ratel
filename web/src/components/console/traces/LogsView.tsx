@@ -161,7 +161,7 @@ export function LogsView(props: LogsViewProps) {
         >
           <Pending when={pending} reach="region" />
           {logs.length === 0 ? (
-            <div className="rounded-lg border border-line">
+            <div className="rounded-lg border border-line bg-raised">
               {props.filtered ? (
                 <EmptyState
                   title="No logs match"

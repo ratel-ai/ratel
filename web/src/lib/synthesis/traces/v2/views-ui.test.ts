@@ -475,7 +475,8 @@ test("Details shows raw names; Ranking appears only with records; a long run say
   assert.match(ranking, /Variant candidate/);
   assert.match(ranking, /\(comparison\)/, "a shadow arm reads as the comparison variant");
   assert.match(ranking, /Same first pick/);
-  assert.doesNotMatch(ranking, /\bshadow\b/i);
+  // The role must stay out of labels. CSS classes can contain box-shadow.
+  assert.doesNotMatch(ranking.replace(/ class="[^"]*"/g, ""), /\bshadow\b/i);
   const cut = renderTrace({ truncated: true });
   assert.match(cut, /role="note"[^>]*>(?:(?!<\/div>).)*longer than 5,000 spans/);
 });

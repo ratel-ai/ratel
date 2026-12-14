@@ -241,7 +241,7 @@ function RoutineRow({
   onRefresh(): void;
 }) {
   return (
-    <li className="flex flex-col gap-3 rounded-lg border border-line p-4">
+    <li className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">

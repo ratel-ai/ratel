@@ -31,13 +31,13 @@ export function Section({
             {title}
           </h2>
           {description ? (
-            <p className="mt-0.5 max-w-3xl text-ui text-fg-muted">{description}</p>
+            <p className="mt-0.5 max-w-3xl text-ui text-fg-subtle">{description}</p>
           ) : null}
         </div>
         {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
       </div>
       {surface ? (
-        <div className="rounded-lg border border-line bg-raised">{children}</div>
+        <div className="rounded-lg border border-line bg-raised shadow-card">{children}</div>
       ) : (
         children
       )}

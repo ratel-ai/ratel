@@ -82,7 +82,7 @@ export function RunTimeline({
         {timeline.summary}
       </p>
       {timeline.calls.length > 0 ? (
-        <div className="rounded-lg border border-line">
+        <div className="rounded-lg border border-line bg-raised">
           <div
             aria-hidden
             className={cn(GRID, "border-b border-line px-3 py-2 text-xs text-fg-subtle")}

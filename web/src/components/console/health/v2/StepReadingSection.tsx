@@ -46,7 +46,7 @@ export function StepReadingSection({
       }
     >
       <div
-        className="flex flex-col gap-4 rounded-lg border border-line p-4"
+        className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4"
         data-health-step-reading={reading?.stepCount ?? "none"}
       >
         {completed && completed.value !== null ? (

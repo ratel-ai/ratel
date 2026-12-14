@@ -694,7 +694,7 @@ export function FixesList({
         total={total}
       />
       {sections.length === 0 ? (
-        <div className="rounded-lg border border-line">
+        <div className="rounded-lg border border-line bg-raised">
           {filtered ? (
             <EmptyState
               icon={SearchX}
@@ -742,7 +742,7 @@ export function FixesList({
                   rowClassName={proven ? () => "group/fix-row" : undefined}
                 />
               ) : (
-                <div className="rounded-lg border border-line">
+                <div className="rounded-lg border border-line bg-raised">
                   <EmptyState
                     icon={CircleCheck}
                     title="Every description is up to date"
@@ -889,7 +889,7 @@ function DescriptionsAside({
       {applied > 0 ? (
         <Link
           href={appliedHref}
-          className="inline-flex items-center gap-1 rounded-md text-xs text-fg-muted tabular-nums outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+          className="ml-auto inline-flex items-center gap-1 rounded-md tabular-nums outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
         >
           {applied} applied
           <ArrowUpRight aria-hidden className="size-3" />

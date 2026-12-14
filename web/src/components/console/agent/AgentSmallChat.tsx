@@ -96,7 +96,7 @@ export function AgentSmallChat({
           <span
             className={cn(
               "size-1.5 shrink-0 rounded-full",
-              working ? "animate-pulse bg-accent" : "bg-fg-subtle",
+              working ? "animate-pulse bg-accent-mark" : "bg-fg-subtle",
             )}
           />
           <span className="truncate">
@@ -247,7 +247,7 @@ export function InlineApproval({
     <div
       data-agent-approval={approval.id}
       data-status="pending"
-      className="mt-3 flex flex-col gap-3 rounded-xl border border-line-strong bg-raised p-3"
+      className="mt-3 flex flex-col gap-3 rounded-lg border border-line-strong bg-raised p-3"
     >
       <p className="text-ui text-fg">
         The agent wants to <span className="font-medium">{lowerFirst(label)}</span>.

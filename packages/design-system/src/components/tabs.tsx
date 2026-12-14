@@ -162,7 +162,7 @@ export function SegmentedControl<T extends string>({
         if (picked !== undefined) onValueChange(picked as T);
       }}
       className={cn(
-        "inline-flex items-center gap-0.5 rounded-md border border-line bg-app p-0.5",
+        "inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-md bg-selected/60 p-0.5 [scrollbar-width:none]",
         className,
       )}
     >
@@ -173,7 +173,7 @@ export function SegmentedControl<T extends string>({
           disabled={option.disabled}
           title={option.title}
           className={
-            "inline-flex h-6 shrink-0 items-center rounded-[4px] px-2 text-ui whitespace-nowrap font-medium text-fg-muted outline-none transition-colors duration-120 hover:text-fg focus-visible:ring-2 focus-visible:ring-focus data-pressed:bg-selected data-pressed:text-fg"
+            "inline-flex h-6 shrink-0 items-center rounded-[4px] px-2 text-ui whitespace-nowrap font-medium text-fg-muted outline-none transition-colors duration-120 hover:text-fg focus-visible:ring-2 focus-visible:ring-focus data-pressed:bg-segment data-pressed:text-fg data-pressed:shadow-control"
           }
         >
           {option.label}

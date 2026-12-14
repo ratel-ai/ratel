@@ -66,7 +66,7 @@ export function SearchInput({
         value={value}
         placeholder={placeholder}
         onChange={(event) => onValueChange(event.currentTarget.value)}
-        className="h-8 w-full rounded-md border border-line-strong bg-app pr-2.5 pl-8 text-ui text-fg outline-none placeholder:text-fg-faint hover:border-line-active focus-visible:border-fg-subtle max-md:text-base [&::-webkit-search-cancel-button]:hidden"
+        className="h-8 w-full rounded-md border border-line-strong bg-field pr-2.5 pl-8 text-ui text-fg shadow-control outline-none transition-[border-color,box-shadow] duration-120 placeholder:text-fg-faint hover:border-line-active focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus/15 max-md:text-base [&::-webkit-search-cancel-button]:hidden"
       />
     </div>
   );
