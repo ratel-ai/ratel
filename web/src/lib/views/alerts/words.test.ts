@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ALERT_WORDS_MAX, alertWordsRequest, parseAlertWords, wordsProblem } from "./words";
+import {
+  ALERT_WORDS_MAX,
+  alertWordsRequest,
+  parseAlertWords,
+  plainAlertError,
+  WATCH_OPTIONS,
+  watchQuery,
+  watchValue,
+  wordsProblem,
+} from "./words";
 
 const answer = (fields: Record<string, unknown>) =>
   JSON.stringify({
@@ -74,4 +83,27 @@ test("the request names the measures it may pick and holds the words, never a tr
   assert.doesNotMatch(request.system, /scorer_pass_rate/);
   assert.match(request.user, /Tell me when runs get slow/);
   assert.equal(typeof request.schema, "object");
+});
+
+test("what an alert watches is a closed list of trace metrics, each one query, no text", () => {
+  const values = WATCH_OPTIONS.map((option) => option.value);
+  assert.ok(values.includes("error_rate:rate"));
+  assert.ok(values.includes("latency:p95"));
+  assert.ok(!values.some((value) => value.startsWith("scorer_")));
+  const query = watchQuery("latency:p95");
+  assert.equal(query?.form?.measures[0]?.aggregation, "p95");
+  assert.equal(watchValue(query), "latency:p95");
+  assert.equal(watchQuery("latency:sum"), null);
+  assert.equal(watchQuery("nothing"), null);
+});
+
+test("a save error that names a query reads as plain words", () => {
+  assert.equal(plainAlertError("A project can have 100 alerts."), "A project can have 100 alerts.");
+  for (const technical of [
+    "RQL: unknown column foo",
+    "select count(*) from traces failed",
+    "The query does not compile",
+  ]) {
+    assert.equal(plainAlertError(technical), "Could not save the alert. Try again.");
+  }
 });

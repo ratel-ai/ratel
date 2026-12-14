@@ -107,12 +107,15 @@ export function AlertConditionRow({
   value,
   onChange,
   thresholdMissing = false,
+  plainErrors = false,
 }: {
   projectId: string;
   value: AlertCondition;
   onChange: (next: AlertCondition) => void;
   /** A save was tried without a threshold: the field says what it needs. */
   thresholdMissing?: boolean;
+  /** Say a preview error in plain words, never its query text (onboarding). */
+  plainErrors?: boolean;
 }) {
   const unit = unitOf(value.query);
   const threshold = conditionThreshold(value);
@@ -173,6 +176,7 @@ export function AlertConditionRow({
         query={value.query}
         windowMinutes={value.windowMinutes}
         threshold={threshold}
+        plainErrors={plainErrors}
       />
     </div>
   );

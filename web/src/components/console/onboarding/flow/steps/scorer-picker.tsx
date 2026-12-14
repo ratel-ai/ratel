@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@ratel/design-system/button";
+import { cn } from "@ratel/design-system/cn";
 import { Textarea } from "@ratel/design-system/input";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
@@ -14,12 +15,14 @@ import {
 import { StepCta } from "../step-cta";
 import { ChoiceOption as Option } from "./choice-option";
 
-/** The choice that opens a field for the person's own criteria. */
+/** The choice of the person's own words: the field above the suggestions. */
 const OWN = "own";
 
 /**
- * The scorer step done in place: pick a ready-made scorer, or write what a good run does, and add
- * it with the scorers page's own action (`changeScorerAction`); then the flow goes on.
+ * The scorer step done in place: the person says first what a good run does; the ready-made
+ * scorers the project's traces can carry sit under the field, as suggestions. Typing picks the
+ * person's own words; a suggestion picks itself. Nothing is added until "Add scorer", with the
+ * scorers page's own action (`changeScorerAction`); then the flow goes on.
  */
 export function ScorerPicker({
   projectId,
@@ -32,8 +35,8 @@ export function ScorerPicker({
   starters: readonly ScorerStarter[];
 }) {
   const router = useRouter();
-  const [chosen, setPicked] = useState<string>(starters[0]?.id ?? OWN);
-  // A refresh can bring a shorter list: a choice no longer on it falls back to the own form.
+  const [chosen, setPicked] = useState<string>(OWN);
+  // A refresh can bring a shorter list: a choice no longer on it falls back to the person's words.
   const picked = starters.some((item) => item.id === chosen) ? chosen : OWN;
   const [criteria, setCriteria] = useState("");
   const [adding, setAdding] = useState(false);
@@ -58,40 +61,36 @@ export function ScorerPicker({
   }
   return (
     <div className="flex flex-col gap-5">
-      <fieldset className="flex flex-col gap-2" disabled={adding}>
+      <fieldset className="flex flex-col gap-5" disabled={adding}>
         <legend className="sr-only">Scorer</legend>
-        {starters.map((starter) => {
-          const selected = starter.id === picked;
-          return (
-            <Option
-              key={starter.id}
-              group="scorer"
-              selected={selected}
-              onSelect={() => setPicked(starter.id)}
-              value={starter.id}
-              name={starter.name}
-              detail={starter.detail}
-            />
-          );
-        })}
-        <Option
-          group="scorer"
-          selected={picked === OWN}
-          onSelect={() => setPicked(OWN)}
-          value={OWN}
-          name="Write your own"
-          detail="Say what a good run does. A model checks it."
+        <Textarea
+          aria-label="What a good run does"
+          autoFocus
+          value={criteria}
+          onChange={(event) => {
+            setCriteria(event.currentTarget.value);
+            setPicked(OWN);
+          }}
+          onFocus={() => setPicked(OWN)}
+          placeholder="The agent confirms the order number before it refunds anything."
+          maxLength={5_000}
+          className={cn("min-h-24 transition-opacity", picked !== OWN && "opacity-60")}
         />
-        {picked === OWN ? (
-          <Textarea
-            aria-label="What a good run does"
-            autoFocus
-            value={criteria}
-            onChange={(event) => setCriteria(event.currentTarget.value)}
-            placeholder="The agent confirms the order number before it refunds anything."
-            maxLength={5_000}
-            className="min-h-24"
-          />
+        {starters.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            <p className="text-xs font-medium text-fg-subtle">Or start from a suggestion</p>
+            {starters.map((item) => (
+              <Option
+                key={item.id}
+                group="scorer"
+                selected={item.id === picked}
+                onSelect={() => setPicked(item.id)}
+                value={item.id}
+                name={item.name}
+                detail={item.detail}
+              />
+            ))}
+          </div>
         ) : null}
       </fieldset>
       <StepCta>

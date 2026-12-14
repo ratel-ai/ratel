@@ -8,6 +8,7 @@ import {
   ALERT_WINDOWS,
   type AlertDraft,
   type AlertOperator,
+  type AlertQuery,
   type AlertWindow,
   MAX_ALERT_NAME,
 } from "./types";
@@ -44,6 +45,23 @@ export const ALERT_WORDS_SCHEMA = {
     windowMinutes: { type: "integer", enum: [...ALERT_WINDOWS] },
   },
 } as const;
+
+/** One choice of what an alert watches: a trace measure with one aggregation, as `measure:aggregation`. */
+export type WatchOption = { value: string; label: string };
+
+/** What an alert can watch without a query written by hand, in the metric menu's order. */
+export const WATCH_OPTIONS: readonly WatchOption[] = WATCHED.flatMap((id) =>
+  MEASURES[id].aggregations.map((aggregation) => ({
+    value: `${id}:${aggregation}`,
+    label:
+      MEASURES[id].aggregations.length > 1
+        ? `${MEASURES[id].label} (${aggregation})`
+        : MEASURES[id].label,
+  })),
+);
+
+const PLAIN_SAVE_ERROR = "Could not save the alert. Try again.";
+const TECHNICAL = /\b(rql|sql|select|query|compile|column|syntax)\b/i;
 
 /** Why the words cannot be asked for, or null. */
 export function wordsProblem(words: string): string | null {
@@ -103,12 +121,36 @@ export function parseAlertWords(text: string): AlertWordsParse {
     ok: true,
     draft: {
       name: name.slice(0, MAX_ALERT_NAME),
-      query: formQuery(formOf(metricQuery(measure, aggregation)), ALERT_CHART, "hour"),
+      query: metricAlertQuery(measure, aggregation),
       operator,
       threshold: getMetric(measure)?.unit === "ratio" ? threshold / 100 : threshold,
       windowMinutes,
     },
   };
+}
+
+/** The query of one watch option; null when the option is not on the list. */
+export function watchQuery(value: string): AlertQuery | null {
+  if (!WATCH_OPTIONS.some((option) => option.value === value)) return null;
+  const [measure, aggregation] = value.split(":") as [MeasureId, Aggregation];
+  return metricAlertQuery(measure, aggregation);
+}
+
+/** The watch option of a query, or null when it is not one (a text written by hand). */
+export function watchValue(query: AlertQuery | null): string | null {
+  const measure = query?.form?.measures[0];
+  if (!measure) return null;
+  const value = `${measure.measure}:${measure.aggregation}`;
+  return WATCH_OPTIONS.some((option) => option.value === value) ? value : null;
+}
+
+/** A save error as the person reads it: one that names a query or its text is said plainly. */
+export function plainAlertError(error: string): string {
+  return TECHNICAL.test(error) ? PLAIN_SAVE_ERROR : error;
+}
+
+function metricAlertQuery(measure: MeasureId, aggregation: Aggregation): AlertQuery {
+  return formQuery(formOf(metricQuery(measure, aggregation)), ALERT_CHART, "hour");
 }
 
 function thresholdUnit(id: MeasureId): string {
