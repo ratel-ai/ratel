@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { drizzle } from "drizzle-orm/pglite";
 import { resetConfigForTests } from "@/config";
+import { LOCAL_ORGANIZATION_ID } from "@/lib/adapters/oss/session";
+import { readSiteAgentFacts } from "@/lib/agents/demo/site-copilot";
 import { readProjectBase } from "@/lib/console/onboarding/flow/read-project-base";
+import { seedSiteCopilot } from "@/lib/console/seed/site-copilot-seed";
 import {
   type Deployment,
   eventsBody,
@@ -12,6 +16,9 @@ import {
 } from "@/lib/ingest/queue/test-support";
 import { reanalyzeStoredTraces } from "@/lib/ledger/turns/trace-reanalysis";
 import { withTelemetryReads } from "@/lib/platform/clickhouse/read-store";
+import type { getDb } from "@/lib/platform/db/client";
+import * as schema from "@/lib/platform/db/tables";
+import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { loadSuggestedPrompts } from "@/lib/synthesis/playground/prompts";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 import {
@@ -22,7 +29,7 @@ import {
 } from "./test-support";
 
 /**
- * RTL-2252: the readers that the read guard (`read-guard.test.ts`) found with no ClickHouse path
+ * RTL-2252, RTL-2289: the readers that the read guard (`read-guard.test.ts`) found with no ClickHouse path
  * now read ClickHouse when it holds the rows, and give what Postgres gives. The rows go to both
  * stores by the dual write; each reader then runs on Postgres and on ClickHouse. Against
  * `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
@@ -128,5 +135,34 @@ test("with the setting on, the trace reanalysis reads the stored spans from Clic
   } finally {
     setOnly(false);
     await deployment.client.close();
+  }
+});
+
+test("the project agent's demo reads its figures from the spans of ClickHouse as from Postgres", {
+  skip,
+}, async () => {
+  for (const table of ["spans", "traces", "trace_events", "trace_event_hits"])
+    await ch.client.command({ query: `TRUNCATE TABLE ${table}` });
+  const client = await createMigratedPGlite();
+  try {
+    await client.exec(
+      `insert into organizations (id, name, slug) values ('${LOCAL_ORGANIZATION_ID}', 'Acme', 'acme')`,
+    );
+    const db = drizzle(client, { schema }) as unknown as ReturnType<typeof getDb>;
+    const anchorMs = Date.parse("2026-12-14T12:00:00Z");
+    const { projectId } = await seedSiteCopilot(
+      { organizationId: LOCAL_ORGANIZATION_ID, turns: 60, anchorMs },
+      db,
+    );
+    const { postgres, clickhouse } = await onBothStores(() =>
+      readSiteAgentFacts(projectId, anchorMs, db),
+    );
+    assert.ok(postgres.toolCalls > 0 && postgres.weekRuns > 0, JSON.stringify(postgres));
+    assert.deepEqual(
+      { ...clickhouse, failedTraceIds: [...clickhouse.failedTraceIds].sort() },
+      { ...postgres, failedTraceIds: [...postgres.failedTraceIds].sort() },
+    );
+  } finally {
+    await client.close();
   }
 });
