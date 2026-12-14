@@ -10,6 +10,7 @@ import {
   like,
   lt,
   lte,
+  ne,
   notInArray,
   or,
   sql,
@@ -208,7 +209,7 @@ export async function sweepGithubEvents(
   return { deleted: deleted.length };
 }
 
-/** The code agents of a repository, with their folders, for `codeAgentIdsFor`. */
+/** The code agents of a repository that its last detection found, with their folders, for `codeAgentIdsFor`. */
 export async function codeAgentFolders(
   projectId: string,
   repositoryId: number,
@@ -222,7 +223,13 @@ export async function codeAgentFolders(
       appFolder: codeAgents.folder,
     })
     .from(codeAgents)
-    .where(and(eq(codeAgents.projectId, projectId), eq(codeAgents.repositoryId, repositoryId)))
+    .where(
+      and(
+        eq(codeAgents.projectId, projectId),
+        eq(codeAgents.repositoryId, repositoryId),
+        ne(codeAgents.status, "missing"),
+      ),
+    )
     .orderBy(asc(codeAgents.folder));
   return rows.map(({ agentKey, appFolder, ...row }) => ({
     ...row,

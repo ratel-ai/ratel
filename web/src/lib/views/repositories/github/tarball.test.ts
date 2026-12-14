@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { FakeGitHubApp } from "./fake";
+import { readCapped } from "./octokit";
+import { TarballTooLargeError } from "./port";
 import { readTarballFiles } from "./tarball";
 
 const SHA = "a".repeat(40);
@@ -51,6 +53,25 @@ test("takes a pax header's path and skips a file over the size limit", async () 
   ]);
   const files = await readTarballFiles(gzipSync(tar), { keep: () => true, maxFileBytes: 2048 });
   assert.deepEqual([...files.entries()], [[`${"x".repeat(120)}.ts`, "a=1\n"]]);
+});
+
+test("a capped download returns the bytes under the cap and stops past it", async () => {
+  const stream = (sizes: number[], cancelled: string[]) =>
+    new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const size = sizes.shift();
+        if (size === undefined) controller.close();
+        else controller.enqueue(new Uint8Array(size).fill(1));
+      },
+      cancel() {
+        cancelled.push("cancelled");
+      },
+    });
+  const cancelled: string[] = [];
+  const bytes = await readCapped(stream([3, 4], cancelled), 10);
+  assert.equal(bytes.byteLength, 7);
+  await assert.rejects(readCapped(stream([6, 6], cancelled), 10), TarballTooLargeError);
+  assert.deepEqual(cancelled, ["cancelled"]);
 });
 
 function paxRecord(key: string, value: string): Buffer {

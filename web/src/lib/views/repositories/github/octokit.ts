@@ -443,7 +443,7 @@ function statusOf(error: unknown): number | null {
 }
 
 /** A stream's bytes, or a {@link TarballTooLargeError} once they pass `maxBytes`. */
-async function readCapped(
+export async function readCapped(
   stream: ReadableStream<Uint8Array>,
   maxBytes: number,
 ): Promise<Uint8Array> {
@@ -460,5 +460,6 @@ async function readCapped(
     }
     chunks.push(value);
   }
-  return new Uint8Array(Buffer.concat(chunks));
+  // A Buffer is a Uint8Array: no second copy of the archive.
+  return Buffer.concat(chunks, total);
 }
