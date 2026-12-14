@@ -92,6 +92,10 @@ const changes = {
     legs: [],
   },
   "the README (a script test reads it)": { files: { "README.md": "x" }, legs: ["platform-checks"] },
+  "the verify script (the run with the setting on reads it)": {
+    files: { ".claude/skills/verify/verify.sh": "x", ".claude/skills/verify/mint-key.mts": "x" },
+    legs: ["clickhouse"],
+  },
   "a JSON schema under docs/ (a test reads it)": {
     files: { "docs/schemas/query.schema.json": "x" },
     legs: NAMES,

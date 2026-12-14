@@ -27,6 +27,7 @@ import {
   fromChTraceEvent,
   type TraceEventColumn,
 } from "@/lib/ingest/trace-events/clickhouse-read";
+
 import {
   all,
   type ChSql,
@@ -36,6 +37,9 @@ import {
   raw,
 } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
+
+// The playground reads the top searches too, and sits below the MCP operations.
+export { listTopSearchQueriesCh } from "@/lib/ingest/trace-events/clickhouse-read";
 
 /**
  * The MCP operations' reads of `trace_events` and `trace_event_hits` on ClickHouse (ADR-0025,
@@ -57,7 +61,6 @@ const DAY_MS = 86_400_000;
 const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 500;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SEARCH_TYPES = ["search", "skill_search", "gateway_search"];
 const ERROR_TYPES = ["invoke_error", "gateway_error", "upstream_error"];
 
 /** Postgres `payload ->> key`: a string as is, another value as its JSON text, null for JSON null. */
@@ -441,28 +444,6 @@ export async function listSearchQueriesForSkillHitCh(
       LIMIT ${raw(String(Math.max(0, Math.floor(limit))))}`,
   );
   return rows.map((row) => row.query);
-}
-
-/** `listTopSearchQueries` on ClickHouse. */
-export async function listTopSearchQueriesCh(
-  client: ClickHouseClient,
-  projectId: string,
-  opts: { since?: Date; limit?: number; endUserId?: string } = {},
-): Promise<Array<{ query: string; searches: number }>> {
-  const since = opts.since ?? new Date(Date.now() - 7 * DAY_MS);
-  return chRows(
-    client,
-    ch`SELECT assumeNotNull(query) AS query, toInt64(count()) AS searches
-      FROM trace_events FINAL
-      WHERE ${all(
-        ch`project_id = ${projectId} AND type IN ${SEARCH_TYPES} AND query IS NOT NULL`,
-        ch`event_time >= ${since}`,
-        opts.endUserId ? ch`end_user_id = ${opts.endUserId}` : undefined,
-      )}
-      GROUP BY query
-      ORDER BY searches DESC, query ASC
-      LIMIT ${raw(String(Math.max(0, Math.floor(opts.limit ?? 50))))}`,
-  );
 }
 
 // --- The catalog: skill runs and the tools telemetry declared ---------------------------------
