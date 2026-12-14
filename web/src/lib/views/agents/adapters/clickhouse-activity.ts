@@ -16,7 +16,7 @@ import type { AgentActivitySource, AgentHandoffRow, AgentStatsRow } from "../por
  * Rules, as in Postgres:
  * - A run is one agent's spans in one trace. Its latency is from its first span's start to its last
  *   span's end; it failed when one of its spans has status 2 or an `error.type` attribute
- *   (`spans.is_error`).
+ *   (`spans.is_error`, or the same rule on the attribute keys in the span read).
  * - A merged key reads as its target before the runs are grouped, so runs and percentiles are exact.
  * - A handoff counts its `invoke_agent` spans, else the traces it happened in. A merge that joins
  *   both ends leaves no edge.
@@ -40,8 +40,10 @@ import type { AgentActivitySource, AgentHandoffRow, AgentStatsRow } from "../por
  * text. So both parts of the read use the same list: a trace is read from the rollup or from the
  * spans, never both. Marks are a table of their own, so a mark written after the list does not hide
  * the trace's build: the read sees that trace as it was when the list was made (a read before that
- * write). A build written after the list is newer and as exact. A list longer than
- * {@link MAX_SPAN_TRACES} (a day written again by the reconcile) falls back to the span read.
+ * write). A trace built again between the list and the read (its mark was in the list) is read
+ * from the spans. One case is left: a trace that is built again in those milliseconds, with no mark
+ * in the list and a new piece across an edge, misses that piece in this one read. A list longer
+ * than {@link MAX_SPAN_TRACES} (a day written again by the reconcile) falls back to the span read.
  *
  * One scan: the list, the runs per day and the handoffs come from one query. Each run keeps its
  * callers, and the agent's row sums them.
@@ -111,11 +113,18 @@ async function rollupAgents(
   required: boolean,
 ): Promise<AgentScanRow[]> {
   const spanTraces = await rollupPlan(client, window, params);
-  if (spanTraces)
-    return readRows<AgentScanRow>(client, rollupAgentsQuery(window, spanTraces), params, {
-      max_query_size: ROLLUP_QUERY_SIZE,
-    });
-  if (required) throw new Error("the agent run rollup does not cover the window");
+  if (spanTraces) {
+    try {
+      return await readRows<AgentScanRow>(client, rollupAgentsQuery(window, spanTraces), params, {
+        max_query_size: ROLLUP_QUERY_SIZE,
+      });
+    } catch (error) {
+      // A list too long for the query (very long trace ids): the span read answers.
+      if (required) throw error;
+    }
+  } else if (required) {
+    throw new Error("the agent run rollup does not cover the window");
+  }
   return readRows<AgentScanRow>(client, spanAgentsQuery(window), params);
 }
 
@@ -127,7 +136,7 @@ async function rollupAgents(
  * span's); and its callers (`caller_traces`: the runs with a span of that caller, and
  * `caller_invocations`: the `invoke_agent` spans of that caller).
  *
- * `pieces` gives one row per piece of a run (the run in one hour, or all of it): the agent after
+ * `pieces` gives one row per piece of a run (the run in one UTC day, or all of it): the agent after
  * merges, the trace, the first and last span start, the last span end, failed (0 or 1), the cost,
  * the callers before merges (`raw_callers`), and the callers of its `invoke_agent` spans before
  * merges with their counts (`raw_invoke_callers`, `raw_invoke_counts`).
@@ -174,7 +183,7 @@ function agentsQuery(pieces: string): string {
 
 /** The span read: each run of the window's spans is one piece. */
 function spanAgentsQuery(window: AgentWindow): string {
-  return agentsQuery(spanPieces(agentSpans(window)));
+  return agentsQuery(spanPieces(agentSpans(window), FAILED_FROM_KEYS));
 }
 
 /**
@@ -196,7 +205,7 @@ function rollupAgentsQuery(window: AgentWindow, spanTraces: readonly string[]): 
     ARRAY JOIN runs AS run
     WHERE run.first_at >= {since:DateTime64(6, 'UTC')} AND run.last_at < {until:DateTime64(6, 'UTC')}`;
   const live = `${agentSpans(window)} AND trace_id IN ${traces}`;
-  return agentsQuery(`${built} UNION ALL ${spanPieces(live)}`);
+  return agentsQuery(`${built} UNION ALL ${spanPieces(live, "is_error")}`);
 }
 
 /** The rollup rows of the project on the window's days. */
@@ -224,15 +233,22 @@ const EDGE_TRACES_QUERY = `
       runs)
   LIMIT ${MAX_SPAN_TRACES + 1}`;
 
-/** The pieces of the spans that match `where`: one per agent after merges and trace. */
-function spanPieces(where: string): string {
+/**
+ * The failure rule read from the attribute keys: what `spans.is_error` holds. The span read uses it,
+ * so it reads what it read before the column, also on parts that do not have the column yet (it
+ * would read the whole map there). The rollup read reads few spans and uses the column.
+ */
+const FAILED_FROM_KEYS = "status_code = 2 OR has(attributes.keys, 'error.type')";
+
+/** The pieces of the spans that match `where`: one per agent after merges and trace; `failed` is the failure rule. */
+function spanPieces(where: string, failed: string): string {
   return `
     SELECT agent, trace_id, first_at, last_at, ended_at, failed, cost, raw_callers,
       invokes.1 AS raw_invoke_callers, invokes.2 AS raw_invoke_counts
     FROM (
       SELECT ${mergedKey("agent_key")} AS agent, trace_id,
         min(started_at) AS first_at, max(started_at) AS last_at, max(ended_at) AS ended_at,
-        max(is_error) AS failed, sum(cost_usd) AS cost,
+        max(${failed}) AS failed, sum(cost_usd) AS cost,
         groupUniqArrayIf(assumeNotNull(caller_agent_key), caller_agent_key IS NOT NULL) AS raw_callers,
         sumMapIf([assumeNotNull(caller_agent_key)], [toUInt64(1)],
           caller_agent_key IS NOT NULL AND operation_name = 'invoke_agent') AS invokes

@@ -367,7 +367,7 @@ export async function deleteExpired(
           ${table.retention.where ? `AND (${table.retention.where})` : ""}`,
       query_params: { cutoff, held },
     });
-    await table.afterRetention?.(client, cutoff, held);
+    await table.afterRetention?.(client, cutoff, held, onCluster());
     out[table.copy.table] = 1;
   }
   return out;

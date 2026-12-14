@@ -5,8 +5,10 @@ import {
   buildAgentRunDay,
   buildOldAgentRunDays,
   buildQueuedAgentRuns,
+  coverWhenNoOldSpans,
   deleteAgentRunRollup,
   markAgentRunsReceivedBefore,
+  pruneAgentRunRollup,
   type RollupCursor,
   recordAgentRunCoverage,
 } from "./agent-run-rollup";
@@ -273,6 +275,43 @@ test("the retention marks the trace-days of an expired agent span, outside held 
   );
 });
 
+test("the prune drops the marks older than their build and the builds with no runs; reads see the same", {
+  skip,
+}, async () => {
+  const cursor = memoryCursor();
+  await insertSpans([
+    span("t1", "a1", `${D1} 10:05:00`, { agent_key: "planner" }),
+    span("t2", "n1", `${D1} 11:00:00`, {}),
+    span("t7", "a7", `${D2} 10:00:00`, { agent_key: "writer" }),
+  ]);
+  await buildQueuedAgentRuns(ch.client, cursor, { lagMs: 0 });
+  // t7 is written again after its build: its mark is newer and stays.
+  await insertSpans([span("t7", "a7", `${D2} 10:00:00`, { agent_key: "writer", cost_usd: "1" })]);
+  const before = await rollup();
+  await pruneAgentRunRollup(ch.client);
+  assert.deepEqual(await rollup(), before);
+  assert.deepEqual(await tableRows("agent_run_marks"), [`${D2} t7`]);
+  // t2 (no agent span) has no build left; t1 keeps its build, t7 its old one.
+  assert.deepEqual(await tableRows("agent_run_rollup"), [`${D1} t1`, `${D2} t7`]);
+});
+
+test("a deployment with no span from before the migration is covered at once", {
+  skip,
+}, async () => {
+  assert.equal(await coverWhenNoOldSpans(ch.client), true);
+  assert.equal((await agentRunCoverage(ch.client))?.getTime(), 0);
+  assert.equal(await coverWhenNoOldSpans(ch.client), false);
+});
+
+test("a deployment with spans from before the migration waits for the build of old days", {
+  skip,
+}, async () => {
+  // The helper's versions are small numbers: spans read long before the migration.
+  await insertSpans([span("t1", "a1", `${D1} 10:05:00`, { agent_key: "planner" })]);
+  assert.equal(await coverWhenNoOldSpans(ch.client), false);
+  assert.equal(await agentRunCoverage(ch.client), null);
+});
+
 test("the delete of a project deletes its rollup rows and its queued marks", { skip }, async () => {
   await insertSpans([
     span("t1", "a1", `${D1} 10:05:00`, { agent_key: "planner" }),
@@ -361,6 +400,17 @@ async function rollup(projectId = P): Promise<RollupRow[]> {
     }
   }
   return out;
+}
+
+/** The distinct trace-days of a table of the rollup, as stored (FINAL). */
+async function tableRows(table: string): Promise<string[]> {
+  const result = await ch.client.query({
+    query: `SELECT DISTINCT concat(toString(day), ' ', trace_id) AS id FROM ${table} FINAL
+      WHERE project_id = {projectId:String} ORDER BY id`,
+    query_params: { projectId: P },
+    format: "JSONEachRow",
+  });
+  return (await result.json<{ id: string }>()).map((row) => row.id);
 }
 
 function fragment(

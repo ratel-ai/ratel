@@ -25,7 +25,10 @@ twice, and keeps a deleted span.
 
 1. **A failure column.** `spans.is_error` is `MATERIALIZED status_code = 2 OR mapContains(attributes,
    'error.type')`. A read of it reads one byte per span. Parts stored before the migration compute it
-   when read, until the operator runs `MATERIALIZE COLUMN`.
+   when read (from the whole map), until the operator runs `MATERIALIZE COLUMN`. So the span read
+   (the fallback) keeps the same rule on the attribute keys, which reads only the keys; the build and
+   the rollup read's few spans use the column. `has(attributes.keys, …)` in the column would read
+   only the keys too, but then an insert that leaves out `attributes` fails.
 2. **A run rollup, built from `spans FINAL`, never summed from blocks.** Two tables, both keyed by
    project, UTC day and trace (the key of `spans` without the span):
    - `agent_run_rollup` (`ReplacingMergeTree(version)`): the builds. A build holds one
@@ -46,11 +49,13 @@ twice, and keeps a deleted span.
 3. **A build step.** The view `agent_run_rollup_queue_feed` copies each mark to
    `agent_run_rollup_queue` (by the time it was written, 30-day TTL). The drain step
    `clickhouse_agent_run_rollup` builds the queued marks older than the build lag, in chunks of at
-   most 50,000, oldest first, in its 20 s budget, and keeps its place in `telemetry_copy_runs`.
+   most 20,000, oldest first, in its 20 s budget, and keeps its place in `telemetry_copy_runs`.
 4. **Coverage.** The views see only writes after the migration. The operator builds the older days
-   (`scripts/build-agent-run-rollup.mts --apply`), newest first, and records after each day the time
-   from which every trace-day has a row (`agent_run_rollup_coverage`). A read whose window starts
-   earlier reads the spans, so a window is never read from a half-built rollup.
+   (`scripts/build-agent-run-rollup.mts --apply`), each day that has spans, newest first, and records
+   after each day the time from which every trace-day has a build or a mark
+   (`agent_run_rollup_coverage`). A read whose window starts earlier reads the spans, so a window is
+   never read from a half-built rollup. A deployment with no span from before the migration (a new
+   install) needs no build of old days: the build step records the coverage of all time itself.
 5. **The read.** A piece (an agent's spans of one trace-day) whose first and last start are in the
    window has all its spans in the window; one whose spans start outside has none. So the read takes
    the built pieces inside the window from the rollup, and reads the spans of the window only for
@@ -61,14 +66,18 @@ twice, and keeps a deleted span.
    A first query lists those traces; the read gets the list in its text, so its two parts agree on
    which trace each reads. A mark written after the list does not hide a build (marks are a table of
    their own): the read sees that trace as it was when the list was made, as a read just before that
-   write. A build written after the list is newer and as exact. More than 5,000 traces to read from
+   write. One case is left: a trace built again in the milliseconds between the list and the read,
+   with no mark in the list (only when a write takes longer than the build lag to be visible) and a
+   new piece across an edge, misses that piece in that one read. More than 5,000 traces to read from
    the spans (a day written again by the reconcile) falls back to the span read. The list is in the
    query text, not a parameter: a parameter goes in the URL, and a long URL may be refused on the way
    to the server.
 6. **Deletes that are not writes.** After the retention of `spans` (rows received before the
    cutoff, outside held projects), each built trace-day that held such an agent span is marked
-   again (its `min_received_at` is kept for this). The delete of a project deletes its builds, its
-   marks and its queued marks.
+   again (its `min_received_at` is kept for this). Then the rows that reads no longer need are
+   pruned, on days before yesterday: each mark older than its build, then each build with no runs
+   and no mark. A read sees the same trace-days before and after. The delete of a project deletes
+   its builds, its marks and its queued marks.
 7. **A failed write.** The view runs in the insert of `spans`. When the insert of a mark fails, the
    whole insert fails, and the dual write tries it again (three times). When every try fails, the
    write is counted in `telemetry_write_failures`, as any failed write of telemetry. The spans may

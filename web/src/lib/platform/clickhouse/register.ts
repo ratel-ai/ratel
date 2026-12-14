@@ -4,7 +4,7 @@ import type { DrainStep, Registration } from "@/lib/contracts/registry";
 import { clickHouse } from "@/lib/platform/clickhouse/client";
 import { clickHouseWritesEnabled } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
-import { buildQueuedAgentRuns, type RollupCursor } from "./agent-run-rollup";
+import { buildQueuedAgentRuns, coverWhenNoOldSpans, type RollupCursor } from "./agent-run-rollup";
 import { runBackfills } from "./backfill";
 import { deleteExpired, deleteRemovedProjects, due, reconcileDue, recordRun } from "./reconcile";
 import { telemetryCopyRuns } from "./schema";
@@ -57,8 +57,11 @@ export const clickHouseRegistration: Registration = {
     }),
     step("clickhouse_reconcile", (client, db) => reconcileDue(client, db)),
     step("clickhouse_agent_run_rollup", async (client, db) => {
+      const covered = await coverWhenNoOldSpans(client);
       const run = await buildQueuedAgentRuns(client, copyRunCursor(db, ROLLUP_BUILD));
-      return run.statements > 0 ? { agentRunRollupTraceDays: run.traceDays } : undefined;
+      return run.statements > 0 || covered
+        ? { agentRunRollupTraceDays: run.traceDays, agentRunRollupCovered: covered }
+        : undefined;
     }),
     step(
       "clickhouse_retention",

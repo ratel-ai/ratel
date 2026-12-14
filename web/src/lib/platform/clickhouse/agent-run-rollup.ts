@@ -1,4 +1,5 @@
 import type { ClickHouseClient } from "@clickhouse/client";
+import { JOURNAL_TABLE, quoteIdentifier } from "./migrate";
 
 /**
  * The agent run rollup (ADR-0029, migration `0011_agent_run_rollup`): the runs of each trace and
@@ -28,14 +29,17 @@ import type { ClickHouseClient } from "@clickhouse/client";
  * spans.
  *
  * Deletes that are not writes (`DELETE FROM`) do not reach the views: the retention marks the
- * trace-days it changed ({@link markAgentRunsReceivedBefore}) and the delete of a project deletes
- * its rows ({@link deleteAgentRunRollup}).
+ * trace-days it changed and prunes the rows reads no longer need ({@link afterSpanRetention}), and
+ * the delete of a project deletes its rows ({@link deleteAgentRunRollup}). A deployment with no
+ * span before the migration is covered at once ({@link coverWhenNoOldSpans}).
  */
 
 export const AGENT_RUN_ROLLUP_TABLE = "agent_run_rollup";
 export const AGENT_RUN_MARKS_TABLE = "agent_run_marks";
 export const AGENT_RUN_ROLLUP_QUEUE_TABLE = "agent_run_rollup_queue";
 export const AGENT_RUN_ROLLUP_COVERAGE_TABLE = "agent_run_rollup_coverage";
+/** The migration that made the rollup: its time in the journal starts the views' marks. */
+const ROLLUP_MIGRATION = "0011_agent_run_rollup";
 
 /**
  * How long a write may take to be visible to a read of another statement (the source part of an
@@ -213,6 +217,74 @@ export function markedTraceDays(where: string): string {
     SETTINGS join_algorithm = 'full_sorting_merge', join_use_nulls = 0`;
 }
 
+/**
+ * The retention's upkeep of the rollup, after the retention of `spans`: marks the trace-days that
+ * lost an agent span ({@link markAgentRunsReceivedBefore}), then prunes ({@link pruneAgentRunRollup}).
+ */
+export async function afterSpanRetention(
+  client: ClickHouseClient,
+  cutoff: string,
+  held: readonly string[],
+  onCluster = "",
+): Promise<void> {
+  await markAgentRunsReceivedBefore(client, cutoff, held);
+  await pruneAgentRunRollup(client, onCluster);
+}
+
+/**
+ * Deletes the rows a read no longer needs, on days before yesterday: each mark older than its
+ * trace-day's build (the build stands for it), then each build with no runs whose trace-day has no
+ * mark left (a read finds no runs either way). A read sees the same trace-days before and after. A
+ * mark is deleted by its version, so a newer mark written meanwhile stays; a build by its key, so
+ * no older build of that trace-day comes back.
+ */
+export async function pruneAgentRunRollup(client: ClickHouseClient, onCluster = ""): Promise<void> {
+  const old = "day < yesterday()";
+  await client.command({
+    query: `DELETE FROM ${AGENT_RUN_MARKS_TABLE}${onCluster}
+      WHERE (project_id, day, trace_id, version) IN (
+        SELECT m.project_id, m.day, m.trace_id, m.version
+        FROM (SELECT project_id, day, trace_id, version FROM ${AGENT_RUN_MARKS_TABLE} FINAL WHERE ${old}) AS m
+        INNER JOIN (SELECT project_id, day, trace_id, version FROM ${AGENT_RUN_ROLLUP_TABLE} FINAL WHERE ${old}) AS b
+          ON m.project_id = b.project_id AND m.day = b.day AND m.trace_id = b.trace_id
+        WHERE m.version < b.version
+        SETTINGS join_algorithm = 'full_sorting_merge')`,
+    clickhouse_settings: BUILD_SETTINGS,
+  });
+  await client.command({
+    query: `DELETE FROM ${AGENT_RUN_ROLLUP_TABLE}${onCluster}
+      WHERE (project_id, day, trace_id) IN (
+        SELECT project_id, day, trace_id FROM ${AGENT_RUN_ROLLUP_TABLE} FINAL
+        WHERE ${old} AND empty(runs) AND (project_id, day, trace_id) NOT IN (
+          SELECT project_id, day, trace_id FROM ${AGENT_RUN_MARKS_TABLE} FINAL WHERE ${old}))`,
+    clickhouse_settings: BUILD_SETTINGS,
+  });
+}
+
+/**
+ * A deployment that had no span before the rollup's migration needs no build of old days: records
+ * the coverage of all time. A span's version is the time of its Postgres read, so an hour of margin
+ * covers the clocks. Returns whether it recorded it.
+ */
+export async function coverWhenNoOldSpans(client: ClickHouseClient): Promise<boolean> {
+  if (await agentRunCoverage(client)) return false;
+  const [applied] = await rowsOf<{ at: string | number | null }>(
+    client,
+    `SELECT toUnixTimestamp64Micro(min(applied_at)) AS at FROM ${quoteIdentifier(JOURNAL_TABLE)}
+      WHERE name = {name:String} HAVING count() > 0`,
+    { name: ROLLUP_MIGRATION },
+  );
+  if (!applied?.at) return false;
+  const older = await rowsOf<{ one: number }>(
+    client,
+    "SELECT 1 AS one FROM spans WHERE version < {before:UInt64} LIMIT 1",
+    { before: Number(applied.at) + 3_600_000_000 },
+  );
+  if (older.length > 0) return false;
+  await recordAgentRunCoverage(client, new Date(0));
+  return true;
+}
+
 /** Deletes the builds, the marks and the queued marks of a deleted project. */
 export async function deleteAgentRunRollup(
   client: ClickHouseClient,
@@ -328,6 +400,15 @@ async function serverTimeUs(client: ClickHouseClient): Promise<number> {
   });
   const [row] = await result.json<{ now: string | number }>();
   return Number(row?.now);
+}
+
+async function rowsOf<T>(
+  client: ClickHouseClient,
+  query: string,
+  params: Record<string, unknown>,
+): Promise<T[]> {
+  const result = await client.query({ query, query_params: params, format: "JSONEachRow" });
+  return result.json<T>();
 }
 
 /** The UTC day (`YYYY-MM-DD`) before the one `at` falls on. */
