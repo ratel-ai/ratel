@@ -1,4 +1,6 @@
 import { sql } from "drizzle-orm";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import type { ProblemWindow } from "@/lib/readings/session-issues/queries";
 import type { SessionTimeline, ToolCall } from "@/lib/readings/trace-problems/types";
@@ -51,13 +53,42 @@ export interface TextRow extends Record<string, unknown> {
   trace_id: string | null;
 }
 
-/** A session's searches, prompts and trace ids, by event id. */
-async function readSessionTexts(
+/**
+ * A session's searches, prompts and trace ids, by event id. From ClickHouse when the trace reads
+ * use it (RTL-2267), where `at_ms` is a number.
+ */
+export async function readSessionTexts(
   db: BoundReadDb,
   projectId: string,
   sessionId: string,
   window: ProblemWindow,
 ): Promise<TextRow[]> {
+  const client = await telemetryReadClient();
+  if (client) {
+    return chRows<TextRow>(
+      client,
+      ch`SELECT id, type, intDiv(toUnixTimestamp64Micro(event_time) + 500, 1000) AS at_ms,
+          if(type IN ('search', 'skill_search'),
+            leftUTF8(coalesce(query, JSONExtract(payload, 'query', 'Nullable(String)')),
+              ${raw(String(MAX_QUERY_CHARS))}),
+            NULL) AS query,
+          if(type IN ('search', 'skill_search') AND JSONType(payload, 'hits') = 'Array',
+            nullIf(arrayStringConcat(arrayFilter(tool -> tool IS NOT NULL,
+              arrayMap(hit -> JSONExtract(hit, 'tool_id', 'Nullable(String)'),
+                arraySlice(JSONExtractArrayRaw(payload, 'hits'), 1, ${raw(String(MAX_HITS))}))), ','), ''),
+            NULL) AS hits,
+          if(type = 'otlp_model_call',
+            leftUTF8(JSONExtract(payload, 'prompt', 'Nullable(String)'), ${raw(String(MAX_PROMPT_CHARS))}),
+            NULL) AS prompt,
+          trace_id
+        FROM trace_events FINAL
+        WHERE project_id = ${projectId} AND session_id = ${sessionId}
+          AND (type IN ('search', 'skill_search', 'otlp_model_call') OR trace_id IS NOT NULL)
+          AND event_time >= ${window.from} AND event_time <= ${window.to}
+        ORDER BY event_time, id
+        LIMIT ${raw(String(MAX_TEXT_ROWS))}`,
+    );
+  }
   const time = sql`coalesce(occurred_at, received_at)`;
   const result = await db.execute<TextRow>(sql`
     select id::text as id, type,

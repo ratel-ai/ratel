@@ -10,6 +10,7 @@ import { SelectionProxyHandler } from "drizzle-orm/selection-proxy";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { deterministicEventId } from "@/lib/ingest/trace-events/parse";
 import { traceEventHits } from "@/lib/ingest/trace-events/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import {
@@ -277,7 +278,8 @@ export async function listArmSearchSpans(
     : await postgresArmSearchSpanRows(projectId, experimentName, window, db);
   const searchSpans: ArmSearchSpan[] = rows.map((row) => ({ ...row, hits: [] }));
 
-  // The hits stay in Postgres (`trace_event_hits`) on both stores.
+  // The hits of the search spans' events: from ClickHouse `trace_event_hits` when the trace reads
+  // use it (RTL-2268), else from Postgres.
   for (let offset = 0; offset < searchSpans.length; offset += HIT_QUERY_BATCH_SIZE) {
     const spansByEventId = new Map<string, ArmSearchSpan[]>();
     for (const span of searchSpans.slice(offset, offset + HIT_QUERY_BATCH_SIZE)) {
@@ -286,28 +288,39 @@ export async function listArmSearchSpans(
       eventSpans.push(span);
       spansByEventId.set(eventId, eventSpans);
     }
-    const hitRows = await db
-      .select({
-        traceEventId: traceEventHits.traceEventId,
-        rank: traceEventHits.rank,
-        targetType: traceEventHits.targetType,
-        targetId: traceEventHits.targetId,
-        score: traceEventHits.score,
-      })
-      .from(traceEventHits)
-      .where(
-        and(
-          eq(traceEventHits.projectId, projectId),
-          inArray(traceEventHits.traceEventId, [...spansByEventId.keys()]),
-          inArray(traceEventHits.targetType, ["tool", "skill"]),
-        ),
-      )
-      .orderBy(
-        asc(traceEventHits.traceEventId),
-        asc(traceEventHits.rank),
-        asc(traceEventHits.targetType),
-        asc(traceEventHits.targetId),
-      );
+    const eventIds = [...spansByEventId.keys()];
+    const hitRows = clickHouse
+      ? await chRows<ArmSearchHitRow>(
+          clickHouse,
+          ch`SELECT trace_event_id AS traceEventId, rank, target_type AS targetType,
+              target_id AS targetId, score
+            FROM trace_event_hits FINAL
+            WHERE project_id = ${projectId} AND trace_event_id IN ${eventIds}
+              AND target_type IN ('tool', 'skill')
+            ORDER BY trace_event_id, rank, target_type, target_id`,
+        )
+      : await db
+          .select({
+            traceEventId: traceEventHits.traceEventId,
+            rank: traceEventHits.rank,
+            targetType: traceEventHits.targetType,
+            targetId: traceEventHits.targetId,
+            score: traceEventHits.score,
+          })
+          .from(traceEventHits)
+          .where(
+            and(
+              eq(traceEventHits.projectId, projectId),
+              inArray(traceEventHits.traceEventId, eventIds),
+              inArray(traceEventHits.targetType, ["tool", "skill"]),
+            ),
+          )
+          .orderBy(
+            asc(traceEventHits.traceEventId),
+            asc(traceEventHits.rank),
+            asc(traceEventHits.targetType),
+            asc(traceEventHits.targetId),
+          );
 
     for (const hit of hitRows) {
       if (hit.targetType !== "tool" && hit.targetType !== "skill") continue;
@@ -324,6 +337,14 @@ export async function listArmSearchSpans(
 
   return searchSpans;
 }
+
+type ArmSearchHitRow = {
+  traceEventId: string;
+  rank: number;
+  targetType: string;
+  targetId: string;
+  score: number | null;
+};
 
 async function postgresArmSearchSpanRows(
   projectId: string,

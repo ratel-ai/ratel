@@ -38,6 +38,23 @@ export function ofTasksCh(projectId: string, tasks: readonly string[]): ChSql {
     WHERE project_id = ${projectId} AND hasAny(tasks, ${[...tasks]}))`;
 }
 
+/** Of these traces, the ones a turn of these tasks holds (`trace_tasks`, as `taskTraces` gives them). */
+export async function tracesOfTasksCh(
+  client: ClickHouseClient,
+  projectId: string,
+  tasks: readonly string[],
+  traceIds: readonly string[],
+): Promise<Set<string>> {
+  if (tasks.length === 0 || traceIds.length === 0) return new Set();
+  const rows = await chRows<{ trace_id: string }>(
+    client,
+    ch`SELECT trace_id FROM trace_tasks FINAL
+      WHERE project_id = ${projectId} AND hasAny(tasks, ${[...tasks]})
+        AND trace_id IN ${[...traceIds]}`,
+  );
+  return new Set(rows.map((row) => row.trace_id));
+}
+
 type TraceRow = {
   trace_id: string;
   started_text: string;

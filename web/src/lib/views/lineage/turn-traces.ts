@@ -1,5 +1,5 @@
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { and, eq, inArray } from "drizzle-orm";
+import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import { getDb } from "@/lib/platform/db/client";
 
@@ -51,19 +51,20 @@ export async function traceIdsForTurns(
   const rest = turns.filter((turn) => !out.has(turn.id)).map((turn) => turn.id);
   if (rest.length > 0) {
     const steps = await db
-      .select({ turnId: traceTurnSteps.turnId, traceId: traceEvents.traceId })
+      .select({ turnId: traceTurnSteps.turnId, eventId: traceTurnSteps.traceEventId })
       .from(traceTurnSteps)
-      .innerJoin(traceEvents, eq(traceEvents.id, traceTurnSteps.traceEventId))
-      .where(
-        and(
-          eq(traceTurnSteps.projectId, projectId),
-          inArray(traceTurnSteps.turnId, rest),
-          eq(traceEvents.projectId, projectId),
-          isNotNull(traceEvents.traceId),
-        ),
-      );
-    for (const step of steps)
-      if (step.traceId && !out.has(step.turnId)) out.set(step.turnId, step.traceId);
+      .where(and(eq(traceTurnSteps.projectId, projectId), inArray(traceTurnSteps.turnId, rest)));
+    const events = await readTraceEvents(
+      db,
+      projectId,
+      { ids: steps.map((step) => step.eventId) },
+      ["id", "traceId"],
+    );
+    const traceOf = new Map(events.map((event) => [event.id, event.traceId]));
+    for (const step of steps) {
+      const traceId = traceOf.get(step.eventId);
+      if (traceId && !out.has(step.turnId)) out.set(step.turnId, traceId);
+    }
   }
   return out;
 }
