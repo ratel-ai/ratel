@@ -16,7 +16,7 @@ import { composition } from "@/lib/composition";
 import { projectRoot } from "@/lib/console/navigation";
 import { readFirstLook } from "@/lib/console/onboarding/flow/first-look";
 import { RUNNING_LABEL, stepHref } from "@/lib/console/onboarding/flow/guidance";
-import { flowForMember } from "@/lib/console/onboarding/flow/member";
+import { readOnboardingFlow } from "@/lib/console/onboarding/flow/readers";
 import { readyRows, readyTitle } from "@/lib/console/onboarding/flow/ready";
 import {
   firstRun,
@@ -57,15 +57,14 @@ type Props = {
 /**
  * One step of the onboarding flow after the project is named (`?step=<id>`, else the next one),
  * in the card of the route's layout, which stays while the steps change. It reads
- * `readOnboardingFlow`, the model the MCP tool `onboarding_status` returns. Behind
- * `onboardingFlow`; off, the page is not found. Outside the console shell, like `/onboarding`.
+ * `readOnboardingFlow`, the model the MCP tool `onboarding_status` returns. Outside the console
+ * shell, like `/onboarding`.
  */
 export default async function OnboardingFlowStepPage({ params, searchParams }: Props) {
   if (!(await dbConfigured())) notFound();
   const { projectId } = await params;
-  const { project, organization, user } = await requireProjectScope(projectId);
-  const whole = await flowForMember(project, user.externalId);
-  if (!whole) notFound();
+  const { project, organization } = await requireProjectScope(projectId);
+  const whole = await readOnboardingFlow(project);
 
   // The page walks the first run. A step outside it, asked for by its address (the Overview's
   // checklist links it), shows in the whole flow.

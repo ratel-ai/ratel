@@ -49,8 +49,6 @@ export interface ConnectRouteDeps {
   baseUrl: string;
   offForAll(): boolean;
   enabledFor(project: ConnectProject): Promise<boolean>;
-  /** Whether the onboarding flow is on for the project, so the answer links to it. */
-  onboardingFor?(project: ConnectProject): Promise<boolean>;
   findBySecret(secretHash: string, kind: ConnectGrantKind): Promise<ConnectGrant | null>;
   lock(
     secretHash: string,
@@ -82,8 +80,8 @@ export type ConnectIssued = {
   tracesUrl: string;
   project: { id: string; name: string };
   traceUrlTemplate: string;
-  /** The project's onboarding, while the flow is on for it: where the CLI says to continue. */
-  onboardingUrl?: string;
+  /** The project's onboarding: where the CLI says to continue. */
+  onboardingUrl: string;
 };
 
 const HEADERS = { "cache-control": "no-store" };
@@ -129,7 +127,6 @@ export function connectedBody(
   baseUrl: string,
   apiKey: string,
   project: ConnectProject,
-  options: { onboarding?: boolean } = {},
 ): ConnectIssued {
   const base = baseUrl.replace(/\/+$/, "");
   return {
@@ -138,17 +135,8 @@ export function connectedBody(
     tracesUrl: `${base}/v1/traces`,
     project: { id: project.id, name: project.name },
     traceUrlTemplate: `${base}/project/${project.id}/traces/{traceId}`,
-    ...(options.onboarding ? { onboardingUrl: `${base}${flowHref(project.id)}` } : {}),
+    onboardingUrl: `${base}${flowHref(project.id)}`,
   };
-}
-
-/** Whether the answer links to the onboarding; a failed read only drops the link. */
-async function onboardingOn(project: ConnectProject, deps: ConnectRouteDeps): Promise<boolean> {
-  try {
-    return (await deps.onboardingFor?.(project)) === true;
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -195,8 +183,7 @@ async function issueFor(
   await deps.recordKey(grant.id, issued.record.id);
   const access = scopes.some((scope) => scope.startsWith("sandboxes:")) ? "push" : "ingest";
   await deps.trackKeyCreated(project, issued.record.keyPrefix, access);
-  const onboarding = await onboardingOn(project, deps);
-  return json(200, connectedBody(deps.baseUrl, issued.plaintext, project, { onboarding }));
+  return json(200, connectedBody(deps.baseUrl, issued.plaintext, project));
 }
 
 /** POST /api/v1/connect/claim. */

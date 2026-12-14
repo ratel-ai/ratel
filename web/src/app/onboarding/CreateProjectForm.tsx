@@ -14,7 +14,7 @@ import { flowStepHref } from "@/lib/console/onboarding/flow/walk";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
 
 /**
- * The naming step of the onboarding flow (`onboardingFlow` on), the first of the flow's steps: the
+ * The naming step of the onboarding flow, the first of the flow's steps: the
  * project agent introduces itself, then the project and its key in one step, then the others at
  * `/onboarding/<projectId>`. An optional line about what the agent does lets the project agent
  * draft a scorer, an alert and a dashboard once the project exists (`startStarterDrafts`). The

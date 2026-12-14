@@ -3,7 +3,6 @@ import { z } from "zod";
 import "@/lib/agents/demo/sample";
 import { composition } from "@/lib/composition";
 import { createProjectWithoutKey } from "@/lib/console/onboarding/create-first-project";
-import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
 import {
   CONNECT_COMMAND,
   ONBOARDING_SETUP_GUIDE,
@@ -17,13 +16,10 @@ import {
   type OnboardingFlow,
   type OnboardingStepId,
 } from "@/lib/console/onboarding/flow/steps";
-import type { FlagSubject } from "@/lib/contracts/feature-flags";
-import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { forbidden, invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
-import { mcpActor } from "@/lib/mcp/operations/health";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { type ConsoleLink, defaultConsoleLink } from "@/lib/mcp/operations/person-steps";
-import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
+import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { apiKeyCreationRefusal } from "@/lib/platform/api-key-creation";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { checkQuota } from "@/lib/platform/entitlements";
@@ -38,7 +34,7 @@ import { trackProductEvent } from "@/lib/platform/telemetry";
 /**
  * The onboarding flow over MCP (console: `/onboarding`, `app/onboarding/actions.ts`). An agent
  * creates the project, reads which steps are left and who does each, and skips the ones the
- * person does not want. Behind `onboardingFlow`. No tool here returns or takes a key: the agent
+ * person does not want. No tool here returns or takes a key: the agent
  * gets the project's key with `ratel connect`.
  */
 
@@ -47,8 +43,6 @@ type ProjectCreation =
   | { ok: true; id: string; name: string; slug: string; organizationId: string };
 
 export interface OnboardingOperationDeps {
-  /** The `onboardingFlow` switch for a subject. */
-  enabled(subject: FlagSubject): Promise<boolean>;
   /** The console's project creation (name rules, plan cap, refusals), without a key. */
   createProject(input: {
     name: string;
@@ -70,7 +64,6 @@ export interface OnboardingOperationDeps {
 }
 
 export const defaultOnboardingOperationDeps: OnboardingOperationDeps = {
-  enabled: (subject) => onboardingFlowEnabled(subject),
   createProject: async ({ name, organizationId, externalId, workspaceName }) => {
     const organization = await getOrganizationById(organizationId);
     const renameWorkspace = composition.workspaceName?.rename;
@@ -102,44 +95,6 @@ export const defaultOnboardingOperationDeps: OnboardingOperationDeps = {
   skip: (projectId, step, skipped) => skipOnboardingStep(projectId, step, skipped),
   link: defaultConsoleLink,
 };
-
-/**
- * Whether the onboarding tools are listed for a caller: a key's project, or any organization a
- * person belongs to. A failed decision hides them.
- */
-export async function onboardingForCaller(
-  auth: McpAuthContext,
-  deps: Pick<OnboardingOperationDeps, "enabled"> = defaultOnboardingOperationDeps,
-): Promise<boolean> {
-  try {
-    if (isProjectBound(auth)) {
-      return await deps.enabled({
-        ...(auth.organization ? { organizationId: auth.organization.id } : {}),
-        projectId: auth.projectId,
-        actor: `project:${auth.projectId}`,
-      });
-    }
-    const decisions = await Promise.all(
-      auth.memberships.map(({ organizationId }) =>
-        deps.enabled({ organizationId, actor: auth.externalUserId }),
-      ),
-    );
-    return decisions.some(Boolean);
-  } catch {
-    return false;
-  }
-}
-
-const OFF = "The onboarding flow is not turned on for this project.";
-
-async function requireOn(deps: OnboardingOperationDeps, ctx: OperationContext): Promise<void> {
-  const on = await deps.enabled({
-    ...(ctx.organizationId ? { organizationId: ctx.organizationId } : {}),
-    projectId: ctx.projectId,
-    actor: mcpActor(ctx.auth, ctx.projectId),
-  });
-  if (!on) throw forbidden(OFF);
-}
 
 /** One step as an agent reads it: a person's step as `personStep` with its console link. */
 function stepView(
@@ -210,7 +165,6 @@ export function onboardingOperations(
       mutates: false,
       params: z.object({}),
       async execute(ctx) {
-        if (!(await onboardingForCaller(ctx.auth, deps))) throw forbidden(OFF);
         return {
           data: { guide: ONBOARDING_SETUP_GUIDE },
           hint: "Follow it in order. Never ask the person for a key or a secret value.",
@@ -261,9 +215,6 @@ export function onboardingOperations(
         if (!memberships.some((m) => m.organizationId === organizationId)) {
           throw notFound("organization");
         }
-        if (!(await deps.enabled({ organizationId, actor: externalUserId }))) {
-          throw forbidden("The onboarding flow is not turned on for this organization.");
-        }
         const created = await deps.createProject({
           name: params.name,
           organizationId,
@@ -296,7 +247,6 @@ export function onboardingOperations(
       mutates: false,
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
-        await requireOn(deps, ctx);
         return { data: await flowResult(deps, ctx.projectId), hint: STATUS_HINT };
       },
     }),
@@ -315,7 +265,6 @@ export function onboardingOperations(
         skipped: z.boolean().optional().describe("False brings the step back. Default true."),
       }),
       async execute(ctx, params) {
-        await requireOn(deps, ctx);
         const result = await deps.skip(ctx.projectId, params.step, params.skipped ?? true);
         if (!result.ok) throw invalidParams(result.error);
         return { data: { flow: await flowResult(deps, ctx.projectId) }, hint: STATUS_HINT };

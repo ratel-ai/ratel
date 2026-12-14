@@ -32,7 +32,7 @@ export type OperationDomain =
   | "evals"
   /** A project's linked GitHub repositories (`repository_*`). */
   | "repositories"
-  /** The onboarding flow (`onboarding_*`, `create_project`), behind `onboardingFlow`. */
+  /** The onboarding flow (`onboarding_*`, `create_project`). */
   | "onboarding";
 
 export const OPERATION_DOMAINS: readonly OperationDomain[] = [

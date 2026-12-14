@@ -51,7 +51,7 @@ shows it on its signed-out landing.
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`:
 `rankingCatalogDrift`, `mcpApps`, `piiRedaction`, `evals`,
 `sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`,
-`onboardingFlow`, `agentConnect`, `rqlClickhouse`,
+`agentConnect`, `rqlClickhouse`,
 `rqlClickhouseShadow`, `sessionIssues`, `sessionIssueModel`, `isometricMap`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may

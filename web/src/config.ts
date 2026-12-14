@@ -114,8 +114,6 @@ const FLAG_ENV = {
   unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
   /** Agent health figures read the window they show. */
   healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
-  /** The onboarding flow: an empty organization lands on `/onboarding`, with its steps and MCP operations. The first run: the name, a finding with its fix and its guard on the sample project, the agent's own runs (by a coding agent, an exporter that already runs or the SDK, with an import where the edition has one), a dashboard, an alert once a run is in, and a closing screen. A scorer, Slack, GitHub, the sandbox and evals come later, from the Overview's checklist once the first run is in. With it on, a new project also gets its first Agent health reading at 10 closed turns, marked as low confidence, and the usual one at 50. */
-  onboardingFlow: "FF_ONBOARDING_FLOW",
   /** `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. */
   agentConnect: "FF_AGENT_CONNECT",
   /** RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. */

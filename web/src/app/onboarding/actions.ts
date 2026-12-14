@@ -6,7 +6,6 @@ import {
   type CreateProjectState as FirstProjectState,
   SUPPORT_SESSION_RESTRICTED_MESSAGE,
 } from "@/lib/console/onboarding/create-first-project";
-import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
 import { sandboxVersionStatuses } from "@/lib/console/onboarding/flow/queries";
 import { skipOnboardingStep } from "@/lib/console/onboarding/flow/skip";
 import { stepEventProperties } from "@/lib/console/onboarding/flow/step-events";
@@ -70,19 +69,7 @@ export async function createProjectAction(
       keepApiKeySecret,
       checkQuota,
       track: trackProductEvent,
-      // The naming step asks for the workspace's name only on the onboarding flow: a posted name
-      // is ignored where the switch is off.
-      ...(renameWorkspace
-        ? {
-            renameWorkspace: async (input) =>
-              (await onboardingFlowEnabled({
-                organizationId: input.organizationId,
-                actor: input.externalId,
-              }))
-                ? renameWorkspace(input)
-                : { ok: true as const },
-          }
-        : {}),
+      ...(renameWorkspace ? { renameWorkspace } : {}),
     },
   );
 }
@@ -90,8 +77,7 @@ export async function createProjectAction(
 export type SkipOnboardingStepState = { ok: true } | { ok: false; error: string };
 
 /**
- * Skips an onboarding step of a project, or (skipped false) brings it back. Behind
- * `onboardingFlow`; the MCP tool `onboarding_skip_step` calls the same `skipOnboardingStep`.
+ * Skips an onboarding step of a project, or (skipped false) brings it back. The MCP tool `onboarding_skip_step` calls the same `skipOnboardingStep`.
  */
 export async function skipOnboardingStepAction(
   projectId: string,
@@ -105,12 +91,6 @@ export async function skipOnboardingStepAction(
     return { ok: false, error: SUPPORT_SESSION_RESTRICTED_MESSAGE };
   }
   const ctx = await getSessionContext();
-  const on = await onboardingFlowEnabled({
-    organizationId: scope.project.organizationId,
-    projectId: scope.project.id,
-    ...(ctx ? { actor: ctx.user.externalId } : {}),
-  });
-  if (!on) return { ok: false, error: "Project not found." };
   const result = await skipOnboardingStep(scope.project.id, step, skipped !== false);
   if (result.ok && skipped !== false && ctx) {
     const properties = stepEventProperties({
@@ -137,7 +117,7 @@ export async function skipOnboardingStepAction(
 /**
  * A step of the flow shown in a state: the flow's funnel event (`step-events.ts`). The page sends
  * it once per tab for each step and state. Best-effort: it answers nothing and never fails the
- * page. Behind `onboardingFlow`, for a member of the project only.
+ * page. For a member of the project only.
  */
 export async function trackOnboardingStepAction(
   projectId: string,
@@ -150,12 +130,6 @@ export async function trackOnboardingStepAction(
   if (!scope || !ctx) return;
   // An operator's look at a customer's flow is not the customer's funnel.
   if (await supportSessionActingAs()) return;
-  const on = await onboardingFlowEnabled({
-    organizationId: scope.project.organizationId,
-    projectId: scope.project.id,
-    actor: ctx.user.externalId,
-  });
-  if (!on) return;
   const properties = stepEventProperties({
     step,
     state,
@@ -182,16 +156,7 @@ export async function sandboxStepFactAction(projectId: string): Promise<{ fact: 
   if (!isDbConfigured()) return { fact: null };
   const scope = typeof projectId === "string" ? await findProjectScope(projectId) : null;
   if (!scope) return { fact: null };
-  const ctx = await getSessionContext();
-  const [flow, sandboxes] = await Promise.all([
-    onboardingFlowEnabled({
-      organizationId: scope.project.organizationId,
-      projectId: scope.project.id,
-      ...(ctx ? { actor: ctx.user.externalId } : {}),
-    }),
-    sandboxesEnabledForProject(scope.project.id),
-  ]);
-  if (!flow || !sandboxes) return { fact: null };
+  if (!(await sandboxesEnabledForProject(scope.project.id))) return { fact: null };
   try {
     return { fact: sandboxFact(await sandboxVersionStatuses(scope.project.id)) };
   } catch {

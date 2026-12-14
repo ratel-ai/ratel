@@ -1,4 +1,3 @@
-import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { issueProjectApiKey } from "@/lib/platform/api-key-actions";
 import { apiKeyCreationRefusal } from "@/lib/platform/api-key-creation";
@@ -56,8 +55,6 @@ export function connectRouteDeps(): ConnectRouteDeps {
     baseUrl: BASE_URL,
     offForAll: () => featureOffForAll("agentConnect"),
     enabledFor,
-    onboardingFor: (project) =>
-      onboardingFlowEnabled({ organizationId: project.organizationId, projectId: project.id }),
     findBySecret: (hash, kind) => findConnectGrantBySecret(hash, kind),
     lock: (hash, kind, input) => lockConnectGrant(hash, kind, input),
     release: (grant) => releaseConnectGrant(grant),

@@ -12,13 +12,10 @@ import { EvalPicker } from "@/components/console/onboarding/flow/steps/eval-pick
 import { GitHubStepPanel } from "@/components/console/onboarding/flow/steps/github";
 import { ScorerPicker } from "@/components/console/onboarding/flow/steps/scorer-picker";
 import { SlackStepPanel } from "@/components/console/onboarding/flow/steps/slack";
-import { resolveConfig } from "@/config";
 import type { DashboardChoice } from "@/lib/console/onboarding/flow/dashboard-choices";
 import type { FormContext } from "@/lib/views/evals/eval-form";
 import { alertStarters } from "./alert-starters";
 import { firstEvalSetup } from "./first-eval";
-import { onboardingFlowEnabled } from "./gate";
-import { flowForMember } from "./member";
 import { readNamingFlow } from "./readers";
 import { scorerStarters } from "./scorer-starters";
 import {
@@ -367,47 +364,4 @@ test("the step's own action goes in the row under the step, after Skip for now",
 test("the last step finishes at the dashboard, and the name step offers no skip", () => {
   assert.match(actions("done", null), new RegExp(`href="/project/${PROJECT}"[^>]*>Finish<`));
   assert.doesNotMatch(actions("todo", "/next", false), /Skip/);
-});
-
-const project = { id: PROJECT, organizationId: "org-1" };
-const aFlow = flowOf({ name: "done", traces: "todo" });
-
-/** The real switch, decided by this config in the open-source edition. */
-function switchFrom(flags: { onboardingFlow?: boolean }) {
-  const config = resolveConfig({ override: { flags } });
-  return (subject: Parameters<typeof onboardingFlowEnabled>[0]) =>
-    onboardingFlowEnabled(subject, { config, edition: "Ratel OSS", port: undefined });
-}
-
-test("with onboardingFlow off the flow is not read: the page is not found and no checklist shows", async () => {
-  let reads = 0;
-  const flow = await flowForMember(project, "user-1", {
-    enabled: switchFrom({}),
-    readFlow: async () => {
-      reads += 1;
-      return aFlow;
-    },
-  });
-  assert.equal(flow, null);
-  assert.equal(reads, 0);
-});
-
-test("with onboardingFlow on the member gets the project's flow", async () => {
-  const flow = await flowForMember(project, "user-1", {
-    enabled: switchFrom({ onboardingFlow: true }),
-    readFlow: async () => aFlow,
-  });
-  assert.equal(flow, aFlow);
-});
-
-test("the switch is asked for the organization, the project and the member", async () => {
-  const subjects: unknown[] = [];
-  await flowForMember(project, "user-1", {
-    enabled: async (subject) => {
-      subjects.push(subject);
-      return false;
-    },
-    readFlow: async () => aFlow,
-  });
-  assert.deepEqual(subjects, [{ organizationId: "org-1", projectId: PROJECT, actor: "user-1" }]);
 });
