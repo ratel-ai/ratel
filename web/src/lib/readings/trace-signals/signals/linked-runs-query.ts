@@ -3,9 +3,19 @@ import { getConfig } from "@/config";
 import { loadPriceBook } from "@/lib/ingest/model-pricing/price-book";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { traceTurnSteps } from "@/lib/ledger/schema";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
+import {
+  EVENT_TIME_MS,
+  parsedJson,
+  payloadJsonIf,
+  payloadText,
+  stepTraceIds,
+  TRACE_EVENTS,
+} from "@/lib/readings/trace-event-reads";
 import {
   LINK_CHAIN_MAX_MS,
   LINK_LEAD_MS,
@@ -110,6 +120,41 @@ export function linkSpanOf(turns: readonly LinkSpanTurn[]): Span | null {
   };
 }
 
+/**
+ * ClickHouse (ADR-0025): the same calls in the same order, in one read of at most `maxRows + 1`
+ * rows (the one past the bound tells it was cut).
+ */
+async function readScopeFromClickHouse(
+  client: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
+  projectId: string,
+  span: Span,
+  scope: Scope,
+  maxRows: number,
+): Promise<{ rows: LinkCandidate[]; truncated: boolean }> {
+  const limit = Math.max(0, Math.trunc(maxRows));
+  const rows = await chRows<Omit<LinkCandidate, "menu"> & { menu: string | null }>(
+    client,
+    ch`SELECT id, session_id AS sessionId, ${EVENT_TIME_MS} AS atMs, took_ms AS tookMs,
+        input_tokens AS inputTokens, output_tokens AS outputTokens,
+        ${payloadText("model")} AS model, ${payloadText("prompt")} AS prompt,
+        ${payloadJsonIf("array", "menu")} AS menu, trace_id AS traceId
+      FROM ${TRACE_EVENTS}
+      WHERE project_id = ${projectId} AND type = ${OTLP_MODEL_CALL_TYPE}
+        AND event_time >= ${span.from} AND event_time <= ${span.to}
+        AND ${raw(scope.by === "session" ? "session_id" : "trace_id")} IN ${scope.ids}
+      ORDER BY event_time, id
+      LIMIT ${raw(String(limit + 1))}`,
+  );
+  return {
+    rows: rows.slice(0, limit).map((row) => ({
+      ...row,
+      atMs: Number(row.atMs),
+      menu: parsedJson<string[]>(row.menu),
+    })),
+    truncated: rows.length > limit,
+  };
+}
+
 async function readScope(
   projectId: string,
   span: Span,
@@ -117,6 +162,8 @@ async function readScope(
   maxRows: number,
   db: LinkedRunsDb,
 ): Promise<{ rows: LinkCandidate[]; truncated: boolean }> {
+  const client = await telemetryReadClient();
+  if (client) return readScopeFromClickHouse(client, projectId, span, scope, maxRows);
   const out: LinkCandidate[] = [];
   let after: Cursor | null = null;
   while (out.length < maxRows) {
@@ -194,6 +241,13 @@ export async function loadRunTraces(
   db: LinkedRunsDb = getDb(),
 ): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>();
+  const client = await telemetryReadClient();
+  if (client) {
+    // ClickHouse (ADR-0025): the steps from Postgres, their events' traces from ClickHouse.
+    for (const row of await stepTraceIds(client, projectId, runIds, db))
+      out.set(row.turnId, (out.get(row.turnId) ?? new Set<string>()).add(row.traceId));
+    return out;
+  }
   for (const ids of chunks([...new Set(runIds)], ID_CHUNK)) {
     const rows = await db
       .select({ turnId: traceTurnSteps.turnId, traceId: traceEvents.traceId })

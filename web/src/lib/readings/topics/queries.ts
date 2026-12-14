@@ -4,6 +4,8 @@ import { events } from "@/lib/ingest/otlp/schema";
 import { jobs } from "@/lib/jobs/schema";
 import { TURN_EVENT_TYPES } from "@/lib/ledger/constants";
 import { traceTurns } from "@/lib/ledger/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { parseStoredPattern } from "@/lib/readings/topics/patterns";
 import { traceTopicInsights, traceTopics, traceTurnTopics } from "@/lib/readings/topics/schema";
@@ -14,6 +16,7 @@ import {
   type TopicInsights,
   type TopicVerdict,
 } from "@/lib/readings/topics/types";
+import { chDate, payloadHas, payloadText, TRACE_EVENTS } from "@/lib/readings/trace-event-reads";
 import { traceSelfCorrections, traceSignalRuns } from "@/lib/readings/trace-signals/schema";
 import { storedHelperTools } from "@/lib/readings/trace-signals/signals/workflow-stored";
 
@@ -90,6 +93,8 @@ export async function loadModelOnlyTraces(
   max: number,
   db: Pick<TopicsDb, "execute"> = getDb(),
 ): Promise<ModelOnlyTrace[]> {
+  const client = await telemetryReadClient();
+  if (client) return modelOnlyTracesFromClickHouse(client, projectId, window, closedBefore, max);
   const at = sql`coalesce(e.occurred_at, e.received_at)`;
   // An agent run (RC-742) makes a ledger turn too: its trace is read there, not here.
   const steps = sql.join(
@@ -132,6 +137,66 @@ export async function loadModelOnlyTraces(
       },
     ];
   });
+}
+
+/**
+ * `loadModelOnlyTraces` on ClickHouse (ADR-0025): the same traces, in two reads of the copy of
+ * the events: the window's model calls grouped by trace, then which of those traces have a step.
+ */
+async function modelOnlyTracesFromClickHouse(
+  client: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
+  projectId: string,
+  window: { from: Date; to: Date },
+  closedBefore: Date,
+  max: number,
+): Promise<ModelOnlyTrace[]> {
+  const traces = await chRows<{
+    trace_id: string;
+    started_at: string;
+    ended_at: string;
+    last_session_id: string | null;
+    last_end_user_id: string | null;
+    prompt: [string | null] | null;
+  }>(
+    client,
+    ch`SELECT trace_id, min(event_time) AS started_at, max(event_time) AS ended_at,
+        max(session_id) AS last_session_id, max(end_user_id) AS last_end_user_id,
+        argMinIf(tuple(${payloadText("prompt")}), (event_time, id), ${payloadHas("prompt")}) AS prompt
+      FROM ${TRACE_EVENTS}
+      WHERE project_id = ${projectId} AND type = ${OTLP_MODEL_CALL} AND trace_id IS NOT NULL
+        AND event_time >= ${window.from} AND event_time < ${window.to}
+      GROUP BY trace_id
+      HAVING max(received_at) < ${closedBefore} AND countIf(${payloadHas("prompt")}) > 0`,
+  );
+  if (traces.length === 0) return [];
+  const stepped = new Set<string>();
+  for (let i = 0; i < traces.length; i += 1_000) {
+    const ids = traces.slice(i, i + 1_000).map((row) => row.trace_id);
+    const rows = await chRows<{ trace_id: string }>(
+      client,
+      ch`SELECT DISTINCT trace_id FROM ${TRACE_EVENTS}
+        WHERE project_id = ${projectId} AND trace_id IN ${ids} AND type IN ${[...TURN_EVENT_TYPES]}`,
+    );
+    for (const row of rows) stepped.add(row.trace_id);
+  }
+  return traces
+    .filter((row) => !stepped.has(row.trace_id))
+    .sort((a, b) => (a.started_at < b.started_at ? 1 : a.started_at > b.started_at ? -1 : 0))
+    .slice(0, max)
+    .flatMap((row) => {
+      const prompt = row.prompt?.[0]?.trim() ?? "";
+      if (prompt === "") return [];
+      return [
+        {
+          traceId: row.trace_id,
+          sessionId: row.last_session_id,
+          endUserId: row.last_end_user_id,
+          startedAt: chDate(row.started_at),
+          endedAt: chDate(row.ended_at),
+          prompt,
+        },
+      ];
+    });
 }
 
 /**

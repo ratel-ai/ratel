@@ -1,9 +1,12 @@
 import { sql } from "drizzle-orm";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import {
   type BoundReadDb,
   supplementaryReadTimeoutMs,
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
+import { EVENT_TIME_MS_INT, payloadText, TRACE_EVENTS } from "@/lib/readings/trace-event-reads";
 import { errorGroupId, findIncidents } from "@/lib/readings/trace-problems/errors";
 import { fingerprintError } from "@/lib/readings/trace-problems/fingerprint";
 import {
@@ -90,7 +93,23 @@ export async function readRecentBursts(
   const to = request.now ?? new Date();
   const from = new Date(to.getTime() - RECENT_BURST_MS);
   // Only what a fingerprint and a burst need; the payload stays in the database but for its error text.
-  const recent = await db.execute<ErrorRow>(sql`
+  const client = await telemetryReadClient();
+  const recent = client
+    ? {
+        rows: await chRows<ErrorRow>(
+          client,
+          ch`SELECT id, session_id, ${EVENT_TIME_MS_INT} AS at_ms, tool_id, took_ms,
+              leftUTF8(coalesce(error_message, ${payloadText("error")}), ${raw(String(MAX_ERROR_CHARS))})
+                AS error
+            FROM ${TRACE_EVENTS}
+            WHERE project_id = ${projectId} AND type IN ${[...CALL_ERROR_EVENT_TYPES]}
+              AND session_id IS NOT NULL AND tool_id IS NOT NULL
+              AND event_time >= ${from} AND event_time <= ${to}
+            ORDER BY event_time DESC, id DESC
+            LIMIT ${raw(String(Math.trunc(request.rowLimit ?? RECENT_BURST_ROW_LIMIT)))}`,
+        ),
+      }
+    : await db.execute<ErrorRow>(sql`
     select id::text as id, session_id,
            (extract(epoch from ${EVENT_TIME}) * 1000)::bigint as at_ms,
            tool_id, took_ms,
@@ -140,7 +159,19 @@ export async function readRecentBursts(
     [...new Set(candidates.map(([, group]) => group.toolId))].map((toolId) => sql`${toolId}`),
     sql`, `,
   );
-  const usual = await db.execute<{ tool_id: string; errors: string | number }>(sql`
+  const toolIds = [...new Set(candidates.map(([, group]) => group.toolId))];
+  const usual = client
+    ? {
+        rows: await chRows<{ tool_id: string; errors: number }>(
+          client,
+          ch`SELECT tool_id, count() AS errors FROM ${TRACE_EVENTS}
+            WHERE project_id = ${projectId} AND type IN ${[...CALL_ERROR_EVENT_TYPES]}
+              AND session_id IS NOT NULL AND tool_id IN ${toolIds}
+              AND event_time >= ${baselineFrom} AND event_time <= ${to}
+            GROUP BY tool_id`,
+        ),
+      }
+    : await db.execute<{ tool_id: string; errors: string | number }>(sql`
     select tool_id, count(*) as errors
       from trace_events
      where project_id = ${projectId}

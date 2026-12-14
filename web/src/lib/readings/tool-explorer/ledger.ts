@@ -6,9 +6,12 @@ import {
   traceTurnSteps,
   traceTurns,
 } from "@/lib/ledger/schema";
+import { ch } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { queryIntentOccurrences, queryIntents } from "@/lib/readings/query-intents/schema";
 import type { ErrorInfo } from "@/lib/readings/tool-explorer/reliability";
+import { eventsById } from "@/lib/readings/trace-event-reads";
 import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
 
 /**
@@ -145,6 +148,18 @@ export async function errorMessagesFor(
   db: Pick<ExplorerLedgerDb, "select"> = getDb(),
 ): Promise<Map<string, ErrorInfo>> {
   const out = new Map<string, ErrorInfo>();
+  const client = await telemetryReadClient();
+  if (client) {
+    // ClickHouse (ADR-0025): the same messages from the copy of the events.
+    const rows = await eventsById<{ id: string; message: string | null }>(
+      client,
+      projectId,
+      eventIds,
+      ch`id, error_message AS message`,
+    );
+    for (const row of rows) out.set(row.id, { message: row.message });
+    return out;
+  }
   for (let i = 0; i < eventIds.length; i += ERROR_MESSAGE_CHUNK) {
     const chunk = eventIds.slice(i, i + ERROR_MESSAGE_CHUNK);
     const rows = await db
