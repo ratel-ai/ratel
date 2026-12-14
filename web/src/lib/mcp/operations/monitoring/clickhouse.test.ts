@@ -3,7 +3,11 @@ import { test } from "node:test";
 import { resetConfigForTests } from "@/config";
 import { assembleOperations } from "@/lib/mcp/operations";
 
-const IDS = ["backfill_project_telemetry", "get_clickhouse_sync_status"];
+const IDS = [
+  "backfill_project_telemetry",
+  "copy_back_project_telemetry",
+  "get_clickhouse_sync_status",
+];
 
 function idsWith(url: string | undefined): string[] {
   const saved = process.env.CLICKHOUSE_URL;
