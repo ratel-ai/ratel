@@ -330,6 +330,47 @@ test("the device flow: pending, approved, then the key once", async () => {
   assert.equal((await poll()).status, 410, "once");
 });
 
+test("a device names its project: the name rides to /connect, not into the grant", async () => {
+  const h = harness({}, []);
+  const started = await handleDeviceRequest(
+    post("/api/v1/connect/device", {
+      client: "ratel-cli",
+      host: "box",
+      name: " shop\u0007 agent ",
+    }),
+    h.deps,
+  );
+  const device = (await started.json()) as Record<string, string>;
+  assert.equal(
+    device.verificationUrlComplete,
+    `https://ratel.example.com/connect?code=${device.userCode}&name=shop%20agent`,
+  );
+  const long = await handleDeviceRequest(
+    post("/api/v1/connect/device", { client: "ratel-cli", name: "x".repeat(200) }),
+    h.deps,
+  );
+  const named = new URL(
+    String(((await long.json()) as Record<string, string>).verificationUrlComplete),
+  );
+  assert.equal(named.searchParams.get("name"), "x".repeat(60));
+});
+
+test("the key comes with the project's onboarding link while the flow is on for it", async () => {
+  const on = harness({ onboardingFor: async (project) => project.id === PROJECT.id });
+  const body = (await (await claim({ code: CODE }, on)).json()) as Record<string, unknown>;
+  assert.equal(body.onboardingUrl, `https://ratel.example.com/onboarding/${PROJECT.id}`);
+  const off = harness({ onboardingFor: async () => false });
+  const plain = (await (await claim({ code: CODE }, off)).json()) as Record<string, unknown>;
+  assert.equal("onboardingUrl" in plain, false);
+  const failing = harness({
+    onboardingFor: async () => {
+      throw new Error("flag read failed");
+    },
+  });
+  const kept = await claim({ code: CODE }, failing);
+  assert.equal(kept.status, 200, "a failed read only drops the link");
+});
+
 test("a denied device is 403, an expired one 410, a malformed code 400", async () => {
   const deviceCode = `rcd_${"a".repeat(43)}`;
   const base = {
