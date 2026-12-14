@@ -31,7 +31,7 @@ import type {
   AgentStatsRow,
   AgentStore,
 } from "../ports/store";
-import { type AgentTelemetryReads, clickHouseAgentReads } from "./clickhouse-activity";
+import { type AgentTelemetryReads, clickHouseAgentReads } from "./clickhouse-agent-reads";
 
 /**
  * The Agents page's reads over Postgres (RC-775).
