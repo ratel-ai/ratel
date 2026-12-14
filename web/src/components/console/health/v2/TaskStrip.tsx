@@ -39,7 +39,9 @@ export function TaskStrip({
   return (
     <div>
       {card ? <Tasks card={card} /> : null}
-      {hallucinations ? <Hallucinations card={hallucinations} windowDays={windowDays} /> : null}
+      {hallucinations ? (
+        <Hallucinations card={hallucinations} windowDays={windowDays} ruled={card !== null} />
+      ) : null}
     </div>
   );
 }
@@ -126,9 +128,12 @@ function swatch(filter: TaskCompletionCard["statuses"][number]["filter"]): strin
 function Hallucinations({
   card,
   windowDays,
+  ruled,
 }: {
   card: HallucinationRateCard;
   windowDays: TaskCompletionCard["windowDays"];
+  /** Under the task rows: a rule above it. */
+  ruled: boolean;
 }) {
   const measured = card.read && card.checked && card.turns > 0;
   const hint = !card.read
@@ -142,7 +147,7 @@ function Hallucinations({
   const groups = card.groups.filter((group) => group.checked);
   const clean = measured && card.occurrences === 0;
   return (
-    <div className="border-t border-line" data-health-hallucination-rate="">
+    <div className={cn(ruled && "border-t border-line")} data-health-hallucination-rate="">
       <Link
         href={card.href}
         className={cn(ROW, LINK, "text-fg-muted")}
