@@ -89,6 +89,10 @@ test("ClickHouse gives the Postgres figures: windows, environments, window edges
   const whole = await postgres.readActivity(PROJECT_ID, WINDOW);
   // The seed has what the rules decide on: failures by status and by `error.type` alone, handoffs
   // counted by `invoke_agent` and by traces, two environments and more than one day.
+  assert.deepEqual(
+    whole.agents.filter((row) => row.workflow).map((row) => row.key),
+    [AGENTS[0]],
+  );
   assert.ok(whole.agents.some((row) => row.errors > 0 && row.errors < row.calls));
   assert.ok(whole.handoffs.length >= 4);
   assert.deepEqual(whole.environments, ["prod", "staging"]);
@@ -188,19 +192,29 @@ async function seeded(): Promise<{ client: PGlite; db: TestDb }> {
 
 /**
  * 60 traces over three days, 10 spans each: failures by status, by `error.type` only and by both,
- * nested callers, self-calls, spans with no agent, runs across midnight, and two environments.
+ * nested callers, self-calls, nested workflow steps, spans with no agent, runs across midnight, and two environments.
  */
 function variedSpans(): NewOtelSpan[] {
   return Array.from({ length: 600 }, (_, index) => {
     const agent = (index * 7 + Math.floor(index / 10)) % 5;
     const trace = index % 60;
+    const nestedWorkflow = agent === 1 && index % 4 === 1;
     return span(5_000 + index, {
       at: ((index * 37) % 72) * HOUR + index * 11,
       traceId: traceId(5_000 + trace),
       durationMs: 50 + ((index * 131) % 4_000),
       agentKey: AGENTS[agent] ?? null,
       callerAgentKey: index % 3 === 0 ? null : (AGENTS[(agent + (index % 3)) % 4] ?? null),
-      operationName: index % 4 === 0 ? "invoke_agent" : null,
+      operationName:
+        agent === 0
+          ? "invoke_workflow"
+          : index % 4 === 0
+            ? "invoke_agent"
+            : nestedWorkflow
+              ? "invoke_workflow"
+              : null,
+      // A workflow step nested in an agent's run: it does not make that agent a workflow.
+      parentSpanId: nestedWorkflow ? spanId(4_999) : null,
       costUsd: index % 2 === 0 ? String((index % 17) / 1_000_000) : null,
       statusCode: index % 41 === 0 ? 2 : 1,
       attributes: {

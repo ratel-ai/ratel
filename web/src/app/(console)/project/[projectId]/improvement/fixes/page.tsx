@@ -3,7 +3,7 @@ import { loadFixesPage } from "@/app/(console)/project/[projectId]/improvement/f
 import { FixesNoDatabase, FixesPage } from "@/components/console/fixes/FixesPage";
 import { FixesSkeleton } from "@/components/console/fixes/FixesSkeleton";
 
-export const metadata = { title: "Fixes" };
+export const metadata = { title: "Need you" };
 
 type FixesRouteProps = { params: Promise<{ projectId: string }> };
 

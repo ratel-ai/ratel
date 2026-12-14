@@ -17,7 +17,7 @@ const scope = {
 } as Awaited<ReturnType<ScorersPageDeps["requireProjectScope"]>>;
 const scorerParams = () => ({ params: Promise.resolve({ projectId: "p1", scorerId: "s1" }) });
 const PAGES = [
-  ["Scorers", () => ScorersPage(scorerParams())],
+  ["Scorers", () => pageContent(ScorersPage(scorerParams()))],
   ["New scorer", () => NewScorerPage(scorerParams())],
   ["Scorer", () => pageContent(ScorerPage(scorerParams()))],
   ["Edit scorer", () => EditScorerPage(scorerParams())],
