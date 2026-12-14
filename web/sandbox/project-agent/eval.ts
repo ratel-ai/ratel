@@ -1,5 +1,6 @@
+import { pathToFileURL } from "node:url";
 import { recordUsage } from "@ratel-ai/sdk/serve";
-import { fake, serve, withRatel } from "@ratel-ai/vercel-ai-sdk";
+import { type AiSdkAgentCall, fake, serve, withRatel } from "@ratel-ai/vercel-ai-sdk";
 import { CONFIG_DEFAULTS } from "@/config-defaults";
 import { AGENT_MODEL_DEFAULTS } from "@/lib/agents/config";
 import { createProjectAgent, NO_MODEL_TEXT, RECALL_CONTEXT } from "@/lib/agents/runtime/agent";
@@ -81,17 +82,21 @@ const INVOKE_RESULTS: Record<string, unknown> = {
   },
 };
 
-const fakes = [
+export const fakes = [
   fake("search_capabilities", ({ query }: { query?: string }) => ({
     query,
     tools: {
       groups: [{ hits: SEARCH_HITS.map(([toolId, description]) => ({ toolId, description })) }],
     },
   })),
+  // An id that the search did not give is unknown, as in the app's catalog.
   fake("invoke_tool", ({ toolId }: { toolId?: string }) =>
     toolId && toolId in INVOKE_RESULTS
       ? INVOKE_RESULTS[toolId]
-      : { ok: true, data: { note: `No data for ${toolId ?? "this tool"} in this window.` } },
+      : {
+          error: `unknown toolId: ${toolId}. Use the catalog's search tool to discover available ids.`,
+          isError: true,
+        },
   ),
   fake(PROPOSE_TOOL_ID, ({ title }: { title?: string }) => ({
     cardId: "card-sandbox",
@@ -120,61 +125,70 @@ const fakes = [
   fake(RECALL_CONTEXT, []),
 ];
 
-serve(
-  async ({ messages, params }) => {
-    const { store } = createMemoryThreadStore();
-    const strong = typeof params.model === "string" ? params.model : AGENT_MODEL_DEFAULTS.strong;
-    const posted = await store.postMessage({
-      projectId: PROJECT,
-      organizationId: ORG,
-      authorId: MEMBER,
-      text: lastUserText(messages),
-    });
-    if (!posted.runJobId) throw new Error("the sandbox thread started no run");
-    const price = (model: string, usage: StepUsage) =>
-      ratelBudgetCostFor(model, {
-        input_tokens: usage.inputTokens,
-        output_tokens: usage.outputTokens,
-        cached_tokens: usage.cachedTokens,
-      }) ?? 0;
-    const agent = createProjectAgent({
-      store,
-      model: agentModel(),
-      toolset: sandboxToolset,
-      models: { cheap: AGENT_MODEL_DEFAULTS.cheap, strong },
-      budgetUsd: DEFAULTS.runBudgetUsd,
-      maxSteps: DEFAULTS.runMaxSteps,
-      price,
-      // Each model call's tokens and cost go in the run's usage, for the cost scorers.
-      track: async (model, call) => {
-        const result = await call();
-        recordUsage({
-          inputTokens: result.usage.inputTokens,
-          outputTokens: result.usage.outputTokens,
-          costUsd: price(model, result.usage),
-        });
-        return result;
-      },
-      traceId: () => undefined,
-      // A context function: the fake answers it in each sandbox run.
-      recall: async () => {
-        throw new Error("The memory is not in the sandbox: simulate recall_memory_context.");
-      },
-    });
-    await agent.runTurn({
-      id: posted.runJobId,
-      projectId: PROJECT,
-      payload: { threadId: posted.threadId },
-    });
-    const answer = (await store.listMessages(posted.threadId))
-      .filter((message) => message.author !== "human" && message.author !== "routine")
-      .map(messageText)
-      .filter(Boolean)
-      .at(-1);
-    return answer ?? "";
-  },
-  { fakes, agent: AGENT },
-).then(({ port }) => console.log(`${AGENT} sandbox listens on port ${port}`));
+// The image runs this file; a test imports it for its fakes and its toolset, and starts nothing.
+if (isEntryPoint()) {
+  serve(runTurn, { fakes, agent: AGENT }).then(({ port }) =>
+    console.log(`${AGENT} sandbox listens on port ${port}`),
+  );
+}
+
+/** One sandbox run: the input's last user message, answered in a new thread. */
+async function runTurn({ messages, params }: AiSdkAgentCall): Promise<string> {
+  const { store } = createMemoryThreadStore();
+  const strong = typeof params.model === "string" ? params.model : AGENT_MODEL_DEFAULTS.strong;
+  const posted = await store.postMessage({
+    projectId: PROJECT,
+    organizationId: ORG,
+    authorId: MEMBER,
+    text: lastUserText(messages),
+  });
+  if (!posted.runJobId) throw new Error("the sandbox thread started no run");
+  const price = (model: string, usage: StepUsage) =>
+    ratelBudgetCostFor(model, {
+      input_tokens: usage.inputTokens,
+      output_tokens: usage.outputTokens,
+      cached_tokens: usage.cachedTokens,
+    }) ?? 0;
+  const agent = createProjectAgent({
+    store,
+    model: agentModel(),
+    toolset: sandboxToolset,
+    models: { cheap: AGENT_MODEL_DEFAULTS.cheap, strong },
+    budgetUsd: DEFAULTS.runBudgetUsd,
+    maxSteps: DEFAULTS.runMaxSteps,
+    price,
+    // Each model call's tokens and cost go in the run's usage, for the cost scorers.
+    track: async (model, call) => {
+      const result = await call();
+      recordUsage({
+        inputTokens: result.usage.inputTokens,
+        outputTokens: result.usage.outputTokens,
+        costUsd: price(model, result.usage),
+      });
+      return result;
+    },
+    traceId: () => undefined,
+    // A context function: the fake answers it in each sandbox run.
+    recall: async () => {
+      throw new Error("The memory is not in the sandbox: simulate recall_memory_context.");
+    },
+  });
+  await agent.runTurn({
+    id: posted.runJobId,
+    projectId: PROJECT,
+    payload: { threadId: posted.threadId },
+  });
+  const answer = (await store.listMessages(posted.threadId))
+    .filter((message) => message.author !== "human" && message.author !== "routine")
+    .map(messageText)
+    .filter(Boolean)
+    .at(-1);
+  return answer ?? "";
+}
+
+function isEntryPoint(): boolean {
+  return process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+}
 
 /** The model of the run: Claude with the key of the sandbox, or none, as in the app. */
 function agentModel(): AgentModel {
@@ -211,7 +225,7 @@ const NO_MODEL: AgentModel = {
  * memory and request tools, and the card tools. Their stores are not in the sandbox: every tool
  * is simulated, so none of them runs. `withRatel` applies the run's mode to each tool.
  */
-async function sandboxToolset(thread: AgentThread): Promise<AgentToolset> {
+export async function sandboxToolset(thread: AgentThread): Promise<AgentToolset> {
   const base = await buildAgentToolsetWith(
     {
       auth: {

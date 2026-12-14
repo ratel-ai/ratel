@@ -9,7 +9,7 @@
     "build": "node ../scripts/link-ee.mjs --auto && pnpm mcp-apps:build && next build",
     "start": "next start",
     "typecheck": "node ../scripts/link-ee.mjs --auto && pnpm mcp-apps:build && tsc --noEmit",
-    "lint": "biome check src scripts",
+    "lint": "biome check src scripts sandbox",
     "pretest": "tsx --no-wasm-code-gc scripts/test-snapshot.mts",
     "test": "pnpm mcp-apps:build && tsx --no-wasm-code-gc --test --test-force-exit --test-concurrency=${TEST_CONCURRENCY:-4} ${TEST_SHARD:+--test-shard=$TEST_SHARD} \"src/*.test.ts\" \"src/lib/**/*.test.ts\" \"src/app/**/*.test.ts\" \"scripts/**/*.test.mjs\"",
     "test:ci": "pnpm mcp-apps:build && pnpm pretest && tsx --no-wasm-code-gc scripts/test-shards/run.mjs",
