@@ -20,7 +20,7 @@ export function improvementsCrumbs(projectId?: string): NavCrumb[] {
 
 /** Improvements / Fixes: above a fix and what hangs off it. */
 export function fixesCrumbs(projectId?: string): NavCrumb[] {
-  return [...improvementsCrumbs(projectId), crumb("Fixes", projectId, "/improvement/fixes")];
+  return [crumb("Fixes", projectId, "/improvement/fixes")];
 }
 
 /** Intents: above All intents, Flows and Map. */
@@ -30,12 +30,12 @@ export function intentsCrumbs(projectId?: string): NavCrumb[] {
 
 /** Agent health: above Self-corrections and the Agent health Tasks pages. */
 export function agentHealthCrumbs(projectId?: string): NavCrumb[] {
-  return [crumb("Agent health", projectId, "/health")];
+  return [crumb("Agent Health", projectId, "/health")];
 }
 
-/** Catalog: above Tools, Skills and Test a search. */
+/** Context: above prompts, tools, skills and models. */
 export function catalogCrumbs(projectId?: string): NavCrumb[] {
-  return [crumb("Catalog", projectId, "/catalogs")];
+  return [crumb("Context", projectId, "/catalogs")];
 }
 
 /** Traces: above a trace, a turn, Compare. */

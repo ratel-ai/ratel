@@ -1,6 +1,9 @@
-/** One scorer's page: its results over time. No page lists scorers. */
+export function scorersHref(projectId: string) {
+  return `/project/${encodeURIComponent(projectId)}/scorers`;
+}
+/** One scorer's results over time. */
 export function scorerHref(projectId: string, scorerId: string): string {
-  return `/project/${encodeURIComponent(projectId)}/scorers/${encodeURIComponent(scorerId)}`;
+  return `${scorersHref(projectId)}/${encodeURIComponent(scorerId)}`;
 }
 
 export function traceHref(projectId: string, traceId: string): string {

@@ -8,9 +8,9 @@ export const CATALOG_DESCRIPTION =
 
 /** The header each Catalog page draws while it loads: its own, its buttons' places held. */
 const HEADERS = {
-  home: { title: "Catalog", crumbs: undefined, description: CATALOG_DESCRIPTION, buttons: 2 },
-  tools: { title: "Tools", crumbs: catalogCrumbs(), description: undefined, buttons: 1 },
-  skills: { title: "Skills", crumbs: catalogCrumbs(), description: undefined, buttons: 2 },
+  home: { title: "Context", crumbs: undefined, description: CATALOG_DESCRIPTION, buttons: 1 },
+  tools: { title: "Tools & Skills", crumbs: catalogCrumbs(), description: undefined, buttons: 0 },
+  skills: { title: "Tools & Skills", crumbs: catalogCrumbs(), description: undefined, buttons: 1 },
   prompts: { title: "Prompts", crumbs: catalogCrumbs(), description: undefined, buttons: 1 },
   models: { title: "Models", crumbs: catalogCrumbs(), description: undefined, buttons: 1 },
 } as const;

@@ -21,13 +21,10 @@ test("a page's crumbs follow the rail's groups, linked to each group's landing p
   assert.deepEqual(improvementsCrumbs(P1), [
     { label: "Improvements", href: `${root}/improvement` },
   ]);
-  assert.deepEqual(fixesCrumbs(P1), [
-    { label: "Improvements", href: `${root}/improvement` },
-    { label: "Fixes", href: `${root}/improvement/fixes` },
-  ]);
+  assert.deepEqual(fixesCrumbs(P1), [{ label: "Fixes", href: `${root}/improvement/fixes` }]);
   assert.deepEqual(intentsCrumbs(P1), [{ label: "Intents", href: `${root}/intents` }]);
-  assert.deepEqual(agentHealthCrumbs(P1), [{ label: "Agent health", href: `${root}/health` }]);
-  assert.deepEqual(catalogCrumbs(P1), [{ label: "Catalog", href: `${root}/catalogs` }]);
+  assert.deepEqual(agentHealthCrumbs(P1), [{ label: "Agent Health", href: `${root}/health` }]);
+  assert.deepEqual(catalogCrumbs(P1), [{ label: "Context", href: `${root}/catalogs` }]);
   assert.deepEqual(tracesCrumbs(P1), [{ label: "Traces", href: `${root}/traces` }]);
   assert.deepEqual(dashboardsCrumbs(P1), [{ label: "Dashboards", href: dashboardsHref(P1) }]);
   assert.deepEqual(alertsCrumbs(P1), [{ label: "Alerts", href: alertsHref(P1) }]);

@@ -701,6 +701,27 @@ async function explain(client: PGlite, query: SQL): Promise<string> {
 
 // — Seed ———————————————————————————————————————————————————————————————————
 
+test("workflow invocations separate a pipeline from unmarked agents in the same project", async () => {
+  const { client, db } = await seeded();
+  try {
+    await insertOtelSpans(
+      PROJECT_ID,
+      [
+        span(900, { at: 300, agentKey: "pipeline", operationName: "invoke_workflow" }),
+        span(901, { at: 400, agentKey: "pipeline", operationName: "chat" }),
+      ],
+      db,
+    );
+    const activity = await createDrizzleAgentStore(db).readActivity(PROJECT_ID, WINDOW);
+    assert.deepEqual(
+      activity.agents.filter((a) => a.workflow).map((a) => a.key),
+      ["pipeline"],
+    );
+    assert.equal(activity.agents.filter((a) => !a.workflow).length, 3);
+  } finally {
+    await client.close();
+  }
+});
 async function seeded(open = createMigratedPGlite): Promise<{ client: PGlite; db: TestDb }> {
   const client = await open();
   await client.exec(`

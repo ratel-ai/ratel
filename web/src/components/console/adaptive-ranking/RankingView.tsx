@@ -6,8 +6,9 @@ import { Section } from "@ratel/design-system/section";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
+import { ToolsSkillsTabs } from "@/components/console/catalog/ToolsSkillsTabs";
 import { GraphPicker } from "@/components/console/intents/GraphPicker";
-import { improvementsCrumbs, type NavCrumb } from "@/lib/console/crumbs";
+import { catalogCrumbs, type NavCrumb } from "@/lib/console/crumbs";
 import { projectRoot } from "@/lib/console/navigation";
 import type {
   ChecklistStep,
@@ -31,7 +32,7 @@ export const RANKING_DESCRIPTION =
  */
 export function adaptiveRankingCrumbs(projectId?: string): NavCrumb[] {
   return [
-    ...improvementsCrumbs(projectId),
+    ...catalogCrumbs(projectId),
     projectId
       ? {
           label: "Adaptive ranking",
@@ -68,6 +69,7 @@ const pct = (value: number) => `${Math.round(value * 100)}%`;
  * behind Details.
  */
 export function RankingView({
+  projectId,
   title,
   crumbs,
   choices,
@@ -76,6 +78,7 @@ export function RankingView({
   intentsHref,
   emptyChecklist,
 }: {
+  projectId?: string;
   title: string;
   crumbs: readonly Crumb[];
   choices: readonly GraphChoice[];
@@ -94,6 +97,7 @@ export function RankingView({
   return (
     <Page>
       <PageHeader
+        tabs={projectId ? <ToolsSkillsTabs projectId={projectId} /> : undefined}
         title={title}
         crumbs={crumbs}
         description={RANKING_DESCRIPTION}

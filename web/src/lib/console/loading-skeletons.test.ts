@@ -81,21 +81,21 @@ function header(html: string): { crumbs: string[]; title: string } {
 
 test("each Catalog skeleton draws its page's real header, crumbs unlinked", () => {
   const home = markup(createElement(CatalogSkeleton, { page: "home" }));
-  assert.deepEqual(header(home), { crumbs: [], title: "Catalog" });
+  assert.deepEqual(header(home), { crumbs: [], title: "Context" });
   assert.match(home, /Every tool and skill your agent can use/);
   for (const [page, title] of [
-    ["tools", "Tools"],
-    ["skills", "Skills"],
+    ["tools", "Tools & Skills"],
+    ["skills", "Tools & Skills"],
   ] as const) {
     const html = markup(createElement(CatalogSkeleton, { page }));
-    assert.deepEqual(header(html), { crumbs: ["Catalog"], title });
+    assert.deepEqual(header(html), { crumbs: ["Context"], title });
     assert.doesNotMatch(html, /<a /, "no link before the page knows its project");
   }
 });
 
 test("Test a search's skeleton draws the real header, the search box and the first-run panel", () => {
   const html = markup(createElement(PlaygroundSkeleton));
-  assert.deepEqual(header(html), { crumbs: ["Catalog"], title: "Test a search" });
+  assert.deepEqual(header(html), { crumbs: ["Context"], title: "Test a search" });
   assert.match(html, /See which tools your agent finds for an ask, and why\./);
   assert.match(html, /border-line-strong bg-raised/, "the search box's frame");
   assert.match(html, />Try</, "the suggested asks' row");

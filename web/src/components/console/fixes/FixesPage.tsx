@@ -3,7 +3,6 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import Link from "next/link";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
-import { improvementsCrumbs } from "@/lib/console/crumbs";
 import { APP_NAME } from "@/lib/platform/app-config";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import type { ArchivedFix } from "@/lib/views/fixes/archived";
@@ -64,7 +63,6 @@ export function FixesPage({
     <Page>
       <PageHeader
         title="Fixes"
-        crumbs={improvementsCrumbs(projectId)}
         description={FIXES_DESCRIPTION}
         actions={<AnalysisStatus projectId={projectId} section="fixes" initial={progress} />}
       />
@@ -96,16 +94,6 @@ export function FixesPage({
                 <Link href={`${root}/health`} className={buttonVariants({ variant: "secondary" })}>
                   Open Agent health
                 </Link>
-              }
-              secondary={
-                model.rewritesOn ? (
-                  <Link
-                    href={`${root}/quality`}
-                    className="rounded-md text-ui text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
-                  >
-                    Analyse searches on Quality
-                  </Link>
-                ) : null
               }
             />
           </div>

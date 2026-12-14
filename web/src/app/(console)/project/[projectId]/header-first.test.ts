@@ -48,6 +48,7 @@ import {
   TemplatesSkeleton,
 } from "@/components/console/dashboards/DashboardsSkeletons";
 import { ExploreSkeleton } from "@/components/console/explore/ExploreSkeleton";
+import { FixesSkeleton } from "@/components/console/fixes/FixesSkeleton";
 import { HallucinationsSkeleton } from "@/components/console/hallucinations/HallucinationsSkeleton";
 import { SummarySkeleton } from "@/components/console/health/v2/SummarySkeleton";
 import { IntentsSkeleton } from "@/components/console/intents/IntentsSkeleton";
@@ -87,7 +88,7 @@ const PAGES: readonly [string, Page, (props: never) => ReactNode][] = [
   ["Calibration", calibrationPage, CalibrationDetailSkeleton],
   ["Calibration mismatches", mismatchesPage, MismatchesSkeleton],
   ["Selection inspector", selectionPage, SelectionSkeleton],
-  ["Quality, Misses", qualityPage, QualitySkeleton],
+  ["Retired Quality page", qualityPage, FixesSkeleton],
   ["Quality, Experiments", qualityExperimentsPage, QualitySkeleton],
   ["Quality, Descriptions", qualityDescriptionsPage, QualitySkeleton],
   ["Agent health", healthPage, SummarySkeleton],

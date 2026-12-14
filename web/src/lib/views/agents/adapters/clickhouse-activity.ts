@@ -72,6 +72,7 @@ export function clickHouseAgentActivity(client: ClickHouseClient): AgentActivity
 function agentsQuery(window: AgentWindow): string {
   return `
     SELECT agent AS key,
+      max(has_workflow) AS workflow,
       count() AS calls,
       countIf(failed) AS errors,
       toFloat64(sum(cost)) AS cost_usd,
@@ -84,6 +85,7 @@ function agentsQuery(window: AgentWindow): string {
     FROM (
       SELECT agent, trace_id,
         max(failed) AS failed,
+        countIf(operation_name = 'invoke_workflow') > 0 AS has_workflow,
         sum(cost_usd) AS cost,
         dateDiff('microsecond', min(started_at), max(ended_at)) / 1000 AS duration_ms,
         min(started_at) AS first_seen_at,
@@ -135,6 +137,7 @@ function agentSpans(window: AgentWindow): string {
 type SumMap = [(string | number)[], (string | number)[]];
 
 interface AgentScanRow {
+  workflow: number;
   key: string;
   calls: string | number;
   errors: string | number;
@@ -199,6 +202,7 @@ function queryParams(
 function toStatsRow(row: AgentScanRow): AgentStatsRow {
   return {
     key: row.key,
+    workflow: Boolean(Number(row.workflow)),
     calls: Number(row.calls),
     errors: Number(row.errors),
     cost_usd: row.cost_usd,
