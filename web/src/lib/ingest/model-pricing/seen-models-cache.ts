@@ -6,8 +6,8 @@ import { listSeenModels, type SeenModel } from "./store";
  * The models a project's calls used, cached per project in this process. {@link listSeenModels}
  * groups 30 days of model calls; on a busy project that read takes long, and Settings > General
  * ran it on each load. The list changes slowly: a few minutes old is still right for "the models
- * you used". A save or a reset of a price, and the re-price after it, call `invalidate`, so the
- * person who changed a price sees the new counts on the next load.
+ * you used". A price changes the counts only once its re-price restates the stored calls: the
+ * re-price after a save or a reset calls `invalidate`, so the next load counts them again.
  *
  * Rules:
  * - A result younger than `freshMs` is reused. An older one is returned at once, and one read in
