@@ -107,8 +107,9 @@ case "$tier:$code" in
   *) fail "the console answered $code to a visitor" ;;
 esac
 
-# Production: one trace goes in with the first API key, and RQL reads it back. With Kafka the
-# route answers 202 and the worker stores the trace from the topic, so the read waits for it.
+# Production: one trace goes in with the first API key, and RQL reads it back. The route answers
+# 200 when it stored the trace and 202 when a queue holds it (Kafka, or the Postgres queue), so
+# the read waits for the worker.
 if [ "$tier" != playground ]; then
   trace=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
   now="$(date +%s)000000000"
@@ -123,9 +124,10 @@ if [ "$tier" != playground ]; then
 JSON
   code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' -X POST "$url/v1/traces" \
     -H "Authorization: Bearer $key" -H 'Content-Type: application/json' --data-binary "@$work/trace.json" || true)
-  want=200
-  [ "$tier" != kafka ] || want=202
-  if [ "$code" = "$want" ]; then say "POST /v1/traces with the key: $code"; else fail "POST /v1/traces with the key answered $code, not $want"; fi
+  case "$code" in
+    200 | 202) say "POST /v1/traces with the key: $code" ;;
+    *) fail "POST /v1/traces with the key answered $code, not 200 or 202" ;;
+  esac
 
   cat > "$work/rql.json" <<JSON
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_rql","arguments":{"text":"select count(*) as traces from traces"}}}
