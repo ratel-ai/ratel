@@ -41,7 +41,7 @@ def _dots(svg: Svg, t: Theme, w: int, h: int) -> None:
 
 def hero(t: Theme) -> str:
     w, h = 960, 384
-    svg = Svg(w, h, "Ratel, the continuous improvement layer for AI agents: from real runs to better agents")
+    svg = Svg(w, h, "Ratel, the continuous improvement platform for AI agents: from real runs to better agents")
     _dots(svg, t, w, h)
     # Each line rises into place once; without CSS animation, everything simply shows.
     svg.css.append(
@@ -62,7 +62,7 @@ def hero(t: Theme) -> str:
     svg.add("</g>")
 
     svg.add('<g class="up" style="animation-delay:.2s">')
-    svg.text(w / 2, 114, "THE CONTINUOUS IMPROVEMENT LAYER FOR AI AGENTS", "MM", 13, t.accent_text, "middle", 2.4)
+    svg.text(w / 2, 114, "THE CONTINUOUS IMPROVEMENT PLATFORM FOR AI AGENTS", "MM", 13, t.accent_text, "middle", 2.4)
     svg.add("</g>")
 
     line1 = shaped("From real runs", "AG", HEADLINE, 0, 0, TRACK)[1]
