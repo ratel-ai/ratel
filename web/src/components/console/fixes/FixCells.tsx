@@ -103,7 +103,7 @@ export function MeasuredEffectValue({
   icons = false,
   className,
 }: {
-  fix: Pick<Fix, "detail" | "effect" | "gain">;
+  fix: Pick<Fix, "source" | "detail" | "effect" | "gain">;
   icons?: boolean;
   className?: string;
 }) {

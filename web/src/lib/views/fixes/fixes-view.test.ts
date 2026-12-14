@@ -671,6 +671,8 @@ test("session fixes marked applied have their own table, with before, since and 
   assert.match(text, /Fix Affects Before Since applied Result/);
   assert.match(text, /Make it fail clearly .*13 a week 2\.3 a week Working/);
   assert.match(section, /data-fix-verdict="working"/);
+  // The row shows the short title ("Make it fail clearly"), so the tool it leaves out is a pin.
+  assert.match(section, /href="\/project\/p1\/improvement\/fixes\?tool=save_note"/);
   assert.doesNotMatch(text, FORBIDDEN);
   // The Panel: the verdict leads, then before and since with the counts behind them, then the change.
   const fix = withApplied.measured![0]!;

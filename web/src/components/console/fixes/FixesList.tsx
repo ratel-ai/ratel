@@ -43,12 +43,7 @@ import {
   type ReleaseSide,
   releaseOptions,
 } from "@/lib/views/fixes/release";
-import {
-  filterOptions,
-  measuredEffect,
-  problemFigure,
-  splitByTest,
-} from "@/lib/views/fixes/review";
+import { filterOptions, isTested, problemFigure, splitByTest } from "@/lib/views/fixes/review";
 import { filterFixes, findFix } from "@/lib/views/fixes/select";
 import { type FixVerdict, weekly } from "@/lib/views/fixes/session-effect";
 import { type FixShipped, shippedFor, shippedLabel } from "@/lib/views/fixes/shipped";
@@ -504,10 +499,11 @@ export function FixesList({
   };
 
   const onFilter = (param: keyof FixFilters, value: string) => setFilters({ [param]: value });
-  const pins = (fix: Fix) => (
+  /** The pins under a row's title; `title` is the text the row shows, so a tool it names is not pinned again. */
+  const pins = (fix: Fix, title: string = fix.title) => (
     <AffectsPins
       subject={fix.subject}
-      title={fix.title}
+      title={title}
       hrefFor={(param, value) => hrefWith({ [param]: value })}
       onFilter={onFilter}
     />
@@ -613,7 +609,11 @@ export function FixesList({
       cell: (fix) => (
         <span className="flex min-w-0 flex-col gap-1.5 max-xl:py-2">
           <FixTitleCell fix={rowTitle(fix, proven)} />
-          {proven ? null : <span className="flex min-w-0 pl-6.5 xl:hidden">{pins(fix)}</span>}
+          {proven ? null : (
+            <span className="flex min-w-0 pl-6.5 xl:hidden">
+              {pins(fix, rowTitle(fix, proven).short)}
+            </span>
+          )}
         </span>
       ),
     },
@@ -625,7 +625,7 @@ export function FixesList({
             header: "Affects",
             className: "w-full max-w-0 max-xl:hidden",
             headerClassName: "max-xl:hidden",
-            cell: (fix) => pins(fix),
+            cell: (fix) => pins(fix, rowTitle(fix, proven).short),
           } satisfies Column<Fix>,
         ]),
     // A fix with a target shows its own number before and since; the rest, how often the issue happens a week.
@@ -847,7 +847,7 @@ function NarrowReadings({
   icons: boolean;
 }) {
   const problem = problemFigure(fix);
-  const effect = withEffect && measuredEffect(fix) !== null;
+  const effect = withEffect && isTested(fix);
   if (!problem && !effect && !fix.evidence) return null;
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 lg:hidden">

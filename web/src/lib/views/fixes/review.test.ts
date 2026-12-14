@@ -33,6 +33,45 @@ test("a fix is tested when a replay or a savings figure measured it", () => {
   assert.equal(isTested(byId(model.open, "issue:i-retry")), false);
 });
 
+test("a session issue's expected gain is a bound, not a test: its fix is not tested", () => {
+  const draft = byId(measured.open, "craft:c-merge");
+  // A session issue's fix carries the most it could save, if the change ends the issue.
+  const session: Fix = { ...draft, id: "session:s1", source: "session" };
+  assert.ok(session.gain && session.gain.tokens !== null);
+  assert.equal(isTested(session), false);
+  assert.equal(measuredEffect(session), null);
+  assert.deepEqual(splitByTest([session]), { tested: [], untested: [session] });
+});
+
+test("tested does not depend on the period: each tested fix shows its effect in every period", () => {
+  const draft = byId(measured.open, "craft:c-merge");
+  // Wasted calls alone, a few a month: they round to zero a day. They are no measured saving.
+  const fewCalls: Fix = {
+    ...draft,
+    id: "craft:few",
+    gain: {
+      windowDays: 30,
+      roundTrips: 0,
+      calls: 10,
+      tokens: null,
+      usd: null,
+      ms: null,
+      wasted: { calls: 10, failed: true, bytes: 0 },
+    },
+  };
+  // A saving over an unknown window has no rate in any period.
+  const noWindow: Fix = {
+    ...draft,
+    id: "craft:nowindow",
+    gain: { ...draft.gain!, windowDays: null },
+  };
+  assert.equal(isTested(fewCalls), false);
+  assert.equal(isTested(noWindow), false);
+  for (const fix of [...measured.open, ...model.open, fewCalls, noWindow])
+    for (const period of ["day", "week", "month"] as const)
+      assert.equal(measuredEffect(fix, period) !== null, isTested(fix), `${fix.id} ${period}`);
+});
+
 test("split by test keeps the order of each side and loses no fix", () => {
   const { tested, untested } = splitByTest(measured.open);
   assert.deepEqual(
@@ -71,7 +110,7 @@ test("the problem: an unused tool's days, else the issue's figure, else what the
   // "Not called in 30 days" says more about a retire than the issue's share of turns.
   assert.deepEqual(problemFigure(byId(model.open, "craft:c-retire")), {
     display: "30 days",
-    caption: "Never called",
+    caption: "Not called",
   });
   assert.deepEqual(problemFigure(byId(model.open, "craft:c-merge")), {
     display: "50%",

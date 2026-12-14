@@ -46,7 +46,7 @@ const EVIDENCE_CELLS: Readonly<Record<EvidenceStrength, number>> = {
 };
 
 /** The open fixes in two lists, each in its given order: the ones a test measured, then the rest. */
-export function splitByTest<T extends Pick<Fix, "detail" | "gain">>(
+export function splitByTest<T extends Pick<Fix, "source" | "detail" | "gain">>(
   fixes: readonly T[],
 ): { tested: T[]; untested: T[] } {
   const tested: T[] = [];
@@ -55,19 +55,32 @@ export function splitByTest<T extends Pick<Fix, "detail" | "gain">>(
   return { tested, untested };
 }
 
-/** Whether a test on past runs measured the fix: a savings figure, or a replay of past searches. */
-export function isTested(fix: Pick<Fix, "detail" | "gain">): boolean {
-  return measuredEffect(fix) !== null;
+/**
+ * Whether a test on past runs measured the fix: a replay of past searches, or tokens, cost or
+ * waiting saved over a known window. Not the period's rounding: a fix is tested in every period
+ * or in none. A session issue's gain is the most the change could save (if it ends the issue), a
+ * bound and not a measurement, so its fix is not tested.
+ */
+export function isTested(fix: Pick<Fix, "source" | "detail" | "gain">): boolean {
+  if (replayOf(fix)) return true;
+  const gain = fix.source === "session" ? null : fix.gain;
+  return (
+    gain !== null &&
+    gain.windowDays !== null &&
+    gain.windowDays > 0 &&
+    (gain.tokens !== null || gain.usd !== null || gain.ms !== null)
+  );
 }
 
-/** What the test measured over the period; null when nothing was measured. */
+/** What the test measured over the period; null when the fix is not tested. */
 export function measuredEffect(
-  fix: Pick<Fix, "detail" | "gain">,
+  fix: Pick<Fix, "source" | "detail" | "gain">,
   period: SavingsPeriod = "month",
 ): MeasuredEffect | null {
-  const text = fixSavingsText(fix.gain, period);
+  if (!isTested(fix)) return null;
+  const text = fix.source === "session" ? null : fixSavingsText(fix.gain, period);
   if (text) return { kind: "savings", text };
-  const replay = fix.detail.source === "rewrite" ? fix.detail.row.effect : null;
+  const replay = replayOf(fix);
   return replay ? { kind: "replay", delta: replay.delta, direction: replay.direction } : null;
 }
 
@@ -82,7 +95,8 @@ export function problemFigure(
   const evidence = fix.evidence?.detail ?? "";
   // "Not called in 90 days" says more about an unused tool than how many turns it is in.
   const silent = fix.kind === "retire" ? /^Not called in ([\d,]+) days?/.exec(evidence) : null;
-  if (silent) return { display: `${silent[1]} days`, caption: "Never called" };
+  // The data says only that it was not called in the window, not that it never was.
+  if (silent) return { display: `${silent[1]} days`, caption: "Not called" };
   const issue = fix.issues.find((entry) => entry.figure !== null);
   if (issue?.figure) return { display: issue.figure.display, caption: issue.title };
   if (fix.detail.source === "rewrite" && fix.detail.row.missed > 0) {
@@ -185,6 +199,10 @@ export function filterOptions(
     (kind) => kind === filters.kind || fixes.some((fix) => fix.kind === kind),
   ).map((kind: FixKind) => ({ value: kind, label: FIX_KIND_LABELS[kind] }));
   return { kinds, tasks: byLabel(tasks), tools: byLabel(tools), intents };
+}
+
+function replayOf(fix: Pick<Fix, "detail">): SuggestionEffect | null {
+  return fix.detail.source === "rewrite" ? fix.detail.row.effect : null;
 }
 
 function escapeRegExp(text: string): string {
