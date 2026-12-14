@@ -20,7 +20,8 @@ type Param = RowPin["param"];
 
 const WORD: Readonly<Record<Param, string>> = { tool: "tool", task: "task", topic: "intent" };
 
-const PIN_TEXT = "h-5 border-transparent bg-transparent px-0 text-xs text-fg-subtle group-hover/pin:text-fg group-hover/pin:underline";
+const PIN_TEXT =
+  "h-5 border-transparent bg-transparent px-0 text-xs text-fg-subtle group-hover/pin:text-fg group-hover/pin:underline";
 
 /** A row's pin: a task with its color square and its chain of steps, a tool in mono, an intent in plain words. */
 function rowPin(pin: RowPin, className: string): ReactNode {

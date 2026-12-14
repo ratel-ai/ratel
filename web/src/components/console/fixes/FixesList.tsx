@@ -957,7 +957,7 @@ function Filters({
   const noun = total === 1 ? "fix" : "fixes";
   return (
     <FilterBar
-      className="gap-x-3 gap-y-3"
+      className="gap-x-3 gap-y-3 max-sm:[&>div]:ml-0"
       search={
         <p className="inline-flex items-baseline gap-2.5 text-ui text-fg-muted" data-fix-count="">
           <span aria-hidden className="size-2 shrink-0 rotate-45 self-center bg-accent-mark" />
