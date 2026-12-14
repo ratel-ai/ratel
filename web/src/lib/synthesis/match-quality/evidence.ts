@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, lte } from "drizzle-orm";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import type { ExperimentWindow } from "@/lib/synthesis/experiments/service";
 import {
@@ -9,6 +10,7 @@ import {
   resolveAttributionMode,
 } from "@/lib/synthesis/quality/ground-truth";
 import type { QualitySelectionDiagnostics } from "@/lib/synthesis/quality/queries";
+import { loadInvocationsCh, loadRecentSearchPayloadsCh } from "./clickhouse-search-source";
 import type { EvalArm, EvalItem, RevealedSource, RunCensus } from "./types";
 
 /**
@@ -98,26 +100,29 @@ export async function loadInvokedToolsBySearchId(
   // later is a different session reusing an id rather than a follow-through.
   const until = new Date(window.until.getTime() + 60 * 60 * 1000);
 
-  const rows = await db
-    .select({
-      searchId: traceEvents.searchId,
-      toolId: traceEvents.toolId,
-    })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        inArray(traceEvents.type, [...INVOKE_TYPES]),
-        isNotNull(traceEvents.searchId),
-        isNotNull(traceEvents.toolId),
-        inArray(traceEvents.searchId, [...searchIds]),
-        gte(traceEvents.occurredAt, window.since),
-        lte(traceEvents.occurredAt, until),
-      ),
-    )
-    // Ordered so "the first invocation wins" is a fact about time rather than
-    // about whatever order the planner happened to return rows in.
-    .orderBy(asc(traceEvents.occurredAt));
+  const client = await telemetryReadClient();
+  const rows = client
+    ? await loadInvocationsCh(client, projectId, INVOKE_TYPES, searchIds, window.since, until)
+    : await db
+        .select({
+          searchId: traceEvents.searchId,
+          toolId: traceEvents.toolId,
+        })
+        .from(traceEvents)
+        .where(
+          and(
+            eq(traceEvents.projectId, projectId),
+            inArray(traceEvents.type, [...INVOKE_TYPES]),
+            isNotNull(traceEvents.searchId),
+            isNotNull(traceEvents.toolId),
+            inArray(traceEvents.searchId, [...searchIds]),
+            gte(traceEvents.occurredAt, window.since),
+            lte(traceEvents.occurredAt, until),
+          ),
+        )
+        // Ordered so "the first invocation wins" is a fact about time rather than
+        // about whatever order the planner happened to return rows in.
+        .orderBy(asc(traceEvents.occurredAt));
 
   for (const row of rows) {
     if (!row.searchId || !row.toolId) continue;
@@ -362,19 +367,22 @@ export async function observeRetrieval(
   db: EvidenceDb = getDb(),
   limit = 200,
 ): Promise<RetrievalObservationResult> {
-  const rows = await db
-    .select({ payload: traceEvents.payload, topK: traceEvents.topK })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        eq(traceEvents.type, "search"),
-        gte(traceEvents.occurredAt, window.since),
-        lte(traceEvents.occurredAt, window.until),
-      ),
-    )
-    .orderBy(desc(traceEvents.occurredAt))
-    .limit(limit);
+  const client = await telemetryReadClient();
+  const rows = client
+    ? await loadRecentSearchPayloadsCh(client, projectId, window, limit)
+    : await db
+        .select({ payload: traceEvents.payload, topK: traceEvents.topK })
+        .from(traceEvents)
+        .where(
+          and(
+            eq(traceEvents.projectId, projectId),
+            eq(traceEvents.type, "search"),
+            gte(traceEvents.occurredAt, window.since),
+            lte(traceEvents.occurredAt, window.until),
+          ),
+        )
+        .orderBy(desc(traceEvents.occurredAt))
+        .limit(limit);
 
   // The most common stage list wins rather than the most recent, so one odd
   // search does not redescribe the whole window's configuration.

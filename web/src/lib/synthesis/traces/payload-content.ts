@@ -1,3 +1,4 @@
+import type { ClickHouseClient } from "@clickhouse/client";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { CloudEvent, CloudMessage } from "@/lib/ingest/cloud-schema";
 import {
@@ -10,6 +11,8 @@ import {
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
 import { events } from "@/lib/ingest/otlp/schema";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { projectParam } from "@/lib/platform/db/project-param";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
@@ -229,6 +232,35 @@ export async function loadPayloadContentSafely(
   }
 }
 
+/**
+ * `derivedAsks` on ClickHouse (RTL-2268): the payload's `prompt` read as Postgres `->>` reads it
+ * (a string as is, another JSON value as its text, null or none as nothing), trimmed of spaces as
+ * `btrim`, the earliest by event time.
+ */
+async function derivedAsksFromClickHouse(
+  client: ClickHouseClient,
+  projectId: string,
+  traceIds: readonly string[],
+): Promise<{ traceId: string | null; prompt: string }[]> {
+  return chRows<{ traceId: string; prompt: string }>(
+    client,
+    ch`SELECT trace_id AS traceId, argMin(derived, (event_time, id)) AS prompt
+      FROM (
+        SELECT trace_id, event_time, id,
+          trimBoth(multiIf(
+            JSONType(payload, 'prompt') = 'String', JSONExtractString(payload, 'prompt'),
+            JSONType(payload, 'prompt') IN ('Null', 'Missing'), '',
+            JSONExtractRaw(payload, 'prompt'))) AS derived
+        FROM trace_events FINAL
+        WHERE project_id = ${projectId} AND trace_id IN ${[...traceIds]}
+          AND type = ${OTLP_MODEL_CALL}
+      )
+      WHERE derived != ''
+      GROUP BY trace_id
+      ORDER BY trace_id`,
+  );
+}
+
 /** The first prompt ingest derived into `trace_events` for each run. */
 async function derivedAsks(
   projectId: string,
@@ -236,25 +268,28 @@ async function derivedAsks(
   db: PayloadDb,
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
+  const client = traceIds.length > 0 ? await telemetryReadClient() : null;
   for (let i = 0; i < traceIds.length; i += ID_CHUNK) {
-    const rows = await db
-      .selectDistinctOn([traceEvents.traceId], {
-        traceId: traceEvents.traceId,
-        prompt: DERIVED_PROMPT,
-      })
-      .from(traceEvents)
-      .where(
-        and(
-          eq(traceEvents.projectId, projectParam(projectId)),
-          inArray(traceEvents.traceId, traceIds.slice(i, i + ID_CHUNK)),
-          eq(traceEvents.type, OTLP_MODEL_CALL),
-          sql`${DERIVED_PROMPT} <> ''`,
-        ),
-      )
-      .orderBy(
-        traceEvents.traceId,
-        sql`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`,
-      );
+    const rows = client
+      ? await derivedAsksFromClickHouse(client, projectId, traceIds.slice(i, i + ID_CHUNK))
+      : await db
+          .selectDistinctOn([traceEvents.traceId], {
+            traceId: traceEvents.traceId,
+            prompt: DERIVED_PROMPT,
+          })
+          .from(traceEvents)
+          .where(
+            and(
+              eq(traceEvents.projectId, projectParam(projectId)),
+              inArray(traceEvents.traceId, traceIds.slice(i, i + ID_CHUNK)),
+              eq(traceEvents.type, OTLP_MODEL_CALL),
+              sql`${DERIVED_PROMPT} <> ''`,
+            ),
+          )
+          .orderBy(
+            traceEvents.traceId,
+            sql`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`,
+          );
     for (const row of rows) if (row.traceId && row.prompt) out.set(row.traceId, row.prompt);
   }
   return out;
