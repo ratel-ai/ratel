@@ -6,6 +6,7 @@ import {
   RepositoryNotInstalledError,
   type TreeEntry,
 } from "./port";
+import { readTarballFiles, type TarballRead } from "./tarball";
 
 /** What a link needs to be read: the repository and the App installation on it. */
 export type ReadableLink = Pick<ProjectRepositoryRow, "fullName" | "installationId">;
@@ -20,6 +21,11 @@ export type RepositorySnapshot = {
   truncated: boolean;
   /** One file of the same commit as UTF-8 text, or `null` when there is none at `path`. */
   readFile(path: string): Promise<string | null>;
+  /**
+   * The files of the same commit that `read` keeps, from one download of the commit's tarball:
+   * for a search over every source, where one read per file costs too many requests.
+   */
+  readFiles?(read: TarballRead): Promise<Map<string, string>>;
 };
 
 const FULL_SHA = /^[0-9a-f]{40}$/;
@@ -44,5 +50,6 @@ export async function readRepositoryAt(
     tree: [...tree.entries].sort((a, b) => a.path.localeCompare(b.path)),
     truncated: tree.truncated,
     readFile: (path) => app.readFile(repository, sha, path),
+    readFiles: async (read) => readTarballFiles(await app.downloadTarball(repository, sha), read),
   };
 }

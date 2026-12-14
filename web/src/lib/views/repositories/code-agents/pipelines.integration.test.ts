@@ -1,0 +1,331 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, before, beforeEach, describe, test } from "node:test";
+import { drizzle } from "drizzle-orm/pglite";
+import type { getDb } from "@/lib/platform/db/client";
+import * as platform from "@/lib/platform/db/tables";
+import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { FakeGitHubApp } from "../github/fake";
+import { linkCodeAgents, traceKeysOf } from "../links/link-agents";
+import { codeAgentLinkStore } from "../links/store";
+import type { ProjectRepositoryRow } from "../schema";
+import { createDrizzleCodeAgentStore } from "./adapters/drizzle-store";
+import { PIPELINES, PIPELINES_REPO } from "./fixtures";
+import { type DetectJobDeps, runDetectJob } from "./job";
+import type { FactsModel } from "./ports";
+
+/**
+ * The real flow on one app with five pipelines, shaped like ratel-ai/ratel's `web`: the traces
+ * show ten agent keys, the detection finds where the code sets each one, and the linking links
+ * each key to the code agent that sets it.
+ */
+
+const PROJECT = "11111111-1111-4111-8111-111111111111";
+const ORG = "22222222-2222-4222-8222-222222222222";
+const REPOSITORY_ID = 1095;
+const SHA = "7".repeat(40);
+const NOW = new Date("2026-12-14T09:00:00Z");
+
+const LINK: ProjectRepositoryRow = {
+  projectId: PROJECT,
+  provider: "github",
+  repositoryId: REPOSITORY_ID,
+  fullName: "acme/platform",
+  installationId: 77,
+  defaultBranch: "main",
+  versionBranches: [],
+  pullRequests: true,
+  configPath: "ratel.yaml",
+  ciApiKeyId: null,
+  setupPullRequestUrl: null,
+  setupWorkflows: [],
+  linkedBy: "user_1",
+  linkedAt: new Date("2026-12-01T08:00:00Z"),
+};
+
+let client: Awaited<ReturnType<typeof createMigratedPGlite>>;
+let db: ReturnType<typeof getDb>;
+/** The files sent to the model, by the entry point of the agent. */
+let sent: Map<string, string[]>;
+
+function app(files: Readonly<Record<string, string>> = PIPELINES_REPO) {
+  return new FakeGitHubApp().addRepository(77, {
+    id: REPOSITORY_ID,
+    fullName: "acme/platform",
+    defaultBranch: "main",
+    private: true,
+    branches: { main: SHA },
+    commits: { [SHA]: files },
+  });
+}
+
+/** A model that records what it is sent and answers nothing more than a real one finds. */
+const recordingModel: FactsModel = {
+  model: "fake",
+  async extract({ candidate, files }) {
+    sent.set(
+      candidate.entryPoint,
+      files.map((file) => file.path),
+    );
+    return { name: null, model: null, prompts: [], tools: [] };
+  },
+};
+
+function deps(overrides: Partial<DetectJobDeps> = {}): DetectJobDeps {
+  const links = () => ({ ...codeAgentLinkStore(db), now: () => NOW });
+  return {
+    app: app(),
+    link: async (projectId, repositoryId) =>
+      projectId === PROJECT && repositoryId === REPOSITORY_ID ? LINK : null,
+    model: recordingModel,
+    store: createDrizzleCodeAgentStore(db),
+    traceKeys: (projectId) => traceKeysOf(projectId, links()),
+    linkAgents: (projectId) => linkCodeAgents(projectId, links()),
+    now: () => NOW,
+    ...overrides,
+  };
+}
+
+/** One span of an agent key an hour ago, under `caller`'s turn when given. */
+async function span(agentKey: string, caller?: string) {
+  await client.query(
+    `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, attributes, agent_key, caller_agent_key)
+     values ($1, $2, $3, $4, 'work', 1, 'other', $5, $5, 1, 0, '{}', $6, $7)`,
+    [
+      randomUUID(),
+      PROJECT,
+      randomUUID().replaceAll("-", ""),
+      randomUUID().replaceAll("-", "").slice(0, 16),
+      new Date(NOW.getTime() - 60 * 60_000),
+      agentKey,
+      caller ?? null,
+    ],
+  );
+}
+
+async function linked(): Promise<Record<string, { key: string; source: string; score: number }>> {
+  const { rows } = await client.query<{
+    code_key: string;
+    entry_point: string;
+    agent_key: string;
+    source: string;
+    confidence: number;
+  }>(
+    `select a.agent_key as code_key, a.entry_point, l.agent_key, l.source, l.confidence
+       from code_agent_links l join code_agents a on a.id = l.code_agent_id
+      where l.project_id = $1`,
+    [PROJECT],
+  );
+  return Object.fromEntries(
+    rows.map((row) => [
+      row.code_key || row.entry_point,
+      { key: row.agent_key, source: row.source, score: row.confidence },
+    ]),
+  );
+}
+
+const agents = () => createDrizzleCodeAgentStore(db).rows(PROJECT);
+
+before(async () => {
+  client = await createMigratedPGlite();
+  db = drizzle(client, { schema: platform }) as unknown as ReturnType<typeof getDb>;
+  await client.exec(
+    `insert into projects (id, organization_id, name, slug) values ('${PROJECT}', '${ORG}', 'Platform', 'platform');`,
+  );
+});
+
+after(async () => {
+  await client.close();
+});
+
+beforeEach(async () => {
+  sent = new Map();
+  await client.exec("delete from code_agents; delete from otel_spans;");
+});
+
+describe("an app with five pipelines", () => {
+  test("each agent key of the traces becomes a code agent where the code sets it, linked to it", async () => {
+    for (const [parent, child] of PIPELINES) {
+      await span(parent);
+      await span(child, parent);
+    }
+    const result = await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    assert.equal((result as { linked: number }).linked, 10);
+    assert.deepEqual((result as { keySearchError: string | null }).keySearchError, null);
+
+    const rows = await agents();
+    // The app folder is its ten keyed agents, not one more agent with no key.
+    assert.deepEqual(
+      rows.map((row) => [row.agentKey, row.name, row.entryPoint, row.folder, row.status]).sort(),
+      [
+        ["agent_run", "agent_run", "web/src/lib/agents/threads/store.ts", "web", "detected"],
+        [
+          "assign_topics",
+          "assign_topics",
+          "web/src/lib/readings/topics/queries.ts",
+          "web",
+          "detected",
+        ],
+        [
+          "cluster_intents",
+          "cluster_intents",
+          "web/src/lib/readings/intent-engine/jobs.ts",
+          "web",
+          "detected",
+        ],
+        ["draft_fix", "draft_fix", "web/src/lib/views/fix-drafts/resolve.ts", "web", "detected"],
+        [
+          "eval_gate_fix_draft",
+          "eval_gate_fix_draft",
+          "web/src/lib/views/fix-drafts/model.ts",
+          "web",
+          "detected",
+        ],
+        [
+          "intent_names",
+          "intent_names",
+          "web/src/lib/readings/intent-engine/names-job.ts",
+          "web",
+          "detected",
+        ],
+        [
+          "label_workflows",
+          "label_workflows",
+          "web/src/lib/readings/trace-signals/workflows/label-job.ts",
+          "web",
+          "detected",
+        ],
+        ["project_agent", "project_agent", "web/src/lib/agents/runtime/job.ts", "web", "detected"],
+        ["topics_names", "topics_names", "web/src/lib/readings/topics/job.ts", "web", "detected"],
+        [
+          "workflow_label",
+          "workflow_label",
+          "web/src/lib/readings/trace-signals/workflows/label-job.ts",
+          "web",
+          "detected",
+        ],
+      ],
+    );
+
+    // Both keys of each pipeline link to the code that sets them, each above the threshold.
+    const links = await linked();
+    for (const row of rows) {
+      assert.deepEqual(
+        { key: links[row.agentKey]?.key ?? null, source: links[row.agentKey]?.source },
+        { key: row.agentKey, source: "code-key" },
+        row.agentKey,
+      );
+    }
+    for (const link of Object.values(links)) assert.ok(link.score >= 0.6);
+    // Never one key on two code agents.
+    const keys = (
+      await client.query<{ agent_key: string }>("select agent_key from code_agent_links")
+    ).rows;
+    assert.equal(new Set(keys.map((k) => k.agent_key)).size, keys.length);
+  });
+
+  test("the model reads the files the entry point imports, not the app's shallow files", async () => {
+    await span("agent_run");
+    await span("project_agent", "agent_run");
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    const context = sent.get("web/src/lib/agents/runtime/job.ts") ?? [];
+    assert.deepEqual(context.slice(0, 5), [
+      "web/src/lib/agents/runtime/job.ts",
+      "web/package.json",
+      "web/Dockerfile",
+      "web/src/lib/platform/model-call.ts",
+      "web/src/lib/agents/runtime/run.ts",
+    ]);
+    assert.ok(context.includes("web/src/lib/agents/runtime/model.ts"));
+    assert.ok(context.includes("web/src/lib/agents/runtime/prompt.ts"));
+  });
+
+  test("with no model, the static rules read the model, the prompt and the tools of the Vercel AI SDK code", async () => {
+    await span("agent_run");
+    await span("project_agent", "agent_run");
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps({ model: null }));
+    const agent = (await agents()).find((row) => row.agentKey === "project_agent");
+    assert.deepEqual(
+      {
+        status: agent?.status,
+        model: agent?.model,
+        prompts: agent?.prompts,
+        tools: agent?.tools.map((tool) => [tool.name, tool.description]),
+      },
+      {
+        status: "static",
+        model: "claude-sonnet-5-5",
+        prompts: [
+          { name: "PROJECT_AGENT_SYSTEM", text: "You are the project agent. Answer with proof." },
+        ],
+        tools: [["searchTraces", "Search the project's traces."]],
+      },
+    );
+  });
+
+  test("a failed model call is named in the result, and the agent keeps its static facts", async () => {
+    await span("draft_fix");
+    const failing: FactsModel = {
+      model: "fake",
+      async extract() {
+        throw new Error("overloaded");
+      },
+    };
+    const result = await runDetectJob(
+      PROJECT,
+      { repositoryId: REPOSITORY_ID },
+      deps({ model: failing }),
+    );
+    assert.deepEqual((result as { factsErrors: unknown }).factsErrors, [
+      { agent: "web#draft_fix", error: "the model call failed: overloaded" },
+    ]);
+  });
+
+  test("with no traces yet, the app is one agent found by its folder", async () => {
+    const result = await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    assert.deepEqual((result as { found: string[] }).found, ["web"]);
+    const [web] = await agents();
+    assert.deepEqual(
+      [web.agentKey, web.entryPoint, web.framework],
+      ["", "web/src/lib/agents/runtime/run.ts", "vercel-ai"],
+    );
+    // The context follows run.ts's imports past the app's many shallow files.
+    assert.ok(
+      sent
+        .get("web/src/lib/agents/runtime/run.ts")
+        ?.includes("web/src/lib/agents/runtime/model.ts"),
+    );
+  });
+
+  test("once the traces show keys, the folder agent becomes missing and its keyed agents take its place", async () => {
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    await span("cluster_intents");
+    await span("intent_names", "cluster_intents");
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    assert.deepEqual((await agents()).map((row) => [row.agentKey, row.status]).sort(), [
+      ["", "missing"],
+      ["cluster_intents", "detected"],
+      ["intent_names", "detected"],
+    ]);
+  });
+
+  test("a key a person linked by hand is not searched, and the agent it is linked to stays", async () => {
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    const [web] = await agents();
+    await client.query(
+      `insert into code_agent_links (code_agent_id, project_id, agent_key, source, confidence) values ($1, $2, 'cluster_intents', 'manual', 1)`,
+      [web.id, PROJECT],
+    );
+    await span("cluster_intents");
+    await span("intent_names", "cluster_intents");
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    assert.deepEqual((await agents()).map((row) => [row.agentKey, row.status]).sort(), [
+      ["", "detected"],
+      ["intent_names", "detected"],
+    ]);
+    const links = await linked();
+    assert.deepEqual(links["web/src/lib/agents/runtime/run.ts"]?.key, "cluster_intents");
+    assert.equal(links["web/src/lib/agents/runtime/run.ts"]?.source, "manual");
+    assert.equal(links.intent_names?.key, "intent_names");
+  });
+});

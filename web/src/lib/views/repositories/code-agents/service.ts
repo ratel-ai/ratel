@@ -33,6 +33,8 @@ export type CodeAgentView = {
   repository: string | null;
   folder: string;
   language: string;
+  /** The agent key of the traces that its code sets at `entryPoint`; null for an agent found by its folder. */
+  codeKey: string | null;
   name: string;
   entryPoint: string;
   framework: string;
@@ -167,6 +169,7 @@ export async function listCodeAgents(
       codeAgents.repositoryId,
       codeAgents.folder,
       codeAgents.language,
+      codeAgents.agentKey,
     );
   const since = new Date((options.now ?? new Date()).getTime() - KEY_WINDOW_MS);
   const keys = await db
@@ -210,6 +213,7 @@ function viewOf(row: AgentRow): CodeAgentView {
     repository: row.repository,
     folder: row.agent.folder,
     language: row.agent.language,
+    codeKey: row.agent.agentKey || null,
     name: row.agent.name,
     entryPoint: row.agent.entryPoint,
     framework: row.agent.framework,
