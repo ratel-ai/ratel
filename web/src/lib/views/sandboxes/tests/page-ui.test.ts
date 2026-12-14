@@ -525,8 +525,14 @@ test("the rail shows Sandboxes with the flag on only, at the list address", asyn
   const ofOn = items.map((item) => item.id);
   assert.ok(!ofOff.includes("sandboxes"));
   assert.deepEqual(
-    ofOn.filter((id) => id !== "sandboxes"),
+    ofOn.filter((id) => id !== "sandboxes" && id !== "evals"),
     ofOff,
+  );
+  assert.deepEqual(
+    nav(true)
+      .find((i) => i.id === "evals")
+      ?.children?.map((i) => i.id),
+    ["sandboxes"],
   );
   const entry = items.find((item) => item.id === "sandboxes");
   assert.equal(entry?.label, "Sandboxes");

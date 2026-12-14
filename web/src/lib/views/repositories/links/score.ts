@@ -10,8 +10,9 @@ import {
 
 /**
  * Which Ratel agent key is each code agent (no I/O). A pair scores the sum of the weights of the
- * signals of `signals.ts` (name, framework, provider, tools, model, prompt, only code agent, only
- * top-level key), at most 1. The best pairs are taken one to one, and a pair under
+ * signals of `signals.ts` (code key, name, framework, provider, tools, model, prompt, only code agent, only
+ * top-level key), at most 1. A pair whose code sets the key ranks above every other. The best
+ * pairs are taken one to one, and a pair under
  * {@link LINK_THRESHOLD} is no link. Two pairs within {@link TIE_MARGIN} of each other for the
  * same agent or the same key are a tie: neither is linked. Each code agent left unlinked gets why.
  */
@@ -100,7 +101,7 @@ export function chooseLinks(
     )
     .sort(
       (a, b) =>
-        b.score - a.score ||
+        rankOf(b) - rankOf(a) ||
         a.codeAgentId.localeCompare(b.codeAgentId) ||
         a.agentKey.localeCompare(b.agentKey),
     );
@@ -112,7 +113,7 @@ export function chooseLinks(
   for (const pair of strong) {
     if (doneAgents.has(pair.codeAgentId) || usedKeys.has(pair.agentKey)) continue;
     const near = (other: ChosenLink) =>
-      other !== pair && other.score >= pair.score - TIE_MARGIN && !usedKeys.has(other.agentKey);
+      other !== pair && rankOf(other) >= rankOf(pair) - TIE_MARGIN && !usedKeys.has(other.agentKey);
     const otherKeys = strong.filter(
       (other) => near(other) && other.codeAgentId === pair.codeAgentId,
     );
@@ -165,6 +166,15 @@ export function chooseLinks(
     return whyUnlinked(agent.id, pairs, keys.length, taken.size, usedKeys, names);
   });
   return { links, unlinked: unlinked.filter((u): u is Unlinked => u !== null) };
+}
+
+/**
+ * The order of the pairs: the score, and a pair whose code sets the key above every pair whose
+ * does not. Other signals can reach the cap of 1 too (a name and a framework); the key the code
+ * sets is the one that says where it comes from, so they never tie with it.
+ */
+function rankOf(pair: Score): number {
+  return pair.score + (pair.reasons.some((reason) => reason.signal === "code-key") ? 1 : 0);
 }
 
 function whyUnlinked(

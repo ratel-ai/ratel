@@ -152,6 +152,12 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "repository_link",
   "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#unlinkRepositoryAction":
     "repository_unlink",
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#connectInstallationAction":
+    {
+      none: "The installations come from the person's own GitHub authorization in a browser (OAuth), which an MCP client cannot give.",
+    },
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#disconnectInstallationAction":
+    "repository_disconnect_installation",
   "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#updateCodeAgentAction":
     "code_agent_update",
   "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#redetectCodeAgentsAction":

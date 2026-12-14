@@ -51,13 +51,13 @@ test("the tour walks the rail in its own order", () => {
     "agent-health",
     "nav-traces",
     "nav-catalog",
-    "nav-quality",
+
     "command-palette",
   ]);
 
   assert.deepEqual(
     resolveTourSteps(TOUR_STEPS, (target) => rail.has(target)).map((step) => step.id),
-    ["v2-overview", "agent-health", "v2-traces", "v2-catalog", "v2-quality", "command-palette"],
+    ["v2-overview", "agent-health", "v2-traces", "v2-catalog", "command-palette"],
   );
 });
 
@@ -67,7 +67,7 @@ test("every navigation step names an item of the project rail", () => {
   const navSteps = TOUR_STEPS.filter((step) => step.target.startsWith("nav-"));
   assert.deepEqual(
     navSteps.map((step) => step.target),
-    ["nav-overview", "nav-traces", "nav-catalog", "nav-quality"],
+    ["nav-overview", "nav-traces", "nav-catalog"],
   );
   {
     const rail = consoleNav({ projectId: "project", additions: [] });

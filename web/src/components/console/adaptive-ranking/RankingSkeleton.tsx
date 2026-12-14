@@ -1,6 +1,7 @@
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
-import { improvementsCrumbs } from "@/lib/console/crumbs";
+import { ToolsSkillsTabsSkeleton } from "@/components/console/catalog/ToolsSkillsTabs";
+import { catalogCrumbs } from "@/lib/console/crumbs";
 import { adaptiveRankingCrumbs, RANKING_DESCRIPTION } from "./RankingView";
 
 /**
@@ -15,8 +16,9 @@ export function RankingSkeleton({ graph = false }: { graph?: boolean }) {
         Loading adaptive ranking…
       </span>
       <PageHeader
-        title={graph ? <TextPlaceholder className="w-56" /> : "Adaptive ranking"}
-        crumbs={graph ? adaptiveRankingCrumbs() : improvementsCrumbs()}
+        tabs={graph ? undefined : <ToolsSkillsTabsSkeleton active="Adaptive Ranking" />}
+        title={graph ? <TextPlaceholder className="w-56" /> : "Tools & Skills"}
+        crumbs={graph ? adaptiveRankingCrumbs() : catalogCrumbs()}
         description={RANKING_DESCRIPTION}
         actions={
           <>

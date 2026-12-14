@@ -1,6 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import { getConfig } from "@/config";
 import { spanRetentionDays } from "@/lib/jobs/retention";
+import { markAgentRunsReceivedBefore } from "@/lib/platform/clickhouse/agent-run-rollup";
 import { registerTelemetryTable } from "@/lib/platform/clickhouse/backfill";
 import {
   type CopyRow,
@@ -160,6 +161,8 @@ registerTelemetryTable({
   reconcile: true,
   receivedColumn: "received_at",
   retention: { column: "received_at", days: spanDays },
+  // The rollup of `spans` (ADR-0029): the trace-days that lost an agent span are built again.
+  afterRetention: markAgentRunsReceivedBefore,
 });
 
 registerTelemetryTable({

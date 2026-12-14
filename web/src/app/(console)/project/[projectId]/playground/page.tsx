@@ -1,5 +1,5 @@
 import { Page, PageHeader } from "@ratel/design-system/page-header";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import {
   PLAYGROUND_DESCRIPTION,
@@ -72,6 +72,14 @@ async function TestSearchPageContent({ params, searchParams }: TestSearchPagePro
   const [{ projectId }, query] = await Promise.all([params, searchParams]);
   const { project } = await requireProjectScope(projectId);
 
+  // Keep recorded experiment replays and description previews available by deep link.
+  if (
+    !first(query.selection) &&
+    !first(query.experiment) &&
+    !first(query.expect) &&
+    !first(query.q)
+  )
+    redirect(`/project/${encodeURIComponent(project.id)}/catalogs/tools`);
   const selectionId = first(query.selection);
   // The picker is a convenience; a failing telemetry read must not stop a typed prompt.
   const [bench, suggestions, selection] = await Promise.all([

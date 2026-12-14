@@ -26,7 +26,8 @@ trademark rights. The engine (`ratel-ai-core`) was already Apache-2.0 for its pa
 | `ee/src` (the Cloud edition modules) | proprietary, in the private `ratel-ai/ratel-platform` repository, never in this repository |
 
 `LICENSE` at the root carries the Apache License 2.0. `NOTICE` carries the copyright and the
-third-party attributions. Each manifest that has a `license` field declares `Apache-2.0`.
+third-party attributions. The published images (`ratelai/ratel` and `ratelai/ratel-demo`) carry
+both files at `/app` (`web/Dockerfile`). Each manifest that has a `license` field declares `Apache-2.0`.
 
 **No AGPL, SSPL, BSL or other copyleft or source-available license in this repository.** A
 restrictive license would slow the self-hosted adoption the open-source edition exists for.

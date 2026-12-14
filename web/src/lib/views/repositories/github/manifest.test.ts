@@ -29,6 +29,8 @@ test("the manifest asks for the permissions and events Ratel uses", () => {
   ]);
   assert.equal(manifest.public, false);
   assert.equal(manifest.request_oauth_on_install, true);
+  // GitHub's Configure of an installation that exists comes back too, so it can be connected.
+  assert.equal(manifest.setup_on_update, true);
 });
 
 test("the manifest points GitHub at this install's webhook, setup and callback", () => {

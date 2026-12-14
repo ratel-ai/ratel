@@ -8,7 +8,8 @@ import { DEFAULT_RULES } from "../selection/select";
  * the last detection (`code_agents`): no facts of the base or the head commit are read, so it says
  * only what the diff shows, never more.
  *
- * A changed file belongs to the agent with the deepest folder that holds it. In that folder:
+ * A changed file belongs to the agent with the deepest folder that holds it; a file that no
+ * folder holds, in an app of agents found by key, belongs to each of them. In that folder:
  * - a prompt file (`prompts/**`, `*.prompt`, a system prompt) changes that prompt;
  * - docs, CI and tests (the selection's `ignore` rules) change nothing;
  * - any other file is a code change. Its changed lines can also name more: a removed line that a
@@ -22,6 +23,11 @@ export type AgentFacts = {
   name: string;
   /** The project folder that holds it; `""` is the repository's root. */
   folder: string;
+  /**
+   * The folder of its app, for an agent found by its agent key (its `folder` is then its entry
+   * point's folder): a changed file there that no agent's folder holds is each such agent's.
+   */
+  appFolder?: string;
   model: string | null;
   prompts: { name: string; text: string }[];
   tools: string[];
@@ -82,6 +88,16 @@ export function changedAgents(
     for (const { i, folder } of holders) {
       if (folder.length === deepest) owned[i].push(file);
     }
+    if (holders.length > 0) continue;
+    // A shared file of an app of agents found by key (a helper, a client) is each of theirs.
+    agents.forEach((agent, i) => {
+      if (
+        agent.appFolder !== undefined &&
+        inside(trimFolder(agent.appFolder), file.path) !== null
+      ) {
+        owned[i].push(file);
+      }
+    });
   }
   return agents
     .map((agent, i) => changeOf(agent, folders[i], owned[i]))

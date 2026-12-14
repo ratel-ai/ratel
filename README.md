@@ -2,7 +2,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/hero-light.svg">
-  <img alt="Ratel, the continuous improvement layer for AI agents. From real runs to better agents: see what your agent gets wrong in production, and the exact change that fixes it, found in the traces you already send." src="docs/assets/readme/hero-light.svg" width="100%">
+  <img alt="Ratel, the continuous improvement platform for AI agents. From real runs to better agents: see what your agent gets wrong in production, and the exact change that fixes it, found in the traces you already send." src="docs/assets/readme/hero-light.svg" width="100%">
 </picture>
 </a>
 
