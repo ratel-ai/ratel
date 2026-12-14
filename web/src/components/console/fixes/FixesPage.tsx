@@ -15,8 +15,10 @@ import { FixesList } from "./FixesList";
 import { SavingsSummary } from "./SavingsSummary";
 
 /**
- * Fixes (DESIGN.md, One question per page): what should I change? The
- * savings lead, then the filters, one table per thing you do, and the Panel.
+ * Fixes (DESIGN.md, One question per page): what should I change? A review
+ * queue: how many fixes wait and the filters, then the fixes a test on past
+ * runs measured, then the ones not tested yet, and the Panel. What the fixes
+ * would save follows the list.
  */
 
 export const FIXES_DESCRIPTION = "Changes that would make your agent find and finish more.";
@@ -99,7 +101,6 @@ export function FixesPage({
           </div>
         ) : (
           <>
-            <SavingsSummary savings={model.stats.savings} />
             <FixesList
               model={model}
               now={now}
@@ -109,6 +110,7 @@ export function FixesPage({
               archive={archived !== null}
               releases={releases}
             />
+            <SavingsSummary savings={model.stats.savings} />
           </>
         )}
         {archived ? <ArchivedFixes projectId={projectId} archived={archived} now={now} /> : null}
