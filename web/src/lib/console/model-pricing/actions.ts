@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
+import { seenModels } from "@/lib/ingest/model-pricing/seen-models-cache";
 import {
   type ModelPricingDeps,
   type ModelPricingResult,
@@ -29,7 +30,7 @@ export async function saveModelPriceAction(
   input: unknown,
 ): Promise<ModelPricingResult> {
   const result = await saveProjectModelPrice(projectId, input, deps());
-  if (result.ok) revalidatePath(`/project/${encodeURIComponent(projectId)}`, "layout");
+  if (result.ok) refreshProject(projectId);
   return result;
 }
 
@@ -39,8 +40,14 @@ export async function resetModelPriceAction(
   model: string,
 ): Promise<ModelPricingResult> {
   const result = await resetProjectModelPrice(projectId, model, deps());
-  if (result.ok) revalidatePath(`/project/${encodeURIComponent(projectId)}`, "layout");
+  if (result.ok) refreshProject(projectId);
   return result;
+}
+
+/** The project's pages show the new price, and its seen models are read again. */
+function refreshProject(projectId: string): void {
+  seenModels.invalidate(projectId);
+  revalidatePath(`/project/${encodeURIComponent(projectId)}`, "layout");
 }
 
 function deps(): ModelPricingDeps {
@@ -58,6 +65,8 @@ function deps(): ModelPricingDeps {
       after(async () => {
         try {
           const changed = await repriceProjectModel(projectId, model, version, getDb());
+          // The re-price changed which calls have a cost: the next load counts them again.
+          seenModels.invalidate(projectId);
           logger.info(
             {
               project_id: projectId,
