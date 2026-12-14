@@ -1,6 +1,11 @@
 import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import {
+  chCountRuntimeEventsByTypeAndSubject,
+  chListToolCallStats,
+} from "@/lib/ingest/runtime-events/clickhouse-reads";
 import type { RuntimeEventsDb } from "@/lib/ingest/runtime-events/queries";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { onlyReadClient } from "@/lib/platform/clickhouse/only";
 import { getDb } from "@/lib/platform/db/client";
 
 /**
@@ -58,6 +63,9 @@ export async function listToolCallStats(
   filters: ToolCallStatsFilters,
   db: RuntimeEventsDb = getDb(),
 ): Promise<ToolCallStat[]> {
+  // ClickHouse is the only store of the events (`telemetry.clickhouse.only`).
+  const client = await onlyReadClient();
+  if (client) return chListToolCallStats(client, projectId, filters, pageSize(filters.limit));
   const calls = sql<number>`count(*)::int`;
   const rows = await db
     .select({
@@ -98,6 +106,14 @@ export async function countRuntimeEventsByTypeAndSubject(
   filters: RuntimeEventCountFilters,
   db: RuntimeEventsDb = getDb(),
 ): Promise<RuntimeEventCount[]> {
+  const client = await onlyReadClient();
+  if (client)
+    return chCountRuntimeEventsByTypeAndSubject(
+      client,
+      projectId,
+      filters,
+      pageSize(filters.limit),
+    );
   const subject = sql<
     string | null
   >`coalesce(${traceEvents.toolId}, ${traceEvents.skillId}, ${traceEvents.server})`;

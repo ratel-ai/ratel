@@ -166,8 +166,9 @@ test("with the setting on, a replay in mode FILL restores what is missing and co
     const usage = await usageOf(deployment);
     assert.equal(before.spans.length, 1);
     assert.equal(before.logs.length, 3);
-    // Lost rows: the span and the logs are gone from ClickHouse.
-    for (const table of ["spans", "logs"])
+    assert.ok(before.trace_events.length > 0, "the bridge made trace events");
+    // Lost rows: the span, the logs and the trace events are gone from ClickHouse.
+    for (const table of ["spans", "logs", "trace_events", "trace_event_hits"])
       await ch.client.command({
         query: `ALTER TABLE ${table} DELETE WHERE 1 SETTINGS mutations_sync = 2`,
       });
@@ -177,13 +178,13 @@ test("with the setting on, a replay in mode FILL restores what is missing and co
     // A second FILL finds everything there and adds no row.
     await deliver(replayHandler(deployment), envelopes);
     assert.deepEqual(await stored(deployment), before);
-    for (const table of ["spans", "logs"]) {
+    for (const table of ["spans", "logs", "trace_events"]) {
       const [row] = (await (
         await ch.client.query({ query: `SELECT count() AS n FROM ${table}`, format: "JSONEachRow" })
       ).json()) as { n: string }[];
       assert.equal(
         Number(row?.n),
-        before[table as "spans" | "logs"].length,
+        before[table as "spans" | "logs" | "trace_events"].length,
         `${table}: the second FILL wrote no row`,
       );
     }

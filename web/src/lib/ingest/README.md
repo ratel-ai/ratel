@@ -86,6 +86,7 @@ fails the delivery and is tried again.
 | `runtime-events/schema.ts` | `runtime_event_sources` |
 | `runtime-events/queries.ts`, `view.ts` | the reads behind Settings > Developer: events, rejects, client drops, facets |
 | `runtime-events/tool-call-stats.ts` | per-tool calls, errors, p50/p95 from `invoke_end`/`invoke_error` rows of every source (MCP `get_tool_call_stats`), and SDK event counts per type and subject (`list_sdk_events` view `counts`) |
+| `runtime-events/clickhouse-reads.ts` | with `telemetry.clickhouse.only` (RTL-2270), the reads of `queries.ts` and `tool-call-stats.ts` on ClickHouse's `trace_events`: the same answers, the source status still from `runtime_event_sources` in Postgres. `catalogs/queries.ts` (skill runs), `catalogs/telemetry-declared-tools.ts`, `otlp/runtime-facts-query.ts` and `otlp/run-sessions.ts` read ClickHouse with the setting on too; `run-sessions.ts` writes a settled run again as a new version |
 | `catalogs/` | catalog snapshot ingest (`PUT /api/v1/catalog/snapshot`), vocabulary, observed/synced tool queries |
 | `catalogs/schema.ts` | `catalog_snapshots`, `catalog_tool_definitions` |
 | `runtime-catalog/` | upsert from events/snapshots, override pull (`GET /v1/runtime-catalog/overrides`) and edit, adoption; the edit route is `PATCH /api/runtime-catalog/:kind/:entryId` |
