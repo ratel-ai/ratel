@@ -237,4 +237,13 @@ Two containers run the app from the same image: `web` serves the console and the
 
 `POSTGRES_PASSWORD` is read only when the database is first created. Changing it later means deleting the data with the last command.
 
-ClickHouse, the coming store of telemetry ([ADR-0025](../adr/0025-telemetry-in-clickhouse.md)), is optional for now. `docker compose -f docker-compose.yml -f docker-compose.clickhouse.yml up -d --wait` starts it next to Postgres, and `web` migrates it at boot. It sets `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` and `CLICKHOUSE_DATABASE` for `web` and `worker`; `CLICKHOUSE_PASSWORD` and `RATEL_CLICKHOUSE_PORT` (8123) come from `.env`. Nothing reads or writes it yet.
+ClickHouse, the store of telemetry ([ADR-0025](../adr/0025-telemetry-in-clickhouse.md)), is optional for now. `docker compose -f docker-compose.yml -f docker-compose.clickhouse.yml up -d --wait` starts it next to Postgres, and `web` migrates it at boot. It sets `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_DATABASE`, `CLICKHOUSE_RQL_PASSWORD` and `CLICKHOUSE_ONLY` for `web` and `worker`; `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_ONLY` and `RATEL_CLICKHOUSE_PORT` (8123) come from `.env`. With it, the app writes the trace data to both stores and reads it from ClickHouse.
+
+To make ClickHouse the only store of the trace data (spans, logs, trace summaries, scores, trace events and their hits):
+
+1. Run with `docker-compose.clickhouse.yml` as above.
+2. Backfill the history: run the MCP operation `backfill_project_telemetry` for each project, and read `get_clickhouse_sync_status` until each backfill is done.
+3. Check: `get_clickhouse_sync_status` shows complete migrations, no failed writes and no reconcile difference.
+4. Set `CLICKHOUSE_ONLY=1` in `.env` and run `up -d` again.
+
+To go back, unset `CLICKHOUSE_ONLY`, run `up -d`, then run `copy_back_project_telemetry` for the days with the setting on (the steps are in ADR-0025, "The way back").
