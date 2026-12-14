@@ -15,6 +15,7 @@ import {
 } from "@/lib/ingest/trace-events/schema";
 import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
+import { storableRow } from "@/lib/platform/storable";
 
 export type TraceEventIngestDb = Pick<ReturnType<typeof getDb>, "select" | "insert"> &
   Partial<Pick<ReturnType<typeof getDb>, "delete" | "transaction" | "execute">>;
@@ -139,11 +140,13 @@ export async function consolidateTraceEvents(
   options: ConsolidateTraceEventsOptions = {},
 ): Promise<{ accepted: number }> {
   if (events.length === 0) return { accepted: 0 };
+  // A NUL or half of a surrogate pair in one row's text makes Postgres refuse the whole batch.
+  const storable = events.map(storableRow);
 
   const run = async (tx: TraceTransaction) => {
     const eligibleEvents = await withoutSupersededOtlpEvents(
       projectId,
-      events,
+      storable,
       tx,
       options.factsEraSupersede ?? true,
     );
@@ -229,11 +232,12 @@ async function deleteSupersededOtlpOverlaps(
 /** `otlp_model_call` (`lib/otlp/derive-model-calls.ts`): Agent health's model round trips. */
 const OTLP_MODEL_CALL_TYPE = "otlp_model_call";
 
-async function withoutSupersededOtlpEvents(
+/** The events without the OTLP rows that a fact of the SDK replaces. Every write goes through it. */
+export async function withoutSupersededOtlpEvents(
   projectId: string,
   events: ParsedTraceEvent[],
-  db: TraceTransaction,
-  factsEraSupersede: boolean,
+  db: Pick<TraceTransaction, "select">,
+  factsEraSupersede = true,
 ): Promise<ParsedTraceEvent[]> {
   const otlp = events.filter((event) => event.ingestSource === "otlp");
   if (otlp.length === 0) return events;

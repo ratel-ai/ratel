@@ -183,7 +183,6 @@ function deps(
     queue: async (_projectId, buildId) => {
       t.queued.push(buildId);
     },
-    enabled: async () => true,
     onEnd: async (build) => {
       t.ended.push(`${build.id}:${build.state}`);
     },

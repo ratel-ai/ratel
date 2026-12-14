@@ -16,7 +16,7 @@ import { MiniVolume } from "@/components/console/traces-sessions/MiniVolume";
 import { SummaryFigure, SummaryNumbers } from "@/components/console/traces-sessions/TabSummary";
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
-import type { TraceFacets } from "@/lib/synthesis/traces/queries";
+import type { TraceFacets, TraceFacetValue } from "@/lib/synthesis/traces/queries";
 import {
   withCursor,
   withoutCursor,
@@ -70,7 +70,9 @@ export interface RunsViewProps {
   facets: Pick<
     TraceFacets,
     "model" | "tool" | "service" | "environment" | "experiment" | "arm" | "name"
-  >;
+  > &
+    /** The window's releases and commits, newest first: the rollup bar's Release and Commit filters (RAT-2217). */
+    Partial<Record<"release" | "commit", readonly TraceFacetValue[]>>;
   /** `rollup` (RC-506): the property bar on the trace rollup. */
   filterTab?: "runs" | "rollup";
   /** `cloud-project-entities`: the rollup bar offers the Agent and MCP server filters (RC-790). */
@@ -187,7 +189,7 @@ export function RunsView(props: RunsViewProps) {
         ) : null}
 
         {empty ? (
-          <div className="rounded-lg border border-line">
+          <div className="rounded-lg border border-line bg-raised">
             <TracesEmpty
               kind={empty}
               unit="runs"
@@ -223,7 +225,7 @@ export function RunsView(props: RunsViewProps) {
               <section
                 aria-label={`${noun.many} summary`}
                 data-tab-summary="turns"
-                className="flex flex-col gap-3 rounded-lg border border-line bg-raised px-4 py-3"
+                className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4"
               >
                 {timeWindow.preset === "custom" && !isToday(timeWindow) ? (
                   <div className="flex justify-end">

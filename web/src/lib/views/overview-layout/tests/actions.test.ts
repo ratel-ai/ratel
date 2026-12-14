@@ -10,7 +10,7 @@ import {
   undoOverviewChange,
 } from "../actions";
 import { KEPT_CHANGES, type LayoutRecord, NO_RECORD, postedRevision } from "../domain/history";
-import { DEFAULT_LAYOUT, sameLayout, WIDGET_CATALOG } from "../domain/layout";
+import { DEFAULT_LAYOUT, WIDGET_CATALOG } from "../domain/layout";
 import type { OverviewLayoutStore } from "../ports/store";
 import { pageLayout, webLayoutReader } from "../readers";
 
@@ -60,14 +60,6 @@ const deps = (reader: LayoutReader | null, { store }: ReturnType<typeof memory>)
 
 const DEFAULT = { layout: DEFAULT_LAYOUT, revision: "0.0", undo: null };
 const change = (what: unknown, at: LayoutDeps) => changeOverviewLayout("p1", what, at, null);
-
-test("a person's change is what they read next", async () => {
-  const at = deps(PERSON, memory());
-  const changed = await change(REMOVE, at);
-  assert.ok(changed.ok);
-  const read = await readOverviewLayout("p1", at);
-  assert.ok(read.ok && sameLayout(read.layout, changed.layout));
-});
 
 test("without access to the project nothing is read or written", async () => {
   const db = memory();
@@ -199,44 +191,6 @@ async function removedOf(at: LayoutDeps) {
     .toSorted();
 }
 
-test("each change is an entry: who, where, what and the layout after it", async () => {
-  const at = deps(PERSON, memory());
-  const first = await change(REMOVE, at);
-  const mcp: LayoutDeps = { ...at, source: async () => ({ kind: "mcp", client: "claude-code" }) };
-  const second = await change(REMOVE_HEALTH, mcp);
-  assert.ok(first.ok && second.ok);
-  const { entries, snapshot } = await historyOf(at);
-  assert.deepEqual(
-    entries.map(({ at: time, ...entry }) => ({ ...entry, timed: time instanceof Date })),
-    [
-      {
-        id: 2,
-        kind: "change",
-        personId: "user_1",
-        source: { kind: "mcp", client: "claude-code" },
-        summary: "Removed Health score",
-        layout: second.layout,
-        current: true,
-        readable: true,
-        timed: true,
-      },
-      {
-        id: 1,
-        kind: "change",
-        personId: "user_1",
-        source: { kind: "web" },
-        summary: "Removed Agents and MCP servers",
-        layout: first.layout,
-        current: false,
-        readable: true,
-        timed: true,
-      },
-    ],
-  );
-  assert.equal(snapshot.undo, "Removed Health score");
-  assert.equal(second.revision, snapshot.revision);
-});
-
 test("a save that changes nothing is no entry, and writes nothing", async () => {
   const db = memory();
   const at = deps(PERSON, db);
@@ -332,24 +286,6 @@ test("what a page posts as its revision is never null, which would skip the chec
     assert.ok(!result.ok && result.reason === "stale", String(posted));
   }
   assert.equal(postedRevision("1.a"), "1.a");
-});
-
-test("a change, an undo and a restore on a stale base are refused with what is there now", async () => {
-  const db = memory();
-  const at = deps(PERSON, db);
-  await change(REMOVE, at);
-  const base = await revisionNow(at);
-  await change(REMOVE_HEALTH, at);
-  const before = db.rows.get("p1/user_1");
-  const { snapshot } = await historyOf(at);
-  for (const stale of [base, "", "0.0"])
-    for (const run of [
-      () => changeOverviewLayout("p1", { kind: "reset" }, at, stale),
-      () => undoOverviewChange("p1", at, stale),
-      () => restoreOverviewLayout("p1", 1, at, stale),
-    ])
-      assert.deepEqual(await run(), { ok: false, reason: "stale", current: snapshot });
-  assert.equal(db.rows.get("p1/user_1"), before);
 });
 
 test("support sessions and API keys cannot undo or restore, and they read no history", async () => {

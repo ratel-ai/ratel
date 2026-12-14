@@ -1,5 +1,6 @@
 import type { FixFilters } from "@/lib/views/fixes/href";
 import type { FixKind } from "@/lib/views/fixes/kinds";
+import { filterByRelease, type ReleaseMark } from "@/lib/views/fixes/release";
 import type { Fix, FixSavings, FixSavingsEntry, FixStats, FixUsage } from "@/lib/views/fixes/types";
 
 const SAVINGS_METRICS = ["tokens", "usd", "ms"] as const;
@@ -50,12 +51,13 @@ export function fixesForSubject<T extends Pick<Fix, "kind" | "subject" | "issues
   );
 }
 
-/** The URL's filters over a list. */
-export function filterFixes<T extends Pick<Fix, "kind" | "subject" | "issues">>(
+/** The URL's filters over a list; the release against the project's releases (`release.ts`). */
+export function filterFixes<T extends Pick<Fix, "kind" | "subject" | "issues" | "foundAt">>(
   fixes: readonly T[],
-  filters: FixFilters,
+  filters: Omit<FixFilters, "release"> & { release?: string | null },
+  releases: readonly ReleaseMark[] = [],
 ): T[] {
-  return fixesForSubject(fixes, filters);
+  return filterByRelease(fixesForSubject(fixes, filters), filters.release, releases);
 }
 
 /** Biggest effect first: lower tier, then the tier's own measure, then a stable tie-break. */

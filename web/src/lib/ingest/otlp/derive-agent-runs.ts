@@ -52,6 +52,11 @@ export function deriveAgentRuns(
     .map((span) => agentRunRow(span, byId, receivedAt, sessionKeys));
 }
 
+/** The idempotency key of a run's row, from the ids of its span. */
+export function agentRunClientEventId(span: Pick<DecodedSpan, "traceId" | "spanId">): string {
+  return `otlp:agent:${span.traceId}:${span.spanId}`;
+}
+
 function agentRunRow(
   span: DecodedSpan,
   byId: ReadonlyMap<string, DecodedSpan>,
@@ -63,13 +68,13 @@ function agentRunRow(
   const reported = reportedOutcomeOf(span);
   const errorType = runErrorType(span, reported);
   const ask = promptOf(span.attributes);
-  const agent = agentRunName(span)?.slice(0, MAX_ID);
+  const agent = cutText(agentRunName(span), MAX_ID);
   const session = sessionOfSpan(span, byId, sessionKeys);
   return {
     ingestSource: "otlp",
-    clientEventId: `otlp:agent:${span.traceId}:${span.spanId}`,
+    clientEventId: agentRunClientEventId(span),
     eventId: null,
-    sourceId: attrString(span.resourceAttributes, "service.name")?.slice(0, MAX_ID) ?? null,
+    sourceId: cutText(attrString(span.resourceAttributes, "service.name"), MAX_ID),
     invocationId: null,
     turnId: null,
     traceId: span.traceId,
@@ -92,7 +97,7 @@ function agentRunRow(
     catalogVersion: null,
     harness: null,
     environment: null,
-    endUserId: resolveUp(span, byId, USER_KEYS)?.slice(0, MAX_ID) ?? null,
+    endUserId: cutText(resolveUp(span, byId, USER_KEYS), MAX_ID),
     inputTokens: null,
     outputTokens: null,
     costUsd: null,
@@ -114,7 +119,7 @@ function agentRunRow(
 
 function runErrorType(span: DecodedSpan, reported: ReportedOutcome | null): string | null {
   const named = attrString(span.attributes, "error.type")?.trim();
-  if (named) return named.slice(0, MAX_ID);
+  if (named) return cutText(named, MAX_ID);
   if (span.statusCode === STATUS_ERROR) return "error";
   return reported === "failed" ? "failed" : null;
 }
@@ -125,3 +130,5 @@ export {
   type ReportedOutcome,
   reportedOutcomeOf,
 } from "./reported-outcome";
+
+import { cutText } from "@/lib/platform/storable";

@@ -29,10 +29,9 @@ import { scorersFor, upsertScorer } from "@/lib/views/task-scorers/store";
 /**
  * The task loop demo, run through the production jobs on a seeded project: 14 UTC days of live
  * scores, the eval sets, a draft, two fix simulations and a shipment dated eight days ago with
- * its post-ship measure. Owned (ADR-0004): upstream's `lib/seed/task-loop.ts`. The gates are
- * `evalGate` (forced on in the configuration the jobs get here, as upstream sets its Cloud
- * flag; with `noModels` also the local stand-in models and no model keys); a job runs
- * as one row through this repository's runner, which is the part of upstream's
+ * its post-ship measure. Owned (ADR-0004): upstream's `lib/seed/task-loop.ts`. The jobs get this
+ * deployment's configuration (with `noModels`, the local stand-in models and no model keys); a
+ * job runs as one row through this repository's runner, which is the part of upstream's
  * `lib/seed/pipeline-runner.ts` (excluded) the demo needs (`runStep`, `resolveProject`); the
  * organization comes from the session port.
  */
@@ -129,9 +128,8 @@ export async function seedTaskLoop(db: Db, ref: string, options: TaskLoopSeedOpt
       }),
     );
   }
-  await enqueueDueTaskEvalSets(project.id, { db, flagDeps: config, now: () => now });
-  for (const item of tasks)
-    await enqueueTaskEvalRefreshJob(project.id, item.id, { db, flagDeps: config });
+  await enqueueDueTaskEvalSets(project.id, { db, now: () => now });
+  for (const item of tasks) await enqueueTaskEvalRefreshJob(project.id, item.id, { db });
   const refreshes = await queued("refresh_task_eval_set");
   for (const job of refreshes)
     await step(
@@ -227,7 +225,7 @@ export async function seedTaskLoop(db: Db, ref: string, options: TaskLoopSeedOpt
     `Score marker (${version}, ${shipment.shippedAt.toISOString().slice(0, 10)})`,
   ];
   for (const [index, url] of urls.entries()) out(`${labels[index]}: ${url}`);
-  out("Start the app with RATEL_EXPERIMENTAL_FEATURES=1 to open these pages.");
+  out("Start the app to open these pages.");
   if (options.noModels)
     out("Models are off. Drafts and simulations use local stand-ins. Live judging is skipped.");
   return {
@@ -409,12 +407,11 @@ async function insertRunning(
   return rows[0]!;
 }
 
-/** This deployment's configuration with the eval gate on, and without models when asked. */
+/** This deployment's configuration, without models when asked. */
 function demoConfig(noModels: boolean): Config {
   const base = getConfig();
   return {
     ...base,
-    flags: { ...base.flags, evalGate: true },
     ...(noModels
       ? {
           evalGate: { ...base.evalGate, mockModel: true },

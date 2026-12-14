@@ -9,7 +9,7 @@ const logger = getLogger("repositories/store-event");
 /**
  * Every kept event (`events/normalize.ts`: push, pull_request, pull_request_review, release,
  * deployment, deployment_status, workflow_run, check_suite): stores one normalized `github_events`
- * row per flag-on project that links the repository, once per delivery. A push's row names the
+ * row per project that links the repository, once per delivery. A push's row names the
  * code agents whose folders its commits touch. A failed store never fails the delivery. Its answer
  * adds `events`.
  */

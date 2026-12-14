@@ -5,7 +5,6 @@ import { trackServerEvent } from "@/lib/platform/telemetry";
 import { experimentDeps } from "@/lib/views/evals/experiment-deps";
 import { getSandboxVersion } from "@/lib/views/sandboxes";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
-import { repositoriesEnabledForProject } from "../gate";
 import { configuredGitHubApp } from "../github/app";
 import { engineClassifier } from "../selection/classify";
 import { sourceBuildFacts } from "../source-build/adapters/drizzle";
@@ -14,20 +13,20 @@ import type { BeforeAfterDeps, VersionFacts } from "./check";
 import type { DrainDeps } from "./drain";
 import { compareRun, evalRuns, evalTargets } from "./evals";
 import { type PostDeps, postComment } from "./post";
-import { checkStore, commitFacts, queueBeforeAfter } from "./store";
+import { agentFacts, checkStore, commitFacts, queueBeforeAfter } from "./store";
 
 /** The before/after on the database, the eval core and the deployment's GitHub App. */
 export function beforeAfterDeps(): BeforeAfterDeps {
   const db = getDb();
   const experiments = experimentDeps();
   return {
-    enabled: (projectId) => repositoriesEnabledForProject(projectId),
     link: linkOf,
     app: configuredGitHubApp(),
     checks: checkStore(db),
     commits: commitFacts(db),
     versions: { get: versionFacts },
     evals: { targets: (projectId) => evalTargets(projectId, experiments) },
+    agents: agentFacts(db),
     classify: engineClassifier(),
     runs: evalRuns(experiments, {
       organizationOf: async (projectId) =>
@@ -80,7 +79,6 @@ export function checkDrainDeps(): DrainDeps {
     },
     queue: (check) => queueBeforeAfter(check, db, { replace: false }),
     post: (checkId) => postComment(checkId, postDeps()),
-    enabled: (projectId) => repositoriesEnabledForProject(projectId),
     now: () => new Date(),
   };
 }

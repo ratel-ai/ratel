@@ -20,7 +20,7 @@ import {
  *   not aborted (the last model call cut off, `modelCallCutOff`), or that
  *   the customer reported as completed; a run reported as stopped is left out.
  *   A run with no tool call counts by the same rule where the caller's days
- *   hold them (`dailyFor`, the `toollessRunHealth` switch);
+ *   hold them (`dailyFor`);
  * - **right tool in top 5**: runs whose every tool sat in the top 5 of a
  *   search before it was called (recall at 5). Whether the agent took it
  *   first does not matter: served where the agent reads, it picks well. Read

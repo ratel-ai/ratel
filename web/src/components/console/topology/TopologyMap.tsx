@@ -30,7 +30,7 @@ export function TopologyMap({
   graph: Topology;
   /** The window the links keep, such as `7d`. */
   range: string;
-  /** The Agents and MCP servers pages exist (`agentsPages`). */
+  /** The nodes link to the Agents and MCP servers pages. */
   linked: boolean;
   /** A widget, without a frame: the map fills it and scrolls both ways. */
   bare?: boolean;

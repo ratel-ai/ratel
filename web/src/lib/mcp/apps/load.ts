@@ -51,9 +51,7 @@ export const defaultMcpAppLoadDeps: McpAppLoadDeps = {
       "whoami",
       ...assembleOperations({
         evals: true,
-        agents: true,
-        agentConfig: true,
-        overviewSetup: true,
+        onboarding: true,
       }).map((operation) => operation.id),
     ]),
 };

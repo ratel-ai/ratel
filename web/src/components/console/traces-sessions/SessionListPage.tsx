@@ -21,7 +21,10 @@ import {
   searchFromParams,
   traceFilterFromSearch,
 } from "@/lib/synthesis/traces/v2/filters";
-import { loadSessionListPage } from "@/lib/synthesis/traces/v2/sessions-list";
+import {
+  loadSessionListPage,
+  type SessionListPage as SessionsPage,
+} from "@/lib/synthesis/traces/v2/sessions-list";
 import {
   parseSessionsFilter,
   SESSIONS_FILTER_PARAM,
@@ -30,6 +33,7 @@ import {
 } from "@/lib/synthesis/traces-sessions/view";
 import { exploreTracesHref } from "@/lib/views/explore/links";
 import { askCopy, firstMessageFallback, readsAsRuns } from "@/lib/views/project-profile/copy";
+import { withReleaseSideFilter } from "@/lib/views/traces/release-side-filter";
 import { SessionListView } from "./SessionListView";
 
 /**
@@ -57,13 +61,27 @@ export async function SessionListPage({
   // RC-790: the Agent and MCP server filters. Always on here: the core has no
   // `cloud-project-entities` flag.
   const filterOptions = { entities: true };
-  const traces = traceFilterFromSearch(search, filterOptions);
+  // RAT-2231: Before or After a picked release reads the project's releases.
+  const traces = await withReleaseSideFilter(
+    project.id,
+    search,
+    traceFilterFromSearch(search, filterOptions),
+  );
+  const distinctId = `project:${project.id}`;
   const [page, filterFacets, profile] = await Promise.all([
-    timed("traces.sessions", () => loadSessionListPage(project.id, { filter, now, traces })),
+    // A failed list is null: the summary and the filters still show (each part fails on its own).
+    timed("traces.sessions", () =>
+      loadOrFallback<SessionsPage | null>({
+        operation: "traces_session_list_page",
+        distinctId,
+        fallback: null,
+        load: () => loadSessionListPage(project.id, { filter, now, traces }),
+      }),
+    ),
     timed("traces.facets", () =>
       loadOrFallback({
         operation: "trace_filter_facets",
-        distinctId: `project:${project.id}`,
+        distinctId,
         fallback: EMPTY_TRACE_FILTER_FACETS,
         // Sessions have no time window: the facets use the Turns default range.
         load: () =>
@@ -74,7 +92,8 @@ export async function SessionListPage({
                 defaultTraceFilterFacetWindow(now),
                 db,
                 undefined,
-                filterOptions,
+                // RAT-2217: the Release and Commit filters offer the window's releases and commits.
+                { ...filterOptions, releases: true },
               ),
             {
               operation: "trace_filter_facets",
@@ -88,7 +107,7 @@ export async function SessionListPage({
   ]);
   // RC-752: turns with no session read "No sessions yet", not "No turns yet".
   let empty: SessionsEmptyKind | null = null;
-  if (page.items.length === 0) {
+  if (page && page.items.length === 0) {
     const filtered = hasFilters("rollup", search, filterOptions);
     const diagnostics =
       filtered || filter === "failed"
@@ -109,8 +128,9 @@ export async function SessionListPage({
       projectId={project.id}
       actions={<ExploreLink href={exploreTracesHref(project.id, search, null)} />}
       filter={filter}
-      rows={page.items}
-      nextCursor={page.nextCursor}
+      rows={page?.items ?? []}
+      nextCursor={page?.nextCursor ?? null}
+      unavailable={page === null}
       now={now.toISOString()}
       empty={empty}
       hasApiKey={hasApiKey}

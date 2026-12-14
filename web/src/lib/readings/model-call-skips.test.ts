@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { setModelCallSink } from "@/lib/platform/model-call";
 import { type NameCandidate, nameEngineClusters } from "@/lib/readings/intent-engine/names-job";
 import { labelProjectWorkflows } from "@/lib/readings/trace-signals/workflows/label-job";
+import { DEFAULT_LABEL_MODEL } from "./model-defaults";
+import { DEFAULT_LABEL_MODEL as WORKFLOW_LABEL_MODEL } from "./trace-signals/workflows/label-job";
 
 /**
  * A model call skipped for want of a key is still a `model_call` line, as upstream writes it
@@ -57,4 +59,10 @@ test("workflow labels without a model: one skipped_no_key line, none with no wor
     lines.map((line) => [line.feature, line.outcome, line.payer, line.provider, line.duration_ms]),
     [["workflow_label", "skipped_no_key", "ratel", "anthropic", 0]],
   );
+});
+
+test("the readings agree on the default naming model", () => {
+  // The workflow label job (a mirrored upstream file) declares its own default; the engine's
+  // cluster names and the topic names read this module's. Pinned until upstream shares one.
+  assert.equal(WORKFLOW_LABEL_MODEL, DEFAULT_LABEL_MODEL);
 });

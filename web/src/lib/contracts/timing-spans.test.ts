@@ -63,7 +63,7 @@ test("marks nest under the request span, and under each other", async () => {
           timed("flag.enabled", async () => true, { tracer, attributes: { "flag.key": "evals" } }),
           timed("flag.enabled", async () => false, {
             tracer,
-            attributes: { "flag.key": "agents" },
+            attributes: { "flag.key": "mcpApps" },
           }),
         ]);
       },
@@ -86,7 +86,7 @@ test("marks nest under the request span, and under each other", async () => {
     assert.equal(flag.parentSpanContext?.spanId, scope.spanContext().spanId);
     assert.equal(flag.spanContext().traceId, request.spanContext().traceId);
   }
-  assert.deepEqual(flags.map((flag) => flag.attributes["flag.key"]).sort(), ["agents", "evals"]);
+  assert.deepEqual(flags.map((flag) => flag.attributes["flag.key"]).sort(), ["evals", "mcpApps"]);
 });
 
 test("a failure marks the span with the error's type only, and still throws", async () => {
@@ -137,7 +137,7 @@ test("no customer text: a name or a string attribute that is not an identifier i
     tracer,
     attributes: {
       "project.id": "0b8f7a7e-2b9c-4f7e-9f51-1b2c3d4e5f60",
-      "flag.key": "entityPages",
+      "flag.key": "evalGate",
       "widget.count": 6,
       cached: false,
       "project.name": "Acme support bot",
@@ -148,7 +148,7 @@ test("no customer text: a name or a string attribute that is not an identifier i
   assert.equal(span?.name, UNNAMED_SPAN);
   assert.deepEqual(span?.attributes, {
     "project.id": "0b8f7a7e-2b9c-4f7e-9f51-1b2c3d4e5f60",
-    "flag.key": "entityPages",
+    "flag.key": "evalGate",
     "widget.count": 6,
     cached: false,
   });
@@ -174,10 +174,10 @@ test("each mark prints one line when printing is on, none when it is off", async
   assert.equal(perfLine("console.scope", 12.345), "[perf] console.scope 12.3 ms");
   assert.equal(
     perfLine("flag.enabled", 0.42, {
-      "flag.key": "agentsPages",
+      "flag.key": "evalGate",
       "flag.subject": "organization:o-1",
     }),
-    "[perf] flag.enabled 0.4 ms flag.key=agentsPages flag.subject=organization:o-1",
+    "[perf] flag.enabled 0.4 ms flag.key=evalGate flag.subject=organization:o-1",
   );
 });
 

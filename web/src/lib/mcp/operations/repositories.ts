@@ -1,11 +1,6 @@
 import { z } from "zod";
 import { composition } from "@/lib/composition/ports";
-import {
-  authOrganizationId,
-  isProjectBound,
-  type McpAuthContext,
-  membershipFor,
-} from "@/lib/mcp/auth";
+import { authOrganizationId, type McpAuthContext, membershipFor } from "@/lib/mcp/auth";
 import { McpOperationError, notFound } from "@/lib/mcp/errors";
 import { mcpEventContext } from "@/lib/mcp/operations/health";
 import { projectScoped } from "@/lib/mcp/operations/params";
@@ -45,9 +40,7 @@ import {
   ratelBuilds,
   readCommitChange,
   redetectRepository,
-  repositoriesEnabledForProject,
   repositoryLinkDeps,
-  repositoryOrganizationIds,
   repositorySetupDeps,
   SANDBOX_PATHS,
   type SandboxBuildView,
@@ -69,14 +62,11 @@ import {
 export type KeysActAsAdmin = (organizationId: string) => Promise<boolean>;
 
 /**
- * The linked GitHub repositories of a project, as Settings > Repositories shows and changes them
- * (`githubRepositories`). They are listed only for a caller with the flag, and each call checks
- * the flag for its project again. Installing the Ratel GitHub App needs a browser: the
- * console's Install button. A repository can be linked only from an installation the project
+ * The linked GitHub repositories of a project, as Settings > Repositories shows and changes them.
+ * Installing the Ratel GitHub App needs a browser: the console's Install button. A repository can be linked only from an installation the project
  * was granted there.
  */
 export interface RepositoryOperationDeps {
-  enabled(projectId: string): Promise<boolean>;
   /** Whether a full-access key acts as an admin of the organization (`SessionPort.keysActAsAdmin`). */
   keysActAsAdmin: KeysActAsAdmin;
   links(): LinkDeps;
@@ -132,7 +122,6 @@ export interface RepositoryOperationDeps {
 }
 
 const defaultDeps: RepositoryOperationDeps = {
-  enabled: (projectId) => repositoriesEnabledForProject(projectId),
   keysActAsAdmin: editionKeysActAsAdmin,
   links: repositoryLinkDeps,
   codeAgents: {
@@ -193,7 +182,6 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       mutates: false,
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
-        await requireRepositories(deps, ctx.projectId);
         const [data, { agents }] = await Promise.all([
           listProjectRepositories(ctx.projectId, deps.links()),
           deps.codeAgents.list(ctx.projectId),
@@ -219,7 +207,6 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       mutates: true,
       params: z.object({ ...projectScoped, repositoryId: repositoryIdParam }),
       async execute(ctx, params) {
-        await requireRepositories(deps, ctx.projectId);
         await requireAdmin(ctx, deps.keysActAsAdmin, "links a repository");
         const result = await linkProjectRepository(
           {
@@ -255,7 +242,6 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       mutates: true,
       params: z.object({ ...projectScoped, repositoryId: repositoryIdParam }),
       async execute(ctx, params) {
-        await requireRepositories(deps, ctx.projectId);
         await requireAdmin(ctx, deps.keysActAsAdmin, "unlinks a repository");
         const removed = await unlinkProjectRepository(
           { projectId: ctx.projectId, repositoryId: params.repositoryId },
@@ -282,7 +268,6 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
         repositoryId: repositoryIdParam.optional(),
       }),
       async execute(ctx, params) {
-        await requireRepositories(deps, ctx.projectId);
         const data = await deps.codeAgents.list(ctx.projectId, params.repositoryId);
         return {
           data,
@@ -314,7 +299,6 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
           .describe(`How many checks, at most ${MAX_LISTED_CHECKS}. 20 when not given.`),
       }),
       async execute(ctx, params) {
-        await requireRepositories(deps, ctx.projectId);
         const checks = await deps.checks.list(ctx.projectId, {
           repositoryId: params.repositoryId,
           limit: params.limit,
@@ -373,7 +357,6 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
           .describe(`How many events, at most ${MAX_EVENT_LIMIT}. 100 when not given.`),
       }),
       async execute(ctx, params) {
-        await requireRepositories(deps, ctx.projectId);
         const events = await deps.events.list(ctx.projectId, {
           types: params.types,
           since: params.since ? new Date(params.since) : undefined,
@@ -410,7 +393,6 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
         repositoryId: repositoryIdParam.optional(),
       }),
       async execute(ctx, params) {
-        await requireRepositories(deps, ctx.projectId);
         const change = await deps.commits.get(ctx.projectId, {
           sha: params.sha.toLowerCase(),
           repositoryId: params.repositoryId,
@@ -444,7 +426,6 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
         ),
       }),
       async execute(ctx, params) {
-        await requireRepositories(deps, ctx.projectId);
         const result = await deps.codeAgents.update(
           ctx.projectId,
           params.codeAgentId,
@@ -469,7 +450,6 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       mutates: true,
       params: z.object({ ...projectScoped, repositoryId: repositoryIdParam }),
       async execute(ctx, params) {
-        await requireRepositories(deps, ctx.projectId);
         const queued = await deps.codeAgents.redetect(ctx.projectId, params.repositoryId);
         if (!queued) throw notFound("linked repository");
         await observe(deps, ctx, "feature.repositories.code_agents_redetected", {
@@ -492,7 +472,6 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       mutates: false,
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
-        await requireRepositories(deps, ctx.projectId);
         const agents = await deps.builds.list(ctx.projectId);
         return {
           data: { agents },
@@ -521,7 +500,6 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
         notify: notifyParam.optional(),
       }),
       async execute(ctx, params) {
-        await requireRepositories(deps, ctx.projectId);
         const notify = await notifyOf(params.notify ?? null, ctx, deps);
         const started = await deps.builds.start(
           ctx.projectId,
@@ -561,7 +539,6 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
         notify: notifyParam,
       }),
       async execute(ctx, params) {
-        await requireRepositories(deps, ctx.projectId);
         const notify = await notifyOf(params.notify, ctx, deps);
         if (!(await deps.builds.setNotify(ctx.projectId, params.buildId, notify, personOf(ctx)))) {
           throw notFound("build whose Slack message is not sent yet");
@@ -587,7 +564,6 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       mutates: false,
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
-        await requireRepositories(deps, ctx.projectId);
         const status = await deps.setup.status(ctx.projectId);
         const repositories = status.repositories.map((r) => ({
           ...r,
@@ -789,17 +765,6 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
   ];
 }
 
-/** `githubRepositories` for this caller: whether the repository tools exist. */
-export async function repositoriesForCaller(auth: McpAuthContext): Promise<boolean> {
-  try {
-    if (isProjectBound(auth)) return await repositoriesEnabledForProject(auth.projectId);
-    const organizations = auth.memberships.map(({ organizationId }) => ({ id: organizationId }));
-    return (await repositoryOrganizationIds(organizations)).length > 0;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * A hint that first names each linked repository's branch: what Ratel builds from it, or only that
  * it finds agents there when it builds none of them.
@@ -861,7 +826,6 @@ async function setupWrite<T extends { ok: true }>(
     setup: RepositorySetupDeps,
   ) => Promise<T | { ok: false; reason: SetupRefusal; message?: string }>,
 ): Promise<T> {
-  await requireRepositories(deps, ctx.projectId);
   const organizationId = ctx.organizationId ?? authOrganizationId(ctx.auth);
   // The key checks (holds, "keys blocked until") read the organization: unknown, refuse.
   if (!organizationId) {
@@ -930,13 +894,6 @@ function pickIds(fields: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(fields).filter(([, value]) => typeof value === "boolean"),
   );
-}
-
-async function requireRepositories(deps: RepositoryOperationDeps, projectId: string) {
-  if (await deps.enabled(projectId)) return;
-  throw new McpOperationError("forbidden", "Linked repositories are not on for this project.", {
-    reason: "repositories_off",
-  });
 }
 
 async function observe(

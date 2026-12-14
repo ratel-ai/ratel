@@ -2,37 +2,79 @@
 
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
+import { SegmentedControl } from "@ratel/design-system/tabs";
 import { useCopyToClipboard } from "@ratel/design-system/use-copy-to-clipboard";
 import { Check, Copy } from "lucide-react";
-import { useId, useMemo } from "react";
-import { buildSandboxPrompt, type SandboxPromptTarget } from "@/lib/views/sandboxes/setup-prompt";
+import { useId } from "react";
+import {
+  type SandboxPromptTarget,
+  type SetupPromptTarget,
+  setupPrompt,
+} from "@/lib/views/sandboxes/setup-prompt";
+
+/** Who does the setup: the coding agent with a prompt, or a person with the steps. */
+export type SetupView = "agent" | "human";
+
+const SETUP_VIEWS = [
+  { value: "agent", label: "Agent" },
+  { value: "human", label: "Human" },
+] as const;
 
 /**
- * The quick way of the New sandbox dialog: copy a prompt and hand the setup to the coding agent
- * that already works in the repository of the agent. The prompt is built in
- * lib/views/sandboxes/setup-prompt.ts (pure, tested). This shows it, so nobody pastes something
- * they have not read, and copies it.
+ * The Agent / Human switch over a setup: the New sandbox dialog and the onboarding's "is ready"
+ * step both put it above their two views, the prompt first.
  */
-export function SandboxPromptPanel({
+export function SetupViewControl({
+  value,
+  onValueChange,
   className,
-  ...target
-}: SandboxPromptTarget & { className?: string }) {
-  const { projectName, projectId, ratelUrl } = target;
-  const prompt = useMemo(
-    () => buildSandboxPrompt({ projectName, projectId, ratelUrl }),
-    [projectName, projectId, ratelUrl],
+}: {
+  value: SetupView;
+  onValueChange: (view: SetupView) => void;
+  className?: string;
+}) {
+  return (
+    <SegmentedControl
+      label="Who sets it up"
+      options={SETUP_VIEWS}
+      value={value}
+      onValueChange={onValueChange}
+      className={className}
+    />
   );
+}
+
+/**
+ * Hand a setup to the coding agent that already works in the person's repository: any variant of
+ * the setup prompt, built in lib/views/sandboxes/setup-prompt.ts (pure, tested). This shows it, so
+ * nobody pastes something they have not read, and copies it.
+ */
+export function SetupPromptPanel({
+  target,
+  className,
+  flat,
+}: {
+  target: SetupPromptTarget;
+  className?: string;
+  /** A filled block with no border, for a page that is already one surface (the onboarding step). */
+  flat?: boolean;
+}) {
+  // A few string joins: cheap enough to build on each render.
+  const prompt = setupPrompt(target);
   const { copyStatus, copyToClipboard } = useCopyToClipboard();
   const previewId = useId();
 
   return (
     <div className={cn("flex flex-col gap-3", className)}>
-      <div className="overflow-hidden rounded-lg border border-line bg-rail">
+      <div className={cn("overflow-hidden rounded-lg bg-rail", flat ? null : "border border-line")}>
         <pre
           id={previewId}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard.
           tabIndex={0}
-          className="max-h-44 scroll-fade-b overflow-y-auto p-4 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-fg-subtle outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
+          className={cn(
+            "max-h-44 scroll-fade-b overflow-y-auto font-mono text-xs leading-5 break-words whitespace-pre-wrap text-fg-subtle outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset",
+            flat ? "px-3 py-3 sm:p-4" : "p-4",
+          )}
         >
           <code translate="no">{prompt}</code>
         </pre>
@@ -53,5 +95,21 @@ export function SandboxPromptPanel({
         </span>
       </button>
     </div>
+  );
+}
+
+/** The quick way of the New sandbox dialog: the `push` variant of the setup prompt. */
+export function SandboxPromptPanel({
+  className,
+  projectName,
+  projectId,
+  ratelUrl,
+  connectCode,
+}: SandboxPromptTarget & { className?: string }) {
+  return (
+    <SetupPromptPanel
+      className={className}
+      target={{ variant: "push", projectName, projectId, ratelUrl, connectCode }}
+    />
   );
 }

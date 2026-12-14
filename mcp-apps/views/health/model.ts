@@ -1,3 +1,4 @@
+import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
 import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
 import type { HealthTile, SignalKind } from "@/lib/readings/trace-signals/view";
@@ -91,6 +92,8 @@ export interface HealthData {
   early?: boolean;
   /** How far the early reading has got; null when it is not early, or the count failed. */
   progress?: EarlyProgress | null;
+  /** How many of the window's runs the reading read; null when not counted. */
+  coverage?: ReadingCoverage | null;
   openIssueCount: number;
   lockedIssueCount: number;
   hiddenIssues: HiddenIssue[];

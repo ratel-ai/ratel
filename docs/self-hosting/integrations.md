@@ -22,9 +22,10 @@ off by default. Set them in the install's `.env`, then run `docker compose up -d
 |---|---|
 | The agents: cards and their Slack buttons, the chat with the bot in Slack | `FF_AGENTS=1`, plus Claude: `ANTHROPIC_API_KEY`, or `ANTHROPIC_BACKEND=bedrock` |
 | Sandboxes and Evals | `FF_EVALS=1` |
-| GitHub repositories | `FF_GITHUB_REPOSITORIES=1` |
 
 `RATEL_EXPERIMENTAL_FEATURES=1` turns them all on at once. With a switch off, its pages answer 404.
+GitHub repositories have no switch: they work once the GitHub App's `GITHUB_*` settings are set
+([Connect your GitHub repositories](../github-repositories.md)).
 
 ## Before you start: `RATEL_SECRET_KEY`
 
@@ -171,7 +172,7 @@ A self-hosted install can use some services of Ratel Cloud over HTTPS with a Rat
 
 | Setting | Part |
 |---|---|
-| `FF_AGENTS`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `RATEL_EXPERIMENTAL_FEATURES` | Turn the features on |
+| `FF_AGENTS`, `FF_EVALS`, `RATEL_EXPERIMENTAL_FEATURES` | Turn the features on |
 | `RATEL_SECRET_KEY` | Slack alerts, Slack app, GitHub App |
 | `APP_PUBLIC_URL`, `BASE_URL` | Slack app, sandbox callback |
 | `SLACK_URL` | Slack app (GovSlack only) |

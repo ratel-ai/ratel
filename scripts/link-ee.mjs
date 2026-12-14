@@ -13,8 +13,9 @@
 // directory but `next dev` does not discover routes inside one. The stubs are one-line
 // re-exports, so a copy costs nothing.
 //
-// The proxy: Next.js only reads it from web/src/proxy.ts, and the open-source edition must not
-// have one.
+// The proxy: Next.js only reads it from web/src/proxy.ts. With an edition it is the edition's;
+// without one, the open-source login's (web/src/lib/adapters/oss/proxy-entry.ts, ADR-0027).
+// Never both.
 //
 // Static files: Next.js serves only web/public, so the files of the edition's src/public are
 // copied there, beside the app's own. Real files, not links: the image copies web/public on its
@@ -51,6 +52,7 @@ const LEGACY_EDITION = join(ROOT, "ee", "src");
 // Generated and gitignored: nothing tracked ever lives here.
 const TARGET = join(WEB, "src", "app", "(ee)");
 const PROXY_TARGET = join(WEB, "src", "proxy.ts");
+const OSS_PROXY = join(WEB, "src", "lib", "adapters", "oss", "proxy-entry.ts");
 const PUBLIC_TARGET = join(WEB, "public");
 // Outside public/, so it is never served.
 const PUBLIC_PLACED = join(WEB, ".ee-public.json");
@@ -103,14 +105,20 @@ const installPublic = (source) => {
   if (placed.length) writeFileSync(PUBLIC_PLACED, `${JSON.stringify(placed, null, 2)}\n`);
 };
 
-const remove = () => {
+const removeEdition = () => {
   rmSync(TARGET, { recursive: true, force: true });
   rmSync(PROXY_TARGET, { force: true });
   removePublic();
 };
 
+/** Back to the open-source tree: no edition routes, and the open-source login guards the console. */
+const remove = () => {
+  removeEdition();
+  if (existsSync(OSS_PROXY)) cpSync(OSS_PROXY, PROXY_TARGET);
+};
+
 const install = (edition) => {
-  remove();
+  removeEdition();
   const modules = join(edition, "src");
   const routes = join(modules, "routes");
   const proxy = join(modules, "proxy.ts");

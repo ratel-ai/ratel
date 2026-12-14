@@ -22,6 +22,13 @@ const DOC_ALLOW = [
 ];
 
 /**
+ * Docs a test generates and compares: a hand edit must fail where the test runs, so they set the
+ * output of that test's job and are not doc-only. docs/settings.md: web's
+ * src/config-reference.test.ts.
+ */
+const GENERATED_DOCS = { "docs/settings.md": "platform" };
+
+/**
  * Owner of each path under scripts/. A change to an owned path sets that
  * owner's output (or every output for "all"). Tests for an owner run only in
  * that owner's job. The "changes" owner sets no extra output: those tests run
@@ -36,9 +43,12 @@ export const SCRIPT_OWNERS = {
   "scripts/link-ee.test.mjs": "platform",
   "scripts/quick-start.test.mjs": "platform",
   "scripts/install.test.mjs": "platform",
+  "scripts/reset-password.sh": "platform",
+  "scripts/reset-password.test.mjs": "platform",
   "scripts/deploy.test.mjs": "platform",
   "scripts/deploy-buttons.mjs": "platform",
   "scripts/deploy-buttons.test.mjs": "platform",
+  "scripts/release-smoke.sh": "platform",
 
   "scripts/workflow-contracts.test.mjs": "changes",
   "scripts/ci-filters.mjs": "changes",
@@ -50,7 +60,11 @@ export const SCRIPT_OWNERS = {
   "scripts/denied-strings/scan.mjs": "changes",
   "scripts/denied-strings/scan.test.mjs": "changes",
 
+  "scripts/passed-legs.test.mjs": "changes",
+
   "scripts/setup-branch-ruleset.sh": "all",
+  // Each leg runs it first, to delete the files that its hash leaves out.
+  "scripts/passed-legs.mjs": "all",
 };
 
 /** Package directory -> package.json name, for the workspace-dependency contract. */
@@ -155,6 +169,11 @@ export function classify(files) {
     const file = raw.replaceAll("\\", "/").replace(/^\.\//, "");
     if (!file || file.endsWith("/")) continue;
 
+    if (GENERATED_DOCS[file]) {
+      merge(result, [GENERATED_DOCS[file]]);
+      continue;
+    }
+
     if (anyMatch(DOC_ALLOW, file) && !file.startsWith("scripts/")) {
       // Doc-only: no output.
       continue;
@@ -197,6 +216,7 @@ function isUnclaimed(file) {
 const CLAIMS = [
   ".github/workflows/ci.yml",
   ".github/workflows/nightly.yml",
+  ".github/workflows/mark-passed.yml",
   "scripts/setup-branch-ruleset.sh",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
@@ -245,9 +265,15 @@ function applyFile(result, file) {
     merge(result, ["lockfiles"]);
   }
 
-  // Dependabot config: a bot setting, no leg to run. The nightly run: the contract tests of the
-  // changes job read it, and no leg uses it.
-  if (file === ".github/dependabot.yml" || file === ".github/workflows/nightly.yml") return result;
+  // Dependabot config: a bot setting, no leg to run. The nightly run and the job that writes a
+  // marker: the contract tests of the changes job read them, and no leg uses them.
+  if (
+    file === ".github/dependabot.yml" ||
+    file === ".github/workflows/nightly.yml" ||
+    file === ".github/workflows/mark-passed.yml"
+  ) {
+    return result;
+  }
 
   if (
     file === "pnpm-lock.yaml" ||

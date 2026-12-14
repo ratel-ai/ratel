@@ -311,7 +311,6 @@ test("a run on a code change: each card names the change on its top line and kee
     {
       operations: () => [changeScorer, listScorers],
       evalsEnabled: async () => false,
-      repositoriesEnabled: async () => false,
     },
   );
   const toolset = withCardTools(base, {

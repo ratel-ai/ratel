@@ -10,7 +10,6 @@ import { traceTurns } from "@/lib/ledger/schema";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
-import { evalGateEnabledFor } from "@/lib/views/eval-gate/gate";
 import { evalsEnabledForProject } from "@/lib/views/evals/gate";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
 import { runIsInEvalSet } from "@/lib/views/task-evals/run-to-test";
@@ -27,8 +26,8 @@ type TurnTracePageProps = {
  * One turn, call by call: where an Agent health example's "Open in Traces"
  * lands. `?focus=<event id>` rings the call the example is about; the link's
  * hash scrolls to it. Owned (ADR-0004): the project comes from the console
- * scope, Agent health is always on in this edition, so there is no gate, and "run to test" (a closed
- * turn's run into its task's eval set) follows `evalGate`. "Save as eval case" follows `evals`.
+ * scope, Agent health is always on in this edition, so there is no gate. "Save as eval case" follows
+ * `evals`.
  *
  * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
@@ -56,32 +55,30 @@ async function TurnTracePageContent({ params, searchParams }: TurnTracePageProps
   const view = await loadTurnView(project.id, turnId, organization, focus);
   if (!view) notFound();
 
-  const testAction = (await evalGateEnabledFor(organization))
-    ? await withStatementTimeout(
-        async (db) => {
-          const [record] = await db
-            .select({ taskId: traceTurns.workflowId })
-            .from(traceTurns)
-            .where(
-              and(
-                eq(traceTurns.projectId, project.id),
-                eq(traceTurns.id, turnId),
-                eq(traceTurns.status, "closed"),
-              ),
-            )
-            .limit(1);
-          return record?.taskId ? (
-            <RunToTest
-              projectId={project.id}
-              taskId={record.taskId}
-              turnId={turnId}
-              inEvalSet={await runIsInEvalSet(project.id, record.taskId, turnId, db)}
-            />
-          ) : null;
-        },
-        { operation: "trace_turn_test" },
-      )
-    : null;
+  const testAction = await withStatementTimeout(
+    async (db) => {
+      const [record] = await db
+        .select({ taskId: traceTurns.workflowId })
+        .from(traceTurns)
+        .where(
+          and(
+            eq(traceTurns.projectId, project.id),
+            eq(traceTurns.id, turnId),
+            eq(traceTurns.status, "closed"),
+          ),
+        )
+        .limit(1);
+      return record?.taskId ? (
+        <RunToTest
+          projectId={project.id}
+          taskId={record.taskId}
+          turnId={turnId}
+          inEvalSet={await runIsInEvalSet(project.id, record.taskId, turnId, db)}
+        />
+      ) : null;
+    },
+    { operation: "trace_turn_test" },
+  );
   const pageTask = Array.isArray(search.task) ? search.task[0] : search.task;
   const canSave =
     (await evalsEnabledForProject(project.id)) &&

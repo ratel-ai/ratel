@@ -1,25 +1,22 @@
 import { getConfig } from "@/config";
-import {
-  AGENT_RUN_EVENT_TYPE,
-  TURN_EVENT_TYPES,
-  TURN_EVENT_TYPES_WITH_AGENT_RUNS,
-} from "@/lib/ingest/trace-events/turns-schedule";
+import { AGENT_RUN_EVENT_TYPE, TURN_EVENT_TYPES } from "@/lib/ingest/trace-events/turns-schedule";
 
 /**
  * Tuning knobs for the turn ledger. Every boundary threshold is configurable (`traceTurns`
  * in `web/src/config.ts`) so a deployment can correct the inferred-turn rule without a release. Pure code takes a
  * {@link TurnConfig} argument defaulting to these, so tests pin their own values.
  *
- * Owned (ADR-0004): `TURN_EVENT_TYPES` (with `AGENT_RUN_EVENT_TYPE` and
- * `TURN_EVENT_TYPES_WITH_AGENT_RUNS`, RC-742) has one source, the ingest kick in
- * `lib/ingest/trace-events/turns-schedule.ts`, re-exported here so the ledger reads the
- * same list that triggers it. The imported source ids are upstream's exact set less the one
+ * Owned (ADR-0004): `TURN_EVENT_TYPES` (with `AGENT_RUN_EVENT_TYPE`, RC-742) has one source, the
+ * ingest kick in `lib/ingest/trace-events/turns-schedule.ts`, re-exported here so the ledger
+ * reads the same list that triggers it. The imported source ids are upstream's exact set less the one
  * that names a vendor this repository cannot write; an importer adds its own (see below).
  */
 
-/** The runtime event types a turn is made of. Mirrors the partial index on `trace_events`. */
-/** An agent or workflow run of an OTLP trace (RC-742), and the types a build reads with `toolRunInsights` on. */
-export { AGENT_RUN_EVENT_TYPE, TURN_EVENT_TYPES, TURN_EVENT_TYPES_WITH_AGENT_RUNS };
+/**
+ * The event types a turn is made of, which mirror the partial index on `trace_events`; one of them
+ * is an agent or workflow run of an OTLP trace (RC-742).
+ */
+export { AGENT_RUN_EVENT_TYPE, TURN_EVENT_TYPES };
 
 /** A silence longer than this between two events of a session starts a new inferred turn. */
 export const INFERRED_TURN_GAP_MS = getConfig().traceTurns.inferredGapMs;
@@ -84,6 +81,15 @@ export const TURN_BUILD_SEED_WINDOW_DAYS = 30;
 export const TURN_BUILD_ERROR_BACKOFF_MS = 60 * 60_000;
 /** Projects the cron safety net enqueues per tick at most. */
 export const TURN_BUILD_DUE_LIMIT = 200;
+/**
+ * An open transaction younger than this can be an ingest that has not written its rows yet, so
+ * the build reads only rows received before it started (`turnEventsHorizon`). It is also the
+ * longest time a build waits for such transactions to end. An open writer of `trace_events`
+ * holds the build back at any age.
+ */
+export const TURN_BUILD_SETTLE_MS = 10_000;
+/** How often a waiting build looks again whether the transactions before its rows ended. */
+export const TURN_BUILD_SETTLE_POLL_MS = 100;
 
 /** The boundary thresholds, as one value the pure pipeline can take. */
 export interface TurnConfig {

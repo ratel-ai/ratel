@@ -25,7 +25,9 @@ let db: ReturnType<typeof getDb>;
 const app = new FakeGitHubApp()
   .addRepository(77, repo(4242, "acme/support-agent"))
   .addRepository(77, repo(5151, "acme/tools", "trunk"))
-  .addRepository(88, repo(6262, "other-org/secret"));
+  .addRepository(88, repo(6262, "other-org/secret"))
+  .addRepository(91, { ...repo(7171, "beluga-labs/beluga"), ownerType: "Organization" })
+  .addRepository(92, { ...repo(8181, "ana/agent"), ownerType: "User" });
 
 const deps = (): LinkDeps => ({
   app,
@@ -89,6 +91,21 @@ test("a project links 2 repositories, listed with their installation and default
   assert.deepEqual(listed.installations, [
     { installationId: 77, account: "acme", accountType: null, reachable: true },
   ]);
+
+  // Each installation has the type of its account. One that GitHub refuses is not reachable.
+  const grant = { projectId: SUPPORT, account: "a", repositoryIds: [], grantedBy: "user_ana" };
+  for (const installationId of [91, 92, 93])
+    await store.grantInstallation({ ...grant, installationId }, db);
+  const { installations } = await listProjectRepositories(SUPPORT, deps());
+  assert.deepEqual(
+    installations.map((one) => [one.installationId, one.accountType, one.reachable]).sort(),
+    [
+      [77, null, true],
+      [91, "Organization", true],
+      [92, "User", true],
+      [93, null, false],
+    ],
+  );
 });
 
 test("one repository is linked to 2 projects", async () => {
@@ -199,27 +216,25 @@ test("a deleted installation with no links and no repository list still loses it
   assert.deepEqual(await store.projectInstallations(BILLING, db), []);
 });
 
-test("a suspended installation loses its links even in a project with the flag off", async () => {
+test("a suspended installation loses its links", async () => {
   await link(SUPPORT, 4242);
-  const result = await deliver(
-    "installation",
-    { action: "suspend", installation: { id: 77 }, repositories: [{ id: 4242 }] },
-    false,
-  );
+  const result = await deliver("installation", {
+    action: "suspend",
+    installation: { id: 77 },
+    repositories: [{ id: 4242 }],
+  });
   assert.equal(result.status, 202);
   assert.deepEqual(await store.listRepositoryLinks(SUPPORT, db), []);
 });
 
-function deliver(event: string, payload: unknown, flagOn = true) {
+function deliver(event: string, payload: unknown) {
   const body = JSON.stringify(payload);
   const signature = `sha256=${createHmac("sha256", SECRET).update(body).digest("hex")}`;
   return receiveWebhook(
     { event, signature, body },
     {
       secret: SECRET,
-      offForAll: () => false,
       linksForRepository: (id) => store.linksForRepository(id, db),
-      enabled: async () => flagOn,
       recordCommit: (input) => store.recordCommit(input, db),
     },
     // The registered handlers, on the test database.

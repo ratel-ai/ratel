@@ -19,10 +19,14 @@ test("tool names are read per tool from the window's closed turns, and the page 
       .invoke("read_file")
       .invoke("missing_tool")
       .error("missing_tool"),
-    fresh({ session: "s-2", start: BASE + 60_000 }).invoke("read_file"),
+    // One call fails under a name that works: the tool exists.
+    fresh({ session: "s-2", start: BASE + 60_000 })
+      .invoke("read_file")
+      .invoke("read_file")
+      .error("read_file"),
   ]);
   const rows = await loadToolNames(PROJECT_ID, window, db as never);
-  assert.deepEqual(toolNameCheck(rows), { calls: 3, callsOnWorking: 2 });
+  assert.deepEqual(toolNameCheck(rows), { calls: 4, callsOnWorking: 3 });
 
   // No error text and no asked-for name: the tool group is checked by name alone.
   await client.query(
@@ -35,7 +39,7 @@ test("tool names are read per tool from the window's closed turns, and the page 
     now: window.to,
     db: db as never,
   });
-  assert.deepEqual(page.toolNames, { calls: 3, callsOnWorking: 2 });
+  assert.deepEqual(page.toolNames, { calls: 4, callsOnWorking: 3 });
   const unchecked = Object.fromEntries(page.groups.map((g) => [g.group, g.unchecked !== null]));
   assert.deepEqual(unchecked, { tool: false, input: true, completion: true });
 });

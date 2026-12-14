@@ -20,6 +20,17 @@ export interface GitHubApp {
   listInstallationRepositories(installationId: number): Promise<InstallationRepository[]>;
   /** The full sha of a branch's head commit. */
   branchHead(repository: RepositoryRef, branch: string): Promise<string>;
+  /**
+   * The repository's tags, each with the full sha of the commit it points to (an annotated tag is
+   * read through to its commit). At most {@link MAX_TAGS}, in GitHub's order (newest names first).
+   * GitHub releases are tags, so this covers them.
+   */
+  listTags(repository: RepositoryRef): Promise<RepositoryTag[]>;
+  /**
+   * The full sha of the commit that `sha` (7 to 40 hex characters) names in the repository, or
+   * null when the repository has no such commit.
+   */
+  commitOf(repository: RepositoryRef, sha: string): Promise<string | null>;
   /** Every entry of the repository at a commit, recursively. */
   readTree(repository: RepositoryRef, sha: string): Promise<RepositoryTree>;
   /** One file at a commit, as UTF-8 text. `null` when the commit has no file at that path. */
@@ -100,6 +111,12 @@ export type InstallationRepository = {
   /** The owner's account type, which is the installation's account. Absent when GitHub sent another. */
   ownerType?: AccountType;
 };
+
+/** The most tags {@link GitHubApp.listTags} reads: 10 pages of 100. */
+export const MAX_TAGS = 1000;
+
+/** A tag and the commit it points to. */
+export type RepositoryTag = { name: string; sha: string };
 
 export type TreeEntryType = "file" | "dir" | "symlink" | "submodule";
 

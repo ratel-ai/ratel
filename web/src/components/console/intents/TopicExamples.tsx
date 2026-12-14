@@ -81,7 +81,7 @@ export function TopicExamples({
 
   return (
     <section aria-busy={state.status === "loading"} className="flex flex-col gap-2">
-      <h3 className="flex items-center gap-1.5 text-sm font-semibold text-fg">
+      <h3 className="flex min-h-7 items-center gap-1.5 text-sm font-semibold text-fg">
         <AskIcon />
         {title}
       </h3>
@@ -98,7 +98,7 @@ export function TopicExamples({
           No captured asks to show. They appear when your agent sends people&apos;s messages.
         </p>
       ) : (
-        <ul className="flex flex-col gap-1.5">
+        <ul className="flex flex-col divide-y divide-line">
           {state.examples.map((example) => (
             <li
               key={example.id}
@@ -112,7 +112,7 @@ export function TopicExamples({
                 <Link
                   href={example.href}
                   aria-label="Open the run in Traces"
-                  className="-my-1 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-fg-subtle outline-none transition-colors duration-120 hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+                  className="-my-1 -mr-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-fg-subtle outline-none transition-colors duration-120 hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
                 >
                   <ArrowUpRight aria-hidden className="size-3.5" />
                 </Link>

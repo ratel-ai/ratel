@@ -25,7 +25,13 @@ import { advanceChecks } from "./drain";
 import { compareRun, evalRuns, evalTargets } from "./evals";
 import { diffOf } from "./fakes";
 import { postComment } from "./post";
-import { checkStore, commitFacts, queueBeforeAfter, resumeWaitingChecks } from "./store";
+import {
+  agentFacts,
+  checkStore,
+  commitFacts,
+  queueBeforeAfter,
+  resumeWaitingChecks,
+} from "./store";
 
 // From a signed `pull_request` delivery to a `done` check with both runs, on a migrated database:
 // the real check, commit, job and experiment stores, with fake sandboxes that never run a trial.
@@ -33,6 +39,7 @@ const SECRET = "test-webhook-secret";
 const SANDBOX = "55555555-5555-4555-8555-555555555555";
 const V_BASE = "66666666-6666-4666-8666-666666666661";
 const V_HEAD = "66666666-6666-4666-8666-666666666662";
+const V_NEXT = "66666666-6666-4666-8666-666666666663";
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
 const REPOSITORY = { id: 4242, full_name: "acme/support-agent" };
@@ -107,7 +114,6 @@ const runs = () =>
 
 function deps(): BeforeAfterDeps {
   return {
-    enabled: async () => true,
     link: async (projectId, repositoryId) =>
       (await store.listRepositoryLinks(projectId, db)).find(
         (one) => one.repositoryId === repositoryId,
@@ -122,6 +128,7 @@ function deps(): BeforeAfterDeps {
       },
     },
     evals: { targets: (projectId) => evalTargets(projectId, experiments()) },
+    agents: agentFacts(db),
     classify: null,
     runs: runs(),
     post,
@@ -139,7 +146,6 @@ function drain(now = new Date()) {
     },
     queue: (check) => queueBeforeAfter(check, db, { replace: false }),
     post,
-    enabled: async () => true,
     now: () => now,
   });
 }
@@ -150,7 +156,15 @@ before(async () => {
     insert into sandboxes (id, project_id, name) values ('${SANDBOX}', '${PROJECT_ID}', 'support');
     insert into sandbox_versions (id, project_id, sandbox_id, bundle_sha256, bundle_bytes, config)
       values ('${V_BASE}', '${PROJECT_ID}', '${SANDBOX}', '${"0".repeat(64)}', 1, '{}'),
-             ('${V_HEAD}', '${PROJECT_ID}', '${SANDBOX}', '${"1".repeat(64)}', 1, '{}');
+             ('${V_HEAD}', '${PROJECT_ID}', '${SANDBOX}', '${"1".repeat(64)}', 1, '{}'),
+             ('${V_NEXT}', '${PROJECT_ID}', '${SANDBOX}', '${"2".repeat(64)}', 1, '{}');
+    insert into code_agents (project_id, repository_id, folder, language, name, entry_point,
+        framework, model, tools, detected_at_sha, status)
+      values ('${PROJECT_ID}', ${REPOSITORY.id}, '', 'python', 'Support agent', 'agent.py',
+        'openai-agents', 'gpt-4o', '[{"name":"refund_order","description":null,"schema":{},"kind":"tool"}]',
+        '${BASE}', 'detected'),
+             ('${PROJECT_ID}', ${REPOSITORY.id}, 'old', 'python', 'Gone agent', 'old/agent.py',
+        'openai-agents', null, '[]', '${BASE}', 'missing');
   `);
   await store.linkRepository(
     {
@@ -207,9 +221,7 @@ function deliver(payload: unknown) {
     },
     {
       secret: SECRET,
-      offForAll: () => false,
       linksForRepository: (id) => store.linksForRepository(id, db),
-      enabled: async () => true,
       recordCommit: (input) => store.recordCommit(input, db),
       queueBeforeAfter: (input) => queueBeforeAfter(input, db),
     },
@@ -251,13 +263,12 @@ test("a pull request goes from the webhook to done with a run before and after",
   const waiting = await runQueued();
   assert.ok("state" in waiting);
   assert.equal(waiting.state, "waiting_image");
-  assert.equal(comments(12).length, 1);
-  assert.match(comments(12)[0].body, /Ratel waits for the image of `aaaaaaa`/);
+  // Its change is not known yet, so Ratel cannot say that it changes an agent: no comment.
+  assert.equal(comments(12).length, 0);
 
   // CI pushes the head commit: the waiting check is queued again.
   await recordPush(
     {
-      organizationId: ORGANIZATION_ID,
       projectId: PROJECT_ID,
       versionId: V_HEAD,
       git: {
@@ -271,7 +282,6 @@ test("a pull request goes from the webhook to done with a run before and after",
       },
     },
     {
-      enabled: async () => true,
       recordPushedCommit: (row) => store.recordPushedCommit(row, db),
       resumeChecks: (input) => resumeWaitingChecks(input, db),
     },
@@ -283,6 +293,12 @@ test("a pull request goes from the webhook to done with a run before and after",
   const building = await runQueued();
   assert.ok("state" in building);
   assert.equal(building.state, "waiting_image");
+  // The pushed diff changes the agent's tool: the comment names it, from the code_agents row.
+  assert.equal(comments(12).length, 1);
+  assert.match(comments(12)[0].body, /\*\*Support agent\*\* at the repository's root/);
+  assert.match(comments(12)[0].body, /tool `refund_order` changed/);
+  assert.doesNotMatch(comments(12)[0].body, /Gone agent/);
+  assert.match(comments(12)[0].body, /Ratel waits for the image of `aaaaaaa`/);
   assert.deepEqual(await drain(), { timedOut: 0, requeued: 0, done: 0, failed: 0 });
   ready.add(V_HEAD);
   assert.deepEqual(await drain(), { timedOut: 0, requeued: 1, done: 0, failed: 0 });
@@ -296,8 +312,8 @@ test("a pull request goes from the webhook to done with a run before and after",
       state: string;
       before_version_id: string;
       after_version_id: string;
-      runs: Array<{ eval: string; before: string; after: string }>;
-      selection: { mode: string; evals: Array<{ name: string }> };
+      runs: Array<{ eval: string; before: string; after: string; reused: boolean; error: null }>;
+      selection: { mode: string; evals: Array<{ name: string; reasons: string[] }> };
     }>("select * from pull_request_checks")
   ).rows;
   assert.equal(check.before_version_id, V_BASE);
@@ -305,9 +321,10 @@ test("a pull request goes from the webhook to done with a run before and after",
   // The change touches `refund_order`: only the eval that checks it runs.
   assert.equal(check.selection.mode, "some");
   assert.deepEqual(
-    check.runs.map((run) => run.eval),
-    ["Refunds"],
+    check.runs.map((run) => [run.eval, run.reused, run.error]),
+    [["Refunds", false, null]],
   );
+  assert.match(check.selection.evals[0].reasons.join(" "), /refund_order/);
   const [run] = check.runs;
   const store_ = createDrizzleExperimentStore(db);
   const beforeRun = await store_.get(PROJECT_ID, run.before);
@@ -323,6 +340,7 @@ test("a pull request goes from the webhook to done with a run before and after",
     [run.before, run.after],
   ]);
   await store_.close(run.before, new Date());
+  assert.equal((await drain()).done, 0, "the run on the new version still runs");
   await store_.close(run.after, new Date());
   assert.deepEqual(await drain(), { timedOut: 0, requeued: 0, done: 1, failed: 0 });
   const [closed] = (
@@ -352,24 +370,50 @@ test("a pull request goes from the webhook to done with a run before and after",
   assert.ok(!done.body.includes(ROW_TEXT));
   assert.ok(!done.body.includes("4242 for"));
 
-  // A second commit of the pull request updates the same comment.
-  const next = "d".repeat(40);
-  await deliver({
-    action: "synchronize",
-    number: 12,
-    repository: REPOSITORY,
-    installation: { id: 77 },
-    pull_request: {
-      title: "Refund once",
-      user: { login: "octo" },
-      head: { sha: next, ref: "fix/refund", repo: { id: REPOSITORY.id } },
-      base: { sha: BASE, ref: "main", repo: { id: REPOSITORY.id } },
-    },
-  });
-  await runQueued();
+  // A second commit of the pull request that changes the agent updates the same comment.
+  const synchronize = async (sha: string, diff: string) => {
+    await store.recordPushedCommit(
+      {
+        projectId: PROJECT_ID,
+        repositoryId: REPOSITORY.id,
+        sha,
+        baseSha: BASE,
+        branch: "fix/refund",
+        pullRequest: 12,
+        title: "Refund once",
+        author: null,
+        // Its image is still building.
+        sandboxVersionId: V_NEXT,
+        diff,
+        diffTruncated: false,
+      },
+      db,
+    );
+    await deliver({
+      action: "synchronize",
+      number: 12,
+      repository: REPOSITORY,
+      installation: { id: 77 },
+      pull_request: {
+        title: "Refund once",
+        user: { login: "octo" },
+        head: { sha, ref: "fix/refund", repo: { id: REPOSITORY.id } },
+        base: { sha: BASE, ref: "main", repo: { id: REPOSITORY.id } },
+      },
+    });
+    await runQueued();
+  };
+  await synchronize("d".repeat(40), diffOf("agent.py"));
   assert.equal(comments(12).length, 1);
   assert.equal(comments(12)[0].id, done.id);
   assert.match(comments(12)[0].body, /Ratel waits for the image of `ddddddd`/);
+  assert.match(comments(12)[0].body, /code changed in `agent.py`/);
+
+  // A third commit that only changes docs writes nothing: the comment stays as it was.
+  const kept = comments(12)[0].body;
+  await synchronize("e".repeat(40), diffOf("README.md"));
+  assert.equal(comments(12).length, 1);
+  assert.equal(comments(12)[0].body, kept);
 });
 
 test("a check that waits past wait_until is timed out by the drain step", async () => {

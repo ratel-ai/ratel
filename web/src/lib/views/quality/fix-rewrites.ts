@@ -43,11 +43,15 @@ export function rewriteInputs(
       experimentName: telemetry ? null : run.experimentName,
     }),
   );
-  const how = new Map(proposals.map((proposal) => [proposal.id, howWeKnow(proposal.evidence)]));
-  return [...rows.pending, ...rows.applied].map((row) => ({
-    row,
-    howWeKnow: how.get(row.id) ?? null,
-  }));
+  const byId = new Map(proposals.map((proposal) => [proposal.id, proposal]));
+  return [...rows.pending, ...rows.applied].map((row) => {
+    const proposal = byId.get(row.id);
+    return {
+      row,
+      howWeKnow: proposal ? howWeKnow(proposal.evidence) : null,
+      createdAt: proposal ? proposal.createdAt.toISOString() : null,
+    };
+  });
 }
 
 fixSeams.loadRewrites = async (projectId, _organization, db) => {

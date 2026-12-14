@@ -1,10 +1,20 @@
 import { openSecret, sealSecret } from "@/lib/platform/secret-box";
 
+/** Where an install may send the person back, besides the project's Notifications page. */
+export type InstallReturn = "onboarding";
+
 /** Who started an install, and where. */
 export interface InstallState {
   actor: string;
   organizationId: string;
   projectId: string;
+  /** Set when the install started from the onboarding flow. */
+  returnTo?: InstallReturn;
+}
+
+/** The return an install may name, or undefined: a fixed name, never an address. */
+export function installReturnOf(raw: unknown): InstallReturn | undefined {
+  return raw === "onboarding" ? raw : undefined;
 }
 
 /** Who started Sign in with Slack, to link which organization's workspace. */
@@ -29,7 +39,8 @@ export function readState(raw: unknown, now: Date = new Date(), key?: string): I
   const state = open<InstallState>(raw, BINDING, now, key);
   if (!state) return null;
   const { actor, organizationId, projectId } = state;
-  return { actor, organizationId, projectId };
+  const returnTo = installReturnOf(state.returnTo);
+  return { actor, organizationId, projectId, ...(returnTo ? { returnTo } : {}) };
 }
 
 /** The `state` of Sign in with Slack, under the same rules as an install's. */

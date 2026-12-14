@@ -64,8 +64,8 @@ async function MapPageContent({ params }: MapPageProps) {
       projectId={data.projectId}
       reading={reading}
       map={map}
-      loadExamples={loadTopicExamplesAction.bind(null, data.projectId)}
-      loadDetail={loadIntentDetailAction.bind(null, data.projectId)}
+      loadExamples={loadTopicExamplesAction.bind(null, data.projectId, null)}
+      loadDetail={loadIntentDetailAction.bind(null, data.projectId, null)}
       loadAsks={loadIntentAsksAction.bind(null, data.projectId)}
       requestReading={requestTopicReadingAction.bind(null, data.projectId)}
     />

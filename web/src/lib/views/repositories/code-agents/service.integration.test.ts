@@ -36,7 +36,6 @@ function detect(sha: string) {
     { repositoryId: 4242, sha },
     {
       app,
-      enabled: async () => true,
       link: async () => ({
         projectId: PROJECT,
         provider: "github",
@@ -118,7 +117,14 @@ test("a correction writes manual and survives a new detection; a chosen key is a
   assert.equal(after?.dockerfilePath, null);
   assert.equal(after?.detectedAtSha, NEXT);
   assert.deepEqual(after?.manualFields.sort(), ["dockerfilePath", "model"]);
-  assert.deepEqual(after?.link, { agentKey: "support-prod", source: "manual", confidence: 1 });
+  assert.deepEqual(after?.link, {
+    agentKey: "support-prod",
+    source: "manual",
+    confidence: 1,
+    reasons: [],
+    subAgents: [],
+  });
+  assert.equal(after?.unlinked, null);
 });
 
 test("a correction of another project's agent finds nothing", async () => {

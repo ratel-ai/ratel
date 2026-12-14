@@ -68,6 +68,7 @@ const fix: Fix = {
   detail: { source: "issue", changes: [], caveat: null },
   rank: { tier: 1, score: 1, count: 1 },
   appliedAt: null,
+  foundAt: null,
 };
 const issueFix: Fix = {
   ...fix,
@@ -192,7 +193,6 @@ function deps(events: Tracked[], over: Partial<FixEvalSetDeps> = {}): FixEvalSet
   };
   return {
     ...defaultFixEvalSetDeps,
-    evalGateEnabled: async () => true,
     loadFixContext: async (projectId, fixId) => (fixId === FIX ? { projectId, fix } : null),
     loadEvalGatePage: async () => page(),
     getEvalSet: async (_projectId, fixId) => (fixId === FIX ? set : null),
@@ -284,24 +284,6 @@ test("get_fix_eval_set is not found for a fix with neither an open fix nor a set
     error(await run("get_fix_eval_set", { fixId: "not a fix" })).error,
     "invalid_params",
   );
-});
-
-test("the eval set tools refuse with eval_gate_off when the gate is off, and change nothing", async () => {
-  const events: Tracked[] = [];
-  const off = {
-    evalGateEnabled: async () => false,
-    loadEvalGatePage: async (): Promise<never> => {
-      throw new Error("must not read");
-    },
-  };
-  for (const [id, params] of [
-    ["get_fix_eval_set", { fixId: FIX }],
-    ["change_fix_eval_set", { fixId: FIX, action: "create" }],
-  ] as const) {
-    const result = error(await run(id, params, events, off));
-    assert.deepEqual([result.error, result.reason], ["forbidden", "eval_gate_off"], id);
-  }
-  assert.equal(events.length, 0);
 });
 
 test("change_fix_eval_set create and top_up go through ensureEvalSet and topUpEvalSet as the caller, with the console's events", async () => {

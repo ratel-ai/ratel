@@ -36,6 +36,19 @@ const TRIAL_RESULT_LABELS = {
   invalid: "Invalid",
   not_scored: "Not scored",
 };
+/** An onboarding step's state (lib/console/onboarding/flow/steps.ts). */
+const ONBOARDING_STATE_TONES = {
+  done: "success",
+  running: "info",
+  todo: "warning",
+  skipped: "neutral",
+} as const;
+const ONBOARDING_STATE_LABELS = {
+  done: "Done",
+  running: "Running",
+  todo: "To do",
+  skipped: "Skipped",
+};
 const SCORER_KINDS = { check: "Check", judge: "Judged", preset: "Preset" };
 /** A sandbox run's status as the API says it (lib/views/sandboxes/domain/run.ts apiStatus). */
 const SANDBOX_RUN_TONES = {
@@ -812,6 +825,45 @@ export const detailBindings: DetailBinding[] = [
             { key: "name", label: "Tool" },
             { key: "source", label: "Mode", width: "7rem" },
             { key: "arguments", label: "Arguments", content: true, hiddenBelow: "sm" },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // lib/console/onboarding/flow: the project's steps in their order, as onboarding_status returns them.
+    tool: "onboarding_status",
+    config: {
+      root: "",
+      title: "project.name",
+      subtitle: "summary",
+      fields: [
+        { key: "next", label: "Next step" },
+        {
+          key: "complete",
+          label: "Onboarding",
+          format: "badge",
+          tones: { true: "success", false: "neutral" },
+          labels: { true: "Complete", false: "In progress" },
+        },
+      ],
+      sections: [
+        {
+          title: "Steps",
+          kind: "table",
+          key: "steps",
+          columns: [
+            { key: "title", label: "Step" },
+            {
+              key: "state",
+              label: "State",
+              format: "status",
+              width: "7rem",
+              tones: ONBOARDING_STATE_TONES,
+              labels: ONBOARDING_STATE_LABELS,
+            },
+            { key: "personStep", label: "A person's step", hiddenBelow: "md" },
+            { key: "action", label: "What to do", hiddenBelow: "md" },
           ],
         },
       ],

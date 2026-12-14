@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { getConfig } from "@/config";
+import { spanRetentionDays } from "@/lib/jobs/retention";
 import { registerTelemetryTable } from "@/lib/platform/clickhouse/backfill";
 import {
   type CopyRow,
@@ -46,5 +46,5 @@ registerTelemetryTable({
         and t.started_at >= ${from}::timestamptz and t.started_at < ${to}::timestamptz`,
   reconcile: true,
   // As `pruneExpiredTraceSummaries`: on the receipt time of the trace's newest span.
-  retention: { column: "spans_max_received_at", days: () => getConfig().otel.spanRetentionDays },
+  retention: { column: "spans_max_received_at", days: () => spanRetentionDays() },
 });

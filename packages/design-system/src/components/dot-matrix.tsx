@@ -122,7 +122,7 @@ export function DotMeter({
           aria-hidden
           className={cn(
             "size-1 rounded-[1px]",
-            index < lit ? cn("bg-current", TONE[tone]) : "bg-line-strong",
+            index < lit ? cn("bg-current", TONE[tone]) : "bg-mark-faint",
           )}
         />
       ))}
@@ -180,7 +180,7 @@ export function DotSpark({
                     ? last
                       ? "bg-accent-mark"
                       : cn("bg-current", TONE[tone])
-                    : "bg-line",
+                    : "bg-mark-track",
                 )}
               />
             ))}

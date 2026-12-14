@@ -31,7 +31,12 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   get_analysis_freshness: null,
   list_api_keys: null,
   get_sdk_setup: null,
-  // Linked GitHub repositories (`githubRepositories`): setup, outside the loop.
+  // The open-source organization's people (ADR-0027): account admin, outside the loop.
+  list_members: null,
+  change_member_role: null,
+  remove_member: null,
+  revoke_member_invite: null,
+  // Linked GitHub repositories: setup, outside the loop.
   repository_list: null,
   repository_link: null,
   repository_unlink: null,
@@ -92,6 +97,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   send_agent_message: null,
   ask_agent_in_background: null,
   ask_agent_interactively: null,
+  ask_overview: null,
   approve_agent_action: null,
   deny_agent_action: null,
   list_agent_threads: null,
@@ -157,10 +163,14 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   get_agent_health: "insights",
   list_issue_examples: "insights",
   get_self_corrections: "insights",
+  get_session_issues: "insights",
   list_intents: "insights",
   get_intent: "insights",
   get_quality: "insights",
   set_health_signal_hidden: "insights",
+  set_issue_archived: "insights",
+  record_issue_finding: "insights",
+  propose_session_issue: "insights",
   request_analysis: "insights",
 
   // Improve: the proposed changes, and checking them before they ship.
@@ -185,6 +195,17 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   update_skill: "improve",
   archive_skill: "improve",
   import_skills: "improve",
+  // Prompts and models (ADR-0019): catalog items the agent reads, authored like skills.
+  list_prompts: "improve",
+  get_prompt: "improve",
+  create_prompt: "improve",
+  edit_prompt: "improve",
+  archive_prompt: "improve",
+  list_models: "improve",
+  get_model: "improve",
+  create_model: "improve",
+  edit_model: "improve",
+  archive_model: "improve",
   list_runtime_catalog: "improve",
   list_description_rewrites: "improve",
   run_quality_analysis: "improve",
@@ -228,10 +249,13 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   change_task_simulation: "improve",
   change_fix_eval_set: "improve",
   dismiss_fix: "improve",
+  set_fix_archived: "improve",
 
   // Ship: changes that go live, and the record that they did.
   set_catalog_override: "ship",
   publish_skill: "ship",
+  publish_prompt: "ship",
+  publish_model: "ship",
   mark_fix_shipped: "ship",
   review_description_rewrite: "ship",
   list_shipments: "ship",

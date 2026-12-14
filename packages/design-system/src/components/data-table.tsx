@@ -90,7 +90,7 @@ export function DataTable<T>({
 }: DataTableProps<T>) {
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
   const [focusIndex, setFocusIndex] = useState(0);
-  const rowHeight = density === "compact" ? "h-8" : "h-9";
+  const rowHeight = density === "compact" ? "h-8" : "h-10";
   const tabStop = rovingIndex(focusIndex, rows.length);
 
   function focusRow(index: number) {
@@ -125,7 +125,14 @@ export function DataTable<T>({
   return (
     // Only narrow screens scroll the table sideways: a scroll container would
     // become the sticky header's frame and stop it sticking to the page.
-    <div className={cn("w-full max-md:overflow-x-auto", className)}>
+    <div
+      data-slot="data-table"
+      className={cn(
+        // On the page the table is its own white card; inside another surface ratel.css drops the frame.
+        "relative w-full rounded-lg border border-line bg-raised shadow-card max-md:overflow-x-auto",
+        className,
+      )}
+    >
       <table className="w-full border-separate border-spacing-0 text-ui">
         <caption className="sr-only">{caption}</caption>
         <thead>
@@ -142,7 +149,7 @@ export function DataTable<T>({
                   }
                   style={column.width ? { width: column.width } : undefined}
                   className={cn(
-                    "sticky top-0 z-sticky h-9 border-b border-line bg-app px-3 text-xs font-medium whitespace-nowrap text-fg-subtle",
+                    "sticky top-0 z-sticky h-9 border-b border-line bg-band px-3 text-xs font-medium whitespace-nowrap text-fg-muted first:pl-4 last:pr-4",
                     align,
                     column.hiddenBelow && HIDDEN_BELOW[column.hiddenBelow],
                     column.headerClassName,
@@ -182,7 +189,7 @@ export function DataTable<T>({
                           : undefined
                       }
                       className={cn(
-                        "inline-flex items-center gap-1 rounded outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus",
+                        "relative inline-flex items-center gap-1 rounded outline-none after:absolute after:-inset-x-1 after:-inset-y-2 hover:text-fg focus-visible:ring-2 focus-visible:ring-focus",
                         sorted && "text-fg",
                       )}
                     >
@@ -246,7 +253,7 @@ export function DataTable<T>({
                     onKeyDown={(event) => onRowKeyDown(event, row, index)}
                     onClick={(event) => onRowClick(event, row, index)}
                     className={cn(
-                      "outline-none transition-colors duration-120 focus-visible:bg-hover focus-visible:shadow-[inset_2px_0_0_var(--ds-focus)]",
+                      "group/row outline-none transition-colors duration-120 focus-visible:bg-hover focus-visible:shadow-[inset_2px_0_0_var(--ds-focus)]",
                       onRowOpen && "cursor-pointer hover:bg-hover",
                       selected && "bg-selected hover:bg-selected",
                       rowClassName?.(row),
@@ -257,7 +264,7 @@ export function DataTable<T>({
                         key={column.id}
                         className={cn(
                           rowHeight,
-                          "border-b border-line px-3 text-fg",
+                          "border-b border-line px-3 text-fg group-last/row:border-b-0 first:pl-4 last:pr-4",
                           column.align === "right" && "text-right tabular-nums",
                           column.hiddenBelow && HIDDEN_BELOW[column.hiddenBelow],
                           column.className,

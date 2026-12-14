@@ -1,6 +1,5 @@
 "use server";
 
-import { agentsEnabled } from "@/lib/agents/gate";
 import {
   changeAgentMemory,
   deleteAgentMemory,
@@ -25,7 +24,6 @@ function deps() {
     {
       getSession: getSessionContext,
       findProjectScope: (id) => findProjectScope(id),
-      enabled: (subject) => agentsEnabled(subject),
       isRestricted: isRestrictedBySupportSession,
     },
     "ui",

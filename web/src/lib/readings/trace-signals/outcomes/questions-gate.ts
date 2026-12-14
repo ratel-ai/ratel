@@ -15,7 +15,8 @@ import { getOrganizationByProjectId } from "@/lib/platform/organizations";
  * that targets the organization turns the questions on for that
  * organization's projects; one that targets a person does not. A value the
  * configuration forces wins as everywhere. Without an edition's flags port,
- * or when the decision fails, the flag reads its default: off.
+ * or when the decision fails, the flag reads its default: on in the open-source
+ * edition (`OSS_DEFAULT_ON`), off in the others.
  *
  * Owned (ADR-0004): the switch is the core's `sentimentAnalysis`, read
  * through `featureEnabled`. Here it also decides whether a signal run reads
@@ -45,6 +46,28 @@ export async function sentimentQuestionsEnabled(
   if (!organization) return false;
   return featureEnabled(
     SENTIMENT_QUESTIONS_FLAG,
+    { organizationId: organization.id, projectId, actor: `project:${projectId}` },
+    deps.flags,
+  );
+}
+
+/**
+ * The switch of the no-answer reading (`run.ts`, NO ANSWER): a run that ended
+ * without an answer is read as failed only for a project whose organization
+ * has `sessionIssues` on. Decided as the questions are: for the
+ * project, with no person. Rules only: on or off, no call is made.
+ */
+export const NO_ANSWER_COMPLETION_FLAG = "sessionIssues" as const;
+
+/** Whether the no-answer reading is on for the project's organization. A project with no organization is off. */
+export async function noAnswerCompletionEnabled(
+  projectId: string,
+  deps: QuestionsGateDeps = defaultQuestionsGateDeps,
+): Promise<boolean> {
+  const organization = await deps.getOrganization(projectId);
+  if (!organization) return false;
+  return featureEnabled(
+    NO_ANSWER_COMPLETION_FLAG,
     { organizationId: organization.id, projectId, actor: `project:${projectId}` },
     deps.flags,
   );

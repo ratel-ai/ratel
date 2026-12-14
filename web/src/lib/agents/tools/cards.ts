@@ -2,7 +2,12 @@ import { type ToolSet, tool } from "ai";
 import { z } from "zod";
 import type { CardSeverity } from "@/lib/agents/cards/domain";
 import type { CardStore, FindingInput, FindingResult } from "@/lib/agents/cards/store";
-import { evidenceSchema, severitySchema, visualSchema } from "@/lib/agents/cards/types";
+import {
+  type CardAction,
+  evidenceSchema,
+  severitySchema,
+  visualSchema,
+} from "@/lib/agents/cards/types";
 import { findingKeyOf } from "@/lib/agents/memory/domain";
 import type { MemoryStore } from "@/lib/agents/memory/store";
 import type { AgentThread } from "@/lib/agents/threads/types";
@@ -66,7 +71,7 @@ export type CardToolsContext = {
   /** The most cards this run makes; past it a card is refused. No cap by default. */
   maxCards?: number;
   /**
-   * A chat with a member (`overviewSetup`): only `propose_action`, so a change they asked to see
+   * A chat with a member: only `propose_action`, so a change they asked to see
    * is a card they accept; an answer stays in the chat.
    */
   proposeOnly?: boolean;
@@ -141,7 +146,8 @@ const proposeInput = z.object({
   ...cardFields,
 });
 
-const notifyInput = z.object(cardFields);
+/** What a card says, as the agent writes it: the input of `notify_team`. */
+export const cardFindingSchema = z.object(cardFields);
 
 /** The toolset with the two card tools beside the capability tools. */
 export function withCardTools(toolset: AgentToolset, context: CardToolsContext): AgentToolset {
@@ -172,7 +178,7 @@ export function buildCardTools(
           [NOTIFY_TOOL_ID]: tool({
             description:
               "Tell the team something that needs no change, as a card that members ack: a finding, a risk, a result. Use it only for what the team must see.",
-            inputSchema: notifyInput,
+            inputSchema: cardFindingSchema,
             execute: async (input) =>
               record(context, made, {
                 ...findingFields(input, context.change),
@@ -189,11 +195,36 @@ async function propose(
   made: { count: number },
   input: z.infer<typeof proposeInput>,
 ): Promise<CardToolResult> {
-  const operation = toolset.registry.get(input.operationId);
+  if (context.requireVisual && !input.visual) {
+    return refusal(
+      "missing_visual",
+      'This run\'s proposals need a visual: add trace ids or a widget definition. Set `visual` to the failing traces ({ type: "traces", traceIds }) or to a widget definition that shows the pattern, then call propose_action again. No card was made.',
+    );
+  }
+  const action = proposalAction(toolset.registry, input.operationId, input.params);
+  if ("isError" in action) return action;
+  return record(context, made, {
+    ...findingFields(input, context.change),
+    kind: "proposal",
+    action,
+  });
+}
+
+/**
+ * A proposal's call, checked against the toolset's registry: an operation of the toolset that
+ * changes state, with params that fit its schema. Secret params are left out, so a card never
+ * stores them.
+ */
+export function proposalAction(
+  registry: AgentToolset["registry"],
+  operationId: string,
+  params: Record<string, unknown>,
+): CardAction | CardToolRefusal {
+  const operation = registry.get(operationId);
   if (!operation) {
     return refusal(
       "unknown_operation",
-      `No tool ${input.operationId} is available in this project. Find one with search_capabilities.`,
+      `No tool ${operationId} is available in this project. Find one with search_capabilities.`,
     );
   }
   if (!operation.mutates) {
@@ -202,14 +233,8 @@ async function propose(
       `${operation.id} changes nothing, so it needs no proposal. Call it with invoke_tool.`,
     );
   }
-  if (context.requireVisual && !input.visual) {
-    return refusal(
-      "missing_visual",
-      'This run\'s proposals need a visual: add trace ids or a widget definition. Set `visual` to the failing traces ({ type: "traces", traceIds }) or to a widget definition that shows the pattern, then call propose_action again. No card was made.',
-    );
-  }
-  const params = withoutSecrets(operation, input.params);
-  const parsed = operation.params.safeParse(params);
+  const kept = withoutSecrets(operation, params);
+  const parsed = operation.params.safeParse(kept);
   if (!parsed.success) {
     return {
       ...refusal("invalid_params", `The args do not fit ${operation.id}. No card was made.`),
@@ -218,11 +243,7 @@ async function propose(
       ),
     };
   }
-  return record(context, made, {
-    ...findingFields(input, context.change),
-    kind: "proposal",
-    action: { operationId: operation.id, params },
-  });
+  return { operationId: operation.id, params: kept };
 }
 
 async function record(
@@ -310,7 +331,10 @@ function toolResult(result: FindingResult): CardToolResult {
   };
 }
 
-function findingFields(input: z.infer<typeof notifyInput>, change?: CardToolsContext["change"]) {
+function findingFields(
+  input: z.infer<typeof cardFindingSchema>,
+  change?: CardToolsContext["change"],
+) {
   return {
     severity: input.severity,
     title: change ? headlined(change.headline, input.title) : input.title,

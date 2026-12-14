@@ -258,7 +258,7 @@ function fixture(
 
 /** One widget, as the server sends it: the others are not read. */
 function single(
-  // The agent's block (`overviewSetup`) is not drawn by this view.
+  // The agent's block is not drawn by this view.
   widget: Exclude<OverviewWidgetId, "agent">,
   over: Partial<Omit<FocusedOverviewData, "lastEventAt">> = {},
 ): ViewFixture {

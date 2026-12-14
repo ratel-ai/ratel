@@ -1,15 +1,10 @@
 import { Section } from "@ratel/design-system/section";
 import type { TraceCommit as TraceCommitData } from "@/lib/views/repositories";
-
-const SOURCE_LABEL: Record<string, string> = {
-  attribute: "sent by the SDK",
-  inferred: "inferred",
-  manual: "set by hand",
-};
+import { commitSourceLabel } from "@/lib/views/repositories/links/source-label";
 
 /**
  * The commit that produced a trace, with a link to it on GitHub when its repository is linked.
- * Nothing when no commit is recorded (and the page passes none with `githubRepositories` off).
+ * Nothing when no commit is recorded.
  */
 export function TraceCommit({ commit }: { commit: TraceCommitData | null }) {
   if (!commit) return null;
@@ -36,10 +31,7 @@ export function TraceCommit({ commit }: { commit: TraceCommitData | null }) {
           </span>
         )}
         {commit.repository ? <span className="text-fg-muted">{commit.repository}</span> : null}
-        <span className="text-xs text-fg-subtle">
-          {SOURCE_LABEL[commit.source] ?? commit.source}
-          {commit.confidence < 1 ? `, ${Math.round(commit.confidence * 100)}% confident` : ""}
-        </span>
+        <span className="text-xs text-fg-subtle">{commitSourceLabel(commit)}</span>
       </p>
     </Section>
   );

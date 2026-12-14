@@ -39,15 +39,26 @@ open-source session and the database gate (`platform/db/request.ts`) wait on it,
 Components nothing they answer is prerendered into the build. Outside Next (a unit test, a script)
 it resolves at once; every other refusal Next raises still throws.
 
-`feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `evalGate`,
-`rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `piiRedaction`, `evals`, `githubRepositories`, `agents`,
+`agent-setup-prompt.ts` is the prompt a person copies into their coding agent to set Ratel up from
+nothing (`agentSetupPrompt`): `ratel connect`, the MCP server added with the client's own command
+(a restart when the client does not load it at once), then `onboarding_status`. The Cloud edition
+shows it on its signed-out landing.
+
+`release-version.ts` reads the release a `service.version` names (`versionOf`,
+`releaseVersionOf`): `0.6.2+mac.3.12.0` is `3.12.0`. The trace filters show it on a chip, and
+`views/repositories/links/release-tags.ts` matches it to a repository tag.
+
+`feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`:
+`rankingCatalogDrift`, `mcpApps`, `piiRedaction`, `evals`,
 `sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`,
-`toollessRunHealth`, `agentConfig`, `overviewSetup`, `rqlClickhouse`, `rqlClickhouseShadow`) and the
+`onboardingFlow`, `agentConnect`, `rqlClickhouse`,
+`rqlClickhouseShadow`, `sessionIssues`, `sessionIssueModel`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
-each switch is its configured value for the deployment, off when unset (in the open-source
-edition also `experimentalFeatures`). With it, the edition decides each switch per organization,
+each switch is its configured value for the deployment. Unset, it is off, except in the
+open-source edition: there `OSS_DEFAULT_ON` (`feature-flags.ts`) is on, `experimentalFeatures` turns
+on the rest, and `OSS_OPT_IN` stays off until its own `FF_*` is set. A value of 0 always wins. With it, the edition decides each switch per organization,
 project and person; a forced value still comes first, and a failed read is off. The core reads switches through `featureEnabled` (`lib/platform/experimental-features.ts`),
 and `get_flag_status` reports what it returns. How to add or remove a switch: [Feature flags in AGENTS.md](../../../../AGENTS.md#feature-flags).
 
@@ -117,11 +128,28 @@ job; its optional `registerSourceIds` names the source ids the importer stores r
 the ledger and Agent health treat as imports (any other id is live telemetry). `imported-runs.ts` declares the decoded span structurally, so the edition never imports the
 ingest types.
 
+`CoreServices.traceReanalysis` (`trace-reanalysis.ts`) analyzes traces that ingest stored as
+`ingested_only`, later, from their stored spans: `reanalyzeTraces(projectId, traceIds)` writes the
+ledger rows that ingest writes for an analyzed trace (`ingest/otlp/analysis-rows.ts`) and queues
+the turn build. It is idempotent. The edition marks the traces analyzed before it calls it.
+
 The optional `importRunning` port answers whether an import is storing runs for a project right
 now, so an Agent health reading made meanwhile is marked early. The optional `runningImport`
 names the running import with how many runs it has stored, for Agent health's "Importing
 history" freshness line; the signal run asks it only when `importRunning` is absent. The
 open-source edition has no importer and leaves both out.
+
+`CoreServices.agentCards` (`agent-cards.ts`) is the cards of a project's agent for a page the
+edition owns: `post` makes a card as the Project Agent's own, in a new thread of the agent with one
+agent message, no author and no routine run, so its origin line says only when. The project's daily
+cap and minimum severity do not hold it back, and a proposal's call is checked against the Project
+Agent's toolset as the agent's own cards are. `list` gives the project's shared cards and `expire`
+closes an open one. The edition answers for who is asking and keeps that record itself.
+
+`card-preview.ts` is the browser's card preview seam: the core's root layout renders
+`CardPreviewSeam`, which installs a loader of `AgentCardPreview`, the Overview's own card in a
+preview mode (its buttons drawn and disabled, no link, no network call). An edition's page reads the
+loader (`cardPreviewLoader`) to draw a card that is not made yet as a member would see it.
 
 `CoreServices.onboarding` (`onboarding.ts`) is project creation for a page the edition owns, such
 as Cloud's invitation page: `createFirstProject` takes a name, the organization and the person,
@@ -147,7 +175,7 @@ the reader belongs to opens, whichever is active.
 `selfTelemetryProjectId` (the project those calls are not exported for). The core's model-call seam
 and the edition's copy start their spans with it, and `platform/otel/ratel-export.ts` selects them.
 
-`timing-spans.ts` is the console's timing marks, shared so the edition marks its own slots the same way: `timed(name, work)`: one span named `name` on the `ratel/perf` tracer around a step of a console page, under the request's span, so server traces show where a page spends its time. Marks: `console.scope` and `console.session` (`getConsoleScope`), `flag.enabled` (each `featureEnabled`, with `flag.key` and `flag.source`), `flag.organizations` (`organizationIdsWithFeature`), `overview.layout`, `overview.agent`, `overview.load`, `dashboard.read`, `dashboard.widgets`, `dashboard.form`, `traces.sessions`, `traces.facets`, `traces.diagnostics`, `health.flag`, `health.model`, `health.tasks`, `health.fixes`, `health.state`; in the edition, `ee.gate.auth`, `ee.gate.launch_access` (the console access gate), `ee.session` (`getSessionContext`), `ee.nav.hidden` (each organization the rail lists) and `ee.platform_admin` (the account menu). A name or a string attribute that is not an identifier is dropped, and a failure records the error's type only. Each mark prints `[perf] <name> <ms> ms` in development, or wherever `logging.perfSpans` (`RATEL_PERF_LOG`) is on. The edition marks its gate, session and billing nav with it.
+`timing-spans.ts` is the console's timing marks, shared so the edition marks its own slots the same way: `timed(name, work)`: one span named `name` on the `ratel/perf` tracer around a step of a console page, under the request's span, so server traces show where a page spends its time. Marks: `console.scope` and `console.session` (`getConsoleScope`), `flag.enabled` (each `featureEnabled`, with `flag.key` and `flag.source`), `flag.organizations` (`organizationIdsWithFeature`), `overview.layout`, `overview.agent`, `overview.load`, `dashboard.read`, `dashboard.widgets`, `dashboard.form`, `traces.sessions`, `traces.facets`, `traces.diagnostics`, `health.model`, `health.tasks`, `health.fixes`, `health.state`; in the edition, `ee.gate.auth`, `ee.gate.launch_access` (the console access gate), `ee.session` (`getSessionContext`), `ee.nav.hidden` (each organization the rail lists) and `ee.platform_admin` (the account menu). A name or a string attribute that is not an identifier is dropped, and a failure records the error's type only. Each mark prints `[perf] <name> <ms> ms` in development, or wherever `logging.perfSpans` (`RATEL_PERF_LOG`) is on. The edition marks its gate, session and billing nav with it.
 
 `registry.ts` is what a module contributes to the background machinery (job handlers, drain
 steps) and, from an edition only, `mcpOperations`: MCP tools over data only the edition holds
@@ -174,6 +202,11 @@ nobody with an account. Its optional `launchAccess` is the console's allowlist f
 for a later reveal. The core hands it every key it issues (`store`, after the key's row exists) and
 its copy says "reveal it later" when `revealable()`; the reveal itself is on the edition's pages. The
 open-source edition has none: keys are stored as hash and prefix only and shown once.
+
+`workspaceName` (`workspace-name.ts`) is an optional port: the onboarding's naming step asks the
+person who made a workspace for its name, prefilled from the edition's `proposal`, and the first
+project renames it through `rename` (the edition's settings rules). The open-source edition has none:
+its organization is named by `RATEL_ORG_NAME`, and the step never asks.
 
 `closedQuestions` (`closed-questions.ts`) is an optional port: an edition's question engine, which
 answers closed questions (yes/no, choice) about one piece of content with a probability. The file
@@ -262,3 +295,6 @@ with what a handler answers. It is not part of a composition: the core's driver 
 `lib/ingest/queue/kafka`, and `INGEST_QUEUE=kafka` turns it on. With the writer on
 (`INGEST_KAFKA_WRITE=1`), the composition's optional `ingestTopicFor(organizationId)` names an
 organization's topic; absent in the open-source edition, where the configured one is used.
+
+`release-version.ts` reads the release a trace's `service.version` names (`versionOf`, `releaseVersionOf`),
+pure, so the trace filters (`synthesis`) and the release tags and filters (`views`) read it the same way.

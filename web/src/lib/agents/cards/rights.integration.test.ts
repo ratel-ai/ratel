@@ -74,7 +74,6 @@ const runEval = defineOperation({
 
 function registry(): Registry {
   const routines = agentRoutineOperations({
-    enabled: async () => true,
     routineDeps: (access, isAdmin) => ({
       ...access,
       isAdmin,
@@ -125,7 +124,6 @@ function accept(cardId: string, actor: string, rights: ApproverRights | null) {
     {
       getSession: async () => ({ user: { id: actor, externalId: actor, name: actor } }),
       findProjectScope: async () => ({ project: { id: PROJECT }, organization: { id: ORG } }),
-      enabled: async () => true,
       isRestricted: async () => false,
       store: createDrizzleCardStore(db),
       audit: createDrizzleAuditStore(db),
@@ -160,7 +158,7 @@ before(async () => {
     insert into agent_threads (id, project_id, organization_id, title) values ('${THREAD}', '${PROJECT}', '${ORG}', 't');
   `);
   db = drizzle(client) as unknown as ReturnType<typeof getDb>;
-  await createDrizzleRoutineStore(db).installSystem(SYSTEM_ROUTINES, async (ids) => ids, NOW);
+  await createDrizzleRoutineStore(db).installSystem(SYSTEM_ROUTINES, NOW);
 });
 
 beforeEach(async () => {
@@ -194,6 +192,30 @@ test("an admin disables the same system routine by accepting the card", async ()
   assert.ok(accepted.ok, JSON.stringify(accepted));
   assert.equal(accepted.card.status, "resolved");
   assert.equal((await systemRoutine()).enabled, false);
+});
+
+const FULL_KEY: McpAuthContext = {
+  kind: "api-key",
+  projectId: PROJECT,
+  apiKeyId: "key-1",
+  scopes: ["*"],
+  organization,
+};
+
+test("a full-access project key cannot disable a system routine, directly or through a card (ADR-0027)", async () => {
+  const routine = await systemRoutine();
+  const direct = await dispatchOperation(
+    "disable_agent_routine",
+    { routineId: routine.id },
+    { registry: registry(), auth: FULL_KEY, onHold: async () => false },
+  );
+  assert.equal(direct.ok, false);
+  assert.equal((await systemRoutine()).enabled, true, "the system routine stays enabled");
+
+  const { cardId } = await propose("disable_agent_routine", { routineId: routine.id });
+  const accepted = await accept(cardId, `project:${PROJECT}`, { kind: "api-key", scopes: ["*"] });
+  assert.equal(accepted.ok, false);
+  assert.equal((await systemRoutine()).enabled, true);
 });
 
 test("an API key without the scope of the card's operation cannot accept it", async () => {

@@ -69,13 +69,15 @@ registerTelemetryTable({
   chDay: "occurred_at",
   pgDays: (projectId, from, to) =>
     sql`select e.id::text as row_key,
-        (coalesce(e.occurred_at, e.received_at) at time zone 'UTC')::date as day
+        (coalesce(e.occurred_at, e.received_at) at time zone 'UTC')::date as day,
+        e.received_at as received
       from trace_events e
       where e.project_id = ${projectId}::uuid and e.type in ('invoke_end', 'invoke_error')
         and e.tool_id is not null
         and coalesce(e.occurred_at, e.received_at) >= ${from}::timestamptz
         and coalesce(e.occurred_at, e.received_at) < ${to}::timestamptz`,
   reconcile: true,
+  receivedColumn: "received_at",
   // Postgres prunes only the SDK's own events (`pruneExpiredRuntimeEvents`).
   retention: {
     column: "received_at",

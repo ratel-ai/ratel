@@ -16,7 +16,6 @@ export type FeatureName =
   | "flags"
   | "admin_mcp"
   | "agents_pages"
-  | "tool_run_insights"
   | "hosted_apis"
   | "scorers"
   | "alerts"

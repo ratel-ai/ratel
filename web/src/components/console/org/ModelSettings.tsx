@@ -89,7 +89,7 @@ export function ModelSettingsView({
       <Section title="Text models" description="Names, fix drafts, the analyst and the eval gate.">
         <KindSummary setup={text} offTitle="No text model" />
         {text.on ? (
-          <div className="overflow-x-auto rounded-lg border border-line">
+          <div className="overflow-x-auto rounded-lg border border-line bg-raised">
             <table className="w-full text-left text-ui">
               <thead className="text-xs text-fg-subtle">
                 <tr className="border-b border-line">

@@ -52,8 +52,8 @@ export function SandboxView({
   /** Whether a run can be saved as an eval case: evals on and a write allowed. */
   canSaveCases?: boolean;
   /**
-   * With `githubRepositories` on: the pull request checks of this sandbox's versions and, for a
-   * simulated agent, its build. Null hides the `Pull requests` tab.
+   * The pull request checks of this sandbox's versions and, for a simulated agent, its build.
+   * Null hides the `Pull requests` tab.
    */
   github?: SandboxGitHub | null;
   /** ISO time the page was rendered, so relative times agree on server and client. */

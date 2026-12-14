@@ -15,6 +15,7 @@ import {
   listMcpServers,
   type McpServerWindow,
   mcpAgentsQuery,
+  mcpCallersQuery,
   mcpEnvironmentsQuery,
   mcpFacetsQuery,
   mcpServerStatsQuery,
@@ -29,6 +30,7 @@ import {
  *   and `fetch` (1), sessions sess-1 (2 calls), sess-2 and one call with no
  *   session; one call failed by status and two by `error.type`; prod 3,
  *   staging 1. Its callers' client spans (another export) name the agents.
+ *   Its MCP clients (FCI-90): claude-code 2 calls, cursor 1, one unnamed.
  * - `github`, consumed (the agent's tool spans, `github__*` names): agent
  *   `triage` 2 calls, `planner` 1.
  * Outside the reads: a span before the window, another project's span and a
@@ -119,6 +121,12 @@ test("the detail has per-tool stats and the calling agents, and no protocol or t
       { agent: "researcher", calls: 3 },
       { agent: null, calls: 1 },
     ]);
+    // The MCP clients that called, from the server's own spans: callers, not agents (FCI-90).
+    assert.deepEqual(detail.callers, [
+      { client: "claude-code", calls: 2 },
+      { client: "cursor", calls: 1 },
+      { client: null, calls: 1 },
+    ]);
     assert.equal("protocolVersions" in detail, false);
     assert.equal("transports" in detail, false);
   } finally {
@@ -164,6 +172,8 @@ test("a consumed server's tools lose the server prefix, and its agents are the a
       { agent: "triage", calls: 2 },
       { agent: "planner", calls: 1 },
     ]);
+    // Only a provided call names its MCP client.
+    assert.deepEqual(detail?.callers, []);
   } finally {
     await client.close();
   }
@@ -259,6 +269,7 @@ test("read budget: every query reads otel_spans through the MCP server index, bo
       tools: mcpToolsQuery(PROJECT_ID, { key: "docs-mcp", role: "provided" }, WINDOW),
       facets: mcpFacetsQuery(PROJECT_ID, { key: "docs-mcp", role: "provided" }, WINDOW),
       agents: mcpAgentsQuery(PROJECT_ID, { key: "docs-mcp", role: "provided" }, WINDOW),
+      callers: mcpCallersQuery(PROJECT_ID, { key: "docs-mcp", role: "provided" }, WINDOW),
       exists: hasMcpSpansQuery([PROJECT_ID], new Date(T0 + 86_400_000)),
     };
     for (const [name, query] of Object.entries(queries)) {
@@ -330,6 +341,7 @@ async function seeded(open = createMigratedPGlite): Promise<{ client: PGlite; db
         parentSpanId: spanId(11),
         traceId: traceId(1),
         ...provided("search", "sess-1"),
+        mcpClient: "claude-code",
         attributes: server({ "gen_ai.tool.name": "search" }),
       }),
       span(2, {
@@ -339,6 +351,7 @@ async function seeded(open = createMigratedPGlite): Promise<{ client: PGlite; db
         traceId: traceId(1),
         statusCode: 2,
         ...provided("search", "sess-1"),
+        mcpClient: "claude-code",
         attributes: server({ "gen_ai.tool.name": "search" }),
       }),
       span(3, {
@@ -347,6 +360,7 @@ async function seeded(open = createMigratedPGlite): Promise<{ client: PGlite; db
         parentSpanId: spanId(13),
         traceId: traceId(2),
         ...provided("fetch", "sess-2"),
+        mcpClient: "cursor",
         attributes: server({ "gen_ai.tool.name": "fetch", "error.type": "tool_error" }),
       }),
       span(4, {

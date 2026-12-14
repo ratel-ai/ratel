@@ -15,7 +15,6 @@ export interface ScorerActionDeps {
     projectId: string,
     userId: string,
   ): Promise<{ project: { id: string }; organization: { id: string } } | null>;
-  enabled(projectId: string, actor: string): Promise<boolean>;
   /** An admin support session may look but not change, as with the other scorer actions. */
   isRestricted(): Promise<boolean>;
   save(input: ScorerInput): Promise<unknown>;
@@ -30,7 +29,7 @@ export interface ScorerActionDeps {
   }): Promise<void>;
 }
 
-/** Require project membership and the project flag before a scorer write. */
+/** Require project membership before a scorer write. */
 export async function changeTaskScorer(
   raw: unknown,
   deps: ScorerActionDeps,
@@ -42,8 +41,6 @@ export async function changeTaskScorer(
   const scope = await deps.findProjectScope(input.projectId, session.user.id);
   if (!scope) return { ok: false, error: "You cannot edit this project's scorers." };
   const actor = session.user.externalId;
-  if (!(await deps.enabled(scope.project.id, actor)))
-    return { ok: false, error: "Scorers are off for this project." };
   if (await deps.isRestricted())
     return { ok: false, error: "A support session cannot change scorers." };
   if (input.action === "save") {

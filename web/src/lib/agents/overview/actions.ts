@@ -8,10 +8,10 @@ import {
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
 
 /**
- * Ask the agent from the Overview (`overviewSetup`): an ask in the HUD, or an edit of one card. Each
+ * Ask the agent from the Overview: an ask in the HUD, or an edit of one card. Each
  * is a background ask (a private thread whose run ends with cards for the member) that knows the
  * cards the member has in view; a reply's run replaces its card (`overview/prompt.ts`). The
- * console's server action and the MCP operation call it; `enabled` is the `overviewSetup` gate.
+ * console's server action and the MCP operation call it.
  */
 
 /** The most cards in view a run is told about. */

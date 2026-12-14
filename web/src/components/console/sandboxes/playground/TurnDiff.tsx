@@ -55,7 +55,7 @@ export function TurnDiff({ projectId, a, b }: { projectId: string; a: RunRow; b:
         {href ? (
           <Link
             href={href}
-            className="ml-auto inline-flex items-center gap-1 text-accent-fg underline-offset-2 hover:underline"
+            className="ml-auto inline-flex items-center gap-1 text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg-muted"
           >
             <ArrowLeftRight className="size-3.5" aria-hidden />
             Compare traces

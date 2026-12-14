@@ -179,8 +179,8 @@ export interface PageInputs {
   /** Defaults to `FIRST_READING_FLOOR`. */
   floor?: number;
   /**
-   * Set only with `cloud-tool-run-insights` on (RC-828): a reading from this
-   * many closed turns up to `floor` shows, marked low confidence. Absent,
+   * A reading from this many closed turns up to `floor` shows, marked low
+   * confidence (RC-828). Absent,
    * a reading under `floor` is the collecting page.
    */
   lowConfidenceFloor?: number;
@@ -195,8 +195,6 @@ export interface PageInputs {
   fixedWindow?: boolean;
   /** `healthFixedWindow` on: calls work counts failed calls only, as the span tools do. */
   healthFixedWindow?: boolean;
-  /** `toollessRunHealth` on: the runs that call no tool count, and their steps show. */
-  toollessRuns?: boolean;
   /** The signal run whose window the stored steps cover, when `run` is another window's reading. */
   stepsRun?: CompletedRun;
 }
@@ -283,7 +281,7 @@ export function sourceReadings(
 }
 
 export function buildHealthPageModel(given: PageInputs, now: Date = new Date()): HealthPageModel {
-  const inputs = withSwitchedDays(given);
+  const inputs = withReadableDays(given);
   const floor = inputs.floor ?? FIRST_READING_FLOOR;
   if (!inputs.run) {
     return {
@@ -381,11 +379,11 @@ export function buildHealthPageModel(given: PageInputs, now: Date = new Date()):
   };
 }
 
-/** The inputs with the days the `toollessRunHealth` switch lets the page read. */
-function withSwitchedDays(inputs: PageInputs): PageInputs {
+/** The inputs with the days the page reads ({@link dailyFor}). */
+function withReadableDays(inputs: PageInputs): PageInputs {
   if (!inputs.run) return inputs;
   const { summary } = inputs.run;
-  const daily = dailyFor(summary.daily, inputs.toollessRuns === true);
+  const daily = dailyFor(summary.daily);
   return { ...inputs, run: { ...inputs.run, summary: { ...summary, daily } } };
 }
 

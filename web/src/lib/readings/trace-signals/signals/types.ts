@@ -42,6 +42,9 @@ export interface SignalTurn
   steps: readonly StepDraft[];
   /** The turn's hashed end user, when one was sent. Optional: detectors never need it. */
   endUserKey?: string | null;
+  /** The turn's source (FCI-82): its agent and its MCP server. Detectors never read them. */
+  agentKey?: string;
+  mcpServer?: string;
   /**
    * The ledger's turn key; on the OTLP lane `otlp:<traceId>`, or
    * `otlp-run:<first event id>` for a session's run of one-call traces.

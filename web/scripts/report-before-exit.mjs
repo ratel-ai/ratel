@@ -25,10 +25,12 @@ async function reportBeforeExit() {
   let reported = false;
 
   after(() => {
-    process.exit = (code) =>
+    // The arguments as they are: `exit(undefined)` sets the exit code to 0, and `exit()` keeps it. Node
+    // calls `exit()` with the exit code 1 already set for an error that came after the end of a test.
+    process.exit = (...code) =>
       stdout.write("", (error) => {
         reported = !error;
-        exit.call(process, code);
+        exit.apply(process, code);
       });
   });
 

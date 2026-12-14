@@ -1,3 +1,4 @@
+import type { TurnSourceFilter } from "@/lib/ledger/types";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import type { HealthPageModel, WindowDays } from "@/lib/readings/trace-signals/view";
 import type { ImportSummary } from "@/lib/views/health/imports-types";
@@ -39,7 +40,12 @@ import { isHealthUnlocked } from "@/lib/views/health/unlock";
 export interface PageStateDeps {
   loadFacts: (
     projectId: string,
-    options: { now: Date; countImported: boolean; windowDays: WindowDays },
+    options: {
+      now: Date;
+      countImported: boolean;
+      windowDays: WindowDays;
+      source?: TurnSourceFilter;
+    },
   ) => Promise<LedgerFacts | null>;
   loadRuns: (projectId: string, now: Date) => Promise<RunFacts | null>;
   requestReading: typeof requestHealthReading;
@@ -87,6 +93,8 @@ export interface PageStateInput {
   planWindowDays: number;
   /** An admin support session: decide, but never ask for work. */
   readOnly: boolean;
+  /** One source of the project (FCI-99): the ledger's counts are that source's. */
+  source?: TurnSourceFilter;
 }
 
 const UNAVAILABLE: HealthPageState = { kind: "unavailable" };
@@ -112,6 +120,7 @@ export async function loadHealthPageState(
     now,
     countImported,
     windowDays: input.model.windowDays,
+    ...(input.source ? { source: input.source } : {}),
   });
   if (!ledger && readingReady) return readyState(input, deps, now);
   // Unreadable: the model's own "collecting" meter is still true; nothing else can be said.

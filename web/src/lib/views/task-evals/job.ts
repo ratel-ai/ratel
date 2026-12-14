@@ -2,17 +2,11 @@ import { and, eq, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { jobs } from "@/lib/jobs/schema";
 import { traceTurns } from "@/lib/ledger/schema";
 import { getDb } from "@/lib/platform/db/client";
-import { evalGateEnabledForActor } from "@/lib/views/eval-gate/gate";
 import type { EvalDb } from "@/lib/views/eval-gate/runs";
 import { taskEvalSets } from "@/lib/views/task-evals/schema";
-import {
-  type RefreshTaskEvalSetDeps,
-  refreshTaskEvalSet,
-  TASK_EVAL_ACTOR,
-  TASK_EVAL_REFRESH_MS,
-} from "./store";
+import { type RefreshTaskEvalSetDeps, refreshTaskEvalSet, TASK_EVAL_REFRESH_MS } from "./store";
 
-type EnqueueDeps = Pick<RefreshTaskEvalSetDeps, "flagDeps" | "now"> & {
+type EnqueueDeps = Pick<RefreshTaskEvalSetDeps, "now"> & {
   db?: EvalDb;
   scheduled?: boolean;
 };
@@ -45,7 +39,6 @@ export async function enqueueTaskEvalRefreshJob(
   deps: EnqueueDeps = {},
 ): Promise<{ id: string } | null> {
   const db = deps.db ?? getDb();
-  if (!(await evalGateEnabledForActor(projectId, TASK_EVAL_ACTOR, db, deps.flagDeps))) return null;
   const scope = and(
     eq(jobs.projectId, projectId),
     eq(jobs.kind, "refresh_task_eval_set"),
@@ -84,7 +77,6 @@ export async function enqueueDueTaskEvalSets(
   deps: EnqueueDeps = {},
 ): Promise<number> {
   const db = deps.db ?? getDb();
-  if (!(await evalGateEnabledForActor(projectId, TASK_EVAL_ACTOR, db, deps.flagDeps))) return 0;
   const now = deps.now?.() ?? new Date();
   const due = await db
     .selectDistinct({ taskId: traceTurns.workflowId })

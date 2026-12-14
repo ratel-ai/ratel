@@ -315,7 +315,7 @@
 }
 
 /*
- * The Overview's setup (`overviewSetup`): the card's shimmer while the agent makes its next
+ * The Overview's setup: the card's shimmer while the agent makes its next
  * version, and the side column's rows that an accepted card touched.
  */
 @keyframes setup-shimmer {

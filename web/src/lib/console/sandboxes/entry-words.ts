@@ -14,7 +14,7 @@ export type SandboxEntryWords = {
 };
 
 /**
- * The way into a new sandbox with `githubRepositories` on (decision sandbox-entry-choice): one
+ * The way into a new sandbox (decision sandbox-entry-choice): one
  * `New sandbox` button that opens a choice of two equal options. GitHub is not required.
  */
 export const NEW_SANDBOX_WORDS = {
@@ -71,23 +71,21 @@ export function sandboxEntryWords(builderAvailable: boolean): SandboxEntryWords 
 }
 
 /**
- * The `New sandbox` entry of the list. Null: the flag is off, or GitHub cannot be connected here
- * (no connection and no GitHub App), so the button shows only the push steps.
+ * The `New sandbox` entry of the list. Null: GitHub cannot be connected here (no connection and
+ * no GitHub App), so the button shows only the push steps.
  */
 export type SandboxCreateEntry = { kind: "wizard"; href: string } | null;
 
 /**
  * The entry of the list. A wizard opens at the Repository step, which connects GitHub when no
- * account is connected. Pure: the page reads the flag and the connection.
+ * account is connected. Pure: the page reads the connection.
  */
 export function sandboxCreateEntry(input: {
-  enabled: boolean;
   connected: boolean;
   /** The App's install address, or null: no GitHub App on this server. */
   installUrl: string | null;
   wizardHref: string;
 }): SandboxCreateEntry {
-  if (!input.enabled) return null;
   if (!input.connected && !input.installUrl) return null;
   return { kind: "wizard", href: input.wizardHref };
 }

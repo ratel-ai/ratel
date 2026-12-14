@@ -1,24 +1,69 @@
-/**
- * Full-bleed backdrop for the first-run screen: a fine dot-matrix texture settling into the
- * canvas, carrying the console's instrument-panel language onto the empty onboarding canvas.
- *
- * Upstream animates a WebGL field of light streaks over this texture and drains it on exit; that
- * field needs the `ogl` package and a shader the open-source edition does not carry, so without an
- * edition (`EditionUi.OnboardingArt`) every reader gets what upstream shows under reduced motion. The exit veil in `CreateProjectForm` still dissolves
- * the scene on the same timings.
- *
- * Rendered as a positive-z layer at the bottom of the stack (the page content sits above it via
- * `relative z-10`), so it reliably paints over the opaque body background rather than being
- * hidden behind it by a negative z-index.
- */
-export function OnboardingBackground() {
-  return (
-    <div aria-hidden className="fixed inset-0 z-0 overflow-hidden bg-canvas">
-      {/* Fine tiled dot field for texture. */}
-      <div className="absolute inset-0 dot-field opacity-80" />
+import type { OnboardingBackdropProps } from "@/lib/contracts/composition";
 
-      {/* Settle the field back into the canvas at the bottom. */}
-      <div className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-b from-transparent to-canvas" />
+/** The side of one tile: five pixels by five, like the brand's pictograms. */
+const TILE = 40;
+const PITCH = TILE / 5;
+const PIXEL = 6;
+/** How many of a tile's 25 pixels are lit in each band, from the top of the ground down. */
+const BANDS = [1, 2, 3, 5, 7, 9, 12, 15] as const;
+
+/** The order a tile's pixels light in: each step lands far from the one before, so a band is even. */
+function pixels(count: number): Array<{ x: number; y: number }> {
+  return Array.from({ length: 25 }, (_, index) => ({
+    x: index % 5,
+    y: Math.floor(index / 5),
+  })).filter(({ x, y }) => 5 * ((x + 2 * y) % 5) + ((2 * x + y) % 5) < count);
+}
+
+/** The pixel ground stays still. The light above it follows onboarding progress. */
+export function OnboardingBackground({ level = 0 }: OnboardingBackdropProps = {}) {
+  return (
+    <div aria-hidden className="fixed inset-0 z-0 overflow-hidden bg-app">
+      <div
+        className="absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(60% 50% at 50% -10%, color-mix(in oklab, var(--ds-fg) 5%, transparent), transparent 70%)",
+        }}
+      />
+      {/* The flow's progress: a wider light that fills in as steps are done. */}
+      <div
+        className="absolute inset-0 transition-opacity duration-1000 ease-out motion-reduce:transition-none"
+        style={{
+          opacity: Math.max(0, Math.min(1, level)),
+          background:
+            "radial-gradient(80% 70% at 50% -10%, color-mix(in oklab, var(--ds-fg) 6%, transparent), transparent 75%)",
+        }}
+      />
+      <svg
+        aria-hidden="true"
+        className="absolute inset-x-0 bottom-0 w-full text-success-subtle"
+        height={BANDS.length * TILE}
+      >
+        {BANDS.map((count, band) => (
+          <g key={count}>
+            <pattern
+              id={`ground-${band}`}
+              width={TILE}
+              height={TILE}
+              y={band * TILE}
+              patternUnits="userSpaceOnUse"
+            >
+              {pixels(count).map(({ x, y }) => (
+                <rect
+                  key={`${x}-${y}`}
+                  x={x * PITCH}
+                  y={y * PITCH}
+                  width={PIXEL}
+                  height={PIXEL}
+                  fill="currentColor"
+                />
+              ))}
+            </pattern>
+            <rect y={band * TILE} width="100%" height={TILE} fill={`url(#ground-${band})`} />
+          </g>
+        ))}
+      </svg>
     </div>
   );
 }

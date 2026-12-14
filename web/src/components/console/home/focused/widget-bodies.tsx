@@ -36,7 +36,7 @@ type PeekHref = (peek: string) => string;
 
 /** What one widget's body is drawn from: the page's base and that widget's own data. */
 export type WidgetData = FocusedOverviewBase &
-  // The agent's block (`overviewSetup`) has no data of its own: the page gives its panel.
+  // The agent's block has no data of its own: the page gives its panel.
   Partial<Pick<FocusedOverviewData, Exclude<OverviewWidgetId, "agent">>>;
 
 /** What each widget holds, drawn on the server. Null for a widget the loader did not read. */
@@ -111,7 +111,7 @@ export function widgetBody(
         alerts && <AlertsWidget alerts={alerts} />
       );
     }
-    // The agent's block is its panel, which the page gives (`overviewSetup`).
+    // The agent's block is its panel, which the page gives.
     case "agent":
       return null;
   }

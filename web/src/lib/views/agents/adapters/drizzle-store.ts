@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { getDb } from "@/lib/platform/db/client";
+import { type DailyRow, dailySeries, dayOf, windowDays } from "../../project-entities/days";
 import {
   type AgentOverride,
   applyOverrideChange,
@@ -12,6 +13,7 @@ import {
 } from "../domain/overrides";
 import {
   AGENTS_NAV_WINDOW_DAYS,
+  type AgentActivity,
   type AgentHandoff,
   type AgentReadOptions,
   type AgentRow,
@@ -21,7 +23,13 @@ import {
   roundMs,
   roundUsd,
 } from "../domain/types";
-import type { AgentOverrideStore, AgentStore } from "../ports/store";
+import type {
+  AgentActivitySource,
+  AgentHandoffRow,
+  AgentOverrideStore,
+  AgentStatsRow,
+  AgentStore,
+} from "../ports/store";
 
 /**
  * The Agents page's reads over Postgres (RC-775).
@@ -29,8 +37,9 @@ import type { AgentOverrideStore, AgentStore } from "../ports/store";
  * Read budget: every span query filters `project_id`, `agent_key is not null`
  * (or one agent) and a `started_at` window, so Postgres reads the partial
  * index `otel_spans_project_agent_key_started_idx` and never a span with no
- * agent. The environment filter is a probe of `otel_trace_summaries` by its
- * primary key. `tests/drizzle-store.integration.test.ts` pins each plan.
+ * agent. The failed spans come from `otel_spans_project_errors_started_idx`:
+ * only the agent's page opens `attributes`. The environment filter is a probe
+ * of `otel_trace_summaries` by its primary key. `tests/drizzle-store.integration.test.ts` pins each plan.
  *
  * Overrides (RC-776) apply here, at read time: a merged key reads as its
  * target inside the SQL (so runs and percentiles are exact), then names and
@@ -46,11 +55,21 @@ const MAX_TOOLS = 200;
 const MAX_SERVERS = 100;
 const MAX_HANDOFFS = 500;
 const MAX_ENVIRONMENTS = 50;
+/** One row per agent and day: past it, the last agents by key lose their sparkline. */
+const MAX_DAILY_ROWS = 5_000;
 
 const IS_ERROR = sql`(s.status_code = 2 or s.attributes ? 'error.type')`;
 const TOOL_NAME = sql`coalesce(nullif(s.attributes ->> 'gen_ai.tool.name', ''), regexp_replace(s.name, '^execute_tool ?', ''))`;
 
-export function createDrizzleAgentStore(db: ReadDb): AgentStore {
+/**
+ * `activity` reads the rows of `readActivity` (the list, the handoffs, the runs per day and the
+ * environments). Postgres by default; `agents/activity-source.ts` gives ClickHouse (RTL-17).
+ */
+export function createDrizzleAgentStore(
+  db: ReadDb,
+  options: { activity?: AgentActivitySource } = {},
+): AgentStore {
+  const activity = options.activity ?? postgresAgentActivity(db);
   const listOverrides = async (projectId: string): Promise<AgentOverride[]> =>
     rowsOf<OverrideRow>(await db.execute(overridesQuery(projectId))).map(toOverride);
   const listAgentEnvironments = async (projectId: string, window: AgentWindow) =>
@@ -70,6 +89,21 @@ export function createDrizzleAgentStore(db: ReadDb): AgentStore {
     options.showHidden === true || !view.hidden.has(key);
 
   return {
+    async readActivity(projectId, window, options = {}): Promise<AgentActivity> {
+      const view = overrideView(await listOverrides(projectId));
+      const shown = visible(view, options);
+      const rows = await activity(projectId, window, view.merges);
+      return {
+        agents: rows.agents
+          .map((agent) => toAgentRow(agent, view))
+          .filter((agent) => shown(agent.key)),
+        environments: rows.environments,
+        handoffs: rows.handoffs
+          .map((edge) => toHandoff(edge, view))
+          .filter((edge) => shown(edge.from) && shown(edge.to)),
+        dailyRuns: dailySeries(rows.daily, windowDays(window)),
+      };
+    },
     listOverrides,
     listAgentEnvironments,
     async listHandoffs(projectId, window, options = {}) {
@@ -131,6 +165,24 @@ export function createDrizzleAgentStore(db: ReadDb): AgentStore {
   };
 }
 
+/** The activity rows from Postgres: one scan of the window's spans, then the environments. */
+export function postgresAgentActivity(db: ReadDb): AgentActivitySource {
+  return async (projectId, window, merges) => {
+    const [row] = rowsOf<ActivityRow>(
+      await db.execute(agentActivityQuery(projectId, window, { merges })),
+    );
+    const environments = rowsOf<{ environment: string }>(
+      await db.execute(agentEnvironmentsQuery(projectId, window)),
+    ).map((entry) => entry.environment);
+    return {
+      agents: row?.agents ?? [],
+      handoffs: row?.handoffs ?? [],
+      daily: row?.daily ?? [],
+      environments,
+    };
+  };
+}
+
 /**
  * The override writes (RC-776). One change at a time, checked against the
  * project's other overrides under a per-project transaction lock, so two
@@ -176,37 +228,48 @@ export interface AgentQueryScope {
   sources?: readonly string[];
 }
 
+/**
+ * The list, the handoffs and the runs per day, as one row of three JSON arrays. They share one scan
+ * of the spans, folded to one row per (agent, caller, trace).
+ */
+export function agentActivityQuery(
+  projectId: string,
+  window: AgentWindow,
+  scope: Pick<AgentQueryScope, "merges"> = {},
+): SQL {
+  const json = (rows: SQL) => sql`(select coalesce(json_agg(x), '[]') from (${rows}) x)`;
+  return sql`
+    with ${runCtes(projectId, window, scope)}
+    select ${json(STATS)} as agents,
+      ${json(sql`
+        select e.from_key, e.to_key, case when e.invocations > 0 then e.invocations else e.traces end as count
+        from (
+          select g.caller_key as from_key, g.agent_key as to_key,
+            sum(g.invocations)::int as invocations, count(*)::int as traces
+          from segments g
+          where g.caller_key is not null and g.caller_key <> g.agent_key
+          group by 1, 2
+        ) e
+        order by count desc, e.from_key, e.to_key
+        limit ${MAX_HANDOFFS}
+      `)} as handoffs,
+      ${json(sql`
+        select r.agent_key as key, ${dayOf(sql`r.first_seen_at`, window)} as day, count(*)::int as count
+        from runs r
+        group by 1, 2
+        order by 1, 2
+        limit ${MAX_DAILY_ROWS}
+      `)} as daily
+  `;
+}
+
 /** One row per agent (after merges): runs (agent × trace), errors, cost, p95 run latency, first and last seen. */
 export function agentStatsQuery(
   projectId: string,
   window: AgentWindow,
   scope: AgentQueryScope = {},
 ): SQL {
-  const merge = mergeJoin(scope.merges, sql`s.agent_key`, "m");
-  return sql`
-    with runs as (
-      select ${merge.key} as agent_key, s.trace_id,
-        bool_or(${IS_ERROR}) as failed,
-        sum(s.cost_usd) as cost_usd,
-        extract(epoch from max(s.ended_at) - min(s.started_at)) * 1000 as duration_ms,
-        min(s.started_at) as first_seen_at,
-        max(s.started_at) as last_seen_at
-      from otel_spans s${merge.join}
-      where ${agentSpans(projectId, window, scope.sources)}
-      group by 1, s.trace_id
-    )
-    select r.agent_key as key,
-      count(*)::int as calls,
-      count(*) filter (where r.failed)::int as errors,
-      coalesce(sum(r.cost_usd), 0)::float8 as cost_usd,
-      percentile_cont(0.95) within group (order by r.duration_ms)::float8 as p95_ms,
-      min(r.first_seen_at) as first_seen_at,
-      max(r.last_seen_at) as last_seen_at
-    from runs r
-    group by r.agent_key
-    order by calls desc, r.agent_key
-    limit ${MAX_AGENTS}
-  `;
+  return sql`with ${runCtes(projectId, window, scope)} ${STATS}`;
 }
 
 /** The environments of the window's traces that ran an agent, unfiltered. */
@@ -326,15 +389,69 @@ export function projectsWithAgentsQuery(projectIds: readonly string[], now: Date
 
 // — Helpers ——————————————————————————————————————————————————————————————————
 
-interface StatsRow {
-  key: string;
-  calls: number | string;
-  errors: number | string;
-  cost_usd: number | string | null;
-  p95_ms: number | string | null;
-  first_seen_at: Date | string;
-  last_seen_at: Date | string;
+/**
+ * The CTEs behind an agent's figures: `failed` (the runs with an error span), `segments` (one row
+ * per agent, caller and trace) and `runs` (one row per agent and trace), keys after merges.
+ * `failed` is a read of its own, so that only the error index tests `attributes`. It meets the
+ * segments in one `group by`, not in a join: a wrong row estimate cannot choose a nested loop.
+ */
+function runCtes(projectId: string, window: AgentWindow, scope: AgentQueryScope): SQL {
+  const to = mergeJoin(scope.merges, sql`s.agent_key`, "mt");
+  const from = mergeJoin(scope.merges, sql`s.caller_agent_key`, "mf");
+  const spans = agentSpans(projectId, window, scope.sources);
+  return sql`failed as materialized (
+      select distinct ${to.key} as agent_key, s.trace_id
+      from otel_spans s${to.join}
+      where ${spans} and ${IS_ERROR}
+    ), segments as materialized (
+      select ${to.key} as agent_key, ${from.key} as caller_key, s.trace_id,
+        count(*) filter (where s.operation_name = 'invoke_agent') as invocations,
+        sum(s.cost_usd) as cost_usd,
+        min(s.started_at) as first_seen_at,
+        max(s.started_at) as last_seen_at,
+        max(s.ended_at) as ended_at
+      from otel_spans s${to.join}${from.join}
+      where ${spans}
+      group by 1, 2, s.trace_id
+    ), runs as materialized (
+      select g.agent_key, g.trace_id,
+        bool_or(g.failed) as failed,
+        sum(g.cost_usd) as cost_usd,
+        extract(epoch from max(g.ended_at) - min(g.first_seen_at)) * 1000 as duration_ms,
+        min(g.first_seen_at) as first_seen_at,
+        max(g.last_seen_at) as last_seen_at
+      from (
+        select agent_key, trace_id, false as failed, cost_usd, first_seen_at, last_seen_at, ended_at
+        from segments
+        union all
+        select agent_key, trace_id, true, null, null, null, null from failed
+      ) g
+      group by g.agent_key, g.trace_id
+    )`;
 }
+
+/** The list's rows, over the CTE `runs`. */
+const STATS = sql`
+    select r.agent_key as key,
+      count(*)::int as calls,
+      count(*) filter (where r.failed)::int as errors,
+      coalesce(sum(r.cost_usd), 0)::float8 as cost_usd,
+      percentile_cont(0.95) within group (order by r.duration_ms)::float8 as p95_ms,
+      min(r.first_seen_at) as first_seen_at,
+      max(r.last_seen_at) as last_seen_at
+    from runs r
+    group by r.agent_key
+    order by calls desc, r.agent_key
+    limit ${MAX_AGENTS}
+  `;
+
+interface ActivityRow {
+  agents: StatsRow[];
+  handoffs: HandoffRow[];
+  daily: DailyRow[];
+}
+
+type StatsRow = AgentStatsRow;
 
 interface ToolRow {
   tool: string;
@@ -356,11 +473,7 @@ interface OverrideRow {
   merged_into: string | null;
 }
 
-interface HandoffRow {
-  from_key: string;
-  to_key: string;
-  count: number | string;
-}
+type HandoffRow = AgentHandoffRow;
 
 /** The project's agent overrides, at most a few hundred rows: one primary-key range read. */
 export function overridesQuery(projectId: string): SQL {

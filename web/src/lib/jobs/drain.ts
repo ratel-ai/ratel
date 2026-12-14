@@ -1,6 +1,8 @@
-import { type Config, getConfig } from "@/config";
 import { drainSteps } from "@/lib/composition/registry";
 import type { DrainStep } from "@/lib/contracts/registry";
+import { getLogger } from "@/lib/platform/logger";
+import { messageWithoutQueryParams } from "@/lib/platform/query-error";
+import { isTransientError } from "@/lib/platform/transient-error";
 import { LONG_JOB_KINDS, RUN_IMPORT_JOB } from "./kinds";
 import {
   type BackgroundObservability,
@@ -8,6 +10,7 @@ import {
   createBackgroundObservability,
   defaultBackgroundObservabilityDeps,
 } from "./observability";
+import { dataRetention } from "./retention";
 import { appRole } from "./role";
 import { drainProjectJobs } from "./store";
 
@@ -30,9 +33,20 @@ export interface DrainCronDeps {
   steps: DrainStep[];
   /** `onJobFinished` runs after each finished job: the sign the worker's watchdog reads. */
   drainProjectJobs: (onJobFinished?: () => void) => Promise<{ done: number; failed: number }>;
-  /** Whether this tick may delete anything. Steps marked `retentionOnly` are skipped otherwise. */
-  retentionEnabled?: boolean;
+  /**
+   * Whether this tick may delete anything; steps marked `retentionOnly` are skipped otherwise. A
+   * function is asked once per tick, and a failed answer is off.
+   */
+  retentionEnabled?: boolean | (() => Promise<boolean>);
   observability?: BackgroundObservabilityDeps;
+  /**
+   * The ticks in a row each step has failed, kept across ticks of this process. A step is
+   * reported to the exception tracker from its second failure in a row.
+   */
+  stepFailures?: Map<string, number>;
+  logWarn?: (message: string, fields: Record<string, unknown>) => void;
+  /** The wait before a retry. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export type DrainSummary = {
@@ -46,10 +60,21 @@ export type DrainSummary = {
   duration_ms: number;
 };
 
-/** Retention deletion is opt-in by the operator (`jobs.dataRetention`, DATA_RETENTION_ENABLED=1). */
-export function dataRetentionEnabled(config: Pick<Config, "jobs"> = getConfig()): boolean {
-  return config.jobs.dataRetention;
+/** Whether this tick deletes past retention (`retention.ts`: the setting, else the install's default). */
+export async function dataRetentionEnabled(
+  deps: Parameters<typeof dataRetention>[0] = {},
+): Promise<boolean> {
+  return (await dataRetention(deps)).enabled;
 }
+
+/** A step failure reaches the exception tracker from this many ticks in a row. */
+export const STEP_FAILURES_TO_REPORT = 2;
+/** The wait before a step's retry after a short-lived failure. */
+export const STEP_RETRY_DELAY_MS = 2_000;
+
+const logger = getLogger("jobs/drain");
+/** The failure streaks of this process's ticks: the cron route and the worker run one each. */
+const stepFailures = new Map<string, number>();
 
 const defaultDeps = (): DrainCronDeps => ({
   steps: drainSteps(),
@@ -60,7 +85,7 @@ const defaultDeps = (): DrainCronDeps => ({
       kinds: { except: appRole() === "worker" ? LONG_JOB_KINDS : [RUN_IMPORT_JOB] },
       onJobFinished,
     }),
-  retentionEnabled: dataRetentionEnabled(),
+  retentionEnabled: () => dataRetentionEnabled(),
   observability: defaultBackgroundObservabilityDeps,
 });
 
@@ -75,17 +100,27 @@ export async function runDrainTick(
   const observability = createBackgroundObservability(
     deps.observability ?? defaultBackgroundObservabilityDeps,
   );
+  const steps: StepRunner = {
+    observability,
+    errors: {},
+    failures: deps.stepFailures ?? stepFailures,
+    logWarn: deps.logWarn ?? ((message, fields) => logger.warn(fields, message)),
+    sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+  };
   const startedAt = observability.now();
-  const retention = deps.retentionEnabled !== false;
+  const retention =
+    typeof deps.retentionEnabled === "function"
+      ? await deps.retentionEnabled().catch(() => false)
+      : deps.retentionEnabled !== false;
   const summary: Record<string, unknown> = {};
-  const errors: Record<string, string> = {};
+  const { errors } = steps;
   let done = 0;
   let failed = 0;
   let ok = false;
   let error: string | undefined;
   try {
     for (const step of deps.steps.filter((s) => s.phase === "before")) {
-      summary[step.name] = await isolated(step, observability, errors);
+      summary[step.name] = await isolated(step, steps);
     }
     ({ done, failed } = await deps.drainProjectJobs(onJobFinished));
     for (const step of deps.steps.filter((s) => s.phase === "after")) {
@@ -93,7 +128,7 @@ export async function runDrainTick(
         summary[step.name] = "skipped";
         continue;
       }
-      summary[step.name] = await isolated(step, observability, errors);
+      summary[step.name] = await isolated(step, steps);
     }
     ok = true;
   } catch (thrown) {
@@ -122,18 +157,47 @@ export async function runDrainTick(
   return result;
 }
 
-/** Run a step whose failure should degrade the drain rather than end it. */
-async function isolated(
-  step: DrainStep,
-  observability: BackgroundObservability,
-  errors: Record<string, string>,
-): Promise<unknown> {
+interface StepRunner {
+  observability: BackgroundObservability;
+  errors: Record<string, string>;
+  failures: Map<string, number>;
+  logWarn: (message: string, fields: Record<string, unknown>) => void;
+  sleep: (ms: number) => Promise<void>;
+}
+
+/**
+ * Run a step whose failure should degrade the drain rather than end it. A step marked
+ * `retryOnTransient` runs once more after a short-lived connection failure. A failure is a
+ * warning with the step's name; from its second tick in a row it is also reported to the
+ * exception tracker (with the error log), and each failure after it too, until the step works.
+ */
+async function isolated(step: DrainStep, runner: StepRunner): Promise<unknown> {
   try {
-    return (await step.run()) ?? null;
+    const result = (await runWithRetry(step, runner)) ?? null;
+    runner.failures.delete(step.name);
+    return result;
   } catch (thrown) {
-    errors[step.name] = thrown instanceof Error ? thrown.message : String(thrown);
-    observability.reportException("drain step failed", thrown, "system:cron", { step: step.name });
+    const streak = (runner.failures.get(step.name) ?? 0) + 1;
+    runner.failures.set(step.name, streak);
+    runner.errors[step.name] = thrown instanceof Error ? thrown.message : String(thrown);
+    const fields = { step: step.name, consecutive_failures: streak };
+    if (streak >= STEP_FAILURES_TO_REPORT) {
+      runner.observability.reportException("drain step failed", thrown, "system:cron", fields);
+    } else {
+      runner.logWarn("drain step failed", { ...fields, err: thrown });
+    }
     return null;
+  }
+}
+
+async function runWithRetry(step: DrainStep, runner: StepRunner): ReturnType<DrainStep["run"]> {
+  try {
+    return await step.run();
+  } catch (thrown) {
+    if (!step.retryOnTransient || !isTransientError(thrown)) throw thrown;
+    runner.logWarn("drain step retried", { step: step.name, err: thrown });
+    await runner.sleep(STEP_RETRY_DELAY_MS);
+    return step.run();
   }
 }
 
@@ -144,6 +208,7 @@ async function isolated(
  */
 export const DRAIN_ERROR_AREAS: Readonly<Record<string, string>> = {
   trace_turns_build_enqueue: "traceSignalErrors",
+  turn_sources_backfill_enqueue: "traceSignalErrors",
   sealed_import_expiry: "traceSignalErrors",
   trace_signal_sweep: "traceSignalErrors",
   intent_graph_fold_enqueue: "intentGraphErrors",
@@ -163,7 +228,8 @@ function heartbeatErrors(errors: Record<string, string>): Record<string, string[
   const out: Record<string, string[]> = {};
   for (const [step, message] of Object.entries(errors)) {
     const area = DRAIN_ERROR_AREAS[step] ?? "otherErrors";
-    out[area] = [...(out[area] ?? []), `${step}: ${message}`];
+    // The heartbeat goes to the event tracker: a failed query without its parameter values.
+    out[area] = [...(out[area] ?? []), `${step}: ${messageWithoutQueryParams(message)}`];
   }
   return out;
 }

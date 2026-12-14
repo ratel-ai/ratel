@@ -20,8 +20,6 @@ const TOKEN = "rtl_run_the-token-of-this-run-000000000000";
 
 function deps(over: Partial<SimulateApiDeps> = {}): SimulateApiDeps {
   return {
-    offForAll: () => false,
-    enabled: async () => true,
     runOfToken: async (hash) =>
       hash === hashApiKey(TOKEN) ? { id: RUN, projectId: PROJECT } : null,
     organizationOf: async () => "00000000-0000-4000-8000-0000000000a1",
@@ -108,7 +106,10 @@ test("without a simulator model an exact match answers 200, other args 501 no_si
     simulate,
   });
   assert.equal(other.status, 501);
-  assert.equal((await other.json()).error, "no_simulator_model");
+  assert.deepEqual(await other.json(), {
+    error: "no_simulator_model",
+    message: "Simulated tool answers from a model are part of Ratel Cloud.",
+  });
 });
 
 /** The Ratel Cloud simulator model of the run's project, over a client that throws `error`. */
@@ -163,15 +164,6 @@ test("a real failure of the Ratel Cloud model still answers 502 model_failed", a
       message: "The simulator model gave no answer.",
     });
   }
-});
-
-test("with the flag off the route answers 404, for all and for the run's project", async () => {
-  const off = await post({ tool: "lookup_order", args: {} }, TOKEN, RUN, { offForAll: () => true });
-  assert.equal(off.status, 404);
-  const project = await post({ tool: "lookup_order", args: {} }, TOKEN, RUN, {
-    enabled: async () => false,
-  });
-  assert.equal(project.status, 404);
 });
 
 test("a body that is not {tool, args} answers 400, a too large one 413", async () => {

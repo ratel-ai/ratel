@@ -30,7 +30,6 @@ function deps(overrides: Partial<OverviewActionDeps> = {}) {
     getSession: async () => ({ user: { id: "u1", externalId: "user_1", name: "Ada" } }),
     findProjectScope: async (projectId) =>
       projectId === PROJECT ? { project: { id: PROJECT }, organization: { id: ORG } } : null,
-    enabled: async () => true,
     isRestricted: async () => false,
     store: {
       ...memory.store,
@@ -82,11 +81,8 @@ test("an edit of a card the member cannot see, or that is no longer open, is ref
   assert.equal(posted.length, 0);
 });
 
-test("with the switch off, or no text, nothing is asked", async () => {
-  const off = deps({ enabled: async () => false });
-  const refused = await askOverview({ projectId: PROJECT, text: "hi" }, off.deps);
-  assert.deepEqual(refused, { ok: false, error: "The agent is not on." });
+test("with no text, nothing is asked", async () => {
   const empty = deps();
   assert.equal((await askOverview({ projectId: PROJECT, text: "  " }, empty.deps)).ok, false);
-  assert.equal(off.posted.length + empty.posted.length, 0);
+  assert.equal(empty.posted.length, 0);
 });
