@@ -35,7 +35,8 @@ const logger = getLogger("clickhouse-write");
  * - `scores`: `<scorer id>:<trace id>`
  * - `scorers`: the scorer id
  * - `model_calls`: the `events.id`
- * - `tool_calls`: the `trace_events.id`
+ * - `tool_calls`, `trace_events`: the `trace_events.id`
+ * - `trace_event_hits`: the `trace_events.id` of the hits' event (all its hits at once)
  */
 export const COPIED_TABLES = [
   "spans",
@@ -46,6 +47,8 @@ export const COPIED_TABLES = [
   "model_calls",
   "tool_calls",
   "trace_tasks",
+  "trace_events",
+  "trace_event_hits",
 ] as const;
 export type CopiedTable = (typeof COPIED_TABLES)[number];
 

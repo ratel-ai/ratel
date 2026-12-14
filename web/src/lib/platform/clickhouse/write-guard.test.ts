@@ -28,6 +28,7 @@ const DRIZZLE = [
   "events",
   "eventMetrics",
   "traceEvents",
+  "traceEventHits",
   "traceTurns",
   "traceTurnSteps",
 ];
@@ -40,6 +41,7 @@ const SQL = [
   "events",
   "event_metrics",
   "trace_events",
+  "trace_event_hits",
   "trace_turns",
   "trace_turn_steps",
 ];
@@ -101,9 +103,10 @@ test("the guard finds a write without the ClickHouse write", () => {
       file,
       "await db.update(otelTraceSummaries).set({ properties: {} });\n" +
         // biome-ignore lint/suspicious/noTemplateCurlyInString: the source text the guard reads
-        "await tx.execute(sql`delete from trace_events where id = ${id}`);\n",
+        "await tx.execute(sql`delete from trace_events where id = ${id}`);\n" +
+        "await tx.insert(traceEventHits).values(hits);\n",
     );
-    assert.equal(unwrittenWrites([file]).missing.length, 2);
+    assert.equal(unwrittenWrites([file]).missing.length, 3);
     writeFileSync(
       file,
       "await db.update(otelTraceSummaries).set({ properties: {} });\n" +
