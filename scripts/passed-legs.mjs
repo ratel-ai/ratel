@@ -42,7 +42,11 @@ export const LEGS = {
   "platform-build": [],
   "platform-typecheck": [],
   // scripts/deploy-buttons.test.mjs
-  "platform-checks": [/^README\.md$/],
+  "platform-checks": [
+    /^README\.md$/,
+    /^docs\/self-hosting\/aws-production\.md$/,
+    /^\.github\/workflows\/deploy-templates\.yml$/,
+  ],
   // web/src/config-reference.test.ts
   "platform-test": [/^docs\/settings\.md$/],
   "kafka-ingest": [],
