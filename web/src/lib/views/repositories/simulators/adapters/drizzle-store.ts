@@ -1,6 +1,8 @@
 import { and, desc, eq, gte, isNotNull, ne, sql } from "drizzle-orm";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
+import { chToolCalls } from "../../clickhouse-reads";
 import { codeAgents } from "../../code-agents/schema";
 import { codeAgentLinks } from "../../links/schema";
 import type { SimulatorSource, SimulatorStore, ToolSimulator } from "../ports";
@@ -83,27 +85,30 @@ export function recordingStore(db: Db): Omit<RecordDeps, "redactor" | "now"> {
     },
 
     async toolCalls(projectId, agentKey, since, limit) {
-      const rows = await db
-        .select({
-          traceId: otelSpans.traceId,
-          spanId: otelSpans.spanId,
-          tool: TOOL_NAME,
-          args: TOOL_ARGS,
-          result: TOOL_RESULT,
-          seenAt: otelSpans.startedAt,
-        })
-        .from(otelSpans)
-        .where(
-          and(
-            eq(otelSpans.projectId, projectId),
-            eq(otelSpans.agentKey, agentKey),
-            gte(otelSpans.startedAt, since),
-            isNotNull(TOOL_NAME),
-            sql`${otelSpans.attributes} ? 'gen_ai.tool.call.result'`,
-          ),
-        )
-        .orderBy(otelSpans.startedAt)
-        .limit(limit);
+      const client = await telemetryReadClient();
+      const rows = client
+        ? await chToolCalls(client, projectId, agentKey, since, limit)
+        : await db
+            .select({
+              traceId: otelSpans.traceId,
+              spanId: otelSpans.spanId,
+              tool: TOOL_NAME,
+              args: TOOL_ARGS,
+              result: TOOL_RESULT,
+              seenAt: otelSpans.startedAt,
+            })
+            .from(otelSpans)
+            .where(
+              and(
+                eq(otelSpans.projectId, projectId),
+                eq(otelSpans.agentKey, agentKey),
+                gte(otelSpans.startedAt, since),
+                isNotNull(TOOL_NAME),
+                sql`${otelSpans.attributes} ? 'gen_ai.tool.call.result'`,
+              ),
+            )
+            .orderBy(otelSpans.startedAt)
+            .limit(limit);
       return rows.map((row) => ({
         ...row,
         args: payloadValue(row.args) ?? {},
