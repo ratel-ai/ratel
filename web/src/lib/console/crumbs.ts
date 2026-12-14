@@ -13,12 +13,7 @@ function crumb(label: string, projectId: string | undefined, path: string): NavC
   return projectId ? { label, href: `${projectRoot(projectId)}${path}` } : { label };
 }
 
-/** Improvements: the group Fixes, Quality and Adaptive ranking sit in. */
-export function improvementsCrumbs(projectId?: string): NavCrumb[] {
-  return [crumb("Improvements", projectId, "/improvement")];
-}
-
-/** Improvements / Fixes: above a fix and what hangs off it. */
+/** Fixes: above a fix and what hangs off it. */
 export function fixesCrumbs(projectId?: string): NavCrumb[] {
   return [crumb("Fixes", projectId, "/improvement/fixes")];
 }

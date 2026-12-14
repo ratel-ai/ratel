@@ -133,7 +133,7 @@ test("the Traces skeletons draw the real title and tabs, the current one selecte
 
 test("Ship and a session draw their real headers while they load", () => {
   const ship = markup(createElement(ShipSkeleton));
-  assert.deepEqual(header(ship), { crumbs: [], title: "Ship" });
+  assert.deepEqual(header(ship), { crumbs: [], title: "Shipped" });
   assert.match(ship, /What went live, and the fix each change came from\./);
   assert.match(ship, />Change<\/th>/);
   assert.deepEqual(header(markup(createElement(SessionSkeleton))).crumbs, ["Sessions"]);

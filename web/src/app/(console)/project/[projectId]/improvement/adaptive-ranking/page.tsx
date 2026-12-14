@@ -6,7 +6,7 @@ import { catalogCrumbs } from "@/lib/console/crumbs";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { loadRanking } from "./data";
 
-export const metadata = { title: "Adaptive ranking" };
+export const metadata = { title: "Adaptive Ranking" };
 
 type Props = {
   params: Promise<{ projectId: string }>;

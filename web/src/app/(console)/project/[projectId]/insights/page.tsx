@@ -1,7 +1,7 @@
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import Link from "next/link";
 import { Suspense } from "react";
-import { EntityListSkeleton } from "@/components/console/agents/AgentsSkeletons";
+import { InsightsSkeleton } from "@/components/console/insights/InsightsSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { projectRoot } from "@/lib/console/navigation";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
@@ -24,7 +24,7 @@ type Props = {
 };
 export default function InsightsPage(props: Props) {
   return (
-    <Suspense fallback={<EntityListSkeleton title={metadata.title} />}>
+    <Suspense fallback={<InsightsSkeleton />}>
       <Insights {...props} />
     </Suspense>
   );

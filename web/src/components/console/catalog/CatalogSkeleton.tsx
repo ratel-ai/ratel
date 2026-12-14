@@ -1,19 +1,41 @@
 import { PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton } from "@ratel/design-system/states";
 import { catalogCrumbs } from "@/lib/console/crumbs";
+import { type ToolsSkillsTab, ToolsSkillsTabsSkeleton } from "./ToolsSkillsTabs";
 
 /** The Catalog's one line, the same in the page and its skeleton. */
 export const CATALOG_DESCRIPTION =
   "Every tool and skill your agent can use, and how each one is found.";
 
 /** The header each Catalog page draws while it loads: its own, its buttons' places held. */
-const HEADERS = {
+const HEADERS: Record<
+  "home" | "tools" | "skills" | "prompts" | "models",
+  {
+    title: string;
+    crumbs: ReturnType<typeof catalogCrumbs> | undefined;
+    description: string | undefined;
+    buttons: number;
+    tab?: ToolsSkillsTab;
+  }
+> = {
   home: { title: "Context", crumbs: undefined, description: CATALOG_DESCRIPTION, buttons: 1 },
-  tools: { title: "Tools & Skills", crumbs: catalogCrumbs(), description: undefined, buttons: 0 },
-  skills: { title: "Tools & Skills", crumbs: catalogCrumbs(), description: undefined, buttons: 1 },
+  tools: {
+    title: "Tools & Skills",
+    crumbs: catalogCrumbs(),
+    description: undefined,
+    buttons: 0,
+    tab: "Tools",
+  },
+  skills: {
+    title: "Tools & Skills",
+    crumbs: catalogCrumbs(),
+    description: undefined,
+    buttons: 1,
+    tab: "Skills",
+  },
   prompts: { title: "Prompts", crumbs: catalogCrumbs(), description: undefined, buttons: 1 },
   models: { title: "Models", crumbs: catalogCrumbs(), description: undefined, buttons: 1 },
-} as const;
+};
 
 /**
  * Catalog while it loads, in its own shape: the page's real header (nothing in it waits on data;
@@ -29,6 +51,7 @@ export function CatalogSkeleton({ page }: { page: keyof typeof HEADERS }) {
         title={header.title}
         crumbs={header.crumbs}
         description={header.description}
+        tabs={header.tab ? <ToolsSkillsTabsSkeleton active={header.tab} /> : undefined}
         actions={Array.from({ length: header.buttons }, (_, index) => (
           <Skeleton key={index} className="h-8 w-28" />
         ))}

@@ -27,18 +27,17 @@ export const RANKING_DESCRIPTION =
   "Puts the tool your agent needs first, using what people asked before.";
 
 /**
- * Improvements / Adaptive ranking: above one graph's page. Without a project (the skeleton) the
- * crumbs read as plain text, like every crumbs helper's.
+ * Context / Tools & Skills / Adaptive Ranking: above one graph's page. Without a project (the
+ * skeleton) the crumbs read as plain text, like every crumbs helper's.
  */
 export function adaptiveRankingCrumbs(projectId?: string): NavCrumb[] {
+  const root = projectId ? projectRoot(projectId) : null;
+  const crumb = (label: string, path: string): NavCrumb =>
+    root ? { label, href: `${root}${path}` } : { label };
   return [
     ...catalogCrumbs(projectId),
-    projectId
-      ? {
-          label: "Adaptive ranking",
-          href: `${projectRoot(projectId)}/improvement/adaptive-ranking`,
-        }
-      : { label: "Adaptive ranking" },
+    crumb("Tools & Skills", "/catalogs/tools"),
+    crumb("Adaptive Ranking", "/improvement/adaptive-ranking"),
   ];
 }
 

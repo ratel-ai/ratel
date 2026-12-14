@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { adaptiveRankingCrumbs } from "@/components/console/adaptive-ranking/RankingView";
 import { alertsHref } from "@/lib/views/alerts/links";
 import { dashboardsHref } from "@/lib/views/dashboards/links";
 import {
@@ -8,7 +9,6 @@ import {
   catalogCrumbs,
   dashboardsCrumbs,
   fixesCrumbs,
-  improvementsCrumbs,
   intentsCrumbs,
   tracesCrumbs,
 } from "./crumbs";
@@ -18,9 +18,6 @@ const P1 = "11111111-1111-4111-8111-111111111111";
 const root = `/project/${P1}`;
 
 test("a page's crumbs follow the rail's groups, linked to each group's landing page", () => {
-  assert.deepEqual(improvementsCrumbs(P1), [
-    { label: "Improvements", href: `${root}/improvement` },
-  ]);
   assert.deepEqual(fixesCrumbs(P1), [{ label: "Fixes", href: `${root}/improvement/fixes` }]);
   assert.deepEqual(intentsCrumbs(P1), [{ label: "Intents", href: `${root}/intents` }]);
   assert.deepEqual(agentHealthCrumbs(P1), [{ label: "Agent Health", href: `${root}/health` }]);
@@ -28,11 +25,16 @@ test("a page's crumbs follow the rail's groups, linked to each group's landing p
   assert.deepEqual(tracesCrumbs(P1), [{ label: "Traces", href: `${root}/traces` }]);
   assert.deepEqual(dashboardsCrumbs(P1), [{ label: "Dashboards", href: dashboardsHref(P1) }]);
   assert.deepEqual(alertsCrumbs(P1), [{ label: "Alerts", href: alertsHref(P1) }]);
+  assert.deepEqual(adaptiveRankingCrumbs(P1), [
+    { label: "Context", href: `${root}/catalogs` },
+    { label: "Tools & Skills", href: `${root}/catalogs/tools` },
+    { label: "Adaptive Ranking", href: `${root}/improvement/adaptive-ranking` },
+  ]);
 });
 
 test("a skeleton's crumbs, without a project, carry the same words and no link", () => {
   for (const [withProject, without] of [
-    [improvementsCrumbs(P1), improvementsCrumbs()],
+    [adaptiveRankingCrumbs(P1), adaptiveRankingCrumbs()],
     [fixesCrumbs(P1), fixesCrumbs()],
     [intentsCrumbs(P1), intentsCrumbs()],
     [agentHealthCrumbs(P1), agentHealthCrumbs()],

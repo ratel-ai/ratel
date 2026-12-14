@@ -9,7 +9,7 @@ import { agentHealthHref } from "@/lib/readings/trace-signals/view";
 
 /** The page's layout while it loads: the same header, the four numbers, the task statuses, the daily chart and the reasons table. */
 export function SentimentSkeleton({
-  title = "Sentiment analysis",
+  title = "Sentiment",
   description = SENTIMENT_DESCRIPTION,
   parent = "traces",
 }: {
@@ -22,7 +22,7 @@ export function SentimentSkeleton({
   const crumb = !projectId
     ? undefined
     : parent === "health"
-      ? { label: "Agent health", href: agentHealthHref(projectId) }
+      ? { label: "Agent Health", href: agentHealthHref(projectId) }
       : { label: "Insights", href: `${projectRoot(projectId)}/insights` };
   return (
     <Page>
