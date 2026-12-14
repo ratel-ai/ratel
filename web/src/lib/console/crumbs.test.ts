@@ -34,6 +34,12 @@ test("a page's crumbs follow the rail's groups, linked to each group's landing p
   ]);
 });
 
+test("the Improvements crumb above a fix opens that fix in the list when it is still open", () => {
+  const fix = `${root}/improvement/fixes?peek=f1`;
+  assert.deepEqual(fixesCrumbs(P1, fix), [{ label: "Improvements", href: fix }]);
+  assert.deepEqual(fixesCrumbs(P1, null), fixesCrumbs(P1));
+});
+
 test("a skeleton's crumbs, without a project, carry the same words and no link", () => {
   for (const [withProject, without] of [
     [adaptiveRankingCrumbs(P1), adaptiveRankingCrumbs()],

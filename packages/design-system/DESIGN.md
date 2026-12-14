@@ -28,20 +28,19 @@ Every UI change in the platform, in both editions, follows this document and is 
 
 ## Information architecture
 
-The project menu starts with Overview, Fixes and Agent Health. The next two sections are Investigate and Set up.
+The project menu starts with Overview, Improvements and Agent Health. The next two sections are Investigate and Set up.
 The menu shows only the pages that the edition and its feature switches permit. MCP stays in the footer.
 The project agent, settings and edition controls stay available.
 
 | Section | Item | Pages |
 |---|---|---|
 | Project | Overview | Project summary |
-| Project | Fixes | To Review, Shipped |
+| Project | Improvements | Need you, Shipped |
 | Project | Agent Health | Current issues |
 | Investigate | Traces | Trace list |
 | Investigate | Systems | All Systems, Agents, Workflows, MCP Servers |
 | Investigate | Intents | All intents, Flows, Map |
-| Investigate | Tasks | Task list |
-| Investigate | Insights | All Insights, Self-corrections, Hallucinations, Sentiment |
+| Investigate | Insights | Tasks, Self-corrections, Hallucinations, Sentiment |
 | Investigate | Dashboards | List, Explore |
 | Set up | Evals | Suites, Sandboxes, Datasets |
 | Set up | Monitoring | Scorers, Alerts |

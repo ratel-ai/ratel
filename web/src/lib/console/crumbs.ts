@@ -13,9 +13,13 @@ function crumb(label: string, projectId: string | undefined, path: string): NavC
   return projectId ? { label, href: `${projectRoot(projectId)}${path}` } : { label };
 }
 
-/** Improvements: above Need you, Shipped, a fix and what hangs off it. */
-export function fixesCrumbs(projectId?: string): NavCrumb[] {
-  return [crumb("Improvements", projectId, "/improvement/fixes")];
+/**
+ * Improvements: above Need you, Shipped, a fix and what hangs off it. Above one fix, `fixHref`
+ * opens that fix in the list while it is still open.
+ */
+export function fixesCrumbs(projectId?: string, fixHref?: string | null): NavCrumb[] {
+  const group = crumb("Improvements", projectId, "/improvement/fixes");
+  return [fixHref && projectId ? { ...group, href: fixHref } : group];
 }
 
 /** Insights: above Self-corrections, Hallucinations and Sentiment; the group opens on Tasks. */

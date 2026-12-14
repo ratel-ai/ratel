@@ -31,7 +31,7 @@ These pages appear only with their [feature](#features-and-flags) on:
 | Page | Where | Feature |
 |---|---|---|
 | **Evals**, **Datasets**, **Sandboxes** | Project rail | `FF_EVALS` |
-| **Sentiment analysis** | Under Traces | `FF_SENTIMENT_ANALYSIS` |
+| **Sentiment** | Under Insights | `FF_SENTIMENT_ANALYSIS` |
 | **Hallucinations** | Under Insights | `FF_HALLUCINATION_DETECTION` |
 
 ## Features and flags
