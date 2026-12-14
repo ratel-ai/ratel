@@ -17,7 +17,8 @@ import type { SearchUpdate } from "./navigation";
  * The time range picker of the Traces tabs (RTL-25): the design system's
  * `TimeRangePicker` on Ratel's ranges. A quick range or an applied From and To writes `range`,
  * `from` and `to` (`time-range.ts`), which the tabs carry; the page resolves them into the one
- * interval its summary, chart and list read. Every time is UTC.
+ * interval its summary, chart and list read. Every time is UTC. Dashboards use the same picker
+ * (RTL-35): one picker for every page with a time range.
  */
 export function TracesTimePicker({
   timeWindow,
