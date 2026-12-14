@@ -1,12 +1,8 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { isInvokeSpan } from "@/lib/ingest/otlp/agent-run-span";
 import { promptOf } from "@/lib/ingest/otlp/prompt-text";
-import { otelSpans } from "@/lib/ingest/otlp/schema";
 import type { AttrMap } from "@/lib/ingest/otlp/types";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
-import { projectParam } from "@/lib/platform/db/project-param";
-import type { RunAskSpans } from "./clickhouse/readers";
 import * as fromClickHouse from "./clickhouse/readers";
 import { listCapturedAsks } from "./payload-content";
 import type { TraceQueriesDb } from "./queries";
@@ -14,10 +10,9 @@ import { toolNameFromSpanName } from "./v2/span-kind";
 
 /**
  * What the v2 Runs list shows for one page of runs beyond their summary rows,
- * in reads bounded by the `(project_id, trace_id)` index. The page runs each
+ * read from the ClickHouse spans by the page's trace ids. The page runs each
  * read under its own timeout, so a slow one costs the page only its own
- * column. The project is a `projectParam`: the page's keys pick the index, also
- * in a project that the planner's statistics do not know.
+ * column.
  */
 
 /** The ask, when the customer captures message content, and whether the run has ended. */
@@ -42,15 +37,12 @@ export interface RunAsk {
 export async function listRunTools(
   projectId: string,
   traceIds: readonly string[],
-  db: TraceQueriesDb = getDb(),
+  _db?: TraceQueriesDb,
 ): Promise<Map<string, string[]>> {
   const ids = [...new Set(traceIds)];
   if (ids.length === 0) return new Map();
 
-  const clickHouse = await telemetryReadClient();
-  const rows = clickHouse
-    ? await fromClickHouse.listRunToolRows(clickHouse, projectId, ids)
-    : await postgresRunTools(projectId, ids, db);
+  const rows = await fromClickHouse.listRunToolRows(await telemetryReadClient(), projectId, ids);
 
   // Rows arrive per run in first-call order; the span-name cleanup can merge
   // two raw names into one tool, which keeps its first place.
@@ -65,27 +57,6 @@ export async function listRunTools(
       ),
     ]),
   );
-}
-
-/** The runs' tool rows from `otel_spans`, per run in first-call order. */
-function postgresRunTools(
-  projectId: string,
-  ids: readonly string[],
-  db: TraceQueriesDb,
-): Promise<{ traceId: string; tool: string }[]> {
-  const toolName = sql<string>`case when left(${otelSpans.name}, 13) = 'execute_tool ' then ${otelSpans.name} else coalesce(nullif(btrim(${otelSpans.attributes} ->> 'gen_ai.tool.name'), ''), ${otelSpans.name}) end`;
-  return db
-    .select({ traceId: otelSpans.traceId, tool: toolName })
-    .from(otelSpans)
-    .where(
-      and(
-        eq(otelSpans.projectId, projectParam(projectId)),
-        inArray(otelSpans.traceId, [...ids]),
-        eq(otelSpans.spanClass, "tool"),
-      ),
-    )
-    .groupBy(otelSpans.traceId, toolName)
-    .orderBy(otelSpans.traceId, sql`min(${otelSpans.startedAt})`, toolName);
 }
 
 /**
@@ -109,10 +80,11 @@ export async function listRunAsks(
   const ids = [...new Set(traceIds)];
   if (ids.length === 0) return new Map();
 
-  const clickHouse = await telemetryReadClient();
-  const { modelCalls, roots } = clickHouse
-    ? await fromClickHouse.listRunAskSpans(clickHouse, projectId, ids)
-    : await postgresRunAskSpans(projectId, ids, db);
+  const { modelCalls, roots } = await fromClickHouse.listRunAskSpans(
+    await telemetryReadClient(),
+    projectId,
+    ids,
+  );
   const askOf = (attributes: Record<string, unknown> | undefined): string | null =>
     attributes ? promptOf(attributes as AttrMap)?.trim() || null : null;
 
@@ -137,59 +109,6 @@ export async function listRunAsks(
       { prompt: fromSpans.get(id) ?? captured.get(id) ?? null, hasRoot: roots.has(id) },
     ]),
   );
-}
-
-/**
- * The attributes of each run's first model call and first root from `otel_spans`: both picked by
- * id alone, then only the picked rows' attributes are read.
- */
-async function postgresRunAskSpans(
-  projectId: string,
-  ids: readonly string[],
-  db: TraceQueriesDb,
-): Promise<RunAskSpans> {
-  const inRuns = and(
-    eq(otelSpans.projectId, projectParam(projectId)),
-    inArray(otelSpans.traceId, [...ids]),
-  );
-  const firstPerRun = (where: ReturnType<typeof and>) =>
-    db
-      .selectDistinctOn([otelSpans.traceId], { traceId: otelSpans.traceId, id: otelSpans.id })
-      .from(otelSpans)
-      .where(where)
-      .orderBy(otelSpans.traceId, otelSpans.startedAt, otelSpans.spanId);
-  const [modelCalls, roots] = await Promise.all([
-    firstPerRun(and(inRuns, eq(otelSpans.spanClass, "llm_call"))),
-    firstPerRun(and(inRuns, isNull(otelSpans.parentSpanId))),
-  ]);
-
-  const picked = [...modelCalls, ...roots];
-  const attributeRows =
-    picked.length > 0
-      ? await db
-          .select({ id: otelSpans.id, attributes: otelSpans.attributes })
-          .from(otelSpans)
-          .where(
-            and(
-              eq(otelSpans.projectId, projectParam(projectId)),
-              inArray(
-                otelSpans.id,
-                picked.map((row) => row.id),
-              ),
-            ),
-          )
-      : [];
-  const attributesById = new Map(
-    attributeRows.map((row) => [row.id, row.attributes as Record<string, unknown>]),
-  );
-  const byRun = (rows: readonly { traceId: string; id: string }[]) =>
-    new Map(
-      rows.flatMap((row): [string, Record<string, unknown>][] => {
-        const attributes = attributesById.get(row.id);
-        return attributes ? [[row.traceId, attributes]] : [];
-      }),
-    );
-  return { modelCalls: byRun(modelCalls), roots: byRun(roots) };
 }
 
 function unique(values: readonly string[]): string[] {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
+import { clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { parseTraceEvents } from "./parse";
 import { insertTraceEvents } from "./queries";
@@ -12,6 +13,8 @@ const BASE = 1_790_000_000_000;
 type Db = Parameters<typeof insertTraceEvents>[2];
 
 async function setup() {
+  // The trace events are stored in ClickHouse: every test starts with empty tables.
+  await clearTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(
     `insert into organizations (id, name, slug) values ('${ORG_ID}', 'Acme', 'acme');

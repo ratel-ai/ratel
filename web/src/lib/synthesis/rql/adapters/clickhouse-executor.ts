@@ -24,8 +24,8 @@ import {
 } from "../ports/executor";
 
 /**
- * The `RqlExecutor` over ClickHouse: it prints the checked query with the ClickHouse printer (it
- * never reads the Postgres `sql`), cuts its cells in the database, and runs it as the user of RQL
+ * The `RqlExecutor` over ClickHouse: it prints the checked query with the ClickHouse printer,
+ * cuts its cells in the database, and runs it as the user of RQL
  * (`clickhouse/access.ts`) with the project and its key as the two settings that user can send.
  * The profile of that user fixes the rest: read-only, the timeout, the result cap and the
  * settings of the printer. A query that names another project in a SETTINGS clause of its own
@@ -33,8 +33,7 @@ import {
  *
  * The rows come as a stream. The adapter decodes each row (`decodeClickHouseRow`) and stops
  * reading once the rows pass `maxBytes`: it then cancels the query, so the server stops too. The
- * stream gives the rows in small chunks, so the rows held stay near `maxBytes`, under
- * `maxHeldBytes`. The run's `timeoutMs` aborts the request; the profile's `max_execution_time`
+ * stream gives the rows in small chunks, so the rows held stay near `maxBytes`. The run's `timeoutMs` aborts the request; the profile's `max_execution_time`
  * stops the query on the server at the same time.
  *
  * Errors: a ClickHouse error becomes an `RqlQueryError` of its kind (timeout, permission, read
@@ -42,7 +41,7 @@ import {
  * ClickHouse can print the text of a row policy in an error, and that text holds the secret of the
  * project keys: so no error leaves here as ClickHouse wrote it. Its message is cleaned of each
  * secret (`cleanClickHouseError`), and the cleaned error, never the original, is the cause of
- * what is thrown. The answer of `run_rql`, a page, the shadow log and a log line see only that.
+ * what is thrown. The answer of `run_rql`, a page and a log line see only that.
  */
 
 /** ClickHouse error codes of a login or of a user that is not set up. */
@@ -72,11 +71,8 @@ export function createClickHouseRqlExecutor({
 }: ClickHouseRqlExecutorOptions): RqlExecutor {
   return {
     async execute(run) {
-      if (!run.checked) {
-        throw new Error("a ClickHouse run needs the checked query (RqlExecution.checked)");
-      }
-      const printed = printClickHouse(run.checked.query, run.checked.limit, { database });
-      const sql = cutCellsClickHouseSql(printed.sql, run.checked.columns);
+      const printed = printClickHouse(run.query, run.limit, { database });
+      const sql = cutCellsClickHouseSql(printed.sql, run.columns);
       const abort = new AbortController();
       let timedOut = false;
       const timer = setTimeout(
@@ -126,7 +122,7 @@ async function readRows(
   run: RqlExecution,
   cancel: () => void,
 ): Promise<unknown[][]> {
-  const columns = run.checked?.columns ?? [];
+  const columns = run.columns;
   const rows: unknown[][] = [];
   let bytes = 0;
   for await (const chunk of result.stream()) {

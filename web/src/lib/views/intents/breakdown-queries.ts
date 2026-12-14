@@ -167,7 +167,7 @@ const byIndex = (rows: AskRow[]) =>
 
 /**
  * Search-read turns: the first search step with a query, then its frames. The search events come
- * from ClickHouse when the trace reads use it (RTL-2267).
+ * from ClickHouse (RTL-2267).
  */
 async function searchAsks(
   projectId: string,
@@ -176,15 +176,16 @@ async function searchAsks(
   budget: Budget,
 ): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
-  const client = turns.length > 0 ? await telemetryReadClient() : null;
+  if (turns.length === 0) return out;
+  const client = await telemetryReadClient();
   for (const chunk of chunks(turns.map((t) => t.turnId))) {
     budget();
-    const events = client
-      ? await traceEventsFrom(client, projectId, ch`id IN ${await searchEventIds(chunk, db)}`, [
-          "id",
-          "query",
-        ])
-      : sql`trace_events`;
+    const events = await traceEventsFrom(
+      client,
+      projectId,
+      ch`id IN ${await searchEventIds(chunk, db)}`,
+      ["id", "query"],
+    );
     const first = await db.execute<{ turn_id: string; trace_event_id: string }>(sql`
       select distinct on (s.turn_id) s.turn_id, s.trace_event_id
         from trace_turn_steps s

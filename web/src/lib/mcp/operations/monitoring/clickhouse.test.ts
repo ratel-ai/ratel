@@ -11,8 +11,11 @@ const IDS = [
 
 function idsWith(url: string | undefined): string[] {
   const saved = process.env.CLICKHOUSE_URL;
+  const savedOnly = process.env.CLICKHOUSE_ONLY;
   if (url === undefined) delete process.env.CLICKHOUSE_URL;
   else process.env.CLICKHOUSE_URL = url;
+  // The test preload sets CLICKHOUSE_ONLY, which needs a URL.
+  delete process.env.CLICKHOUSE_ONLY;
   resetConfigForTests();
   try {
     return assembleOperations()
@@ -22,6 +25,7 @@ function idsWith(url: string | undefined): string[] {
   } finally {
     if (saved === undefined) delete process.env.CLICKHOUSE_URL;
     else process.env.CLICKHOUSE_URL = saved;
+    if (savedOnly !== undefined) process.env.CLICKHOUSE_ONLY = savedOnly;
     resetConfigForTests();
   }
 }

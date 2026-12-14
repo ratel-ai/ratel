@@ -292,7 +292,7 @@ function jobDeps(port: SandboxBuilderPort, budgets: { repo_builder?: number } = 
     builds: createDrizzleBuildStore(t.db),
     agent: buildAgentOf(t.db),
     tarball: async () => emptyTarball(),
-    traces: spanTraceSource(t.db, () => NOW),
+    traces: spanTraceSource(() => NOW),
     builder: port,
     vms: t.builderVms,
     keys: buildKeys(t.db),
@@ -327,7 +327,7 @@ function drainDeps(runner: ReplayRunner = replay()): BuildDrainDeps {
   return {
     builds: createDrizzleBuildStore(t.db),
     agentKeyOf: agentKeyOf(t.db),
-    traces: spanTraceSource(t.db, () => NOW),
+    traces: spanTraceSource(() => NOW),
     versions: buildVersions(t.db),
     replay: runner,
     organizationOf: async () => ORGANIZATION_ID,
@@ -482,7 +482,7 @@ test("a second push replaces the queued build: one build, the newer commit, one 
     {
       builds: createDrizzleBuildStore(t.db),
       agentKeyOf: agentKeyOf(t.db),
-      traces: spanTraceSource(t.db, () => NOW),
+      traces: spanTraceSource(() => NOW),
       queue: drainDeps().queue,
     },
   );
@@ -669,7 +669,7 @@ test("two queued builds of one agent started at once: only one claims, the other
     {
       builds: createDrizzleBuildStore(t.db),
       agentKeyOf: agentKeyOf(t.db),
-      traces: spanTraceSource(t.db, () => NOW),
+      traces: spanTraceSource(() => NOW),
       queue: drainDeps().queue,
     },
   );

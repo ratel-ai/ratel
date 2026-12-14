@@ -1,18 +1,17 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { genAiLogsOf, spansOfTraces } from "@/lib/ingest/otlp/clickhouse-reads";
 import { modelCallsReader } from "@/lib/ingest/otlp/clickhouse-write";
 import type { EventWithMetric } from "@/lib/ingest/otlp/queries";
-import { eventMetrics, events, type OtelSpan, otelLogs, otelSpans } from "@/lib/ingest/otlp/schema";
-import { onlyReadClient } from "@/lib/platform/clickhouse/only";
+import { eventMetrics, events, type OtelSpan } from "@/lib/ingest/otlp/schema";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
-import { GEN_AI_LOG_EVENT_NAMES } from "../log-rows";
 import type { SpanKey, StoredGenAiLog } from "./gen-ai-logs";
 
 /**
  * The storage half of the `gen_ai` log join:
- * read the stored log records and spans of a batch, and restate a stored model
- * call. Every read is scoped to one project and uses `*_project_trace_idx`.
+ * read the stored log records and spans of a batch (from ClickHouse), and restate a stored model
+ * call. Every read is scoped to one project.
  */
 export interface GenAiLogStore {
   findLogs(projectId: string, keys: SpanKey[]): Promise<StoredGenAiLog[]>;
@@ -39,56 +38,20 @@ type Db = Pick<ReturnType<typeof getDb>, "select" | "transaction" | "execute">;
 
 export function createGenAiLogStore(db: () => Db = getDb): GenAiLogStore {
   return {
-    findLogs: (projectId, keys) => findGenAiLogs(projectId, keys, db()),
-    findSpans: (projectId, traceIds) => findOtelSpans(projectId, traceIds, db()),
+    findLogs: (projectId, keys) => findGenAiLogs(projectId, keys),
+    findSpans: (projectId, traceIds) => findOtelSpans(projectId, traceIds),
     restateCalls: (projectId, rows, options) => restateCalls(projectId, rows, db(), options),
   };
 }
 
-async function findGenAiLogs(
-  projectId: string,
-  keys: SpanKey[],
-  db: Db,
-): Promise<StoredGenAiLog[]> {
+async function findGenAiLogs(projectId: string, keys: SpanKey[]): Promise<StoredGenAiLog[]> {
   if (keys.length === 0) return [];
-  // ClickHouse is the only store of logs (`telemetry.clickhouse.only`).
-  const client = await onlyReadClient();
-  if (client) return genAiLogsOf(client, projectId, keys);
-  const wanted = new Set(keys.map((key) => `${key.traceId}:${key.spanId}`));
-  const rows = await db
-    .select({
-      traceId: otelLogs.traceId,
-      spanId: otelLogs.spanId,
-      eventName: otelLogs.eventName,
-      occurredAt: otelLogs.occurredAt,
-      attributes: otelLogs.attributes,
-      body: otelLogs.body,
-    })
-    .from(otelLogs)
-    .where(
-      and(
-        eq(otelLogs.projectId, projectId),
-        inArray(otelLogs.traceId, [...new Set(keys.map((key) => key.traceId))]),
-        inArray(otelLogs.spanId, [...new Set(keys.map((key) => key.spanId))]),
-        inArray(otelLogs.eventName, [...GEN_AI_LOG_EVENT_NAMES]),
-      ),
-    );
-  return rows.flatMap((row) =>
-    row.traceId && row.spanId && wanted.has(`${row.traceId}:${row.spanId}`)
-      ? [{ ...row, traceId: row.traceId, spanId: row.spanId }]
-      : [],
-  );
+  return genAiLogsOf(await telemetryReadClient(), projectId, keys);
 }
 
-async function findOtelSpans(projectId: string, traceIds: string[], db: Db): Promise<OtelSpan[]> {
+async function findOtelSpans(projectId: string, traceIds: string[]): Promise<OtelSpan[]> {
   if (traceIds.length === 0) return [];
-  // ClickHouse is the only store of spans (`telemetry.clickhouse.only`).
-  const client = await onlyReadClient();
-  if (client) return spansOfTraces(client, projectId, traceIds);
-  return db
-    .select()
-    .from(otelSpans)
-    .where(and(eq(otelSpans.projectId, projectId), inArray(otelSpans.traceId, traceIds)));
+  return spansOfTraces(await telemetryReadClient(), projectId, traceIds);
 }
 
 async function restateCalls(

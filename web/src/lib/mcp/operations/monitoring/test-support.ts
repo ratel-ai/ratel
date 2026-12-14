@@ -6,14 +6,17 @@ import type { McpAuthContext } from "@/lib/mcp/auth";
 import { type DispatchResult, type DispatchSuccess, dispatchOperation } from "@/lib/mcp/dispatch";
 import type { McpOperation } from "@/lib/mcp/registry";
 import { buildRegistry } from "@/lib/mcp/registry";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { metricSeams, runQuery } from "@/lib/synthesis/metrics/query";
-import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { createRqlGate } from "@/lib/synthesis/rql/run";
-import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
+import {
+  createProcessRqlClickHouse,
+  type RqlTestClickHouse,
+} from "@/lib/synthesis/rql/tests/clickhouse-support";
 import type { SealedDestination } from "@/lib/views/alerts/destinations";
 import { loadWidget, runGroupedQuery } from "@/lib/views/dashboards/data";
 // What these modules own is read through what they register.
@@ -125,7 +128,7 @@ export async function monitoring(
     },
     now: () => NOW,
   };
-  runRqlOn(client, db);
+  await runRqlOn(db);
   const registry = buildRegistry(operationsOf(deps));
   const call: Monitoring["call"] = (id, params = {}, auth = KEY_AUTH) =>
     dispatchOperation(id, params, {
@@ -150,25 +153,40 @@ export async function monitoring(
   };
 }
 
-/** One settled trace, an hour before `NOW`. */
-export function insertTrace(client: PGlite, traceId: string, durationMs = 100, failed = false) {
+/**
+ * One settled trace of `PROJECT`, an hour before `NOW`, in the ClickHouse of the test process.
+ * `_client` is the test's PGlite, which holds no trace data.
+ */
+export function insertTrace(_client: PGlite, traceId: string, durationMs = 100, failed = false) {
   const at = new Date(NOW.getTime() - 3_600_000);
-  return client.query(
-    `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-       input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at)
-     values ($1, $2, $3, $4, $5, 1, 1, 0, $3, $3)`,
-    [PROJECT, traceId, at, durationMs, failed],
-  );
+  return seedTraceSummaries([
+    {
+      projectId: PROJECT,
+      traceId,
+      startedAt: at,
+      durationMs,
+      hasError: failed,
+      inputTokens: 1,
+      outputTokens: 1,
+      costUsd: 0,
+      spansMaxReceivedAt: at,
+      updatedAt: at,
+    },
+  ]);
 }
 
 /**
- * Kind `sql` on this database: the RQL runner over the one PGlite connection.
+ * RQL over the ClickHouse of the test process, made once per process: every test of a file
+ * shares its views and its user of RQL, which go with the throwaway server of the tests.
  */
-function runRqlOn(client: PGlite, db: ReturnType<typeof getDb>) {
-  // PGlite has one connection: an RQL transaction waits for the one before it.
-  const pool = pglitePoolOf(client);
+let rql: Promise<RqlTestClickHouse> | undefined;
+
+/** Kind `sql`: the RQL runner on ClickHouse, with the project's properties of this database. */
+async function runRqlOn(db: ReturnType<typeof getDb>) {
+  rql ??= createProcessRqlClickHouse();
+  const { executor } = await rql;
   metricSeams.sql = sqlQueryRunner({
-    run: { executor: createPgRqlExecutor(pool), gate: createRqlGate(), observe: async () => {} },
+    run: { executor, gate: createRqlGate(), observe: async () => {} },
     properties: (projectId) => loadStoredPropertyNames(projectId, db),
   });
 }

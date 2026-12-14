@@ -1,5 +1,4 @@
 import { and, eq, gte, inArray, lt, max, sql } from "drizzle-orm";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
@@ -63,33 +62,17 @@ function chunks<T>(items: readonly T[], size: number = ID_CHUNK): T[][] {
 export async function loadErrorMessages(
   projectId: string,
   eventIds: readonly string[],
-  db: OutcomesDb = getDb(),
+  /** Unused: the events are read from ClickHouse. Callers outside the readings still pass one. */
+  _db?: OutcomesDb,
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  const client = await telemetryReadClient();
-  if (client) {
-    // ClickHouse (ADR-0025): the same messages from the copy of the events.
-    const rows = await eventsById<{ id: string; message: string | null }>(
-      client,
-      projectId,
-      eventIds,
-      ch`id, coalesce(error_message, ${payloadText("error")}) AS message`,
-    );
-    for (const row of rows) if (row.message) out.set(row.id, row.message);
-    return out;
-  }
-  for (const ids of chunks([...new Set(eventIds)])) {
-    const rows = await db
-      .select({
-        id: traceEvents.id,
-        message: sql<
-          string | null
-        >`coalesce(${traceEvents.errorMessage}, ${traceEvents.payload} ->> 'error')`,
-      })
-      .from(traceEvents)
-      .where(and(eq(traceEvents.projectId, projectId), inArray(traceEvents.id, ids)));
-    for (const row of rows) if (row.message) out.set(row.id, row.message);
-  }
+  const rows = await eventsById<{ id: string; message: string | null }>(
+    await telemetryReadClient(),
+    projectId,
+    eventIds,
+    ch`id, coalesce(error_message, ${payloadText("error")}) AS message`,
+  );
+  for (const row of rows) if (row.message) out.set(row.id, row.message);
   return out;
 }
 
@@ -556,23 +539,19 @@ export interface RunEndings {
 }
 
 /**
- * The model calls of these runs (OTel trace ids), by trace id, on
- * `trace_events_project_trace_idx`, with whether each run's summary holds an
- * error. A run with no model call is absent. Counts and closed values only:
+ * The model calls of these runs (OTel trace ids), by trace id, with whether each run's summary
+ * holds an error, both from ClickHouse (ADR-0025). A run with no model call is absent. Counts and closed values only:
  * no message is read.
  */
 export async function loadRunEndings(
   projectId: string,
   traceIds: readonly string[],
-  db: OutcomesDb = getDb(),
+  /** Unused: the calls are read from ClickHouse. Callers outside the readings pass one. */
+  _db?: OutcomesDb,
 ): Promise<Map<string, RunEndings>> {
   const out = new Map<string, RunEndings>();
   const client = await telemetryReadClient();
   for (const ids of chunks([...new Set(traceIds)])) {
-    const list = sql`array[${sql.join(
-      ids.map((id) => sql`${id}`),
-      sql`, `,
-    )}]::text[]`;
     type CallRow = {
       trace_id: string;
       at_ms: string | number | null;
@@ -580,26 +559,16 @@ export async function loadRunEndings(
       finish_reason: string | null;
       failed: boolean | number;
     };
-    // On ClickHouse (ADR-0025) the calls come from the copy of the events.
-    const calls: CallRow[] = client
-      ? await chRows<CallRow>(
-          client,
-          ch`SELECT trace_id,
+    const calls = await chRows<CallRow>(
+      client,
+      ch`SELECT trace_id,
               if(occurred_at IS NULL, NULL,
                 intDiv(toUnixTimestamp64Micro(occurred_at) + 500, 1000)) AS at_ms,
               output_tokens, ${payloadText("finish_reason")} AS finish_reason,
               coalesce(error_message, ${payloadText("error")}) IS NOT NULL AS failed
             FROM ${TRACE_EVENTS}
             WHERE project_id = ${projectId} AND type = 'otlp_model_call' AND trace_id IN ${ids}`,
-        )
-      : (
-          await db.execute<CallRow>(sql`
-      select trace_id, (extract(epoch from occurred_at) * 1000)::bigint as at_ms, output_tokens,
-             payload->>'finish_reason' as finish_reason,
-             coalesce(error_message, payload->>'error') is not null as failed
-        from trace_events
-       where project_id = ${projectId} and type = 'otlp_model_call' and trace_id = any(${list})`)
-        ).rows;
+    );
     for (const row of calls) {
       const entry = out.get(row.trace_id) ?? { calls: [], failed: false };
       entry.calls.push({
@@ -610,18 +579,11 @@ export async function loadRunEndings(
       });
       out.set(row.trace_id, entry);
     }
-    // The summaries come from ClickHouse when the telemetry reads go there (ADR-0025).
-    const failed = client
-      ? await chRows<{ trace_id: string }>(
-          client,
-          ch`SELECT trace_id FROM traces FINAL
+    const failed = await chRows<{ trace_id: string }>(
+      client,
+      ch`SELECT trace_id FROM traces FINAL
             WHERE project_id = ${projectId} AND has_error AND trace_id IN ${ids}`,
-        )
-      : (
-          await db.execute<{ trace_id: string }>(sql`
-      select trace_id from otel_trace_summaries
-       where project_id = ${projectId} and has_error and trace_id = any(${list})`)
-        ).rows;
+    );
     for (const row of failed) {
       const entry = out.get(row.trace_id);
       if (entry) entry.failed = true;

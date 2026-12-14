@@ -7,8 +7,8 @@ import { type RqlCompletionUsage, savedQueryUsage } from "./domain/usage";
 import type { RqlParser } from "./ports/parser";
 
 /**
- * The entry point of RQL: query text to Postgres SQL with bound parameters, or to an error with
- * a fix. No database access. `describeRqlSchema` describes the same catalog.
+ * The entry point of RQL: query text to a checked query (the executor prints its ClickHouse
+ * SQL), or to an error with a fix. No database access. `describeRqlSchema` describes the same catalog.
  */
 
 export type { RqlTableName, RqlType } from "./domain/catalog";

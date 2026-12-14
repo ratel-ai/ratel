@@ -6,8 +6,6 @@ import {
   inArray,
   isNull,
   lt,
-  notInArray,
-  or,
   sql,
 } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
@@ -46,12 +44,12 @@ import {
   writeClickHouse,
   writeClickHouseRows,
 } from "@/lib/platform/clickhouse/write";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
 import { storableRow } from "@/lib/platform/storable";
 import { reportServerException } from "@/lib/platform/telemetry";
-import { NON_ROUND_TRIP_OPERATIONS } from "./constants";
 
 /**
  * The event, span and log writes, and the derived-metric reads the overview and the MCP cost
@@ -679,31 +677,14 @@ async function insertOtelLogsInClickHouse(
 /**
  * The subset of `traceIds` with a stored model-call span: an `llm_call` that is neither an
  * agent wrapper nor an embeddings or retrieval operation. Feeds the agent-span dedupe,
- * which must not count a wrapper's summed usage as one more call; uses
- * `otel_spans_project_trace_idx`.
+ * which must not count a wrapper's summed usage as one more call. Read from ClickHouse.
  */
 export async function findTracesWithModelCalls(
   projectId: string,
   traceIds: string[],
-  db: Pick<ReturnType<typeof getDb>, "selectDistinct"> = getDb(),
+  // Unused: the callers still pass their database handle.
+  _db?: Pick<ReturnType<typeof getDb>, "selectDistinct">,
 ): Promise<Set<string>> {
   if (traceIds.length === 0) return new Set();
-  // ClickHouse is the only store of spans (`telemetry.clickhouse.only`).
-  const client = await onlyReadClient();
-  if (client) return tracesWithModelCalls(client, projectId, traceIds);
-  const rows = await db
-    .selectDistinct({ traceId: otelSpans.traceId })
-    .from(otelSpans)
-    .where(
-      and(
-        eq(otelSpans.projectId, projectId),
-        inArray(otelSpans.traceId, traceIds),
-        eq(otelSpans.spanClass, "llm_call"),
-        or(
-          isNull(otelSpans.operationName),
-          notInArray(otelSpans.operationName, [...NON_ROUND_TRIP_OPERATIONS]),
-        ),
-      ),
-    );
-  return new Set(rows.map((row) => row.traceId));
+  return tracesWithModelCalls(await telemetryReadClient(), projectId, traceIds);
 }

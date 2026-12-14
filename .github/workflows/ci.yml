@@ -431,7 +431,6 @@ jobs:
           --test-concurrency=1 "src/lib/platform/clickhouse/*.test.ts"
           "src/lib/synthesis/rql/tests/clickhouse-*.test.ts"
           src/lib/synthesis/rql/tests/executor-conformance.integration.test.ts
-          src/lib/views/dashboards/metric-rql-parity-clickhouse.integration.test.ts
           "src/lib/synthesis/traces/clickhouse/*.test.ts"
           src/lib/views/dashboards/widget-reads-clickhouse.integration.test.ts
           src/lib/views/traces/telemetry-readers-clickhouse.integration.test.ts
@@ -461,19 +460,6 @@ jobs:
           src/lib/synthesis/catalog/trace-events-clickhouse.integration.test.ts
           src/lib/mcp/operations/trace-events-clickhouse.integration.test.ts
           src/lib/views/project-entities/clickhouse-mcp-prefilter.integration.test.ts
-      # The RQL integration tests of either engine, on ClickHouse: the seed reaches it through the
-      # project backfill (`clickhouse-backfill-fixture.ts`).
-      - name: RQL integration tests on ClickHouse
-        env:
-          NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
-          TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
-          TEST_RQL_ENGINE: clickhouse
-        run: >
-          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
-          --test-shard=${{ matrix.shard }}/2
-          --test-concurrency=1 src/lib/synthesis/rql/tests/count-if.integration.test.ts
-          src/lib/synthesis/rql/tests/pick-functions.integration.test.ts
-          src/lib/synthesis/rql/tests/subquery.integration.test.ts
       # RTL-2252: the app on its own Postgres and ClickHouse with CLICKHOUSE_ONLY=1: the migrations,
       # the seed through the OTLP route, the drain, the summary sweep, two MCP reads (one of them RQL
       # on ClickHouse). Its last step fails unless otel_spans, otel_logs, otel_trace_summaries,

@@ -103,6 +103,7 @@ before(async () => {
         turn(OTHER_PROJECT, "o1", "checkout"),
       ].join(",\n")};
   `);
+  await database.copyToClickHouse();
 });
 
 after(() => database.client.close());

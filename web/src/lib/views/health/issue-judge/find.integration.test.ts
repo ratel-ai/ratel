@@ -4,11 +4,11 @@ import { after, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { resolveConfig } from "@/config";
 import { buildProblemsDemo } from "@/lib/console/seed/problems-demo";
-import { insertProblemsDemo } from "@/lib/console/seed/problems-demo-store";
 import type { ClosedQuestionClient } from "@/lib/contracts/closed-questions";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { issueFindingOperations } from "@/lib/mcp/operations/issue-finding";
 import type { McpOperation, OperationContext } from "@/lib/mcp/registry";
+import { ch } from "@/lib/platform/clickhouse/read-sql";
 import type { Organization } from "@/lib/platform/organizations";
 import { resolveProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
@@ -18,6 +18,7 @@ import {
   PROJECT_ID,
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
+import { chTestRows, seedProblemsDemo } from "@/lib/views/health/clickhouse-test-support";
 import { storeSessionIssues } from "@/lib/views/health/session-issues/store";
 import { AGENT_FOUND_KIND, openSweep, PROPOSE_MAX, proposeIssue, SWEEP_MAX_RUNS } from "./find";
 import type { InvestigationAgent } from "./investigate";
@@ -55,7 +56,7 @@ after(async () => {
 async function seeded(): Promise<{ client: PGlite; db: Db }> {
   const { client, db } = await setupDb();
   opened.push(client);
-  await insertProblemsDemo(client, PROJECT_ID, demo.events);
+  await seedProblemsDemo(PROJECT_ID, demo.events);
   await computeProjectTraceSignals(
     PROJECT_ID,
     { trigger: "scheduled" },
@@ -184,13 +185,13 @@ async function propose(
 }
 
 /** Sessions with a failed order lookup, and the project's other sessions. */
-async function sessionsOf(client: PGlite) {
-  const failed = await client.query<{ session_id: string }>(
-    `select distinct session_id from trace_events
-      where project_id = $1 and tool_id = 'get_order' and type like '%error%' limit 3`,
-    [PROJECT_ID],
+async function sessionsOf(_client: PGlite) {
+  const failed = await chTestRows<{ session_id: string }>(
+    ch`SELECT DISTINCT session_id FROM trace_events FINAL
+      WHERE project_id = ${PROJECT_ID} AND tool_id = 'get_order' AND type LIKE '%error%'
+      ORDER BY session_id LIMIT 3`,
   );
-  return failed.rows.map((row) => row.session_id);
+  return failed.map((row) => row.session_id);
 }
 
 const proposals = async (client: PGlite) =>

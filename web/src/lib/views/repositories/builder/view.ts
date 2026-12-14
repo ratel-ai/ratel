@@ -102,7 +102,7 @@ export async function listSandboxBuilds(
         .orderBy(desc(sandboxVersions.createdAt))
     : [];
   const keyOf = agentKeyOf(db);
-  const traces = spanTraceSource(db);
+  const traces = spanTraceSource();
   return Promise.all(
     agents.map(async (agent) => {
       const own = builds.filter((build) => build.codeAgentId === agent.id);

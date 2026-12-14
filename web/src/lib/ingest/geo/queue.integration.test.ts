@@ -27,6 +27,12 @@ import {
   retryIngestBatch,
 } from "@/lib/ingest/queue/queries";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
+import {
+  chTablesWith,
+  chTestRows,
+  clearTraceTables,
+  settleSpans,
+} from "@/lib/platform/clickhouse/test-rows";
 import type { ApiKey } from "@/lib/platform/projects/schema";
 import {
   type Db,
@@ -34,10 +40,7 @@ import {
   PROJECT_ID,
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
-import {
-  recomputeTraceSummaries,
-  type TraceSummaryExecutor,
-} from "@/lib/synthesis/traces/summary-refresh";
+import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 
 /** The location rules with the ingest queue on: an address is resolved before the batch is queued. */
 
@@ -85,8 +88,7 @@ for (const { name, send } of [
     }
 
     assert.deepEqual(await h.drain(), { done: 1, failed: 0, retried: 0 });
-    const spans = await h.client.query<{ n: number }>("select count(*)::int as n from otel_spans");
-    assert.equal(spans.rows[0].n, 2);
+    assert.equal(await storedSpans(), 2);
     for (const text of [ADDRESS, LATITUDE]) assert.deepEqual(await rowsWith(h.client, text), []);
     const raw = await h.client.query("select 1 from otlp_raw_exports");
     assert.equal(raw.rows.length, 0, "the raw capture keeps no body of the batch");
@@ -125,8 +127,7 @@ test("a batch whose address cannot be told is not queued: it is stored at once, 
   assert.equal((await handleTracesRequest(post(exportJson(ADDRESS)), h.route)).status, 202);
   assert.deepEqual(await h.queueRows(), []);
   assert.deepEqual(await rowsWith(h.client, ADDRESS), []);
-  const stored = await h.client.query<{ n: number }>("select count(*)::int as n from otel_spans");
-  assert.equal(stored.rows[0].n, 2);
+  assert.equal(await storedSpans(), 2);
   const raw = await h.client.query("select 1 from otlp_raw_exports");
   assert.equal(raw.rows.length, 0);
 });
@@ -147,6 +148,7 @@ test("an edit keeps every other field of an export", () => {
 });
 
 async function setup(over: Partial<GeoIngestDeps> = {}) {
+  await clearTraceTables();
   const { client, db } = await setupDb();
   let names = 0;
   const geo = createGeoIngest({
@@ -228,7 +230,7 @@ async function setup(over: Partial<GeoIngestDeps> = {}) {
           context: unknown;
         }>("select status, body, content_encoding, context from ingest_batches")
       ).rows,
-    place: () => place(client, db),
+    place: () => place(db),
   };
 }
 
@@ -306,19 +308,29 @@ function exportJson(address?: string, more: object[] = []): Buffer {
   );
 }
 
-async function place(client: PGlite, db: Db) {
-  await recomputeTraceSummaries(db as unknown as TraceSummaryExecutor, [
-    { projectId: PROJECT_ID, traceId: TRACE },
-  ]);
-  const { rows } = await client.query(
-    "select geo_country, geo_region from otel_trace_summaries where trace_id = $1",
-    [TRACE],
-  );
-  return rows[0];
+/** How many spans are stored (in ClickHouse). */
+async function storedSpans(): Promise<number> {
+  const [row] = await chTestRows<{ n: number }>("SELECT toInt32(count()) AS n FROM spans FINAL");
+  return row.n;
 }
 
-/** The tables with a row that holds the text, as text or as bytes. */
+/** The trace's place, from its summary in ClickHouse, once the summary sweep has read its spans. */
+async function place(db: Db) {
+  await settleSpans();
+  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+  const [row] = await chTestRows<{ geo_country: string | null; geo_region: string | null }>(
+    `SELECT geo_country, geo_region FROM traces FINAL WHERE trace_id = '${TRACE}'`,
+  );
+  return row;
+}
+
+/** The tables, in Postgres and in ClickHouse, with a row that holds the text. */
 async function rowsWith(client: PGlite, text: string): Promise<string[]> {
+  return [...(await postgresRowsWith(client, text)), ...(await chTablesWith(text))];
+}
+
+/** The Postgres tables with a row that holds the text, as text or as bytes. */
+async function postgresRowsWith(client: PGlite, text: string): Promise<string[]> {
   const { rows } = await client.query<{ name: string }>(
     "select table_name as name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'",
   );

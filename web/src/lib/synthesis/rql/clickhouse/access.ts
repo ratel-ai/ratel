@@ -3,8 +3,7 @@ import { CLICKHOUSE_RQL_SETTINGS } from "../domain/dialect/clickhouse";
 import { RQL_LIMITS } from "../domain/limits";
 
 /**
- * Wall 2 of RQL on ClickHouse: what the database itself allows the user of RQL, as the role
- * `ratel_rql` does on Postgres. The statements are made here, not in a migration file, because
+ * Wall 2 of RQL on ClickHouse: what the database itself allows the user of RQL. The statements are made here, not in a migration file, because
  * the project key comes from the password of the user, which is a setting of the deployment;
  * they are safe to run on each migrate, and a new password takes effect on the next one.
  *

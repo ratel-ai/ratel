@@ -1,15 +1,29 @@
 import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { type NewOtelSpan, otelSpans } from "@/lib/ingest/otlp/schema";
+import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
+import { writeTurnTracesToClickHouse } from "@/lib/ledger/turns/clickhouse-write";
+import { seedScores, seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
+import { writeClickHouse } from "@/lib/platform/clickhouse/write";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { MetricsDb } from "@/lib/synthesis/metrics/query";
 import {
+  type StageDb,
+  stageTraces,
+  withClickHouseStage,
+} from "@/lib/synthesis/traces/clickhouse-stage";
+import {
   recomputeTraceSummaries,
   type TraceSummaryExecutor,
 } from "@/lib/synthesis/traces/summary-refresh";
+import { scorersReader } from "@/lib/views/scorers/clickhouse-write";
 
-/** Traces for tests: spans as ingest stores them, with the summaries the sweep builds of them. */
+/**
+ * Traces for tests, in ClickHouse (ADR-0025): spans as ingest stores them (`seedSpans`), with the
+ * summaries the sweep builds of them (`recomputeTraceSummaries` on a stage, as the sweep runs with
+ * ClickHouse as the only store). The organization and projects are in the PGlite database.
+ */
 
 export const ORG = "22222222-2222-4222-8222-222222222222";
 export const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -43,15 +57,52 @@ export async function traceDatabase() {
       ('${PROJECT}', '${ORG}', 'Agent', 'agent'),
       ('${OTHER_PROJECT}', '${ORG}', 'Other', 'fixture-other');
   `);
+  const seeded: { projectId: string; traceId: string }[] = [];
+  /** Runs `work` on a stage of these traces' spans and summaries, then writes what changed. */
+  const onStage = (
+    traces: readonly { projectId: string; traceId: string }[],
+    work: (tx: TraceSummaryExecutor) => Promise<unknown>,
+  ) =>
+    orm.transaction((tx) => {
+      // The PGlite transaction runs the same `execute` as the app's Postgres one.
+      const staged = tx as unknown as StageDb & TraceSummaryExecutor;
+      return withClickHouseStage(staged, async () => {
+        await stageTraces(traces);
+        await work(staged);
+      });
+    });
   return {
     client,
     db: orm as unknown as MetricsDb,
     async seed(traces: readonly TraceSeed[]) {
-      await orm.insert(otelSpans).values(traces.flatMap(spansOf));
-      await recomputeTraceSummaries(
-        orm as unknown as TraceSummaryExecutor,
-        traces.map(({ id, projectId = PROJECT }) => ({ projectId, traceId: id })),
+      await seedSpans(traces.flatMap(spansOf));
+      const keys = traces.map(({ id, projectId = PROJECT }) => ({ projectId, traceId: id }));
+      seeded.push(...keys);
+      await onStage(keys, (tx) => recomputeTraceSummaries(tx, keys));
+    },
+    /**
+     * Runs SQL on the spans and summaries of the seeded traces (`otel_spans`,
+     * `otel_trace_summaries`, staged from ClickHouse), and writes the rows it changed back.
+     */
+    async update(statements: string) {
+      await onStage(seeded, (tx) => tx.execute(sql.raw(statements)));
+    },
+    /**
+     * Copies to ClickHouse what its reads join from Postgres rows a test inserted: the scorers
+     * (`scorers`) and the task lists of the traces of the turns (`trace_tasks`), as the app's
+     * writers of those rows do.
+     */
+    async copyToClickHouse() {
+      const { rows: scorers } = await client.query<{ project_id: string; id: string }>(
+        "select project_id::text as project_id, id::text as id from trace_scorers",
       );
+      for (const { project_id, id } of scorers)
+        await writeClickHouse(orm as never, scorersReader, [{ projectId: project_id, key: id }]);
+      const { rows: turns } = await client.query<{ project_id: string; ids: string[] }>(
+        "select project_id::text as project_id, array_agg(id::text) as ids from trace_turns group by 1",
+      );
+      for (const { project_id, ids } of turns)
+        await writeTurnTracesToClickHouse(orm as never, project_id, ids);
     },
   };
 }
@@ -192,25 +243,44 @@ export async function seedMetricParity(database: Awaited<ReturnType<typeof trace
     },
   ]);
   const { polite, depth } = PARITY_SCORERS;
-  await database.client.exec(`
+  await database.update(`
     update otel_trace_summaries set updated_at = started_at + interval '5 minutes'
       where project_id = '${PROJECT}';
     update otel_trace_summaries set updated_at = '2026-11-02T12:00:00Z' where trace_id = 't6';
     update otel_trace_summaries set updated_at = '2026-11-05T01:00:00Z' where trace_id = 't7';
     update otel_trace_summaries set root_error = null where trace_id = 't4';
+  `);
+  const score = (
+    scorerId: string,
+    traceId: string,
+    value: number,
+    passed: boolean | null,
+    started: string,
+    scored: string,
+  ) => ({
+    projectId: PROJECT,
+    scorerId,
+    traceId,
+    value,
+    passed,
+    traceStartedAt: new Date(started),
+    scoredAt: new Date(scored),
+  });
+  await seedScores([
+    score(polite, "t1", 1, true, "2026-11-02T09:10:00Z", "2026-11-02T09:20:00Z"),
+    score(polite, "t2", 0, false, "2026-11-02T09:40:00Z", "2026-11-02T09:50:00Z"),
+    score(polite, "t3", 1, true, "2026-11-02T11:00:00Z", "2026-11-02T11:10:00Z"),
+    score(polite, "t6", 1, true, "2026-10-31T23:00:00Z", "2026-11-02T12:10:00Z"),
+    score(polite, "gone", 1, true, "2026-11-02T10:00:00Z", "2026-11-02T10:10:00Z"),
+    score(depth, "t1", 5, null, "2026-11-02T09:10:00Z", "2026-11-02T09:20:00Z"),
+    score(depth, "t2", 2, null, "2026-11-02T09:40:00Z", "2026-11-02T09:50:00Z"),
+    score(depth, "t4", 4, null, "2026-11-03T08:00:00Z", "2026-11-05T02:00:00Z"),
+    score(depth, "t5", 3, null, "2026-11-03T23:30:00Z", "2026-11-03T23:40:00Z"),
+  ]);
+  await database.client.exec(`
     insert into trace_scorers (id, project_id, name, kind, config, created_by, updated_by) values
       ('${polite}', '${PROJECT}', 'Polite', 'check', '{}', 'a', 'a'),
       ('${depth}', '${PROJECT}', 'Depth', 'judge', '{}', 'a', 'a');
-    insert into trace_scores (project_id, scorer_id, trace_id, value, passed, trace_started_at, scored_at) values
-      ('${PROJECT}', '${polite}', 't1', 1, true, '2026-11-02T09:10:00Z', '2026-11-02T09:20:00Z'),
-      ('${PROJECT}', '${polite}', 't2', 0, false, '2026-11-02T09:40:00Z', '2026-11-02T09:50:00Z'),
-      ('${PROJECT}', '${polite}', 't3', 1, true, '2026-11-02T11:00:00Z', '2026-11-02T11:10:00Z'),
-      ('${PROJECT}', '${polite}', 't6', 1, true, '2026-10-31T23:00:00Z', '2026-11-02T12:10:00Z'),
-      ('${PROJECT}', '${polite}', 'gone', 1, true, '2026-11-02T10:00:00Z', '2026-11-02T10:10:00Z'),
-      ('${PROJECT}', '${depth}', 't1', 5, null, '2026-11-02T09:10:00Z', '2026-11-02T09:20:00Z'),
-      ('${PROJECT}', '${depth}', 't2', 2, null, '2026-11-02T09:40:00Z', '2026-11-02T09:50:00Z'),
-      ('${PROJECT}', '${depth}', 't4', 4, null, '2026-11-03T08:00:00Z', '2026-11-05T02:00:00Z'),
-      ('${PROJECT}', '${depth}', 't5', 3, null, '2026-11-03T23:30:00Z', '2026-11-03T23:40:00Z');
     insert into events (id, project_id, received_at, occurred_at, model) values
       ('6a000000-0000-4000-8000-000000000001', '${PROJECT}', '2026-11-02T09:00:00Z', '2026-11-02T09:00:00Z', 'model-b'),
       ('6a000000-0000-4000-8000-000000000002', '${PROJECT}', '2026-11-02T15:00:00Z', null, 'model-a'),
@@ -226,4 +296,5 @@ export async function seedMetricParity(database: Awaited<ReturnType<typeof trace
       ('6a000000-0000-4000-8000-000000000004', '${PROJECT}', '2026-10-30T10:00:00Z',
         '{"skills": 9, "tools": 9, "history": 9, "memory": 9, "user_input": 9}', '{}', 0.5, 45, 1);
   `);
+  await database.copyToClickHouse();
 }

@@ -3,11 +3,11 @@ import { type ChSql, ch, chRows, fromChDateTime, raw } from "@/lib/platform/clic
 import { USABLE_VERSION_SQL } from "./links/release-tags";
 
 /**
- * The trace reads of the repository views on ClickHouse (ADR-0025, stage 5): the same answers as
- * the Postgres queries in `links/store.ts`, `builder/adapters/drizzle.ts`,
- * `simulators/adapters/drizzle-store.ts` and `code-agents/service.ts`. The repository tables
- * (`trace_commits`, links, events) stay in Postgres, so a query that joined them reads its trace
- * ids here and filters them there (`pageThrough`).
+ * The trace reads of the repository views on ClickHouse (ADR-0025, stage 5), for `links/store.ts`,
+ * `builder/adapters/drizzle.ts`, `simulators/adapters/drizzle-store.ts`, `code-agents/service.ts`,
+ * `releases/store.ts` and `status/counts.ts`. The repository tables (`trace_commits`, links,
+ * events) stay in Postgres, so a read that needs them reads its trace ids here and filters them
+ * there (`pageThrough`).
  */
 
 /** `attributes ->> key`: the text of a value, null when the key is missing or holds JSON null. */
@@ -193,6 +193,24 @@ export function chAgentKeyProfiles(
         arraySort(groupUniqArray(scope_name)) AS scopes,
         arraySort(groupUniqArray(provider_name)) AS providers,
         arraySort(groupUniqArray(caller_agent_key)) AS callers
+      FROM spans FINAL
+      WHERE project_id = ${projectId} AND agent_key IS NOT NULL AND started_at >= ${since}
+      GROUP BY agent_key
+      ORDER BY count() DESC, agent_key
+      LIMIT ${raw(String(limit))}`,
+  );
+}
+
+/** The agent keys of the spans since `since`, most spans first, with the keys they run under. */
+export function chKeyRelations(
+  client: ClickHouseClient,
+  projectId: string,
+  since: Date,
+  limit: number,
+): Promise<{ agentKey: string; callers: string[] }[]> {
+  return chRows(
+    client,
+    ch`SELECT agent_key AS agentKey, arraySort(groupUniqArray(caller_agent_key)) AS callers
       FROM spans FINAL
       WHERE project_id = ${projectId} AND agent_key IS NOT NULL AND started_at >= ${since}
       GROUP BY agent_key

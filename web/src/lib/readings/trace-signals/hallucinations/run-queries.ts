@@ -1,5 +1,4 @@
-import { and, eq, gte, inArray, lt, sql } from "drizzle-orm";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { and, eq, gte, inArray, lt } from "drizzle-orm";
 import { traceTurns } from "@/lib/ledger/schema";
 import { ch } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
@@ -69,7 +68,6 @@ export interface CallFacts {
 export async function loadCallFacts(
   projectId: string,
   eventIds: readonly string[],
-  db: Pick<HallucinationsDb, "select"> = getDb(),
 ): Promise<CallFacts> {
   const facts: CallFacts = { errors: new Map(), requested: new Map(), noSuchTool: new Set() };
   const add = (row: {
@@ -82,44 +80,18 @@ export async function loadCallFacts(
     if (row.requested) facts.requested.set(row.id, row.requested);
     if (row.noSuchTool) facts.noSuchTool.add(row.id);
   };
-  const client = await telemetryReadClient();
-  if (client) {
-    // ClickHouse (ADR-0025): the same fields from the copy of the events.
-    const rows = await eventsById<Parameters<typeof add>[0]>(
-      client,
-      projectId,
-      eventIds,
-      ch`id, coalesce(error_message, ${payloadText("error")}) AS error,
-        ${payloadText("requested_tool_id")} AS requested,
-        ${payloadText("result_no_such_tool")} = 'true' AS noSuchTool`,
-      ch`error_message IS NOT NULL OR ${payloadHas("error")} OR ${payloadHas("requested_tool_id")}
-        OR ${payloadHas("result_no_such_tool")}`,
-    );
-    for (const row of rows) add(row);
-    return facts;
-  }
-  for (const ids of chunks([...new Set(eventIds)])) {
-    const rows = await db
-      .select({
-        id: traceEvents.id,
-        error: sql<
-          string | null
-        >`coalesce(${traceEvents.errorMessage}, ${traceEvents.payload} ->> 'error')`,
-        requested: sql<string | null>`${traceEvents.payload} ->> 'requested_tool_id'`,
-        noSuchTool: sql<
-          boolean | null
-        >`(${traceEvents.payload} ->> 'result_no_such_tool') = 'true'`,
-      })
-      .from(traceEvents)
-      .where(
-        and(
-          eq(traceEvents.projectId, projectId),
-          inArray(traceEvents.id, ids),
-          sql`(${traceEvents.errorMessage} is not null or ${traceEvents.payload} ?| array['error', 'requested_tool_id', 'result_no_such_tool'])`,
-        ),
-      );
-    for (const row of rows) add(row);
-  }
+  // The events are read from ClickHouse (ADR-0025).
+  const rows = await eventsById<Parameters<typeof add>[0]>(
+    await telemetryReadClient(),
+    projectId,
+    eventIds,
+    ch`id, coalesce(error_message, ${payloadText("error")}) AS error,
+      ${payloadText("requested_tool_id")} AS requested,
+      ${payloadText("result_no_such_tool")} = 'true' AS noSuchTool`,
+    ch`error_message IS NOT NULL OR ${payloadHas("error")} OR ${payloadHas("requested_tool_id")}
+      OR ${payloadHas("result_no_such_tool")}`,
+  );
+  for (const row of rows) add(row);
   return facts;
 }
 

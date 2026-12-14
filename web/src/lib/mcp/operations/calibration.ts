@@ -29,7 +29,7 @@ import { createExperimentQueries } from "@/lib/synthesis/traces/experiment-queri
  * on this MCP surface describes the catalog as it is; this describes where it
  * behaves differently from what was expected.
  *
- * Rows are read from `otel_logs`, one record per shadow-tested selection, so
+ * Rows are read from the `logs` table in ClickHouse, one record per shadow-tested selection, so
  * they are a census rather than a sample even when trace sampling is on.
  *
  * Serialization is aggressive. A comparison row carries two ranked result lists

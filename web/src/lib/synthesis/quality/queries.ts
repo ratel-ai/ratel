@@ -1,5 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
-import { otelLogs } from "@/lib/ingest/otlp/schema";
+import { eq } from "drizzle-orm";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import type { ExperimentWindow } from "@/lib/synthesis/experiments/service";
@@ -22,7 +21,7 @@ import {
 } from "@/lib/synthesis/quality/ground-truth";
 
 /**
- * Reading the quality meter's population out of `otel_logs`.
+ * Reading the quality meter's population out of the ClickHouse `logs`.
  *
  * Three selection-keyed reads rather than one join, for the reason the
  * calibration queries already document: a comparison record is one row per
@@ -33,9 +32,8 @@ import {
  * window boundary, and bounding them would silently drop the arms of every
  * search near the edge.
  *
- * Each read takes the records from ClickHouse when the deployment reads its telemetry there
- * (`platform/clickhouse/read-store.ts`), through the twins in `clickhouse.ts`, and reads their
- * attributes in code as the Postgres read does in SQL (`fromLog`). The rows are the same.
+ * Each read takes the records from ClickHouse through `clickhouse.ts`, and reads their attributes
+ * in code (`comparisonFromLog`, `stringOf`, `firstText`).
  */
 
 export type QualityQueriesDb = Pick<ReturnType<typeof getDb>, "select">;
@@ -157,49 +155,22 @@ export async function loadEvaluableSelections(
   limit: number = MAX_SELECTIONS,
 ): Promise<QualitySelections> {
   const clickHouse = await telemetryReadClient();
-  const comparisons: ComparisonRow[] = clickHouse
-    ? (
-        await experimentLogsCh(
-          clickHouse,
-          {
-            projectId,
-            experimentName,
-            eventName: COMPARISON_EVENT,
-            withSelection: true,
-            window,
-          },
-          "desc",
-          limit + 1,
-        )
-      ).map(comparisonFromLog)
-    : await db
-        .select({
-          selectionId: otelLogs.experimentSelectionId,
-          occurredAt: otelLogs.occurredAt,
-          query: stringAttr(QUERY_KEY),
-          servedArm: servedArmColumn(),
-          shadowArm: shadowArmColumn(),
-          servedOutcome: stringAttr(SERVED_OUTCOME_KEY),
-          shadowOutcome: stringAttr(SHADOW_OUTCOME_KEY),
-          servedDurationMs: numberAttr(SERVED_DURATION_MS_KEY),
-          shadowDurationMs: numberAttr(SHADOW_DURATION_MS_KEY),
-          agreementK: numberAttr(AGREEMENT_K_KEY),
-        })
-        .from(otelLogs)
-        .where(
-          and(
-            eq(otelLogs.projectId, projectId),
-            eq(otelLogs.experimentName, experimentName),
-            eq(otelLogs.eventName, COMPARISON_EVENT),
-            isNotNull(otelLogs.experimentSelectionId),
-            gte(otelLogs.occurredAt, window.since),
-            lt(otelLogs.occurredAt, window.until),
-          ),
-        )
-        // Newest first so a bound cap keeps the most recent window, then oldest-first
-        // again below: the trend chart and the daily rollup both read left to right.
-        .orderBy(desc(otelLogs.occurredAt), desc(otelLogs.id))
-        .limit(limit + 1);
+  // Newest first so a bound cap keeps the most recent window, then oldest-first
+  // again below: the trend chart and the daily rollup both read left to right.
+  const comparisons: ComparisonRow[] = (
+    await experimentLogsCh(
+      clickHouse,
+      {
+        projectId,
+        experimentName,
+        eventName: COMPARISON_EVENT,
+        withSelection: true,
+        window,
+      },
+      "desc",
+      limit + 1,
+    )
+  ).map(comparisonFromLog);
 
   const truncated = comparisons.length > limit;
   const kept = truncated ? comparisons.slice(0, limit) : comparisons;
@@ -208,14 +179,12 @@ export async function loadEvaluableSelections(
   ];
 
   const [results, invocations, comparisonCount] = await Promise.all([
-    selectionResults(projectId, selectionIds, db),
-    selectionInvocations(projectId, selectionIds, db),
+    selectionResults(projectId, selectionIds),
+    selectionInvocations(projectId, selectionIds),
     // Only when the cap actually bound: an unbounded window already knows its
     // own total, and counting it again would put a second full scan on every
     // page load to learn a number we are holding.
-    truncated
-      ? countComparisons(projectId, experimentName, window, db)
-      : Promise.resolve(kept.length),
+    truncated ? countComparisons(projectId, experimentName, window) : Promise.resolve(kept.length),
   ]);
 
   let invocationCount = 0;
@@ -270,31 +239,14 @@ async function countComparisons(
   projectId: string,
   experimentName: string,
   window: ExperimentWindow,
-  db: QualityQueriesDb,
 ): Promise<number> {
-  const clickHouse = await telemetryReadClient();
-  if (clickHouse)
-    return countExperimentLogsCh(clickHouse, {
-      projectId,
-      experimentName,
-      eventName: COMPARISON_EVENT,
-      withSelection: true,
-      window,
-    });
-  const [row] = await db
-    .select({ total: sql<number>`count(*)::int` })
-    .from(otelLogs)
-    .where(
-      and(
-        eq(otelLogs.projectId, projectId),
-        eq(otelLogs.experimentName, experimentName),
-        eq(otelLogs.eventName, COMPARISON_EVENT),
-        isNotNull(otelLogs.experimentSelectionId),
-        gte(otelLogs.occurredAt, window.since),
-        lt(otelLogs.occurredAt, window.until),
-      ),
-    );
-  return row?.total ?? 0;
+  return countExperimentLogsCh(await telemetryReadClient(), {
+    projectId,
+    experimentName,
+    eventName: COMPARISON_EVENT,
+    withSelection: true,
+    window,
+  });
 }
 
 type ComparisonRow = {
@@ -355,46 +307,28 @@ interface SelectionArmResults {
 /**
  * The per-arm ranked lists for these selections.
  *
- * Not window-bounded, and keyed on `otel_logs_project_selection_idx`. The first
+ * Not window-bounded: keyed on the selection ids. The first
  * record per (selection, arm) wins: a retried export can land twice, and the
  * later copy is the duplicate, not a correction.
  */
 async function selectionResults(
   projectId: string,
   selectionIds: string[],
-  db: QualityQueriesDb,
 ): Promise<Map<string, Map<string, SelectionArmResults>>> {
   const bySelection = new Map<string, Map<string, SelectionArmResults>>();
   if (selectionIds.length === 0) return bySelection;
 
-  const clickHouse = await telemetryReadClient();
-  const rows = clickHouse
-    ? (
-        await experimentLogsCh(
-          clickHouse,
-          { projectId, selectionIds, eventName: RESULTS_EVENT },
-          "asc",
-        )
-      ).map((log) => ({
-        selectionId: log.experimentSelectionId,
-        arm: log.experimentArm,
-        experimentAttrs: log.experimentAttrs,
-      }))
-    : await db
-        .select({
-          selectionId: otelLogs.experimentSelectionId,
-          arm: otelLogs.experimentArm,
-          experimentAttrs: otelLogs.experimentAttrs,
-        })
-        .from(otelLogs)
-        .where(
-          and(
-            eq(otelLogs.projectId, projectId),
-            inArray(otelLogs.experimentSelectionId, selectionIds),
-            eq(otelLogs.eventName, RESULTS_EVENT),
-          ),
-        )
-        .orderBy(asc(otelLogs.occurredAt), asc(otelLogs.id));
+  const rows = (
+    await experimentLogsCh(
+      await telemetryReadClient(),
+      { projectId, selectionIds, eventName: RESULTS_EVENT },
+      "asc",
+    )
+  ).map((log) => ({
+    selectionId: log.experimentSelectionId,
+    arm: log.experimentArm,
+    experimentAttrs: log.experimentAttrs,
+  }));
 
   for (const row of rows) {
     if (row.selectionId === null || row.arm === null) continue;
@@ -427,57 +361,25 @@ interface SelectionInvocations {
 async function selectionInvocations(
   projectId: string,
   selectionIds: string[],
-  db: QualityQueriesDb,
 ): Promise<SelectionInvocations> {
   const tools = new Map<string, string>();
   const ranks = new Map<string, RecordedInvocationRank>();
   if (selectionIds.length === 0) return { tools, ranks, key: null };
 
-  const clickHouse = await telemetryReadClient();
-  const rows = clickHouse
-    ? (
-        await experimentLogsCh(
-          clickHouse,
-          { projectId, selectionIds, eventName: INVOCATION_EVENT },
-          "asc",
-        )
-      ).map((log) => ({
-        selectionId: log.experimentSelectionId,
-        attributed: booleanOf(log.experimentAttrs[INVOCATION_ATTRIBUTED_KEY]),
-        rank: integerOf(log.experimentAttrs[INVOCATION_RANK_KEY]),
-        effectiveArm: firstText(log.experimentAttrs[EFFECTIVE_ARM_KEY], log.experimentArm),
-        experimentAttrs: log.experimentAttrs,
-        attributes: log.attributes,
-      }))
-    : await db
-        .select({
-          selectionId: otelLogs.experimentSelectionId,
-          attributed: sql<boolean | null>`case
-        when jsonb_typeof(${otelLogs.experimentAttrs} -> ${INVOCATION_ATTRIBUTED_KEY}) = 'boolean'
-        then (${otelLogs.experimentAttrs} ->> ${INVOCATION_ATTRIBUTED_KEY})::boolean
-        else null
-      end`,
-          rank: sql<number | null>`case
-        when jsonb_typeof(${otelLogs.experimentAttrs} -> ${INVOCATION_RANK_KEY}) = 'number'
-        then (${otelLogs.experimentAttrs} ->> ${INVOCATION_RANK_KEY})::int
-        else null
-      end`,
-          effectiveArm: sql<string | null>`coalesce(
-        nullif(btrim(${otelLogs.experimentAttrs} ->> ${EFFECTIVE_ARM_KEY}), ''),
-        nullif(btrim(${otelLogs.experimentArm}), '')
-      )`,
-          experimentAttrs: otelLogs.experimentAttrs,
-          attributes: otelLogs.attributes,
-        })
-        .from(otelLogs)
-        .where(
-          and(
-            eq(otelLogs.projectId, projectId),
-            inArray(otelLogs.experimentSelectionId, selectionIds),
-            eq(otelLogs.eventName, INVOCATION_EVENT),
-          ),
-        )
-        .orderBy(asc(otelLogs.occurredAt), asc(otelLogs.id));
+  const rows = (
+    await experimentLogsCh(
+      await telemetryReadClient(),
+      { projectId, selectionIds, eventName: INVOCATION_EVENT },
+      "asc",
+    )
+  ).map((log) => ({
+    selectionId: log.experimentSelectionId,
+    attributed: booleanOf(log.experimentAttrs[INVOCATION_ATTRIBUTED_KEY]),
+    rank: integerOf(log.experimentAttrs[INVOCATION_RANK_KEY]),
+    effectiveArm: firstText(log.experimentAttrs[EFFECTIVE_ARM_KEY], log.experimentArm),
+    experimentAttrs: log.experimentAttrs,
+    attributes: log.attributes,
+  }));
 
   let key: string | null = null;
   for (const row of rows) {
@@ -525,38 +427,9 @@ function findInvokedTool(
 export async function listQualityCalibrations(
   projectId: string,
   window: ExperimentWindow,
-  db: QualityQueriesDb = getDb(),
+  _db: QualityQueriesDb = getDb(),
 ): Promise<Array<{ experimentName: string; comparisonCount: number }>> {
-  const clickHouse = await telemetryReadClient();
-  if (clickHouse) return experimentCountsCh(clickHouse, projectId, COMPARISON_EVENT, window);
-  const rows = await db
-    .select({
-      experimentName: otelLogs.experimentName,
-      comparisonCount: sql<number>`count(*)::int`,
-    })
-    .from(otelLogs)
-    .where(
-      and(
-        eq(otelLogs.projectId, projectId),
-        eq(otelLogs.eventName, COMPARISON_EVENT),
-        isNotNull(otelLogs.experimentName),
-        gte(otelLogs.occurredAt, window.since),
-        lt(otelLogs.occurredAt, window.until),
-      ),
-    )
-    .groupBy(otelLogs.experimentName)
-    .orderBy(desc(sql`count(*)`), asc(otelLogs.experimentName));
-
-  return rows.flatMap((row) =>
-    row.experimentName === null
-      ? []
-      : [
-          {
-            experimentName: row.experimentName,
-            comparisonCount: row.comparisonCount,
-          },
-        ],
-  );
+  return experimentCountsCh(await telemetryReadClient(), projectId, COMPARISON_EVENT, window);
 }
 
 /**
@@ -575,33 +448,18 @@ export async function countComparisonsPerWindow(
   projectId: string,
   experimentName: string,
   windows: readonly number[],
-  db: Pick<ReturnType<typeof getDb>, "select"> = getDb(),
+  _db: Pick<ReturnType<typeof getDb>, "select"> = getDb(),
 ): Promise<{ counts: Map<number, number>; earliest: Date | null }> {
   const counts = new Map<number, number>();
   if (windows.length === 0) return { counts, earliest: null };
 
   const longest = Math.max(...windows);
   const since = new Date(Date.now() - longest * 24 * 60 * 60 * 1000);
-  const clickHouse = await telemetryReadClient();
-  const rows = clickHouse
-    ? await experimentLogsCh(
-        clickHouse,
-        { projectId, experimentName, eventName: COMPARISON_EVENT, since },
-        "asc",
-      )
-    : await db
-        .select({
-          occurredAt: otelLogs.occurredAt,
-        })
-        .from(otelLogs)
-        .where(
-          and(
-            eq(otelLogs.projectId, projectId),
-            eq(otelLogs.experimentName, experimentName),
-            eq(otelLogs.eventName, COMPARISON_EVENT),
-            gte(otelLogs.occurredAt, since),
-          ),
-        );
+  const rows = await experimentLogsCh(
+    await telemetryReadClient(),
+    { projectId, experimentName, eventName: COMPARISON_EVENT, since },
+    "asc",
+  );
 
   let earliest: Date | null = null;
   const times = rows.map((row) => {
@@ -620,7 +478,7 @@ export async function countComparisonsPerWindow(
 /** Every project with shadow comparisons in the window: the admin index. */
 export async function listQualityProjects(
   window: ExperimentWindow,
-  db: QualityQueriesDb = getDb(),
+  _db: QualityQueriesDb = getDb(),
 ): Promise<
   Array<{
     projectId: string;
@@ -629,65 +487,13 @@ export async function listQualityProjects(
     lastSeenAt: Date;
   }>
 > {
-  const clickHouse = await telemetryReadClient();
-  if (clickHouse) return projectCountsCh(clickHouse, COMPARISON_EVENT, window);
-  const rows = await db
-    .select({
-      projectId: otelLogs.projectId,
-      calibrationCount: sql<number>`count(distinct ${otelLogs.experimentName})::int`,
-      comparisonCount: sql<number>`count(*)::int`,
-      lastSeenAt: sql<Date | string>`max(${otelLogs.occurredAt})`,
-    })
-    .from(otelLogs)
-    .where(
-      and(
-        eq(otelLogs.eventName, COMPARISON_EVENT),
-        gte(otelLogs.occurredAt, window.since),
-        lt(otelLogs.occurredAt, window.until),
-      ),
-    )
-    .groupBy(otelLogs.projectId)
-    .orderBy(desc(sql`count(*)`));
-
-  return rows.map((row) => ({
-    projectId: row.projectId,
-    calibrationCount: row.calibrationCount,
-    comparisonCount: row.comparisonCount,
-    lastSeenAt: toDate(row.lastSeenAt),
-  }));
-}
-
-function stringAttr(key: string) {
-  return sql<string | null>`case
-    when jsonb_typeof(${otelLogs.experimentAttrs} -> ${key}) = 'string'
-    then nullif(btrim(${otelLogs.experimentAttrs} ->> ${key}), '')
-    else null
-  end`;
-}
-
-function numberAttr(key: string) {
-  return sql<number | null>`case
-    when jsonb_typeof(${otelLogs.experimentAttrs} -> ${key}) = 'number'
-    then (${otelLogs.experimentAttrs} ->> ${key})::float8
-    else null
-  end`;
-}
-
-function servedArmColumn() {
-  return sql<string | null>`nullif(btrim(${otelLogs.experimentAttrs} ->> ${SERVED_ARM_KEY}), '')`;
-}
-
-/** Comparison records are attributed to the shadow arm, hence the fallback. */
-function shadowArmColumn() {
-  return sql<string | null>`coalesce(
-    nullif(btrim(${otelLogs.experimentAttrs} ->> ${SHADOW_ARM_KEY}), ''),
-    nullif(btrim(${otelLogs.experimentArm}), '')
-  )`;
+  return projectCountsCh(await telemetryReadClient(), COMPARISON_EVENT, window);
 }
 
 /**
- * A comparison record of ClickHouse as the Postgres read selects it: `stringAttr`, `numberAttr`,
- * `servedArmColumn` and `shadowArmColumn`, in code.
+ * A comparison record with its attributes read: the arms, outcomes, durations and `k`. The served
+ * arm is the attribute; the shadow arm falls back to the record's arm, as comparisons are
+ * attributed to the shadow arm.
  */
 function comparisonFromLog(log: ChExperimentLog): ComparisonRow {
   const attrs = log.experimentAttrs;
@@ -705,17 +511,17 @@ function comparisonFromLog(log: ChExperimentLog): ComparisonRow {
   };
 }
 
-/** `btrim` of Postgres: it trims spaces only. */
+/** Trims spaces only (not other whitespace), as the SDK's arm names expect. */
 function btrim(text: string): string {
   return text.replace(/^ +| +$/g, "");
 }
 
-/** `stringAttr`: a JSON string, trimmed, null when empty; null for another type. */
+/** A JSON string, trimmed, null when empty; null for another type. */
 function stringOf(value: unknown): string | null {
   return typeof value === "string" ? btrim(value) || null : null;
 }
 
-/** `numberAttr`: a JSON number; null for another type. */
+/** A JSON number; null for another type. */
 function numberOf(value: unknown): number | null {
   return typeof value === "number" ? value : null;
 }
@@ -724,14 +530,14 @@ function booleanOf(value: unknown): boolean | null {
   return typeof value === "boolean" ? value : null;
 }
 
-/** A JSON number as `::int` reads it (Postgres refuses a fraction; here it is rounded). */
+/** A JSON number as an integer (a fraction is rounded); null for another type. */
 function integerOf(value: unknown): number | null {
   return typeof value === "number" ? Math.round(value) : null;
 }
 
 /**
- * `coalesce(nullif(btrim(attrs ->> key), ''), …)`: the first value whose text is not empty. A
- * JSON value that is no string reads as its JSON text, as `->>` gives it.
+ * The first value whose trimmed text is not empty. A JSON value that is no string reads as its
+ * JSON text.
  */
 function firstText(...values: unknown[]): string | null {
   for (const value of values) {
@@ -771,60 +577,29 @@ export async function loadServedOnlySelections(
   projectId: string,
   experimentName: string,
   window: ExperimentWindow,
-  db: QualityQueriesDb = getDb(),
+  _db: QualityQueriesDb = getDb(),
   limit: number = MAX_SELECTIONS,
 ): Promise<EvaluableSelection[]> {
-  const clickHouse = await telemetryReadClient();
-  const rows = clickHouse
-    ? (
-        await experimentLogsCh(
-          clickHouse,
-          {
-            projectId,
-            experimentName,
-            eventName: SELECTION_EVENT,
-            withSelection: true,
-            window,
-            withoutEvent: COMPARISON_EVENT,
-          },
-          "desc",
-          limit,
-        )
-      ).map((log) => ({
-        selectionId: log.experimentSelectionId,
-        occurredAt: log.occurredAt,
-        query: stringOf(log.experimentAttrs[QUERY_KEY]),
-        servedArm: firstText(log.experimentAttrs[EFFECTIVE_ARM_KEY], log.experimentArm),
-      }))
-    : await db
-        .select({
-          selectionId: otelLogs.experimentSelectionId,
-          occurredAt: otelLogs.occurredAt,
-          query: stringAttr(QUERY_KEY),
-          servedArm: sql<string | null>`coalesce(
-        nullif(btrim(${otelLogs.experimentAttrs} ->> ${EFFECTIVE_ARM_KEY}), ''),
-        nullif(btrim(${otelLogs.experimentArm}), '')
-      )`,
-        })
-        .from(otelLogs)
-        .where(
-          and(
-            eq(otelLogs.projectId, projectId),
-            eq(otelLogs.experimentName, experimentName),
-            eq(otelLogs.eventName, SELECTION_EVENT),
-            isNotNull(otelLogs.experimentSelectionId),
-            gte(otelLogs.occurredAt, window.since),
-            lt(otelLogs.occurredAt, window.until),
-            sql`not exists (
-          select 1 from ${otelLogs} c
-          where c.project_id = ${otelLogs.projectId}
-            and c.experiment_selection_id = ${otelLogs.experimentSelectionId}
-            and c.event_name = ${COMPARISON_EVENT}
-        )`,
-          ),
-        )
-        .orderBy(desc(otelLogs.occurredAt), desc(otelLogs.id))
-        .limit(limit);
+  const rows = (
+    await experimentLogsCh(
+      await telemetryReadClient(),
+      {
+        projectId,
+        experimentName,
+        eventName: SELECTION_EVENT,
+        withSelection: true,
+        window,
+        withoutEvent: COMPARISON_EVENT,
+      },
+      "desc",
+      limit,
+    )
+  ).map((log) => ({
+    selectionId: log.experimentSelectionId,
+    occurredAt: log.occurredAt,
+    query: stringOf(log.experimentAttrs[QUERY_KEY]),
+    servedArm: firstText(log.experimentAttrs[EFFECTIVE_ARM_KEY], log.experimentArm),
+  }));
 
   const seen = new Set<string>();
   const kept = rows.filter((row) => {
@@ -835,8 +610,8 @@ export async function loadServedOnlySelections(
   });
   const selectionIds = kept.map((row) => row.selectionId as string);
   const [results, invocations] = await Promise.all([
-    selectionResults(projectId, selectionIds, db),
-    selectionInvocations(projectId, selectionIds, db),
+    selectionResults(projectId, selectionIds),
+    selectionInvocations(projectId, selectionIds),
   ]);
 
   const selections: EvaluableSelection[] = [];

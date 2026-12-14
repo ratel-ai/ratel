@@ -9,6 +9,7 @@ import {
   type Db,
   jobDeps,
   PROJECT_ID,
+  type SeededEvent,
   seedLedger,
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
@@ -39,6 +40,13 @@ function load(db: Db) {
   });
 }
 
+/** An event as OTLP ingest writes it. */
+const fromOtlp = (row: SeededEvent): SeededEvent => ({
+  ...row,
+  ingestSource: "otlp",
+  payload: { derived_from: "otlp" },
+});
+
 /** A release that sometimes fails at its third step, and a plain lookup. */
 function otelRuns() {
   return [
@@ -62,10 +70,7 @@ function otelRuns() {
 
 test("an OpenTelemetry-only project reads as otel, with its own band, shapes, journeys and workflows", async () => {
   const { client, db } = await setupDb();
-  await seedLedger(client, db, otelRuns());
-  await client.exec(
-    `update trace_events set ingest_source = 'otlp', payload = '{"derived_from":"otlp"}'::jsonb`,
-  );
+  await seedLedger(client, db, otelRuns(), fromOtlp);
   await computeProjectTraceSignals(PROJECT_ID, { trigger: "manual" }, jobDeps(db, NOW));
 
   const model = await load(db);
@@ -139,10 +144,7 @@ test("a broken label read never fails the page: names fall back to the tools", a
 
 test("a stored unknown_tool about an existing tool is told as such, stays on the page and costs no points", async () => {
   const { client, db } = await setupDb();
-  await seedLedger(client, db, otelRuns());
-  await client.exec(
-    `update trace_events set ingest_source = 'otlp', payload = '{"derived_from":"otlp"}'::jsonb`,
-  );
+  await seedLedger(client, db, otelRuns(), fromOtlp);
   await computeProjectTraceSignals(PROJECT_ID, { trigger: "manual" }, jobDeps(db, NOW));
   const seen = NOW.toISOString();
   const seed = (toolId: string) =>
@@ -179,13 +181,14 @@ test("a stored unknown_tool about an existing tool is told as such, stays on the
 
 test("an ok call whose result says the tool does not exist does not vouch for it", async () => {
   const { client, db } = await setupDb();
-  await seedLedger(client, db, otelRuns());
-  await client.exec(
-    `update trace_events set ingest_source = 'otlp', payload = '{"derived_from":"otlp"}'::jsonb`,
-  );
-  await client.exec(
-    `update trace_events set payload = '{"derived_from":"otlp","result_no_such_tool":true}'::jsonb where tool_id = 'lookup'`,
-  );
+  await seedLedger(client, db, otelRuns(), (row) => ({
+    ...row,
+    ingestSource: "otlp",
+    payload:
+      row.toolId === "lookup"
+        ? { derived_from: "otlp", result_no_such_tool: true }
+        : { derived_from: "otlp" },
+  }));
   const window = { windowStart: new Date(NOW.getTime() - 30 * 86_400_000), windowEnd: NOW };
   assert.deepEqual(
     [...(await loadSucceededTools(PROJECT_ID, ["lookup", "find_pr"], window, db))],

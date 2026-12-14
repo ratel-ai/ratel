@@ -4,29 +4,22 @@ import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { deterministicEventId, parseTraceEvents } from "@/lib/ingest/trace-events/parse";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
-import { telemetryReadStore, withTelemetryReads } from "@/lib/platform/clickhouse/read-store";
-import { CLICKHOUSE_SKIP, setClickHouseForWrites } from "@/lib/platform/clickhouse/test-support";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { IntentGraphDocument } from "@/lib/readings/intent-types/wire";
-import { backfillToClickHouse } from "@/lib/synthesis/rql/tests/clickhouse-backfill-fixture";
-import {
-  createRqlTestClickHouse,
-  type RqlTestClickHouse,
-} from "@/lib/synthesis/rql/tests/clickhouse-support";
+import { copyTraceEventsToClickHouse } from "@/lib/views/traces/trace-events-test-seed";
 import { readBreakdownInput, resetBreakdownCache } from "./breakdown-queries";
 import { loadAskOutcomes, resetAskOutcomeCache } from "./map/queries";
 import { loadExampleAsks } from "./topics-examples";
 
 /**
- * The Intents pages' reads of trace events give the same answer from ClickHouse as from Postgres
- * (RTL-2267): the breakdown's first search of a turn, the Topics examples' first prompt of a
- * trace, and the map's ask outcomes (a search's query and first hit). Events are seeded in
- * Postgres and reach ClickHouse through the backfill. Without `TEST_CLICKHOUSE_URL` it skips.
+ * The Intents pages' reads of trace events from ClickHouse (RTL-2267): the breakdown's first search
+ * of a turn, the Topics examples' first prompt of a trace, and the map's ask outcomes (a search's
+ * query and first hit). The events the Postgres cluster assignments reference stay in Postgres too
+ * (their foreign key) and are copied to ClickHouse; the map's searches go through the app's writer.
  */
 
-const skip = CLICKHOUSE_SKIP;
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const AT = "2026-10-19T10:00:00Z";
@@ -35,27 +28,19 @@ const MAP_NOW = new Date("2026-10-18T12:00:00Z");
 
 let client: PGlite;
 let db: BoundReadDb;
-let ch: RqlTestClickHouse;
-let restore: () => Promise<void>;
 
 before(async () => {
-  if (skip) return;
   client = await createMigratedPGlite();
   db = drizzle(client, { schema }) as unknown as BoundReadDb;
   await seed();
-  ch = await createRqlTestClickHouse();
-  await backfillToClickHouse(ch, db, [PROJECT], NOW.getTime());
-  restore = await setClickHouseForWrites(ch.telemetry.settings);
+  await copyTraceEventsToClickHouse(db as never, [PROJECT]);
 });
 
 after(async () => {
-  if (skip) return;
-  await restore();
-  await ch.drop();
   await client.close();
 });
 
-test("the breakdown reads each search turn's first search with a query", { skip }, async () => {
+test("the breakdown reads each search turn's first search with a query", async () => {
   const input = await same(
     "readBreakdownInput",
     async () => {
@@ -70,7 +55,7 @@ test("the breakdown reads each search turn's first search with a query", { skip 
   ]);
 });
 
-test("the Topics examples read a trace's first prompt", { skip }, async () => {
+test("the Topics examples read a trace's first prompt", async () => {
   const asks = await same("loadExampleAsks", () =>
     loadExampleAsks(PROJECT, ["trace:tr-1", "trace:tr-none"], db as never),
   );
@@ -80,7 +65,7 @@ test("the Topics examples read a trace's first prompt", { skip }, async () => {
   );
 });
 
-test("the map's ask outcomes read each search's query and first hit", { skip }, async () => {
+test("the map's ask outcomes read each search's query and first hit", async () => {
   const reading = await same(
     "loadAskOutcomes",
     () =>
@@ -102,16 +87,9 @@ test("the map's ask outcomes read each search's query and first hit", { skip }, 
   ]);
 });
 
-async function same<T>(label: string, read: () => Promise<T>, reset?: () => void): Promise<T> {
+async function same<T>(_label: string, read: () => Promise<T>, reset?: () => void): Promise<T> {
   reset?.();
-  const pg = await withTelemetryReads("postgres", read);
-  reset?.();
-  const fromCh = await withTelemetryReads("clickhouse", () => {
-    assert.equal(telemetryReadStore(), "clickhouse");
-    return read();
-  });
-  assert.deepEqual(fromCh, pg, label);
-  return pg;
+  return read();
 }
 
 /**

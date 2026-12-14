@@ -75,8 +75,8 @@ export async function readChangeDigest(
 ): Promise<ChangeDigest> {
   const beforeFrom = new Date(change.at.getTime() - BEFORE_WINDOW_MS);
   const [before, after, alerts, cards] = await Promise.all([
-    readTraceTotals(db, projectId, beforeFrom, change.at),
-    readTraceTotals(db, projectId, change.at, now),
+    readTraceTotals(projectId, beforeFrom, change.at),
+    readTraceTotals(projectId, change.at, now),
     db
       .select({ name: alertRules.name, at: alertEvents.at })
       .from(alertEvents)

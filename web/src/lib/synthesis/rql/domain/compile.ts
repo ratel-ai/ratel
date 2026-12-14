@@ -1,7 +1,6 @@
 import type { ParseResult } from "./ast";
 import type { RqlTableName, RqlType } from "./catalog";
-import { type CheckedSelect, checkQuery, type ParamValue } from "./check";
-import { rewriteSelect } from "./dialect/postgres";
+import { type CheckedSelect, checkQuery } from "./check";
 import { RqlCompileError, type RqlError } from "./errors";
 import { guardText } from "./guard";
 import { RQL_LIMITS } from "./limits";
@@ -34,10 +33,7 @@ export interface RqlCompileOptions {
   project?: string;
 }
 
-/**
- * The checked query, before any engine prints it: an executor that reads another engine prints its
- * own SQL from it (`dialect/`). The Postgres print of it is the `sql` of the compile result.
- */
+/** The checked query: the executor prints its SQL from it (`dialect/clickhouse.ts`). */
 export interface RqlCheckedQuery {
   select: CheckedSelect;
   /** The window the query runs in, resolved. */
@@ -48,17 +44,8 @@ export interface RqlCheckedQuery {
 export type RqlCompileResult =
   | {
       ok: true;
-      /**
-       * The checked query, for an executor that prints its own SQL. Every compile gives it; a
-       * result written by hand (a test) can leave it out, and then runs on Postgres only.
-       */
-      query?: RqlCheckedQuery;
-      /** Postgres SQL over the views of the `rql` schema. The output columns are `c1`, `c2`... */
-      sql: string;
-      /** The values of `$1`, `$2`...: `$1` and `$2` are the window bounds. */
-      params: ParamValue[];
-      /** The index in `params` of the LIMIT: a parameter of its own, shared with no literal. */
-      limitParam: number;
+      /** The checked query: the executor prints its SQL from it. */
+      query: RqlCheckedQuery;
       /** The name and the type of each output column, in the order of `c1`, `c2`... */
       columns: { name: string; type: RqlType }[];
       table: RqlTableName;
@@ -78,7 +65,7 @@ export type RqlCompileResult =
     }
   | { ok: false; error: RqlError };
 
-/** Compiles query text with a parser: parse, check, then rewrite. Never rejects on a query. */
+/** Compiles query text with a parser: parse, then check. Never rejects on a query. */
 export async function compileQuery(
   text: string,
   parse: (text: string) => Promise<ParseResult>,
@@ -105,13 +92,9 @@ export async function compileQuery(
     guardDepth(parsed);
     const select = checkQuery(parsed, options.properties);
     const limit = Math.min(select.limit ?? RQL_LIMITS.defaultLimit, RQL_LIMITS.maxLimit);
-    const { sql, params, limitParam } = rewriteSelect(select, window, limit, options.filter);
     return {
       ok: true,
       query: { select, window, filter: options.filter ?? {} },
-      sql,
-      params,
-      limitParam,
       columns: select.items.map((item) => ({ name: item.name, type: item.type })),
       table: select.table.name,
       window: { from: window.from.toISOString(), to: window.to.toISOString() },

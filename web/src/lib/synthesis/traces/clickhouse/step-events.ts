@@ -4,9 +4,8 @@ import { type ChSql, ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 
 /**
  * `trace_events` as a FROM item of a Postgres query that joins it with the turn ledger
- * (`trace_turn_steps`, which stays in Postgres), RTL-2268. Without ClickHouse it is the table, so
- * the query is the one Postgres ran before. With ClickHouse it is the events ClickHouse holds for a
- * narrow set (the steps' event ids, or trace ids), as one JSON parameter with the columns
+ * (`trace_turn_steps`, which stays in Postgres), RTL-2268: the events ClickHouse holds for a
+ * narrow set (the steps' event ids, or trace ids), as JSON parameters with the columns
  * `project_id`, `id` and `trace_id`: the joins on `e.id` and `e.trace_id` read it as the table.
  */
 
@@ -43,12 +42,11 @@ export type StepEventsDb = { execute(query: SQL): Promise<unknown> };
 
 /** The events of the ids that `ids` (a Postgres query with a column `id`) gives. */
 export async function stepEventsOfIds(
-  client: ClickHouseClient | null,
+  client: ClickHouseClient,
   projectId: string,
   ids: SQL,
   db: StepEventsDb,
 ): Promise<SQL> {
-  if (!client) return sql.raw("trace_events");
   const list = [
     ...new Set(rowsOf<{ id: string }>(await db.execute(ids)).map((row) => String(row.id))),
   ];
@@ -57,11 +55,10 @@ export async function stepEventsOfIds(
 
 /** The events of these traces. */
 export async function stepEventsOfTraces(
-  client: ClickHouseClient | null,
+  client: ClickHouseClient,
   projectId: string,
   traceIds: readonly string[],
 ): Promise<SQL> {
-  if (!client) return sql.raw("trace_events");
   return relation(
     projectId,
     await read(client, projectId, [...new Set(traceIds)], (chunk) => ch`trace_id IN ${chunk}`),

@@ -107,7 +107,7 @@ export interface LoopOperationDeps {
   /** A task's shipment markers and post-ship results, shown with its scores (eval gate on). */
   taskShipmentsFor: (projectId: string, taskId: string) => ReturnType<typeof taskShipmentsFor>;
   latestFixDraft: (projectId: string, fixId: string) => ReturnType<typeof latestFixDraft>;
-  /** The scorers attached to the task, with their results of its traces (`trace_scores`). */
+  /** The scorers attached to the task, with their results of its traces (`scores` in ClickHouse). */
   liveTaskScorers: (projectId: string, taskId: string) => ReturnType<typeof loadTaskScorers>;
   taskEvalViewFor: (projectId: string, taskId: string) => ReturnType<typeof taskEvalViewFor>;
   loadOpenInsights: (projectId: string) => Promise<InsightView[]>;
@@ -576,7 +576,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
             task: {
               ...task,
               href: topLevelTasksHref(ctx.projectId, task.id),
-              // Each scorer carries its own 14-day trend from `trace_scores`.
+              // Each scorer carries its own 14-day trend from the `scores` table.
               scorers,
               evalSet: evalSet
                 ? {

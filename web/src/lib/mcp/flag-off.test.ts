@@ -148,5 +148,6 @@ test("the flag-off tool count is the flag-off tools/list, as main's", async () =
   const pinned = JSON.parse(
     readFileSync(new URL("./__fixtures__/tools-list.json", import.meta.url), "utf8"),
   ) as unknown[];
-  assert.equal(agentToolCount(), pinned.length, "main's tools-list.json");
+  // Main's list was taken without a ClickHouse URL: the operator's ClickHouse tools are not in it.
+  assert.equal(agentToolCount({ clickhouse: false }), pinned.length, "main's tools-list.json");
 });

@@ -28,8 +28,8 @@ import type { ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import type { TraceTurnsIngestDeps } from "@/lib/ingest/trace-events/turns-schedule";
 import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
-import { clickHouseOnly, onlyReadClient } from "@/lib/platform/clickhouse/only";
 import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger, type LogError } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
@@ -37,7 +37,7 @@ import { enqueueBuildTraceTurnsJob } from "./queries";
 
 /**
  * The analysis of traces that ingest stored and did not analyze (`ingested_only`), done later
- * from what is stored: the spans in `otel_spans` and the model calls in `events`. It runs the
+ * from what is stored: the spans in ClickHouse and the model calls in `events`. It runs the
  * analysis steps of ingest (`ingest/otlp/analysis-rows.ts`) on them, so a reanalyzed trace gets
  * the ledger rows that ingest gives an analyzed trace, and the turn build is queued.
  *
@@ -112,7 +112,7 @@ async function reanalyzePart(
   ids: readonly string[],
   deps: TraceReanalysisDeps,
 ): Promise<TraceReanalysisResult> {
-  const stored = await storedSpans(deps.db, projectId, ids);
+  const stored = await storedSpans(await telemetryReadClient(), projectId, ids);
   if (stored.length === 0) return { traces: 0, spans: 0, rows: 0 };
   const calls = await storedCalls(deps.db, projectId, ids, stored);
 
@@ -225,35 +225,6 @@ interface StoredSpanRow {
   search_query: string | null;
 }
 
-/**
- * The stored spans of these traces. With `telemetry.clickhouse.only`, `otel_spans` holds no row,
- * so they are read from ClickHouse's `spans`.
- */
-async function storedSpans(
-  db: Pick<Db, "execute">,
-  projectId: string,
-  traceIds: readonly string[],
-): Promise<StoredSpanRow[]> {
-  const client = await onlyReadClient();
-  if (client) return storedSpansCh(client, projectId, traceIds);
-  return rowsOf<StoredSpanRow>(
-    await db.execute(sql`
-      select trace_id, span_id, parent_span_id, name, kind, status_code, service_name, scope_name,
-        ${epochMs("started_at")} as started_ms, duration_ms, ${epochMs("received_at")} as received_ms,
-        session_id, session_key_rank, end_user_id, attributes, events,
-        agent_key, agent_source, caller_agent_key, mcp_server, mcp_server_source, mcp_role,
-        mcp_session_id, mcp_client, search_query
-      from otel_spans
-      where project_id = ${projectId}::uuid and trace_id in ${textList(traceIds)}
-      order by started_at, trace_id, span_id`),
-  ).map((row) => ({
-    ...row,
-    started_ms: Number(row.started_ms),
-    duration_ms: Number(row.duration_ms),
-    received_ms: Number(row.received_ms),
-  }));
-}
-
 type ChSpanRow = Omit<
   StoredSpanRow,
   "kind" | "status_code" | "session_key_rank" | "attributes" | "events"
@@ -265,8 +236,8 @@ type ChSpanRow = Omit<
   events: string | null;
 };
 
-/** `storedSpans` on ClickHouse: the same columns, in the same order. */
-async function storedSpansCh(
+/** The stored spans of these traces, from ClickHouse's `spans`. */
+async function storedSpans(
   client: ClickHouseClient,
   projectId: string,
   traceIds: readonly string[],
@@ -311,9 +282,7 @@ async function storedCalls(
   traceIds: readonly string[],
   spans: readonly StoredSpanRow[],
 ): Promise<StoredCall[]> {
-  // With `telemetry.clickhouse.only` the span of a call is one of `spans`, read
-  // from ClickHouse, and not the join on the empty `otel_spans`.
-  const only = clickHouseOnly();
+  // The span of a call is one of `spans`, read from ClickHouse.
   const spanOf = new Map(spans.map((span) => [`${span.trace_id}:${span.span_id}`, span]));
   const rows = rowsOf<{
     trace_id: string | null;
@@ -321,19 +290,11 @@ async function storedCalls(
     payload: CloudEvent | null;
     dedupe_hash: string | null;
     occurred_ms: number;
-    service_name: string | null;
   }>(
     await db.execute(sql`
       select e.trace_id, e.span_id, e.payload, e.dedupe_hash,
-        ${epochMs("coalesce(e.occurred_at, e.received_at)")} as occurred_ms,
-        ${only ? sql`null::text` : sql`s.service_name`} as service_name
+        ${epochMs("coalesce(e.occurred_at, e.received_at)")} as occurred_ms
       from events e
-      ${
-        only
-          ? sql``
-          : sql`left join otel_spans s
-        on s.project_id = e.project_id and s.trace_id = e.trace_id and s.span_id = e.span_id`
-      }
       where e.project_id = ${projectId}::uuid and e.trace_id in ${textList(traceIds)}`),
   );
   return rows.map((row) => ({
@@ -342,9 +303,7 @@ async function storedCalls(
     payload: row.payload,
     dedupeHash: row.dedupe_hash,
     occurredAt: new Date(Number(row.occurred_ms)),
-    sourceId: only
-      ? (spanOf.get(`${row.trace_id}:${row.span_id}`)?.service_name ?? null)
-      : row.service_name,
+    sourceId: spanOf.get(`${row.trace_id}:${row.span_id}`)?.service_name ?? null,
   }));
 }
 

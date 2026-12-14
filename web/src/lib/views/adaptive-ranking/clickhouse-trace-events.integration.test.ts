@@ -2,16 +2,11 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { telemetryReadStore, withTelemetryReads } from "@/lib/platform/clickhouse/read-store";
-import { CLICKHOUSE_SKIP, setClickHouseForWrites } from "@/lib/platform/clickhouse/test-support";
+import type { BuildableHit, BuildableTraceEvent } from "@/lib/ingest/trace-events/clickhouse-write";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { IntentGraphDb } from "@/lib/readings/intent-graph/queries";
-import { backfillToClickHouse } from "@/lib/synthesis/rql/tests/clickhouse-backfill-fixture";
-import {
-  createRqlTestClickHouse,
-  type RqlTestClickHouse,
-} from "@/lib/synthesis/rql/tests/clickhouse-support";
 import {
   firstBoostFromGraphAt,
   listBoostingGraphKeysSince,
@@ -20,43 +15,34 @@ import {
 } from "./queries";
 
 /**
- * The Boost reads of trace events give the same answer from ClickHouse as from Postgres
- * (RTL-2267): the shadow turns' queries, the outcomes around a graph going live (searches, tool
- * calls and their hits), and the graph keys a runtime boosted from, with the switch between
- * graphs. Events are seeded in Postgres and reach ClickHouse through the backfill. Without
- * `TEST_CLICKHOUSE_URL` it skips.
+ * The Boost reads of trace events on ClickHouse (RTL-2267): the shadow turns' queries, the
+ * outcomes around a graph going live (searches, tool calls and their hits), and the graph keys a
+ * runtime boosted from, with the switch between graphs. Events are seeded in ClickHouse; the
+ * shadow turns and the runtime status stay in Postgres.
  */
 
-const skip = CLICKHOUSE_SKIP;
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const LIVE_AT = new Date("2026-09-20T12:00:00Z");
-const NOW = new Date("2026-10-02T00:00:00Z");
 let client: PGlite;
 let db: IntentGraphDb;
-let ch: RqlTestClickHouse;
-let restore: () => Promise<void>;
 
 before(async () => {
-  if (skip) return;
   client = await createMigratedPGlite();
   db = drizzle(client, { schema }) as unknown as IntentGraphDb;
   await seed();
-  ch = await createRqlTestClickHouse();
-  await backfillToClickHouse(ch, db, [PROJECT], NOW.getTime());
-  restore = await setClickHouseForWrites(ch.telemetry.settings);
 });
 
 after(async () => {
-  if (skip) return;
-  await restore();
-  await ch.drop();
   await client.close();
 });
 
-test("the shadow turns with their searches' queries", { skip }, async () => {
-  const turns = await same("loadShadowSelections", () =>
-    loadShadowSelections(PROJECT, "cloud/billing-agent", new Date("2026-09-01T00:00:00Z"), db),
+test("the shadow turns with their searches' queries", async () => {
+  const turns = await loadShadowSelections(
+    PROJECT,
+    "cloud/billing-agent",
+    new Date("2026-09-01T00:00:00Z"),
+    db,
   );
   assert.deepEqual(
     turns.map((turn) => turn.query),
@@ -64,65 +50,33 @@ test("the shadow turns with their searches' queries", { skip }, async () => {
   );
 });
 
-test("the outcomes before and after a graph went live", { skip }, async () => {
-  const own = await same("loadOutcomesAroundLive own", () =>
-    loadOutcomesAroundLive(PROJECT, "cloud/billing-agent", LIVE_AT, 14, db, at(48)),
-  );
+test("the outcomes before and after a graph went live", async () => {
+  const own = await loadOutcomesAroundLive(PROJECT, "cloud/billing-agent", LIVE_AT, 14, at(48));
   assert.deepEqual(own, {
     before: { turns: 1, recallAt5: 1 },
     after: { turns: 2, recallAt5: 1 },
   });
-  const merged = await same("loadOutcomesAroundLive merged", () =>
-    loadOutcomesAroundLive(PROJECT, "cloud", LIVE_AT, 14, db, at(48)),
-  );
+  const merged = await loadOutcomesAroundLive(PROJECT, "cloud", LIVE_AT, 14, at(48));
   assert.deepEqual(merged.after, { turns: 5, recallAt5: 2 / 3 });
-  await same("loadOutcomesAroundLive none", () =>
-    loadOutcomesAroundLive(PROJECT, "cloud/nobody", LIVE_AT, 14, db, at(48)),
-  );
-});
-
-test("the graph keys a runtime boosted from, after its switch", { skip }, async () => {
-  const keys = await same("listBoostingGraphKeysSince", async () => [
-    ...(await listBoostingGraphKeysSince(PROJECT, new Date(t(0)), db)),
-  ]);
-  assert.deepEqual(keys.sort(), ["cloud/b", "cloud/c"]);
-  assert.deepEqual(
-    await same("listBoostingGraphKeysSince late", async () => [
-      ...(await listBoostingGraphKeysSince(PROJECT, new Date(t(16)), db)),
-    ]),
-    [],
-  );
-});
-
-test("the first boost from a graph", { skip }, async () => {
-  const now = new Date(t(20));
-  const first = await same("firstBoostFromGraphAt b", () =>
-    firstBoostFromGraphAt(PROJECT, "cloud/b", db, now),
-  );
-  assert.equal(first?.toISOString(), t(15));
-  assert.equal(
-    (
-      await same("firstBoostFromGraphAt c", () =>
-        firstBoostFromGraphAt(PROJECT, "cloud/c", db, now),
-      )
-    )?.toISOString(),
-    t(6),
-  );
-  assert.equal(
-    await same("firstBoostFromGraphAt a", () => firstBoostFromGraphAt(PROJECT, "cloud/a", db, now)),
-    null,
-  );
-});
-
-async function same<T>(label: string, read: () => Promise<T>): Promise<T> {
-  const pg = await withTelemetryReads("postgres", read);
-  const fromCh = await withTelemetryReads("clickhouse", () => {
-    assert.equal(telemetryReadStore(), "clickhouse");
-    return read();
+  assert.deepEqual(await loadOutcomesAroundLive(PROJECT, "cloud/nobody", LIVE_AT, 14, at(48)), {
+    before: { turns: 0, recallAt5: null },
+    after: { turns: 0, recallAt5: null },
   });
-  assert.deepEqual(fromCh, pg, label);
-  return pg;
-}
+});
+
+test("the graph keys a runtime boosted from, after its switch", async () => {
+  const keys = [...(await listBoostingGraphKeysSince(PROJECT, new Date(t(0)), db))];
+  assert.deepEqual(keys.sort(), ["cloud/b", "cloud/c"]);
+  assert.deepEqual([...(await listBoostingGraphKeysSince(PROJECT, new Date(t(16)), db))], []);
+});
+
+test("the first boost from a graph", async () => {
+  const now = new Date(t(20));
+  const first = await firstBoostFromGraphAt(PROJECT, "cloud/b", db, now);
+  assert.equal(first?.toISOString(), t(15));
+  assert.equal((await firstBoostFromGraphAt(PROJECT, "cloud/c", db, now))?.toISOString(), t(6));
+  assert.equal(await firstBoostFromGraphAt(PROJECT, "cloud/a", db, now), null);
+});
 
 function at(hoursFromLive: number, seconds = 0): Date {
   return new Date(LIVE_AT.getTime() + hoursFromLive * 3_600_000 + seconds * 1_000);
@@ -133,7 +87,9 @@ function t(minute: number): string {
 }
 
 let n = 0;
-async function event(row: {
+const events: (BuildableTraceEvent & { hits: BuildableHit[] })[] = [];
+
+function event(row: {
   type: string;
   source: string;
   at: Date | string;
@@ -142,37 +98,33 @@ async function event(row: {
   tool?: string | null;
   query?: string | null;
   payload?: Record<string, unknown>;
-}): Promise<string> {
+}): string {
   n += 1;
   const id = `eeeeeeee-eeee-4eee-8eee-${String(n).padStart(12, "0")}`;
-  const iso = row.at instanceof Date ? row.at.toISOString() : row.at;
-  await client.query(
-    `insert into trace_events (id, project_id, type, ingest_source, source_id, session_id, turn_id,
-       tool_id, query, client_event_id, occurred_at, received_at, payload)
-     values ($1, $2, $3, 'runtime', $4, $5, $6, $7, $8, $9, $10, $10, $11::jsonb)`,
-    [
-      id,
-      PROJECT,
-      row.type,
-      row.source,
-      row.session === undefined ? "s" : row.session,
-      row.turn ?? null,
-      row.tool ?? null,
-      row.query ?? null,
-      `c-${n}`,
-      iso,
-      JSON.stringify(row.payload ?? {}),
-    ],
-  );
+  const at = new Date(row.at);
+  events.push({
+    id,
+    projectId: PROJECT,
+    type: row.type,
+    ingestSource: "runtime",
+    sourceId: row.source,
+    sessionId: row.session === undefined ? "s" : row.session,
+    turnId: row.turn ?? null,
+    toolId: row.tool ?? null,
+    query: row.query ?? null,
+    clientEventId: `c-${n}`,
+    occurredAt: at,
+    receivedAt: at,
+    payload: row.payload ?? {},
+    hits: [],
+  });
   return id;
 }
 
-async function hit(eventId: string, target: string, rank = 0): Promise<void> {
-  await client.query(
-    `insert into trace_event_hits (trace_event_id, project_id, rank, target_type, target_id)
-     values ($1, $2, $3, 'tool', $4)`,
-    [eventId, PROJECT, rank, target],
-  );
+function hit(eventId: string, target: string, rank = 0): void {
+  events
+    .find((row) => row.id === eventId)
+    ?.hits.push({ rank, targetType: "tool", targetId: target });
 }
 
 /**
@@ -189,35 +141,32 @@ async function seed(): Promise<void> {
     insert into projects (id, organization_id, name, slug) values ('${PROJECT}', '${ORG}', 'Agent', 'agent');
   `);
   const b = "billing-agent";
-  await hit(await event({ type: "search", source: b, turn: "b1", at: at(-5) }), "docker_build");
-  const second = await event({ type: "search", source: b, turn: "b1", at: at(-5, 1) });
-  await hit(second, "docker_build");
-  await hit(second, "send_email", 1);
-  await hit(second, "gh_run_list", 4);
-  await event({ type: "invoke_start", source: b, turn: "b1", at: at(-5, 2), tool: "gh_run_list" });
-  await event({ type: "invoke_error", source: b, turn: "b1", at: at(-5, 3), tool: "gh_run_list" });
-  await hit(await event({ type: "search", source: b, turn: "a1", at: at(2) }), "gh_run_list");
-  await event({ type: "invoke_start", source: b, turn: "a1", at: at(2, 1), tool: "gh_run_list" });
-  await hit(
-    await event({ type: "search", source: "support-agent", turn: "x1", at: at(2) }),
-    "send_email",
-  );
-  await event({
+  hit(event({ type: "search", source: b, turn: "b1", at: at(-5) }), "docker_build");
+  const second = event({ type: "search", source: b, turn: "b1", at: at(-5, 1) });
+  hit(second, "docker_build");
+  hit(second, "send_email", 1);
+  hit(second, "gh_run_list", 4);
+  event({ type: "invoke_start", source: b, turn: "b1", at: at(-5, 2), tool: "gh_run_list" });
+  event({ type: "invoke_error", source: b, turn: "b1", at: at(-5, 3), tool: "gh_run_list" });
+  hit(event({ type: "search", source: b, turn: "a1", at: at(2) }), "gh_run_list");
+  event({ type: "invoke_start", source: b, turn: "a1", at: at(2, 1), tool: "gh_run_list" });
+  hit(event({ type: "search", source: "support-agent", turn: "x1", at: at(2) }), "send_email");
+  event({
     type: "invoke_start",
     source: "support-agent",
     turn: "x1",
     at: at(2, 1),
     tool: "docker_build",
   });
-  await event({ type: "invoke_start", source: b, turn: "a2", at: at(3), tool: "docker_build" });
-  await hit(await event({ type: "search", source: b, turn: "a3", at: at(4) }), "send_email", 2);
-  await event({ type: "invoke_start", source: b, turn: "a3", at: at(4), tool: "send_email" });
-  await hit(
-    await event({ type: "search", source: "support-agent", at: at(5), payload: { turn_id: 7 } }),
+  event({ type: "invoke_start", source: b, turn: "a2", at: at(3), tool: "docker_build" });
+  hit(event({ type: "search", source: b, turn: "a3", at: at(4) }), "send_email", 2);
+  event({ type: "invoke_start", source: b, turn: "a3", at: at(4), tool: "send_email" });
+  hit(
+    event({ type: "search", source: "support-agent", at: at(5), payload: { turn_id: 7 } }),
     "send_email",
   );
-  await event({ type: "search", source: "support-agent", session: null, turn: "n1", at: at(6) });
-  await event({
+  event({ type: "search", source: "support-agent", session: null, turn: "n1", at: at(6) });
+  event({
     type: "invoke_start",
     source: "support-agent",
     session: null,
@@ -227,18 +176,18 @@ async function seed(): Promise<void> {
   });
 
   const status = (key: string) => ({ status: "active", reason: "enabled", graph_key: key });
-  await event({ type: "usage_ranking_status", source: b, at: t(0), payload: status("cloud/a") });
-  await event({ type: "usage_boost", source: b, at: t(5), payload: { intent: "i1" } });
-  await event({ type: "usage_ranking_status", source: b, at: t(10), payload: status("cloud/b") });
-  await event({ type: "usage_boost", source: b, at: t(12), payload: { intent: null } });
-  await event({ type: "usage_boost", source: b, at: t(15), payload: { intent: "i2" } });
-  await event({
+  event({ type: "usage_ranking_status", source: b, at: t(0), payload: status("cloud/a") });
+  event({ type: "usage_boost", source: b, at: t(5), payload: { intent: "i1" } });
+  event({ type: "usage_ranking_status", source: b, at: t(10), payload: status("cloud/b") });
+  event({ type: "usage_boost", source: b, at: t(12), payload: { intent: null } });
+  event({ type: "usage_boost", source: b, at: t(15), payload: { intent: "i2" } });
+  event({
     type: "usage_ranking_status",
     source: "support-agent",
     at: t(1),
     payload: status("cloud/c"),
   });
-  await event({
+  event({
     type: "usage_boost",
     source: "support-agent",
     at: t(6),
@@ -252,7 +201,7 @@ async function seed(): Promise<void> {
   );
 
   // Shadow turns: one whose search is stored, one whose search aged out.
-  const search = await event({
+  const search = event({
     type: "search",
     source: b,
     at: "2026-09-25T09:00:00Z",
@@ -266,4 +215,5 @@ async function seed(): Promise<void> {
              '["a"]', '["a"]', false, true, 'a')`,
     [PROJECT, search],
   );
+  await seedTraceEvents(events);
 }

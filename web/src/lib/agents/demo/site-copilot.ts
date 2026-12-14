@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ClickHouseClient } from "@clickhouse/client";
-import { inArray, sql } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import type { CardAction, CardEvidence, CardVisual } from "@/lib/agents/cards/types";
 import { agentCards, agentMemoryItems, agentMessages, agentThreads } from "@/lib/agents/schema";
 import type { MessagePart } from "@/lib/agents/threads/types";
@@ -23,9 +22,8 @@ import type { getDb } from "@/lib/platform/db/client";
  *     track_material_delivery fail so often?";
  *   - a few project memory items.
  *
- * Every figure comes from the project's own spans: ClickHouse's `spans` when the trace reads use
- * it (with `telemetry.clickhouse.only`, `otel_spans` holds no row), else `otel_spans`. Every row has a stable id (from the
- * project id and a key), and a run deletes those ids before it inserts them, so a rerun leaves
+ * Every figure comes from the project's own spans, in ClickHouse's `spans`. Every row has a
+ * stable id (from the project id and a key), and a run deletes those ids before it inserts them, so a rerun leaves
  * one copy. `scripts/seed.mts` runs it after the traces are in.
  */
 
@@ -90,7 +88,7 @@ export async function seedSiteCopilotAgent(
   db: Db,
 ): Promise<SiteAgentSeeded> {
   const nowMs = input.nowMs ?? Date.now();
-  const facts = await readSiteAgentFacts(input.projectId, nowMs, db);
+  const facts = await readSiteAgentFacts(input.projectId, nowMs);
   const rows = planSiteCopilotAgent({ ...input, nowMs }, facts);
   await db.transaction(async (tx) => {
     // Threads cascade to their messages and cards; cards to their links and member states.
@@ -361,76 +359,12 @@ export function siteAgentId(projectId: string, key: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
-/** The facts the rows say, from the project's spans. */
+/** The facts the rows say, from the project's spans in ClickHouse. */
 export async function readSiteAgentFacts(
   projectId: string,
   nowMs: number,
-  db: Db,
 ): Promise<SiteAgentFacts> {
   const client = await telemetryReadClient();
-  if (client) return readSiteAgentFactsCh(client, projectId, nowMs);
-  const since = new Date(nowMs - 30 * DAY_MS).toISOString();
-  const weekSince = new Date(nowMs - 7 * DAY_MS).toISOString();
-  const toolSpan = `execute_tool ${FAILING_TOOL}`;
-  const [tool] = (
-    await db.execute<{ calls: number; failures: number; timeouts: number }>(sql`
-      select count(*)::int as calls,
-             count(*) filter (where status_code = 2)::int as failures,
-             count(*) filter (where status_code = 2 and duration_ms >= ${TIMEOUT_MS})::int as timeouts
-        from otel_spans
-       where project_id = ${projectId} and name = ${toolSpan} and started_at >= ${since}`)
-  ).rows;
-  const failed = (
-    await db.execute<{ trace_id: string }>(sql`
-      select trace_id from otel_spans
-       where project_id = ${projectId} and name = ${toolSpan} and status_code = 2
-         and started_at >= ${since}
-       group by trace_id
-       order by max(started_at) desc
-       limit ${MAX_TRACES}`)
-  ).rows;
-  const unused = (
-    await db.execute<{ name: string; calls: number }>(sql`
-      select name, count(*)::int as calls from otel_spans
-       where project_id = ${projectId} and started_at >= ${since}
-         and name in (${sql.join(
-           UNUSED_TOOLS.map((tool) => sql`${`execute_tool ${tool}`}`),
-           sql`, `,
-         )})
-       group by name`)
-  ).rows;
-  const [week] = (
-    await db.execute<{ runs: number; failed: number; cost: string | null }>(sql`
-      select count(*) filter (where operation_name = 'invoke_agent')::int as runs,
-             count(distinct trace_id)
-               filter (where status_code = 2 and operation_name = 'execute_tool')::int as failed,
-             sum(cost_usd)::text as cost
-        from otel_spans
-       where project_id = ${projectId} and started_at >= ${weekSince}`)
-  ).rows;
-  const callsOf = (tool: string) =>
-    unused.find((row) => row.name === `execute_tool ${tool}`)?.calls ?? 0;
-  return {
-    toolCalls: tool?.calls ?? 0,
-    toolFailures: tool?.failures ?? 0,
-    toolTimeouts: tool?.timeouts ?? 0,
-    failedTraceIds: failed.map((row) => row.trace_id),
-    unusedCalls: {
-      export_project_report: callsOf("export_project_report"),
-      update_daily_log: callsOf("update_daily_log"),
-    },
-    weekRuns: week?.runs ?? 0,
-    weekRunsWithToolErrors: Math.min(week?.failed ?? 0, week?.runs ?? 0),
-    weekCostUsd: Number(week?.cost ?? 0),
-  };
-}
-
-/** `readSiteAgentFacts` on ClickHouse: the same four reads of the project's spans. */
-async function readSiteAgentFactsCh(
-  client: ClickHouseClient,
-  projectId: string,
-  nowMs: number,
-): Promise<SiteAgentFacts> {
   const since = new Date(nowMs - 30 * DAY_MS);
   const weekSince = new Date(nowMs - 7 * DAY_MS);
   const toolSpan = `execute_tool ${FAILING_TOOL}`;

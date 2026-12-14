@@ -4,7 +4,6 @@ import { after, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { and, eq } from "drizzle-orm";
 import { buildProblemsDemo } from "@/lib/console/seed/problems-demo";
-import { insertProblemsDemo } from "@/lib/console/seed/problems-demo-store";
 import { organizations } from "@/lib/platform/db/test-support";
 import { traceSessionIssues } from "@/lib/readings/session-issues/schema";
 import { resolveProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
@@ -25,6 +24,7 @@ import {
 import { loadArchivedFixes } from "@/lib/views/fixes/archived";
 import { loadFixes } from "@/lib/views/fixes/load";
 import type { Fix } from "@/lib/views/fixes/types";
+import { seedProblemsDemo } from "@/lib/views/health/clickhouse-test-support";
 import { storeSessionIssues } from "@/lib/views/health/session-issues/store";
 import {
   decideSessionIssues,
@@ -61,7 +61,7 @@ after(async () => {
 async function seeded(): Promise<{ db: Db }> {
   const { client, db } = await setupDb();
   opened.push(client);
-  await insertProblemsDemo(client, PROJECT_ID, demo.events);
+  await seedProblemsDemo(PROJECT_ID, demo.events);
   await computeProjectTraceSignals(
     PROJECT_ID,
     { trigger: "scheduled" },

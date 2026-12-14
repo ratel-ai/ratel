@@ -13,13 +13,9 @@ import {
   recordAgentRunCoverage,
   stringArray,
 } from "@/lib/platform/clickhouse/agent-run-rollup";
-import {
-  CLICKHOUSE_SKIP,
-  createTestClickHouse,
-  setClickHouseForWrites,
-  type TestClickHouse,
-} from "@/lib/platform/clickhouse/test-support";
-import { writeClickHouse } from "@/lib/platform/clickhouse/write";
+import { writeVersion } from "@/lib/platform/clickhouse/only";
+import { type TestClickHouse, testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
+import { deleteClickHouseRows } from "@/lib/platform/clickhouse/write";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import "@/lib/synthesis/traces/clickhouse-write";
@@ -33,9 +29,9 @@ import type { AgentWindow } from "../domain/types";
 
 /**
  * RTL-17: the agents activity (the list, the handoffs, the runs per day and the environments) read
- * from ClickHouse gives the same figures as the Postgres read; ADR-0029: so does the read of the
- * agent run rollup, after a build, with trace-days marked since it, and after the next build. The spans reach both stores through
- * the dual write (ADR-0025). Against `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
+ * from ClickHouse; ADR-0029: the read of the agent run rollup gives the span read's figures, after
+ * a build, with trace-days marked since it, and after the next build. The spans reach ClickHouse
+ * through the app's writer.
  */
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -52,52 +48,24 @@ type TestDb = Parameters<typeof createDrizzleAgentStore>[0] &
   NonNullable<Parameters<typeof insertOtelSpans>[2]> &
   NonNullable<Parameters<typeof refreshTraceSummaries>[1]>;
 
-const skip = CLICKHOUSE_SKIP;
 let ch: TestClickHouse;
-let restore: () => Promise<void>;
 let client: PGlite;
 let db: TestDb;
 
 before(async () => {
-  if (skip) return;
-  ch = await createTestClickHouse();
-  restore = await setClickHouseForWrites(ch.settings);
+  const process = testProcessClickHouse();
+  assert.ok(process, "the test preload's ClickHouse");
+  ch = process;
   ({ client, db } = await seeded());
 });
 
 after(async () => {
-  if (skip) return;
   await client?.close();
-  await restore();
-  await ch.drop();
 });
 
-test("ClickHouse gives the Postgres figures: windows, environments, window edges, merges and hidden agents", {
-  skip,
-}, async () => {
-  const postgres = createDrizzleAgentStore(db);
-  const clickhouse = createDrizzleAgentStore(db, { activity: clickHouseAgentActivity(ch.client) });
-  const windows: [string, AgentWindow][] = [
-    ["the whole window", WINDOW],
-    ["staging only", { ...WINDOW, environment: "staging" }],
-    ["an environment with no trace", { ...WINDOW, environment: "nowhere" }],
-    // Starts and ends inside runs: a run is cut at both edges.
-    [
-      "edges inside runs",
-      { since: new Date(T0 + DAY + 30 * 60_000), until: new Date(T0 + 2 * DAY + 7 * HOUR) },
-    ],
-  ];
-  const check = async (label: string) => {
-    for (const [name, window] of windows) {
-      for (const showHidden of [true, false]) {
-        const expected = await postgres.readActivity(PROJECT_ID, window, { showHidden });
-        const actual = await clickhouse.readActivity(PROJECT_ID, window, { showHidden });
-        assert.deepEqual(actual, expected, `${label}, ${name}, showHidden ${showHidden}`);
-      }
-    }
-  };
-
-  const whole = await postgres.readActivity(PROJECT_ID, WINDOW);
+test("the activity: windows, environments, window edges, merges and hidden agents", async () => {
+  const clickhouse = createDrizzleAgentStore(db);
+  const whole = await clickhouse.readActivity(PROJECT_ID, WINDOW);
   // The seed has what the rules decide on: failures by status and by `error.type` alone, handoffs
   // counted by `invoke_agent` and by traces, two environments and more than one day.
   assert.deepEqual(
@@ -108,24 +76,26 @@ test("ClickHouse gives the Postgres figures: windows, environments, window edges
   assert.ok(whole.handoffs.length >= 4);
   assert.deepEqual(whole.environments, ["prod", "staging"]);
   assert.ok([...whole.dailyRuns.values()].some((days) => days.filter((n) => n > 0).length > 1));
-  const errorTypeOnly = await postgres.readActivity(PROJECT_ID, {
+  const errorTypeOnly = await clickhouse.readActivity(PROJECT_ID, {
     since: new Date(T0 + 5 * DAY),
     until: new Date(T0 + 5 * DAY + HOUR),
   });
   assert.deepEqual(
     errorTypeOnly.agents.map(({ key, calls, errors }) => ({ key, calls, errors })),
     [{ key: "writer", calls: 1, errors: 1 }],
-  );
-  assert.deepEqual(
-    await clickhouse.readActivity(PROJECT_ID, {
-      since: new Date(T0 + 5 * DAY),
-      until: new Date(T0 + 5 * DAY + HOUR),
-    }),
-    errorTypeOnly,
     "a run failed by error.type alone",
   );
+  const staging = await clickhouse.readActivity(PROJECT_ID, { ...WINDOW, environment: "staging" });
+  assert.ok(staging.agents.length > 0);
+  assert.ok(
+    staging.agents.reduce((n, row) => n + row.calls, 0) <
+      whole.agents.reduce((n, row) => n + row.calls, 0),
+    "staging is a part of the runs",
+  );
+  assert.deepEqual(staging.environments, ["prod", "staging"], "the environments stay all of them");
+  const nowhere = await clickhouse.readActivity(PROJECT_ID, { ...WINDOW, environment: "nowhere" });
+  assert.deepEqual(nowhere.agents, []);
 
-  await check("no override");
   const overrides = createDrizzleAgentOverrideStore(db);
   await overrides.changeOverride(
     PROJECT_ID,
@@ -138,12 +108,16 @@ test("ClickHouse gives the Postgres figures: windows, environments, window edges
     { agentKey: "supervisor", displayName: "Boss" },
     "user_1",
   );
-  await check("writer merged into researcher, planner hidden, supervisor renamed");
+  const merged = await clickhouse.readActivity(PROJECT_ID, WINDOW);
+  assert.deepEqual(merged.agents.map((row) => row.key).sort(), ["researcher", "supervisor"]);
+  assert.deepEqual(merged.agents.find((row) => row.key === "researcher")?.mergedKeys, ["writer"]);
+  assert.equal(merged.agents.find((row) => row.key === "supervisor")?.displayName, "Boss");
+  assert.ok(merged.handoffs.every((edge) => edge.from !== "planner" && edge.to !== "planner"));
+  const withHidden = await clickhouse.readActivity(PROJECT_ID, WINDOW, { showHidden: true });
+  assert.ok(withHidden.agents.some((row) => row.key === "planner" && row.hidden));
 });
 
-test("ClickHouse reads the newest version of a span, not a moved or replaced one", {
-  skip,
-}, async () => {
+test("ClickHouse reads the newest version of a span, not a moved or replaced one", async () => {
   const window = { since: new Date(T0 + 6 * DAY), until: new Date(T0 + 8 * DAY) };
   const moved = span(9_000, { at: 6 * DAY + HOUR, traceId: traceId(9_000), agentKey: "mover" });
   await insertOtelSpans(PROJECT_ID, [moved], db);
@@ -162,28 +136,21 @@ test("ClickHouse reads the newest version of a span, not a moved or replaced one
     db,
     { onConflict: "update" },
   );
-  const clickhouse = createDrizzleAgentStore(db, { activity: clickHouseAgentActivity(ch.client) });
-  const activity = await clickhouse.readActivity(PROJECT_ID, window);
+  const activity = await createDrizzleAgentStore(db).readActivity(PROJECT_ID, window);
   assert.deepEqual(
     activity.agents.map(({ key, calls, errors, costUsd }) => ({ key, calls, errors, costUsd })),
     [{ key: "mover", calls: 1, errors: 1, costUsd: 0.5 }],
   );
   assert.deepEqual(activity.dailyRuns.get("mover"), [0, 1]);
-  assert.deepEqual(activity, await createDrizzleAgentStore(db).readActivity(PROJECT_ID, window));
 });
 
-test("the rollup read gives the span read's and Postgres' figures: built, marked, rebuilt, at odd window edges", {
-  skip,
-}, async () => {
-  const postgres = createDrizzleAgentStore(db);
-  const reads = {
-    spans: createDrizzleAgentStore(db, {
-      activity: clickHouseAgentActivity(ch.client, { read: "spans" }),
-    }),
-    rollup: createDrizzleAgentStore(db, {
-      activity: clickHouseAgentActivity(ch.client, { read: "rollup" }),
-    }),
-  };
+test("the rollup read gives the span read's figures: built, marked, rebuilt, at odd window edges", async () => {
+  const spans = createDrizzleAgentStore(db, {
+    activity: clickHouseAgentActivity(ch.client, { read: "spans" }),
+  });
+  const rollup = createDrizzleAgentStore(db, {
+    activity: clickHouseAgentActivity(ch.client, { read: "rollup" }),
+  });
   const windows: [string, AgentWindow][] = [
     ["the whole window", WINDOW],
     ["staging only", { ...WINDOW, environment: "staging" }],
@@ -213,15 +180,9 @@ test("the rollup read gives the span read's and Postgres' figures: built, marked
   const check = async (label: string) => {
     for (const [name, window] of windows) {
       for (const showHidden of [true, false]) {
-        const expected = await postgres.readActivity(PROJECT_ID, window, { showHidden });
-        for (const [read, store] of Object.entries(reads)) {
-          const actual = await store.readActivity(PROJECT_ID, window, { showHidden });
-          assert.deepEqual(
-            actual,
-            expected,
-            `${label}, ${name}, ${read} read, showHidden ${showHidden}`,
-          );
-        }
+        const expected = await spans.readActivity(PROJECT_ID, window, { showHidden });
+        const actual = await rollup.readActivity(PROJECT_ID, window, { showHidden });
+        assert.deepEqual(actual, expected, `${label}, ${name}, showHidden ${showHidden}`);
       }
     }
   };
@@ -230,14 +191,14 @@ test("the rollup read gives the span read's and Postgres' figures: built, marked
 
   // The migration covered all time (no span yet then). Without coverage the rollup read refuses.
   await ch.client.command({ query: "TRUNCATE TABLE agent_run_rollup_coverage" });
-  await assert.rejects(reads.rollup.readActivity(PROJECT_ID, WINDOW), /does not cover/);
+  await assert.rejects(rollup.readActivity(PROJECT_ID, WINDOW), /does not cover/);
   await insertOtelSpans(PROJECT_ID, workflowRuns(), db);
   await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
   // Each trace-day was written after the migration, so the queue holds every one of them.
   await build();
   await recordAgentRunCoverage(ch.client, new Date(0));
   assert.equal(await markedCount(), 0);
-  const workflows = await postgres.readActivity(PROJECT_ID, WINDOW);
+  const workflows = await spans.readActivity(PROJECT_ID, WINDOW);
   assert.ok(workflows.agents.some((row) => row.key === "pipeline" && row.workflow));
   assert.ok(workflows.agents.some((row) => row.key === "reviewer" && !row.workflow));
   await check("built");
@@ -291,7 +252,7 @@ test("the rollup read gives the span read's and Postgres' figures: built, marked
   });
   assert.deepEqual(
     await racingRead.readActivity(PROJECT_ID, WINDOW),
-    await postgres.readActivity(PROJECT_ID, WINDOW),
+    await spans.readActivity(PROJECT_ID, WINDOW),
   );
   assert.ok(marked);
 
@@ -305,8 +266,8 @@ test("the rollup read gives the span read's and Postgres' figures: built, marked
     query_params: { projectId: PROJECT_ID },
   });
   assert.deepEqual(
-    await reads.rollup.readActivity(PROJECT_ID, WINDOW),
-    await postgres.readActivity(PROJECT_ID, WINDOW),
+    await rollup.readActivity(PROJECT_ID, WINDOW),
+    await spans.readActivity(PROJECT_ID, WINDOW),
     "4,900 traces read from the spans",
   );
 });
@@ -334,9 +295,7 @@ function afterFirst(
   });
 }
 
-test("a list of trace ids in the query text reads back as written, whatever its characters", {
-  skip,
-}, async () => {
+test("a list of trace ids in the query text reads back as written, whatever its characters", async () => {
   const values = ["plain", "o'brien", "back\\slash", "{projectId:String}", "a\\'b", "", "ünï"];
   const result = await ch.client.query({
     query: `SELECT ${stringArray(values)} AS v`,
@@ -411,13 +370,13 @@ async function changeSpans(): Promise<void> {
   ];
   await insertOtelSpans(PROJECT_ID, changed, db, { onConflict: "update" });
   const gone = varied.slice(40, 46).map((row) => row.id);
-  await client.query(
-    `delete from otel_spans where id in (${gone.map((id) => `'${id}'`).join(", ")})`,
-  );
-  await writeClickHouse(
-    db,
-    spansReader,
-    gone.map((key) => ({ projectId: PROJECT_ID, key })),
+  await deleteClickHouseRows(
+    ch.client,
+    spansReader.table,
+    PROJECT_ID,
+    spansReader.keyExpr,
+    gone,
+    writeVersion(),
   );
   await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
 }

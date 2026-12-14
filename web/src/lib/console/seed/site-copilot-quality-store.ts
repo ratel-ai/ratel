@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import {
   SITE_QUALITY_EXPERIMENT,
   SITE_QUALITY_THEIRS,
@@ -6,9 +6,10 @@ import {
 import { logsReader, spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { otelLogs, otelSpans } from "@/lib/ingest/otlp/schema";
 import { clickHouseOnly } from "@/lib/platform/clickhouse/only";
+import { ch, chRows, fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { writeClickHouse } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
-import { apiKeys } from "@/lib/platform/projects/schema";
 import { swapRuntimeOverride } from "@/lib/synthesis/match-quality/queries";
 import {
   matchQualityLabels,
@@ -112,31 +113,28 @@ export async function resetSiteQuality(projectId: string, db: Db): Promise<SiteQ
   };
 }
 
-/** When each turn started: its root span's start, by trace id. Traces not stored are absent. */
+/**
+ * When each turn started: its root span's start in ClickHouse, by trace id. Traces not stored are
+ * absent. `_db` is unused; `scripts/seed-site-copilot-quality.mts` still passes it.
+ */
 export async function rootSpanStarts(
   projectId: string,
   traceIds: readonly string[],
-  db: Db,
+  _db?: Db,
 ): Promise<Map<string, Date>> {
-  refuseWithClickHouseOnly();
+  const client = await telemetryReadClient();
   const starts = new Map<string, Date>();
   const unique = [...new Set(traceIds)];
   for (let offset = 0; offset < unique.length; offset += CHUNK) {
-    const rows = await db
-      .select({ traceId: otelSpans.traceId, startedAt: otelSpans.startedAt })
-      .from(otelSpans)
-      .where(
-        and(
-          eq(otelSpans.projectId, projectId),
-          isNull(otelSpans.parentSpanId),
-          inArray(otelSpans.traceId, unique.slice(offset, offset + CHUNK)),
-        ),
-      );
-    for (const row of rows)
-      starts.set(
-        row.traceId,
-        row.startedAt instanceof Date ? row.startedAt : new Date(row.startedAt),
-      );
+    const rows = await chRows<{ trace_id: string; started_at: string }>(
+      client,
+      ch`SELECT trace_id, toString(min(started_at)) AS started_at
+        FROM spans FINAL
+        WHERE project_id = ${projectId} AND parent_span_id IS NULL
+          AND trace_id IN ${unique.slice(offset, offset + CHUNK)}
+        GROUP BY trace_id`,
+    );
+    for (const row of rows) starts.set(row.trace_id, fromChDateTime(row.started_at));
   }
   return starts;
 }

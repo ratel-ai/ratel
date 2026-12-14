@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedLogs } from "@/lib/platform/clickhouse/seed/test-support";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { hitCredit, scoreObservations } from "@/lib/synthesis/quality/metrics";
@@ -14,15 +16,17 @@ import {
 } from "./queries";
 
 /**
- * The quality meter's reads against an in-process Postgres, seeded with the
- * shape a shadow-tested partner actually emits: one `comparison` record per
- * search, one `results` record per arm, and an `invocation` record when the
- * agent went on to run something.
+ * The quality meter's reads, seeded with the shape a shadow-tested partner
+ * actually emits: one `comparison` record per search, one `results` record per
+ * arm, and an `invocation` record when the agent went on to run something. The
+ * records are in ClickHouse (the test preload gives this process its own
+ * database), the labels in an in-process Postgres. Each test has its own
+ * projects, so the records of one never reach another.
  */
 
 const ORG = "11111111-1111-4111-8111-111111111111";
-const PROJECT = "22222222-2222-4222-8222-222222222222";
-const OTHER_PROJECT = "44444444-4444-4444-8444-444444444444";
+let PROJECT = randomUUID();
+let OTHER_PROJECT = randomUUID();
 const EXPERIMENT = "mcp_search_operations";
 const WINDOW = {
   since: new Date("2026-09-01T00:00:00Z"),
@@ -36,12 +40,8 @@ function nextId(): string {
   return `bbbbbbbb-bbbb-4bbb-8bbb-${h}`;
 }
 
-function json(value: unknown): string {
-  return `'${JSON.stringify(value).replace(/'/g, "''")}'::jsonb`;
-}
-
 async function seedLog(
-  client: PGlite,
+  _client: PGlite,
   row: {
     projectId?: string;
     eventName: string;
@@ -54,22 +54,21 @@ async function seedLog(
     experimentName?: string | null;
   },
 ): Promise<void> {
-  const experimentName = row.experimentName === undefined ? EXPERIMENT : row.experimentName;
-  await client.exec(
-    `insert into otel_logs
-       (id, project_id, occurred_at, event_name, severity_number,
-        experiment_name, experiment_arm, experiment_role, experiment_selection_id,
-        experiment_attrs, attributes)
-     values (
-       '${nextId()}', '${row.projectId ?? PROJECT}', '${row.occurredAt}',
-       '${row.eventName}', 9,
-       ${experimentName === null ? "null" : `'${experimentName}'`},
-       ${row.arm == null ? "null" : `'${row.arm}'`},
-       ${row.role == null ? "null" : `'${row.role}'`},
-       ${row.selectionId == null ? "null" : `'${row.selectionId}'`},
-       ${json(row.experimentAttrs ?? {})}, ${json(row.attributes ?? {})}
-     );`,
-  );
+  await seedLogs([
+    {
+      id: nextId(),
+      projectId: row.projectId ?? PROJECT,
+      occurredAt: new Date(row.occurredAt),
+      eventName: row.eventName,
+      severityNumber: 9,
+      experimentName: row.experimentName === undefined ? EXPERIMENT : row.experimentName,
+      experimentArm: row.arm ?? null,
+      experimentRole: row.role ?? null,
+      experimentSelectionId: row.selectionId ?? null,
+      experimentAttrs: row.experimentAttrs ?? {},
+      attributes: row.attributes ?? {},
+    },
+  ]);
 }
 
 interface SeedSearch {
@@ -157,6 +156,8 @@ async function seedSearch(client: PGlite, search: SeedSearch): Promise<void> {
 }
 
 async function setup(): Promise<{ client: PGlite; db: QualityQueriesDb }> {
+  PROJECT = randomUUID();
+  OTHER_PROJECT = randomUUID();
   const client = await createMigratedPGlite();
   await client.exec(
     `insert into organizations (id, name, slug) values ('${ORG}', 'Acme', 'acme');
@@ -552,7 +553,10 @@ test("lists the calibrations and the projects that carry comparisons", async () 
     { experimentName: "quieter_calibration", comparisonCount: 1 },
   ]);
 
-  const projects = await listQualityProjects(WINDOW, db);
+  // The projects of the whole store: this test's is the one of them with comparisons here.
+  const projects = (await listQualityProjects(WINDOW, db)).filter((row) =>
+    ([PROJECT, OTHER_PROJECT] as string[]).includes(row.projectId),
+  );
   assert.equal(projects.length, 1);
   assert.equal(projects[0].projectId, PROJECT);
   assert.equal(projects[0].calibrationCount, 2);

@@ -94,7 +94,7 @@ function deps(db: Db): Partial<AssignTopicsDeps> {
     readingStart: (p, w, max) => readingStart(p, w, max, db),
     listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
     loadAsks: (p, ids) => loadAskSourcesByTurn(p, ids, db),
-    loadModelOnlyTraces: (p, w, closed, max) => loadModelOnlyTraces(p, w, closed, max, db),
+    loadModelOnlyTraces,
     loadRefusedTraces: (p, ids) => loadRefusedTraces(p, ids, db),
     idleCloseMs: 30 * MINUTE,
     hashSalt: "test-salt",

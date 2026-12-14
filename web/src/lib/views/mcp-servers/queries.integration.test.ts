@@ -1,30 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SQL } from "drizzle-orm";
-import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
+import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
 import * as schema from "@/lib/platform/db/tables";
-import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import {
   getMcpServer,
   hasMcpSpans,
-  hasMcpSpansQuery,
   listMcpServers,
   type McpServerWindow,
-  mcpAgentsQuery,
-  mcpCallersQuery,
-  mcpEnvironmentsQuery,
-  mcpFacetsQuery,
-  mcpServerStatsQuery,
-  mcpToolsQuery,
   projectsWithMcpSpans,
 } from "./queries";
 
 /**
- * RC-777: the MCP servers page reads `otel_spans` by its entity dimensions
+ * RC-777: the MCP servers page reads ClickHouse's spans by their entity dimensions
  * (RC-772). Seeded, in one project:
  * - `docs-mcp`, provided (the server's own spans): tools `search` (3 calls)
  *   and `fetch` (1), sessions sess-1 (2 calls), sess-2 and one call with no
@@ -46,8 +38,7 @@ const WINDOW: McpServerWindow = {
   until: new Date(T0 + 3_600_000),
 };
 
-type TestDb = NonNullable<Parameters<typeof listMcpServers>[2]> &
-  NonNullable<Parameters<typeof insertOtelSpans>[2]>;
+type TestDb = NonNullable<Parameters<typeof insertOtelSpans>[2]>;
 
 test("the list has one row per server and role, with calls, errors, p95, sessions and first and last seen", async () => {
   const { client, db } = await seeded();
@@ -135,14 +126,8 @@ test("the detail has per-tool stats and the calling agents, and no protocol or t
 });
 
 test("the detail lists protocol versions and transports when the spans name them", async () => {
-  const { client, db } = await seeded();
+  const { client, db } = await seeded({ withFacets: true });
   try {
-    await client.exec(`
-      update otel_spans set attributes = attributes || '{"mcp.protocol.version": "2025-06-18", "network.transport": "tcp"}'::jsonb
-      where project_id = '${PROJECT_ID}' and mcp_server = 'docs-mcp' and span_id in ('${spanId(1)}', '${spanId(2)}');
-      update otel_spans set attributes = attributes || '{"mcp.protocol.version": "2025-03-26", "network.transport": "pipe"}'::jsonb
-      where project_id = '${PROJECT_ID}' and span_id = '${spanId(3)}';
-    `);
     const detail = await getMcpServer(PROJECT_ID, { key: "docs-mcp" }, WINDOW, db);
     assert.deepEqual(detail?.protocolVersions, [
       { value: "2025-06-18", calls: 2 },
@@ -242,61 +227,11 @@ test("hasMcpSpans is true only for a project with an MCP span in the recent wind
   }
 });
 
-// — Read budget —————————————————————————————————————————————————————————————
-
-test("read budget: every query reads otel_spans through the MCP server index, bounded by project and window", async () => {
-  const { client, db } = await seeded(createFreshPGlite);
-  try {
-    // A project whose spans are mostly not MCP calls: a full scan would read them all.
-    const filler = Array.from({ length: 4_000 }, (_, index) =>
-      span(1_000 + index, {
-        at: index * 10,
-        attributes: { "deployment.environment.name": "prod" },
-      }),
-    );
-    for (let start = 0; start < filler.length; start += 500)
-      await insertOtelSpans(PROJECT_ID, filler.slice(start, start + 500), db);
-    await client.exec("analyze otel_spans");
-
-    const queries: Record<string, SQL> = {
-      stats: mcpServerStatsQuery(PROJECT_ID, WINDOW),
-      statsFiltered: mcpServerStatsQuery(
-        PROJECT_ID,
-        { ...WINDOW, environment: "prod" },
-        { key: "docs-mcp", role: "provided" },
-      ),
-      environments: mcpEnvironmentsQuery(PROJECT_ID, WINDOW),
-      tools: mcpToolsQuery(PROJECT_ID, { key: "docs-mcp", role: "provided" }, WINDOW),
-      facets: mcpFacetsQuery(PROJECT_ID, { key: "docs-mcp", role: "provided" }, WINDOW),
-      agents: mcpAgentsQuery(PROJECT_ID, { key: "docs-mcp", role: "provided" }, WINDOW),
-      callers: mcpCallersQuery(PROJECT_ID, { key: "docs-mcp", role: "provided" }, WINDOW),
-      exists: hasMcpSpansQuery([PROJECT_ID], new Date(T0 + 86_400_000)),
-    };
-    for (const [name, query] of Object.entries(queries)) {
-      const plan = await explain(client, query);
-      assert.match(
-        plan,
-        /otel_spans_project_mcp_server_started_idx/,
-        `${name} reads the MCP server index`,
-      );
-      assert.doesNotMatch(plan, /Seq Scan on otel_spans/, `${name} never scans otel_spans`);
-      assert.match(plan, /started_at >=/, `${name} is bounded by the window`);
-    }
-  } finally {
-    await client.close();
-  }
-});
-
-async function explain(client: PGlite, query: SQL): Promise<string> {
-  const { sql, params } = new PgDialect().sqlToQuery(query);
-  const { rows } = await client.query<{ "QUERY PLAN": string }>(`explain ${sql}`, params);
-  return rows.map((row) => row["QUERY PLAN"]).join("\n");
-}
-
 // — Seed ———————————————————————————————————————————————————————————————————
 
-async function seeded(open = createMigratedPGlite): Promise<{ client: PGlite; db: TestDb }> {
-  const client = await open();
+/** `withFacets`: docs-mcp's calls name their protocol version and transport. */
+async function seeded({ withFacets = false } = {}): Promise<{ client: PGlite; db: TestDb }> {
+  const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug) values
@@ -304,115 +239,121 @@ async function seeded(open = createMigratedPGlite): Promise<{ client: PGlite; db
       ('${OTHER_PROJECT_ID}', '${ORGANIZATION_ID}', 'Other', 'other');
   `);
   const db = drizzle(client, { schema }) as unknown as TestDb;
+  const facets = (version: string, transport: string) =>
+    withFacets ? { "mcp.protocol.version": version, "network.transport": transport } : {};
   const server = (attributes: Record<string, unknown>) => ({
     "service.version": "1.2.0",
     "deployment.environment.name": "prod",
     ...attributes,
   });
-  await insertOtelSpans(
-    PROJECT_ID,
-    [
-      // docs-mcp's callers: client spans in the agent's export, the server spans' parents.
-      span(11, {
-        at: -50,
-        agentKey: "researcher",
-        mcpRole: "consumed",
-        kind: 3,
-        traceId: traceId(1),
+  const rows = [
+    // docs-mcp's callers: client spans in the agent's export, the server spans' parents.
+    span(11, {
+      at: -50,
+      agentKey: "researcher",
+      mcpRole: "consumed",
+      kind: 3,
+      traceId: traceId(1),
+    }),
+    span(12, {
+      at: 950,
+      agentKey: "researcher",
+      mcpRole: "consumed",
+      kind: 3,
+      traceId: traceId(1),
+    }),
+    span(13, {
+      at: 1_950,
+      agentKey: "researcher",
+      mcpRole: "consumed",
+      kind: 3,
+      traceId: traceId(2),
+    }),
+    // docs-mcp, the server's side.
+    span(1, {
+      at: 0,
+      durationMs: 200,
+      parentSpanId: spanId(11),
+      traceId: traceId(1),
+      ...provided("search", "sess-1"),
+      mcpClient: "claude-code",
+      attributes: server({ "gen_ai.tool.name": "search", ...facets("2025-06-18", "tcp") }),
+    }),
+    span(2, {
+      at: 1_000,
+      durationMs: 400,
+      parentSpanId: spanId(12),
+      traceId: traceId(1),
+      statusCode: 2,
+      ...provided("search", "sess-1"),
+      mcpClient: "claude-code",
+      attributes: server({ "gen_ai.tool.name": "search", ...facets("2025-06-18", "tcp") }),
+    }),
+    span(3, {
+      at: 2_000,
+      durationMs: 100,
+      parentSpanId: spanId(13),
+      traceId: traceId(2),
+      ...provided("fetch", "sess-2"),
+      mcpClient: "cursor",
+      attributes: server({
+        "gen_ai.tool.name": "fetch",
+        "error.type": "tool_error",
+        ...facets("2025-03-26", "pipe"),
       }),
-      span(12, {
-        at: 950,
-        agentKey: "researcher",
-        mcpRole: "consumed",
-        kind: 3,
-        traceId: traceId(1),
-      }),
-      span(13, {
-        at: 1_950,
-        agentKey: "researcher",
-        mcpRole: "consumed",
-        kind: 3,
-        traceId: traceId(2),
-      }),
-      // docs-mcp, the server's side.
-      span(1, {
-        at: 0,
-        durationMs: 200,
-        parentSpanId: spanId(11),
-        traceId: traceId(1),
-        ...provided("search", "sess-1"),
-        mcpClient: "claude-code",
-        attributes: server({ "gen_ai.tool.name": "search" }),
-      }),
-      span(2, {
-        at: 1_000,
-        durationMs: 400,
-        parentSpanId: spanId(12),
-        traceId: traceId(1),
-        statusCode: 2,
-        ...provided("search", "sess-1"),
-        mcpClient: "claude-code",
-        attributes: server({ "gen_ai.tool.name": "search" }),
-      }),
-      span(3, {
-        at: 2_000,
-        durationMs: 100,
-        parentSpanId: spanId(13),
-        traceId: traceId(2),
-        ...provided("fetch", "sess-2"),
-        mcpClient: "cursor",
-        attributes: server({ "gen_ai.tool.name": "fetch", "error.type": "tool_error" }),
-      }),
-      span(4, {
-        at: 3_000,
-        durationMs: 150,
-        traceId: traceId(3),
-        ...provided("search", null),
-        name: "tools/call search",
-        attributes: server({ "deployment.environment.name": "staging", "error.type": "timeout" }),
-      }),
-      // github, consumed by the agents' tool spans.
-      span(21, {
-        at: 10_000,
-        durationMs: 40,
-        traceId: traceId(4),
-        mcpServer: "github",
-        mcpRole: "consumed",
-        mcpServerSource: "heuristic",
-        agentKey: "triage",
-        callerAgentKey: "supervisor",
-        attributes: { "gen_ai.tool.name": "github__create_issue", "service.version": "9.9.9" },
-      }),
-      span(22, {
-        at: 11_000,
-        durationMs: 60,
-        traceId: traceId(4),
-        mcpServer: "github",
-        mcpRole: "consumed",
-        mcpServerSource: "heuristic",
-        agentKey: "triage",
-        attributes: { "gen_ai.tool.name": "github__create_issue" },
-      }),
-      span(23, {
-        at: 12_000,
-        durationMs: 20,
-        traceId: traceId(5),
-        mcpServer: "github",
-        mcpRole: "consumed",
-        mcpServerSource: "heuristic",
-        agentKey: "planner",
-        attributes: { "gen_ai.tool.name": "mcp__github__list_prs" },
-      }),
-      // Outside every read: before the window, and no MCP server.
-      span(30, {
-        at: -7_200_000,
-        ...provided("search", "sess-old"),
-        attributes: server({ "gen_ai.tool.name": "search" }),
-      }),
-      span(31, { at: 500, attributes: { "gen_ai.tool.name": "lookup" } }),
-    ],
-    db,
-  );
+    }),
+    span(4, {
+      at: 3_000,
+      durationMs: 150,
+      traceId: traceId(3),
+      ...provided("search", null),
+      name: "tools/call search",
+      attributes: server({ "deployment.environment.name": "staging", "error.type": "timeout" }),
+    }),
+    // github, consumed by the agents' tool spans.
+    span(21, {
+      at: 10_000,
+      durationMs: 40,
+      traceId: traceId(4),
+      mcpServer: "github",
+      mcpRole: "consumed",
+      mcpServerSource: "heuristic",
+      agentKey: "triage",
+      callerAgentKey: "supervisor",
+      attributes: { "gen_ai.tool.name": "github__create_issue", "service.version": "9.9.9" },
+    }),
+    span(22, {
+      at: 11_000,
+      durationMs: 60,
+      traceId: traceId(4),
+      mcpServer: "github",
+      mcpRole: "consumed",
+      mcpServerSource: "heuristic",
+      agentKey: "triage",
+      attributes: { "gen_ai.tool.name": "github__create_issue" },
+    }),
+    span(23, {
+      at: 12_000,
+      durationMs: 20,
+      traceId: traceId(5),
+      mcpServer: "github",
+      mcpRole: "consumed",
+      mcpServerSource: "heuristic",
+      agentKey: "planner",
+      attributes: { "gen_ai.tool.name": "mcp__github__list_prs" },
+    }),
+    // Outside every read: before the window, and no MCP server.
+    span(30, {
+      at: -7_200_000,
+      ...provided("search", "sess-old"),
+      attributes: server({ "gen_ai.tool.name": "search" }),
+    }),
+    span(31, { at: 500, attributes: { "gen_ai.tool.name": "lookup" } }),
+  ];
+  // Ingest keeps neither facet key in a span's attributes (RC-773 adds them): the facets go in as
+  // stored rows.
+  if (withFacets) await seedSpans(rows.map((row) => ({ ...row, projectId: PROJECT_ID })));
+  else await insertOtelSpans(PROJECT_ID, rows, db);
   await insertOtelSpans(OTHER_PROJECT_ID, [span(50, { at: 0, projectId: OTHER_PROJECT_ID })], db);
   return { client, db };
 }

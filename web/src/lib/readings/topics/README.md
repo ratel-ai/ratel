@@ -35,4 +35,4 @@ In `job.ts` OpenAI is the one decision engine; the judge comes from `readings/de
 Intents page read models (`view`, `explain`,
 `map-model`, `flow-layout`, `examples`, `steps`, `steps-load`) are `lib/views/intents/topics-*`.
 
-`loadModelOnlyTraces` reads the model calls from ClickHouse when the telemetry reads go there (ADR-0025): the window's calls grouped by trace, then the traces with a tool step, in a second read.
+`loadModelOnlyTraces` reads the model calls from ClickHouse (ADR-0025): the window's calls grouped by trace, then the traces with a tool step, in a second read.

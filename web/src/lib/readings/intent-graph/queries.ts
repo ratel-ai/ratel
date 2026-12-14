@@ -18,8 +18,6 @@ import {
   FOLD_COMMIT_LAG_MS,
   type FoldEventType,
   type FoldLane,
-  foldableEventPredicate,
-  foldableReceivedBefore,
   OTLP_FOLD_EVENT_TYPES,
 } from "@/lib/ingest/trace-events/event-types";
 import { RUNTIME_EVENT_RETENTION_DAYS } from "@/lib/ingest/trace-events/maintenance";
@@ -27,8 +25,6 @@ import {
   type IntentGraphRuntimeStatusRow,
   intentGraphRuntimeStatus,
   toolUsageCounters,
-  traceEventHits,
-  traceEvents,
 } from "@/lib/ingest/trace-events/schema";
 import type { JobsDb } from "@/lib/jobs/queries";
 import { jobs } from "@/lib/jobs/schema";
@@ -941,162 +937,45 @@ export async function advanceIntentGraphFoldCursor(
  * on the page also gets the user's message its SDK turn scope sent
  * (`turn_start.user_message`), placed just before the turn's first row. They
  * are looked up by the page's own sessions and turn ids within an hour of its
- * events, on the event-time index, so the page itself still reads by the
- * fold's partial index. A message row never moves a cursor: callers advance
- * past the last row of another type.
+ * events, in bounded ranges of event time, never the project's history. A
+ * message row never moves a cursor: callers advance past the last row of
+ * another type.
+ *
+ * Read from ClickHouse (ADR-0025); the cursor's text keeps its microseconds there.
  */
 export async function listFoldableTraceEvents(
   projectId: string,
   since: Date | string,
-  db: IntentGraphDb = getDb(),
   limit: number = FOLD_PAGE_LIMIT,
   commitLagMs: number = FOLD_COMMIT_LAG_MS,
   options: { userMessages?: boolean } = {},
 ): Promise<FoldableEventRow[]> {
-  const client = await telemetryReadClient();
-  if (client)
-    return listFoldableFromClickHouse(client, projectId, since, limit, commitLagMs, options);
-  // A string is a cursor as `getIntentGraphFoldCursor` returned it: cast in SQL
-  // so the comparison keeps the microseconds.
-  const after = typeof since === "string" ? sql`${since}::timestamptz` : sql`${since}`;
-  // The OTLP lane is the plain-trace rows only. An SDK runtime exporting over
-  // OTLP leaves ordinary `search` rows, and those stay on the runtime lane.
-  const otlp = and(
-    eq(traceEvents.ingestSource, "otlp"),
-    inArray(traceEvents.type, [...OTLP_FOLD_EVENT_TYPES]),
+  return listFoldableFromClickHouse(
+    await telemetryReadClient(),
+    projectId,
+    since,
+    limit,
+    commitLagMs,
+    options,
   );
-  // An OTLP row is mapped here, once, so the fold sees one shape: the model
-  // call's prompt is the query of a `search` with no served list, the tool
-  // span an `invoke_start`, and the trace is the turn. The session is the
-  // trace too: a tool span exported in its own batch resolves no conversation
-  // id, and the pair must still key alike.
-  const columns = {
-    id: traceEvents.id,
-    type: sql<string>`case
-      when ${traceEvents.type} = 'otlp_model_call' and ${otlp} then 'search'
-      when ${traceEvents.type} in ('invoke_end', 'invoke_error') and ${otlp} then 'invoke_start'
-      else ${traceEvents.type} end`,
-    lane: sql<FoldLane>`case when ${otlp} then 'otlp' else 'runtime' end`,
-    sessionId: sql<
-      string | null
-    >`case when ${otlp} then ${traceEvents.traceId} else ${traceEvents.sessionId} end`,
-    sourceId: traceEvents.sourceId,
-    query: sql<
-      string | null
-    >`case when ${traceEvents.type} = 'otlp_model_call' then ${traceEvents.payload} ->> 'prompt'
-      when ${traceEvents.type} = ${USER_MESSAGE_EVENT_TYPE} then ${traceEvents.payload} ->> 'user_message'
-      else ${traceEvents.query} end`,
-    origin: sql<
-      string | null
-    >`case when ${traceEvents.type} = 'otlp_model_call' then 'baseline' else ${traceEvents.origin} end`,
-    toolId: traceEvents.toolId,
-    skillId: traceEvents.skillId,
-    topK: sql<
-      number | null
-    >`case when ${traceEvents.type} = 'otlp_model_call' then 0 else ${traceEvents.topK} end`,
-    tookMs: traceEvents.tookMs,
-    receivedAt: traceEvents.receivedAt,
-    occurredAt: traceEvents.occurredAt,
-    receivedAtRaw: sql<string>`${traceEvents.receivedAt}::text`,
-    traceId: traceEvents.traceId,
-    endUserId: traceEvents.endUserId,
-    // The promoted column, falling back to the raw envelope for rows ingested
-    // before it existed. An OTLP row's turn is its trace, as its session is.
-    turnId: sql<string | null>`case when ${otlp} then ${traceEvents.traceId}
-      else coalesce(${traceEvents.turnId}, ${traceEvents.payload} ->> 'turn_id') end`,
-    // The runtime's own "without the graph" ranking, when it sent one.
-    baseHitIds: sql<string[] | null>`(
-      select jsonb_agg(coalesce(h ->> 'tool_id', h ->> 'skill_id') order by ord)
-        from jsonb_array_elements(case when jsonb_typeof(${traceEvents.payload} -> 'base_hits') = 'array'
-                                       then ${traceEvents.payload} -> 'base_hits' else '[]'::jsonb end)
-             with ordinality as t(h, ord)
-    )`,
-  };
-  // The one predicate the cron safety net asks by too, so the two cannot drift.
-  const inTypes = foldableEventPredicate(traceEvents);
-  const eventTime = sql`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
-  // A turn's search and its invoke often share a millisecond, and the row id is
-  // a hash of a random client id, so an id tie-break puts the invoke first about
-  // half the time and the learner sees an invoke with no search before it. Within
-  // one instant, searches go first.
-  const typeOrder = sql`case when ${traceEvents.type} in ('search', 'skill_search', 'otlp_model_call') then 0 else 1 end`;
-  const page = await db
-    .select(columns)
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        inTypes,
-        sql`${traceEvents.receivedAt} > ${after}`,
-        // Not past the newest row a still-open ingest transaction could commit behind.
-        foldableReceivedBefore(traceEvents, commitLagMs),
-      ),
-    )
-    .orderBy(asc(traceEvents.receivedAt), asc(eventTime), typeOrder, asc(traceEvents.id))
-    .limit(limit);
-  let rows = page.map(toFoldable);
-  const last = rows[rows.length - 1];
-  if (rows.length >= limit && last) {
-    // Re-read the whole last timestamp rather than "after the last id": the
-    // page's tail is ordered by event time, not id, so an id cut would be wrong.
-    const seen = new Set(rows.map((r) => r.id));
-    const rest = await db
-      .select(columns)
-      .from(traceEvents)
-      .where(
-        and(
-          eq(traceEvents.projectId, projectId),
-          inTypes,
-          sql`${traceEvents.receivedAt} = ${last.receivedAtRaw}::timestamptz`,
-        ),
-      )
-      .orderBy(asc(eventTime), typeOrder, asc(traceEvents.id));
-    rows = rows.concat(rest.map(toFoldable).filter((r) => !seen.has(r.id)));
-  }
-  if (!options.userMessages || rows.length === 0) return rows;
-  const declared = rows.filter(
-    (r) => r.lane === "runtime" && r.sessionId !== null && r.turnId !== null,
-  );
-  if (declared.length === 0) return rows;
-  const sessions = [...new Set(declared.map((r) => r.sessionId!))];
-  const turnIds = [...new Set(declared.map((r) => r.turnId!))];
-  const messages: FoldableEventRow[] = [];
-  // One after another: the caller may hand over one connection (the engine's transaction).
-  for (const [from, to] of messageWindows(
-    declared.map((r) => (r.occurredAt ?? r.receivedAt).getTime()),
-  )) {
-    const found = await db
-      .select(columns)
-      .from(traceEvents)
-      .where(
-        and(
-          eq(traceEvents.projectId, projectId),
-          eq(traceEvents.type, USER_MESSAGE_EVENT_TYPE),
-          sql`${traceEvents.payload} ? 'user_message'`,
-          // The event-time index: bounded ranges around the page, never the project's history.
-          sql`${eventTime} >= ${new Date(from).toISOString()}::timestamptz`,
-          sql`${eventTime} <= ${new Date(to).toISOString()}::timestamptz`,
-          inArray(traceEvents.sessionId, sessions),
-          inArray(
-            sql`coalesce(${traceEvents.turnId}, ${traceEvents.payload} ->> 'turn_id')`,
-            turnIds,
-          ),
-          // Not past the page: what arrives later is read with the page it belongs to.
-          sql`${traceEvents.receivedAt} <= ${rows[rows.length - 1]!.receivedAtRaw}::timestamptz`,
-        ),
-      )
-      .orderBy(asc(eventTime), asc(traceEvents.id));
-    messages.push(...found.map(toFoldable));
-  }
-  return withUserMessages(rows, messages);
 }
 
-type ChClient = NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>;
+type ChClient = Awaited<ReturnType<typeof telemetryReadClient>>;
 
-/** An OTLP-lane row on ClickHouse: the plain-trace rows only, as in `listFoldableTraceEvents`. */
+/**
+ * An OTLP-lane row: the plain-trace rows only. An SDK runtime exporting over OTLP leaves
+ * ordinary `search` rows, and those stay on the runtime lane.
+ */
 const CH_OTLP = ch`(ingest_source = 'otlp' AND type IN ${[...OTLP_FOLD_EVENT_TYPES]})`;
 
-/** The columns of a foldable row on ClickHouse, mapped as `listFoldableTraceEvents` maps them. */
+/**
+ * The columns of a foldable row. An OTLP row is mapped here, once, so the fold sees one shape:
+ * the model call's prompt is the query of a `search` with no served list, the tool span an
+ * `invoke_start`, and the trace is the turn. The session is the trace too: a tool span exported
+ * in its own batch resolves no conversation id, and the pair must still key alike. A runtime
+ * row's turn is the promoted column, falling back to the raw envelope for rows ingested before
+ * it existed; `baseHitIds` is the runtime's own "without the graph" ranking, when it sent one.
+ */
 const CH_FOLD_COLUMNS = ch`id,
   multiIf(type = 'otlp_model_call' AND ${CH_OTLP}, 'search',
     type IN ('invoke_end', 'invoke_error') AND ${CH_OTLP}, 'invoke_start', type) AS fold_type,
@@ -1116,6 +995,8 @@ const CH_FOLD_COLUMNS = ch`id,
       JSONExtractArrayRaw(payload, 'base_hits'))),
     NULL) AS baseHitIds`;
 
+// A turn's search and its invoke often share a millisecond, and the row id is a hash of a random
+// client id: within one instant, searches go first.
 const CH_TYPE_ORDER = raw("if(type IN ('search', 'skill_search', 'otlp_model_call'), 0, 1)");
 
 // The mapped columns are named apart from the stored ones: a ClickHouse alias would stand for
@@ -1145,7 +1026,7 @@ function fromChFold({ fold_type, fold_query, fold_origin, ...row }: ChFoldRow): 
   };
 }
 
-/** `listFoldableTraceEvents` on ClickHouse (ADR-0025): the same rows, in the same order. */
+/** The read of `listFoldableTraceEvents`. */
 async function listFoldableFromClickHouse(
   client: ChClient,
   projectId: string,
@@ -1228,32 +1109,6 @@ export function withUserMessages(
   return out;
 }
 
-function toFoldable(r: {
-  id: string;
-  type: string;
-  lane: FoldLane;
-  sessionId: string | null;
-  sourceId: string | null;
-  query: string | null;
-  origin: string | null;
-  toolId: string | null;
-  skillId: string | null;
-  topK: number | null;
-  tookMs: number | null;
-  receivedAt: Date | string;
-  receivedAtRaw: string;
-  turnId: string | null;
-  traceId?: string | null;
-  endUserId?: string | null;
-  baseHitIds?: string[] | null;
-}): FoldableEventRow {
-  return {
-    ...r,
-    type: r.type as FoldEventType,
-    receivedAt: r.receivedAt instanceof Date ? r.receivedAt : new Date(r.receivedAt),
-  };
-}
-
 /**
  * For each of the given OTLP traces, the ask the fold last learned from it:
  * the newest model call with a prompt received at or before the cursor. An
@@ -1267,36 +1122,19 @@ export async function listLastFoldedAsks(
   projectId: string,
   traceIds: readonly string[],
   cursor: Date | string | null,
-  db: IntentGraphDb = getDb(),
 ): Promise<Map<string, string>> {
   if (traceIds.length === 0 || cursor === null) return new Map();
-  const client = await telemetryReadClient();
-  if (client) {
-    // The prompt wrapped in a tuple: argMax would skip a null one, as Postgres's row does not.
-    const rows = await chRows<{ trace_id: string; prompt: [string | null] }>(
-      client,
-      ch`SELECT trace_id, argMax(tuple(${payloadText("prompt")}), (event_time, received_at, id)) AS prompt
-        FROM ${TRACE_EVENTS}
-        WHERE project_id = ${projectId} AND trace_id IN ${[...traceIds]}
-          AND ingest_source = 'otlp' AND type = 'otlp_model_call' AND ${payloadHas("prompt")}
-          AND received_at <= ${chTime(cursor)}
-        GROUP BY trace_id`,
-    );
-    return new Map(rows.map((r) => [r.trace_id, r.prompt[0] as string]));
-  }
-  const before = typeof cursor === "string" ? sql`${cursor}::timestamptz` : sql`${cursor}`;
-  const rows = await db.execute<{ trace_id: string; prompt: string }>(sql`
-    select distinct on (trace_id) trace_id, payload ->> 'prompt' as prompt
-      from trace_events
-     where project_id = ${projectId}
-       and trace_id = any(${sql.raw(`array[${traceIds.map((id) => `'${id.replace(/'/g, "''")}'`).join(",")}]::text[]`)})
-       and ingest_source = 'otlp'
-       and type = 'otlp_model_call'
-       and payload ? 'prompt'
-       and received_at <= ${before}
-     order by trace_id, coalesce(occurred_at, received_at) desc, received_at desc, id desc
-  `);
-  return new Map(rows.rows.map((r) => [r.trace_id, r.prompt]));
+  // The prompt wrapped in a tuple: argMax would skip a null one.
+  const rows = await chRows<{ trace_id: string; prompt: [string | null] }>(
+    await telemetryReadClient(),
+    ch`SELECT trace_id, argMax(tuple(${payloadText("prompt")}), (event_time, received_at, id)) AS prompt
+      FROM ${TRACE_EVENTS}
+      WHERE project_id = ${projectId} AND trace_id IN ${[...traceIds]}
+        AND ingest_source = 'otlp' AND type = 'otlp_model_call' AND ${payloadHas("prompt")}
+        AND received_at <= ${chTime(cursor)}
+      GROUP BY trace_id`,
+  );
+  return new Map(rows.map((r) => [r.trace_id, r.prompt[0] as string]));
 }
 
 /**
@@ -1305,39 +1143,26 @@ export async function listLastFoldedAsks(
  */
 export async function listTraceEventHitsForEvents(
   eventIds: readonly string[],
-  db: IntentGraphDb = getDb(),
   projectId?: string,
 ): Promise<Map<string, FoldableHit[]>> {
   const out = new Map<string, FoldableHit[]>();
   const client = await telemetryReadClient();
   for (const ids of chunked(eventIds, HITS_ID_CHUNK)) {
-    const rows = client
-      ? await chRows<{
-          traceEventId: string;
-          rank: number;
-          targetType: string;
-          targetId: string;
-          score: number | null;
-        }>(
-          client,
-          ch`SELECT trace_event_id AS traceEventId, rank, target_type AS targetType,
-              target_id AS targetId, score
-            FROM ${TRACE_EVENT_HITS}
-            WHERE ${projectId === undefined ? raw("1") : ch`project_id = ${projectId}`}
-              AND trace_event_id IN ${[...ids]}
-            ORDER BY trace_event_id, rank`,
-        )
-      : await db
-          .select({
-            traceEventId: traceEventHits.traceEventId,
-            rank: traceEventHits.rank,
-            targetType: traceEventHits.targetType,
-            targetId: traceEventHits.targetId,
-            score: traceEventHits.score,
-          })
-          .from(traceEventHits)
-          .where(inArray(traceEventHits.traceEventId, [...ids]))
-          .orderBy(asc(traceEventHits.traceEventId), asc(traceEventHits.rank));
+    const rows = await chRows<{
+      traceEventId: string;
+      rank: number;
+      targetType: string;
+      targetId: string;
+      score: number | null;
+    }>(
+      client,
+      ch`SELECT trace_event_id AS traceEventId, rank, target_type AS targetType,
+          target_id AS targetId, score
+        FROM ${TRACE_EVENT_HITS}
+        WHERE ${projectId === undefined ? raw("1") : ch`project_id = ${projectId}`}
+          AND trace_event_id IN ${[...ids]}
+        ORDER BY trace_event_id, rank`,
+    );
     for (const row of rows) {
       const list = out.get(row.traceEventId) ?? [];
       list.push({
@@ -1385,77 +1210,37 @@ export interface LearningSource {
 export async function listRecentLearningSources(
   projectId: string,
   since: Date,
-  db: IntentGraphDb = getDb(),
 ): Promise<LearningSource[]> {
-  const client = await telemetryReadClient();
-  if (client) {
-    const otlp = raw("ingest_source = 'otlp'");
-    const rows = await chRows<{
-      source_id: string;
-      lane: FoldLane;
-      searches: number;
-      invokes: number;
-      silent_calls: number;
-      last_at: string;
-    }>(
-      client,
-      ch`SELECT source_id, if(${otlp}, 'otlp', 'runtime') AS lane,
-          countIf(type = 'search' OR (type = 'otlp_model_call' AND ${payloadHas("prompt")})) AS searches,
-          countIf(type = 'invoke_start' OR (${otlp} AND type IN ('invoke_end', 'invoke_error'))) AS invokes,
-          countIf(type = 'otlp_model_call' AND NOT ${payloadHas("prompt")}) AS silent_calls,
-          max(received_at) AS last_at
-        FROM ${TRACE_EVENTS}
-        WHERE project_id = ${projectId}
-          AND ((ingest_source = 'runtime' AND type IN ('search', 'invoke_start'))
-            OR (${otlp} AND type IN ${[...OTLP_FOLD_EVENT_TYPES]}))
-          AND source_id IS NOT NULL AND received_at >= ${since}
-        GROUP BY source_id, lane
-        ORDER BY searches DESC, source_id ASC`,
-    );
-    return rows.map((r) => ({
-      sourceId: r.source_id,
-      lane: r.lane,
-      searches: Number(r.searches),
-      invokes: Number(r.invokes),
-      silentCalls: Number(r.silent_calls),
-      lastAt: chDate(r.last_at),
-    }));
-  }
-  const rows = await db.execute<{
+  const otlp = raw("ingest_source = 'otlp'");
+  const rows = await chRows<{
     source_id: string;
     lane: FoldLane;
     searches: number;
     invokes: number;
     silent_calls: number;
-    last_at: string | Date;
-  }>(sql`
-    select source_id,
-           case when ingest_source = 'otlp' then 'otlp' else 'runtime' end as lane,
-           count(*) filter (where type = 'search' or (type = 'otlp_model_call' and payload ? 'prompt'))::int as searches,
-           count(*) filter (where type = 'invoke_start' or (ingest_source = 'otlp' and type in ('invoke_end', 'invoke_error')))::int as invokes,
-           count(*) filter (where type = 'otlp_model_call' and not payload ? 'prompt')::int as silent_calls,
-           max(received_at) as last_at
-    from trace_events
-    where project_id = ${projectId}
-      and (
-        (ingest_source = 'runtime' and type in ('search', 'invoke_start'))
-        or (ingest_source = 'otlp' and type in (${sql.join(
-          OTLP_FOLD_EVENT_TYPES.map((t) => sql`${t}`),
-          sql`, `,
-        )}))
-      )
-      and source_id is not null
-      and received_at >= ${since}
-    group by source_id, case when ingest_source = 'otlp' then 'otlp' else 'runtime' end
-    order by searches desc, source_id asc
-  `);
-  return rows.rows.map((r) => ({
+    last_at: string;
+  }>(
+    await telemetryReadClient(),
+    ch`SELECT source_id, if(${otlp}, 'otlp', 'runtime') AS lane,
+        countIf(type = 'search' OR (type = 'otlp_model_call' AND ${payloadHas("prompt")})) AS searches,
+        countIf(type = 'invoke_start' OR (${otlp} AND type IN ('invoke_end', 'invoke_error'))) AS invokes,
+        countIf(type = 'otlp_model_call' AND NOT ${payloadHas("prompt")}) AS silent_calls,
+        max(received_at) AS last_at
+      FROM ${TRACE_EVENTS}
+      WHERE project_id = ${projectId}
+        AND ((ingest_source = 'runtime' AND type IN ('search', 'invoke_start'))
+          OR (${otlp} AND type IN ${[...OTLP_FOLD_EVENT_TYPES]}))
+        AND source_id IS NOT NULL AND received_at >= ${since}
+      GROUP BY source_id, lane
+      ORDER BY searches DESC, source_id ASC`,
+  );
+  return rows.map((r) => ({
     sourceId: r.source_id,
     lane: r.lane,
     searches: Number(r.searches),
     invokes: Number(r.invokes),
     silentCalls: Number(r.silent_calls),
-    lastAt: r.last_at instanceof Date ? r.last_at : new Date(r.last_at),
+    lastAt: chDate(r.last_at),
   }));
 }
 
@@ -1552,26 +1337,7 @@ export async function listProjectsWithUnfoldedEvents(
   const retentionDays = options.retentionDays ?? 30;
   const errorBackoffMs = options.errorBackoffMs ?? 60 * 60 * 1000;
   const limit = options.limit ?? 200;
-  const windowStart = sql`now() - make_interval(days => ${retentionDays})`;
   const backoffStart = new Date(Date.now() - errorBackoffMs);
-  const client = await telemetryReadClient();
-  // On ClickHouse (ADR-0025) the events are asked about in a second step, per project's cursor.
-  const unfolded = client
-    ? undefined
-    : exists(
-        db
-          .select({ one: sql`1` })
-          .from(traceEvents)
-          .where(
-            and(
-              eq(traceEvents.projectId, projects.id),
-              foldableEventPredicate(traceEvents),
-              sql`${traceEvents.receivedAt} > coalesce(${projects.intentGraphFoldedThrough}, ${windowStart})`,
-              // The reader's own lag: a row it cannot read yet is not unfolded.
-              foldableReceivedBefore(traceEvents, options.commitLagMs),
-            ),
-          ),
-      );
   const query = db
     .select({
       id: projects.id,
@@ -1581,7 +1347,6 @@ export async function listProjectsWithUnfoldedEvents(
     .where(
       and(
         notOnHold(projects.id),
-        unfolded,
         or(
           isNotNull(projects.intentGraphFoldedThrough),
           exists(
@@ -1619,10 +1384,10 @@ export async function listProjectsWithUnfoldedEvents(
       ),
     )
     .$dynamic();
-  if (!client) return (await query.limit(limit)).map(({ id }) => ({ id }));
+  // The events are in ClickHouse (ADR-0025): a second step asks there, per project's cursor.
   const candidates = await query;
   const due = await projectsWithFoldableEvents(
-    client,
+    await telemetryReadClient(),
     candidates,
     new Date(Date.now() - retentionDays * 86_400_000),
     options.commitLagMs,

@@ -120,7 +120,7 @@ test("the agent keys of the links and of Settings > Repositories", { skip }, asy
 });
 
 test("the builder's replay cases and the simulators' tool calls", { skip }, async () => {
-  const source = spanTraceSource(db, () => NOW);
+  const source = spanTraceSource(() => NOW);
   assert.equal(await same("count", () => source.count(PROJECT, "support")), 8);
   for (const limit of [1, 3, 10])
     await same(`cases ${limit}`, () => source.cases(PROJECT, "support", limit));

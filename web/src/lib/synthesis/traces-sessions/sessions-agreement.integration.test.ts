@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
+import { seedTraceEvents, seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { listSessionList } from "@/lib/synthesis/traces/v2/sessions-list";
@@ -14,7 +15,8 @@ import { getSessionsAggregate } from "./tab-aggregates";
  * An MCP server without trace context sends one trace per tool call; the
  * calls of one `mcp.session.id` form one `otlp-run:` turn (segment rule 4).
  * That turn's session is one session in both places, open or closed, and its
- * traces never count again as runs with no session.
+ * traces never count again as runs with no session. The spans, events and
+ * summaries are in ClickHouse, the turns in Postgres.
  */
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -165,15 +167,35 @@ async function mcpSession(
     db,
   );
   const end = offset(traces.at(-1)!) + 100;
+  await seedTraceEvents(
+    traces.map((trace) => ({
+      id: eventId(trace),
+      projectId: PROJECT_ID,
+      type: "invoke_end",
+      clientEventId: `c${trace}`,
+      traceId: traceId(trace),
+      occurredAt: new Date(T0 + offset(trace)),
+      payload: {},
+    })),
+  );
+  await seedTraceSummaries(
+    traces.map((trace) => ({
+      projectId: PROJECT_ID,
+      traceId: traceId(trace),
+      startedAt: new Date(T0 + offset(trace)),
+      durationMs: 100,
+      hasError: false,
+      inputTokens: 2,
+      outputTokens: 1,
+      costUsd: "0.01",
+      spansMaxReceivedAt: new Date(T0 + offset(trace)),
+    })),
+  );
   await client.exec(`
-    insert into trace_events (id, project_id, type, client_event_id, trace_id, occurred_at, payload) values
-      ${traces.map((trace) => `('${eventId(trace)}', '${PROJECT_ID}', 'invoke_end', 'c${trace}', '${traceId(trace)}', '${iso(offset(trace))}', '{}')`).join(",\n      ")};
     insert into trace_turns (id, project_id, session_id, turn_key, turn_source, lane, status, started_at, ended_at, last_received_at) values
       ('${turnId(run)}', '${PROJECT_ID}', '${session}', 'otlp-run:${eventId(firstTrace)}', 'otlp', 'otlp', '${status}', '${iso(at)}', '${iso(end)}', '${iso(end)}');
     insert into trace_turn_steps (turn_id, project_id, ordinal, kind, event_type, trace_event_id, occurred_at, received_at) values
       ${traces.map((trace, index) => `('${turnId(run)}', '${PROJECT_ID}', ${index + 1}, 'invoke', 'invoke_end', '${eventId(trace)}', '${iso(offset(trace))}', '${iso(offset(trace))}')`).join(",\n      ")};
-    insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error, input_tokens, output_tokens, cost_usd, spans_max_received_at) values
-      ${traces.map((trace) => `('${PROJECT_ID}', '${traceId(trace)}', '${iso(offset(trace))}', 100, false, 2, 1, 0.01, '${iso(offset(trace))}')`).join(",\n      ")};
   `);
 }
 

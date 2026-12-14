@@ -6,12 +6,15 @@ import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { listIntentGraphRuntimeStatus } from "@/lib/readings/intent-graph/queries";
+import { clearTraceEvents, storedEvents } from "@/lib/readings/trace-event-test-support";
 
 const ORG_ID = "22222222-2222-4222-8222-222222222222";
 const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 const BASE = 1_790_000_000_000;
 
+/** The events are stored in ClickHouse: each test starts from none. */
 async function setup() {
+  await clearTraceEvents();
   const client = await createMigratedPGlite();
   await client.exec(
     `insert into organizations (id, name, slug) values ('${ORG_ID}', 'Acme', 'acme');
@@ -49,22 +52,19 @@ async function ingest(
 }
 
 test("without the build flag the status event is stored like any other and no status row is written", async () => {
-  const { db, client } = await setup();
+  const { db } = await setup();
   await ingest(
     db,
     [ev({ type: "usage_ranking_status", status: "active", reason: "enabled", rev: 1 })],
     {},
   );
   assert.deepEqual(await listIntentGraphRuntimeStatus(PROJECT_ID, db as never), []);
-  const stored = await client.query<{ n: number }>(
-    `select count(*)::int as n from trace_events where project_id = $1 and type = 'usage_ranking_status'`,
-    [PROJECT_ID],
-  );
-  assert.equal(stored.rows[0]?.n, 1);
+  const stored = await storedEvents(PROJECT_ID, "id", "type = 'usage_ranking_status'");
+  assert.equal(stored.length, 1);
 });
 
 test("turn_id lands in its column and a usage_boost row is stored payload-only", async () => {
-  const { client, db } = await setup();
+  const { db } = await setup();
   await ingest(db, [
     ev({ type: "search", query: "q", turn_id: "turn-1", hits: [] }),
     ev({
@@ -77,15 +77,18 @@ test("turn_id lands in its column and a usage_boost row is stored payload-only",
     }),
   ]);
 
-  const rows = await client.query<{
+  const rows = await storedEvents<{
     type: string;
     turn_id: string | null;
     tool_id: string | null;
     intent: string | null;
   }>(
-    `select type, turn_id, tool_id, payload->>'intent' as intent from trace_events order by occurred_at`,
+    PROJECT_ID,
+    "type, turn_id, tool_id, if(JSONHas(payload, 'intent'), JSONExtractString(payload, 'intent'), NULL) AS intent",
+    "1",
+    "occurred_at",
   );
-  assert.deepEqual(rows.rows, [
+  assert.deepEqual(rows, [
     { type: "search", turn_id: "turn-1", tool_id: null, intent: null },
     { type: "usage_boost", turn_id: null, tool_id: null, intent: "intent_3" },
   ]);
@@ -262,7 +265,7 @@ test("sources are kept apart and listed newest first", async () => {
 });
 
 test("a runtime fact upgrading an OTLP-derived row carries turn_id onto the column", async () => {
-  const { client, db } = await setup();
+  const { db } = await setup();
   const { valid } = parseTraceEvents([ev({ type: "search", query: "q", hits: [] }, BASE + 50)]);
   const [event] = valid;
   assert.ok(event);
@@ -282,8 +285,6 @@ test("a runtime fact upgrading an OTLP-derived row carries turn_id onto the colu
     db,
   );
 
-  const rows = await client.query<{ ingest_source: string; turn_id: string | null }>(
-    `select ingest_source, turn_id from trace_events`,
-  );
-  assert.deepEqual(rows.rows, [{ ingest_source: "runtime", turn_id: "turn-9" }]);
+  const rows = await storedEvents(PROJECT_ID, "ingest_source, turn_id");
+  assert.deepEqual(rows, [{ ingest_source: "runtime", turn_id: "turn-9" }]);
 });

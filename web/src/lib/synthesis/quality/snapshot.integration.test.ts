@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedLogs } from "@/lib/platform/clickhouse/seed/test-support";
+import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { addTotals, emptyTotals, hitCredit, scoreTotals } from "@/lib/synthesis/quality/metrics";
@@ -18,7 +20,9 @@ import {
 /**
  * The drain's quality step against a real database: the fingerprint only moves
  * when the corpus does, and a day's rollup folds back into the same score the
- * live query would have produced.
+ * live query would have produced. The experiment records are in ClickHouse (the
+ * test preload gives this process its own database), emptied by each test's
+ * setup since the pass reads every project; the rest is in PGlite.
  */
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -33,12 +37,8 @@ function nextId(): string {
   return `cccccccc-cccc-4ccc-8ccc-${h}`;
 }
 
-function json(value: unknown): string {
-  return `'${JSON.stringify(value).replace(/'/g, "''")}'::jsonb`;
-}
-
 async function seedLog(
-  client: PGlite,
+  _client: PGlite,
   row: {
     eventName: string;
     occurredAt: string;
@@ -48,17 +48,21 @@ async function seedLog(
     experimentAttrs: Record<string, unknown>;
   },
 ): Promise<void> {
-  await client.exec(
-    `insert into otel_logs
-       (id, project_id, occurred_at, event_name, severity_number,
-        experiment_name, experiment_arm, experiment_role,
-        experiment_selection_id, experiment_attrs, attributes)
-     values ('${nextId()}', '${PROJECT}', '${row.occurredAt}',
-        '${row.eventName}', 9, '${EXPERIMENT}',
-        ${row.arm == null ? "null" : `'${row.arm}'`},
-        ${row.role == null ? "null" : `'${row.role}'`},
-        '${row.selectionId}', ${json(row.experimentAttrs)}, '{}'::jsonb);`,
-  );
+  await seedLogs([
+    {
+      id: nextId(),
+      projectId: PROJECT,
+      occurredAt: new Date(row.occurredAt),
+      eventName: row.eventName,
+      severityNumber: 9,
+      experimentName: EXPERIMENT,
+      experimentArm: row.arm ?? null,
+      experimentRole: row.role ?? null,
+      experimentSelectionId: row.selectionId,
+      experimentAttrs: row.experimentAttrs,
+      attributes: {},
+    },
+  ]);
 }
 
 async function seedSearch(
@@ -128,6 +132,9 @@ async function seedCatalogEntry(
 }
 
 async function setup(): Promise<{ client: PGlite; db: QualitySnapshotDb }> {
+  const clickHouse = testProcessClickHouse();
+  assert.ok(clickHouse, "the test preload gives each process its ClickHouse");
+  await clickHouse.client.command({ query: "TRUNCATE TABLE logs" });
   const client = await createMigratedPGlite();
   await client.exec(
     `insert into organizations (id, name, slug) values ('${ORG}', 'Acme', 'acme');

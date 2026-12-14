@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedTraceEvents, seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { SessionsDb } from "@/lib/synthesis/traces-sessions/cursor";
@@ -16,6 +17,7 @@ import { listSessionList } from "./sessions-list";
  * - no-trace-failed: no trace; its last turn has error steps: Failed.
  * - no-trace-recovered: no trace; an earlier turn had error steps, the last none: Completed.
  * - step-trace: a runtime-lane turn whose step's event carries failed run 7: Failed.
+ * The summaries and the event are in ClickHouse, the turns in Postgres.
  */
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -78,8 +80,19 @@ async function seeded(): Promise<{
     hasError: boolean,
     rootError: boolean | null,
     runFailed: boolean | null,
-  ) =>
-    `('${PROJECT_ID}', '${traceId(trace)}', '${iso(start)}', 100, ${hasError}, ${rootError}, ${runFailed}, 1, 1, 0.001, '${iso(start)}')`;
+  ) => ({
+    projectId: PROJECT_ID,
+    traceId: traceId(trace),
+    startedAt: new Date(T0 + start),
+    durationMs: 100,
+    hasError,
+    rootError,
+    runFailed,
+    inputTokens: 1,
+    outputTokens: 1,
+    costUsd: "0.001",
+    spansMaxReceivedAt: new Date(T0 + start),
+  });
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug) values ('${PROJECT_ID}', '${ORGANIZATION_ID}', 'Agent', 'agent');
@@ -97,21 +110,29 @@ async function seeded(): Promise<{
         row(10, "no-trace-recovered", "declared:d", 90_000),
         row(11, "step-trace", "declared:e", 100_000),
       ].join(",\n      ")};
-    insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error, root_error, run_failed, input_tokens, output_tokens, cost_usd, spans_max_received_at) values
-      ${[
-        summary(1, 0, true, true, true),
-        summary(2, 10_000, true, false, false),
-        summary(3, 20_000, false, false, false),
-        summary(4, 30_000, true, false, true),
-        summary(5, 40_000, true, true, null),
-        summary(6, 50_000, true, null, null),
-        summary(7, 100_000, false, false, true),
-      ].join(",\n      ")};
-    insert into trace_events (id, project_id, type, client_event_id, trace_id, occurred_at, payload) values
-      ('44444444-4444-4444-8444-444444444441', '${PROJECT_ID}', 'search', 'c1', '${traceId(7)}', '${iso(100_010)}', '{}');
     insert into trace_turn_steps (turn_id, project_id, ordinal, kind, event_type, trace_event_id, occurred_at, received_at) values
       ('${turn(11)}', '${PROJECT_ID}', 1, 'search', 'search', '44444444-4444-4444-8444-444444444441', '${iso(100_010)}', '${iso(100_010)}');
   `);
+  await seedTraceSummaries([
+    summary(1, 0, true, true, true),
+    summary(2, 10_000, true, false, false),
+    summary(3, 20_000, false, false, false),
+    summary(4, 30_000, true, false, true),
+    summary(5, 40_000, true, true, null),
+    summary(6, 50_000, true, null, null),
+    summary(7, 100_000, false, false, true),
+  ]);
+  await seedTraceEvents([
+    {
+      id: "44444444-4444-4444-8444-444444444441",
+      projectId: PROJECT_ID,
+      type: "search",
+      clientEventId: "c1",
+      traceId: traceId(7),
+      occurredAt: new Date(T0 + 100_010),
+      payload: {},
+    },
+  ]);
   return { client, db };
 }
 

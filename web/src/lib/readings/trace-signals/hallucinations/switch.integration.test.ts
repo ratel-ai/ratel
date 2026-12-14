@@ -60,9 +60,8 @@ function fixtures() {
 
 async function seeded(): Promise<{ client: PGlite; db: Db }> {
   const { client, db } = await setupDb();
-  await seedLedger(client, db, fixtures());
-  await client.query(
-    `update trace_events set payload = payload || jsonb_build_object('requested_tool_id', 'get_task') where tool_id = 'entity_lookup'`,
+  await seedLedger(client, db, fixtures(), (row) =>
+    row.toolId === "entity_lookup" ? { ...row, payload: { requested_tool_id: "get_task" } } : row,
   );
   return { client, db };
 }
@@ -87,7 +86,7 @@ function reading(
       enabled,
       listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
       loadBasis: async (p, w) => chooseRunBasis(await loadRunBasisCounts(p, w, db)),
-      loadCallFacts: (p, ids) => loadCallFacts(p, ids, db),
+      loadCallFacts: (p, ids) => loadCallFacts(p, ids),
       loadCatalog: (p) => loadCatalogIdentities(p, (id) => loadCatalogNames(id, db)),
       loadReplyTexts: (p, turns) => loadTurnReplies(p, turns, db),
       loadFalseSuccessTurns: (p, range) => loadFalseSuccessTurns(p, range, db),

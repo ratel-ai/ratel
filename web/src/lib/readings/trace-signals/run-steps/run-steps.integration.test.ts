@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { PGlite } from "@electric-sql/pglite";
 import { turn } from "@/lib/ledger/test-support";
+import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
 import { loadStepSpans } from "@/lib/readings/trace-signals/run-steps/query";
 import { readRunSteps } from "@/lib/readings/trace-signals/run-steps/read";
 import { parseStoredRunSteps } from "@/lib/readings/trace-signals/run-steps/types";
@@ -23,62 +23,60 @@ const NOW = new Date("2026-09-02T00:00:00Z");
 const WINDOW = { start: new Date("2026-08-01T00:00:00Z"), end: NOW };
 let counter = 0;
 
-async function insertSpan(
-  client: PGlite,
-  span: {
-    traceId: string;
-    name: string;
-    spanClass?: string;
-    parent?: string | null;
-    session?: string | null;
-    model?: string | null;
-    at: string;
-    ms?: number;
-    status?: number;
-    attributes?: object;
-  },
-): Promise<string> {
+async function insertSpan(span: {
+  traceId: string;
+  name: string;
+  spanClass?: string;
+  parent?: string | null;
+  session?: string | null;
+  model?: string | null;
+  at: string;
+  ms?: number;
+  status?: number;
+  attributes?: object;
+}): Promise<string> {
   counter += 1;
   const spanId = counter.toString(16).padStart(16, "0");
-  await client.query(
-    `insert into otel_spans (id, project_id, trace_id, span_id, parent_span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, session_id, model, attributes)
-     values ($1, $2, $3, $4, $5, $6, 1, $7, $8, $8, $9, $10, $11, $12, $13::jsonb)`,
-    [
-      `00000000-0000-4000-8000-${counter.toString().padStart(12, "0")}`,
-      PROJECT_ID,
-      span.traceId,
+  const at = new Date(span.at);
+  await seedSpans([
+    {
+      id: `00000000-0000-4000-8000-${counter.toString().padStart(12, "0")}`,
+      projectId: PROJECT_ID,
+      traceId: span.traceId,
       spanId,
-      span.parent ?? null,
-      span.name,
-      span.spanClass ?? "other",
-      span.at,
-      span.ms ?? 100,
-      span.status ?? 0,
-      span.session ?? null,
-      span.model ?? null,
-      JSON.stringify(span.attributes ?? {}),
-    ],
-  );
+      parentSpanId: span.parent ?? null,
+      name: span.name,
+      kind: 1,
+      spanClass: span.spanClass ?? "other",
+      startedAt: at,
+      endedAt: at,
+      durationMs: span.ms ?? 100,
+      statusCode: span.status ?? 0,
+      sessionId: span.session ?? null,
+      model: span.model ?? null,
+      attributes: (span.attributes ?? {}) as Record<string, unknown>,
+    },
+  ]);
   return spanId;
 }
 
-async function seedSpans(client: PGlite): Promise<void> {
+async function seedFlowSpans(): Promise<void> {
   for (let i = 0; i < 5; i += 1) {
     // Inside the signal run's window (the days before NOW); traces differ by id.
     const day = "2026-09-01";
     // A pipeline: plain steps under a root, no model and no tool.
-    const root = await insertSpan(client, {
+    const root = await insertSpan({
       traceId: `pipe-${i}`,
       name: "nightly_ingest",
       at: `${day}T01:00:00Z`,
     });
-    await insertSpan(client, {
+    await insertSpan({
       traceId: `pipe-${i}`,
       name: "extract",
       parent: root,
       at: `${day}T01:00:01Z`,
     });
-    await insertSpan(client, {
+    await insertSpan({
       traceId: `pipe-${i}`,
       name: "load",
       parent: root,
@@ -90,7 +88,7 @@ async function seedSpans(client: PGlite): Promise<void> {
       ["a", "10:00:00"],
       ["b", "10:01:00"],
     ] as const) {
-      const call = await insertSpan(client, {
+      const call = await insertSpan({
         traceId: `chat-${i}-${t}`,
         name: "chat gpt-5",
         spanClass: "llm_call",
@@ -99,7 +97,7 @@ async function seedSpans(client: PGlite): Promise<void> {
         at: `${day}T${at}Z`,
       });
       // The HTTP request inside the model call is part of that step.
-      await insertSpan(client, {
+      await insertSpan({
         traceId: `chat-${i}-${t}`,
         name: "POST",
         parent: call,
@@ -107,7 +105,7 @@ async function seedSpans(client: PGlite): Promise<void> {
       });
     }
     // An MCP server: one tool call per trace.
-    await insertSpan(client, {
+    await insertSpan({
       traceId: `mcp-${i}`,
       name: "execute_tool task_get",
       spanClass: "tool",
@@ -118,9 +116,9 @@ async function seedSpans(client: PGlite): Promise<void> {
 }
 
 test("pipelines, chats and tool servers read as one model of steps", async () => {
-  const { client, db } = await setupDb();
-  await seedSpans(client);
-  const flows = await readRunSteps(PROJECT_ID, WINDOW, db);
+  await setupDb();
+  await seedFlowSpans();
+  const flows = await readRunSteps(PROJECT_ID, WINDOW);
 
   assert.equal(flows.runs, 20, "a run is a turn: 5 pipeline traces, 10 chat turns, 5 tool calls");
   assert.equal(flows.conversations, 15, "the 10 chat turns came from 5 conversations");
@@ -137,9 +135,9 @@ test("pipelines, chats and tool servers read as one model of steps", async () =>
 });
 
 test("a busy window reads its newest spans and says so", async () => {
-  const { client, db } = await setupDb();
-  await seedSpans(client);
-  const page = await loadStepSpans(PROJECT_ID, WINDOW, db, 4);
+  await setupDb();
+  await seedFlowSpans();
+  const page = await loadStepSpans(PROJECT_ID, WINDOW, undefined, 4);
   assert.equal(page.spans.length, 4);
   assert.equal(page.truncated, true);
 });
@@ -147,13 +145,13 @@ test("a busy window reads its newest spans and says so", async () => {
 test("the signal run stores step sequences", async () => {
   const { client, db } = await setupDb();
   await seedLedger(client, db, [turn({ lane: "otlp", traceId: "mcp-0" }).end("task_get")]);
-  await seedSpans(client);
+  await seedFlowSpans();
   await computeProjectTraceSignals(
     PROJECT_ID,
     { trigger: "manual" },
     {
       ...jobDeps(db, NOW),
-      readRunSteps: (projectId, window) => readRunSteps(projectId, window, db),
+      readRunSteps: (projectId, window) => readRunSteps(projectId, window),
     },
   );
   const [run] = (

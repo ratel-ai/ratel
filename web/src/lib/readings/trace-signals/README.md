@@ -84,7 +84,7 @@ Stored signals carry
 release resolves at its first miss instead of its second.
 
 **Run steps (ADR-0020).** One model of steps for every project, with no project
-kind. `run-steps/query.ts` reads a window's `otel_spans` (the newest 50,000 at most), and
+kind. `run-steps/query.ts` reads a window's spans from ClickHouse (the newest 50,000 at most), and
 `run-steps/fold.ts` folds them: a run is one turn (one trace's spans), its conversation counted per flow
 but not the unit; a step is
 any span, named as the Traces view names it (`ingest/otlp/step-kind.ts`); a span inside a model,
@@ -112,7 +112,7 @@ the same runs. A reading with no tool call at all (`callsNoTool`) has its failed
 provider has without any content: failures by release, one caller misusing a tool, a tool
 failing on many calls, people giving up after a failed run, stalled calls against the tool's
 own median (long-polls left out), and `gen_ai.agent.name` / `ratel.run.*` coverage gaps. They
-read the root spans of `otel_spans` (`otel-facts-query.ts`): a run fails when its last call
+read the root spans from ClickHouse (`otel-facts-query.ts`): a run fails when its last call
 failed, its root errored or its `ratel.run.outcome` says so, which the Completed tile counts too.
 
 **Seams.** `register.ts` fills the ledger's `ledgerSeams` (`enqueueReading`,
@@ -150,12 +150,9 @@ through `featureEnabled`; `switch.integration.test.ts` runs the job behind the r
 or written.
 The page files (`page-*`, `paths`, `rate-card`, `turn-markers`) are `lib/views/health/hallucinations`.
 
-**Where the events come from.** Each read of `trace_events` here reads ClickHouse when the
-telemetry reads go there (`telemetryReadStore`, ADR-0025), and runs its Postgres query as before
-without a ClickHouse URL. A join with the turn ledger or a reading's table, which stay in
+**Where the trace data comes from.** The events (`trace_events`), spans and trace summaries are
+read from ClickHouse (ADR-0025). A join with the turn ledger or a reading's table, which stay in
 Postgres, is two steps: the ids from Postgres, then the events by id from ClickHouse
-(`../trace-event-reads.ts`). The model calls' messages (`events`) stay in Postgres. The copy is
-written after the Postgres commit and waits for its insert, so a run reads the events of the
-turns it reads. `trace-events-clickhouse.integration.test.ts` compares each moved read on both
-stores, and a whole run (signals, outcomes, self-corrections, hallucinations) with the events
-only in ClickHouse; it needs `TEST_CLICKHOUSE_URL` and runs in the CI job `clickhouse`.
+(`../trace-event-reads.ts`). The model calls' messages (`events`) stay in Postgres. The tests
+seed ClickHouse: `signals/integration-support.ts` writes the fixtures' events there
+(`seedLedger`, `seedFixtureEvents`) and clears the project's rows on each `setupDb`.

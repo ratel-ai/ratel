@@ -1,21 +1,20 @@
 import type { RqlExecutor } from "../ports/executor";
-import { RqlBusyError, RqlQueryError, RqlSetupError } from "../ports/executor";
+import { RqlQueryError, RqlSetupError } from "../ports/executor";
 import type { RqlType } from "./catalog";
 import type { RqlCompileResult } from "./compile";
 import type { RqlGate, RqlPlaces } from "./gate";
 import { RQL_LIMITS } from "./limits";
-import { cutCellsSql, maxRowBytes, shapeRows } from "./result";
+import { shapeRows } from "./result";
 
 /**
- * Runs a compiled query on the executor: the gate of the project first, then a place of the pool
- * (`RqlPlaces`: the organizations take them in turns), then one row more than
- * the limit (only the parameter at `limitParam` changes), so a result that a cap of Ratel cut (the
- * default limit, or `maxLimit`, which a LIMIT of that size or more reads as) is marked
- * `truncated`. Rows past the query's own LIMIT under `maxLimit` are no cut: it asked for that many. The rows are cut to the cell and byte caps of `RQL_LIMITS` (`result.ts`), and a
- * cut marks the result `truncated` too. The database cuts each long cell first (`cutCellsSql`), and
- * the executor reads the rows in batches sized by `maxRowBytes`, so the rows it holds stay under
- * `resultHoldFactor` times `maxResultBytes`. Database errors become RQL errors with a code, a message
- * and a fix, as the compiler's errors.
+ * Runs a compiled query on the executor: the gate of the project first, then a place of RQL
+ * (`RqlPlaces`: the organizations take them in turns), then one row more than the limit, so a
+ * result that a cap of Ratel cut (the default limit, or `maxLimit`, which a LIMIT of that size or
+ * more reads as) is marked `truncated`. Rows past the query's own LIMIT under `maxLimit` are no
+ * cut: it asked for that many. The rows are cut to the cell and byte caps of `RQL_LIMITS`
+ * (`result.ts`), and a cut marks the result `truncated` too. The database cuts each long cell
+ * first, and the executor stops reading past `maxResultBytes`. Database errors become RQL errors
+ * with a code, a message and a fix, as the compiler's errors.
  */
 
 export type RqlCompiled = Extract<RqlCompileResult, { ok: true }>;
@@ -63,11 +62,6 @@ export interface RqlRunContext {
   timeoutMs: number;
 }
 
-/** Postgres SQLSTATEs the runner names. */
-const QUERY_CANCELED = "57014";
-const INSUFFICIENT_PRIVILEGE = "42501";
-const READ_ONLY_SQL_TRANSACTION = "25006";
-
 export async function executeCompiled(
   compiled: RqlCompiled,
   context: RqlRunContext,
@@ -87,23 +81,11 @@ export async function executeCompiled(
     if (!free) return { ok: false, error: poolBusyError() };
     const rows = await context.executor.execute({
       projectId: context.projectId,
-      sql: cutCellsSql(compiled.sql, compiled.columns),
-      params: compiled.params.map((value, i) =>
-        i === compiled.limitParam ? compiled.limit + 1 : value,
-      ),
-      ...(compiled.query
-        ? {
-            checked: {
-              query: compiled.query,
-              columns: compiled.columns,
-              limit: compiled.limit + 1,
-            },
-          }
-        : {}),
+      query: compiled.query,
+      columns: compiled.columns,
+      limit: compiled.limit + 1,
       timeoutMs: context.timeoutMs,
       maxBytes: RQL_LIMITS.maxResultBytes,
-      maxRowBytes: maxRowBytes(compiled.columns),
-      maxHeldBytes: RQL_LIMITS.resultHoldFactor * RQL_LIMITS.maxResultBytes,
     });
     const shaped = shapeRows(
       rows,
@@ -121,11 +103,11 @@ export async function executeCompiled(
   }
 }
 
-/** The error of a run that got no place of the pool, or no connection, in its wait. */
+/** The error of a run that got no place in its wait. */
 function poolBusyError(): RqlRunError {
   return {
     code: "rql_busy",
-    message: "Every RQL connection of this server, or every place of this organization, is in use.",
+    message: "Every RQL place of this server, or every place of this organization, is in use.",
     fix: "Wait a few seconds, then run the query again.",
   };
 }
@@ -139,45 +121,32 @@ export function busyError(max: number = RQL_LIMITS.parallelQueriesPerProject): R
   };
 }
 
-/** The SQLSTATE of a database error; an `RqlQueryError` of another engine gives the one of its kind. */
-function queryErrorCode(error: unknown): string | undefined {
-  if (error instanceof RqlQueryError) {
-    if (error.kind === "timeout") return QUERY_CANCELED;
-    if (error.kind === "permission") return INSUFFICIENT_PRIVILEGE;
-    if (error.kind === "read_only") return READ_ONLY_SQL_TRANSACTION;
-    return "";
-  }
-  const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === "string" ? code : undefined;
-}
-
 /** The RQL error of a database error, or `undefined` for an error that is not one (a bug). */
 function runError(error: unknown, timeoutMs: number): RqlRunError | undefined {
-  if (error instanceof RqlBusyError) return poolBusyError();
   if (error instanceof RqlSetupError) {
     return {
       code: "rql_unavailable",
-      message: "RQL is not set up on this database: the read-only role or its connection failed.",
-      fix: "Ask the operator to create the role ratel_rql as a superuser and to run GRANT ratel_rql TO <the user of RQL_DATABASE_URL, else DATABASE_URL> (the RQL README, Setup of the role).",
+      message:
+        "RQL is not set up on ClickHouse: CLICKHOUSE_RQL_PASSWORD is not set, or the user of RQL could not log in.",
+      fix: "Ask the operator to set CLICKHOUSE_RQL_PASSWORD (docker-compose.yml sets it) and to restart the server: the ClickHouse migration creates the user of RQL with it (the RQL README, Setup).",
     };
   }
-  const code = queryErrorCode(error);
-  if (code === undefined) return undefined;
-  if (code === QUERY_CANCELED) {
+  if (!(error instanceof RqlQueryError)) return undefined;
+  if (error.kind === "timeout") {
     return {
       code: "rql_timeout",
       message: `The query ran longer than ${timeoutMs / 1000} seconds and was stopped.`,
       fix: "Read less: give a shorter window, add a WHERE filter, or group by fewer columns.",
     };
   }
-  if (code === INSUFFICIENT_PRIVILEGE) {
+  if (error.kind === "permission") {
     return {
       code: "rql_permission_denied",
       message: "The query read something outside the rql views.",
       fix: "Read only the tables events, traces, scores, sessions and users.",
     };
   }
-  if (code === READ_ONLY_SQL_TRANSACTION) {
+  if (error.kind === "read_only") {
     return {
       code: "rql_read_only",
       message: "RQL is read-only: the query tried to write.",
@@ -186,7 +155,7 @@ function runError(error: unknown, timeoutMs: number): RqlRunError | undefined {
   }
   return {
     code: "rql_query_failed",
-    message: `The database refused the query: ${error instanceof Error ? error.message : String(error)}`,
+    message: `The database refused the query: ${error.message}`,
     fix: "Change the query as the message says, or call describe_rql_schema for the columns and functions.",
   };
 }

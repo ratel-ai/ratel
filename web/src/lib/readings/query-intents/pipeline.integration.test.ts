@@ -23,6 +23,10 @@ import {
   recordQueryIntentOccurrences,
 } from "@/lib/readings/query-intents/queries";
 import { queryIntentOccurrences, queryIntents } from "@/lib/readings/query-intents/schema";
+import {
+  clearTraceEvents,
+  dropTraceEventForeignKeys,
+} from "@/lib/readings/trace-event-test-support";
 
 /**
  * The Phase-3 demo, run for real against an in-process Postgres (PGlite): apply
@@ -36,7 +40,10 @@ const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 const BASE = Date.parse("2026-06-27T00:00:00Z");
 
 async function setup(): Promise<{ db: QueryIntentsDb; client: PGlite }> {
+  // The events are written to this process's ClickHouse, shared by the file's tests.
+  await clearTraceEvents();
   const client = await createMigratedPGlite();
+  await dropTraceEventForeignKeys(client);
   await client.exec(
     `insert into organizations (id, name, slug) values ('${ORG_ID}', 'Acme', 'acme');
      insert into projects (id, organization_id, name, slug) values ('${PROJECT_ID}', '${ORG_ID}', 'P', 'p');`,
@@ -75,7 +82,7 @@ function ev(
 function realDeps(db: QueryIntentsDb): QueryIntentsDeps {
   return {
     getWatermark: (projectId) => getQueryIntentsWatermark(projectId, db),
-    listNewSearchEvents: (projectId, since) => listNewSearchQueryEvents(projectId, since, db),
+    listNewSearchEvents: listNewSearchQueryEvents,
     lookupExactCanonicals: (projectId, texts) =>
       getQueryIntentsByNormalizedTexts(projectId, texts, db),
     listExistingCanonicals: (projectId) => listQueryIntentsForMatching(projectId, db),
@@ -261,7 +268,7 @@ test("recordQueryIntentOccurrences recomputes counts from the ledger (idempotent
     parseTraceEvents([ev("generate a changelog", 10), ev("generate a changelog", 5)]).valid,
     db,
   );
-  const [{ id: a }, { id: b }] = await listNewSearchQueryEvents(PROJECT_ID, null, db);
+  const [{ id: a }, { id: b }] = await listNewSearchQueryEvents(PROJECT_ID, null);
 
   const first = await recordQueryIntentOccurrences(PROJECT_ID, [occ(a, 10)], db);
   assert.equal(first.occurrencesAdded, 1);

@@ -13,6 +13,7 @@ import {
   readIntentBreakdowns,
   resetBreakdownCache,
 } from "@/lib/views/intents/breakdown-queries";
+import { copyTraceEventsToClickHouse } from "@/lib/views/traces/trace-events-test-seed";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -93,7 +94,10 @@ async function setup(): Promise<{ client: PGlite; db: BoundReadDb }> {
     insert into trace_topics (project_id, topic_id, name, input_hash) values
       ('${PROJECT}', 'delivery', 'Delivery status', 'h1'), ('${PROJECT}', 'schedule', 'Schedule status', 'h2');
   `);
-  return { client, db: drizzle(client, { schema }) as unknown as BoundReadDb };
+  const db = drizzle(client, { schema }) as unknown as BoundReadDb;
+  // The assignments reference the events in Postgres; the reads take them from ClickHouse.
+  await copyTraceEventsToClickHouse(db as never, [PROJECT]);
+  return { client, db };
 }
 
 test("each turn's ask is the one its Intent was read from: first search with a query, the turn's message, the trace's first prompt", async () => {

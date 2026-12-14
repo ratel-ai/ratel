@@ -19,8 +19,8 @@ import { traceFilterCondition } from "./trace-filter-sql";
  * The trace reads beyond `queries.ts` on ClickHouse (ADR-0025): the Logs tab, the runs list's
  * tools and asks, the attribute keys of RQL, the facets of the trace filters and trace properties,
  * the tab summaries, and the summary rows the Sessions reads join with the turn ledger. Each
- * returns the rows its Postgres twin reads, from `spans`, `logs` and `traces` with `FINAL`, so a
- * read sees one row per key and no deleted row.
+ * reads `spans`, `logs` and `traces` with `FINAL`, so a read sees one row per key and no deleted
+ * row. The rows keep the shapes the Postgres reads gave before.
  */
 
 type Db = ClickHouseClient;

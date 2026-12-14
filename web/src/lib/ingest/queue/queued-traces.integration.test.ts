@@ -21,6 +21,8 @@ import {
   testQueue,
   tracesRouteDeps,
 } from "./test-support";
+import { fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
+import { chTestRows } from "@/lib/platform/clickhouse/test-rows";
 
 const REAL = join(import.meta.dirname, "../otlp/__fixtures__/real");
 const FIXTURES = readdirSync(REAL, { withFileTypes: true })
@@ -284,10 +286,12 @@ test("a span without a usable time takes the time of accept in every table", asy
   await drain(queue, envelopeHandler(deployment), 1);
   const { rows } = await deployment.client.query<{ at: Date }>(`
     select occurred_at as at from events where project_id = '${PROJECT_ID}'
-    union all select event_time from event_metrics
-    union all select occurred_at from trace_events where type = 'otlp_model_call'`);
+    union all select event_time from event_metrics`);
+  const [call] = await chTestRows<{ at: string }>(
+    "SELECT toString(occurred_at) AS at FROM trace_events FINAL WHERE type = 'otlp_model_call'",
+  );
   assert.deepEqual(
-    rows.map(({ at }) => at.toISOString()),
+    [...rows.map(({ at }) => at.toISOString()), fromChDateTime(call?.at ?? "").toISOString()],
     Array(3).fill("2026-11-20T10:00:00.000Z"),
   );
   await deployment.client.close();

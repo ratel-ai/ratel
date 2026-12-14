@@ -10,7 +10,6 @@ import {
 } from "@/lib/ingest/otlp/content-view";
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
 import { events } from "@/lib/ingest/otlp/schema";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
@@ -55,7 +54,6 @@ const ID_CHUNK = 500;
 const EVENT_TIME = sql`coalesce(${events.occurredAt}, ${events.receivedAt})`;
 /** A user message with text in an ADR-0007 payload, tested in the database. */
 const HAS_USER_TEXT = sql<boolean>`jsonb_path_exists(${events.payload}, '$.messages[*] ? (@.role == "user" && ((@.content.type() == "string" && @.content != "") || exists(@.content[*] ? (@.type == "text" && @.text != ""))))')`;
-const DERIVED_PROMPT = sql<string>`btrim(${traceEvents.payload} ->> 'prompt')`;
 const logger = getLogger("traces/payload-content");
 
 /** The trace's payload content, or null when it has neither stored calls nor a derived ask. */
@@ -66,7 +64,7 @@ export async function loadPayloadContent(
 ): Promise<PayloadContent | null> {
   const calls = await loadPayloadCalls(projectId, traceId, db);
   const content = buildPayloadContent(calls);
-  const ask = content.ask ?? (await derivedAsks(projectId, [traceId], db)).get(traceId) ?? null;
+  const ask = content.ask ?? (await derivedAsks(projectId, [traceId])).get(traceId) ?? null;
   if (calls.length === 0 && ask === null) return null;
   return { view: content.view, ask };
 }
@@ -204,7 +202,7 @@ export async function listCapturedAsks(
     }
   }
   const missing = ids.filter((id) => !out.has(id));
-  for (const [traceId, ask] of await derivedAsks(projectId, missing, db)) out.set(traceId, ask);
+  for (const [traceId, ask] of await derivedAsks(projectId, missing)) out.set(traceId, ask);
   return out;
 }
 
@@ -261,35 +259,20 @@ async function derivedAsksFromClickHouse(
   );
 }
 
-/** The first prompt ingest derived into `trace_events` for each run. */
+/** The first prompt ingest derived into the ClickHouse `trace_events` for each run. */
 async function derivedAsks(
   projectId: string,
   traceIds: readonly string[],
-  db: PayloadDb,
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  const client = traceIds.length > 0 ? await telemetryReadClient() : null;
+  if (traceIds.length === 0) return out;
+  const client = await telemetryReadClient();
   for (let i = 0; i < traceIds.length; i += ID_CHUNK) {
-    const rows = client
-      ? await derivedAsksFromClickHouse(client, projectId, traceIds.slice(i, i + ID_CHUNK))
-      : await db
-          .selectDistinctOn([traceEvents.traceId], {
-            traceId: traceEvents.traceId,
-            prompt: DERIVED_PROMPT,
-          })
-          .from(traceEvents)
-          .where(
-            and(
-              eq(traceEvents.projectId, projectParam(projectId)),
-              inArray(traceEvents.traceId, traceIds.slice(i, i + ID_CHUNK)),
-              eq(traceEvents.type, OTLP_MODEL_CALL),
-              sql`${DERIVED_PROMPT} <> ''`,
-            ),
-          )
-          .orderBy(
-            traceEvents.traceId,
-            sql`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`,
-          );
+    const rows = await derivedAsksFromClickHouse(
+      client,
+      projectId,
+      traceIds.slice(i, i + ID_CHUNK),
+    );
     for (const row of rows) if (row.traceId && row.prompt) out.set(row.traceId, row.prompt);
   }
   return out;

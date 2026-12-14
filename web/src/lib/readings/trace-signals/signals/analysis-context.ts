@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, lt, max, notInArray, sql, sum } from "drizzle-orm";
 import { loadCatalogInventory } from "@/lib/ingest/runtime-catalog/inventory";
 import { runtimeCatalogEntries } from "@/lib/ingest/runtime-catalog/schema";
-import { toolUsageCounters, traceEvents } from "@/lib/ingest/trace-events/schema";
+import { toolUsageCounters } from "@/lib/ingest/trace-events/schema";
 import { ledgerStartedAt, type SignalsDb } from "@/lib/ledger/closed-turns";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
@@ -28,8 +28,8 @@ import {
 /**
  * What a signal run reads besides turns: the catalog, the usage counters, the intent
  * graph's clusters, the OpenTelemetry facts, the previous run's workflows and how the
- * window's runs were cut. Every function takes an injectable `db` so the job tests
- * against PGlite.
+ * window's runs were cut. The trace events are read from ClickHouse (ADR-0025); the Postgres
+ * reads take an injectable `db` so the job tests against PGlite.
  *
  * Owned (ADR-0004): the L4 half of upstream's signals ledger module. The closed-turn
  * readers it shares a file with upstream are `lib/ledger/closed-turns.ts`, so the ledger
@@ -67,28 +67,14 @@ export async function countFixesSince(
     if (fixes.includes("turn_ids")) out.turn_ids = row?.declared ?? 0;
     if (fixes.includes("tool_calls")) out.tool_calls = row?.tools ?? 0;
   }
-  const client = fixes.includes("user_messages") ? await telemetryReadClient() : null;
-  if (client) {
+  if (fixes.includes("user_messages")) {
     const [row] = await chRows<{ n: number }>(
-      client,
+      await telemetryReadClient(),
       ch`SELECT count() AS n FROM ${TRACE_EVENTS}
         WHERE project_id = ${projectId} AND type = 'turn_start' AND received_at >= ${since}
           AND ${payloadFilled("user_message")}`,
     );
     out.user_messages = Number(row?.n ?? 0);
-  } else if (fixes.includes("user_messages")) {
-    const [row] = await db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(traceEvents)
-      .where(
-        and(
-          eq(traceEvents.projectId, projectId),
-          eq(traceEvents.type, "turn_start"),
-          gte(traceEvents.receivedAt, since),
-          sql`coalesce(${traceEvents.payload} ->> 'user_message', '') <> ''`,
-        ),
-      );
-    out.user_messages = row?.n ?? 0;
   }
   return out;
 }
@@ -187,11 +173,7 @@ export async function loadAnalysisContext(
       loadOtelFacts(projectId, window, db, undefined, options),
       loadPreviousWorkflows(projectId, db),
       loadRunBasisCounts(projectId, window, db),
-      loadExperimentSearches(
-        projectId,
-        { from: window.scanStart ?? window.start, to: window.end },
-        db,
-      ),
+      loadExperimentSearches(projectId, { from: window.scanStart ?? window.start, to: window.end }),
     ]);
   return {
     context: {
@@ -220,35 +202,18 @@ export const MAX_EXPERIMENT_EVENTS = 200_000;
 export async function loadExperimentSearches(
   projectId: string,
   range: { from: Date; to: Date },
-  db: Pick<SignalsDb, "select"> = getDb(),
 ): Promise<Map<string, number[]>> {
-  const client = await telemetryReadClient();
-  const rows = client
-    ? (
-        await chRows<{ sessionId: string; occurredAt: string }>(
-          client,
-          ch`SELECT session_id AS sessionId, occurred_at AS occurredAt FROM ${TRACE_EVENTS}
+  const rows = (
+    await chRows<{ sessionId: string; occurredAt: string }>(
+      await telemetryReadClient(),
+      ch`SELECT session_id AS sessionId, occurred_at AS occurredAt FROM ${TRACE_EVENTS}
             WHERE project_id = ${projectId} AND startsWith(type, 'experiment_')
               AND session_id IS NOT NULL
               AND occurred_at >= ${range.from} AND occurred_at < ${range.to}
             ORDER BY occurred_at DESC
             LIMIT ${MAX_EXPERIMENT_EVENTS}`,
-        )
-      ).map((row) => ({ sessionId: row.sessionId, occurredAt: chDate(row.occurredAt) }))
-    : await db
-        .select({ sessionId: traceEvents.sessionId, occurredAt: traceEvents.occurredAt })
-        .from(traceEvents)
-        .where(
-          and(
-            eq(traceEvents.projectId, projectId),
-            sql`starts_with(${traceEvents.type}, 'experiment_')`,
-            sql`${traceEvents.sessionId} is not null`,
-            gte(traceEvents.occurredAt, range.from),
-            lt(traceEvents.occurredAt, range.to),
-          ),
-        )
-        .orderBy(desc(traceEvents.occurredAt))
-        .limit(MAX_EXPERIMENT_EVENTS);
+    )
+  ).map((row) => ({ sessionId: row.sessionId, occurredAt: chDate(row.occurredAt) }));
   const bySession = new Map<string, number[]>();
   for (const row of rows) {
     if (!row.sessionId || !row.occurredAt) continue;
@@ -314,46 +279,24 @@ export async function loadSucceededTools(
   db: Pick<SignalsDb, "select"> = getDb(),
 ): Promise<Set<string>> {
   if (toolIds.length === 0) return new Set();
-  const client = await telemetryReadClient();
-  if (client) return succeededToolsFromClickHouse(client, projectId, toolIds, window, db);
-  const rows = await db
-    .select({ targetId: traceTurnSteps.targetId })
-    .from(traceTurnSteps)
-    .leftJoin(
-      traceEvents,
-      and(eq(traceEvents.id, traceTurnSteps.traceEventId), eq(traceEvents.projectId, projectId)),
-    )
-    .where(
-      and(
-        eq(traceTurnSteps.projectId, projectId),
-        eq(traceTurnSteps.targetType, "tool"),
-        inArray(traceTurnSteps.targetId, [...toolIds]),
-        eq(traceTurnSteps.outcome, "ok"),
-        sql`${traceEvents.payload} -> 'result_no_such_tool' is null`,
-        gte(traceTurnSteps.occurredAt, window.windowStart),
-        lt(traceTurnSteps.occurredAt, window.windowEnd),
-      ),
-    )
-    .groupBy(traceTurnSteps.targetId);
-  return new Set(rows.flatMap((r) => (r.targetId ? [r.targetId] : [])));
+  return succeededToolsFromClickHouse(projectId, toolIds, window, db);
 }
 
 /** How far a step's time may be from its event's, for the window of the events' read. */
 const STEP_EVENT_SLACK_MS = 24 * 60 * 60_000;
 
 /**
- * `loadSucceededTools` on ClickHouse (ADR-0025), in two steps: the window's tool events whose
- * result said no such tool exists, from ClickHouse (few), then the ok steps without them.
+ * `loadSucceededTools` in two steps: the window's tool events whose result said no such tool
+ * exists, from ClickHouse (ADR-0025, few), then the ok steps without them from the ledger.
  */
 async function succeededToolsFromClickHouse(
-  client: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
   projectId: string,
   toolIds: readonly string[],
   window: { windowStart: Date; windowEnd: Date },
   db: Pick<SignalsDb, "select">,
 ): Promise<Set<string>> {
   const flagged = await chRows<{ id: string }>(
-    client,
+    await telemetryReadClient(),
     ch`SELECT id FROM ${TRACE_EVENTS}
       WHERE project_id = ${projectId} AND ${payloadHas("result_no_such_tool")}
         AND event_time >= ${new Date(window.windowStart.getTime() - STEP_EVENT_SLACK_MS)}

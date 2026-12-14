@@ -151,7 +151,7 @@ export DATABASE_SSL=disable
 unset RATEL_COMPOSITION
 # Only the throwaway ClickHouse below: never one from the shell. ClickHouse is required.
 unset CLICKHOUSE_URL CLICKHOUSE_USER CLICKHOUSE_PASSWORD CLICKHOUSE_DATABASE CLICKHOUSE_CLUSTER \
-  CLICKHOUSE_READS CLICKHOUSE_RQL_PASSWORD CLICKHOUSE_ONLY
+  CLICKHOUSE_RQL_PASSWORD CLICKHOUSE_ONLY
 
 CH_PORT=$(free_port)
   # Access management: the migration creates the RQL user.

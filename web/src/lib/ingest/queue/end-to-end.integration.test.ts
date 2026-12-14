@@ -10,12 +10,13 @@ import {
 } from "@/lib/ingest/otlp/queries";
 import { handleTracesRequest, type TracesHandlerDeps } from "@/lib/ingest/otlp/route-handler";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
+import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import type { ApiKey } from "@/lib/platform/projects/schema";
 import {
   type Db,
   ORGANIZATION_ID,
   PROJECT_ID,
-  setupDb,
+  setupDb as setupPostgres,
 } from "@/lib/readings/trace-signals/signals/integration-support";
 import type { IngestQueueAcceptDeps } from "./accept";
 import { drainIngestBatches, type IngestQueueStore } from "./drain";
@@ -133,10 +134,21 @@ function store(db: Db): IngestQueueStore {
 
 const silent = { info: () => {}, warn: () => {}, error: () => {} };
 
+/**
+ * A fresh database, and empty trace tables in ClickHouse, the one store of the trace data of this
+ * process: a test that compares two databases fills them one after the other.
+ */
+async function setupDb() {
+  await clearTraceTables();
+  return setupPostgres();
+}
+
 async function counts(client: PGlite): Promise<Record<string, number>> {
   const one = async (sql: string) => Number((await client.query<{ n: number }>(sql)).rows[0].n);
   return {
-    spans: await one("select count(*)::int as n from otel_spans"),
+    spans: Number(
+      (await chTestRows<{ n: number }>("SELECT toInt32(count()) AS n FROM spans FINAL"))[0]?.n,
+    ),
     events: await one("select count(*)::int as n from events"),
     queued: await one("select count(*)::int as n from ingest_batches where status = 'queued'"),
     done: await one("select count(*)::int as n from ingest_batches where status = 'done'"),

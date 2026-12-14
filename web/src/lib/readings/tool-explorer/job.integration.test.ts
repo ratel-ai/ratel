@@ -139,7 +139,7 @@ function exploreDeps(
         loadWorkflows: (p) => loadPreviousWorkflows(p, db),
         intentsForTurns: (p, turns) => intentsForTurns(p, turns, db),
         loadIntentTexts: (p, ids) => loadIntentTexts(p, ids, db),
-        loadErrorMessages: (p, ids) => errorMessagesFor(p, ids, db),
+        loadErrorMessages: errorMessagesFor,
         analysis: { cousage: { minSupport: 5, minShare: 0 } },
       }),
     observability: {

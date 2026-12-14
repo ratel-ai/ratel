@@ -27,6 +27,7 @@ import {
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
 import { loadOtelFacts } from "@/lib/readings/trace-signals/signals/otel-facts-query";
+import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 
 /**
  * Real libraries' exports POSTed to the traces route, body by body as they
@@ -95,6 +96,8 @@ async function ingest(
   name: string,
   order: "sent" | "reversed" = "sent",
 ): Promise<{ client: PGlite; db: Db }> {
+  // The trace data is stored in ClickHouse: every run starts with empty tables.
+  await clearTraceTables();
   const { client, db } = await setupDb();
   const bodies = loadFixture(name);
   for (const body of order === "sent" ? bodies : [...bodies].reverse()) {
@@ -130,11 +133,13 @@ async function runs(client: PGlite): Promise<StoredRun[]> {
   return result.rows;
 }
 
-async function count(client: PGlite, where: string): Promise<number> {
-  const result = await client.query<{ n: number }>(
-    `select count(*)::int as n from trace_events where project_id = '${PROJECT_ID}' and ${where}`,
+/** The project's stored trace events (in ClickHouse) that `where` (ClickHouse SQL) keeps. */
+async function count(_client: PGlite, where: string): Promise<number> {
+  const [row] = await chTestRows<{ n: number }>(
+    `SELECT toInt32(count()) AS n FROM trace_events FINAL
+      WHERE project_id = '${PROJECT_ID}' AND ${where}`,
   );
-  return result.rows[0]?.n ?? 0;
+  return Number(row?.n ?? 0);
 }
 
 const RUN_TOOLS = [
@@ -232,7 +237,10 @@ test("an MCP server without trace context or session: one run per call", async (
   assert.equal(stored.length, 8);
   assert.ok(stored.every((r) => r.key === `otlp:${r.session}`));
   assert.equal(
-    await count(client, `payload ->> 'root_tool' = 'true' and payload ->> 'has_session' = 'false'`),
+    await count(
+      client,
+      `JSONExtractRaw(payload, 'root_tool') = 'true' AND JSONExtractRaw(payload, 'has_session') = 'false'`,
+    ),
     8,
   );
   await client.close();

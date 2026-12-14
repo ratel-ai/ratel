@@ -24,7 +24,7 @@ export async function systemTriage(
     return codeChangeTriage(change, digest);
   }
   if (system.key === "trace_sweep") {
-    return sweepTriage(await readSweepDigest(db, routine.projectId, now));
+    return sweepTriage(await readSweepDigest(routine.projectId, now));
   }
   return { system: system.triage };
 }

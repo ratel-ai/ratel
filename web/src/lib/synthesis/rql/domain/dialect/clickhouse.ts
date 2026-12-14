@@ -5,15 +5,15 @@ import type { RqlCheckedQuery } from "../compile";
 import { RQL_LIMITS } from "../limits";
 import { type PageFilterSyntax, pageFilterConditions, pageFilterListValues } from "../page-filter";
 import type { RqlWindow } from "../window";
-import { quote, RQL_SCHEMA } from "./postgres";
 
 /**
- * The ClickHouse printer: ClickHouse SQL from the checked tree, with the same rows as the Postgres
- * print (`postgres.ts`) on the same data. Each name comes from the catalog, each value is a typed
- * query parameter `{pN:Type}`, and each output column is `cN`. No text of the query reaches the
- * SQL. The views of the database `rql` have the names and the types of the Postgres views.
+ * The printer of RQL: ClickHouse SQL from the checked tree. Each name comes from the catalog, each
+ * value is a typed query parameter `{pN:Type}`, and each output column is `cN`. No text of the
+ * query reaches the SQL. The views of the database `rql` have the names and the types of the
+ * catalog.
  *
- * Where ClickHouse differs from Postgres, the print says what Postgres does: an aggregate over no
+ * RQL keeps the meaning of standard SQL (Postgres), and where ClickHouse differs, the print says
+ * what standard SQL does: an aggregate over no
  * row is null (`-OrNull`), a null sorts as in Postgres (the null order is always printed), a
  * division by zero is an error, a null condition is false, a missing map key is null, and a time
  * bucket starts on a Monday at midnight UTC. The query runs with `CLICKHOUSE_RQL_SETTINGS`.
@@ -585,7 +585,7 @@ const LONG_TYPES: ReadonlySet<RqlType> = new Set(["text_list", "attributes", "pr
 const SQL_CELL_CHARS = RQL_LIMITS.maxCellChars + 1;
 
 /**
- * The SQL with each long cell cut in ClickHouse, as `cutCellsSql` cuts it in Postgres. A text
+ * The SQL with each long cell cut in ClickHouse, so a long value never reaches the runner whole. A text
  * keeps its first characters. A list or a map becomes its JSON, marked `j`, or, over the cap, the
  * first characters of its JSON, marked `s`: `decodeClickHouseRow` reads the mark. A timestamp is
  * read in UTC to the millisecond.
@@ -603,9 +603,9 @@ export function cutCellsClickHouseSql(sql: string, columns: readonly { type: Rql
 }
 
 /**
- * A row of `cutCellsClickHouseSql`, as JSONCompactEachRow gives it, in the values the Postgres
- * executor gives: a timestamp as an ISO 8601 string, a list or a map as its value (or the cut text
- * of its JSON). A 64-bit integer stays a string, as node-postgres gives it; `shapeRows` reads it.
+ * A row of `cutCellsClickHouseSql`, as JSONCompactEachRow gives it, in the values of a result: a
+ * timestamp as an ISO 8601 string, a list or a map as its value (or the cut text of its JSON). A
+ * 64-bit integer stays a string, as ClickHouse gives it; `shapeRows` reads it.
  */
 export function decodeClickHouseRow(
   row: readonly unknown[],
@@ -643,4 +643,13 @@ export function clickHouseErrorKind(
   if (PERMISSION_CODES.has(code)) return "permission";
   if (READ_ONLY_CODES.has(code)) return "read_only";
   return "failed";
+}
+
+/** The database of the RQL views. */
+export const RQL_SCHEMA = "rql";
+
+/** Quotes a name of the catalog. Only catalog names and `cN` reach this function. */
+export function quote(name: string): string {
+  if (!/^[a-z_][a-z0-9_]*$/.test(name)) throw new Error(`not a catalog name: ${name}`);
+  return `"${name}"`;
 }

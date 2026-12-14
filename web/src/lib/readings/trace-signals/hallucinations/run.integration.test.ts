@@ -53,24 +53,31 @@ function fixtures() {
 
 async function seeded(): Promise<{ client: PGlite; db: Db }> {
   const { client, db } = await setupDb();
-  await seedLedger(client, db, fixtures());
   // The SDK sends `requested_tool_id` on a call's events when it differs from the tool that ran.
-  await client.query(
-    `update trace_events set payload = payload || jsonb_build_object('requested_tool_id', 'get_task') where tool_id = 'entity_lookup'`,
-  );
-  await client.query(
-    `update trace_events set payload = payload || jsonb_build_object('requested_tool_id', 'get_document') where tool_id = 'create_document'`,
-  );
-  await client.query(
-    `update trace_events set error_message = 'validation_failed' where type = 'invoke_error' and tool_id in ('create_document', 'filter_tasks')`,
-  );
-  await client.query(
-    `update trace_events set error_message = 'Task not found' where type = 'invoke_error' and tool_id = 'update_task'`,
-  );
-  // A replayed dump keeps the message in the payload.
-  await client.query(
-    `update trace_events set payload = payload || jsonb_build_object('error', 'Invalid status. Available: To Do (a1), Done (b2)') where type = 'invoke_error' and tool_id = 'set_status'`,
-  );
+  const requested: Record<string, string> = {
+    entity_lookup: "get_task",
+    create_document: "get_document",
+  };
+  const errors: Record<string, string> = {
+    create_document: "validation_failed",
+    filter_tasks: "validation_failed",
+    update_task: "Task not found",
+  };
+  await seedLedger(client, db, fixtures(), (row) => {
+    const tool = row.toolId ?? "";
+    const failed = row.type === "invoke_error";
+    return {
+      ...row,
+      payload: {
+        ...(requested[tool] ? { requested_tool_id: requested[tool] } : {}),
+        // A replayed dump keeps the message in the payload.
+        ...(failed && tool === "set_status"
+          ? { error: "Invalid status. Available: To Do (a1), Done (b2)" }
+          : {}),
+      },
+      errorMessage: failed ? (errors[tool] ?? null) : null,
+    };
+  });
   return { client, db };
 }
 

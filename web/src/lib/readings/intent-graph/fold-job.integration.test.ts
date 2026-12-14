@@ -33,6 +33,8 @@ import {
   upsertIntentGraphShadowTurns,
 } from "@/lib/readings/intent-graph/queries";
 import { CLOUD_INTENT_GRAPH_KEY } from "@/lib/readings/intent-types/wire";
+import { pgTimestampText } from "@/lib/readings/trace-event-reads";
+import { clearTraceEvents, storedEvents } from "@/lib/readings/trace-event-test-support";
 
 /** The two registries the match-quality replay would build over a tool corpus. */
 function shadowOver(corpus: ReadonlyArray<{ entryId: string; name: string; searchable: string }>) {
@@ -59,7 +61,9 @@ type Db = IntentGraphDb &
   Parameters<typeof insertTraceEvents>[2] &
   Parameters<typeof enqueueFoldIntentGraphJob>[1];
 
+/** The events are stored in ClickHouse: each test starts from none. */
 async function setup(): Promise<{ client: PGlite; db: Db }> {
+  await clearTraceEvents();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
@@ -122,12 +126,11 @@ function deps(db: Db, over: Partial<FoldJobDeps> = {}): Partial<FoldJobDeps> {
     db: db as never,
     getCursor: (p, tx) => getIntentGraphFoldCursor(p, tx ?? db),
     advanceCursor: (p, t, tx) => advanceIntentGraphFoldCursor(p, t, tx ?? db),
-    listEvents: (p, since, tx, limit, lag) =>
-      listFoldableTraceEvents(p, since, tx ?? db, limit, lag),
+    listEvents: listFoldableTraceEvents,
     // Rows are ingested a moment before the fold reads them; production waits out an ingest transaction.
     commitLagMs: 0,
-    listHits: (ids, tx) => listTraceEventHitsForEvents(ids, tx ?? db),
-    listLastFoldedAsks: (p, ids, cursor, tx) => listLastFoldedAsks(p, ids, cursor, tx ?? db),
+    listHits: listTraceEventHitsForEvents,
+    listLastFoldedAsks,
     getIntentGraph: (p, k, tx) => getIntentGraph(p, k, tx ?? db),
     putIntentGraph: (input, tx) => putIntentGraph(input, tx ?? db),
     loadShadow: async () => null,
@@ -174,10 +177,13 @@ test("first run seeds a cloud graph from stored events and sets the cursor to th
   assert.equal(perSource?.clusterCount, 2, "both turns came from the one source");
   assert.equal(perSource?.rev, row.rev);
   const cursor = await getIntentGraphFoldCursor(PROJECT_ID, db);
-  const maxReceived = await client.query<{ t: string }>(
-    `select max(received_at)::text as t from trace_events where project_id = '${PROJECT_ID}'`,
+  const [maxReceived] = await storedEvents<{ t: string }>(
+    PROJECT_ID,
+    "toString(max(received_at)) AS t",
+    "1",
+    "t",
   );
-  assert.equal(cursor, maxReceived.rows[0]!.t, "the cursor keeps Postgres's microseconds");
+  assert.equal(cursor, pgTimestampText(maxReceived!.t), "the cursor keeps the microseconds");
 });
 
 async function catalogTool(client: PGlite, entryId: string): Promise<void> {
@@ -517,10 +523,8 @@ test("a project without the Ratel SDK gets a graph from its traces: the ask once
   // The cursor moved past every OTLP row, so a rerun is a no-op.
   const again = await foldProjectIntentGraph(PROJECT_ID, later(db));
   assert.equal(again.outcome, "caught_up");
-  const stored = await client.query<{ n: number }>(
-    `select count(*)::int as n from trace_events where ingest_source = 'otlp'`,
-  );
-  assert.ok(stored.rows[0]!.n >= 11);
+  const stored = await storedEvents(PROJECT_ID, "id", "ingest_source = 'otlp'");
+  assert.ok(stored.length >= 11);
 });
 
 test("a trace whose tool spans are exported before its model call, in their own batch, is learned whole", async () => {

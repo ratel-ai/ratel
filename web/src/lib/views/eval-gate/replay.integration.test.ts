@@ -4,6 +4,8 @@ import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { resolveConfig } from "@/config";
 import type { CloudMessage } from "@/lib/ingest/cloud-schema";
+import type { BuildableTraceEvent } from "@/lib/ingest/trace-events/clickhouse-write";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -56,6 +58,8 @@ async function setup(): Promise<{ client: PGlite; db: Db }> {
     { n: 5, results: [{ held: true }], captured: true },
     { n: 6, results: [FAILED, FAILED], captured: false },
   ];
+  // The runs' events, in the test process's ClickHouse.
+  const events: BuildableTraceEvent[] = [];
   for (const run of runs) {
     const start = at(100 - run.n);
     const end = at(100 - run.n, run.results.length * 2);
@@ -78,18 +82,18 @@ async function setup(): Promise<{ client: PGlite; db: Db }> {
     ];
     for (const [index, value] of run.results.entries()) {
       const when = at(100 - run.n, index * 2);
-      await client.query(
-        `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, trace_id, tool_id, payload)
-         values ($1, $2, 'invoke_end', $3, $4, $4, $5, $6, 'hold_fare', '{}'::jsonb)`,
-        [
-          eventId(run.n, index),
-          PROJECT,
-          `s-${run.n}`,
-          when,
-          `c-${run.n}-${index}`,
-          `trace-${run.n}`,
-        ],
-      );
+      events.push({
+        id: eventId(run.n, index),
+        projectId: PROJECT,
+        type: "invoke_end",
+        sessionId: `s-${run.n}`,
+        occurredAt: when,
+        receivedAt: when,
+        clientEventId: `c-${run.n}-${index}`,
+        traceId: `trace-${run.n}`,
+        toolId: "hold_fare",
+        payload: {},
+      });
       await client.query(
         `insert into trace_turn_steps (turn_id, project_id, ordinal, kind, event_type, trace_event_id, occurred_at, received_at, target_type, target_id, outcome)
          values ($1, $2, $3, 'invoke', 'invoke_end', $4, $5, $5, 'tool', 'hold_fare', $6)`,
@@ -129,6 +133,7 @@ async function setup(): Promise<{ client: PGlite; db: Db }> {
       "stop",
     );
   }
+  await seedTraceEvents(events);
   await client.query(
     `insert into trace_signals (id, project_id, kind, subject_kind, subject_key, subject, status, severity, impact, n, metrics, evidence, first_seen_at, last_seen_at)
      values ($1, $2, 'identical_retry', 'tool', 'hold_fare', '{"ids":["hold_fare"]}', 'open', 0.4, 30, 300, '{}', $3::jsonb, $4, $4)`,

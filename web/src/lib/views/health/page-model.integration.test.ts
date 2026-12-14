@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { AgentHealthLimits } from "@/lib/platform/entitlements";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
 import {
@@ -185,7 +186,12 @@ test("evidence reads query text live: pruned events are expired, missing text is
   assert.ok(states.every((s) => s === "captured" || s === "not_captured"));
   assert.ok(states.includes("not_captured") || states.includes("captured"));
 
-  await client.exec(`delete from trace_events`);
+  // The events age out of ClickHouse; the turns stay in the ledger.
+  await testProcessClickHouse()!.client.command({
+    query: "DELETE FROM trace_events WHERE project_id = {projectId:String}",
+    query_params: { projectId: PROJECT_ID },
+    clickhouse_settings: { lightweight_deletes_sync: "2" },
+  });
   const after = await load(db, "production");
   const magnet = after.signals.find((s) => s.kind === "magnet")!;
   assert.equal(magnet.evidence.turns.length, 3, "turns outlive the prune");

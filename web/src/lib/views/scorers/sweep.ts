@@ -1,3 +1,4 @@
+import type { ClickHouseClient } from "@clickhouse/client";
 import { and, asc, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { chTime } from "@/lib/platform/clickhouse/write";
@@ -20,7 +21,7 @@ import {
   scoredTraceIds,
   scorersOf,
 } from "./store";
-import { loadScorerTraces, rowsOf, targetCondition } from "./traces";
+import { loadScorerTraces, rowsOf } from "./traces";
 import type { ScoreOutcome, Scorer, ScorerTrace } from "./types";
 
 type Db = ReturnType<typeof getDb>;
@@ -108,7 +109,7 @@ const logger = getLogger("scorers/sweep");
 
 /**
  * Score the settled traces each enabled scorer has not read yet. Each scorer has its own
- * `(updated_at, trace_id)` cursor over `otel_trace_summaries`, so a new scorer starts at its
+ * `(updated_at, trace_id)` cursor over the trace summaries (ClickHouse's `traces`), so a new scorer starts at its
  * creation. A check's results commit with the cursor. A judge's cursor commits before its calls, so
  * no transaction is open during one, and no two ticks pay for the same trace; a crash in between
  * loses at most one batch of results. A batch whose every call fails puts the cursor back and is
@@ -183,24 +184,7 @@ async function sweepOneBatch(
   );
   if (lock?.locked !== true) return null;
 
-  const client = await telemetryReadClient();
-  const slice: SliceRow[] = client
-    ? await sliceFromClickHouse(client, tx, scorer, batchSize, settleMs)
-    : rowsOf<SliceRow>(
-        await tx.execute(sql`
-      select s.trace_id, s.updated_at::text as updated_at,
-        s.updated_at > now() - ${sql.raw(String(OPEN_RUN_HOLD_MS))} * interval '1 millisecond' as recent,
-        c.cursor_at::text as cursor_at, c.cursor_trace_id, c.judge_attempts,
-        (s.spans_max_received_at >= c.created_at and ${targetCondition(scorer.projectId, scorer)}) as matches
-      from otel_trace_summaries s
-      join trace_scorers c on c.id = ${scorer.id} and c.enabled
-      where s.project_id = ${scorer.projectId}
-        and (s.updated_at, s.trace_id) > (c.cursor_at, c.cursor_trace_id)
-        and s.updated_at < ${settledBefore(settleMs)}
-        ${scorer.tasks ? sql`and s.updated_at < ${placedBefore(scorer.projectId)}` : sql``}
-      order by s.updated_at, s.trace_id
-      limit ${batchSize}`),
-      );
+  const slice = await sliceOf(await telemetryReadClient(), tx, scorer, batchSize, settleMs);
   const sampled = slice.filter(
     (row) => row.matches && inSample(scorer.id, row.trace_id, scorer.sampleRate),
   );
@@ -262,14 +246,12 @@ type SliceRow = {
 };
 
 /**
- * The slice on ClickHouse (ADR-0025): the scorer's cursor, the clock and the bounds are read in
- * Postgres (in the sweep's transaction, as the Postgres slice reads them), the traces in
- * ClickHouse, then the scorer's tasks from ClickHouse's `trace_tasks` for the traces of the slice
- * only (RTL-2285: the Postgres `trace_events` that `taskTraces` joins gets no new rows once
- * ClickHouse is the only store).
+ * The slice (ADR-0025): the scorer's cursor, the clock and the bounds are read in Postgres (in the
+ * sweep's transaction), the traces in ClickHouse, then the scorer's tasks from ClickHouse's
+ * `trace_tasks` for the traces of the slice only (RTL-2285).
  */
-async function sliceFromClickHouse(
-  client: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
+async function sliceOf(
+  client: ClickHouseClient,
   tx: ScorerDb,
   scorer: Scorer,
   batchSize: number,

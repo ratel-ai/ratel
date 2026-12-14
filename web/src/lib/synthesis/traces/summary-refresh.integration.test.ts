@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { asc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import { otelTraceSummaries, traceSummaryCursor } from "@/lib/synthesis/traces/schema";
+import {
+  readTraceSummaries,
+  truncateTraceTables,
+} from "@/lib/synthesis/traces/clickhouse-test-reads";
+import { traceSummaryCursor } from "@/lib/synthesis/traces/schema";
 import {
   refreshTraceSummaries,
   TRACE_SUMMARY_CURSOR_ID,
@@ -175,10 +179,7 @@ test("refresh summarizes each trace from its canonical whole-trace representativ
   ]);
   // Same trace id under two projects stays two independent rows, and the
   // retention key tracks server receipt rather than producer start.
-  const [summary] = await db
-    .select({ spansMaxReceivedAt: otelTraceSummaries.spansMaxReceivedAt })
-    .from(otelTraceSummaries)
-    .where(eq(otelTraceSummaries.projectId, OTHER_PROJECT_ID));
+  const [summary] = await readTraceSummaries(OTHER_PROJECT_ID);
   assert.deepEqual(summary?.spansMaxReceivedAt, received(2));
   await client.close();
 });
@@ -442,18 +443,20 @@ test("refresh skips spans newer than the visibility lag until they settle", asyn
   await insertOtelSpans(
     PROJECT_ID,
     [
+      // Received 90 s ago: past the least lag of the ClickHouse sweep, inside the asked one.
       span({
         id: uuid(90),
         traceId: traceId(90),
         spanId: spanId(90),
-        // Just-received, i.e. possibly still inside an in-flight ingest txn.
-        receivedAt: new Date(),
+        receivedAt: new Date(Date.now() - 90_000),
       }),
+      // Just received: inside the least lag (CLICKHOUSE_VISIBILITY_LAG_MS) of every sweep.
+      span({ id: uuid(91), traceId: traceId(91), spanId: spanId(91), receivedAt: new Date() }),
     ],
     db,
   );
 
-  const withheld = await refreshTraceSummaries({ visibilityLagMs: 60_000 }, db);
+  const withheld = await refreshTraceSummaries({ visibilityLagMs: 120_000 }, db);
 
   assert.deepEqual(
     { spansScanned: withheld.spansScanned, caughtUp: withheld.caughtUp },
@@ -463,6 +466,10 @@ test("refresh skips spans newer than the visibility lag until they settle", asyn
   assert.equal(await readCursor(db), undefined);
 
   assert.equal((await refreshTraceSummaries({ visibilityLagMs: 0 }, db)).spansScanned, 1);
+  assert.deepEqual(
+    (await readSummaries(db)).map(({ traceId: id }) => id),
+    [traceId(90)],
+  );
   await client.close();
 });
 
@@ -490,9 +497,11 @@ test("refresh keeps the first session and end user of a trace's spans in canonic
 
   await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
 
-  const { rows } = await client.query(
-    "select trace_id, session_id, end_user_id from otel_trace_summaries order by trace_id",
-  );
+  const rows = (await readTraceSummaries(PROJECT_ID)).map((row) => ({
+    trace_id: row.traceId,
+    session_id: row.sessionId,
+    end_user_id: row.endUserId,
+  }));
   assert.deepEqual(rows, [
     { trace_id: traceId(100), session_id: "conv-1", end_user_id: "user-1" },
     { trace_id: traceId(110), session_id: null, end_user_id: null },
@@ -529,6 +538,8 @@ test("refresh releases its advisory lock and yields to a contending tick", async
 });
 
 async function setup(): Promise<{ client: PGlite; db: TestDb }> {
+  // The sweep walks every project's spans: each test starts from an empty ClickHouse.
+  await truncateTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug)
@@ -544,20 +555,17 @@ async function setup(): Promise<{ client: PGlite; db: TestDb }> {
   };
 }
 
-function readSummaries(db: TestDb) {
-  return db
-    .select({
-      projectId: otelTraceSummaries.projectId,
-      traceId: otelTraceSummaries.traceId,
-      startedAt: otelTraceSummaries.startedAt,
-      durationMs: otelTraceSummaries.durationMs,
-      hasError: otelTraceSummaries.hasError,
-      inputTokens: otelTraceSummaries.inputTokens,
-      outputTokens: otelTraceSummaries.outputTokens,
-      costUsd: otelTraceSummaries.costUsd,
-    })
-    .from(otelTraceSummaries)
-    .orderBy(asc(otelTraceSummaries.projectId), asc(otelTraceSummaries.traceId));
+async function readSummaries(_db: TestDb) {
+  return (await readTraceSummaries()).map((row) => ({
+    projectId: row.projectId,
+    traceId: row.traceId,
+    startedAt: row.startedAt,
+    durationMs: row.durationMs,
+    hasError: row.hasError,
+    inputTokens: row.inputTokens,
+    outputTokens: row.outputTokens,
+    costUsd: row.costUsd,
+  }));
 }
 
 async function readCursor(db: TestDb) {

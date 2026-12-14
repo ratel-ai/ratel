@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
+import { writeTurnTracesToClickHouse } from "@/lib/ledger/turns/clickhouse-write";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -43,6 +44,16 @@ test("a task's live scores are the stored results of the scorers scoped to it", 
          values ($1, $2, $2, 'otlp', 'otlp', 'closed', now(), now(), now(), $3)`,
         [PROJECT, `otlp:${trace}`, task],
       );
+    // The traces' task lists, as the ledger writes them after its turns.
+    const { rows: turnRows } = await client.query<{ id: string }>(
+      "select id from trace_turns where project_id = $1",
+      [PROJECT],
+    );
+    await writeTurnTracesToClickHouse(
+      db,
+      PROJECT,
+      turnRows.map((row) => row.id),
+    );
     const score = (
       scorerId: string,
       traceId: string,

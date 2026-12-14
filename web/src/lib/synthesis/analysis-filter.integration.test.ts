@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { sql } from "drizzle-orm";
 import { composition } from "@/lib/composition/ports";
 import type { AnalysisFilterPort } from "@/lib/contracts/analysis-filter";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { buildProjectTraceTurns } from "@/lib/ledger/turns/build-job";
 import {
   getTraceTurnsCursor,
@@ -13,6 +12,8 @@ import {
   loadRunTraceTurns,
   writeTurnPage,
 } from "@/lib/ledger/turns/queries";
+import { seedSpans, seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
+import { projects } from "@/lib/platform/projects/schema";
 import { loadInferredToolShare } from "@/lib/readings/trace-signals/inferred-tools-query";
 import { loadPartialFacts } from "@/lib/readings/trace-signals/partial-reading-query";
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
@@ -24,8 +25,10 @@ import {
 } from "@/lib/synthesis/match-quality/search-source";
 
 /**
- * Every analysis query over real PGlite, with the edition filtering the trace "skipped" and
- * without a filter: the traces "kept" and "skipped", and a search of no trace.
+ * Every analysis query, with the edition filtering the trace "skipped" and without a filter: the
+ * traces "kept" and "skipped", and a search of no trace. The trace data is in ClickHouse (the test
+ * preload gives this process its own database), where the reads leave out the trace ids the filter
+ * names (`skippedTraceIds`); the turn ledger applies the SQL condition in Postgres (PGlite).
  */
 
 const NOW = new Date();
@@ -40,6 +43,7 @@ const skipping: AnalysisFilterPort = {
       select 1 from projects p where p.id = ${project} and ${traceId} = 'skipped'
     )`;
   },
+  skippedTraceIds: async () => ["skipped"],
 };
 
 async function withFilter<T>(filter: AnalysisFilterPort, run: () => Promise<T>): Promise<T> {
@@ -52,12 +56,12 @@ async function withFilter<T>(filter: AnalysisFilterPort, run: () => Promise<T>):
   }
 }
 
-async function seed() {
-  const { client, db } = await setupDb();
-  const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
-  const event = (n: number, traceId: string | null) => ({
+const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+
+function searchEvent(n: number, traceId: string | null, projectId = PROJECT_ID) {
+  return {
     id: id(n),
-    projectId: PROJECT_ID,
+    projectId,
     type: "search",
     clientEventId: `e${n}`,
     sessionId: `s${n}`,
@@ -66,15 +70,28 @@ async function seed() {
     occurredAt: AT,
     receivedAt: new Date(AT.getTime() + n),
     payload: {},
+  };
+}
+
+async function seed() {
+  const { client, db } = await setupDb();
+  await seedTraceEvents([searchEvent(1, "kept"), searchEvent(2, null), searchEvent(3, "skipped")]);
+  const span = (n: number, traceId: string) => ({
+    id: id(n),
+    projectId: PROJECT_ID,
+    traceId,
+    spanId: `sp${n}`,
+    name: "run",
+    kind: 1,
+    spanClass: "tool",
+    startedAt: AT,
+    endedAt: AT,
+    durationMs: 10,
+    statusCode: 1,
+    operationName: "execute_tool",
+    attributes: {},
   });
-  await db.insert(traceEvents).values([event(1, "kept"), event(2, null), event(3, "skipped")]);
-  const span = (n: number, trace: string) =>
-    `('${id(n)}', '${PROJECT_ID}', '${trace}', 'sp${n}', 'run', 1, 'tool', '${AT.toISOString()}',
-      '${AT.toISOString()}', 10, 1, 'execute_tool', '{}'::jsonb)`;
-  await client.exec(`
-    insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at,
-      ended_at, duration_ms, status_code, operation_name, attributes)
-    values ${span(4, "kept")}, ${span(5, "skipped")}`);
+  await seedSpans([span(4, "kept"), span(5, "skipped")]);
   return { client, db };
 }
 
@@ -83,10 +100,10 @@ type Db = Awaited<ReturnType<typeof seed>>["db"];
 async function read(db: Db) {
   const options = { now: NOW, windowDays: 7 } as const;
   return {
-    inferred: (await loadInferredToolShare(PROJECT_ID, options, db)).toolSpans,
-    partial: (await loadPartialFacts(PROJECT_ID, options, db)).runs,
-    searches: await countCapturedSearches(PROJECT_ID, WINDOW, db),
-    perWindow: (await countCapturedSearchesPerWindow(PROJECT_ID, [7], db)).counts.get(7),
+    inferred: (await loadInferredToolShare(PROJECT_ID, options)).toolSpans,
+    partial: (await loadPartialFacts(PROJECT_ID, options)).runs,
+    searches: await countCapturedSearches(PROJECT_ID, WINDOW),
+    perWindow: (await countCapturedSearchesPerWindow(PROJECT_ID, [7])).counts.get(7),
     projects: (await listSearchTelemetryProjects(WINDOW, db)).length,
     selections: (await loadSearchSelections(PROJECT_ID, WINDOW, db)).selections.length,
     page: (await listTurnEventsPage(PROJECT_ID, new Date(0), db)).map((row) => [
@@ -129,8 +146,20 @@ test("an edition's filter keeps every query off a skipped trace", async () => {
       ["skipped", true],
     ],
   });
-  await db.delete(traceEvents).where(sql`trace_id is distinct from 'skipped'`);
-  assert.equal((await withFilter(skipping, () => read(db))).projects, 0);
+  // A project whose only search is on a skipped trace is no candidate.
+  const only = "11111111-1111-4111-8111-111111111112";
+  const [project] = await db.select().from(projects);
+  assert.ok(project);
+  await db.insert(projects).values({
+    id: only,
+    organizationId: project.organizationId,
+    name: "Only skipped",
+    slug: "only-skipped",
+  });
+  await seedTraceEvents([searchEvent(6, "skipped", only)]);
+  assert.deepEqual(await withFilter(skipping, () => listSearchTelemetryProjects(WINDOW, db)), [
+    PROJECT_ID,
+  ]);
   await client.close();
 });
 

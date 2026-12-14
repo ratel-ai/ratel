@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import { metricQuery } from "@/lib/contracts/query";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { metricSeams } from "@/lib/synthesis/metrics/query";
-import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { createRqlGate } from "@/lib/synthesis/rql/run";
-import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
+import {
+  createProcessRqlClickHouse,
+  type RqlTestClickHouse,
+} from "@/lib/synthesis/rql/tests/clickhouse-support";
 import { resolveTraceRange } from "@/lib/synthesis/traces/view";
 import { loadWidget, loadWidgets } from "@/lib/views/dashboards/data";
 import {
@@ -52,16 +55,19 @@ const BY_MODEL: Widget = {
 
 let client: Awaited<ReturnType<typeof createMigratedPGlite>>;
 let db: ReturnType<typeof getDb>;
+let rql: RqlTestClickHouse;
 
 before(async () => {
   client = await createMigratedPGlite();
   db = drizzle(client, { schema }) as unknown as ReturnType<typeof getDb>;
-  // A metric widget is RQL: it reads through the RQL runner.
+  // A metric widget is RQL: it reads the test process's ClickHouse through the RQL runner.
+  rql = await createProcessRqlClickHouse();
   metricSeams.sql = sqlQueryRunner({
     run: {
-      executor: createPgRqlExecutor(pglitePoolOf(client)),
+      executor: rql.executor,
       gate: createRqlGate(),
       observe: async () => {},
+      organizationOf: async () => ORG,
     },
   });
   await client.exec(`
@@ -75,22 +81,31 @@ before(async () => {
     [3, "claude-sonnet-4-6", "web", 3],
     [4, "gpt-4o", "batch", 1],
     [5, "gpt-4o", "web", 20],
-  ] as const)
-    await client.query(
-      `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-         input_tokens, output_tokens, cost_usd, models, environment, spans_max_received_at, updated_at)
-       values ($1, $2, $3, 100, false, 1, 1, 0, $4, $5, $3, $3)`,
-      [
-        PROJECT,
-        String(n).padStart(32, "0"),
-        new Date(NOW.getTime() - daysAgo * 86_400_000),
-        [model],
+  ] as const) {
+    const at = new Date(NOW.getTime() - daysAgo * 86_400_000);
+    await seedTraceSummaries([
+      {
+        projectId: PROJECT,
+        traceId: String(n).padStart(32, "0"),
+        startedAt: at,
+        durationMs: 100,
+        hasError: false,
+        inputTokens: 1,
+        outputTokens: 1,
+        costUsd: "0",
+        models: [model],
         environment,
-      ],
-    );
+        spansMaxReceivedAt: at,
+        updatedAt: at,
+      },
+    ]);
+  }
 });
 beforeEach(() => client.exec("delete from dashboards"));
-after(() => client.close());
+after(async () => {
+  await rql.drop();
+  await client.close();
+});
 
 const board = async (projectId = PROJECT) => {
   const made = await createDashboard(

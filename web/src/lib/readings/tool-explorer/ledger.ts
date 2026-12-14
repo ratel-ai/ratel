@@ -1,5 +1,4 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import {
   type TraceTurnRow,
   type TraceTurnStepRow,
@@ -135,38 +134,21 @@ export async function listSessionTurns(
   return turns.map((turn) => ({ turn, steps: byTurn.get(turn.id) ?? [] }));
 }
 
-const ERROR_MESSAGE_CHUNK = 1_000;
-
 /**
  * The error message each of these runtime events carried, by event id, for
- * the error steps of a page of turns (`steps[].endTraceEventId`). Events
- * past the 30-day prune are simply absent, and read as no message.
+ * the error steps of a page of turns (`steps[].endTraceEventId`), read from
+ * the events in ClickHouse. Events past the 30-day prune are simply absent,
+ * and read as no message.
  */
 export async function errorMessagesFor(
   projectId: string,
   eventIds: readonly string[],
-  db: Pick<ExplorerLedgerDb, "select"> = getDb(),
 ): Promise<Map<string, ErrorInfo>> {
-  const out = new Map<string, ErrorInfo>();
-  const client = await telemetryReadClient();
-  if (client) {
-    // ClickHouse (ADR-0025): the same messages from the copy of the events.
-    const rows = await eventsById<{ id: string; message: string | null }>(
-      client,
-      projectId,
-      eventIds,
-      ch`id, error_message AS message`,
-    );
-    for (const row of rows) out.set(row.id, { message: row.message });
-    return out;
-  }
-  for (let i = 0; i < eventIds.length; i += ERROR_MESSAGE_CHUNK) {
-    const chunk = eventIds.slice(i, i + ERROR_MESSAGE_CHUNK);
-    const rows = await db
-      .select({ id: traceEvents.id, message: traceEvents.errorMessage })
-      .from(traceEvents)
-      .where(and(eq(traceEvents.projectId, projectId), inArray(traceEvents.id, chunk)));
-    for (const row of rows) out.set(row.id, { message: row.message });
-  }
-  return out;
+  const rows = await eventsById<{ id: string; message: string | null }>(
+    await telemetryReadClient(),
+    projectId,
+    eventIds,
+    ch`id, error_message AS message`,
+  );
+  return new Map(rows.map((row) => [row.id, { message: row.message }]));
 }

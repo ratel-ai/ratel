@@ -1,6 +1,5 @@
 import type { ClickHouseClient } from "@clickhouse/client";
-import { and, eq, gte, lt, type SQL, sql } from "drizzle-orm";
-import { otelLogs, otelSpans } from "@/lib/ingest/otlp/schema";
+import { type SQL, sql } from "drizzle-orm";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import * as fromClickHouse from "@/lib/synthesis/traces/clickhouse/readers";
@@ -11,7 +10,6 @@ import {
   type TraceVolumeOptions,
   type TraceWindow,
 } from "@/lib/synthesis/traces/queries";
-import { isOneOf, unsweptTraces } from "@/lib/synthesis/traces/summary-gaps";
 import {
   lastRunCte,
   sessionFailedByLastRunSql,
@@ -98,7 +96,7 @@ export async function getSessionsAggregate(
       from trace_turns t join active a on a.session_id = t.session_id
       where t.project_id = ${projectId}
     )`;
-  // On ClickHouse, the events of the window's sessions' steps come from ClickHouse.
+  // The events of the window's sessions' steps come from ClickHouse.
   const clickHouse = await telemetryReadClient();
   const events = await stepEventsOfIds(
     clickHouse,
@@ -118,40 +116,19 @@ export async function getSessionsAggregate(
       where e.trace_id is not null
         -- The steps of an otlp: turn carry the trace of its key (rule 4 of ledger/turns/segment.ts).
         and u.turn_key not like ${`${OTLP_KEY}%`}
-    ),
-    -- One array of the sessions' traces, read by trace id: a join, which runs without nested
-    -- loops here, reads the summaries of the whole project.
-    session_trace_ids as (
-      select array_agg(distinct trace_id) as ids from session_traces
     )`;
-  // On ClickHouse: the sessions' trace ids from the ledger, then their summary rows and their
-  // spans' cost from ClickHouse, joined in Postgres as the rows of `otel_trace_summaries` are.
-  const summaries = clickHouse
-    ? await clickHouseSessionSummaries(clickHouse, projectId, sessionTraces, db)
-    : null;
-  const unswept = summaries ? [] : await unsweptTraces(projectId, db);
+  // The sessions' trace ids from the ledger, then their summary rows and their spans' cost from
+  // ClickHouse, joined in Postgres.
+  const summaries = await clickHouseSessionSummaries(clickHouse, projectId, sessionTraces, db);
   const result = await db.execute(sql`
     ${sessionTraces},
-    session_summaries as (
-      ${
-        summaries
-          ? sql`select * from ${summaries.rows} s`
-          : sql`select s.project_id, s.trace_id, s.started_at, s.cost_usd, s.run_failed, s.root_error
-      from otel_trace_summaries s
-      where s.project_id = ${projectId}
-        and s.trace_id = any((select ids from session_trace_ids)::text[])`
-      }
-    ),
-    ${
-      summaries
-        ? sql`trace_costs as (select * from ${summaries.costs} c),
+    session_summaries as (select * from ${summaries.rows} s),
+    trace_costs as (select * from ${summaries.costs} c),
     session_costs as (
       select r.session_id, sum(c.cost) as cost
       from session_traces r join trace_costs c on c.trace_id = r.trace_id
       group by r.session_id
-    )`
-        : sessionCostsCte("session_costs", projectId, "session_traces", unswept)
-    },
+    ),
     ${lastRunCte("last_run", projectId, "session_traces", "session_summaries")},
     sessions as (
       select u.session_id, max(u.ended_at) as at,
@@ -194,7 +171,7 @@ export async function getSessionsAggregate(
 
 /**
  * The summary rows and the spans' cost of the sessions' traces (`sessionTraces`, the CTEs up to
- * `session_trace_ids`) from ClickHouse, as relations for the Postgres query. The cost of a trace
+ * `session_traces`) from ClickHouse, as relations for the Postgres query. The cost of a trace
  * is the sum of its spans' cost, which is what its summary holds once the sweep has folded it in.
  */
 async function clickHouseSessionSummaries(
@@ -222,7 +199,6 @@ export async function getSpansAggregate(
   options: TabAggregateOptions,
   db: TraceQueriesDb = getDb(),
 ): Promise<SpansAggregate> {
-  const count = sql<number>`count(*)::int`;
   const clickHouse = await telemetryReadClient();
   const [totals, kinds] = await Promise.all([
     getSpanAggregates(
@@ -230,20 +206,7 @@ export async function getSpansAggregate(
       { since: options.since, until: options.until, volumeBucket: options.volumeBucket },
       db,
     ),
-    clickHouse
-      ? fromClickHouse.countSpanKinds(clickHouse, projectId, options)
-      : db
-          .select({ kind: otelSpans.kind, count })
-          .from(otelSpans)
-          .where(
-            and(
-              eq(otelSpans.projectId, projectId),
-              gte(otelSpans.startedAt, options.since),
-              lt(otelSpans.startedAt, options.until),
-            ),
-          )
-          .groupBy(otelSpans.kind)
-          .orderBy(sql`count(*) desc`, otelSpans.kind),
+    fromClickHouse.countSpanKinds(clickHouse, projectId, options),
   ]);
   return {
     count: totals.count,
@@ -259,81 +222,14 @@ export async function getSpansAggregate(
 export async function getLogsAggregate(
   projectId: string,
   options: TabAggregateOptions,
-  db: TraceQueriesDb = getDb(),
 ): Promise<LogsAggregate> {
-  const clickHouse = await telemetryReadClient();
-  if (clickHouse) {
-    const { severities, volume } = await fromClickHouse.logsAggregate(
-      clickHouse,
-      projectId,
-      options,
-      { from: ERROR_SEVERITY, to: MAX_SEVERITY },
-    );
-    return { count: severities.reduce((total, row) => total + row.count, 0), severities, volume };
-  }
-  const inWindow = and(
-    gte(otelLogs.occurredAt, options.since),
-    lt(otelLogs.occurredAt, options.until),
+  const { severities, volume } = await fromClickHouse.logsAggregate(
+    await telemetryReadClient(),
+    projectId,
+    options,
+    { from: ERROR_SEVERITY, to: MAX_SEVERITY },
   );
-  const count = sql<number>`count(*)::int`;
-  const errorCount = sql<number>`(count(*) filter (where ${otelLogs.severityNumber} between ${ERROR_SEVERITY} and ${MAX_SEVERITY}))::int`;
-  const day = sql<string>`to_char(date_trunc('day', ${otelLogs.occurredAt} at time zone 'UTC'), 'YYYY-MM-DD')`;
-  const hour = sql<number>`extract(hour from ${otelLogs.occurredAt} at time zone 'UTC')::int`;
-  const [severities, volume] = await Promise.all([
-    db
-      .select({ severityNumber: otelLogs.severityNumber, count })
-      .from(otelLogs)
-      .where(and(eq(otelLogs.projectId, projectId), inWindow))
-      .groupBy(otelLogs.severityNumber)
-      .orderBy(otelLogs.severityNumber),
-    options.volumeBucket === "hour"
-      ? db
-          .select({ day, hour, count, errorCount })
-          .from(otelLogs)
-          .where(and(eq(otelLogs.projectId, projectId), inWindow))
-          .groupBy(day, hour)
-          .orderBy(day, hour)
-      : db
-          .select({ day, count, errorCount })
-          .from(otelLogs)
-          .where(and(eq(otelLogs.projectId, projectId), inWindow))
-          .groupBy(day)
-          .orderBy(day),
-  ]);
   return { count: severities.reduce((total, row) => total + row.count, 0), severities, volume };
-}
-
-/**
- * `<name> (session_id, cost)`: the cost of every span of a session's traces (`sessionTraces`). A
- * trace's cost is in its summary. A trace of `unswept` is read from its spans, and every trace is
- * when `unswept` is null (the sweep is far behind). A swept trace always has a summary: only the
- * retention job deletes one, after the trace's last span expired.
- */
-function sessionCostsCte(
-  name: string,
-  projectId: string,
-  sessionTraces: string,
-  unswept: readonly string[] | null,
-): SQL {
-  const spanCosts = (
-    traceIds: SQL,
-  ) => sql`select o.trace_id, sum(o.cost_usd) as cost from otel_spans o
-        where o.project_id = ${projectId} and ${traceIds}
-        group by o.trace_id`;
-  const costs = unswept
-    ? sql`select s.trace_id, s.cost_usd as cost from session_summaries s
-        where not (${isOneOf(sql`s.trace_id`, unswept)})
-        union all
-        ${spanCosts(isOneOf(sql`o.trace_id`, unswept))}`
-    : spanCosts(sql`o.trace_id = any((select ids from session_trace_ids)::text[])`);
-  return sql`trace_costs as (
-        ${costs}
-    ),
-    ${sql.raw(name)} as (
-      select r.session_id, sum(c.cost) as cost
-      from ${sql.raw(sessionTraces)} r join trace_costs c on c.trace_id = r.trace_id
-      group by r.session_id
-    )`;
 }
 
 function volumePoints(value: unknown): VolumePoint[] {

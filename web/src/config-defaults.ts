@@ -47,7 +47,6 @@ export const CONFIG_DEFAULTS = {
     clickhouse: {
       database: "ratel",
       requestTimeoutMs: 30_000,
-      reads: "clickhouse",
       rqlUser: "ratel_rql",
       only: false,
     },

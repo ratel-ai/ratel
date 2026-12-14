@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { listSkills } from "@/lib/catalog/queries";
-import {
+import type {
   listSearchQueriesForSkillHit,
   listSkillsSearchedButNeverInvoked,
   listTopErroringTools,
@@ -36,27 +36,17 @@ export interface JoinsOperationDeps {
   listSkills: typeof listSkills;
 }
 
-/** Each telemetry read from ClickHouse when the trace reads use it (RTL-2268), else Postgres. */
+/** Each telemetry read from ClickHouse (ADR-0025). */
 export const defaultJoinsDeps: JoinsOperationDeps = {
   listSkillsSearchedButNeverInvoked: (projectId, opts) =>
-    onTraceStore(
-      () => listSkillsSearchedButNeverInvoked(projectId, opts),
-      (client) => listSkillsSearchedButNeverInvokedCh(client, projectId, opts),
-    ),
+    onTraceStore((client) => listSkillsSearchedButNeverInvokedCh(client, projectId, opts)),
   listTopSearchQueries: (projectId, opts) =>
-    onTraceStore(
-      () => listTopSearchQueries(projectId, opts),
-      (client) => listTopSearchQueriesCh(client, projectId, opts),
-    ),
+    onTraceStore((client) => listTopSearchQueriesCh(client, projectId, opts)),
   listTopErroringTools: (projectId, opts) =>
-    onTraceStore(
-      () => listTopErroringTools(projectId, opts),
-      (client) => listTopErroringToolsCh(client, projectId, opts),
-    ),
+    onTraceStore((client) => listTopErroringToolsCh(client, projectId, opts)),
   listSearchQueriesForSkillHit: (projectId, skillId, limit, opts) =>
-    onTraceStore(
-      () => listSearchQueriesForSkillHit(projectId, skillId, limit, opts),
-      (client) => listSearchQueriesForSkillHitCh(client, projectId, skillId, limit, opts),
+    onTraceStore((client) =>
+      listSearchQueriesForSkillHitCh(client, projectId, skillId, limit, opts),
     ),
   listSkills,
 };

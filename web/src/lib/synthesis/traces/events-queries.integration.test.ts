@@ -6,6 +6,7 @@ import { insertOtelLogs } from "@/lib/ingest/otlp/queries";
 import type { NewOtelLog } from "@/lib/ingest/otlp/schema";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { clearTraceData } from "./clickhouse/test-support";
 import { type EventQueriesDb, listProjectEvents } from "./events-queries";
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -319,6 +320,7 @@ test("listProjectEvents clamps page size and defaults to fifty events", async ()
 });
 
 async function setup(): Promise<{ client: PGlite; db: TestDb }> {
+  await clearTraceData();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug)

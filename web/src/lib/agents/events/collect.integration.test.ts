@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import { eventsCollectStep, eventsPruneStep } from "./collect";
 import { tracesEventSource } from "./sources/traces";
@@ -11,7 +12,7 @@ import type { EventSource } from "./types";
 let client: PGlite;
 let db: () => ReturnType<typeof getDb>;
 
-const step = (sources: () => readonly EventSource[] = () => [tracesEventSource(db)]) =>
+const step = (sources: () => readonly EventSource[] = () => [tracesEventSource()]) =>
   eventsCollectStep({
     store: () => createDrizzleEventStore(db()),
     sources,
@@ -20,12 +21,21 @@ const step = (sources: () => readonly EventSource[] = () => [tracesEventSource(d
 
 before(async () => {
   ({ client, db } = await eventsTestDb());
-  await client.exec(`
-    insert into otel_trace_summaries
-      (project_id, trace_id, started_at, duration_ms, has_error, input_tokens, output_tokens, cost_usd, spans_max_received_at)
-    values ('${PROJECT}', 't1', '2026-11-30T09:20:00Z', 100, true, 1, 1, 0.01, now()),
-           ('${PROJECT}', 't2', '2026-11-30T09:50:00Z', 100, false, 1, 1, 0.01, now());
-  `);
+  const summary = (traceId: string, startedAt: string, hasError: boolean) => ({
+    projectId: PROJECT,
+    traceId,
+    startedAt: new Date(startedAt),
+    durationMs: 100,
+    hasError,
+    inputTokens: 1,
+    outputTokens: 1,
+    costUsd: "0.01",
+    spansMaxReceivedAt: new Date(startedAt),
+  });
+  await seedTraceSummaries([
+    summary("t1", "2026-11-30T09:20:00Z", true),
+    summary("t2", "2026-11-30T09:50:00Z", false),
+  ]);
 });
 
 beforeEach(async () => {

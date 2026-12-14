@@ -41,7 +41,7 @@ export function defaultEventSources(): EventSource[] {
     alertsEventSource(getDb),
     scorersEventSource(getDb),
     scorerDefinitionsEventSource(getDb),
-    tracesEventSource(getDb),
+    tracesEventSource(),
     githubEventSource(getDb),
   ];
 }

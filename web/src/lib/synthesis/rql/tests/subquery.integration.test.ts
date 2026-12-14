@@ -1,16 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
-import type { PGlite } from "@electric-sql/pglite";
-import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import type { RqlPool } from "../adapters/pg-executor";
+import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
 import { compileRql, RQL_LIMITS } from "../compile";
 import { createRqlGate, runRql } from "../run";
-import { testRqlExecutor } from "./clickhouse-backfill-fixture";
-import { pglitePoolOf } from "./test-support";
+import { createProcessRqlClickHouse, type RqlTestClickHouse } from "./clickhouse-support";
 
 /**
- * A FROM subquery on Postgres (PGlite): per run inside, across runs outside, over more runs than
+ * A FROM subquery on ClickHouse: per run inside, across runs outside, over more runs than
  * `maxLimit`; the inner query reads the caller's project only; lead and lag run.
  *
  * Project A has 2,000 runs. Run i has 1 + (i % 3) LLM spans: the first on model m-a, the others on
@@ -23,53 +20,43 @@ const A = randomUUID();
 const B = randomUUID();
 const RUNS = 2_000;
 
-let pglite: PGlite;
-let pool: RqlPool & { end(): Promise<void> };
-let engine: Awaited<ReturnType<typeof testRqlExecutor>>;
+let ch: RqlTestClickHouse;
 
 before(async () => {
-  pglite = await createMigratedPGlite();
-  pool = pglitePoolOf(pglite);
-  const client = await pool.connect();
-  const q = (text: string, values: unknown[]) => client.query({ text, values });
-  try {
-    for (const project of [A, B]) {
-      await q("insert into projects (id, organization_id, name, slug) values ($1, $2, $3, $3)", [
-        project,
-        randomUUID(),
-        `p-${project.slice(0, 8)}`,
-      ]);
+  const start = NOW.getTime() - 3_600_000;
+  const span = (project: string, trace: string, j: number, at: number) => ({
+    id: randomUUID(),
+    projectId: project,
+    traceId: trace,
+    spanId: `${trace}-${j}`,
+    name: "chat",
+    kind: 3,
+    spanClass: "llm_call",
+    startedAt: new Date(at),
+    endedAt: new Date(at),
+    durationMs: 10,
+    attributes: {},
+  });
+  const ofA = [];
+  for (let i = 0; i < RUNS; i++) {
+    for (let j = 1; j <= 1 + (i % 3); j++) {
+      ofA.push({
+        ...span(A, `a-${i}`, j, start + j * 1_000),
+        statusCode: j === 1 && i % 5 === 0 ? 2 : 1,
+        model: j === 1 ? "m-a" : "m-b",
+      });
     }
-    const start = new Date(NOW.getTime() - 3_600_000).toISOString();
-    await q(
-      `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at,
-         ended_at, duration_ms, status_code, model, attributes)
-       select gen_random_uuid(), $1, 'a-' || i, 'a-' || i || '-' || j, 'chat', 3, 'llm_call',
-         $2::timestamptz + make_interval(secs => j), $2::timestamptz + make_interval(secs => j),
-         10, case when j = 1 and i % 5 = 0 then 2 else 1 end,
-         case when j = 1 then 'm-a' else 'm-b' end, '{}'::jsonb
-       from generate_series(0, $3::int - 1) as i, generate_series(1, 3) as j
-       where j <= 1 + i % 3`,
-      [A, start, RUNS],
-    );
-    await q(
-      `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at,
-         ended_at, duration_ms, status_code, model, attributes)
-       select gen_random_uuid(), $1, 'b-' || i, 'b-' || i || '-' || j, 'chat', 3, 'llm_call', $2, $2, 10, 2, 'secret',
-         '{}'::jsonb
-       from generate_series(1, 50) as i, generate_series(1, 10) as j`,
-      [B, start],
-    );
-  } finally {
-    client.release();
   }
-  // The engine of `TEST_RQL_ENGINE`: on ClickHouse, the seed arrives through the backfill.
-  engine = await testRqlExecutor(pglite, pool, [A, B]);
+  const ofB = [];
+  for (let i = 1; i <= 50; i++) {
+    for (let j = 1; j <= 10; j++) {
+      ofB.push({ ...span(B, `b-${i}`, j, start), statusCode: 2, model: "secret" });
+    }
+  }
+  await seedSpans([...ofA, ...ofB]);
+  ch = await createProcessRqlClickHouse();
 });
-after(async () => {
-  await engine.close();
-  await pool.end();
-});
+after(() => ch.drop());
 
 test("per run inside, across runs outside: 2,000 runs, none cut at maxLimit", async () => {
   assert.ok(RUNS > RQL_LIMITS.maxLimit);
@@ -129,7 +116,7 @@ async function run(project: string, query: string): Promise<{ rows: unknown[][] 
   const result = await runRql(
     compiled,
     { projectId: project },
-    { executor: engine.executor, gate: createRqlGate(), observe: async () => {} },
+    { executor: ch.executor, gate: createRqlGate(), observe: async () => {} },
   );
   assert.ok(result.ok, `${query}: ${JSON.stringify(result)}`);
   return result;

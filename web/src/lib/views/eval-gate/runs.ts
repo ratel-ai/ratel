@@ -1,8 +1,6 @@
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
-import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { traceSignals } from "@/lib/readings/trace-signals/schema";
 import { callTotals, loadModelCalls } from "./calls";
@@ -12,7 +10,7 @@ import type { CaseOrigin, RunRecord, RunStep } from "./types";
  * The runs an eval set is made of, read from the project's own traces: the
  * Agent health turn ledger (`trace_turns`, `trace_turn_steps`) and, for a
  * search's text, the live `trace_events` row (pruned after 30 days; read
- * from ClickHouse when the trace reads use it). Every read is scoped to the project.
+ * from ClickHouse). Every read is scoped to the project.
  */
 
 export type EvalDb = Pick<
@@ -277,37 +275,25 @@ export async function findRun(
         traceId: (await traceIdsOf(projectId, [turn.id], db)).get(turn.id) ?? null,
       };
   }
-  // The trace's events come from ClickHouse when the trace reads use it (RTL-2267).
-  const client = await telemetryReadClient();
-  const events = client
-    ? (await readTraceEvents(db, projectId, { traceIds: [value] }, ["id"])).map((event) => event.id)
-    : null;
-  if (events?.length === 0) return null;
-  const [step] = events
-    ? await db
-        .select({ turnId: traceTurnSteps.turnId })
-        .from(traceTurnSteps)
-        .where(
-          and(
-            eq(traceTurnSteps.projectId, projectId),
-            inArray(traceTurnSteps.traceEventId, events),
-          ),
-        )
-        .orderBy(traceTurnSteps.occurredAt)
-        .limit(1)
-    : await db
-        .select({ turnId: traceTurnSteps.turnId })
-        .from(traceTurnSteps)
-        .innerJoin(traceEvents, eq(traceEvents.id, traceTurnSteps.traceEventId))
-        .where(and(eq(traceTurnSteps.projectId, projectId), eq(traceEvents.traceId, value)))
-        .orderBy(traceTurnSteps.occurredAt)
-        .limit(1);
+  // The trace's events come from ClickHouse (RTL-2267).
+  const events = (await readTraceEvents(db, projectId, { traceIds: [value] }, ["id"])).map(
+    (event) => event.id,
+  );
+  if (events.length === 0) return null;
+  const [step] = await db
+    .select({ turnId: traceTurnSteps.turnId })
+    .from(traceTurnSteps)
+    .where(
+      and(eq(traceTurnSteps.projectId, projectId), inArray(traceTurnSteps.traceEventId, events)),
+    )
+    .orderBy(traceTurnSteps.occurredAt)
+    .limit(1);
   return step ? { turnId: step.turnId, traceId: value } : null;
 }
 
 /**
  * Each run's trace id, from its first step's event (absent once pruned). The events come from
- * ClickHouse when the trace reads use it (RTL-2267).
+ * ClickHouse (RTL-2267).
  */
 export async function traceIdsOf(
   projectId: string,
@@ -315,8 +301,7 @@ export async function traceIdsOf(
   db: EvalDb = getDb(),
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  const client = turnIds.length > 0 ? await telemetryReadClient() : null;
-  for (let i = 0; client && i < turnIds.length; i += ID_CHUNK) {
+  for (let i = 0; i < turnIds.length; i += ID_CHUNK) {
     const steps = await db
       .select({ turnId: traceTurnSteps.turnId, eventId: traceTurnSteps.traceEventId })
       .from(traceTurnSteps)
@@ -339,25 +324,6 @@ export async function traceIdsOf(
       const traceId = traceOf.get(step.eventId);
       if (traceId && !out.has(step.turnId)) out.set(step.turnId, traceId);
     }
-  }
-  for (let i = 0; !client && i < turnIds.length; i += ID_CHUNK) {
-    const rows = await db
-      .select({
-        turnId: traceTurnSteps.turnId,
-        traceId: traceEvents.traceId,
-        ordinal: traceTurnSteps.ordinal,
-      })
-      .from(traceTurnSteps)
-      .innerJoin(traceEvents, eq(traceEvents.id, traceTurnSteps.traceEventId))
-      .where(
-        and(
-          eq(traceTurnSteps.projectId, projectId),
-          inArray(traceTurnSteps.turnId, turnIds.slice(i, i + ID_CHUNK)),
-        ),
-      )
-      .orderBy(traceTurnSteps.turnId, traceTurnSteps.ordinal);
-    for (const row of rows)
-      if (row.traceId && !out.has(row.turnId)) out.set(row.turnId, row.traceId);
   }
   return out;
 }

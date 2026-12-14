@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { loadStoredPropertyNames, setTracePropertyState } from "@/lib/ingest/properties/store";
 import {
   CHILD,
@@ -11,14 +11,13 @@ import {
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
 import { backfillTraceProperties } from "@/lib/synthesis/traces/property-backfill";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
-import { createPgRqlExecutor } from "../adapters/pg-executor";
 import { compileRql, type RqlCompileOptions } from "../compile";
 import { createRqlGate, runRql } from "../run";
-import { pglitePoolOf } from "./test-support";
+import { createProcessRqlClickHouse } from "./clickhouse-support";
 
 /**
  * RTL-1775 end to end: an export goes in through the traces route, its span keeps the key of the
- * project's own (`app.plan`), RQL reads it with no index, refuses a filter on it until it is
+ * project's own (`app.plan`) in ClickHouse, RQL reads it there with no index, refuses a filter on it until it is
  * indexed, and reads the indexed property after the fill.
  */
 
@@ -31,10 +30,17 @@ test("a custom attribute is read with no index; a filter on it needs the index",
   await ingestPropertyExport(db, propertyExport(TRACE), {
     properties: testPropertyIngest(db).capture,
   });
-  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
-  const pool = pglitePoolOf(client);
+  // The sweep reads a span from ClickHouse once it is a minute old: a sweep two minutes later.
+  const now = Date.now();
+  mock.method(Date, "now", () => now + 120_000);
+  try {
+    await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+  } finally {
+    mock.restoreAll();
+  }
+  const ch = await createProcessRqlClickHouse();
   const deps = {
-    executor: createPgRqlExecutor(pool),
+    executor: ch.executor,
     gate: createRqlGate(),
     observe: async () => {},
     organizationOf: async () => undefined,
@@ -52,17 +58,6 @@ test("a custom attribute is read with no index; a filter on it needs the index",
     if (!result.ok) assert.fail(`${result.error.code}: ${result.error.message}`);
     return result.rows;
   };
-
-  const { rows: stored } = await client.query<{ span_id: string; attributes: object }>(
-    `select span_id, attributes from otel_spans order by span_id`,
-  );
-  assert.deepEqual(
-    stored.map((row) => [row.span_id, (row.attributes as Record<string, unknown>)["app.plan"]]),
-    [
-      [ROOT, "pro"],
-      [CHILD, "free"],
-    ],
-  );
 
   assert.deepEqual(
     await run("select span_id, attributes['app.plan'] as plan from events order by span_id"),
@@ -87,5 +82,5 @@ test("a custom attribute is read with no index; a filter on it needs the index",
     ),
     [["pro", 1]],
   );
-  await pool.end();
+  await ch.drop();
 });

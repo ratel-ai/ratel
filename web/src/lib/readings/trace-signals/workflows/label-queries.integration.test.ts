@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TurnFixture } from "@/lib/ledger/test-support";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import {
   PROJECT_ID,
   seedLedger,
@@ -40,17 +41,21 @@ async function seed() {
     "get_board_summary",
   );
   await seedLedger(client, db, [sdk, otel]);
-  const startedAt = new Date(otel.rows()[0].occurredAt!.getTime() - 500).toISOString();
-  await client.query(
-    `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, trace_id, ingest_source, payload)
-     values ('99999999-9999-4999-8999-999999999999', $1, 'otlp_model_call', 's-otel', $2, $2, 'model-1', $3, 'otlp', $4::jsonb)`,
-    [
-      PROJECT_ID,
-      startedAt,
-      TRACE,
-      JSON.stringify({ type: "otlp_model_call", prompt: "export the board as PDF" }),
-    ],
-  );
+  const startedAt = new Date(otel.rows()[0].occurredAt!.getTime() - 500);
+  await seedTraceEvents([
+    {
+      id: "99999999-9999-4999-8999-999999999999",
+      projectId: PROJECT_ID,
+      type: "otlp_model_call",
+      sessionId: "s-otel",
+      occurredAt: startedAt,
+      receivedAt: startedAt,
+      clientEventId: "model-1",
+      traceId: TRACE,
+      ingestSource: "otlp",
+      payload: { type: "otlp_model_call", prompt: "export the board as PDF" },
+    },
+  ]);
   const turns = (
     await client.query<{ id: string; turn_key: string }>(
       `select id, turn_key from trace_turns order by turn_key`,
@@ -92,22 +97,29 @@ test("a turn scope's user message wins over the search that stood in for it", as
     .search(["get_task"], { query: "get task" })
     .invoke("get_task");
   await seedLedger(client, db, [declared, silent]);
-  const at = declared.rows()[0].occurredAt!.toISOString();
-  await client.query(
-    `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, ingest_source, payload)
-     values ('88888888-8888-4888-8888-888888888888', $1, 'turn_start', 's-turns', $2, $2, 'start-1', 'runtime', $3::jsonb),
-            ('77777777-7777-4777-8777-777777777777', $1, 'turn_start', 's-turns', $2, $2, 'start-2', 'runtime', $4::jsonb)`,
-    [
-      PROJECT_ID,
-      at,
-      JSON.stringify({
-        type: "turn_start",
-        turn_id: "turn-1",
-        user_message: "close out release 4.2 and tell the team",
-      }),
-      JSON.stringify({ type: "turn_start", turn_id: "turn-2" }),
-    ],
-  );
+  const at = declared.rows()[0].occurredAt!;
+  const start = (id: string, clientEventId: string, payload: Record<string, unknown>) => ({
+    id,
+    projectId: PROJECT_ID,
+    type: "turn_start",
+    sessionId: "s-turns",
+    occurredAt: at,
+    receivedAt: at,
+    clientEventId,
+    ingestSource: "runtime",
+    payload,
+  });
+  await seedTraceEvents([
+    start("88888888-8888-4888-8888-888888888888", "start-1", {
+      type: "turn_start",
+      turn_id: "turn-1",
+      user_message: "close out release 4.2 and tell the team",
+    }),
+    start("77777777-7777-4777-8777-777777777777", "start-2", {
+      type: "turn_start",
+      turn_id: "turn-2",
+    }),
+  ]);
   const turns = (
     await client.query<{ id: string; turn_key: string }>(
       `select id, turn_key from trace_turns order by turn_key`,

@@ -145,7 +145,7 @@ async function entryOf(
 /** The trace count of a code agent's linked agent key, from the stored spans. */
 export function defaultPendingDeps(db: Db): PendingDeps {
   const keyOf = agentKeyOf(db);
-  const traces = spanTraceSource(db);
+  const traces = spanTraceSource();
   return {
     async traceCount(projectId, codeAgentId) {
       const key = await keyOf(projectId, codeAgentId);

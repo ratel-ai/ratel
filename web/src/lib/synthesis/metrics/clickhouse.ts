@@ -55,7 +55,7 @@ const AGGREGATES: Record<Aggregation, string> = {
   p95: "quantileExactInclusive(0.95)(m)",
 };
 
-/** The group of a dimension, as `SUMMARY_GROUPS` and the scorer source group. */
+/** The group of a dimension, as the scorer source group. */
 export function chDimensionGroup(dimension: Dimension): ChMetricGroup | undefined {
   switch (dimension) {
     case "model":

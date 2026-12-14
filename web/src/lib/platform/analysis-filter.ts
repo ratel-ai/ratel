@@ -22,3 +22,8 @@ export async function andAnalyzedTrace(
   const condition = await analyzedTraceCondition(projectId, traceId);
   return condition ? sql`and ${condition}` : sql.empty();
 }
+
+/** The trace ids of the project that analysis must skip since `since`; none in the open-source edition. */
+export async function skippedTraceIds(projectId: string, since: Date): Promise<readonly string[]> {
+  return (await composition.analysisFilter.skippedTraceIds?.(projectId, since)) ?? [];
+}

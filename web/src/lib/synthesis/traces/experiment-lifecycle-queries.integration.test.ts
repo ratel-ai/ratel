@@ -8,7 +8,6 @@ import type { DecodedLogRecord } from "@/lib/ingest/otlp/types";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import {
-  type ExperimentLifecycleQueriesDb,
   getExperimentConversionMetrics,
   getExperimentLifecycleDiagnostics,
   listExperimentLifecycleArmMetrics,
@@ -20,7 +19,7 @@ const OTHER_PROJECT_ID = "33333333-3333-4333-8333-333333333333";
 const SINCE = new Date("2026-07-01T00:00:00.000Z");
 const UNTIL = new Date("2026-08-01T00:00:00.000Z");
 
-type TestDb = ExperimentLifecycleQueriesDb & NonNullable<Parameters<typeof insertOtelLogs>[2]>;
+type TestDb = NonNullable<Parameters<typeof insertOtelLogs>[2]>;
 
 test("listExperimentLifecycleArmMetrics aggregates agreement and funnel metrics for shadow arms", async () => {
   const { client, db } = await setup();
@@ -60,12 +59,7 @@ test("listExperimentLifecycleArmMetrics aggregates agreement and funnel metrics 
   ]);
 
   assert.deepEqual(
-    await listExperimentLifecycleArmMetrics(
-      PROJECT_ID,
-      "ranking",
-      { since: SINCE, until: UNTIL },
-      db,
-    ),
+    await listExperimentLifecycleArmMetrics(PROJECT_ID, "ranking", { since: SINCE, until: UNTIL }),
     [
       {
         arm: "candidate",
@@ -111,21 +105,17 @@ test("getExperimentLifecycleDiagnostics reports window activity and the project'
   ]);
 
   assert.deepEqual(
-    await getExperimentLifecycleDiagnostics(PROJECT_ID, { since: SINCE, until: UNTIL }, db),
+    await getExperimentLifecycleDiagnostics(PROJECT_ID, { since: SINCE, until: UNTIL }),
     {
       hasLifecycleEvents: true,
       latestLogAt: new Date("2026-08-02T10:00:00.000Z"),
     },
   );
   assert.deepEqual(
-    await getExperimentLifecycleDiagnostics(
-      PROJECT_ID,
-      {
-        since: new Date("2026-09-01T00:00:00.000Z"),
-        until: new Date("2026-10-01T00:00:00.000Z"),
-      },
-      db,
-    ),
+    await getExperimentLifecycleDiagnostics(PROJECT_ID, {
+      since: new Date("2026-09-01T00:00:00.000Z"),
+      until: new Date("2026-10-01T00:00:00.000Z"),
+    }),
     {
       hasLifecycleEvents: false,
       latestLogAt: new Date("2026-08-02T10:00:00.000Z"),
@@ -212,7 +202,7 @@ test("getExperimentConversionMetrics attributes outcomes and invocations to effe
   ]);
 
   assert.deepEqual(
-    await getExperimentConversionMetrics(PROJECT_ID, "ranking", { since: SINCE, until: UNTIL }, db),
+    await getExperimentConversionMetrics(PROJECT_ID, "ranking", { since: SINCE, until: UNTIL }),
     {
       arms: [
         {

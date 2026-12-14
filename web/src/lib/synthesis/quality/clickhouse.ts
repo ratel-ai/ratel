@@ -9,18 +9,16 @@ import {
 } from "@/lib/platform/clickhouse/read-sql";
 
 /**
- * The reads of the quality meter and of Quality v2 on ClickHouse (ADR-0025): the twins of the
- * `otel_logs` reads of `queries.ts` and of the `otel_logs` and `otel_spans` reads of
+ * The reads of the quality meter and of Quality v2 on ClickHouse (ADR-0025), for `queries.ts` and
  * `views/quality/queries.ts`. They read the tables `logs` and `spans` with FINAL and give the raw
- * records; the caller reads the attributes out of them as its Postgres read does in SQL. The
- * caller picks the store (`platform/clickhouse/read-store.ts`).
+ * records; the caller reads the attributes out of them in code.
  *
- * The store keeps a few things in another form: a log's `experiment_attrs` as JSON text, its
+ * The store keeps a few things in its own form: a log's `experiment_attrs` as JSON text, its
  * `attributes` as a `Map(String, String)` (a value that is no string as its JSON text), and an
- * empty `trace_id` for a log outside a trace (null in Postgres).
+ * empty `trace_id` for a log outside a trace (read here as null).
  */
 
-/** One experiment record of `logs`, in the form of an `otel_logs` row. */
+/** One experiment record of `logs`. */
 export interface ChExperimentLog {
   id: string;
   projectId: string;
@@ -48,7 +46,7 @@ export interface ChExperimentLogFilter {
   withSelection?: boolean;
   /** Only records with a trace. */
   withTrace?: boolean;
-  /** Only selections that have no record of this event (`not exists` in Postgres). */
+  /** Only selections that have no record of this event. */
   withoutEvent?: string;
 }
 

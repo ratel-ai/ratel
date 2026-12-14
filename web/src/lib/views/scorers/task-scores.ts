@@ -37,7 +37,7 @@ export interface TaskScorerScores {
 const DAY_MS = 86_400_000;
 const TREND_DAYS = 14;
 
-/** A task's live scoring: the scorers attached to it, oldest first, from `trace_scores`. */
+/** A task's live scoring: the scorers attached to it, oldest first, from ClickHouse's `scores`. */
 export async function loadTaskScorers(
   projectId: string,
   taskId: string,

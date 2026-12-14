@@ -81,6 +81,7 @@ before(async () => {
       ('${PROJECT}', 's1', 'otlp:t1', 'otlp', 'otlp', 'closed', '2026-11-02T09:00:00Z', '2026-11-02T09:01:00Z', '2026-11-02T09:01:00Z', 'checkout'),
       ('${OTHER_PROJECT}', 's2', 'otlp:t2', 'otlp', 'otlp', 'closed', '2026-11-02T10:00:00Z', '2026-11-02T10:01:00Z', '2026-11-02T10:01:00Z', 'checkout');
   `);
+  await database.copyToClickHouse();
 });
 
 after(() => database.client.close());

@@ -8,8 +8,8 @@ import { type OtlpRawExportBody, readOtlpRawExportPage } from "@/lib/ingest/otlp
 import { propertyValues, storedPropertyNames } from "@/lib/ingest/properties/keys";
 import { standardProperty } from "@/lib/ingest/properties/standard";
 import { loadIndexedProperties } from "@/lib/ingest/properties/store";
-import { onlyReadClient } from "@/lib/platform/clickhouse/only";
 import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { executeAndWrite } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import { onClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
@@ -145,23 +145,24 @@ export async function backfillTraceProperties(
       pageSize,
     });
     if (last === null) return progress;
+    afterTrace = last;
+    // A page whose traces the raw store all holds is no batch: the raw pass filled them.
+    if (traces.length === 0) continue;
     progress.storedTraces += traces.length;
-    if (traces.length > 0)
-      await onClickHouseStage(db, staged(projectId, traces), async (on) => {
-        const spans = await readStoredSpans(on, projectId, traces);
-        const byTrace = new Map(spans.map((span) => [span.spanId, span.traceId]));
-        const fills = [...propertyValues(spans, filled)].map(([spanId, values]) => {
-          const traceId = byTrace.get(spanId) ?? "";
-          return { id: otelSpanRowId(projectId, { traceId, spanId }), traceId, values };
-        });
-        if (fills.length > 0) {
-          progress.spans += await fillSpans(on, projectId, fills, apply);
-          progress.summaries += await fillSummaries(on, projectId, fills, apply);
-        }
+    await onClickHouseStage(db, staged(projectId, traces), async (on) => {
+      const spans = await readStoredSpans(on, projectId, traces);
+      const byTrace = new Map(spans.map((span) => [span.spanId, span.traceId]));
+      const fills = [...propertyValues(spans, filled)].map(([spanId, values]) => {
+        const traceId = byTrace.get(spanId) ?? "";
+        return { id: otelSpanRowId(projectId, { traceId, spanId }), traceId, values };
       });
+      if (fills.length > 0) {
+        progress.spans += await fillSpans(on, projectId, fills, apply);
+        progress.summaries += await fillSummaries(on, projectId, fills, apply);
+      }
+    });
     progress.batches += 1;
     onBatch?.({ ...progress });
-    afterTrace = last;
   }
 }
 
@@ -215,53 +216,33 @@ async function readOlderTraces(
     pageSize: number;
   },
 ): Promise<{ traces: string[]; last: string | null }> {
-  const client = await onlyReadClient();
-  if (client) {
-    // The same page from ClickHouse's spans; the traces a raw export holds are left out after.
-    const page = (
-      await chRows<{ trace_id: string }>(
-        client,
-        ch`SELECT DISTINCT trace_id FROM spans FINAL
-          WHERE is_deleted = 0 AND project_id = ${query.projectId}
-            AND trace_id > ${query.afterTrace} AND started_at >= ${query.since}
-            AND hasAny(mapKeys(attributes), ${[...query.keys]})
-          ORDER BY trace_id
-          LIMIT ${raw(String(query.pageSize))}`,
-      )
-    ).map((row) => row.trace_id);
-    if (page.length === 0) return { traces: [], last: null };
-    const held = new Set(
-      rowsOf<{ trace_id: string }>(
-        await db.execute(sql`
-          select distinct t.trace_id from otlp_raw_exports r, unnest(r.trace_ids) as t(trace_id)
-          where r.project_id = ${query.projectId}::uuid and r.signal = 'traces'
-            and r.received_at >= ${query.since.toISOString()}::timestamptz
-            and t.trace_id = any(${sql`array[${sql.join(
-              page.map((traceId) => sql`${traceId}`),
-              sql`, `,
-            )}]::text[]`})`),
-      ).map((row) => row.trace_id),
-    );
-    return { traces: page.filter((traceId) => !held.has(traceId)), last: page.at(-1) ?? null };
-  }
-  const result = await db.execute(sql`
-    select distinct trace_id from otel_spans
-    where project_id = ${query.projectId}::uuid
-      and trace_id > ${query.afterTrace}
-      and started_at >= ${query.since.toISOString()}::timestamptz
-      and attributes ?| ${sql`array[${sql.join(
-        query.keys.map((key) => sql`${key}`),
-        sql`, `,
-      )}]::text[]`}
-      and not exists (
-        select 1 from otlp_raw_exports r
+  // The page from ClickHouse's spans; the traces a raw export holds are left out after.
+  const client = await telemetryReadClient();
+  const page = (
+    await chRows<{ trace_id: string }>(
+      client,
+      ch`SELECT DISTINCT trace_id FROM spans FINAL
+        WHERE is_deleted = 0 AND project_id = ${query.projectId}
+          AND trace_id > ${query.afterTrace} AND started_at >= ${query.since}
+          AND hasAny(mapKeys(attributes), ${[...query.keys]})
+        ORDER BY trace_id
+        LIMIT ${raw(String(query.pageSize))}`,
+    )
+  ).map((row) => row.trace_id);
+  if (page.length === 0) return { traces: [], last: null };
+  const held = new Set(
+    rowsOf<{ trace_id: string }>(
+      await db.execute(sql`
+        select distinct t.trace_id from otlp_raw_exports r, unnest(r.trace_ids) as t(trace_id)
         where r.project_id = ${query.projectId}::uuid and r.signal = 'traces'
           and r.received_at >= ${query.since.toISOString()}::timestamptz
-          and r.trace_ids @> array[otel_spans.trace_id])
-    order by trace_id
-    limit ${query.pageSize}`);
-  const traces = rowsOf<{ trace_id: string }>(result).map((row) => row.trace_id);
-  return { traces, last: traces.at(-1) ?? null };
+          and t.trace_id = any(${sql`array[${sql.join(
+            page.map((traceId) => sql`${traceId}`),
+            sql`, `,
+          )}]::text[]`})`),
+    ).map((row) => row.trace_id),
+  );
+  return { traces: page.filter((traceId) => !held.has(traceId)), last: page.at(-1) ?? null };
 }
 
 function staged(projectId: string, traces: readonly string[]) {

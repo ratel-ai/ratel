@@ -4,7 +4,7 @@ import type { ExperimentArmAggregate, MultiArmTraceCount } from "./types";
  * One deduped `(experimentName, arm, traceId)` row of experiment-tagged spans,
  * with the min/max span start already rolled up per group. This is the grain
  * experiment detection scans exactly once; both arm and multi-arm rollups fold
- * out of it in JS instead of costing extra passes over `otel_spans`.
+ * out of it in JS instead of costing extra passes over the spans.
  */
 export interface ExperimentTraceArm {
   experimentName: string;

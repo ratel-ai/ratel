@@ -16,25 +16,27 @@ import type { ExperimentWindow } from "@/lib/synthesis/experiments/service";
 
 /**
  * Match quality's reads of `trace_events` and `trace_event_hits` on ClickHouse (ADR-0025,
- * RTL-2268), each the twin of a Postgres read in `search-source.ts` or `evidence.ts` with the same
- * filters and the same result. The callers pick the store: `analysisReadClient` for the reads the
- * analysis filter applies to, `telemetryReadClient` for the others.
+ * RTL-2268), for `search-source.ts` and `evidence.ts`. `analyzed` is the analysis filter of
+ * `analysisReadClient`, for the reads it applies to.
  */
 
-const SEARCHES = (projectId: string, since: Date, until?: Date): ChSql =>
+const SEARCHES = (projectId: string, since: Date, until?: Date, analyzed?: ChSql): ChSql =>
   ch`project_id = ${projectId} AND type = 'search' AND query IS NOT NULL
-    AND occurred_at >= ${since}${until ? ch` AND occurred_at < ${until}` : ch``}`;
+    AND occurred_at >= ${since}${until ? ch` AND occurred_at < ${until}` : ch``}${
+      analyzed ? ch` AND ${analyzed}` : ch``
+    }`;
 
 /** `countCapturedSearches`: searches with their query text, in a window. */
 export async function countCapturedSearchesCh(
   client: ClickHouseClient,
   projectId: string,
   window: ExperimentWindow,
+  analyzed?: ChSql,
 ): Promise<number> {
   const [row] = await chRows<{ n: number }>(
     client,
     ch`SELECT toInt64(count()) AS n FROM trace_events FINAL
-      WHERE ${SEARCHES(projectId, window.since, window.until)}`,
+      WHERE ${SEARCHES(projectId, window.since, window.until, analyzed)}`,
   );
   return row?.n ?? 0;
 }
@@ -44,6 +46,7 @@ export async function countCapturedSearchesSinceCh(
   client: ClickHouseClient,
   projectId: string,
   starts: readonly Date[],
+  analyzed?: ChSql,
 ): Promise<{ counts: number[]; earliest: Date | null }> {
   const oldest = new Date(Math.min(...starts.map((start) => start.getTime())));
   const columns = starts.map(
@@ -52,7 +55,7 @@ export async function countCapturedSearchesSinceCh(
   const [row] = await chRows<Record<string, number | string | null>>(
     client,
     ch`SELECT toString(minOrNull(occurred_at)) AS earliest, ${join(columns, ", ")}
-      FROM trace_events FINAL WHERE ${SEARCHES(projectId, oldest)}`,
+      FROM trace_events FINAL WHERE ${SEARCHES(projectId, oldest, undefined, analyzed)}`,
   );
   return {
     counts: starts.map((_, index) => Number(row?.[`c${index}`] ?? 0)),
@@ -81,12 +84,13 @@ export async function loadSearchEventsCh(
   projectId: string,
   window: ExperimentWindow,
   limit: number,
+  analyzed?: ChSql,
 ): Promise<Pick<TraceEventRow, "id" | "searchId" | "occurredAt" | "query">[]> {
   const columns = ["id", "searchId", "occurredAt", "query"] as const;
   const rows = await chRows<Record<string, unknown>>(
     client,
     ch`SELECT ${chTraceEventColumns(columns)} FROM trace_events FINAL
-      WHERE ${SEARCHES(projectId, window.since, window.until)}
+      WHERE ${SEARCHES(projectId, window.since, window.until, analyzed)}
       ORDER BY occurred_at DESC LIMIT ${count(limit)}`,
   );
   return rows.map((row) => fromChTraceEvent(row, columns));

@@ -278,7 +278,7 @@ export async function foldProjectIntentGraph(
       const cursor = await deps.getCursor(projectId, tx);
       const since: Date | string =
         cursor ?? new Date(deps.now().getTime() - RUNTIME_EVENT_RETENTION_DAYS * 86_400_000);
-      const read = await deps.listEvents(projectId, since, tx, deps.pageLimit, deps.commitLagMs);
+      const read = await deps.listEvents(projectId, since, deps.pageLimit, deps.commitLagMs);
       if (read.length === 0) return null;
       // A search whose invoke has not arrived yet waits for the next run, so
       // the turn is folded whole. Nothing foldable: leave the cursor alone.
@@ -297,7 +297,7 @@ export async function foldProjectIntentGraph(
       const searchIds = rows
         .filter((r) => r.type === "search" || r.type === "skill_search")
         .map((r) => r.id);
-      const hits = await deps.listHits(searchIds, tx, projectId);
+      const hits = await deps.listHits(searchIds, projectId);
       // An OTLP trace that began before this page: the ask already learned
       // from it, so its repeat here is not learned again. The trace id is the
       // lane's session and turn, so the key is the fold's turn key.
@@ -309,7 +309,7 @@ export async function foldProjectIntentGraph(
         ),
       ];
       const priorAsks = new Map(
-        [...(await deps.listLastFoldedAsks(projectId, continuedTraces, cursor, tx))].map(
+        [...(await deps.listLastFoldedAsks(projectId, continuedTraces, cursor))].map(
           ([traceId, ask]) => [turnKey({ sessionId: traceId, turnId: traceId }), ask],
         ),
       );
@@ -591,7 +591,7 @@ async function foldBacklogToWaitFor(
     const cursor = await deps.getCursor(projectId, tx);
     return cursor === null
       ? null
-      : deps.listEvents(projectId, cursor, tx, deps.minBatch, deps.commitLagMs);
+      : deps.listEvents(projectId, cursor, deps.minBatch, deps.commitLagMs);
   });
   return ahead === null ? 0 : eventsToWaitFor(ahead, deps, deps.now().getTime());
 }

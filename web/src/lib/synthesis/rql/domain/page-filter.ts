@@ -25,7 +25,7 @@ export interface RqlPageFilter {
   and?: readonly RqlPageFilter[];
 }
 
-/** The SQL of the two parts of a page filter that differ between the engines. */
+/** The SQL of the two parts of a page filter that depend on the dialect. */
 export interface PageFilterSyntax {
   /** The list column holds the value. */
   listHas(column: string, value: string): string;
@@ -33,17 +33,11 @@ export interface PageFilterSyntax {
   property(name: string): string;
 }
 
-/** Postgres: a list is an array, the properties are JSON. */
-export const POSTGRES_FILTER_SYNTAX: PageFilterSyntax = {
-  listHas: (column, value) => `${value} = any("${column}")`,
-  property: (name) => `("properties" ->> ${name})`,
-};
-
 /** The parts of a filter as conditions on the columns of `rql.traces`; empty when it keeps all. */
 export function pageFilterConditions(
   filter: RqlPageFilter,
   param: (value: string | number) => string,
-  syntax: PageFilterSyntax = POSTGRES_FILTER_SYNTAX,
+  syntax: PageFilterSyntax,
 ): string[] {
   const parts: string[] = [];
   const anyOf = (column: string, values: readonly string[] | undefined) => {

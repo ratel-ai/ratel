@@ -4,6 +4,8 @@ import type { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { upsertRuntimeCatalogEntries } from "@/lib/ingest/runtime-catalog/queries";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
+import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import {
@@ -412,6 +414,8 @@ test("a skill gap read that fails is named, and the rest still lists", async () 
 
 /** Upstream's savings cases (#323), on the crafter's seeded merge of the hand-over task's tools. */
 async function savingsSetup(): Promise<{ client: PGlite; db: Db }> {
+  // The model calls are in the test process's ClickHouse, which the tests share: each starts empty.
+  await testProcessClickHouse()?.client.command({ query: "TRUNCATE TABLE trace_events" });
   const { client, db } = await setup();
   await seedSources(client);
   await seedDrafts(client);
@@ -464,11 +468,22 @@ test("task savings use measured usage from linked runs in the signal window", as
          values ($1, $2, $2, 'declared', 'runtime', 'closed', 'wf_assign', $3, $4, $4)`,
         [PROJECT, session, at, end],
       );
-      await client.query(
-        `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, ingest_source, client_event_id, took_ms, input_tokens, output_tokens, payload)
-         values (gen_random_uuid(), $1, 'otlp_model_call', $2, $3, $3, 'otlp', $2, 100, 2000, 500, '{"model":"claude-sonnet-4-6"}'::jsonb)`,
-        [PROJECT, session, at],
-      );
+      await seedTraceEvents([
+        {
+          id: crypto.randomUUID(),
+          projectId: PROJECT,
+          type: "otlp_model_call",
+          sessionId: session,
+          occurredAt: new Date(at),
+          receivedAt: new Date(at),
+          ingestSource: "otlp",
+          clientEventId: session,
+          tookMs: 100,
+          inputTokens: 2000,
+          outputTokens: 500,
+          payload: { model: "claude-sonnet-4-6" },
+        },
+      ]);
     }
     const model = await loadFixes({
       projectId: PROJECT,
@@ -500,11 +515,19 @@ test("a task with untimed and unpriced model calls has no token or cost share", 
       `update trace_turns set workflow_id = 'wf_assign', ended_at = started_at + interval '1 second' where project_id = $1`,
       [PROJECT],
     );
-    await client.query(
-      `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, ingest_source, client_event_id, payload)
-       values (gen_random_uuid(), $1, 'otlp_model_call', 's1', $2, $2, 'otlp', 'unknown-usage', '{}'::jsonb)`,
-      [PROJECT, ago(3)],
-    );
+    await seedTraceEvents([
+      {
+        id: crypto.randomUUID(),
+        projectId: PROJECT,
+        type: "otlp_model_call",
+        sessionId: "s1",
+        occurredAt: new Date(ago(3)),
+        receivedAt: new Date(ago(3)),
+        ingestSource: "otlp",
+        clientEventId: "unknown-usage",
+        payload: {},
+      },
+    ]);
     const model = await loadFixes({
       projectId: PROJECT,
       organization: await organization(db),

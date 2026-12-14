@@ -4,9 +4,11 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { CloudEvent } from "@/lib/ingest/cloud-schema";
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
 import { events } from "@/lib/ingest/otlp/schema";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import type { BuildableTraceEvent } from "@/lib/ingest/trace-events/clickhouse-write";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { clearTraceData } from "./clickhouse/test-support";
 import { listCapturedAsks, loadPayloadContent, type PayloadDb } from "./payload-content";
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -65,12 +67,10 @@ test("a trace's events.payload messages load as its content, and another project
 test("a trace with no payload text still has its ask from trace_events, and one with neither has nothing", async () => {
   const { client, db } = await setup();
   await db.insert(events).values(event(PROJECT_ID, traceId(2), 1, { messages: [] }));
-  await db
-    .insert(traceEvents)
-    .values([
-      traceEvent(traceId(2), 2, "the later prompt"),
-      traceEvent(traceId(2), 1, "Summarize the ticket"),
-    ]);
+  await seedTraceEvents([
+    traceEvent(traceId(2), 2, "the later prompt"),
+    traceEvent(traceId(2), 1, "Summarize the ticket"),
+  ]);
 
   const content = await loadPayloadContent(PROJECT_ID, traceId(2), db);
   assert.deepEqual(content, {
@@ -92,12 +92,10 @@ test("the runs list gets each run's ask from its payload, else from trace_events
       messages: [{ role: "user", content: "not this project's" }],
     }),
   ]);
-  await db
-    .insert(traceEvents)
-    .values([
-      traceEvent(traceId(1), 1, "the derived prompt"),
-      traceEvent(traceId(2), 1, "only derived"),
-    ]);
+  await seedTraceEvents([
+    traceEvent(traceId(1), 1, "the derived prompt"),
+    traceEvent(traceId(2), 1, "only derived"),
+  ]);
 
   const asks = await listCapturedAsks(PROJECT_ID, [traceId(1), traceId(2), traceId(3)], db);
   assert.deepEqual([...asks.entries()].sort(), [
@@ -112,6 +110,7 @@ async function setup(): Promise<{
   client: Awaited<ReturnType<typeof createMigratedPGlite>>;
   db: PayloadDb & { insert: ReturnType<typeof drizzle>["insert"] };
 }> {
+  await clearTraceData();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug)
@@ -142,11 +141,7 @@ function event(
   };
 }
 
-function traceEvent(
-  trace: string,
-  second: number,
-  prompt: string,
-): typeof traceEvents.$inferInsert {
+function traceEvent(trace: string, second: number, prompt: string): BuildableTraceEvent {
   return {
     id: `44444444-4444-4444-8444-${trace.slice(-6)}${String(second).padStart(6, "0")}`,
     projectId: PROJECT_ID,

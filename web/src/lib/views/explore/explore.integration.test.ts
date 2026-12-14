@@ -5,6 +5,9 @@ import { drizzle } from "drizzle-orm/pglite";
 import { type MetricQuery, metricQuery, type SqlQuery } from "@/lib/contracts/query";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
+import { ch, raw, render } from "@/lib/platform/clickhouse/read-sql";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
+import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import {
@@ -13,12 +16,14 @@ import {
   type QueryResult,
   runQuery,
 } from "@/lib/synthesis/metrics/query";
-import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { createRqlGate } from "@/lib/synthesis/rql/run";
-import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
+import {
+  createProcessRqlClickHouse,
+  type RqlTestClickHouse,
+} from "@/lib/synthesis/rql/tests/clickhouse-support";
+import type { TraceSummaryRow } from "@/lib/synthesis/traces/clickhouse-write";
 import { getTraceAggregates, listTraces } from "@/lib/synthesis/traces/queries";
-import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 import { withClause } from "@/lib/synthesis/traces/trace-filter-clauses";
 import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
 import { traceFilterFromSearch, withoutRollupFilters } from "@/lib/synthesis/traces/v2/filters";
@@ -65,6 +70,8 @@ const TRACES = ["before", "start", "both", "x", "staging", "end"];
 
 let client: Awaited<ReturnType<typeof createMigratedPGlite>>;
 let db: MetricsDb & store.DashboardsDb;
+/** RQL over the test process's ClickHouse, where the spans and summaries are seeded. */
+let rql: RqlTestClickHouse;
 
 before(async () => {
   client = await createMigratedPGlite();
@@ -82,30 +89,33 @@ before(async () => {
     ),
     db as never,
   );
-  await refreshTraceSummaries({ visibilityLagMs: 0 }, db as never);
-  // A saved metric widget is RQL: it reads on the RQL path, over the same database.
+  // The summaries the sweep builds of those spans, with the trace's facts.
+  const facts: Partial<TraceSummaryRow>[] = [
+    {},
+    { environment: "prod", agents: ["c"] },
+    { environment: "prod", agents: ["a", "b"], models: ["m", "n"], tools: ["t", "u"] },
+    { environment: "prod", agents: ["a"], models: ["m"], tools: ["t"], hasError: true },
+    { environment: "staging", agents: ["b"], models: ["n"], tools: ["u"] },
+    {},
+  ];
+  await seedTraceSummaries(
+    times.map((time, index) => summary(idOf(index), at(time), facts[index])),
+  );
+  // A saved metric widget is RQL: it reads on the RQL path, over the same ClickHouse.
+  rql = await createProcessRqlClickHouse();
   metricSeams.sql = sqlQueryRunner({
     run: {
-      executor: createPgRqlExecutor(pglitePoolOf(client)),
+      executor: rql.executor,
       gate: createRqlGate(),
       observe: async () => {},
+      organizationOf: async () => ORG,
     },
   });
-  const summary = (index: number, values: string) =>
-    `update otel_trace_summaries set ${values} where trace_id = '${idOf(index)}';`;
-  await client.exec(
-    [
-      summary(1, "environment = 'prod', agents = '{c}'"),
-      summary(2, "environment = 'prod', agents = '{a,b}', models = '{m,n}', tools = '{t,u}'"),
-      summary(
-        3,
-        "environment = 'prod', agents = '{a}', models = '{m}', tools = '{t}', has_error = true",
-      ),
-      summary(4, "environment = 'staging', agents = '{b}', models = '{n}', tools = '{u}'"),
-    ].join("\n"),
-  );
 });
-after(() => client.close());
+after(async () => {
+  await rql.drop();
+  await client.close();
+});
 
 test("a panel of each kind runs, and saves as an equal widget", async () => {
   const id = await change({ action: "create", name: "Board" });
@@ -202,32 +212,36 @@ test("View traces of 12:00 to 13:00 has the trace at its start and none at or af
 });
 
 test("a trace is in an exact window by its start, as in the panel", async () => {
-  await db
-    .transaction(async (tx) => {
-      // It has a root in the hour, and its first one is before.
-      await insertOtelSpans(
-        PROJECT,
-        [
-          span({ spanId: "e".repeat(16), traceId: idOf(60), startedAt: at("12:30:00") }),
-          span({
-            spanId: "f".repeat(16),
-            traceId: idOf(60),
-            startedAt: at("11:59:00"),
-          }),
-        ],
-        tx as never,
+  // It has a root in the hour, and its first one is before.
+  const trace = idOf(60);
+  await insertOtelSpans(
+    PROJECT,
+    [
+      span({ spanId: "e".repeat(16), traceId: trace, startedAt: at("12:30:00") }),
+      span({ spanId: "f".repeat(16), traceId: trace, startedAt: at("11:59:00") }),
+    ],
+    db as never,
+  );
+  await seedTraceSummaries([summary(trace, at("11:59:00"), { durationMs: 31 * 60_000 })]);
+  try {
+    const range = exactly(HOUR.since, HOUR.until);
+    const query = metricQuery("trace_count", "count");
+    const href = widgetTracesHref(PROJECT, {}, range);
+    assert.equal(totalOf(await runQuery(PROJECT, query, HOUR, db)), 4);
+    assert.equal((await tracesOf(href)).length, 4);
+  } finally {
+    // The other tests read the six traces of `before`.
+    for (const table of ["spans", "traces"]) {
+      const { query, params } = render(
+        ch`DELETE FROM ${raw(table)} WHERE project_id = ${PROJECT} AND trace_id = ${trace}`,
       );
-      await refreshTraceSummaries({ visibilityLagMs: 0 }, tx as never);
-      const range = exactly(HOUR.since, HOUR.until);
-      const query = metricQuery("trace_count", "count");
-      const href = widgetTracesHref(PROJECT, {}, range);
-      assert.equal(totalOf(await runQuery(PROJECT, query, HOUR, tx as never)), 4);
-      assert.equal((await tracesOf(href, tx as never)).length, 4);
-      tx.rollback();
-    })
-    .catch((error) => {
-      if (!/rollback/i.test(String(error))) throw error;
-    });
+      await testProcessClickHouse()?.client.command({
+        query,
+        query_params: params,
+        clickhouse_settings: { lightweight_deletes_sync: "2" },
+      });
+    }
+  }
 });
 
 test("Save and Create alert take a long tool list and the page's filters, and say what they include", async () => {
@@ -322,6 +336,26 @@ function idOf(index: number): string {
 
 function at(time: string): Date {
   return new Date(`2026-11-24T${time}Z`);
+}
+
+/** A trace's summary in ClickHouse, as the sweep writes it: one root span of no length by default. */
+function summary(
+  traceId: string,
+  startedAt: Date,
+  facts: Partial<TraceSummaryRow> = {},
+): TraceSummaryRow {
+  return {
+    projectId: PROJECT,
+    traceId,
+    startedAt,
+    durationMs: 0,
+    hasError: false,
+    inputTokens: 0,
+    outputTokens: 0,
+    costUsd: "0",
+    spansMaxReceivedAt: new Date(Date.now() - 60_000),
+    ...facts,
+  };
 }
 
 function span(of: Partial<NewOtelSpan>): NewOtelSpan {

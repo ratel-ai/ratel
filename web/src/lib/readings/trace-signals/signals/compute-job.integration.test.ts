@@ -31,6 +31,7 @@ import {
 import { awaitedFixes } from "@/lib/readings/trace-signals/signals/data-fixes";
 import {
   count,
+  countClickHouse,
   type Db,
   jobDeps,
   PROJECT_ID,
@@ -553,10 +554,7 @@ test("fixture rows helper stays in step with the seeded ledger", async () => {
   const fixtures = [fresh().search(["a"]).invoke("a")];
   const { client, db } = await setupDb();
   await seedLedger(client, db, fixtures);
-  assert.equal(
-    await count(client, `select count(*) as n from trace_events`),
-    fixtureRows(fixtures).rows.length,
-  );
+  assert.equal(await countClickHouse("trace_events"), fixtureRows(fixtures).rows.length);
   assert.equal(
     await count(client, `select count(*) as n from trace_turns where status = 'closed'`),
     1,

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { mock, test } from "node:test";
-import { RQL_POOL_MAX } from "@/lib/platform/db/rql-pool";
-import { createPgRqlExecutor, type RqlPool } from "../adapters/pg-executor";
+import { test } from "node:test";
 import { RQL_LIMITS, type RqlCompiled } from "../compile";
+import type { RqlCheckedQuery } from "../domain/compile";
+import type { RqlExecutor } from "../ports/executor";
 import {
   createRqlGate,
   createRqlPlaces,
+  RQL_PARALLEL_QUERIES,
   RQL_PLACES_PER_ORGANIZATION,
   RQL_POOL_PLACES,
   runRql,
@@ -13,9 +14,8 @@ import {
 import { endsAtOnce, idle, stopClock } from "./test-support";
 
 /**
- * The places of the RQL pool: one organization holds fewer than every connection, on all its
- * projects and paths together, so a query of another organization gets its answer with no wait.
- * The statement timeout of a run counts from its connection, not from its wait. The clock stands
+ * The places of RQL: one organization holds fewer than every place, on all its projects and paths
+ * together, so a query of another organization gets its answer with no wait. The clock stands
  * still unless a test moves it: no wait ends because the machine is slow.
  */
 
@@ -30,9 +30,9 @@ const NOW = new Date("2026-11-25T12:00:00.000Z");
 stopClock();
 
 test("a second organization gets its answer with no wait while two projects of another hold their places", async () => {
-  const pool = heldPool(RQL_POOL_MAX, 200);
+  const pool = heldExecutor();
   const deps = {
-    executor: createPgRqlExecutor(pool),
+    executor: pool.executor,
     observe: async () => {},
     organizationOf: async (projectId: string) => ORGANIZATIONS[projectId],
     places: createRqlPlaces(RQL_POOL_PLACES),
@@ -57,24 +57,21 @@ test("a second organization gets its answer with no wait while two projects of a
     },
   ]);
   const holders = paths.flatMap(({ projectId, gate, runs, alert }) =>
-    Array.from({ length: runs }, () =>
-      runRql(compiled("select 'hold' limit $1"), { projectId, alert }, { ...deps, gate }),
-    ),
+    Array.from({ length: runs }, () => runRql(compiled(), { projectId, alert }, { ...deps, gate })),
   );
-  assert.ok(holders.length > RQL_POOL_MAX, "organization A asks for more than the pool has");
+  assert.ok(
+    holders.length > RQL_PARALLEL_QUERIES,
+    "organization A asks for more than there are places",
+  );
   await idle();
   assert.equal(
     pool.most(),
     RQL_PLACES_PER_ORGANIZATION,
-    `the connections of organization A, of the ${RQL_POOL_MAX} of the pool`,
+    `the places of organization A, of the ${RQL_PARALLEL_QUERIES} of the process`,
   );
 
   const result = await endsAtOnce(
-    runRql(
-      compiled("select 'quick' limit $1"),
-      { projectId: B1 },
-      { ...deps, gate: createRqlGate() },
-    ),
+    runRql(compiled(), { projectId: B1 }, { ...deps, gate: createRqlGate() }),
   );
   assert.ok(result.ok, `organization B got ${JSON.stringify(result)}`);
 
@@ -82,90 +79,34 @@ test("a second organization gets its answer with no wait while two projects of a
   for (const holder of holders) assert.ok((await holder).ok, "each waiting query ran in its turn");
 });
 
-test("the statement timeout of a run starts when it has its connection", async () => {
-  const timeouts: number[] = [];
-  const pool: RqlPool = {
-    async connect() {
-      // The wait for a connection: longer than the timeout of the query.
-      mock.timers.tick(150);
-      return {
-        query: async ({ text }: { text: string }) => {
-          const timeout = /statement_timeout = (\d+)/.exec(text);
-          if (timeout) timeouts.push(Number(timeout[1]));
-          return { rows: [] };
-        },
-        release: () => {},
-      };
-    },
-  };
-  const rows = await createPgRqlExecutor(pool).execute({
-    projectId: A1,
-    sql: "select 1",
-    params: [],
-    timeoutMs: 100,
-    maxBytes: RQL_LIMITS.maxResultBytes,
-    maxRowBytes: 1000,
-    maxHeldBytes: 2 * RQL_LIMITS.maxResultBytes,
-  });
-  assert.deepEqual(rows, []);
-  // The transaction, then the one fetch.
-  assert.deepEqual(timeouts, [100, 100], "the whole timeout is left after the wait");
-});
-
-/**
- * A pool of `max` connections. A connect waits for a free one up to `connectMs`, as `pg-pool`
- * does. A query whose text has `'hold'` does not answer before `letGo`.
- */
-function heldPool(max: number, connectMs: number) {
+/** An executor whose runs of organization A do not answer before `letGo`; it counts the runs at once. */
+function heldExecutor() {
   let inUse = 0;
   let most = 0;
   let open: () => void = () => {};
   const held = new Promise<void>((resolve) => {
     open = resolve;
   });
-  const waiting: (() => void)[] = [];
-  const client = {
-    query: async ({ text }: { text: string }) => {
-      if (text.startsWith("declare") && text.includes("'hold'")) await held;
-      return { rows: [] };
-    },
-    release: () => {
-      inUse--;
-      waiting.shift()?.();
+  const executor: RqlExecutor = {
+    async execute({ projectId }) {
+      inUse++;
+      most = Math.max(most, inUse);
+      try {
+        if (ORGANIZATIONS[projectId] === ORG_A) await held;
+        return [];
+      } finally {
+        inUse--;
+      }
     },
   };
-  const take = () => {
-    inUse++;
-    most = Math.max(most, inUse);
-    return client;
-  };
-  return {
-    most: () => most,
-    letGo: () => open(),
-    async connect() {
-      if (inUse < max) return take();
-      return new Promise<typeof client>((resolve, reject) => {
-        const next = () => {
-          clearTimeout(timer);
-          resolve(take());
-        };
-        const timer = setTimeout(() => {
-          waiting.splice(waiting.indexOf(next), 1);
-          reject(new Error("timeout exceeded when trying to connect"));
-        }, connectMs);
-        waiting.push(next);
-      });
-    },
-  } satisfies RqlPool & { most(): number; letGo(): void };
+  return { executor, most: () => most, letGo: () => open() };
 }
 
 /** A compiled query of one text column: only the runner's own bounds apply. */
-function compiled(sql: string): RqlCompiled {
+function compiled(): RqlCompiled {
   return {
     ok: true,
-    sql,
-    params: [10],
-    limitParam: 0,
+    query: {} as RqlCheckedQuery,
     columns: [{ name: "x", type: "text" }],
     table: "traces",
     window: { from: NOW.toISOString(), to: NOW.toISOString() },

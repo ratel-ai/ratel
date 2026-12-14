@@ -118,10 +118,6 @@ const FLAG_ENV = {
   onboardingFlow: "FF_ONBOARDING_FLOW",
   /** `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. */
   agentConnect: "FF_AGENT_CONNECT",
-  /** RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. */
-  rqlClickhouse: "FF_RQL_CLICKHOUSE",
-  /** A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. */
-  rqlClickhouseShadow: "FF_RQL_CLICKHOUSE_SHADOW",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
@@ -444,22 +440,13 @@ export const CONFIG_SCHEMA = schema({
         D.telemetry.clickhouse.requestTimeoutMs,
       ),
       /**
-       * Where the trace pages read telemetry when `url` is set: `clickhouse` (the default) or
-       * `postgres`, to go back while Postgres is still the record. Without `url`: Postgres.
-       */
-      reads: setting(
-        "CLICKHOUSE_READS",
-        z.preprocess(lower, z.enum(["clickhouse", "postgres"])),
-        D.telemetry.clickhouse.reads,
-      ),
-      /**
        * The login of RQL on ClickHouse: a user that can only read the views of the database `rql`,
        * one project per query (`synthesis/rql/clickhouse/access.ts`). The migration creates it with
-       * this password and derives the project key from it. Unset password: RQL never runs on
-       * ClickHouse.
+       * this password and derives the project key from it. Unset password: every RQL query fails
+       * with `rql_unavailable`.
        */
       rqlUser: setting("CLICKHOUSE_RQL_USER", trimmed, D.telemetry.clickhouse.rqlUser),
-      /** The RQL user's password. Unset: RQL never runs on ClickHouse. */
+      /** The RQL user's password. RQL needs it: unset, every RQL query fails with `rql_unavailable`. */
       rqlPassword: optional("CLICKHOUSE_RQL_PASSWORD", configured, { sensitive: true }),
       /**
        * ClickHouse is the only store of the trace data: `otel_spans`, `otel_logs`,
