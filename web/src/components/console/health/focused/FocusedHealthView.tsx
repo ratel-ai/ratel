@@ -10,10 +10,7 @@ import {
   type SummaryViewProps,
   TrailingCallouts,
 } from "@/components/console/health/v2/SummaryView";
-import {
-  HallucinationRateRow,
-  TaskCompletionRow,
-} from "@/components/console/health/v2/TaskCompletionRow";
+import { TaskStrip } from "@/components/console/health/v2/TaskStrip";
 import { groupedIssues } from "@/lib/views/health/grouped-issues";
 import { issueCategories } from "@/lib/views/health/issue-categories";
 import { archivedCount } from "@/lib/views/health/session-issues/one-list";
@@ -32,6 +29,15 @@ function FocusedReading(props: SummaryViewProps) {
   const { projectId, model, state, imports, inferredTools, billingHref, lockedPlan = null } = props;
   const { gap, lane, runLabel, rows, score, line } = readyReading(props);
   const progress = model.earlyProgress ?? null;
+  // Behind `sentimentAnalysis` (and `hallucinationDetection` for the rate): what the window's tasks came to.
+  const tasks =
+    props.taskCompletion || props.hallucinationRate ? (
+      <TaskStrip
+        card={props.taskCompletion ?? null}
+        hallucinations={props.hallucinationRate ?? null}
+        windowDays={model.windowDays}
+      />
+    ) : null;
   return (
     <>
       <LeadingCallouts
@@ -48,7 +54,9 @@ function FocusedReading(props: SummaryViewProps) {
           progress={progress}
           coverage={model.coverage ?? null}
           now={props.now}
-        />
+        >
+          {tasks}
+        </FocusedScore>
       ) : gap ? (
         <FocusedGap gap={gap} lane={lane} />
       ) : null}
@@ -59,11 +67,11 @@ function FocusedReading(props: SummaryViewProps) {
         imports={imports}
         score={score}
       />
-      {/* Behind `sentimentAnalysis` (and `hallucinationDetection` for the rate): what the window's tasks came to, right above the issues. */}
-      {props.taskCompletion ? (
-        <TaskCompletionRow card={props.taskCompletion} hallucinations={props.hallucinationRate} />
-      ) : props.hallucinationRate ? (
-        <HallucinationRateRow card={props.hallucinationRate} windowDays={model.windowDays} />
+      {/* Without a score, what the tasks came to stands in a card of its own. */}
+      {!score && tasks ? (
+        <div className="rounded-lg border border-line bg-raised p-5 shadow-card *:max-w-sm sm:p-6">
+          {tasks}
+        </div>
       ) : null}
       {/* Runs with no tool call have no tool figure to show. */}
       {model.noToolCalls ? (

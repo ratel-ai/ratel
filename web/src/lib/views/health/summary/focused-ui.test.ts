@@ -15,6 +15,7 @@ import { type HealthPageModel, windowOptionsForPlan } from "@/lib/readings/trace
 import type { Fix } from "@/lib/views/fixes/types";
 import { MOCK_HEALTH_MODEL, MOCK_NO_TELEMETRY } from "@/lib/views/health/mock-fixture";
 import { pendingHealthModel } from "@/lib/views/health/page-model";
+import { taskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
 import { render, visibleText } from "@/lib/views/tasks/test-support";
 import { findDsViolations } from "../../../../../eslint-rules/ds-tokens.mjs";
 
@@ -412,4 +413,23 @@ test("the steps of a busy window count the same runs as a score of a small part 
     text(false),
     /Steps of 12,503 traces in the last 3 days\. Only the newest spans of this busy window were read\./,
   );
+});
+
+test("the score and what the window's tasks came to share one card", () => {
+  const taskCompletion = taskCompletionCard(PROJECT, 7, [
+    { result: "completed", tasks: 287 },
+    { result: "completed_after_friction", tasks: 20 },
+    { result: "not_completed", tasks: 22 },
+  ]);
+  const html = page({ taskCompletion });
+  assertHouseStyle(html);
+  const card = html.slice(html.indexOf('aria-label="Health score"'));
+  const inCard = card.slice(0, card.indexOf("</section>"));
+  assert.match(inCard, /data-health-score-ring=""/);
+  assert.match(inCard, /data-health-task-completion="ready"/);
+  assert.match(
+    visibleText(inCard),
+    /329 tasks this week[^]*See root causes[^]*Completed\s*287\s*87%[^]*Not completed\s*22\s*7%/,
+  );
+  assert.equal((html.match(/data-health-task-completion=/g) ?? []).length, 1, "shown once");
 });
