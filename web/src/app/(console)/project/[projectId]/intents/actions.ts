@@ -7,6 +7,10 @@ import type { TurnSourceFilter } from "@/lib/ledger/types";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { getSessionContext } from "@/lib/platform/session";
+import {
+  isRestrictedBySupportSession,
+  SUPPORT_SESSION_RESTRICTED_MESSAGE,
+} from "@/lib/platform/support-session";
 import { reportServerException, trackServerEvent } from "@/lib/platform/telemetry";
 import { enqueueAssignTopicsJob, loadTopicReading } from "@/lib/readings/topics/queries";
 import { insightsForSource } from "@/lib/readings/topics/sources";
@@ -202,6 +206,9 @@ export type ReadingResult = { ok: true; coalesced: boolean } | { ok: false; mess
 export async function requestTopicReadingAction(projectId: string): Promise<ReadingResult> {
   if (!isDbConfigured()) return { ok: false, message: "No database connected." };
   if (!(await getSessionContext())) return { ok: false, message: "Not signed in." };
+  // Calls a model: never in a read-only session (support, or the open-source demo visitor).
+  if (await isRestrictedBySupportSession())
+    return { ok: false, message: SUPPORT_SESSION_RESTRICTED_MESSAGE };
   const scope = await requireProjectScope(projectId);
   try {
     const queued = await enqueueAssignTopicsJob(scope.project.id);

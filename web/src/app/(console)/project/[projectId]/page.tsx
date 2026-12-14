@@ -69,6 +69,7 @@ async function ProjectHomeContent({ params, searchParams }: ProjectHomePageProps
       peek={peek}
       offerTour={(demoVisitor || !inSupportSession) && shouldOfferTour(tourStatus)}
       recordTour={demoVisitor || !inSupportSession}
+      readOnlyTour={demoVisitor}
       inSupportSession={inSupportSession}
     />
   );

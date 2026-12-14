@@ -94,6 +94,7 @@ export async function FocusedOverviewPage({
   offerTour,
   inSupportSession,
   recordTour,
+  readOnlyTour,
 }: {
   project: OverviewProject;
   organization: LoadOrganization;
@@ -103,6 +104,8 @@ export async function FocusedOverviewPage({
   inSupportSession: boolean;
   /** Whether finishing the tour is recorded. Default: outside a support session. */
   recordTour?: boolean;
+  /** The tour's read-only text (the open-source demo visitor). */
+  readOnlyTour?: boolean;
 }) {
   const window = parseOverviewWindow(range);
   const now = requestNow();
@@ -165,6 +168,7 @@ export async function FocusedOverviewPage({
             agentHasModel={agentModelConfig() !== null}
             surface="project_home"
             record={recordTour ?? !inSupportSession}
+            readOnly={readOnlyTour}
           />
         </span>
       }

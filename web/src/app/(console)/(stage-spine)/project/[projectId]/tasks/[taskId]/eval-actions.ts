@@ -5,6 +5,10 @@ import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { getSessionContext } from "@/lib/platform/session";
+import {
+  isRestrictedBySupportSession,
+  SUPPORT_SESSION_RESTRICTED_MESSAGE,
+} from "@/lib/platform/support-session";
 import { reportServerException, trackServerEvent } from "@/lib/platform/telemetry";
 import { changeTaskEval, type TaskEvalActionResult } from "@/lib/views/task-evals/actions";
 import { type DraftTestResult, draftTaskTest } from "@/lib/views/task-evals/draft-action";
@@ -68,6 +72,9 @@ export async function changeTaskEvalAction(input: unknown): Promise<TaskEvalActi
 
 export async function draftTaskTestAction(input: unknown): Promise<DraftTestResult> {
   if (!isDbConfigured()) return { ok: false, error: "No database is connected." };
+  // Calls a model: never in a read-only session (support, or the open-source demo visitor).
+  if (await isRestrictedBySupportSession())
+    return { ok: false, error: SUPPORT_SESSION_RESTRICTED_MESSAGE };
   try {
     return await draftTaskTest(input, {
       getSession: getSessionContext,

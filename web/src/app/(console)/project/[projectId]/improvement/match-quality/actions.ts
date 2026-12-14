@@ -5,6 +5,10 @@ import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import {
+  isRestrictedBySupportSession,
+  SUPPORT_SESSION_RESTRICTED_MESSAGE,
+} from "@/lib/platform/support-session";
 import { trackServerEvent } from "@/lib/platform/telemetry";
 import {
   applyProposal,
@@ -66,6 +70,9 @@ export async function runMatchQualityAction(
 ): Promise<ActionResult> {
   const auth = await authorize(projectId);
   if (!auth.ok) return auth;
+  // Calls a model: never in a read-only session (support, or the open-source demo visitor).
+  if (await isRestrictedBySupportSession())
+    return { ok: false, message: SUPPORT_SESSION_RESTRICTED_MESSAGE };
   const { scope, session } = auth;
 
   // The plan budget, the evidence source, the live-run slot and the job: one

@@ -94,7 +94,8 @@ of these are true on each request:
 The demo visitor is always a member, whatever its row says, and cannot be made an admin. It is
 also read-only: the session port's `actingAs` answers `kind: "demo"`, so the core refuses it every
 write that it refuses a support session (API keys and other credentials, deletes, runs that call a
-model). The guided tour still starts for it. A closed demo deletes the visitor's sessions, so they
+model). The guided tour still starts for it, with steps that ask for no change. OIDC never signs
+in as it. A closed demo deletes the visitor's sessions, so they
 do not come back when the real project goes or the setting returns. Work
 with no session (an agent's background run) does not reach it once the demo closes. Making a link
 needs shell access to the host, as a password reset does. No request header opens it: the token

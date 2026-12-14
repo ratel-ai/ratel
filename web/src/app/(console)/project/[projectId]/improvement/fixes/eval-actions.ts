@@ -5,6 +5,10 @@ import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import {
+  isRestrictedBySupportSession,
+  SUPPORT_SESSION_RESTRICTED_MESSAGE,
+} from "@/lib/platform/support-session";
+import {
   reportServerException,
   type ServerEventName,
   trackServerEvent,
@@ -91,6 +95,9 @@ export async function runFixSimulationAction(
 ): Promise<EvalActionResult> {
   const actor = await authorize(projectId, fixId);
   if (!actor) return DENIED;
+  // Calls a model: never in a read-only session (support, or the open-source demo visitor).
+  if (await isRestrictedBySupportSession())
+    return { ok: false, message: SUPPORT_SESSION_RESTRICTED_MESSAGE };
   try {
     const outcome = await runSimulation(fixId, {
       projectId: actor.projectId,
