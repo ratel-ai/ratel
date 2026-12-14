@@ -190,7 +190,8 @@ export function traceTimeWindowLabel(window: TraceTimeWindow): string {
   const quick = TRACE_QUICK_RANGES.find((range) => isQuickRangeOf(range, window));
   if (quick) return quick.label;
   if (window.preset === EXACT_RANGE)
-    return `${instantLabel(window.since)} to ${instantLabel(window.until)} UTC`;
+    // The picker names the time zone beside the range.
+    return `${instantLabel(window.since)} to ${instantLabel(window.until)}`;
   if (window.preset === "relative") return `${window.fromText} to ${window.toText}`;
   if (isTraceToday(window)) return TRACE_TODAY_LABEL;
   if (window.preset === "custom") return formatDayRange(window.from, window.to, window.today);

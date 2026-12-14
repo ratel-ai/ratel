@@ -127,7 +127,7 @@ test("the picker's window names the interval every read of the tab uses", () => 
     [exact.since, exact.until],
     ["2026-11-03T09:15:00.000Z", "2026-11-04T18:45:00.000Z"],
   );
-  assert.equal(traceTimeWindowLabel(exact), "Nov 3, 09:15 to Nov 4, 18:45 UTC");
+  assert.equal(traceTimeWindowLabel(exact), "Nov 3, 09:15 to Nov 4, 18:45");
   assert.equal(traceTimeWindowLabel(window({ range: "24h" })), "Last 24 hours");
   assert.equal(traceTimeWindowLabel(window({})), "Last 7 days");
   assert.equal(

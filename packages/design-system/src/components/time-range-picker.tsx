@@ -208,6 +208,7 @@ function PickerBody({
                 <button
                   type="button"
                   aria-pressed={current}
+                  title={range.hint}
                   onClick={() => onQuickRange(range.key)}
                   className={cn(
                     "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-ui text-fg outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus",
