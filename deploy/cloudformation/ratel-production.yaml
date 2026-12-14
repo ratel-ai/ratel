@@ -812,12 +812,14 @@ Resources:
             - !If [HasBootstrapKey, { Name: RATEL_BOOTSTRAP_API_KEY, ValueFrom: !Ref BootstrapKey }, !Ref AWS::NoValue]
             - { Name: CLICKHOUSE_PASSWORD, ValueFrom: !Ref ClickHousePassword }
             - { Name: CLICKHOUSE_RQL_PASSWORD, ValueFrom: !Ref ClickHouseRqlPassword }
+          # On Fargate the server listens on the task's own address, not on 127.0.0.1: ECS sets
+          # HOSTNAME, which the image reads as the address to listen on.
           HealthCheck:
             Command:
               - CMD
               - node
               - -e
-              - "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+              - "fetch('http://' + require('os').hostname() + ':3000/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
             Interval: 10
             Timeout: 5
             Retries: 3
@@ -872,7 +874,7 @@ Resources:
               - CMD
               - node
               - -e
-              - "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+              - "fetch('http://' + require('os').hostname() + ':3000/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
             Interval: 10
             Timeout: 5
             Retries: 6
