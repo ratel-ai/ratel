@@ -1,5 +1,4 @@
 import { redirect } from "next/navigation";
-import { OnboardingBackground } from "@/components/console/onboarding/OnboardingBackground";
 import { composition } from "@/lib/composition";
 import { readNamingFlow } from "@/lib/console/onboarding/flow/readers";
 import { workspaceNameAsked } from "@/lib/console/onboarding/workspace-name";
@@ -10,7 +9,7 @@ import { PROJECT_LIMIT_PARAM, PROJECT_LIMIT_VALUE } from "@/lib/platform/project
 import { listProjectsForOrganization } from "@/lib/platform/projects/queries";
 import { getSessionContext } from "@/lib/platform/session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
-import { CreateProjectForm } from "./CreateProjectForm";
+import { onboardingScreen } from "./screen";
 
 // @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
 // Remove this opt-out after verifying the segment passes validation without it.
@@ -88,22 +87,9 @@ export default async function OnboardingPage({
     isFirstProject: projects.length === 0,
   };
 
-  const ui = await composition.ui?.();
-  const ConsoleAccessGate = ui?.ConsoleAccessGate;
-  // The edition's backdrop (upstream's Lightfall streaks), else the core's soft light.
-  const Backdrop = ui?.OnboardingArt?.Backdrop ?? OnboardingBackground;
-  const page = (
-    <main className="relative flex min-h-dvh items-start justify-center px-4 py-10 sm:px-6 sm:pt-[12vh] sm:pb-16">
-      <Backdrop level={0} step="name" />
-      {/* The naming step; the flow's steps follow at `/onboarding/<projectId>`. */}
-      <div className="relative z-10 w-full">
-        <CreateProjectForm
-          organization={formOrganization}
-          total={namingTotal}
-          workspaceName={workspaceName}
-        />
-      </div>
-    </main>
-  );
-  return ConsoleAccessGate ? <ConsoleAccessGate>{page}</ConsoleAccessGate> : page;
+  return onboardingScreen({
+    organization: formOrganization,
+    total: namingTotal,
+    workspaceName,
+  });
 }

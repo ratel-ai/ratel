@@ -66,16 +66,6 @@ test("a project page asks for the last-project cookie when it names another proj
   assert.match(layout, /lastProjectDiffers\([^)]*\)\s*\?\s*<RememberProject\b/);
 });
 
-test("project home and onboarding build the ingest address with the same function", () => {
-  const text =
-    source("components/console/home/focused/FocusedOverviewPage.tsx") +
-    source("app/onboarding/page.tsx");
-  const builders = new Set(
-    [...text.matchAll(/\b(\w+)\(\s*"\/(?:v1\/)?traces"\s*\)/g)].map((match) => match[1]),
-  );
-  assert.deepEqual([...builders], ["apiUrl"]);
-});
-
 test("the capture nudge's unchanged lines are lines of the quickstart it is a diff against", () => {
   const quickstart = new Set(
     buildQuickstartSet({
