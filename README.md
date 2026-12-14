@@ -205,7 +205,7 @@ The console's **Integrations** page has the setup for each client. [How the MCP 
 - **[The console](docs/console.md)**: every page, the experimental features, the proactive agent, GitHub and Slack
 - **[Sending data](docs/self-hosting/sending-data.md)**: endpoints, limits, the Collector and the attributes Ratel reads
 - **[All guides](docs/README.md)** and the **[architecture decisions](docs/adr/README.md)**
-- **[ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk)**: the TypeScript, Python and Rust SDKs
+- **[ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk)**: the TypeScript, Python and Rust SDKs (MIT)
 - **[llms.txt](llms.txt)**: the entry point for AI tools that read about Ratel
 
 ## Contributing
@@ -223,7 +223,7 @@ We'd love your help. Start with [CONTRIBUTING.md](CONTRIBUTING.md) (it also maps
 
 ## License
 
-Ratel is licensed under the [Apache License 2.0](LICENSE): the platform application, its packages and the examples. The `ratel-ai-core` engine, in [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), is Apache-2.0 too. See [ADR-0006](docs/adr/0006-licensing.md) for the rationale.
+Ratel is licensed under the [Apache License 2.0](LICENSE): the platform application, its packages and the examples. The SDKs in [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), including the `ratel-ai-core` engine, are licensed under the MIT License. See [ADR-0006](docs/adr/0006-licensing.md) for the rationale.
 
 <p align="center">
   <br>

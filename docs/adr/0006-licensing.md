@@ -35,7 +35,7 @@ Only a later ADR changes this.
 Published versions keep the terms they shipped under: code released before 2026-12-14 stays
 available under MIT for the copies people already have.
 
-The engine (`ratel-ai-core`) is Apache-2.0 too. That decision belongs to
+The SDKs, including the engine (`ratel-ai-core`), are MIT. That decision belongs to
 [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk).
 
 ## Consequences

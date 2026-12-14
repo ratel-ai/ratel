@@ -139,4 +139,4 @@ The platform is released as versioned Docker images (`ratelai/ratel` and `ratela
 
 ## License
 
-This repository is licensed under the [Apache License 2.0](LICENSE) — see [ADR-0006](docs/adr/0006-licensing.md). The engine (`ratel-ai-core`, Apache-2.0) lives in [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk). By submitting a PR you agree that your contribution is licensed under the Apache License 2.0, as section 5 of the license states.
+This repository is licensed under the [Apache License 2.0](LICENSE) — see [ADR-0006](docs/adr/0006-licensing.md). The SDKs and the engine (`ratel-ai-core`) live in [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), under the MIT License. By submitting a PR you agree that your contribution is licensed under the Apache License 2.0, as section 5 of the license states.
