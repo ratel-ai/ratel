@@ -48,12 +48,18 @@ export function ScorerPicker({
   const agent = useStarterDraft(projectId, "scorer");
   const agentDraft = agent?.status === "ready" ? agent.draft : undefined;
   // The agent's draft fills an empty field once; the person's own words are never replaced.
+  // Whether the field started from the agent's draft: its name stays while the person edits it.
+  const [startedFromAgent, setStartedFromAgent] = useState(false);
   useEffect(() => {
-    if (agentDraft) setCriteria((current) => current || agentDraft.criteria);
+    if (!agentDraft) return;
+    setCriteria((current) => {
+      if (current) return current;
+      setStartedFromAgent(true);
+      return agentDraft.criteria;
+    });
   }, [agentDraft]);
   const fromAgent = !!agentDraft && criteria === agentDraft.criteria;
-  // The agent's name stays with its criteria while the person edits them.
-  const agentNamed = !!agentDraft && criteria.trim() !== "";
+  const agentNamed = !!agentDraft && startedFromAgent && criteria.trim() !== "";
   const starter = starters.find((item) => item.id === picked);
   const own = customDraft(criteria);
   const draft =
@@ -94,6 +100,7 @@ export function ScorerPicker({
               pending={agent?.status === "pending"}
               onDismiss={() => {
                 dismissStarterDraft(projectId, "scorer");
+                setStartedFromAgent(false);
                 setCriteria("");
               }}
             />

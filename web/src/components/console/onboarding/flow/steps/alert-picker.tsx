@@ -195,7 +195,7 @@ export function AlertPicker({
             ) : null}
           </div>
         ) : null}
-        {agent?.status === "pending" || shown?.source === AGENT ? (
+        {(agent?.status === "pending" && !shown) || shown?.source === AGENT ? (
           <AgentDraftNote
             pending={agent?.status === "pending" && !shown}
             onDismiss={() => {

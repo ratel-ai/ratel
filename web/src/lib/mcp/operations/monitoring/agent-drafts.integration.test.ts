@@ -27,6 +27,7 @@ const SCORER = {
 let m: Monitoring;
 let current: TextModel | null;
 let asked: { system: string; user: string }[];
+let flagOn = true;
 
 beforeEach(async () => {
   asked = [];
@@ -36,8 +37,12 @@ beforeEach(async () => {
       return JSON.stringify(request.system.includes("scorer") ? SCORER : SLOW);
     },
   });
+  flagOn = true;
   m = await monitoring((deps) =>
-    agentDraftOperations(() => ({ model: current, db: deps.db() as never })),
+    agentDraftOperations(
+      () => ({ model: current, db: deps.db() as never }),
+      async () => flagOn,
+    ),
   );
 });
 
@@ -121,4 +126,13 @@ test("the drafts call a model: they need mcp:write and the onboarding tools, and
     { ...KEY_AUTH, scopes: ["mcp:read"] },
   )) as DispatchFailure;
   assert.equal(refused.error, "forbidden");
+});
+
+test("with onboardingFlow off for the project, the drafts are refused and call no model", async () => {
+  flagOn = false;
+  for (const id of ["draft_alert", "draft_scorer"]) {
+    const refused = (await m.call(id, { words: "errors pass 5%" })) as DispatchFailure;
+    assert.equal(refused.error, "forbidden", id);
+  }
+  assert.equal(asked.length, 0);
 });

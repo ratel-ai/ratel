@@ -126,8 +126,9 @@ export function DashboardPicker({
         setProblem(result.message);
         return;
       }
-      // Another ask replaces the draft.
+      // Another ask replaces the draft; the agent's does not come back.
       if (draft) void setAskOutcomeAction(projectId, draft.askId, "discarded");
+      if (draft?.fromAgent) dismissStarterDraft(projectId, "dashboard");
       if (result.widgets.length === 0) {
         void setAskOutcomeAction(projectId, result.askId, "discarded");
         setDraft(null);

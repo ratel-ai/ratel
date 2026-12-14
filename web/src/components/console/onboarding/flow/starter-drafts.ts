@@ -1,9 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { draftAlertAction } from "@/app/(console)/project/[projectId]/alerts/draft-actions";
-import { draftWidgetsAction } from "@/app/(console)/project/[projectId]/dashboards/ask-actions";
-import { draftScorerAction } from "@/app/(console)/project/[projectId]/scorers/draft-actions";
+import { draftStartersAction, type StarterDraftsResult } from "@/app/onboarding/actions";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
 import type { AlertWordsDraft } from "@/lib/views/alerts/words";
 import type { DraftedWidget } from "@/lib/views/ask/domain";
@@ -57,22 +55,24 @@ export function startStarterDrafts(
 ): void {
   const text = description.trim();
   if (typeof window === "undefined" || !text || read(projectId)) return;
+  // Also when the tab keeps nothing (a blocked storage): one ask per project while it runs.
+  if (KINDS.some((kind) => inFlight.has(`${projectId}:${kind}`))) return;
   write(projectId, {
     description: text,
     scorer: { status: "pending" },
     alert: { status: "pending" },
     dashboard: { status: "pending" },
   });
-  for (const kind of KINDS) {
-    const key = `${projectId}:${kind}`;
-    inFlight.add(key);
-    void ask(projectId, kind, text, projectName)
-      .catch(() => ({ status: "none" }) as const)
-      .then((entry) => {
-        inFlight.delete(key);
-        settle(projectId, kind, entry);
-      });
-  }
+  // One action for the three: the browser sends Server Actions one at a time.
+  for (const kind of KINDS) inFlight.add(`${projectId}:${kind}`);
+  void draftStartersAction(projectId, text)
+    .catch(() => null)
+    .then((result) => {
+      for (const kind of KINDS) {
+        inFlight.delete(`${projectId}:${kind}`);
+        settle(projectId, kind, entryOf(kind, result, projectName));
+      }
+    });
 }
 
 /** The person put the draft aside: the step shows its own fields, and the draft does not come back. */
@@ -97,37 +97,32 @@ export function useStarterDraft<K extends StarterKind>(
   return entry as (StarterEntry & { draft?: StarterDraft[K] }) | null;
 }
 
-async function ask(
-  projectId: string,
+function entryOf(
   kind: StarterKind,
-  description: string,
+  result: StarterDraftsResult | null,
   projectName: string,
-): Promise<StarterEntry> {
+): StarterEntry {
+  if (!result) return NONE;
   switch (kind) {
-    case "scorer": {
-      const result = await draftScorerAction(projectId, description);
-      return result.status === "drafted" ? { status: "ready", draft: result.draft } : NONE;
-    }
-    case "alert": {
-      const result = await draftAlertAction(projectId, description);
-      return result.status === "drafted" ? { status: "ready", draft: result.draft } : NONE;
-    }
+    case "scorer":
+      return result.scorer.status === "drafted"
+        ? { status: "ready", draft: result.scorer.draft }
+        : NONE;
+    case "alert":
+      return result.alert.status === "drafted"
+        ? { status: "ready", draft: result.alert.draft }
+        : NONE;
     case "dashboard": {
-      const result = await draftWidgetsAction(projectId, {
-        target: "dashboard",
-        dashboardId: null,
-        words: `A dashboard to watch this agent: ${description}`,
-        range: { from: "", to: "" },
-      });
-      if (result.status !== "drafted" || result.widgets.length === 0) return NONE;
+      const drafted = result.dashboard;
+      if (drafted.status !== "drafted" || drafted.widgets.length === 0) return NONE;
       return {
         status: "ready",
         draft: {
-          askId: result.askId,
+          askId: drafted.askId,
           title: `${projectName.trim() || "Agent"} overview`,
-          widgets: result.widgets,
-          range: result.range,
-          leftOut: result.refused.length,
+          widgets: drafted.widgets,
+          range: drafted.range,
+          leftOut: drafted.refused.length,
         },
       };
     }

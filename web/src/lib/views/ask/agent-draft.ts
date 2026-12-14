@@ -1,5 +1,6 @@
 import type { TextModel, TextRequest } from "@/lib/contracts/models";
 import { getDb } from "@/lib/platform/db/client";
+import { getLogger } from "@/lib/platform/logger";
 import { estimateTokens } from "@/lib/views/eval-gate/models";
 import { askCallUsd } from "./model";
 import { type AskDb, holdAsk, settleAsk } from "./store";
@@ -28,9 +29,15 @@ export interface AgentDraftInput {
   db?: AskDb;
 }
 
+const logger = getLogger("ask/agent-draft");
+
 export async function runAgentDraft(input: AgentDraftInput): Promise<AgentDraftAnswer> {
   const db = input.db ?? getDb();
   const { request, model } = input;
+  const reserveUsd = askCallUsd(model.model, {
+    inputTokens: 2 * estimateTokens(request.system, request.user),
+    outputTokens: request.maxTokens,
+  });
   const held = await holdAsk(
     {
       projectId: input.projectId,
@@ -40,10 +47,7 @@ export async function runAgentDraft(input: AgentDraftInput): Promise<AgentDraftA
       dashboardId: null,
       words: input.words,
       model: model.model,
-      reserveUsd: askCallUsd(model.model, {
-        inputTokens: 2 * estimateTokens(request.system, request.user),
-        outputTokens: request.maxTokens,
-      }),
+      reserveUsd,
       now: input.now,
     },
     db,
@@ -58,19 +62,17 @@ export async function runAgentDraft(input: AgentDraftInput): Promise<AgentDraftA
       ),
     };
   }
-  let usage = { inputTokens: 0, outputTokens: 0 };
+  // A call that failed may still be charged: it keeps its reservation, as a widget draft does.
+  let spent = { usd: reserveUsd, inputTokens: 0, outputTokens: 0 };
   try {
     const reply = await model.complete(request);
-    usage = { inputTokens: reply.usage.inputTokens, outputTokens: reply.usage.outputTokens };
+    const usage = { inputTokens: reply.usage.inputTokens, outputTokens: reply.usage.outputTokens };
+    spent = { usd: askCallUsd(model.model, usage), ...usage };
     return reply.stop === "end" ? { status: "answered", text: reply.text } : { status: "failed" };
-  } catch {
+  } catch (err) {
+    logger.warn({ err, projectId: input.projectId, target: input.target }, "agent draft failed");
     return { status: "failed" };
   } finally {
-    await settleAsk(
-      held.askId,
-      { usd: askCallUsd(model.model, usage), ...usage, repairRounds: 0 },
-      null,
-      db,
-    );
+    await settleAsk(held.askId, { ...spent, repairRounds: 0 }, null, db);
   }
 }
