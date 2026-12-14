@@ -1,8 +1,10 @@
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { firstSessionOfTraces } from "@/lib/ingest/otlp/clickhouse-reads";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { AGENT_RUN_EVENT_TYPE } from "@/lib/ingest/trace-events/turns-schedule";
+import { onlyReadClient } from "@/lib/platform/clickhouse/only";
 import { getDb } from "@/lib/platform/db/client";
 
 export interface SettleRequest {
@@ -66,10 +68,19 @@ export async function settleRunSessions(
       inArray(otelSpans.traceId, runTraces),
       isNotNull(column),
     );
-  // clickhouse-write: ClickHouse holds only the tool calls of `trace_events`, and a run is none. The
-  // turns that move with it write their traces' task lists (`writeTurnPage`).
-  const changed = await db.execute(sql`
-    with transports as (
+  // ClickHouse is the only store of spans (`telemetry.clickhouse.only`): the first session of each
+  // trace comes from there, as the values of `first`.
+  const client = await onlyReadClient();
+  let first: SQL;
+  if (client) {
+    const sessions = await firstSessionOfTraces(client, projectId, runTraces);
+    if (sessions.length === 0) return 0;
+    first = sql`first (trace_id, session_id, rank) as (values ${sql.join(
+      sessions.map((row) => sql`(${row.traceId}::text, ${row.sessionId}::text, ${row.rank}::int)`),
+      sql`, `,
+    )})`;
+  } else {
+    first = sql`transports as (
       select distinct ${otelSpans.traceId} as trace_id, ${otelSpans.mcpSessionId} as session_id
       from ${otelSpans} where ${ofRuns(otelSpans.mcpSessionId)}
     ),
@@ -84,7 +95,12 @@ export async function settleRunSessions(
       order by ${otelSpans.traceId}, ${otelSpans.sessionKeyRank} nulls last,
         t.session_id is not null,
         ${otelSpans.startedAt}, ${otelSpans.spanId}
-    )
+    )`;
+  }
+  // clickhouse-write: ClickHouse holds only the tool calls of `trace_events`, and a run is none. The
+  // turns that move with it write their traces' task lists (`writeTurnPage`).
+  const changed = await db.execute(sql`
+    with ${first}
     update ${traceEvents}
     set session_id = first.session_id, received_at = now()
     from first

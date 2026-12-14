@@ -13,6 +13,7 @@ import {
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { CategorySplits, ToolsByName } from "@/lib/ingest/categorize";
 import type { ContextSource } from "@/lib/ingest/context";
+import { storedSpanIds, tracesWithModelCalls } from "@/lib/ingest/otlp/clickhouse-reads";
 import {
   buildLogRow,
   buildSpanRow,
@@ -34,6 +35,7 @@ import { upsertRuntimeCatalogEntries } from "@/lib/ingest/runtime-catalog/querie
 import type { NewRuntimeCatalogEntry } from "@/lib/ingest/runtime-catalog/schema";
 import {
   clickHouseOnly,
+  onlyReadClient,
   storedClickHouseKeys,
   storedClickHouseRows,
   withOnlyRetries,
@@ -539,6 +541,14 @@ export async function findStoredOtelSpans(
   db: Pick<ReturnType<typeof getDb>, "select"> = getDb(),
 ): Promise<Set<string>> {
   if (spans.length === 0) return new Set();
+  // ClickHouse is the only store of spans (`telemetry.clickhouse.only`).
+  const client = await onlyReadClient();
+  if (client)
+    return storedSpanIds(
+      client,
+      projectId,
+      spans.map(({ id }) => id),
+    );
   const rows = await db
     .select({ id: otelSpans.id })
     .from(otelSpans)
@@ -678,6 +688,9 @@ export async function findTracesWithModelCalls(
   db: Pick<ReturnType<typeof getDb>, "selectDistinct"> = getDb(),
 ): Promise<Set<string>> {
   if (traceIds.length === 0) return new Set();
+  // ClickHouse is the only store of spans (`telemetry.clickhouse.only`).
+  const client = await onlyReadClient();
+  if (client) return tracesWithModelCalls(client, projectId, traceIds);
   const rows = await db
     .selectDistinct({ traceId: otelSpans.traceId })
     .from(otelSpans)

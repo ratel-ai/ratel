@@ -53,7 +53,8 @@ function logColumns(version: number): SQL {
     l.source_id, l.ingest_source, l.severity_number, l.service_name, l.scope_name,
     l.body::text as body, l.experiment_name, l.experiment_arm, l.experiment_role,
     l.experiment_selection_id, l.experiment_attrs::text as experiment_attrs,
-    ${chMap(sql`l.attributes`)} as attributes, l.attrs_truncated,
+    ${chMap(sql`l.attributes`)} as attributes, l.attributes::text as attributes_json,
+    l.attrs_truncated,
     ${chTime(sql`l.received_at`)} as received_at, ${version}::int8 as version, 0 as is_deleted,
     l.id::text as _key`;
 }
@@ -182,6 +183,7 @@ export function buildLogRow(
     experiment_selection_id: nullable(row.experimentSelectionId),
     experiment_attrs: pgJsonText(row.experimentAttrs ?? {}),
     attributes: chMapOf(row.attributes),
+    attributes_json: pgJsonText(row.attributes),
     attrs_truncated: row.attrsTruncated ?? false,
     received_at: chTimeOf(row.receivedAt ?? receivedAt),
     version,
