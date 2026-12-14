@@ -33,6 +33,7 @@ import {
   searchFromParams,
 } from "@/lib/synthesis/traces/v2/filters";
 import {
+  exactInstants,
   resolveOperationsView,
   resolveSpanListView,
   resolveTraceRange,
@@ -40,6 +41,7 @@ import {
   type TraceListSearchParams,
   toSpanSummaryView,
 } from "@/lib/synthesis/traces/view";
+import { exactly } from "@/lib/views/dashboards/range";
 import { exploreTracesHref } from "@/lib/views/explore/links";
 
 /** Name, model and tool, and the coding-agent dimensions (AOBS-5). */
@@ -70,6 +72,7 @@ export async function SpansPageV2({
   const groupBy =
     requestedGroup && GROUPS.has(requestedGroup) ? (requestedGroup as OperationGroupBy) : null;
   const view = resolveSpanListView(params, now);
+  const exact = exactInstants(params);
   const operationsView = groupBy ? resolveOperationsView(params, now) : null;
   const distinctId = `project:${project.id}`;
   const timeoutMs = supplementaryReadTimeoutMs();
@@ -149,7 +152,14 @@ export async function SpansPageV2({
     <SpansView
       projectId={project.id}
       actions={
-        <ExploreLink href={exploreTracesHref(project.id, searchFromParams(params), view.range)} />
+        // Explore reads turn filters: the span filters differ, so only the window carries over.
+        <ExploreLink
+          href={exploreTracesHref(
+            project.id,
+            "",
+            exact ? exactly(exact.since, exact.until) : view.range,
+          )}
+        />
       }
       now={now.toISOString()}
       timeWindow={{

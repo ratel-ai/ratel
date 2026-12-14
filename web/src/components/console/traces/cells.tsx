@@ -1,6 +1,5 @@
 "use client";
 
-import { Badge } from "@ratel/design-system/badge";
 import { cn } from "@ratel/design-system/cn";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import { formatRelativeTime, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
@@ -50,9 +49,9 @@ export function ToolBadges({ tools, max = 3 }: { tools: readonly string[]; max?:
   return (
     <span className="flex min-w-0 items-center gap-1 overflow-hidden">
       {shown.map((tool) => (
-        <Badge key={tool} className="max-w-32 min-w-0">
-          <span className="truncate">{tool}</span>
-        </Badge>
+        <span key={tool} className="min-w-0 truncate font-mono text-xs text-fg-muted">
+          {tool}
+        </span>
       ))}
       {more > 0 ? (
         <Tooltip content={tools.slice(max).join(", ")}>

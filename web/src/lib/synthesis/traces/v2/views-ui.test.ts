@@ -176,13 +176,13 @@ test("a one-day window on today reads as Today; other custom windows show their 
   assert.match(zoomed, />Reset range</);
 });
 
-test("rows read as status words, the ask or the run's name, and up to three tools", () => {
+test("rows read as status words, the ask or the run's name, and one tool in mono (RTL-25)", () => {
   const html = renderRuns();
   assert.match(html, /Failed/);
   assert.match(html, /Completed/);
   assert.match(html, /Where is order 1234\?/);
-  assert.match(html, /lookup_order/);
-  assert.match(html, />\+1</, "the fourth tool is counted, not shown");
+  assert.match(html, /class="min-w-0 truncate font-mono text-xs text-fg-muted">lookup_order</);
+  assert.match(html, />\+3</, "the other tools are counted, not shown");
   assert.doesNotMatch(html, />notify</);
   assert.match(html, /aria-label="Pick support-agent to compare"/);
   assert.match(

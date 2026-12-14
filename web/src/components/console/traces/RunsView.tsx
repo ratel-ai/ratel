@@ -167,71 +167,75 @@ export function RunsView(props: RunsViewProps) {
   // RC-752, RTL-25: the same summary card as the other tabs: the time window and the numbers
   // left of the volume chart. It stays when the window is empty, so the window can still change.
   const summary = showFilterBar ? (
-    <SummaryCard
-      label={`${noun.many} summary`}
-      tab="turns"
-      time={
-        <>
-          <ListTimeWindowMenu timeWindow={timeWindow} onSearchChange={go} />
-          {props.rangeNote ? (
-            <span className="text-xs text-fg-subtle" data-range-note>
-              {props.rangeNote}
-            </span>
-          ) : null}
-          {timeWindow.preset === "custom" && !isToday(timeWindow) ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => go((current) => withDefaultRange(current))}
+    // The numbers dim with the list while the next window or filter loads.
+    <div className={DIMMING_REGION} aria-busy={pending || undefined}>
+      <Pending when={pending} reach="region" />
+      <SummaryCard
+        label={`${noun.many} summary`}
+        tab="turns"
+        time={
+          <>
+            <ListTimeWindowMenu timeWindow={timeWindow} onSearchChange={go} />
+            {props.rangeNote ? (
+              <span className="text-xs text-fg-subtle" data-range-note>
+                {props.rangeNote}
+              </span>
+            ) : null}
+            {timeWindow.preset === "custom" && !isToday(timeWindow) ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => go((current) => withDefaultRange(current))}
+              >
+                Reset range
+              </Button>
+            ) : null}
+          </>
+        }
+        numbers={
+          stats ? (
+            <SummaryNumbers
+              figures={stats.map((stat, index) => (
+                <SummaryFigure
+                  key={stat.id}
+                  label={stat.label}
+                  value={stat.value}
+                  hint={stat.hint}
+                  danger={stat.tone === "danger"}
+                  lead={index === 0}
+                />
+              ))}
+            />
+          ) : (
+            // A failed read says so in place; the rest of the page still works (DESIGN.md, Errors).
+            <div
+              role="alert"
+              className="flex flex-col items-start gap-2"
+              data-summary-state="unavailable"
             >
-              Reset range
-            </Button>
-          ) : null}
-        </>
-      }
-      numbers={
-        stats ? (
-          <SummaryNumbers
-            figures={stats.map((stat, index) => (
-              <SummaryFigure
-                key={stat.id}
-                label={stat.label}
-                value={stat.value}
-                hint={stat.hint}
-                danger={stat.tone === "danger"}
-                lead={index === 0}
-              />
-            ))}
-          />
-        ) : (
-          // A failed read says so in place; the rest of the page still works (DESIGN.md, Errors).
-          <div
-            role="alert"
-            className="flex flex-col items-start gap-2"
-            data-summary-state="unavailable"
-          >
-            <p className="text-ui font-medium text-danger">These numbers did not load</p>
-            <p className="text-ui text-fg-subtle">
-              Reading this window took too long. The list below still works.
-            </p>
-            <Button variant="secondary" size="sm" onClick={refresh}>
-              Try again
-            </Button>
-          </div>
-        )
-      }
-      chart={
-        stats && volume ? (
-          <MiniVolume
-            model={volume}
-            unit={noun.lowerMany}
-            errorLabel="failed"
-            className="min-w-60"
-            onSelectDays={(days) => go((current) => withSelectedDays(current, days))}
-          />
-        ) : null
-      }
-    />
+              <p className="text-ui font-medium text-danger">These numbers did not load</p>
+              <p className="text-ui text-fg-subtle">
+                Reading this window took too long. The list below still works.
+              </p>
+              <Button variant="secondary" size="sm" onClick={refresh}>
+                Try again
+              </Button>
+            </div>
+          )
+        }
+        chart={
+          stats && volume ? (
+            <MiniVolume
+              model={volume}
+              unit={noun.lowerMany}
+              errorLabel="failed"
+              className="min-w-60"
+              onSelectDays={(days) => go((current) => withSelectedDays(current, days))}
+            />
+          ) : null
+        }
+      />
+    </div>
   ) : null;
 
   return (
