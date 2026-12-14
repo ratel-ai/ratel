@@ -12,6 +12,7 @@ import {
   MAX_TAGS,
   type RepositoryRef,
   splitFullName,
+  TarballTooLargeError,
   type TreeEntry,
   type TreeEntryType,
 } from "./port";
@@ -221,10 +222,25 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
         }
       }),
 
-    downloadTarball: (repository, sha) =>
+    downloadTarball: (repository, sha, options = {}) =>
       onRepository("download_tarball", repository, async (octokit, owner, repo) => {
-        const { data } = await octokit.rest.repos.downloadTarballArchive({ owner, repo, ref: sha });
-        return new Uint8Array(data as ArrayBuffer);
+        const { maxBytes } = options;
+        if (maxBytes === undefined) {
+          const { data } = await octokit.rest.repos.downloadTarballArchive({
+            owner,
+            repo,
+            ref: sha,
+          });
+          return new Uint8Array(data as ArrayBuffer);
+        }
+        // The body as a stream, stopped past the limit: a large archive never fills the memory.
+        const { data } = await octokit.rest.repos.downloadTarballArchive({
+          owner,
+          repo,
+          ref: sha,
+          request: { parseSuccessResponseBody: false },
+        });
+        return readCapped(data as unknown as ReadableStream<Uint8Array>, maxBytes);
       }),
 
     compareCommits: (repository, base, head) =>
@@ -382,7 +398,7 @@ async function call<T>(
       try {
         return await work();
       } catch (error) {
-        throw error instanceof GitHubAppError
+        throw error instanceof GitHubAppError || error instanceof TarballTooLargeError
           ? error
           : new GitHubAppError(operation, statusOf(error));
       }
@@ -424,4 +440,25 @@ function ownerType(owner: unknown): { ownerType?: AccountType } {
 function statusOf(error: unknown): number | null {
   const status = (error as { status?: unknown } | null)?.status;
   return typeof status === "number" ? status : null;
+}
+
+/** A stream's bytes, or a {@link TarballTooLargeError} once they pass `maxBytes`. */
+async function readCapped(
+  stream: ReadableStream<Uint8Array>,
+  maxBytes: number,
+): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw new TarballTooLargeError(maxBytes);
+    }
+    chunks.push(value);
+  }
+  return new Uint8Array(Buffer.concat(chunks));
 }

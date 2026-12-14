@@ -4,7 +4,7 @@ import {
   type Candidate,
   filesToScan,
   findCandidates,
-  keyedCandidates,
+  keyedPlaces,
   projectSources,
   SCAN_LIMITS,
   type TreeFile,
@@ -14,7 +14,7 @@ import type { AgentFacts } from "./domain/facts";
 import { localImports } from "./domain/imports";
 import { findKeyAnchors, type KeyRelation, searchableKeys } from "./domain/key-anchors";
 import { type DetectedAgent, planDetection, type StoredAgent } from "./domain/merge";
-import { basename, isIgnored, isSecretPath } from "./domain/paths";
+import { basename, isFixturePath, isIgnored, isSecretPath } from "./domain/paths";
 import { STATIC_FRAMEWORKS, staticFacts, withFallback } from "./domain/static-facts";
 import type { CodeAgentStore, FactsModel } from "./ports";
 
@@ -87,7 +87,7 @@ const KNOWN_REASONS: readonly (readonly [RegExp, string])[] = [
   [/timed? ?out|ETIMEDOUT|abort/i, "timeout"],
   [/stopped: refusal/, "the model refused"],
   [/stopped: max_tokens/, "the answer was too long"],
-  [/too large|past the limit/i, "the repository is too large"],
+  [/TarballTooLarge|too large|past the limit/i, "the repository is too large"],
   [/JSON/, "the answer was not JSON"],
 ];
 
@@ -245,12 +245,12 @@ async function searchKeys(
   const isProjectSource = projectSources(files);
   try {
     const sources = await snapshot.readFiles({
-      keep: (path) => isProjectSource(path) && !isSecretPath(path),
+      keep: (path) => isProjectSource(path) && !isSecretPath(path) && !isFixturePath(path),
       maxFileBytes: SCAN_LIMITS.fileBytes,
       accept: (text) => keys.some((key) => text.includes(key.agentKey)),
     });
     for (const [path, text] of sources) known.set(path, text);
-    const places = keyedCandidates(files, byFolder, sources);
+    const places = keyedPlaces(files, byFolder, sources);
     const eligible = new Map([...sources].filter(([path]) => places.eligible(path)));
     const anchors = findKeyAnchors(relations, eligible).filter((anchor) =>
       keys.some((key) => key.agentKey === anchor.agentKey),
@@ -364,8 +364,9 @@ function failure(what: string, error: unknown): string {
  * provider's JSON or a payload. The log keeps the whole error.
  */
 function reasonOf(error: unknown): string {
-  const status = (error as { status?: unknown } | null)?.status;
+  const { status, operation } = (error ?? {}) as { status?: unknown; operation?: unknown };
   if (typeof status === "number") return `HTTP ${status}`;
+  if (typeof operation === "string") return `GitHub ${operation} failed`;
   const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
   const known = KNOWN_REASONS.find(([pattern]) => pattern.test(text));
   if (known) return known[1];

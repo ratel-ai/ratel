@@ -227,6 +227,8 @@ export function agentFacts(db: Db = getDb()) {
       .select({
         name: codeAgents.name,
         folder: agentScopeFolder,
+        agentKey: codeAgents.agentKey,
+        appFolder: codeAgents.folder,
         model: codeAgents.model,
         prompts: codeAgents.prompts,
         tools: codeAgents.tools,
@@ -240,8 +242,9 @@ export function agentFacts(db: Db = getDb()) {
         ),
       )
       .orderBy(asc(codeAgents.folder), asc(codeAgents.language));
-    return rows.map((row) => ({
+    return rows.map(({ agentKey, appFolder, ...row }) => ({
       ...row,
+      ...(agentKey ? { appFolder } : {}),
       prompts: row.prompts.map(({ name, text }) => ({ name, text })),
       tools: row.tools.map((tool) => tool.name),
     }));

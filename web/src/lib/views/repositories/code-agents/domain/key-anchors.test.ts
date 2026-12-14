@@ -72,6 +72,17 @@ describe("findKeyAnchors", () => {
     );
   });
 
+  test("a key inside a longer string is no hit: a fixture's source text, a template", () => {
+    const sources = new Map([
+      ["web/src/a/fixtures-like.ts", "const SOURCE = 'export const JOB = \"agent_run\";';\n"],
+      ["web/src/b/query.ts", "const q = `kind = 'agent_run'`;\n"],
+      ["web/src/c/store.ts", 'track({ kind: "agent_run" });\n'],
+    ]);
+    assert.deepEqual(findKeyAnchors(keys(["agent_run"]), sources), [
+      { agentKey: "agent_run", path: "web/src/c/store.ts" },
+    ]);
+  });
+
   test("a key the code never writes as a string has no anchor", () => {
     const sources = new Map([["src/a.ts", "const agent_run = 1; // agent_run\n"]]);
     assert.deepEqual(findKeyAnchors(keys(["agent_run"]), sources), []);
