@@ -63,7 +63,10 @@ sent. Never log the hash.
     the key.
   - `events`, for a secret key, else null: requests to `POST /api/v1/events`, per key.
 - `quota` is the organization's monthly trace quota. It applies to traces only. `limit` null: there
-  is none. `used` null: not reported. Decide with `exceeded`.
+  is none. `used` null: not reported. Decide with `exceeded`. For a metered organization `limit`
+  and `used` are null, and `exceeded` is true while the edition's admission refuses its new traces
+  (at its ingested allowance on a plan that drops traces past it, RAT-2276). The span rate that
+  admission also sets is applied by App's own route only, not in this answer.
 
 ## `POST /api/internal/ingest/{traces|logs|events}`
 

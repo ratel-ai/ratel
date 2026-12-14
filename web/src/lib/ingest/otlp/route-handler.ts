@@ -1,5 +1,5 @@
 import { gunzipSync, gzipSync, inflateSync } from "node:zlib";
-import type { TraceMeteringPort } from "@/lib/contracts/trace-metering";
+import { ADMIT_ALL, type TraceMeteringPort } from "@/lib/contracts/trace-metering";
 import type { RedactedExport } from "@/lib/ingest/geo/redact";
 import {
   ingestRateLimitedResponse,
@@ -41,6 +41,13 @@ import type {
 } from "@/lib/platform/projects/queries";
 import type { setRequestLogContext as setRequestLogContextFn } from "@/lib/platform/request-log";
 import { reportServerException } from "@/lib/platform/telemetry";
+import {
+  readAdmission,
+  type SpanRateLimits,
+  spanRateLimitedResponse,
+  spanRateLimits,
+  traceAllowanceResponse,
+} from "./admission";
 import type { AgentSpanDedupeDeps } from "./agent-span-dedupe";
 import { OtlpDecodeError } from "./decode";
 import { type OtlpTransport, otlpSuccessResponse, transportFor } from "./http";
@@ -135,6 +142,8 @@ export interface TracesHandlerDeps extends IngestObservabilityDeps, IntentGraphF
   incrementEventUsage?: IncrementEventUsage;
   /** The edition's trace meters; absent, or not metering the organization, every trace is analyzed. */
   traceMetering?: TraceMeteringPort;
+  /** The span rate that `traceMetering.admission` sets; the process-wide one when absent. */
+  spanRateLimits?: SpanRateLimits;
   reportServerException?: ReportServerException;
   normalizeAiSdkSpans?: typeof normalizeAiSdkSpans;
   /** Stamp project/org onto this request's request log line; no-op when absent. */
@@ -297,6 +306,28 @@ export async function handleTracesRequest(
       );
     }
   }
+  // The edition's door (RAT-2276): an organization whose new traces would all be dropped is refused
+  // before its body is read, and a span rate is charged once the body says how many spans it holds.
+  const admission =
+    organization && meterTraces
+      ? await readAdmission(
+          deps.traceMetering,
+          { organization, projectId: apiKey.projectId },
+          deps.logWarn ?? defaultLogWarn,
+        )
+      : ADMIT_ALL;
+  if (admission.refuseNewTraces) {
+    return rejectTraceRequest(
+      traceAllowanceResponse(),
+      "quota",
+      startedAt,
+      deps,
+      apiKey.projectId,
+      organization?.id,
+    );
+  }
+  // An ingest-only key keeps its own limits (RC-585); a secret key pays its organization's rate.
+  const spanRate = auth.policy.sharedKeyLimits ? null : admission.spanRate;
 
   // 2. Read + decode the OTLP body, streaming under the byte cap so a chunked
   // request can never buffer past it.
@@ -312,13 +343,13 @@ export async function handleTracesRequest(
     );
   }
   // The Kafka writer (ADR-0010, INGEST_KAFKA_WRITE) does not read a secret key's body beyond its
-  // bytes: the worker decompresses it, and a bad one becomes a dead letter.
+  // bytes: the worker decompresses it, and a bad one becomes a dead letter. A span rate needs the
+  // count, so only its organizations pay the decode.
   const writer = deps.ingestWriter?.enabled() ? deps.ingestWriter : undefined;
   // The OpenTelemetry Collector's otlphttp exporter gzips by default.
-  const inflated = (writer && !auth.policy.sharedKeyLimits ? checkEncoding : inflateBody)(
-    read.bytes,
-    req.headers.get("content-encoding"),
-  );
+  const inflated = (
+    writer && !auth.policy.sharedKeyLimits && !spanRate ? checkEncoding : inflateBody
+  )(read.bytes, req.headers.get("content-encoding"));
   if (!inflated.ok) {
     return rejectTraceRequest(
       inflated.reason === "too_large"
@@ -340,6 +371,37 @@ export async function handleTracesRequest(
     );
   }
   const bytes = inflated.bytes;
+
+  // Decoded once here when the organization has a span rate; the inline path below reuses it.
+  let rated: ReturnType<typeof decodeTraceExport> | undefined;
+  if (spanRate && organization) {
+    rated = decodeTraceExport(transport, bytes);
+    if (!rated.ok) {
+      return rejectTraceRequest(
+        json({ error: rated.error }, rated.status),
+        rated.reason,
+        startedAt,
+        deps,
+        apiKey.projectId,
+        organization.id,
+      );
+    }
+    const charged = (deps.spanRateLimits ?? spanRateLimits).charge(
+      organization.id,
+      spanRate,
+      rated.spans.length,
+    );
+    if (!charged.allowed) {
+      return rejectTraceRequest(
+        spanRateLimitedResponse(charged.retryAfterSeconds),
+        "rate_limited",
+        startedAt,
+        deps,
+        apiKey.projectId,
+        organization.id,
+      );
+    }
+  }
 
   // The Kafka writer (ADR-0010, INGEST_KAFKA_WRITE): accept as a gateway does, publish the body as
   // it arrived and answer; the worker that reads the topic decodes, locates and stores it. It
@@ -462,7 +524,7 @@ export async function handleTracesRequest(
     return otlpSuccessResponse(transport, { queued: 1 });
   }
 
-  const decoded = decodeTraceExport(transport, bytes);
+  const decoded = rated ?? decodeTraceExport(transport, bytes);
   if (!decoded.ok) {
     return rejectTraceRequest(
       json({ error: decoded.error }, decoded.status),
