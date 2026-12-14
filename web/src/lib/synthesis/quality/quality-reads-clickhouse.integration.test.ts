@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { NewOtelLog } from "@/lib/ingest/otlp/schema";
 import { seedLogs } from "@/lib/platform/clickhouse/seed/test-support";
-import { OTHER_PROJECT, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { OTHER_PROJECT, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import {
   countComparisonsPerWindow,
   listQualityCalibrations,

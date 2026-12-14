@@ -18,7 +18,7 @@ Dashboards and alerts both call it. Kind `sql` (RQL text) runs here too, through
 | `groups.ts` | a group-by of the flow, step flow, funnel and geography kinds: `topGroupValues` (one bounded query on the ClickHouse `traces`: the values of the most traces in the window under the query's and the page's filters, a task by `trace_tasks`, the traces without a value as one group, and how many values there are), `runGrouped` (each value's query, `GroupedResult` with the values left out; the small queries of one project take a place in a gate of the process, `GROUP_QUERIES_PER_PROJECT` = 2, whatever widget or tool asks, and a failed one is null) |
 | `group-query.ts` | `groupQuery`: the query of one value, one more clause (its value, `withoutProperties` or `without` for none) and no group-by; safe for the browser |
 | `geography.ts` | the geography kind: a measure by country, or by region of one country, from the codes on the ClickHouse `traces` |
-| `trace-fixture.ts` | test data in ClickHouse: spans as ingest stores them, with the summaries the sweep builds of them; `update` runs SQL on the staged spans and summaries, and `copyToClickHouse` copies the scorers, the turns' task lists and the events with their metrics a test inserted in Postgres |
+| `test-support.ts` | the trace fixture: test data in ClickHouse: spans as ingest stores them, with the summaries the sweep builds of them; `update` runs SQL on the staged spans and summaries, and `copyToClickHouse` copies the scorers, the turns' task lists and the events with their metrics a test inserted in Postgres |
 
 ## Catalog
 
@@ -54,8 +54,7 @@ Dashboards and alerts both call it. Kind `sql` (RQL text) runs here too, through
   says how many rows are behind a total.
 - The pass rate reads the pass or fail results, the average reads the 1 to 5 results. The time of a
   result is its trace's start.
-- The scores belong to a higher layer. The ClickHouse read joins them to `scorers`;
-  `views/scorers/metrics` still fills `metricSeams.scores`, which no read uses now.
+- The scores belong to a higher layer. The ClickHouse read joins them to `scorers`.
 - A query the contract does not allow throws `QueryError`. A refusal of RQL (kind `sql`) carries
   `detail: { code, fix }` and the message as RQL wrote them: a compile error, a run error and `rql_version` (a version newer than the server's). The
   filter of the scope keeps the rows whose trace matches (`synthesis/rql`).

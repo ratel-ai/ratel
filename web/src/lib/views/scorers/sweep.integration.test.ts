@@ -324,7 +324,7 @@ async function setup() {
       hasError: false,
       inputTokens: 1,
       outputTokens: 1,
-      costUsd: 0,
+      costUsd: "0",
       models: trace.models ?? [],
       spansMaxReceivedAt: ago(trace.receivedAgeS ?? trace.ageS),
       updatedAt: ago(trace.ageS),

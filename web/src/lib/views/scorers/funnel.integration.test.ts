@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { type FunnelCondition, type FunnelQuery, funnelQuery } from "@/lib/contracts/query";
 import { seedScores } from "@/lib/platform/clickhouse/seed/test-support";
 import { runQuery } from "@/lib/synthesis/metrics/query";
-import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import { runFunnel } from "./funnel";
 import "./metrics";
 

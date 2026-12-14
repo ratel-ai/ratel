@@ -255,7 +255,7 @@ async function seeded(): Promise<{ client: PGlite; db: TestDb }> {
     hasError: true,
     inputTokens: 0,
     outputTokens: 0,
-    costUsd: 0,
+    costUsd: "0",
     environment,
     spansMaxReceivedAt: new Date(),
   });

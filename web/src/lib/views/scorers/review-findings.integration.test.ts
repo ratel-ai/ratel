@@ -88,7 +88,7 @@ async function addSummary(_client: PGlite, trace: string, updatedAgeMs = 60_000)
       hasError: false,
       inputTokens: 1,
       outputTokens: 1,
-      costUsd: 0.01,
+      costUsd: "0.01",
       spansMaxReceivedAt: new Date(),
       updatedAt: new Date(Date.now() - updatedAgeMs),
     },

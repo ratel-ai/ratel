@@ -7,7 +7,7 @@ import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as platform from "@/lib/platform/db/tables";
 import { holdStatus } from "@/lib/platform/org-hold/store";
-import { OTHER_PROJECT, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { OTHER_PROJECT, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import { loadDataProbes } from "@/lib/views/dashboards/templates/data";
 import { loadReadingCoverage } from "@/lib/views/health/coverage-load";
 import { readRunSummaries } from "@/lib/views/health/session-issues/run-summaries";

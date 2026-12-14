@@ -96,11 +96,7 @@ export const OUTSIDE_CONFIG: readonly SettingRow[] = [
     "`25.8-alpine`",
     "The tag of the `clickhouse/clickhouse-server` image that Docker Compose runs.",
   ),
-  outside(
-    "RATEL_CLICKHOUSE_PORT",
-    "`8123`",
-    "The host port of ClickHouse, bound to 127.0.0.1.",
-  ),
+  outside("RATEL_CLICKHOUSE_PORT", "`8123`", "The host port of ClickHouse, bound to 127.0.0.1."),
   outside(
     "CONFIG_PATH",
     undefined,

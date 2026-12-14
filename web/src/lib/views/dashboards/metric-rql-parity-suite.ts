@@ -29,7 +29,7 @@ import {
   PROJECT,
   seedMetricParity,
   traceDatabase,
-} from "@/lib/synthesis/metrics/trace-fixture";
+} from "@/lib/synthesis/metrics/test-support";
 import { inProcessAstParser } from "@/lib/synthesis/rql/adapters/pgsql-ast-parser";
 import { RQL_VERSION } from "@/lib/synthesis/rql/compile";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";

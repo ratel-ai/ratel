@@ -6,7 +6,7 @@ import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import { runQuery } from "@/lib/synthesis/metrics/query";
 import { runStepFlow, type StepFlowResult, stepPaths } from "@/lib/synthesis/metrics/step-flow";
 import { foldStepFlow } from "@/lib/synthesis/metrics/step-flow-columns";
-import { ORG, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { ORG, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 
 /**
  * t1 search > read > answer > send > close   prod     agent planner   intent Refunds (OTLP turn)

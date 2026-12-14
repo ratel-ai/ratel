@@ -6,7 +6,7 @@ import { tableSummary } from "@/lib/mcp/operations/monitoring/results";
 import type { getDb } from "@/lib/platform/db/client";
 import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
 import { metricSeams, type SqlResult } from "@/lib/synthesis/metrics/query";
-import { ORG, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { ORG, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import { inProcessAstParser } from "@/lib/synthesis/rql/adapters/pgsql-ast-parser";
 import { compileRql, RQL_LIMITS } from "@/lib/synthesis/rql/compile";
 import type { RqlExecution, RqlExecutor } from "@/lib/synthesis/rql/ports/executor";

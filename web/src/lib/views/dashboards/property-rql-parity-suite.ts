@@ -23,7 +23,7 @@ import {
   PARITY_WINDOW,
   PROJECT,
   traceDatabase,
-} from "@/lib/synthesis/metrics/trace-fixture";
+} from "@/lib/synthesis/metrics/test-support";
 import { RQL_VERSION } from "@/lib/synthesis/rql/compile";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { createRqlGate } from "@/lib/synthesis/rql/run";

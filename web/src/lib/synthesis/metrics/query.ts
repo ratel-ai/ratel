@@ -40,7 +40,7 @@ import { type GeographyResult, runGeography } from "@/lib/synthesis/metrics/geog
 import { runStepFlow, type StepFlowResult } from "@/lib/synthesis/metrics/step-flow";
 import { notIndexed } from "@/lib/synthesis/rql/domain/properties";
 import { withClause } from "@/lib/synthesis/traces/trace-filter-clauses";
-import { type TraceFilter, traceTasks } from "@/lib/synthesis/traces/trace-filters";
+import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
 
 export type MetricsDb = Pick<ReturnType<typeof getDb>, "execute">;
 
@@ -116,35 +116,6 @@ export type QueryResult =
 /** What a query of one kind answers. */
 export type ResultOf<Q extends Query> = Extract<QueryResult, { kind: Q["kind"] }>;
 
-/**
- * A dimension is a column, or an array whose every value counts the row once. With `SUMMARY_GROUPS`
- * and `MetricSourceQuery`, the Postgres shape of the scorer source that `views/scorers/metrics` fills
- * `metricSeams.scores` with: the scores are read from ClickHouse (`metrics/clickhouse.ts`).
- */
-export interface MetricGroup {
-  column: SQL;
-  array: boolean;
-  /** The values a trace filter keeps of this property. */
-  filtered?: (filter: TraceFilter) => readonly string[] | undefined;
-  /** The group's name, when the column is an id. */
-  label?: SQL;
-}
-
-/** Where a source's rows are, and what each of its metrics reads off one. */
-export interface MetricSourceQuery {
-  /** Aliases the trace's summary as `s` when the source is filterable. */
-  table: SQL;
-  project: SQL;
-  time: SQL;
-  /** When a row became known; its time by default. */
-  knownAt?: SQL;
-  /** The scorer of a row, where there is one. */
-  scorer?: SQL;
-  /** A count needs no more than the row. `where` keeps the rows the metric applies to. */
-  measures: Partial<Record<MeasureId, { value: SQL; where?: SQL }>>;
-  groups: Partial<Record<Dimension, MetricGroup>>;
-}
-
 type Row = {
   grp: string[];
   labels: (string | null)[];
@@ -170,23 +141,6 @@ const AGGREGATES: Record<Aggregation, SQL> = {
 };
 
 /**
- * The trace properties a row can be grouped by: columns of the trace's summary `s`, for the
- * Postgres shape of the scorer source (`views/scorers/metrics`).
- */
-export const SUMMARY_GROUPS = {
-  model: { column: sql`s.models`, array: true, filtered: (f) => f.models },
-  tool: { column: sql`s.tools`, array: true, filtered: (f) => f.tools },
-  agent: { column: sql`s.agents`, array: true, filtered: (f) => f.agents },
-  service: { column: sql`s.service_name`, array: false, filtered: (f) => f.services },
-  environment: { column: sql`s.environment`, array: false, filtered: (f) => f.environments },
-  user: { column: sql`s.end_user_id`, array: false },
-  session: { column: sql`s.session_id`, array: false },
-  task: { column: traceTasks(sql`s`), array: true, filtered: (f) => f.tasks },
-  // RP-1806: why the run's last model call stopped.
-  finish_reason: { column: sql`s.finish_reason`, array: false },
-} as const satisfies Partial<Record<Dimension, MetricGroup>>;
-
-/**
  * The context measures read `event_metrics`, which stays in Postgres. They have no dimension, no
  * filter and no scorer (the contract refuses them), so a query of one is one series.
  */
@@ -204,11 +158,10 @@ type Runner<K extends Query["kind"]> = (
 
 /**
  * What another module owns. Empty until that module fills it: the scorers
- * (`views/scorers/metrics`) fill `scores` and `funnel`, `views/dashboards/clusters` fills `clusters`,
+ * (`views/scorers/metrics`) fill `funnel`, `views/dashboards/clusters` fills `clusters`,
  * and `synthesis/rql/query` fills `sql`.
  */
 export const metricSeams: {
-  scores?: MetricSourceQuery;
   funnel?: Runner<"funnel">;
   clusters?: Runner<"clusters">;
   sql?: Runner<"sql">;

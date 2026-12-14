@@ -22,7 +22,7 @@ import {
   type QueryResult,
   runQuery,
 } from "@/lib/synthesis/metrics/query";
-import { PROJECT as OTHER_PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { PROJECT as OTHER_PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import "@/lib/views/dashboards/clusters";
 import "@/lib/views/scorers/metrics";
 import { RQL_VERSION } from "../compile";

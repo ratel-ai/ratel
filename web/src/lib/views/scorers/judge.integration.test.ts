@@ -327,7 +327,7 @@ async function setupSweep(traces: number) {
       hasError: false,
       inputTokens: 1,
       outputTokens: 1,
-      costUsd: 0,
+      costUsd: "0",
       spansMaxReceivedAt: new Date(),
       updatedAt: new Date(Date.now() - 60_000),
     })),

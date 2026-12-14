@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import type { getDb } from "@/lib/platform/db/client";
 import * as platform from "@/lib/platform/db/tables";
-import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import { spanTraceSource } from "./builder/adapters/drizzle";
 import { listCodeAgents } from "./code-agents/service";
 import { codeAgentLinkStore, traceCommitStore } from "./links/store";

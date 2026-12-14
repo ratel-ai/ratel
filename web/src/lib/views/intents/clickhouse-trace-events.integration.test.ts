@@ -8,7 +8,7 @@ import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { IntentGraphDocument } from "@/lib/readings/intent-types/wire";
-import { copyTraceEventsToClickHouse } from "@/lib/views/traces/trace-events-test-seed";
+import { copyTraceEventsToClickHouse } from "@/lib/views/traces/trace-events-test-support";
 import { readBreakdownInput, resetBreakdownCache } from "./breakdown-queries";
 import { loadAskOutcomes, resetAskOutcomeCache } from "./map/queries";
 import { loadExampleAsks } from "./topics-examples";

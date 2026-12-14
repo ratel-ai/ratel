@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { metricQuery } from "@/lib/contracts/query";
 import { QueryError, runQuery } from "@/lib/synthesis/metrics/query";
-import { PARITY_WINDOW, PROJECT } from "@/lib/synthesis/metrics/trace-fixture";
+import { PARITY_WINDOW, PROJECT } from "@/lib/synthesis/metrics/test-support";
 import { loadWidget } from "@/lib/views/dashboards/data";
 import { formQuery, metricAsRql } from "@/lib/views/dashboards/metric-rql";
 import { formOf } from "@/lib/views/dashboards/widget";

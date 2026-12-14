@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
-import type { getDb } from "@/lib/platform/db/client";
 import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
+import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { emptyChange } from "@/lib/views/eval-gate/change";

@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
 import { deterministicEventId } from "@/lib/ingest/trace-events/parse";
 import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
-import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import { listArmSearchSpans } from "@/lib/synthesis/traces/experiment-queries";
 import { listCapturedAsks, loadPayloadContent } from "@/lib/synthesis/traces/payload-content";
 import { listSessionList } from "@/lib/synthesis/traces/v2/sessions-list";

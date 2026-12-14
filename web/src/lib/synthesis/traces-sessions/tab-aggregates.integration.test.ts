@@ -91,7 +91,7 @@ test("getSpansAggregate counts the window's spans, errors, percentiles and kinds
 });
 
 test("getLogsAggregate counts the window's records by severity, errors in the volume", async () => {
-  const { client, db } = await seeded();
+  const { client } = await seeded();
   try {
     const aggregate = await getLogsAggregate(PROJECT_ID, { ...WINDOW, volumeBucket: "hour" });
     assert.equal(aggregate.count, 6);

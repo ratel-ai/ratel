@@ -394,7 +394,7 @@ jobs:
 
   # The ClickHouse telemetry store (ADR-0025): the migration runner, the test helper, the read
   # side of RQL (views, the user of RQL and its row policies, the executor) and the telemetry
-  # readers of the console, each compared on both stores, against a real server.
+  # readers of the console, against a real server.
   # ClickHouse is required (ADR-0025): every job that runs web tests starts it, and a test in CI
   # fails rather than skip without TEST_CLICKHOUSE_URL (`lib/platform/clickhouse/test-support.ts`).
   # Shard 1 also runs the app with `telemetry.clickhouse.only` on (the verify skill), and ends with
@@ -432,31 +432,21 @@ jobs:
           "src/lib/synthesis/rql/tests/clickhouse-*.test.ts"
           src/lib/synthesis/rql/tests/executor-conformance.integration.test.ts
           "src/lib/synthesis/traces/clickhouse/*.test.ts"
-          src/lib/views/dashboards/widget-reads-clickhouse.integration.test.ts
-          src/lib/views/traces/telemetry-readers-clickhouse.integration.test.ts
           src/lib/views/agents/tests/clickhouse-activity.integration.test.ts
           src/lib/views/agents/tests/clickhouse-agent-reads.integration.test.ts
           src/lib/views/project-entities/clickhouse-mcp.integration.test.ts
-          src/lib/views/project-entities/clickhouse-entities.integration.test.ts
           src/lib/views/repositories/clickhouse-reads.integration.test.ts
-          src/lib/views/session-replay/clickhouse-reads.integration.test.ts
           src/lib/views/task-evals/clickhouse-readers.integration.test.ts
           src/lib/synthesis/quality/quality-reads-clickhouse.integration.test.ts
-          src/lib/views/scorers/scorer-reads-clickhouse.integration.test.ts
-          src/lib/readings/trace-signals/trace-events-clickhouse.integration.test.ts
-          src/lib/readings/trace-event-reads-clickhouse.integration.test.ts
-          src/lib/views/session-replay/trace-events-clickhouse.integration.test.ts
           src/lib/views/health/clickhouse-trace-events.integration.test.ts
           src/lib/views/home/clickhouse-trace-events.integration.test.ts
           src/lib/views/intents/clickhouse-trace-events.integration.test.ts
           src/lib/views/scorers/clickhouse-trace-events.integration.test.ts
           src/lib/views/scorers/sweep-tasks-clickhouse.integration.test.ts
           src/lib/views/eval-gate/clickhouse-trace-events.integration.test.ts
-          src/lib/views/traces/sentiment/clickhouse-trace-events.integration.test.ts
           src/lib/views/quality/trace-events-clickhouse.integration.test.ts
           src/lib/views/adaptive-ranking/clickhouse-trace-events.integration.test.ts
           src/lib/synthesis/match-quality/trace-events-clickhouse.integration.test.ts
-          src/lib/synthesis/metrics/trace-events-clickhouse.integration.test.ts
           src/lib/synthesis/catalog/trace-events-clickhouse.integration.test.ts
           src/lib/mcp/operations/trace-events-clickhouse.integration.test.ts
           src/lib/views/project-entities/clickhouse-mcp-prefilter.integration.test.ts

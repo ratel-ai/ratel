@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
 import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import { recordStatements } from "@/lib/platform/db/plan-test-support";
-import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import { MAX_IDS_PER_PARAM } from "@/lib/synthesis/traces/clickhouse/step-events";
 import { listSessionList } from "@/lib/synthesis/traces/v2/sessions-list";
 import type { SessionsDb } from "./cursor";

@@ -198,26 +198,3 @@ function textArray(values: readonly string[]): SQL {
     sql`, `,
   )}]::text[]`;
 }
-
-/** How a turn of the OTLP lane names its trace: `otlp:<trace id>`. */
-const OTLP_KEY = "otlp:";
-
-/**
- * The ids of the tasks the trace of the summary row `alias` ran in, sorted, in Postgres SQL: the
- * group `task` of `SUMMARY_GROUPS` (`metrics/query.ts`), which the scorer source of
- * `views/scorers/metrics` builds on. A row with no summary (a score whose trace is gone) has none.
- */
-export function traceTasks(alias: SQL): SQL {
-  return sql`array(
-    select x.workflow_id from (
-      select tt.workflow_id from trace_turns tt
-      where tt.project_id = ${alias}.project_id and tt.turn_key = ${OTLP_KEY}::text || ${alias}.trace_id
-        and tt.workflow_id is not null
-      union
-      select tt.workflow_id from trace_events e
-      join trace_turn_steps st on st.project_id = e.project_id and st.trace_event_id = e.id
-      join trace_turns tt on tt.project_id = st.project_id and tt.id = st.turn_id
-      where e.project_id = ${alias}.project_id and e.trace_id = ${alias}.trace_id
-        and tt.workflow_id is not null
-    ) x order by x.workflow_id)::text[]`;
-}

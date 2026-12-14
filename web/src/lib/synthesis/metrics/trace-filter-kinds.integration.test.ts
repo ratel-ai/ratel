@@ -13,7 +13,7 @@ import type { FunnelResult } from "@/lib/synthesis/metrics/funnel";
 import type { GeographyResult } from "@/lib/synthesis/metrics/geography";
 import { QueryError, runQuery } from "@/lib/synthesis/metrics/query";
 import type { StepFlowResult } from "@/lib/synthesis/metrics/step-flow";
-import { OTHER_PROJECT, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { OTHER_PROJECT, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import "@/lib/views/scorers/metrics";
 
 /**

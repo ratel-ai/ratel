@@ -13,7 +13,7 @@ import {
   readIntentBreakdowns,
   resetBreakdownCache,
 } from "@/lib/views/intents/breakdown-queries";
-import { copyTraceEventsToClickHouse } from "@/lib/views/traces/trace-events-test-seed";
+import { copyTraceEventsToClickHouse } from "@/lib/views/traces/trace-events-test-support";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";

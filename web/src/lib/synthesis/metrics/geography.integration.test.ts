@@ -4,7 +4,7 @@ import { type GeographyQuery, geographyQuery } from "@/lib/contracts/query";
 import { seedScores } from "@/lib/platform/clickhouse/seed/test-support";
 import { type GeographyResult, runGeography } from "@/lib/synthesis/metrics/geography";
 import { runQuery } from "@/lib/synthesis/metrics/query";
-import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import "@/lib/views/scorers/metrics";
 
 /**

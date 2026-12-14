@@ -5,7 +5,7 @@ import {
   PROJECT,
   seedMetricParity,
   type traceDatabase,
-} from "@/lib/synthesis/metrics/trace-fixture";
+} from "@/lib/synthesis/metrics/test-support";
 
 type TraceDatabase = Awaited<ReturnType<typeof traceDatabase>>;
 

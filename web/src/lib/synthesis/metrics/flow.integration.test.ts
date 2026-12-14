@@ -5,7 +5,7 @@ import { type FlowQuery, flowQuery } from "@/lib/contracts/query";
 import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import { type FlowEdge, runFlow } from "@/lib/synthesis/metrics/flow";
 import { runQuery } from "@/lib/synthesis/metrics/query";
-import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 
 /**
  * t1 search > read > answer     prod     agents planner, writer

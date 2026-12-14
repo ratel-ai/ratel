@@ -5,10 +5,10 @@ import {
   propertyExport,
   testPropertyIngest,
 } from "@/lib/ingest/properties/test-support";
-import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
 import { ch, chRows, fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
 import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
+import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
 import { onClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
 import {
   recomputeTraceSummaries,
