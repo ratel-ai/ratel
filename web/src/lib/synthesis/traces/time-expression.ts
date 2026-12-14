@@ -33,7 +33,9 @@ export function parseTimeExpression(
   const value = text.trim();
   const relative = RELATIVE.exec(value);
   if (relative)
-    return relativeInstant(relative[1] ?? "", relative[2] as Unit | undefined, now, roundUp);
+    return validInstant(
+      relativeInstant(relative[1] ?? "", relative[2] as Unit | undefined, now, roundUp),
+    );
   if (ISO_INSTANT.test(value)) {
     const at = new Date(value);
     return Number.isNaN(at.getTime()) ? null : at;
@@ -49,6 +51,11 @@ export function isRelativeExpression(text: string): boolean {
 /** An instant as the fields write it: `YYYY-MM-DD HH:mm:ss`, in UTC. */
 export function formatAbsoluteInput(at: Date): string {
   return at.toISOString().slice(0, 19).replace("T", " ");
+}
+
+/** Null for an instant past what a date holds (`now-999999999d`). */
+function validInstant(at: Date): Date | null {
+  return Number.isNaN(at.getTime()) ? null : at;
 }
 
 function relativeInstant(
@@ -68,10 +75,23 @@ function relativeInstant(
 function shift(at: Date, amount: number, unit: Unit): Date {
   const fixed = UNIT_MS[unit];
   if (fixed) return new Date(at.getTime() + amount * fixed);
-  const next = new Date(at.getTime());
-  if (unit === "M") next.setUTCMonth(next.getUTCMonth() + amount);
-  else next.setUTCFullYear(next.getUTCFullYear() + amount);
-  return next;
+  // Months and years land on the same day, or on the last day of a shorter month (as Grafana).
+  const months = unit === "M" ? amount : amount * 12;
+  const target = at.getUTCMonth() + months;
+  const year = at.getUTCFullYear() + Math.floor(target / 12);
+  const month = ((target % 12) + 12) % 12;
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return new Date(
+    Date.UTC(
+      year,
+      month,
+      Math.min(at.getUTCDate(), lastDay),
+      at.getUTCHours(),
+      at.getUTCMinutes(),
+      at.getUTCSeconds(),
+      at.getUTCMilliseconds(),
+    ),
+  );
 }
 
 function startOf(at: Date, unit: Unit): Date {

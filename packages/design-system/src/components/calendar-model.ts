@@ -59,10 +59,30 @@ export function dayInput(text: string): string | null {
   return FIELD_DAY.exec(text.trim())?.[1] ?? null;
 }
 
-/** The field's text with another day: its time stays, a relative field starts the day. */
-export function withDay(text: string, day: string): string {
+/**
+ * The field's text with another day. A From keeps its time (a relative one starts the day). A To
+ * (`end`) ends that day: the next day at midnight, as the end of a range is not included.
+ */
+export function withDay(
+  text: string,
+  day: string,
+  { end = false }: { end?: boolean } = {},
+): string {
+  if (end) return `${nextDay(day)} 00:00:00`;
   const time = FIELD_DAY.exec(text.trim())?.[2];
   return `${day} ${time ? (time.length === 5 ? `${time}:00` : time) : "00:00:00"}`;
+}
+
+/** The last day a To covers: the day before when it ends at midnight. */
+export function endDayOf(text: string): string | null {
+  const match = FIELD_DAY.exec(text.trim());
+  if (!match?.[1]) return null;
+  const time = match[2] ?? "00:00";
+  return /^00:00(:00)?$/.test(time) ? nextDay(match[1], -1) : match[1];
+}
+
+function nextDay(day: string, step = 1): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + step * DAY_MS).toISOString().slice(0, 10);
 }
 
 function parts(month: string): [number, number] {

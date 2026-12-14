@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   addMonths,
   dayInput,
+  endDayOf,
   monthGrid,
   monthLabel,
   withDay,
@@ -35,4 +36,11 @@ test("a field's day comes from its text; a picked day keeps the field's time", (
     "2026-12-12 00:00:00",
     "a relative field starts the day",
   );
+});
+
+test("a day picked for To ends that day: the next day at midnight, as the end is not included", () => {
+  assert.equal(withDay("2026-12-11 06:00:00", "2026-12-10", { end: true }), "2026-12-11 00:00:00");
+  assert.equal(withDay("now", "2026-12-31", { end: true }), "2027-01-01 00:00:00");
+  assert.equal(endDayOf("2026-12-11 00:00:00"), "2026-12-10", "the calendar marks the day it ends");
+  assert.equal(endDayOf("2026-12-11 06:00:00"), "2026-12-11");
 });

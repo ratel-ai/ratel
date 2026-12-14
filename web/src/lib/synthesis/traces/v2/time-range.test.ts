@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { resolveWidgetRange } from "@/lib/views/dashboards/range";
 import { resolveTraceListView, resolveTraceRange } from "../view";
 import {
   applyTimeFields,
@@ -132,7 +133,7 @@ test("the picker's window names the interval every read of the tab uses", () => 
   assert.equal(traceTimeWindowLabel(window({})), "Last 7 days");
   assert.equal(
     traceTimeWindowLabel(window({ range: "custom", from: "2026-11-08", to: "2026-11-08" })),
-    "Today (UTC)",
+    "Today",
   );
   assert.equal(
     traceTimeWindowLabel(window({ range: "custom", from: "2026-11-02", to: "2026-11-04" })),
@@ -249,4 +250,40 @@ test("a mixed range, absolute From and relative To, resolves to the same instant
     ["2026-11-08T00:00:00.000Z", "2026-11-08T10:30:00.000Z"],
   );
   assert.equal(traceTimeWindow(params, range, NOW).preset, "relative");
+});
+
+test("Explore gets a relative range as its two instants, not the days around them", () => {
+  const widget = resolveWidgetRange({ from: "now-6h", to: "now" }, NOW);
+  assert.deepEqual(
+    [widget.preset, widget.from, widget.to],
+    ["exact", "2026-11-08T04:30:00.000Z", "2026-11-08T10:30:00.000Z"],
+  );
+});
+
+test("a relative range the server cannot read is never labelled as if it were read", () => {
+  for (const params of [
+    { from: "now-2y", to: "now" },
+    { from: "now", to: "now-1h" },
+    { from: "now-6x", to: "now" },
+  ]) {
+    const range = resolveTraceRange(params, NOW);
+    const window = traceTimeWindow(params, range, NOW);
+    assert.equal(range.preset, "7d");
+    assert.equal(traceTimeWindowLabel(window), "Last 7 days", JSON.stringify(params));
+  }
+  assert.deepEqual(applyTimeFields("", "now-2y", "now", NOW), {
+    error: "The range is longer than 372 days. Pick a shorter one.",
+  });
+});
+
+test("Today on a day window says Today; the picker names the time zone beside it", () => {
+  const params = { range: "custom", from: "2026-11-08", to: "2026-11-08" };
+  assert.equal(
+    traceTimeWindowLabel(traceTimeWindow(params, resolveTraceRange(params, NOW), NOW)),
+    "Today",
+  );
+});
+
+test("an old window link does not override a relative range", () => {
+  assert.equal(legacyWindowSearch("?window=30d&from=now-6h&to=now"), "?from=now-6h&to=now");
 });

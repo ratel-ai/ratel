@@ -18,7 +18,8 @@ test("now, and now plus or minus an amount of a unit", () => {
   assert.equal(at("now-1M"), "2026-11-10T15:47:12.345Z");
   assert.equal(at("now-1y"), "2025-12-10T15:47:12.345Z");
   assert.equal(at("now+1h"), "2026-12-10T16:47:12.345Z");
-  assert.equal(at(" NOW-6H ".toLowerCase().trim()), "2026-12-10T09:47:12.345Z");
+  assert.equal(at(" now-6h "), "2026-12-10T09:47:12.345Z", "spaces around are fine");
+  assert.equal(at("NOW-6H"), null, "units are case-sensitive: M is a month, m a minute");
 });
 
 test("a rounding unit goes to the start of the period, or to its end as a To", () => {
@@ -54,4 +55,15 @@ test("relative expressions are told apart from absolute times", () => {
 
 test("an instant reads back in the fields' UTC format", () => {
   assert.equal(formatAbsoluteInput(new Date("2026-12-09T06:00:00.000Z")), "2026-12-09 06:00:00");
+});
+
+test("a month or a year back lands on the last day of a shorter month, as Grafana does", () => {
+  const march31 = new Date("2026-03-31T12:00:00.000Z");
+  assert.equal(parseTimeExpression("now-1M", march31)?.toISOString(), "2026-02-28T12:00:00.000Z");
+  const leap = new Date("2028-02-29T12:00:00.000Z");
+  assert.equal(parseTimeExpression("now-1y", leap)?.toISOString(), "2027-02-28T12:00:00.000Z");
+});
+
+test("an amount too large for a date is not a time", () => {
+  assert.equal(at("now-999999999d"), null);
 });

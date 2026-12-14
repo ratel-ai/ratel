@@ -1,10 +1,10 @@
 "use client";
 
 import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { cn } from "../cn";
 import { Button, IconButton } from "./button";
-import { addMonths, dayInput, monthGrid, monthLabel, withDay } from "./calendar-model";
+import { addMonths, dayInput, endDayOf, monthGrid, monthLabel, withDay } from "./calendar-model";
 import { Input } from "./input";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 
@@ -167,10 +167,10 @@ function PickerBody({
         />
         {calendar ? (
           <Calendar
-            value={calendar === "from" ? from : to}
+            picked={calendar === "from" ? dayInput(from) : endDayOf(to)}
             onPick={(day) => {
               if (calendar === "from") setFrom(withDay(from, day));
-              else setTo(withDay(to, day));
+              else setTo(withDay(to, day, { end: true }));
               setCalendar(null);
             }}
           />
@@ -282,28 +282,40 @@ function TimeField({
 }
 
 /** A month in UTC; the arrow keys move between days, Enter or a click picks one. */
-function Calendar({ value, onPick }: { value: string; onPick: (day: string) => void }) {
-  const picked = dayInput(value);
+function Calendar({ picked, onPick }: { picked: string | null; onPick: (day: string) => void }) {
   const [month, setMonth] = useState(() => (picked ?? new Date().toISOString()).slice(0, 7));
-  const weeks = monthGrid(month);
-  const move = (event: KeyboardEvent<HTMLButtonElement>, day: string) => {
-    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    const next = new Date(Date.parse(`${day}T00:00:00Z`) + step * 86_400_000)
-      .toISOString()
-      .slice(0, 10);
-    if (next.slice(0, 7) !== month) setMonth(next.slice(0, 7));
-    requestAnimationFrame(() =>
+  // The day the arrow keys moved to: focused once it is drawn (it may be in the next month).
+  const [focusDay, setFocusDay] = useState<string | null>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusDay)
       (
-        event.currentTarget
-          .closest("[data-calendar]")
-          ?.querySelector(`[data-day="${next}"]`) as HTMLButtonElement | null
-      )?.focus(),
-    );
-  };
+        grid.current?.querySelector(`[data-day="${focusDay}"]`) as HTMLButtonElement | null
+      )?.focus();
+  }, [focusDay]);
+  const weeks = monthGrid(month);
+  // Arrow keys move between days. Listened to on the calendar itself: the popover handles arrow
+  // keys above it and stops them before React sees them.
+  useEffect(() => {
+    const node = grid.current;
+    if (!node) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      const day = (event.target as HTMLElement | null)?.dataset?.day;
+      const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
+      if (!day || !step) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const next = new Date(Date.parse(`${day}T00:00:00Z`) + step * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      setMonth(next.slice(0, 7));
+      setFocusDay(next);
+    };
+    node.addEventListener("keydown", onKey);
+    return () => node.removeEventListener("keydown", onKey);
+  }, []);
   return (
-    <div data-calendar className="flex flex-col gap-2 rounded-lg border border-line p-2">
+    <div ref={grid} data-calendar className="flex flex-col gap-2 rounded-lg border border-line p-2">
       <div className="flex items-center justify-between">
         <IconButton
           label="Previous month"
@@ -342,7 +354,6 @@ function Calendar({ value, onPick }: { value: string; onPick: (day: string) => v
                     aria-label={day}
                     aria-pressed={day === picked}
                     onClick={() => onPick(day)}
-                    onKeyDown={(event) => move(event, day)}
                     className={cn(
                       "h-7 w-full rounded-md tabular-nums outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus",
                       inMonth ? "text-fg" : "text-fg-faint",

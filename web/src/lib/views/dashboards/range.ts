@@ -1,6 +1,7 @@
 import {
   exactInstants,
   isRollingDay,
+  relativeInstants,
   resolveTraceRange,
   type TraceListSearchParams,
 } from "@/lib/synthesis/traces/view";
@@ -18,7 +19,8 @@ export function resolveWidgetRange(params: TraceListSearchParams, now: Date): Wi
   if (exact) return exactly(exact.since, exact.until);
   const { preset, from, to, since, until } = resolveTraceRange(params, now);
   // RTL-25: the Traces tabs' rolling last 24 hours is these two instants elsewhere.
-  if (isRollingDay(params)) return exactly(since, until);
+  // RTL-25: the rolling last 24 hours, and any relative From and To, are their two instants here.
+  if (isRollingDay(params) || relativeInstants(params, now)) return exactly(since, until);
   return { preset, from, to, since, until };
 }
 

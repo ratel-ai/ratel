@@ -14,7 +14,7 @@ import {
 import type { SearchUpdate } from "./navigation";
 
 /**
- * The time range picker of the Traces tabs and Dashboards (RTL-25, RTL-35): the design system's
+ * The time range picker of the Traces tabs (RTL-25): the design system's
  * `TimeRangePicker` on Ratel's ranges. A quick range or an applied From and To writes `range`,
  * `from` and `to` (`time-range.ts`), which the tabs carry; the page resolves them into the one
  * interval its summary, chart and list read. Every time is UTC.
@@ -29,6 +29,7 @@ export function TracesTimePicker({
   onSearchChange: (next: SearchUpdate) => void;
   anchor?: string;
 }) {
+  const selected = TRACE_QUICK_RANGES.find((range) => isQuickRangeOf(range, timeWindow));
   const quick = (range: TraceQuickRange) => ({
     key: quickKey(range),
     label: range.label,
@@ -42,11 +43,7 @@ export function TracesTimePicker({
       from={timeWindow.fromText}
       to={timeWindow.toText}
       quickRanges={TRACE_QUICK_RANGES.map(quick)}
-      selectedKey={
-        TRACE_QUICK_RANGES.find((range) => isQuickRangeOf(range, timeWindow))
-          ? quickKey(TRACE_QUICK_RANGES.find((range) => isQuickRangeOf(range, timeWindow))!)
-          : null
-      }
+      selectedKey={selected ? quickKey(selected) : null}
       searchQuickRanges={(text) => searchQuickRanges(text).map(quick)}
       onQuickRange={(key) => {
         const range = TRACE_QUICK_RANGES.find((item) => quickKey(item) === key);

@@ -8,13 +8,14 @@ import {
   EXACT_RANGE,
   exactInstants,
   isRollingDay,
-  relativeBounds,
+  MAX_TRACE_WINDOW_DAYS,
+  relativeInstants,
   type TraceListSearchParams,
 } from "@/lib/synthesis/traces/view";
 import { formatDay, formatDayRange } from "./format";
 
 /**
- * The one time picker of the Traces tabs and Dashboards (RTL-25, RTL-35), as Grafana's: a From
+ * The one time picker of the Traces tabs (RTL-25), as Grafana's: a From
  * and a To, each a relative expression (`now-6h`, `now/d`) or an absolute UTC time, and quick
  * ranges. The query holds it, so every tab and every read of a tab resolves the same interval
  * (`resolveTraceRange`):
@@ -68,8 +69,8 @@ export interface TraceTimeWindow {
   toText: string;
 }
 
-/** "Today" is the current UTC day, and says so: day windows are whole UTC days. */
-export const TRACE_TODAY_LABEL = "Today (UTC)";
+/** "Today" is the current UTC day; the picker names the time zone beside the range. */
+export const TRACE_TODAY_LABEL = "Today";
 
 /** The old Sessions timeframe (`?window=`), before the one picker. */
 const LEGACY_WINDOW_PARAM = "window";
@@ -122,6 +123,8 @@ export function applyTimeFields(
   if (!since) return { error: "From is not a time. Try now-6h or 2026-12-09 06:00." };
   if (!until) return { error: "To is not a time. Try now or 2026-12-10 18:00." };
   if (until.getTime() <= since.getTime()) return { error: "To must be after From." };
+  if (until.getTime() - since.getTime() > MAX_TRACE_WINDOW_DAYS * 86_400_000)
+    return { error: `The range is longer than ${MAX_TRACE_WINDOW_DAYS} days. Pick a shorter one.` };
   const relative = isRelativeExpression(fromText) || isRelativeExpression(toText);
   if (!relative) return { search: withExactRange(search, since, until) };
   const side = (text: string, at: Date) =>
@@ -157,7 +160,9 @@ export function legacyWindowSearch(search: string): string | null {
   if (window === null) return null;
   params.delete(LEGACY_WINDOW_PARAM);
   const range = Object.hasOwn(LEGACY_WINDOWS, window) ? LEGACY_WINDOWS[window] : null;
-  if (!params.has("range") && range) params.set("range", range);
+  // A range in the query wins, a relative From and To included.
+  const ranged = params.has("range") || params.has("from") || params.has("to");
+  if (!ranged && range) params.set("range", range);
   return query(params);
 }
 
@@ -167,7 +172,10 @@ export function traceTimeWindow(
   range: Pick<ResolvedRange, "preset" | "from" | "to" | "since" | "until">,
   now: Date,
 ): TraceTimeWindow {
-  const relative = isRollingDay(params) ? { from: "now-24h", to: "now" } : relativeBounds(params);
+  // Relative only when the server read it as such: a fallback is the default window, named so.
+  const relative = isRollingDay(params)
+    ? { from: "now-24h", to: "now" }
+    : relativeInstants(params, now);
   return {
     preset: exactInstants(params) ? EXACT_RANGE : relative ? "relative" : range.preset,
     from: range.from,

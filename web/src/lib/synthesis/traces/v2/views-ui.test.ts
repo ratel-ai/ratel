@@ -167,7 +167,7 @@ test("a one-day window on today reads as Today; other custom windows show their 
       toText: "2026-10-16 00:00:00",
     },
   });
-  assert.match(today, /aria-label="Time range: Today \(UTC\), UTC"/);
+  assert.match(today, /aria-label="Time range: Today, UTC"/);
   assert.doesNotMatch(today, />Reset range</, "today is a window, not a zoom");
   const oneDay = renderRuns("?range=custom&from=2026-10-15&to=2026-10-15", {
     timeWindow: {
