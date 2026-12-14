@@ -16,6 +16,7 @@ import {
   railParts,
   shellOrganization,
   shortcutHref,
+  shortcutJumps,
   switchProjectHref,
   visibleOrganizationNav,
 } from "./navigation";
@@ -584,6 +585,7 @@ test("the command menu lists the project's pages, the organization's, then every
       `Settings|API keys|/project/${P1}/settings/api-keys`,
       `Settings|Danger zone|/project/${P1}/settings/danger`,
       `Context|Experiments|/project/${P1}/calibration`,
+      `Context|Quality|/project/${P1}/quality`,
       `Settings|SDK events|/project/${P1}/runtime-events`,
       `Organization|Projects|/org/acme`,
       `Organization|Integrations|/org/acme/mcp`,
@@ -728,6 +730,39 @@ test("g then a letter jumps to the rail item that owns it, in either rail", () =
   });
   assert.equal(shortcutHref(organization, "o"), "/org/acme");
   assert.equal(shortcutHref(organization, "s"), "/org/acme/settings");
+});
+
+test("the shortcuts card lists each jump of the rail, nested pages and tab jumps included", () => {
+  const project = consoleNav({ projectId: P1, additions: [] });
+  const jumps = shortcutJumps(project);
+  const label = (key: string) => jumps.find((jump) => jump.key === key)?.label;
+  assert.equal(label("f"), "To Review");
+  assert.equal(label("l"), "Shipped");
+  assert.equal(label("a"), "Adaptive Ranking");
+  assert.equal(label("t"), "Traces");
+  // One row per key: the item that `g` then the key opens.
+  for (const jump of jumps) assert.equal(shortcutHref(project, jump.key) !== null, true);
+  assert.equal(new Set(jumps.map((jump) => jump.key)).size, jumps.length);
+});
+
+test("⌘K keeps one entry per page, found by each name on it, and still finds Quality", () => {
+  const entries = commandEntries({
+    items: consoleNav({ projectId: P1, additions: [] }),
+    projectId: P1,
+    projects: [],
+    pathname: `/project/${P1}`,
+  });
+  // A group shares its first child's page: one entry, named after the group, found by the child.
+  const scorers = entries.filter((entry) => entry.href === `/project/${P1}/scorers`);
+  assert.deepEqual(
+    scorers.map((entry) => entry.label),
+    ["Monitoring"],
+  );
+  assert.ok(scorers[0]?.keywords?.includes("Scorers"));
+  const first = (query: string) => searchCommands(entries, query)[0]?.label;
+  assert.equal(first("scorers"), "Monitoring");
+  assert.equal(first("workflows"), "Workflows");
+  assert.equal(first("quality"), "Quality");
 });
 
 test("visibleOrganizationNav hides only the paths given", () => {

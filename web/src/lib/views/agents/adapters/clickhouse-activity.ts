@@ -85,7 +85,7 @@ function agentsQuery(window: AgentWindow): string {
     FROM (
       SELECT agent, trace_id,
         max(failed) AS failed,
-        countIf(operation_name = 'invoke_workflow') > 0 AS has_workflow,
+        countIf(operation_name = 'invoke_workflow' AND parent_span_id IS NULL) > 0 AS has_workflow,
         sum(cost_usd) AS cost,
         dateDiff('microsecond', min(started_at), max(ended_at)) / 1000 AS duration_ms,
         min(started_at) AS first_seen_at,

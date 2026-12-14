@@ -27,8 +27,8 @@ export interface NavItem {
   also?: readonly string[];
   /** The key after `g` that jumps here. */
   shortcut?: string;
-  /** A jump into a tab that does not have a separate rail item. */
-  tabShortcut?: { key: string; href: string };
+  /** A jump into a tab that does not have a separate rail item; `label` names the tab. */
+  tabShortcut?: { key: string; href: string; label: string };
   /** Other words ⌘K finds it by. */
   keywords?: readonly string[];
   /**
@@ -213,7 +213,11 @@ export function consoleNav({
             },
             {
               id: "catalog-tools",
-              tabShortcut: { key: "a", href: `${root}/improvement/adaptive-ranking` },
+              tabShortcut: {
+                key: "a",
+                href: `${root}/improvement/adaptive-ranking`,
+                label: "Adaptive Ranking",
+              },
               label: "Tools & Skills",
               icon: "catalog",
               href: `${root}/catalogs/tools`,
@@ -409,7 +413,7 @@ function stageRailNav(
     icon: "tasks",
     shortcut: "w",
     also: [`${root}/health/tasks`, `${root}/improvement/tool-explorer`],
-    keywords: ["tasks", "workflows", "scores", "issues", "tool craft"],
+    keywords: ["tasks", "scores", "issues", "tool craft"],
   };
   const ship: NavItem = {
     id: "ship",
@@ -645,6 +649,7 @@ export function commandEntries({
     below("settings/api-keys", "API keys", "Settings", ["sdk", "token", "credentials", "connect"]);
     below("settings/danger", "Danger zone", "Settings", ["delete project"]);
     below("calibration", "Experiments", "Context", ["calibration", "comparison", "shadow"]);
+    below("quality", "Quality", "Context", ["misses", "descriptions", "match quality"]);
     below("runtime-events", "SDK events", "Settings", [
       "runtime events",
       "dropped",
@@ -655,13 +660,8 @@ export function commandEntries({
   } else {
     add("Organization", items);
   }
-  const seen = new Set<string>();
   return [
-    ...pages.filter((entry) => {
-      if (seen.has(entry.href)) return false;
-      seen.add(entry.href);
-      return true;
-    }),
+    ...mergeSamePage(pages),
     ...projects.map(({ id, name }) => ({
       id: `project:${id}`,
       label: name,
@@ -687,6 +687,21 @@ export function commandEntries({
   ];
 }
 
+/** One entry per page: the first keeps its name, and a later one adds its name and words to it. */
+function mergeSamePage(pages: readonly CommandEntry[]): CommandEntry[] {
+  const byHref = new Map<string, CommandEntry>();
+  for (const entry of pages) {
+    const kept = byHref.get(entry.href);
+    if (!kept) {
+      byHref.set(entry.href, entry);
+      continue;
+    }
+    const words = [...(kept.keywords ?? []), entry.label, ...(entry.keywords ?? [])];
+    byHref.set(entry.href, { ...kept, keywords: [...new Set(words)] });
+  }
+  return [...byHref.values()];
+}
+
 function matches(pathname: string, path: string): boolean {
   return pathname === path || pathname.startsWith(`${path}/`);
 }
@@ -699,6 +714,17 @@ export function shortcutHref(items: readonly NavItem[], key: string): string | n
     if (item.tabShortcut?.key === target) return item.tabShortcut.href;
   }
   return null;
+}
+
+/** The shortcuts card's jumps: each key once, named after what `g` then the key opens. */
+export function shortcutJumps(items: readonly NavItem[]): { key: string; label: string }[] {
+  const jumps = new Map<string, string>();
+  for (const item of flattenNav(items)) {
+    if (item.shortcut && !jumps.has(item.shortcut)) jumps.set(item.shortcut, item.label);
+    const tab = item.tabShortcut;
+    if (tab && !jumps.has(tab.key)) jumps.set(tab.key, tab.label);
+  }
+  return [...jumps].map(([key, label]) => ({ key, label }));
 }
 
 /**

@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import {
   type AgentDetailModel,
   AgentDetailView,
@@ -47,7 +48,14 @@ export type AgentPageProps = {
   searchParams: Promise<AgentsSearchParams>;
 };
 
-export async function AgentPageContent({ params, searchParams }: AgentPageProps) {
+/** The list the detail page sits under: its route, not the window's data, decides it. */
+export type SystemList = "agents" | "workflows";
+
+export async function AgentPageContent({
+  params,
+  searchParams,
+  list,
+}: AgentPageProps & { list: SystemList }) {
   const { projectId, agent: segment } = await params;
   if (!(await dbConfigured())) {
     return (
@@ -89,6 +97,9 @@ export async function AgentPageContent({ params, searchParams }: AgentPageProps)
       ),
   });
   const detail = loaded?.detail ?? null;
+  // A workflow opened under Agents (an older link, the topology map) moves to its own list.
+  if (list === "agents" && detail?.agent.workflow)
+    redirect(agentHref(project.id, key, { ...query, workflow: true }));
 
   await afterOutsideSupportSession(() =>
     trackProductEvent(
@@ -158,7 +169,8 @@ export async function AgentPageContent({ params, searchParams }: AgentPageProps)
     <AgentDetailView
       title={detail?.agent.displayName ?? key}
       sourceViews={sourceViewHrefs(project.id, { agentKey: key })}
-      listHref={agentsHref(project.id, { ...query, workflow: detail?.agent.workflow })}
+      listLabel={list === "workflows" ? "Workflows" : "Agents"}
+      listHref={agentsHref(project.id, { ...query, workflow: list === "workflows" })}
       now={new Date().toISOString()}
       detail={model}
       failed={loaded === null}

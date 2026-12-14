@@ -699,9 +699,7 @@ async function explain(client: PGlite, query: SQL): Promise<string> {
   return rows.map((row) => row["QUERY PLAN"]).join("\n");
 }
 
-// — Seed ———————————————————————————————————————————————————————————————————
-
-test("workflow invocations separate a pipeline from unmarked agents in the same project", async () => {
+test("a run that starts at an invoke_workflow span makes a workflow; a nested workflow step does not", async () => {
   const { client, db } = await seeded();
   try {
     await insertOtelSpans(
@@ -709,6 +707,12 @@ test("workflow invocations separate a pipeline from unmarked agents in the same 
       [
         span(900, { at: 300, agentKey: "pipeline", operationName: "invoke_workflow" }),
         span(901, { at: 400, agentKey: "pipeline", operationName: "chat" }),
+        span(902, { at: 500, agentKey: "researcher", operationName: "invoke_agent" }),
+        {
+          ...span(903, { at: 510, agentKey: "researcher", operationName: "invoke_workflow" }),
+          traceId: traceId(100 + 902),
+          parentSpanId: spanId(902),
+        },
       ],
       db,
     );
@@ -717,11 +721,14 @@ test("workflow invocations separate a pipeline from unmarked agents in the same 
       activity.agents.filter((a) => a.workflow).map((a) => a.key),
       ["pipeline"],
     );
-    assert.equal(activity.agents.filter((a) => !a.workflow).length, 3);
+    assert.ok(activity.agents.some((a) => a.key === "researcher" && !a.workflow));
   } finally {
     await client.close();
   }
 });
+
+// — Seed ———————————————————————————————————————————————————————————————————
+
 async function seeded(open = createMigratedPGlite): Promise<{ client: PGlite; db: TestDb }> {
   const client = await open();
   await client.exec(`

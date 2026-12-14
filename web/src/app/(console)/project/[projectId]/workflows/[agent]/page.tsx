@@ -3,16 +3,15 @@ import { EntityDetailSkeleton } from "@/components/console/agents/AgentsSkeleton
 import { AgentPageContent, type AgentPageProps } from "../../agents/[agent]/detail";
 export const metadata = { title: "Workflow" };
 /**
- * One agent (RC-775): the key is the URL segment. The approved RP-25 design: the tools come
- * grouped by MCP server with their last error, the flow strip shows each neighbour's numbers, and
- * the corrections sit in the admin's Edit agent menu.
+ * One workflow: a system whose runs start at an `invoke_workflow` span. The agent detail page,
+ * under the Workflows list.
  *
  * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default function AgentPage(props: AgentPageProps) {
+export default function WorkflowPage(props: AgentPageProps) {
   return (
     <Suspense fallback={<EntityDetailSkeleton list="Workflows" />}>
-      <AgentPageContent {...props} />
+      <AgentPageContent {...props} list="workflows" />
     </Suspense>
   );
 }

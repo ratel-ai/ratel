@@ -405,7 +405,7 @@ function runCtes(projectId: string, window: AgentWindow, scope: AgentQueryScope)
     ), segments as materialized (
       select ${to.key} as agent_key, ${from.key} as caller_key, s.trace_id,
         count(*) filter (where s.operation_name = 'invoke_agent') as invocations,
-        bool_or(s.operation_name = 'invoke_workflow') as workflow,
+        bool_or(s.operation_name = 'invoke_workflow' and s.parent_span_id is null) as workflow,
         sum(s.cost_usd) as cost_usd,
         min(s.started_at) as first_seen_at,
         max(s.started_at) as last_seen_at,

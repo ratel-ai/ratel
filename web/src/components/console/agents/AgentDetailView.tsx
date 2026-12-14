@@ -77,6 +77,7 @@ export type AgentDetailModel = {
  */
 export function AgentDetailView({
   title,
+  listLabel,
   listHref,
   detail,
   filters,
@@ -85,6 +86,8 @@ export function AgentDetailView({
   sourceViews,
 }: {
   title: string;
+  /** The crumb back to the list: Agents or Workflows. */
+  listLabel: string;
   listHref: string;
   detail: AgentDetailModel | null;
   filters: EntityFilterState;
@@ -99,7 +102,7 @@ export function AgentDetailView({
   return (
     <Page>
       <PageHeader
-        crumbs={[{ label: detail?.agent.workflow ? "Workflows" : "Agents", href: listHref }]}
+        crumbs={[{ label: listLabel, href: listHref }]}
         title={
           <span className="inline-flex items-center gap-2">
             {title}

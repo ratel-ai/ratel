@@ -12,7 +12,7 @@ export const metadata = { title: "Agent" };
 export default function AgentPage(props: AgentPageProps) {
   return (
     <Suspense fallback={<EntityDetailSkeleton list="Agents" />}>
-      <AgentPageContent {...props} />
+      <AgentPageContent {...props} list="agents" />
     </Suspense>
   );
 }
