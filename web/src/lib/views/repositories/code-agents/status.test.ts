@@ -25,6 +25,49 @@ test("a done detection says the commit it read and how many agents it found", ()
   );
 });
 
+test("a done detection names what it could not read: a failed model call or key search", () => {
+  const done = (result: Record<string, unknown>) =>
+    toDetectionStatus({
+      status: "done",
+      result: {
+        sha: SHA,
+        found: ["web#a", "web#b"],
+        staticOnly: [],
+        missing: 0,
+        skipped: 0,
+        ...result,
+      },
+      finishedAt: AT,
+    });
+  assert.deepEqual(
+    done({
+      factsErrors: [
+        { agent: "web#a", error: "the model call failed: overloaded" },
+        { agent: "web#b", error: "the model call failed: overloaded" },
+      ],
+      keySearchError: null,
+    }),
+    {
+      state: "done",
+      sha: SHA,
+      found: 2,
+      at: AT.toISOString(),
+      problem: "2 agents have no model, prompts or tools: the model call failed: overloaded",
+    },
+  );
+  assert.equal(
+    (
+      done({
+        factsErrors: [],
+        keySearchError: "the code was not searched for agent keys: HTTP 502",
+      }) as {
+        problem?: string;
+      }
+    ).problem,
+    "the code was not searched for agent keys: HTTP 502",
+  );
+});
+
 test("a skipped detection keeps its reason, and an error is a failure", () => {
   assert.deepEqual(
     toDetectionStatus({

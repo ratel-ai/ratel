@@ -157,6 +157,9 @@ describe("repository_detect", () => {
       staticOnly: [],
       missing: 0,
       skipped: 0,
+      keyed: [],
+      factsErrors: [],
+      keySearchError: null,
     });
     const [research, support] = await rows();
     assert.deepEqual(

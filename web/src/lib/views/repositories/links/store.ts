@@ -392,6 +392,8 @@ export function codeAgentLinkStore(db: Db = getDb()): Omit<LinkAgentsDeps, "now"
           id: codeAgents.id,
           name: codeAgents.name,
           folder: codeAgents.folder,
+          agentKey: codeAgents.agentKey,
+          entryPoint: codeAgents.entryPoint,
           repository: projectRepositories.fullName,
           framework: codeAgents.framework,
           model: codeAgents.model,

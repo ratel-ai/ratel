@@ -22,7 +22,7 @@ import { runDetectJob } from "./code-agents/job";
 import { sweepGithubEvents } from "./events/store";
 import { configuredGitHubApp } from "./github/app";
 import { loadGitHubAppSettings } from "./github/settings";
-import { linkCodeAgents, linkUnlinkedAgents, oncePer } from "./links/link-agents";
+import { linkCodeAgents, linkUnlinkedAgents, oncePer, traceKeysOf } from "./links/link-agents";
 import { cachedRead, type RepositoryTag } from "./links/release-tags";
 import { codeAgentLinkStore, traceCommitStore } from "./links/store";
 import { type LinkedRepository, recordTraceCommits } from "./links/trace-commits";
@@ -106,6 +106,8 @@ export const repositoriesRegistration: Registration = {
           (await listRepositoryLinks(projectId)).find((l) => l.repositoryId === repositoryId) ??
           null,
         linkAgents,
+        traceKeys: (projectId) =>
+          traceKeysOf(projectId, { ...codeAgentLinkStore(getDb()), now: () => new Date() }),
         model: claudeFactsModel(),
         store: createDrizzleCodeAgentStore(getDb()),
         now: () => new Date(),

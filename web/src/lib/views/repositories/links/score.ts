@@ -10,7 +10,7 @@ import {
 
 /**
  * Which Ratel agent key is each code agent (no I/O). A pair scores the sum of the weights of the
- * signals of `signals.ts` (name, framework, provider, tools, model, prompt, only code agent, only
+ * signals of `signals.ts` (code key, name, framework, provider, tools, model, prompt, only code agent, only
  * top-level key), at most 1. The best pairs are taken one to one, and a pair under
  * {@link LINK_THRESHOLD} is no link. Two pairs within {@link TIE_MARGIN} of each other for the
  * same agent or the same key are a tie: neither is linked. Each code agent left unlinked gets why.

@@ -62,6 +62,15 @@ export function isInside(path: string, folder: string): boolean {
   return folder === "" || path.startsWith(`${folder}/`);
 }
 
+/** How many leading folders two paths share: `a/b/x.ts` and `a/b/c/y.ts` share 2. */
+export function sharedFolders(a: string, b: string): number {
+  const left = a.split("/").slice(0, -1);
+  const right = b.split("/").slice(0, -1);
+  let shared = 0;
+  while (shared < left.length && shared < right.length && left[shared] === right[shared]) shared++;
+  return shared;
+}
+
 /** Whether a path is under a folder of dependencies or build output. */
 export function isIgnored(path: string): boolean {
   return path.split("/").some((part) => IGNORED_DIRS.has(part));

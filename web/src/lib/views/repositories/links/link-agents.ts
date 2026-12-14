@@ -1,3 +1,4 @@
+import type { TraceKeys } from "../code-agents/detect";
 import {
   type AgentKeyProfile,
   type CodeAgentProfile,
@@ -52,6 +53,25 @@ export async function linkCodeAgents(
   );
   await deps.save(projectId, chosen, now);
   return { linked: chosen.links.length };
+}
+
+/**
+ * The agent keys the detection searches the code for: those of the same window as the linking,
+ * with the keys they run under, and the links a person chose.
+ */
+export async function traceKeysOf(
+  projectId: string,
+  deps: Pick<LinkAgentsDeps, "agentKeys" | "links" | "now">,
+): Promise<TraceKeys> {
+  const since = new Date(deps.now().getTime() - OBSERVATION_WINDOW_MS);
+  const [keys, links] = await Promise.all([
+    deps.agentKeys(projectId, since),
+    deps.links(projectId),
+  ]);
+  return {
+    keys: keys.map((key) => ({ agentKey: key.agentKey, callers: key.callers })),
+    manualLinks: links.filter((link) => link.source === "manual"),
+  };
 }
 
 /** Links the code agents that have no link yet, in each project that has some. */
