@@ -90,6 +90,7 @@ Where telemetry is stored besides Postgres (ADR-0025).
 | `CLICKHOUSE_DATABASE` | `telemetry.clickhouse.database` | `ratel` | The database of the telemetry tables. |
 | `CLICKHOUSE_CLUSTER` | `telemetry.clickhouse.cluster` | unset | Set: the tables are `Replicated*` and created `ON CLUSTER` this cluster. |
 | `CLICKHOUSE_REQUEST_TIMEOUT_MS` | `telemetry.clickhouse.requestTimeoutMs` | `30000` | How long one request to ClickHouse may take, in milliseconds. |
+| `CLICKHOUSE_READS` | `telemetry.clickhouse.reads` | `clickhouse` | Where the trace pages read telemetry when `url` is set: `clickhouse` (the default) or `postgres`, to go back while Postgres is still the record. Without `url`: Postgres. Values: `clickhouse`, `postgres`. |
 | `CLICKHOUSE_RQL_USER` | `telemetry.clickhouse.rqlUser` | `ratel_rql` | The login of RQL on ClickHouse: a user that can only read the views of the database `rql`, one project per query (`synthesis/rql/clickhouse/access.ts`). The migration creates it with this password and derives the project key from it. Unset password: RQL never runs on ClickHouse. |
 | `CLICKHOUSE_RQL_PASSWORD` | `telemetry.clickhouse.rqlPassword` | unset | **Secret.** The RQL user's password. Unset: RQL never runs on ClickHouse. |
 
