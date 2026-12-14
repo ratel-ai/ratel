@@ -1,0 +1,85 @@
+# MCP transcript, project Site Copilot (same organization as ratel-app-staging), local app with GITHUB_APP_FAKE=1
+> tools/call repository_list {}
+{
+ "ok": true,
+ "operation_id": "repository_list",
+ "data": {
+  "configured": true,
+  "installations": [
+   {
+    "installationId": 4711,
+    "account": "ratel-demo",
+    "accountType": "Organization",
+    "reachable": true
+   }
+  ],
+  "linked": [],
+  "available": [
+   {
+    "repositoryId": 90210,
+    "fullName": "ratel-demo/support-agents",
+    "installationId": 4711,
+    "defaultBranch": "main",
+    "private": true
+   }
+  ]
+ },
+ "hint": "Call repository_link with a repositoryId of available to link it."
+}
+
+> tools/call repository_link {"repositoryId":90210}
+{
+ "ok": false,
+ "error": "forbidden",
+ "message": "Only an organization admin links a repository."
+}
+
+> tools/call repository_disconnect_installation {"installationId":4711}
+{
+ "ok": false,
+ "error": "forbidden",
+ "message": "Only an organization admin disconnects a GitHub installation."
+}
+
+> tools/call repository_unlink {"repositoryId":90210}
+{
+ "ok": false,
+ "error": "forbidden",
+ "message": "Only an organization admin unlinks a repository."
+}
+
+> tools/call repository_disconnect_installation {"installationId":4711}
+{
+ "ok": false,
+ "error": "forbidden",
+ "message": "Only an organization admin disconnects a GitHub installation."
+}
+
+> tools/call repository_list {}
+{
+ "ok": true,
+ "operation_id": "repository_list",
+ "data": {
+  "configured": true,
+  "installations": [
+   {
+    "installationId": 4711,
+    "account": "ratel-demo",
+    "accountType": "Organization",
+    "reachable": true
+   }
+  ],
+  "linked": [],
+  "available": [
+   {
+    "repositoryId": 90210,
+    "fullName": "ratel-demo/support-agents",
+    "installationId": 4711,
+    "defaultBranch": "main",
+    "private": true
+   }
+  ]
+ },
+ "hint": "Call repository_link with a repositoryId of available to link it."
+}
+
