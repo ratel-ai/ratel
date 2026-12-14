@@ -8,4 +8,3 @@ export function onboardingKeyNote(revealable: boolean): string {
     ? "Copy it now or reveal it later in Project settings."
     : "Copy it now; it is not shown again.";
 }
-
