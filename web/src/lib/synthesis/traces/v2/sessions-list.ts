@@ -1,10 +1,17 @@
+import type { ClickHouseClient } from "@clickhouse/client";
 import { type SQL, sql } from "drizzle-orm";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { projectParam } from "@/lib/platform/db/project-param";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
+import * as fromClickHouse from "@/lib/synthesis/traces/clickhouse/readers";
 import { listRunAsks } from "@/lib/synthesis/traces/run-details";
-import { type TraceFilter, traceFilterCondition } from "@/lib/synthesis/traces/trace-filters";
+import {
+  commitTracesOf,
+  type TraceFilter,
+  traceFilterCondition,
+} from "@/lib/synthesis/traces/trace-filters";
 import {
   decodeSessionsCursor,
   encodeSessionsCursor,
@@ -16,6 +23,7 @@ import {
   failedSessionsByLastRunCte,
   lastRunCte,
   sessionFailedByLastRunSql,
+  summaryRowsRelation,
 } from "./session-status-sql";
 
 /**
@@ -95,6 +103,7 @@ export async function listSessionList(
     Math.max(1, Math.trunc(options.limit ?? SESSION_LIST_PAGE_SIZE)),
     MAX_PAGE_SIZE,
   );
+  const clickHouse = await telemetryReadClient();
   const heads = rowsOf<{ id: string; at: string }>(
     await db.execute(
       sessionListPageQuery(
@@ -103,6 +112,9 @@ export async function listSessionList(
         decodeSessionsCursor(options.cursor),
         limit + 1,
         options.traces,
+        clickHouse
+          ? await clickHouseSummaries(clickHouse, projectId, options.filter, options.traces, db)
+          : undefined,
       ),
     ),
   );
@@ -115,6 +127,7 @@ export async function listSessionList(
     page.map((head) => head.id),
     options.now ?? new Date(),
     db,
+    clickHouse,
   );
   logger.info(
     {
@@ -152,16 +165,24 @@ export function sessionListPageQuery(
   cursor: SessionsCursor | null,
   limit: number,
   traces?: TraceFilter,
+  fromClickHouse?: ClickHouseSummaries,
 ): SQL {
   const matches = traceFilterCondition(projectId, traces);
   // Failed sessions are found once per page (RAT-2130: the sessions whose last
   // run failed), not one lookup per walked turn.
-  const failedSessions = failedSessionsByLastRunCte(projectId, OTLP_KEY);
+  const failedSessions = failedSessionsByLastRunCte(projectId, OTLP_KEY, fromClickHouse?.summaries);
   // The walk ends at the LIMIT: planned as any project, it walks the index and probes each turn.
   const project = projectParam(projectId);
+  const lead = filter === "failed" ? sql`,` : sql`with`;
   return sql`
     ${filter === "failed" ? failedSessions : sql``}
-    ${matches ? matchedSessions(projectId, matches, filter === "failed" ? sql`,` : sql`with`) : sql``}
+    ${
+      matches
+        ? fromClickHouse?.matchedTraceIds
+          ? matchedSessionsOf(projectId, fromClickHouse.matchedTraceIds, lead)
+          : matchedSessions(projectId, matches, lead)
+        : sql``
+    }
     select h.id, to_char(h.ended_at at time zone 'UTC', ${AT_FORMAT}) as at from (
       (${heads("closed")})
       union all
@@ -207,6 +228,82 @@ function matchedSessions(projectId: string, condition: SQL, lead: SQL): SQL {
     )`;
 }
 
+/**
+ * `matchedSessions` on ClickHouse: the matching traces' ids come from ClickHouse `traces`
+ * (`clickhouse/readers.ts#matchingTraceIds`), and their sessions from the ledger by the same two
+ * paths.
+ */
+function matchedSessionsOf(projectId: string, traceIds: readonly string[], lead: SQL): SQL {
+  const ids = textArrayParam(traceIds);
+  return sql`${lead} matched_sessions as (
+      select m.session_id from trace_turns m
+      where m.project_id = ${projectId}
+        and m.turn_key = any(${textArrayParam(traceIds.map((id) => `${OTLP_KEY}${id}`))})
+      union
+      select m.session_id from trace_turns m
+      join trace_turn_steps st on st.project_id = m.project_id and st.turn_id = m.id
+      join trace_events e on e.project_id = st.project_id and e.id = st.trace_event_id
+      where m.project_id = ${projectId} and e.trace_id = any(${ids})
+    )`;
+}
+
+/**
+ * What the Sessions reads take from ClickHouse: the summary rows of the project's session traces
+ * (for the Failed filter) and the ids of the traces that match a trace filter.
+ */
+export interface ClickHouseSummaries {
+  summaries?: SQL;
+  matchedTraceIds?: string[];
+}
+
+/**
+ * The ClickHouse parts of a page's head walk. The Failed filter reads every session of the
+ * project: the trace ids of its turns come from the ledger, their summary rows from ClickHouse.
+ */
+async function clickHouseSummaries(
+  clickHouse: ClickHouseClient,
+  projectId: string,
+  filter: SessionsFilter,
+  traces: TraceFilter | undefined,
+  db: SessionsDb,
+): Promise<ClickHouseSummaries> {
+  const [summaries, matchedTraceIds] = await Promise.all([
+    filter === "failed"
+      ? db
+          .execute(projectTurnTraceIdsQuery(projectId))
+          .then((result) => rowsOf<{ trace_id: string }>(result).map((row) => row.trace_id))
+          .then((ids) => fromClickHouse.traceSummaryRows(clickHouse, projectId, ids))
+          .then((rows) => summaryRowsRelation(projectId, rows))
+      : undefined,
+    traceFilterCondition(projectId, traces)
+      ? commitTracesOf(projectId, traces, db).then((commits) =>
+          fromClickHouse.matchingTraceIds(clickHouse, projectId, traces ?? {}, commits),
+        )
+      : undefined,
+  ]);
+  return { summaries, matchedTraceIds };
+}
+
+/**
+ * The trace ids of every turn of the project, as `failedSessionsByLastRunCte` finds them: an
+ * `otlp:` turn's key, else the traces its steps' events carry.
+ */
+function projectTurnTraceIdsQuery(projectId: string): SQL {
+  const project = projectParam(projectId);
+  return sql`select substr(f.turn_key, ${OTLP_KEY.length + 1}) as trace_id from trace_turns f
+      where f.project_id = ${project} and f.turn_key like ${`${OTLP_KEY}%`}
+    union
+    select e.trace_id from trace_turns f
+      join trace_turn_steps st on st.project_id = f.project_id and st.turn_id = f.id
+      join trace_events e on e.project_id = st.project_id and e.id = st.trace_event_id
+      where f.project_id = ${project} and f.turn_key not like ${`${OTLP_KEY}%`}
+        and e.trace_id is not null`;
+}
+
+function textArrayParam(values: readonly string[]): SQL {
+  return sql`${sql.param([...values])}::text[]`;
+}
+
 /** The status of a session, per decision session-status. */
 export function sessionStatus(
   { open, failed, lastActivityAt }: { open: boolean; failed: boolean; lastActivityAt: Date },
@@ -242,12 +339,60 @@ async function loadRows(
   sessionIds: readonly string[],
   now: Date,
   db: SessionsDb,
+  clickHouse: ClickHouseClient | null,
 ): Promise<SessionListRow[]> {
   if (sessionIds.length === 0) return [];
   // Reads by the page's keys: planned as any project, each read takes the key's index.
   const project = projectParam(projectId);
+  // On ClickHouse, the summaries of the page's traces: ids from the ledger, rows from ClickHouse.
+  const summaries = clickHouse
+    ? summaryRowsRelation(
+        projectId,
+        await fromClickHouse.traceSummaryRows(
+          clickHouse,
+          projectId,
+          rowsOf<{ trace_id: string }>(
+            await db.execute(
+              sql`${sessionTracesCtes(project, sessionIds)} select distinct trace_id from session_traces`,
+            ),
+          ).map((row) => row.trace_id),
+        ),
+      )
+    : sql.raw("otel_trace_summaries");
   const aggregates = rowsOf<SessionAggregate>(
     await db.execute(sql`
+      ${sessionTracesCtes(project, sessionIds)},
+      traces as (
+        select r.session_id, sum(s.input_tokens + s.output_tokens) as tokens, sum(s.cost_usd) as cost
+        from session_traces r
+        join ${summaries} s on s.project_id = ${project} and s.trace_id = r.trace_id
+        group by r.session_id
+      )
+      , ${lastRunCte("last_run", project, "session_traces", summaries)}
+      select t.session_id as id,
+        count(*)::int as turns,
+        to_char(min(t.started_at) at time zone 'UTC', ${AT_FORMAT}) as started_at,
+        to_char(max(t.ended_at) at time zone 'UTC', ${AT_FORMAT}) as ended_at,
+        bool_or(t.status = 'open') as open,
+        ${sessionFailedByLastRunSql("t", "l")} as failed,
+        max(x.tokens) as tokens,
+        max(x.cost) as cost,
+        (array_agg(t.trace_id order by t.started_at, t.id))[1] as first_trace,
+        (array_agg(t.trace_id order by t.started_at desc, t.id desc))[1] as last_trace
+      from turns t
+      left join traces x on x.session_id = t.session_id
+      left join last_run l on l.session_id = t.session_id
+      group by t.session_id`),
+  );
+  return toRows(projectId, sessionIds, aggregates, now, db);
+}
+
+/**
+ * `with turns, session_traces`: the page's sessions' turns, each with its ask's trace, and every
+ * trace of their turns, as `loadRows` reads them.
+ */
+function sessionTracesCtes(project: SQL, sessionIds: readonly string[]): SQL {
+  return sql`
       with turns as (
         select t.session_id, t.id, t.turn_key, t.status, t.started_at, t.ended_at, t.error_count,
           coalesce(
@@ -272,29 +417,17 @@ async function loadRows(
         where e.trace_id is not null
           -- The steps of an otlp: turn carry the trace of its key (rule 4 of ledger/turns/segment.ts).
           and t.turn_key not like ${`${OTLP_KEY}%`}
-      ),
-      traces as (
-        select r.session_id, sum(s.input_tokens + s.output_tokens) as tokens, sum(s.cost_usd) as cost
-        from session_traces r
-        join otel_trace_summaries s on s.project_id = ${project} and s.trace_id = r.trace_id
-        group by r.session_id
-      )
-      , ${lastRunCte("last_run", project, "session_traces")}
-      select t.session_id as id,
-        count(*)::int as turns,
-        to_char(min(t.started_at) at time zone 'UTC', ${AT_FORMAT}) as started_at,
-        to_char(max(t.ended_at) at time zone 'UTC', ${AT_FORMAT}) as ended_at,
-        bool_or(t.status = 'open') as open,
-        ${sessionFailedByLastRunSql("t", "l")} as failed,
-        max(x.tokens) as tokens,
-        max(x.cost) as cost,
-        (array_agg(t.trace_id order by t.started_at, t.id))[1] as first_trace,
-        (array_agg(t.trace_id order by t.started_at desc, t.id desc))[1] as last_trace
-      from turns t
-      left join traces x on x.session_id = t.session_id
-      left join last_run l on l.session_id = t.session_id
-      group by t.session_id`),
-  );
+      )`;
+}
+
+/** The page's rows in head order, with the first and last turn's asks. */
+async function toRows(
+  projectId: string,
+  sessionIds: readonly string[],
+  aggregates: readonly SessionAggregate[],
+  now: Date,
+  db: SessionsDb,
+): Promise<SessionListRow[]> {
   const byId = new Map(aggregates.map((row) => [row.id, row]));
   const asks = await listRunAsks(
     projectId,

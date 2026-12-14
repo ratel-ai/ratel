@@ -1,5 +1,11 @@
 import { type SQL, sql } from "drizzle-orm";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
+import * as fromClickHouse from "@/lib/synthesis/traces/clickhouse/readers";
+import {
+  type CommitTraces,
+  filterCommits,
+} from "@/lib/synthesis/traces/clickhouse/trace-filter-sql";
 import type { TraceFacetValue } from "@/lib/synthesis/traces/queries";
 import { resolveTraceRange } from "@/lib/synthesis/traces/view";
 
@@ -162,6 +168,28 @@ export function traceFilterMatch(
 }
 
 /**
+ * The traces of each commit sha a filter names, for its ClickHouse condition
+ * (`clickhouse/trace-filter-sql.ts`): `trace_commits` is a Postgres table, so the read of a
+ * filter with commits takes two steps, the trace ids here and the rows from ClickHouse. Empty
+ * when the filter names no commit.
+ */
+export async function commitTracesOf(
+  projectId: string,
+  filter: TraceFilter | undefined,
+  db: Pick<ReturnType<typeof getDb>, "select">,
+): Promise<CommitTraces> {
+  const shas = filterCommits(filter);
+  if (shas.length === 0) return new Map();
+  const rows = await db
+    .select({ sha: sql<string>`c.sha`, traceId: sql<string>`c.trace_id` })
+    .from(sql`trace_commits c`)
+    .where(sql`c.project_id = ${projectId} and c.sha = any(${textArray(shas)})`);
+  const out = new Map<string, string[]>();
+  for (const row of rows) out.set(row.sha, [...(out.get(row.sha) ?? []), row.traceId]);
+  return out;
+}
+
+/**
  * The ids of the tasks the trace of the summary row `alias` ran in, sorted: the same runs as the
  * task filter, read per row, as the column `tasks` of the RQL views (migration 0065) reads them. A
  * row with no summary (a score whose trace is gone) has none.
@@ -181,7 +209,10 @@ export function traceTasks(alias: SQL): SQL {
     ) x order by x.workflow_id)::text[]`;
 }
 
-/** Each property's values in the window, most traces first: one query on the rollup. */
+/**
+ * Each property's values in the window, most traces first: one query on the rollup, from
+ * ClickHouse `traces` when the read store says so (`platform/clickhouse/read-store.ts`).
+ */
 export async function getTraceFilterFacets(
   projectId: string,
   window: TraceFilterWindow,
@@ -189,9 +220,12 @@ export async function getTraceFilterFacets(
   limit = TRACE_FILTER_FACET_LIMIT,
   options: TraceFilterFacetOptions = {},
 ): Promise<TraceFilterFacets> {
-  const result = await db.execute(traceFacetsQuery(projectId, window, limit, options));
-  const rows = ((result as unknown as { rows?: unknown[] }).rows ??
-    (result as unknown as unknown[])) as Array<{
+  const clickHouse = await telemetryReadClient();
+  const rows = (
+    clickHouse
+      ? await clickHouseFacetRows(clickHouse, projectId, window, db, limit, options)
+      : rowsOf(await db.execute(traceFacetsQuery(projectId, window, limit, options)))
+  ) as Array<{
     facet: TraceFilterFacetKey | TraceEntityFacetKey | TraceReleaseFacetKey;
     value: string;
     label?: string | null;
@@ -214,6 +248,45 @@ export async function getTraceFilterFacets(
     );
   }
   return facets;
+}
+
+/**
+ * The facet rows from ClickHouse `traces`. The commits are two steps: the project's
+ * `trace_commits` rows from Postgres, counted on the window's traces in ClickHouse.
+ */
+async function clickHouseFacetRows(
+  clickHouse: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
+  projectId: string,
+  window: TraceFilterWindow,
+  db: Pick<ReturnType<typeof getDb>, "execute">,
+  limit: number,
+  options: TraceFilterFacetOptions,
+): Promise<fromClickHouse.TraceFacetRow[]> {
+  const [facets, commits] = await Promise.all([
+    fromClickHouse.listTraceFacetRows(clickHouse, projectId, window, limit, options),
+    options.releases
+      ? db
+          .execute(
+            sql`select c.trace_id, c.sha, c.ref from trace_commits c where c.project_id = ${projectId}`,
+          )
+          .then((result) =>
+            rowsOf<{ trace_id: string; sha: string; ref: string | null }>(result).map((row) => ({
+              traceId: row.trace_id,
+              sha: row.sha,
+              ref: row.ref,
+            })),
+          )
+      : Promise.resolve([]),
+  ]);
+  if (!options.releases) return facets;
+  return [
+    ...facets,
+    ...(await fromClickHouse.commitFacetRows(clickHouse, projectId, window, limit, commits)),
+  ];
+}
+
+function rowsOf<Row>(result: unknown): Row[] {
+  return ((result as { rows?: Row[] }).rows ?? (result as Row[])) as Row[];
 }
 
 /**
