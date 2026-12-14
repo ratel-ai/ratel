@@ -87,7 +87,8 @@ export type SetupResult =
       ok: true;
       /**
        * GitHub's own `Configure` page (not a link of Ratel) changed an installation: there is no
-       * state, so nothing is connected. The installation's webhook already tells Ratel the change.
+       * state, so nothing is connected. A repository added there shows in Ratel once a member
+       * connects the installation again; a removed one leaves with its webhook.
        */
       kind: "updated";
     }

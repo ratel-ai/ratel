@@ -131,7 +131,13 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
             };
           }),
         );
-        return settled.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+        const listed = settled.flatMap((result) =>
+          result.status === "fulfilled" ? [result.value] : [],
+        );
+        // Every one refused (a limit, a bad token): an error, never an empty list that looks true.
+        const refused = settled.find((result) => result.status === "rejected");
+        if (listed.length === 0 && refused) throw refused.reason;
+        return listed;
       }),
 
     listInstallationRepositories: (installationId) =>
