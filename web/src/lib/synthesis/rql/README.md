@@ -278,8 +278,15 @@ parity matrix of the metrics (`views/dashboards/metric-rql-parity-clickhouse.int
   and the project, sends the tables of `RQL_CLICKHOUSE_TABLES` (`traces`, `sessions`, `users`,
   `events`, `scores`) to ClickHouse. `prompts` and `tool_calls` (`RQL_CLICKHOUSE_LATER`) stay on
   Postgres until their copy is checked in the shadow mode.
-- An alert rule's run (`purpose: "alert"`) stays on Postgres: it reads the newest minutes by known
-  time, and the copy trails by up to a minute. It never asks the switch.
+- An alert rule's run (`purpose: "alert"`) follows the store of the trace data (decision
+  alerts-follow-store). While both stores are written, it stays on Postgres: it reads the newest
+  minutes by known time, and the copy trails by up to a minute. It never asks the switch.
+- With `telemetry.clickhouse.only` (`CLICKHOUSE_ONLY`) on and ClickHouse ready for RQL, Postgres
+  gets no new trace rows: every checked run of a table of `RQL_CLICKHOUSE_TABLES` answers from
+  ClickHouse, an alert rule's too, whatever the switch says, and the shadow mode is off.
+  `tests/engine.test.ts` checks the choice of a run, and
+  `tests/alert-clickhouse-only.integration.test.ts` fires a rule from rows that are only in
+  ClickHouse, and reads Postgres with the setting off.
 - A compile result without its checked query (written by hand) stays on Postgres.
 - Both switches are off when the deployment has no `CLICKHOUSE_URL` or no
   `CLICKHOUSE_RQL_PASSWORD`, also with `RATEL_EXPERIMENTAL_FEATURES=1`, which turns every switch on.
