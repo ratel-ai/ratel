@@ -1,5 +1,8 @@
 import { sql } from "drizzle-orm";
+import { onlyReadClient } from "@/lib/platform/clickhouse/only";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import type { getDb } from "@/lib/platform/db/client";
+import { onClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
 import { type ChangedTrace, recomputeTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 
 /**
@@ -26,7 +29,7 @@ import { type ChangedTrace, recomputeTraceSummaries } from "@/lib/synthesis/trac
  * previous run finished: the backfill is idempotent and resumable.
  */
 
-export type SummaryFiltersBackfillDb = Pick<ReturnType<typeof getDb>, "execute">;
+export type SummaryFiltersBackfillDb = Pick<ReturnType<typeof getDb>, "execute" | "transaction">;
 
 export interface SummaryFiltersBackfillOptions {
   /** Rows written at or after this already carry the columns (the 0097 deploy time). */
@@ -60,7 +63,8 @@ export async function backfillTraceSummaryFilters(
   for (;;) {
     const batch = await nextBatch(db, before, after, batchSize);
     if (batch.length === 0) return progress;
-    if (!dryRun) await recomputeTraceSummaries(db, batch);
+    // With ClickHouse as the only store, on a stage of the batch's traces (`clickhouse-stage.ts`).
+    if (!dryRun) await onClickHouseStage(db, batch, (on) => recomputeTraceSummaries(on, batch));
     progress.traces += batch.length;
     progress.batches += 1;
     onBatch?.({ ...progress });
@@ -74,6 +78,16 @@ async function nextBatch(
   after: ChangedTrace,
   limit: number,
 ): Promise<ChangedTrace[]> {
+  const client = await onlyReadClient();
+  if (client)
+    return chRows<ChangedTrace>(
+      client,
+      ch`SELECT project_id AS projectId, trace_id AS traceId FROM traces FINAL
+        WHERE is_deleted = 0 AND (project_id, trace_id) > (${after.projectId}, ${after.traceId})
+          AND updated_at < ${before}
+        ORDER BY project_id, trace_id
+        LIMIT ${raw(String(limit))}`,
+    );
   const result = await db.execute(sql`
     select project_id, trace_id from otel_trace_summaries
     where (project_id, trace_id) > (${after.projectId}::uuid, ${after.traceId}::text)

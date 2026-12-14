@@ -1,6 +1,6 @@
 # platform/clickhouse
 
-The telemetry store (ADR-0025): the client, the migrations of the eight telemetry tables, the dual
+The telemetry store (ADR-0025): the client, the migrations of the ten telemetry tables, the dual
 write from each Postgres write site, the backfill, the reconcile and the retention. The row for this
 folder in `../README.md` describes each file.
 
@@ -25,7 +25,8 @@ The counts must not differ only because rows arrive while the reconcile counts (
 production on 2026-12-11 a busy project had 26 to 49 more spans in ClickHouse each hour, and each
 run copied that day again). So it counts ClickHouse first: the dual write follows the Postgres
 commit, so a row that arrives between the counts is in Postgres, never only in ClickHouse. A table
-with a `receivedColumn` (`spans`, `logs`, `model_calls`, `tool_calls`) compares only rows
+with a `receivedColumn` (`spans`, `logs`, `model_calls`, `tool_calls`, `trace_events`,
+`trace_event_hits`) compares only rows
 received more than 5 minutes ago (`RECONCILE_SETTLE_MS`). A day that differs is counted once more
 before the repair; a difference that is gone then (a dual write that landed, a span written again)
 is none. `traces`, `scores` and `scorers` have no receipt time that stays, so they rely on the
@@ -45,6 +46,20 @@ is an index-only scan of `otel_spans_project_started_received_idx` (migration `0
 span row only on a page that the visibility map does not show as all-visible, which can be many
 pages of the newest day. The logs' count still reads each log row, one day per statement.
 ClickHouse counts the whole window in one query.
+
+## Trace events and their hits
+
+`trace_events` and `trace_event_hits` (migration `0013_trace_events`, RTL-2264) hold every row of
+their Postgres tables; nothing reads them yet, and Postgres stays the record. An event's time can
+change (an SDK event rewrites the legacy row of the same id in place; the agent-run backfill sets
+`received_at` again), so the sorting key is the project and the id, with no partition by month, as
+`tool_calls`. A hit is keyed by its event and rank, and carries its event's time, `received_at`
+and `ingest_source`, so the backfill and the reconcile go by day and the retention deletes the hits
+of the SDK's own events with them. The write key of a hit is its event's id: one write syncs all
+the hits of an event. A deleted event deletes its hits and its tool call too (the reader's
+`cascade`). Postgres counts the events one day per statement, a branch per `ingest_source`, so
+each branch is a range scan of `trace_events_project_ingest_time_idx`; it counts the hits from the
+searches of the day (`trace_events_project_type_time_idx`).
 
 ## The cleanup of moved rows
 
@@ -135,3 +150,81 @@ fresh `clickhouse-server:25.8-alpine`); without it they skip.
   macros, which the CI server has not).
 - `write-guard.test.ts`: fails when code writes a written table's Postgres source without a
   ClickHouse write or a `// clickhouse-write: <why>` comment.
+- `read-guard.test.ts` (RTL-2252): fails when a file of `web/src`, `web/scripts` or the edition reads
+  one of the six tables of decision events-move with no ClickHouse path in the file
+  (`telemetryReadClient()`, `onlyReadClient()`, a stage, …), unless `ALLOWED` names the file with
+  the reason. A net per file, not per statement.
+- `only-readers.integration.test.ts`: the readers that the read guard found (the alert baseline of
+  onboarding, the playground's frequent asks, the trace reanalysis, and the figures of the project
+  agent's demo, RTL-2289) give on ClickHouse what they give on Postgres.
+
+## ClickHouse as the only store (`only.ts`)
+
+With `telemetry.clickhouse.only` (`CLICKHOUSE_ONLY=1`), `spans`, `logs`, `traces` and `scores` have
+no Postgres source rows. Their write sites build each row from the values they hold (the builder next
+to each reader; `only.integration.test.ts` shows each builder gives the read-back's ClickHouse row)
+and write it with `writeClickHouseRows`. The version is `writeVersion()`: the process's wall clock in
+microseconds, strictly increasing in a process. The agent run rollup does not read it (its marks take
+ClickHouse's own time, `nowInBlock64`), and a build trails by `BUILD_LAG_MS`, far more than the
+clocks of two hosts differ. A duplicate is found with `storedClickHouseKeys` before the write (so the
+counts are those of `on conflict do nothing`), and the sorting key drops any that two writers send at
+once. A failed write throws after three tries, so the batch fails and the queue tries it again. The
+backfill and the reconcile copy only the tables that stay in both stores (`copiedTables`): a copy of
+the four tables would delete each ClickHouse row that Postgres lacks.
+
+Trace events joined the setting in RTL-2269: `trace_events`, `trace_event_hits` and `tool_calls`
+(whose source is `trace_events`) are in `ONLY_TABLES` too. The consolidation
+(`ingest/trace-events/clickhouse-only.ts`) reads the stored events from ClickHouse first: a stored id
+is not stored again and not counted, an SDK event rewrites a stored event of another source and
+keeps its hits, and the OTLP events it replaces are deleted with their hits and tool calls. It writes
+last, inside the Postgres transaction of the batch (`writeClickHouseRows` with `now`): a failed write
+rolls back the tool counters and sources of the batch, and the queue tries it again. The retention
+of the three tables still runs. `trace_event_rejects`, `tool_usage_counters` and
+`intent_graph_runtime_status` stay in Postgres.
+
+The ingest reads stored spans and logs from ClickHouse with the setting on (`onlyReadClient()`; the
+reads are in `ingest/otlp/clickhouse-reads.ts` and `ingest/attribute-mappings/clickhouse-reads.ts`),
+and the telemetry reads are on ClickHouse (`telemetryReadStore`). Some reads look for a row the same
+batch wrote a moment before (a log joined to its span). The one rule for this is
+`readAfterWriteSettings`: on a cluster, each write of the setting waits for every replica of the shard
+(`insert_quorum` = the replica count), so a read on any replica sees it. A replica that is down or
+behind fails the write, and the queue tries the batch again. A failed quorum can leave the row on one
+replica: the next try finds it stored. `select_sequential_consistency` is not used: after a failed
+quorum it returned no row for writes that were confirmed. `read-after-write.integration.test.ts` runs
+on two replicas (`test-cluster/docker-compose.yml`; run it with `--test-force-exit`). Migration
+`0014_logs_attributes_json` stores the jsonb text of a log's attributes, so a read gives their types
+back (the Map holds text only). With the setting on, a replay in mode REBUILD is refused (it removes
+Postgres rows; use FILL) and the dimensions backfill does nothing.
+
+The jobs that change stored spans and summaries in place (the summary sweep, a reprice, the
+backfills) run on a stage (`synthesis/traces/clickhouse-stage.ts`): temporary Postgres tables of the
+ClickHouse rows they touch. While a stage is open (`runWithStagedTables`), `writeClickHouse` of
+`spans` and `traces` is allowed and waits: the stage writes the rows that changed when it ends.
+The erase of a trace property pages the traces that hold the key in ClickHouse and erases each page
+on a stage. `write-guard.test.ts` holds every insert, update and delete of the four tables to the
+setting: a check of `clickHouseOnly()`, a stage, or a `// clickhouse-only: <why>` comment.
+
+The CI job `clickhouse` (shard 1) runs the app with the setting on: `.claude/skills/verify/verify.sh
+--clickhouse-only --no-browser` migrates, seeds through the OTLP route, drains, waits for the summary
+sweep, reads through MCP (RQL on ClickHouse), and fails unless the six Postgres tables hold 0 rows.
+
+Rollout notes for `CLICKHOUSE_ONLY` (known limits):
+
+- Two batches that carry the same span and run at the same time can count its usage twice. Each
+  looks for the span in ClickHouse before its write, both find none, and both count it. The sorting
+  key keeps one row. With Postgres, `on conflict do nothing` counts it once.
+- On a cluster, one replica that is down fails every write until it is back (`insert_quorum` is
+  every replica). A write that timed out can leave its row on one replica: the next try finds it
+  stored and does not count it again.
+- The summary sweep trails by at least 60 s (`CLICKHOUSE_VISIBILITY_LAG_MS`).
+- A replay in mode REBUILD is refused, and the Site Copilot quality seed does not run.
+
+## The way back (`copy-back.ts`)
+
+The reverse of the backfill, for an operator who goes back from ClickHouse as the only store to
+both stores. `copy_back_project_telemetry` starts it for a project and a range of UTC days; the
+drain step `clickhouse_copy_back` copies a day per drain, newest first, of `spans`, `logs`,
+`traces`, `scores`, `trace_events` and `trace_event_hits` into their Postgres tables. It upserts
+the live rows, writes nothing when the values are the same, and never deletes. Its state is the row
+`copy_back:<project id>` of `telemetry_copy_runs`, shown by `get_clickhouse_sync_status`
+(`copyBack`). The steps are in `platform/README.md` ("The way back").

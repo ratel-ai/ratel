@@ -1,9 +1,18 @@
 import { and, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { nodeIdOf } from "@/lib/readings/tool-explorer/units";
 import { traceTopics, traceTurnTopics } from "@/lib/readings/topics/schema";
+import {
+  eventsById,
+  payloadIs,
+  payloadText,
+  stepTraceIds,
+  TRACE_EVENTS,
+} from "@/lib/readings/trace-event-reads";
 import { traceSelfCorrections } from "@/lib/readings/trace-signals/schema";
 import {
   type CapturedReply,
@@ -101,9 +110,23 @@ export async function loadReplyRows(
       from events ev
       cross join lateral (${TRAILING_ASSISTANT}) r
       where ev.project_id = ${projectId} and ev.trace_id in (${idList(ids)}) and jsonb_array_length(r.reply) > 0`);
+    const client = await telemetryReadClient();
+    // On ClickHouse (ADR-0025, stage 5) the spans' ids come from there, and the join to the
+    // events stays in Postgres.
+    const spanIds = client
+      ? await chRows<{ trace_id: string; span_id: string }>(
+          client,
+          ch`SELECT trace_id, span_id FROM spans FINAL
+            WHERE project_id = ${projectId} AND trace_id IN ${ids}`,
+        )
+      : null;
+    const spans = spanIds
+      ? sql`(select x.trace_id, x.span_id, ${projectId}::uuid as project_id
+          from jsonb_to_recordset(${JSON.stringify(spanIds)}::jsonb) as x(trace_id text, span_id text))`
+      : sql`otel_spans`;
     const hashed = await db.execute<RawReplyRow>(sql`
       select ev.id, sp.trace_id, coalesce(ev.occurred_at, ev.received_at) as at, r.reply
-      from otel_spans sp
+      from ${spans} sp
       join events ev
         on ev.project_id = sp.project_id
        and ev.dedupe_hash = encode(sha256(convert_to(sp.span_id, 'UTF8')), 'hex')
@@ -128,6 +151,18 @@ export async function loadTurnTraces(
   for (const turn of turns) {
     const own = otelTraceIdOf(turn);
     if (own) add(turn.id, own);
+  }
+  const client = await telemetryReadClient();
+  if (client) {
+    // ClickHouse (ADR-0025): the steps from Postgres, their events' traces from ClickHouse.
+    for (const row of await stepTraceIds(
+      client,
+      projectId,
+      turns.map((turn) => turn.id),
+      db,
+    ))
+      add(row.turnId, row.traceId);
+    return out;
   }
   for (const ids of chunks(turns.map((turn) => turn.id))) {
     const rows = await db
@@ -191,6 +226,18 @@ export async function loadEmptyEvents(
   db: CorrectionsDb = getDb(),
 ): Promise<Set<string>> {
   const out = new Set<string>();
+  const client = await telemetryReadClient();
+  if (client) {
+    const rows = await eventsById<{ id: string }>(
+      client,
+      projectId,
+      eventIds,
+      ch`id`,
+      ch`${payloadText("result_empty")} = 'true'`,
+    );
+    for (const row of rows) out.add(row.id);
+    return out;
+  }
   for (const ids of chunks([...new Set(eventIds)])) {
     const rows = await db
       .select({ id: traceEvents.id })
@@ -251,7 +298,31 @@ export async function loadAsks(
   db: CorrectionsDb = getDb(),
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
+  const client = await telemetryReadClient();
   for (const ids of chunks([...new Set(traceIds)].sort())) {
+    if (client) {
+      // ClickHouse (ADR-0025): each trace's first model call with a prompt from the copy of the
+      // events; the opener's role from the calls' messages in Postgres (`events`).
+      const prompts = await chRows<{ trace_id: string; prompt: string }>(
+        client,
+        ch`SELECT trace_id, argMin(${payloadText("prompt")}, (event_time, id)) AS prompt
+          FROM ${TRACE_EVENTS}
+          WHERE project_id = ${projectId} AND type = ${OTLP_MODEL_CALL_TYPE} AND trace_id IN ${ids}
+            AND ${payloadIs("string", "prompt")}
+          GROUP BY trace_id`,
+      );
+      if (prompts.length === 0) continue;
+      const roles = await openerRoles(
+        projectId,
+        prompts.map((row) => row.trace_id),
+        db,
+      );
+      for (const row of prompts) {
+        if (row.prompt && opensTurn(roles.get(row.trace_id) ?? null))
+          out.set(row.trace_id, row.prompt);
+      }
+      continue;
+    }
     // The stored messages are the call's input followed by the model's reply,
     // so the opener is the message at `input_message_count - 1`.
     const rows = await db.execute<{
@@ -276,6 +347,22 @@ export async function loadAsks(
     }
   }
   return out;
+}
+
+/** The role of the opener of each trace's first stored call with messages (`loadAsks`). */
+async function openerRoles(
+  projectId: string,
+  traceIds: readonly string[],
+  db: CorrectionsDb,
+): Promise<Map<string, string | null>> {
+  const rows = await db.execute<{ trace_id: string; opener_role: string | null }>(sql`
+    select distinct on (m.trace_id) m.trace_id,
+      m.payload -> 'messages' -> (nullif(coalesce((m.payload ->> 'input_message_count')::int, jsonb_array_length(m.payload -> 'messages')), 0) - 1) ->> 'role' as opener_role
+    from events m
+    where m.project_id = ${projectId} and m.trace_id in (${idList(traceIds)})
+      and jsonb_typeof(m.payload -> 'messages') = 'array'
+    order by m.trace_id, m.occurred_at, m.id`);
+  return new Map(rows.rows.map((row) => [row.trace_id, row.opener_role]));
 }
 
 /** Whether a call's last input message, by role, is a person opening the turn; unknown counts as yes. */

@@ -3,8 +3,10 @@ import { USER_KEYS } from "@/lib/ingest/otlp/attr-resolve";
 import { isContentAttributeKey } from "@/lib/ingest/otlp/content-keys";
 import { isCredentialKey } from "@/lib/ingest/otlp-raw/redact";
 import { namesContentOrLocation } from "@/lib/ingest/properties/keys";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { sliceWellFormed } from "@/lib/readings/text/well-formed";
+import * as fromClickHouse from "./clickhouse/readers";
 
 /**
  * The attribute keys of a project's spans (RP-1118): what `attributes['key']` of RQL can read.
@@ -62,14 +64,7 @@ export interface AttributeKeys {
   truncated: boolean;
 }
 
-interface KeyRow {
-  sampled: number;
-  key: string | null;
-  spans: number | null;
-  distinct_values: number | null;
-  types: Record<string, number> | null;
-  top_values: string[] | null;
-}
+type KeyRow = fromClickHouse.AttributeKeyRow;
 
 type AttributeKeysDb = Pick<ReturnType<typeof getDb>, "execute">;
 
@@ -89,6 +84,30 @@ export async function listAttributeKeys(
 ): Promise<AttributeKeys> {
   const sampleSpans = limits.sampleSpans ?? ATTRIBUTE_KEY_LIMITS.sampleSpans;
   const keyLimit = limits.keys ?? ATTRIBUTE_KEY_LIMITS.defaultKeys;
+  const clickHouse = await telemetryReadClient();
+  const rows = clickHouse
+    ? await fromClickHouse.listAttributeKeyRows(clickHouse, projectId, window, {
+        ...ATTRIBUTE_KEY_LIMITS,
+        sampleSpans,
+        keys: keyLimit,
+      })
+    : await postgresKeyRows(projectId, window, db, sampleSpans, keyLimit);
+  const sampled = Number(rows[0]?.sampled ?? 0);
+  const keys = rows.filter((row) => row.key !== null).map(shown);
+  return {
+    sample: { spans: sampled, cap: sampleSpans, complete: sampled < sampleSpans },
+    keys: keys.slice(0, keyLimit),
+    truncated: keys.length > keyLimit,
+  };
+}
+
+async function postgresKeyRows(
+  projectId: string,
+  window: { since: Date; until: Date },
+  db: AttributeKeysDb,
+  sampleSpans: number,
+  keyLimit: number,
+): Promise<KeyRow[]> {
   const result = await db.execute(sql`
     with sample as materialized (
       select
@@ -147,14 +166,7 @@ export async function listAttributeKeys(
       limit ${keyLimit + 1}
     ) k on true
     order by k.spans desc nulls last, k.key`);
-  const rows = rowsOf<KeyRow>(result);
-  const sampled = Number(rows[0]?.sampled ?? 0);
-  const keys = rows.filter((row) => row.key !== null).map(shown);
-  return {
-    sample: { spans: sampled, cap: sampleSpans, complete: sampled < sampleSpans },
-    keys: keys.slice(0, keyLimit),
-    truncated: keys.length > keyLimit,
-  };
+  return rowsOf<KeyRow>(result);
 }
 
 /**

@@ -3,9 +3,12 @@ import { getConfig } from "@/config";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { enqueueJob, type JobsDb } from "@/lib/jobs/queries";
 import { jobs } from "@/lib/jobs/schema";
+import { ch, chRows, join, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
 import { projects } from "@/lib/platform/projects/schema";
+import { chDate, TRACE_EVENTS } from "@/lib/readings/trace-event-reads";
 import { mergeMemberText } from "./member-text";
 import { type NewQueryIntentOccurrence, queryIntentOccurrences, queryIntents } from "./schema";
 
@@ -85,31 +88,49 @@ export async function listNewSearchQueryEvents(
     endUserId: string | null;
   }>
 > {
-  const rows = await db
-    .select({
-      id: traceEvents.id,
-      query: traceEvents.query,
-      occurredAt: sql<
-        string | Date
-      >`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`,
-      sessionId: traceEvents.sessionId,
-      endUserId: traceEvents.endUserId,
-    })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        inArray(traceEvents.type, [...SEARCH_TYPES]),
-        isNotNull(traceEvents.query),
-        since ? gt(traceEventTime, since) : undefined,
-      ),
-    )
-    .orderBy(asc(traceEventTime))
-    .limit(QUERY_INTENT_EVENT_BATCH_LIMIT);
+  const client = await telemetryReadClient();
+  const rows = client
+    ? await chRows<{
+        id: string;
+        query: string | null;
+        occurredAt: string;
+        sessionId: string | null;
+        endUserId: string | null;
+      }>(
+        client,
+        ch`SELECT id, query, event_time AS occurredAt, session_id AS sessionId,
+            end_user_id AS endUserId
+          FROM ${TRACE_EVENTS}
+          WHERE project_id = ${projectId} AND type IN ${[...SEARCH_TYPES]} AND query IS NOT NULL
+            ${since ? ch`AND event_time > ${since}` : raw("")}
+          ORDER BY event_time, id
+          LIMIT ${raw(String(QUERY_INTENT_EVENT_BATCH_LIMIT))}`,
+      )
+    : await db
+        .select({
+          id: traceEvents.id,
+          query: traceEvents.query,
+          occurredAt: sql<
+            string | Date
+          >`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`,
+          sessionId: traceEvents.sessionId,
+          endUserId: traceEvents.endUserId,
+        })
+        .from(traceEvents)
+        .where(
+          and(
+            eq(traceEvents.projectId, projectId),
+            inArray(traceEvents.type, [...SEARCH_TYPES]),
+            isNotNull(traceEvents.query),
+            since ? gt(traceEventTime, since) : undefined,
+          ),
+        )
+        .orderBy(asc(traceEventTime))
+        .limit(QUERY_INTENT_EVENT_BATCH_LIMIT);
   const mapped = rows.map((r) => ({
     id: r.id,
     query: r.query as string,
-    occurredAt: new Date(r.occurredAt),
+    occurredAt: client ? chDate(String(r.occurredAt)) : new Date(r.occurredAt),
     sessionId: r.sessionId,
     endUserId: r.endUserId,
   }));
@@ -307,18 +328,60 @@ export async function enqueueDueQueryCategorizations(
   db: JobsDb = getDb(),
   threshold: number = QUERY_INTENTS_TRIGGER_COUNT,
 ): Promise<{ enqueued: number }> {
-  const due = await db
-    .select({ id: projects.id })
+  const client = await telemetryReadClient();
+  const due = client
+    ? await dueFromClickHouse(client, db, threshold)
+    : await db
+        .select({ id: projects.id })
+        .from(projects)
+        .innerJoin(
+          traceEvents,
+          and(
+            eq(traceEvents.projectId, projects.id),
+            inArray(traceEvents.type, [...SEARCH_TYPES]),
+            isNotNull(traceEvents.query),
+            sql`${traceEventTime} > coalesce(${projects.queryIntentsCategorizedThrough}, '-infinity'::timestamptz)`,
+          ),
+        )
+        .where(
+          and(
+            notOnHold(projects.id),
+            notExists(
+              db
+                .select({ one: sql`1` })
+                .from(jobs)
+                .where(
+                  and(
+                    eq(jobs.projectId, projects.id),
+                    eq(jobs.kind, "categorize_queries"),
+                    inArray(jobs.status, ["queued", "running"]),
+                  ),
+                ),
+            ),
+          ),
+        )
+        .groupBy(projects.id)
+        .having(sql`count(${traceEvents.id}) >= ${threshold}`);
+
+  for (const p of due) {
+    await enqueueJob({ projectId: p.id, kind: "categorize_queries" }, db);
+  }
+  return { enqueued: due.length };
+}
+
+/**
+ * `enqueueDueQueryCategorizations`'s projects on ClickHouse (ADR-0025), in two steps: the
+ * projects that may run, with their watermarks, from Postgres; their new search events counted
+ * in ClickHouse.
+ */
+async function dueFromClickHouse(
+  client: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
+  db: JobsDb,
+  threshold: number,
+): Promise<{ id: string }[]> {
+  const candidates = await db
+    .select({ id: projects.id, through: projects.queryIntentsCategorizedThrough })
     .from(projects)
-    .innerJoin(
-      traceEvents,
-      and(
-        eq(traceEvents.projectId, projects.id),
-        inArray(traceEvents.type, [...SEARCH_TYPES]),
-        isNotNull(traceEvents.query),
-        sql`${traceEventTime} > coalesce(${projects.queryIntentsCategorizedThrough}, '-infinity'::timestamptz)`,
-      ),
-    )
     .where(
       and(
         notOnHold(projects.id),
@@ -335,12 +398,25 @@ export async function enqueueDueQueryCategorizations(
             ),
         ),
       ),
-    )
-    .groupBy(projects.id)
-    .having(sql`count(${traceEvents.id}) >= ${threshold}`);
-
-  for (const p of due) {
-    await enqueueJob({ projectId: p.id, kind: "categorize_queries" }, db);
+    );
+  const due: { id: string }[] = [];
+  for (let i = 0; i < candidates.length; i += 1_000) {
+    const chunk = candidates.slice(i, i + 1_000);
+    const ids = chunk.map((row) => row.id);
+    // A project without a watermark counts every event: its cursor is the start of time.
+    const since = join(
+      chunk.map((row) => ch`${row.through ?? new Date(0)}`),
+      ", ",
+    );
+    const rows = await chRows<{ project_id: string }>(
+      client,
+      ch`SELECT project_id FROM ${TRACE_EVENTS}
+        WHERE project_id IN ${ids} AND type IN ${[...SEARCH_TYPES]} AND query IS NOT NULL
+          AND event_time > [${since}][indexOf(${ids}, project_id)]
+        GROUP BY project_id
+        HAVING count() >= ${threshold}`,
+    );
+    due.push(...rows.map((row) => ({ id: row.project_id })));
   }
-  return { enqueued: due.length };
+  return due;
 }

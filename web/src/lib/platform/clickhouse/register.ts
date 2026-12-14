@@ -6,6 +6,7 @@ import { clickHouseWritesEnabled } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import { buildQueuedAgentRuns, pruneAgentRunRollup, type RollupCursor } from "./agent-run-rollup";
 import { runBackfills } from "./backfill";
+import { runCopyBacks } from "./copy-back";
 import {
   deleteExpired,
   deleteRemovedProjects,
@@ -64,6 +65,13 @@ export const clickHouseRegistration: Registration = {
       const run = await runBackfills(client, db);
       return run.projects > 0
         ? { backfillDays: run.days, backfillCopied: run.copied, backfillDeleted: run.deleted }
+        : undefined;
+    }),
+    // The way back (`copy-back.ts`): the copies from ClickHouse to Postgres an operator started.
+    step("clickhouse_copy_back", async (client, db) => {
+      const run = await runCopyBacks(client, db);
+      return run.projects > 0
+        ? { copyBackDays: run.days, copyBackWritten: run.written }
         : undefined;
     }),
     step("clickhouse_reconcile", (client, db) => reconcileDue(client, db)),

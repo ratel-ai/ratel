@@ -297,7 +297,7 @@ export async function foldProjectIntentGraph(
       const searchIds = rows
         .filter((r) => r.type === "search" || r.type === "skill_search")
         .map((r) => r.id);
-      const hits = await deps.listHits(searchIds, tx);
+      const hits = await deps.listHits(searchIds, tx, projectId);
       // An OTLP trace that began before this page: the ask already learned
       // from it, so its repeat here is not learned again. The trace id is the
       // lane's session and turn, so the key is the fold's turn key.

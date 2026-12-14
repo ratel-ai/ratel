@@ -379,15 +379,18 @@ jobs:
           src/lib/ingest/queue/ingest-replay-race.test.ts
           src/lib/ledger/turns/build-job.concurrency.test.ts
 
-  # The ClickHouse telemetry store (ADR-0025): the migration runner, the test helper and the read
-  # side of RQL (views, the user of RQL and its row policies, the executor) against a real server.
+  # The ClickHouse telemetry store (ADR-0025): the migration runner, the test helper, the read
+  # side of RQL (views, the user of RQL and its row policies, the executor) and the telemetry
+  # readers of the console, each compared on both stores, against a real server.
   # The other suites skip their ClickHouse tests without TEST_CLICKHOUSE_URL.
+  # Shard 1 also runs the app with `telemetry.clickhouse.only` on (the verify skill), and ends with
+  # a count of the six Postgres trace tables: each must hold 0 rows.
   clickhouse:
     name: clickhouse (${{ matrix.shard }}/2)
     needs: [changes, passed-legs]
     if: ${{ (needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request') && !contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), 'clickhouse') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -424,8 +427,34 @@ jobs:
           "src/lib/synthesis/rql/tests/clickhouse-*.test.ts"
           src/lib/synthesis/rql/tests/executor-conformance.integration.test.ts
           src/lib/views/dashboards/metric-rql-parity-clickhouse.integration.test.ts
+          "src/lib/synthesis/traces/clickhouse/*.test.ts"
+          src/lib/views/dashboards/widget-reads-clickhouse.integration.test.ts
+          src/lib/views/traces/telemetry-readers-clickhouse.integration.test.ts
           src/lib/views/agents/tests/clickhouse-activity.integration.test.ts
+          src/lib/views/agents/tests/clickhouse-agent-reads.integration.test.ts
           src/lib/views/project-entities/clickhouse-mcp.integration.test.ts
+          src/lib/views/project-entities/clickhouse-entities.integration.test.ts
+          src/lib/views/repositories/clickhouse-reads.integration.test.ts
+          src/lib/views/session-replay/clickhouse-reads.integration.test.ts
+          src/lib/views/task-evals/clickhouse-readers.integration.test.ts
+          src/lib/synthesis/quality/quality-reads-clickhouse.integration.test.ts
+          src/lib/views/scorers/scorer-reads-clickhouse.integration.test.ts
+          src/lib/readings/trace-signals/trace-events-clickhouse.integration.test.ts
+          src/lib/readings/trace-event-reads-clickhouse.integration.test.ts
+          src/lib/views/session-replay/trace-events-clickhouse.integration.test.ts
+          src/lib/views/health/clickhouse-trace-events.integration.test.ts
+          src/lib/views/home/clickhouse-trace-events.integration.test.ts
+          src/lib/views/intents/clickhouse-trace-events.integration.test.ts
+          src/lib/views/scorers/clickhouse-trace-events.integration.test.ts
+          src/lib/views/scorers/sweep-tasks-clickhouse.integration.test.ts
+          src/lib/views/eval-gate/clickhouse-trace-events.integration.test.ts
+          src/lib/views/traces/sentiment/clickhouse-trace-events.integration.test.ts
+          src/lib/views/quality/trace-events-clickhouse.integration.test.ts
+          src/lib/views/adaptive-ranking/clickhouse-trace-events.integration.test.ts
+          src/lib/synthesis/match-quality/trace-events-clickhouse.integration.test.ts
+          src/lib/synthesis/metrics/trace-events-clickhouse.integration.test.ts
+          src/lib/synthesis/catalog/trace-events-clickhouse.integration.test.ts
+          src/lib/mcp/operations/trace-events-clickhouse.integration.test.ts
           src/lib/views/project-entities/clickhouse-mcp-prefilter.integration.test.ts
       # The RQL integration tests of either engine, on ClickHouse: the seed reaches it through the
       # project backfill (`clickhouse-backfill-fixture.ts`).
@@ -440,6 +469,18 @@ jobs:
           --test-concurrency=1 src/lib/synthesis/rql/tests/count-if.integration.test.ts
           src/lib/synthesis/rql/tests/pick-functions.integration.test.ts
           src/lib/synthesis/rql/tests/subquery.integration.test.ts
+      # RTL-2252: the app on its own Postgres and ClickHouse with CLICKHOUSE_ONLY=1: the migrations,
+      # the seed through the OTLP route, the drain, the summary sweep, two MCP reads (one of them RQL
+      # on ClickHouse). Its last step fails unless otel_spans, otel_logs, otel_trace_summaries,
+      # trace_scores, trace_events and trace_event_hits hold 0 rows. No browser on the runner.
+      - name: The app with telemetry.clickhouse.only on, and the Postgres trace tables empty
+        if: matrix.shard == 1
+        env:
+          VERIFY_OUT: ${{ runner.temp }}/verify-clickhouse-only
+        run: .claude/skills/verify/verify.sh --clickhouse-only --no-browser
+      - name: Logs of the run with the setting on
+        if: failure() && matrix.shard == 1
+        run: tail -n 200 "${{ runner.temp }}"/verify-clickhouse-only/*.log
 
   # The cloud deployer: deploy.sh and the modules under deploy/terraform, checked with both
   # engines (format, init, validate). It logs in to no cloud: nothing is planned or created.

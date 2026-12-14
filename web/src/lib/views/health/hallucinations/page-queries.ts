@@ -2,6 +2,8 @@ import { and, desc, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { events } from "@/lib/ingest/otlp/schema";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
+import { type ChSql, ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import {
   type BoundReadDb,
@@ -139,27 +141,48 @@ export async function loadCoverage(
     sql`${at} >= ${window.from} and ${at} < ${window.to}`,
   );
   const exists = async (query: Promise<unknown[]>) => (await query).length > 0;
+  const client = await telemetryReadClient();
+  // On ClickHouse (RTL-2267) the same two probes run on its `trace_events`.
+  const chExists = async (condition: ChSql) => {
+    if (!client) return false;
+    try {
+      const rows = await chRows<{ one: number }>(
+        client,
+        ch`SELECT 1 AS one FROM trace_events FINAL
+          WHERE project_id = ${projectId} AND type IN ${CALL_EVENT_TYPES}
+            AND event_time >= ${window.from} AND event_time < ${window.to} AND ${condition}
+          LIMIT 1`,
+      );
+      return rows.length > 0;
+    } catch {
+      return false;
+    }
+  };
   const [requestedToolIds, errorText, replies, modelReads] = await Promise.all([
-    boundedExists(
-      "hallucinations_coverage_requested",
-      (bound) =>
-        bound
-          .select({ one: sql`1` })
-          .from(traceEvents)
-          .where(and(inWindow, sql`${traceEvents.payload} ? 'requested_tool_id'`))
-          .limit(1),
-      (read, options) => withStatementTimeout(read, { ...options, db: db as never }),
-    ),
-    boundedExists(
-      "hallucinations_coverage_error_text",
-      (bound) =>
-        bound
-          .select({ one: sql`1` })
-          .from(traceEvents)
-          .where(and(inWindow, sql`${traceEvents.errorMessage} ~ '\\s'`))
-          .limit(1),
-      (read, options) => withStatementTimeout(read, { ...options, db: db as never }),
-    ),
+    client
+      ? chExists(ch`JSONHas(payload, 'requested_tool_id')`)
+      : boundedExists(
+          "hallucinations_coverage_requested",
+          (bound) =>
+            bound
+              .select({ one: sql`1` })
+              .from(traceEvents)
+              .where(and(inWindow, sql`${traceEvents.payload} ? 'requested_tool_id'`))
+              .limit(1),
+          (read, options) => withStatementTimeout(read, { ...options, db: db as never }),
+        ),
+    client
+      ? chExists(ch`match(ifNull(error_message, ''), '\\s')`)
+      : boundedExists(
+          "hallucinations_coverage_error_text",
+          (bound) =>
+            bound
+              .select({ one: sql`1` })
+              .from(traceEvents)
+              .where(and(inWindow, sql`${traceEvents.errorMessage} ~ '\\s'`))
+              .limit(1),
+          (read, options) => withStatementTimeout(read, { ...options, db: db as never }),
+        ),
     exists(
       db
         .select({ one: sql`1` })

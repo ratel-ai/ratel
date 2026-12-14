@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { onlyReadClient } from "@/lib/platform/clickhouse/only";
+import { ch, chRows, fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
 import { getDb } from "@/lib/platform/db/client";
 
 /**
@@ -32,6 +34,24 @@ export async function listTelemetryDeclaredTools(
   db: TelemetryDeclaredToolsDb = getDb(),
 ): Promise<TelemetryDeclaredTool[]> {
   const since = new Date((options.now ?? new Date()).getTime() - WINDOW_DAYS * 86_400_000);
+  // ClickHouse is the only store of the events (`telemetry.clickhouse.only`).
+  const client = await onlyReadClient();
+  if (client) {
+    const rows = await chRows<{ name: string; last: string; calls: number }>(
+      client,
+      ch`SELECT arrayJoin(JSONExtract(payload, 'menu', 'Array(String)')) AS name,
+          toString(max(occurred_at)) AS last, count() AS calls
+        FROM trace_events FINAL
+        WHERE project_id = ${projectId} AND type = ${OTLP_MODEL_CALL}
+          AND occurred_at >= ${since} AND JSONType(payload, 'menu') = 'Array'
+        GROUP BY name ORDER BY name ASC LIMIT ${TELEMETRY_DECLARED_TOOLS_LIMIT}`,
+    );
+    return rows.map((row) => ({
+      name: row.name,
+      lastDeclaredAt: fromChDateTime(row.last),
+      modelCalls: Number(row.calls),
+    }));
+  }
   const result = await db.execute(sql`
     select tool.name as name, max(${traceEvents.occurredAt}) as last_declared_at, count(*)::int as model_calls
     from ${traceEvents}

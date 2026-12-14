@@ -89,6 +89,7 @@ export async function insertProblemsDemo(
       return `(${slots.join(", ")})`;
     });
     // clickhouse-write: a demo seed of a local database; backfill_project_telemetry copies it.
+    // clickhouse-only: the demo seed is for a local database without the setting.
     await client.query(
       `insert into trace_events (${COLUMNS.join(", ")}) values ${tuples.join(", ")}`,
       params,

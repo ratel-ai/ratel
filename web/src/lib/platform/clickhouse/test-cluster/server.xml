@@ -1,0 +1,19 @@
+<clickhouse>
+  <zookeeper>
+    <node><host>keeper</host><port>9181</port></node>
+  </zookeeper>
+  <macros>
+    <shard>01</shard>
+    <replica from_env="REPLICA" />
+  </macros>
+  <remote_servers>
+    <ratel_test>
+      <shard>
+        <internal_replication>true</internal_replication>
+        <replica><host>replica1</host><port>9000</port><user>ratel</user><password>ratel</password></replica>
+        <replica><host>replica2</host><port>9000</port><user>ratel</user><password>ratel</password></replica>
+      </shard>
+    </ratel_test>
+  </remote_servers>
+  <distributed_ddl><path>/clickhouse/task_queue/ddl</path></distributed_ddl>
+</clickhouse>
