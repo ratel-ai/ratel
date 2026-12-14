@@ -8,6 +8,7 @@ import { projectRoot } from "@/lib/console/navigation";
  */
 
 export interface AgentsQuery {
+  workflow?: boolean;
   range?: string;
   from?: string;
   to?: string;
@@ -20,13 +21,16 @@ export const AGENTS_SHOW_HIDDEN_PARAM = "showHidden";
 
 /** The list page. */
 export function agentsHref(projectId: string, query: AgentsQuery = {}): string {
-  return withQuery(`${projectRoot(projectId)}/agents`, windowParams(query));
+  return withQuery(
+    `${projectRoot(projectId)}/${query.workflow ? "workflows" : "agents"}`,
+    windowParams(query),
+  );
 }
 
 /** One agent's page: the key is one path segment. */
 export function agentHref(projectId: string, key: string, query: AgentsQuery = {}): string {
   return withQuery(
-    `${projectRoot(projectId)}/agents/${encodeURIComponent(key)}`,
+    `${projectRoot(projectId)}/${query.workflow ? "workflows" : "agents"}/${encodeURIComponent(key)}`,
     windowParams(query),
   );
 }

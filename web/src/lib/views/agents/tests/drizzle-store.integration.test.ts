@@ -699,6 +699,34 @@ async function explain(client: PGlite, query: SQL): Promise<string> {
   return rows.map((row) => row["QUERY PLAN"]).join("\n");
 }
 
+test("a run that starts at an invoke_workflow span makes a workflow; a nested workflow step does not", async () => {
+  const { client, db } = await seeded();
+  try {
+    await insertOtelSpans(
+      PROJECT_ID,
+      [
+        span(900, { at: 300, agentKey: "pipeline", operationName: "invoke_workflow" }),
+        span(901, { at: 400, agentKey: "pipeline", operationName: "chat" }),
+        span(902, { at: 500, agentKey: "researcher", operationName: "invoke_agent" }),
+        {
+          ...span(903, { at: 510, agentKey: "researcher", operationName: "invoke_workflow" }),
+          traceId: traceId(100 + 902),
+          parentSpanId: spanId(902),
+        },
+      ],
+      db,
+    );
+    const activity = await createDrizzleAgentStore(db).readActivity(PROJECT_ID, WINDOW);
+    assert.deepEqual(
+      activity.agents.filter((a) => a.workflow).map((a) => a.key),
+      ["pipeline"],
+    );
+    assert.ok(activity.agents.some((a) => a.key === "researcher" && !a.workflow));
+  } finally {
+    await client.close();
+  }
+});
+
 // — Seed ———————————————————————————————————————————————————————————————————
 
 async function seeded(open = createMigratedPGlite): Promise<{ client: PGlite; db: TestDb }> {

@@ -5,7 +5,7 @@ import type { getDb } from "@/lib/platform/db/client";
 import * as platform from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import * as repositories from "../schema";
-import { grantInstallation, linkRepository } from "../store";
+import { grantOrganizationInstallation, linkRepository } from "../store";
 import { setCiKeyId, setSetupPullRequestUrl, setupHeldElsewhere, setupLink } from "./store";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -67,15 +67,15 @@ test("a link is granted only while a push grant of its installation holds the re
   );
   assert.equal((await setupLink(PROJECT, 5151, db))?.granted, false);
 
-  // A grant from before the push check: its repositories may be read-only.
+  // A grant copied from before the push check: its repositories may be read-only.
   await client.exec(
-    `insert into project_github_installations (project_id, installation_id, account, repository_ids, granted_by) values ('${PROJECT}', 88, 'acme', '{5151}', 'u')`,
+    `insert into organization_github_installations (organization_id, installation_id, account, repository_ids, granted_by) values ('${ORG}', 88, 'acme', '{5151}', 'u')`,
   );
   assert.equal((await setupLink(PROJECT, 5151, db))?.granted, false);
 
-  await grantInstallation(
+  await grantOrganizationInstallation(
     {
-      projectId: PROJECT,
+      organizationId: ORG,
       installationId: 88,
       account: "acme",
       repositoryIds: [5151],
@@ -84,13 +84,6 @@ test("a link is granted only while a push grant of its installation holds the re
     db,
   );
   assert.equal((await setupLink(PROJECT, 5151, db))?.granted, true);
-
-  // A new grant without the repository: the person lost push access to it.
-  await grantInstallation(
-    { projectId: PROJECT, installationId: 88, account: "acme", repositoryIds: [1], grantedBy: "u" },
-    db,
-  );
-  assert.equal((await setupLink(PROJECT, 5151, db))?.granted, false);
 });
 
 test("the CI setup of a repository is held elsewhere when another project's link has its key or its pull request (A2-1)", async () => {

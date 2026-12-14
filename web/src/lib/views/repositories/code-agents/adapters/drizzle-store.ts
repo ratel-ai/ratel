@@ -18,6 +18,7 @@ export function createDrizzleCodeAgentStore(db: Db): CodeAgentStore & {
           id: codeAgents.id,
           folder: codeAgents.folder,
           language: codeAgents.language,
+          agentKey: codeAgents.agentKey,
           manual: codeAgents.manual,
         })
         .from(codeAgents)
@@ -41,6 +42,7 @@ export function createDrizzleCodeAgentStore(db: Db): CodeAgentStore & {
             repositoryId,
             folder: agent.folder,
             language: agent.language,
+            agentKey: agent.agentKey ?? "",
             ...values,
           })
           .onConflictDoUpdate({
@@ -49,6 +51,7 @@ export function createDrizzleCodeAgentStore(db: Db): CodeAgentStore & {
               codeAgents.repositoryId,
               codeAgents.language,
               codeAgents.folder,
+              codeAgents.agentKey,
             ],
             // A field the customer fixed since the detection read `manual` stays theirs.
             set: { ...values, ...keepManual() },
@@ -69,7 +72,12 @@ export function createDrizzleCodeAgentStore(db: Db): CodeAgentStore & {
         .select()
         .from(codeAgents)
         .where(eq(codeAgents.projectId, projectId))
-        .orderBy(codeAgents.repositoryId, codeAgents.folder, codeAgents.language),
+        .orderBy(
+          codeAgents.repositoryId,
+          codeAgents.folder,
+          codeAgents.language,
+          codeAgents.agentKey,
+        ),
   };
 }
 

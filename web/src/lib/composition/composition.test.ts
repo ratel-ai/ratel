@@ -368,6 +368,8 @@ describe("registry root", () => {
         "after:clickhouse_project_deletes",
         "after:clickhouse_backfill",
         "after:clickhouse_reconcile",
+        "after:clickhouse_agent_run_rollup",
+        "after:clickhouse_agent_run_prune",
         "after:clickhouse_retention:retention",
       ],
     );

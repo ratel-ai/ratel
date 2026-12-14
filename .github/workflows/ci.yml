@@ -436,6 +436,7 @@ jobs:
           src/lib/views/task-evals/clickhouse-readers.integration.test.ts
           src/lib/synthesis/quality/quality-reads-clickhouse.integration.test.ts
           src/lib/views/scorers/scorer-reads-clickhouse.integration.test.ts
+          src/lib/views/project-entities/clickhouse-mcp-prefilter.integration.test.ts
       # The RQL integration tests of either engine, on ClickHouse: the seed reaches it through the
       # project backfill (`clickhouse-backfill-fixture.ts`).
       - name: RQL integration tests on ClickHouse
@@ -550,6 +551,10 @@ jobs:
           tables=$(docker compose exec -T db psql -U ratel -d ratel -Atc \
             "select count(*) from information_schema.tables where table_schema = 'public'")
           test "$tables" -gt 0
+      - name: The image ships the licence and the notice
+        # Apache-2.0 section 4: a copy of the image must carry LICENSE and NOTICE (its third-party
+        # attributions too). The files at /app must be the ones of this checkout.
+        run: for file in LICENSE NOTICE; do docker run --rm --entrypoint cat ratel-web "/app/$file" | cmp - "$file"; done
       - name: Scan the image (fixable HIGH and CRITICAL in app dependencies)
         # Same build as above, no second one. Operating-system packages are listed but do not
         # gate: the base tag moves under us and a Debian fix lands before the Node image does.
@@ -676,6 +681,9 @@ jobs:
           turns=$(docker compose exec -T db psql -U ratel -d ratel -Atc \
             "select count(*) from trace_turns t join projects p on p.id = t.project_id where p.is_demo and t.status = 'closed'")
           test "$turns" -gt 0
+      - name: The demo image ships the licence and the notice
+        # As in platform-compose: the published ratelai/ratel-demo is a copy of the source too.
+        run: for file in LICENSE NOTICE; do docker run --rm --entrypoint cat ratel-demo "/app/$file" | cmp - "$file"; done
       - name: Jobs ran only in the worker
         # Logs are read whole first: a grep that stops early would end `docker compose logs` on a
         # closed pipe, and pipefail fails the step.

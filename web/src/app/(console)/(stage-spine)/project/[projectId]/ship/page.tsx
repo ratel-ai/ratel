@@ -22,7 +22,7 @@ import { loadShipments, type ShipmentRow } from "@/lib/views/lineage/shipments";
 import { shipmentTrail } from "@/lib/views/lineage/trail";
 import type { LineageRef } from "@/lib/views/lineage/types";
 
-export const metadata = { title: "Ship" };
+export const metadata = { title: "Shipped" };
 
 /**
  * Ship, the fourth stage (RC-45): what went live,

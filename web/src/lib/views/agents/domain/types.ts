@@ -17,6 +17,8 @@ export interface AgentWindow {
 }
 
 export interface AgentRow {
+  /** An explicit workflow invocation for this key in the selected window. */
+  workflow?: boolean;
   /** The agent's key: a merge target reads the spans of every key merged into it. */
   key: string;
   /** Its override name (RC-776), else the key. */

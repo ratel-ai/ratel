@@ -72,6 +72,7 @@ export interface AgentActivityRows {
 }
 
 export interface AgentStatsRow {
+  workflow?: boolean;
   key: string;
   calls: number | string;
   errors: number | string;

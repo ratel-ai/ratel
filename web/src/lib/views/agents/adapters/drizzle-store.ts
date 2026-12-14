@@ -436,33 +436,33 @@ export function projectsWithAgentsQuery(projectIds: readonly string[], now: Date
 function runCtes(projectId: string, window: AgentWindow, scope: AgentQueryScope): SQL {
   const to = mergeJoin(scope.merges, sql`s.agent_key`, "mt");
   const from = mergeJoin(scope.merges, sql`s.caller_agent_key`, "mf");
-  const spans = agentSpans(projectId, window, scope.sources);
   return sql`failed as materialized (
       select distinct ${to.key} as agent_key, s.trace_id
       from otel_spans s${to.join}
-      where ${spans} and ${IS_ERROR}
+      where ${agentSpans(projectId, window, scope.sources)} and ${IS_ERROR}
     ), segments as materialized (
       select ${to.key} as agent_key, ${from.key} as caller_key, s.trace_id,
         count(*) filter (where s.operation_name = 'invoke_agent') as invocations,
+        bool_or(s.operation_name = 'invoke_workflow' and s.parent_span_id is null) as workflow,
         sum(s.cost_usd) as cost_usd,
         min(s.started_at) as first_seen_at,
         max(s.started_at) as last_seen_at,
         max(s.ended_at) as ended_at
       from otel_spans s${to.join}${from.join}
-      where ${spans}
+      where ${agentSpans(projectId, window, scope.sources)}
       group by 1, 2, s.trace_id
     ), runs as materialized (
       select g.agent_key, g.trace_id,
-        bool_or(g.failed) as failed,
+        bool_or(g.failed) as failed, bool_or(g.workflow) as workflow,
         sum(g.cost_usd) as cost_usd,
         extract(epoch from max(g.ended_at) - min(g.first_seen_at)) * 1000 as duration_ms,
         min(g.first_seen_at) as first_seen_at,
         max(g.last_seen_at) as last_seen_at
       from (
-        select agent_key, trace_id, false as failed, cost_usd, first_seen_at, last_seen_at, ended_at
+        select agent_key, trace_id, false as failed, workflow, cost_usd, first_seen_at, last_seen_at, ended_at
         from segments
         union all
-        select agent_key, trace_id, true, null, null, null, null from failed
+        select agent_key, trace_id, true, false, null, null, null, null from failed
       ) g
       group by g.agent_key, g.trace_id
     )`;
@@ -471,6 +471,7 @@ function runCtes(projectId: string, window: AgentWindow, scope: AgentQueryScope)
 /** The list's rows, over the CTE `runs`. */
 const STATS = sql`
     select r.agent_key as key,
+      coalesce(bool_or(r.workflow),false) as workflow,
       count(*)::int as calls,
       count(*) filter (where r.failed)::int as errors,
       coalesce(sum(r.cost_usd), 0)::float8 as cost_usd,
@@ -578,6 +579,7 @@ function toAgentRow(row: StatsRow, view: OverrideView): AgentRow {
   const errors = Number(row.errors);
   return {
     key: row.key,
+    ...(row.workflow ? { workflow: true } : {}),
     displayName: displayNameOf(view, row.key),
     hidden: view.hidden.has(row.key),
     mergedKeys: sourceKeys(view, row.key).slice(1),
