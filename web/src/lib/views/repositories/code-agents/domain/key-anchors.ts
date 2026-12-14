@@ -23,6 +23,15 @@ const MIN_KEY_LENGTH = 3;
 /** What one folder shared with a related key's anchor weighs, next to how a file writes the key. */
 const NEAR_WEIGHT = 0.5;
 
+/**
+ * The code just before a string that declares it: `const JOB = `, a Python `JOB = ` at the start
+ * of a line, or a keyword argument `name=`.
+ */
+const ASSIGNED =
+  /(\b(?:const|let|var)\s+[\w$]+(?:\s*:[^=;\n]+)?\s*|(?:^|\n)[ \t]*[\w.]+\s*|[(,]\s*\w+)=\s*$/;
+/** The code just before a string that is a property's value: `feature: `. */
+const PROPERTY = /[\w$"'`]\s*:\s*$/;
+
 /** How a file writes the key: 3 assigns it, 2 is a property, 1 is any other literal. */
 type Hit = { path: string; strength: number; count: number };
 
@@ -36,8 +45,8 @@ export function findKeyAnchors(
   keys: readonly KeyRelation[],
   sources: ReadonlyMap<string, string>,
 ): KeyAnchor[] {
-  const code = new Map([...sources].map(([path, text]) => [path, withoutComments(path, text)]));
-  const hits = new Map(keys.map((key) => [key.agentKey, hitsOf(key.agentKey, code)]));
+  const wanted = new Set(keys.map((key) => key.agentKey));
+  const hits = hitsOf(wanted, sources);
   // First pass: each key's best file alone. Second: the nearest to its related keys' first pick.
   const first = new Map<string, string>();
   for (const [key, found] of hits) {
@@ -63,24 +72,31 @@ export function findKeyAnchors(
   return anchors;
 }
 
-/** Each file that writes `key` as an exact string literal, with how it writes it. */
-function hitsOf(key: string, code: ReadonlyMap<string, string>): Hit[] {
-  const quoted = escapeRegExp(key);
-  const literal = new RegExp(`(["'\`])${quoted}\\1`, "g");
-  // `const JOB = "key"`, a Python `JOB = "key"` at the start of a line, or `name="key"`.
-  const assigned = new RegExp(
-    `(\\b(?:const|let|var)\\s+[\\w$]+(?:\\s*:[^=;\\n]+)?\\s*|^\\s*[\\w.]+\\s*|[(,]\\s*\\w+)=\\s*(["'\`])${quoted}\\2`,
-    "m",
-  );
-  const property = new RegExp(`[\\w$"']\\s*:\\s*(["'\`])${quoted}\\1`);
-  const hits: Hit[] = [];
-  for (const [path, text] of code) {
-    const count = text.match(literal)?.length ?? 0;
-    if (count === 0) continue;
-    const strength = assigned.test(text) ? 3 : property.test(text) ? 2 : 1;
-    hits.push({ path, strength, count });
+/**
+ * Each file that writes a wanted key as a whole string, by key, with how it writes it. A key
+ * inside a longer string (a fixture's source text, a SQL template) is no hit: only a string
+ * whose whole text is the key counts.
+ */
+function hitsOf(
+  wanted: ReadonlySet<string>,
+  sources: ReadonlyMap<string, string>,
+): Map<string, Hit[]> {
+  const out = new Map<string, Hit[]>();
+  for (const [path, text] of sources) {
+    const { skeleton, strings } = scan(path, text);
+    const byKey = new Map<string, Hit>();
+    for (const string of strings) {
+      if (!wanted.has(string.content)) continue;
+      const before = skeleton.slice(Math.max(0, string.start - 200), string.start);
+      const strength = ASSIGNED.test(before) ? 3 : PROPERTY.test(before) ? 2 : 1;
+      const hit = byKey.get(string.content) ?? { path, strength, count: 0 };
+      hit.strength = Math.max(hit.strength, strength);
+      hit.count++;
+      byKey.set(string.content, hit);
+    }
+    for (const [key, hit] of byKey) out.set(key, [...(out.get(key) ?? []), hit]);
   }
-  return hits;
+  return out;
 }
 
 /** The keys that call `key`, and the keys it calls. */
@@ -96,28 +112,38 @@ function byEvidence(a: Hit, b: Hit): number {
 }
 
 /**
- * The source with its comments blanked out and its strings kept: `//` and `/* *\/` for
- * TypeScript and JavaScript, `#` for Python. A comment marker inside a string stays.
+ * A source as code and strings: `skeleton` is the code with comments left out and each string's
+ * text blanked (its quotes stay), and `strings` holds each string with where it starts in the
+ * skeleton. `//`, `/* *\/` and template strings for TypeScript and JavaScript (a template is one
+ * string, with what its `${}` holds), `#` and triple quotes for Python.
  */
-function withoutComments(path: string, text: string): string {
+function scan(
+  path: string,
+  text: string,
+): { skeleton: string; strings: { start: number; content: string }[] } {
   const python = path.endsWith(".py");
-  let out = "";
-  let quote: string | null = null;
+  let skeleton = "";
+  const strings: { start: number; content: string }[] = [];
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
-    if (quote) {
-      out += char;
-      if (char === "\\") {
-        out += text[i + 1] ?? "";
-        i++;
-      } else if (char === quote) {
-        quote = null;
-      }
-      continue;
-    }
     if (char === '"' || char === "'" || char === "`") {
-      quote = char;
-      out += char;
+      const quote = python && text.startsWith(char.repeat(3), i) ? char.repeat(3) : char;
+      let j = i + quote.length;
+      let content = "";
+      while (j < text.length && !text.startsWith(quote, j)) {
+        // A one-line string ends at the line in Python; a stray quote must not eat the file.
+        if (text[j] === "\n" && quote.length === 1 && quote !== "`") break;
+        if (text[j] === "\\") {
+          content += text.slice(j, j + 2);
+          j += 2;
+        } else {
+          content += text[j];
+          j++;
+        }
+      }
+      strings.push({ start: skeleton.length, content });
+      skeleton += `${quote}${" ".repeat(Math.min(content.length, 1))}${quote}`;
+      i = j + quote.length - 1;
       continue;
     }
     const lineComment = python ? char === "#" : char === "/" && text[i + 1] === "/";
@@ -131,11 +157,7 @@ function withoutComments(path: string, text: string): string {
       i = end < 0 ? text.length : end + 1;
       continue;
     }
-    out += char;
+    skeleton += char;
   }
-  return out;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return { skeleton, strings };
 }

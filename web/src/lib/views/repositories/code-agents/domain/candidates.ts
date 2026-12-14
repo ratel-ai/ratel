@@ -159,7 +159,7 @@ export function findCandidates(
  * outside any project, or in a project with no agent framework, is no agent: `eligible` says it
  * before the anchors are chosen, so a key goes to a file that can hold its agent.
  */
-export function keyedCandidates(
+export function keyedPlaces(
   files: readonly TreeFile[],
   byFolder: readonly Candidate[],
   contents: ReadonlyMap<string, string>,
