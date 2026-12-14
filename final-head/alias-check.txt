@@ -1,0 +1,12 @@
+== main
+--demo     -> WITH_DEMO=1
+—demo    -> install.sh: unknown option: —demo
+— —demo -> install.sh: unknown option: —
+—foo     -> install.sh: unknown option: —foo
+--bogus    -> install.sh: unknown option: --bogus
+== pr
+--demo     -> WITH_DEMO=1
+—demo    -> WITH_DEMO=1
+— —demo -> WITH_DEMO=1
+—foo     -> install.sh: unknown option: —foo
+--bogus    -> install.sh: unknown option: --bogus
