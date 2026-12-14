@@ -49,6 +49,7 @@ export const CONFIG_DEFAULTS = {
       requestTimeoutMs: 30_000,
       reads: "clickhouse",
       rqlUser: "ratel_rql",
+      only: false,
     },
   },
   ingest: {

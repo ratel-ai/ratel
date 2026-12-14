@@ -1,6 +1,7 @@
 import { and, asc, eq, lt, sql } from "drizzle-orm";
 import { GEO_COUNTRY_KEY, GEO_REGION_KEY } from "@/lib/ingest/geo/locate";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
+import { clickHouseOnly } from "@/lib/platform/clickhouse/only";
 import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import { settledBefore } from "@/lib/platform/db/settled-before";
@@ -218,6 +219,9 @@ export async function refreshTraceSummaries(
     caughtUp: false,
     lockContended: false,
   };
+  // With ClickHouse as the only store, `otel_spans` gets no new row to sweep, and a summary is
+  // never written to Postgres: the summaries build from ClickHouse rows (RTL-2251).
+  if (clickHouseOnly()) return { ...result, caughtUp: true };
 
   while (now() - startedAt < timeBudgetMs) {
     const batch = await withClickHouseWrites(db, () =>
@@ -252,6 +256,12 @@ export async function recomputeTraceSummaries(
   traces: ReadonlyArray<ChangedTrace>,
 ): Promise<number> {
   const changed = distinctTraces(traces);
+  if (changed.length === 0) return 0;
+  // With ClickHouse as the only store, Postgres holds neither the spans nor the summaries.
+  if (clickHouseOnly())
+    throw new Error(
+      "CLICKHOUSE_ONLY: trace summaries are not recomputed from Postgres spans; build them from ClickHouse rows",
+    );
   for (let offset = 0; offset < changed.length; offset += TRACE_SUMMARY_RECOMPUTE_CHUNK_SIZE) {
     await recomputeSummaries(
       db,
@@ -389,6 +399,7 @@ async function recomputeSummaries(tx: TraceSummaryExecutor, traces: ChangedTrace
     ${TRACE_PROPERTIES},
     ${RUN_GAPS}
     -- clickhouse-write: recomputeTraceSummaries, the only caller, writes the traces.
+    -- clickhouse-only: recomputeTraceSummaries, the only caller, throws with the setting on.
     insert into otel_trace_summaries (
       project_id, trace_id, started_at, duration_ms, has_error,
       input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at,

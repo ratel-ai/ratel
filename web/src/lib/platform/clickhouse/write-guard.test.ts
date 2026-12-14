@@ -93,6 +93,62 @@ test("every write of a telemetry table writes ClickHouse too, or says why not", 
   );
 });
 
+/**
+ * RTL-2249: with `telemetry.clickhouse.only` the four tables of `ONLY_TABLES` get no Postgres row.
+ * Every insert into one of them is next to the check of the setting (`clickHouseOnly()`, which sends
+ * the rows to ClickHouse alone), or says why it needs not with a `// clickhouse-only: <why>`
+ * comment (a path the setting never reaches, a demo script).
+ */
+const ONLY_DRIZZLE = ["otelSpans", "otelLogs", "otelTraceSummaries", "traceScores"];
+const ONLY_SQL = ["otel_spans", "otel_logs", "otel_trace_summaries", "trace_scores"];
+const ONLY_INSERT = new RegExp(
+  `\\.insert\\((?:${ONLY_DRIZZLE.join("|")})\\)|\\binsert\\s+into\\s+(?:public\\.)?(?:${ONLY_SQL.join("|")})\\b`,
+  "gi",
+);
+const ONLY_CHECK = /\bclickHouseOnly\(\)|clickhouse-only:/;
+
+/** The inserts into the four tables with no check of the setting near them. */
+function uncheckedInserts(files: readonly string[]): { inserts: number; missing: string[] } {
+  const missing: string[] = [];
+  let inserts = 0;
+  for (const file of files) {
+    const source = readFileSync(file, "utf8");
+    for (const match of source.matchAll(ONLY_INSERT)) {
+      inserts += 1;
+      const before = source.slice(Math.max(0, match.index - BEFORE), match.index);
+      if (ONLY_CHECK.test(before)) continue;
+      missing.push(`${file}:${source.slice(0, match.index).split("\n").length} ${match[0]}`);
+    }
+  }
+  return { inserts, missing };
+}
+
+test("every insert into the four tables follows telemetry.clickhouse.only, or says why not", () => {
+  const { inserts, missing } = uncheckedInserts(ROOTS.flatMap((root) => sourceFiles(root)));
+  assert.ok(inserts >= 6, "the check still finds the inserts");
+  assert.deepEqual(
+    missing,
+    [],
+    "check clickHouseOnly() before the insert (and build the ClickHouse rows), or add a `// clickhouse-only: <why>` comment",
+  );
+});
+
+test("the guard finds an insert that ignores telemetry.clickhouse.only", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "only-guard-"));
+  const file = path.join(dir, "write.ts");
+  try {
+    writeFileSync(file, "await tx.insert(otelSpans).values(rows);\n");
+    assert.equal(uncheckedInserts([file]).missing.length, 1);
+    writeFileSync(
+      file,
+      "if (clickHouseOnly()) return writeOnly(rows);\nawait tx.insert(otelSpans).values(rows);\n",
+    );
+    assert.equal(uncheckedInserts([file]).missing.length, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the guard finds a write without the ClickHouse write", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "write-guard-"));
   const file = path.join(dir, "write.ts");

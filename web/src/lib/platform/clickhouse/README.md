@@ -135,3 +135,17 @@ fresh `clickhouse-server:25.8-alpine`); without it they skip.
   macros, which the CI server has not).
 - `write-guard.test.ts`: fails when code writes a written table's Postgres source without a
   ClickHouse write or a `// clickhouse-write: <why>` comment.
+
+## ClickHouse as the only store (`only.ts`)
+
+With `telemetry.clickhouse.only` (`CLICKHOUSE_ONLY=1`), `spans`, `logs`, `traces` and `scores` have
+no Postgres source rows. Their write sites build each row from the values they hold (the builder next
+to each reader; `only.integration.test.ts` shows each builder gives the read-back's ClickHouse row)
+and write it with `writeClickHouseRows`. The version is `writeVersion()`: the process's wall clock in
+microseconds, strictly increasing in a process. The agent run rollup does not read it (its marks take
+ClickHouse's own time, `nowInBlock64`), and a build trails by `BUILD_LAG_MS`, far more than the
+clocks of two hosts differ. A duplicate is found with `storedClickHouseKeys` before the write (so the
+counts are those of `on conflict do nothing`), and the sorting key drops any that two writers send at
+once. A failed write throws after three tries, so the batch fails and the queue tries it again. The
+backfill and the reconcile copy only the tables that stay in both stores (`copiedTables`): a copy of
+the four tables would delete each ClickHouse row that Postgres lacks.

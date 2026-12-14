@@ -44,6 +44,8 @@ export async function rqlShadowOn(
   deps: Partial<RqlEngineDeps> = {},
 ): Promise<boolean> {
   if (!clickHouseReadyForRql(deps.config)) return false;
+  // With ClickHouse as the only store, Postgres has no trace data to compare with.
+  if (clickHouseOnlyFor(deps)) return false;
   return featureEnabled("rqlClickhouseShadow", subject, deps.flags);
 }
 
@@ -53,9 +55,19 @@ export async function chooseRqlEngine(
   subject: RqlEngineSubject,
   deps: Partial<RqlEngineDeps> = {},
 ): Promise<RqlEngine> {
+  if (!run.checked) return "postgres";
+  // With ClickHouse as the only store, Postgres has no trace data: each table RQL has on ClickHouse
+  // answers from there, an alert's too, whatever the switch says.
+  if (clickHouseOnlyFor(deps) && clickHouseReadyForRql(deps.config))
+    return rqlEngine({ ...run, alert: false, clickhouse: true });
   // An alert never asks the switch: it stays on Postgres whatever it says.
-  if (run.alert || !run.checked) return "postgres";
+  if (run.alert) return "postgres";
   return rqlEngine({ ...run, clickhouse: await rqlClickHouseOn(subject, deps) });
+}
+
+/** Whether ClickHouse is the only store of the trace data (`telemetry.clickhouse.only`). */
+function clickHouseOnlyFor(deps: Partial<RqlEngineDeps>): boolean {
+  return (deps.config ?? getConfig()).telemetry.clickhouse.only === true;
 }
 
 let shared: Promise<RqlExecutor | null> | undefined;

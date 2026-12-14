@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { logsReader } from "@/lib/ingest/otlp/clickhouse-write";
+import { buildLogRow, logsReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { type NewOtelLog, otelLogs } from "@/lib/ingest/otlp/schema";
 import { runtimeEventSources } from "@/lib/ingest/runtime-events/schema";
 import { writeToolCallsToClickHouse } from "@/lib/ingest/trace-events/clickhouse-write";
@@ -13,7 +13,20 @@ import {
   traceEventHits,
   traceEvents,
 } from "@/lib/ingest/trace-events/schema";
-import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
+import {
+  type BuiltRow,
+  clickHouseOnly,
+  pgJsonText,
+  storedClickHouseKeys,
+  storedClickHouseRows,
+  withOnlyRetries,
+  writeVersion,
+} from "@/lib/platform/clickhouse/only";
+import {
+  withClickHouseWrites,
+  writeClickHouse,
+  writeClickHouseRows,
+} from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import { storableRow } from "@/lib/platform/storable";
 
@@ -480,6 +493,8 @@ async function upsertExperimentLogs(
   const rows = facts
     .map(({ event }) => toExperimentLog(projectId, event))
     .filter((row): row is NewOtelLog => row !== null);
+  // ClickHouse is the only store (`telemetry.clickhouse.only`): no Postgres row.
+  if (clickHouseOnly()) return upsertExperimentLogsInClickHouse(projectId, rows, appendOnly);
   for (let offset = 0; offset < rows.length; offset += EXPERIMENT_INSERT_CHUNK_SIZE) {
     // Merge, don't replace: the same deterministic id may already hold the
     // richer OTLP-exported log row (e.g. per-item ratel.experiment.* attrs the
@@ -517,6 +532,67 @@ async function upsertExperimentLogs(
       });
     await writeClickHouse(db, logsReader, written);
   }
+}
+
+const LOGS = { ...logsReader, table: "logs" } as const;
+
+/**
+ * `upsertExperimentLogs` with ClickHouse as the only store: the same merge as the Postgres upsert,
+ * on the row ClickHouse holds. An append-only batch writes the logs ClickHouse does not hold yet.
+ * Otherwise the runtime wins the fields it projects, a field it lacks keeps the stored value, and
+ * the attributes merge key by key (`||`). A log whose day or trace moved is deleted under its old
+ * key. A failed ClickHouse read or write throws.
+ */
+async function upsertExperimentLogsInClickHouse(
+  projectId: string,
+  rows: NewOtelLog[],
+  appendOnly: boolean,
+): Promise<void> {
+  if (rows.length === 0) return;
+  const ids = rows.map((row) => row.id);
+  const version = writeVersion();
+  const receivedAt = new Date();
+  const built = (row: NewOtelLog) => buildLogRow({ ...row, projectId }, version, receivedAt);
+  if (appendOnly) {
+    const stored = await withOnlyRetries("logs", projectId, ids.length, (client) =>
+      storedClickHouseKeys(client, "logs", logsReader.keyExpr, projectId, ids),
+    );
+    const fresh = rows.filter((row) => !stored.has(row.id)).map(built);
+    await writeClickHouseRows(null, LOGS, projectId, fresh);
+    return;
+  }
+  const stored = await withOnlyRetries("logs", projectId, ids.length, (client) =>
+    storedClickHouseRows(client, "logs", logsReader.keyExpr, projectId, ids),
+  );
+  const merged = rows.map((row): BuiltRow => {
+    const next = built(row);
+    const old = stored.get(row.id);
+    if (!old) return next;
+    const storedAttrs = JSON.parse(String(old.experiment_attrs ?? "{}")) as Record<string, unknown>;
+    return {
+      ...old,
+      event_name: next.event_name,
+      event_id: next.event_id,
+      source_id: next.source_id ?? old.source_id ?? null,
+      ingest_source: "runtime",
+      occurred_at: next.occurred_at,
+      trace_id: next.trace_id || old.trace_id,
+      span_id: next.span_id ?? old.span_id ?? null,
+      experiment_name: next.experiment_name ?? old.experiment_name ?? null,
+      experiment_arm: next.experiment_arm ?? old.experiment_arm ?? null,
+      experiment_role: next.experiment_role ?? old.experiment_role ?? null,
+      experiment_selection_id: next.experiment_selection_id ?? old.experiment_selection_id ?? null,
+      experiment_attrs: pgJsonText({ ...storedAttrs, ...(row.experimentAttrs ?? {}) }),
+      attributes: {
+        ...(old.attributes as Record<string, string>),
+        ...(next.attributes as Record<string, string>),
+      },
+      version,
+      is_deleted: 0,
+      _key: row.id,
+    };
+  });
+  await writeClickHouseRows(null, LOGS, projectId, merged, { moved: true });
 }
 
 /**
