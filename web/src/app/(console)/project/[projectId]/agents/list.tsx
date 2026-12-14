@@ -9,6 +9,7 @@ import { createAgentStore } from "@/lib/views/agents/activity-source";
 import { overrideView } from "@/lib/views/agents/domain/overrides";
 import type { AgentActivity } from "@/lib/views/agents/domain/types";
 import { agentHref } from "@/lib/views/agents/paths";
+import { listRows } from "@/lib/views/agents/systems";
 import { windowDays } from "@/lib/views/project-entities/days";
 import { countAgentMcpServers } from "@/lib/views/project-entities/queries";
 import { type AgentsSearchParams, resolveAgentsPageContext } from "./context";
@@ -54,8 +55,11 @@ export async function AgentsPageContent({
         { operation: "agents_list" },
       ),
   });
-  const all = (loaded?.agents ?? []).filter((row) => Boolean(row.workflow) === workflows);
-  const shown = showHidden ? all : all.filter((row) => !row.hidden);
+  const { shown, hiddenCount } = listRows(
+    loaded?.agents ?? [],
+    workflows ? "workflows" : "agents",
+    showHidden,
+  );
   const shownKeys = new Set(shown.map((row) => row.key));
 
   await afterOutsideSupportSession(() =>
@@ -91,7 +95,7 @@ export async function AgentsPageContent({
       handoffs={(loaded?.handoffs ?? []).filter(
         (edge) => shownKeys.has(edge.from) && shownKeys.has(edge.to),
       )}
-      hiddenCount={all.filter((row) => row.hidden).length}
+      hiddenCount={hiddenCount}
       canEdit={canEdit}
       showHidden={showHidden}
       filters={{

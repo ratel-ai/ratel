@@ -6,8 +6,7 @@ import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { createAgentStore } from "@/lib/views/agents/activity-source";
-import { agentHref } from "@/lib/views/agents/paths";
-import { mcpServerHref } from "@/lib/views/mcp-servers/paths";
+import { systemRows } from "@/lib/views/agents/systems";
 import { listMcpServers } from "@/lib/views/mcp-servers/queries";
 import { resolveAgentsPageContext } from "../agents/context";
 import type { AgentsPageProps } from "../agents/list";
@@ -43,22 +42,7 @@ async function Systems({ params, searchParams }: AgentsPageProps) {
           const mcp = await listMcpServers(projectId, window, db);
           return {
             environments: [...new Set([...agents.environments, ...mcp.environments])].sort(),
-            rows: [
-              ...agents.agents.map((row) => ({
-                name: row.displayName,
-                kind: row.workflow ? "Workflow" : "Agent",
-                calls: row.calls,
-                errors: row.errors,
-                href: agentHref(project.id, row.key, { ...query, workflow: row.workflow }),
-              })),
-              ...mcp.servers.map((row) => ({
-                name: row.displayName,
-                kind: `MCP server · ${row.role}`,
-                calls: row.calls,
-                errors: row.errors,
-                href: mcpServerHref(projectId, row.key, { ...query, role: row.role }),
-              })),
-            ],
+            rows: systemRows(projectId, agents.agents, mcp.servers, query),
           };
         },
         { operation: "systems_list" },
