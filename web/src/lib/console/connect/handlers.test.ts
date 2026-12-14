@@ -169,6 +169,7 @@ test("a good code is claimed once for an ingest key named after the host", async
     tracesUrl: "https://ratel.example.com/v1/traces",
     project: { id: PROJECT.id, name: PROJECT.name },
     traceUrlTemplate: `https://ratel.example.com/project/${PROJECT.id}/traces/{traceId}`,
+    onboardingUrl: `https://ratel.example.com/onboarding/${PROJECT.id}`,
   });
   assert.deepEqual(h.issued, [
     {
