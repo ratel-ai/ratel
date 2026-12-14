@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, lt, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { otelLogs, otelSpans } from "@/lib/ingest/otlp/schema";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import type {
   ArmPairAgreementSummary,
@@ -12,6 +13,7 @@ import type {
   SelectionDetail,
 } from "@/lib/synthesis/experiments/calibration-types";
 import type { ExperimentWindow } from "@/lib/synthesis/experiments/service";
+import * as fromClickHouse from "./clickhouse/experiment-queries";
 
 export type ExperimentCalibrationQueriesDb = Pick<ReturnType<typeof getDb>, "select">;
 
@@ -56,6 +58,23 @@ const PAIR_GRAIN = 0b111;
 const K_GRAIN = 0b011;
 const SERVED_OUTCOME_GRAIN = 0b101;
 const SHADOW_OUTCOME_GRAIN = 0b110;
+const CALIBRATION_KEYS: fromClickHouse.CalibrationKeys = {
+  servedArm: SERVED_ARM_KEY,
+  shadowArm: SHADOW_ARM_KEY,
+  servedOutcome: SERVED_OUTCOME_KEY,
+  shadowOutcome: SHADOW_OUTCOME_KEY,
+  servedDurationMs: SERVED_DURATION_MS_KEY,
+  shadowDurationMs: SHADOW_DURATION_MS_KEY,
+  servedHitCount: SERVED_HIT_COUNT_KEY,
+  shadowHitCount: SHADOW_HIT_COUNT_KEY,
+  top1: TOP1_KEY,
+  exactOrder: EXACT_ORDER_KEY,
+  overlapCount: OVERLAP_COUNT_KEY,
+  jaccard: JACCARD_KEY,
+  agreementK: AGREEMENT_K_KEY,
+  query: QUERY_KEY,
+  resultIds: RESULT_IDS_KEY,
+};
 
 /** Count comparison records per experiment (ranking-shadow kind detection). */
 export async function countExperimentComparisons(
@@ -65,6 +84,16 @@ export async function countExperimentComparisons(
   db: ExperimentCalibrationQueriesDb = getDb(),
 ): Promise<ExperimentComparisonCount[]> {
   if (experimentNames.length === 0) return [];
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    return fromClickHouse.comparisonCounts(
+      clickHouse,
+      projectId,
+      experimentNames,
+      window,
+      EXACT_ORDER_KEY,
+    );
+  }
   const rows = await db
     .select({
       experimentName: otelLogs.experimentName,
@@ -105,6 +134,10 @@ export async function getRankingComparisonSummary(
   window: ExperimentWindow,
   db: ExperimentCalibrationQueriesDb = getDb(),
 ): Promise<ArmPairAgreementSummary[]> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    return clickHouseComparisonSummary(clickHouse, projectId, experimentName, window);
+  }
   const pairs = comparisonPairRows(projectId, experimentName, window, db);
   const bothArms = and(isNotNull(pairs.servedArm), isNotNull(pairs.shadowArm));
   // GROUPING() bit per extra column: 1 = rolled up in this set. The pair grain
@@ -205,6 +238,72 @@ export async function getRankingComparisonSummary(
     });
 }
 
+type ReadClient = NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>;
+
+async function clickHouseComparisonSummary(
+  clickHouse: ReadClient,
+  projectId: string,
+  experimentName: string,
+  window: ExperimentWindow,
+): Promise<ArmPairAgreementSummary[]> {
+  const { pairRows, kRows, servedOutcomes, shadowOutcomes } =
+    await fromClickHouse.rankingComparisonSummary(
+      clickHouse,
+      projectId,
+      experimentName,
+      window,
+      CALIBRATION_KEYS,
+      ERROR_OUTCOMES,
+    );
+  const jaccardByPair = new Map<string, JaccardByK[]>();
+  for (const row of kRows) {
+    const key = pairKey(row.servedArm, row.shadowArm);
+    jaccardByPair.set(key, [
+      ...(jaccardByPair.get(key) ?? []),
+      { k: row.k, count: row.count, mean: row.mean },
+    ]);
+  }
+  const outcomesOf = (rows: typeof servedOutcomes) => {
+    const byPair = new Map<string, Record<string, number>>();
+    for (const row of rows) {
+      const key = pairKey(row.servedArm, row.shadowArm);
+      byPair.set(key, { ...byPair.get(key), [row.outcome]: row.count });
+    }
+    return byPair;
+  };
+  const servedOutcomesByPair = outcomesOf(servedOutcomes);
+  const shadowOutcomesByPair = outcomesOf(shadowOutcomes);
+  return pairRows.map((row) => {
+    const key = pairKey(row.servedArm, row.shadowArm);
+    return {
+      servedArm: row.servedArm,
+      shadowArm: row.shadowArm,
+      comparisonCount: row.comparisonCount,
+      mismatchCount: row.mismatchCount,
+      top1Rate: row.top1Rate,
+      exactOrderRate: row.exactOrderRate,
+      averageJaccardAtK: row.averageJaccardAtK,
+      jaccardByK: jaccardByPair.get(key) ?? [],
+      served: {
+        outcomes: servedOutcomesByPair.get(key) ?? {},
+        errorRate:
+          row.servedOutcomeCount === 0 ? null : row.servedErrorCount / row.servedOutcomeCount,
+        averageDurationMs: row.servedAverageDurationMs,
+        p50DurationMs: row.servedP50DurationMs,
+        p95DurationMs: row.servedP95DurationMs,
+      },
+      shadow: {
+        outcomes: shadowOutcomesByPair.get(key) ?? {},
+        errorRate:
+          row.shadowOutcomeCount === 0 ? null : row.shadowErrorCount / row.shadowOutcomeCount,
+        averageDurationMs: row.shadowAverageDurationMs,
+        p50DurationMs: row.shadowP50DurationMs,
+        p95DurationMs: row.shadowP95DurationMs,
+      },
+    };
+  });
+}
+
 /** Count one filtered comparison-browser result set. */
 export async function countRankingComparisons(
   projectId: string,
@@ -213,6 +312,17 @@ export async function countRankingComparisons(
   opts: ListRankingComparisonsOptions,
   db: ExperimentCalibrationQueriesDb = getDb(),
 ): Promise<number> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    return fromClickHouse.countComparisons(
+      clickHouse,
+      projectId,
+      experimentName,
+      window,
+      opts.selection ?? DEFAULT_SELECTION,
+      CALIBRATION_KEYS,
+    );
+  }
   const rows = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(otelLogs)
@@ -230,31 +340,42 @@ export async function listRankingComparisons(
 ): Promise<RankingComparisonRow[]> {
   const limit = Math.min(opts.limit ?? DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
   const offset = Math.max(opts.offset ?? 0, 0);
-  const rows = await db
-    .select({
-      selectionId: otelLogs.experimentSelectionId,
-      occurredAt: otelLogs.occurredAt,
-      traceId: otelLogs.traceId,
-      query: stringAttr(QUERY_KEY),
-      servedArm: servedArmColumn(),
-      shadowArm: shadowArmColumn(),
-      servedOutcome: stringAttr(SERVED_OUTCOME_KEY),
-      shadowOutcome: stringAttr(SHADOW_OUTCOME_KEY),
-      servedDurationMs: numberAttr(SERVED_DURATION_MS_KEY),
-      shadowDurationMs: numberAttr(SHADOW_DURATION_MS_KEY),
-      servedHitCount: numberAttr(SERVED_HIT_COUNT_KEY),
-      shadowHitCount: numberAttr(SHADOW_HIT_COUNT_KEY),
-      top1: booleanAttr(TOP1_KEY),
-      exactOrder: booleanAttr(EXACT_ORDER_KEY),
-      overlapCount: numberAttr(OVERLAP_COUNT_KEY),
-      jaccardAtK: numberAttr(JACCARD_KEY),
-      agreementK: numberAttr(AGREEMENT_K_KEY),
-    })
-    .from(otelLogs)
-    .where(rankingComparisonWhere(projectId, experimentName, window, opts))
-    .orderBy(desc(otelLogs.occurredAt), desc(otelLogs.id))
-    .limit(limit)
-    .offset(offset);
+  const clickHouse = await telemetryReadClient();
+  const rows = clickHouse
+    ? await fromClickHouse.comparisonRows(
+        clickHouse,
+        projectId,
+        experimentName,
+        window,
+        opts.selection ?? DEFAULT_SELECTION,
+        CALIBRATION_KEYS,
+        { limit, offset },
+      )
+    : await db
+        .select({
+          selectionId: otelLogs.experimentSelectionId,
+          occurredAt: otelLogs.occurredAt,
+          traceId: otelLogs.traceId,
+          query: stringAttr(QUERY_KEY),
+          servedArm: servedArmColumn(),
+          shadowArm: shadowArmColumn(),
+          servedOutcome: stringAttr(SERVED_OUTCOME_KEY),
+          shadowOutcome: stringAttr(SHADOW_OUTCOME_KEY),
+          servedDurationMs: numberAttr(SERVED_DURATION_MS_KEY),
+          shadowDurationMs: numberAttr(SHADOW_DURATION_MS_KEY),
+          servedHitCount: numberAttr(SERVED_HIT_COUNT_KEY),
+          shadowHitCount: numberAttr(SHADOW_HIT_COUNT_KEY),
+          top1: booleanAttr(TOP1_KEY),
+          exactOrder: booleanAttr(EXACT_ORDER_KEY),
+          overlapCount: numberAttr(OVERLAP_COUNT_KEY),
+          jaccardAtK: numberAttr(JACCARD_KEY),
+          agreementK: numberAttr(AGREEMENT_K_KEY),
+        })
+        .from(otelLogs)
+        .where(rankingComparisonWhere(projectId, experimentName, window, opts))
+        .orderBy(desc(otelLogs.occurredAt), desc(otelLogs.id))
+        .limit(limit)
+        .offset(offset);
 
   const results = await selectionResults(
     projectId,
@@ -402,20 +523,25 @@ export async function getSelectionDetail(
   selectionId: string,
   db: ExperimentCalibrationQueriesDb = getDb(),
 ): Promise<SelectionDetail | null> {
-  const rows = await db
-    .select({
-      id: otelLogs.id,
-      eventName: otelLogs.eventName,
-      occurredAt: otelLogs.occurredAt,
-      traceId: otelLogs.traceId,
-      arm: otelLogs.experimentArm,
-      role: otelLogs.experimentRole,
-      experimentName: otelLogs.experimentName,
-      experimentAttrs: otelLogs.experimentAttrs,
-    })
-    .from(otelLogs)
-    .where(and(eq(otelLogs.projectId, projectId), eq(otelLogs.experimentSelectionId, selectionId)))
-    .orderBy(asc(otelLogs.occurredAt), asc(otelLogs.eventName));
+  const clickHouse = await telemetryReadClient();
+  const rows = clickHouse
+    ? await fromClickHouse.selectionRecords(clickHouse, projectId, selectionId)
+    : await db
+        .select({
+          id: otelLogs.id,
+          eventName: otelLogs.eventName,
+          occurredAt: otelLogs.occurredAt,
+          traceId: otelLogs.traceId,
+          arm: otelLogs.experimentArm,
+          role: otelLogs.experimentRole,
+          experimentName: otelLogs.experimentName,
+          experimentAttrs: otelLogs.experimentAttrs,
+        })
+        .from(otelLogs)
+        .where(
+          and(eq(otelLogs.projectId, projectId), eq(otelLogs.experimentSelectionId, selectionId)),
+        )
+        .orderBy(asc(otelLogs.occurredAt), asc(otelLogs.eventName));
   if (rows.length === 0) return null;
 
   const traceId = rows.find((row) => row.traceId !== null)?.traceId ?? null;
@@ -432,7 +558,12 @@ export async function getSelectionDetail(
       experimentAttrs: row.experimentAttrs,
     })),
     traceId,
-    traceHasSpans: traceId === null ? false : await traceHasSpans(projectId, traceId, db),
+    traceHasSpans:
+      traceId === null
+        ? false
+        : clickHouse
+          ? await fromClickHouse.traceHasSpans(clickHouse, projectId, traceId)
+          : await traceHasSpans(projectId, traceId, db),
   };
 }
 
@@ -515,21 +646,24 @@ async function selectionResults(
 ): Promise<Map<string, SelectionArmResults>> {
   const results = new Map<string, SelectionArmResults>();
   if (selectionIds.length === 0) return results;
-  const rows = await db
-    .select({
-      selectionId: otelLogs.experimentSelectionId,
-      arm: otelLogs.experimentArm,
-      experimentAttrs: otelLogs.experimentAttrs,
-    })
-    .from(otelLogs)
-    .where(
-      and(
-        eq(otelLogs.projectId, projectId),
-        inArray(otelLogs.experimentSelectionId, [...new Set(selectionIds)]),
-        eq(otelLogs.eventName, RESULTS_EVENT),
-      ),
-    )
-    .orderBy(asc(otelLogs.occurredAt), asc(otelLogs.id));
+  const clickHouse = await telemetryReadClient();
+  const rows = clickHouse
+    ? await fromClickHouse.selectionResultRows(clickHouse, projectId, [...new Set(selectionIds)])
+    : await db
+        .select({
+          selectionId: otelLogs.experimentSelectionId,
+          arm: otelLogs.experimentArm,
+          experimentAttrs: otelLogs.experimentAttrs,
+        })
+        .from(otelLogs)
+        .where(
+          and(
+            eq(otelLogs.projectId, projectId),
+            inArray(otelLogs.experimentSelectionId, [...new Set(selectionIds)]),
+            eq(otelLogs.eventName, RESULTS_EVENT),
+          ),
+        )
+        .orderBy(asc(otelLogs.occurredAt), asc(otelLogs.id));
 
   for (const row of rows) {
     if (row.selectionId === null || row.arm === null) continue;
@@ -642,6 +776,13 @@ export async function listComparedQueries(
   limit = 20,
   db: ComparedQueriesDb = getDb(),
 ): Promise<ComparedQuery[]> {
+  const clickHouse = await telemetryReadClient();
+  if (clickHouse) {
+    return fromClickHouse.comparedQueryRows(clickHouse, projectId, window, limit, {
+      query: QUERY_KEY,
+      exactOrder: EXACT_ORDER_KEY,
+    });
+  }
   // Written as one raw aggregate rather than through the query builder: the
   // builder renders the grouped expression qualified in GROUP BY but unqualified
   // in the projection, which Postgres rejects with 42803. Same approach as
