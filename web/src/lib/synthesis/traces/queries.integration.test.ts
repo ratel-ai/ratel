@@ -2815,10 +2815,6 @@ async function setup(): Promise<{ client: PGlite; db: TestDb }> {
   };
 }
 
-
-
-
-
 function span(overrides: Partial<NewOtelSpan> = {}): NewOtelSpan {
   const startedAt = overrides.startedAt ?? new Date("2026-07-30T10:00:00.000Z");
   return {
@@ -2860,7 +2856,6 @@ function span(overrides: Partial<NewOtelSpan> = {}): NewOtelSpan {
     startedAt,
   };
 }
-
 
 async function insertLifecycleRecords(
   db: TestDb,
@@ -2929,4 +2924,3 @@ function spanId(value: number): string {
 function traceId(value: number): string {
   return value.toString(16).padStart(32, "0");
 }
-

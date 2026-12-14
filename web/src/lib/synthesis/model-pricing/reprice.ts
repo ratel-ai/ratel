@@ -333,8 +333,9 @@ async function repriceSpans(
         from (values ${valuesList(updates)}) as v(id, cost)
         where t.id = v.id::uuid
         returning t.project_id, t.trace_id`);
-        const traces = (result as unknown as { rows: Array<{ project_id: string; trace_id: string }> })
-          .rows;
+        const traces = (
+          result as unknown as { rows: Array<{ project_id: string; trace_id: string }> }
+        ).rows;
         await recomputeTraceSummaries(
           tx,
           traces.map((trace) => ({ projectId: trace.project_id, traceId: trace.trace_id })),

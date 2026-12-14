@@ -268,7 +268,7 @@ export const traceEventCommits = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.projectId, t.writeStamp] }),
-    index("trace_event_commits_write_stamp_idx").on(t.writeStamp),
+    index("trace_event_commits_committed_at_idx").on(t.committedAt),
   ],
 );
 

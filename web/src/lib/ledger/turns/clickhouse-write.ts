@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { onlyClient } from "@/lib/platform/clickhouse/only";
 import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { registerTelemetryTable } from "@/lib/platform/clickhouse/upkeep";
 import {
   type CopyRow,
   chTime,
@@ -10,7 +11,6 @@ import {
   type TableReader,
   writeClickHouse,
 } from "@/lib/platform/clickhouse/write";
-import { registerTelemetryTable } from "@/lib/platform/clickhouse/upkeep";
 import { chEventsOfTraces, chTracesOfEvents } from "./clickhouse-reads";
 
 /**

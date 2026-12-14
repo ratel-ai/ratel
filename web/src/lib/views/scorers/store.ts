@@ -1,5 +1,9 @@
 import { and, asc, count, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
-import { storedClickHouseKeys, withOnlyRetries, writeVersion } from "@/lib/platform/clickhouse/only";
+import {
+  storedClickHouseKeys,
+  withOnlyRetries,
+  writeVersion,
+} from "@/lib/platform/clickhouse/only";
 import { ch, raw } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import {

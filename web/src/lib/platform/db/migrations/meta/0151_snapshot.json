@@ -1,5 +1,5 @@
 {
-  "id": "aaa875aa-d62d-43af-94b9-8bea2f3e3c91",
+  "id": "8cc31010-7310-4243-a236-97430d790e79",
   "prevId": "2dd770a5-769c-4c51-b935-fc134bb14c65",
   "version": "7",
   "dialect": "postgresql",
@@ -6877,11 +6877,11 @@
         }
       },
       "indexes": {
-        "trace_event_commits_write_stamp_idx": {
-          "name": "trace_event_commits_write_stamp_idx",
+        "trace_event_commits_committed_at_idx": {
+          "name": "trace_event_commits_committed_at_idx",
           "columns": [
             {
-              "expression": "write_stamp",
+              "expression": "committed_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

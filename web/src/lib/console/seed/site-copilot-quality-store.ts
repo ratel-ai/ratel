@@ -1,14 +1,17 @@
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import {
   SITE_QUALITY_EXPERIMENT,
   SITE_QUALITY_THEIRS,
 } from "@/lib/console/seed/site-copilot-quality";
-import { logsReader, spansReader } from "@/lib/ingest/otlp/clickhouse-write";
-import { otelLogs, otelSpans } from "@/lib/ingest/otlp/schema";
-import { clickHouseOnly } from "@/lib/platform/clickhouse/only";
-import { ch, chRows, fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
+import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
+import {
+  type BuiltRow,
+  withOnlyRetries,
+  writeVersion,
+} from "@/lib/platform/clickhouse/only";
+import { type ChSql, ch, chRows, fromChDateTime, raw } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
-import { writeClickHouse } from "@/lib/platform/clickhouse/write";
+import { deleteClickHouseRows, writeClickHouseRows } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import { swapRuntimeOverride } from "@/lib/synthesis/match-quality/queries";
 import {
@@ -22,7 +25,8 @@ import {
  * (`scripts/seed-site-copilot-quality.mts`): taking out what it wrote, reading
  * when each stored turn happened, and tagging the turns its experiment ran in.
  * The searches themselves go in through the OTLP logs handler, and the runs
- * through Match quality's own pipeline.
+ * through Match quality's own pipeline. Spans and logs are in ClickHouse, their
+ * only store (ADR-0025): a change is a new version of the row.
  */
 
 type Db = ReturnType<typeof getDb>;
@@ -49,7 +53,6 @@ export interface SiteQualityReset {
  * on the turns. Match quality data on this project is the seed's to replace.
  */
 export async function resetSiteQuality(projectId: string, db: Db): Promise<SiteQualityReset> {
-  refuseWithClickHouseOnly();
   const applied = await db
     .select({
       entryId: matchQualityProposals.entryId,
@@ -75,35 +78,31 @@ export async function resetSiteQuality(projectId: string, db: Db): Promise<SiteQ
     .delete(matchQualityLabels)
     .where(eq(matchQualityLabels.projectId, projectId))
     .returning({ id: matchQualityLabels.id });
-  // clickhouse-only: the seed refuses to run with the setting on (refuseWithClickHouseOnly).
-  const logs = await db
-    .delete(otelLogs)
-    .where(
-      and(eq(otelLogs.projectId, projectId), eq(otelLogs.experimentName, SITE_QUALITY_EXPERIMENT)),
-    )
-    .returning({ id: otelLogs.id });
-  await writeClickHouse(
-    db,
-    logsReader,
-    logs.map((row) => ({ projectId, key: row.id })),
+  const logs = await liveRows(
+    "logs",
+    projectId,
+    ch`experiment_name = ${SITE_QUALITY_EXPERIMENT}`,
   );
-  // clickhouse-only: the seed refuses to run with the setting on (refuseWithClickHouseOnly).
-  const spans = await db
-    .update(otelSpans)
-    .set({ experimentName: null, experimentArm: null, experimentRole: null })
-    .where(
-      and(
-        eq(otelSpans.projectId, projectId),
-        eq(otelSpans.experimentName, SITE_QUALITY_EXPERIMENT),
-      ),
-    )
-    .returning({ id: otelSpans.id });
-  // The seed's changes, to ClickHouse (ADR-0025).
-  await writeClickHouse(
-    db,
-    spansReader,
-    spans.map((row) => ({ projectId, key: row.id })),
+  await withOnlyRetries("logs", projectId, logs.length, async (client) =>
+    deleteClickHouseRows(
+      client,
+      "logs",
+      projectId,
+      "id",
+      logs.map((row) => row._key),
+      writeVersion(),
+    ),
   );
+  const spans = await liveRows(
+    "spans",
+    projectId,
+    ch`experiment_name = ${SITE_QUALITY_EXPERIMENT}`,
+  );
+  await writeTagged(projectId, spans, {
+    experiment_name: null,
+    experiment_arm: null,
+    experiment_role: null,
+  });
   return {
     overrides,
     runs: runs.length,
@@ -149,44 +148,50 @@ export async function tagExperimentTraces(
   traceIds: readonly string[],
   db: Db,
 ): Promise<number> {
-  refuseWithClickHouseOnly();
   let tagged = 0;
   const unique = [...new Set(traceIds)];
   for (let offset = 0; offset < unique.length; offset += CHUNK) {
-    // clickhouse-only: the seed refuses to run with the setting on (refuseWithClickHouseOnly).
-    const rows = await db
-      .update(otelSpans)
-      .set({
-        experimentName: SITE_QUALITY_EXPERIMENT,
-        experimentArm: SITE_QUALITY_THEIRS,
-        experimentRole: "serving",
-      })
-      .where(
-        and(
-          eq(otelSpans.projectId, projectId),
-          isNull(otelSpans.parentSpanId),
-          inArray(otelSpans.traceId, unique.slice(offset, offset + CHUNK)),
-        ),
-      )
-      .returning({ id: otelSpans.id });
-    await writeClickHouse(
-      db,
-      spansReader,
-      rows.map((row) => ({ projectId, key: row.id })),
+    const roots = await liveRows(
+      "spans",
+      projectId,
+      ch`parent_span_id IS NULL AND trace_id IN ${unique.slice(offset, offset + CHUNK)}`,
     );
-    tagged += rows.length;
+    await writeTagged(projectId, roots, {
+      experiment_name: SITE_QUALITY_EXPERIMENT,
+      experiment_arm: SITE_QUALITY_THEIRS,
+      experiment_role: "serving",
+    });
+    tagged += roots.length;
   }
   return tagged;
 }
 
-/**
- * The seed reads and changes Postgres spans and logs in place. With `telemetry.clickhouse.only`
- * Postgres holds none, so it stops at once instead of changing nothing: run it on a deployment
- * that writes both stores.
- */
-function refuseWithClickHouseOnly(): void {
-  if (clickHouseOnly())
-    throw new Error(
-      "CLICKHOUSE_ONLY: the Site Copilot quality seed changes Postgres spans and logs; run it with CLICKHOUSE_ONLY off",
-    );
+/** The project's live rows of a ClickHouse table that match `where`, each keyed by its id. */
+async function liveRows(
+  table: "spans" | "logs",
+  projectId: string,
+  where: ChSql,
+): Promise<BuiltRow[]> {
+  return withOnlyRetries(table, projectId, 0, (client) =>
+    chRows<BuiltRow>(
+      client,
+      ch`SELECT *, id AS _key FROM ${raw(table)} FINAL
+        WHERE project_id = ${projectId} AND ${where} AND is_deleted = 0`,
+    ),
+  );
+}
+
+/** Writes the spans again as a new version with these experiment columns. */
+async function writeTagged(
+  projectId: string,
+  spans: readonly BuiltRow[],
+  experiment: Record<string, string | null>,
+): Promise<void> {
+  const version = writeVersion();
+  await writeClickHouseRows(
+    null,
+    spansReader,
+    projectId,
+    spans.map((row) => ({ ...row, ...experiment, version, is_deleted: 0 })),
+  );
 }

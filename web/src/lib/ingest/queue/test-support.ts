@@ -636,6 +636,8 @@ const VOLATILE: Record<string, readonly string[]> = {
   runtime_catalog_entries: ["first_seen_at"],
   runtime_event_sources: ["first_seen_at", "last_seen_at"],
   trace_event_hits: ["id", "event_time", "version"],
+  // The stamp of a write is the Postgres clock: one row per write that committed.
+  trace_event_commits: ["write_stamp", "committed_at"],
   // ClickHouse's own: the version of a row, and the times taken from its receipt.
   otel_spans: ["version"],
   otel_logs: ["version"],

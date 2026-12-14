@@ -3,6 +3,7 @@ import { buildLogRow, logsReader } from "@/lib/ingest/otlp/clickhouse-write";
 import type { NewOtelLog } from "@/lib/ingest/otlp/schema";
 import { runtimeEventSources } from "@/lib/ingest/runtime-events/schema";
 import {
+  anchorTraceEventCommits,
   lockTraceEventWrites,
   planTraceEventsInClickHouse,
   stampTraceEventWrite,
@@ -210,6 +211,8 @@ export async function consolidateTraceEvents(
   // The experiment logs it wrote go to ClickHouse once the transaction commits (ADR-0025).
   const { transaction, execute } = db;
   if (!transaction) return run(db as TraceTransaction);
+  // Before the transaction, on its own: the project's oldest commit row (`clickhouse-only.ts`).
+  if (execute) await anchorTraceEventCommits({ execute: execute.bind(db) }, projectId);
   const inTransaction = (): Promise<{ accepted: number }> =>
     transaction.call(db, run) as Promise<{ accepted: number }>;
   return execute

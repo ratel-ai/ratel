@@ -7,6 +7,7 @@ import { parseTraceEvents } from "@/lib/ingest/trace-events/parse";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import type { getDb } from "@/lib/platform/db/client";
 import { runMigrations } from "@/lib/platform/db/migrate";
+import { clearTraceData } from "@/lib/synthesis/traces/clickhouse/test-support";
 import { type BuildJobDeps, buildProjectTraceTurns } from "./build-job";
 import {
   closeIdleTraceTurns,
@@ -68,9 +69,9 @@ async function asAdmin(statement: string): Promise<void> {
 }
 
 async function reset(): Promise<void> {
-  await pool.query(
-    "delete from trace_turn_steps; delete from trace_turns; delete from trace_event_hits; delete from trace_events",
-  );
+  await pool.query("delete from trace_turn_steps; delete from trace_turns");
+  // The trace events are in ClickHouse, their only store.
+  await clearTraceData();
   await pool.query("update projects set trace_turns_built_through = null");
 }
 

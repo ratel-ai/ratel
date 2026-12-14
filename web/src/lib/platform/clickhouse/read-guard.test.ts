@@ -67,25 +67,13 @@ const TABLE_READ = new RegExp(
  * Paths from `web/`; an edition file is `ee:` and its path in the edition.
  */
 const ALLOWED: Record<string, string> = {
-  // The dual write: it reads back the Postgres rows it has just written, to copy them. With
-  // `telemetry.clickhouse.only` those rows go to ClickHouse alone and this code does not run.
-  "src/lib/ingest/otlp/clickhouse-write.ts": "the dual write reads the rows it just wrote",
-  "src/lib/ingest/trace-events/clickhouse-write.ts": "the dual write reads the rows it just wrote",
-  // The Postgres writers: the write of a span or an event checks what Postgres holds, and the
-  // updates of the stored rows (settle, reprice, property erase) find their rows there.
-  "src/lib/ingest/otlp/queries.ts": "the span write skips the spans Postgres holds",
-  "src/lib/ingest/otlp/run-sessions.ts": "the settle of run sessions updates the Postgres rows",
-  "src/lib/ingest/trace-events/consolidate.ts": "the event write skips the events Postgres holds",
+  // The stage (`synthesis/traces/clickhouse-stage.ts`): a job that changes stored rows in place
+  // copies them from ClickHouse to temporary Postgres tables of the same names, and reads them there.
   "src/lib/synthesis/traces/property-values.ts": "the stage: temporary tables",
   "src/lib/synthesis/traces/summary-refresh.ts": "the stage: temporary tables",
-  "src/ingest-replay.ts": "the replay rebuilds the Postgres rows",
-  // The backfills of Postgres columns, the copy back and the prunes by age.
-  "src/lib/ingest/otlp/dimensions/backfill.ts": "a backfill of Postgres span columns",
   "src/lib/synthesis/traces/property-backfill.ts": "the stage: temporary tables",
   "src/lib/synthesis/traces/session-user-backfill.ts": "the stage: temporary tables",
   "src/lib/synthesis/traces/span-attribute-backfill.ts": "the stage: temporary tables",
-  "src/lib/platform/clickhouse/copy-back.ts": "the copy to Postgres checks what Postgres holds",
-  "src/lib/ingest/trace-events/maintenance.ts": "the Postgres retention prune of trace_events",
 };
 
 function sourceFiles(entry: string): string[] {
@@ -149,7 +137,8 @@ function postgresReads(
 test("no reader of the six trace tables reads Postgres, unless allowed with a reason", () => {
   const files = sources();
   const { reads, missing, used } = postgresReads(files, ALLOWED);
-  assert.ok(reads > 30, "the check still finds the reads");
+  // The stage reads its own temporary tables of the same names, so the count stays above 0.
+  assert.ok(reads > 0, "the check still finds the reads");
   assert.deepEqual(
     missing,
     [],

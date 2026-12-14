@@ -3,9 +3,7 @@ import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
 import { events, type OtelSpan } from "@/lib/ingest/otlp/schema";
 import { OTLP_RAW_PRUNE_BATCH_SIZE, otlpRawRetentionDays } from "@/lib/ingest/otlp-raw/domain";
 import { otlpRawExports } from "@/lib/ingest/otlp-raw/schema";
-import {
-  DEFAULT_SPAN_RETENTION_DAYS,
-} from "@/lib/jobs/retention";
+import { DEFAULT_SPAN_RETENTION_DAYS } from "@/lib/jobs/retention";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { notOnHold } from "@/lib/platform/org-hold/sql";

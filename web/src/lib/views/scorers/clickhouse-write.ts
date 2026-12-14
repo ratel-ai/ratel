@@ -1,12 +1,12 @@
 import { sql } from "drizzle-orm";
-import { registerTelemetryTable } from "@/lib/platform/clickhouse/upkeep";
 import { type BuiltRow, chTimeOf } from "@/lib/platform/clickhouse/only";
+import { registerTelemetryTable } from "@/lib/platform/clickhouse/upkeep";
 import {
   type CopyRow,
   chTime,
   keyList,
-  selectRows,
   type OnlyWriter,
+  selectRows,
   type TableReader,
 } from "@/lib/platform/clickhouse/write";
 import type { traceScores } from "@/lib/views/scorers/schema";

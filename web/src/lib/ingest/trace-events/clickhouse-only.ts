@@ -64,15 +64,16 @@ export async function lockTraceEventWrites(tx: ExecuteDb): Promise<void> {
   await tx.execute(sql`lock table trace_events in row exclusive mode`);
 }
 
+/** The Postgres clock now, as ClickHouse time text with its microseconds. */
+const NOW_STAMP = sql`to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US')`;
+
 /**
  * The receipt time of events written now, from the Postgres clock (`clock_timestamp()`), as
  * ClickHouse time text with its microseconds: later than the start of the transaction, as the
  * build's horizon needs, whatever the clock of this host.
  */
 export async function eventWriteStamp(tx: ExecuteDb): Promise<string> {
-  const result = (await tx.execute(
-    sql`select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') as at`,
-  )) as { rows: { at: string }[] };
+  const result = (await tx.execute(sql`select ${NOW_STAMP} as at`)) as { rows: { at: string }[] };
   const at = result.rows[0]?.at;
   if (!at) throw new Error("the Postgres clock gave no time");
   return at;
@@ -91,9 +92,22 @@ export async function stampTraceEventWrite(tx: ExecuteDb, projectId: string): Pr
 }
 
 /**
- * The stamps of `stamps` that no committed transaction recorded. A stamp older than the oldest
- * row of `trace_event_commits` is taken as committed: written before the table, or its row was
- * pruned (`pruneExpiredTraceEventCommits`), long after any retry.
+ * Gives the project its first `trace_event_commits` row, committed on its own before the
+ * transaction that writes events (call it outside that transaction): events stamped before the
+ * project's oldest row count as committed (written before the table, or pruned), so the oldest row
+ * must be older than any write the table has to vouch for, the first one included.
+ */
+export async function anchorTraceEventCommits(db: ExecuteDb, projectId: string): Promise<void> {
+  await db.execute(sql`insert into ${traceEventCommits} (project_id, write_stamp)
+    select ${projectId}::uuid, ${NOW_STAMP}
+    where not exists (select 1 from ${traceEventCommits} where project_id = ${projectId}::uuid)
+    on conflict do nothing`);
+}
+
+/**
+ * The stamps of `stamps` that no committed transaction recorded. A stamp older than the project's
+ * oldest row of `trace_event_commits` is taken as committed: written before the table, or its row
+ * was pruned (`pruneExpiredTraceEventCommits`), long after any retry.
  */
 async function uncommittedStamps(
   db: SelectDb,
@@ -103,7 +117,8 @@ async function uncommittedStamps(
   if (stamps.length === 0) return new Set();
   const [oldest] = await db
     .select({ stamp: sql<string | null>`min(${traceEventCommits.writeStamp})` })
-    .from(traceEventCommits);
+    .from(traceEventCommits)
+    .where(eq(traceEventCommits.projectId, projectId));
   const since = oldest?.stamp;
   if (!since) return new Set();
   const recent = [...new Set(stamps)].filter((stamp) => stamp >= since);

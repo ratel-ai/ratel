@@ -1,6 +1,7 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { firstSessionOfTraces } from "@/lib/ingest/otlp/clickhouse-reads";
 import {
+  anchorTraceEventCommits,
   lockTraceEventWrites,
   stampTraceEventWrite,
 } from "@/lib/ingest/trace-events/clickhouse-only";
@@ -137,6 +138,7 @@ async function settleInClickHouse(
     return rows.length;
   };
   const transaction = (db as Partial<Pick<ReturnType<typeof getDb>, "transaction">>).transaction;
+  if (transaction) await anchorTraceEventCommits(db, projectId);
   return transaction ? ((await transaction.call(db, (tx) => write(tx))) as number) : write(db);
 }
 
