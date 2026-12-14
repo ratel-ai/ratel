@@ -50,9 +50,11 @@ async function span(
     ...(usage.written ? { "gen_ai.usage.cache_creation.input_tokens": usage.written } : {}),
     ...extraAttributes,
   };
+  // Received a second ago: the summary sweep takes only spans received before its own start, and
+  // PGlite's clock moves in whole milliseconds, so a span received "now" can tie with it.
   await client.query(
-    `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, model, input_tokens, output_tokens, cached_tokens, cost_usd, attributes)
-     values ($1, $2, 'trace', $3, 'chat', 1, 'llm_call', now(), now(), 1, 0, $4, $5, $6, $7, $8, $9)`,
+    `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, model, input_tokens, output_tokens, cached_tokens, cost_usd, attributes, received_at)
+     values ($1, $2, 'trace', $3, 'chat', 1, 'llm_call', now(), now(), 1, 0, $4, $5, $6, $7, $8, $9, now() - interval '1 second')`,
     [
       id,
       projectId,
