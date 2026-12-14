@@ -7,6 +7,8 @@ import * as platform from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { changedAgents } from "../before-after/agents";
 import { agentFacts } from "../before-after/store";
+import { codeAgentIdsFor } from "../events/rows";
+import { codeAgentFolders } from "../events/store";
 import { FakeGitHubApp } from "../github/fake";
 import { TarballTooLargeError } from "../github/port";
 import { MAX_TARBALL_BYTES } from "../github/read";
@@ -374,6 +376,17 @@ describe("an app with five pipelines", () => {
       facts,
     );
     assert.equal(shared.length, 10);
+  });
+
+  test("a push of a shared helper tags each keyed agent, not the folder agent they replaced", async () => {
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    await span("cluster_intents");
+    await span("intent_names", "cluster_intents");
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    const folders = await codeAgentFolders(PROJECT, REPOSITORY_ID, db);
+    const ids = codeAgentIdsFor(["web/src/lib/platform/model-call.ts"], folders);
+    const keyed = (await agents()).filter((row) => row.agentKey).map((row) => row.id);
+    assert.deepEqual([...ids].sort(), [...keyed].sort());
   });
 
   test("a tarball past the limit stops the key search, named in the result", async () => {

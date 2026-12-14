@@ -124,9 +124,9 @@ export function isSource(path: string, language: Language): boolean {
  * the agent keys never reads them (`fixtures.ts`, `user.fixture.ts`, `__mocks__/`, `seed/`).
  */
 const FIXTURE_DIR =
-  /(^|\/)(__fixtures__|__mocks__|fixtures?|mocks?|seeds?|stories|storybook|testdata|test-support)\//;
+  /(^|\/)(__fixtures__|__mocks__|fixtures?|mocks?|seeds?|stories|storybook|testdata|testing|test-support|test-utils)\//;
 const FIXTURE_FILE =
-  /(^|[._-])(fixtures?|mocks?|seeds?|stories|test-support|fake)(\.[\w-]+)?\.[cm]?[jt]sx?$|^(fixtures?|mocks?|seeds?|fake)\.py$/;
+  /(^|[._-])(fixtures?|mocks?|seeds?|stories|setup|test-support|test-utils|fake)(\.[\w-]+)?\.[cm]?[jt]sx?$|^(conftest|fixtures?|mocks?|seeds?|fake)\.py$/;
 
 /** Whether a path is test data, a mock, a seed or a story: no agent key is searched in it. */
 export function isFixturePath(path: string): boolean {
