@@ -2,10 +2,11 @@
 
 import { Button } from "@ratel/design-system/button";
 import { Compass } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { finishOnboardingTourAction } from "@/app/(console)/tour-actions";
 import { GuidedTour } from "@/components/console/onboarding/GuidedTour";
 import type { OnboardingTourStatus } from "@/lib/console/onboarding/tour-state";
+import { requestAgentAsk } from "@/lib/views/agent-widget/ask-request";
 
 /**
  * Owns whether the tour is running, and offers a way back into it.
@@ -26,26 +27,40 @@ import type { OnboardingTourStatus } from "@/lib/console/onboarding/tour-state";
  * `record={false}` (an admin support session) keeps the tour fully usable but
  * never sends the outcome: the operator is not the one being onboarded, and a
  * read-only session would refuse the write anyway.
+ *
+ * The last step may end on the agent's button: its question goes into the floating agent's box
+ * once the tour has closed, so the tour's focus hand-back does not take the box's focus.
  */
 export function TourLauncher({
   autoStart,
   isDemoProject,
+  agentHasModel,
   surface,
   record = true,
 }: {
   autoStart: boolean;
   isDemoProject: boolean;
+  agentHasModel: boolean;
   surface: string;
   record?: boolean;
 }) {
   const [runId, setRunId] = useState(autoStart ? 1 : 0);
   const [running, setRunning] = useState(autoStart);
+  const [agentPrompt, setAgentPrompt] = useState<string | null>(null);
+
+  // After the tour unmounts, in the same commit: its focus hand-back has run.
+  useEffect(() => {
+    if (running || !agentPrompt) return;
+    requestAgentAsk(agentPrompt);
+    setAgentPrompt(null);
+  }, [running, agentPrompt]);
 
   async function handleFinish(
     status: OnboardingTourStatus,
-    detail: { lastStepId: string; stepsViewed: number },
+    detail: { lastStepId: string; stepsViewed: number; agentPrompt?: string },
   ) {
     setRunning(false);
+    if (detail.agentPrompt) setAgentPrompt(detail.agentPrompt);
     if (!record) return;
     try {
       await finishOnboardingTourAction(status, detail.lastStepId, detail.stepsViewed);
@@ -73,6 +88,7 @@ export function TourLauncher({
           key={runId}
           offer
           isDemoProject={isDemoProject}
+          agentHasModel={agentHasModel}
           surface={surface}
           onFinish={handleFinish}
         />
