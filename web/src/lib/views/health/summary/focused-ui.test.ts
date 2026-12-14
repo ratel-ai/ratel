@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { FocusedHealthView } from "@/components/console/health/focused/FocusedHealthView";
+import { ScoreRing } from "@/components/console/health/v2/HealthScore";
 import type { SummaryViewProps } from "@/components/console/health/v2/SummaryView";
 import type { PillarReading } from "@/lib/readings/trace-signals/health-pillars";
 import {
@@ -15,6 +16,7 @@ import { type HealthPageModel, windowOptionsForPlan } from "@/lib/readings/trace
 import type { Fix } from "@/lib/views/fixes/types";
 import { MOCK_HEALTH_MODEL, MOCK_NO_TELEMETRY } from "@/lib/views/health/mock-fixture";
 import { pendingHealthModel } from "@/lib/views/health/page-model";
+import { taskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
 import { render, visibleText } from "@/lib/views/tasks/test-support";
 import { findDsViolations } from "../../../../../eslint-rules/ds-tokens.mjs";
 
@@ -412,4 +414,74 @@ test("the steps of a busy window count the same runs as a score of a small part 
     text(false),
     /Steps of 12,503 traces in the last 3 days\. Only the newest spans of this busy window were read\./,
   );
+});
+
+test("the score and what the window's tasks came to share one card", () => {
+  const taskCompletion = taskCompletionCard(PROJECT, 7, [
+    { result: "completed", tasks: 287 },
+    { result: "completed_after_friction", tasks: 20 },
+    { result: "not_completed", tasks: 22 },
+  ]);
+  const html = page({ taskCompletion });
+  assertHouseStyle(html);
+  const card = html.slice(html.indexOf('aria-label="Health score"'));
+  const inCard = card.slice(0, card.indexOf("</section>"));
+  assert.match(inCard, /data-health-score-ring=""/);
+  assert.match(inCard, /data-health-task-completion="ready"/);
+  assert.match(
+    visibleText(inCard),
+    /329 tasks this week[^]*See root causes[^]*Completed\s*287\s*87%[^]*Not completed\s*22\s*7%/,
+  );
+  assert.equal((html.match(/data-health-task-completion=/g) ?? []).length, 1, "shown once");
+});
+
+test("the score card leads to the top fix and says what the top fixes reach, only from the reading", () => {
+  const html = page();
+  const card = html.slice(html.indexOf('aria-label="Health score"'));
+  const inCard = card.slice(0, card.indexOf("</section>"));
+  const target = SCORE.value + SCORE.topGain;
+  assert.ok(SCORE.topGain >= 1, "the fixture wins points back");
+  assert.match(
+    visibleText(inCard),
+    new RegExp(`Fix the top 3 issues to reach\\s*${target}\\s*\\.`),
+  );
+  // The button opens the first fix the list shows.
+  const first = html.match(
+    /data-issue-action="(?:fix|description)"[^>]*href="([^"]+)"|href="([^"]+)"[^>]*data-issue-action="(?:fix|description)"/,
+  );
+  const firstHref = first?.[1] ?? first?.[2];
+  assert.ok(firstHref, "the list shows a fix");
+  const button = inCard.match(/<a [^>]*data-health-top-fix=""[^>]*>/)?.[0] ?? "";
+  assert.ok(button.includes(`href="${firstHref}"`), "the button opens the list's first fix");
+  assert.match(visibleText(inCard), /Review the top fix/);
+
+  // Without Fixes no row opens a fix, so no button; with no issue, no goal either.
+  assert.doesNotMatch(page({ fixes: null }), /data-health-top-fix/);
+  const clean = page({ model: { ...MODEL, signals: [], score: healthScoreView([], 400) } });
+  assert.doesNotMatch(clean, /data-health-top-fix|data-health-goal/);
+});
+
+test("Agent health draws its score and header in the designer's type; the ring's default stays the body face", () => {
+  const html = page();
+  const ring = html.slice(html.indexOf("data-health-score-ring"));
+  assert.match(ring, /class="numeral-lg leading-none text-fg" data-score-face="pixel">\d+</);
+  assert.match(html, /<h1 class="[^"]*tracking-\[-0.01em\]">Agent health<\/h1>/);
+  assert.match(html, /<p class="-mt-1 max-w-3xl pb-3 text-ui text-fg-subtle">What /);
+
+  // The Overview widget and the public page draw the ring with its default: the number as before.
+  const plain = render(
+    createElement(ScoreRing, {
+      value: 92,
+      target: null,
+      tone: "success",
+      band: "Healthy",
+      calculating: false,
+    }),
+    { pathname: "/" },
+  );
+  assert.match(
+    plain,
+    /<span class="text-5xl leading-none font-semibold tracking-tight text-fg tabular-nums">92<\/span>/,
+  );
+  assert.doesNotMatch(plain, /numeral-lg|data-score-face/);
 });

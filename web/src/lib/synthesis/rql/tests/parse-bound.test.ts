@@ -119,6 +119,10 @@ test("a process that parsed once exits by itself: the idle workers hold it open 
   const script = fileURLToPath(new URL("./fixtures/parse-then-end.ts", import.meta.url));
   const run = spawnSync(process.execPath, ["--import", "tsx", script], {
     encoding: "utf8",
+    // tsx holds a process open by itself: after a transform its disk cache missed, it reads the
+    // whole cache folder (one for every checkout on this machine) to expire old files. With no
+    // disk cache, only the workers can hold the process open.
+    env: { ...process.env, TSX_DISABLE_CACHE: "1" },
   });
   // The process stops itself with exit code 9 when something holds it open after its work.
   assert.equal(run.status, 0, `exit code ${run.status} ${run.stderr}`);
