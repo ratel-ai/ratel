@@ -313,7 +313,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       domain: "repositories",
       title: "List code agents",
       description:
-        "Use this tool to see the agents Ratel found in the code of a project's linked repositories. Each has its folder, entry point, language, framework, model, prompts, tools and MCP servers, Dockerfile, the commit it was found at, the fields a person corrected, and its linked agent key with the source and the confidence of the link.",
+        "Use this tool to see the agents Ratel found in the code of linked repositories: folder, entry point, framework, model, prompts, tools, Dockerfile, corrected fields, and the linked agent key with its source and confidence. codeKey is the agent key its code sets (one app can hold many). detections is each repository's last scan, with a problem when it could not read everything.",
       keywords: ["code agents", "detected agents", "agent code"],
       scope: "project",
       mutates: false,

@@ -18,6 +18,7 @@ import {
   type RepositoryRef,
   type RepositoryTag,
   type RepositoryTree,
+  TarballTooLargeError,
   type TreeEntry,
   type UserInstallation,
 } from "./port";
@@ -125,11 +126,19 @@ export class FakeGitHubApp implements GitHubApp {
     return this.#commit(repository, sha, "readFile")[path] ?? null;
   }
 
-  async downloadTarball(repository: RepositoryRef, sha: string): Promise<Uint8Array> {
+  async downloadTarball(
+    repository: RepositoryRef,
+    sha: string,
+    options: { maxBytes?: number } = {},
+  ): Promise<Uint8Array> {
     const files = this.#commit(repository, sha, "downloadTarball");
     // As GitHub's: the files under one folder `<owner>-<repo>-<short sha>/`.
     const top = `${repository.fullName.replace("/", "-")}-${sha.slice(0, 7)}`;
-    return gzipSync(tarOf(top, files));
+    const tarball = gzipSync(tarOf(top, files));
+    if (options.maxBytes !== undefined && tarball.byteLength > options.maxBytes) {
+      throw new TarballTooLargeError(options.maxBytes);
+    }
+    return tarball;
   }
 
   async compareCommits(

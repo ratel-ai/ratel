@@ -106,7 +106,7 @@ export const repositoryCommits = pgTable(
  * installation for the member who connected it (that person's OAuth code), so an organization
  * never reaches a repository of an installation its member could not see. Each project links its
  * own repositories from it (`project_repositories`). Removing a project leaves the row; removing
- * the installation on GitHub removes its rows and its links. Migration 0148 (0149 copied the
+ * the installation on GitHub removes its rows and its links. Migration 0149 (0150 copied the
  * grants of `project_github_installations` here).
  */
 export const organizationGithubInstallations = pgTable(
@@ -144,7 +144,7 @@ export const organizationGithubInstallations = pgTable(
  * A member's GitHub installations, offered for 10 minutes after the in-app `Use an existing
  * installation` sign-in: GitHub listed them with the person's OAuth token (never stored), and the
  * person picks the one to connect to the organization. Only that person, in that organization,
- * reads the offer. Migration 0148.
+ * reads the offer. Migration 0149.
  */
 export const githubInstallationOffers = pgTable(
   "github_installation_offers",
@@ -165,7 +165,7 @@ export const githubInstallationOffers = pgTable(
 
 /**
  * Legacy: the installations granted to one project, before the grant moved to the organization
- * (`organization_github_installations`, migration 0149 copied these rows there). Nothing reads or
+ * (`organization_github_installations`, migration 0150 copied these rows there). Nothing reads or
  * writes it now but the copy and the revoke of a removed installation. Drop it in a later
  * release, once no deployment can roll back to the per-project grant.
  */

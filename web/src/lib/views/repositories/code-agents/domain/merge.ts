@@ -2,8 +2,8 @@ import type { CodeAgentPrompt, CodeAgentTool } from "./facts";
 import type { Language } from "./frameworks";
 
 /**
- * How a detection meets the rows it found before. An agent is the same agent while its folder and
- * language stay; a field the customer fixed (`manual`) is never overwritten; an agent no longer
+ * How a detection meets the rows it found before. An agent is the same agent while its folder,
+ * language and agent key stay (`""` for an agent found by its folder); a field the customer fixed (`manual`) is never overwritten; an agent no longer
  * found is kept as `missing`, with its fixes, until a detection finds it again.
  */
 
@@ -39,11 +39,20 @@ export type ManualFields = Partial<CodeAgentFields>;
  */
 export type CodeAgentStatus = "detected" | "static" | "missing";
 
-export type StoredAgent = { id: string; folder: string; language: Language; manual: ManualFields };
+export type StoredAgent = {
+  id: string;
+  folder: string;
+  language: Language;
+  /** `""` or absent: found by its folder. */
+  agentKey?: string;
+  manual: ManualFields;
+};
 
 export type DetectedAgent = {
   folder: string;
   language: Language;
+  /** The agent key its code sets; `""` or absent for an agent found by its folder. */
+  agentKey?: string;
   fields: CodeAgentFields;
   status: Exclude<CodeAgentStatus, "missing">;
 };
@@ -75,6 +84,6 @@ export function withManual(fields: CodeAgentFields, manual: ManualFields): CodeA
   return out;
 }
 
-function keyOf(agent: { folder: string; language: Language }): string {
-  return `${agent.language}:${agent.folder}`;
+function keyOf(agent: { folder: string; language: Language; agentKey?: string }): string {
+  return JSON.stringify([agent.language, agent.folder, agent.agentKey ?? ""]);
 }

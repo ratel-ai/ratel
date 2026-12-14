@@ -368,7 +368,7 @@ test("the migration copies each project's grants to its organization, once, keep
       ('${STRANGER}', 77, 'acme', '{6262}', true, 'user_eve', '2026-03-01');
   `);
   const copy = readFileSync(
-    join(MIGRATIONS_DIR, "0149_copy_project_github_installations.sql"),
+    join(MIGRATIONS_DIR, "0150_copy_project_github_installations.sql"),
     "utf8",
   );
   await client.exec(copy);

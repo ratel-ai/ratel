@@ -2,6 +2,7 @@ import { and, desc, eq, gte, isNotNull, isNull, lte, ne, sql } from "drizzle-orm
 import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
+import type { KeyRelation } from "../code-agents/domain/key-anchors";
 import { codeAgents } from "../code-agents/schema";
 import { githubEvents } from "../events/schema";
 import { projectRepositories, repositoryCommits } from "../schema";
@@ -384,6 +385,7 @@ export async function traceCommitOf(
 /** The Postgres side of {@link LinkAgentsDeps}, without the clock. */
 export function codeAgentLinkStore(db: Db = getDb()): Omit<LinkAgentsDeps, "now"> & {
   projectsWithUnlinked(): Promise<string[]>;
+  keyRelations(projectId: string, since: Date): Promise<KeyRelation[]>;
 } {
   return {
     async agents(projectId) {
@@ -392,6 +394,8 @@ export function codeAgentLinkStore(db: Db = getDb()): Omit<LinkAgentsDeps, "now"
           id: codeAgents.id,
           name: codeAgents.name,
           folder: codeAgents.folder,
+          agentKey: codeAgents.agentKey,
+          entryPoint: codeAgents.entryPoint,
           repository: projectRepositories.fullName,
           framework: codeAgents.framework,
           model: codeAgents.model,
@@ -448,6 +452,27 @@ export function codeAgentLinkStore(db: Db = getDb()): Omit<LinkAgentsDeps, "now"
         .limit(MAX_AGENT_KEYS);
       return rows;
     },
+
+    /** The agent keys of the spans since `since` and the keys they run under: no prompts or tools. */
+    keyRelations: (projectId, since) =>
+      db
+        .select({
+          agentKey: sql<string>`${otelSpans.agentKey}`,
+          callers: sql<
+            string[]
+          >`array_remove(array_agg(distinct ${otelSpans.callerAgentKey}), null)`,
+        })
+        .from(otelSpans)
+        .where(
+          and(
+            eq(otelSpans.projectId, projectId),
+            sql`${otelSpans.agentKey} is not null`,
+            gte(otelSpans.startedAt, since),
+          ),
+        )
+        .groupBy(otelSpans.agentKey)
+        .orderBy(sql`count(*) desc`)
+        .limit(MAX_AGENT_KEYS),
 
     links: (projectId) =>
       db

@@ -37,8 +37,15 @@ export interface GitHubApp {
   readTree(repository: RepositoryRef, sha: string): Promise<RepositoryTree>;
   /** One file at a commit, as UTF-8 text. `null` when the commit has no file at that path. */
   readFile(repository: RepositoryRef, sha: string, path: string): Promise<string | null>;
-  /** The repository at a commit as a gzipped tarball. */
-  downloadTarball(repository: RepositoryRef, sha: string): Promise<Uint8Array>;
+  /**
+   * The repository at a commit as a gzipped tarball. With `maxBytes`, the download stops past it
+   * with a {@link TarballTooLargeError}: the archive never takes more memory than that.
+   */
+  downloadTarball(
+    repository: RepositoryRef,
+    sha: string,
+    options?: { maxBytes?: number },
+  ): Promise<Uint8Array>;
   /** The files that changed between two commits. */
   compareCommits(repository: RepositoryRef, base: string, head: string): Promise<CommitComparison>;
   /**
@@ -210,6 +217,14 @@ export class GitHubAppError extends Error {
   ) {
     super(`GitHub ${operation} failed${status === null ? "" : ` (HTTP ${status})`}`);
     this.name = "GitHubAppError";
+  }
+}
+
+/** A tarball past the size a reader accepts: its download stopped there. */
+export class TarballTooLargeError extends Error {
+  constructor(readonly maxBytes: number) {
+    super(`The tarball is past the limit of ${maxBytes} bytes`);
+    this.name = "TarballTooLargeError";
   }
 }
 
