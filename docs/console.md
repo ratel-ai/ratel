@@ -9,13 +9,12 @@ An organization holds projects, and each project is one agent's view. The projec
 | Group | Page | What it shows |
 |---|---|---|
 | | **Overview** | The project at a glance: activity over the last 7 or 30 days, and what needs attention. |
-| | **Fixes** | **To Review** is the one list of changes that would make your agent find and finish more. **Shipped** shows what went live, and the fix each change came from. |
+| | **Improvements** | **Need you** is the one list of changes that would make your agent find and finish more. **Shipped** shows what went live, and the fix each change came from. |
 | | **Agent Health** | What your agent gets wrong: the issues, and a report that prints. |
 | Investigate | **Traces** | Every run step by step, with spans, operations and logs, a session replayed as a chat, and two traces side by side. |
 | | **Systems** | **All Systems** lists each agent, workflow and MCP server the spans name. **Agents** and **Workflows** split the systems: a workflow is a system whose runs start at an `invoke_workflow` span. **MCP Servers** shows each MCP server. |
 | | **Intents** | What people ask for. **All intents** lists the topics, **Flows** shows what people want next, ask after ask, and **Map** lays the intents out. |
-| | **Tasks** | What people tried to do, down to each session, by tools or by steps. |
-| | **Insights** | **All Insights** sums up the reports: **Self-corrections** (the times the agent retried, switched tools, gave up or apologized), **Hallucinations** and **Sentiment**. |
+| | **Insights** | **Tasks** (what people tried to do, down to each session, by tools or by steps), **Self-corrections** (the times the agent retried, switched tools, gave up or apologized), **Hallucinations** and **Sentiment**. The group opens on Tasks. |
 | | **Dashboards** | **List** holds your own charts and widgets. A dashboard exports and imports as JSON. **Explore** runs ad hoc queries and charts over the project's data. |
 | Set up | **Evals** | **Suites**, **Sandboxes** and **Datasets**. |
 | | **Monitoring** | **Scorers** lists each scorer and where it is used. **Alerts** are rules on the project's figures, with destinations such as Slack. |
@@ -23,7 +22,7 @@ An organization holds projects, and each project is one agent's view. The projec
 | | **MCP** | How to connect an MCP client to this project. |
 | | **Settings** | General settings, **API keys**, **Notifications**, SDK events under **Developer**, and a danger zone. |
 
-Quality (search misses, description rewrites and experiments) and Test a search are not in the rail. Search finds Quality (⌘K), and links from a fix open it.
+Quality (search misses, description rewrites and experiments) and Test a search are not in the rail. Search finds Quality (⌘K), and links from a fix open it. Evals shows only with the `evals` flag on (`FF_EVALS=1`), see below.
 
 The organization has **Projects**, **Integrations** (MCP setup for Claude Code, Claude Desktop, Cursor and VS Code) and **Settings**, with **Models** (which vendor serves each kind of model), **Slack**, **Ratel Cloud** and a danger zone.
 

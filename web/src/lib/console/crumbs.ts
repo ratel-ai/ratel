@@ -13,9 +13,14 @@ function crumb(label: string, projectId: string | undefined, path: string): NavC
   return projectId ? { label, href: `${projectRoot(projectId)}${path}` } : { label };
 }
 
-/** Fixes: above a fix and what hangs off it. */
+/** Improvements: above Need you, Shipped, a fix and what hangs off it. */
 export function fixesCrumbs(projectId?: string): NavCrumb[] {
-  return [crumb("Fixes", projectId, "/improvement/fixes")];
+  return [crumb("Improvements", projectId, "/improvement/fixes")];
+}
+
+/** Insights: above Self-corrections, Hallucinations and Sentiment; the group opens on Tasks. */
+export function insightsCrumbs(projectId?: string): NavCrumb[] {
+  return [crumb("Insights", projectId, "/tasks")];
 }
 
 /** Intents: above All intents, Flows and Map. */

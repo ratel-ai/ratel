@@ -14,7 +14,7 @@ import { Hero } from "@/components/console/self-corrections/Hero";
 import { Said } from "@/components/console/self-corrections/Said";
 import { Where } from "@/components/console/self-corrections/Where";
 import { LinkSwitch, type LinkSwitchOption } from "@/components/console/settings/LinkSwitch";
-import { projectRoot } from "@/lib/console/navigation";
+import { insightsCrumbs } from "@/lib/console/crumbs";
 import { agentHealthHref, windowPhrase } from "@/lib/readings/trace-signals/view";
 import { analysisPending, type SectionProgress } from "@/lib/views/freshness/model";
 import type { SelfCorrectionsPageModel } from "@/lib/views/health/self-corrections/page-model";
@@ -55,7 +55,7 @@ export function SelfCorrectionsView({
     <Page>
       <PageHeader
         title="Self-corrections"
-        crumbs={[{ label: "Insights", href: `${projectRoot(model.projectId)}/insights` }]}
+        crumbs={insightsCrumbs(model.projectId)}
         description={SELF_CORRECTIONS_DESCRIPTION}
         actions={
           <>

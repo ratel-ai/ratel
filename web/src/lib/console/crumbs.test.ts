@@ -9,6 +9,7 @@ import {
   catalogCrumbs,
   dashboardsCrumbs,
   fixesCrumbs,
+  insightsCrumbs,
   intentsCrumbs,
   tracesCrumbs,
 } from "./crumbs";
@@ -18,7 +19,8 @@ const P1 = "11111111-1111-4111-8111-111111111111";
 const root = `/project/${P1}`;
 
 test("a page's crumbs follow the rail's groups, linked to each group's landing page", () => {
-  assert.deepEqual(fixesCrumbs(P1), [{ label: "Fixes", href: `${root}/improvement/fixes` }]);
+  assert.deepEqual(fixesCrumbs(P1), [{ label: "Improvements", href: `${root}/improvement/fixes` }]);
+  assert.deepEqual(insightsCrumbs(P1), [{ label: "Insights", href: `${root}/tasks` }]);
   assert.deepEqual(intentsCrumbs(P1), [{ label: "Intents", href: `${root}/intents` }]);
   assert.deepEqual(agentHealthCrumbs(P1), [{ label: "Agent Health", href: `${root}/health` }]);
   assert.deepEqual(catalogCrumbs(P1), [{ label: "Context", href: `${root}/catalogs` }]);
@@ -36,6 +38,7 @@ test("a skeleton's crumbs, without a project, carry the same words and no link",
   for (const [withProject, without] of [
     [adaptiveRankingCrumbs(P1), adaptiveRankingCrumbs()],
     [fixesCrumbs(P1), fixesCrumbs()],
+    [insightsCrumbs(P1), insightsCrumbs()],
     [intentsCrumbs(P1), intentsCrumbs()],
     [agentHealthCrumbs(P1), agentHealthCrumbs()],
     [catalogCrumbs(P1), catalogCrumbs()],

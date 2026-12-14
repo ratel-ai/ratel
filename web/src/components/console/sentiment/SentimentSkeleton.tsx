@@ -4,7 +4,7 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton } from "@ratel/design-system/states";
 import { useParams } from "next/navigation";
 import { SENTIMENT_DESCRIPTION } from "@/components/console/sentiment/copy";
-import { projectRoot } from "@/lib/console/navigation";
+import { insightsCrumbs } from "@/lib/console/crumbs";
 import { agentHealthHref } from "@/lib/readings/trace-signals/view";
 
 /** The page's layout while it loads: the same header, the four numbers, the task statuses, the daily chart and the reasons table. */
@@ -23,7 +23,7 @@ export function SentimentSkeleton({
     ? undefined
     : parent === "health"
       ? { label: "Agent Health", href: agentHealthHref(projectId) }
-      : { label: "Insights", href: `${projectRoot(projectId)}/insights` };
+      : insightsCrumbs(projectId)[0];
   return (
     <Page>
       <PageHeader title={title} crumbs={crumb ? [crumb] : undefined} description={description} />

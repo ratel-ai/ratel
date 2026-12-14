@@ -17,7 +17,6 @@ import * as explorePage from "@/app/(console)/project/[projectId]/explore/page";
 import * as hallucinationsPage from "@/app/(console)/project/[projectId]/health/hallucinations/page";
 import * as healthPage from "@/app/(console)/project/[projectId]/health/page";
 import * as taskSessionPage from "@/app/(console)/project/[projectId]/health/tasks/sessions/[sessionId]/page";
-import * as insightsPage from "@/app/(console)/project/[projectId]/insights/page";
 import * as flowsPage from "@/app/(console)/project/[projectId]/intents/flows/page";
 import * as mapPage from "@/app/(console)/project/[projectId]/intents/map/page";
 import * as intentsPage from "@/app/(console)/project/[projectId]/intents/page";
@@ -51,7 +50,6 @@ import {
 import { ExploreSkeleton } from "@/components/console/explore/ExploreSkeleton";
 import { HallucinationsSkeleton } from "@/components/console/hallucinations/HallucinationsSkeleton";
 import { SummarySkeleton } from "@/components/console/health/v2/SummarySkeleton";
-import { InsightsSkeleton } from "@/components/console/insights/InsightsSkeleton";
 import { IntentsSkeleton } from "@/components/console/intents/IntentsSkeleton";
 import { QualitySkeleton } from "@/components/console/quality/QualitySkeleton";
 import { SelfCorrectionsSkeleton } from "@/components/console/self-corrections/SelfCorrectionsSkeleton";
@@ -78,7 +76,6 @@ const never = new Promise<never>(() => {});
 const props = { params: never, searchParams: never } as never;
 
 const PAGES: readonly [string, Page, (props: never) => ReactNode][] = [
-  ["All Insights", insightsPage, InsightsSkeleton],
   ["Traces, Sessions", tracesPage, RunsSkeleton],
   ["Traces, Turns", tracesTurnsPage, RunsSkeleton],
   ["Traces, Spans", tracesSpansPage, ListSkeleton],

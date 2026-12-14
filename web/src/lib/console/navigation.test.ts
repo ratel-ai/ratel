@@ -56,13 +56,12 @@ test("the project menu keeps the requested order and selects the page under each
     items.map((i) => [i.label, ...(i.children ?? []).map((x) => x.label)]),
     [
       ["Overview"],
-      ["Fixes", "To Review", "Shipped"],
+      ["Improvements", "Need you", "Shipped"],
       ["Agent Health"],
       ["Traces"],
       ["Systems", "All Systems", "Agents", "Workflows", "MCP Servers"],
       ["Intents", "All intents", "Flows", "Map"],
-      ["Tasks"],
-      ["Insights", "All Insights", "Self-corrections", "Hallucinations", "Sentiment"],
+      ["Insights", "Tasks", "Self-corrections", "Hallucinations", "Sentiment"],
       ["Dashboards", "List", "Explore"],
       ["Evals", "Suites", "Sandboxes", "Datasets"],
       ["Monitoring", "Scorers", "Alerts"],
@@ -154,7 +153,6 @@ test("outside a project, the organization rail lists its projects page", () => {
       "traces",
       "systems",
       "intents",
-      "tasks",
       "insights",
       "dashboards-group",
       "monitoring",
@@ -177,7 +175,7 @@ test("composition additions follow the core destinations with stable ids", () =>
     icon: "edition",
     section: "edition",
   });
-  assert.equal(withProject.length, 15);
+  assert.equal(withProject.length, 14);
   assert.deepEqual(
     without.map(({ id }) => id),
     ["edition:/admin"],
@@ -200,7 +198,6 @@ test("the OSS composition adds no destination", () => {
       "traces",
       "systems",
       "intents",
-      "tasks",
       "insights",
       "dashboards-group",
       "monitoring",
@@ -242,7 +239,6 @@ test("an edition's project group sits between the core pages and Settings, under
       "group:investigate:traces:Investigate",
       "group:investigate:systems:",
       "group:investigate:intents:",
-      "group:investigate:tasks:",
       "group:investigate:insights:",
       "group:investigate:dashboards-group:",
       "group:setup:monitoring:Set up",
@@ -303,7 +299,6 @@ test("an edition's group placed in setup is one collapsible row between Catalog 
       "group:investigate:traces:Investigate",
       "group:investigate:systems:",
       "group:investigate:intents:",
-      "group:investigate:tasks:",
       "group:investigate:insights:",
       "group:investigate:dashboards-group:",
       "group:setup:monitoring:Set up",
@@ -415,7 +410,6 @@ test("Settings sits in a section of its own in both rails, MCP in the footer, th
       "group:investigate:traces",
       "group:investigate:systems",
       "group:investigate:intents",
-      "group:investigate:tasks",
       "group:investigate:insights",
       "group:investigate:dashboards-group",
       "group:setup:monitoring",
@@ -456,7 +450,7 @@ test("the active item matches exact index pages and nested paths", () => {
 test("an item is lit on every path it has absorbed, old URLs included", () => {
   const items = consoleNav({ projectId: P1, additions: [] });
   const active = (path: string) => activeNavItemId(`/project/${P1}${path}`, items);
-  assert.equal(active("/insights"), "all-insights");
+  assert.equal(active("/insights"), null);
   assert.equal(active("/improvement/health"), "health");
   assert.equal(active("/improvement/tool-explorer"), "tasks");
   // The longer absorbed path wins over the shorter one above it.
@@ -481,7 +475,7 @@ test("no two items of a project rail share an icon or a jump", () => {
 test("each monitoring page lights its own item, not Overview", () => {
   const items = consoleNav({ projectId: P1, additions: [] });
   assert.equal(activeNavItemId(`/project/${P1}`, items), "overview");
-  assert.equal(activeNavItemId(`/project/${P1}/insights`, items), "all-insights");
+  assert.equal(activeNavItemId(`/project/${P1}/insights`, items), null);
 
   assert.equal(activeNavItemId(`/project/${P1}/scorers/s1`, items), "scorers");
   assert.equal(activeNavItemId(`/project/${P1}/dashboards`, items), "dashboards");
@@ -554,7 +548,7 @@ test("the command menu lists the project's pages, the organization's, then every
     entries.map(({ label, group, href }) => `${group}|${label}|${href}`),
     [
       `Project|Overview|/project/${P1}`,
-      `Project|Fixes|/project/${P1}/improvement/fixes`,
+      `Project|Improvements|/project/${P1}/improvement/fixes`,
       `Project|Shipped|/project/${P1}/ship`,
       `Project|Agent Health|/project/${P1}/health`,
       `Project|Traces|/project/${P1}/traces`,
@@ -565,8 +559,7 @@ test("the command menu lists the project's pages, the organization's, then every
       `Project|Intents|/project/${P1}/intents`,
       `Project|Flows|/project/${P1}/intents/flows`,
       `Project|Map|/project/${P1}/intents/map`,
-      `Project|Tasks|/project/${P1}/tasks`,
-      `Project|Insights|/project/${P1}/insights`,
+      `Project|Insights|/project/${P1}/tasks`,
       `Project|Self-corrections|/project/${P1}/self-corrections`,
       `Project|Dashboards|/project/${P1}/dashboards`,
       `Project|Explore|/project/${P1}/explore`,
@@ -706,7 +699,6 @@ test("g then a letter jumps to the rail item that owns it, in either rail", () =
       "traces:t",
       "systems:",
       "intents:i",
-      "tasks:w",
       "insights:",
       "dashboards-group:",
       "monitoring:",
@@ -736,7 +728,7 @@ test("the shortcuts card lists each jump of the rail, nested pages and tab jumps
   const project = consoleNav({ projectId: P1, additions: [] });
   const jumps = shortcutJumps(project);
   const label = (key: string) => jumps.find((jump) => jump.key === key)?.label;
-  assert.equal(label("f"), "To Review");
+  assert.equal(label("f"), "Need you");
   assert.equal(label("l"), "Shipped");
   assert.equal(label("a"), "Adaptive Ranking");
   assert.equal(label("t"), "Traces");
@@ -763,6 +755,34 @@ test("⌘K keeps one entry per page, found by each name on it, and still finds Q
   assert.equal(first("scorers"), "Monitoring");
   assert.equal(first("workflows"), "Workflows");
   assert.equal(first("quality"), "Quality");
+});
+
+test("Improvements holds Need you and Shipped; Insights holds Tasks first, and no All Insights page", () => {
+  const project = consoleNav({
+    projectId: P1,
+    additions: [],
+    sentiment: true,
+    hallucinations: true,
+  });
+  const byId = (id: string) => project.find((item) => item.id === id);
+  const improvements = byId("fixes-group");
+  assert.equal(improvements?.label, "Improvements");
+  assert.deepEqual(
+    improvements?.children?.map((child) => child.label),
+    ["Need you", "Shipped"],
+  );
+  const insights = byId("insights");
+  assert.deepEqual(
+    insights?.children?.map((child) => child.label),
+    ["Tasks", "Self-corrections", "Hallucinations", "Sentiment"],
+  );
+  assert.equal(insights?.href, `/project/${P1}/tasks`);
+  assert.equal(byId("tasks"), undefined, "Tasks is no top-level row");
+  assert.equal(
+    flattenNav(project).some((item) => item.label === "All Insights"),
+    false,
+  );
+  assert.equal(activeNavItemId(`/project/${P1}/tasks`, project), "tasks");
 });
 
 test("visibleOrganizationNav hides only the paths given", () => {
@@ -872,7 +892,6 @@ test("railParts splits a rail into the scrolling list and the pinned footer, in 
       "traces",
       "systems",
       "intents",
-      "tasks",
       "insights",
       "dashboards-group",
       "monitoring",

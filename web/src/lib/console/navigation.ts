@@ -275,7 +275,7 @@ export function consoleNav({
         },
         {
           id: "fixes",
-          label: "To Review",
+          label: "Need you",
           href: `${root}/improvement/fixes`,
           icon: "improvements",
           also: [`${root}/improvement/tool-explorer/suggestions`],
@@ -468,7 +468,7 @@ function stageRailNav(
   };
   return [
     pick("overview"),
-    group("fixes-group", "Fixes", "improvements", [pick("fixes"), ship]),
+    group("fixes-group", "Improvements", "improvements", [pick("fixes"), ship]),
     health,
     ...stage("investigate", "Investigate", [
       pick("traces"),
@@ -477,14 +477,8 @@ function stageRailNav(
         ...entityItems(root),
       ]),
       pick("intents"),
-      tasks,
       group("insights", "Insights", "self-corrections", [
-        {
-          id: "all-insights",
-          label: "All Insights",
-          icon: "self-corrections",
-          href: `${root}/insights`,
-        },
+        tasks,
         selfCorrections,
         ...(hallucinations ? [hallucinationsItem(root)] : []),
         ...(sentiment ? [sentimentItem(root)] : []),

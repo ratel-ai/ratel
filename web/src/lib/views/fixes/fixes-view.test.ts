@@ -88,7 +88,7 @@ function rows(html: string): string[] {
 test("one h1 without the old group, one sentence, the savings, then the tables", () => {
   const html = page();
   assert.equal(html.match(/<h1/g)?.length, 1);
-  assert.match(html, /<h1[^>]*>Fixes<\/h1>/);
+  assert.match(html, /<h1[^>]*>Need you<\/h1>/);
   assert.doesNotMatch(html, /<a[^>]*href="\/project\/p1\/improvement"[^>]*>Improvements<\/a>/);
   assert.match(html, /Changes that would make your agent find and finish more\./);
   const text = visibleText(html);

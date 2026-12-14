@@ -18,7 +18,7 @@ import { NounTitle } from "@/components/console/health/v2/NounTitle";
 import { percent, plural } from "@/components/console/sentiment/copy";
 import { LinkSwitch, type LinkSwitchOption } from "@/components/console/settings/LinkSwitch";
 import type { PanelTurn } from "@/components/console/turn-panel/useTurnPanel";
-import { projectRoot } from "@/lib/console/navigation";
+import { insightsCrumbs } from "@/lib/console/crumbs";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { KIND_LABEL } from "@/lib/readings/trace-signals/hallucinations/kinds";
 import { agentHealthHref, windowPhrase } from "@/lib/readings/trace-signals/view";
@@ -58,7 +58,7 @@ export function HallucinationsView({
     <Page>
       <PageHeader
         title="Hallucinations"
-        crumbs={[{ label: "Insights", href: `${projectRoot(model.projectId)}/insights` }]}
+        crumbs={insightsCrumbs(model.projectId)}
         description={HALLUCINATIONS_DESCRIPTION}
         actions={windows.length > 1 ? <LinkSwitch label="Time window" options={windows} /> : null}
       />

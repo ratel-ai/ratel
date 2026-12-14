@@ -62,7 +62,7 @@ export function FixesPage({
   return (
     <Page>
       <PageHeader
-        title="Fixes"
+        title="Need you"
         description={FIXES_DESCRIPTION}
         actions={<AnalysisStatus projectId={projectId} section="fixes" initial={progress} />}
       />
@@ -126,7 +126,7 @@ function listOf(items: readonly string[]): string {
 export function FixesNoDatabase() {
   return (
     <Page>
-      <PageHeader title="Fixes" description={FIXES_DESCRIPTION} />
+      <PageHeader title="Need you" description={FIXES_DESCRIPTION} />
       <PageBody>
         <Callout tone="warning" title="No database connected yet">
           Fixes become available once setup finishes.

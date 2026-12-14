@@ -17,7 +17,7 @@ import { SatisfactionScore } from "@/components/console/sentiment/SatisfactionSc
 import { SentimentFilters } from "@/components/console/sentiment/SentimentFilters";
 import { LinkSwitch, type LinkSwitchOption } from "@/components/console/settings/LinkSwitch";
 import type { PanelTurn } from "@/components/console/turn-panel/useTurnPanel";
-import { projectRoot } from "@/lib/console/navigation";
+import { insightsCrumbs } from "@/lib/console/crumbs";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { agentHealthHref, windowPhrase } from "@/lib/readings/trace-signals/view";
 import { CAUSE_PEEK } from "@/lib/views/traces/sentiment/cause-peek";
@@ -71,7 +71,7 @@ export function SentimentView({
       <Page>
         <PageHeader
           title="Sentiment"
-          crumbs={[{ label: "Insights", href: `${projectRoot(model.projectId)}/insights` }]}
+          crumbs={insightsCrumbs(model.projectId)}
           description={SENTIMENT_DESCRIPTION}
           actions={windows.length > 1 ? <LinkSwitch label="Time window" options={windows} /> : null}
         />
