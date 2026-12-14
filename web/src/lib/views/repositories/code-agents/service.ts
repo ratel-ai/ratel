@@ -3,7 +3,9 @@ import { z } from "zod";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { REPOSITORY_DETECT_JOB } from "@/lib/jobs/kinds";
 import { jobs } from "@/lib/jobs/schema";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
+import { chAgentKeys } from "../clickhouse-reads";
 import { codeAgentLinkConflicts, codeAgentLinks } from "../links/schema";
 import type { Candidate, LinkSource, Reason, UnlinkedKind } from "../links/score";
 import { projectRepositories } from "../schema";
@@ -169,19 +171,22 @@ export async function listCodeAgents(
       codeAgents.language,
     );
   const since = new Date((options.now ?? new Date()).getTime() - KEY_WINDOW_MS);
-  const keys = await db
-    .select({ agentKey: sql<string>`${otelSpans.agentKey}` })
-    .from(otelSpans)
-    .where(
-      and(
-        eq(otelSpans.projectId, projectId),
-        sql`${otelSpans.agentKey} is not null`,
-        gte(otelSpans.startedAt, since),
-      ),
-    )
-    .groupBy(otelSpans.agentKey)
-    .orderBy(desc(sql`count(*)`))
-    .limit(MAX_KEYS);
+  const client = await telemetryReadClient();
+  const keys = client
+    ? (await chAgentKeys(client, projectId, since, MAX_KEYS)).map((agentKey) => ({ agentKey }))
+    : await db
+        .select({ agentKey: sql<string>`${otelSpans.agentKey}` })
+        .from(otelSpans)
+        .where(
+          and(
+            eq(otelSpans.projectId, projectId),
+            sql`${otelSpans.agentKey} is not null`,
+            gte(otelSpans.startedAt, since),
+          ),
+        )
+        .groupBy(otelSpans.agentKey)
+        .orderBy(desc(sql`count(*)`))
+        .limit(MAX_KEYS);
   return {
     agents: rows.map((row) => ({
       ...viewOf(row),
