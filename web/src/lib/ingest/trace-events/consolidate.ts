@@ -192,7 +192,7 @@ export async function consolidateTraceEvents(
 
     if (!appendOnly) await upsertSources(projectId, insertedFacts, tx, options.receivedAt);
     await upsertToolCounters(projectId, insertedFacts, tx, options.receivedAt);
-    await upsertExperimentLogs(projectId, insertedFacts, tx, appendOnly);
+    await upsertExperimentLogs(projectId, insertedFacts, appendOnly);
     if (
       !appendOnly &&
       options.intentGraphRuntimeStatus === true &&
@@ -203,7 +203,8 @@ export async function consolidateTraceEvents(
     }
     // Last, inside the transaction: a failed ClickHouse write rolls the counters back. The stamp's
     // row in `trace_event_commits` tells a retry whether this transaction committed.
-    if (plan.pending) await plan.write(raw ? await stampTraceEventWrite(raw, projectId) : new Date());
+    if (plan.pending)
+      await plan.write(raw ? await stampTraceEventWrite(raw, projectId) : new Date());
 
     return { accepted: insertedIds.size };
   };
@@ -359,7 +360,6 @@ async function upsertToolCounters(
 async function upsertExperimentLogs(
   projectId: string,
   facts: InsertedFact[],
-  db: TraceTransaction,
   appendOnly = false,
 ): Promise<void> {
   const rows = facts

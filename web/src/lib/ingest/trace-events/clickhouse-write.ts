@@ -1,7 +1,7 @@
 import { deterministicEventId } from "@/lib/ingest/trace-events/parse";
 import type { NewTraceEvent } from "@/lib/ingest/trace-events/schema";
-import { registerTelemetryTable } from "@/lib/platform/clickhouse/upkeep";
 import { type BuiltRow, chTimeOf, numericText, pgJsonText } from "@/lib/platform/clickhouse/only";
+import { registerTelemetryTable } from "@/lib/platform/clickhouse/upkeep";
 import type { OnlyWriter } from "@/lib/platform/clickhouse/write";
 import { RUNTIME_EVENT_RETENTION_DAYS } from "./maintenance";
 

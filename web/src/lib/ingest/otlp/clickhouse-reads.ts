@@ -11,9 +11,8 @@ import { GEN_AI_LOG_EVENT_NAMES } from "./log-rows";
 import type { SpanKey, StoredGenAiLog } from "./semconv/gen-ai-logs";
 
 /**
- * The reads of stored spans and logs that the ingest makes, on ClickHouse: with
- * `telemetry.clickhouse.only` Postgres holds none (`platform/clickhouse/only.ts`). Each gives what
- * its Postgres read gives. A read of a row the same batch wrote sees it, on any replica: the write
+ * The reads of stored spans and logs that the ingest makes, on ClickHouse, their only store
+ * (ADR-0025). A read of a row the same batch wrote sees it, on any replica: the write
  * waited for all of them (`readAfterWriteSettings`).
  */
 

@@ -7,12 +7,7 @@ import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import { toOtelSpanRows } from "@/lib/ingest/otlp/span-rows";
 import type { DecodedSpan } from "@/lib/ingest/otlp/types";
 import { fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
-import {
-  chTestCommand,
-  chTestRows,
-  clearTraceTables,
-  withPostgresTraceWrites,
-} from "@/lib/platform/clickhouse/test-rows";
+import { chTestCommand, chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 
@@ -20,9 +15,8 @@ const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
 const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 
 type Db = NonNullable<Parameters<typeof insertOtelSpans>[2]>;
-type LoggedQuery = { query: string; params: unknown[] };
 
-async function setup(queryLog?: LoggedQuery[]): Promise<{ client: PGlite; db: Db }> {
+async function setup(): Promise<{ client: PGlite; db: Db }> {
   await clearTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(`
@@ -31,16 +25,7 @@ async function setup(queryLog?: LoggedQuery[]): Promise<{ client: PGlite; db: Db
     insert into projects (id, organization_id, name, slug)
     values ('${PROJECT_ID}', '${ORGANIZATION_ID}', 'Agent', 'agent');
   `);
-  const db = queryLog
-    ? drizzle(client, {
-        schema,
-        logger: {
-          logQuery(query, params) {
-            queryLog.push({ query, params });
-          },
-        },
-      })
-    : drizzle(client, { schema });
+  const db = drizzle(client, { schema });
   return { client, db: db as unknown as Db };
 }
 
@@ -210,61 +195,6 @@ test("replaying a span batch is idempotent", async () => {
     accepted: 0,
   });
 });
-
-// The Postgres write of the spans, still there next to ClickHouse's until the writers go: these two
-// run with the setting `telemetry.clickhouse.only` off.
-test("a 1001-span export is split into statements of at most 500 rows", () =>
-  withPostgresTraceWrites(async () => {
-    const queryLog: LoggedQuery[] = [];
-    const { db } = await setup(queryLog);
-    const rows = Array.from({ length: 1_001 }, (_, i) =>
-      span({
-        id: `00000000-0000-8000-8000-${i.toString(16).padStart(12, "0")}`,
-        spanId: i.toString(16).padStart(16, "0"),
-      }),
-    );
-
-    assert.deepEqual(await insertOtelSpans(PROJECT_ID, rows, db), {
-      accepted: 1_001,
-    });
-
-    const inserts = queryLog.filter(({ query }) => query.startsWith('insert into "otel_spans"'));
-    assert.deepEqual(
-      inserts.map(({ query }) => insertedRowCount(query)),
-      [500, 500, 1],
-    );
-  }));
-
-test("a failed later chunk rolls back earlier span inserts", () =>
-  withPostgresTraceWrites(async () => {
-    const { client, db } = await setup();
-    const rows = Array.from({ length: 501 }, (_, i) =>
-      span({
-        id:
-          i === 500
-            ? "invalid-uuid"
-            : `00000000-0000-8000-8000-${i.toString(16).padStart(12, "0")}`,
-        spanId: i.toString(16).padStart(16, "0"),
-      }),
-    );
-
-    await assert.rejects(insertOtelSpans(PROJECT_ID, rows, db));
-
-    const result = await client.query<{ count: number }>(
-      "select count(*)::int as count from otel_spans",
-    );
-    assert.equal(result.rows[0]?.count, 0);
-    assert.equal(await countRows(), 0);
-  }));
-
-function insertedRowCount(query: string): number {
-  const valuesStart = query.indexOf(" values ");
-  const conflictStart = query.indexOf(" on conflict", valuesStart);
-  assert.notEqual(valuesStart, -1, "insert has a values clause");
-  assert.notEqual(conflictStart, -1, "insert has an on conflict clause");
-  const values = query.slice(valuesStart + " values ".length, conflictStart);
-  return (values.match(/\), \(/g)?.length ?? 0) + 1;
-}
 
 test("findTracesWithModelCalls returns only traces with a stored non-agent, non-embeddings llm_call", async () => {
   const { db } = await setup();

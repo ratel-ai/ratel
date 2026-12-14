@@ -171,8 +171,8 @@ export async function listTurnEventsPage(
   const waitMs = settle.waitMs ?? TURN_BUILD_SETTLE_MS;
   const pollMs = settle.pollMs ?? TURN_BUILD_SETTLE_POLL_MS;
   const sleep = settle.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  // The writers of the events hold the lock of `trace_events` (`lockTraceEventWrites`), which the
-  // horizon waits for.
+  // The writers of the events hold the lock of `trace_event_commits` (`lockTraceEventWrites`),
+  // which the horizon waits for.
   const client = await telemetryReadClient();
   // The newest row past the horizon at the first short read: the wait ends once the horizon passes it.
   let held: string | null = null;
@@ -201,7 +201,7 @@ export async function listTurnEventsPage(
 /**
  * The newest `received_at` a build may read up to (exclusive), as Postgres text: now, or the
  * start of an earlier transaction that can still commit turn events. Such a transaction is one
- * that holds a write lock on `trace_events`, at any age, or any transaction younger than
+ * that holds a write lock on `trace_event_commits` (the writers of trace events), at any age, or any transaction younger than
  * {@link TURN_BUILD_SETTLE_MS}: an ingest takes its `received_at` when it starts and its lock
  * only at its first write. A writer whose start this role cannot see holds the build at once.
  * `covers`: the horizon is past `held`.
@@ -221,7 +221,7 @@ async function turnEventsHorizon(
           from pg_locks l left join pg_stat_activity a on a.pid = l.pid
           where l.locktype = 'relation'
             and l.database = (select oid from pg_database where datname = current_database())
-            and l.relation = 'trace_events'::regclass
+            and l.relation = 'trace_event_commits'::regclass
             and l.mode = 'RowExclusiveLock'
             and l.pid is distinct from pg_backend_pid()),
         (select min(a.xact_start) from pg_stat_activity a

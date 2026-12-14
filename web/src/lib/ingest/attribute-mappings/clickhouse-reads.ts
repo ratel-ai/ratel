@@ -4,8 +4,7 @@ import { ch, chRows, fromChDateTime, raw } from "@/lib/platform/clickhouse/read-
 import { MASK, type PreviewTrace } from "./preview";
 
 /**
- * The reads of the attribute-mapping previews on ClickHouse: with `telemetry.clickhouse.only`
- * Postgres holds no span (`platform/clickhouse/only.ts`). Each gives what its Postgres query gives.
+ * The reads of the attribute-mapping previews on ClickHouse, the only store of spans (ADR-0025).
  * ClickHouse reads the rows; the fold per trace of `previewQuery` is done here, in the same order.
  */
 

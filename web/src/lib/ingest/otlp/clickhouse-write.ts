@@ -3,7 +3,6 @@ import { getConfig } from "@/config";
 import type { NewOtelLog, NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import { spanRetentionDays } from "@/lib/jobs/retention";
 import { markAgentRunsReceivedBefore } from "@/lib/platform/clickhouse/agent-run-rollup";
-import { registerTelemetryTable } from "@/lib/platform/clickhouse/upkeep";
 import {
   type BuiltRow,
   chMapOf,
@@ -12,6 +11,7 @@ import {
   pgJsonText,
   pgJsonTextOrNull,
 } from "@/lib/platform/clickhouse/only";
+import { registerTelemetryTable } from "@/lib/platform/clickhouse/upkeep";
 import {
   type CopyRow,
   chTime,

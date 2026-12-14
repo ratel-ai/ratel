@@ -55,13 +55,13 @@ type ExecuteDb = { execute: (query: SQL) => Promise<unknown> };
 type SelectDb = Pick<ReturnType<typeof getDb>, "select">;
 
 /**
- * The turn build reads events up to the start of the oldest open transaction that writes
- * `trace_events` (`turnEventsHorizon` in `ledger/turns/queries.ts`), found by its lock. With the
- * events in ClickHouse alone, a transaction that writes them takes the same lock first, so the
- * build waits for it as for a Postgres write. Call it inside the transaction.
+ * The turn build reads events up to the start of the oldest open transaction that writes trace
+ * events (`turnEventsHorizon` in `ledger/turns/queries.ts`), found by its lock on
+ * `trace_event_commits`. A transaction that writes events to ClickHouse takes that lock first, so
+ * the build waits for it. Call it inside the transaction.
  */
 export async function lockTraceEventWrites(tx: ExecuteDb): Promise<void> {
-  await tx.execute(sql`lock table trace_events in row exclusive mode`);
+  await tx.execute(sql`lock table ${traceEventCommits} in row exclusive mode`);
 }
 
 /** The Postgres clock now, as ClickHouse time text with its microseconds. */

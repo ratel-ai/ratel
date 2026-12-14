@@ -341,7 +341,6 @@ describe("registry root", () => {
         "before:sandbox_snapshots",
         "before:alerts_evaluate",
         "before:eval_experiments",
-        "after:runtime_events_prune:retention",
         "after:runtime_event_rejects_prune:retention",
         "after:ingest_batches_drain",
         "after:ingest_batches_prune",

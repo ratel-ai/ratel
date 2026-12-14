@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, lt } from "drizzle-orm";
+import { and, asc, inArray, lt } from "drizzle-orm";
 import { traceEventCommits, traceEventRejects } from "@/lib/ingest/trace-events/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
@@ -55,7 +55,10 @@ export async function pruneExpiredTraceEventCommits(
   const deleted = await db
     .delete(traceEventCommits)
     .where(
-      and(lt(traceEventCommits.committedAt, cutoff), inArray(traceEventCommits.writeStamp, expired)),
+      and(
+        lt(traceEventCommits.committedAt, cutoff),
+        inArray(traceEventCommits.writeStamp, expired),
+      ),
     )
     .returning({ stamp: traceEventCommits.writeStamp });
   return deleted.length;

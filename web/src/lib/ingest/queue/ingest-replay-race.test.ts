@@ -199,6 +199,9 @@ test("REBUILD does not retry an error that is not a serialization failure", asyn
       throw Object.assign(new Error("relation does not exist"), { code: "42P01" });
     },
   } as unknown as RebuildDb;
-  await assert.rejects(rebuildRange(db, emptyRange(), { sleep: async () => undefined }), /relation/);
+  await assert.rejects(
+    rebuildRange(db, emptyRange(), { sleep: async () => undefined }),
+    /relation/,
+  );
   assert.equal(tries, 1);
 });

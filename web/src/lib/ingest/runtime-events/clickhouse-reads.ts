@@ -29,9 +29,8 @@ import {
 } from "@/lib/platform/clickhouse/read-sql";
 
 /**
- * The reads of `runtime-events/` on ClickHouse, with `telemetry.clickhouse.only` (RTL-2270): Postgres
- * then holds no `trace_events` row. Each gives what its Postgres read in `queries.ts` or
- * `tool-call-stats.ts` gives. The status of a source still comes from `runtime_event_sources`, which
+ * The reads of `runtime-events/` on ClickHouse, the only store of the trace events (ADR-0025,
+ * RTL-2270), for `queries.ts` and `tool-call-stats.ts`. The status of a source still comes from `runtime_event_sources`, which
  * stays in Postgres.
  */
 

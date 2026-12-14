@@ -4,11 +4,7 @@ import {
   SITE_QUALITY_THEIRS,
 } from "@/lib/console/seed/site-copilot-quality";
 import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
-import {
-  type BuiltRow,
-  withOnlyRetries,
-  writeVersion,
-} from "@/lib/platform/clickhouse/only";
+import { type BuiltRow, withOnlyRetries, writeVersion } from "@/lib/platform/clickhouse/only";
 import { type ChSql, ch, chRows, fromChDateTime, raw } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { deleteClickHouseRows, writeClickHouseRows } from "@/lib/platform/clickhouse/write";
@@ -78,11 +74,7 @@ export async function resetSiteQuality(projectId: string, db: Db): Promise<SiteQ
     .delete(matchQualityLabels)
     .where(eq(matchQualityLabels.projectId, projectId))
     .returning({ id: matchQualityLabels.id });
-  const logs = await liveRows(
-    "logs",
-    projectId,
-    ch`experiment_name = ${SITE_QUALITY_EXPERIMENT}`,
-  );
+  const logs = await liveRows("logs", projectId, ch`experiment_name = ${SITE_QUALITY_EXPERIMENT}`);
   await withOnlyRetries("logs", projectId, logs.length, async (client) =>
     deleteClickHouseRows(
       client,
@@ -146,7 +138,8 @@ export async function rootSpanStarts(
 export async function tagExperimentTraces(
   projectId: string,
   traceIds: readonly string[],
-  db: Db,
+  // Unused: `scripts/seed-site-copilot-quality.mts` still passes it.
+  _db?: Db,
 ): Promise<number> {
   let tagged = 0;
   const unique = [...new Set(traceIds)];

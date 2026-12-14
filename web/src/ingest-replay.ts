@@ -313,7 +313,10 @@ async function removeRuntimeEvents(
     gone.map((event) => event.id),
   );
   // The types consolidation counts: a tool call's end, well or badly.
-  const counted = new Map<string, { source: string; tool: string; calls: number; errors: number; took: number }>();
+  const counted = new Map<
+    string,
+    { source: string; tool: string; calls: number; errors: number; took: number }
+  >();
   for (const event of gone) {
     if (!event.source_id || !event.tool_id) continue;
     if (event.type !== "invoke_end" && event.type !== "invoke_error") continue;
@@ -333,7 +336,8 @@ async function removeRuntimeEvents(
   if (counted.size > 0) {
     const values = sql.join(
       [...counted.values()].map(
-        (n) => sql`(${n.source}::text, ${n.tool}::text, ${n.calls}::int8, ${n.errors}::int8, ${n.took}::int8)`,
+        (n) =>
+          sql`(${n.source}::text, ${n.tool}::text, ${n.calls}::int8, ${n.errors}::int8, ${n.took}::int8)`,
       ),
       sql`, `,
     );
