@@ -2,8 +2,6 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 // Fills the onboarding's sample seams (`sample-seams.ts`): the sample then has its agent's cards.
 import "@/lib/agents/demo/sample";
-import { FLOW_MAIN } from "@/components/console/onboarding/flow/OnboardingFlowView";
-import { OnboardingBackground } from "@/components/console/onboarding/OnboardingBackground";
 import { composition } from "@/lib/composition";
 import { readNamingFlow } from "@/lib/console/onboarding/flow/readers";
 import { firstRun } from "@/lib/console/onboarding/flow/steps";
@@ -16,7 +14,7 @@ import { PROJECT_LIMIT_PARAM, PROJECT_LIMIT_VALUE } from "@/lib/platform/project
 import { listProjectsForOrganization } from "@/lib/platform/projects/queries";
 import { getSessionContext } from "@/lib/platform/session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
-import { CreateProjectForm } from "./CreateProjectForm";
+import { onboardingScreen } from "./screen";
 
 // @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
 // Remove this opt-out after verifying the segment passes validation without it.
@@ -104,22 +102,9 @@ export default async function OnboardingPage({
     isFirstProject: projects.length === 0,
   };
 
-  const ui = await composition.ui?.();
-  const ConsoleAccessGate = ui?.ConsoleAccessGate;
-  // The edition's backdrop (upstream's Lightfall streaks), else the core's soft light.
-  const Backdrop = ui?.OnboardingArt?.Backdrop ?? OnboardingBackground;
-  const page = (
-    <main className={FLOW_MAIN}>
-      <Backdrop level={0} step="name" />
-      {/* The naming step; the flow's steps follow at `/onboarding/<projectId>`. */}
-      <div className="relative z-10 w-full">
-        <CreateProjectForm
-          organization={formOrganization}
-          total={namingTotal}
-          workspaceName={workspaceName}
-        />
-      </div>
-    </main>
-  );
-  return ConsoleAccessGate ? <ConsoleAccessGate>{page}</ConsoleAccessGate> : page;
+  return onboardingScreen({
+    organization: formOrganization,
+    total: namingTotal,
+    workspaceName,
+  });
 }
