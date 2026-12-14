@@ -1,6 +1,9 @@
 import { type SQL, sql } from "drizzle-orm";
+import { ch, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { traceFilterCondition } from "@/lib/synthesis/traces/trace-filters";
+import { countMatchingTracesCh, scorerTracesCh, targetConditionCh } from "./clickhouse-reads";
 import type { ScorerDb } from "./store";
 import type { ScorerTarget, ScorerTrace } from "./types";
 
@@ -30,6 +33,14 @@ export async function loadScorerTraces(
   db: Pick<ScorerDb, "execute"> = getDb(),
 ): Promise<ScorerTrace[]> {
   if (traceIds.length === 0) return [];
+  const client = await telemetryReadClient();
+  if (client)
+    return scorerTracesCh(
+      client,
+      projectId,
+      ch`trace_id IN ${[...traceIds]}`,
+      raw("ORDER BY trace_id"),
+    );
   const ids = sql.join(
     traceIds.map((id) => sql`${id}`),
     sql`, `,
@@ -47,6 +58,14 @@ export async function latestMatchingTraces(
   limit: number,
   db: Pick<ScorerDb, "execute"> = getDb(),
 ): Promise<ScorerTrace[]> {
+  const client = await telemetryReadClient();
+  if (client)
+    return scorerTracesCh(
+      client,
+      projectId,
+      targetConditionCh(projectId, target),
+      ch`ORDER BY started_at DESC, trace_id LIMIT ${raw(String(Math.trunc(limit)))}`,
+    );
   return readTraces(
     sql`s.project_id = ${projectId} and ${targetCondition(projectId, target)}
       order by s.started_at desc, s.trace_id limit ${limit}`,
@@ -61,6 +80,8 @@ export async function countMatchingTraces(
   since: Date,
   db: Pick<ScorerDb, "execute"> = getDb(),
 ): Promise<number> {
+  const client = await telemetryReadClient();
+  if (client) return countMatchingTracesCh(client, projectId, target, since);
   const [row] = rowsOf<{ n: number }>(
     await db.execute(sql`select count(*)::int as n from otel_trace_summaries s
       where s.project_id = ${projectId} and s.started_at >= ${since.toISOString()}::timestamptz

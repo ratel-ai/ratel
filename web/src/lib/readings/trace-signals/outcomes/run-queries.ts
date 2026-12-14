@@ -1,6 +1,8 @@
 import { and, eq, gte, inArray, lt, max, sql } from "drizzle-orm";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import type {
   FusionCause,
@@ -579,10 +581,20 @@ export async function loadRunEndings(
       });
       out.set(row.trace_id, entry);
     }
-    const failed = await db.execute<{ trace_id: string }>(sql`
+    // The summaries come from ClickHouse when the telemetry reads go there (ADR-0025).
+    const client = await telemetryReadClient();
+    const failed = client
+      ? await chRows<{ trace_id: string }>(
+          client,
+          ch`SELECT trace_id FROM traces FINAL
+            WHERE project_id = ${projectId} AND has_error AND trace_id IN ${ids}`,
+        )
+      : (
+          await db.execute<{ trace_id: string }>(sql`
       select trace_id from otel_trace_summaries
-       where project_id = ${projectId} and has_error and trace_id = any(${list})`);
-    for (const row of failed.rows) {
+       where project_id = ${projectId} and has_error and trace_id = any(${list})`)
+        ).rows;
+    for (const row of failed) {
       const entry = out.get(row.trace_id);
       if (entry) entry.failed = true;
     }

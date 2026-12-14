@@ -1,6 +1,8 @@
 import { and, gte, lt, sql } from "drizzle-orm";
+import { toolClustersCh, traceTotalsCh } from "@/lib/agents/clickhouse-reads";
 import type { RunTriage } from "@/lib/agents/runtime/run";
 import { INVESTIGATE, NO_ACTION } from "@/lib/agents/runtime/run";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
 
@@ -9,7 +11,8 @@ import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
  * hours before, read from the trace summaries with no model, and the rules that pick what may be
  * wrong (a higher error rate, an error cluster on one tool, a latency or cost regression). No
  * candidate: the run ends with the digest and makes no card. Candidates: the cheap model decides
- * whether one is worth the strong model's run.
+ * whether one is worth the strong model's run. The summaries come from ClickHouse when the
+ * telemetry reads go there (`agents/clickhouse-reads.ts`).
  */
 
 export const SWEEP_WINDOW_MS = 24 * 60 * 60_000;
@@ -54,6 +57,16 @@ export async function readSweepDigest(
     readTraceTotals(db, projectId, from, now),
     readTraceTotals(db, projectId, before, from),
   ]);
+  const client = await telemetryReadClient();
+  if (client) {
+    const clusters = await toolClustersCh(
+      client,
+      projectId,
+      { before, from, now },
+      { minErrors: MIN_CLUSTER_ERRORS, samples: SAMPLE_TRACES, limit: 5 },
+    );
+    return { from, to: now, current, previous, clusters };
+  }
   const result = await db.execute(sql`
     select tool,
       count(*) filter (where ${t.startedAt} >= ${from.toISOString()}::timestamptz)::int as traces,
@@ -89,6 +102,8 @@ export async function readTraceTotals(
   start: Date,
   end: Date,
 ): Promise<TraceTotals> {
+  const client = await telemetryReadClient();
+  if (client) return traceTotalsCh(client, projectId, start, end);
   const t = otelTraceSummaries;
   const [row] = await db
     .select({
