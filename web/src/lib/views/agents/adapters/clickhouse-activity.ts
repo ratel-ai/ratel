@@ -1,6 +1,6 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { chTime, mergedKey, mergeParams, readRows } from "../../project-entities/clickhouse-read";
-import type { AgentWindow } from "../domain/types";
+import { AGENTS_NAV_WINDOW_DAYS, type AgentWindow } from "../domain/types";
 import type { AgentActivitySource, AgentHandoffRow, AgentStatsRow } from "../ports/store";
 
 /**
@@ -61,6 +61,143 @@ export function clickHouseAgentActivity(client: ClickHouseClient): AgentActivity
   };
 }
 
+/**
+ * The other reads of the Agents page over ClickHouse (RTL-2248): the same rows as the queries of
+ * `drizzle-store.ts` (`agentStatsQuery`, `agentToolsQuery`, `agentMcpServersQuery`,
+ * `handoffsQuery`, `agentEnvironmentsQuery`, `projectsWithAgentsQuery`), by the rules above.
+ */
+export interface AgentTelemetryReads {
+  environments(projectId: string, window: AgentWindow): Promise<string[]>;
+  stats(
+    projectId: string,
+    window: AgentWindow,
+    merges: ReadonlyMap<string, string>,
+    sources?: readonly string[],
+  ): Promise<AgentStatsRow[]>;
+  tools(
+    projectId: string,
+    sources: readonly string[],
+    window: AgentWindow,
+  ): Promise<AgentToolRow[]>;
+  servers(
+    projectId: string,
+    sources: readonly string[],
+    window: AgentWindow,
+  ): Promise<AgentServerRow[]>;
+  handoffs(
+    projectId: string,
+    window: AgentWindow,
+    merges: ReadonlyMap<string, string>,
+    sources?: readonly string[],
+  ): Promise<AgentHandoffRow[]>;
+  projectsWithAgents(projectIds: readonly string[], now: Date): Promise<string[]>;
+}
+
+export interface AgentToolRow {
+  tool: string;
+  calls: number;
+  errors: number;
+  p95_ms: number | null;
+}
+
+export interface AgentServerRow {
+  server: string;
+  calls: number;
+  errors: number;
+}
+
+const MAX_TOOLS = 200;
+const MAX_SERVERS = 100;
+const IS_ERROR = "(status_code = 2 OR has(attributes.keys, 'error.type'))";
+const TOOL_NAME = `if(attributes['gen_ai.tool.name'] != '', attributes['gen_ai.tool.name'],
+  replaceRegexpOne(name, '^execute_tool ?', ''))`;
+
+export function clickHouseAgentReads(client: ClickHouseClient): AgentTelemetryReads {
+  const read = <T>(query: string, params: Record<string, unknown>) =>
+    readRows<T>(client, query, params);
+  return {
+    async environments(projectId, window) {
+      const rows = await read<{ name: string }>(
+        ENVIRONMENTS_QUERY,
+        queryParams(projectId, window, new Map()),
+      );
+      return rows.map((row) => row.name);
+    },
+    async stats(projectId, window, merges, sources) {
+      const rows = await read<AgentScanRow>(agentsQuery(window, sources), {
+        ...queryParams(projectId, window, merges),
+        sources: sources ?? [],
+      });
+      return rows.slice(0, MAX_AGENTS).map(toStatsRow);
+    },
+    async tools(projectId, sources, window) {
+      const rows = await read<AgentToolRow>(
+        `SELECT ${TOOL_NAME} AS tool, count() AS calls, countIf(${IS_ERROR}) AS errors,
+            quantileExactInclusive(0.95)(duration_ms) AS p95_ms
+          FROM spans FINAL
+          WHERE ${agentSpans(window, sources)} AND span_class = 'tool'
+          GROUP BY tool
+          ORDER BY calls DESC, tool
+          LIMIT ${MAX_TOOLS}`,
+        { ...queryParams(projectId, window, new Map()), sources },
+      );
+      return rows.map((row) => ({ ...row, calls: Number(row.calls), errors: Number(row.errors) }));
+    },
+    async servers(projectId, sources, window) {
+      const rows = await read<AgentServerRow>(
+        `SELECT assumeNotNull(mcp_server) AS server, count() AS calls, countIf(${IS_ERROR}) AS errors
+          FROM spans FINAL
+          WHERE ${agentSpans(window, sources)} AND mcp_server IS NOT NULL AND mcp_role = 'consumed'
+          GROUP BY server
+          ORDER BY calls DESC, server
+          LIMIT ${MAX_SERVERS}`,
+        { ...queryParams(projectId, window, new Map()), sources },
+      );
+      return rows.map((row) => ({ ...row, calls: Number(row.calls), errors: Number(row.errors) }));
+    },
+    async handoffs(projectId, window, merges, sources) {
+      const touching = sources
+        ? " AND (agent_key IN {sources:Array(String)} OR caller_agent_key IN {sources:Array(String)})"
+        : "";
+      const rows = await read<AgentHandoffRow>(
+        `SELECT from_key, to_key, if(invocations > 0, invocations, traces) AS count
+          FROM (
+            SELECT ${mergedKey("caller_agent_key")} AS from_key, ${mergedKey("agent_key")} AS to_key,
+              countIf(operation_name = 'invoke_agent') AS invocations,
+              uniqExact(trace_id) AS traces
+            FROM spans FINAL
+            WHERE ${agentSpans(window)} AND caller_agent_key IS NOT NULL${touching}
+            GROUP BY from_key, to_key
+          )
+          WHERE from_key != to_key
+          ORDER BY count DESC, from_key, to_key
+          LIMIT ${MAX_HANDOFFS}`,
+        { ...queryParams(projectId, window, merges), sources: sources ?? [] },
+      );
+      return rows.map((row) => ({ ...row, count: Number(row.count) }));
+    },
+    async projectsWithAgents(projectIds, now) {
+      if (projectIds.length === 0) return [];
+      const rows = await read<{ id: string }>(
+        `SELECT project_id AS id
+          FROM spans FINAL
+          WHERE project_id IN {projectIds:Array(String)} AND agent_key IS NOT NULL
+            AND started_at >= {since:DateTime64(6, 'UTC')}
+          GROUP BY project_id
+          HAVING countIf(agent_source IS NULL OR agent_source != 'heuristic' OR service_name IS NULL
+              OR agent_key != service_name) > 0
+            OR uniqExact(agent_key) > 1`,
+        {
+          projectIds: [...projectIds],
+          since: chTime(new Date(now.getTime() - AGENTS_NAV_WINDOW_DAYS * DAY_MS)),
+        },
+      );
+      const found = new Set(rows.map((row) => row.id));
+      return projectIds.filter((id) => found.has(id));
+    },
+  };
+}
+
 // — Queries ————————————————————————————————————————————————————————————————————
 
 /**
@@ -69,7 +206,7 @@ export function clickHouseAgentActivity(client: ClickHouseClient): AgentActivity
  * span's); and its callers (`caller_traces`: the runs with a span of that caller, and
  * `caller_invocations`: the `invoke_agent` spans of that caller).
  */
-function agentsQuery(window: AgentWindow): string {
+function agentsQuery(window: AgentWindow, sources?: readonly string[]): string {
   return `
     SELECT agent AS key,
       count() AS calls,
@@ -97,7 +234,7 @@ function agentsQuery(window: AgentWindow): string {
           trace_id, operation_name, cost_usd, started_at, ended_at,
           status_code = 2 OR has(attributes.keys, 'error.type') AS failed
         FROM spans FINAL
-        WHERE ${agentSpans(window)}
+        WHERE ${agentSpans(window, sources)}
       )
       GROUP BY agent, trace_id
     )
@@ -117,7 +254,7 @@ const ENVIRONMENTS_QUERY = `
   LIMIT ${MAX_ENVIRONMENTS}`;
 
 /** The window's agent spans of the project; one environment's traces when the window names one. */
-function agentSpans(window: AgentWindow): string {
+function agentSpans(window: AgentWindow, sources?: readonly string[]): string {
   const environment = window.environment
     ? ` AND trace_id IN (
         SELECT trace_id FROM traces FINAL
@@ -125,7 +262,8 @@ function agentSpans(window: AgentWindow): string {
           AND started_at >= {environmentSince:DateTime64(6, 'UTC')} AND started_at < {until:DateTime64(6, 'UTC')}
       )`
     : "";
-  return `project_id = {projectId:String} AND agent_key IS NOT NULL
+  const agent = sources ? "agent_key IN {sources:Array(String)}" : "agent_key IS NOT NULL";
+  return `project_id = {projectId:String} AND ${agent}
     AND started_at >= {since:DateTime64(6, 'UTC')} AND started_at < {until:DateTime64(6, 'UTC')}${environment}`;
 }
 

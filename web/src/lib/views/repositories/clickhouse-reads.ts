@@ -333,3 +333,99 @@ export async function chToolCalls(
     seenAt: fromChDateTime(seen),
   }));
 }
+
+export type ChReleaseRow = {
+  release: string;
+  first: string;
+  last: string;
+  traces: number;
+  errors: number;
+  cost_usd: number;
+};
+
+/** The newest `maxTraces` traces of the window with a `release` property: its releases, newest first. */
+export function chReleases(
+  client: ClickHouseClient,
+  projectId: string,
+  since: Date,
+  until: Date,
+  maxTraces: number,
+  maxReleases: number,
+): Promise<ChReleaseRow[]> {
+  return chRows(
+    client,
+    ch`SELECT release, toString(min(started_at)) AS first, toString(max(started_at)) AS last,
+        count() AS traces, countIf(has_error) AS errors, toFloat64(sum(cost_usd)) AS cost_usd
+      FROM (${recentReleaseTraces(projectId, since, until, maxTraces)})
+      GROUP BY release
+      ORDER BY min(started_at) DESC
+      LIMIT ${raw(String(maxReleases))}`,
+  );
+}
+
+/** The traces of `releases` among the same newest traces: id, release and start. */
+export async function chReleaseTraces(
+  client: ClickHouseClient,
+  projectId: string,
+  since: Date,
+  until: Date,
+  maxTraces: number,
+  releases: readonly string[],
+): Promise<{ traceId: string; release: string; startedAt: Date }[]> {
+  if (releases.length === 0) return [];
+  const rows = await chRows<{ traceId: string; release: string; started: string }>(
+    client,
+    ch`SELECT trace_id AS traceId, release, toString(started_at) AS started
+      FROM (${recentReleaseTraces(projectId, since, until, maxTraces)})
+      WHERE release IN ${[...releases]}`,
+  );
+  return rows.map(({ started, ...row }) => ({ ...row, startedAt: fromChDateTime(started) }));
+}
+
+function recentReleaseTraces(
+  projectId: string,
+  since: Date,
+  until: Date,
+  maxTraces: number,
+): ChSql {
+  return ch`SELECT trace_id, started_at, has_error, cost_usd, properties['release'] AS release
+    FROM traces FINAL
+    WHERE project_id = ${projectId} AND started_at >= ${since} AND started_at <= ${until}
+      AND trimBoth(properties['release']) != ''
+    ORDER BY started_at DESC
+    LIMIT ${raw(String(maxTraces))}`;
+}
+
+/** The traces of one of `agentKeys` since `since`, newest first: a page of ids. */
+export async function chTracesOfKeys(
+  client: ClickHouseClient,
+  projectId: string,
+  agentKeys: readonly string[],
+  since: Date,
+  offset: number,
+  size: number,
+): Promise<{ traceId: string }[]> {
+  return chRows(
+    client,
+    ch`SELECT trace_id AS traceId FROM traces FINAL
+      WHERE project_id = ${projectId} AND started_at >= ${since} AND hasAny(agents, ${[...agentKeys]})
+      ORDER BY started_at DESC, trace_id
+      LIMIT ${raw(String(size))} OFFSET ${raw(String(offset))}`,
+  );
+}
+
+/** The `service.version` of a trace's first span that has one, the root first; null with none. */
+export async function chTraceVersion(
+  client: ClickHouseClient,
+  projectId: string,
+  traceId: string,
+): Promise<string | null> {
+  const [row] = await chRows<{ version: string }>(
+    client,
+    ch`SELECT argMin(attributes[${VERSION_ATTRIBUTE}], ${ROOT_FIRST}) AS version
+      FROM spans FINAL
+      WHERE project_id = ${projectId} AND trace_id = ${traceId} AND ${chHas(VERSION_ATTRIBUTE)}
+      GROUP BY trace_id`,
+  );
+  return row ? row.version : null;
+}

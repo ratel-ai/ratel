@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
+import { withTelemetryReads } from "@/lib/platform/clickhouse/read-store";
 import {
   CLICKHOUSE_SKIP,
   createTestClickHouse,
@@ -111,6 +112,7 @@ test("ClickHouse gives the Postgres figures: windows, environments, window edges
   );
 
   await check("no override");
+  await checkOtherReads("no override");
   const overrides = createDrizzleAgentOverrideStore(db);
   await overrides.changeOverride(
     PROJECT_ID,
@@ -124,7 +126,55 @@ test("ClickHouse gives the Postgres figures: windows, environments, window edges
     "user_1",
   );
   await check("writer merged into researcher, planner hidden, supervisor renamed");
+  await checkOtherReads("writer merged into researcher, planner hidden, supervisor renamed");
 });
+
+/**
+ * RTL-2248: the list, an agent's page, the handoffs, the environments and the nav check give the
+ * same answer with their spans and traces read from ClickHouse as from Postgres.
+ */
+async function checkOtherReads(label: string): Promise<void> {
+  const store = createDrizzleAgentStore(db);
+  const both = async <T>(name: string, read: () => Promise<T>): Promise<T> => {
+    const expected = await withTelemetryReads("postgres", read);
+    const actual = await withTelemetryReads("clickhouse", read);
+    assert.deepEqual(actual, expected, `${label}: ${name}`);
+    return expected;
+  };
+  const windows: [string, AgentWindow][] = [
+    ["the whole window", WINDOW],
+    ["staging only", { ...WINDOW, environment: "staging" }],
+  ];
+  for (const [name, window] of windows) {
+    for (const showHidden of [true, false]) {
+      await both(`listAgents ${name} ${showHidden}`, () =>
+        store.listAgents(PROJECT_ID, window, { showHidden }),
+      );
+      await both(`listHandoffs ${name} ${showHidden}`, () =>
+        store.listHandoffs(PROJECT_ID, window, { showHidden }),
+      );
+    }
+    await both(`listAgentEnvironments ${name}`, () =>
+      store.listAgentEnvironments(PROJECT_ID, window),
+    );
+    for (const key of [...AGENTS, "nobody"]) {
+      const detail = await both(`getAgent ${key} ${name}`, () =>
+        store.getAgent(PROJECT_ID, key, window),
+      );
+      if (key === "supervisor" && name === "the whole window") {
+        assert.ok(detail && detail.tools.length >= 2, "tools read");
+        assert.ok(detail && detail.mcpServers.length >= 1, "MCP servers read");
+      }
+    }
+  }
+  const projects = await both("projectsWithAgents", () =>
+    store.projectsWithAgents(
+      [OTHER_PROJECT_ID, "44444444-4444-4444-8444-444444444444", PROJECT_ID],
+      new Date(T0 + 3 * DAY),
+    ),
+  );
+  assert.deepEqual(projects, [OTHER_PROJECT_ID, PROJECT_ID]);
+}
 
 test("ClickHouse reads the newest version of a span, not a moved or replaced one", {
   skip,
@@ -168,7 +218,7 @@ async function seeded(): Promise<{ client: PGlite; db: TestDb }> {
       ('${OTHER_PROJECT_ID}', '${ORGANIZATION_ID}', 'Other', 'other');
   `);
   const db = drizzle(client, { schema }) as unknown as TestDb;
-  await insertOtelSpans(PROJECT_ID, [...variedSpans(), errorTypeRun()], db);
+  await insertOtelSpans(PROJECT_ID, [...variedSpans(), ...toolSpans(), errorTypeRun()], db);
   // Another project's spans, in the same traces and window: never read.
   await insertOtelSpans(
     OTHER_PROJECT_ID,
@@ -206,6 +256,28 @@ function variedSpans(): NewOtelSpan[] {
       attributes: {
         ...(index % 29 === 0 ? { "error.type": "timeout" } : { note: "x" }),
         "deployment.environment": trace % 3 === 0 ? "staging" : "prod",
+      },
+    });
+  });
+}
+
+/** 40 tool and MCP spans of the agents in the traces above: named by attribute or by span name. */
+function toolSpans(): NewOtelSpan[] {
+  return Array.from({ length: 40 }, (_, index) => {
+    const tool = ["search", "fetch", ""][index % 3] ?? "";
+    return span(7_000 + index, {
+      at: ((index * 13) % 70) * HOUR + index,
+      traceId: traceId(5_000 + (index % 60)),
+      durationMs: 10 + ((index * 97) % 900),
+      agentKey: AGENTS[index % 4] ?? null,
+      spanClass: index % 5 === 4 ? "other" : "tool",
+      name: index % 2 === 0 ? `execute_tool ${tool || "lookup"}` : "call",
+      statusCode: index % 7 === 0 ? 2 : 1,
+      mcpServer: index % 4 === 0 ? (index % 8 === 0 ? "files" : "search") : null,
+      mcpRole: index % 4 === 0 ? (index % 3 === 0 ? "served" : "consumed") : null,
+      attributes: {
+        ...(tool ? { "gen_ai.tool.name": tool } : {}),
+        ...(index % 11 === 0 ? { "error.type": "timeout" } : {}),
       },
     });
   });

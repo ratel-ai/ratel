@@ -1,7 +1,11 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import {
+  type McpCaller,
+  type McpCallingAgent,
   type McpServerList,
+  type McpServerRef,
   type McpServerWindow,
+  type McpValueCount,
   type StatsRow,
   toServerRow,
 } from "../mcp-servers/queries";
@@ -50,11 +54,11 @@ const MAX_ROWS = 5_000;
 const DAY_MS = 86_400_000;
 
 /** The span's environment, as Postgres' `coalesce` of the two attributes; null with neither. */
-const ENVIRONMENT = `multiIf(
+export const ENVIRONMENT = `multiIf(
     mapContains(attributes, 'deployment.environment.name'), attributes['deployment.environment.name'],
     mapContains(attributes, 'deployment.environment'), attributes['deployment.environment'],
     NULL)`;
-const IS_ERROR = `(status_code = 2 OR has(attributes.keys, 'error.type'))`;
+export const IS_ERROR = `(status_code = 2 OR has(attributes.keys, 'error.type'))`;
 
 /** The servers list from ClickHouse: the stats and the environments, at once. */
 export function clickHouseMcpServers(client: ClickHouseClient): McpServersSource {
@@ -88,6 +92,179 @@ export function clickHouseMcpServers(client: ClickHouseClient): McpServersSource
   };
 }
 
+/**
+ * The other reads of the MCP server pages over ClickHouse (RTL-2248): the same rows as
+ * `getMcpServer`, `listMcpEnvironments` and `projectsWithMcpSpans` (`mcp-servers/queries.ts`).
+ * A provided call's agent is read from its parent span among the spans of the same traces that
+ * started at most a day before the window, as `listAgentMcpCalls` here does.
+ */
+export interface McpServerReads {
+  environments(projectId: string, window: McpServerWindow): Promise<string[]>;
+  /** One server's sides, busiest first. */
+  roles(projectId: string, key: string, window: McpServerWindow): Promise<StatsRow[]>;
+  tools(
+    projectId: string,
+    ref: Required<McpServerRef>,
+    window: McpServerWindow,
+  ): Promise<McpToolRow[]>;
+  facets(
+    projectId: string,
+    ref: Required<McpServerRef>,
+    window: McpServerWindow,
+  ): Promise<McpFacetRow[]>;
+  agents(
+    projectId: string,
+    ref: Required<McpServerRef>,
+    window: McpServerWindow,
+  ): Promise<McpCallingAgent[]>;
+  callers(
+    projectId: string,
+    ref: Required<McpServerRef>,
+    window: McpServerWindow,
+  ): Promise<McpCaller[]>;
+  projectsWithMcpSpans(projectIds: readonly string[], since: Date): Promise<string[]>;
+}
+
+export interface McpToolRow {
+  tool: string;
+  calls: number;
+  errors: number;
+  p50_ms: number;
+  p95_ms: number;
+}
+
+export type McpFacetRow = McpValueCount & { facet: "protocol" | "transport" };
+
+const MAX_TOOLS = 200;
+const MAX_AGENTS = 50;
+const MAX_CALLERS = 50;
+const MAX_FACET_VALUES = 20;
+
+/** A text attribute as Postgres' `->>`: null when the key is missing. */
+function attribute(key: string): string {
+  return `if(mapContains(attributes, '${key}'), attributes['${key}'], NULL)`;
+}
+
+export function clickHouseMcpServerReads(client: ClickHouseClient): McpServerReads {
+  const serverSpans = (window: McpServerWindow) =>
+    `${mcpSpans(window)} AND mcp_server = {key:String} AND mcp_role = {role:String}`;
+  const refParams = (projectId: string, ref: Required<McpServerRef>, window: McpServerWindow) => ({
+    ...windowParams(projectId, window),
+    key: ref.key,
+    role: ref.role,
+  });
+  const counted = <T extends { calls: number | string }>(rows: T[]) =>
+    rows.map((row) => ({ ...row, calls: Number(row.calls) }));
+  return {
+    async environments(projectId, window) {
+      const rows = await readRows<{ value: string }>(
+        client,
+        ENVIRONMENTS_QUERY,
+        windowParams(projectId, window),
+      );
+      return rows.map((row) => row.value);
+    },
+    async roles(projectId, key, window) {
+      const rows = await readRows<ServerScanRow>(client, serverStatsQuery(window, true), {
+        ...windowParams(projectId, window),
+        key,
+      });
+      return rows.slice(0, MAX_SERVERS).map(({ environments: _, ...row }) => ({
+        ...row,
+        first_seen_at: new Date(Number(row.first_ms)),
+        last_seen_at: new Date(Number(row.last_ms)),
+        version: row.has_version ? row.version : null,
+      }));
+    },
+    async tools(projectId, ref, window) {
+      const raw = `if(mapContains(attributes, 'gen_ai.tool.name'), attributes['gen_ai.tool.name'],
+        replaceRegexpOne(name, '^(MCP send )?tools/call ?', ''))`;
+      const rows = await readRows<McpToolRow>(
+        client,
+        `SELECT ${withoutServerPrefix(raw, "{key:String}")} AS tool,
+            count() AS calls,
+            countIf(${IS_ERROR}) AS errors,
+            quantileExactInclusive(0.5)(duration_ms) AS p50_ms,
+            quantileExactInclusive(0.95)(duration_ms) AS p95_ms
+          FROM spans FINAL
+          WHERE ${serverSpans(window)}
+          GROUP BY tool
+          ORDER BY calls DESC, tool
+          LIMIT ${MAX_TOOLS}`,
+        refParams(projectId, ref, window),
+      );
+      return counted(rows).map((row) => ({ ...row, errors: Number(row.errors) }));
+    },
+    async facets(projectId, ref, window) {
+      const rows = await readRows<McpFacetRow>(
+        client,
+        `SELECT facet, assumeNotNull(facet_value) AS value, count() AS calls
+          FROM (
+            SELECT arrayJoin([
+                tuple('protocol', ${attribute("mcp.protocol.version")}),
+                tuple('transport', ${attribute("network.transport")})
+              ]) AS f, tupleElement(f, 1) AS facet, tupleElement(f, 2) AS facet_value
+            FROM spans FINAL
+            WHERE ${serverSpans(window)}
+          )
+          WHERE facet_value IS NOT NULL
+          GROUP BY facet, value
+          ORDER BY facet, calls DESC, value
+          LIMIT ${MAX_FACET_VALUES * 2}`,
+        refParams(projectId, ref, window),
+      );
+      return counted(rows);
+    },
+    async agents(projectId, ref, window) {
+      const rows = await readRows<McpCallingAgent>(
+        client,
+        `SELECT coalesce(s.agent_key, s.caller_agent_key, p.agent_key, p.caller_agent_key) AS agent,
+            count() AS calls
+          FROM (
+            SELECT trace_id, parent_span_id, agent_key, caller_agent_key
+            FROM spans FINAL WHERE ${serverSpans(window)}
+          ) AS s
+          LEFT JOIN (
+            SELECT trace_id, span_id, agent_key, caller_agent_key
+            FROM spans FINAL
+            WHERE project_id = {projectId:String} AND started_at >= {parentSince:DateTime64(6, 'UTC')}
+              AND trace_id IN (SELECT trace_id FROM spans FINAL WHERE ${serverSpans(window)})
+          ) AS p ON p.trace_id = s.trace_id AND p.span_id = s.parent_span_id
+          GROUP BY agent
+          ORDER BY calls DESC, agent NULLS LAST
+          LIMIT ${MAX_AGENTS}`,
+        refParams(projectId, ref, window),
+      );
+      return counted(rows);
+    },
+    async callers(projectId, ref, window) {
+      const rows = await readRows<McpCaller>(
+        client,
+        `SELECT mcp_client AS client, count() AS calls
+          FROM spans FINAL
+          WHERE ${serverSpans(window)}
+          GROUP BY client
+          ORDER BY calls DESC, client NULLS LAST
+          LIMIT ${MAX_CALLERS}`,
+        refParams(projectId, ref, window),
+      );
+      return counted(rows);
+    },
+    async projectsWithMcpSpans(projectIds, since) {
+      const rows = await readRows<{ id: string }>(
+        client,
+        `SELECT DISTINCT project_id AS id
+          FROM spans FINAL
+          WHERE project_id IN {projectIds:Array(String)} AND mcp_server IS NOT NULL
+            AND started_at >= {since:DateTime64(6, 'UTC')}`,
+        { projectIds: [...projectIds], since: chTime(since) },
+      );
+      const found = new Set(rows.map((row) => row.id));
+      return projectIds.filter((id) => found.has(id));
+    },
+  };
+}
+
 /** The calls per agent and server from ClickHouse: one scan, busiest first. */
 export function clickHouseAgentMcpCalls(client: ClickHouseClient): AgentMcpCallsSource {
   return async (projectId, window, merges) => {
@@ -107,7 +284,7 @@ export function clickHouseAgentMcpCalls(client: ClickHouseClient): AgentMcpCalls
 // — Queries ————————————————————————————————————————————————————————————————————
 
 /** One row per server and side: calls, errors, p95, sessions, first and last seen, the newest version. */
-function serverStatsQuery(window: McpServerWindow): string {
+function serverStatsQuery(window: McpServerWindow, onlyKey = false): string {
   // Every server, so that the environments of the cut ones count too: the list cuts at 200.
   const environments = window.environment
     ? ""
@@ -124,7 +301,7 @@ function serverStatsQuery(window: McpServerWindow): string {
       argMaxIf(attributes['service.version'], started_at,
         mcp_role = 'provided' AND mapContains(attributes, 'service.version')) AS version${environments}
     FROM spans FINAL
-    WHERE ${mcpSpans(window)}
+    WHERE ${mcpSpans(window)}${onlyKey ? " AND mcp_server = {key:String}" : ""}
     GROUP BY key, role
     ORDER BY calls DESC, key, role`;
 }
@@ -315,7 +492,7 @@ function mcpSpans(window: EntityWindow, alias = ""): string {
 }
 
 /** A tool name less its server prefix (`mcp__<server>__`, `<server>__`); `(unnamed)` when empty. */
-function withoutServerPrefix(raw: string, server: string): string {
+export function withoutServerPrefix(raw: string, server: string): string {
   const stripped = `multiIf(
       startsWith(${raw}, concat('mcp__', ${server}, '__')), substringUTF8(${raw}, lengthUTF8(${server}) + 8),
       startsWith(${raw}, concat(${server}, '__')), substringUTF8(${raw}, lengthUTF8(${server}) + 3),
@@ -341,7 +518,7 @@ interface CallsRow {
   errors: string | number;
 }
 
-function windowParams(projectId: string, window: EntityWindow): Record<string, unknown> {
+export function windowParams(projectId: string, window: EntityWindow): Record<string, unknown> {
   return {
     projectId,
     since: chTime(window.since),

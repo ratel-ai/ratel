@@ -1,7 +1,10 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { McpRole } from "@/lib/ingest/otlp/dimensions";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 import type { AgentToolEntry, AgentToolFailure } from "./agents-model";
+import { clickHouseEntityReads, type EntityReads } from "./clickhouse-entities";
+import { clickHouseAgentMcpCalls } from "./clickhouse-mcp";
 import { type DailyRow, dailySeries, dayOf, windowDays } from "./days";
 
 /**
@@ -20,6 +23,9 @@ import { type DailyRow, dailySeries, dayOf, windowDays } from "./days";
  * window, so Postgres reads the partial indexes
  * `otel_spans_project_agent_key_started_idx` and
  * `otel_spans_project_mcp_server_started_idx`.
+ *
+ * With the trace reads on ClickHouse (`telemetryReadClient`), each read takes the same rows from
+ * `clickhouse-entities.ts` (RTL-2248).
  */
 
 export interface EntityWindow {
@@ -100,6 +106,12 @@ const PARENT_JOIN = sql`left join lateral (
       limit 1
     ) p on s.parent_span_id is not null`;
 
+/** The ClickHouse reads when the trace reads use ClickHouse, else null (Postgres). */
+async function clickHouseReads(): Promise<EntityReads | null> {
+  const client = await telemetryReadClient();
+  return client ? clickHouseEntityReads(client) : null;
+}
+
 /** How many MCP servers each agent calls, by agent key. Merged keys read as their target. */
 export async function countAgentMcpServers(
   projectId: string,
@@ -107,9 +119,10 @@ export async function countAgentMcpServers(
   merges: ReadonlyMap<string, string>,
   db: ReadDb,
 ): Promise<Map<string, number>> {
-  const rows = rowsOf<CountRow>(
-    await db.execute(agentMcpServerCountsQuery(projectId, window, merges)),
-  );
+  const ch = await clickHouseReads();
+  const rows = ch
+    ? await ch.agentMcpServerCounts(projectId, window, merges)
+    : rowsOf<CountRow>(await db.execute(agentMcpServerCountsQuery(projectId, window, merges)));
   return new Map(rows.map((row) => [row.key, Number(row.count)]));
 }
 
@@ -120,6 +133,8 @@ export async function listAgentMcpCalls(
   merges: ReadonlyMap<string, string>,
   db: ReadDb,
 ): Promise<AgentMcpCalls[]> {
+  const client = await telemetryReadClient();
+  if (client) return clickHouseAgentMcpCalls(client)(projectId, window, merges);
   return rowsOf<AgentMcpCallsRow>(
     await db.execute(agentMcpCallsQuery(projectId, window, merges)),
   ).map((row) => ({ ...row, calls: Number(row.calls), errors: Number(row.errors) }));
@@ -132,7 +147,10 @@ export async function listAgentTools(
   window: EntityWindow,
   db: ReadDb,
 ): Promise<AgentToolEntry[]> {
-  const rows = rowsOf<AgentToolRow>(await db.execute(agentToolsQuery(projectId, sources, window)));
+  const ch = await clickHouseReads();
+  const rows = ch
+    ? await ch.agentTools(projectId, sources, window)
+    : rowsOf<AgentToolRow>(await db.execute(agentToolsQuery(projectId, sources, window)));
   return rows.map((row) => {
     const calls = Number(row.calls);
     const errors = Number(row.errors);
@@ -158,9 +176,18 @@ export async function listAgentToolFailures(
   window: EntityWindow,
   db: ReadDb,
 ): Promise<AgentToolFailure[]> {
-  const rows = rowsOf<AgentToolFailureRow>(
-    await db.execute(agentToolFailuresQuery(projectId, sources, window)),
-  );
+  const ch = await clickHouseReads();
+  const rows = ch
+    ? await ch.agentToolFailures(
+        projectId,
+        sources,
+        window,
+        FAILED_CALLS_PER_TOOL,
+        FAILURE_PREVIEW_CHARS,
+      )
+    : rowsOf<AgentToolFailureRow>(
+        await db.execute(agentToolFailuresQuery(projectId, sources, window)),
+      );
   return rows.map((row) => ({
     tool: row.tool,
     server: row.server,
@@ -187,11 +214,20 @@ export async function listMcpServerExtras(
   window: EntityWindow,
   db: ReadDb,
 ): Promise<Map<string, McpServerExtras>> {
-  const [daily, reach, errors] = await Promise.all([
-    db.execute(mcpDailyCallsQuery(projectId, window)).then(rowsOf<DailyRow & { role: McpRole }>),
-    db.execute(mcpReachQuery(projectId, window)).then(rowsOf<ReachRow>),
-    db.execute(mcpLastErrorsQuery(projectId, window)).then(rowsOf<LastErrorRow>),
-  ]);
+  const ch = await clickHouseReads();
+  const [daily, reach, errors]: [(DailyRow & { role: McpRole })[], ReachRow[], LastErrorRow[]] = ch
+    ? await Promise.all([
+        ch.mcpDailyCalls(projectId, window),
+        ch.mcpReach(projectId, window),
+        ch.mcpLastErrors(projectId, window),
+      ])
+    : await Promise.all([
+        db
+          .execute(mcpDailyCallsQuery(projectId, window))
+          .then(rowsOf<DailyRow & { role: McpRole }>),
+        db.execute(mcpReachQuery(projectId, window)).then(rowsOf<ReachRow>),
+        db.execute(mcpLastErrorsQuery(projectId, window)).then(rowsOf<LastErrorRow>),
+      ]);
   const days = dailySeries(
     daily.map((row) => ({ ...row, key: mcpServerId(row.key, row.role) })),
     windowDays(window),
@@ -230,14 +266,27 @@ export async function getMcpServerDetailExtras(
   window: EntityWindow,
   db: ReadDb,
 ): Promise<McpServerDetailExtras> {
-  const [latency, reach, top, recent] = await Promise.all([
-    db
-      .execute(mcpServerP50Query(projectId, ref, window))
-      .then(rowsOf<{ p50_ms: number | string | null }>),
-    db.execute(mcpReachQuery(projectId, window, ref)).then(rowsOf<ReachRow>),
-    db.execute(mcpTopErrorsQuery(projectId, ref, window)).then(rowsOf<TopErrorRow>),
-    db.execute(mcpRecentErrorsQuery(projectId, ref, window)).then(rowsOf<RecentErrorRow>),
-  ]);
+  const ch = await clickHouseReads();
+  const [latency, reach, top, recent]: [
+    { p50_ms: number | string | null }[],
+    ReachRow[],
+    TopErrorRow[],
+    RecentErrorRow[],
+  ] = ch
+    ? await Promise.all([
+        ch.mcpServerP50(projectId, ref, window).then((p50_ms) => [{ p50_ms }]),
+        ch.mcpReach(projectId, window, ref),
+        ch.mcpTopErrors(projectId, ref, window),
+        ch.mcpRecentErrors(projectId, ref, window),
+      ])
+    : await Promise.all([
+        db
+          .execute(mcpServerP50Query(projectId, ref, window))
+          .then(rowsOf<{ p50_ms: number | string | null }>),
+        db.execute(mcpReachQuery(projectId, window, ref)).then(rowsOf<ReachRow>),
+        db.execute(mcpTopErrorsQuery(projectId, ref, window)).then(rowsOf<TopErrorRow>),
+        db.execute(mcpRecentErrorsQuery(projectId, ref, window)).then(rowsOf<RecentErrorRow>),
+      ]);
   const tools = new Map<string, McpToolErrors>();
   for (const [tool, rows] of groupReach(reach, (row) => row.tool)) {
     tools.set(tool, { topError: null, callers: busiest(rows, (row) => row.agent) });
