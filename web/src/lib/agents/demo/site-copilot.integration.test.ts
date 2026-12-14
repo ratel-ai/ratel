@@ -7,10 +7,10 @@ import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentCards, agentMemoryItems, agentMessages, agentThreads } from "@/lib/agents/schema";
 import { DEMO_AGENT_QUESTION } from "@/lib/console/onboarding/tour-steps";
+import { seedSiteCopilot } from "@/lib/console/seed/site-copilot-seed";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import { seedSiteCopilot } from "@/lib/console/seed/site-copilot-seed";
 import { seedSiteCopilotAgent } from "./site-copilot";
 
 const ORG = LOCAL_ORGANIZATION_ID;
