@@ -441,6 +441,7 @@ jobs:
           src/lib/views/home/clickhouse-trace-events.integration.test.ts
           src/lib/views/intents/clickhouse-trace-events.integration.test.ts
           src/lib/views/scorers/clickhouse-trace-events.integration.test.ts
+          src/lib/views/scorers/sweep-tasks-clickhouse.integration.test.ts
           src/lib/views/eval-gate/clickhouse-trace-events.integration.test.ts
           src/lib/views/traces/sentiment/clickhouse-trace-events.integration.test.ts
           src/lib/views/quality/trace-events-clickhouse.integration.test.ts

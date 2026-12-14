@@ -8,7 +8,7 @@ import { CLOSED_SINCE_SLACK_MS } from "@/lib/readings/trace-signals/sweep";
 import { settledBefore } from "@/lib/synthesis/traces/summary-refresh";
 import type { EvalDb } from "@/lib/views/eval-gate/runs";
 import { runCheck } from "./check";
-import { type SweepCursor, sweepSliceCh } from "./clickhouse-reads";
+import { type SweepCursor, sweepSliceCh, tracesOfTasksCh } from "./clickhouse-reads";
 import { JUDGE_BATCH_SIZE, type JudgeDeps, judgeTraces, resolveJudgeEngine } from "./judge";
 import { openRunTraces, scorePresetTraces } from "./preset";
 import { inSample } from "./sample";
@@ -20,7 +20,7 @@ import {
   scoredTraceIds,
   scorersOf,
 } from "./store";
-import { loadScorerTraces, rowsOf, targetCondition, taskTraces } from "./traces";
+import { loadScorerTraces, rowsOf, targetCondition } from "./traces";
 import type { ScoreOutcome, Scorer, ScorerTrace } from "./types";
 
 type Db = ReturnType<typeof getDb>;
@@ -264,7 +264,9 @@ type SliceRow = {
 /**
  * The slice on ClickHouse (ADR-0025): the scorer's cursor, the clock and the bounds are read in
  * Postgres (in the sweep's transaction, as the Postgres slice reads them), the traces in
- * ClickHouse, then the scorer's tasks in Postgres for the traces of the slice only.
+ * ClickHouse, then the scorer's tasks from ClickHouse's `trace_tasks` for the traces of the slice
+ * only (RTL-2285: the Postgres `trace_events` that `taskTraces` joins gets no new rows once
+ * ClickHouse is the only store).
  */
 async function sliceFromClickHouse(
   client: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
@@ -297,18 +299,7 @@ async function sliceFromClickHouse(
   let inTasks: Set<string> | null = null;
   if (scorer.tasks) {
     const candidates = rows.filter((row) => row.matches).map((row) => row.trace_id);
-    inTasks = new Set();
-    if (scorer.tasks.length > 0 && candidates.length > 0) {
-      const ids = sql.join(
-        candidates.map((id) => sql`${id}`),
-        sql`, `,
-      );
-      const found = rowsOf<{ id: string }>(
-        await tx.execute(sql`select t.id from (${taskTraces(scorer.projectId, scorer.tasks)}) as t (id)
-          where t.id in (${ids})`),
-      );
-      inTasks = new Set(found.map((row) => row.id));
-    }
+    inTasks = await tracesOfTasksCh(client, scorer.projectId, scorer.tasks, candidates);
   }
   return rows.map((row) => ({
     trace_id: row.trace_id,
