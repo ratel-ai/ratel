@@ -167,13 +167,14 @@ export type EditionUi = {
    */
   ScopeSwitcher?: ComponentType<{ projects: readonly EditionProject[]; collapsed: boolean }>;
   /**
-   * The first-run screen's art (`/onboarding`): the full-bleed backdrop and the badge heading its
-   * naming step. Without it, the core's soft light and the mark.
+   * The first-run screen's art (`/onboarding`): the full-bleed backdrop. Without it, the core's
+   * soft light.
    */
   OnboardingArt?: {
     /** Follows the flow: it may fill with `level` and react when `step` changes. */
     Backdrop: ComponentType<OnboardingBackdropProps>;
-    Emblem: ComponentType<{ tone?: "coral" | "mint" }>;
+    /** No longer drawn by the core (the naming step from before the flow had it). */
+    Emblem?: ComponentType<{ tone?: "coral" | "mint" }>;
   };
   /**
    * A short line under the signed-in person's name and email at the top of the account menu (Cloud:

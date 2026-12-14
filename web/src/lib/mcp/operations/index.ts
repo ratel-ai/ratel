@@ -141,8 +141,8 @@ export function assembleOperations(
   const includeWrites = options.includeWrites ?? true;
   const core = [
     ...scopeOperations(),
-    ...onboardingOperations(),
-    ...agentDraftOperations(),
+    // A person's setup tools: the agents' own toolsets never had them.
+    ...(options.projectAgentToolset ? [] : [...onboardingOperations(), ...agentDraftOperations()]),
     ...overviewOperations(),
     ...catalogOperations(),
     ...agentConfigOperations(),

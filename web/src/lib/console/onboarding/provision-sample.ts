@@ -21,9 +21,8 @@ import { reportServerException, trackProductEvent } from "@/lib/platform/telemet
  *
  *   1. The organization has no projects at all. This is what stops the first
  *      deploy from dropping an unrequested project into an established account
- *      that is busy using the product. Checked first here, because the console
- *      scope has already loaded the list: an organization with projects never
- *      reaches the table.
+ *      that is busy using the product. Checked first here: an organization with projects
+ *      never reaches the table.
  *   2. The organization has never been seeded (no `sample_project_seeds` row).
  *      This is what stops a deleted sample project coming back: the mark lives
  *      on the organization, not on the project row. Owned (ADR-0004): upstream

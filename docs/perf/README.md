@@ -97,8 +97,8 @@ differ by a third, so read a change there with `--rounds 2` and `--runs 20` befo
 For the edition's spans too (`ee.gate.*`, `ee.session`, `ee.nav.hidden`, `ee.platform_admin`), run
 the Cloud edition (ee/src checked out, `RATEL_COMPOSITION=cloud`, `DEV_AUTH_BYPASS=1`) against a
 database that has its tables: for `ratel_perf`, apply them once with
-`DATABASE_URL=… npx tsx src/src/db/migrate-cli.ts` in `ee/`, then open the console. The
-first visit seeds the dev user's sample project.
+`DATABASE_URL=… npx tsx src/src/db/migrate-cli.ts` in `ee/`, run `pnpm perf:seed --cloud` for the
+dev user's sample project, then open the console.
 
 ## Another target
 

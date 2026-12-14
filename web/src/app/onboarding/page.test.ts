@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { resetConfigForTests } from "@/config";
 import { composition } from "@/lib/composition";
 import OnboardingPage from "./page";
 
@@ -10,6 +11,7 @@ afterEach(() => {
   composition.session.resolveSession = resolveSession;
   if (databaseUrl === undefined) delete process.env.DATABASE_URL;
   else process.env.DATABASE_URL = databaseUrl;
+  resetConfigForTests();
 });
 
 const open = () => OnboardingPage({ searchParams: Promise.resolve({}) });
@@ -20,11 +22,13 @@ const redirectsTo = (target: string) => (err: { digest?: string }) =>
 
 test("without a database, /onboarding sends the reader to the console entry, which says why", async () => {
   delete process.env.DATABASE_URL;
+  resetConfigForTests();
   await assert.rejects(open(), redirectsTo("/"));
 });
 
 test("without a session, /onboarding sends the reader to the console entry, not to a form", async () => {
   process.env.DATABASE_URL = "postgres://ratel:ratel@127.0.0.1:1/ratel";
+  resetConfigForTests();
   composition.session.resolveSession = async () => null;
   await assert.rejects(open(), redirectsTo("/"));
 });
