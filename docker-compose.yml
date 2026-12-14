@@ -36,8 +36,6 @@ x-platform-env: &platform-env
   CLICKHOUSE_DATABASE: ratel
   # The user of RQL on ClickHouse: `web` creates it at boot with this password.
   CLICKHOUSE_RQL_PASSWORD: ${CLICKHOUSE_RQL_PASSWORD:-ratel_rql}
-  # 1: ClickHouse is the only store of the trace data. 0: Postgres gets a copy too.
-  CLICKHOUSE_ONLY: ${CLICKHOUSE_ONLY:-0}
 
 services:
   db:
@@ -117,7 +115,6 @@ services:
       CLICKHOUSE_USER: ratel
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-ratel}
       CLICKHOUSE_DATABASE: ratel
-      CLICKHOUSE_ONLY: ${CLICKHOUSE_ONLY:-0}
       RATEL_ORG_NAME: ${RATEL_ORG_NAME:-}
       TRACE_SIGNALS_HASH_SALT: ${TRACE_SIGNALS_HASH_SALT:-}
       TRACE_TURNS_IDLE_CLOSE_MS: "1000"

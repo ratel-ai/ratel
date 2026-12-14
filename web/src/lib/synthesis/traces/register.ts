@@ -3,17 +3,12 @@ import { FILL_TRACE_PROPERTIES_JOB, fillPayloadNames } from "@/lib/ingest/proper
 import { createBackgroundObservability } from "@/lib/jobs/observability";
 import { getDb } from "@/lib/platform/db/client";
 import { backfillTraceProperties } from "./property-backfill";
-import {
-  pruneExpiredOtelLogs,
-  pruneExpiredOtelSpans,
-  pruneExpiredOtlpRawExports,
-  pruneExpiredTraceSummaries,
-} from "./queries";
+import { pruneExpiredOtlpRawExports } from "./queries";
 import { refreshTraceSummaries, type TraceSummaryRefreshResult } from "./summary-refresh";
 
 type TrackSystemEvent = ReturnType<typeof createBackgroundObservability>["trackSystemEvent"];
 
-/** Folds newly received spans into `otel_trace_summaries`; reports under upstream's heartbeat keys. */
+/** Folds newly received spans into the trace summaries; reports under upstream's heartbeat keys. */
 export function refreshStep(
   refresh: () => Promise<TraceSummaryRefreshResult> = () => refreshTraceSummaries(),
   track: TrackSystemEvent = createBackgroundObservability().trackSystemEvent,
@@ -41,46 +36,6 @@ export function refreshStep(
   };
 }
 
-type RetentionPrunes = {
-  pruneExpiredOtelSpans: () => Promise<number>;
-  pruneExpiredOtelLogs: () => Promise<number>;
-  pruneExpiredTraceSummaries: () => Promise<number>;
-};
-
-/**
- * The three retention passes over received telemetry, one bounded batch each per tick, run only
- * when the operator has turned retention deletion on. The step results keep upstream's heartbeat
- * keys.
- */
-export function retentionSteps(
-  prunes: RetentionPrunes = {
-    pruneExpiredOtelSpans: () => pruneExpiredOtelSpans(),
-    pruneExpiredOtelLogs: () => pruneExpiredOtelLogs(),
-    pruneExpiredTraceSummaries: () => pruneExpiredTraceSummaries(),
-  },
-): { spans: DrainStep; logs: DrainStep; summaries: DrainStep } {
-  return {
-    spans: {
-      name: "otel_spans_prune",
-      phase: "after",
-      retentionOnly: true,
-      run: async () => ({ otelSpansPruned: await prunes.pruneExpiredOtelSpans() }),
-    },
-    logs: {
-      name: "otel_logs_prune",
-      phase: "after",
-      retentionOnly: true,
-      run: async () => ({ otelLogsPruned: await prunes.pruneExpiredOtelLogs() }),
-    },
-    summaries: {
-      name: "trace_summary_prune",
-      phase: "after",
-      retentionOnly: true,
-      run: async () => ({ traceSummariesPruned: await prunes.pruneExpiredTraceSummaries() }),
-    },
-  };
-}
-
 /**
  * Raw OTLP request bodies (RC-404): one bounded batch past `OTLP_RAW_RETENTION_DAYS`. They are a
  * capped debugging buffer, not telemetry the quality history needs, so they expire whatever
@@ -96,10 +51,8 @@ export function otlpRawPruneStep(
   };
 }
 
-const retention = retentionSteps();
-
-// Upstream's order: the raw prune runs first, then spans and logs are pruned before the refresh,
-// summaries after it.
+// The raw prune runs first, then the refresh. The retention of spans, logs and summaries is
+// ClickHouse's (`platform/clickhouse/upkeep.ts`).
 export const tracesRegistration: Registration = {
   jobs: {
     // RTL-395: the stored traces of the raw store's window get a newly indexed property's values.
@@ -109,11 +62,5 @@ export const tracesRegistration: Registration = {
       return backfillTraceProperties(getDb(), { projectId: job.projectId, names, apply: true });
     },
   },
-  drainSteps: [
-    otlpRawPruneStep(),
-    retention.spans,
-    retention.logs,
-    refreshStep(),
-    retention.summaries,
-  ],
+  drainSteps: [otlpRawPruneStep(), refreshStep()],
 };

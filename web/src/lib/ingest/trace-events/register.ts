@@ -1,24 +1,21 @@
 import type { Registration } from "@/lib/contracts/registry";
-import { pruneExpiredRuntimeEventRejects, pruneExpiredRuntimeEvents } from "./maintenance";
+import { pruneExpiredRuntimeEventRejects, pruneExpiredTraceEventCommits } from "./maintenance";
 
 /**
- * What runtime-event ingest contributes to the drain: the two retention passes, one
- * bounded batch each per tick, run only when the operator has turned retention deletion
- * on. The step results keep upstream's heartbeat keys.
+ * What runtime-event ingest contributes to the drain: the retention of reject metadata and of
+ * `trace_event_commits`, one bounded batch each per tick, run only when the operator has turned
+ * retention deletion on. The events themselves expire in ClickHouse (`platform/clickhouse/upkeep.ts`).
  */
 export const ingestTraceEventsRegistration: Registration = {
   drainSteps: [
     {
-      name: "runtime_events_prune",
-      phase: "after",
-      retentionOnly: true,
-      run: async () => ({ runtimeEventsPruned: await pruneExpiredRuntimeEvents() }),
-    },
-    {
       name: "runtime_event_rejects_prune",
       phase: "after",
       retentionOnly: true,
-      run: async () => ({ runtimeEventRejectsPruned: await pruneExpiredRuntimeEventRejects() }),
+      run: async () => ({
+        runtimeEventRejectsPruned: await pruneExpiredRuntimeEventRejects(),
+        traceEventCommitsPruned: await pruneExpiredTraceEventCommits(),
+      }),
     },
   ],
 };

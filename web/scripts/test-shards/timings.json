@@ -266,7 +266,6 @@
   "src/lib/ingest/otlp/derive-model-calls.test.ts": 0.01,
   "src/lib/ingest/otlp/derive-search.test.ts": 0.01,
   "src/lib/ingest/otlp/derive-tools.test.ts": 0.04,
-  "src/lib/ingest/otlp/dimensions/backfill.integration.test.ts": 4.78,
   "src/lib/ingest/otlp/dimensions/index.test.ts": 0.02,
   "src/lib/ingest/otlp/dimensions/ingest.integration.test.ts": 7.01,
   "src/lib/ingest/otlp/events-chunking.integration.test.ts": 10.39,

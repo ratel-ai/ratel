@@ -1,18 +1,14 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
-import { getConfig } from "@/config";
-import { events, type OtelSpan, otelLogs, otelSpans } from "@/lib/ingest/otlp/schema";
+import { events, type OtelSpan } from "@/lib/ingest/otlp/schema";
 import { OTLP_RAW_PRUNE_BATCH_SIZE, otlpRawRetentionDays } from "@/lib/ingest/otlp-raw/domain";
 import { otlpRawExports } from "@/lib/ingest/otlp-raw/schema";
 import {
   DEFAULT_SPAN_RETENTION_DAYS,
-  defaultSpanRetentionDays,
-  spanRetentionDays,
 } from "@/lib/jobs/retention";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
-import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
 import type { AgentDimension, AgentDimensionFilters } from "./agent-dimensions";
 import * as fromClickHouse from "./clickhouse/queries";
 import { commitTracesOf, type TraceFilter } from "./trace-filters";
@@ -21,25 +17,10 @@ export type TraceQueriesDb = Pick<ReturnType<typeof getDb>, "select" | "selectDi
 
 export type TraceMaintenanceDb = Pick<ReturnType<typeof getDb>, "delete" | "select">;
 
-export interface PruneExpiredOtelSpansOptions {
-  now?: Date;
-  retentionDays?: number;
-}
-
-export interface PruneExpiredOtelLogsOptions {
-  now?: Date;
-  retentionDays?: number;
-}
-
 export interface PruneExpiredOtlpRawExportsOptions {
   now?: Date;
   retentionDays?: number;
   batchSize?: number;
-}
-
-export interface PruneExpiredTraceSummariesOptions {
-  now?: Date;
-  retentionDays?: number;
 }
 
 export interface TraceCursor {
@@ -392,9 +373,6 @@ export const TRACE_FACET_VALUE_LIMIT = 50;
 export const OPERATION_AGGREGATE_LIMIT = 200;
 /** The days of spans kept with `OTEL_SPAN_RETENTION_DAYS` unset, by edition (`lib/jobs/retention.ts`). */
 export const DEFAULT_OTEL_SPAN_RETENTION_DAYS = DEFAULT_SPAN_RETENTION_DAYS;
-export const OTEL_SPAN_PRUNE_BATCH_SIZE = 5_000;
-export const OTEL_LOG_PRUNE_BATCH_SIZE = 5_000;
-export const TRACE_SUMMARY_PRUNE_BATCH_SIZE = 5_000;
 const TRACE_LIFECYCLE_EVENT_NAMES = [
   "ratel.experiment.results",
   "ratel.experiment.comparison",
@@ -404,7 +382,6 @@ const TRACE_LIFECYCLE_EVENT_NAMES = [
   "ratel.experiment.outcome",
 ] as const;
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1_000;
-const MAX_SAFE_RETENTION_DAYS = 100_000_000;
 
 /**
  * List project-scoped traces from representative root spans, then aggregate the
@@ -821,67 +798,6 @@ export async function getTracesIngestDiagnostics(
 }
 
 /**
- * Delete one bounded batch of spans whose server receipt time has expired.
- *
- * `started_at` is producer-controlled and may be skewed or malicious, so it
- * must never determine retention.
- */
-export async function pruneExpiredOtelSpans(
-  options: PruneExpiredOtelSpansOptions = {},
-  db: TraceMaintenanceDb = getDb(),
-): Promise<number> {
-  const cutoff = new Date(
-    (options.now?.getTime() ?? Date.now()) -
-      retentionDays(options.retentionDays) * MILLISECONDS_PER_DAY,
-  );
-  // cross-project: a bounded retention batch over every project (lib/db/tenant-scope.test.ts).
-  const expiredIds = db
-    .select({ id: otelSpans.id })
-    .from(otelSpans)
-    .where(and(lt(otelSpans.receivedAt, cutoff), notOnHold(otelSpans.projectId)))
-    .orderBy(asc(otelSpans.receivedAt), asc(otelSpans.id))
-    .limit(OTEL_SPAN_PRUNE_BATCH_SIZE);
-  // clickhouse-write: a retention prune; the ClickHouse retention job deletes the same rows.
-  // clickhouse-only: with the setting on, that job alone deletes them; this one finds no row.
-  const deleted = await db
-    .delete(otelSpans)
-    .where(inArray(otelSpans.id, expiredIds))
-    .returning({ id: otelSpans.id });
-
-  return deleted.length;
-}
-
-/**
- * Delete one bounded batch of logs whose server receipt time has expired.
- *
- * Producer event time may be skewed or malicious, so it must never determine
- * retention.
- */
-export async function pruneExpiredOtelLogs(
-  options: PruneExpiredOtelLogsOptions = {},
-  db: TraceMaintenanceDb = getDb(),
-): Promise<number> {
-  const cutoff = new Date(
-    (options.now?.getTime() ?? Date.now()) -
-      logRetentionDays(options.retentionDays) * MILLISECONDS_PER_DAY,
-  );
-  const expiredIds = db
-    .select({ id: otelLogs.id })
-    .from(otelLogs)
-    .where(and(lt(otelLogs.receivedAt, cutoff), notOnHold(otelLogs.projectId)))
-    .orderBy(asc(otelLogs.receivedAt), asc(otelLogs.id))
-    .limit(OTEL_LOG_PRUNE_BATCH_SIZE);
-  // clickhouse-write: a retention prune; the ClickHouse retention job deletes the same rows.
-  // clickhouse-only: with the setting on, that job alone deletes them; this one finds no row.
-  const deleted = await db
-    .delete(otelLogs)
-    .where(inArray(otelLogs.id, expiredIds))
-    .returning({ id: otelLogs.id });
-
-  return deleted.length;
-}
-
-/**
  * Delete one bounded batch of raw OTLP exports whose server receipt time has
  * expired (`OTLP_RAW_RETENTION_DAYS`, default 30). Rows hold whole request
  * bodies, so the batch is smaller than the span and log batches.
@@ -905,51 +821,6 @@ export async function pruneExpiredOtlpRawExports(
     .delete(otlpRawExports)
     .where(inArray(otlpRawExports.id, expiredIds))
     .returning({ id: otlpRawExports.id });
-
-  return deleted.length;
-}
-
-/**
- * Delete one bounded batch of trace summaries whose spans have all expired.
- *
- * Keyed on the same server-receipt clock and retention window as
- * `pruneExpiredOtelSpans`, so a summary never outlives the spans it was derived
- * from. Safe to run beside the sweep: the sweep only rebuilds a row when one of
- * that trace's spans is newly received, which a fully-pruned trace has none of.
- */
-export async function pruneExpiredTraceSummaries(
-  options: PruneExpiredTraceSummariesOptions = {},
-  db: TraceMaintenanceDb = getDb(),
-): Promise<number> {
-  const cutoff = new Date(
-    (options.now?.getTime() ?? Date.now()) -
-      retentionDays(options.retentionDays) * MILLISECONDS_PER_DAY,
-  );
-  const expired = db
-    .select({
-      projectId: otelTraceSummaries.projectId,
-      traceId: otelTraceSummaries.traceId,
-    })
-    .from(otelTraceSummaries)
-    .where(
-      and(
-        lt(otelTraceSummaries.spansMaxReceivedAt, cutoff),
-        notOnHold(otelTraceSummaries.projectId),
-      ),
-    )
-    .orderBy(
-      asc(otelTraceSummaries.spansMaxReceivedAt),
-      asc(otelTraceSummaries.projectId),
-      asc(otelTraceSummaries.traceId),
-    )
-    .limit(TRACE_SUMMARY_PRUNE_BATCH_SIZE);
-  // clickhouse-write: a retention prune; the ClickHouse retention job deletes the same rows.
-  // clickhouse-only: with the setting on, that job alone deletes them; this one finds no row.
-  const deleted = await db
-    .delete(otelTraceSummaries)
-    // Composite key, so the batch is matched row-wise rather than by an id list.
-    .where(sql`(${otelTraceSummaries.projectId}, ${otelTraceSummaries.traceId}) in (${expired})`)
-    .returning({ traceId: otelTraceSummaries.traceId });
 
   return deleted.length;
 }
@@ -994,30 +865,4 @@ function spanPageSize(limit: number | undefined): number {
     return DEFAULT_SPAN_PAGE_SIZE;
   }
   return Math.min(MAX_SPAN_PAGE_SIZE, Math.max(1, Math.trunc(limit)));
-}
-
-/** `otel.spanRetentionDays` (OTEL_SPAN_RETENTION_DAYS) or the edition's default, unless the caller overrides it. */
-function retentionDays(override?: number): number {
-  if (isValidRetentionDays(override)) return override;
-  const configured = spanRetentionDays();
-  return isValidRetentionDays(configured) ? configured : defaultSpanRetentionDays();
-}
-
-/** `otel.logRetentionDays` (OTEL_LOG_RETENTION_DAYS), else the span retention. */
-function logRetentionDays(override?: number): number {
-  if (isValidRetentionDays(override)) return override;
-  const configuredLogRetention = getConfig().otel.logRetentionDays;
-  if (isValidRetentionDays(configuredLogRetention)) {
-    return configuredLogRetention;
-  }
-  return retentionDays();
-}
-
-function isValidRetentionDays(value: number | undefined): value is number {
-  return (
-    value !== undefined &&
-    Number.isSafeInteger(value) &&
-    value > 0 &&
-    value <= MAX_SAFE_RETENTION_DAYS
-  );
 }

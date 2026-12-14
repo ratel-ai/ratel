@@ -248,6 +248,30 @@ export const traceEventRejects = pgTable(
   ],
 );
 
+/**
+ * The commits of the transactions that wrote trace events to ClickHouse (`clickhouse-only.ts`).
+ * The events go to ClickHouse inside the Postgres transaction that counts them, before its commit;
+ * each such transaction adds its write stamp here, the `received_at` its events get. A stored event
+ * whose stamp has no row was written by a transaction that never committed (a crash at the commit):
+ * a retry stores and counts it again, as a clean run does. Pruned after
+ * `RUNTIME_EVENT_RETENTION_DAYS` (`maintenance.ts`).
+ */
+export const traceEventCommits = pgTable(
+  "trace_event_commits",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    /** `received_at` of the events, as ClickHouse time text (`YYYY-MM-DD HH:MM:SS.ffffff`, UTC). */
+    writeStamp: text("write_stamp").notNull(),
+    committedAt: timestamp("committed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.writeStamp] }),
+    index("trace_event_commits_write_stamp_idx").on(t.writeStamp),
+  ],
+);
+
 /** Exact, idempotently consolidated invocation totals from direct runtime facts. */
 export const toolUsageCounters = pgTable(
   "tool_usage_counters",

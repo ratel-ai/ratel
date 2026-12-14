@@ -62,7 +62,7 @@ export async function backfillTraceSummaryFilters(
   for (;;) {
     const batch = await nextBatch(before, after, batchSize);
     if (batch.length === 0) return progress;
-    // With ClickHouse as the only store, on a stage of the batch's traces (`clickhouse-stage.ts`).
+    // On a stage of the batch's traces (`clickhouse-stage.ts`).
     if (!dryRun) await onClickHouseStage(db, batch, (on) => recomputeTraceSummaries(on, batch));
     progress.traces += batch.length;
     progress.batches += 1;

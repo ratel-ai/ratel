@@ -1,11 +1,8 @@
 import { type SQL, sql } from "drizzle-orm";
-import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
-import { executeAndWrite } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import { onClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
-import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
 import {
   type ChangedTrace,
   TRACE_END_USER_ID,
@@ -13,9 +10,10 @@ import {
 } from "@/lib/synthesis/traces/summary-refresh";
 
 /**
- * One-off backfill of `session_id` and `end_user_id` on `otel_spans` and
- * `otel_trace_summaries` (RTL-321, migration 0056) for rows stored before
- * ingest and the summary sweep wrote them.
+ * One-off backfill of `session_id` and `end_user_id` on the stored spans and
+ * trace summaries (RTL-321, migration 0056) for rows stored before ingest and
+ * the summary sweep wrote them. It runs on a stage of ClickHouse rows
+ * (`clickhouse-stage.ts`).
  *
  * A stored span row does not keep most session and user keys (`span-rows.ts`
  * strips them), so the values come from `trace_events`, by trace id: the
@@ -75,7 +73,7 @@ export async function backfillSessionUserIds(
     const batch = await nextBatch(projectId, after, batchSize);
     if (batch.length === 0) return progress;
     const values = await traced(batch);
-    // With ClickHouse as the only store, on a stage of the batch's traces (`clickhouse-stage.ts`).
+    // On a stage of the batch's traces (`clickhouse-stage.ts`).
     const filled = await onClickHouseStage(db, batch, async (on) => ({
       spans: await fillSpans(on, values, apply),
       summaries: await fillSummaries(on, values, apply),
@@ -139,19 +137,15 @@ async function fillSpans(db: SessionUserBackfillDb, values: SQL, apply: boolean)
     where s.project_id = v.project_id and s.trace_id = v.trace_id
       and ((s.session_id is null and v.session_id is not null)
         or (s.end_user_id is null and v.end_user_id is not null))`;
-  // clickhouse-only: its caller runs it on a stage (onClickHouseStage).
+  // clickhouse-stage: backfillSessionUserIds (the stage writes the rows that changed).
   const result = apply
-    ? await executeAndWrite(
-        db,
-        spansReader,
-        sql`update otel_spans as s set
+    ? await db.execute(sql`with ${values}
+          update otel_spans as s set
             session_id = coalesce(s.session_id, v.session_id),
             end_user_id = coalesce(s.end_user_id, v.end_user_id)
           from traced v
           ${match}
-          returning s.project_id, s.id::text as row_key`,
-        values,
-      )
+          returning s.id`)
     : await db.execute(sql`with ${values} select 1 from otel_spans s, traced v ${match}`);
   return rowsOf(result).length;
 }
@@ -179,19 +173,15 @@ async function fillSummaries(
     where t.project_id = f.project_id and t.trace_id = f.trace_id
       and ((t.session_id is null and f.session_id is not null)
         or (t.end_user_id is null and f.end_user_id is not null))`;
-  // clickhouse-only: its caller runs it on a stage (onClickHouseStage).
+  // clickhouse-stage: backfillSessionUserIds (the stage writes the rows that changed).
   const result = apply
-    ? await executeAndWrite(
-        db,
-        tracesReader,
-        sql`update otel_trace_summaries as t set
+    ? await db.execute(sql`with ${traces}, ${values}
+          update otel_trace_summaries as t set
             session_id = coalesce(t.session_id, f.session_id),
             end_user_id = coalesce(t.end_user_id, f.end_user_id)
           from filled f
           ${match}
-          returning t.project_id, t.trace_id as row_key`,
-        sql`${traces}, ${values}`,
-      )
+          returning t.trace_id`)
     : await db.execute(sql`with ${traces}, ${values}
           select 1 from otel_trace_summaries t, filled f ${match}`);
   return rowsOf(result).length;

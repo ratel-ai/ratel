@@ -184,8 +184,8 @@ export const otelSpans = pgTable(
     // Entity dimensions (RC-772), derived at ingest by `lib/ingest/otlp/dimensions`:
     // the agent the span ran under, the agent that called it, and the MCP
     // server it provides or consumes. `*_source` is how the value was found:
-    // sdk | semconv | heuristic. Null on spans stored before migration 0039
-    // until `backfill:entity-dimensions` fills them. `trace_events` has no such
+    // sdk | semconv | heuristic. Null on spans stored before migration 0039.
+    // `trace_events` has no such
     // column: an OTLP MCP tool row names its server in its `server` column.
     agentKey: text("agent_key"),
     agentSource: text("agent_source"),

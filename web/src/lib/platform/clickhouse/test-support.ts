@@ -95,7 +95,6 @@ export function testClickHouseSettings(
     requestTimeoutMs: 30_000,
     rqlUser: "ratel_rql",
     rqlPassword: undefined,
-    only: false,
     ...overrides,
   };
 }

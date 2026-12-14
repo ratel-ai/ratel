@@ -91,7 +91,6 @@ Where telemetry is stored besides Postgres (ADR-0025).
 | `CLICKHOUSE_REQUEST_TIMEOUT_MS` | `telemetry.clickhouse.requestTimeoutMs` | `30000` | How long one request to ClickHouse may take, in milliseconds. |
 | `CLICKHOUSE_RQL_USER` | `telemetry.clickhouse.rqlUser` | `ratel_rql` | The login of RQL on ClickHouse: a user that can only read the views of the database `rql`, one project per query (`synthesis/rql/clickhouse/access.ts`). The migration creates it with this password and derives the project key from it. Unset password: every RQL query fails with `rql_unavailable`. |
 | `CLICKHOUSE_RQL_PASSWORD` | `telemetry.clickhouse.rqlPassword` | unset | **Secret.** The RQL user's password. RQL needs it: unset, every RQL query fails with `rql_unavailable`. |
-| `CLICKHOUSE_ONLY` | `telemetry.clickhouse.only` | off | ClickHouse is the only store of the trace data: `otel_spans`, `otel_logs`, `otel_trace_summaries` and `trace_scores` get no Postgres row, and a failed ClickHouse write fails the batch (`lib/platform/clickhouse/write.ts`). Needs `url`. Off: the dual write. Values: `true`, `1`, `false` or `0`. |
 
 ## Secrets
 

@@ -42,7 +42,6 @@
     "otlp:replay": "tsx scripts/otlp-replay.mts",
     "backfill:agent-runs": "tsx scripts/backfill-agent-runs.ts",
     "backfill:costs": "tsx scripts/backfill-costs.ts",
-    "backfill:entity-dimensions": "tsx scripts/backfill-entity-dimensions.ts",
     "backfill:session-user-ids": "tsx scripts/backfill-session-user-ids.ts",
     "backfill:span-attributes": "tsx scripts/backfill-span-attributes.ts",
     "backfill:trace-properties": "tsx scripts/backfill-trace-properties.ts",

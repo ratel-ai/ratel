@@ -20,9 +20,9 @@ import {
 import { selectRows } from "./write";
 
 /**
- * The three tables RQL joins (ADR-0025): model calls, tool calls and task lists, written through
- * their write sites to Postgres (PGlite) and at once to ClickHouse, also after a change in place
- * and a delete. Against `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
+ * The three tables RQL joins (ADR-0025): model calls and task lists, written through their write
+ * sites to Postgres (PGlite) and at once to ClickHouse, also after a change in place and a delete;
+ * tool calls, which ClickHouse alone stores, built from the trace events. Against `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
  */
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -85,13 +85,13 @@ test("tool calls follow consolidation: stored, superseded by the SDK's own, and 
       hits: [],
     },
   ]);
-  await assertSame(db, "tool_calls", 2);
+  assert.equal((await chRows(TOOL_CALLS)).length, 2);
 
   // The SDK's event supersedes the OTel row of the same event id: a delete in Postgres.
   await ingest(db, "runtime", [
     invoke("invoke_end", "e-1", "search", { trace_id: "t1", took_ms: 7 }),
   ]);
-  await assertSame(db, "tool_calls", 2);
+  assert.equal((await chRows(TOOL_CALLS)).length, 2);
   const sources = await chRows(`SELECT source FROM tool_calls FINAL ORDER BY source`);
   assert.deepEqual(
     sources.map((row) => row.source),
@@ -128,14 +128,6 @@ const COMPARED: Record<string, { pg: string; ch: string }> = {
     ch: `SELECT id AS k, ifNull(model, '') AS a, toString(cost_usd) AS b, toString(history_tokens) AS c
       FROM model_calls FINAL WHERE project_id = '${P}'`,
   },
-  tool_calls: {
-    pg: `select id::text as k, tool_id as a, case type when 'invoke_error' then 'error' else 'ok' end as b,
-        case when ingest_source = 'runtime' then 'sdk' else 'otlp' end as c
-      from trace_events where project_id = '${P}' and type in ('invoke_end', 'invoke_error')
-        and tool_id is not null`,
-    ch: `SELECT id AS k, tool AS a, status AS b, source AS c FROM tool_calls FINAL
-      WHERE project_id = '${P}'`,
-  },
   trace_tasks: {
     pg: `select substr(turn_key, 6) as k, workflow_id as a, '' as b, '' as c from trace_turns
       where project_id = '${P}' and workflow_id is not null`,
@@ -143,6 +135,8 @@ const COMPARED: Record<string, { pg: string; ch: string }> = {
       FROM trace_tasks FINAL WHERE project_id = '${P}'`,
   },
 };
+
+const TOOL_CALLS = `SELECT id, tool, status, source FROM tool_calls FINAL WHERE project_id = '${P}'`;
 
 type Compared = { k: string; a: string; b: string; c: string };
 

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { resetConfigForTests } from "@/config";
 import type { DecisionMapping } from "@/lib/ingest/attribute-mappings/decision";
 import { previewDecisionMapping } from "@/lib/ingest/attribute-mappings/decision-preview";
 import { previewSessionKeys } from "@/lib/ingest/attribute-mappings/preview";
@@ -34,9 +33,11 @@ import {
 } from "./test-support";
 
 /**
- * RTL-2250, the reads of the ingest with `telemetry.clickhouse.only`: Postgres holds no span, log,
- * summary or score, so each read of a stored row goes to ClickHouse and gives what Postgres gave.
- * Against `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
+ * The reads of the ingest: each read of a stored span, log or trace event goes to ClickHouse. What
+ * a run stores and what a preview reads are compared with a snapshot
+ * (`ingest-reads.integration.test.ts.snapshot`), recorded when Postgres still held the trace data
+ * and both stores gave these results (RTL-2281). Update it with `--test-update-snapshots` only for
+ * a change that is meant. Against `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
  */
 
 const P = "11111111-1111-4111-8111-111111111111";
@@ -62,16 +63,9 @@ before(async () => {
 
 after(async () => {
   if (skip) return;
-  setOnly(false);
   await restore();
   await ch.drop();
 });
-
-function setOnly(on: boolean): void {
-  if (on) process.env.CLICKHOUSE_ONLY = "1";
-  else delete process.env.CLICKHOUSE_ONLY;
-  resetConfigForTests();
-}
 
 async function truncate(): Promise<void> {
   for (const table of [
@@ -101,7 +95,7 @@ async function stored(deployment: Deployment) {
         if(event_name = 'ratel.note', NULL, occurred_at) AS occurred -- a note with no time takes the time of ingest
       FROM logs FINAL WHERE is_deleted = 0`,
     ),
-    // RTL-2269: the trace events the OTLP bridge makes are in ClickHouse alone with the setting on.
+    // The trace events the OTLP bridge makes.
     trace_events: await chRows(
       "SELECT * EXCEPT (version, received_at) FROM trace_events FINAL WHERE is_deleted = 0",
     ),
@@ -119,43 +113,31 @@ async function chRows(query: string): Promise<string[]> {
 }
 
 for (const order of ["spans, then logs", "logs, then spans"] as const) {
-  test(`with the setting on, a log and its span sent in two batches (${order}) join as on Postgres`, {
-    skip,
-  }, async () => {
-    const runs: Awaited<ReturnType<typeof stored>>[] = [];
-    for (const only of [false, true]) {
-      await truncate();
-      const deployment = await setupDeployment();
-      setOnly(only);
-      try {
-        if (order === "spans, then logs") {
-          await ingestTraces(deployment, [modelCallBody()]);
-          await ingestLogs(deployment, [logsBody()]);
-        } else {
-          await ingestLogs(deployment, [logsBody()]);
-          await ingestTraces(deployment, [modelCallBody()]);
-        }
-        runs.push(await stored(deployment));
-      } finally {
-        setOnly(false);
-        await deployment.client.close();
+  test(`a log and its span sent in two batches (${order}) join`, { skip }, async (t) => {
+    await truncate();
+    const deployment = await setupDeployment();
+    try {
+      if (order === "spans, then logs") {
+        await ingestTraces(deployment, [modelCallBody()]);
+        await ingestLogs(deployment, [logsBody()]);
+      } else {
+        await ingestLogs(deployment, [logsBody()]);
+        await ingestTraces(deployment, [modelCallBody()]);
       }
+      const on = (await stored(deployment)) as Record<string, string[]>;
+      assert.equal(on.events?.length, 1, "one model call");
+      // The call carries the content of the log: the join read the stored half from ClickHouse.
+      assert.match(on.events?.[0] ?? "", /inference|input|messages/);
+      t.assert.snapshot(on);
+    } finally {
+      await deployment.client.close();
     }
-    const [off, on] = runs;
-    assert.ok(off && on);
-    assert.equal((on as Record<string, string[]>).events?.length, 1, "one model call");
-    // The call carries the content of the log: the join read the stored half from ClickHouse.
-    assert.match((on as Record<string, string[]>).events?.[0] ?? "", /inference|input|messages/);
-    assert.deepEqual(on, off);
   });
 }
 
-test("with the setting on, a replay in mode FILL restores what is missing and counts nothing", {
-  skip,
-}, async () => {
+test("a replay in mode FILL restores what is missing and counts nothing", { skip }, async () => {
   await truncate();
   const deployment = await setupDeployment();
-  setOnly(true);
   try {
     const envelopes: Envelope[] = [];
     const queue = { publish: async (envelope: Envelope) => void envelopes.push(envelope) };
@@ -189,14 +171,11 @@ test("with the setting on, a replay in mode FILL restores what is missing and co
       );
     }
   } finally {
-    setOnly(false);
     await deployment.client.close();
   }
 });
 
-test("with the setting on, the previews of a session key and of a decision are the ones of Postgres", {
-  skip,
-}, async () => {
+test("the previews of a session key and of a decision read ClickHouse", { skip }, async (t) => {
   const now = new Date(Date.UTC(2026, 11, 2));
   const keys = ["app.conversation", "app.thread"];
   const mapping: DecisionMapping = {
@@ -204,31 +183,24 @@ test("with the setting on, the previews of a session key and of a decision are t
     afterTool: "search",
     fields: { input: "app.routed", skipped: "app.skipped" },
   };
-  const results: unknown[] = [];
-  for (const only of [false, true]) {
-    await truncate();
-    const deployment = await setupDeployment();
-    setOnly(only);
-    try {
-      await insertOtelSpans(P, previewSpans(), deployment.db);
-      results.push({
-        sessions: await previewSessionKeys(P, keys, { db: deployment.db, now }),
-        sample: await previewSessionKeys(P, keys, {
-          db: deployment.db,
-          now,
-          limits: { traces: 2, spans: 5 },
-        }),
-        decision: await previewDecisionMapping(P, mapping, { db: deployment.db, now }),
-      });
-    } finally {
-      setOnly(false);
-      await deployment.client.close();
-    }
+  await truncate();
+  const deployment = await setupDeployment();
+  try {
+    await insertOtelSpans(P, previewSpans(), deployment.db);
+    const on = {
+      sessions: await previewSessionKeys(P, keys, { db: deployment.db, now }),
+      sample: await previewSessionKeys(P, keys, {
+        db: deployment.db,
+        now,
+        limits: { traces: 2, spans: 5 },
+      }),
+      decision: await previewDecisionMapping(P, mapping, { db: deployment.db, now }),
+    };
+    assert.ok(on.sessions.tracesRead >= 4, "the sample reads the traces");
+    t.assert.snapshot(on);
+  } finally {
+    await deployment.client.close();
   }
-  const [off, on] = results as { sessions: { tracesRead: number } }[];
-  assert.ok(off && on);
-  assert.ok(off.sessions.tracesRead >= 4, "the sample reads the traces");
-  assert.deepEqual(on, off);
 });
 
 /** Traces with keys in each place the preview tells apart. */

@@ -241,15 +241,10 @@ Two containers run the app from the same image: `web` serves the console and the
 
 `POSTGRES_PASSWORD` is read only when the database is first created. Changing it later means deleting the data with the last command.
 
-ClickHouse, the store of the trace data ([ADR-0025](../adr/0025-telemetry-in-clickhouse.md)), is required: the app does not start without `CLICKHOUSE_URL`. `docker-compose.yml` starts it next to Postgres, and `web` migrates it at boot. It sets `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_DATABASE`, `CLICKHOUSE_RQL_PASSWORD` and `CLICKHOUSE_ONLY` for `web` and `worker`; `CLICKHOUSE_VERSION`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_RQL_PASSWORD`, `CLICKHOUSE_ONLY` and `RATEL_CLICKHOUSE_PORT` (8123) come from `.env`, and the installer makes both passwords. The app reads the trace data from ClickHouse, and RQL runs there as its own user, with `CLICKHOUSE_RQL_PASSWORD`. Like `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD` is read only when its volume is first created.
+ClickHouse, the store of the trace data ([ADR-0025](../adr/0025-telemetry-in-clickhouse.md)), is required: the app does not start without `CLICKHOUSE_URL`. `docker-compose.yml` starts it next to Postgres, and `web` migrates it at boot. It sets `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_DATABASE`, `CLICKHOUSE_RQL_PASSWORD` for `web` and `worker`; `CLICKHOUSE_VERSION`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_RQL_PASSWORD` and `RATEL_CLICKHOUSE_PORT` (8123) come from `.env`, and the installer makes both passwords. ClickHouse is the only store of the trace data (spans, logs, trace summaries, scores, trace events and their hits): the app writes and reads them there, and RQL runs there as its own user, with `CLICKHOUSE_RQL_PASSWORD`. Like `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD` is read only when its volume is first created.
 
-An install from before ClickHouse was required (0.16 or older, without `docker-compose.clickhouse.yml`) gets ClickHouse at the next `up -d`. Its trace history is still only in Postgres: backfill it with the steps below before you set `CLICKHOUSE_ONLY=1`. An install that used `docker-compose.clickhouse.yml` keeps its data: the service and its volume have the same names. Remove `-f docker-compose.clickhouse.yml` (and the file from `COMPOSE_FILE`) from your commands.
+An install that stored trace data in Postgres must move it to ClickHouse before it upgrades to this release, which no longer reads, writes or copies it there:
 
-To make ClickHouse the only store of the trace data (spans, logs, trace summaries, scores, trace events and their hits):
-
-1. Run with ClickHouse as above.
-2. Backfill the history: run the MCP operation `backfill_project_telemetry` for each project, and read `get_clickhouse_sync_status` until each backfill is done.
-3. Check: `get_clickhouse_sync_status` shows complete migrations, no failed writes and no reconcile difference.
-4. Set `CLICKHOUSE_ONLY=1` in `.env` and run `up -d` again.
-
-To go back, unset `CLICKHOUSE_ONLY`, run `up -d`, then run `copy_back_project_telemetry` for the days with the setting on (the steps are in ADR-0025, "The way back").
+1. Add ClickHouse: upgrade to the last release that has the backfill (the MCP operation `backfill_project_telemetry`) and run `up -d`. An install that used `docker-compose.clickhouse.yml` keeps its data: the service and its volume have the same names. Remove `-f docker-compose.clickhouse.yml` (and the file from `COMPOSE_FILE`) from your commands.
+2. On that release, run `backfill_project_telemetry` for each project, and read `get_clickhouse_sync_status` until each backfill is done and it shows no failed write and no reconcile difference.
+3. Upgrade to this release. Its migration drops the Postgres trace tables.

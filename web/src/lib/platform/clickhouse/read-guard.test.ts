@@ -71,34 +71,21 @@ const ALLOWED: Record<string, string> = {
   // `telemetry.clickhouse.only` those rows go to ClickHouse alone and this code does not run.
   "src/lib/ingest/otlp/clickhouse-write.ts": "the dual write reads the rows it just wrote",
   "src/lib/ingest/trace-events/clickhouse-write.ts": "the dual write reads the rows it just wrote",
-  "src/lib/synthesis/traces/clickhouse-write.ts": "the dual write reads the rows it just wrote",
-  "src/lib/synthesis/traces/clickhouse-stage.ts": "the dual write reads the rows it just staged",
-  "src/lib/views/scorers/clickhouse-write.ts": "the dual write reads the rows it just wrote",
-  "src/lib/ledger/turns/clickhouse-write.ts":
-    "the dual write of the rollup reads its Postgres rows",
   // The Postgres writers: the write of a span or an event checks what Postgres holds, and the
   // updates of the stored rows (settle, reprice, property erase) find their rows there.
   "src/lib/ingest/otlp/queries.ts": "the span write skips the spans Postgres holds",
   "src/lib/ingest/otlp/run-sessions.ts": "the settle of run sessions updates the Postgres rows",
   "src/lib/ingest/trace-events/consolidate.ts": "the event write skips the events Postgres holds",
-  "src/lib/synthesis/model-pricing/reprice.ts": "the reprice updates the Postgres spans",
-  "src/lib/synthesis/traces/property-values.ts": "the property erase updates the Postgres rows",
-  "src/lib/synthesis/traces/summary-refresh.ts": "the Postgres summary sweep builds from the spans",
+  "src/lib/synthesis/traces/property-values.ts": "the stage: temporary tables",
+  "src/lib/synthesis/traces/summary-refresh.ts": "the stage: temporary tables",
   "src/ingest-replay.ts": "the replay rebuilds the Postgres rows",
   // The backfills of Postgres columns, the copy back and the prunes by age.
   "src/lib/ingest/otlp/dimensions/backfill.ts": "a backfill of Postgres span columns",
-  "src/lib/synthesis/traces/property-backfill.ts": "a backfill of Postgres properties",
-  "src/lib/synthesis/traces/session-user-backfill.ts": "a backfill of Postgres session users",
-  "src/lib/synthesis/traces/span-attribute-backfill.ts": "a backfill of Postgres span attributes",
+  "src/lib/synthesis/traces/property-backfill.ts": "the stage: temporary tables",
+  "src/lib/synthesis/traces/session-user-backfill.ts": "the stage: temporary tables",
+  "src/lib/synthesis/traces/span-attribute-backfill.ts": "the stage: temporary tables",
   "src/lib/platform/clickhouse/copy-back.ts": "the copy to Postgres checks what Postgres holds",
-  "src/lib/synthesis/traces/queries.ts": "the Postgres retention prunes",
   "src/lib/ingest/trace-events/maintenance.ts": "the Postgres retention prune of trace_events",
-  // The agent run rollup (decision fits-agent-rollup): its files are not changed here.
-  "src/lib/ledger/turns/agent-run-backfill.ts": "the agent run rollup, owned elsewhere",
-  // Scripts for a local Postgres.
-  "scripts/seed.mts": "the seed of a local Postgres",
-  "scripts/demo-github-flow.mts": "a demo on a local Postgres",
-  "scripts/load-test-turn-build.mts": "a load test of the Postgres turn build",
 };
 
 function sourceFiles(entry: string): string[] {

@@ -1,16 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { asc } from "drizzle-orm";
-import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { resetConfigForTests } from "@/config";
+import { drizzle } from "drizzle-orm/pglite";
 import { toOtelLogRows } from "@/lib/ingest/otlp/log-rows";
 import { insertOtelLogs, insertOtelSpans } from "@/lib/ingest/otlp/queries";
-import { type NewOtelLog, type NewOtelSpan, otelLogs, otelSpans } from "@/lib/ingest/otlp/schema";
+import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import type { DecodedLogRecord } from "@/lib/ingest/otlp/types";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
 import { clearTraceData, traceClickHouse } from "./clickhouse/test-support";
 import {
   countToolCalls,
@@ -29,10 +26,6 @@ import {
   listSpans,
   listTraceLifecycleEvents,
   listTraces,
-  pruneExpiredOtelLogs,
-  pruneExpiredOtelSpans,
-  pruneExpiredTraceSummaries,
-  type TraceMaintenanceDb,
   type TraceQueriesDb,
 } from "./queries";
 import { refreshTraceSummaries } from "./summary-refresh";
@@ -42,8 +35,7 @@ const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_PROJECT_ID = "33333333-3333-4333-8333-333333333333";
 const TRACE_ID = "0123456789abcdef0123456789abcdef";
 
-type TestDb = TraceMaintenanceDb &
-  TraceQueriesDb &
+type TestDb = TraceQueriesDb &
   NonNullable<Parameters<typeof insertOtelSpans>[2]> &
   NonNullable<Parameters<typeof insertOtelLogs>[2]> &
   NonNullable<Parameters<typeof refreshTraceSummaries>[1]>;
@@ -2660,304 +2652,6 @@ test("listTraces represents a window-straddling rootless trace by its earliest i
   );
 });
 
-// The retention prunes of the Postgres tables (writers, not reads): their rows go to Postgres
-// directly, as the setting `telemetry.clickhouse.only` sends the app's own writes to ClickHouse.
-
-test("pruneExpiredOtelSpans expires spans by server receipt time", async () => {
-  const { client, db } = await setup();
-  await insertPostgresSpans(db, [
-    span({
-      id: uuid(200),
-      traceId: traceId(200),
-      spanId: spanId(200),
-      startedAt: new Date("2099-01-01T00:00:00.000Z"),
-    }),
-    span({
-      id: uuid(201),
-      traceId: traceId(201),
-      spanId: spanId(201),
-      startedAt: new Date("2000-01-01T00:00:00.000Z"),
-    }),
-    span({
-      id: uuid(202),
-      traceId: traceId(202),
-      spanId: spanId(202),
-    }),
-  ]);
-  await client.exec(`
-    update otel_spans
-    set received_at = case id
-      when '${uuid(200)}' then '2026-06-29T23:59:59.999Z'::timestamptz
-      when '${uuid(201)}' then '2026-06-30T00:00:00.000Z'::timestamptz
-      else '2026-07-01T00:00:00.000Z'::timestamptz
-    end;
-  `);
-
-  const pruned = await pruneExpiredOtelSpans(
-    {
-      now: new Date("2026-07-30T00:00:00.000Z"),
-      retentionDays: 30,
-    },
-    db,
-  );
-  const [expired, boundary, fresh] = await Promise.all(
-    [200, 201, 202].map((n) => postgresSpanIds(client, traceId(n))),
-  );
-
-  assert.deepEqual(
-    {
-      pruned,
-      expired: expired.length,
-      boundary: boundary.length,
-      fresh: fresh.length,
-    },
-    { pruned: 1, expired: 0, boundary: 1, fresh: 1 },
-  );
-  await client.close();
-});
-
-test("pruneExpiredOtelSpans deletes at most 5000 rows per tick", async () => {
-  const { client, db } = await setup();
-  await insertPostgresSpans(
-    db,
-    Array.from({ length: 5_001 }, (_, index) =>
-      span({
-        id: uuid(1_000 + index),
-        traceId: traceId(1_000 + index),
-        spanId: spanId(1_000 + index),
-      }),
-    ),
-  );
-  await client.exec(`
-    update otel_spans
-    set received_at = '2026-01-01T00:00:00.000Z'::timestamptz;
-  `);
-  const options = {
-    now: new Date("2026-07-30T00:00:00.000Z"),
-    retentionDays: 30,
-  };
-
-  const counts = [
-    await pruneExpiredOtelSpans(options, db),
-    await pruneExpiredOtelSpans(options, db),
-    await pruneExpiredOtelSpans(options, db),
-  ];
-
-  assert.deepEqual(counts, [5_000, 1, 0]);
-  await client.close();
-});
-
-test("pruneExpiredOtelSpans falls back to the edition default (90 days here) when retention config exceeds the date range", async () => {
-  const { client, db } = await setup();
-  const previousRetention = process.env.OTEL_SPAN_RETENTION_DAYS;
-  await insertPostgresSpans(db, [
-    span({
-      id: uuid(210),
-      traceId: traceId(210),
-      spanId: spanId(210),
-    }),
-  ]);
-  await client.exec(`
-    update otel_spans
-    set received_at = '2026-06-29T23:59:59.999Z'::timestamptz;
-  `);
-  process.env.OTEL_SPAN_RETENTION_DAYS = "1000000000";
-  resetConfigForTests();
-
-  try {
-    assert.equal(await pruneExpiredOtelSpans({ now: new Date("2026-09-30T00:00:00.000Z") }, db), 1);
-  } finally {
-    restoreEnv("OTEL_SPAN_RETENTION_DAYS", previousRetention);
-    await client.close();
-  }
-});
-
-test("pruneExpiredTraceSummaries expires summaries by their spans' receipt time", async () => {
-  const { client, db } = await setup();
-  await client.exec(`
-    insert into otel_trace_summaries (
-      project_id, trace_id, started_at, duration_ms, has_error,
-      input_tokens, output_tokens, cost_usd, spans_max_received_at
-    ) values
-      ('${PROJECT_ID}', '${traceId(300)}', '2026-07-30T00:00:00.000Z', 1, false, 0, 0, 0,
-        '2026-06-29T23:59:59.999Z'),
-      ('${PROJECT_ID}', '${traceId(301)}', '2026-07-30T00:00:00.000Z', 1, false, 0, 0, 0,
-        '2026-07-01T00:00:00.000Z');
-  `);
-
-  const pruned = await pruneExpiredTraceSummaries(
-    { now: new Date("2026-07-30T00:00:00.000Z"), retentionDays: 30 },
-    db,
-  );
-
-  assert.deepEqual(
-    { pruned, remaining: await readSummaryTraceIds(db) },
-    { pruned: 1, remaining: [traceId(301)] },
-  );
-  await client.close();
-});
-
-test("pruneExpiredTraceSummaries deletes at most 5000 rows per tick", async () => {
-  const { client, db } = await setup();
-  // Written directly: this bounds the delete, and materializing 5001 traces
-  // through the sweep would only make the test slower.
-  await client.exec(`
-    insert into otel_trace_summaries (
-      project_id, trace_id, started_at, duration_ms, has_error,
-      input_tokens, output_tokens, cost_usd, spans_max_received_at
-    )
-    select
-      '${PROJECT_ID}',
-      lpad(series::text, 32, '0'),
-      '2026-07-30T00:00:00.000Z'::timestamptz,
-      1, false, 0, 0, 0,
-      '2026-01-01T00:00:00.000Z'::timestamptz
-    from generate_series(1, 5001) as series;
-  `);
-  const options = {
-    now: new Date("2026-07-30T00:00:00.000Z"),
-    retentionDays: 30,
-  };
-
-  const counts = [
-    await pruneExpiredTraceSummaries(options, db),
-    await pruneExpiredTraceSummaries(options, db),
-    await pruneExpiredTraceSummaries(options, db),
-  ];
-
-  assert.deepEqual(counts, [5_000, 1, 0]);
-  await client.close();
-});
-
-test("pruneExpiredOtelLogs expires logs by server receipt time", async () => {
-  const { client, db } = await setup();
-  await insertPostgresLogs(db, [
-    otelLog({
-      id: uuid(300),
-      occurredAt: new Date("2099-01-01T00:00:00.000Z"),
-    }),
-    otelLog({
-      id: uuid(301),
-      occurredAt: new Date("2000-01-01T00:00:00.000Z"),
-    }),
-    otelLog({ id: uuid(302) }),
-  ]);
-  await client.exec(`
-    update otel_logs
-    set received_at = case id
-      when '${uuid(300)}' then '2026-06-29T23:59:59.999Z'::timestamptz
-      when '${uuid(301)}' then '2026-06-30T00:00:00.000Z'::timestamptz
-      else '2026-07-01T00:00:00.000Z'::timestamptz
-    end;
-  `);
-
-  const pruned = await pruneExpiredOtelLogs(
-    {
-      now: new Date("2026-07-30T00:00:00.000Z"),
-      retentionDays: 30,
-    },
-    db,
-  );
-  const result = await client.query<{ id: string }>("select id from otel_logs order by id");
-
-  assert.deepEqual(
-    { pruned, remainingIds: result.rows.map(({ id }) => id) },
-    { pruned: 1, remainingIds: [uuid(301), uuid(302)] },
-  );
-  await client.close();
-});
-
-test("pruneExpiredOtelLogs deletes at most 5000 rows per tick", async () => {
-  const { client, db } = await setup();
-  await insertPostgresLogs(
-    db,
-    Array.from({ length: 5_001 }, (_, index) => otelLog({ id: uuid(10_000 + index) })),
-  );
-  await client.exec(`
-    update otel_logs
-    set received_at = '2026-01-01T00:00:00.000Z'::timestamptz;
-  `);
-  const options = {
-    now: new Date("2026-07-30T00:00:00.000Z"),
-    retentionDays: 30,
-  };
-
-  const counts = [
-    await pruneExpiredOtelLogs(options, db),
-    await pruneExpiredOtelLogs(options, db),
-    await pruneExpiredOtelLogs(options, db),
-  ];
-
-  assert.deepEqual(counts, [5_000, 1, 0]);
-  await client.close();
-});
-
-test("OTEL_LOG_RETENTION_DAYS overrides span retention for logs", async () => {
-  const { client, db } = await setup();
-  const previousLogRetention = process.env.OTEL_LOG_RETENTION_DAYS;
-  const previousSpanRetention = process.env.OTEL_SPAN_RETENTION_DAYS;
-  await insertPostgresLogs(db, [otelLog()]);
-  await client.exec(`
-    update otel_logs
-    set received_at = '2026-07-28T00:00:00.000Z'::timestamptz;
-  `);
-  process.env.OTEL_LOG_RETENTION_DAYS = "1";
-  process.env.OTEL_SPAN_RETENTION_DAYS = "30";
-  resetConfigForTests();
-
-  try {
-    assert.equal(await pruneExpiredOtelLogs({ now: new Date("2026-07-30T00:00:00.000Z") }, db), 1);
-  } finally {
-    restoreEnv("OTEL_LOG_RETENTION_DAYS", previousLogRetention);
-    restoreEnv("OTEL_SPAN_RETENTION_DAYS", previousSpanRetention);
-    await client.close();
-  }
-});
-
-test("log pruning falls back to OTEL_SPAN_RETENTION_DAYS", async () => {
-  const { client, db } = await setup();
-  const previousLogRetention = process.env.OTEL_LOG_RETENTION_DAYS;
-  const previousSpanRetention = process.env.OTEL_SPAN_RETENTION_DAYS;
-  await insertPostgresLogs(db, [otelLog()]);
-  await client.exec(`
-    update otel_logs
-    set received_at = '2026-07-28T00:00:00.000Z'::timestamptz;
-  `);
-  delete process.env.OTEL_LOG_RETENTION_DAYS;
-  process.env.OTEL_SPAN_RETENTION_DAYS = "1";
-  resetConfigForTests();
-
-  try {
-    assert.equal(await pruneExpiredOtelLogs({ now: new Date("2026-07-30T00:00:00.000Z") }, db), 1);
-  } finally {
-    restoreEnv("OTEL_LOG_RETENTION_DAYS", previousLogRetention);
-    restoreEnv("OTEL_SPAN_RETENTION_DAYS", previousSpanRetention);
-    await client.close();
-  }
-});
-
-test("log pruning falls back to the edition's default (90 days here) when span retention exceeds the date range", async () => {
-  const { client, db } = await setup();
-  const previousLogRetention = process.env.OTEL_LOG_RETENTION_DAYS;
-  const previousSpanRetention = process.env.OTEL_SPAN_RETENTION_DAYS;
-  await insertPostgresLogs(db, [otelLog()]);
-  await client.exec(`
-    update otel_logs
-    set received_at = '2026-06-29T23:59:59.999Z'::timestamptz;
-  `);
-  delete process.env.OTEL_LOG_RETENTION_DAYS;
-  process.env.OTEL_SPAN_RETENTION_DAYS = "1000000000";
-  resetConfigForTests();
-
-  try {
-    assert.equal(await pruneExpiredOtelLogs({ now: new Date("2026-09-30T00:00:00.000Z") }, db), 1);
-  } finally {
-    restoreEnv("OTEL_LOG_RETENTION_DAYS", previousLogRetention);
-    restoreEnv("OTEL_SPAN_RETENTION_DAYS", previousSpanRetention);
-    await client.close();
-  }
-});
-
 test("listTraces counts each run's model calls stored without a cost, and listSpans marks them (RC-482)", async () => {
   const { db } = await readOnlySetup();
   const priced = traceId(901);
@@ -3121,38 +2815,9 @@ async function setup(): Promise<{ client: PGlite; db: TestDb }> {
   };
 }
 
-/** Spans into Postgres `otel_spans`, for the prune tests. */
-async function insertPostgresSpans(db: TestDb, rows: readonly NewOtelSpan[]): Promise<void> {
-  for (let i = 0; i < rows.length; i += 500)
-    await (db as unknown as PgliteDatabase<typeof schema>)
-      .insert(otelSpans)
-      .values(rows.slice(i, i + 500).map((row) => ({ ...row, projectId: PROJECT_ID })));
-}
 
-/** Logs into Postgres `otel_logs`, for the prune tests. */
-async function insertPostgresLogs(db: TestDb, rows: readonly NewOtelLog[]): Promise<void> {
-  for (let i = 0; i < rows.length; i += 500)
-    await (db as unknown as PgliteDatabase<typeof schema>)
-      .insert(otelLogs)
-      .values(rows.slice(i, i + 500).map((row) => ({ ...row, projectId: PROJECT_ID })));
-}
 
-/** The span ids of a trace in Postgres `otel_spans`. */
-async function postgresSpanIds(client: PGlite, trace: string): Promise<string[]> {
-  const result = await client.query<{ span_id: string }>(
-    "select span_id from otel_spans where trace_id = $1 order by span_id",
-    [trace],
-  );
-  return result.rows.map((row) => row.span_id);
-}
 
-async function readSummaryTraceIds(db: TestDb): Promise<string[]> {
-  const rows = await db
-    .select({ traceId: otelTraceSummaries.traceId })
-    .from(otelTraceSummaries)
-    .orderBy(asc(otelTraceSummaries.traceId));
-  return rows.map(({ traceId: summarized }) => summarized);
-}
 
 function span(overrides: Partial<NewOtelSpan> = {}): NewOtelSpan {
   const startedAt = overrides.startedAt ?? new Date("2026-07-30T10:00:00.000Z");
@@ -3196,28 +2861,6 @@ function span(overrides: Partial<NewOtelSpan> = {}): NewOtelSpan {
   };
 }
 
-function otelLog(overrides: Partial<NewOtelLog> = {}): NewOtelLog {
-  return {
-    id: uuid(300),
-    projectId: PROJECT_ID,
-    occurredAt: new Date("2026-07-30T10:00:00.000Z"),
-    eventName: "ratel.experiment.results",
-    traceId: traceId(300),
-    spanId: spanId(300),
-    severityNumber: 9,
-    serviceName: "fixture-agent",
-    scopeName: "@ratel-ai/sdk",
-    body: null,
-    experimentName: "search-ranking-v2",
-    experimentArm: "candidate",
-    experimentRole: "shadow",
-    experimentSelectionId: "selection-1",
-    experimentAttrs: {},
-    attributes: {},
-    attrsTruncated: false,
-    ...overrides,
-  };
-}
 
 async function insertLifecycleRecords(
   db: TestDb,
@@ -3287,11 +2930,3 @@ function traceId(value: number): string {
   return value.toString(16).padStart(32, "0");
 }
 
-function restoreEnv(name: string, value: string | undefined): void {
-  if (value === undefined) {
-    delete process.env[name];
-  } else {
-    process.env[name] = value;
-  }
-  resetConfigForTests();
-}

@@ -397,8 +397,8 @@ jobs:
   # readers of the console, against a real server.
   # ClickHouse is required (ADR-0025): every job that runs web tests starts it, and a test in CI
   # fails rather than skip without TEST_CLICKHOUSE_URL (`lib/platform/clickhouse/test-support.ts`).
-  # Shard 1 also runs the app with `telemetry.clickhouse.only` on (the verify skill), and ends with
-  # a count of the six Postgres trace tables: each must hold 0 rows.
+  # Shard 1 also runs the app (the verify skill), and ends with a count of the six Postgres trace
+  # tables: each must be dropped or hold 0 rows.
   clickhouse:
     name: clickhouse (${{ matrix.shard }}/2)
     needs: [changes, passed-legs]
@@ -450,18 +450,18 @@ jobs:
           src/lib/synthesis/catalog/trace-events-clickhouse.integration.test.ts
           src/lib/mcp/operations/trace-events-clickhouse.integration.test.ts
           src/lib/views/project-entities/clickhouse-mcp-prefilter.integration.test.ts
-      # RTL-2252: the app on its own Postgres and ClickHouse with CLICKHOUSE_ONLY=1: the migrations,
-      # the seed through the OTLP route, the drain, the summary sweep, two MCP reads (one of them RQL
-      # on ClickHouse). Its last step fails unless otel_spans, otel_logs, otel_trace_summaries,
-      # trace_scores, trace_events and trace_event_hits hold 0 rows. No browser on the runner.
-      - name: The app with telemetry.clickhouse.only on, and the Postgres trace tables empty
+      # RTL-2252: the app on its own Postgres and ClickHouse: the migrations, the seed through the
+      # OTLP route, the drain, the summary sweep, two MCP reads (one of them RQL). Its last step
+      # fails unless otel_spans, otel_logs, otel_trace_summaries, trace_scores, trace_events and
+      # trace_event_hits are dropped or hold 0 rows. No browser on the runner.
+      - name: The app, with the trace data in ClickHouse alone
         if: matrix.shard == 1
         env:
-          VERIFY_OUT: ${{ runner.temp }}/verify-clickhouse-only
-        run: .claude/skills/verify/verify.sh --clickhouse-only --no-browser
-      - name: Logs of the run with the setting on
+          VERIFY_OUT: ${{ runner.temp }}/verify-clickhouse
+        run: .claude/skills/verify/verify.sh --no-browser
+      - name: Logs of the app run
         if: failure() && matrix.shard == 1
-        run: tail -n 200 "${{ runner.temp }}"/verify-clickhouse-only/*.log
+        run: tail -n 200 "${{ runner.temp }}"/verify-clickhouse/*.log
 
   # The cloud deployer: deploy.sh and the modules under deploy/terraform, checked with both
   # engines (format, init, validate). It logs in to no cloud: nothing is planned or created.

@@ -18,6 +18,8 @@
  * and not fixed here (step 7: no version of the head commit of a simulated agent exists when the
  * rebuild rule skips the build, so its before/after times out). The exit code is 1 on a FAIL.
  *
+ * The traces go to the ClickHouse of `CLICKHOUSE_URL` (migrated), their only store.
+ *
  * `DEMO_PAUSE_MS=<ms>` pauses after each PR comment and the events list, and
  * `DEMO_STEP_PAUSE_MS=<ms>` after each step, for a recording.
  *
@@ -68,6 +70,7 @@ import type { SandboxBuilderPort } from "@/lib/contracts/sandbox-builder";
 import { createFakeSandboxBuilder } from "@/lib/contracts/sandbox-builder.fake";
 import { createFakeSimulatorModel } from "@/lib/contracts/simulator-model.fake";
 import { createInMemoryUsageLimits } from "@/lib/contracts/usage-limits.fake";
+import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import { ratelBudgetCostFor } from "@/lib/ingest/pricing";
 import { REPOSITORY_BEFORE_AFTER_JOB, REPOSITORY_DETECT_JOB } from "@/lib/jobs/kinds";
 import type { McpAuthContext } from "@/lib/mcp/auth";
@@ -77,6 +80,9 @@ import { buildRegistry } from "@/lib/mcp/registry";
 import { resolveProjectFromBearer } from "@/lib/platform/api-key-bearer";
 import { generateApiKey, hashApiKey } from "@/lib/platform/api-keys";
 import { BEARER_ROUTE_SCOPES } from "@/lib/platform/api-keys/routes";
+import { checkClickHouseMigrations } from "@/lib/platform/clickhouse/readiness";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import * as tables from "@/lib/platform/db/tables";
 import { trackModelCall } from "@/lib/platform/model-call";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
@@ -951,31 +957,40 @@ async function seedTraces(input: {
     const message = failed ? messages[(i % 2) * 2] : messages[i % messages.length];
     const refund = /refund/i.test(message);
     const order = /A\d00/.exec(message)?.[0] ?? "A100";
-    // clickhouse-write: a demo seed of a local database; backfill_project_telemetry copies it.
+    // The spans go to ClickHouse, their only store, as ingest writes them. They are received two
+    // minutes ago: the summary sweep reads a span once it is a minute old.
     const span = (
       offsetMs: number,
       name: string,
       attributes: Record<string, string>,
       model?: string,
       statusCode = 0,
-    ) =>
-      // clickhouse-only: a demo on a local Postgres, never on a deployment with the setting on.
-      client.query(
-        `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, model, attributes, agent_key)
-         values ($1, $2, $3, $4, $5, 1, 'genai', $6, $6, 1, $10, $7, $8, $9)`,
+    ) => {
+      const startedAt = new Date(at.getTime() + offsetMs);
+      return insertOtelSpans(
+        PROJECT_ID,
         [
-          randomUUID(),
-          PROJECT_ID,
-          traceId,
-          randomUUID().replaceAll("-", "").slice(0, 16),
-          name,
-          new Date(at.getTime() + offsetMs),
-          model || null,
-          JSON.stringify({ "deployment.environment.name": input.environment(i), ...attributes }),
-          input.agentKey,
-          statusCode,
+          {
+            id: randomUUID(),
+            projectId: PROJECT_ID,
+            traceId,
+            spanId: randomUUID().replaceAll("-", "").slice(0, 16),
+            name,
+            kind: 1,
+            spanClass: "genai",
+            startedAt,
+            endedAt: startedAt,
+            durationMs: 1,
+            statusCode,
+            model: model || null,
+            attributes: { "deployment.environment.name": input.environment(i), ...attributes },
+            agentKey: input.agentKey,
+            receivedAt: new Date(Date.now() - 120_000),
+          },
         ],
+        db,
       );
+    };
     await span(
       0,
       `chat ${input.model}`,
@@ -1026,6 +1041,8 @@ async function main() {
     `database: ${DEMO_DATABASE_URL ? "Postgres of DEMO_DATABASE_URL" : "migrated PGlite"} · GitHub: FakeGitHubApp · builder: fake port, its VM on ${useDocker ? "local Docker" : "the fake provider"}`,
   );
   ({ client, db } = await openDatabase());
+  // The span writes need ClickHouse migrated: check it once, as the app does at boot.
+  await checkClickHouseMigrations();
 
   // Production already sends traces of both agents: 24 of the TypeScript agent, 6 of the Python one.
   await seedTraces({
@@ -1579,9 +1596,11 @@ async function inferredCommit() {
     now: () => new Date(),
   });
   fact("drain step trace_commits", result);
-  const { rows } = await client.query<{ trace_id: string; environment: string | null }>(
-    `select s.trace_id, s.environment from otel_trace_summaries s where $1 = any(s.agents) order by s.started_at desc`,
-    [TS_KEY],
+  const rows = await chRows<{ trace_id: string; environment: string | null }>(
+    await telemetryReadClient(),
+    ch`SELECT trace_id, environment FROM traces FINAL
+      WHERE project_id = ${PROJECT_ID} AND is_deleted = 0 AND has(agents, ${TS_KEY})
+      ORDER BY started_at DESC`,
   );
   const shown = [
     rows.find((r) => r.environment === "production"),

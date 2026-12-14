@@ -1,10 +1,5 @@
 import { and, asc, count, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
-import {
-  clickHouseOnly,
-  storedClickHouseKeys,
-  withOnlyRetries,
-  writeVersion,
-} from "@/lib/platform/clickhouse/only";
+import { storedClickHouseKeys, withOnlyRetries, writeVersion } from "@/lib/platform/clickhouse/only";
 import { ch, raw } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import {
@@ -17,7 +12,7 @@ import { buildScoreRow, scorersReader, scoresReader } from "@/lib/views/scorers/
 import { scorerSummariesCh, scorerTrendCh, scoresCh } from "./clickhouse-reads";
 import { scoreKey } from "./clickhouse-write";
 import { parseDefinition, parseFilter, TASK_SCORERS_ACTOR } from "./config";
-import { type ScorerRow, traceScorers, traceScorerTasks, traceScores } from "./schema";
+import { type ScorerRow, traceScorers, traceScorerTasks } from "./schema";
 import type { Scorer, ScorerDraft, ScorerScope, TraceScore } from "./types";
 
 type Db = ReturnType<typeof getDb>;
@@ -288,49 +283,18 @@ export async function deleteScorer(
   );
 }
 
-/** Store results; a trace the scorer already scored keeps its first one. Returns the rows added. */
+const SCORES = { ...scoresReader, table: "scores" } as const;
+
+/**
+ * Store results in ClickHouse, their only store (ADR-0025): each score ClickHouse does not hold yet
+ * is built (`buildScoreRow`) and written; a trace the scorer already scored keeps its first score.
+ * Returns the scores added. A failed ClickHouse read or write throws.
+ */
 export async function insertTraceScores(
   scores: readonly NewTraceScore[],
   db: ScorerDb = getDb(),
 ): Promise<number> {
   if (scores.length === 0) return 0;
-  // ClickHouse is the only store (`telemetry.clickhouse.only`): no Postgres row.
-  if (clickHouseOnly()) return insertTraceScoresInClickHouse(scores, db);
-  return withClickHouseWrites(db, () =>
-    db.transaction(async (tx) => {
-      const added = await tx
-        .insert(traceScores)
-        .values([...scores])
-        .onConflictDoNothing()
-        .returning({
-          projectId: traceScores.projectId,
-          scorerId: traceScores.scorerId,
-          traceId: traceScores.traceId,
-        });
-      await writeClickHouse(
-        tx,
-        scoresReader,
-        added.map((row) => ({
-          projectId: row.projectId,
-          key: scoreKey(row.scorerId, row.traceId),
-        })),
-      );
-      return added.length;
-    }),
-  );
-}
-
-const SCORES = { ...scoresReader, table: "scores" } as const;
-
-/**
- * `insertTraceScores` with ClickHouse as the only store: each score ClickHouse does not hold yet is
- * built (`buildScoreRow`) and written; a scored trace keeps its first score, as `on conflict do
- * nothing`. Returns the scores added. A failed ClickHouse read or write throws.
- */
-async function insertTraceScoresInClickHouse(
-  scores: readonly NewTraceScore[],
-  db: ScorerDb,
-): Promise<number> {
   const byProject = new Map<string, Map<string, NewTraceScore>>();
   for (const score of scores) {
     const project = byProject.get(score.projectId) ?? new Map<string, NewTraceScore>();
