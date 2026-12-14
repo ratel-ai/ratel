@@ -4,7 +4,7 @@ import { otelLogs, otelSpans } from "@/lib/ingest/otlp/schema";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import * as fromClickHouse from "@/lib/synthesis/traces/clickhouse/readers";
-import { stepEventsOfIds } from "@/lib/synthesis/traces/clickhouse/step-events";
+import { jsonRowsRelation, stepEventsOfIds } from "@/lib/synthesis/traces/clickhouse/step-events";
 import {
   getSpanAggregates,
   type TraceQueriesDb,
@@ -212,8 +212,7 @@ async function clickHouseSessionSummaries(
   ]);
   return {
     rows: summaryRowsRelation(projectId, rows),
-    costs: sql`(select x.* from jsonb_to_recordset(${JSON.stringify(costs)}::jsonb)
-      as x(trace_id text, cost numeric))`,
+    costs: jsonRowsRelation(costs, "x(trace_id text, cost numeric)"),
   };
 }
 
