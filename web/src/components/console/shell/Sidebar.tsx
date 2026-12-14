@@ -8,6 +8,7 @@ import {
   selectionLink,
   selectionMark,
 } from "@ratel/design-system/link-selection";
+import { Menu, MenuContent, MenuGroup, MenuLinkItem, MenuTrigger } from "@ratel/design-system/menu";
 import { DIM_FOR_SCOPE } from "@ratel/design-system/pending-reach";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import { ChevronRight, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
@@ -271,6 +272,13 @@ export function RailView({
           {sectionItems.map((item) =>
             item.children?.length && !collapsed ? (
               <RailGroup key={item.id} item={item} activeId={activeId} onNavigate={onNavigate} />
+            ) : item.children?.length ? (
+              <RailGroupMenu
+                key={item.id}
+                item={item}
+                activeId={activeId}
+                onNavigate={onNavigate}
+              />
             ) : (
               <RailLink
                 key={item.id}
@@ -411,6 +419,59 @@ function RailLink({
     >
       {link}
     </Tooltip>
+  );
+}
+
+/**
+ * A group in the collapsed rail: its icon opens a menu of its pages, so each page stays one click
+ * away when the rail shows icons only.
+ */
+function RailGroupMenu({
+  item,
+  activeId,
+  onNavigate,
+}: {
+  item: NavItem;
+  activeId: string | null;
+  onNavigate?: () => void;
+}) {
+  const Icon = NAV_ICONS[item.icon];
+  const active = isActive(item, activeId);
+  return (
+    <Menu>
+      <MenuTrigger
+        aria-label={item.label}
+        data-tour={tourAnchor(item)}
+        className={cn(
+          "group flex h-[30px] items-center w-8 justify-center rounded-md text-ui outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
+          active ? "bg-selected text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
+        )}
+      >
+        <Icon
+          aria-hidden
+          strokeWidth={1.5}
+          className={cn(
+            "size-4 shrink-0",
+            active ? "text-accent-glyph" : "text-fg-subtle group-hover:text-fg-muted",
+          )}
+        />
+      </MenuTrigger>
+      <MenuContent side="right">
+        <MenuGroup label={item.label}>
+          {(item.children ?? []).map((child) => (
+            <MenuLinkItem
+              key={child.id}
+              render={<Link href={child.href} />}
+              aria-current={child.id === activeId ? "page" : undefined}
+              closeOnClick
+              onClick={() => onNavigate?.()}
+            >
+              {child.label}
+            </MenuLinkItem>
+          ))}
+        </MenuGroup>
+      </MenuContent>
+    </Menu>
   );
 }
 
