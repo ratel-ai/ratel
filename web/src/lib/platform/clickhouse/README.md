@@ -155,8 +155,8 @@ fresh `clickhouse-server:25.8-alpine`); without it they skip.
   (`telemetryReadClient()`, `onlyReadClient()`, a stage, …), unless `ALLOWED` names the file with
   the reason. A net per file, not per statement.
 - `only-readers.integration.test.ts`: the readers that the read guard found (the alert baseline of
-  onboarding, the playground's frequent asks, the trace reanalysis) give on ClickHouse what they
-  give on Postgres.
+  onboarding, the playground's frequent asks, the trace reanalysis, and the figures of the project
+  agent's demo, RTL-2289) give on ClickHouse what they give on Postgres.
 
 ## ClickHouse as the only store (`only.ts`)
 
