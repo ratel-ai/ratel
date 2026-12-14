@@ -22,7 +22,7 @@ curl -fsSL https://raw.githubusercontent.com/ratel-ai/ratel/main/install.sh | sh
 
 The installer works on macOS and Linux, on your machine or on a cloud VM. It checks Docker, Compose, RAM and disk, clones the repo at the latest release into `~/ratel` (`/opt/ratel` as root), creates `.env` with random secrets, pulls the published image of that release, starts the stack and waits for `/api/health`. On a Linux server with no Docker it offers to install Docker with Docker's `get.docker.com` script. On a cloud VM it prints the `ssh -L` tunnel command to reach the console. Run it again to upgrade: it pulls the image of the latest release and restarts. This also upgrades an install that was built from source. It keeps the data volume and the values in your `.env` (it sets `RATEL_VERSION` and `COMPOSE_FILE`), and it stops if the checkout has local changes or is newer than the release.
 
-Options, after `sh -s --`: `--version <X.Y.Z>` (default: the latest release; `edge` is the last build of `main`), `--ref <branch|sha>` (build that from source instead, about 5 minutes), `--dir <path>`, `--yes` (ask nothing) and `--demo` (load the demo data). For example:
+Options, after `sh -s --`: `--version <X.Y.Z>` (default: the latest release; `edge` is the last build of `main`), `--ref <branch|sha>` (build that from source instead, about 5 minutes), `--dir <path>`, `--yes` (ask nothing) and `--demo` (load the demo data; a pasted `sh -s — —demo`, with the em dashes that docs and chat apps print, works too, but the other options need their two hyphens). For example:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ratel-ai/ratel/main/install.sh | sh -s -- --yes --demo
@@ -64,6 +64,10 @@ Each button opens your cloud's console with Ratel's template, in your account. N
 | AWS | <img src="../assets/readme/logo-aws.svg" height="16" alt="" align="absmiddle"> [Deploy on AWS](https://console.aws.amazon.com/cloudformation/home#/stacks/quickcreate?templateURL=https%3A%2F%2Fratel-public-templates.s3.amazonaws.com%2Fcloudformation%2Fratel.yaml&stackName=ratel) | CloudFormation quick-create, with [deploy/cloudformation/ratel.yaml](../../deploy/cloudformation/ratel.yaml) (default VPC, `t3.large`, Elastic IP) |
 | Azure | <img src="../assets/readme/logo-azure.svg" height="16" alt="" align="absmiddle"> [Deploy on Azure](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fratel-ai%2Fratel%2Fmain%2Fdeploy%2Fazure%2Fazuredeploy.json) | A custom deployment, with [deploy/azure/azuredeploy.json](../../deploy/azure/azuredeploy.json) (its own network, `Standard_B2ms`, static IP) |
 | Google Cloud | <img src="../assets/readme/logo-gcp.svg" height="16" alt="" align="absmiddle"> [Deploy on Google Cloud](https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https%3A%2F%2Fgithub.com%2Fratel-ai%2Fratel&cloudshell_git_branch=main&cloudshell_tutorial=deploy%2Fcloudshell%2Ftutorial.md&show=terminal) | Cloud Shell, with a [tutorial](../../deploy/cloudshell/tutorial.md) that runs `./deploy.sh up --cloud gcp` |
+
+On AWS the stack waits for the install: it reports `CREATE_COMPLETE` when Ratel answers, after about 4 minutes, and `CREATE_FAILED` when the install fails. A release with a console sign-in also asks for the first admin: the stack's `AdminEmail`, with a password that the install made. Read it once in the EC2 console (the instance, **Actions › Monitor and troubleshoot › Get system log**, the line `Console: sign in as`), or on the VM in `/opt/ratel/.env`.
+
+All data of this install is on the VM's disk. To upgrade, rerun the installer on the VM ([On a server](#on-a-server)), not a stack update: the `Version` parameter is read at the first boot only, and an update that changes the VM's image replaces the VM. The replaced VM is then kept, with its disk, so you can copy the data off it; delete it by hand afterwards. For an install whose data outlives its servers, use [Ratel for production on AWS](aws-production.md): ECS, RDS and ClickHouse, with Kafka if you want it.
 
 The password is in the user data of the VM (AWS) or in its custom data (Azure), base64-encoded. Anyone who can read the VM's configuration in your account can read it. Use `deploy.sh` when that matters: it gives the VM only the hash.
 
@@ -176,7 +180,7 @@ A new install deletes spans and logs older than 90 days, so its disk does not fi
 docker compose --profile demo run --rm demo
 ```
 
-A fresh install seeds this sample project, Site Copilot, by itself the first time the console opens with no project: 30 days of agent activity, marked as sample data, seeded once per organization (deleting it does not bring it back). Some pages fill in over the next couple of minutes. This command replaces it with a fresh copy, or restores it after a delete.
+A fresh install seeds this sample project, Site Copilot, by itself the first time the console opens with no project: 30 days of agent activity, marked as sample data, seeded once per organization (deleting it does not bring it back). Some pages fill in over the next couple of minutes. This command replaces it with a fresh copy, or restores it after a delete. Its copy also has what the project agent would have found by now, with no model call: three cards in Needs you (Accept on the alert card creates a real alert), an answered chat on the Agent page and the agent's Memory. The guided tour (**Take the tour** on the Overview) ends on the agent and puts a question about the demo in its box. The agent answers only with a model: set `ANTHROPIC_API_KEY` (or `ANTHROPIC_BACKEND=bedrock`) in `.env`; without one it says what to set.
 
 ## On a server
 
@@ -237,7 +241,7 @@ Two containers run the app from the same image: `web` serves the console and the
 
 `POSTGRES_PASSWORD` is read only when the database is first created. Changing it later means deleting the data with the last command.
 
-ClickHouse, the store of telemetry ([ADR-0025](../adr/0025-telemetry-in-clickhouse.md)), is optional for now. `docker compose -f docker-compose.yml -f docker-compose.clickhouse.yml up -d --wait` starts it next to Postgres, and `web` migrates it at boot. It sets `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_DATABASE`, `CLICKHOUSE_RQL_PASSWORD` and `CLICKHOUSE_ONLY` for `web` and `worker`; `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_ONLY` and `RATEL_CLICKHOUSE_PORT` (8123) come from `.env`. With it, the app writes the trace data to both stores and reads it from ClickHouse.
+ClickHouse, the store of telemetry ([ADR-0025](../adr/0025-telemetry-in-clickhouse.md)), is optional for now. `docker compose -f docker-compose.yml -f docker-compose.clickhouse.yml up -d --wait` starts it next to Postgres, and `web` migrates it at boot. It sets `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_DATABASE`, `CLICKHOUSE_RQL_PASSWORD` and `CLICKHOUSE_ONLY` for `web` and `worker`; `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_ONLY` and `RATEL_CLICKHOUSE_PORT` (8123) come from `.env`. With it, the app writes the trace data to both stores and reads it from ClickHouse, and `FF_RQL_CLICKHOUSE=1` makes RQL read its tables `traces`, `sessions`, `users`, `events` and `scores` there.
 
 To make ClickHouse the only store of the trace data (spans, logs, trace summaries, scores, trace events and their hits):
 

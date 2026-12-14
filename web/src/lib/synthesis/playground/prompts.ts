@@ -1,4 +1,6 @@
+import { listTopSearchQueriesCh } from "@/lib/ingest/trace-events/clickhouse-read";
 import { listTopSearchQueries } from "@/lib/ingest/trace-events/queries";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { listComparedQueries } from "@/lib/synthesis/traces/experiment-calibration-queries";
@@ -100,14 +102,20 @@ export async function loadSuggestedPrompts({
   return mergePrompts(flagged, frequent);
 }
 
-/** The most searched queries since `since`, most-asked first. */
+/**
+ * The most searched queries since `since`, most-asked first. From ClickHouse when the trace reads
+ * use it: with `telemetry.clickhouse.only`, `trace_events` holds no Postgres row.
+ */
 async function listFrequentAsks(
   projectId: string,
   since: Date,
   limit: number,
   db: PromptsDb,
 ): Promise<Array<{ text: string; occurrences: number }>> {
-  const rows = await listTopSearchQueries(projectId, { since, limit }, db);
+  const client = await telemetryReadClient();
+  const rows = client
+    ? await listTopSearchQueriesCh(client, projectId, { since, limit })
+    : await listTopSearchQueries(projectId, { since, limit }, db);
   return rows.map((row) => ({ text: row.query, occurrences: row.searches }));
 }
 

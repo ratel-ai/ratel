@@ -382,12 +382,14 @@ jobs:
   # side of RQL (views, the user of RQL and its row policies, the executor) and the telemetry
   # readers of the console, each compared on both stores, against a real server.
   # The other suites skip their ClickHouse tests without TEST_CLICKHOUSE_URL.
+  # Shard 1 also runs the app with `telemetry.clickhouse.only` on (the verify skill), and ends with
+  # a count of the six Postgres trace tables: each must hold 0 rows.
   clickhouse:
     name: clickhouse (${{ matrix.shard }}/2)
     needs: [changes, passed-legs]
     if: ${{ (needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request') && !contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), 'clickhouse') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -466,6 +468,18 @@ jobs:
           --test-concurrency=1 src/lib/synthesis/rql/tests/count-if.integration.test.ts
           src/lib/synthesis/rql/tests/pick-functions.integration.test.ts
           src/lib/synthesis/rql/tests/subquery.integration.test.ts
+      # RTL-2252: the app on its own Postgres and ClickHouse with CLICKHOUSE_ONLY=1: the migrations,
+      # the seed through the OTLP route, the drain, the summary sweep, two MCP reads (one of them RQL
+      # on ClickHouse). Its last step fails unless otel_spans, otel_logs, otel_trace_summaries,
+      # trace_scores, trace_events and trace_event_hits hold 0 rows. No browser on the runner.
+      - name: The app with telemetry.clickhouse.only on, and the Postgres trace tables empty
+        if: matrix.shard == 1
+        env:
+          VERIFY_OUT: ${{ runner.temp }}/verify-clickhouse-only
+        run: .claude/skills/verify/verify.sh --clickhouse-only --no-browser
+      - name: Logs of the run with the setting on
+        if: failure() && matrix.shard == 1
+        run: tail -n 200 "${{ runner.temp }}"/verify-clickhouse-only/*.log
 
   # The cloud deployer: deploy.sh and the modules under deploy/terraform, checked with both
   # engines (format, init, validate). It logs in to no cloud: nothing is planned or created.
@@ -477,7 +491,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: node scripts/passed-legs.mjs prune deploy .
       - name: Shellcheck deploy.sh
-        run: shellcheck -s sh deploy.sh deploy/terraform/check.sh
+        run: shellcheck -s sh deploy.sh deploy/terraform/check.sh deploy/cloudformation/launch-test.sh
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_wrapper: false
@@ -498,7 +512,7 @@ jobs:
       # The one-click templates: CloudFormation with cfn-lint, ARM decompiled to Bicep and built,
       # which fails on an invalid template or a wrong property type.
       - name: cfn-lint
-        run: pipx run cfn-lint deploy/cloudformation/ratel.yaml
+        run: pipx run cfn-lint deploy/cloudformation/ratel.yaml deploy/cloudformation/ratel-production.yaml
       # Through `az bicep`: the CLI installs bicep where it wants, not always ~/.azure/bin.
       - name: ARM template
         run: |

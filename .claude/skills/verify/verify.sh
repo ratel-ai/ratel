@@ -10,10 +10,15 @@
 #      Agent health page and of one trace page
 # Ends with PASS or FAIL and stops what it started. Never runs a test suite.
 #
-#   .claude/skills/verify/verify.sh [--keep] [--turns N]
+#   .claude/skills/verify/verify.sh [--keep] [--turns N] [--clickhouse-only] [--no-browser]
 #
 #   --keep       leave the app and the database up at the end (prints how to stop them)
 #   --turns N    turns to seed (default 200: enough for a 30-day health reading)
+#   --clickhouse-only
+#                a throwaway ClickHouse too, with `telemetry.clickhouse.only` on (CLICKHOUSE_ONLY=1).
+#                A last step then counts the six Postgres trace tables of decision events-move:
+#                each must hold 0 rows, and ClickHouse the spans, traces and trace events.
+#   --no-browser skip step 7 (CI has no agent-browser)
 #   VERIFY_OUT   where the proof goes (default: $TMPDIR/ratel-verify/<time>)
 #   VERIFY_RQL   the RQL text to run (default: traces by has_error)
 set -euo pipefail
@@ -28,6 +33,9 @@ RQL="${VERIFY_RQL:-select has_error, count(*) as traces from traces group by has
 SLUG="site-copilot"
 DB_CONTAINER="ratel-verify-$STAMP-$$"
 BROWSER_SESSION="ratel-verify-$$"
+CH_CONTAINER="ratel-verify-ch-$STAMP-$$"
+CLICKHOUSE_ONLY_RUN=0
+BROWSER=1
 DEV_PID=""
 STARTED_AT=$(date +%s)
 RESULT="FAIL"
@@ -36,6 +44,8 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --keep) KEEP=1; shift ;;
     --turns) TURNS="$2"; shift 2 ;;
+    --clickhouse-only) CLICKHOUSE_ONLY_RUN=1; shift ;;
+    --no-browser) BROWSER=0; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -78,11 +88,12 @@ cleanup() {
   if [[ $KEEP == 1 && $RESULT == PASS ]]; then
     echo
     echo "kept: app http://localhost:${WEB_PORT:-?}  database $DB_CONTAINER"
-    echo "stop: kill $DEV_PID; docker rm -f $DB_CONTAINER; agent-browser --session $BROWSER_SESSION close"
+    echo "stop: kill $DEV_PID; docker rm -f $DB_CONTAINER $CH_CONTAINER; agent-browser --session $BROWSER_SESSION close"
   else
-    agent-browser --session "$BROWSER_SESSION" close >/dev/null 2>&1 || true
+    if [[ $BROWSER == 1 ]]; then agent-browser --session "$BROWSER_SESSION" close >/dev/null 2>&1 || true; fi
     [[ -n $DEV_PID ]] && kill_tree "$DEV_PID"
     docker rm -f "$DB_CONTAINER" >/dev/null 2>&1 || true
+    docker rm -f "$CH_CONTAINER" >/dev/null 2>&1 || true
   fi
   echo
   if [[ $RESULT == PASS && $code == 0 ]]; then
@@ -111,10 +122,18 @@ mcp_call() {
 
 ab() { agent-browser --session "$BROWSER_SESSION" "$@"; }
 
+psql_at() { docker exec "$DB_CONTAINER" psql -U ratel -d ratel -Atc "$1"; }
+ch_at() { docker exec "$CH_CONTAINER" clickhouse-client --user ratel --password ratel --database ratel --query "$1"; }
+
+# The six Postgres tables that `telemetry.clickhouse.only` leaves empty (decision events-move).
+ONLY_TABLES=(otel_spans otel_logs otel_trace_summaries trace_scores trace_events trace_event_hits)
+
 # ---- 1. database ------------------------------------------------------------------------------
 
 step 1/7 "Postgres in Docker"
-for tool in docker pnpm jq curl agent-browser python3; do
+TOOLS=(docker pnpm jq curl python3)
+[[ $BROWSER == 1 ]] && TOOLS+=(agent-browser)
+for tool in "${TOOLS[@]}"; do
   command -v "$tool" >/dev/null || fail "$tool is not installed"
 done
 DB_PORT=$(free_port)
@@ -130,6 +149,25 @@ export DATABASE_URL="postgres://ratel:ratel@127.0.0.1:$DB_PORT/ratel"
 export DATABASE_SSL=disable
 # The OSS edition: its local organization is what the seed and the key use.
 unset RATEL_COMPOSITION
+# Only the ClickHouse of --clickhouse-only: never one from the shell.
+unset CLICKHOUSE_URL CLICKHOUSE_USER CLICKHOUSE_PASSWORD CLICKHOUSE_DATABASE CLICKHOUSE_CLUSTER \
+  CLICKHOUSE_READS CLICKHOUSE_RQL_PASSWORD CLICKHOUSE_ONLY
+
+if [[ $CLICKHOUSE_ONLY_RUN == 1 ]]; then
+  CH_PORT=$(free_port)
+  # Access management: the migration creates the RQL user.
+  docker run -d --rm --name "$CH_CONTAINER" --ulimit nofile=262144:262144 \
+    -e CLICKHOUSE_USER=ratel -e CLICKHOUSE_PASSWORD=ratel -e CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 \
+    -p "127.0.0.1:$CH_PORT:8123" clickhouse/clickhouse-server:25.8-alpine >/dev/null ||
+    fail "docker run clickhouse"
+  wait_until 90 curl -sf "http://127.0.0.1:$CH_PORT/ping" || fail "ClickHouse not ready in 90s"
+  export CLICKHOUSE_URL="http://127.0.0.1:$CH_PORT"
+  export CLICKHOUSE_USER=ratel
+  export CLICKHOUSE_PASSWORD=ratel
+  export CLICKHOUSE_RQL_PASSWORD="$(openssl rand -hex 16)"
+  export CLICKHOUSE_ONLY=1
+  ok "$CH_CONTAINER on 127.0.0.1:$CH_PORT, CLICKHOUSE_ONLY=1 ($(elapsed))"
+fi
 
 # ---- 2. migrations ----------------------------------------------------------------------------
 
@@ -146,8 +184,11 @@ step 3/7 "Seed Site Copilot: $TURNS turns over 30 days, 4 drain ticks"
 grep -E '^ +(project|sent|stored|drained|agent health):' "$OUT/seed.log" | sed 's/^ */  /'
 PROJECT_ID=$(sed -n 's/^ *project \([0-9a-f-]*\)$/\1/p' "$OUT/seed.log")
 [[ -n $PROJECT_ID ]] || fail "no project id in the seed output"
-TRACE_ID=$(docker exec "$DB_CONTAINER" psql -U ratel -d ratel -Atc \
-  "select trace_id from otel_spans where project_id = '$PROJECT_ID' and parent_span_id is null order by trace_id limit 1")
+if [[ $CLICKHOUSE_ONLY_RUN == 1 ]]; then
+  TRACE_ID=$(ch_at "SELECT trace_id FROM spans FINAL WHERE project_id = '$PROJECT_ID' AND parent_span_id IS NULL ORDER BY trace_id LIMIT 1")
+else
+  TRACE_ID=$(psql_at "select trace_id from otel_spans where project_id = '$PROJECT_ID' and parent_span_id is null order by trace_id limit 1")
+fi
 [[ -n $TRACE_ID ]] || fail "no root span stored"
 ok "project $PROJECT_ID, trace $TRACE_ID ($(elapsed))"
 
@@ -168,6 +209,15 @@ DEV_PID=$!
 disown "$DEV_PID" # cleanup() stops it; no job-control notice when it does
 wait_until 180 curl -sf "http://127.0.0.1:$WEB_PORT/api/health" || fail "app not healthy in 180s (see $OUT/dev.log)"
 ok "http://localhost:$WEB_PORT $(curl -s "http://127.0.0.1:$WEB_PORT/api/health") ($(elapsed))"
+
+# With the setting on, the summary sweep reads a span from ClickHouse once it is a minute old
+# (CLICKHOUSE_VISIBILITY_LAG_MS), so the traces of the seed have a summary a minute or so later. The
+# app's drain runs the sweep.
+if [[ $CLICKHOUSE_ONLY_RUN == 1 ]]; then
+  has_summaries() { [[ $(ch_at "SELECT count() FROM traces FINAL WHERE project_id = '$PROJECT_ID'") -gt 0 ]]; }
+  wait_until 240 has_summaries || fail "no trace summary in ClickHouse in 240s (see $OUT/dev.log)"
+  ok "trace summaries in ClickHouse ($(elapsed))"
+fi
 
 # ---- 6. MCP over HTTP -------------------------------------------------------------------------
 
@@ -191,6 +241,7 @@ ok "run_rql"
 
 # ---- 7. browser -------------------------------------------------------------------------------
 
+if [[ $BROWSER == 1 ]]; then
 step 7/7 "Browser: first-run login, Agent health and a trace page"
 # The OSS console sends each page to /setup while no account exists (ADR-0027). The boot prints a
 # one-time setup link to the log; the script makes the first admin there, as a new install's user.
@@ -226,5 +277,29 @@ ab open "http://localhost:$WEB_PORT/project/$PROJECT_ID/traces/$TRACE_ID" >/dev/
 ab wait --text "Timeline" >/dev/null || fail "trace page shows no timeline"
 ab screenshot "$OUT/trace.png" >/dev/null || fail "trace screenshot"
 ok "trace $TRACE_ID -> $OUT/trace.png"
+else
+  step 7/7 "Browser: skipped (--no-browser)"
+fi
+
+# ---- 8. the Postgres trace tables, with the setting on ------------------------------------------
+
+if [[ $CLICKHOUSE_ONLY_RUN == 1 ]]; then
+  step 8/8 "CLICKHOUSE_ONLY: the six Postgres trace tables are empty"
+  # The app drained jobs since it started: stop it first, so nothing writes while this counts.
+  kill_tree "$DEV_PID"
+  DEV_PID=""
+  : >"$OUT/table-counts.txt"
+  for table in "${ONLY_TABLES[@]}"; do
+    rows=$(psql_at "select count(*) from $table")
+    echo "  postgres $table: $rows" | tee -a "$OUT/table-counts.txt"
+    [[ $rows == 0 ]] || fail "$table holds $rows rows with CLICKHOUSE_ONLY=1"
+  done
+  for table in spans traces trace_events; do
+    rows=$(ch_at "SELECT count() FROM $table FINAL WHERE project_id = '$PROJECT_ID'")
+    echo "  clickhouse $table: $rows" | tee -a "$OUT/table-counts.txt"
+    [[ $rows -gt 0 ]] || fail "ClickHouse $table holds no row of the project"
+  done
+  ok "0 rows in the six Postgres tables; the trace data is in ClickHouse"
+fi
 
 RESULT=PASS

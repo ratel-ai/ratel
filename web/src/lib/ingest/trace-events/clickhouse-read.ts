@@ -1,6 +1,6 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { and, eq, inArray } from "drizzle-orm";
-import { type ChSql, ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { all, type ChSql, ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 import { traceEvents } from "./schema";
@@ -162,4 +162,28 @@ async function readFromPostgres<K extends TraceEventColumn>(
       ),
     );
   return rows as unknown as Pick<TraceEventRow, K>[];
+}
+
+const TOP_SEARCH_TYPES = ["search", "skill_search", "gateway_search"];
+
+/** `listTopSearchQueries` on ClickHouse. */
+export async function listTopSearchQueriesCh(
+  client: ClickHouseClient,
+  projectId: string,
+  opts: { since?: Date; limit?: number; endUserId?: string } = {},
+): Promise<Array<{ query: string; searches: number }>> {
+  const since = opts.since ?? new Date(Date.now() - 7 * 86_400_000);
+  return chRows(
+    client,
+    ch`SELECT assumeNotNull(query) AS query, toInt64(count()) AS searches
+      FROM trace_events FINAL
+      WHERE ${all(
+        ch`project_id = ${projectId} AND type IN ${TOP_SEARCH_TYPES} AND query IS NOT NULL`,
+        ch`event_time >= ${since}`,
+        opts.endUserId ? ch`end_user_id = ${opts.endUserId}` : undefined,
+      )}
+      GROUP BY query
+      ORDER BY searches DESC, query ASC
+      LIMIT ${raw(String(Math.max(0, Math.floor(opts.limit ?? 50))))}`,
+  );
 }

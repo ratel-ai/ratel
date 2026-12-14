@@ -367,6 +367,8 @@ describe("registry root", () => {
         "after:alert_events_prune",
         "after:clickhouse_project_deletes",
         "after:clickhouse_backfill",
+        // RTL-2254: the way back, a day at a time.
+        "after:clickhouse_copy_back",
         "after:clickhouse_reconcile",
         "after:clickhouse_agent_run_rollup",
         "after:clickhouse_agent_run_prune",
