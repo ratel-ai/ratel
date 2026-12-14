@@ -1,3 +1,4 @@
+import { cutText } from "@/lib/platform/storable";
 import { parsedValue } from "./attr-resolve";
 import type { AttrMap } from "./types";
 
@@ -64,7 +65,7 @@ function lastUserText(messages: readonly Record<string, unknown>[]): string | nu
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role !== "user") continue;
     const text = textOfMessage(messages[i]).trim();
-    if (text) return text.slice(0, MAX_PROMPT_CHARS);
+    if (text) return cutText(text, MAX_PROMPT_CHARS);
   }
   return null;
 }

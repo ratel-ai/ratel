@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { keysMadeWith } from "@/lib/console/connect/origin";
+import { type ConnectOrigin, connectOriginsForKeys } from "@/lib/console/connect/queries";
 import {
   buildQuickstartSet,
   QUICKSTART_CAPTURE_ENV,
@@ -57,6 +59,7 @@ import {
 } from "@/lib/platform/db/statement-timeout";
 import { getProjectById, listApiKeysForProject } from "@/lib/platform/projects/queries";
 import { publicUrl } from "@/lib/platform/public-url";
+import { buildTracesPrompt } from "@/lib/views/sandboxes/setup-prompt";
 
 /**
  * Settings › Developer and Settings › API keys over MCP. Owned: upstream also reads Models ›
@@ -95,7 +98,9 @@ export interface DeveloperOperationDeps extends ContentAccessDeps {
   listRuntimeEventFacets: (projectId: string) => Promise<RuntimeEventFacets>;
   getRuntimeEvent: (projectId: string, identifier: string) => Promise<RuntimeEventRow | null>;
   listApiKeysForProject: (projectId: string) => Promise<ApiKeyRecord[]>;
-  getProject: (projectId: string) => Promise<{ id: string; slug: string } | null>;
+  /** How `ratel connect` made these keys, for the ones it made. */
+  connectOriginsForKeys: (apiKeyIds: readonly string[]) => Promise<ConnectOrigin[]>;
+  getProject: (projectId: string) => Promise<{ id: string; slug: string; name: string } | null>;
   publicUrl: (path: string) => string;
   now: () => Date;
 }
@@ -147,6 +152,7 @@ export const defaultDeveloperDeps: DeveloperOperationDeps = {
       getRuntimeEvent(projectId, identifier, db),
     ),
   listApiKeysForProject: (projectId) => listApiKeysForProject(projectId),
+  connectOriginsForKeys: (apiKeyIds) => connectOriginsForKeys(apiKeyIds),
   getProject: (projectId) => getProjectById(projectId),
   publicUrl,
   now: () => new Date(),
@@ -441,7 +447,7 @@ export function developerOperations(
       domain: "account",
       title: "API keys",
       description:
-        "The project's API keys as Settings › API keys lists them: name, prefix, access (full, read_only, ingest or custom, with its scopes; publishable keys are safe to ship in an app), status, created, last used and expiry. Never the key itself. Keys are created and revoked in the console; get_sdk_setup shows how to use one.",
+        "The project's API keys as Settings › API keys lists them: name, prefix, access (full, read_only, ingest or custom, with its scopes; publishable keys are safe to ship in an app), status, created, last used and expiry; madeWith for a key ratel connect issued. Never the key itself. Keys are created and revoked in the console; get_sdk_setup shows how to use one.",
       keywords: ["api keys", "keys", "credentials", "expired key", "last used", "rtl_"],
       scope: "project",
       mutates: false,
@@ -451,6 +457,7 @@ export function developerOperations(
         const keys = await deps.listApiKeysForProject(ctx.projectId);
         const tracker = new TruncationTracker();
         const page = tracker.take(capRows(keys, MAX_LIMIT));
+        const madeWith = keysMadeWith(await deps.connectOriginsForKeys(page.map((key) => key.id)));
         const callerKeyId = ctx.auth.kind === "api-key" ? ctx.auth.apiKeyId : null;
         return {
           data: {
@@ -470,6 +477,7 @@ export function developerOperations(
                 lastUsedAt: summary.lastUsedAt,
                 expiresAt: summary.expiresAt,
                 usedByThisSession: summary.id === callerKeyId,
+                ...(madeWith.has(summary.id) ? { madeWith: madeWith.get(summary.id) } : {}),
               };
             }),
           },
@@ -482,7 +490,7 @@ export function developerOperations(
       domain: "account",
       title: "SDK setup",
       description:
-        "The quickstart Settings › API keys shows: the traces endpoint, the env var the key is read from, the install line and a snippet per tab (existing OTel exporter env vars, TypeScript, Python, curl). Set captureContent to include the content capture lines. No key is inlined; list_api_keys shows the project's keys.",
+        "The quickstart Settings › API keys shows: the traces endpoint, the key's env var, an install line and snippet per tab (OTel exporter env vars, TypeScript, Python, curl), and agentPrompt, the onboarding's prompt for a coding agent. captureContent adds the capture lines. No key is inlined; list_api_keys shows the keys.",
       keywords: [
         "setup",
         "quickstart",
@@ -531,6 +539,14 @@ export function developerOperations(
               install: snippets[lang].install,
               code: snippets[lang].code,
             })),
+            agentPrompt: buildTracesPrompt({
+              projectName: project.name,
+              projectId: project.id,
+              ratelUrl: deps.publicUrl(""),
+              serviceName: project.slug,
+              endpoint,
+              captureContent: params.captureContent,
+            }),
           },
           hint: `Set ${QUICKSTART_KEY_ENV} to a key from Settings › API keys. After the first send, list_sdk_events and get_traces_ingest_diagnostics confirm it arrived.`,
         };

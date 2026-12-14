@@ -445,3 +445,19 @@ test("this process asks at most once per cooldown per project: claimed before it
   assert.deepEqual(reported, ["agent_health_reading_request"]);
   assert.deepEqual(enqueued, ["p1", "p2", "p1", "p3"]);
 });
+
+test("a source under the floor reads the ledger of that source alone (FCI-99)", async () => {
+  const sources: unknown[] = [];
+  const { fakes } = deps({
+    loadFacts: async (_id, options) => {
+      sources.push(options.source);
+      return DEMO;
+    },
+  });
+  await loadHealthPageState(
+    input({ model: { ...READING, turns: 3 }, source: { mcpServer: "ratel-mcp" } }),
+    fakes,
+  );
+  await loadHealthPageState(input({ model: { ...READING, turns: 3 } }), fakes);
+  assert.deepEqual(sources, [{ mcpServer: "ratel-mcp" }, undefined]);
+});

@@ -380,7 +380,7 @@ test("evals: the tools are listed only when the flag is on for the caller", () =
   }
 });
 
-test("evals: create, edit, create case, start, pin and unpin mutate; the rest only read; no approve tool", () => {
+test("evals: create, edit, create case, start, pin and unpin mutate; the rest only read; the flag adds no approve tool", () => {
   const mutating = evalsOperations(fakeDeps())
     .filter((operation) => operation.mutates)
     .map((operation) => operation.id);
@@ -392,7 +392,12 @@ test("evals: create, edit, create case, start, pin and unpin mutate; the rest on
     "evals_pin_baseline",
     "evals_unpin_baseline",
   ]);
-  const ids = assembleOperations({ evals: true }).map((operation) => operation.id);
+  // The agent tools (`approve_agent_action`) are always listed: only the tools the flag adds count.
+  const off = assembleOperations({ evals: false }).map((operation) => operation.id);
+  const ids = assembleOperations({ evals: true })
+    .map((operation) => operation.id)
+    .filter((id) => !off.includes(id));
+  assert.ok(ids.length > 0);
   assert.ok(!ids.some((id) => id.includes("approve")));
   for (const operation of evalsOperations(fakeDeps())) {
     assert.ok(operation.description.length <= 400, `${operation.id} has a short description`);

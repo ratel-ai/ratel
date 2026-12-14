@@ -124,7 +124,8 @@ export async function insertEventsWithMetrics(
         const part = unique.slice(offset, offset + EVENT_INSERT_CHUNK_SIZE);
         const inserted = await tx
           .insert(events)
-          .values(part.map((r) => r.event))
+          // A NUL or half of a surrogate pair that the client sent makes Postgres refuse the chunk.
+          .values(part.map((r) => storableRow(r.event)))
           .onConflictDoNothing({ target: [events.projectId, events.dedupeHash] })
           .returning({ id: events.id, dedupeHash: events.dedupeHash });
         const stored = new Set(inserted.map((e) => e.dedupeHash));

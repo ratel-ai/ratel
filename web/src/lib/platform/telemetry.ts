@@ -1,6 +1,7 @@
 import { composition } from "@/lib/composition/ports";
 import type { TelemetryContext } from "@/lib/contracts/telemetry";
 import { getLogger, type LogError } from "@/lib/platform/logger";
+import { withoutQueryParams } from "@/lib/platform/query-error";
 
 /**
  * The telemetry shim: the upstream names (`trackServerEvent`, `trackProductEvent`,
@@ -80,6 +81,13 @@ export const SERVER_EVENT_NAMES = [
   "tool_craft_run_completed",
   "tool_craft_run_failed",
   "tool_craft_proposal_dismissed",
+  "session_issue_fix_dismissed",
+  "session_issue_fix_applied",
+  "session_issue_fix_reopened",
+  "issue_archived",
+  "issue_restored",
+  "fix_archived",
+  "fix_restored",
   "topic_run_requested",
   "topic_run_completed",
   "topic_run_failed",
@@ -214,7 +222,8 @@ export function reportServerException(
   properties: Record<string, unknown>,
 ): void {
   try {
-    composition.telemetry.reportException(error, distinctId, properties);
+    // A failed query's parameters never leave the process, and one query is one issue.
+    composition.telemetry.reportException(withoutQueryParams(error), distinctId, properties);
   } catch (captureError) {
     defaultLogError("exception capture failed", captureError, { distinct_id: distinctId });
   }

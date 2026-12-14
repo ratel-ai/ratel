@@ -12,7 +12,6 @@ function deps(view: UsageView, overrides: Partial<AgentUsageDeps> = {}) {
     getSession: async () => ({ user: { id: "u1", externalId: "user_1" } }),
     findProjectScope: async (projectId) =>
       projectId === PROJECT ? { project: { id: PROJECT }, organization: { id: ORG } } : null,
-    enabled: async () => true,
     isRestricted: async () => false,
     usageView: async () => view,
     usageByAgent: async (_org, from) => {
@@ -99,9 +98,4 @@ test("a member sees the limit state only", async () => {
     resetsAt: null,
     message: "Used up.",
   });
-});
-
-test("with the flag off the usage is refused", async () => {
-  const { value } = deps("organization", { enabled: async () => false });
-  assert.equal((await readAgentUsage({ projectId: PROJECT }, value)).ok, false);
 });

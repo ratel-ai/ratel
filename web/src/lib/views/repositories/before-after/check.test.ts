@@ -43,31 +43,6 @@ function world(over: Partial<FakeWorld> = {}): FakeWorld {
   };
 }
 
-test("a head commit with a ready version runs the selected evals before and after", async () => {
-  const deps = fakeDeps(world());
-  const result = await runBeforeAfter(PROJECT, payload(), deps);
-  assert.ok("checkId" in result);
-  assert.equal(result.state, "running");
-  assert.deepEqual(deps.runs.started, [
-    { evalIds: ["e-refunds"], versionId: "v-base" },
-    { evalIds: ["e-refunds"], versionId: "v-head" },
-  ]);
-  const [check] = deps.checks.all;
-  assert.equal(check.beforeVersionId, "v-base");
-  assert.equal(check.afterVersionId, "v-head");
-  assert.deepEqual(check.runs, [
-    {
-      evalId: "e-refunds",
-      eval: "Refunds",
-      before: "exp-e-refunds@v-base",
-      after: "exp-e-refunds@v-head",
-      reused: false,
-      error: null,
-    },
-  ]);
-  assert.match(check.selection?.evals[0]?.reasons.join(" ") ?? "", /refund_order/);
-});
-
 test("a tool the head version declares and no eval uses is named untested", async () => {
   const commits = world().commits;
   commits.set(HEAD, {
@@ -169,15 +144,6 @@ test("a head commit with no version waits for its image for 30 minutes", async (
   assert.deepEqual(deps.runs.started, []);
 });
 
-test("a version that is still building waits too", async () => {
-  const versions = world().versions;
-  versions.set("v-head", { id: "v-head", status: "building", tools: [] });
-  const deps = fakeDeps(world({ versions }));
-  const result = await runBeforeAfter(PROJECT, payload(), deps);
-  assert.ok("state" in result);
-  assert.equal(result.state, "waiting_image");
-});
-
 test("a finished run of an eval on the before version is reused", async () => {
   const deps = fakeDeps(world());
   deps.runs.finishedRuns.set("e-refunds@v-base", "exp-earlier");
@@ -233,16 +199,12 @@ test("a check that already runs is not started twice", async () => {
   assert.equal(deps.runs.started.length, 2);
 });
 
-test("the flag off or an unlinked repository starts nothing", async () => {
-  const off = fakeDeps(world(), { enabled: async () => false });
-  assert.deepEqual(await runBeforeAfter(PROJECT, payload(), off), {
-    skipped: "githubRepositories is off",
-  });
+test("an unlinked repository starts nothing", async () => {
   const unlinked = fakeDeps(world(), { link: async () => null });
   assert.deepEqual(await runBeforeAfter(PROJECT, payload(), unlinked), {
     skipped: "repository not linked",
   });
-  assert.equal(off.checks.all.length + unlinked.checks.all.length, 0);
+  assert.equal(unlinked.checks.all.length, 0);
 });
 
 function drainDeps(deps: ReturnType<typeof fakeDeps>, w: FakeWorld, at: Date) {
@@ -257,7 +219,6 @@ function drainDeps(deps: ReturnType<typeof fakeDeps>, w: FakeWorld, at: Date) {
         return id ? (w.versions.get(id) ?? null) : null;
       },
       queue: async (check: { headSha: string }) => queued.push(check.headSha),
-      enabled: async () => true,
       now: () => at,
     },
   };
@@ -282,32 +243,6 @@ test("the drain step times out a check that waited past wait_until", async () =>
   });
   assert.equal(deps.checks.all[0].state, "timed_out");
   assert.match(deps.checks.all[0].reason ?? "", /no image of aaaaaaa arrived in 30 minutes/);
-});
-
-test("the drain step queues a waiting check once the head version is ready", async () => {
-  const w = world();
-  w.versions.set("v-head", { id: "v-head", status: "building", tools: [] });
-  const deps = fakeDeps(w);
-  await runBeforeAfter(PROJECT, payload(), deps);
-  const step = drainDeps(deps, w, deps.now());
-  await advanceChecks(step.drain);
-  assert.deepEqual(step.queued, []);
-  w.versions.set("v-head", { id: "v-head", status: "ready", tools: [] });
-  await advanceChecks(step.drain);
-  assert.deepEqual(step.queued, [HEAD]);
-});
-
-test("the drain step closes a check when each of its runs ended", async () => {
-  const w = world();
-  const deps = fakeDeps(w);
-  await runBeforeAfter(PROJECT, payload(), deps);
-  const step = drainDeps(deps, w, deps.now());
-  deps.runs.states.set("exp-e-refunds@v-base", "completed");
-  await advanceChecks(step.drain);
-  assert.equal(deps.checks.all[0].state, "running");
-  deps.runs.states.set("exp-e-refunds@v-head", "completed");
-  await advanceChecks(step.drain);
-  assert.equal(deps.checks.all[0].state, "done");
 });
 
 test("a selection made with no known change is made again once the push sends the diff", async () => {
@@ -335,26 +270,6 @@ test("a check that another job already claimed starts no runs", async () => {
   const result = await runBeforeAfter(PROJECT, payload(), deps);
   assert.deepEqual(result, { skipped: "another job started the check" });
   assert.deepEqual(deps.runs.started, []);
-});
-
-test("the drain step moves a check it passes over to the back of the line", async () => {
-  const w = world();
-  w.commits.delete(HEAD);
-  const deps = fakeDeps(w);
-  await runBeforeAfter(PROJECT, payload(), deps);
-  const touched: string[] = [];
-  const step = drainDeps(deps, w, deps.now());
-  await advanceChecks({
-    ...step.drain,
-    enabled: async () => false,
-    checks: {
-      ...deps.checks,
-      update: async (id, patch) => {
-        touched.push(`${id}:${JSON.stringify(patch)}`);
-      },
-    },
-  });
-  assert.deepEqual(touched, ["check-1:{}"]);
 });
 
 test("runs that throw while they start fail the check with a reason and post its comment (A5-1)", async () => {

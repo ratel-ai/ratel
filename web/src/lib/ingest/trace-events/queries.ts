@@ -12,6 +12,7 @@ import {
   traceEvents,
 } from "@/lib/ingest/trace-events/schema";
 import { getDb } from "@/lib/platform/db/client";
+import { storableRow } from "@/lib/platform/storable";
 
 /**
  * The trace event reads and writes (owned fragment of the upstream queries hub, ADR-0004): the
@@ -164,14 +165,17 @@ export async function insertTraceEventRejects(
   await db
     .insert(traceEventRejects)
     .values(
-      rejects.map(({ payloadHash, ...reject }) => ({
-        ...reject,
-        id: deterministicEventId(
+      rejects.map(({ payloadHash, ...reject }) =>
+        // The client's own text: a NUL or half of a surrogate pair makes Postgres refuse the batch.
+        storableRow({
+          ...reject,
+          id: deterministicEventId(
+            projectId,
+            JSON.stringify([reject.eventId ?? payloadHash ?? null, reject.reason]),
+          ),
           projectId,
-          JSON.stringify([reject.eventId ?? payloadHash ?? null, reject.reason]),
-        ),
-        projectId,
-      })),
+        }),
+      ),
     )
     .onConflictDoNothing();
 }

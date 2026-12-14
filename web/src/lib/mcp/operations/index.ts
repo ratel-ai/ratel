@@ -1,3 +1,5 @@
+import { OSS_EDITION } from "@/lib/composition";
+import { composition } from "@/lib/composition/ports";
 import type { CoreFlag, FlagSubject } from "@/lib/contracts/feature-flags";
 import type { Registration } from "@/lib/contracts/registry";
 import { accountOperations } from "@/lib/mcp/operations/account";
@@ -30,6 +32,7 @@ import {
 } from "@/lib/mcp/operations/loop/eval-sets";
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
 import { mcpServersOperations } from "@/lib/mcp/operations/mcp-servers";
+import { memberOperations } from "@/lib/mcp/operations/members";
 import { alertReadOperations, alertWriteOperations } from "@/lib/mcp/operations/monitoring/alerts";
 import { askOperations } from "@/lib/mcp/operations/monitoring/ask";
 import {
@@ -56,6 +59,7 @@ import {
   scorerWriteOperations,
 } from "@/lib/mcp/operations/monitoring/scorers";
 import { observabilityOperations } from "@/lib/mcp/operations/observability";
+import { onboardingOperations } from "@/lib/mcp/operations/onboarding";
 import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
 import { overviewSetupOperations } from "@/lib/mcp/operations/overview-setup";
 import { playgroundOperations } from "@/lib/mcp/operations/playground";
@@ -83,6 +87,10 @@ import { runtimeWriteOperations } from "@/lib/mcp/operations/writes-runtime";
 import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/registry";
 import { clickHouseEnabled } from "@/lib/platform/clickhouse/client";
 import { type FeatureFlagDeps, featureEnabled } from "@/lib/platform/experimental-features";
+import { archiveOperations } from "./archive";
+import { issueFindingOperations } from "./issue-finding";
+
+const SANDBOX_BUILD_PREFIX = "sandbox_build_";
 
 export interface AssembleOptions {
   /** Omit write operations, for a read-only deployment or a read-only test. */
@@ -92,28 +100,31 @@ export interface AssembleOptions {
    * both). Off, they do not exist.
    */
   evals?: boolean;
-  /** List the linked repository tools (`githubRepositories` of the caller). Off, they do not exist. */
-  repositories?: boolean;
-  /** List the project agent's tools (`agents` flag of the caller). Off, they do not exist. */
-  agents?: boolean;
-  /** List the prompt and model tools (`agentConfig` of the caller). Off, they do not exist. */
-  agentConfig?: boolean;
   /**
    * List the ClickHouse copy tools (`get_clickhouse_sync_status`, `backfill_project_telemetry`).
    * By default on exactly when the deployment has a ClickHouse URL; without one they do not exist.
    */
   clickhouse?: boolean;
   /**
-   * List the Overview setup tools (`overviewSetup` of the caller, on top of `agents`). Off, they
-   * do not exist.
+   * The Project Agent's own toolset: of the agent tools, only the routine tools, so it reads the
+   * routines and proposes one (`create_agent_routine`). Without it, every agent tool is listed.
    */
-  overviewSetup?: boolean;
+  projectAgentToolset?: boolean;
+  /** List `get_session_issues` (`sessionIssues` of the caller). Off, it does not exist. */
+  sessionIssues?: boolean;
+  /** List `set_issue_archived` and `set_fix_archived` (`sessionIssues` of the caller). Off, they do not exist. */
+  issueArchive?: boolean;
   /**
-   * List the routine tools without the other agent tools: the Project Agent's own toolset, so it
-   * reads the routines and proposes one (`create_agent_routine`). Implied by `agents`.
+   * List `record_issue_finding` and `propose_session_issue` (`sessionIssueModel`), on top of
+   * `projectAgentToolset`: only the Project Agent's own toolset may call them. Off, they do not exist.
    */
-  agentRoutines?: boolean;
+  sessionIssueAgent?: boolean;
+  /** List the onboarding tools (`onboardingFlow` of the caller). Off, they do not exist. */
+  onboarding?: boolean;
 }
+
+/** The session issues tool `sessionIssues` lists; the rest of Agent health's tools are always listed. */
+const SESSION_ISSUES_OPERATION = "get_session_issues";
 
 /**
  * Every console surface's tools, in the order the console's navigation lists
@@ -131,14 +142,19 @@ export function assembleOperations(
   const includeWrites = options.includeWrites ?? true;
   const core = [
     ...scopeOperations(),
+    ...(options.onboarding ? onboardingOperations() : []),
     ...overviewOperations(),
     ...catalogOperations(),
-    ...(options.agentConfig ? agentConfigOperations() : []),
+    ...agentConfigOperations(),
     ...observabilityOperations(),
     ...runsOperations(),
     ...mcpServersOperations(),
     ...agentsOperations(),
-    ...healthOperations(),
+    ...healthOperations().filter(
+      (operation) => options.sessionIssues || operation.id !== SESSION_ISSUES_OPERATION,
+    ),
+    ...(options.issueArchive ? archiveOperations() : []),
+    ...(options.projectAgentToolset && options.sessionIssueAgent ? issueFindingOperations() : []),
     ...intentsOperations(),
     ...calibrationOperations(),
     ...experimentOperations(),
@@ -148,29 +164,34 @@ export function assembleOperations(
     ...toolExplorerOperations(),
     ...toolCrafterOperations(),
     ...accountOperations(),
+    // The open-source edition's Members (ADR-0027); the Cloud edition has its own.
+    ...(composition.edition === OSS_EDITION ? memberOperations() : []),
     ...ratelCloudOperations(),
-    ...(options.repositories ? ratelCloudSimulatedOperations() : []),
+    ...ratelCloudSimulatedOperations(),
     ...developerOperations(),
     ...toolCallOperations(),
     ...joinsOperations(),
     ...playgroundOperations(),
     ...shipOperations(),
-    ...(options.repositories ? repositoryOperations() : []),
+    // The simulated sandbox builds (`sandbox_build_*`) make sandboxes, so they come with `evals`.
+    ...repositoryOperations().filter(
+      (operation) => options.evals || !operation.id.startsWith(SANDBOX_BUILD_PREFIX),
+    ),
     ...(options.evals
       ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
       : []),
-    ...(options.agents
-      ? [
+    ...(options.projectAgentToolset
+      ? []
+      : [
           ...projectAgentOperations(),
           ...agentCardOperations(),
           ...agentApprovalOperations(),
           ...agentMemoryOperations(),
           ...agentSlackOperations(),
           ...userAgentOperations(),
-          ...(options.overviewSetup ? overviewSetupOperations() : []),
-        ]
-      : []),
-    ...(options.agents || options.agentRoutines ? agentRoutineOperations() : []),
+          ...overviewSetupOperations(),
+        ]),
+    ...agentRoutineOperations(),
     ...loopReadOperations(),
     ...loopTaskReadOperations(),
     ...loopEvalSetReadOperations(),
@@ -215,9 +236,8 @@ export function agentToolCount(options: AssembleOptions = {}): number {
 /** The switches that add tools to an agent's list, as the MCP route decides them. */
 const TOOL_SWITCHES = {
   evals: "evals",
-  repositories: "githubRepositories",
-  agents: "agents",
-  agentConfig: "agentConfig",
+  sessionIssues: "sessionIssues",
+  issueArchive: "sessionIssues",
 } as const satisfies Partial<Record<keyof AssembleOptions, CoreFlag>>;
 
 /**

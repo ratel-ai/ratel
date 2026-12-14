@@ -7,6 +7,38 @@
     "since": "2026-12-11",
     "why": "demo data: the task loop seed"
   },
+  "src/lib/console/wiring.covered.test.ts": {
+    "since": "2026-12-11",
+    "why": "source-text cases; ship.test.ts and edition-slots.test.ts cover them"
+  },
+  "src/lib/readings/query-intents/pipeline.covered.test.ts": {
+    "since": "2026-12-11",
+    "why": "fake store; pipeline.integration.test.ts covers the cases"
+  },
+  "src/lib/readings/trace-signals/outcomes/run.covered.test.ts": {
+    "since": "2026-12-11",
+    "why": "fake store; run.integration.test.ts covers the cases"
+  },
+  "src/lib/synthesis/match-quality/apply.covered.test.ts": {
+    "since": "2026-12-11",
+    "why": "fake store; apply.integration.test.ts covers the cases"
+  },
+  "src/lib/synthesis/match-quality/evidence.covered.test.ts": {
+    "since": "2026-12-11",
+    "why": "fake rows; evidence.integration.test.ts covers the cases"
+  },
+  "src/lib/synthesis/traces/v2/span-io-ui.test.ts": {
+    "since": "2026-12-11",
+    "why": "markup of one pane; views-ui.test.ts renders it in the trace page"
+  },
+  "src/lib/views/calibration/ranking-ui.covered.test.ts": {
+    "since": "2026-12-11",
+    "why": "markup of one row; the comparison browser case of ranking-ui.test.ts renders it"
+  },
+  "src/lib/views/health/hallucinations/tool-names.test.ts": {
+    "since": "2026-12-11",
+    "why": "fake rows; tool-names.integration.test.ts covers the cases"
+  },
   "src/lib/views/health/page-model-fixed-window.integration.test.ts": {
     "since": "2026-12-11",
     "why": "Agent health: the window that the issues of the page read"
@@ -15,9 +47,25 @@
     "since": "2026-12-11",
     "why": "Overview: the values of the page and of get_overview for one project"
   },
+  "src/lib/views/overview-layout/tests/actions.covered.test.ts": {
+    "since": "2026-12-11",
+    "why": "fake store; overview.integration.test.ts of the MCP operations covers the cases"
+  },
   "src/lib/views/project-entities/call-pairing.integration.test.ts": {
     "since": "2026-12-11",
     "why": "MCP call counts of 1,500 random cases; queries.integration.test.ts has the named cases"
+  },
+  "src/lib/views/repositories/before-after/check.covered.test.ts": {
+    "since": "2026-12-11",
+    "why": "fake store; before-after.integration.test.ts covers the cases"
+  },
+  "src/lib/views/repositories/links.test.ts": {
+    "since": "2026-12-11",
+    "why": "fake store; links.integration.test.ts covers the case"
+  },
+  "src/lib/views/repositories/simulators/simulate.covered.test.ts": {
+    "since": "2026-12-11",
+    "why": "fake store; record.integration.test.ts and api.test.ts cover the cases"
   },
   "src/lib/views/sandboxes/tests/provider-contract-docker.test.ts": {
     "since": "2026-12-11",

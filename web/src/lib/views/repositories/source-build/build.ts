@@ -56,8 +56,6 @@ export type SourceBuildDeps = {
    * wait for the image of its commit. A failure is logged.
    */
   onEnd?(build: SandboxBuild): Promise<unknown>;
-  /** `githubRepositories` for the project: off, a build fails `not_configured`. */
-  enabled(projectId: string): Promise<boolean>;
   now(): Date;
 };
 
@@ -168,8 +166,7 @@ async function buildFromSource(
     deps.agent(projectId, build.codeAgentId),
   ]);
   const repository = agent ? await deps.repository(projectId, agent.repositoryId) : null;
-  const enabled = await deps.enabled(projectId).catch(() => false);
-  if (!enabled || !organizationId || !agent || !repository || !deps.app) {
+  if (!organizationId || !agent || !repository || !deps.app) {
     await fail(build, "not_configured", deps);
     return { status: "failed" };
   }

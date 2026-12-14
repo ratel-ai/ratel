@@ -34,7 +34,6 @@ export type NewRecording = {
 export type RecordDeps = {
   /** The projects with a linked code agent. */
   projects(): Promise<string[]>;
-  enabled(projectId: string): Promise<boolean>;
   linkedAgents(projectId: string): Promise<LinkedAgent[]>;
   /** The newest recording of a code agent's tools, where the next run starts. */
   newestSeen(codeAgentId: string): Promise<Date | null>;
@@ -56,7 +55,7 @@ export type RecordDeps = {
 };
 
 /**
- * The drain step `tool_recordings`: for each flag-on project, each code agent with a linked agent
+ * The drain step `tool_recordings`: for each project, each code agent with a linked agent
  * key gets a simulator per tool it declares or calls, and the recent tool calls of its key become
  * redacted recordings, at most 200 per tool, the newest.
  */
@@ -66,7 +65,6 @@ export async function recordToolCalls(
   let projects = 0;
   let recorded = 0;
   for (const projectId of await deps.projects()) {
-    if (!(await deps.enabled(projectId))) continue;
     projects += 1;
     for (const agent of await deps.linkedAgents(projectId)) {
       recorded += await recordAgent(projectId, agent, deps);

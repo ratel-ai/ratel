@@ -314,6 +314,7 @@ function otelSpan(overrides: Partial<OtelSpan> & { spanId: string; at?: number }
     mcpServerSource: null,
     mcpRole: null,
     mcpSessionId: null,
+    mcpClient: null,
     sessionId: null,
     sessionKeyRank: null,
     endUserId: null,
@@ -439,6 +440,15 @@ test("the timeline is a tree of plain step names with the selection, the folds a
   );
   assert.match(html, /aria-label="Selected step"/);
   assert.match(html, /upstream_timeout/);
+  // RC-501: a step shows its model call's messages, or says whether the turn has any.
+  const content = '[{"role":"user","parts":[{"type":"text","content":"Weather in Rome?"}]}]';
+  const asked = { ...SPANS[1], attributes: { "gen_ai.input.messages": content } };
+  const waterfall = buildTraceWaterfall([SPANS[0], asked, SPANS[2]]);
+  const wrapper = renderTrace({ waterfall, fetchRaw: false });
+  assert.match(wrapper, /data-span-io-source="child".*Open that model call.*Weather in Rome\?/);
+  const search = { initialSpanId: "f7a1000000000013", fetchRaw: false };
+  assert.match(renderTrace({ ...search, waterfall }), /This step has no messages of its own/);
+  assert.match(renderTrace(search), /Message content isn(?:&#x27;|')t captured/);
 });
 
 test("Details shows raw names; Ranking appears only with records; a long run says it was cut", () => {
@@ -465,7 +475,8 @@ test("Details shows raw names; Ranking appears only with records; a long run say
   assert.match(ranking, /Variant candidate/);
   assert.match(ranking, /\(comparison\)/, "a shadow arm reads as the comparison variant");
   assert.match(ranking, /Same first pick/);
-  assert.doesNotMatch(ranking, /\bshadow\b/i);
+  // The role must stay out of labels. CSS classes can contain box-shadow.
+  assert.doesNotMatch(ranking.replace(/ class="[^"]*"/g, ""), /\bshadow\b/i);
   const cut = renderTrace({ truncated: true });
   assert.match(cut, /role="note"[^>]*>(?:(?!<\/div>).)*longer than 5,000 spans/);
 });

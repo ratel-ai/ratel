@@ -8,7 +8,7 @@ import type { SandboxSection } from "@/lib/views/sandboxes/paths";
  * only where the sandbox, build or builder decides the words, then the body's shape.
  */
 
-/** A sandbox's sections, in tab order. Pull requests shows only with `githubRepositories` on. */
+/** A sandbox's sections, in tab order. */
 export const SANDBOX_SECTIONS: ReadonlyArray<{ section: SandboxSection; label: string }> = [
   { section: "playground", label: "Playground" },
   { section: "pull-requests", label: "Pull requests" },

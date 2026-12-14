@@ -2,12 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { resolveConfig } from "@/config";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { taskEvalCases, taskEvalSets } from "@/lib/views/task-evals/schema";
-import type { OrganizationFlagDeps } from "@/lib/views/task-evals/store";
 import {
   type RefreshTaskEvalSetDeps,
   refreshTaskEvalSet,
@@ -18,14 +16,12 @@ import { SCORER_VERSION } from "@/lib/views/task-scorers/engine";
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-11-01T12:00:00Z");
-// Owned (ADR-0004): the gate is the evalGate flag in the configuration, not an organization flag.
-const FLAGS_ON: OrganizationFlagDeps = resolveConfig({ override: { flags: { evalGate: true } } });
 const observability = { trackSystemEvent: async () => undefined };
 
 test("refresh preserves pins, user edits and fix cases while removing stale cases and respecting exclusions", async () => {
   const { client, db } = await setup();
   try {
-    const deps = { db, flagDeps: FLAGS_ON, now: () => NOW, observability };
+    const deps = { db, now: () => NOW, observability };
     await refreshTaskEvalSet(PROJECT, "task-a", deps);
     const first = await taskEvalSetFor(PROJECT, "task-a", db);
     assert.equal(first.set?.targetRuns, 20);
@@ -109,7 +105,7 @@ function id(n: number) {
 test("refresh updates automatic selection reasons when an issue resolves", async () => {
   const { client, db } = await setup();
   try {
-    const deps = { db, flagDeps: FLAGS_ON, now: () => NOW, observability };
+    const deps = { db, now: () => NOW, observability };
     await client.exec(`
       insert into trace_signals (project_id, kind, subject_kind, subject_key, severity, impact, n, evidence, first_seen_at, last_seen_at)
         values ('${PROJECT}', 'error_loop', 'workflow', 'task-a', 1, 1, 1, '{"turnIds":["${id(240)}"]}', now(), now());
@@ -139,7 +135,6 @@ test("the case key treats null fix ids as equal and keeps fix-specific cases sep
   try {
     await refreshTaskEvalSet(PROJECT, "task-a", {
       db,
-      flagDeps: FLAGS_ON,
       now: () => NOW,
       observability,
     });
@@ -201,7 +196,6 @@ test("refresh shrinks an over-target set while pins, user and fix cases stay out
     const events: Record<string, unknown>[] = [];
     const deps: RefreshTaskEvalSetDeps = {
       db,
-      flagDeps: FLAGS_ON,
       now: () => NOW,
       observability: {
         trackSystemEvent: async (_event, _actor, properties) => {

@@ -61,7 +61,6 @@ import type {
 } from "@/lib/readings/trace-signals/signals/types";
 import { createWorkflowCollector } from "@/lib/readings/trace-signals/signals/workflow-run";
 import type { StoredWorkflows } from "@/lib/readings/trace-signals/signals/workflow-stored";
-import type { WorkflowConfig } from "@/lib/readings/trace-signals/workflows/types";
 
 /**
  * One signal run over a stream of closed turns, independent of where the
@@ -91,9 +90,8 @@ import type { WorkflowConfig } from "@/lib/readings/trace-signals/workflows/type
  * Pass one also keeps a compact copy of every window turn that called a tool,
  * and `finish` mines them for workflows (`workflow-run.ts`), carrying ids over
  * from `context.previousWorkflows`. The workflow signals come last, and the
- * workflows go in the summary only when a turn called a tool, so a run without
- * tool calls stores exactly what it did before. With `cloud-tool-run-insights`
- * on, tool-less agent runs store them too (RC-805): their tasks are the reading.
+ * workflows go in the summary only when a turn called a tool or was a tool-less
+ * agent run (RC-805): the tasks of those runs are the reading.
  */
 
 /** What a run stores beside its signals: see `trace_signal_runs.summary`. */
@@ -106,6 +104,8 @@ export interface RunSummary {
   /** True when the per-query-hash counters hit their cap and low-count hashes
    * were evicted. Absent on runs stored before the cap existed. */
   queriesTruncated?: boolean;
+  /** Closed turns the window held, when the run left some out (guessed turns beside exact ones). */
+  turnsInWindow?: number;
   /** True when the run read a window cut short by an earlier time-budget
    * failure, so the next run climbs back toward the plan's window instead of
    * jumping to it. Set by the compute job; absent means the plan's window. */
@@ -177,8 +177,6 @@ export interface AnalysisOptions {
   prereqWindowMs?: number;
   /** Compact turns kept for workflow mining at most (defaults to `MAX_WORKFLOW_TURNS`). */
   maxWorkflowTurns?: number;
-  /** Workflow mining tunables over the defaults (RC-725, `cloud-tool-run-insights`). */
-  workflowMining?: Partial<WorkflowConfig>;
   /** The `unifiedRunStatus` switch: a run's end follows the shared failed-run rule (RP-1797). */
   unifiedRunStatus?: boolean;
   /**
@@ -211,7 +209,6 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
     options.maxWorkflowTurns,
     floors,
     context.runBasis,
-    options.workflowMining,
     options.fixedWindow ? { baseline: "others" } : {},
   );
   // Once enough runs carry turn ids, the guessed ones are left out of the whole reading.
@@ -232,6 +229,7 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
     turn.endedAt.getTime() >= context.windowStart.getTime() &&
     turn.endedAt.getTime() < context.windowEnd.getTime();
   const linking: LinkingCounts = { sdkRuns: 0, linkedRuns: 0 };
+  let turnsInWindow = 0;
   let pairs: PairStats | null = null;
   // Whether pass two ran at all. When it was skipped (fewer than two busy
   // tools), the pair kinds were not measured: their open signals must not
@@ -245,6 +243,7 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
 
   return {
     feed(fed) {
+      if (inWindow(fed)) turnsInWindow += 1;
       if (!read(fed)) return;
       // RP-1801: a turn an experiment arm searched for is not blind.
       const turn: SignalTurn = withExperimentSearch(fed, context.experimentSearches);
@@ -323,6 +322,7 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
             ...(needs ? { prerequisites: needs } : {}),
           },
           queriesTruncated: stats.queriesEvicted > 0,
+          ...(turnsInWindow > stats.turns ? { turnsInWindow } : {}),
           // Stored when a tool was called, when tool-less agent runs were read (RC-805; they are not
           // tool runs, so their tasks were dropped here), or when the basis says why workflows are hidden.
           ...(mined.stored.turnsWithTools > 0 || mined.agentRuns > 0 || mined.stored.basis?.blocked

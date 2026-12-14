@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { resolveConfig } from "@/config";
 import { jobs } from "@/lib/jobs/schema";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import type { getDb } from "@/lib/platform/db/client";
@@ -22,13 +21,10 @@ import {
   taskSimulationDetailFor,
   taskSimulationListFor,
 } from "@/lib/views/task-evals/simulation-page";
-import type { OrganizationFlagDeps } from "@/lib/views/task-evals/store";
 import { upsertScorer } from "@/lib/views/task-scorers/store";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
-// Owned (ADR-0004): the gate is the evalGate flag in the configuration, not an organization flag.
-const FLAGS_ON: OrganizationFlagDeps = resolveConfig({ override: { flags: { evalGate: true } } });
 
 test("a fix queues one simulation per distinct task and refreshes missing eval sets", async () => {
   const { client, db, deps, fix } = await setup();
@@ -183,27 +179,10 @@ test("task simulations report each scorer before and after for task cases and fi
   }
 });
 
-test("the organization flag refuses queue and execution before model calls", async () => {
-  const { client, db, deps, fix } = await setup();
+test("a queued run is not found from another project", async () => {
+  const { client, deps, fix } = await setup();
   try {
-    const off = { ...deps, flagDeps: resolveConfig({ override: { flags: { evalGate: false } } }) };
-    await assert.rejects(
-      runTaskSimulation(fix.id, { projectId: PROJECT, deps: off }),
-      /eval gate is off/,
-    );
-    assert.deepEqual(await db.select().from(taskEvalRuns), []);
-    assert.deepEqual(await db.select().from(taskEvalSets), []);
-    assert.deepEqual(await db.select().from(jobs), []);
     const queued = await runTaskSimulation(fix.id, { projectId: PROJECT, deps });
-    assert.deepEqual(await simulateTaskEvalJob(PROJECT, { runId: queued.runs[0]!.id }, off), {
-      simulated: false,
-      reason: "gate_off",
-    });
-    assert.equal(
-      (await db.select().from(taskEvalRuns).where(eq(taskEvalRuns.id, queued.runs[0]!.id)))[0]!
-        .status,
-      "failed",
-    );
     assert.deepEqual(
       await simulateTaskEvalJob(
         "33333333-3333-4333-8333-333333333333",
@@ -443,7 +422,6 @@ async function setup() {
   });
   const deps: TaskSimulationDeps = {
     db,
-    flagDeps: FLAGS_ON,
     loadFix: async () => ({ projectId: PROJECT, fix }),
     models: { agent: null, tool: null, judge: null, standIn: false },
     observability: { trackSystemEvent: async () => undefined },

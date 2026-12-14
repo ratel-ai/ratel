@@ -101,7 +101,7 @@ export async function listRepositoryLinks(
 
 export type RepositoryLink = ProjectRepositoryRow & { organizationId: string };
 
-/** Every project that links this GitHub repository, with its organization (for the flag). */
+/** Every project that links this GitHub repository, with its organization. */
 export async function linksForRepository(
   repositoryId: number,
   db: RepositoryDb = getDb(),

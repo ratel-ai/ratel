@@ -43,7 +43,7 @@ export function StatRow({ stats, className }: { stats: readonly StatProps[]; cla
     <dl
       className={cn(
         // 1 px hairlines between cells at any column count: the gaps show the line color.
-        "grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line",
+        "grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line bg-clip-padding shadow-card",
         // An odd count leaves a hole on two columns; the last stat takes the row.
         "max-lg:[&>*:last-child:nth-child(odd)]:col-span-2",
         columns,
@@ -64,7 +64,7 @@ export function Stat({ label, value, delta, hint, trend, href, peek }: StatProps
   return (
     <div
       className={cn(
-        "relative flex flex-col bg-app p-4",
+        "relative flex flex-col bg-raised p-4",
         (href || peek) && "transition-colors duration-120 hover:bg-hover",
       )}
     >
@@ -85,9 +85,7 @@ export function Stat({ label, value, delta, hint, trend, href, peek }: StatProps
       </dt>
       {/* min-w-0: a value given as a truncating element (a name) ends in an ellipsis instead of spilling out of the cell. */}
       <dd className="mt-1 flex min-w-0 items-baseline gap-2">
-        <span className="min-w-0 text-2xl font-semibold tracking-tight text-fg tabular-nums">
-          {value}
-        </span>
+        <span className="min-w-0 numeral text-fg">{value}</span>
         {delta ? <Delta {...delta} /> : null}
       </dd>
       {hint ? <dd className="mt-0.5 text-xs text-fg-subtle">{hint}</dd> : null}

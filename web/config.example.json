@@ -14,7 +14,7 @@
   "ingest": { "maxIndexedPropertiesPerProject": 20 },
   "experimentalFeatures": false,
   "flags": {
-    "evalGate": true,
+    "rankingCatalogDrift": true,
     "mcpApps": false
   },
   "traceSignals": {

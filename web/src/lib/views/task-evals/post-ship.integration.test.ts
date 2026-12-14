@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { resolveConfig } from "@/config";
 import { jobs } from "@/lib/jobs/schema";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import type { getDb } from "@/lib/platform/db/client";
@@ -23,15 +22,9 @@ import { upsertScorer } from "@/lib/views/task-scorers/store";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const ORG = "22222222-2222-4222-8222-222222222222";
 
-test("a shipment queues one measure per distinct task only when the gate is on", async () => {
+test("a shipment queues one measure per distinct task", async () => {
   const { client, db, deps, fix, input } = await setup();
   try {
-    await createFixShipment(input, db, {
-      ...deps,
-      flagDeps: resolveConfig({ override: { flags: { evalGate: false } } }),
-    });
-    assert.equal((await db.select().from(taskEvalRuns)).length, 0);
-    assert.equal((await db.select().from(jobs)).length, 0);
     const shipment = await createFixShipment(input, db, deps);
     assert.equal(shipment.liveMarkedBy, input.shippedBy);
     const runs = await db.select().from(taskEvalRuns);
@@ -170,24 +163,6 @@ test("the seven-day cap completes a sparse or empty measure and excludes later r
       ["task-a", "completed", 3],
       ["task-b", "completed", 0],
     ]);
-  } finally {
-    await client.close();
-  }
-});
-
-test("a disabled gate refuses measurement without scoring production runs", async () => {
-  const { client, db, deps, input } = await setup();
-  try {
-    await createFixShipment(input, db, deps);
-    const [run] = await db.select().from(taskEvalRuns);
-    const off = { ...deps, flagDeps: resolveConfig({ override: { flags: { evalGate: false } } }) };
-    assert.deepEqual(await simulateTaskEvalJob(PROJECT, { runId: run!.id }, off), {
-      simulated: false,
-      reason: "gate_off",
-    });
-    const [failed] = await db.select().from(taskEvalRuns).where(eq(taskEvalRuns.id, run!.id));
-    assert.equal(failed!.status, "failed");
-    assert.equal(failed!.after, null);
   } finally {
     await client.close();
   }
@@ -356,8 +331,6 @@ async function setup() {
   };
   const deps: TaskSimulationDeps = {
     db,
-    // Owned (ADR-0004): the gate is the evalGate flag in the configuration.
-    flagDeps: resolveConfig({ override: { flags: { evalGate: true } } }),
     loadFix: async () => ({ projectId: PROJECT, fix }),
     observability: { trackSystemEvent: async () => undefined },
   };

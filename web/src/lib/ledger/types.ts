@@ -1,4 +1,4 @@
-import type { AGENT_RUN_EVENT_TYPE, TURN_EVENT_TYPES } from "@/lib/ledger/constants";
+import type { TURN_EVENT_TYPES } from "@/lib/ledger/constants";
 
 /**
  * Shared shapes of the turn ledger. Three layers:
@@ -15,11 +15,21 @@ import type { AGENT_RUN_EVENT_TYPE, TURN_EVENT_TYPES } from "@/lib/ledger/consta
  */
 
 /** A search, an invocation event, or (OTLP lane, RC-742) one agent run. */
-export type TurnEventType = (typeof TURN_EVENT_TYPES)[number] | typeof AGENT_RUN_EVENT_TYPE;
+export type TurnEventType = (typeof TURN_EVENT_TYPES)[number];
 export type TurnLane = "runtime" | "otlp";
 export type TurnSource = "declared" | "inferred" | "otlp";
 export type TurnStatus = "open" | "closed";
 export type TurnEndedBy = "next_turn" | "gap" | "cap" | "idle";
+
+/**
+ * One source of a project's turns (FCI-83): an agent (`trace_turns.agent_key`), an MCP server
+ * (`trace_turns.mcp_server`), or both. A reader given one reads only the turns that match every
+ * field it sets; with no field set it reads every turn.
+ */
+export interface TurnSourceFilter {
+  agentKey?: string;
+  mcpServer?: string;
+}
 /** `agent`: an agent run itself (RC-742), neither a search nor a tool call. */
 export type StepKind = "search" | "invoke" | "agent";
 export type SearchType = "search" | "skill_search" | "gateway_search";

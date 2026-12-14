@@ -429,7 +429,7 @@ test("Needs attention lists Agent health's issues only once Agent health unlocks
 });
 
 test("Needs attention opens at Agent health's own floor, low confidence included", async () => {
-  // toolRunInsights: Agent health shows a reading from 10 turns on, so the Overview lists it too.
+  // Agent health shows a reading from 10 turns on, so the Overview lists it too.
   const early = {
     ...MOCK_HEALTH_MODEL,
     turns: 12,

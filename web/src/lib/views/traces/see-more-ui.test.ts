@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { RootCauseLink, RootCausesHost } from "@/components/console/sentiment/RootCausesHost";
 import { SeeMoreList } from "@/components/console/turn-panel/SeeMoreList";
 import { render } from "@/lib/views/tasks/test-support";
+import { batches, nextCount } from "@/lib/views/traces/see-more";
 
 const rows = (n: number) => Array.from({ length: n }, (_, i) => `row-${i + 1}`);
 
@@ -60,4 +61,24 @@ test("a root cause link is a link, and a host page shows its own content under t
   assert.match(closed, /data-host-page=""/);
   assert.doesNotMatch(closed, /data-analysis/);
   // Open, the panel is a portal of the design system's Panel: a server render does not draw it.
+});
+
+test("a long list shows ten, then ten more at a time", () => {
+  const items = Array.from({ length: 28 }, (_, i) => i);
+  assert.deepEqual(
+    batches(items, 10).map((batch) => batch.length),
+    [10],
+  );
+  assert.deepEqual(
+    batches(items, 20).map((batch) => batch.length),
+    [10, 10],
+  );
+  assert.deepEqual(
+    batches(items, 30).map((batch) => batch.length),
+    [10, 10, 8],
+  );
+  assert.equal(nextCount(28, 10), 10);
+  assert.equal(nextCount(28, 20), 8);
+  assert.equal(nextCount(28, 30), 0);
+  assert.equal(nextCount(7, 10), 0);
 });

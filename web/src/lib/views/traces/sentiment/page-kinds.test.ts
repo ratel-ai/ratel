@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   FAILURE_FOLLOWED,
+  FUSION_CAUSES,
   MODEL_CAUSES,
   NEGATIVE_REACTIONS,
   OUTCOME_CAUSES,
@@ -40,7 +41,7 @@ const NOW = new Date("2026-09-02T00:00:00Z");
 const AT = new Date("2026-09-01T10:00:00Z");
 
 test("every stored cause reads as itself, with a label, a meaning and who fixes it", () => {
-  for (const cause of [...OUTCOME_CAUSES, ...MODEL_CAUSES]) {
+  for (const cause of [...OUTCOME_CAUSES, ...MODEL_CAUSES, ...FUSION_CAUSES]) {
     assert.equal(rootCauseOf(cause), cause, `${cause} is a cause the page knows`);
     assert.ok(CAUSE_LABEL[cause]?.trim(), `${cause} has a label`);
     assert.ok(CAUSE_MEANING[cause]?.trim(), `${cause} has a meaning`);
@@ -48,12 +49,14 @@ test("every stored cause reads as itself, with a label, a meaning and who fixes 
   }
   // Only the rule layer's own `other` reads as other.
   assert.deepEqual(
-    [...OUTCOME_CAUSES, ...MODEL_CAUSES].filter((cause) => rootCauseOf(cause) === "other"),
+    [...OUTCOME_CAUSES, ...MODEL_CAUSES, ...FUSION_CAUSES].filter(
+      (cause) => rootCauseOf(cause) === "other",
+    ),
     ["other"],
   );
   assert.equal(
     new Set(ROOT_CAUSES).size,
-    OUTCOME_CAUSES.length + MODEL_CAUSES.length + PAGE_CAUSES.length,
+    OUTCOME_CAUSES.length + MODEL_CAUSES.length + FUSION_CAUSES.length + PAGE_CAUSES.length,
   );
   assert.equal(
     new Set(ROOT_CAUSES.map((cause) => CAUSE_LABEL[cause])).size,

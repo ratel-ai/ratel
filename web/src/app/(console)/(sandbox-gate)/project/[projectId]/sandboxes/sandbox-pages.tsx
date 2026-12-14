@@ -7,6 +7,7 @@ import {
 } from "@/components/console/sandboxes/SandboxesList";
 import { type SandboxGitHub, SandboxView } from "@/components/console/sandboxes/SandboxView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import { getConfig } from "@/config";
 import { buildPageHref, wizardHref } from "@/lib/console/sandboxes/create-wizard";
 import { sandboxCreateEntry, sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
@@ -14,6 +15,7 @@ import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
 import { getDb } from "@/lib/platform/db/client";
 import { dbConfigured } from "@/lib/platform/db/request";
+import { showsTurnOnState } from "@/lib/platform/experimental-features";
 import { publicBaseUrl } from "@/lib/platform/public-url";
 import { sealedSecretsKey } from "@/lib/platform/sealed-secrets";
 import { getSessionContext } from "@/lib/platform/session";
@@ -26,7 +28,6 @@ import {
   listProjectRepositories,
   listPullRequestChecks,
   listSandboxBuilds,
-  repositoriesEnabledForProject,
   repositoryLinkDeps,
   simulatedOffer,
 } from "@/lib/views/repositories";
@@ -120,7 +121,6 @@ export async function sandboxSectionPage(
     model.versions.map((version) => version.id),
     !canEdit,
   );
-  if (section === "pull-requests" && !github) notFound();
   return (
     <SandboxView
       github={github}
@@ -138,16 +138,15 @@ export async function sandboxSectionPage(
 const CHECKS_READ = 20;
 
 /**
- * With `githubRepositories` on: the pull request checks that ran on this sandbox's versions, and
- * the simulated code agent whose active version is this sandbox, with its build.
+ * The pull request checks that ran on this sandbox's versions, and the simulated code agent whose
+ * active version is this sandbox, with its build.
  */
 async function sandboxGitHub(
   projectId: string,
   name: string,
   versionIds: readonly string[],
   restricted: boolean,
-): Promise<SandboxGitHub | null> {
-  if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) return null;
+): Promise<SandboxGitHub> {
   const [repositories, simulated, codeAgents] = await Promise.all([
     listProjectRepositories(projectId, repositoryLinkDeps()),
     listSandboxBuilds(projectId),
@@ -183,7 +182,6 @@ async function sandboxGitHub(
 
 /** The simulated agents in creation, as rows that open their build page. With a builder only. */
 async function pendingRows(projectId: string): Promise<PendingRow[]> {
-  if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) return [];
   const builds = await listPendingSandboxBuilds(projectId);
   return builds.map((build) => ({
     buildId: build.buildId,
@@ -196,15 +194,13 @@ async function pendingRows(projectId: string): Promise<PendingRow[]> {
 }
 
 /**
- * The `Connect a GitHub repository` option of `New sandbox` (`githubRepositories` on): the wizard at
+ * The `Connect a GitHub repository` option of `New sandbox`: the wizard at
  * its Repository step, which connects GitHub first when no account is connected.
  */
 async function createEntry(projectId: string, userId: string): Promise<SandboxCreateEntry> {
-  if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) return null;
   const repositories = await listProjectRepositories(projectId, repositoryLinkDeps());
   const href = wizardHref(projectId, "repository");
   return sandboxCreateEntry({
-    enabled: true,
     connected: repositories.installations.length > 0 || repositories.linked.length > 0,
     installUrl: await installLink({ projectId, userId, returnTo: href }),
     wizardHref: href,
@@ -212,7 +208,10 @@ async function createEntry(projectId: string, userId: string): Promise<SandboxCr
 }
 
 async function pageContext(projectId: string) {
-  if (!(await sandboxesEnabledForProject(projectId))) notFound();
+  if (!(await sandboxesEnabledForProject(projectId))) {
+    if (!showsTurnOnState("evals")) notFound();
+    return { unavailable: <FeatureOff flag="evals" /> };
+  }
   if (!(await dbConfigured())) {
     return {
       unavailable: (

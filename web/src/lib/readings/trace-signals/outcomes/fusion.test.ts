@@ -583,3 +583,45 @@ test("one answer about the person's text anywhere in the session makes it a mode
     "model",
   ]);
 });
+
+// ---- Runs that ended without an answer ------------------------------------
+
+test("a run that ended without an answer failed, with the cause no_answer, though its calls worked", () => {
+  const fused = turnResult({ ...WORKED, aborted: true }, NO_ANSWERS);
+  assert.deepEqual(
+    [fused.result, fused.source, fused.cause, fused.falseCompletion],
+    ["failed", "rule", "no_answer", false],
+  );
+  // Not read (the reading off): the calls decide, as before.
+  assert.deepEqual(result(WORKED), ["completed", "rule"]);
+});
+
+test("ended without an answer: a satisfied person still makes it completed, and a reply that says done is a false completion", () => {
+  assert.deepEqual(
+    result({ ...WORKED, aborted: true }, { satisfied: "yes", reaction: "satisfied" }),
+    ["completed", "model"],
+  );
+  const claimed = turnResult({ ...WORKED, aborted: true }, answers({ claims: "yes" }));
+  assert.deepEqual(
+    [claimed.result, claimed.cause, claimed.falseCompletion],
+    ["failed", "false_success", true],
+  );
+});
+
+test("with rules only, a session whose last run ended without an answer gave up", () => {
+  const last: FusionSessionTurn = {
+    okCalls: 2,
+    failedCalls: 0,
+    streaks: 0,
+    unmetSearches: 0,
+    result: "failed",
+    resultSource: "rule",
+    cause: "no_answer",
+  };
+  assert.deepEqual(sessionOutcome([last]), { outcome: "gave_up", source: "rule" });
+  // A cause left from an earlier reading, on a turn that now completed, says nothing.
+  assert.deepEqual(sessionOutcome([{ ...last, result: "completed" }]), {
+    outcome: "resolved_clean",
+    source: "rule",
+  });
+});

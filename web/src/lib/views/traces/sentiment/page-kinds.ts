@@ -1,5 +1,6 @@
 import {
   type FrictionReason,
+  FUSION_CAUSES,
   type FusionSource,
   MODEL_CAUSES,
   OUTCOME_CAUSES,
@@ -37,6 +38,7 @@ export type RootCause = TurnCause | PageCause;
 export const ROOT_CAUSES: readonly RootCause[] = [
   ...OUTCOME_CAUSES,
   ...MODEL_CAUSES,
+  ...FUSION_CAUSES,
   ...PAGE_CAUSES,
 ];
 
@@ -46,7 +48,8 @@ export const ROOT_CAUSES: readonly RootCause[] = [
  *           unfinished work, a false "done", bad arguments, a record that does
  *           not exist): the agent needs to be improved;
  *   system  the agent was fine but what it runs on was not (a tool that
- *           failed, access refused, no tool for the job);
+ *           failed, access refused, no tool for the job, a run cut off
+ *           before the model answered);
  *   other   everything else: an error nothing could read, a request too
  *           unclear to act on, a correct refusal, and no cause found.
  */
@@ -66,6 +69,7 @@ export const DISSATISFACTION_GROUP_OF: Record<RootCause, DissatisfactionGroup> =
   tool_fault: "system",
   not_allowed: "system",
   missing_capability: "system",
+  no_answer: "system",
   other: "other",
   unread: "other",
   no_failure: "other",
@@ -108,7 +112,8 @@ export type CauseOwner = (typeof CAUSE_OWNERS)[number];
  * wrong reference, a misread request, an ignored instruction, work left
  * undone or called done, too many questions, an answer that did not help) is
  * the prompt's or the tool description's; a tool fault is the tool's; a
- * refused call is how the integration was set up; a request no tool covers
+ * refused call is how the integration was set up, and so is a run cut off
+ * before the model answered (a time limit, an abort); a request no tool covers
  * is the roadmap's. Nobody has anything to fix after a correct refusal or an
  * unclear request, and a message no pattern knows, or one that is gone, has
  * nobody to send it to yet.
@@ -126,6 +131,7 @@ export const CAUSE_OWNER: Record<RootCause, CauseOwner> = {
   false_success: "prompt",
   over_asking: "prompt",
   unhelpful_answer: "prompt",
+  no_answer: "integration_setup",
   correct_refusal: "nobody",
   unclear_request: "nobody",
   no_failure: "prompt",
@@ -145,6 +151,7 @@ export const CAUSE_LABEL: Record<RootCause, string> = {
   false_success: "False success",
   over_asking: "Asked too much",
   unhelpful_answer: "Unhelpful answer",
+  no_answer: "Ended without an answer",
   correct_refusal: "Correct refusal",
   unclear_request: "Unclear request",
   no_failure: "No cause found",
@@ -166,6 +173,8 @@ export const CAUSE_MEANING: Record<RootCause, string> = {
   false_success: "The reply said the work was done while the last call failed.",
   over_asking: "The agent asked questions it could have answered itself.",
   unhelpful_answer: "The agent answered, and the answer did not help.",
+  no_answer:
+    "The run stopped before the model answered, with no error: a time limit or an abort cut its last model call off.",
   correct_refusal: "The agent was right not to do it. It does not count against the agent.",
   unclear_request: "The request could not be told from the person's message.",
   no_failure:
@@ -262,6 +271,7 @@ export const TASK_REASON_LABEL: Record<TaskReason, string> = {
   did_part: "Did only part",
   goal_missed: "Work missed the goal",
   unsatisfied: "Person not satisfied",
+  no_answer: "Ended without an answer",
 };
 
 /** What got in the way of a task completed after friction. */
@@ -289,4 +299,6 @@ export const TASK_REASON_MEANING: Record<TaskReason, string> = {
   did_part: "Part of what was asked was done.",
   goal_missed: "The calls worked, and the model read that they did not achieve the goal.",
   unsatisfied: "The person was not satisfied, with no clearer reason.",
+  no_answer:
+    "The task's last run stopped before the model answered, with no error, so the person got no answer.",
 };

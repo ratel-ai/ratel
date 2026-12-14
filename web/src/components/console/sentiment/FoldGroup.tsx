@@ -32,7 +32,7 @@ export function FoldGroup({
       </button>
       <div
         className={cn(
-          "grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none",
+          "grid transition-[grid-template-rows,opacity] duration-200 ease-enter motion-reduce:transition-none",
           open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
         )}
         inert={!open}
@@ -40,7 +40,7 @@ export function FoldGroup({
         <div className="min-h-0 overflow-hidden">
           <div
             className={cn(
-              "transition-transform duration-300 ease-out motion-reduce:transition-none",
+              "transition-transform duration-200 ease-enter motion-reduce:transition-none",
               open ? "translate-y-0" : "-translate-y-2",
             )}
           >

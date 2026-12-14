@@ -154,7 +154,8 @@ Staging, 2026-12-11 (one t4g.medium node, 4 GB: production figures are at least 
 
 ## The tables
 
-`web/src/lib/platform/clickhouse/migrations/0001` to `0008` create them, empty. Each one is
+`web/src/lib/platform/clickhouse/migrations/0001` to `0008` create them, empty; `0009` adds the
+skip index on the row id of `spans` and `logs`. Each one is
 `ReplacingMergeTree(version, is_deleted)` with `version UInt64` and `is_deleted UInt8`.
 
 - Times are `DateTime64(6, 'UTC')`, integers are `Int64`, and lists are `Array(String)`.
@@ -167,9 +168,9 @@ Staging, 2026-12-11 (one t4g.medium node, 4 GB: production figures are at least 
 
 | Table | From (Postgres) | Order key | Partition | Skip index |
 | --- | --- | --- | --- | --- |
-| `spans` | `otel_spans` | `(project_id, toDate(started_at), trace_id, span_id)` | month of `started_at` | – |
+| `spans` | `otel_spans` | `(project_id, toDate(started_at), trace_id, span_id)` | month of `started_at` | bloom filter `id` |
 | `traces` | `otel_trace_summaries` | `(project_id, trace_id)` | none: a late root span moves the start | minmax `started_at` |
-| `logs` | `otel_logs` | `(project_id, toDate(occurred_at), trace_id, id)` | month of `occurred_at` | – |
+| `logs` | `otel_logs` | `(project_id, toDate(occurred_at), trace_id, id)` | month of `occurred_at` | bloom filter `id` |
 | `scores` | `trace_scores` | `(project_id, toDate(trace_started_at), scorer_id, trace_id)` | month of `trace_started_at` | – |
 | `scorers` | `trace_scorers` | `(project_id, scorer_id)` | none | minmax `updated_at` |
 | `model_calls` | `events` joined to `event_metrics` | `(project_id, dedupe_hash)` | none | minmax `occurred_at` |
@@ -179,6 +180,25 @@ Staging, 2026-12-11 (one t4g.medium node, 4 GB: production figures are at least 
 A row whose key changes (a span whose start moves to another day) is a new row: the writer
 deletes the old one (`is_deleted = 1`). `model_calls.dedupe_hash` is the event id when the call
 has no hash.
+
+Amended 2026-12-12 (RTL-2227), after production measured the cleanup and the reconcile on
+2026-12-11:
+
+- The cleanup of moved rows read the whole project with `FINAL` on each write: `id` is not in the
+  sorting key. In the backfill it ran 11,372 times and used 53,662 s of query time. Now a
+  bloom-filter skip index on `spans.id` and `logs.id` (`0009_id_index`, false-positive rate
+  0.0001, because one lookup holds up to 1,000 ids) finds the stored rows of a write's ids, read
+  without `FINAL`. A delete row is written only for a sorting key that really moved; a write that
+  moved nothing writes none. A start that moves inside its day keeps its sorting key.
+- The reconcile counted Postgres first. A project that sends data all the time had more rows in
+  ClickHouse by the time it was counted, and each hourly run copied that day again. Now it counts
+  ClickHouse first, compares only rows received more than 5 minutes ago where the table has a
+  receipt column (`spans`, `logs`, `model_calls`, `tool_calls`), and counts a differing day
+  once more before it repairs it.
+- Amended 2026-12-13: the Postgres count of a large project's spans, from 1970 and also of two
+  days, passed the statement timeout on 2026-12-12. Postgres now counts spans and logs one day
+  per statement, only on the days that have rows, and the spans' count reads an index with
+  `received_at` (migration `0147`).
 
 ### Where each RQL column comes from
 
@@ -207,6 +227,40 @@ joins the table named, on `(project_id, trace_id)`, in place of today's subquery
 | `prompts` | `context_tokens` | the sum of the five `*_tokens` columns of `model_calls` |
 | `tool_calls` | `tool`, `status`, `duration_ms`, `occurred_at`, `source`, `trace_id`, `span_id`, `mcp_server`, `session_id`, `environment` | `tool_calls`, same name (the writer maps `type`, `took_ms`, `ingest_source` and `server`) |
 | `tool_calls` | `known_at`, `user_id` | `tool_calls.received_at`, `tool_calls.end_user_id` |
+
+### The first readers of stage 5: the Overview map and the Agents page
+
+Amended 2026-12-13 (RTL-17, RTL-18). The Overview map reads ClickHouse whenever the deployment
+can read it (`CLICKHOUSE_URL` and complete telemetry migrations, `clickHouseReadyForReads`): the
+agents activity (the list, the handoffs, the runs per day and the environments, also for the
+Agents page and `list_agents`), the MCP servers and the calls of each agent to each server.
+Without a ready ClickHouse (the open-source and self-hosted installs), these reads stay on
+Postgres, and a ClickHouse read that fails answers from Postgres
+(`views/project-entities/store-choice.ts`). With ClickHouse ready, the map reads no telemetry table
+of Postgres.
+
+The rollout first had two feature switches: one for the ClickHouse read and one for a shadow mode
+that also read a 10% sample from the other store and logged a difference. Production ran with both
+on, then the switches and the shadow mode were removed: the read is always on when ClickHouse is
+ready.
+
+- One scan of `spans FINAL` gives the list, the runs per day and the handoffs; `traces FINAL` gives
+  the environments and the environment filter. `FINAL` was 3 times faster than a `GROUP BY` of the
+  span key with `argMax`. The `error.type` rule reads `attributes.keys`, not the values: that is
+  most of the read.
+- The calls per agent and server pair the client and server records of each call. Each step stays
+  inside one trace and one server, so the read is one scan with window functions, not the
+  self-joins of Postgres: a ClickHouse CTE runs again at each use. A call's parent span is read
+  only for the calls that name no agent, from the traces' spans that started at most a day before
+  the window.
+- The process's own client reads, scoped to one project in each `WHERE`, not the RQL user.
+- Measured locally on ClickHouse 25.8, 2.5 million agent spans of one project in 7 days (28
+  attribute keys each, 262,000 MCP calls with both sides) and 3 million spans of other projects.
+  The whole map (the three reads one after another): 1.7 s warm on 4 CPUs and 16 GB (the
+  production node), 4.6 s on 2 CPUs and 4 GB, 0.9 s with no limit. `FINAL` reads every column of
+  the window's spans, and reading a value of `attributes` reads the whole map: that is most of the
+  time. A materialized column for `error.type` and `gen_ai.tool.name` would remove it (a migration,
+  not done).
 
 ## Consequences
 

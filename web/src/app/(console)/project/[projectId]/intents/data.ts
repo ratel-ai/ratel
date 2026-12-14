@@ -1,4 +1,5 @@
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
+import type { TurnSourceFilter } from "@/lib/ledger/types";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -29,7 +30,10 @@ export function firstParam(value: string | string[] | undefined): string | undef
   return Array.isArray(value) ? value[0] : value;
 }
 
-export async function loadIntentsPage(projectIdParam: string): Promise<IntentsPageData> {
+export async function loadIntentsPage(
+  projectIdParam: string,
+  source?: TurnSourceFilter,
+): Promise<IntentsPageData> {
   if (!(await dbConfigured())) return { kind: "no-db" };
   const { project } = await requireProjectScope(projectIdParam);
   const projectId = project.id;
@@ -41,7 +45,7 @@ export async function loadIntentsPage(projectIdParam: string): Promise<IntentsPa
     load: () =>
       withStatementTimeout(
         async (db) => {
-          const reading = await readTopics(projectId, db);
+          const reading = await readTopics(projectId, db, source);
           const inFlight = await topicReadingInFlight(projectId, db);
           return { reading, inFlight };
         },

@@ -47,7 +47,6 @@ async function toolSpan(tool: string, args: unknown, result: unknown, minutesAgo
 const drain = () =>
   recordToolCalls({
     ...recordingStore(db),
-    enabled: async () => true,
     redactor: createRecordingRedactor(),
     now: () => NOW,
   });

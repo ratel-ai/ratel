@@ -97,6 +97,7 @@ function fixOf(over: Partial<Fix> & Pick<Fix, "id" | "source" | "sourceId">): Fi
     detail: { source: "issue", changes: ["Merge them."], caveat: null },
     rank: { tier: 3, score: 0, count: 0 },
     appliedAt: null,
+    foundAt: null,
     ...over,
   };
 }
@@ -126,7 +127,8 @@ async function markShipped(db: Db, fix: Fix, version: string) {
     loadProjectFixes: async () => model,
     loadInsight: async () => null,
     recordLineage: (input) => recordLineage(input, db),
-    createFixShipment: (input) => createFixShipment(input, db),
+    createFixShipment: (input) =>
+      createFixShipment(input, db, { loadFix: async () => ({ projectId: PROJECT_ID, fix }) }),
     trackServerEvent: (async () => undefined) as LoopOperationDeps["trackServerEvent"],
   };
   const result = await dispatchOperation(
@@ -152,11 +154,7 @@ test("a shipment marked shipped over MCP opens on Ship with its trail, the fix's
   const shipment = rows[0]!;
   assert.match(shipment.title, /shipped in v2\.5\.0$/);
 
-  const trail = await shipmentTrail(
-    shipment.ref,
-    { projectId: PROJECT_ID, db, evals: true },
-    shipment.source,
-  );
+  const trail = await shipmentTrail(shipment.ref, { projectId: PROJECT_ID, db }, shipment.source);
   assert.deepEqual(
     trail.map((ref) => `${ref.stage}/${ref.kind}`),
     ["monitor/trace", "insights/insight", "improve/fix", "ship/shipment"],
@@ -197,7 +195,7 @@ test("a shipment marked shipped over MCP opens on Ship with its trail, the fix's
   );
   const withEval = await shipmentTrail(
     shipment.ref,
-    { projectId: PROJECT_ID, db, evals: true },
+    { projectId: PROJECT_ID, db },
     shipment.source,
   );
   assert.deepEqual(
@@ -208,17 +206,6 @@ test("a shipment marked shipped over MCP opens on Ship with its trail, the fix's
   assert.equal(
     withEval[3]!.href,
     `/project/${PROJECT_ID}/improvement/fixes/${encodeURIComponent(fix.id)}/eval`,
-  );
-
-  const gateOff = await shipmentTrail(
-    shipment.ref,
-    { projectId: PROJECT_ID, db, evals: false },
-    shipment.source,
-  );
-  assert.deepEqual(
-    gateOff.map((ref) => ref.kind),
-    ["trace", "insight", "fix", "shipment"],
-    "no eval page to open with the gate off",
   );
 });
 

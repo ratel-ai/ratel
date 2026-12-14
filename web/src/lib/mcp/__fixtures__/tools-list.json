@@ -487,6 +487,579 @@
     }
   },
   {
+    "name": "list_prompts",
+    "title": "List prompts",
+    "description": "The project's prompts in the Catalog (system prompts and instructions the agent fetches through the SDK), newest change first, with their status, version, {{variables}} and a preview of the text. get_prompt returns the full text.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "status": {
+          "description": "Restrict to one lifecycle status. Only published items reach the SDK.",
+          "type": "string",
+          "enum": [
+            "draft",
+            "published",
+            "archived"
+          ]
+        }
+      }
+    },
+    "annotations": {
+      "title": "List prompts",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "get_prompt",
+    "title": "Get prompt",
+    "description": "One prompt in full: its text, its {{variables}}, its status and its version.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "promptId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      },
+      "required": [
+        "promptId"
+      ]
+    },
+    "annotations": {
+      "title": "Get prompt",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "create_prompt",
+    "title": "Create prompt",
+    "description": "Add a prompt to the Catalog. Write {{name}} where the agent fills a value at run time. A draft unless status is published.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "name": {
+          "type": "string",
+          "description": "kebab-case id the SDK asks for, unique among live items."
+        },
+        "description": {
+          "description": "What the prompt is for.",
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "description": "The prompt as the model reads it, {{variables}} included."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "published"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "text"
+      ]
+    },
+    "annotations": {
+      "title": "Create prompt",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "edit_prompt",
+    "title": "Edit prompt",
+    "description": "Change a prompt's name, description or text. A published prompt changes for the agent on the SDK's next check. Pass the version you read as expectedVersion.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "promptId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "expectedVersion": {
+          "description": "The version you read. A newer one refuses the write (conflict); omitted, no guard.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "name": {
+          "type": "string",
+          "description": "kebab-case id the SDK asks for, unique among live items."
+        },
+        "description": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "promptId"
+      ]
+    },
+    "annotations": {
+      "title": "Edit prompt",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "publish_prompt",
+    "title": "Publish prompt",
+    "description": "Publish a prompt: the SDK serves it from GET /v1/agent-config on its next check. Bumps its version.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "promptId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "expectedVersion": {
+          "description": "The version you read. A newer one refuses the write (conflict); omitted, no guard.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "promptId"
+      ]
+    },
+    "annotations": {
+      "title": "Publish prompt",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "ship"
+    }
+  },
+  {
+    "name": "archive_prompt",
+    "title": "Archive prompt",
+    "description": "Archive a prompt: the SDK stops serving it and the agent falls back to the value in its code. Frees its name. There is no delete.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "promptId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "expectedVersion": {
+          "description": "The version you read. A newer one refuses the write (conflict); omitted, no guard.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "promptId"
+      ]
+    },
+    "annotations": {
+      "title": "Archive prompt",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "list_models",
+    "title": "List models",
+    "description": "The project's model settings in the Catalog (a provider, a model id and settings such as temperature), newest change first, with their status and version. The agent fetches the published ones through the SDK. Never a key.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "status": {
+          "description": "Restrict to one lifecycle status. Only published items reach the SDK.",
+          "type": "string",
+          "enum": [
+            "draft",
+            "published",
+            "archived"
+          ]
+        }
+      }
+    },
+    "annotations": {
+      "title": "List models",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "get_model",
+    "title": "Get model",
+    "description": "One model setting in full: provider, model id, settings, status and version.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "modelId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      },
+      "required": [
+        "modelId"
+      ]
+    },
+    "annotations": {
+      "title": "Get model",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "create_model",
+    "title": "Create model",
+    "description": "Add a model setting to the Catalog: a provider (anthropic, openai, …), a model id as the provider names it, and optional settings (temperature 0–2, topP 0–1, maxOutputTokens, or any other number, string or boolean the call takes). Never a key. A draft unless status is published.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "name": {
+          "type": "string",
+          "description": "kebab-case id the SDK asks for, unique among live items."
+        },
+        "description": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string",
+          "description": "Lowercase provider id: anthropic, openai, google, bedrock…"
+        },
+        "model": {
+          "type": "string",
+          "description": "The model id as the provider names it."
+        },
+        "settings": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "maxLength": 256
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          }
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "published"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "provider",
+        "model"
+      ]
+    },
+    "annotations": {
+      "title": "Create model",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "edit_model",
+    "title": "Edit model",
+    "description": "Change a model setting's name, description, provider, model id or settings (settings are replaced whole). A published one changes for the agent on the SDK's next check.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "modelId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "expectedVersion": {
+          "description": "The version you read. A newer one refuses the write (conflict); omitted, no guard.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "name": {
+          "type": "string",
+          "description": "kebab-case id the SDK asks for, unique among live items."
+        },
+        "description": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "settings": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "maxLength": 256
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "modelId"
+      ]
+    },
+    "annotations": {
+      "title": "Edit model",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
+    "name": "publish_model",
+    "title": "Publish model",
+    "description": "Publish a model: the SDK serves it from GET /v1/agent-config on its next check. Bumps its version.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "modelId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "expectedVersion": {
+          "description": "The version you read. A newer one refuses the write (conflict); omitted, no guard.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "modelId"
+      ]
+    },
+    "annotations": {
+      "title": "Publish model",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "ship"
+    }
+  },
+  {
+    "name": "archive_model",
+    "title": "Archive model",
+    "description": "Archive a model: the SDK stops serving it and the agent falls back to the value in its code. Frees its name. There is no delete.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "modelId": {
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "expectedVersion": {
+          "description": "The version you read. A newer one refuses the write (conflict); omitted, no guard.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "modelId"
+      ]
+    },
+    "annotations": {
+      "title": "Archive model",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
+    }
+  },
+  {
     "name": "get_trace_health",
     "title": "Latency and error rate",
     "description": "Headline health over a window, from spans: trace count, error rate (a trace failed when its root span reports an error), p50 and p95 latency, plus token and cost totals. The cheapest answer to how a project is performing. For spend questions prefer get_cost_by_day, which reads the metrics the customer sees on their own dashboard and works even when trace surfaces are off.",
@@ -1701,7 +2274,7 @@
   {
     "name": "get_mcp_server",
     "title": "Get an MCP server",
-    "description": "One MCP server from list_mcp_servers: its stats, per-tool calls, errors and p50/p95 latency, the agents that call it, and the protocol versions and transports in use when the spans name them.",
+    "description": "One MCP server from list_mcp_servers: its stats, per-tool calls, errors and p50/p95 latency, the agents that call it, the MCP clients that call it (callers, such as claude-code; provided side only), and the protocol versions and transports in use when the spans name them.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1862,7 +2435,7 @@
   {
     "name": "get_agent_health",
     "title": "Get agent health",
-    "description": "Read Agent health over 7, 30 or 90 days. It returns the tiles, turn shapes, flow map, capture level, setup, page state, issues and recent imports. When no run calls a tool, it can return steps in place of shapes. The plan limits the open issues. The Aborted shape counts runs whose last model call was cut off. The Completed tile does not count them. Call list_issue_examples for an issue's turns.",
+    "description": "Read Agent health over 7, 30 or 90 days. It returns the tiles, turn shapes, flow map, setup, page state, issues, imports, and coverage (runs read of runs held). When no run calls a tool, steps can replace shapes. The plan limits the open issues. The Aborted shape counts runs whose last model call was cut off. The Completed tile does not count them. Call list_issue_examples for an issue's turns.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1909,6 +2482,18 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50
+        },
+        "agentKey": {
+          "description": "Read only the runs of this agent (its key from list_agents).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mcpServer": {
+          "description": "Read only the runs of this MCP server (its key from list_mcp_servers).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         }
       }
     },
@@ -2153,6 +2738,18 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50
+        },
+        "agentKey": {
+          "description": "Read only the runs of this agent (its key from list_agents).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mcpServer": {
+          "description": "Read only the runs of this MCP server (its key from list_mcp_servers).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         }
       }
     },
@@ -2193,6 +2790,18 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 5
+        },
+        "agentKey": {
+          "description": "Read only the runs of this agent (its key from list_agents).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mcpServer": {
+          "description": "Read only the runs of this MCP server (its key from list_mcp_servers).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         }
       },
       "required": [
@@ -3165,6 +3774,144 @@
     }
   },
   {
+    "name": "list_members",
+    "title": "Members",
+    "description": "Use this tool to list the people of the organization (name, email, admin or member) and the invite links that still work (their expiry, never the link). Organization admins only; a project API key is refused. An admin makes an invite link in the console, under Members.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "Members",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "change_member_role",
+    "title": "Change a member's role",
+    "description": "Use this tool to make a person an organization admin or a member. The last admin cannot be made a member. Organization admins only; a project API key is refused. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "memberId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The member's id, as list_members returns it."
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "admin",
+            "member"
+          ],
+          "description": "The new role."
+        }
+      },
+      "required": [
+        "memberId",
+        "role"
+      ]
+    },
+    "annotations": {
+      "title": "Change a member's role",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "remove_member",
+    "title": "Remove a member",
+    "description": "Use this tool to remove a person from the organization: their account is deleted and they are signed out. The last admin cannot be removed. Organization admins only; a project API key is refused. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "memberId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The member's id, as list_members returns it."
+        }
+      },
+      "required": [
+        "memberId"
+      ]
+    },
+    "annotations": {
+      "title": "Remove a member",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "revoke_member_invite",
+    "title": "Revoke an invite link",
+    "description": "Use this tool to make an invite link stop working before anyone uses it. Find its id with list_members. Organization admins only; a project API key is refused. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "inviteId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The invite's id, as list_members returns it."
+        }
+      },
+      "required": [
+        "inviteId"
+      ]
+    },
+    "annotations": {
+      "title": "Revoke an invite link",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "get_ratel_cloud_status",
     "title": "Ratel Cloud connection",
     "description": "Whether this self-hosted install is connected to Ratel Cloud (RATEL_CLOUD_API_KEY), which Ratel Cloud services are on, their quotas, what leaves the install for each service, and which provider runs the sandboxes now.",
@@ -3183,6 +3930,63 @@
     "annotations": {
       "title": "Ratel Cloud connection",
       "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_ratel_cloud_simulated",
+    "title": "Ratel Cloud for simulated sandboxes",
+    "description": "Use this tool to read the project's setting Use Ratel Cloud for simulated sandboxes: whether it is on, who turned it on and when, what goes to Ratel Cloud while it is on, and whether Ratel Cloud builds and simulates for the project now. state is none (no RATEL_CLOUD_API_KEY: only Your image), consent (the setting is off) or on.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "Ratel Cloud for simulated sandboxes",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_ratel_cloud_simulated",
+    "title": "Turn Ratel Cloud on or off for simulated sandboxes",
+    "description": "Use this tool to turn the project's setting Use Ratel Cloud for simulated sandboxes on or off. While it is on, the repository at the commit (no secret files, up to 200 MiB, else the agent's folder only), redacted trace examples and the tool calls go to Ratel Cloud. Off by default. Turning it on needs RATEL_CLOUD_API_KEY. Ratel records who turned it on and when. Needs a project admin. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "on": {
+          "type": "boolean",
+          "description": "true turns it on, false turns it off."
+        }
+      },
+      "required": [
+        "on"
+      ]
+    },
+    "annotations": {
+      "title": "Turn Ratel Cloud on or off for simulated sandboxes",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
     },
     "execution": {
       "taskSupport": "forbidden"
@@ -3306,7 +4110,7 @@
   {
     "name": "list_api_keys",
     "title": "API keys",
-    "description": "The project's API keys as Settings › API keys lists them: name, prefix, access (full, read_only, ingest or custom, with its scopes; publishable keys are safe to ship in an app), status, created, last used and expiry. Never the key itself. Keys are created and revoked in the console; get_sdk_setup shows how to use one.",
+    "description": "The project's API keys as Settings › API keys lists them: name, prefix, access (full, read_only, ingest or custom, with its scopes; publishable keys are safe to ship in an app), status, created, last used and expiry; madeWith for a key ratel connect issued. Never the key itself. Keys are created and revoked in the console; get_sdk_setup shows how to use one.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3330,7 +4134,7 @@
   {
     "name": "get_sdk_setup",
     "title": "SDK setup",
-    "description": "The quickstart Settings › API keys shows: the traces endpoint, the env var the key is read from, the install line and a snippet per tab (existing OTel exporter env vars, TypeScript, Python, curl). Set captureContent to include the content capture lines. No key is inlined; list_api_keys shows the project's keys.",
+    "description": "The quickstart Settings › API keys shows: the traces endpoint, the key's env var, an install line and snippet per tab (OTel exporter env vars, TypeScript, Python, curl), and agentPrompt, the onboarding's prompt for a coding agent. captureContent adds the capture lines. No key is inlined; list_api_keys shows the keys.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3834,9 +4638,2187 @@
     }
   },
   {
+    "name": "repository_list",
+    "title": "List linked repositories",
+    "description": "Use this tool to see the GitHub repositories of a project. It returns the linked repositories with their App installation and default branch (where Ratel finds and builds agents), the installations of the project, and the repositories of those installations that are not linked yet.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "List linked repositories",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "repository_link",
+    "title": "Link a repository",
+    "description": "Use this tool to link a GitHub repository to a project, so Ratel reads its code at each commit. Give a repositoryId from the available list of repository_list. Ratel takes its name and default branch from GitHub. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "repositoryId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "GitHub's id of the repository. repository_list gives the ids."
+        }
+      },
+      "required": [
+        "repositoryId"
+      ]
+    },
+    "annotations": {
+      "title": "Link a repository",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "repository_unlink",
+    "title": "Unlink a repository",
+    "description": "Use this tool to unlink a GitHub repository from a project. Ratel stops reading it for the project. The commits it recorded stay. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "repositoryId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "GitHub's id of the repository. repository_list gives the ids."
+        }
+      },
+      "required": [
+        "repositoryId"
+      ]
+    },
+    "annotations": {
+      "title": "Unlink a repository",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "code_agent_list",
+    "title": "List code agents",
+    "description": "Use this tool to see the agents Ratel found in the code of a project's linked repositories. Each has its folder, entry point, language, framework, model, prompts, tools and MCP servers, Dockerfile, the commit it was found at, the fields a person corrected, and its linked agent key with the source and the confidence of the link.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "repositoryId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "GitHub's id of the repository. repository_list gives the ids."
+        }
+      }
+    },
+    "annotations": {
+      "title": "List code agents",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "pull_request_check_list",
+    "title": "List pull request checks",
+    "description": "Use this tool to see the before/after checks of a project's pull requests. Each check is one head commit of a pull request: its state (waiting_image, running, done, skipped, timed_out, failed) and why, the evals the change touches with the reason of each, the tools no eval tests, and per eval the run before and after the change with the path of their comparison page. The newest first.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "repositoryId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "GitHub's id of the repository. repository_list gives the ids."
+        },
+        "limit": {
+          "description": "How many checks, at most 50. 20 when not given.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      }
+    },
+    "annotations": {
+      "title": "List pull request checks",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "github_event_list",
+    "title": "List GitHub events",
+    "description": "Use this tool to see what changed in a project's linked GitHub repositories: pushes, pull requests, reviews, releases, deployments and their statuses, finished workflow runs and check suites. Each event has its type, sha, branch, PR number, actor, environment, conclusion, time, the code agents a push changed, and a summary. Oldest first. Kept 90 days.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "types": {
+          "description": "Only these event types. All types when not given.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "push",
+              "pull_request",
+              "review",
+              "release",
+              "deployment",
+              "deployment_status",
+              "workflow_run",
+              "check_suite"
+            ]
+          }
+        },
+        "since": {
+          "description": "Only events at or after this ISO 8601 time.",
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "until": {
+          "description": "Only events at or before this ISO 8601 time.",
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "codeAgentId": {
+          "description": "Only pushes that changed this code agent's folder. code_agent_list gives it.",
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "sha": {
+          "description": "Only events of this commit: a full sha or a prefix of 7 or more characters.",
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{7,40}$"
+        },
+        "repositoryId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "GitHub's id of the repository. repository_list gives the ids."
+        },
+        "limit": {
+          "description": "How many events, at most 500. 100 when not given.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        }
+      }
+    },
+    "annotations": {
+      "title": "List GitHub events",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "github_commit_get",
+    "title": "Get a commit's change",
+    "description": "Use this tool to see what one commit of a linked GitHub repository changed: its head message, branch, author, how many commits its push held, and the changed files with their status and the start of each diff. It compares the commit with the push's previous head, or with its parent. The commit must be in a stored event: github_event_list gives the shas.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "sha": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{7,40}$",
+          "description": "The commit: a full sha or a prefix of 7 or more characters."
+        },
+        "repositoryId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "GitHub's id of the repository. repository_list gives the ids."
+        }
+      },
+      "required": [
+        "sha"
+      ]
+    },
+    "annotations": {
+      "title": "Get a commit's change",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "code_agent_update",
+    "title": "Correct a code agent",
+    "description": "Use this tool to correct what Ratel found about a code agent: its name, entry point, framework, model, prompts, tools, Dockerfile or ratel.yaml path, or its linked agent key. A corrected field stays when Ratel reads the code again. An agentKey of null drops the link so Ratel decides again. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "codeAgentId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The id of the code agent. code_agent_list gives it."
+        },
+        "changes": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "entryPoint": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "framework": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "model": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prompts": {
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 20000
+                  }
+                },
+                "required": [
+                  "name",
+                  "text"
+                ]
+              }
+            },
+            "tools": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "schema": {},
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "tool",
+                      "mcp",
+                      "client"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "description",
+                  "schema",
+                  "kind"
+                ]
+              }
+            },
+            "dockerfilePath": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "configPath": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "agentKey": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "description": "The fields to set. Each one given is kept as yours: a new detection does not change it."
+        }
+      },
+      "required": [
+        "codeAgentId",
+        "changes"
+      ]
+    },
+    "annotations": {
+      "title": "Correct a code agent",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "code_agent_redetect",
+    "title": "Detect code agents again",
+    "description": "Use this tool to make Ratel read a linked repository again at the head of its default branch and update its code agents. It queues a background job and returns its id for get_job_status. Fields a person corrected stay. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "repositoryId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "GitHub's id of the repository. repository_list gives the ids."
+        }
+      },
+      "required": [
+        "repositoryId"
+      ]
+    },
+    "annotations": {
+      "title": "Detect code agents again",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "repository_setup_status",
+    "title": "Read the setup of linked repositories",
+    "description": "Use this tool to see where the setup of a project stands, as the setup wizard shows it: the step (connect, agents, paths, ci_key, workflow or done), and per linked repository whether the CI key is set, the setup pull request, and each code agent with its sandbox path, the proposed path, the build state of a simulated agent, and the prompt for the coding agent of an image agent.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "Read the setup of linked repositories",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "repository_set_sandbox_path",
+    "title": "Set the sandbox path of a code agent",
+    "description": "Use this tool to set how the sandbox of one code agent runs: image (the agent's own Dockerfile, pushed by its CI with ratel push --ci) or simulated (an environment that Ratel builds from the code and the traces), where the edition has a builder (Ratel Cloud); elsewhere simulated is refused. simulated also queues the build. Needs a project admin. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "codeAgentId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The id of a code agent. repository_setup_status gives the ids."
+        },
+        "path": {
+          "type": "string",
+          "enum": [
+            "image",
+            "simulated"
+          ],
+          "description": "image or simulated."
+        }
+      },
+      "required": [
+        "codeAgentId",
+        "path"
+      ]
+    },
+    "annotations": {
+      "title": "Set the sandbox path of a code agent",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "repository_set_image_source",
+    "title": "Set where the image of a code agent comes from",
+    "description": "Use this tool to set where a code agent's image comes from: ratel_build (Ratel builds its Dockerfile at each commit, no secret, no workflow; needs a found Dockerfile, starts the first build) or ci (the workflow runs ratel push --ci). Both set the image path. Needs a project admin. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "codeAgentId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The id of a code agent. repository_setup_status gives the ids."
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "ratel_build",
+            "ci"
+          ],
+          "description": "ratel_build or ci."
+        }
+      },
+      "required": [
+        "codeAgentId",
+        "source"
+      ]
+    },
+    "annotations": {
+      "title": "Set where the image of a code agent comes from",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "repository_start_source_build",
+    "title": "Start a build on Ratel of a code agent",
+    "description": "Use this tool to start the build on Ratel (Build on Ratel) of one code agent at the head of its repository's default branch: Ratel builds its Dockerfile, then checks the image and makes a ready sandbox version. A commit that has a build that did not fail reuses it. Refused for an agent whose image source is not ratel_build. Needs a project admin. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "codeAgentId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The id of a code agent. repository_setup_status gives the ids."
+        }
+      },
+      "required": [
+        "codeAgentId"
+      ]
+    },
+    "annotations": {
+      "title": "Start a build on Ratel of a code agent",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "repository_provision_ci_key",
+    "title": "Set the CI key of a repository",
+    "description": "Use this tool to create the project API key of a linked repository's GitHub Actions and set it as the repository secret RATEL_API_KEY, sealed, through the GitHub App. A second call rotates the key and revokes the old one. The key is never returned. Needs a project admin. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "repositoryId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "GitHub's id of the repository. repository_list gives the ids."
+        }
+      },
+      "required": [
+        "repositoryId"
+      ]
+    },
+    "annotations": {
+      "title": "Set the CI key of a repository",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "repository_open_setup_pr",
+    "title": "Open the setup pull request",
+    "description": "Use this tool to open a pull request on a linked repository that adds the Ratel workflow, one file per image agent: ratel push --ci on each pull request and on the default branch, and the evals against their baselines on the default branch. Ratel writes only the branch ratel/setup. An open pull request gets a new commit and is returned again. Needs a project admin. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "repositoryId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "GitHub's id of the repository. repository_list gives the ids."
+        }
+      },
+      "required": [
+        "repositoryId"
+      ]
+    },
+    "annotations": {
+      "title": "Open the setup pull request",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "send_agent_message",
+    "title": "Message the project agent",
+    "description": "Send a message to the project's agent, in a new thread or in an existing one. The agent answers in the background with the project's read tools. Then call get_agent_thread to read the answer. A message sent while it works steers or follows the answer in progress.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000,
+          "description": "The message."
+        },
+        "threadId": {
+          "description": "Omit to open a new thread.",
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "annotations": {
+      "title": "Message the project agent",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "ask_agent_in_background",
+    "title": "Ask the project agent in the background",
+    "description": "Ask the project's agent a question in the background. It opens a thread that only you see, and the run ends with one card for you only: a notification with the answer, or a proposal when the answer is a change. Then call list_agent_cards or get_agent_thread with the threadId to read the result.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000,
+          "description": "The question."
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "annotations": {
+      "title": "Ask the project agent in the background",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "ask_agent_interactively",
+    "title": "Work with the project agent directly",
+    "description": "Send a message to the project's agent in interactive mode: it answers in a thread that only you see and makes no card. A change it wants waits for your approval in the thread: read the approvals with get_agent_thread, then call approve_agent_action or deny_agent_action. Pass threadId to go on in the same interactive thread.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000,
+          "description": "The message."
+        },
+        "threadId": {
+          "description": "An interactive thread to go on in; omit to open a new one.",
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "annotations": {
+      "title": "Work with the project agent directly",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "list_agent_threads",
+    "title": "List the project agent's threads",
+    "description": "The project agent's threads, open (it works on them) and closed, the newest message first: title, state, last message time. Call get_agent_thread for one thread's messages.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "status": {
+          "default": "all",
+          "type": "string",
+          "enum": [
+            "open",
+            "closed",
+            "all"
+          ]
+        }
+      }
+    },
+    "annotations": {
+      "title": "List the project agent's threads",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_agent_usage",
+    "title": "Agent usage and limits",
+    "description": "The agents' model use in the last 7 or 30 days, per agent: calls, input and output tokens, cost in USD, with totals (an organization admin sees the organization's agents; a project key sees its project's agents only). Also the limit state for the caller: allowed, allowed with a warning near a cap, or refused with the cap (organization or user) and its reset time.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "windowDays": {
+          "default": 7,
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 7
+            },
+            {
+              "type": "number",
+              "const": 30
+            }
+          ]
+        }
+      }
+    },
+    "annotations": {
+      "title": "Agent usage and limits",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_agent_thread",
+    "title": "Read a project agent thread",
+    "description": "One thread of the project's agent: its state, and its messages oldest first, each with its author, its text and its tool calls in compact form.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "threadId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The thread id, as list_agent_threads returns it."
+        }
+      },
+      "required": [
+        "threadId"
+      ]
+    },
+    "annotations": {
+      "title": "Read a project agent thread",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "list_agent_cards",
+    "title": "List the Needs you cards",
+    "description": "The project agent's cards for the caller, as the Overview's Needs you widget orders them: open proposals first, then notifications and cards that others resolved; severity, then recency. Each card has its title, summary, evidence, the proposal's operation call, who resolved it, how and when, and the actions that apply.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "List the Needs you cards",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_agent_card",
+    "title": "Read a Needs you card",
+    "description": "One card of the project agent: its content, its state, who resolved it, the result or the failure of an accepted operation, and the caller's own state of it (skipped, acked, deferred until). cardId accepts the full card id or the short id.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "cardId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 36,
+          "description": "The full card id, as list_agent_cards returns it, or the short id. The short id is the first 8 characters of the card id. If the short id matches more than one card of the project, the operation returns an error. Then use the full card id."
+        }
+      },
+      "required": [
+        "cardId"
+      ]
+    },
+    "annotations": {
+      "title": "Read a Needs you card",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "resolve_agent_card",
+    "title": "Act on a Needs you card",
+    "description": "Accept a proposal (its operation runs now as the Project Agent, audited with you as the approver), reject it with feedback, ack a notification or a card someone else resolved, or skip or defer a card for yourself only. The first resolution wins: a second one answers who resolved it first. cardId accepts the full card id or the short id.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "cardId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 36,
+          "description": "The full card id, as list_agent_cards returns it, or the short id. The short id is the first 8 characters of the card id. If the short id matches more than one card of the project, the operation returns an error. Then use the full card id."
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "accept",
+            "reject",
+            "ack",
+            "skip",
+            "defer"
+          ]
+        },
+        "feedback": {
+          "description": "For reject: why, in a few words.",
+          "type": "string",
+          "maxLength": 2000
+        },
+        "seen": {
+          "description": "For accept: the card's seen key from list_agent_cards or get_agent_card. A card rewritten since is refused as a conflict instead of applied.",
+          "type": "string",
+          "maxLength": 40
+        },
+        "defer": {
+          "description": "For defer: 1h, tomorrow_9, next_monday_9 or custom.",
+          "type": "object",
+          "properties": {
+            "preset": {
+              "type": "string",
+              "enum": [
+                "1h",
+                "tomorrow_9",
+                "next_monday_9",
+                "custom"
+              ]
+            },
+            "until": {
+              "description": "For custom: when.",
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            "timeZone": {
+              "description": "An IANA time zone for 09:00; UTC by default.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "preset"
+          ]
+        }
+      },
+      "required": [
+        "cardId",
+        "action"
+      ]
+    },
+    "annotations": {
+      "title": "Act on a Needs you card",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "change_agent_card_settings",
+    "title": "Needs you settings",
+    "description": "Choose whether list_agent_cards and the Needs you widget show the cards that other members resolved, for you to ack (on by default).",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "showResolvedByOthers": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "showResolvedByOthers"
+      ]
+    },
+    "annotations": {
+      "title": "Needs you settings",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "approve_agent_action",
+    "title": "Approve the agent's change",
+    "description": "Approve a change that the project agent waits on in an interactive thread. The stored call runs once as the project agent, with you as the approver; you need the right to make the same call yourself. The agent gets the result and goes on.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "threadId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The interactive thread, as get_agent_thread shows it."
+        },
+        "approvalId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The pending approval, from the approvals of get_agent_thread."
+        }
+      },
+      "required": [
+        "threadId",
+        "approvalId"
+      ]
+    },
+    "annotations": {
+      "title": "Approve the agent's change",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "deny_agent_action",
+    "title": "Deny the agent's change",
+    "description": "Deny a change that the project agent waits on in an interactive thread. Nothing runs and no data changes; the agent goes on without it.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "threadId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The interactive thread, as get_agent_thread shows it."
+        },
+        "approvalId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The pending approval, from the approvals of get_agent_thread."
+        }
+      },
+      "required": [
+        "threadId",
+        "approvalId"
+      ]
+    },
+    "annotations": {
+      "title": "Deny the agent's change",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "list_agent_memory",
+    "title": "List the agent's memory",
+    "description": "What the project agent remembers: the project's facts and the team's feedback on past cards, and your own items. Each item has its scope (project or user), kind (fact or feedback), source (thread, card or user) with the thread or card id, confidence, author and end. With query, only the items relevant to it.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "query": {
+          "description": "Only the items relevant to this.",
+          "type": "string",
+          "maxLength": 500
+        },
+        "scope": {
+          "description": "Only the project's items, or only yours.",
+          "type": "string",
+          "enum": [
+            "project",
+            "user"
+          ]
+        },
+        "limit": {
+          "default": 10,
+          "description": "At most this many, with query.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      }
+    },
+    "annotations": {
+      "title": "List the agent's memory",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "save_agent_memory",
+    "title": "Save an agent memory item",
+    "description": "Tell the project agent a durable fact or preference that its runs follow: scope project for the whole team (audited), or user for yours only.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "scope": {
+          "default": "project",
+          "description": "project: the whole team's. user: only yours, and only you see it.",
+          "type": "string",
+          "enum": [
+            "project",
+            "user"
+          ]
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "The fact or the preference, in one or two plain sentences."
+        }
+      },
+      "required": [
+        "content"
+      ]
+    },
+    "annotations": {
+      "title": "Save an agent memory item",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "change_agent_memory",
+    "title": "Change an agent memory item",
+    "description": "Change a memory item's content, or when it stops counting (expiresAt; null keeps it). A project item's change is audited; a user item is only yours.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "itemId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The memory item id, as list_agent_memory returns it."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "The fact or the preference, in one or two plain sentences."
+        },
+        "expiresAt": {
+          "description": "When it stops counting (ISO 8601), or null to keep it.",
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "itemId"
+      ]
+    },
+    "annotations": {
+      "title": "Change an agent memory item",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "delete_agent_memory",
+    "title": "Delete an agent memory item",
+    "description": "Make the project agent forget one item. A project item's deletion is audited with the item.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "itemId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The memory item id, as list_agent_memory returns it."
+        }
+      },
+      "required": [
+        "itemId"
+      ]
+    },
+    "annotations": {
+      "title": "Delete an agent memory item",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_agent_slack_channel",
+    "title": "Read the Slack channel of the cards",
+    "description": "The one Slack channel where the project agent posts each new Needs you card, with buttons to accept, reject, skip, defer or ack it. Null when the cards stay in the console.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "Read the Slack channel of the cards",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_agent_slack_channel",
+    "title": "Set the Slack channel of the cards",
+    "description": "Choose the one Slack channel where the project agent posts each new card, or clear it with channelId null. Organization admins only. The app must be able to post there: a private channel needs /invite first.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "channelId": {
+          "description": "A channel id from list_slack_channels, like C0123ABCD; null to clear.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "channelId"
+      ]
+    },
+    "annotations": {
+      "title": "Set the Slack channel of the cards",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "send_user_agent_message",
+    "title": "Message your agent",
+    "description": "Send a message to your own agent, in a new thread or in an existing one. Your agent works across every organization and project you can access, with your own access: it reads with your tools and asks each project's agent for work in that project. It answers in the background: then call get_user_agent_thread to read the answer.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000,
+          "description": "The message."
+        },
+        "threadId": {
+          "description": "Omit to open a new thread.",
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "annotations": {
+      "title": "Message your agent",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "list_user_agent_threads",
+    "title": "List your agent's threads",
+    "description": "Your own agent's threads, open (it works on them) and closed, the newest message first. The results of your routines arrive here as threads, so read the new ones at the start of a session. Call get_user_agent_thread for one thread's messages.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "status": {
+          "default": "all",
+          "type": "string",
+          "enum": [
+            "open",
+            "closed",
+            "all"
+          ]
+        }
+      }
+    },
+    "annotations": {
+      "title": "List your agent's threads",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_user_agent_thread",
+    "title": "Read your agent's thread",
+    "description": "One thread of your own agent: its state, and its messages oldest first, each with its author, its text, its tool calls in compact form, and its requests to and answers from project agents.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The thread id, as list_user_agent_threads returns it."
+        }
+      },
+      "required": [
+        "threadId"
+      ]
+    },
+    "annotations": {
+      "title": "Read your agent's thread",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "ask_overview",
+    "title": "Ask from the Overview",
+    "description": "Ask the project's agent from the Overview: it answers with cards, not a chat. With replace, it makes that card's next version (the card must be open). Without, it answers with up to 3 cards, new or replacing those in cardIds, and may rearrange your Overview (undo_overview_change takes it back). It runs in the background in a private thread; read the cards with list_agent_cards.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000,
+          "description": "What to ask or change."
+        },
+        "replace": {
+          "description": "A card to change: its run makes the card's next version, which replaces it.",
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "cardIds": {
+          "description": "The cards you have in view, from list_agent_cards: the run may replace them.",
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "annotations": {
+      "title": "Ask from the Overview",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "list_agent_routines",
+    "title": "List the agent's routines",
+    "description": "The project agent's routines and your own: what each does, its kind (periodic on a cron, triggered by events, or manual), schedule or triggers, origin (system, agent, user), whether it is on, its budget per run, and its next and last run.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "List the agent's routines",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "create_agent_routine",
+    "title": "Create an agent routine",
+    "description": "Create a routine of the project agent: instructions it follows on each run; periodic on a five-field cron in a time zone (`0 9 * * 1` is Mondays at 09:00), triggered by events (an alert that fires, a scorer window, a traces window) with a filter and a batching window, or manual. Each run is a background agent run.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "A short name, as `Error rate check`."
+        },
+        "description": {
+          "default": "",
+          "type": "string",
+          "maxLength": 500,
+          "description": "What it is for, in one line."
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000,
+          "description": "What the agent does on each run, in plain words."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "periodic",
+            "triggered",
+            "manual"
+          ],
+          "description": "`periodic` runs on its schedule; `triggered` on its triggers' events; `manual` only when someone runs it."
+        },
+        "schedule": {
+          "default": null,
+          "description": "For `periodic`: a five-field cron, as `0 9 * * 1` for Mondays at 09:00.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeZone": {
+          "default": "UTC",
+          "type": "string",
+          "minLength": 1,
+          "description": "The schedule's IANA time zone, as `Europe/Rome`."
+        },
+        "triggers": {
+          "default": [],
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "description": "`alerts`, `scorers` or `traces`."
+              },
+              "type": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "The event type, as `alert.fired`, or a prefix as `alert.*`."
+              },
+              "filter": {
+                "default": [],
+                "description": "All must hold.",
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "field": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "description": "A field of the event: `severity`, `type`, `payload.errorRate`, `subjects.id`."
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "eq",
+                        "ne",
+                        "gt",
+                        "gte",
+                        "lt",
+                        "lte",
+                        "contains",
+                        "in"
+                      ]
+                    },
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "string",
+                              "number"
+                            ]
+                          }
+                        }
+                      ],
+                      "description": "For `severity`, a level: info, low, medium, high, critical."
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              },
+              "windowMinutes": {
+                "default": 5,
+                "description": "The batching window: one run per window with all its matching events.",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "const": 1
+                  },
+                  {
+                    "type": "number",
+                    "const": 5
+                  },
+                  {
+                    "type": "number",
+                    "const": 15
+                  },
+                  {
+                    "type": "number",
+                    "const": 60
+                  },
+                  {
+                    "type": "number",
+                    "const": 1440
+                  }
+                ]
+              },
+              "dedupeField": {
+                "description": "Events with the same value of this field count once in a run's input.",
+                "type": "string",
+                "maxLength": 100
+              },
+              "settleMinutes": {
+                "description": "Wait this many minutes after an event before its run, so there is data to look at after it (a deployment).",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 120
+              }
+            },
+            "required": [
+              "source",
+              "type"
+            ]
+          },
+          "description": "For `triggered`: the events that start a run, as an alert that fires."
+        },
+        "scope": {
+          "default": "project",
+          "type": "string",
+          "enum": [
+            "project",
+            "user"
+          ],
+          "description": "`project`: the team's routine. `user`: yours only."
+        },
+        "toolClasses": {
+          "default": [
+            "read",
+            "propose"
+          ],
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "read",
+              "propose"
+            ]
+          },
+          "description": "`read` reads the project; `propose` makes cards."
+        },
+        "outputChannels": {
+          "default": [
+            "needs_you"
+          ],
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "needs_you"
+            ]
+          },
+          "description": "Where the output goes: `needs_you`."
+        },
+        "budgetUsd": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 5,
+          "description": "What one run may spend on model calls, in USD."
+        }
+      },
+      "required": [
+        "name",
+        "instructions",
+        "kind"
+      ]
+    },
+    "annotations": {
+      "title": "Create an agent routine",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "change_agent_routine",
+    "title": "Change an agent routine",
+    "description": "Change a routine's name, description, instructions, kind, schedule, time zone, triggers, tool classes or budget per run. Only an organization admin changes a system routine.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "routineId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The routine id, as list_agent_routines returns it."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "A short name, as `Error rate check`."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "What it is for, in one line."
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000,
+          "description": "What the agent does on each run, in plain words."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "periodic",
+            "triggered",
+            "manual"
+          ],
+          "description": "`periodic` runs on its schedule; `triggered` on its triggers' events; `manual` only when someone runs it."
+        },
+        "schedule": {
+          "description": "For `periodic`: a five-field cron, as `0 9 * * 1` for Mondays at 09:00.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeZone": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The schedule's IANA time zone, as `Europe/Rome`."
+        },
+        "triggers": {
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "description": "`alerts`, `scorers` or `traces`."
+              },
+              "type": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "The event type, as `alert.fired`, or a prefix as `alert.*`."
+              },
+              "filter": {
+                "default": [],
+                "description": "All must hold.",
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "field": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "description": "A field of the event: `severity`, `type`, `payload.errorRate`, `subjects.id`."
+                    },
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "eq",
+                        "ne",
+                        "gt",
+                        "gte",
+                        "lt",
+                        "lte",
+                        "contains",
+                        "in"
+                      ]
+                    },
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "string",
+                              "number"
+                            ]
+                          }
+                        }
+                      ],
+                      "description": "For `severity`, a level: info, low, medium, high, critical."
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "op",
+                    "value"
+                  ]
+                }
+              },
+              "windowMinutes": {
+                "default": 5,
+                "description": "The batching window: one run per window with all its matching events.",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "const": 1
+                  },
+                  {
+                    "type": "number",
+                    "const": 5
+                  },
+                  {
+                    "type": "number",
+                    "const": 15
+                  },
+                  {
+                    "type": "number",
+                    "const": 60
+                  },
+                  {
+                    "type": "number",
+                    "const": 1440
+                  }
+                ]
+              },
+              "dedupeField": {
+                "description": "Events with the same value of this field count once in a run's input.",
+                "type": "string",
+                "maxLength": 100
+              },
+              "settleMinutes": {
+                "description": "Wait this many minutes after an event before its run, so there is data to look at after it (a deployment).",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 120
+              }
+            },
+            "required": [
+              "source",
+              "type"
+            ]
+          },
+          "description": "For `triggered`: the events that start a run, as an alert that fires."
+        },
+        "toolClasses": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "read",
+              "propose"
+            ]
+          },
+          "description": "`read` reads the project; `propose` makes cards."
+        },
+        "outputChannels": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "needs_you"
+            ]
+          },
+          "description": "Where the output goes: `needs_you`."
+        },
+        "budgetUsd": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 5,
+          "description": "What one run may spend on model calls, in USD."
+        }
+      },
+      "required": [
+        "routineId"
+      ]
+    },
+    "annotations": {
+      "title": "Change an agent routine",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "enable_agent_routine",
+    "title": "Enable an agent routine",
+    "description": "Turn a paused routine back on: it runs again at its next scheduled slot.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "routineId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The routine id, as list_agent_routines returns it."
+        }
+      },
+      "required": [
+        "routineId"
+      ]
+    },
+    "annotations": {
+      "title": "Enable an agent routine",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "disable_agent_routine",
+    "title": "Disable an agent routine",
+    "description": "Pause a routine: it keeps its run history and does not run on its schedule until enabled. Only an organization admin disables a system routine.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "routineId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The routine id, as list_agent_routines returns it."
+        }
+      },
+      "required": [
+        "routineId"
+      ]
+    },
+    "annotations": {
+      "title": "Disable an agent routine",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "run_agent_routine",
+    "title": "Run an agent routine now",
+    "description": "Start one run of a routine now, in the background, in a new thread of the project agent. Then call list_agent_routine_runs or get_agent_thread to see how it went.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "routineId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The routine id, as list_agent_routines returns it."
+        }
+      },
+      "required": [
+        "routineId"
+      ]
+    },
+    "annotations": {
+      "title": "Run an agent routine now",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "list_agent_routine_runs",
+    "title": "A routine's run history",
+    "description": "The runs of one routine, the newest first: what started it (schedule, manual, events, with the events it received), its status, start and end, steps, cost in USD, the cards it made, its thread and its trace id.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "routineId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The routine id, as list_agent_routines returns it."
+        },
+        "limit": {
+          "default": 20,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "required": [
+        "routineId"
+      ]
+    },
+    "annotations": {
+      "title": "A routine's run history",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "list_tasks",
     "title": "List tasks",
-    "description": "List the project's tasks with their runs, status, finish rate and fix counts, plus the reading's totals, its state and the asks no task serves. Call get_task with a taskId for its steps, issues, scorers and eval set.",
+    "description": "List the project's tasks, or one agent's (agentKey) or MCP server's (mcpServer), with their runs, status, finish rate and fix counts, plus the reading's totals, its state, its coverage (the runs it read of the runs its window holds now) and the asks no task serves. Call get_task with a taskId for its steps, issues, scorers and eval set.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3853,6 +6835,18 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50
+        },
+        "agentKey": {
+          "description": "Read only the runs of this agent (its key from list_agents).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mcpServer": {
+          "description": "Read only the runs of this MCP server (its key from list_mcp_servers).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         }
       }
     },
@@ -3870,7 +6864,7 @@
   {
     "name": "get_task",
     "title": "Get task",
-    "description": "Read one task as its page shows it: steps, flow, order stability, self-corrections, issues, fixes, cost, example runs, its scorers (the ones attached to the task, each with its 7-day result and 14-day trend), and with the evalGate flag on its eval set and shipments with post-ship results. Use list_fixes for the task's fixes.",
+    "description": "Read one task as its page shows it: steps, flow, order stability, self-corrections, issues, fixes, cost, example runs, its scorers (the ones attached to the task, each with its 7-day result and 14-day trend), its eval set, and its shipments with post-ship results. Use list_fixes for the task's fixes.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3886,6 +6880,18 @@
           "minLength": 1,
           "maxLength": 200,
           "description": "A task id from list_tasks."
+        },
+        "agentKey": {
+          "description": "Read only the runs of this agent (its key from list_agents).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mcpServer": {
+          "description": "Read only the runs of this MCP server (its key from list_mcp_servers).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         }
       },
       "required": [
@@ -3988,7 +6994,14 @@
             "split",
             "prerequisite",
             "tell-apart",
-            "fewer-results"
+            "fewer-results",
+            "faster",
+            "rename",
+            "connect",
+            "limit",
+            "direct",
+            "model",
+            "agent_fix"
           ]
         },
         "tool": {
@@ -4028,6 +7041,11 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50
+        },
+        "includeArchived": {
+          "default": false,
+          "description": "Also list the archived fixes of every kind (sessionIssues), apart from the list, each with the id set_fix_archived puts back.",
+          "type": "boolean"
         }
       }
     },
@@ -4045,7 +7063,7 @@
   {
     "name": "get_fix",
     "title": "Get fix",
-    "description": "Read one fix with its change, taskIds, draft, evidence, experiments and shipments. The chain lists its sources in order. A ready draft supplies the change when the eval gate is on. Pass fixId or insightId. Call run_eval to simulate the fix.",
+    "description": "Read one fix with its change, taskIds, draft, evidence, experiments and shipments. The chain lists its sources in order. A ready draft supplies the change. Pass fixId or insightId. Call run_eval to simulate the fix.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5828,7 +8846,7 @@
   {
     "name": "run_eval",
     "title": "Run eval on a fix",
-    "description": "Eval gate on a fix, not the evals_* sandbox evals: check a fix before it ships by queueing one simulation per affected task (evalGate flag). A fix without tasks uses the per-fix eval. Poll get_eval while runs are pending. If the status is drafting, read get_fix. Call run_eval when the draft is ready. Call mark_fix_shipped when the fix is live.",
+    "description": "Eval gate on a fix, not the evals_* sandbox evals: check a fix before it ships by queueing one simulation per affected task. A fix without tasks uses the per-fix eval. Poll get_eval while runs are pending. If the status is drafting, read get_fix. Call run_eval when the draft is ready. Call mark_fix_shipped when the fix is live.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

@@ -12,7 +12,7 @@ import type { LineageRef } from "@/lib/views/lineage/types";
 /**
  * The one way a fix is recorded as shipped, for `mark_fix_shipped` and the
  * Mark as shipped button on Fixes. It stores the shipment (`createFixShipment`
- * queues the post-ship measures only when `cloud-eval-gate` is on), links the
+ * queues the post-ship measures), links the
  * fix to its source and the shipment to the fix or its experiment, and emits
  * `fix_shipped`. The `surface` on the event tells the callers apart.
  */

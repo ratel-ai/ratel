@@ -178,7 +178,9 @@ export function HealthPageView({
             {decided?.kind === "ready" && decided.updating && <RefreshWhileBuilding />}
             {!shared && <SetupNotice projectId={projectId} model={model} />}
             {/* The public link's score (RC-226): the same ring and parts, without the fixes a visitor cannot open. */}
-            {shared && model.score && !gap ? <HealthScore score={model.score} shared /> : null}
+            {shared && model.score && !gap ? (
+              <HealthScore score={model.score} shared coverage={model.coverage ?? null} />
+            ) : null}
             <HealthReadings tiles={tilesForGap(model.tiles, gap)} />
             {gap ? (
               // Shapes, workflows and the map all read runs with tool calls: one example and one message for the three.

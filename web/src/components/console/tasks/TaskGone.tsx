@@ -32,7 +32,7 @@ export function TaskGone({
       <PageBody>
         <section
           aria-label="Task not found"
-          className="rounded-lg border border-line dot-grid-backdrop"
+          className="rounded-lg border border-line bg-raised dot-grid-backdrop"
           data-task-gone=""
         >
           <EmptyState

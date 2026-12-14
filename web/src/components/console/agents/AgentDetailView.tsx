@@ -9,6 +9,7 @@ import { Callout, EmptyState } from "@ratel/design-system/states";
 import { ArrowRight, ArrowUpRight, ChevronRight, Wrench } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { SourceViewLinks } from "@/components/console/sources/SourceViewLinks";
 import {
   formatDuration,
   formatInteger,
@@ -80,6 +81,7 @@ export function AgentDetailView({
   filters,
   failed,
   now,
+  sourceViews,
 }: {
   title: string;
   listHref: string;
@@ -88,6 +90,8 @@ export function AgentDetailView({
   /** The read failed. */
   failed: boolean;
   now: string;
+  /** Health, Tasks and Intents for this source alone (FCI-85); absent hides the links. */
+  sourceViews?: { health: string; tasks: string; intents: string };
 }) {
   const agent = detail?.agent;
   const pill = agent ? agentErrorPill(agent.errorRate) : false;
@@ -109,6 +113,7 @@ export function AgentDetailView({
         }
         actions={
           <>
+            {sourceViews ? <SourceViewLinks hrefs={sourceViews} /> : null}
             <EnvironmentSelect filters={filters} />
             {detail ? (
               <Link
@@ -202,7 +207,7 @@ function FlowStrip({ detail }: { detail: AgentDetailModel }) {
   const { agent } = detail;
   const name = agent.displayName;
   return (
-    <section aria-labelledby="flow-title" className="rounded-lg border border-line">
+    <section aria-labelledby="flow-title" className="rounded-lg border border-line bg-raised">
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line px-4 py-3">
         <h2 id="flow-title" className="text-sm font-semibold text-fg">
           Flow
@@ -312,7 +317,7 @@ function ToolsSection({
           icon={Wrench}
           title="No tool calls in this window"
           description="The agent called no tool in the window and environment."
-          className="rounded-lg border border-line py-8"
+          className="rounded-lg border border-line bg-raised py-8"
         />
       ) : (
         <table className="w-full border-separate border-spacing-0 text-ui">

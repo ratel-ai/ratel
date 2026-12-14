@@ -1,4 +1,3 @@
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { EntityDetailSkeleton } from "@/components/console/agents/AgentsSkeletons";
 import {
@@ -34,11 +33,11 @@ import {
   listMcpEnvironments,
   type McpServerDetail,
 } from "@/lib/views/mcp-servers/queries";
-import { projectEntitiesEnabledForProject } from "@/lib/views/project-entities/flag";
 import {
   getMcpServerDetailExtras,
   type McpServerDetailExtras,
 } from "@/lib/views/project-entities/queries";
+import { sourceViewHrefs } from "@/lib/views/sources/param";
 import { type McpSearchParams, resolveMcpPageContext } from "../context";
 
 export const metadata = { title: "MCP server" };
@@ -74,7 +73,6 @@ export default function McpServerPage(props: McpServerPageProps) {
 
 async function McpServerPageContent({ params, searchParams }: McpServerPageProps) {
   const { projectId, server: segment } = await params;
-  if (!(await projectEntitiesEnabledForProject(projectId))) notFound();
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="MCP server">
@@ -178,6 +176,10 @@ async function McpServerPageContent({ params, searchParams }: McpServerPageProps
             role: agent === null ? null : roleOf(agent),
             href: agent === null ? null : agentHref(project.id, agent, query),
           })),
+        callers: detail.callers.map((caller) => ({
+          name: caller.client ?? "No client named",
+          calls: caller.calls,
+        })),
         recentErrors: (extras?.recent ?? []).map((error) => ({
           tool: error.tool,
           message: error.message,
@@ -197,6 +199,7 @@ async function McpServerPageContent({ params, searchParams }: McpServerPageProps
   return (
     <McpServerDetailView
       title={detail?.server.displayName ?? key}
+      sourceViews={sourceViewHrefs(project.id, { mcpServer: key })}
       listHref={mcpServersHref(project.id, query)}
       now={new Date().toISOString()}
       detail={model}

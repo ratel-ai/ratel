@@ -8,6 +8,7 @@ import { RepositoryStep } from "@/components/console/sandboxes/create/Repository
 import { SandboxStep } from "@/components/console/sandboxes/create/SandboxStep";
 import { SandboxBuildSkeleton } from "@/components/console/sandboxes/SandboxesSkeletons";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import {
   parseChoices,
   parseStep,
@@ -20,13 +21,13 @@ import {
 import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
+import { showsTurnOnState } from "@/lib/platform/experimental-features";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import {
   installLink,
   listProjectRepositories,
   loadSetupStatus,
   RATEL_CLOUD_SIMULATED_DISCLOSURE,
-  repositoriesEnabledForProject,
   repositoryLinkDeps,
   simulatedOffer,
   slackNotifyOptions,
@@ -47,7 +48,7 @@ type CreateSimulatedAgentPageProps = {
 };
 
 /**
- * The wizard that adds an agent from GitHub (`githubRepositories` on): Repository, Agent, Sandbox,
+ * The wizard that adds an agent from GitHub: Repository, Agent, Sandbox,
  * Build. Its words follow the edition's builder (`sandboxEntryWords`). The step is in the path and the choices in the query; a step whose earlier choice is
  * missing redirects to that step.
  *
@@ -70,11 +71,10 @@ async function CreateSimulatedAgentPageContent({
   if (!step) notFound();
   // The gate layout's notFound() streams after the shell while this page renders beside it, so
   // the page checks the gate itself before it loads anything.
-  const [sandboxesOn, repositoriesOn] = await Promise.all([
-    sandboxesEnabledForProject(projectId).catch(() => false),
-    repositoriesEnabledForProject(projectId).catch(() => false),
-  ]);
-  if (!sandboxesOn || !repositoriesOn) notFound();
+  if (!(await sandboxesEnabledForProject(projectId).catch(() => false))) {
+    if (!showsTurnOnState("evals")) notFound();
+    return <FeatureOff flag="evals" />;
+  }
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Sandboxes">

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
-import { assembleOperations } from "@/lib/mcp/operations";
 import { buildRegistry } from "@/lib/mcp/registry";
 import { FakeGitHubApp } from "@/lib/views/repositories/github/fake";
 import type { ProjectRepositoryRow } from "@/lib/views/repositories/schema";
@@ -38,7 +37,7 @@ const auth: McpAuthContext = {
   organization: { id: "org-1", slug: "acme", effectivePlan: "pro" },
 };
 
-function fakes(enabled = true) {
+function fakes(keysActAsAdmin = true) {
   const app = new FakeGitHubApp()
     .addRepository(77, {
       id: 4242,
@@ -74,8 +73,7 @@ function fakes(enabled = true) {
   const eventCalls: unknown[] = [];
   const commitCalls: unknown[] = [];
   const deps: RepositoryOperationDeps = {
-    enabled: async () => enabled,
-    keysActAsAdmin: async () => true,
+    keysActAsAdmin: async () => keysActAsAdmin,
     codeAgents: {
       list: async (_projectId, repositoryId) => ({
         agents: agents.filter(
@@ -328,38 +326,20 @@ test("only an organization admin links or unlinks a repository", async () => {
   assert.equal(rows.length, 1, "a member's unlink removes nothing");
 });
 
+test("a full-access project key is refused for link and unlink where keys are no admins (ADR-0027)", async () => {
+  const { call, rows } = fakes(false);
+  for (const id of ["repository_link", "repository_unlink"]) {
+    const refused = await call(id, { repositoryId: 4242 });
+    assert.deepEqual([refused.ok, (refused as { error?: string }).error], [false, "forbidden"], id);
+  }
+  assert.equal(rows.length, 0, "a key's link writes nothing");
+});
+
 test("a repository outside the project's installations is not found", async () => {
   const { call, rows } = fakes();
   const result = await call("repository_link", { repositoryId: 999 });
   assert.deepEqual([result.ok, (result as { error?: string }).error], [false, "not_found"]);
   assert.equal(rows.length, 0);
-});
-
-test("with the flag off for the project, every repository tool is forbidden", async () => {
-  const { call } = fakes(false);
-  const params: Record<string, Record<string, unknown>> = {
-    repository_list: {},
-    repository_link: { repositoryId: 4242 },
-    repository_unlink: { repositoryId: 4242 },
-    code_agent_list: {},
-    code_agent_update: { codeAgentId: AGENT, changes: { model: "x" } },
-    code_agent_redetect: { repositoryId: 4242 },
-  };
-  for (const [id, args] of Object.entries(params)) {
-    const result = await call(id, args);
-    assert.deepEqual([result.ok, (result as { error?: string }).error], [false, "forbidden"], id);
-  }
-});
-
-test("without the flag for the caller, the tools do not exist", () => {
-  const ids = (repositories: boolean) =>
-    assembleOperations({ repositories }).map((operation) => operation.id);
-  assert.ok(!ids(false).some((id) => id.startsWith("repository_")));
-  assert.ok(ids(true).includes("repository_link"));
-  for (const id of ["get_ratel_cloud_simulated", "set_ratel_cloud_simulated"]) {
-    assert.ok(!ids(false).includes(id), id);
-    assert.ok(ids(true).includes(id), id);
-  }
 });
 
 test("code_agent_list, code_agent_update and code_agent_redetect read, correct and detect again", async () => {
@@ -470,22 +450,6 @@ test("github_commit_get returns a commit's message and changed files; an unknown
   assert.equal(missing.ok, false);
   assert.equal((missing as { error?: string }).error, "not_found");
   assert.equal((await call("github_commit_get", { sha: "abc" })).ok, false);
-});
-
-test("github_commit_get is forbidden with the flag off for the project", async () => {
-  const { call } = fakes(false);
-  assert.equal((await call("github_commit_get", { sha: "aaaaaaa" })).ok, false);
-});
-
-test("github_event_list is forbidden with the flag off for the project", async () => {
-  const { call } = fakes(false);
-  assert.equal((await call("github_event_list")).ok, false);
-});
-
-test("pull_request_check_list is forbidden with the flag off for the project", async () => {
-  const { call } = fakes(false);
-  const listed = await call("pull_request_check_list");
-  assert.equal(listed.ok, false);
 });
 
 test("sandbox_build_list shows the simulated agents and sandbox_build_start builds one again", async () => {

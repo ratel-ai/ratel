@@ -31,15 +31,10 @@ export type PushApiDeps = {
   publicOrigin: () => string | null;
   /**
    * The commit a version was built from, as `ratel push --ci` describes it in `git` (RTL-414):
-   * `lib/views/repositories/push.ts`, behind `githubRepositories`. It gets the body's whole `git`,
+   * `lib/views/repositories/push.ts`. It gets the body's whole `git`,
    * since the version keeps only `commit` and `dirty`. A failure is logged and never fails the push.
    */
-  recordCommit: (commit: {
-    organizationId: string;
-    projectId: string;
-    versionId: string;
-    git: unknown;
-  }) => Promise<void>;
+  recordCommit: (commit: { projectId: string; versionId: string; git: unknown }) => Promise<void>;
 };
 
 /** What the push takes besides the request: the routes add the key and the public origin. */
@@ -60,7 +55,7 @@ export class InProcessPushError extends Error {
 }
 
 type Created =
-  | { ok: true; version: SandboxVersion; organizationId: string }
+  | { ok: true; version: SandboxVersion }
   | { ok: false; status: number; body: Record<string, unknown> };
 
 type Project = { projectId: string; apiKeyId: string };
@@ -84,11 +79,11 @@ export function handleCreateVersion(req: Request, deps: PushApiDeps): Promise<Re
     if (!input.success) return json(400, refusal("invalid", issueText(input.error.issues[0])));
     const created = await createVersion(projectId, apiKeyId, input.data, deps);
     if (!created.ok) return json(created.status, created.body);
-    const { version, organizationId } = created;
+    const { version } = created;
     const git = body && typeof body === "object" && "git" in body ? body.git : undefined;
     if (git !== undefined) {
       await deps
-        .recordCommit({ organizationId, projectId, versionId: version.id, git })
+        .recordCommit({ projectId, versionId: version.id, git })
         .catch((error: unknown) =>
           logger.warn(
             { project_id: projectId, version_id: version.id, err: error },
@@ -184,7 +179,7 @@ async function createVersion(
     { project_id: projectId, version_id: version.id, bundle_bytes: version.bundle.bytes },
     "sandbox version created",
   );
-  return { ok: true, version, organizationId };
+  return { ok: true, version };
 }
 
 export function handleUploadBundle(req: Request, versionId: string, deps: PushApiDeps) {

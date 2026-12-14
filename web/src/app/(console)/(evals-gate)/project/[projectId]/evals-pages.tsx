@@ -7,10 +7,12 @@ import { EvalView } from "@/components/console/evals/EvalView";
 import { RunView } from "@/components/console/evals/RunView";
 import { TrialView } from "@/components/console/evals/TrialView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import { composition } from "@/lib/composition/ports";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
 import { dbConfigured } from "@/lib/platform/db/request";
+import { showsTurnOnState } from "@/lib/platform/experimental-features";
 import { getSessionContext } from "@/lib/platform/session";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { evalsEnabledForProject } from "@/lib/views/evals/gate";
@@ -24,7 +26,6 @@ import {
   loadTrialPair,
 } from "@/lib/views/evals/pages-load";
 import { loadTrialViews } from "@/lib/views/evals/trial-views";
-import { repositoriesEnabledForProject } from "@/lib/views/repositories";
 import { playgroundHref } from "@/lib/views/sandboxes/paths";
 
 /**
@@ -109,12 +110,8 @@ export async function runPage(
   const context = await pageContext(projectId);
   if ("unavailable" in context) return context.unavailable;
   const { project } = context;
-  // The comparison and the playground button belong to the pull request checks.
-  const checksOn = against !== null && (await repositoriesEnabledForProject(project.id));
   const loaded = await span("load_experiment", project.id, () =>
-    loadRunPage(project.id, evalId, runId, {
-      against: checksOn ? (against ?? undefined) : undefined,
-    }),
+    loadRunPage(project.id, evalId, runId, { against: against ?? undefined }),
   );
   if (!loaded) notFound();
   const playground = loaded.comparison
@@ -162,7 +159,10 @@ export async function trialPage(
 }
 
 async function pageContext(projectId: string) {
-  if (!(await evalsEnabledForProject(projectId))) notFound();
+  if (!(await evalsEnabledForProject(projectId))) {
+    if (!showsTurnOnState("evals")) notFound();
+    return { unavailable: <FeatureOff flag="evals" title="Evals" /> };
+  }
   if (!(await dbConfigured())) {
     return {
       unavailable: (

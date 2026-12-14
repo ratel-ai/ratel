@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clustersQuery, metricQuery } from "@/lib/contracts/query";
+import { clustersQuery, type FunnelStep, funnelQuery, metricQuery } from "@/lib/contracts/query";
 import { simplified, withClause } from "@/lib/synthesis/traces/trace-filter-clauses";
 import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
 import {
@@ -19,7 +19,7 @@ import {
   withoutOwnView,
   withPageFilters,
 } from "@/lib/views/dashboards/filters";
-import { searchFromTraceFilter } from "@/lib/views/dashboards/links";
+import { funnelStepFilter, searchFromTraceFilter } from "@/lib/views/dashboards/links";
 import type { DashboardFilters } from "@/lib/views/dashboards/types";
 
 const SAVED = { environments: ["prod"], models: ["gpt"] };
@@ -154,4 +154,19 @@ test("the property pickers of the page edit the bar's query string as a filter",
     models: ["gpt"],
     properties: { plan: ["pro"], org: ["acme"] },
   });
+});
+
+const tool = (name: string): FunnelStep => ({ name, condition: { type: "tool", name } });
+const OK: FunnelStep = { name: "ok", condition: { type: "no_error" } };
+
+test("a step opens its traces only when the Traces filter says exactly which", () => {
+  const query = funnelQuery([tool("a"), OK, tool("b")], { filters: { services: ["s"] } });
+  assert.deepEqual(funnelStepFilter(query, 0), { services: ["s"], tools: ["a"] });
+  assert.deepEqual(funnelStepFilter(query, 1), { services: ["s"], tools: ["a"], status: "ok" });
+  // Two tools are alternatives in the Traces filter.
+  assert.equal(funnelStepFilter(query, 2), null);
+  const filtered = funnelQuery([tool("a"), OK], { filters: { tools: ["x"] } });
+  assert.equal(funnelStepFilter(filtered, 0), null);
+  const skill = funnelQuery([{ name: "s", condition: { type: "skill", name: "s" } }, OK]);
+  assert.equal(funnelStepFilter(skill, 0), null);
 });
