@@ -50,7 +50,7 @@ import {
   rolledUpToolName,
 } from "./span-dimensions";
 import { crossingTraces, isOneOf, summaryGaps } from "./summary-gaps";
-import { type TraceFilter, traceFilterMatch } from "./trace-filters";
+import { commitTracesOf, type TraceFilter, traceFilterMatch } from "./trace-filters";
 import { isUnpricedCall } from "./v2/cost-label";
 
 export type TraceQueriesDb = Pick<ReturnType<typeof getDb>, "select" | "selectDistinctOn">;
@@ -501,7 +501,12 @@ export async function listTraces(
   // ADR-0025 stage 5: the same page from ClickHouse when the switch says so (`platform/clickhouse/read-store.ts`).
   const clickHouse = await telemetryReadClient();
   const { hasMore, pageRoots, aggregateByTrace } = clickHouse
-    ? await clickHouseTracePage(clickHouse, projectId, options, limit)
+    ? await clickHouseTracePage(
+        clickHouse,
+        projectId,
+        { ...options, commitTraces: await commitTracesOf(projectId, options.traces, db) },
+        limit,
+      )
     : await postgresTracePage(projectId, options, limit, db);
   if (pageRoots.length === 0) {
     return { items: [], hasMore: false, nextCursor: null };
@@ -574,7 +579,7 @@ interface TracePageRows {
 async function clickHouseTracePage(
   clickHouse: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
   projectId: string,
-  options: ListTracesOptions,
+  options: ListTracesOptions & fromClickHouse.WithCommitTraces,
   limit: number,
 ): Promise<TracePageRows> {
   const roots = await fromClickHouse.listTraceRoots(clickHouse, projectId, options, limit);
@@ -1327,7 +1332,12 @@ export async function getTraceAggregates(
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceAggregateSummary> {
   const clickHouse = await telemetryReadClient();
-  if (clickHouse) return fromClickHouse.getTraceAggregates(clickHouse, projectId, options);
+  if (clickHouse) {
+    return fromClickHouse.getTraceAggregates(clickHouse, projectId, {
+      ...options,
+      commitTraces: await commitTracesOf(projectId, options.traces, db),
+    });
+  }
   const gaps = summariesAnswer(options) ? await summaryGaps(projectId, options, db) : null;
   const rollups = gaps
     ? summaryTraceRollups(projectId, options, gaps, db)

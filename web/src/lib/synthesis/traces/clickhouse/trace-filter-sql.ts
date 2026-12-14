@@ -1,15 +1,23 @@
-import { and, type ChSql, ch, or, raw } from "@/lib/platform/clickhouse/read-sql";
+import { and, type ChSql, ch, or, param, raw } from "@/lib/platform/clickhouse/read-sql";
 import type { TraceFilter } from "../trace-filters";
+
+/**
+ * The traces of each commit sha a filter names, read from the Postgres `trace_commits` first
+ * (`commitTracesOf` in `../trace-filters.ts`): ClickHouse holds no copy of that table.
+ */
+export type CommitTraces = ReadonlyMap<string, readonly string[]>;
 
 /**
  * `traceFilterCondition` (`../trace-filters.ts`) on the ClickHouse `traces` table, read by bare
  * column names. A task filter reads `trace_tasks`, which holds each trace's tasks as the Postgres
- * task filter finds them (the turn ledger), so no read goes back to Postgres. Values of one
- * property are alternatives (OR); properties combine (AND). Null when it filters nothing.
+ * task filter finds them (the turn ledger), so no read goes back to Postgres. A commit filter reads
+ * the trace ids of `commitTraces`. Values of one property are alternatives (OR); properties
+ * combine (AND). Null when it filters nothing.
  */
 export function traceFilterCondition(
   projectId: string,
   filter: TraceFilter | undefined,
+  commitTraces: CommitTraces = new Map(),
 ): ChSql | null {
   if (!filter) return null;
   const minCostUsd = atLeast(filter.minCostUsd);
@@ -24,6 +32,7 @@ export function traceFilterCondition(
     oneOf("end_user_id", filter.users),
     oneOf("session_id", filter.sessions),
     inTasks(projectId, filter.tasks),
+    inCommits(filter.commits, commitTraces),
     filter.status === "failed"
       ? raw("has_error")
       : filter.status === "ok"
@@ -43,9 +52,33 @@ export function traceFilterCondition(
           : ch`trace_id NOT IN (SELECT trace_id FROM trace_tasks FINAL
               WHERE project_id = ${projectId} AND notEmpty(tasks))`,
     ),
-    ...(filter.and ?? []).map((clause) => traceFilterCondition(projectId, clause) ?? undefined),
+    ...(filter.and ?? []).map(
+      (clause) => traceFilterCondition(projectId, clause, commitTraces) ?? undefined,
+    ),
   ];
   return and(...parts) ?? null;
+}
+
+/** The trace is one of the traces of these commits (none when no trace has one of them). */
+function inCommits(
+  shas: readonly string[] | undefined,
+  commitTraces: CommitTraces,
+): ChSql | undefined {
+  const list = cleanValues(shas);
+  if (list.length === 0) return undefined;
+  const traceIds = [...new Set(list.flatMap((sha) => commitTraces.get(sha) ?? []))];
+  return ch`has(${param(traceIds, "Array(String)")}, trace_id)`;
+}
+
+/** Every commit sha of a filter and of its clauses. */
+export function filterCommits(filter: TraceFilter | undefined): string[] {
+  if (!filter) return [];
+  return [
+    ...new Set([
+      ...cleanValues(filter.commits),
+      ...(filter.and ?? []).flatMap((clause) => filterCommits(clause)),
+    ]),
+  ];
 }
 
 function inTasks(projectId: string, tasks: readonly string[] | undefined): ChSql | undefined {
