@@ -30,7 +30,7 @@ async function handlePost(request: Request): Promise<Response> {
   // Embeddings may cost money: a read-only session (support, or the open-source demo visitor)
   // ranks with BM25 only.
   const mode = body && typeof body === "object" ? (body as { mode?: unknown }).mode : undefined;
-  if (mode !== "bm25" && (await isRestrictedBySupportSession())) {
+  if (mode !== undefined && mode !== "bm25" && (await isRestrictedBySupportSession())) {
     return Response.json({ error: SUPPORT_SESSION_RESTRICTED_MESSAGE }, { status: 403 });
   }
   return rankResponse(body, {
