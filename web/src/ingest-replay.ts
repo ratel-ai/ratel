@@ -126,14 +126,14 @@ const CHUNK = 500;
 
 /**
  * A REBUILD removes the range's rows from Postgres and reads the stored spans there. With ClickHouse
- * as the only store of spans and logs (`telemetry.clickhouse.only`) those rows are not in Postgres:
- * it would remove nothing and keep the old rows. FILL works as with Postgres (it stores through the
- * ingest, which writes ClickHouse).
+ * as the only store of spans, logs and trace events (`telemetry.clickhouse.only`) those rows are not
+ * in Postgres: it would remove nothing and keep the old rows. FILL works as with Postgres (it stores
+ * through the ingest, which writes ClickHouse and finds the stored events there).
  */
 function refuseRebuildWithClickHouseOnly(): void {
   if (clickHouseOnly())
     throw new Error(
-      "CLICKHOUSE_ONLY: a REBUILD removes Postgres rows, and the spans and logs are in ClickHouse only; replay with --mode fill",
+      "CLICKHOUSE_ONLY: a REBUILD removes Postgres rows, and the spans, logs and trace events are in ClickHouse only; replay with --mode fill",
     );
 }
 
@@ -189,6 +189,7 @@ async function removeRangeRows(db: ReplayDb, range: ReplayRange): Promise<void> 
           select s.turn_id from trace_turn_steps s join trace_events e on e.id = s.trace_event_id
           where e.project_id = ${projectId} and e.trace_id = any(${list}) and e.ingest_source = 'otlp')`);
       // The removed events, with their hits and tool calls (`traceEventsReader.cascade`).
+      // clickhouse-only: a REBUILD, the only caller, is refused with the setting on (refuseRebuildWithClickHouseOnly).
       await executeAndWrite(
         db,
         traceEventsReader,
@@ -261,6 +262,7 @@ async function removeRuntimeEvents(
     delete from trace_turns where project_id = ${projectId} and id in (
       select s.turn_id from trace_turn_steps s where s.trace_event_id = any(${list}))`);
   // The types consolidation counts: a tool call's end, well or badly.
+  // clickhouse-only: a REBUILD, the only caller, is refused with the setting on (refuseRebuildWithClickHouseOnly).
   await db.execute(sql`
     with gone as (
       delete from trace_events

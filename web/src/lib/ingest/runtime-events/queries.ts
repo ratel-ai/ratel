@@ -1,6 +1,15 @@
 import { and, asc, desc, eq, gte, lt, or, sql } from "drizzle-orm";
+import {
+  chCountRuntimeEvents,
+  chGetRuntimeEvent,
+  chListRuntimeEvents,
+  chRuntimeEventTypes,
+  chSumClientDrops,
+  chSummarizeClientDrops,
+} from "@/lib/ingest/runtime-events/clickhouse-reads";
 import { runtimeEventSources } from "@/lib/ingest/runtime-events/schema";
 import { traceEventRejects, traceEvents } from "@/lib/ingest/trace-events/schema";
+import { onlyReadClient } from "@/lib/platform/clickhouse/only";
 import { getDb } from "@/lib/platform/db/client";
 
 export type RuntimeEventsDb = Pick<ReturnType<typeof getDb>, "select">;
@@ -84,6 +93,9 @@ export async function listRuntimeEvents(
   filters: RuntimeEventFilters = {},
   db: RuntimeEventsDb = getDb(),
 ): Promise<RuntimeEventRow[]> {
+  // ClickHouse is the only store of the events (`telemetry.clickhouse.only`).
+  const client = await onlyReadClient();
+  if (client) return chListRuntimeEvents(client, db, projectId, filters, pageSize(filters.limit));
   const now = filters.now ?? new Date();
   const dormantCutoff = new Date(now.getTime() - 30 * DAY_MS);
   const status = sourceStatus(now);
@@ -154,6 +166,8 @@ export async function countRuntimeEvents(
   filters: Omit<RuntimeEventFilters, "now" | "limit" | "type"> = {},
   db: RuntimeEventsDb = getDb(),
 ): Promise<number> {
+  const client = await onlyReadClient();
+  if (client) return chCountRuntimeEvents(client, projectId, filters);
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(traceEvents)
@@ -174,6 +188,9 @@ export async function getRuntimeEvent(
   identifier: string,
   db: RuntimeEventsDb = getDb(),
 ): Promise<RuntimeEventRow | null> {
+  const client = await onlyReadClient();
+  if (client)
+    return chGetRuntimeEvent(client, db, projectId, identifier, UUID_PATTERN.test(identifier));
   const status = sourceStatus(new Date());
   const [row] = await db
     .select({
@@ -264,6 +281,8 @@ export async function summarizeRuntimeEventClientDrops(
   filters: Omit<RuntimeEventFilters, "now" | "type"> = {},
   db: RuntimeEventsDb = getDb(),
 ): Promise<RuntimeEventClientDropGroup[]> {
+  const client = await onlyReadClient();
+  if (client) return chSummarizeClientDrops(client, projectId, filters, pageSize(filters.limit));
   const reason = sql<string | null>`${traceEvents.payload}->>'reason'`;
   const droppedCount = sql<number>`coalesce(sum((${traceEvents.payload}->>'dropped_count')::bigint), 0)::int`;
   const rows = await db
@@ -304,6 +323,8 @@ export async function sumRuntimeEventClientDrops(
   filters: Omit<RuntimeEventFilters, "now" | "type" | "limit"> = {},
   db: RuntimeEventsDb = getDb(),
 ): Promise<number> {
+  const client = await onlyReadClient();
+  if (client) return chSumClientDrops(client, projectId, filters);
   const [row] = await db
     .select({
       dropped:
@@ -333,19 +354,24 @@ export async function listRuntimeEventFacets(
   const now = options.now ?? new Date();
   const typeCutoff = new Date(now.getTime() - 30 * DAY_MS);
   const status = sourceStatus(now);
+  const client = await onlyReadClient();
   const [types, sources] = await Promise.all([
-    db
-      .select({ type: traceEvents.type })
-      .from(traceEvents)
-      .where(
-        and(
-          eq(traceEvents.projectId, projectId),
-          eq(traceEvents.ingestSource, "runtime"),
-          gte(eventTime, typeCutoff),
-        ),
-      )
-      .groupBy(traceEvents.type)
-      .orderBy(asc(traceEvents.type)),
+    client
+      ? chRuntimeEventTypes(client, projectId, typeCutoff).then((list) =>
+          list.map((type) => ({ type })),
+        )
+      : db
+          .select({ type: traceEvents.type })
+          .from(traceEvents)
+          .where(
+            and(
+              eq(traceEvents.projectId, projectId),
+              eq(traceEvents.ingestSource, "runtime"),
+              gte(eventTime, typeCutoff),
+            ),
+          )
+          .groupBy(traceEvents.type)
+          .orderBy(asc(traceEvents.type)),
     db
       .select({
         sourceId: runtimeEventSources.sourceId,

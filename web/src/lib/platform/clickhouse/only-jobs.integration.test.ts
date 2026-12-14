@@ -192,9 +192,18 @@ test("with the setting on, the session and end user backfill gives the rows of b
   const [off, on] = await bothWays(async (db, client, snap) => {
     await insertOtelSpans(P, [span(1, "t1"), span(2, "t1", { parentSpanId: spanId(1) })], db);
     await sweep(db);
-    await client.exec(`
-      insert into trace_events (id, payload, project_id, type, client_event_id, trace_id, session_id, end_user_id, occurred_at, ingest_source)
-      values (gen_random_uuid(), '{}'::jsonb, '${P}', 'search', 'e-1', 't1', 'conv-1', 'user-1', '2026-12-01T10:00:00Z', 'runtime')`);
+    // With the setting on, trace events live in ClickHouse only (RTL-2269), so the event is
+    // seeded there; with it off, in Postgres.
+    await ch.client.command({ query: "TRUNCATE TABLE trace_events" });
+    if (process.env.CLICKHOUSE_ONLY)
+      await ch.client.command({
+        query: `INSERT INTO trace_events (project_id, id, type, session_id, occurred_at, received_at, event_time, ingest_source, client_event_id, trace_id, end_user_id, payload, version)
+          VALUES ('${P}', 'e-1', 'search', 'conv-1', '2026-12-01 10:00:00', '2026-12-01 10:00:00', '2026-12-01 10:00:00', 'runtime', 'e-1', 't1', 'user-1', '{}', 1)`,
+      });
+    else
+      await client.exec(`
+        insert into trace_events (id, payload, project_id, type, client_event_id, trace_id, session_id, end_user_id, occurred_at, ingest_source)
+        values (gen_random_uuid(), '{}'::jsonb, '${P}', 'search', 'e-1', 't1', 'conv-1', 'user-1', '2026-12-01T10:00:00Z', 'runtime')`);
     const result = await backfillSessionUserIds(db, { projectId: P, apply: true });
     return [result, await snap()];
   });

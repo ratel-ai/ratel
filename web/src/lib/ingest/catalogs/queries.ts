@@ -8,6 +8,8 @@ import { upsertRuntimeCatalogEntries } from "@/lib/ingest/runtime-catalog/querie
 import { runtimeCatalogEntries } from "@/lib/ingest/runtime-catalog/schema";
 import { runtimeEventSources } from "@/lib/ingest/runtime-events/schema";
 import { toolUsageCounters, traceEvents } from "@/lib/ingest/trace-events/schema";
+import { onlyReadClient } from "@/lib/platform/clickhouse/only";
+import { ch, chRows, fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
 import { getDb } from "@/lib/platform/db/client";
 import type { CatalogSnapshot } from "./snapshot";
 import { CATALOG_INACTIVE_DAYS, CATALOG_STALE_DAYS } from "./vocabulary";
@@ -484,6 +486,23 @@ export async function listSkillRunCounts(
   projectId: string,
   db: CatalogQueriesDb = getDb(),
 ): Promise<SkillRunCount[]> {
+  // ClickHouse is the only store of the events (`telemetry.clickhouse.only`).
+  const client = await onlyReadClient();
+  if (client) {
+    const rows = await chRows<{ skillId: string; runs: number; last: string }>(
+      client,
+      ch`SELECT assumeNotNull(skill_id) AS skillId, count() AS runs,
+          toString(max(event_time)) AS last
+        FROM trace_events FINAL
+        WHERE project_id = ${projectId} AND type = 'skill_invoke' AND skill_id IS NOT NULL
+        GROUP BY skillId ORDER BY skillId ASC`,
+    );
+    return rows.map((row) => ({
+      skillId: row.skillId,
+      runs: Number(row.runs),
+      lastRunAt: fromChDateTime(row.last),
+    }));
+  }
   const eventTime = sql`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
   const rows = await db
     .select({

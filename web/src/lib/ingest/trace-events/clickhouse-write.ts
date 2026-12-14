@@ -1,5 +1,8 @@
 import { type SQL, sql } from "drizzle-orm";
+import { deterministicEventId } from "@/lib/ingest/trace-events/parse";
+import type { NewTraceEvent } from "@/lib/ingest/trace-events/schema";
 import { registerTelemetryTable } from "@/lib/platform/clickhouse/backfill";
+import { type BuiltRow, chTimeOf, numericText, pgJsonText } from "@/lib/platform/clickhouse/only";
 import {
   type ChangedRow,
   type CopyRow,
@@ -53,14 +56,7 @@ export async function writeTraceEventsToClickHouse(
     traceEventHitsReader,
     keys((row) => (HIT_TYPES as readonly (string | null)[]).includes(row.type)),
   );
-  await writeClickHouse(
-    db,
-    toolCallsReader,
-    keys(
-      (row) =>
-        (TOOL_CALL_TYPES as readonly (string | null)[]).includes(row.type) && row.toolId != null,
-    ),
-  );
+  await writeClickHouse(db, toolCallsReader, keys(isToolCall));
 }
 
 export const toolCallsReader: TableReader = {
@@ -133,6 +129,145 @@ export const traceEventHitsReader: TableReader = {
           and h.trace_event_id in ${keyList(keys, "uuid")}`,
     ),
 };
+
+// --- the builders of `telemetry.clickhouse.only` -----------------------------------------------------
+
+/** A `trace_events` row as the consolidation stores it: its id and project are set. */
+export type BuildableTraceEvent = NewTraceEvent & { id: string; projectId: string };
+/** A hit of an event, as `trace_event_hits` holds it. `id` is Postgres's own; absent, one is made. */
+export type BuildableHit = {
+  rank: number;
+  targetType: string;
+  targetId: string;
+  score?: number | null;
+  id?: string;
+};
+
+const nullable = <T>(value: T | null | undefined): T | null => value ?? null;
+
+/** An event's time, the `coalesce(occurred_at, received_at)` of the readers. */
+function eventTime(row: BuildableTraceEvent, receivedAt: Date | string): Date | string {
+  return row.occurredAt ?? row.receivedAt ?? receivedAt;
+}
+
+/**
+ * The `trace_events` row of an event as Postgres would store it, without a Postgres read: the
+ * builder of the setting `telemetry.clickhouse.only` (`platform/clickhouse/only.ts`). Same columns
+ * and text as {@link traceEventsReader} gives for the stored row (the `clickhouse-only` integration
+ * test). `receivedAt` stands for the column's `now()` when the row has none.
+ */
+export function buildTraceEventRow(
+  row: BuildableTraceEvent,
+  version: number,
+  receivedAt: Date | string,
+): BuiltRow {
+  const received = row.receivedAt ?? receivedAt;
+  return {
+    project_id: row.projectId,
+    id: row.id,
+    type: row.type,
+    schema_version: nullable(row.schemaVersion),
+    session_id: nullable(row.sessionId),
+    occurred_at: row.occurredAt ? chTimeOf(row.occurredAt) : null,
+    received_at: chTimeOf(received),
+    event_time: chTimeOf(row.occurredAt ?? received),
+    ingest_source: nullable(row.ingestSource),
+    client_event_id: row.clientEventId,
+    event_id: nullable(row.eventId),
+    source_id: nullable(row.sourceId),
+    invocation_id: nullable(row.invocationId),
+    trace_id: nullable(row.traceId),
+    span_id: nullable(row.spanId),
+    turn_id: nullable(row.turnId),
+    tool_id: nullable(row.toolId),
+    skill_id: nullable(row.skillId),
+    query: nullable(row.query),
+    origin: nullable(row.origin),
+    took_ms: nullable(row.tookMs),
+    error_message: nullable(row.errorMessage),
+    top_k: nullable(row.topK),
+    hit_count: nullable(row.hitCount),
+    server: nullable(row.server),
+    search_id: nullable(row.searchId),
+    correlation_id: nullable(row.correlationId),
+    catalog_version: nullable(row.catalogVersion),
+    harness: nullable(row.harness),
+    environment: nullable(row.environment),
+    end_user_id: nullable(row.endUserId),
+    input_tokens: nullable(row.inputTokens),
+    output_tokens: nullable(row.outputTokens),
+    cost_usd: numericText(row.costUsd, 6),
+    payload: pgJsonText(row.payload),
+    version,
+    is_deleted: 0,
+    _key: row.id,
+  };
+}
+
+/**
+ * The `trace_event_hits` rows of an event, as {@link traceEventHitsReader} gives them: each with
+ * its event's time, receipt and source. A hit without its Postgres id gets one made from its event
+ * and rank, so a batch tried again writes the same row.
+ */
+export function buildTraceEventHitRows(
+  event: BuildableTraceEvent,
+  hits: readonly BuildableHit[],
+  version: number,
+  receivedAt: Date | string,
+): BuiltRow[] {
+  const received = event.receivedAt ?? receivedAt;
+  return hits.map((hit) => ({
+    project_id: event.projectId,
+    trace_event_id: event.id,
+    rank: hit.rank,
+    id: hit.id ?? deterministicEventId(event.projectId, `${event.id}\u0000hit\u0000${hit.rank}`),
+    end_user_id: nullable(event.endUserId),
+    target_type: hit.targetType,
+    target_id: hit.targetId,
+    score: nullable(hit.score),
+    event_time: chTimeOf(eventTime(event, received)),
+    received_at: chTimeOf(received),
+    ingest_source: nullable(event.ingestSource),
+    version,
+    is_deleted: 0,
+    _key: event.id,
+  }));
+}
+
+/** Whether an event is a row of `tool_calls`: a completed invoke that names its tool. */
+export function isToolCall(row: { type: string | null; toolId?: string | null }): boolean {
+  return (TOOL_CALL_TYPES as readonly (string | null)[]).includes(row.type) && row.toolId != null;
+}
+
+/** The `tool_calls` row of an event, as {@link toolCallsReader} gives it, or null for none. */
+export function buildToolCallRow(
+  row: BuildableTraceEvent,
+  version: number,
+  receivedAt: Date | string,
+): BuiltRow | null {
+  if (!isToolCall(row)) return null;
+  const received = row.receivedAt ?? receivedAt;
+  return {
+    project_id: row.projectId,
+    id: row.id,
+    tool: row.toolId,
+    status: row.type === "invoke_error" ? "error" : "ok",
+    duration_ms: nullable(row.tookMs),
+    occurred_at: chTimeOf(eventTime(row, received)),
+    received_at: chTimeOf(received),
+    source: row.ingestSource === "runtime" ? "sdk" : "otlp",
+    trace_id: nullable(row.traceId),
+    span_id: nullable(row.spanId),
+    mcp_server: nullable(row.server),
+    session_id: nullable(row.sessionId),
+    end_user_id: nullable(row.endUserId),
+    environment: nullable(row.environment),
+    error_message: nullable(row.errorMessage),
+    version,
+    is_deleted: 0,
+    _key: row.id,
+  };
+}
 
 registerTelemetryTable({
   copy: toolCallsReader,
