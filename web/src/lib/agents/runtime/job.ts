@@ -55,6 +55,7 @@ import { INVESTIGATION_AUTHOR } from "@/lib/views/health/issue-judge/investigate
 import { createDrizzleOverviewLayoutStore } from "@/lib/views/overview-layout/adapters/drizzle-store";
 import { findDashboardWidget } from "@/lib/views/overview-layout/dashboard-widgets";
 import { SETUP_CATALOG } from "@/lib/views/overview-layout/domain/layout";
+import { createProjectAgent } from "./agent";
 import { approvalWaitDeps, interactiveRunDeps, latestPage, uiWaitDeps } from "./interactive";
 import { aiSdkAgentModel } from "./model";
 import { projectAgentSystemPrompt } from "./prompt";
@@ -254,7 +255,7 @@ export async function agentRunJob(
         maxSteps: shared.maxSteps,
       });
   }
-  return runAgentTurn(job, deps);
+  return createProjectAgent(deps).runTurn(job);
 }
 
 /** What every run shares: the store, the model, the budget, the metering and the hooks. */
