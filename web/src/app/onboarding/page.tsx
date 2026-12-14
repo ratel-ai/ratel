@@ -95,7 +95,8 @@ export default async function OnboardingPage({
         ownProjects: projects.filter((project) => !project.isDemo).length,
         role,
         proposal: port
-          ? () => port.proposal({ organizationId: organization.id, externalId: ctx.user.externalId })
+          ? () =>
+              port.proposal({ organizationId: organization.id, externalId: ctx.user.externalId })
           : undefined,
         personName: ctx.user.name,
       });

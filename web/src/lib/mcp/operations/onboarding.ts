@@ -164,7 +164,7 @@ export function onboardingOperations(
       scope: "none",
       mutates: false,
       params: z.object({}),
-      async execute(ctx) {
+      async execute() {
         return {
           data: { guide: ONBOARDING_SETUP_GUIDE },
           hint: "Follow it in order. Never ask the person for a key or a secret value.",

@@ -6,10 +6,7 @@ import type { McpAuthContext } from "@/lib/mcp/auth";
 import { type DispatchResult, dispatchOperation } from "@/lib/mcp/dispatch";
 import { assembleOperations } from "@/lib/mcp/operations";
 import { buildRegistry } from "@/lib/mcp/registry";
-import {
-  type OnboardingOperationDeps,
-  onboardingOperations,
-} from "./onboarding";
+import { type OnboardingOperationDeps, onboardingOperations } from "./onboarding";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const NEW_PROJECT = "44444444-4444-4444-8444-444444444444";
