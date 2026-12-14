@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentStore } from "../agents/ports/store";
+import type { McpServerList } from "../mcp-servers/queries";
 import {
   MAX_TOPOLOGY_AGENTS,
   MAX_TOPOLOGY_SERVERS,
@@ -148,7 +149,11 @@ test("the agents, the servers and the calls are read at once, with the overrides
     } as unknown as AgentStore,
     db: { execute: async () => [] } as unknown as TopologyDeps["db"],
     mcp: {
-      servers: () => read("servers", { servers: [server("docs", 2)], environments: [] }),
+      servers: () =>
+        read("servers", {
+          servers: [server("docs", 2)],
+          environments: [],
+        } as unknown as McpServerList),
       calls: (_projectId, _window, given) => {
         merges = given;
         return read("calls", [{ agent: "a", server: "docs", calls: 2, errors: 0 }]);
