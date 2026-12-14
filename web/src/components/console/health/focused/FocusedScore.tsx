@@ -6,11 +6,14 @@ import type { ReactNode } from "react";
 import { Calculating } from "@/components/console/health/v2/Calculating";
 import { CoverageLine } from "@/components/console/health/v2/CoverageLine";
 import { ScoreChange, ScoreRing } from "@/components/console/health/v2/HealthScore";
-import { scoreCopy, scoreLead } from "@/components/console/health/v2/health-score-model";
+import {
+  type LeadCategory,
+  scoreCopy,
+  scoreLead,
+} from "@/components/console/health/v2/health-score-model";
 import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
 import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
-import type { IssueRow } from "@/lib/views/health/issue-rows";
 
 /** The column beside the score: a rule on its left, or above it when the columns stack. */
 const SIDE =
@@ -24,6 +27,7 @@ const SIDE =
 export function FocusedScore({
   score,
   categories,
+  fixFirst = [],
   early,
   progress,
   coverage = null,
@@ -32,7 +36,9 @@ export function FocusedScore({
 }: {
   score: HealthScoreView;
   /** The issue list's categories, in its order: the first fix among their rows is the card's button. */
-  categories: readonly { rows: readonly Pick<IssueRow, "title" | "action">[] }[];
+  categories: readonly LeadCategory[];
+  /** The issues the list says to fix first (`sessionIssues`): the first one leads when it opens a fix. */
+  fixFirst?: readonly string[];
   /** The reading is early: the score is provisional, so no change and no trend. */
   early: boolean;
   progress: EarlyProgress | null;
@@ -43,7 +49,7 @@ export function FocusedScore({
   children?: ReactNode;
 }) {
   const copy = scoreCopy(score, coverage);
-  const { goal, topFix } = scoreLead(copy, categories);
+  const { goal, topFix } = scoreLead(copy, categories, fixFirst);
   return (
     <section
       aria-label="Health score"
@@ -106,7 +112,11 @@ export function FocusedScore({
             )}
           </div>
         </div>
-        {children ? <div className={SIDE}>{children}</div> : null}
+        {children ? (
+          <section aria-label="Task outcomes" className={SIDE}>
+            {children}
+          </section>
+        ) : null}
       </div>
     </section>
   );

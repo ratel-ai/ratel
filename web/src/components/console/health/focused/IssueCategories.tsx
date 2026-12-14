@@ -374,9 +374,7 @@ function Category({
             {category.label}
           </span>
           {category.healthy ? null : (
-            <span className="text-fg-subtle tabular-nums max-sm:hidden">
-              {countLine(category, complete)}
-            </span>
+            <span className="text-fg-subtle tabular-nums">{countLine(category, complete)}</span>
           )}
           <span className="flex-1" />
           {category.rates.length > 0 ? <Rates rates={category.rates} /> : null}

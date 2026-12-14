@@ -54,6 +54,7 @@ function FocusedReading(props: SummaryViewProps) {
         <FocusedScore
           score={score}
           categories={categories}
+          fixFirst={grouped?.fixFirst ?? []}
           early={!!model.earlyReading}
           progress={progress}
           coverage={model.coverage ?? null}
@@ -73,9 +74,12 @@ function FocusedReading(props: SummaryViewProps) {
       />
       {/* Without a score, what the tasks came to stands in a card of its own. */}
       {!score && tasks ? (
-        <div className="rounded-lg border border-line bg-raised p-5 shadow-card *:max-w-sm sm:p-6">
+        <section
+          aria-label="Task outcomes"
+          className="rounded-lg border border-line bg-raised p-5 shadow-card *:max-w-sm sm:p-6"
+        >
           {tasks}
-        </div>
+        </section>
       ) : null}
       {/* Runs with no tool call have no tool figure to show. */}
       {model.noToolCalls ? (

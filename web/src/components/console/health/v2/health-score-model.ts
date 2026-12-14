@@ -139,29 +139,64 @@ export function scoreCopy(
 export interface ScoreLead {
   /** "Fix the top 3 issues to reach" and its score; null when no fix wins a whole point back. */
   goal: { lead: string; target: number } | null;
-  /** The first fix of the list, in its order (worst level first, most points first): the card's button. */
+  /** The fix the list leads with: the card's button. */
   topFix: { href: string; title: string } | null;
+}
+
+/** The list's categories as the card reads them: its rows, and the session issues with a fix (`sessionIssues`). */
+export interface LeadCategory {
+  rows: readonly Pick<IssueRow, "key" | "title" | "action">[];
+  sessionRows?: readonly { id: string; title: string; fix: { href: string } }[];
 }
 
 /**
  * The goal and the top fix beside the Health score. The goal is the projection the score itself
- * makes (`topGain`, the points the three costliest kinds of issue win back); the top fix is the
- * first row of the issue list that opens a fix or a description update. Nothing is made up: with no
+ * makes (`topGain`, the points the three costliest kinds of issue win back). The top fix is the
+ * issue the list says to fix first (`fixFirst`, with Ratel's groups) when it opens a fix, else the
+ * first row of the list that opens a fix or a description update. Nothing is made up: with no
  * points to win, no goal; with no row that opens a fix, no button.
  */
 export function scoreLead(
   copy: Pick<ScoreCopy, "goalLead" | "target">,
-  categories: readonly { rows: readonly Pick<IssueRow, "title" | "action">[] }[],
+  categories: readonly LeadCategory[],
+  fixFirst: readonly string[] = [],
 ): ScoreLead {
   const goal =
     copy.goalLead !== null && copy.target !== null
       ? { lead: copy.goalLead, target: copy.target }
       : null;
+  return { goal, topFix: namedFix(categories, fixFirst[0]) ?? firstFix(categories) };
+}
+
+/** The fix of the issue the list names first, when it opens one. */
+function namedFix(
+  categories: readonly LeadCategory[],
+  key: string | undefined,
+): ScoreLead["topFix"] {
+  if (key === undefined) return null;
+  for (const category of categories) {
+    const row = category.rows.find((one) => one.key === key);
+    if (row) return opens(row);
+    const session = category.sessionRows?.find((one) => one.id === key);
+    if (session) return { href: session.fix.href, title: session.title };
+  }
+  return null;
+}
+
+/** The first row, in the list's order, that opens a fix. */
+function firstFix(categories: readonly LeadCategory[]): ScoreLead["topFix"] {
   for (const category of categories)
-    for (const row of category.rows)
-      if (row.action.kind === "fix" || row.action.kind === "description")
-        return { goal, topFix: { href: row.action.href, title: row.title } };
-  return { goal, topFix: null };
+    for (const row of category.rows) {
+      const fix = opens(row);
+      if (fix) return fix;
+    }
+  return null;
+}
+
+function opens(row: Pick<IssueRow, "title" | "action">): ScoreLead["topFix"] {
+  return row.action.kind === "fix" || row.action.kind === "description"
+    ? { href: row.action.href, title: row.title }
+    : null;
 }
 
 /** Pixels around the ring. */

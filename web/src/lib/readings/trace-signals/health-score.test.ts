@@ -416,6 +416,30 @@ test("the card's lead: the goal only when a fix wins a point, the first fix in p
     topFix: null,
   });
 
+  // With Ratel's groups, the issue the list says to fix first leads, also a session issue with a fix.
+  const groups = [
+    {
+      rows: [
+        { key: "r1", title: "First in order", action: { kind: "fix", href: "/f1" } },
+        { key: "r2", title: "Named first", action: { kind: "fix", href: "/f2" } },
+      ],
+      sessionRows: [{ id: "s1", title: "Never works", fix: { href: "/s1" } }],
+    },
+  ] as never;
+  assert.deepEqual(scoreLead(scoreCopy(view), groups, ["r2"]).topFix, {
+    href: "/f2",
+    title: "Named first",
+  });
+  assert.deepEqual(scoreLead(scoreCopy(view), groups, ["s1"]).topFix, {
+    href: "/s1",
+    title: "Never works",
+  });
+  // The one named first opens no fix: the first fix in order.
+  assert.deepEqual(scoreLead(scoreCopy(view), groups, ["missing"]).topFix, {
+    href: "/f1",
+    title: "First in order",
+  });
+
   // Issues that win no whole point back have no target: no number is made up.
   assert.equal(scoreLead({ goalLead: null, target: null }, []).goal, null);
 });

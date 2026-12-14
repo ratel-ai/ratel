@@ -118,7 +118,7 @@ function IssueCell({ row }: { row: IssueRow }) {
           <IssueStatus row={row} />
           {row.points !== undefined && row.points >= 1 ? (
             <span className="text-xs text-fg-subtle tabular-nums sm:hidden">
-              +{row.points}&nbsp;pts
+              +{row.points}&nbsp;{row.points === 1 ? "pt" : "pts"}
             </span>
           ) : null}
         </span>
