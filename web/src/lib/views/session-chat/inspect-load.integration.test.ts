@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -36,9 +37,19 @@ async function setup() {
     insert into events (id, project_id, trace_id, occurred_at, model, payload) values
       ('${CALL}', '${PROJECT}', 'tr1', '2026-10-20T10:00:01Z', 'm', '${payload}'),
       ('${OTHER_CALL}', '${OTHER_PROJECT}', 'tr1', '2026-10-20T10:00:01Z', 'm', '${payload}');
-    insert into trace_events (id, project_id, type, client_event_id, trace_id, occurred_at, query, payload) values
-      ('${SEARCH}', '${PROJECT}', 'search', 'c1', 'tr1', '2026-10-20T10:00:02Z', 'seat map', '{}');
   `);
+  await seedTraceEvents([
+    {
+      id: SEARCH,
+      projectId: PROJECT,
+      type: "search",
+      clientEventId: "c1",
+      traceId: "tr1",
+      occurredAt: new Date("2026-10-20T10:00:02Z"),
+      query: "seat map",
+      payload: {},
+    },
+  ]);
   return { client, db: drizzle(client, { schema }) as unknown as Db };
 }
 

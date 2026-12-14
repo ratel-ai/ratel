@@ -11,10 +11,9 @@ import { listProjectsWithUnfoldedEvents } from "@/lib/readings/intent-graph/quer
 import { enqueueDueQueryCategorizations } from "@/lib/readings/query-intents/queries";
 import { metricSeams } from "@/lib/synthesis/metrics/query";
 import { refreshQualitySnapshots } from "@/lib/synthesis/quality/snapshot";
-import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { createRqlGate } from "@/lib/synthesis/rql/run";
-import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
+import { createProcessRqlClickHouse } from "@/lib/synthesis/rql/tests/clickhouse-support";
 import { evaluateAlerts } from "@/lib/views/alerts/evaluate";
 import { createAlertRule } from "@/lib/views/alerts/store";
 import type { AlertDraft } from "@/lib/views/alerts/types";
@@ -159,14 +158,16 @@ test("the scheduled sweeps skip a held project and take the other", async () => 
 
 test("alerts and scorers of a held project wait, and go on after the hold", async (t) => {
   const { client, db } = await setupDeployment();
-  // Each alert rule reads through RQL: run it on this database.
+  // Each alert rule reads through RQL: run it on this process's ClickHouse.
+  const rql = await createProcessRqlClickHouse();
   const sql = metricSeams.sql;
-  t.after(() => {
+  t.after(async () => {
     metricSeams.sql = sql;
+    await rql.drop();
   });
   metricSeams.sql = sqlQueryRunner({
     run: {
-      executor: createPgRqlExecutor(pglitePoolOf(client)),
+      executor: rql.executor,
       gate: createRqlGate(),
       observe: async () => {},
     },

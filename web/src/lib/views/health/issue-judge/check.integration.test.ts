@@ -35,7 +35,6 @@ import { readIssueFinding, saveFinding } from "./store";
  */
 
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
 const ANCHOR_MS = Date.UTC(2026, 10, 9, 12);
 const NOW = new Date(ANCHOR_MS + HOUR);
 const demo = buildProblemsDemo({ anchorMs: ANCHOR_MS });
@@ -181,7 +180,7 @@ test("the pass rule: 70% with the issue, at most a third of that without, 10 ans
 });
 
 test("a planted true cause passes and is stored as Supported with its counts", async () => {
-  const { client, db, issue, findingId } = await seeded();
+  const { db, issue, findingId } = await seeded();
   const { client: questions } = trueCause();
   const result = await checkFinding(
     PROJECT_ID,
@@ -304,7 +303,7 @@ test("a second check of the same question on the same sessions answers from the 
 });
 
 test("without content the engine reads no message; a check the budget refuses asks nothing and stores nothing", async () => {
-  const { client, db, issue, findingId } = await seeded();
+  const { db, issue, findingId } = await seeded();
   const errors = (
     await chTestRows<{ error: string }>(
       ch`SELECT DISTINCT error FROM (

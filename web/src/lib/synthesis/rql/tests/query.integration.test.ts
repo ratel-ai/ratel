@@ -336,7 +336,7 @@ async function seed(): Promise<void> {
       hasError: false,
       inputTokens: 10,
       outputTokens: 5,
-      costUsd: 0.5,
+      costUsd: "0.5",
       models: ["m"],
       spansMaxReceivedAt: new Date(),
     })),

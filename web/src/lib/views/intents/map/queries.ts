@@ -111,7 +111,9 @@ async function readOutcomes(
            order by s.occurred_at desc
            limit ${ASK_OUTCOME_SEARCH_CAP + 1}`;
       const ids = (
-        await tx.execute<{ id: string }>(sql`select t.search_event_id::text as id from (${turns}) t`)
+        await tx.execute<{ id: string }>(
+          sql`select t.search_event_id::text as id from (${turns}) t`,
+        )
       ).rows.map((row) => row.id);
       const events = await traceEventsFrom(client, projectId, ch`id IN ${ids}`, [
         "project_id",

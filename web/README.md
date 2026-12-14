@@ -137,17 +137,15 @@ setting needs a comment there, unless it is a tuning threshold.
 Feature flags have semantic keys (`rankingCatalogDrift`, `mcpApps`,
 `piiRedaction`, `evals`, `sentimentAnalysis`, `hallucinationDetection`,
 `unifiedRunStatus`, `healthFixedWindow`, `onboardingFlow`, `agentConnect`,
-`rqlClickhouse`, `rqlClickhouseShadow`, `sessionIssues`, `sessionIssueModel`): in the file
+`sessionIssues`, `sessionIssueModel`): in the file
 `flags.<key>`, in the environment `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
 `FF_PII_REDACTION`, `FF_EVALS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
 `FF_ONBOARDING_FLOW`, `FF_AGENT_CONNECT`,
-`FF_RQL_CLICKHOUSE`, `FF_RQL_CLICKHOUSE_SHADOW`, `FF_SESSION_ISSUES` and `FF_SESSION_ISSUE_MODEL`. `onboardingFlow` gates the onboarding steps and their MCP
+`FF_SESSION_ISSUES` and `FF_SESSION_ISSUE_MODEL`. `onboardingFlow` gates the onboarding steps and their MCP
 operations, and sends an empty organization to `/onboarding` instead of seeding the sample project.
 `agentConnect` gates `ratel connect`: connect codes, the device flow, `/connect` and `GET /init.sh`.
-`rqlClickhouse` runs RQL on ClickHouse and `rqlClickhouseShadow` compares the engines on a sample
-(the RQL README, "Which engine runs a query"); both are off without `CLICKHOUSE_URL` and
-`CLICKHOUSE_RQL_PASSWORD`. The Overview map (agents and MCP servers), the Agents page and
+RQL runs on ClickHouse and needs `CLICKHOUSE_RQL_PASSWORD` (the RQL README). The Overview map (agents and MCP servers), the Agents page and
 `list_agents` read ClickHouse when `CLICKHOUSE_URL` is set and the telemetry tables are migrated,
 and Postgres otherwise (`views/project-entities/store-choice.ts`). The Overview shows the agent's cards and no
 chat: an ask in the agent's HUD comes back as cards or rearranges your own Overview (with Undo),

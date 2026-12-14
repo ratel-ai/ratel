@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -62,9 +63,6 @@ async function setup(): Promise<{ client: PGlite; db: Db }> {
     insert into trace_turn_steps (turn_id, project_id, ordinal, kind, event_type, trace_event_id, occurred_at, received_at, search_type, hit_count, hit_ids, target_type, target_id, outcome, took_ms) values
       ('${TURN_1}', '${PROJECT}', 1, 'search', 'search', '${SEARCH_EVENT}', '2026-10-20T10:00:02Z', '2026-10-20T10:00:02Z', 'search', 2, '{search_flights,book}', null, null, null, 400),
       ('${TURN_1}', '${PROJECT}', 2, 'invoke', 'invoke_start', '${INVOKE_EVENT}', '2026-10-20T10:00:04Z', '2026-10-20T10:00:04Z', null, null, null, 'tool', 'search_flights', 'error', 600);
-    insert into trace_events (id, project_id, type, client_event_id, trace_id, occurred_at, payload) values
-      ('${SEARCH_EVENT}', '${PROJECT}', 'search', 'c1', 'tr1', '2026-10-20T10:00:02Z', '{}'),
-      ('${INVOKE_EVENT}', '${PROJECT}', 'invoke_start', 'c2', 'tr1', '2026-10-20T10:00:04Z', '{}');
     insert into events (id, project_id, trace_id, occurred_at, model, finish_reason, input_tokens, output_tokens, cached_tokens, cost_usd, latency_ms, payload) values
       ('${CALL_1}', '${PROJECT}', 'tr1', '2026-10-20T10:00:00.500Z', 'm', 'tool_use', 1200, 40, 0, 0.012, 1000, '${call1}'),
       ('${CALL_2}', '${PROJECT}', 'tr1', '2026-10-20T10:00:02.500Z', 'm', 'stop', 1500, 30, 1000, 0.008, 1500, '${call2}'),
@@ -73,6 +71,19 @@ async function setup(): Promise<{ client: PGlite; db: Db }> {
       ('${CALL_1}', '${PROJECT}', '2026-10-20T10:00:00.500Z', '{"skills":0,"tools":200,"history":0,"memory":0,"user_input":1000}', '{"history_cached":0,"history_uncached":0,"tools_used":0,"tools_unused":200}', 1),
       ('${CALL_2}', '${PROJECT}', '2026-10-20T10:00:02.500Z', '{"skills":0,"tools":200,"history":300,"memory":0,"user_input":1000}', '{"history_cached":300,"history_uncached":0,"tools_used":200,"tools_unused":0}', 1);
   `);
+  const event = (id: string, type: string, clientEventId: string, at: string) => ({
+    id,
+    projectId: PROJECT,
+    type,
+    clientEventId,
+    traceId: "tr1",
+    occurredAt: new Date(at),
+    payload: {},
+  });
+  await seedTraceEvents([
+    event(SEARCH_EVENT, "search", "c1", "2026-10-20T10:00:02Z"),
+    event(INVOKE_EVENT, "invoke_start", "c2", "2026-10-20T10:00:04Z"),
+  ]);
   return { client, db: drizzle(client, { schema }) as unknown as Db };
 }
 

@@ -150,4 +150,3 @@ export async function useTestClickHouseForProcess(): Promise<TestClickHouse | un
   resetConfigForTests();
   return processClickHouse;
 }
-

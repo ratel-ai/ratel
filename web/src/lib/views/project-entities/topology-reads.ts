@@ -1,8 +1,8 @@
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import { type ClickHouseClientSource, createAgentStore } from "../agents/activity-source";
 import { listMcpServers } from "../mcp-servers/queries";
-import type { StoreChoiceDeps } from "./store-choice";
 import { listAgentMcpCalls } from "./queries";
+import type { StoreChoiceDeps } from "./store-choice";
 import type { TopologyDeps } from "./topology";
 
 /**

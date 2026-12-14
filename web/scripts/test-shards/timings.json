@@ -518,7 +518,6 @@
   "src/lib/platform/db/migrate.test.ts": 0.1,
   "src/lib/platform/db/pool.test.ts": 1.11,
   "src/lib/platform/db/request.test.ts": 0.12,
-  "src/lib/platform/db/rql-pool.test.ts": 0.03,
   "src/lib/platform/db/statement-timeout.integration.test.ts": 4.59,
   "src/lib/platform/db/statement-timeout.test.ts": 0.04,
   "src/lib/platform/db/tenant-scope.test.ts": 0.12,

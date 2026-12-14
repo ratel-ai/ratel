@@ -35,9 +35,7 @@ test("the traces of search sightings, by search id and by event id", async () =>
   ]);
   assert.deepEqual(plain, [["sel-1", "t1"]]);
   assert.deepEqual(
-    await same("searchTraceIds none", async () => [
-      ...(await searchTraceIds(PROJECT, [], WINDOW)),
-    ]),
+    await same("searchTraceIds none", async () => [...(await searchTraceIds(PROJECT, [], WINDOW))]),
     [],
   );
 });

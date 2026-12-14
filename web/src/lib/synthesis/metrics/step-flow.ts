@@ -182,7 +182,7 @@ async function loadStarts(
   }
   const wanted = sql`select jsonb_array_elements_text(${JSON.stringify(traceIds)}::jsonb) as trace_id`;
   // A trace's intent is the one the topics job placed its first placed turn in. A turn's trace is
-  // its `otlp:` key, or one its steps' events carry (as in `views/scorers/traces`). The events of
+  // its `otlp:` key, or one its steps' events carry. The events of
   // the wanted traces come from ClickHouse (RTL-2268); the turns and topics are in Postgres.
   const events = sql`(select * from jsonb_to_recordset(${JSON.stringify(
     await wantedTraceEventsCh(client, projectId, traceIds),

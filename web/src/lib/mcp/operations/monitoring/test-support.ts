@@ -7,6 +7,7 @@ import { type DispatchResult, type DispatchSuccess, dispatchOperation } from "@/
 import type { McpOperation } from "@/lib/mcp/registry";
 import { buildRegistry } from "@/lib/mcp/registry";
 import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
+import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -17,6 +18,7 @@ import {
   createProcessRqlClickHouse,
   type RqlTestClickHouse,
 } from "@/lib/synthesis/rql/tests/clickhouse-support";
+import type { TraceSummaryRow } from "@/lib/synthesis/traces/clickhouse-write";
 import type { SealedDestination } from "@/lib/views/alerts/destinations";
 import { loadWidget, runGroupedQuery } from "@/lib/views/dashboards/data";
 // What these modules own is read through what they register.
@@ -157,7 +159,14 @@ export async function monitoring(
  * One settled trace of `PROJECT`, an hour before `NOW`, in the ClickHouse of the test process.
  * `_client` is the test's PGlite, which holds no trace data.
  */
-export function insertTrace(_client: PGlite, traceId: string, durationMs = 100, failed = false) {
+export function insertTrace(
+  _client: PGlite,
+  traceId: string,
+  durationMs = 100,
+  failed = false,
+  /** More columns of the summary (`toolCalls`, `finishReason`, …), or other values. */
+  over: Partial<TraceSummaryRow> = {},
+) {
   const at = new Date(NOW.getTime() - 3_600_000);
   return seedTraceSummaries([
     {
@@ -168,11 +177,56 @@ export function insertTrace(_client: PGlite, traceId: string, durationMs = 100, 
       hasError: failed,
       inputTokens: 1,
       outputTokens: 1,
-      costUsd: 0,
+      costUsd: "0",
       spansMaxReceivedAt: at,
       updatedAt: at,
+      ...over,
     },
   ]);
+}
+
+/**
+ * Empties the trace data of the test process's ClickHouse, which every test of a file shares
+ * (one database per test process): what a `delete from otel_trace_summaries` did on PGlite.
+ * With `projectId`, only that project's rows go.
+ */
+export async function clearTraceData(projectId?: string): Promise<void> {
+  const clickHouse = testProcessClickHouse();
+  if (!clickHouse) throw new Error("no test ClickHouse: run with the test preload");
+  for (const table of [
+    "spans",
+    "logs",
+    "traces",
+    "scores",
+    "trace_events",
+    "trace_event_hits",
+    "tool_calls",
+    "model_calls",
+  ])
+    await clickHouse.client.command(
+      projectId
+        ? {
+            query: `DELETE FROM ${table} WHERE project_id = {projectId:String}`,
+            query_params: { projectId },
+            clickhouse_settings: { lightweight_deletes_sync: "2" },
+          }
+        : { query: `TRUNCATE TABLE ${table}` },
+    );
+}
+
+/** The rows of a ClickHouse table of the test process, `FINAL`: what a test reads back. */
+export async function chTable<T = Record<string, unknown>>(
+  table: string,
+  columns: string,
+  rest = "",
+): Promise<T[]> {
+  const clickHouse = testProcessClickHouse();
+  if (!clickHouse) throw new Error("no test ClickHouse: run with the test preload");
+  const result = await clickHouse.client.query({
+    query: `SELECT ${columns} FROM ${table} FINAL ${rest}`,
+    format: "JSONEachRow",
+  });
+  return (await result.json()) as T[];
 }
 
 /**

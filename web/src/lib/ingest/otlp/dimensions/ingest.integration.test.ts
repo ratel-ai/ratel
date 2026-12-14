@@ -295,6 +295,6 @@ test("a derivation that throws is logged, and the batch is still stored: null di
   const { rows: events } = await client.query<{ n: number }>(
     `select count(*)::int as n from events`,
   );
-  assert.equal(events[0]!.n, 1, "the model call's events row is stored too");
+  assert.equal(events[0]?.n, 1, "the model call's events row is stored too");
   await client.close();
 });

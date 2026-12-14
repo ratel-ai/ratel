@@ -5,6 +5,8 @@ import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { decodeOtlp } from "@/lib/ingest/otlp/decode";
 import { loadFixture } from "@/lib/ledger/turns/real-fixtures";
+import { fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
+import { chTestRows } from "@/lib/platform/clickhouse/test-rows";
 import {
   type Deployment,
   drain,
@@ -21,8 +23,6 @@ import {
   testQueue,
   tracesRouteDeps,
 } from "./test-support";
-import { fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
-import { chTestRows } from "@/lib/platform/clickhouse/test-rows";
 
 const REAL = join(import.meta.dirname, "../otlp/__fixtures__/real");
 const FIXTURES = readdirSync(REAL, { withFileTypes: true })

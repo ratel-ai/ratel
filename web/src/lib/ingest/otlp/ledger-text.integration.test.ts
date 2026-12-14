@@ -8,13 +8,13 @@ import {
   insertOtelSpans,
 } from "@/lib/ingest/otlp/queries";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
+import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { ApiKey } from "@/lib/platform/projects/schema";
 import { MAX_PROMPT_CHARS } from "./prompt-text";
 import { handleTracesRequest, type TracesHandlerDeps } from "./route-handler";
-import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 
 /**
  * The ledger rows of an export whose text Postgres could refuse: an ask cut at its limit in the

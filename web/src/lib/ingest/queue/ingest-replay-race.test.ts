@@ -11,6 +11,7 @@ import {
   rebuildRange,
   sqlStateOf,
 } from "@/ingest-replay";
+import { withPostgresTraceWrites } from "@/lib/platform/clickhouse/test-rows";
 import { runMigrations } from "@/lib/platform/db/migrate";
 
 /**
@@ -185,9 +186,9 @@ test("REBUILD does not retry an error that is not a serialization failure", asyn
       throw Object.assign(new Error("relation does not exist"), { code: "42P01" });
     },
   } as unknown as RebuildDb;
-  await assert.rejects(
-    rebuildRange(db, emptyRange(), { sleep: async () => undefined }),
-    /relation/,
+  // A REBUILD is refused with ClickHouse the only store: the Postgres rows it removes are the old store's.
+  await withPostgresTraceWrites(() =>
+    assert.rejects(rebuildRange(db, emptyRange(), { sleep: async () => undefined }), /relation/),
   );
   assert.equal(tries, 1);
 });

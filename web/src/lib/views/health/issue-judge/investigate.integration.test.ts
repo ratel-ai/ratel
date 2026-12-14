@@ -48,7 +48,6 @@ import { sessionsOf } from "./sessions";
 fillEvalGateSeams();
 
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
 const ANCHOR_MS = Date.UTC(2026, 10, 9, 12);
 const NOW = new Date(ANCHOR_MS + HOUR);
 const demo = buildProblemsDemo({ anchorMs: ANCHOR_MS });

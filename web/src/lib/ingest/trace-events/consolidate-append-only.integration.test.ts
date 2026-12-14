@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import { parseTraceEvents } from "@/lib/ingest/trace-events/parse";
 import { insertTraceEvents, type TraceDb } from "@/lib/ingest/trace-events/queries";
-import * as schema from "@/lib/platform/db/tables";
 import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
+import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { listIntentGraphRuntimeStatus } from "@/lib/readings/intent-graph/queries";
 
@@ -114,7 +114,7 @@ test("without append-only the same fact does open the era (the comparison the te
 });
 
 test("an append-only status event is stored but never written to the ranking status", async () => {
-  const { client, db } = await setup();
+  const { db } = await setup();
   const status = fact({
     type: "usage_ranking_status",
     status: "inactive",

@@ -1,3 +1,4 @@
+import { resetConfigForTests } from "@/config";
 import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 
 /**
@@ -71,4 +72,21 @@ export async function chTablesWith(text: string): Promise<string[]> {
     if (n > 0) found.push(name);
   }
   return found;
+}
+
+/**
+ * Runs the work with the setting `telemetry.clickhouse.only` off: the writers store the trace data
+ * in Postgres too. Only for a test of a Postgres write that is still there (it goes with the
+ * writers).
+ */
+export async function withPostgresTraceWrites<T>(work: () => Promise<T>): Promise<T> {
+  const before = process.env.CLICKHOUSE_ONLY;
+  delete process.env.CLICKHOUSE_ONLY;
+  resetConfigForTests();
+  try {
+    return await work();
+  } finally {
+    if (before !== undefined) process.env.CLICKHOUSE_ONLY = before;
+    resetConfigForTests();
+  }
 }

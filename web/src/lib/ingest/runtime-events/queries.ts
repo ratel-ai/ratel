@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
 import {
   chCountRuntimeEvents,
   chGetRuntimeEvent,
@@ -232,5 +232,5 @@ function runtimeEventRejectWhere(projectId: string, filters: Omit<RuntimeEventFi
 
 function pageSize(limit: number | undefined): number {
   if (!Number.isFinite(limit)) return DEFAULT_LIMIT;
-  return Math.min(MAX_LIMIT, Math.max(1, Math.floor(limit!)));
+  return Math.min(MAX_LIMIT, Math.max(1, Math.floor(limit as number)));
 }

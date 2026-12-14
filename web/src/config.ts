@@ -239,13 +239,6 @@ export const CONFIG_SCHEMA = schema({
     migrateOnBoot: optional("DATABASE_MIGRATE_ON_BOOT", flagValue),
     /** Where the migrations are; the image sets it. */
     migrationsDir: optional("MIGRATIONS_DIR", trimmed),
-    /**
-     * The database RQL queries run on (a read replica, or a user of its own); unset, `url`. RQL
-     * always has a small pool of its own, so it never takes a connection of the primary pool. A
-     * login of its own, a member of `ratel_rql` only, makes the database a second wall around the
-     * RQL views (the RQL README, "The login of RQL").
-     */
-    rqlUrl: optional("RQL_DATABASE_URL", trimmed, { sensitive: true }),
   },
   jobs: {
     /** Unset: in process for the open-source edition, external for the others. */

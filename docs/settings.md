@@ -76,7 +76,6 @@ Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404.
 | `DATABASE_SUPPLEMENTARY_READ_TIMEOUT_MS` | `database.supplementaryReadTimeoutMs` | `5000` | The statement timeout of a page's optional reads, which the page shows without when they are slow. |
 | `DATABASE_MIGRATE_ON_BOOT` | `database.migrateOnBoot` | unset | Unset: on for the open-source edition, off for the others. Values: `true`, `1`, `false` or `0`. |
 | `MIGRATIONS_DIR` | `database.migrationsDir` | unset | Where the migrations are; the image sets it. |
-| `RQL_DATABASE_URL` | `database.rqlUrl` | unset | **Secret.** The database RQL queries run on (a read replica, or a user of its own); unset, `url`. RQL always has a small pool of its own, so it never takes a connection of the primary pool. A login of its own, a member of `ratel_rql` only, makes the database a second wall around the RQL views (the RQL README, "The login of RQL"). |
 
 ## Telemetry store: ClickHouse
 

@@ -41,7 +41,7 @@ before(async () => {
       hasError: false,
       inputTokens: 1200,
       outputTokens: 80,
-      costUsd: 0.01,
+      costUsd: "0.01",
       models: ["m"],
       tools: ["search", "fetch"],
       spansMaxReceivedAt: new Date(),

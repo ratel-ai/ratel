@@ -18,7 +18,7 @@ Dashboards and alerts both call it. Kind `sql` (RQL text) runs here too, through
 | `groups.ts` | a group-by of the flow, step flow, funnel and geography kinds: `topGroupValues` (one bounded query on the ClickHouse `traces`: the values of the most traces in the window under the query's and the page's filters, a task by `trace_tasks`, the traces without a value as one group, and how many values there are), `runGrouped` (each value's query, `GroupedResult` with the values left out; the small queries of one project take a place in a gate of the process, `GROUP_QUERIES_PER_PROJECT` = 2, whatever widget or tool asks, and a failed one is null) |
 | `group-query.ts` | `groupQuery`: the query of one value, one more clause (its value, `withoutProperties` or `without` for none) and no group-by; safe for the browser |
 | `geography.ts` | the geography kind: a measure by country, or by region of one country, from the codes on the ClickHouse `traces` |
-| `trace-fixture.ts` | test data in ClickHouse: spans as ingest stores them, with the summaries the sweep builds of them; `update` runs SQL on the staged spans and summaries, and `copyToClickHouse` copies the scorers and the turns' task lists a test inserted in Postgres |
+| `trace-fixture.ts` | test data in ClickHouse: spans as ingest stores them, with the summaries the sweep builds of them; `update` runs SQL on the staged spans and summaries, and `copyToClickHouse` copies the scorers, the turns' task lists and the events with their metrics a test inserted in Postgres |
 
 ## Catalog
 

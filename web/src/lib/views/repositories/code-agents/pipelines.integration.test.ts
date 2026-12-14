@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
+import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as platform from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -94,19 +96,30 @@ function deps(overrides: Partial<DetectJobDeps> = {}): DetectJobDeps {
 
 /** One span of an agent key an hour ago, under `caller`'s turn when given. */
 async function span(agentKey: string, caller?: string) {
-  await client.query(
-    `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, attributes, agent_key, caller_agent_key)
-     values ($1, $2, $3, $4, 'work', 1, 'other', $5, $5, 1, 0, '{}', $6, $7)`,
-    [
-      randomUUID(),
-      PROJECT,
-      randomUUID().replaceAll("-", ""),
-      randomUUID().replaceAll("-", "").slice(0, 16),
-      new Date(NOW.getTime() - 60 * 60_000),
+  const at = new Date(NOW.getTime() - 60 * 60_000);
+  await seedSpans([
+    {
+      id: randomUUID(),
+      projectId: PROJECT,
+      traceId: randomUUID().replaceAll("-", ""),
+      spanId: randomUUID().replaceAll("-", "").slice(0, 16),
+      name: "work",
+      kind: 1,
+      spanClass: "other",
+      startedAt: at,
+      endedAt: at,
+      durationMs: 1,
+      statusCode: 0,
+      attributes: {},
       agentKey,
-      caller ?? null,
-    ],
-  );
+      callerAgentKey: caller ?? null,
+    },
+  ]);
+}
+
+/** Empties the spans of the test process's ClickHouse: the traces' keys are gone. */
+async function clearSpans() {
+  await testProcessClickHouse()!.client.command({ query: "TRUNCATE TABLE spans" });
 }
 
 async function linked(): Promise<Record<string, { key: string; source: string; score: number }>> {
@@ -146,7 +159,8 @@ after(async () => {
 
 beforeEach(async () => {
   sent = new Map();
-  await client.exec("delete from code_agents; delete from otel_spans;");
+  await client.exec("delete from code_agents;");
+  await clearSpans();
 });
 
 describe("an app with five pipelines", () => {
@@ -318,7 +332,7 @@ describe("an app with five pipelines", () => {
   test("an agent found by its key stays when its key leaves the traces' window", async () => {
     await span("draft_fix");
     await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
-    await client.exec("delete from otel_spans;");
+    await clearSpans();
     await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
     assert.deepEqual(
       (await agents()).map((row) => [row.agentKey, row.status]),

@@ -93,7 +93,7 @@ day of every project inside one step. No drain ended for 30 minutes, and the bac
 
 `runMigrationStep` (`migrate.ts`) runs the Postgres migrations, then the ClickHouse ones. A
 ClickHouse error is logged as `clickhouse_migration_failed` and the step succeeds; a Postgres error
-fails it. The gates (`clickHouseWritesEnabled`, `clickHouseReadyForRql`) read
+fails it. The gates (`clickHouseWritesEnabled`, `clickHouseReadyForReads`) read
 `readiness-state.ts`: ClickHouse is used only when each journal holds every file of its folder.
 `readiness.ts` checks at the start of a process, and again at most once a minute while it is not
 complete. The test is `synthesis/rql/tests/clickhouse-readiness.integration.test.ts`.
@@ -157,9 +157,6 @@ laptop and fail in CI (`clickHouseSkip`).
   one of the six tables of decision events-move with no ClickHouse path in the file
   (`telemetryReadClient()`, `onlyReadClient()`, a stage, …), unless `ALLOWED` names the file with
   the reason. A net per file, not per statement.
-- `only-readers.integration.test.ts`: the readers that the read guard found (the alert baseline of
-  onboarding, the playground's frequent asks, the trace reanalysis, and the figures of the project
-  agent's demo, RTL-2289) give on ClickHouse what they give on Postgres.
 
 ## ClickHouse as the only store (`only.ts`)
 
@@ -185,9 +182,9 @@ rolls back the tool counters and sources of the batch, and the queue tries it ag
 of the three tables still runs. `trace_event_rejects`, `tool_usage_counters` and
 `intent_graph_runtime_status` stay in Postgres.
 
-The ingest reads stored spans and logs from ClickHouse with the setting on (`onlyReadClient()`; the
-reads are in `ingest/otlp/clickhouse-reads.ts` and `ingest/attribute-mappings/clickhouse-reads.ts`),
-and the telemetry reads are on ClickHouse (`telemetryReadStore`). Some reads look for a row the same
+Every read of the trace data is on ClickHouse (`telemetryReadClient()`), the ingest's reads of
+stored spans and logs too (`ingest/otlp/clickhouse-reads.ts`,
+`ingest/attribute-mappings/clickhouse-reads.ts`). Some reads look for a row the same
 batch wrote a moment before (a log joined to its span). The one rule for this is
 `readAfterWriteSettings`: on a cluster, each write of the setting waits for every replica of the shard
 (`insert_quorum` = the replica count), so a read on any replica sees it. A replica that is down or

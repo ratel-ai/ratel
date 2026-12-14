@@ -1,10 +1,10 @@
+import { listTopSearchQueriesCh } from "@/lib/ingest/trace-events/clickhouse-read";
 import {
   type ConsolidateTraceEventsOptions,
   consolidateTraceEvents,
   type TraceEventIngestDb,
 } from "@/lib/ingest/trace-events/consolidate";
 import { deterministicEventId, type ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
-import { listTopSearchQueriesCh } from "@/lib/ingest/trace-events/clickhouse-read";
 import { type NewTraceEventReject, traceEventRejects } from "@/lib/ingest/trace-events/schema";
 import { all, ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";

@@ -1,7 +1,7 @@
 import { GEN_AI } from "@/lib/ingest/otlp/constants";
 import { ch, chRows, fromChDateTime, raw } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
-import { getDb } from "@/lib/platform/db/client";
+import type { getDb } from "@/lib/platform/db/client";
 import {
   MAX_SESSION_RUNS,
   type RunSpanRow,

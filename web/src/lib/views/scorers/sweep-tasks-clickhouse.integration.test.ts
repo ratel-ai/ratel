@@ -3,10 +3,7 @@ import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { writeTurnTracesToClickHouse } from "@/lib/ledger/turns/clickhouse-write";
-import {
-  seedTraceEvents,
-  seedTraceSummaries,
-} from "@/lib/platform/clickhouse/seed/test-support";
+import { seedTraceEvents, seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";

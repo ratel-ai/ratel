@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import {
-  chTestRows,
-  clearTraceTables,
-  settleSpans,
-} from "@/lib/platform/clickhouse/test-rows";
+import { chTestRows, clearTraceTables, settleSpans } from "@/lib/platform/clickhouse/test-rows";
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 import { listTraceProperties, setTracePropertyState } from "./store";

@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { eventMetrics, events } from "@/lib/ingest/otlp/schema";
 import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
 import { ch, chRows, fromChDateTime } from "@/lib/platform/clickhouse/read-sql";

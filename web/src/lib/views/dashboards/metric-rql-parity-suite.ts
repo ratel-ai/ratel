@@ -9,6 +9,7 @@ import {
   QUERY_VERSION,
   type SqlQuery,
 } from "@/lib/contracts/query";
+import { modelCallsReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { writeClickHouse } from "@/lib/platform/clickhouse/write";
 import {
   METRICS,
@@ -125,6 +126,17 @@ export function metricRqlParitySuite(file: string): void {
       await writeClickHouse(database.db as never, scorersReader, [
         { projectId: PROJECT, key: scorerId },
       ]);
+    // The model calls of the fixture's events reach ClickHouse as ingest writes them: RQL reads
+    // `prompts` there.
+    const events = await database.client.query<{ id: string }>(
+      "select id::text as id from events where project_id = $1",
+      [PROJECT],
+    );
+    await writeClickHouse(
+      database.db as never,
+      modelCallsReader,
+      events.rows.map(({ id }) => ({ projectId: PROJECT, key: id })),
+    );
     ch = await createProcessRqlClickHouse();
     metricSeams.sql = sqlQueryRunner({
       run: { executor: ch.executor, gate: createRqlGate(), observe: async () => {} },

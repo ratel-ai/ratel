@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
 import { type ApproverRights, approverRefusal } from "@/lib/agents/cards/rights";
 import { riskClass } from "@/lib/agents/tools/risk";
@@ -35,6 +36,8 @@ import {
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { buildRegistry } from "@/lib/mcp/registry";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import { listTraces } from "@/lib/synthesis/traces/queries";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 import { listSessionList } from "@/lib/synthesis/traces/v2/sessions-list";
@@ -45,6 +48,8 @@ import {
 } from "./attribute-mappings";
 import { defaultPropertyOperationDeps, propertyReadOperations } from "./properties";
 import {
+  chTable,
+  clearTraceData,
   KEY_AUTH,
   type Monitoring,
   monitoring,
@@ -186,10 +191,10 @@ before(async () => {
 });
 beforeEach(async () => {
   await m.client.exec(`
-    delete from project_attribute_mappings; delete from trace_turns; delete from trace_events;
-    delete from otel_trace_summaries; delete from otel_spans; delete from events; delete from jobs;
-    update projects set trace_turns_built_through = null;
+    delete from project_attribute_mappings; delete from trace_turns; delete from events;
+    delete from jobs; update projects set trace_turns_built_through = null;
   `);
+  await clearTraceData();
   m.events.length = 0;
   failedReads.length = 0;
   readFails = false;
@@ -253,7 +258,21 @@ async function build(projectId = PROJECT): Promise<void> {
     salt: "test-salt",
   };
   await buildProjectTraceTurns(projectId, deps);
-  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+  await refreshSummaries();
+}
+
+/**
+ * The summary sweep. It reads a span from ClickHouse once the span is a minute old
+ * (`CLICKHOUSE_VISIBILITY_LAG_MS`, on the wall clock): the sweep runs two minutes later.
+ */
+async function refreshSummaries(): Promise<void> {
+  const realNow = Date.now;
+  Date.now = () => realNow() + 2 * 60_000;
+  try {
+    await refreshTraceSummaries({ visibilityLagMs: 0 }, m.db);
+  } finally {
+    Date.now = realNow;
+  }
 }
 
 /** Each export stored, with the build and the summary sweep that run after it. */
@@ -277,10 +296,12 @@ async function mapKey(...keys: string[]): Promise<void> {
   assert.ok(result.ok, JSON.stringify(result));
 }
 
+/** One column of the project's rows of a ClickHouse table (`traces`, `spans`, `trace_events`). */
 async function column(table: string, sql: string): Promise<(string | null)[]> {
-  const { rows } = await m.client.query<{ id: string | null }>(
-    `select ${sql} as id from ${table} where project_id = $1 order by 1`,
-    [PROJECT],
+  const rows = await chTable<{ id: string | null }>(
+    table,
+    `${sql} AS id`,
+    `WHERE project_id = '${PROJECT}' ORDER BY 1`,
   );
   return rows.map((row) => row.id);
 }
@@ -301,7 +322,7 @@ const sessions = async (projectId = PROJECT) =>
 async function assertSession(session: string, tools: number): Promise<void> {
   assert.deepEqual(await turns(), [{ session, key: `otlp:${TRACE}`, tools }], "one turn");
   assert.deepEqual(await sessions(), [session], "the Sessions list");
-  assert.deepEqual(await column("otel_trace_summaries", "session_id"), [session], "the summary");
+  assert.deepEqual(await column("traces", "session_id"), [session], "the summary");
   assert.ok(await loadSessionReplay(PROJECT, session, m.db), "get_session finds the session");
 }
 
@@ -309,7 +330,7 @@ test("the mapped key alone makes the session, the same in every store", async ()
   await mapKey();
   await deliver(otlp([run(mapped("order-1001")), tool(), chat(), search()]));
   await assertSession("order-1001", 1);
-  assert.deepEqual(await column("otel_spans", "distinct session_id"), ["order-1001"]);
+  assert.deepEqual(await column("spans", "distinct session_id"), ["order-1001"]);
   // The tool call, the search, the model call and the run.
   assert.deepEqual(
     await column("trace_events", "type || ' ' || session_id"),
@@ -320,11 +341,13 @@ test("the mapped key alone makes the session, the same in every store", async ()
 test("with no mapping the key is an attribute and nothing more", async () => {
   await deliver(otlp([run({ ...mapped("order-1001"), ...standard("conv-1") }), tool()]));
   await assertSession("conv-1", 1);
-  assert.deepEqual(await column("otel_spans", "distinct session_id"), ["conv-1"]);
-  const { rows } = await m.client.query<{ n: number }>(
-    "select count(*)::int as n from otel_spans where session_key_rank is not null",
+  assert.deepEqual(await column("spans", "distinct session_id"), ["conv-1"]);
+  const rows = await chTable<{ n: string }>(
+    "spans",
+    "count() AS n",
+    "WHERE session_key_rank IS NOT NULL",
   );
-  assert.equal(rows[0]?.n, 0);
+  assert.equal(Number(rows[0]?.n), 0);
 });
 
 test("the mapped key wins over the standard one that a framework sets on each span", async () => {
@@ -332,7 +355,7 @@ test("the mapped key wins over the standard one that a framework sets on each sp
   const conv = standard("conv-1");
   await deliver(otlp([run({ ...conv, ...mapped("order-1001") }), tool(conv), chat(conv)]));
   await assertSession("order-1001", 1);
-  assert.deepEqual(await column("otel_spans", "distinct session_id"), ["order-1001"]);
+  assert.deepEqual(await column("spans", "distinct session_id"), ["order-1001"]);
 });
 
 const child = () => [
@@ -393,7 +416,7 @@ test("a number is read as its text, a value is cut at 256 and a blank one is abs
   await assertSession("1001", 1);
   await send(otlp([run(mapped("x".repeat(300)), { trace: "b".repeat(32) })]));
   assert.deepEqual(
-    (await column("otel_spans", "distinct session_id")).sort(),
+    (await column("spans", "distinct session_id")).sort(),
     ["1001", "x".repeat(256)].sort(),
   );
 });
@@ -497,12 +520,16 @@ const redaction = (over: Partial<PiiIngestDeps> = {}) =>
   });
 /** The stored rows that hold the text, in any column. */
 async function rowsWith(text: string): Promise<number> {
-  const { rows } = await m.client.query<{ n: number }>(
-    `select ((select count(*) from otel_spans t where strpos(t::text, $1) > 0)
-      + (select count(*) from trace_events t where strpos(t::text, $1) > 0))::int as n`,
-    [text],
-  );
-  return rows[0]?.n ?? 0;
+  let n = 0;
+  for (const table of ["spans", "trace_events"]) {
+    const rows = await chTable<{ n: string }>(
+      table,
+      "count() AS n",
+      `WHERE position(formatRow('JSONEachRow', *), '${text}') > 0`,
+    );
+    n += Number(rows[0]?.n ?? 0);
+  }
+  return n;
 }
 
 for (const [order, exports] of [
@@ -564,20 +591,20 @@ test("PII Redaction and the mapping each keep their own rule when their read fai
   await send(otlp([run({ ...mapped(EMAIL), ...standard("conv-1") })]), SECRET_KEY, {
     redaction: redaction(),
   });
-  assert.deepEqual(await column("otel_spans", "session_id"), ["conv-1"]);
+  assert.deepEqual(await column("spans", "session_id"), ["conv-1"]);
   assert.equal(await rowsWith(EMAIL), 0);
   assert.deepEqual(failedReads, ["attribute mapping read failed"]);
 
   // The switch of PII Redaction cannot be read: nothing of the export is stored.
   readFails = false;
-  await m.client.exec("delete from otel_spans; delete from trace_events");
+  await clearTraceData();
   const away = async () => {
     throw new Error("the database is away");
   };
   await assert.rejects(
     send(otlp([run(mapped(EMAIL))]), SECRET_KEY, { redaction: redaction({ available: away }) }),
   );
-  assert.deepEqual(await column("otel_spans", "session_id"), []);
+  assert.deepEqual(await column("spans", "session_id"), []);
 });
 
 test("PII Redaction: a preview over masked values says that its counts are not those of new traces", async () => {
@@ -595,7 +622,7 @@ test("PII Redaction: a preview over masked values says that its counts are not t
   assert.match(masked.warnings[0]?.message ?? "", /6 of the 6 traces/);
 
   // Once the key is mapped its new values are tokens, and the preview counts them.
-  await m.client.exec("delete from otel_spans");
+  await clearTraceData();
   await mapKey();
   await send(otlp(spans), SECRET_KEY, { redaction: redaction() });
   const tokens = await previewSessionKeys(PROJECT, [KEY], { db: m.db });
@@ -618,12 +645,19 @@ test("list_traces finds the runs of a mapped session by its id", async () => {
 test("a call that the Ratel SDK sent too is still counted one time", async () => {
   await mapKey();
   // The SDK knows the standard id of the session, not the project's key.
-  await m.client.query(
-    `insert into trace_events (id, project_id, type, session_id, occurred_at, client_event_id,
-       ingest_source, tool_id, payload)
-     values (gen_random_uuid(), $1, 'invoke_end', 'conv-1', $2, 'sdk-1', 'runtime', 'get_order', '{}')`,
-    [PROJECT, new Date(T0 + 200).toISOString()],
-  );
+  await seedTraceEvents([
+    {
+      id: randomUUID(),
+      projectId: PROJECT,
+      type: "invoke_end",
+      sessionId: "conv-1",
+      occurredAt: new Date(T0 + 200),
+      clientEventId: "sdk-1",
+      ingestSource: "runtime",
+      toolId: "get_order",
+      payload: {},
+    },
+  ]);
   await send(otlp([run({ ...standard("conv-1"), ...mapped("order-1001") }), tool()]));
   assert.deepEqual(await column("trace_events", "type || ' ' || session_id"), [
     "agent_run order-1001",
@@ -716,7 +750,7 @@ test("a preview warns about each key that makes poor sessions", async () => {
     ["a key of no span", 3, () => ({}), ["key_not_seen"]],
   ];
   for (const [name, count, attributes, expected] of cases) {
-    await m.client.exec("delete from otel_spans");
+    await clearTraceData();
     await send(manyTraces(count, attributes));
     assert.deepEqual(codes(await preview(KEY)), expected, name);
   }
@@ -730,7 +764,7 @@ test("a preview with a warning tells the agent to get the user's answer before i
   };
   await send(manyTraces(10, (n) => mapped(`request-${n}`)));
   assert.match(await hint(), /each warning.*Wait for the answer.*change_attribute_mapping/);
-  await m.client.exec("delete from otel_spans");
+  await clearTraceData();
   await send(manyTraces(10, (n) => mapped(`order-${n % 4}`)));
   assert.doesNotMatch(await hint(), /warning/);
 });
@@ -878,18 +912,17 @@ test("a key that can hold no session id is refused, with the reason", async () =
   assert.equal(!misplaced.ok && misplaced.error, "invalid_params");
 });
 
-test("a set is stored when the check of the stored traces fails, and says so", async () => {
-  const failing = Object.create(m.db, {
-    transaction: { value: () => Promise.reject(new Error("canceling statement")) },
-  });
-  const registry = buildRegistry(
-    attributeMappingWriteOperations({ ...m.deps, db: () => failing }, async () => false),
-  );
+test("a set is stored when the check of the stored traces fails, and says so", async (t) => {
+  // The check reads the stored spans from ClickHouse: its reads fail for this test.
+  const client = await telemetryReadClient();
+  t.mock.method(client, "query", () => Promise.reject(new Error("canceling statement")));
+  const registry = buildRegistry(attributeMappingWriteOperations(m.deps, async () => false));
   const result = await dispatchOperation(
     "change_attribute_mapping",
     { projectId: PROJECT, concept: "session", action: "set", keys: [KEY] },
     { registry, auth: personAuth(), projectOwner: async () => ({ organizationId: ORG }) },
   );
+  t.mock.restoreAll();
   assert.ok(result.ok, JSON.stringify(result));
   const { warnings } = result.data as { warnings: { code: string }[] };
   assert.deepEqual(

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, lt, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lt, or } from "drizzle-orm";
 import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import type { TurnSource } from "@/lib/ledger/types";
@@ -168,10 +168,9 @@ export async function loadTurnDetail(
     ),
   ];
   const events = await loadLiveTurnEvents(projectId, eventIds, db);
-  const traces = await loadKnownTraces(
-    projectId,
-    [...new Set([...events.values()].flatMap((e) => (e.traceId ? [e.traceId] : [])))],
-  );
+  const traces = await loadKnownTraces(projectId, [
+    ...new Set([...events.values()].flatMap((e) => (e.traceId ? [e.traceId] : []))),
+  ]);
   const [previousTurnId, nextTurnId] = await loadNeighbours(projectId, head, db);
   const detail = toTurnDetail(head, steps, events, traces, { previousTurnId, nextTurnId });
   const linked = await linkedOf(projectId, head, detail, db);

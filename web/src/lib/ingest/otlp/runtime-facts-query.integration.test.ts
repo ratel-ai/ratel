@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
-import { clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
+import { clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
 
 /** The duplicate check's read against a real schema: SDK invokes only, by session, tool and time. */

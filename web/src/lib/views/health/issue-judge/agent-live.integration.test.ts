@@ -243,7 +243,7 @@ const finding = (evidence: Array<{ sessionId: string; eventId: string }>) => ({
   group: "repeated_work",
 });
 
-const spanOf = async (client: PGlite, eventId: string) =>
+const spanOf = async (eventId: string) =>
   (
     await chTestRows<{ span_id: string }>(
       ch`SELECT span_id FROM trace_events FINAL WHERE project_id = ${PROJECT_ID} AND id = ${eventId}`,
@@ -340,15 +340,13 @@ test("a citation by span id of an event in the issue is kept; one outside the is
   );
   const result = await call(record(db), thread.threadId, {
     ...finding([
-      { sessionId: turn.session_id, eventId: await spanOf(client, turn.events[0]!) },
+      { sessionId: turn.session_id, eventId: await spanOf(turn.events[0]!) },
       {
         sessionId: turn.session_id,
-        eventId: (await spanOf(client, turn.events[1]!)).toUpperCase(),
+        eventId: (await spanOf(turn.events[1]!)).toUpperCase(),
       },
-      ...(outside[0]
-        ? [{ sessionId: turn.session_id, eventId: await spanOf(client, outside[0].id) }]
-        : []),
-      { sessionId: other.session_id, eventId: await spanOf(client, other.events[0]!) },
+      ...(outside[0] ? [{ sessionId: turn.session_id, eventId: await spanOf(outside[0].id) }] : []),
+      { sessionId: other.session_id, eventId: await spanOf(other.events[0]!) },
       { sessionId: turn.session_id, eventId: "0000000000000000" },
     ]),
   });
@@ -461,7 +459,7 @@ test("a scripted agent that spends to its budget still records its finding; with
   const run = async (signalId: string, turn: typeof first, warn: boolean) => {
     const thread = threads.find((t) => t.text.includes(`health:${signalId}`));
     assert.ok(thread);
-    const citation = { sessionId: turn.session_id, eventId: await spanOf(client, turn.events[0]!) };
+    const citation = { sessionId: turn.session_id, eventId: await spanOf(turn.events[0]!) };
     const scripted = spendingAgent(citation);
     const budgetUsd = 0.5;
     const maxSteps = 30;

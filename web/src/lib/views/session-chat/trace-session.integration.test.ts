@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedSpans, seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -35,8 +37,21 @@ async function setup(): Promise<{ client: PGlite; db: Db }> {
     messages: [{ role: "user", content: "Book a flight to Lisbon" }],
     input_message_count: 1,
   });
-  const span = (trace: string, id: string, at: string) =>
-    `(gen_random_uuid(), '${PROJECT}', '${trace}', '${id}', null, 'root', 1, 'other', '${at}', '${at}', 1, 1, '{}')`;
+  const span = (traceId: string, spanId: string, at: string) => ({
+    id: randomUUID(),
+    projectId: PROJECT,
+    traceId,
+    spanId,
+    parentSpanId: null,
+    name: "root",
+    kind: 1,
+    spanClass: "other",
+    startedAt: new Date(at),
+    endedAt: new Date(at),
+    durationMs: 1,
+    statusCode: 1,
+    attributes: {},
+  });
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Org', 'org');
     insert into projects (id, organization_id, name, slug) values ('${PROJECT}', '${ORG}', 'A', 'a'), ('${OTHER_PROJECT}', '${ORG}', 'B', 'b');
@@ -45,15 +60,25 @@ async function setup(): Promise<{ client: PGlite; db: Db }> {
       ('${TURN_2}', '${PROJECT}', 's1', 'otlp:${TRACE_OTLP}', 'otlp', 'otlp', 'closed', 'idle', '2026-10-20T10:05:00Z', '2026-10-20T10:05:02Z', '2026-10-20T10:05:02Z', false, 0);
     insert into trace_turn_steps (turn_id, project_id, ordinal, kind, event_type, trace_event_id, occurred_at, received_at, search_type, hit_count, hit_ids, took_ms) values
       ('${TURN_1}', '${PROJECT}', 1, 'search', 'search', '${SEARCH_EVENT}', '2026-10-20T10:00:02Z', '2026-10-20T10:00:02Z', 'search', 1, '{search_flights}', 400);
-    insert into trace_events (id, project_id, type, client_event_id, trace_id, occurred_at, payload) values
-      ('${SEARCH_EVENT}', '${PROJECT}', 'search', 'c1', '${TRACE_RUNTIME}', '2026-10-20T10:00:02Z', '{}');
     insert into events (id, project_id, trace_id, occurred_at, model, finish_reason, input_tokens, output_tokens, cached_tokens, cost_usd, latency_ms, payload) values
       ('${CALL_1}', '${PROJECT}', '${TRACE_RUNTIME}', '2026-10-20T10:00:00.500Z', 'm', 'stop', 100, 10, 0, 0.001, 100, '${call}');
-    insert into otel_spans (id, project_id, trace_id, span_id, parent_span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, attributes) values
-      ${span(TRACE_RUNTIME, "0000000000000001", "2026-10-20T10:00:00Z")},
-      ${span(TRACE_OTLP, "0000000000000002", "2026-10-20T10:05:00Z")},
-      ${span(TRACE_LONE, "0000000000000003", "2026-10-20T11:00:00Z")};
   `);
+  await seedTraceEvents([
+    {
+      id: SEARCH_EVENT,
+      projectId: PROJECT,
+      type: "search",
+      clientEventId: "c1",
+      traceId: TRACE_RUNTIME,
+      occurredAt: new Date("2026-10-20T10:00:02Z"),
+      payload: {},
+    },
+  ]);
+  await seedSpans([
+    span(TRACE_RUNTIME, "0000000000000001", "2026-10-20T10:00:00Z"),
+    span(TRACE_OTLP, "0000000000000002", "2026-10-20T10:05:00Z"),
+    span(TRACE_LONE, "0000000000000003", "2026-10-20T11:00:00Z"),
+  ]);
   return { client, db: drizzle(client, { schema }) as unknown as Db };
 }
 

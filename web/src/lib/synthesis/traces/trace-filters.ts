@@ -31,8 +31,8 @@ export interface TraceFilter {
   sessions?: readonly string[];
   /**
    * Tasks (Agent health workflow ids) the trace ran in: a run of the task (`trace_turns.workflow_id`)
-   * is the trace's `otlp:<trace id>` turn, or holds an event of the trace, as a scorer of tasks reads
-   * them (`views/scorers/traces.ts#taskTraces`).
+   * is the trace's `otlp:<trace id>` turn, or holds an event of the trace. ClickHouse's `trace_tasks`
+   * holds each trace's tasks (`clickhouse/trace-filter-sql.ts`).
    */
   tasks?: readonly string[];
   /**

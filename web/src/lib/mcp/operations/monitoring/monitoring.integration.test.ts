@@ -23,6 +23,7 @@ import { alertReadOperations, alertWriteOperations } from "./alerts";
 import { locationReadOperations, locationWriteOperations } from "./locations";
 import { scorerReadOperations, scorerWriteOperations } from "./scorers";
 import {
+  clearTraceData,
   insertTrace,
   KEY_AUTH,
   type Monitoring,
@@ -82,8 +83,9 @@ before(async () => {
 });
 beforeEach(async () => {
   await m.client.exec(
-    "delete from trace_scorers; delete from alert_rules; delete from alert_destinations; delete from slack_connections; delete from otel_trace_summaries",
+    "delete from trace_scorers; delete from alert_rules; delete from alert_destinations; delete from slack_connections",
   );
+  await clearTraceData();
   m.set.channels = { ok: true, channels: [], partial: false };
   m.set.access = { ok: true, teamId: "T1", name: "alerts" };
   m.set.post = { ok: true };

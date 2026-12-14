@@ -95,7 +95,7 @@ async function seed(): Promise<void> {
         hasError: i + 1 <= failed,
         inputTokens: 10,
         outputTokens: 5,
-        costUsd: 0.5,
+        costUsd: "0.5",
         models: [],
         sessionId: session,
         spansMaxReceivedAt: new Date(),

@@ -15,7 +15,6 @@ import {
   SESSION,
   send,
   span,
-  T0,
   TRACE,
   tool,
   workflow,

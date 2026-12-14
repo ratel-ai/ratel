@@ -11,11 +11,7 @@ import { decodeOtlp } from "@/lib/ingest/otlp/decode";
 import { type PersistSpansDeps, persistDecodedSpans } from "@/lib/ingest/otlp/ingest-spans";
 import { insertEventsWithMetrics, insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
-import {
-  chTablesWith,
-  chTestRows,
-  settleSpans,
-} from "@/lib/platform/clickhouse/test-rows";
+import { chTablesWith, chTestRows, settleSpans } from "@/lib/platform/clickhouse/test-rows";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";

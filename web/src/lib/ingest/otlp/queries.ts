@@ -1,13 +1,4 @@
-import {
-  and,
-  eq,
-  getTableColumns,
-  gte,
-  inArray,
-  isNull,
-  lt,
-  sql,
-} from "drizzle-orm";
+import { and, eq, getTableColumns, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { CategorySplits, ToolsByName } from "@/lib/ingest/categorize";
 import type { ContextSource } from "@/lib/ingest/context";
@@ -39,12 +30,12 @@ import {
   withOnlyRetries,
   writeVersion,
 } from "@/lib/platform/clickhouse/only";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import {
   withClickHouseWrites,
   writeClickHouse,
   writeClickHouseRows,
 } from "@/lib/platform/clickhouse/write";
-import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";

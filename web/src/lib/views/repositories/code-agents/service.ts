@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { REPOSITORY_DETECT_JOB } from "@/lib/jobs/kinds";
 import { jobs } from "@/lib/jobs/schema";

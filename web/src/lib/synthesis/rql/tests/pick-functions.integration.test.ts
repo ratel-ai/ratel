@@ -159,7 +159,7 @@ async function seed(seeded: readonly Row[]): Promise<void> {
       hasError: false,
       inputTokens: 1,
       outputTokens: 1,
-      costUsd: row.cost,
+      costUsd: String(row.cost),
       models: [],
       tools: row.tools,
       sessionId: row.session,

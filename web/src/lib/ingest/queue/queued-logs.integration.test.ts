@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
+import { fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
+import { chTestRows } from "@/lib/platform/clickhouse/test-rows";
 import { createFreshPGlite } from "@/lib/platform/db/test-support";
 import {
   type Deployment,
@@ -19,8 +21,6 @@ import {
   setupDeployment,
   testQueue,
 } from "./test-support";
-import { fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
-import { chTestRows } from "@/lib/platform/clickhouse/test-rows";
 
 const NOW = new Date("2026-11-20T10:00:00.000Z");
 

@@ -16,10 +16,10 @@ import {
   type GenAiLogStore,
 } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
 import type { DecodedSpan } from "@/lib/ingest/otlp/types";
+import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { ApiKey } from "@/lib/platform/projects/schema";
-import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 
 /**
  * Content sent as `gen_ai` log records

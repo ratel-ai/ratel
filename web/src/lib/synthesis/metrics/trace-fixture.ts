@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { modelCallsReader } from "@/lib/ingest/otlp/clickhouse-write";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import { writeTurnTracesToClickHouse } from "@/lib/ledger/turns/clickhouse-write";
 import { seedScores, seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
@@ -83,14 +84,22 @@ export async function traceDatabase() {
     /**
      * Runs SQL on the spans and summaries of the seeded traces (`otel_spans`,
      * `otel_trace_summaries`, staged from ClickHouse), and writes the rows it changed back.
+     * Statements are separated by `;` (none inside a literal).
      */
     async update(statements: string) {
-      await onStage(seeded, (tx) => tx.execute(sql.raw(statements)));
+      // One statement per call: a prepared statement holds one command.
+      const each = statements
+        .split(";")
+        .map((statement) => statement.trim())
+        .filter(Boolean);
+      await onStage(seeded, async (tx) => {
+        for (const statement of each) await tx.execute(sql.raw(statement));
+      });
     },
     /**
      * Copies to ClickHouse what its reads join from Postgres rows a test inserted: the scorers
-     * (`scorers`) and the task lists of the traces of the turns (`trace_tasks`), as the app's
-     * writers of those rows do.
+     * (`scorers`), the task lists of the traces of the turns (`trace_tasks`) and the events with
+     * their metrics (`model_calls`, the RQL view `prompts`), as the app's writers of those rows do.
      */
     async copyToClickHouse() {
       const { rows: scorers } = await client.query<{ project_id: string; id: string }>(
@@ -103,6 +112,15 @@ export async function traceDatabase() {
       );
       for (const { project_id, ids } of turns)
         await writeTurnTracesToClickHouse(orm as never, project_id, ids);
+      const { rows: events } = await client.query<{ project_id: string; id: string }>(
+        "select project_id::text as project_id, id::text as id from events",
+      );
+      if (events.length > 0)
+        await writeClickHouse(
+          orm as never,
+          modelCallsReader,
+          events.map(({ project_id, id }) => ({ projectId: project_id, key: id })),
+        );
     },
   };
 }

@@ -7,8 +7,12 @@ import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import { toOtelSpanRows } from "@/lib/ingest/otlp/span-rows";
 import type { DecodedSpan } from "@/lib/ingest/otlp/types";
 import { fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
-import { chTestCommand, chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
-import { resetConfigForTests } from "@/config";
+import {
+  chTestCommand,
+  chTestRows,
+  clearTraceTables,
+  withPostgresTraceWrites,
+} from "@/lib/platform/clickhouse/test-rows";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 
@@ -210,59 +214,48 @@ test("replaying a span batch is idempotent", async () => {
 // The Postgres write of the spans, still there next to ClickHouse's until the writers go: these two
 // run with the setting `telemetry.clickhouse.only` off.
 test("a 1001-span export is split into statements of at most 500 rows", () =>
-  withPostgresWrites(async () => {
-  const queryLog: LoggedQuery[] = [];
-  const { db } = await setup(queryLog);
-  const rows = Array.from({ length: 1_001 }, (_, i) =>
-    span({
-      id: `00000000-0000-8000-8000-${i.toString(16).padStart(12, "0")}`,
-      spanId: i.toString(16).padStart(16, "0"),
-    }),
-  );
+  withPostgresTraceWrites(async () => {
+    const queryLog: LoggedQuery[] = [];
+    const { db } = await setup(queryLog);
+    const rows = Array.from({ length: 1_001 }, (_, i) =>
+      span({
+        id: `00000000-0000-8000-8000-${i.toString(16).padStart(12, "0")}`,
+        spanId: i.toString(16).padStart(16, "0"),
+      }),
+    );
 
-  assert.deepEqual(await insertOtelSpans(PROJECT_ID, rows, db), {
-    accepted: 1_001,
-  });
+    assert.deepEqual(await insertOtelSpans(PROJECT_ID, rows, db), {
+      accepted: 1_001,
+    });
 
-  const inserts = queryLog.filter(({ query }) => query.startsWith('insert into "otel_spans"'));
-  assert.deepEqual(
-    inserts.map(({ query }) => insertedRowCount(query)),
-    [500, 500, 1],
-  );
-}));
+    const inserts = queryLog.filter(({ query }) => query.startsWith('insert into "otel_spans"'));
+    assert.deepEqual(
+      inserts.map(({ query }) => insertedRowCount(query)),
+      [500, 500, 1],
+    );
+  }));
 
 test("a failed later chunk rolls back earlier span inserts", () =>
-  withPostgresWrites(async () => {
-  const { client, db } = await setup();
-  const rows = Array.from({ length: 501 }, (_, i) =>
-    span({
-      id:
-        i === 500 ? "invalid-uuid" : `00000000-0000-8000-8000-${i.toString(16).padStart(12, "0")}`,
-      spanId: i.toString(16).padStart(16, "0"),
-    }),
-  );
+  withPostgresTraceWrites(async () => {
+    const { client, db } = await setup();
+    const rows = Array.from({ length: 501 }, (_, i) =>
+      span({
+        id:
+          i === 500
+            ? "invalid-uuid"
+            : `00000000-0000-8000-8000-${i.toString(16).padStart(12, "0")}`,
+        spanId: i.toString(16).padStart(16, "0"),
+      }),
+    );
 
-  await assert.rejects(insertOtelSpans(PROJECT_ID, rows, db));
+    await assert.rejects(insertOtelSpans(PROJECT_ID, rows, db));
 
-  const result = await client.query<{ count: number }>(
-    "select count(*)::int as count from otel_spans",
-  );
-  assert.equal(result.rows[0]?.count, 0);
-  assert.equal(await countRows(), 0);
-}));
-
-/** Runs the work with ClickHouse not the only store: the spans are written to Postgres too. */
-async function withPostgresWrites<T>(work: () => Promise<T>): Promise<T> {
-  const before = process.env.CLICKHOUSE_ONLY;
-  delete process.env.CLICKHOUSE_ONLY;
-  resetConfigForTests();
-  try {
-    return await work();
-  } finally {
-    if (before !== undefined) process.env.CLICKHOUSE_ONLY = before;
-    resetConfigForTests();
-  }
-}
+    const result = await client.query<{ count: number }>(
+      "select count(*)::int as count from otel_spans",
+    );
+    assert.equal(result.rows[0]?.count, 0);
+    assert.equal(await countRows(), 0);
+  }));
 
 function insertedRowCount(query: string): number {
   const valuesStart = query.indexOf(" values ");
@@ -386,20 +379,23 @@ test("an import rewrite updates every decoded column of a stored span and counts
      FROM spans FINAL WHERE id = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa'`,
   );
   const { attributes_json, ...stored } = row;
-  assert.deepEqual({ ...stored, attributes: JSON.parse(attributes_json), received_now: row.received_now === 1 }, {
-    name: "kb.search",
-    span_class: "tool",
-    operation_name: "execute_tool",
-    parent_span_id: "1111111111111111",
-    status_code: 2,
-    duration_ms: 400,
-    model: "m",
-    input_tokens: 7,
-    cost_usd: "0.01",
-    attributes: { "ratel.tool.inferred": true },
-    // A newer receipt time: the trace summary sweep recomputes the trace.
-    received_now: true,
-  });
+  assert.deepEqual(
+    { ...stored, attributes: JSON.parse(attributes_json), received_now: row.received_now === 1 },
+    {
+      name: "kb.search",
+      span_class: "tool",
+      operation_name: "execute_tool",
+      parent_span_id: "1111111111111111",
+      status_code: 2,
+      duration_ms: 400,
+      model: "m",
+      input_tokens: 7,
+      cost_usd: "0.01",
+      attributes: { "ratel.tool.inferred": true },
+      // A newer receipt time: the trace summary sweep recomputes the trace.
+      received_now: true,
+    },
+  );
   assert.equal(await countRows(), 2);
 });
 

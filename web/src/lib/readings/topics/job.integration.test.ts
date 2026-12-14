@@ -106,7 +106,12 @@ function specs(): Spec[] {
 
 /** An event of the project, as `seedEvents` writes it to ClickHouse. */
 function event(row: Omit<SeedEvent, "id" | "projectId" | "receivedAt">): SeedEvent {
-  return { id: randomUUID(), projectId: PROJECT_ID, receivedAt: row.occurredAt, ...row };
+  return {
+    id: randomUUID(),
+    projectId: PROJECT_ID,
+    receivedAt: row.occurredAt ?? undefined,
+    ...row,
+  };
 }
 
 /** The `turn_start` event that carries a turn's user message. */

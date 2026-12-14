@@ -11,11 +11,13 @@ import { drainIngestBatches } from "@/lib/ingest/queue/drain";
 import { decodeEnvelope, encodeEnvelope } from "@/lib/ingest/queue/envelope";
 import { persistIngestBatch } from "@/lib/ingest/queue/persist";
 import {
+  countRows,
   type Deployment,
   dumpTables,
   envelopeHandler,
   envelopeOf,
   eventsRouteDeps,
+  holdTraceStore,
   type IngestBody,
   ingestRequest,
   ingestThroughLane,
@@ -24,9 +26,11 @@ import {
   PROJECT_ID,
   persistDeps,
   setupDeployment,
+  tablesWith,
   tracesRouteDeps,
 } from "@/lib/ingest/queue/test-support";
 import { handleRuntimeEventsRequest } from "@/lib/ingest/trace-events/route-handler";
+import { chTestRows } from "@/lib/platform/clickhouse/test-rows";
 import { piiRedactionDecided } from "@/lib/platform/pii-redaction-flag";
 
 /**
@@ -216,30 +220,12 @@ function eventsBody(): IngestBody {
   });
 }
 
-/** The tables with a row that holds the text anywhere. */
-async function tablesWith({ client }: Deployment, text: string): Promise<string[]> {
-  const { rows } = await client.query<{ name: string }>(
-    "select table_name as name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'",
-  );
-  const found: string[] = [];
-  for (const { name } of rows) {
-    const { rows: hits } = await client.query<{ n: number }>(
-      `select count(*)::int as n from "${name}" t where strpos(t::text, $1) > 0`,
-      [text],
-    );
-    if (hits[0].n > 0) found.push(name);
-  }
-  return found.sort();
-}
-
 async function assertNothingSentIsStored(target: Deployment): Promise<void> {
   for (const value of SENT) assert.deepEqual(await tablesWith(target, value), [], value);
 }
 
-async function count({ client }: Deployment, table: string): Promise<number> {
-  const { rows } = await client.query<{ n: number }>(`select count(*)::int as n from "${table}"`);
-  return rows[0].n;
-}
+/** How many rows a table holds: the trace tables are read from ClickHouse. */
+const count = countRows;
 
 const sendTraces = (target: Deployment, redaction?: ReturnType<typeof redactionOf>) =>
   handleTracesRequest(
@@ -270,20 +256,18 @@ test("a project's choice is stored, and its salt is made once", async () => {
 
 test("off: a project that did not turn redaction on is stored as before, with its raw body", async () => {
   await savePiiSettings(PROJECT_ID, { ...ON, enabled: false }, null, deployment.db as never);
+  // One deployment after the other: the trace tables of ClickHouse serve one at a time.
+  await holdTraceStore(deployment);
+  assert.equal((await sendTraces(deployment, redactionOf(deployment))).status, 202);
+  assert.equal(await count(deployment, "otlp_raw_exports"), 1);
+  assert.ok((await tablesWith(deployment, EMAIL)).includes("otel_spans"));
+  const ours = await dumpTables(deployment);
   const plain = await setupDeployment();
   try {
-    for (const [target, redaction] of [
-      [deployment, redactionOf(deployment)],
-      [plain, undefined],
-    ] as const) {
-      assert.equal((await sendTraces(target, redaction)).status, 202);
-    }
-    const ours = await dumpTables(deployment);
+    assert.equal((await sendTraces(plain)).status, 202);
     const { pii_redaction_settings: _settings, ...rest } = ours;
     const { pii_redaction_settings: _none, ...theirs } = await dumpTables(plain);
     assert.deepEqual(rest, theirs);
-    assert.equal(await count(deployment, "otlp_raw_exports"), 1);
-    assert.ok((await tablesWith(deployment, EMAIL)).includes("otel_spans"));
   } finally {
     await plain.client.close();
   }
@@ -304,8 +288,8 @@ test("traces: nothing that was sent is in a table, and the raw body is not kept"
       assert.ok((await tablesWith(fresh, mask)).length > 0, mask);
     }
     // A session that is an email is a token, the same on every row: sessions still group.
-    const { rows } = await fresh.client.query<{ session_id: string; end_user_id: string }>(
-      "select distinct session_id, end_user_id from otel_spans",
+    const rows = await chTestRows<{ session_id: string; end_user_id: string }>(
+      "SELECT DISTINCT session_id, end_user_id FROM spans FINAL",
     );
     assert.equal(rows.length, 1);
     assert.match(rows[0].session_id, /^\[EMAIL_[0-9a-f]{16}\]$/);

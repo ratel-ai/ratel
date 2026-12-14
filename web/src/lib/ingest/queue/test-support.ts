@@ -48,7 +48,7 @@ import {
 } from "@/lib/ingest/trace-events/route-handler";
 import { enqueueBuildTraceTurnsJob } from "@/lib/ledger/turns/queries";
 import { resolveProjectFromBearer } from "@/lib/platform/api-key-bearer";
-import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
+import { chTablesWith, chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import type { getDb } from "@/lib/platform/db/client";
 import * as tables from "@/lib/platform/db/tables";
 import { USAGE_TABLE } from "@/lib/platform/db/test-migrations";
@@ -142,6 +142,49 @@ async function readTraceRows(): Promise<TraceRows> {
 /** The trace rows of a deployment: ClickHouse's while it holds the store, else those it left. */
 async function traceRowsOf(client: PGlite): Promise<TraceRows> {
   return storeHolder === client ? readTraceRows() : (heldRows.get(client) ?? {});
+}
+
+/** Gives the ClickHouse store to this deployment (as a new one takes it), with empty trace tables. */
+export async function holdTraceStore({ client }: Deployment): Promise<void> {
+  await takeTraceStore(client);
+}
+
+/**
+ * The tables of the deployment with a row that holds the text anywhere: its Postgres tables, and
+ * the ClickHouse tables while it holds the store, under their Postgres names (`spans` is
+ * `otel_spans`).
+ */
+export async function tablesWith({ client }: Deployment, text: string): Promise<string[]> {
+  const { rows } = await client.query<{ name: string }>(
+    "select table_name as name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'",
+  );
+  const found: string[] = [];
+  for (const { name } of rows) {
+    const { rows: hits } = await client.query<{ n: number }>(
+      `select count(*)::int as n from "${name}" t where strpos(t::text, $1) > 0`,
+      [text],
+    );
+    if (hits[0].n > 0) found.push(name);
+  }
+  if (storeHolder === client) {
+    const postgresName = new Map<string, string>(
+      Object.entries(TRACE_TABLES).map(([name, table]) => [table, name]),
+    );
+    for (const table of await chTablesWith(text)) found.push(postgresName.get(table) ?? table);
+  }
+  return found.sort();
+}
+
+/** How many rows a table of the deployment has: a trace table's are in ClickHouse. */
+export async function countRows(deployment: Deployment, table: string): Promise<number> {
+  if (table in TRACE_TABLES) {
+    const rows = await traceRowsOf(deployment.client);
+    return rows[table]?.length ?? 0;
+  }
+  const { rows } = await deployment.client.query<{ n: number }>(
+    `select count(*)::int as n from "${table}"`,
+  );
+  return rows[0].n;
 }
 
 /** Another process of the deployment, over the same database or a connection of it that can end. */
@@ -592,7 +635,7 @@ const VOLATILE: Record<string, readonly string[]> = {
   otlp_raw_exports: ["id"],
   runtime_catalog_entries: ["first_seen_at"],
   runtime_event_sources: ["first_seen_at", "last_seen_at"],
-  trace_event_hits: ["id", "event_time"],
+  trace_event_hits: ["id", "event_time", "version"],
   // ClickHouse's own: the version of a row, and the times taken from its receipt.
   otel_spans: ["version"],
   otel_logs: ["version"],

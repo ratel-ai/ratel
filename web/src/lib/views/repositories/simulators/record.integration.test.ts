@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import { createFakeSimulatorModel } from "@/lib/contracts/simulator-model.fake";
+import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as platform from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -26,22 +27,28 @@ let agentId: string;
 /** One tool span of the agent key `support-agent`, `minutesAgo` before {@link NOW}. */
 async function toolSpan(tool: string, args: unknown, result: unknown, minutesAgo: number) {
   const at = new Date(NOW.getTime() - minutesAgo * 60_000);
-  await client.query(
-    `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, attributes, agent_key, operation_name)
-     values ($1, $2, $3, $4, 'execute_tool', 1, 'genai', $5, $5, 1, 0, $6, 'support-agent', 'execute_tool')`,
-    [
-      randomUUID(),
-      PROJECT,
-      randomUUID().replaceAll("-", ""),
-      randomUUID().replaceAll("-", "").slice(0, 16),
-      at,
-      JSON.stringify({
+  await seedSpans([
+    {
+      id: randomUUID(),
+      projectId: PROJECT,
+      traceId: randomUUID().replaceAll("-", ""),
+      spanId: randomUUID().replaceAll("-", "").slice(0, 16),
+      name: "execute_tool",
+      kind: 1,
+      spanClass: "genai",
+      startedAt: at,
+      endedAt: at,
+      durationMs: 1,
+      statusCode: 0,
+      attributes: {
         "gen_ai.tool.name": tool,
         "gen_ai.tool.call.arguments": JSON.stringify(args),
         "gen_ai.tool.call.result": JSON.stringify(result),
-      }),
-    ],
-  );
+      },
+      agentKey: "support-agent",
+      operationName: "execute_tool",
+    },
+  ]);
 }
 
 const drain = () =>

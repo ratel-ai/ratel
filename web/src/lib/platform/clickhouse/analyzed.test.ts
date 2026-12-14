@@ -35,10 +35,12 @@ test("the traces an edition skips are left out by trace id, on the column the re
   const read = await analysisReadClient(PROJECT, SINCE);
   assert.deepEqual(asked, [[PROJECT, SINCE]]);
   const plain = render(read.analyzed() as NonNullable<ReturnType<typeof read.analyzed>>);
-  assert.match(plain.query, /^trace_id NOT IN \{p0:Array\(String\)\}$/);
+  assert.match(plain.query, /^\(trace_id IS NULL OR trace_id NOT IN \{p0:Array\(String\)\}\)$/);
   assert.deepEqual(Object.values(plain.params), [["trace-a", "trace-b"]]);
-  const named = render(read.analyzed("s.trace_id") as NonNullable<ReturnType<typeof read.analyzed>>);
-  assert.match(named.query, /^s\.trace_id NOT IN /);
+  const named = render(
+    read.analyzed("s.trace_id") as NonNullable<ReturnType<typeof read.analyzed>>,
+  );
+  assert.match(named.query, /^\(s\.trace_id IS NULL OR s\.trace_id NOT IN /);
   assert.throws(() => read.analyzed("trace_id; DROP TABLE spans"), /not a column/);
 });
 

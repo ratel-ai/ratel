@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import { setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
 import { BARE, CHAT, ingestSessionUserExport, ROOT } from "./test-support";
-import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 
 /**
  * Session and end-user ids on the stored spans (RTL-321): an OTLP export POSTed to

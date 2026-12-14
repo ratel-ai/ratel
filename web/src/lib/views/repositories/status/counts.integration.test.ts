@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedSpans, seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as platform from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -25,32 +26,48 @@ async function trace(
 ): Promise<void> {
   const traceId = randomUUID().replaceAll("-", "");
   const startedAt = new Date(NOW.getTime() - hoursAgo * HOUR);
-  await client.query(
-    `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error, input_tokens, output_tokens, cost_usd, agents, spans_max_received_at)
-     values ($1, $2, $3, 1, false, 0, 0, 0, $4, $3)`,
-    [PROJECT, traceId, startedAt, agents],
-  );
+  await seedTraceSummaries([
+    {
+      projectId: PROJECT,
+      traceId,
+      startedAt,
+      durationMs: 1,
+      hasError: false,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: "0",
+      agents,
+      spansMaxReceivedAt: startedAt,
+    },
+  ]);
   if (version) {
     const root = randomUUID().replaceAll("-", "").slice(0, 16);
-    for (const [parent, value] of [
-      [null, version.root],
-      [root, version.child],
-    ] as const) {
-      await client.query(
-        `insert into otel_spans (id, project_id, trace_id, span_id, parent_span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, attributes)
-         values ($1, $2, $3, $4, $5, 'work', 1, 'other', $6, $6, 1, 0, $7)`,
+    await seedSpans(
+      (
         [
-          randomUUID(),
-          PROJECT,
+          [null, version.root],
+          [root, version.child],
+        ] as const
+      ).map(([parent, value]) => {
+        // The child starts first: the root's version still wins.
+        const at = new Date(startedAt.getTime() + (parent ? -1 : 1));
+        return {
+          id: randomUUID(),
+          projectId: PROJECT,
           traceId,
-          parent ? randomUUID().replaceAll("-", "").slice(0, 16) : root,
-          parent,
-          // The child starts first: the root's version still wins.
-          new Date(startedAt.getTime() + (parent ? -1 : 1)),
-          JSON.stringify({ "service.version": value }),
-        ],
-      );
-    }
+          spanId: parent ? randomUUID().replaceAll("-", "").slice(0, 16) : root,
+          parentSpanId: parent,
+          name: "work",
+          kind: 1,
+          spanClass: "other",
+          startedAt: at,
+          endedAt: at,
+          durationMs: 1,
+          statusCode: 0,
+          attributes: { "service.version": value },
+        };
+      }),
+    );
   }
   if (commit) {
     await client.query(

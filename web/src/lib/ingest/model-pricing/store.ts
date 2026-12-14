@@ -3,8 +3,8 @@ import { and, asc, desc, eq, gte, isNotNull, or, sql } from "drizzle-orm";
 import { projectModelPrices } from "@/lib/ingest/model-pricing/schema";
 import { events } from "@/lib/ingest/otlp/schema";
 import type { ModelPrice, PriceOverrides } from "@/lib/ingest/pricing";
-import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 
 /**

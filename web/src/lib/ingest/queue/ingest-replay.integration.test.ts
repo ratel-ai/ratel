@@ -28,6 +28,7 @@ import {
   usageOf,
 } from "@/lib/ingest/queue/test-support";
 import { processEvents } from "@/lib/ingest/trace-events/process-events";
+import { chTestCommand, chTestRows } from "@/lib/platform/clickhouse/test-rows";
 
 const json = (value: unknown) => ({
   contentType: "application/json",
@@ -171,6 +172,12 @@ async function stored(deployment: Deployment) {
   return tables;
 }
 
+/** Renames the stored spans of a trace, in ClickHouse. */
+function renameSpans(traceId: string, name: string): Promise<void> {
+  return chTestCommand(`INSERT INTO spans SELECT * REPLACE ('${name}' AS name, version + 1 AS version)
+    FROM spans FINAL WHERE trace_id = '${traceId}'`);
+}
+
 async function rebuild(
   deployment: Deployment,
   envelopes: Envelope[],
@@ -189,17 +196,19 @@ test("FILL restores rows deleted by hand, leaves the others unchanged and counts
   const before = await stored(deployment);
   const usage = await usageOf(deployment);
   assert.ok(usage > 0 && before.otel_spans.length === 2 && before.otel_logs.length === 1);
-  await deployment.client.exec(`
-    delete from otel_spans where trace_id = '${TRACE_A}';
-    delete from events where trace_id = '${TRACE_A}';
-    delete from otel_logs;
-    update otel_spans set name = 'changed by hand' where trace_id = '${TRACE_B}'`);
+  await deployment.client.exec(`delete from events where trace_id = '${TRACE_A}'`);
+  // The trace data is in ClickHouse: a row is deleted, or changed, by a newer version of it.
+  await chTestCommand(`INSERT INTO spans SELECT * REPLACE (1 AS is_deleted, version + 1 AS version)
+    FROM spans FINAL WHERE trace_id = '${TRACE_A}'`);
+  await chTestCommand(`INSERT INTO logs SELECT * REPLACE (1 AS is_deleted, version + 1 AS version)
+    FROM logs FINAL`);
+  await renameSpans(TRACE_B, "changed by hand");
   await deliver(replayHandler(deployment), envelopes);
-  const { rows } = await deployment.client.query<{ name: string }>(
-    `select name from otel_spans where trace_id = '${TRACE_B}'`,
+  const rows = await chTestRows<{ name: string }>(
+    `SELECT name FROM spans FINAL WHERE trace_id = '${TRACE_B}'`,
   );
   assert.deepEqual(rows, [{ name: "changed by hand" }], "a row that is there is left alone");
-  await deployment.client.exec(`update otel_spans set name = 'chat' where trace_id = '${TRACE_B}'`);
+  await renameSpans(TRACE_B, "chat");
   assert.deepEqual(await stored(deployment), before);
   assert.equal(await usageOf(deployment), usage);
 });

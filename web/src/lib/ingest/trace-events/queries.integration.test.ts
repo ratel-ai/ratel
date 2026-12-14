@@ -152,7 +152,7 @@ test("demo: top search queries this week (window excludes the old one)", async (
 });
 
 test("ingestion is idempotent: re-sending a batch inserts nothing new", async () => {
-  const { db, client } = await setup();
+  const { db } = await setup();
   const { valid } = parseTraceEvents(demoBatch());
 
   const first = await insertTraceEvents(PROJECT_ID, valid, db);
@@ -169,7 +169,7 @@ test("ingestion is idempotent: re-sending a batch inserts nothing new", async ()
 });
 
 test("envelope v2 correlation fields persist with the raw runtime event", async () => {
-  const { db, client } = await setup();
+  const { db } = await setup();
   const { valid, rejected } = parseTraceEvents([
     {
       v: 2,
@@ -341,7 +341,7 @@ test("anonymous rejects with one reason stay distinct per payload but dedupe rep
 });
 
 test("end_user_id is stored on the event, denormalized onto its hits, and drives the per-user reads", async () => {
-  const { db, client } = await setup();
+  const { db } = await setup();
   const { valid, rejected } = parseTraceEvents([
     // u-ada searches and finds review-pr; u-bob invokes it. For ada it's
     // "surfaced but never invoked"; project-wide it is NOT (bob invoked it).
@@ -515,25 +515,25 @@ test("runtime facts atomically consolidate sources, tool counters, search hits, 
   assert.deepEqual(
     experiment.rows.map((row) => ({ ...row, experiment_attrs: JSON.parse(row.experiment_attrs) })),
     [
-    {
-      event_name: "ratel.experiment.comparison",
-      event_id: "evt-experiment",
-      source_id: "worker-a",
-      experiment_name: "retrieval-v2",
-      experiment_selection_id: "selection-1",
-      experiment_arm: "candidate",
-      experiment_role: "shadow",
-      experiment_attrs: {
-        "ratel.experiment.agreement.exact_order": false,
-        "ratel.experiment.agreement.jaccard_at_k": 0.5,
-        "ratel.experiment.agreement.k": 3,
-        "ratel.experiment.agreement.overlap_count": 2,
-        "ratel.experiment.agreement.top1": true,
-        "ratel.experiment.served.arm": "control",
-        "ratel.experiment.shadow.arm": "candidate",
+      {
+        event_name: "ratel.experiment.comparison",
+        event_id: "evt-experiment",
+        source_id: "worker-a",
+        experiment_name: "retrieval-v2",
+        experiment_selection_id: "selection-1",
+        experiment_arm: "candidate",
+        experiment_role: "shadow",
+        experiment_attrs: {
+          "ratel.experiment.agreement.exact_order": false,
+          "ratel.experiment.agreement.jaccard_at_k": 0.5,
+          "ratel.experiment.agreement.k": 3,
+          "ratel.experiment.agreement.overlap_count": 2,
+          "ratel.experiment.agreement.top1": true,
+          "ratel.experiment.served.arm": "control",
+          "ratel.experiment.shadow.arm": "candidate",
+        },
       },
-    },
-  ],
+    ],
   );
 
   assert.deepEqual(await listSkillsSearchedButNeverInvoked(PROJECT_ID, {}, db), [
@@ -545,7 +545,7 @@ test("runtime facts atomically consolidate sources, tool counters, search hits, 
 });
 
 test("SDK experiment lifecycle fields map to canonical OTEL attributes", async () => {
-  const { db, client } = await setup();
+  const { db } = await setup();
   const { valid, rejected } = parseTraceEvents([
     {
       ...ev({
@@ -612,41 +612,41 @@ test("SDK experiment lifecycle fields map to canonical OTEL attributes", async (
   assert.deepEqual(
     rows.rows.map((row) => ({ ...row, experiment_attrs: JSON.parse(row.experiment_attrs) })),
     [
-    {
-      event_name: "ratel.experiment.drop",
-      experiment_attrs: {
-        "ratel.experiment.drop.reason": "fallback-consumed",
+      {
+        event_name: "ratel.experiment.drop",
+        experiment_attrs: {
+          "ratel.experiment.drop.reason": "fallback-consumed",
+        },
       },
-    },
-    {
-      event_name: "ratel.experiment.fallback",
-      experiment_attrs: {
-        "ratel.experiment.fallback.effective_arm": "control",
-        "ratel.experiment.fallback.reused_shadow": true,
+      {
+        event_name: "ratel.experiment.fallback",
+        experiment_attrs: {
+          "ratel.experiment.fallback.effective_arm": "control",
+          "ratel.experiment.fallback.reused_shadow": true,
+        },
       },
-    },
-    {
-      // The invoked tool's id is what lets the quality reads name the revealed
-      // target; the turn is the caller's ordinal for ordering replays.
-      event_name: "ratel.experiment.invocation",
-      experiment_attrs: {
-        "ratel.experiment.effective_arm": "control",
-        "ratel.experiment.invocation.age_ms": 12,
-        "ratel.experiment.invocation.attributed": true,
-        "ratel.experiment.invocation.rank": 1,
-        "ratel.experiment.invocation.tool_id": "search-logs",
-        "ratel.experiment.invocation.turn": 7,
+      {
+        // The invoked tool's id is what lets the quality reads name the revealed
+        // target; the turn is the caller's ordinal for ordering replays.
+        event_name: "ratel.experiment.invocation",
+        experiment_attrs: {
+          "ratel.experiment.effective_arm": "control",
+          "ratel.experiment.invocation.age_ms": 12,
+          "ratel.experiment.invocation.attributed": true,
+          "ratel.experiment.invocation.rank": 1,
+          "ratel.experiment.invocation.tool_id": "search-logs",
+          "ratel.experiment.invocation.turn": 7,
+        },
       },
-    },
-    {
-      event_name: "ratel.experiment.skip",
-      experiment_attrs: {
-        "ratel.experiment.skip.arm": "candidate",
-        "ratel.experiment.skip.concurrency": 2,
-        "ratel.experiment.skip.reason": "capacity",
+      {
+        event_name: "ratel.experiment.skip",
+        experiment_attrs: {
+          "ratel.experiment.skip.arm": "candidate",
+          "ratel.experiment.skip.concurrency": 2,
+          "ratel.experiment.skip.reason": "capacity",
+        },
       },
-    },
-  ],
+    ],
   );
 });
 
@@ -899,7 +899,7 @@ test("model-call rows are never superseded by the facts era (the SDK does not se
 });
 
 test("a runtime experiment fact merges into, not over, a richer OTLP log row", async () => {
-  const { db, client } = await setup();
+  const { db } = await setup();
   const rowId = deterministicEventId(PROJECT_ID, "evt-exp-merge");
   await seedLogs([
     {
@@ -1045,7 +1045,7 @@ test("disabling runtime ingest lets post-era OTLP derivations store again", asyn
 });
 
 test("a runtime fact replaces an earlier OTLP projection with the same event id", async () => {
-  const { db, client } = await setup();
+  const { db } = await setup();
   const { valid } = parseTraceEvents([
     {
       ...ev({ type: "search", query: "canonical facts", hits: [{ tool_id: "facts-tool" }] }),

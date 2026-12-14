@@ -20,6 +20,7 @@ import {
   writeTurnPage,
 } from "@/lib/ledger/turns/queries";
 import { loadFixture } from "@/lib/ledger/turns/real-fixtures";
+import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import type { ApiKey } from "@/lib/platform/projects/schema";
 import {
   type Db,
@@ -27,7 +28,6 @@ import {
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
 import { loadOtelFacts } from "@/lib/readings/trace-signals/signals/otel-facts-query";
-import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 
 /**
  * Real libraries' exports POSTed to the traces route, body by body as they
@@ -225,9 +225,9 @@ test("an MCP server without trace context: calls of the MCP session grouped into
   const { client } = await ingest("mcp-python-fastmcp-server-only");
   const stored = await runs(client);
   assert.equal(stored.length, 1);
-  assert.ok(stored[0]!.key.startsWith("otlp-run:"));
-  assert.equal(stored[0]!.session, "d28d1a5de2c1474693daef108e33e652");
-  assert.equal(stored[0]!.tools, RUN_TOOLS.join(">"));
+  assert.ok(stored[0]?.key.startsWith("otlp-run:"));
+  assert.equal(stored[0]?.session, "d28d1a5de2c1474693daef108e33e652");
+  assert.equal(stored[0]?.tools, RUN_TOOLS.join(">"));
   await client.close();
 });
 

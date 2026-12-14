@@ -8,8 +8,7 @@ import {
 } from "../agent-dimensions";
 
 /**
- * The span expressions of the trace reads in ClickHouse, each the twin of its Postgres one
- * (`query-text.ts`, `run-status-sql.ts`, `span-dimensions.ts`). They read the columns of the
+ * The span expressions of the trace reads in ClickHouse. They read the columns of the
  * `spans` table by their bare names. `attributes` is a `Map(String, String)` that holds a string
  * value as is and another as its JSON text, as `->>` reads it in Postgres.
  */

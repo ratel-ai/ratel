@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import type { TurnFixture } from "@/lib/ledger/test-support";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
 import {
   type Db,
   jobDeps,
   PROJECT_ID,
+  type SeededEvent,
+  seedFixtureEvents,
   seedLedger,
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
@@ -73,15 +78,16 @@ function fixtures() {
   });
 }
 
-async function seeded(): Promise<{ client: PGlite; db: Db }> {
+/** Gives each failed call its tool's error message. */
+function withMessage(row: SeededEvent): SeededEvent {
+  const message = row.type === "invoke_error" && row.toolId ? MESSAGES[row.toolId] : undefined;
+  return message ? { ...row, errorMessage: message } : row;
+}
+
+async function seeded(): Promise<{ client: PGlite; db: Db; seededFixtures: TurnFixture[] }> {
   const { client, db } = await setupDb();
-  await seedLedger(client, db, fixtures());
-  for (const [tool, message] of Object.entries(MESSAGES)) {
-    await client.query(
-      `update trace_events set error_message = $1 where type = 'invoke_error' and tool_id = $2`,
-      [message, tool],
-    );
-  }
+  const seededFixtures = fixtures();
+  await seedLedger(client, db, seededFixtures, withMessage);
   const result = await computeProjectTraceSignals(
     PROJECT_ID,
     { trigger: "manual" },
@@ -102,12 +108,17 @@ async function seeded(): Promise<{ client: PGlite; db: Db }> {
       ('${GROUP}', '${PROJECT_ID}', 1, 'update task', 'Update a task', '["${WAY}"]'::jsonb),
       ('${LONE}', '${PROJECT_ID}', 0, 'find a task', null, '[]'::jsonb);
     insert into intent_clusters (id, project_id, level, parent_id, label) values ('${WAY}', '${PROJECT_ID}', 0, '${GROUP}', 'mark task done');
+    -- The assignments still reference Postgres trace_events by a foreign key (until RTL-2282), so the searches keep a bare row there.
+    insert into trace_events (id, project_id, type, received_at, client_event_id, payload)
+    select s.trace_event_id, s.project_id, 'search', s.occurred_at, s.trace_event_id::text, '{}'::jsonb
+      from trace_turn_steps s join trace_turns t on t.id = s.turn_id
+     where s.kind = 'search' and s.ordinal = 1 and t.session_id < 's-18';
     insert into intent_cluster_assignments (project_id, trace_event_id, cluster_id, kind, session_id, occurred_at)
     select s.project_id, s.trace_event_id, case when t.session_id < 's-12' then '${WAY}'::uuid else '${LONE}'::uuid end, 'search', t.session_id, s.occurred_at
       from trace_turn_steps s join trace_turns t on t.id = s.turn_id
      where s.kind = 'search' and s.ordinal = 1 and t.session_id < 's-18';
   `);
-  return { client, db };
+  return { client, db, seededFixtures };
 }
 
 /**
@@ -124,19 +135,20 @@ async function withText(client: PGlite): Promise<void> {
     update trace_turn_outcomes set cause = 'correct_refusal', cause_source = 'model', satisfaction = 'unknown', reaction = 'asks_human' where session_id = 's-26';
     update trace_session_outcomes set outcome = 'escalated', outcome_source = 'model' where session_id = 's-29';
   `);
+  const starts = [];
   for (let i = 6; i <= 11; i += 1) {
-    await client.query(
-      `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, payload)
-       values (gen_random_uuid(), $1, 'turn_start', $2, $3, $3, $4, jsonb_build_object('user_message', 'x', 'turn_id', $5::text))`,
-      [
-        PROJECT_ID,
-        `s-${i.toString().padStart(2, "0")}`,
-        new Date(BASE + i * 60_000).toISOString(),
-        `start-${i}`,
-        i === 11 ? "turn-without-calls" : `turn-${i}`,
-      ],
-    );
+    starts.push({
+      id: randomUUID(),
+      projectId: PROJECT_ID,
+      type: "turn_start",
+      sessionId: `s-${i.toString().padStart(2, "0")}`,
+      occurredAt: new Date(BASE + i * 60_000),
+      receivedAt: new Date(BASE + i * 60_000),
+      clientEventId: `start-${i}`,
+      payload: { user_message: "x", turn_id: i === 11 ? "turn-without-calls" : `turn-${i}` },
+    });
   }
+  await seedTraceEvents(starts);
 }
 
 const load = (db: Db, over: Partial<Parameters<typeof loadSentimentPage>[0]> = {}) =>
@@ -258,15 +270,21 @@ test("a project with no outcome rows is the empty page", async () => {
 });
 
 test("cost is the model calls of each turn's traces, a shared trace split between its turns; without a costed call there is none", async () => {
-  const { client, db } = await seeded();
+  const { client, db, seededFixtures } = await seeded();
   const before = await load(db, { query: { ...DEFAULT_SENTIMENT_QUERY, sort: "cost" } });
   assert.equal(before.costKnown, false);
   assert.equal(before.query.sort, "impact", "nothing to order by cost yet");
   assert.equal(before.overview.failure.costUsd, null);
 
   // Each session runs in its own trace; sessions 19 and 20 share one. The send_report sessions' model calls cost 0.25 a trace.
+  await seedFixtureEvents(seededFixtures, (row) =>
+    withMessage({
+      ...row,
+      traceId:
+        row.sessionId === "s-19" || row.sessionId === "s-20" ? "tr-shared" : `tr-${row.sessionId}`,
+    }),
+  );
   await client.exec(`
-    update trace_events set trace_id = case when session_id in ('s-19', 's-20') then 'tr-shared' else 'tr-' || session_id end;
     insert into events (project_id, received_at, occurred_at, trace_id, cost_usd) values
       ('${PROJECT_ID}', '2026-09-01T10:00:00Z', '2026-09-01T10:00:00Z', 'tr-s-18', 0.25),
       ('${PROJECT_ID}', '2026-09-01T10:00:00Z', '2026-09-01T10:00:00Z', 'tr-shared', 0.25),

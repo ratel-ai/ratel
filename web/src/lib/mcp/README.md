@@ -76,9 +76,8 @@ RQL (Ratel Query Language, `synthesis/rql`) answers a trace question that no que
   (`listAttributeKeysAction`, over 30 days, 200 keys). `list_trace_properties` cannot: it lists only the keys a
   project can index, so it leaves out `gen_ai.*`, `ratel.*` and the other keys a span row keeps. It
   takes `since`/`until` (default: the last 24 hours; a longer window is cut to 30 days) and `limit`
-  (100 keys by default, at most 200; more keys mark the result `truncated`). One statement on the
-  primary pool, filtered on the project, under a `statement_timeout` of 5 seconds: it reads the
-  newest 5,000 spans of the window from `otel_spans_project_started_trace_idx` and expands the
+  (100 keys by default, at most 200; more keys mark the result `truncated`). One ClickHouse
+  statement on the project's spans: it reads the newest 5,000 spans of the window and expands the
   attributes of those rows only, so its cost does not grow with the window. `sample.complete` is
   false when the window holds more spans. Each key has `spans`, `share`, `types` (the `type` of
   RQL's `events`) and `distinctValues`. It has `values` (the 3 most frequent, cut to 80 characters)
