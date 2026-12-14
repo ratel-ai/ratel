@@ -151,10 +151,10 @@ test("a row: the kind's mark, the title with its tools in mono, the task and int
   // The Evidence column's cell (the same reading also sits under the title for a phone).
   const evidence = (row: string) => row.slice(row.lastIndexOf("data-evidence="));
   assert.match(evidence(merge), /^data-evidence="strong"/);
-  assert.equal(evidence(merge).match(/class="h-1\.5 w-2 bg-fg-muted"/g)?.length, 3);
+  assert.equal(evidence(merge).match(/class="size-1\.5 bg-fg-muted"/g)?.length, 3);
   const tighten = rows(untested).find((row) => row.includes('data-fix-kind="schema"'))!;
-  assert.equal(evidence(tighten).match(/class="h-1\.5 w-2 bg-fg-muted"/g)?.length, 1);
-  assert.equal(evidence(tighten).match(/class="h-1\.5 w-2 bg-mark-faint"/g)?.length, 2);
+  assert.equal(evidence(tighten).match(/class="size-1\.5 bg-fg-muted"/g)?.length, 1);
+  assert.equal(evidence(tighten).match(/class="size-1\.5 bg-mark-faint"/g)?.length, 2);
   // A fix with more tasks than fit says how many more.
   const retry = rows(untested).find((row) => row.includes('data-fix-kind="fail-clearly"'))!;
   assert.match(retry, /class="size-2 shrink-0 rounded-\[2px\] bg-chart-4"/);
@@ -707,6 +707,11 @@ test("proven fixes: no copy in the rows, and the archive box with the row's acti
     }),
   );
   const untested = table(html, "untested");
+  // With no copy in the rows, each table says where the instructions are.
+  assert.match(
+    visibleText(untested),
+    /Not tested yet 7 Open a fix for the instructions for your coding agent\./,
+  );
   for (const row of rows(untested)) assert.doesNotMatch(row, />Copy (prompt|instructions)</);
   const archives = (untested.match(/data-fix-row-archive=""/g) ?? []).length;
   assert.ok(archives > 0, "a fix that can be archived has its box");
@@ -724,4 +729,5 @@ test("proven fixes: no copy in the rows, and the archive box with the row's acti
     "untested",
   );
   assert.match(off, />Copy prompt</);
+  assert.doesNotMatch(off, /Open a fix for the instructions/);
 });

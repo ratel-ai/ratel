@@ -128,7 +128,7 @@ export function MeasuredEffectValue({
         )}
         data-replay={measured.direction}
       >
-        {measured.delta} <span className="font-normal text-fg-subtle">found</span>
+        {measured.delta} <span className="text-fg-subtle">found</span>
       </span>
     );
   return (
@@ -295,14 +295,14 @@ export function EvidenceBar({
   const filled = evidenceCells(evidence.strength);
   return (
     <span
-      className={cn("inline-flex items-center gap-2 whitespace-nowrap text-fg-muted", className)}
+      className={cn("inline-flex items-center gap-2 whitespace-nowrap text-fg-subtle", className)}
       data-evidence={evidence.strength}
     >
       <span aria-hidden className="inline-flex gap-[2px]">
         {[1, 2, 3].map((cell) => (
           <span
             key={cell}
-            className={cn("h-1.5 w-2", cell <= filled ? "bg-fg-muted" : "bg-mark-faint")}
+            className={cn("size-1.5", cell <= filled ? "bg-fg-muted" : "bg-mark-faint")}
           />
         ))}
       </span>

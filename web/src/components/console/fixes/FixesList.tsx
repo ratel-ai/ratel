@@ -73,6 +73,12 @@ const RELEASE_SIDES: { value: ReleaseSide; label: string }[] = [
 
 const ALL = "all";
 
+/**
+ * Proven fixes (`sessionIssues`): a row has no copy button, since the instructions for a coding
+ * agent are in the fix's Panel. Each table says where they are.
+ */
+const PROVEN_LINE = "Open a fix for the instructions for your coding agent.";
+
 /** An applied fix's verdict as status: working is green, still happening a warning, the rest neutral. */
 const VERDICT_TONE: Readonly<Record<FixVerdict, Exclude<Tone, "accent">>> = {
   working: "success",
@@ -521,7 +527,11 @@ export function FixesList({
           <KindIcon fix={fix} />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex min-w-0 items-center gap-3">
-              <FixTitle fix={fix} className="min-w-0 truncate font-medium text-fg" />
+              {/* Narrower than lg a title may take two lines before it is cut. */}
+              <FixTitle
+                fix={fix}
+                className="min-w-0 truncate font-medium text-fg max-lg:line-clamp-2 max-lg:whitespace-normal"
+              />
               <ShippedMark shipped={shippedFor(shipped, fix)} />
             </span>
             <span className="flex min-w-0">{pins(fix)}</span>
@@ -702,14 +712,20 @@ export function FixesList({
         <>
           {tested.length > 0 ? (
             <div id="fixes-tested" className="scroll-mt-6" data-fix-test="tested">
-              <Section title={<Counted label="Tested on your past runs" count={tested.length} />}>
+              <Section
+                title={<Counted label="Tested on your past runs" count={tested.length} />}
+                description={proven ? PROVEN_LINE : undefined}
+              >
                 {table("Fixes tested on your past runs, biggest effect first", tested, true)}
               </Section>
             </div>
           ) : null}
           {untested.length > 0 ? (
             <div id="fixes-untested" className="scroll-mt-6" data-fix-test="untested">
-              <Section title={<Counted label="Not tested yet" count={untested.length} />}>
+              <Section
+                title={<Counted label="Not tested yet" count={untested.length} />}
+                description={proven ? PROVEN_LINE : undefined}
+              >
                 {/* Nothing measured them: no effect column to fill. */}
                 {table("Fixes not tested yet, biggest effect first", untested, false)}
               </Section>
@@ -834,7 +850,7 @@ function NarrowReadings({
   const effect = withEffect && measuredEffect(fix) !== null;
   if (!problem && !effect && !fix.evidence) return null;
   return (
-    <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs lg:hidden">
+    <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 lg:hidden">
       {problem ? (
         <span className="min-w-0 truncate text-fg-subtle">
           {problem.caption}{" "}
@@ -916,6 +932,31 @@ function ShippedMark({ shipped }: { shipped: FixShipped | null }) {
   );
 }
 
+/** The brand's 5 by 5 pixel diamond: a person decides (DESIGN.md, Brand). */
+const DECIDE_PIXELS = ["..#..", ".###.", "#####", ".###.", "..#.."];
+
+/** The pixel mark beside the count, in the accent: 10 px, so each pixel is a whole one. */
+function DecideMark() {
+  return (
+    <svg
+      aria-hidden="true"
+      width={10}
+      height={10}
+      viewBox="0 0 5 5"
+      fill="currentColor"
+      shapeRendering="crispEdges"
+      className="shrink-0 text-accent-glyph"
+      data-fix-mark=""
+    >
+      {DECIDE_PIXELS.flatMap((row, y) =>
+        [...row].map((cell, x) =>
+          cell === "#" ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" /> : null,
+        ),
+      )}
+    </svg>
+  );
+}
+
 /** Each filter menu, as wide as what it says. */
 const FILTER_SELECT = "w-auto min-w-0 max-w-52";
 
@@ -959,11 +1000,13 @@ function Filters({
     <FilterBar
       className="gap-x-3 gap-y-3 max-sm:[&>div]:ml-0"
       search={
-        <p className="inline-flex items-baseline gap-2.5 text-ui text-fg-muted" data-fix-count="">
-          <span aria-hidden className="size-2 shrink-0 rotate-45 self-center bg-accent-mark" />
-          <span className="numeral text-fg">{hasFilters(filters) ? shown : total}</span>
-          <span className="tabular-nums">
-            {hasFilters(filters) ? `of ${total} ${noun} to review` : `${noun} to review`}
+        <p className="inline-flex items-center gap-2.5 text-ui text-fg-muted" data-fix-count="">
+          <DecideMark />
+          <span className="flex items-baseline gap-2">
+            <span className="numeral text-fg">{hasFilters(filters) ? shown : total}</span>
+            <span className="tabular-nums">
+              {hasFilters(filters) ? `of ${total} ${noun} to review` : `${noun} to review`}
+            </span>
           </span>
         </p>
       }
