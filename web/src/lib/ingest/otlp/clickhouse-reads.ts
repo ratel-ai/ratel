@@ -98,7 +98,7 @@ export async function genAiLogsOf(
             spanId: row.spanId,
             eventName: row.eventName,
             occurredAt: fromChDateTime(row.occurredAt),
-            // A row written before `attributes_json` (migration 0013) has its Map only.
+            // A row written before `attributes_json` (migration 0014) has its Map only.
             attributes: row.attributesJson
               ? (JSON.parse(row.attributesJson) as Record<string, unknown>)
               : row.attributes,
