@@ -2,6 +2,10 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { buildLogRow, logsReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { type NewOtelLog, otelLogs } from "@/lib/ingest/otlp/schema";
 import { runtimeEventSources } from "@/lib/ingest/runtime-events/schema";
+import {
+  planTraceEventsInClickHouse,
+  storedRuntimeEventIds,
+} from "@/lib/ingest/trace-events/clickhouse-only";
 import { writeTraceEventsToClickHouse } from "@/lib/ingest/trace-events/clickhouse-write";
 import { deterministicEventId, type ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
 import {
@@ -166,7 +170,9 @@ export async function consolidateTraceEvents(
     if (eligibleEvents.length === 0) return { accepted: 0 };
 
     const appendOnly = options.appendOnly === true;
-    if (!appendOnly) await deleteSupersededOtlpOverlaps(projectId, eligibleEvents, tx);
+    // ClickHouse is the only store of the events and their hits (`telemetry.clickhouse.only`).
+    const only = clickHouseOnly();
+    if (!appendOnly && !only) await deleteSupersededOtlpOverlaps(projectId, eligibleEvents, tx);
 
     const byId = new Map<string, InsertedFact>();
     for (const event of eligibleEvents) {
@@ -179,21 +185,35 @@ export async function consolidateTraceEvents(
       }
     }
 
-    const insertedIds = await insertParents(
-      [...byId.values()].map(({ row }) => row),
-      tx,
-      appendOnly,
-    );
+    const plan = only
+      ? await planTraceEventsInClickHouse(
+          projectId,
+          [...byId.values()].map(({ event, row }) => ({
+            row: { ...row, projectId },
+            hits: event.hits,
+          })),
+          { appendOnly, supersede: runtimeEventIds(eligibleEvents) },
+        )
+      : null;
+    const insertedIds =
+      plan?.stored ??
+      (await insertParents(
+        [...byId.values()].map(({ row }) => row),
+        tx,
+        appendOnly,
+      ));
     const inserted = [...byId.values()].filter(({ row }) => insertedIds.has(row.id));
     const insertedFacts = inserted.filter(({ event }) => event.ingestSource === "runtime");
 
-    await insertHits(projectId, inserted, tx);
-    // New and rewritten events, their hits and tool calls, to ClickHouse (ADR-0025).
-    await writeTraceEventsToClickHouse(
-      tx,
-      projectId,
-      inserted.map(({ row }) => ({ id: row.id, type: row.type, toolId: row.toolId ?? null })),
-    );
+    if (!plan) {
+      await insertHits(projectId, inserted, tx);
+      // New and rewritten events, their hits and tool calls, to ClickHouse (ADR-0025).
+      await writeTraceEventsToClickHouse(
+        tx,
+        projectId,
+        inserted.map(({ row }) => ({ id: row.id, type: row.type, toolId: row.toolId ?? null })),
+      );
+    }
     if (!appendOnly) await upsertSources(projectId, insertedFacts, tx, options.receivedAt);
     await upsertToolCounters(projectId, insertedFacts, tx, options.receivedAt);
     await upsertExperimentLogs(projectId, insertedFacts, tx, appendOnly);
@@ -205,6 +225,8 @@ export async function consolidateTraceEvents(
       // A runtime starting or stopping to rank from a Cloud graph is what makes it live.
       await options.syncIntentGraphLive?.(projectId, tx);
     }
+    // Last, inside the transaction: a failed ClickHouse write rolls the counters back.
+    await plan?.write();
 
     return { accepted: insertedIds.size };
   };
@@ -219,15 +241,21 @@ export async function consolidateTraceEvents(
     : inTransaction();
 }
 
+/** The `event_id`s of the SDK's events: the OTLP events with one of them are replaced. */
+function runtimeEventIds(events: ParsedTraceEvent[]): string[] {
+  return distinctStrings(
+    events.filter((event) => event.ingestSource === "runtime").map((event) => event.eventId),
+  );
+}
+
 async function deleteSupersededOtlpOverlaps(
   projectId: string,
   events: ParsedTraceEvent[],
   db: TraceTransaction,
 ): Promise<void> {
-  const eventIds = distinctStrings(
-    events.filter((event) => event.ingestSource === "runtime").map((event) => event.eventId),
-  );
+  const eventIds = runtimeEventIds(events);
   if (eventIds.length === 0 || !db.delete) return;
+  // clickhouse-only: with the setting on, consolidateTraceEvents deletes them in ClickHouse instead (planTraceEventsInClickHouse).
   const deleted = await db
     .delete(traceEvents)
     .where(
@@ -274,16 +302,20 @@ export async function withoutSupersededOtlpEvents(
           ),
     eventIds.length === 0
       ? []
-      : db
-          .select({ eventId: traceEvents.eventId })
-          .from(traceEvents)
-          .where(
-            and(
-              eq(traceEvents.projectId, projectId),
-              eq(traceEvents.ingestSource, "runtime"),
-              inArray(traceEvents.eventId, eventIds),
+      : clickHouseOnly()
+        ? storedRuntimeEventIds(projectId, eventIds).then((ids) =>
+            [...ids].map((eventId) => ({ eventId })),
+          )
+        : db
+            .select({ eventId: traceEvents.eventId })
+            .from(traceEvents)
+            .where(
+              and(
+                eq(traceEvents.projectId, projectId),
+                eq(traceEvents.ingestSource, "runtime"),
+                inArray(traceEvents.eventId, eventIds),
+              ),
             ),
-          ),
   ]);
   const factsStartedAt = new Map(sources.map((source) => [source.sourceId, source.factsStartedAt]));
   const directEventIds = new Set(overlaps.map(({ eventId }) => eventId));
@@ -299,6 +331,7 @@ export async function withoutSupersededOtlpEvents(
 }
 
 // clickhouse-write: the caller writes the events this inserts or rewrites (writeTraceEventsToClickHouse).
+// clickhouse-only: with the setting on, consolidateTraceEvents stores the events in ClickHouse instead (planTraceEventsInClickHouse).
 async function insertParents(
   rows: NewTraceEvent[],
   db: TraceTransaction,
@@ -329,6 +362,7 @@ async function insertParents(
       continue;
     }
     // clickhouse-write: the caller writes the events this inserts or rewrites.
+    // clickhouse-only: never reached with the setting on (planTraceEventsInClickHouse).
     const inserted = await db
       .insert(traceEvents)
       .values(chunk)
@@ -398,6 +432,7 @@ async function insertHits(
   );
   for (let offset = 0; offset < rows.length; offset += HIT_INSERT_CHUNK_SIZE) {
     // clickhouse-write: the caller writes the hits of the events it stored (writeTraceEventsToClickHouse).
+    // clickhouse-only: never reached with the setting on; the plan writes the hits (planTraceEventsInClickHouse).
     await db
       .insert(traceEventHits)
       .values(rows.slice(offset, offset + HIT_INSERT_CHUNK_SIZE))

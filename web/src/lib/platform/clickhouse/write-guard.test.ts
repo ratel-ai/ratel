@@ -96,7 +96,7 @@ test("every write of a telemetry table writes ClickHouse too, or says why not", 
 });
 
 /**
- * RTL-2249, RTL-2288: with `telemetry.clickhouse.only` the four tables of `ONLY_TABLES` hold no
+ * RTL-2249, RTL-2288, RTL-2269: with `telemetry.clickhouse.only` the tables of `ONLY_TABLES` hold no
  * Postgres row. Every insert, update and delete of one of them is next to the check of the setting
  * (`clickHouseOnly()`, which sends the rows to ClickHouse alone), runs on a stage of ClickHouse rows
  * (`withClickHouseStage`, `onClickHouseStage`, `stageTraces`), or says why it needs not with a
@@ -104,8 +104,22 @@ test("every write of a telemetry table writes ClickHouse too, or says why not", 
  * that its caller runs on a stage). An update or a delete of an empty table changes nothing and
  * fails nothing, so this is the one place it shows.
  */
-const ONLY_DRIZZLE = ["otelSpans", "otelLogs", "otelTraceSummaries", "traceScores"];
-const ONLY_SQL = ["otel_spans", "otel_logs", "otel_trace_summaries", "trace_scores"];
+const ONLY_DRIZZLE = [
+  "otelSpans",
+  "otelLogs",
+  "otelTraceSummaries",
+  "traceScores",
+  "traceEvents",
+  "traceEventHits",
+];
+const ONLY_SQL = [
+  "otel_spans",
+  "otel_logs",
+  "otel_trace_summaries",
+  "trace_scores",
+  "trace_events",
+  "trace_event_hits",
+];
 const ONLY_INSERT = new RegExp(
   `\\.(?:insert|update|delete)\\((?:${ONLY_DRIZZLE.join("|")})\\)|\\b(?:insert\\s+into|update|delete\\s+from)\\s+(?:(?:public\\.)?(?:${ONLY_SQL.join("|")})\\b|\\$\\{(?:${ONLY_DRIZZLE.join("|")})\\})`,
   "gi",
@@ -129,7 +143,7 @@ function uncheckedInserts(files: readonly string[]): { inserts: number; missing:
   return { inserts, missing };
 }
 
-test("every write of the four tables follows telemetry.clickhouse.only, or says why not", () => {
+test("every write of the only tables follows telemetry.clickhouse.only, or says why not", () => {
   const { inserts, missing } = uncheckedInserts(ROOTS.flatMap((root) => sourceFiles(root)));
   assert.ok(inserts >= 6, "the check still finds the inserts");
   assert.deepEqual(
@@ -158,6 +172,19 @@ test("the guard finds an insert that ignores telemetry.clickhouse.only", () => {
     writeFileSync(
       file,
       "await onClickHouseStage(db, traces, (on) =>\n  on.execute(sql`update ${otelSpans} set cost_usd = 1`),\n);\n",
+    );
+    assert.equal(uncheckedInserts([file]).missing.length, 0);
+    // RTL-2269: the trace events and their hits follow the setting too.
+    writeFileSync(file, "await tx.insert(traceEvents).values(rows);\n");
+    assert.equal(uncheckedInserts([file]).missing.length, 1);
+    writeFileSync(file, "await tx.insert(traceEventHits).values(hits).onConflictDoNothing();\n");
+    assert.equal(uncheckedInserts([file]).missing.length, 1);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the source text the guard reads
+    writeFileSync(file, "await db.execute(sql`delete from trace_event_hits where id = ${id}`);\n");
+    assert.equal(uncheckedInserts([file]).missing.length, 1);
+    writeFileSync(
+      file,
+      "if (clickHouseOnly()) return plan.write();\nawait tx.insert(traceEvents).values(rows);\n",
     );
     assert.equal(uncheckedInserts([file]).missing.length, 0);
   } finally {

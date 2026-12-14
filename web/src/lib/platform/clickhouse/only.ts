@@ -7,7 +7,7 @@ import { getLogger } from "@/lib/platform/logger";
 
 /**
  * ClickHouse as the only store of the trace data (`telemetry.clickhouse.only`, `CLICKHOUSE_ONLY`).
- * With the setting on, the four tables of {@link ONLY_TABLES} get no Postgres row: a write site
+ * With the setting on, the tables of {@link ONLY_TABLES} get no Postgres row: a write site
  * builds the ClickHouse row from the values it holds (each table's builder, next to its reader)
  * and writes it with {@link insertOnlyRows}. The other copied tables keep the dual write.
  *
@@ -21,12 +21,19 @@ import { getLogger } from "@/lib/platform/logger";
 
 const logger = getLogger("clickhouse-only");
 
-/** The ClickHouse tables whose Postgres source the setting leaves empty, and that source. */
+/**
+ * The ClickHouse tables whose Postgres source the setting leaves empty, and that source. Trace
+ * events and their hits joined in RTL-2269; `tool_calls` goes with them, as its source is
+ * `trace_events`.
+ */
 export const ONLY_TABLES = {
   spans: "otel_spans",
   logs: "otel_logs",
   traces: "otel_trace_summaries",
   scores: "trace_scores",
+  trace_events: "trace_events",
+  trace_event_hits: "trace_event_hits",
+  tool_calls: "trace_events",
 } as const;
 export type OnlyTable = keyof typeof ONLY_TABLES;
 
