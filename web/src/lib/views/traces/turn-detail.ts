@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, lt, or } from "drizzle-orm";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import type { TurnSource } from "@/lib/ledger/types";
 import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
@@ -284,24 +284,14 @@ async function loadLiveTurnEvents(
   db: TurnDetailDb,
 ): Promise<Map<string, LiveTurnEvent>> {
   const out = new Map<string, LiveTurnEvent>();
-  for (let i = 0; i < eventIds.length; i += ID_CHUNK) {
-    const rows = await db
-      .select({
-        id: traceEvents.id,
-        query: traceEvents.query,
-        errorMessage: traceEvents.errorMessage,
-        traceId: traceEvents.traceId,
-        spanId: traceEvents.spanId,
-      })
-      .from(traceEvents)
-      .where(
-        and(
-          eq(traceEvents.projectId, projectId),
-          inArray(traceEvents.id, eventIds.slice(i, i + ID_CHUNK)),
-        ),
-      );
-    for (const { id, ...event } of rows) out.set(id, event);
-  }
+  const rows = await readTraceEvents(db, projectId, { ids: eventIds }, [
+    "id",
+    "query",
+    "errorMessage",
+    "traceId",
+    "spanId",
+  ]);
+  for (const { id, ...event } of rows) out.set(id, event);
   return out;
 }
 

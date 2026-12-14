@@ -1,6 +1,8 @@
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { traceSignals } from "@/lib/readings/trace-signals/schema";
 import { callTotals, loadModelCalls } from "./calls";
@@ -9,8 +11,8 @@ import type { CaseOrigin, RunRecord, RunStep } from "./types";
 /**
  * The runs an eval set is made of, read from the project's own traces: the
  * Agent health turn ledger (`trace_turns`, `trace_turn_steps`) and, for a
- * search's text, the live `trace_events` row (pruned after 30 days; never
- * copied anywhere). Every read is scoped to the project.
+ * search's text, the live `trace_events` row (pruned after 30 days; read
+ * from ClickHouse when the trace reads use it). Every read is scoped to the project.
  */
 
 export type EvalDb = Pick<
@@ -275,24 +277,70 @@ export async function findRun(
         traceId: (await traceIdsOf(projectId, [turn.id], db)).get(turn.id) ?? null,
       };
   }
-  const [step] = await db
-    .select({ turnId: traceTurnSteps.turnId })
-    .from(traceTurnSteps)
-    .innerJoin(traceEvents, eq(traceEvents.id, traceTurnSteps.traceEventId))
-    .where(and(eq(traceTurnSteps.projectId, projectId), eq(traceEvents.traceId, value)))
-    .orderBy(traceTurnSteps.occurredAt)
-    .limit(1);
+  // The trace's events come from ClickHouse when the trace reads use it (RTL-2267).
+  const client = await telemetryReadClient();
+  const events = client
+    ? (await readTraceEvents(db, projectId, { traceIds: [value] }, ["id"])).map((event) => event.id)
+    : null;
+  if (events?.length === 0) return null;
+  const [step] = events
+    ? await db
+        .select({ turnId: traceTurnSteps.turnId })
+        .from(traceTurnSteps)
+        .where(
+          and(
+            eq(traceTurnSteps.projectId, projectId),
+            inArray(traceTurnSteps.traceEventId, events),
+          ),
+        )
+        .orderBy(traceTurnSteps.occurredAt)
+        .limit(1)
+    : await db
+        .select({ turnId: traceTurnSteps.turnId })
+        .from(traceTurnSteps)
+        .innerJoin(traceEvents, eq(traceEvents.id, traceTurnSteps.traceEventId))
+        .where(and(eq(traceTurnSteps.projectId, projectId), eq(traceEvents.traceId, value)))
+        .orderBy(traceTurnSteps.occurredAt)
+        .limit(1);
   return step ? { turnId: step.turnId, traceId: value } : null;
 }
 
-/** Each run's trace id, from its first step's event (absent once pruned). */
+/**
+ * Each run's trace id, from its first step's event (absent once pruned). The events come from
+ * ClickHouse when the trace reads use it (RTL-2267).
+ */
 export async function traceIdsOf(
   projectId: string,
   turnIds: readonly string[],
   db: EvalDb = getDb(),
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  for (let i = 0; i < turnIds.length; i += ID_CHUNK) {
+  const client = turnIds.length > 0 ? await telemetryReadClient() : null;
+  for (let i = 0; client && i < turnIds.length; i += ID_CHUNK) {
+    const steps = await db
+      .select({ turnId: traceTurnSteps.turnId, eventId: traceTurnSteps.traceEventId })
+      .from(traceTurnSteps)
+      .where(
+        and(
+          eq(traceTurnSteps.projectId, projectId),
+          inArray(traceTurnSteps.turnId, turnIds.slice(i, i + ID_CHUNK)),
+        ),
+      )
+      .orderBy(traceTurnSteps.turnId, traceTurnSteps.ordinal);
+    const traceOf = new Map(
+      (
+        await readTraceEvents(db, projectId, { ids: steps.map((step) => step.eventId) }, [
+          "id",
+          "traceId",
+        ])
+      ).map((event) => [event.id, event.traceId]),
+    );
+    for (const step of steps) {
+      const traceId = traceOf.get(step.eventId);
+      if (traceId && !out.has(step.turnId)) out.set(step.turnId, traceId);
+    }
+  }
+  for (let i = 0; !client && i < turnIds.length; i += ID_CHUNK) {
     const rows = await db
       .select({
         turnId: traceTurnSteps.turnId,
@@ -362,18 +410,12 @@ export async function loadRuns(
       .orderBy(traceTurnSteps.turnId, traceTurnSteps.ordinal);
     const eventIds = [...new Set(steps.map((step) => step.traceEventId))];
     const events = new Map<string, { query: string | null; traceId: string | null }>();
-    for (let j = 0; j < eventIds.length; j += ID_CHUNK) {
-      const rows = await db
-        .select({ id: traceEvents.id, query: traceEvents.query, traceId: traceEvents.traceId })
-        .from(traceEvents)
-        .where(
-          and(
-            eq(traceEvents.projectId, projectId),
-            inArray(traceEvents.id, eventIds.slice(j, j + ID_CHUNK)),
-          ),
-        );
-      for (const row of rows) events.set(row.id, { query: row.query, traceId: row.traceId });
-    }
+    const rows = await readTraceEvents(db, projectId, { ids: eventIds }, [
+      "id",
+      "query",
+      "traceId",
+    ]);
+    for (const row of rows) events.set(row.id, { query: row.query, traceId: row.traceId });
     const traces = new Map(
       heads.map((head) => {
         const mine = steps.filter((step) => step.turnId === head.id);
