@@ -13,6 +13,10 @@ import { type RunDeps, type RunJob, type RunSummary, runAgentTurn } from "./run"
  * fake, and nothing reads the database.
  */
 
+/** What a run answers when this deployment has no model for the agents. */
+export const NO_MODEL_TEXT =
+  "The agent has no model. Set ANTHROPIC_API_KEY, or ANTHROPIC_BACKEND=bedrock, and send the message again.";
+
 /** The name of the memory recall, a context function of the run. */
 export const RECALL_CONTEXT = "recall_memory_context";
 /** The name of a routine's triage, a context function of the run. */

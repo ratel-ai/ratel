@@ -1,0 +1,37 @@
+# The Project Agent (project_agent) on Ratel: one turn of a project agent thread, with every tool
+# and context function simulated. eval.ts is the entry; the Dockerfile holds its environment.
+# Reference: protocol/sandbox/v1 of ratel-sdk.
+#
+# tools: each run sets the mode of each tool. simulated answers from the fakes of eval.ts. The
+# agent's tools reach the app's database, so none of them may run live here.
+# secrets: the names only. Set the values on Ratel, in the Secrets of the sandbox.
+name: project-agent
+image:
+  dockerfile: Dockerfile
+  context: .
+run:
+  mode: http
+  port: 8080
+  timeoutSeconds: 300
+input:
+  example:
+    message: Which runs failed today, and why?
+params:
+  model:
+    type: enum
+    options: [claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5]
+    default: claude-sonnet-5-5
+    description: The strong model of the run (the app's default is claude-sonnet-5-5).
+secrets: [ANTHROPIC_API_KEY]
+tools:
+  search_capabilities: { mode: simulated }
+  invoke_tool: { mode: simulated }
+  propose_action: { mode: simulated }
+  notify_team: { mode: simulated }
+  remember: { mode: simulated }
+  recall_memory: { mode: simulated }
+  create_requested_routine: { mode: simulated }
+  notify_user: { mode: simulated }
+  recall_memory_context: { mode: simulated } # a context function: the memory recall
+network:
+  allow: [api.anthropic.com]
