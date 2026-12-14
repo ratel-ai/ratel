@@ -44,6 +44,9 @@ import {
 import { exactly } from "@/lib/views/dashboards/range";
 import { exploreTracesHref } from "@/lib/views/explore/links";
 
+/** The Spans filters Explore reads the same way: model, service, environment and errors only. */
+const EXPLORE_SHARED_FILTERS = ["facetModel", "facetService", "facetEnvironment", "errorOnly"];
+
 /** Name, model and tool, and the coding-agent dimensions (AOBS-5). */
 const GROUPS: ReadonlySet<string> = new Set(["name", "model", "tool", ...AGENT_DIMENSIONS]);
 
@@ -152,11 +155,11 @@ export async function SpansPageV2({
     <SpansView
       projectId={project.id}
       actions={
-        // Explore reads turn filters: the span filters differ, so only the window carries over.
+        // Explore reads turn filters: only the filters that mean the same there carry over.
         <ExploreLink
           href={exploreTracesHref(
             project.id,
-            "",
+            exploreSearch(searchFromParams(params)),
             exact ? exactly(exact.since, exact.until) : view.range,
           )}
         />
@@ -195,4 +198,13 @@ export async function SpansPageV2({
       }
     />
   );
+}
+
+function exploreSearch(search: string): string {
+  const params = new URLSearchParams(search.replace(/^\?/, ""));
+  const shared = new URLSearchParams();
+  for (const key of EXPLORE_SHARED_FILTERS)
+    for (const value of params.getAll(key)) shared.append(key, value);
+  const text = shared.toString();
+  return text ? `?${text}` : "";
 }

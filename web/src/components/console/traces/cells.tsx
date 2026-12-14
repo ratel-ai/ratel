@@ -42,7 +42,7 @@ export function TruncatedText({ text, className }: { text: string; className?: s
   );
 }
 
-/** Up to three tools as badges, then a count. */
+/** Up to `max` tools in mono, then a count of the rest. */
 export function ToolBadges({ tools, max = 3 }: { tools: readonly string[]; max?: number }) {
   const { shown, more } = visibleTools(tools, max);
   if (shown.length === 0) return <span className="sr-only">No tools</span>;

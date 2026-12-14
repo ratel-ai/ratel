@@ -414,7 +414,8 @@ export function SessionListTable({
       id: "first",
       header: "First message",
       // The flexible column: it takes the room left and truncates inside it.
-      className: "w-full max-w-0 h-10",
+      // A minimum, so the narrower columns never squeeze the conversation to an ellipsis.
+      className: "w-full max-w-0 min-w-32 h-10",
       cell: (row) => <ConversationCell row={row} emptyMessage={emptyMessage} />,
     },
     {

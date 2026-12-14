@@ -115,7 +115,10 @@ export function RunsTable({
             <StatusDot
               tone={RUN_STATUS_TONE[row.status]}
               label={RUN_STATUS_LABEL[row.status]}
-              className="shrink-0 md:hidden"
+              className={cn(
+                "shrink-0 md:hidden",
+                row.status === "failed" && "font-medium text-danger",
+              )}
             />
           )}
           <TruncatedText text={row.title} className="font-medium text-fg" />
