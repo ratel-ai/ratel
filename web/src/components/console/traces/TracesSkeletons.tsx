@@ -15,6 +15,12 @@ import { TRACE_TAB_LABELS } from "./trace-tabs";
 
 /** The Traces frame's title and tabs (RC-503: Sessions first, then Turns), shared with TracesHeader. */
 export const TRACES_TITLE = "Traces";
+/**
+ * The Traces header's type, as in the design (RTL-25): the title at -0.01em and a description in
+ * the UI size and subtle tone. Scoped to this page; the shared PageHeader keeps its defaults.
+ */
+export const TRACES_HEADER_CLASS =
+  "[&_h1]:tracking-[-0.01em] [&>p]:-mt-1.5 [&>p]:text-ui [&>p]:text-fg-subtle";
 export const TRACES_TABS = ["sessions", "turns", "spans", "logs"] as const;
 export type TracesTab = (typeof TRACES_TABS)[number];
 export const TRACES_TAB_LABELS: Record<TracesTab, string> = {
@@ -169,6 +175,7 @@ function TracesHeaderSkeleton({ tab }: { tab: TracesTab }) {
   return (
     <PageHeader
       title={TRACES_TITLE}
+      className={TRACES_HEADER_CLASS}
       actions={<Skeleton className="h-7 w-20" />}
       tabs={
         <TabNavSkeleton

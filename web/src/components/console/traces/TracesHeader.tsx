@@ -11,7 +11,7 @@ import { tabSearch, withRangePreset } from "@/lib/synthesis/traces/v2/filters";
 import { formatDayRange } from "@/lib/synthesis/traces/v2/format";
 import { withSelectedDays } from "@/lib/synthesis/traces/v2/volume";
 import type { SearchUpdate } from "./navigation";
-import { TRACES_TAB_LABELS, TRACES_TITLE } from "./TracesSkeletons";
+import { TRACES_HEADER_CLASS, TRACES_TAB_LABELS, TRACES_TITLE } from "./TracesSkeletons";
 
 export interface TimeWindow {
   preset: RangePreset | "custom";
@@ -47,6 +47,7 @@ export function TracesHeader({
   return (
     <PageHeader
       title={TRACES_TITLE}
+      className={TRACES_HEADER_CLASS}
       actions={actions}
       tabs={
         <TabNav

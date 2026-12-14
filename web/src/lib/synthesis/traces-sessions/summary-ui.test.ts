@@ -333,3 +333,11 @@ test("every Traces tab puts each control in the same place (RTL-25)", () => {
     );
   }
 });
+
+test("the Traces header title uses the design's tracking, scoped to this page (RTL-25)", () => {
+  for (const name of ["sessions", "turns", "spans", "logs"] as const) {
+    const html = tab(name);
+    const header = html.match(/<header class="([^"]*)"/)?.[1] ?? "";
+    assert.match(header, /\[&amp;_h1\]:tracking-\[-0\.01em\]/, `${name}: the title at -0.01em`);
+  }
+});
