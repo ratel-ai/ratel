@@ -491,7 +491,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: node scripts/passed-legs.mjs prune deploy .
       - name: Shellcheck deploy.sh
-        run: shellcheck -s sh deploy.sh deploy/terraform/check.sh
+        run: shellcheck -s sh deploy.sh deploy/terraform/check.sh deploy/cloudformation/launch-test.sh
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_wrapper: false
@@ -512,7 +512,7 @@ jobs:
       # The one-click templates: CloudFormation with cfn-lint, ARM decompiled to Bicep and built,
       # which fails on an invalid template or a wrong property type.
       - name: cfn-lint
-        run: pipx run cfn-lint deploy/cloudformation/ratel.yaml
+        run: pipx run cfn-lint deploy/cloudformation/ratel.yaml deploy/cloudformation/ratel-production.yaml
       # Through `az bicep`: the CLI installs bicep where it wants, not always ~/.azure/bin.
       - name: ARM template
         run: |

@@ -26,9 +26,28 @@ export const BUTTONS = [
   },
 ].map((b) => ({ ...b, markdown: `<img src="${b.logo}" height="16" alt="" align="absmiddle"> [${b.label}](${b.url})` }));
 
+// The two production launches on AWS, shown in docs/self-hosting/aws-production.md.
+export const PRODUCTION_BUTTONS = [
+  { tier: "Production", url: awsProductionUrl(), label: "Launch production on AWS" },
+  { tier: "Production with Kafka", url: awsProductionUrl({ kafka: true }), label: "Launch production with Kafka on AWS" },
+].map((b) => ({ ...b, markdown: `[${b.label}](${b.url})` }));
+
 export function awsLaunchStackUrl() {
-  const template = `https://${TEMPLATE_BUCKET}.s3.amazonaws.com/cloudformation/ratel.yaml`;
-  const query = new URLSearchParams({ templateURL: template, stackName: "ratel" });
+  return quickCreateUrl("ratel.yaml", { stackName: "ratel" });
+}
+
+// The production template (docs/self-hosting/aws-production.md). `kafka` presets its Kafka
+// parameter: the same template, with Amazon MSK as the ingest queue.
+export function awsProductionUrl({ kafka = false } = {}) {
+  return quickCreateUrl("ratel-production.yaml", {
+    stackName: kafka ? "ratel-kafka" : "ratel-production",
+    ...(kafka ? { param_Kafka: "true" } : {}),
+  });
+}
+
+function quickCreateUrl(file, params) {
+  const template = `https://${TEMPLATE_BUCKET}.s3.amazonaws.com/cloudformation/${file}`;
+  const query = new URLSearchParams({ templateURL: template, ...params });
   return `https://console.aws.amazon.com/cloudformation/home#/stacks/quickcreate?${query}`;
 }
 
@@ -48,4 +67,5 @@ export function cloudShellUrl() {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   for (const b of BUTTONS) console.log(`${b.cloud}: ${b.markdown}`);
+  for (const b of PRODUCTION_BUTTONS) console.log(`${b.tier}: ${b.markdown}`);
 }

@@ -1,0 +1,55 @@
+# Launch a CloudFormation template for real in a test AWS account, check it, and delete it
+# (deploy/cloudformation/launch-test.sh). By hand only: a run creates paid resources, and a
+# production run takes about 30 minutes with its delete (about 60 with Kafka).
+#
+# One-time setup (the owner, in a test account that holds no production):
+#   1. Create an IAM role that GitHub OIDC for ratel-ai/ratel on main can assume, allowed to create
+#      and delete what the templates hold (CloudFormation, EC2, ECS, RDS, MSK, ELB, IAM roles,
+#      Lambda, Secrets Manager, DLM, logs).
+#   2. Add its ARN as the repo variable AWS_LAUNCH_TEST_ROLE_ARN.
+# Until the variable exists this job no-ops (it does not fail).
+name: Deploy launch test
+
+on:
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: Which launch to test
+        type: choice
+        options: [playground, production, kafka]
+        default: playground
+      version:
+        description: "The Ratel release to run (X.Y.Z or edge). Empty: the template's own default."
+        type: string
+        default: ""
+      region:
+        description: The AWS region of the test stack
+        type: string
+        default: eu-west-1
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.tier }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  launch:
+    if: vars.AWS_LAUNCH_TEST_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_LAUNCH_TEST_ROLE_ARN }}
+          aws-region: ${{ inputs.region }}
+          role-duration-seconds: 9000
+      - name: Launch, check and delete
+        env:
+          TIER: ${{ inputs.tier }}
+          RATEL_VERSION: ${{ inputs.version }}
+          AWS_REGION: ${{ inputs.region }}
+        run: deploy/cloudformation/launch-test.sh "$TIER"
