@@ -60,8 +60,14 @@ export function writeVersion(now: number = Date.now()): number {
 
 // --- the shape of a Postgres row, without Postgres -------------------------------------------------
 
-/** A time as `chTime` writes it: `YYYY-MM-DD HH:MM:SS.ffffff`, UTC. */
+const CH_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{6}$/;
+
+/**
+ * A time as `chTime` writes it: `YYYY-MM-DD HH:MM:SS.ffffff`, UTC. A text already in that form
+ * (a Postgres clock read with `chTime`) is kept as is, with its microseconds.
+ */
 export function chTimeOf(value: Date | string): string {
+  if (typeof value === "string" && CH_TIME.test(value)) return value;
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) throw new Error(`not a time: ${String(value)}`);
   return `${date.toISOString().slice(0, 23).replace("T", " ")}000`;

@@ -3,6 +3,8 @@ import { buildLogRow, logsReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { type NewOtelLog, otelLogs } from "@/lib/ingest/otlp/schema";
 import { runtimeEventSources } from "@/lib/ingest/runtime-events/schema";
 import {
+  eventWriteStamp,
+  lockTraceEventWrites,
   planTraceEventsInClickHouse,
   storedRuntimeEventIds,
 } from "@/lib/ingest/trace-events/clickhouse-only";
@@ -161,6 +163,10 @@ export async function consolidateTraceEvents(
   const storable = events.map(storableRow);
 
   const run = async (tx: TraceTransaction) => {
+    // With the events in ClickHouse alone, the turn build waits for this transaction by its lock.
+    // A plain db with no transaction (a test's) has no `execute` and nothing to wait for.
+    const raw = canExecute(tx);
+    if (clickHouseOnly() && raw) await lockTraceEventWrites(raw);
     const eligibleEvents = await withoutSupersededOtlpEvents(
       projectId,
       storable,
@@ -226,7 +232,7 @@ export async function consolidateTraceEvents(
       await options.syncIntentGraphLive?.(projectId, tx);
     }
     // Last, inside the transaction: a failed ClickHouse write rolls the counters back.
-    await plan?.write();
+    if (plan) await plan.write(raw ? await eventWriteStamp(raw) : new Date());
 
     return { accepted: insertedIds.size };
   };
@@ -816,6 +822,16 @@ function payloadText(payload: Record<string, unknown>, ...keys: string[]): strin
     if (typeof value === "string" && value.length > 0) return value;
   }
   return null;
+}
+
+/** The transaction's raw `execute`, when it has one. */
+function canExecute(
+  tx: TraceTransaction,
+): { execute: (query: ReturnType<typeof sql>) => Promise<unknown> } | null {
+  const candidate = tx as unknown as { execute?: unknown };
+  return typeof candidate.execute === "function"
+    ? (tx as unknown as { execute: (query: ReturnType<typeof sql>) => Promise<unknown> })
+    : null;
 }
 
 function distinctStrings(values: Array<string | null>): string[] {

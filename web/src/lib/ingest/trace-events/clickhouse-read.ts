@@ -86,6 +86,18 @@ export function fromChTraceEvent<K extends TraceEventColumn>(
   return out as Pick<TraceEventRow, K>;
 }
 
+/**
+ * `payload ->> 'key'` of Postgres on the ClickHouse payload (JSON text): a string as is, another
+ * value as its JSON text, null when the key is absent or null. `key` is the code's own name.
+ */
+export function chPayloadText(key: string): ChSql {
+  if (!/^[a-z_][a-z0-9_]*$/i.test(key)) throw new Error(`not a payload key: ${key}`);
+  return raw(`multiIf(NOT JSONHas(payload, '${key}'), NULL,
+    JSONType(payload, '${key}') = 'Null', NULL,
+    JSONType(payload, '${key}') = 'String', JSONExtractString(payload, '${key}'),
+    JSONExtractRaw(payload, '${key}'))`);
+}
+
 /** Which events: by id or by trace id. The list is read in chunks. */
 export type TraceEventFilter = { ids: readonly string[] } | { traceIds: readonly string[] };
 

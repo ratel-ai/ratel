@@ -3,6 +3,7 @@ import { and, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { firstSessionOfTraces } from "@/lib/ingest/otlp/clickhouse-reads";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
+import { eventWriteStamp, lockTraceEventWrites } from "@/lib/ingest/trace-events/clickhouse-only";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { AGENT_RUN_EVENT_TYPE } from "@/lib/ingest/trace-events/turns-schedule";
 import {
@@ -57,7 +58,7 @@ export async function settleRunSessions(
   if (traceIds.length === 0) return 0;
   // ClickHouse is the only store of the events and the spans (`telemetry.clickhouse.only`).
   const onlyClient = await onlyReadClient();
-  if (onlyClient) return settleInClickHouse(onlyClient, projectId, traceIds, mapped);
+  if (onlyClient) return settleInClickHouse(onlyClient, db, projectId, traceIds, mapped);
   const named = sql`${traceEvents.payload} ->> 'has_session' = 'true'`;
   const ownRank = sql`coalesce((${traceEvents.payload} ->> 'session_key_rank')::int, ${NO_RANK})`;
   const unsettled = await db
@@ -140,6 +141,7 @@ function runPayload(payload: string): {
  */
 async function settleInClickHouse(
   client: ClickHouseClient,
+  db: Pick<ReturnType<typeof getDb>, "execute">,
   projectId: string,
   traceIds: readonly string[],
   mapped: boolean,
@@ -177,9 +179,28 @@ async function settleInClickHouse(
       changed.map((run) => run.id),
     ),
   );
+  // As a consolidation: under the lock the turn build waits for, received at the Postgres clock.
+  const write = async (tx: Pick<ReturnType<typeof getDb>, "execute">) => {
+    await lockTraceEventWrites(tx);
+    const rows = settledRows(changed, stored, first, chTimeOf(await eventWriteStamp(tx)));
+    await writeClickHouseRows(null, { table: "trace_events", keyExpr: "id" }, projectId, rows, {
+      now: true,
+    });
+    return rows.length;
+  };
+  const transaction = (db as Partial<Pick<ReturnType<typeof getDb>, "transaction">>).transaction;
+  return transaction ? ((await transaction.call(db, (tx) => write(tx))) as number) : write(db);
+}
+
+/** The settled runs' rows: the stored row with the new session, received again at `receivedAt`. */
+function settledRows(
+  changed: readonly { id: string; traceId: string | null }[],
+  stored: ReadonlyMap<string, Record<string, unknown>>,
+  first: ReadonlyMap<string, { sessionId: string }>,
+  receivedAt: string,
+) {
   const version = writeVersion();
-  const receivedAt = chTimeOf(new Date());
-  const rows = changed.flatMap((run) => {
+  return changed.flatMap((run) => {
     const row = stored.get(run.id);
     const session = run.traceId ? first.get(run.traceId) : undefined;
     if (!row || !session) return [];
@@ -196,6 +217,4 @@ async function settleInClickHouse(
       },
     ];
   });
-  await writeClickHouseRows(null, { table: "trace_events", keyExpr: "id" }, projectId, rows);
-  return rows.length;
 }
