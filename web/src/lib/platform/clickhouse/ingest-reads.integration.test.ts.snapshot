@@ -65,9 +65,6 @@ exports[`a log and its span sent in two batches (logs, then spans) join 1`] = `
   "github_deliveries": [],
   "github_events": [],
   "github_installation_offers": [],
-  "install_defaults": [
-    "{\\"decided_at\\":\\"2026-12-14T21:41:53.404+00:00\\",\\"key\\":\\"data_retention\\",\\"value\\":\\"on\\"}"
-  ],
   "intent_cluster_assignments": [],
   "intent_clusters": [],
   "intent_engine_state": [],
@@ -270,9 +267,6 @@ exports[`a log and its span sent in two batches (spans, then logs) join 1`] = `
   "github_deliveries": [],
   "github_events": [],
   "github_installation_offers": [],
-  "install_defaults": [
-    "{\\"decided_at\\":\\"2026-12-14T21:41:53.404+00:00\\",\\"key\\":\\"data_retention\\",\\"value\\":\\"on\\"}"
-  ],
   "intent_cluster_assignments": [],
   "intent_clusters": [],
   "intent_engine_state": [],

@@ -85,6 +85,9 @@ async function truncate(): Promise<void> {
 async function stored(deployment: Deployment) {
   const { jobs: _jobs, ...tables } = await dumpTables(deployment);
   for (const name of ONLY_TABLES) delete tables[name];
+  // Not trace data: the time the migrations ran, and the commit stamps of the event writes.
+  delete tables.install_defaults;
+  delete tables.trace_event_commits;
   return {
     ...tables,
     spans: await chRows(
