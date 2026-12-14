@@ -228,9 +228,42 @@ async function readRoots(
 }
 
 /**
+ * The predicates of `otel_spans_project_tools_started_idx` and
+ * `otel_spans_project_unnamed_tools_started_idx`, as the schema states them.
+ * They stay literals: a bound `'execute_tool'` hides the match from a generic
+ * plan, and the read then opens `attributes` of every span in the window.
+ */
+const TOOL_SPAN = sql`${otelSpans.operationName} = 'execute_tool'`;
+const UNNAMED_TOOL_SPAN = sql`${otelSpans.operationName} = 'execute_tool' and not (${otelSpans.attributes} ? 'gen_ai.agent.name')`;
+
+async function countPerTrace(
+  projectId: string,
+  range: { from: Date; to: Date },
+  predicate: ReturnType<typeof sql>,
+  budget: number,
+  db: OtelFactsDb,
+): Promise<Map<string, number>> {
+  const rows = await db
+    .select({ traceId: otelSpans.traceId, count: sql<number>`count(*)::int` })
+    .from(otelSpans)
+    .where(
+      and(
+        eq(otelSpans.projectId, projectId),
+        gte(otelSpans.startedAt, range.from),
+        lt(otelSpans.startedAt, range.to),
+        predicate,
+      ),
+    )
+    .groupBy(otelSpans.traceId)
+    .limit(budget);
+  return new Map(rows.map((row) => [row.traceId, row.count]));
+}
+
+/**
  * Per trace, its `execute_tool` spans and those naming no
  * `gen_ai.agent.name` (RTL-410): a host whose callers do not say who they are
- * cannot tell one caller's misuse from another's. One grouped read, bounded.
+ * cannot tell one caller's misuse from another's. Two grouped reads, each an
+ * index-only scan of its partial index, bounded.
  */
 async function readToolNaming(
   projectId: string,
@@ -239,24 +272,15 @@ async function readToolNaming(
   db: OtelFactsDb,
 ): Promise<Map<string, { tools: number; unnamed: number }>> {
   if (budget <= 0) return new Map();
-  const rows = await db
-    .select({
-      traceId: otelSpans.traceId,
-      tools: sql<number>`count(*)::int`,
-      unnamed: sql<number>`count(*) filter (where not (${otelSpans.attributes} ? 'gen_ai.agent.name'))::int`,
-    })
-    .from(otelSpans)
-    .where(
-      and(
-        eq(otelSpans.projectId, projectId),
-        eq(otelSpans.operationName, "execute_tool"),
-        gte(otelSpans.startedAt, range.from),
-        lt(otelSpans.startedAt, range.to),
-      ),
-    )
-    .groupBy(otelSpans.traceId)
-    .limit(budget);
-  return new Map(rows.map((row) => [row.traceId, { tools: row.tools, unnamed: row.unnamed }]));
+  const tools = await countPerTrace(projectId, range, TOOL_SPAN, budget, db);
+  if (tools.size === 0) return new Map();
+  const unnamed = await countPerTrace(projectId, range, UNNAMED_TOOL_SPAN, budget, db);
+  return new Map(
+    [...tools].map(([traceId, count]) => [
+      traceId,
+      { tools: count, unnamed: unnamed.get(traceId) ?? 0 },
+    ]),
+  );
 }
 
 /** A read of extra facts that may fail on its own: logged and reported, then empty. */
