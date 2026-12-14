@@ -1,10 +1,12 @@
 import { and, asc, eq, lt, sql } from "drizzle-orm";
 import { GEO_COUNTRY_KEY, GEO_REGION_KEY } from "@/lib/ingest/geo/locate";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
-import { clickHouseOnly } from "@/lib/platform/clickhouse/only";
+import { clickHouseOnly, onlyReadClient } from "@/lib/platform/clickhouse/only";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import { settledBefore } from "@/lib/platform/db/settled-before";
+import { stageTraces, withClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
 import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
 import { lastModelCallFailedSql, rootFailedSql } from "@/lib/synthesis/traces/run-status-sql";
 import { traceSummaryCursor } from "@/lib/synthesis/traces/schema";
@@ -219,10 +221,6 @@ export async function refreshTraceSummaries(
     caughtUp: false,
     lockContended: false,
   };
-  // With ClickHouse as the only store, `otel_spans` gets no new row to sweep, and a summary is
-  // never written to Postgres: the summaries build from ClickHouse rows (RTL-2251).
-  if (clickHouseOnly()) return { ...result, caughtUp: true };
-
   while (now() - startedAt < timeBudgetMs) {
     const batch = await withClickHouseWrites(db, () =>
       db.transaction((tx) => sweepOneBatch(tx, batchSize, visibilityLagMs)),
@@ -257,11 +255,9 @@ export async function recomputeTraceSummaries(
 ): Promise<number> {
   const changed = distinctTraces(traces);
   if (changed.length === 0) return 0;
-  // With ClickHouse as the only store, Postgres holds neither the spans nor the summaries.
-  if (clickHouseOnly())
-    throw new Error(
-      "CLICKHOUSE_ONLY: trace summaries are not recomputed from Postgres spans; build them from ClickHouse rows",
-    );
+  // With ClickHouse as the only store, the spans and summaries of these traces are put on the
+  // caller's stage, and the stage writes the summaries that changed (`clickhouse-stage.ts`).
+  await stageTraces(changed);
   for (let offset = 0; offset < changed.length; offset += TRACE_SUMMARY_RECOMPUTE_CHUNK_SIZE) {
     await recomputeSummaries(
       db,
@@ -285,6 +281,7 @@ async function sweepOneBatch(
 ): Promise<BatchOutcome | null> {
   if (!(await tryAdvisoryLock(tx))) return null;
 
+  if (clickHouseOnly()) return sweepClickHouseBatch(tx, batchSize, visibilityLagMs);
   const cursor = await readCursor(tx);
   const spans = await tx
     .select({
@@ -312,6 +309,55 @@ async function sweepOneBatch(
 
   return { spansScanned: spans.length, tracesRecomputed: changed };
 }
+
+/**
+ * `sweepOneBatch` with ClickHouse as the only store: the same walk on (received_at, id), over the
+ * `spans` rows, and the same recompute, on a stage. The cursor stays in Postgres. A span is seen
+ * once it is older than the lag, at least {@link CLICKHOUSE_VISIBILITY_LAG_MS}: its `received_at`
+ * is set before its write, and a write can take its three tries.
+ */
+async function sweepClickHouseBatch(
+  tx: SweepTransaction,
+  batchSize: number,
+  visibilityLagMs: number,
+): Promise<BatchOutcome> {
+  const client = await onlyReadClient();
+  if (!client) throw new Error("CLICKHOUSE_ONLY: no ClickHouse client for the summary sweep");
+  const [cursor] = (
+    (await tx.execute(sql`
+      select to_char(received_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') as received_at,
+        span_row_id::text as span_row_id
+      from ${traceSummaryCursor} where id = ${TRACE_SUMMARY_CURSOR_ID}`)) as unknown as {
+      rows: { received_at: string; span_row_id: string }[];
+    }
+  ).rows;
+  const settled = new Date(Date.now() - Math.max(visibilityLagMs, CLICKHOUSE_VISIBILITY_LAG_MS));
+  const spans = await chRows<{
+    id: string;
+    projectId: string;
+    traceId: string;
+    receivedAt: string;
+  }>(
+    client,
+    ch`SELECT id, project_id AS projectId, trace_id AS traceId, received_at AS receivedAt
+      FROM spans FINAL
+      WHERE is_deleted = 0
+        AND (received_at, id) > (toDateTime64(${cursor?.received_at ?? "1970-01-01 00:00:00.000000"}, 6, 'UTC'),
+          ${cursor?.span_row_id ?? NIL_UUID})
+        AND received_at < ${settled}
+      ORDER BY received_at, id
+      LIMIT ${raw(String(batchSize))}`,
+  );
+  if (spans.length === 0) return { spansScanned: 0, tracesRecomputed: 0 };
+  const changed = await withClickHouseStage(tx, () => recomputeTraceSummaries(tx, spans));
+  const last = spans.at(-1);
+  if (!last) return { spansScanned: 0, tracesRecomputed: 0 };
+  await advanceCursor(tx, { receivedAt: `${last.receivedAt}+00`, spanRowId: last.id });
+  return { spansScanned: spans.length, tracesRecomputed: changed };
+}
+
+/** The least lag of the sweep with ClickHouse as the only store. */
+export const CLICKHOUSE_VISIBILITY_LAG_MS = 60_000;
 
 /**
  * Replace each changed trace's summary from scratch in a single statement: the
@@ -399,7 +445,7 @@ async function recomputeSummaries(tx: TraceSummaryExecutor, traces: ChangedTrace
     ${TRACE_PROPERTIES},
     ${RUN_GAPS}
     -- clickhouse-write: recomputeTraceSummaries, the only caller, writes the traces.
-    -- clickhouse-only: recomputeTraceSummaries, the only caller, throws with the setting on.
+    -- clickhouse-only: recomputeTraceSummaries, the only caller, runs it on a stage with the setting on.
     insert into otel_trace_summaries (
       project_id, trace_id, started_at, duration_ms, has_error,
       input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at,

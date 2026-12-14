@@ -163,3 +163,8 @@ on two replicas (`test-cluster/docker-compose.yml`; run it with `--test-force-ex
 `0013_logs_attributes_json` stores the jsonb text of a log's attributes, so a read gives their types
 back (the Map holds text only). With the setting on, a replay in mode REBUILD is refused (it removes
 Postgres rows; use FILL) and the dimensions backfill does nothing.
+
+The jobs that change stored spans and summaries in place (the summary sweep, a reprice, the
+backfills) run on a stage (`synthesis/traces/clickhouse-stage.ts`): temporary Postgres tables of the
+ClickHouse rows they touch. While a stage is open (`runWithStagedTables`), `writeClickHouse` of
+`spans` and `traces` is allowed and waits: the stage writes the rows that changed when it ends.

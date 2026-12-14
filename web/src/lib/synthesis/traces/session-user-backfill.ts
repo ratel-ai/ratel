@@ -2,6 +2,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { executeAndWrite } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
+import { onClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
 import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
 import {
   type ChangedTrace,
@@ -30,7 +31,7 @@ import {
  * - The end user is the raw `trace_events.end_user_id`, the value ingest stores.
  */
 
-export type SessionUserBackfillDb = Pick<ReturnType<typeof getDb>, "execute">;
+export type SessionUserBackfillDb = Pick<ReturnType<typeof getDb>, "execute" | "transaction">;
 
 export interface SessionUserBackfillOptions {
   /** One project only. Absent, every project. */
@@ -72,8 +73,13 @@ export async function backfillSessionUserIds(
   for (;;) {
     const batch = await nextBatch(db, projectId, after, batchSize);
     if (batch.length === 0) return progress;
-    progress.spans += await fillSpans(db, batch, apply);
-    progress.summaries += await fillSummaries(db, batch, apply);
+    // With ClickHouse as the only store, on a stage of the batch's traces (`clickhouse-stage.ts`).
+    const filled = await onClickHouseStage(db, batch, async (on) => ({
+      spans: await fillSpans(on, batch, apply),
+      summaries: await fillSummaries(on, batch, apply),
+    }));
+    progress.spans += filled.spans;
+    progress.summaries += filled.summaries;
     progress.traces += batch.length;
     progress.batches += 1;
     onBatch?.({ ...progress });
