@@ -27,7 +27,7 @@ metered organization, once per traces export. Two refusals move from Process to 
 
 An edition without `admission`, or a failing call, admits as before. The key lookup for a gateway
 (`docs/internal-api.md`) reports `refuseNewTraces` as `quota.exceeded`; the span rate is App's only.
-The Cloud edition sets both behind one flag.
+The Cloud edition sets both for every organization on a plan that drops traces past its allowance (Hobby), with no switch.
 
 ## Context
 
