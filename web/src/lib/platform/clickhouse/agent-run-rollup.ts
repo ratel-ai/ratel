@@ -1,5 +1,4 @@
 import type { ClickHouseClient } from "@clickhouse/client";
-import { JOURNAL_TABLE, quoteIdentifier } from "./migrate";
 
 /**
  * The agent run rollup (ADR-0029, migration `0011_agent_run_rollup`): the runs of each trace and
@@ -29,17 +28,16 @@ import { JOURNAL_TABLE, quoteIdentifier } from "./migrate";
  * spans.
  *
  * Deletes that are not writes (`DELETE FROM`) do not reach the views: the retention marks the
- * trace-days it changed and prunes the rows reads no longer need ({@link afterSpanRetention}), and
- * the delete of a project deletes its rows ({@link deleteAgentRunRollup}). A deployment with no
- * span before the migration is covered at once ({@link coverWhenNoOldSpans}).
+ * trace-days it changed ({@link markAgentRunsReceivedBefore}), and the delete of a project deletes
+ * its rows ({@link deleteAgentRunRollup}). A daily step prunes the rows reads no longer need
+ * ({@link pruneAgentRunRollup}). The migration covers all time when `spans` is empty then (a new
+ * install): it needs no build of old days.
  */
 
 export const AGENT_RUN_ROLLUP_TABLE = "agent_run_rollup";
 export const AGENT_RUN_MARKS_TABLE = "agent_run_marks";
 export const AGENT_RUN_ROLLUP_QUEUE_TABLE = "agent_run_rollup_queue";
 export const AGENT_RUN_ROLLUP_COVERAGE_TABLE = "agent_run_rollup_coverage";
-/** The migration that made the rollup: its time in the journal starts the views' marks. */
-const ROLLUP_MIGRATION = "0011_agent_run_rollup";
 
 /**
  * How long a write may take to be visible to a read of another statement (the source part of an
@@ -209,80 +207,71 @@ export async function markAgentRunsReceivedBefore(
  */
 export function markedTraceDays(where: string): string {
   return `
-    SELECT m.day AS day, m.trace_id AS trace_id
-    FROM (SELECT day, trace_id, version FROM ${AGENT_RUN_MARKS_TABLE} FINAL WHERE ${where}) AS m
-    LEFT JOIN (SELECT day, trace_id, version FROM ${AGENT_RUN_ROLLUP_TABLE} FINAL WHERE ${where}) AS b
-      ON m.day = b.day AND m.trace_id = b.trace_id
+    SELECT m.project_id AS project_id, m.day AS day, m.trace_id AS trace_id
+    FROM (SELECT project_id, day, trace_id, version FROM ${AGENT_RUN_MARKS_TABLE} FINAL WHERE ${where}) AS m
+    LEFT JOIN (SELECT project_id, day, trace_id, version FROM ${AGENT_RUN_ROLLUP_TABLE} FINAL WHERE ${where}) AS b
+      ON m.project_id = b.project_id AND m.day = b.day AND m.trace_id = b.trace_id
     WHERE m.version >= b.version
     SETTINGS join_algorithm = 'full_sorting_merge', join_use_nulls = 0`;
 }
 
-/**
- * The retention's upkeep of the rollup, after the retention of `spans`: marks the trace-days that
- * lost an agent span ({@link markAgentRunsReceivedBefore}), then prunes ({@link pruneAgentRunRollup}).
- */
-export async function afterSpanRetention(
-  client: ClickHouseClient,
-  cutoff: string,
-  held: readonly string[],
-  onCluster = "",
-): Promise<void> {
-  await markAgentRunsReceivedBefore(client, cutoff, held);
-  await pruneAgentRunRollup(client, onCluster);
-}
+/** The rows one prune statement deletes at most. */
+const PRUNE_BATCH = 5_000;
 
 /**
  * Deletes the rows a read no longer needs, on days before yesterday: each mark older than its
  * trace-day's build (the build stands for it), then each build with no runs whose trace-day has no
- * mark left (a read finds no runs either way). A read sees the same trace-days before and after. A
- * mark is deleted by its version, so a newer mark written meanwhile stays; a build by its key, so
- * no older build of that trace-day comes back.
+ * mark (a read finds no runs either way). A read sees the same trace-days before and after. It
+ * lists the rows first and deletes them by literal keys: a mutation with a subquery is refused on a
+ * replicated table. A mark is deleted by its version, so a newer mark written meanwhile stays. A
+ * build is deleted by its key, so no older build of that trace-day comes back; a build written
+ * meanwhile has a newer mark, so that trace-day is read from the spans. The deletes do not wait for
+ * their mutations (`lightweight_deletes_sync = 0`; `wait`: they do). At most `limit` rows of each
+ * table a run.
+ * Returns the rows it deleted.
  */
-export async function pruneAgentRunRollup(client: ClickHouseClient, onCluster = ""): Promise<void> {
+export async function pruneAgentRunRollup(
+  client: ClickHouseClient,
+  options: { onCluster?: string; limit?: number; wait?: boolean } = {},
+): Promise<{ marks: number; builds: number }> {
+  const { onCluster = "", limit = 50_000, wait = false } = options;
   const old = "day < yesterday()";
-  await client.command({
-    query: `DELETE FROM ${AGENT_RUN_MARKS_TABLE}${onCluster}
-      WHERE (project_id, day, trace_id, version) IN (
-        SELECT m.project_id, m.day, m.trace_id, m.version
-        FROM (SELECT project_id, day, trace_id, version FROM ${AGENT_RUN_MARKS_TABLE} FINAL WHERE ${old}) AS m
-        INNER JOIN (SELECT project_id, day, trace_id, version FROM ${AGENT_RUN_ROLLUP_TABLE} FINAL WHERE ${old}) AS b
-          ON m.project_id = b.project_id AND m.day = b.day AND m.trace_id = b.trace_id
-        WHERE m.version < b.version
-        SETTINGS join_algorithm = 'full_sorting_merge')`,
-    clickhouse_settings: BUILD_SETTINGS,
-  });
-  await client.command({
-    query: `DELETE FROM ${AGENT_RUN_ROLLUP_TABLE}${onCluster}
-      WHERE (project_id, day, trace_id) IN (
-        SELECT project_id, day, trace_id FROM ${AGENT_RUN_ROLLUP_TABLE} FINAL
-        WHERE ${old} AND empty(runs) AND (project_id, day, trace_id) NOT IN (
-          SELECT project_id, day, trace_id FROM ${AGENT_RUN_MARKS_TABLE} FINAL WHERE ${old}))`,
-    clickhouse_settings: BUILD_SETTINGS,
-  });
-}
-
-/**
- * A deployment that had no span before the rollup's migration needs no build of old days: records
- * the coverage of all time. A span's version is the time of its Postgres read, so an hour of margin
- * covers the clocks. Returns whether it recorded it.
- */
-export async function coverWhenNoOldSpans(client: ClickHouseClient): Promise<boolean> {
-  if (await agentRunCoverage(client)) return false;
-  const [applied] = await rowsOf<{ at: string | number | null }>(
+  const marks = await rowsOf<{ key: string }>(
     client,
-    `SELECT toUnixTimestamp64Micro(min(applied_at)) AS at FROM ${quoteIdentifier(JOURNAL_TABLE)}
-      WHERE name = {name:String} HAVING count() > 0`,
-    { name: ROLLUP_MIGRATION },
+    `SELECT concat(m.project_id, '|', toString(m.day), '|', m.trace_id, '|', toString(m.version)) AS key
+    FROM (SELECT project_id, day, trace_id, version FROM ${AGENT_RUN_MARKS_TABLE} FINAL WHERE ${old}) AS m
+    INNER JOIN (SELECT project_id, day, trace_id, version FROM ${AGENT_RUN_ROLLUP_TABLE} FINAL WHERE ${old}) AS b
+      ON m.project_id = b.project_id AND m.day = b.day AND m.trace_id = b.trace_id
+    WHERE m.version < b.version
+    LIMIT {limit:UInt64}
+    SETTINGS join_algorithm = 'full_sorting_merge', do_not_merge_across_partitions_select_final = 1`,
+    { limit },
   );
-  if (!applied?.at) return false;
-  const older = await rowsOf<{ one: number }>(
+  await deleteByKeys(
     client,
-    "SELECT 1 AS one FROM spans WHERE version < {before:UInt64} LIMIT 1",
-    { before: Number(applied.at) + 3_600_000_000 },
+    `${AGENT_RUN_MARKS_TABLE}${onCluster}`,
+    "concat(project_id, '|', toString(day), '|', trace_id, '|', toString(version))",
+    marks.map((row) => row.key),
+    wait,
   );
-  if (older.length > 0) return false;
-  await recordAgentRunCoverage(client, new Date(0));
-  return true;
+  const builds = await rowsOf<{ key: string }>(
+    client,
+    `SELECT concat(project_id, '|', toString(day), '|', trace_id) AS key
+    FROM ${AGENT_RUN_ROLLUP_TABLE} FINAL
+    WHERE ${old} AND empty(runs) AND (project_id, day, trace_id) NOT IN (
+      SELECT project_id, day, trace_id FROM ${AGENT_RUN_MARKS_TABLE} FINAL WHERE ${old})
+    LIMIT {limit:UInt64}
+    SETTINGS do_not_merge_across_partitions_select_final = 1`,
+    { limit },
+  );
+  await deleteByKeys(
+    client,
+    `${AGENT_RUN_ROLLUP_TABLE}${onCluster}`,
+    "concat(project_id, '|', toString(day), '|', trace_id)",
+    builds.map((row) => row.key),
+    wait,
+  );
+  return { marks: marks.length, builds: builds.length };
 }
 
 /** Deletes the builds, the marks and the queued marks of a deleted project. */
@@ -400,6 +389,23 @@ async function serverTimeUs(client: ClickHouseClient): Promise<number> {
   });
   const [row] = await result.json<{ now: string | number }>();
   return Number(row?.now);
+}
+
+/** Lightweight deletes of the rows whose `keyExpr` is one of `keys`, a batch at a time. */
+async function deleteByKeys(
+  client: ClickHouseClient,
+  table: string,
+  keyExpr: string,
+  keys: readonly string[],
+  wait: boolean,
+): Promise<void> {
+  for (let at = 0; at < keys.length; at += PRUNE_BATCH) {
+    await client.command({
+      query: `DELETE FROM ${table} WHERE ${keyExpr} IN {keys:Array(String)}`,
+      query_params: { keys: keys.slice(at, at + PRUNE_BATCH) },
+      clickhouse_settings: { lightweight_deletes_sync: wait ? "2" : "0" },
+    });
+  }
 }
 
 async function rowsOf<T>(

@@ -4,15 +4,24 @@ import type { DrainStep, Registration } from "@/lib/contracts/registry";
 import { clickHouse } from "@/lib/platform/clickhouse/client";
 import { clickHouseWritesEnabled } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
-import { buildQueuedAgentRuns, coverWhenNoOldSpans, type RollupCursor } from "./agent-run-rollup";
+import { buildQueuedAgentRuns, pruneAgentRunRollup, type RollupCursor } from "./agent-run-rollup";
 import { runBackfills } from "./backfill";
-import { deleteExpired, deleteRemovedProjects, due, reconcileDue, recordRun } from "./reconcile";
+import {
+  deleteExpired,
+  deleteRemovedProjects,
+  due,
+  onCluster,
+  reconcileDue,
+  recordRun,
+} from "./reconcile";
 import { telemetryCopyRuns } from "./schema";
 import type { CopyDb } from "./write";
 
 const DAY_MS = 86_400_000;
 /** The row of `telemetry_copy_runs` that holds the place of the rollup build in its queue. */
 const ROLLUP_BUILD = "agent_run_rollup_build";
+/** The row of `telemetry_copy_runs` of the daily prune of the rollup. */
+const ROLLUP_PRUNE = "agent_run_rollup_prune";
 
 /**
  * A step that runs only with a ClickHouse URL, on the shared client and database. Each step is
@@ -41,7 +50,7 @@ function step(
 /**
  * The periodic work beside the dual write to ClickHouse (ADR-0025): the rows of deleted projects,
  * the backfills that are not done, the reconciles that are due, the build of the agent run rollup
- * (ADR-0029), and once a day the retention.
+ * (ADR-0029) and once a day its prune, and once a day the retention.
  * Nothing runs without a ClickHouse URL.
  */
 export const clickHouseRegistration: Registration = {
@@ -57,11 +66,15 @@ export const clickHouseRegistration: Registration = {
     }),
     step("clickhouse_reconcile", (client, db) => reconcileDue(client, db)),
     step("clickhouse_agent_run_rollup", async (client, db) => {
-      const covered = await coverWhenNoOldSpans(client);
       const run = await buildQueuedAgentRuns(client, copyRunCursor(db, ROLLUP_BUILD));
-      return run.statements > 0 || covered
-        ? { agentRunRollupTraceDays: run.traceDays, agentRunRollupCovered: covered }
-        : undefined;
+      return run.statements > 0 ? { agentRunRollupTraceDays: run.traceDays } : undefined;
+    }),
+    step("clickhouse_agent_run_prune", async (client, db) => {
+      const now = Date.now();
+      if (!(await due(db, ROLLUP_PRUNE, DAY_MS, now))) return undefined;
+      const pruned = await pruneAgentRunRollup(client, { onCluster: onCluster() });
+      await recordRun(db, ROLLUP_PRUNE, now, pruned);
+      return { agentRunRollupPrunedMarks: pruned.marks, agentRunRollupPrunedBuilds: pruned.builds };
     }),
     step(
       "clickhouse_retention",

@@ -332,7 +332,8 @@ export async function reconcileDue(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function onCluster(): string {
+/** The ` ON CLUSTER …` of the deployment's DDL and deletes, or empty. */
+export function onCluster(): string {
   const cluster = getConfig().telemetry.clickhouse.cluster;
   return cluster ? ` ON CLUSTER ${quoteIdentifier(cluster)}` : "";
 }
@@ -367,7 +368,17 @@ export async function deleteExpired(
           ${table.retention.where ? `AND (${table.retention.where})` : ""}`,
       query_params: { cutoff, held },
     });
-    await table.afterRetention?.(client, cutoff, held, onCluster());
+    try {
+      await table.afterRetention?.(client, cutoff, held, onCluster());
+    } catch (error) {
+      // The upkeep of a derived table must not stop the retention of the next tables. The next
+      // day's run does it again (its cutoff is later).
+      logger.warn({
+        event: "clickhouse_retention_upkeep_failed",
+        table: table.copy.table,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
     out[table.copy.table] = 1;
   }
   return out;

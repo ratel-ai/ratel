@@ -73,3 +73,9 @@ FROM (
   FROM spans
 )
 GROUP BY project_id, day, trace_id, version;
+-- A deployment with no span yet (a new install) needs no build of old days: every trace-day it will
+-- have is marked by the view above. The writes wait until the migrations are complete, and a span
+-- written meanwhile (by an older process) makes the count non-zero: then the operator builds the
+-- old days. The count reads the parts' row counts only.
+INSERT INTO agent_run_rollup_coverage (covered_since)
+SELECT toDateTime64(0, 6, 'UTC') WHERE (SELECT count() FROM spans) = 0;

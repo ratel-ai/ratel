@@ -573,7 +573,7 @@ async function builtRollupRows(projectId: string): Promise<number> {
   const result = await ch.client.query({
     query: `SELECT count() AS n FROM agent_run_rollup FINAL
       WHERE project_id = {projectId:String} AND notEmpty(runs)
-        AND (day, trace_id) NOT IN (${markedTraceDays("project_id = {projectId:String}")})`,
+        AND (project_id, day, trace_id) NOT IN (${markedTraceDays("project_id = {projectId:String}")})`,
     query_params: { projectId },
     format: "JSONEachRow",
   });

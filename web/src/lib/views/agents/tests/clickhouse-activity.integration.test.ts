@@ -223,7 +223,8 @@ test("the rollup read gives the span read's and Postgres' figures: built, marked
   const cursor = memoryCursor();
   const build = () => buildQueuedAgentRuns(ch.client, cursor, { lagMs: 0 });
 
-  // Before any coverage the rollup read refuses, and the default read reads the spans.
+  // The migration covered all time (no span yet then). Without coverage the rollup read refuses.
+  await ch.client.command({ query: "TRUNCATE TABLE agent_run_rollup_coverage" });
   await assert.rejects(reads.rollup.readActivity(PROJECT_ID, WINDOW), /does not cover/);
   // Each trace-day was written after the migration, so the queue holds every one of them.
   await build();

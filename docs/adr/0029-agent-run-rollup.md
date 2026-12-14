@@ -49,13 +49,15 @@ twice, and keeps a deleted span.
 3. **A build step.** The view `agent_run_rollup_queue_feed` copies each mark to
    `agent_run_rollup_queue` (by the time it was written, 30-day TTL). The drain step
    `clickhouse_agent_run_rollup` builds the queued marks older than the build lag, in chunks of at
-   most 20,000, oldest first, in its 20 s budget, and keeps its place in `telemetry_copy_runs`.
+   about 20,000 (the marks of one insert block are never split), oldest first, in its 20 s budget,
+   and keeps its place in `telemetry_copy_runs`.
 4. **Coverage.** The views see only writes after the migration. The operator builds the older days
    (`scripts/build-agent-run-rollup.mts --apply`), each day that has spans, newest first, and records
    after each day the time from which every trace-day has a build or a mark
    (`agent_run_rollup_coverage`). A read whose window starts earlier reads the spans, so a window is
-   never read from a half-built rollup. A deployment with no span from before the migration (a new
-   install) needs no build of old days: the build step records the coverage of all time itself.
+   never read from a half-built rollup. A deployment with no span when it migrates (a new install)
+   needs no build of old days: the migration records the coverage of all time itself, after it
+   made the views, when `spans` is empty.
 5. **The read.** A piece (an agent's spans of one trace-day) whose first and last start are in the
    window has all its spans in the window; one whose spans start outside has none. So the read takes
    the built pieces inside the window from the rollup, and reads the spans of the window only for
@@ -74,10 +76,14 @@ twice, and keeps a deleted span.
    to the server.
 6. **Deletes that are not writes.** After the retention of `spans` (rows received before the
    cutoff, outside held projects), each built trace-day that held such an agent span is marked
-   again (its `min_received_at` is kept for this). Then the rows that reads no longer need are
-   pruned, on days before yesterday: each mark older than its build, then each build with no runs
-   and no mark. A read sees the same trace-days before and after. The delete of a project deletes
-   its builds, its marks and its queued marks.
+   again (its `min_received_at` is kept for this). A failure here is logged
+   (`clickhouse_retention_upkeep_failed`) and does not stop the retention of the other tables; the
+   next day's run marks again. The delete of a project deletes its builds, its marks and its queued
+   marks. Once a day the drain step `clickhouse_agent_run_prune` deletes the rows that reads no
+   longer need, on days before yesterday: each mark older than its build, then each build with no
+   runs and no mark. A read sees the same trace-days before and after. It lists the rows, then
+   deletes them by literal keys without waiting (a mutation with a subquery is refused on a
+   replicated table).
 7. **A failed write.** The view runs in the insert of `spans`. When the insert of a mark fails, the
    whole insert fails, and the dual write tries it again (three times). When every try fails, the
    write is counted in `telemetry_write_failures`, as any failed write of telemetry. The spans may
@@ -123,7 +129,7 @@ in the page cache. The figures of a large production project come from
 - Each write to `spans` writes two more small rows: a mark and its queued copy.
 - The build step reads the spans of the marked trace-days again: about one more read of each new
   span, of its narrow columns only.
-- Before the operator builds the old days, reads are as before (with `is_error`). The production
+- Before the operator builds the old days, reads are the span read, as before. The production
   steps are in the PR that adds this (runbook) and in `scripts/build-agent-run-rollup.mts`.
 - A read sees a write once the write's mark is visible: as fresh as the span read.
 - The build trusts that a write is visible to another statement within the build lag (2 minutes)

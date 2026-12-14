@@ -95,9 +95,12 @@ only for the marks whose spans it saw; a trace-day whose mark is newer is read f
 `clickhouse_agent_run_rollup` builds the queued marks (`buildQueuedAgentRuns`) and keeps its place
 in `telemetry_copy_runs` (`agent_run_rollup_build`). A `DELETE FROM` reaches no view: the retention
 marks the trace-days that lost an agent span (`afterRetention` of the spans table), and the delete of
-a project deletes its builds and marks. The days written before the migration are built by the
-operator (`scripts/build-agent-run-rollup.mts --apply`), which records the coverage after each day;
-a read whose window starts before the coverage reads the spans. A write whose mark failed is
+a project deletes its builds and marks. The drain step `clickhouse_agent_run_prune` deletes, once a
+day, the marks older than their build and the builds with no runs and no mark
+(`pruneAgentRunRollup`). The days written before the migration are built by the operator
+(`scripts/build-agent-run-rollup.mts --apply`), which records the coverage after each day; a read
+whose window starts before the coverage reads the spans. The migration covers all time when `spans`
+is empty (a new install). A write whose mark failed is
 repaired like any failed write that the reconcile cannot see: a backfill of the project.
 
 ## Tests

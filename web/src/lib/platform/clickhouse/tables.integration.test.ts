@@ -189,6 +189,21 @@ test("with a cluster, each table is Replicated and created ON CLUSTER", () => {
   }
 });
 
+test("the rollup migration on a database with no span covers all time", {
+  skip: CLICKHOUSE_SKIP,
+}, async () => {
+  const fresh = await createTestClickHouse();
+  try {
+    const result = await fresh.client.query({
+      query: "SELECT toUnixTimestamp64Milli(covered_since) AS at FROM agent_run_rollup_coverage",
+      format: "JSONEachRow",
+    });
+    assert.deepEqual(await result.json(), [{ at: 0 }]);
+  } finally {
+    await fresh.drop();
+  }
+});
+
 test("the agent run rollup migration is safe to run twice", { skip: CLICKHOUSE_SKIP }, async () => {
   assert.ok(db);
   const migration = readClickHouseMigrations().find(
