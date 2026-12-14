@@ -142,6 +142,8 @@ export const SERVER_EVENT_NAMES = [
   "feature.rql.query_run",
   "feature.repositories.linked",
   "feature.repositories.unlinked",
+  "feature.repositories.installation_connected",
+  "feature.repositories.installation_disconnected",
   "feature.repositories.code_agent_corrected",
   "feature.repositories.code_agents_redetected",
   "feature.repositories.before_after_posted",

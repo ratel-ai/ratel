@@ -22,7 +22,7 @@ export type OctokitGitHubAppOptions = {
   appId: string;
   /** PEM. Escaped `\n` are read as new lines. */
   privateKey: string;
-  /** The App's OAuth client, for `userInstallation`. Without it that call refuses. */
+  /** The App's OAuth client, for `userInstallations`. Without it that call refuses. */
   clientId?: string;
   clientSecret?: string;
   /** GitHub Enterprise: `https://<host>/api/v3`. */
@@ -101,10 +101,10 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
   return {
     installationToken,
 
-    userInstallation: (code, installationId) =>
-      call("user_installation", installationId, async () => {
+    userInstallations: (code) =>
+      call("user_installations", null, async () => {
         if (!options.clientId || !options.clientSecret) {
-          throw new GitHubAppError("user_installation", null);
+          throw new GitHubAppError("user_installations", null);
         }
         // The person's token lives only for this call: it is never stored.
         const user = await appAuth({ type: "oauth-user", code });
@@ -113,22 +113,32 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
           octokit.rest.apps.listInstallationsForAuthenticatedUser,
           { per_page: 100 },
         );
-        const installation = installations.find((candidate) => candidate.id === installationId);
-        if (!installation) return null;
-        const repositories = await octokit.paginate(
-          octokit.rest.apps.listInstallationReposForAuthenticatedUser,
-          { installation_id: installationId, per_page: 100 },
+        // One installation GitHub refuses (suspended, SAML SSO, a limit) never hides the others.
+        const settled = await Promise.allSettled(
+          installations.map(async (installation) => {
+            const repositories = await octokit.paginate(
+              octokit.rest.apps.listInstallationReposForAuthenticatedUser,
+              { installation_id: installation.id, per_page: 100 },
+            );
+            // GitHub also lists the repositories the person can only read: the App writes to a
+            // repository of the grant (its secret, the setup branch), so only push or admin counts.
+            const writable = repositories.filter(
+              (repository) => repository.permissions?.push || repository.permissions?.admin,
+            );
+            return {
+              id: installation.id,
+              account: accountLogin(installation.account),
+              repositoryIds: writable.map((repository) => repository.id),
+            };
+          }),
         );
-        // GitHub also lists the repositories the person can only read: the App writes to a
-        // repository of the grant (its secret, the setup branch), so only push or admin counts.
-        const writable = repositories.filter(
-          (repository) => repository.permissions?.push || repository.permissions?.admin,
+        const listed = settled.flatMap((result) =>
+          result.status === "fulfilled" ? [result.value] : [],
         );
-        return {
-          id: installation.id,
-          account: accountLogin(installation.account),
-          repositoryIds: writable.map((repository) => repository.id),
-        };
+        // Every one refused (a limit, a bad token): an error, never an empty list that looks true.
+        const refused = settled.find((result) => result.status === "rejected");
+        if (listed.length === 0 && refused) throw refused.reason;
+        return listed;
       }),
 
     listInstallationRepositories: (installationId) =>
@@ -388,7 +398,8 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
  */
 async function call<T>(
   operation: string,
-  installationId: number,
+  /** Null for a call that runs as a person, not as one installation. */
+  installationId: number | null,
   work: () => Promise<T>,
 ): Promise<T> {
   return withFeatureSpan(
@@ -403,7 +414,7 @@ async function call<T>(
           : new GitHubAppError(operation, statusOf(error));
       }
     },
-    { attributes: { "github.installation_id": installationId } },
+    installationId === null ? {} : { attributes: { "github.installation_id": installationId } },
   );
 }
 
