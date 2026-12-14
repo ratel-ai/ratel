@@ -34,16 +34,19 @@ export type DetectDeps = {
   /** Null when the deployment has no model: the agents keep their static facts only. */
   model: FactsModel | null;
   store: CodeAgentStore;
-  /** The agent keys of the project's traces. Without it, agents are found by folder only. */
-  traceKeys?(projectId: string): Promise<TraceKeys>;
+  /** The agent keys of the project's traces, and the links of its code agents. */
+  traceKeys(projectId: string): Promise<TraceKeys>;
   now(): Date;
 };
 
-/** The agent keys of the traces, and the links a person chose (their keys are never searched). */
+/** The agent keys of the traces, and the links of the code agents (`manual`: a person's choice). */
 export type TraceKeys = {
   keys: readonly KeyRelation[];
-  manualLinks: readonly { codeAgentId: string; agentKey: string }[];
+  links: readonly { codeAgentId: string; agentKey: string; source: string }[];
 };
+
+/** What the key search found, the links it read, and why it did not end (null: it did). */
+type KeySearch = { candidates: Candidate[]; links: TraceKeys["links"]; error: string | null };
 
 export type DetectResult = {
   sha: string;
@@ -68,14 +71,25 @@ const READ_CONCURRENCY = 8;
 export const MAX_CANDIDATES = 10;
 /** The most agents found by agent key that one detection reads, one model call each. */
 export const MAX_KEY_AGENTS = 20;
-/** How many model calls run at once. */
-const MODEL_CONCURRENCY = 4;
+/** How many model calls run at once: 30 calls end in 5 rounds, inside the job's 5 minutes. */
+const MODEL_CONCURRENCY = 6;
 /** How deep the context follows the entry point's imports. */
 const IMPORT_DEPTH = 2;
 
 const NO_FACTS: AgentFacts = { name: null, model: null, prompts: [], tools: [] };
 
 const log = getLogger("repositories/code-agents");
+
+/** The failures a person can act on, by the words of their error. */
+const KNOWN_REASONS: readonly (readonly [RegExp, string])[] = [
+  [/overloaded/i, "overloaded"],
+  [/rate.?limit/i, "rate limited"],
+  [/timed? ?out|ETIMEDOUT|abort/i, "timeout"],
+  [/stopped: refusal/, "the model refused"],
+  [/stopped: max_tokens/, "the answer was too long"],
+  [/too large|past the limit/i, "the repository is too large"],
+  [/JSON/, "the answer was not JSON"],
+];
 
 export async function detectCodeAgents(
   input: { projectId: string; repositoryId: number; snapshot: RepositorySnapshot },
@@ -92,18 +106,8 @@ export async function detectCodeAgents(
   const stored = await deps.store.list(projectId, repositoryId);
   const search = await searchKeys(snapshot, files, byFolder, stored, known, projectId, deps);
   const keyed = search.candidates;
-  // An app folder whose code sets agent keys is its keyed agents, unless a person linked it.
-  const manuallyLinked = new Set(search.manualLinks.map((link) => link.codeAgentId));
-  const folders = byFolder.filter(
-    (candidate) =>
-      !keyed.some((k) => k.language === candidate.language && k.folder === candidate.folder) ||
-      stored.some(
-        (agent) =>
-          !agent.agentKey &&
-          agent.folder === candidate.folder &&
-          agent.language === candidate.language &&
-          manuallyLinked.has(agent.id),
-      ),
+  const folders = byFolder.filter((candidate) =>
+    keepsFolderAgent(candidate, keyed, stored, search),
   );
   // Each candidate is a model call the customer pays for, and the job must end well inside the
   // reaper's window: past the caps, the rest wait for a correction of the repository's layout.
@@ -161,6 +165,34 @@ export async function detectCodeAgents(
 }
 
 /**
+ * Whether a folder's agent stays beside the agents its code sets keys for. An app folder whose
+ * code sets agent keys is those agents, unless its folder agent holds a person's work (a
+ * corrected field, a manual link) or a link to a key that no code sets. When the key search
+ * failed, a folder that had keyed agents does not get its folder agent back.
+ */
+function keepsFolderAgent(
+  candidate: Candidate,
+  keyed: readonly Candidate[],
+  stored: readonly StoredAgent[],
+  search: KeySearch,
+): boolean {
+  const here = (agent: { language: string; folder: string }) =>
+    agent.language === candidate.language && agent.folder === candidate.folder;
+  if (search.error !== null) return !stored.some((agent) => agent.agentKey && here(agent));
+  if (!keyed.some(here)) return true;
+  const row = stored.find((agent) => !agent.agentKey && here(agent));
+  if (!row) return false;
+  const anchored = new Set(keyed.map((agent) => agent.agentKey));
+  return (
+    Object.keys(row.manual).length > 0 ||
+    search.links.some(
+      (link) =>
+        link.codeAgentId === row.id && (link.source === "manual" || !anchored.has(link.agentKey)),
+    )
+  );
+}
+
+/**
  * The agents found where the code sets an agent key of the traces. The repository's sources come
  * from one download of its tarball, and only those that hold a key are kept (also in `known`, so
  * the context reads them from there).
@@ -173,12 +205,7 @@ async function searchKeys(
   known: Map<string, string>,
   projectId: string,
   deps: DetectDeps,
-): Promise<{
-  candidates: Candidate[];
-  manualLinks: TraceKeys["manualLinks"];
-  error: string | null;
-}> {
-  if (!deps.traceKeys) return { candidates: [], manualLinks: [], error: null };
+): Promise<KeySearch> {
   let traceKeys: TraceKeys;
   try {
     traceKeys = await deps.traceKeys(projectId);
@@ -187,9 +214,9 @@ async function searchKeys(
       { project_id: projectId, err: error },
       "agent keys not read; agents found by folder only",
     );
-    return { candidates: [], manualLinks: [], error: failure("agent keys not read", error) };
+    return { candidates: [], links: [], error: failure("agent keys not read", error) };
   }
-  const { manualLinks } = traceKeys;
+  const { links } = traceKeys;
   // The keys of the agents found by key before stay searched while the traces are quiet: an
   // agent does not flip back to its folder when its key leaves the traces' window.
   const relations = [
@@ -198,10 +225,23 @@ async function searchKeys(
       .filter((key) => key && !traceKeys.keys.some((k) => k.agentKey === key))
       .map((agentKey) => ({ agentKey, callers: [] })),
   ];
-  // A key a person linked is their choice: no detected agent takes it.
-  const manualKeys = new Set(manualLinks.map((link) => link.agentKey));
+  // A key a person linked to another agent is their choice: no detected agent takes it. A person
+  // who confirms a keyed agent's own key keeps that agent.
+  const ownKey = new Map(stored.map((agent) => [agent.id, agent.agentKey ?? ""]));
+  const manualKeys = new Set(
+    links
+      .filter((link) => link.source === "manual" && ownKey.get(link.codeAgentId) !== link.agentKey)
+      .map((link) => link.agentKey),
+  );
   const keys = searchableKeys(relations).filter((key) => !manualKeys.has(key.agentKey));
-  if (keys.length === 0 || !snapshot.readFiles) return { candidates: [], manualLinks, error: null };
+  if (keys.length === 0) return { candidates: [], links, error: null };
+  if (!snapshot.readFiles) {
+    return {
+      candidates: [],
+      links,
+      error: "the code was not searched for agent keys: no download",
+    };
+  }
   const isProjectSource = projectSources(files);
   try {
     const sources = await snapshot.readFiles({
@@ -210,12 +250,14 @@ async function searchKeys(
       accept: (text) => keys.some((key) => text.includes(key.agentKey)),
     });
     for (const [path, text] of sources) known.set(path, text);
-    const anchors = findKeyAnchors(relations, sources).filter((anchor) =>
+    const places = keyedCandidates(files, byFolder, sources);
+    const eligible = new Map([...sources].filter(([path]) => places.eligible(path)));
+    const anchors = findKeyAnchors(relations, eligible).filter((anchor) =>
       keys.some((key) => key.agentKey === anchor.agentKey),
     );
     return {
-      candidates: keyedCandidates(anchors, files, byFolder, sources),
-      manualLinks,
+      candidates: anchors.flatMap((anchor) => places.candidate(anchor) ?? []),
+      links,
       error: null,
     };
   } catch (error) {
@@ -225,7 +267,7 @@ async function searchKeys(
     );
     return {
       candidates: [],
-      manualLinks,
+      links,
       error: failure("the code was not searched for agent keys", error),
     };
   }
@@ -243,7 +285,11 @@ async function factsOf(
   model: FactsModel | null,
 ): Promise<{ model: AgentFacts | null; statics: AgentFacts; error: string | null }> {
   const imports = await importsOf(candidate, files, read);
-  const contents = await readAll(contextPaths(candidate, files, imports), read);
+  // With no model only the agent's own code is read, for the static rules.
+  const paths = model
+    ? contextPaths(candidate, files, imports)
+    : [candidate.entryPoint, ...imports];
+  const contents = await readAll(paths, read);
   const context = packContext([...contents].map(([path, content]) => ({ path, content })));
   // Only the agent's own code: a neighbor in the same app can be another agent.
   const own = new Set([candidate.entryPoint, ...imports]);
@@ -310,8 +356,20 @@ function labelOf(candidate: Candidate): string {
 
 /** A short, secret-free sentence of a failure, for the job's result and the console. */
 function failure(what: string, error: unknown): string {
-  const name = error instanceof Error ? error.message : String(error);
-  return `${what}: ${name.slice(0, 200)}`;
+  return `${what}: ${reasonOf(error)}`;
+}
+
+/**
+ * A short, fixed reason for a failure: never the error's own text, which can hold SQL, a
+ * provider's JSON or a payload. The log keeps the whole error.
+ */
+function reasonOf(error: unknown): string {
+  const status = (error as { status?: unknown } | null)?.status;
+  if (typeof status === "number") return `HTTP ${status}`;
+  const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
+  const known = KNOWN_REASONS.find(([pattern]) => pattern.test(text));
+  if (known) return known[1];
+  return error instanceof Error ? error.name : "unknown error";
 }
 
 /** Reads each file once, from `known` first, and never a secret file. */

@@ -121,6 +121,7 @@ function deps(overrides: Partial<DetectJobDeps> = {}): DetectJobDeps {
       projectId === PROJECT && repositoryId === REPOSITORY_ID ? LINK : null,
     model: fakeModel(),
     store: createDrizzleCodeAgentStore(db),
+    traceKeys: async () => ({ keys: [], links: [] }),
     now: () => new Date("2026-11-30T09:00:00Z"),
     ...overrides,
   };

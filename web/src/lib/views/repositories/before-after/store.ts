@@ -4,6 +4,7 @@ import { enqueueJob } from "@/lib/jobs/queries";
 import { jobs } from "@/lib/jobs/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { sandboxVersions } from "@/lib/views/sandboxes/schema";
+import { agentScopeFolder } from "../code-agents/adapters/scope";
 import { codeAgents } from "../code-agents/schema";
 import { repositoryCommits } from "../schema";
 import type { AgentFacts } from "./agents";
@@ -225,7 +226,7 @@ export function agentFacts(db: Db = getDb()) {
     const rows = await db
       .select({
         name: codeAgents.name,
-        folder: codeAgents.folder,
+        folder: agentScopeFolder,
         model: codeAgents.model,
         prompts: codeAgents.prompts,
         tools: codeAgents.tools,

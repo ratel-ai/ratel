@@ -68,6 +68,8 @@ export type CodeAgentList = {
   agents: CodeAgentView[];
   /** The agent keys of the project's spans in the last 30 days, to choose a link from. */
   agentKeys: string[];
+  /** The last detection of each repository, by repository id: what it found or could not read. */
+  detections?: Record<number, DetectionStatus>;
 };
 
 const KEY_WINDOW_MS = 30 * 24 * 60 * 60_000;
@@ -190,6 +192,11 @@ export async function listCodeAgents(
       ...viewOf(row),
     })),
     agentKeys: keys.map((row) => row.agentKey).sort(),
+    detections: Object.fromEntries(
+      Object.entries(await listDetectionStatuses(projectId, db)).filter(
+        ([id]) => options.repositoryId === undefined || Number(id) === options.repositoryId,
+      ),
+    ),
   };
 }
 
