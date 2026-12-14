@@ -126,7 +126,7 @@ test("a trace sent in three batches has the summary, and a moved start leaves on
   });
   assert.equal((on[2] as Snapshot).traces.length, 1);
   assert.match((on[2] as Snapshot).traces[0] ?? "", /"started_at":"2026-11-30/);
-  t.assert.snapshot(on);
+  assertSnapshot(t, on);
   assert.deepEqual(on[3], ['{"n":1}']);
 });
 
@@ -161,7 +161,7 @@ test("a reprice gives the rows of the snapshot, and the rollup shows the new cos
   assert.equal(on[0], 1, "the reprice changes the call's cost");
   assert.doesNotMatch((on[1] as Snapshot).spans.join(), /"cost_usd":9/);
   assert.notDeepEqual(on[3], on[2], "the rollup shows the new cost");
-  t.assert.snapshot(on);
+  assertSnapshot(t, on);
 });
 
 test("the session and end user backfill gives the rows of the snapshot", { skip }, async (t) => {
@@ -178,7 +178,7 @@ test("the session and end user backfill gives the rows of the snapshot", { skip 
   });
   assert.deepEqual(on[0], { traces: 1, spans: 2, summaries: 1, batches: 1 });
   assert.match((on[1] as Snapshot).traces.join(), /"session_id":"conv-1"/);
-  t.assert.snapshot(on);
+  assertSnapshot(t, on);
 });
 
 test("the property backfill of older traces gives the rows of the snapshot", {
@@ -198,7 +198,7 @@ test("the property backfill of older traces gives the rows of the snapshot", {
   });
   assert.deepEqual(on.slice(0, 2), [1, 1]);
   assert.match((on[2] as Snapshot).traces.join(), /"properties":\{"app.plan":"pro"\}/);
-  t.assert.snapshot(on);
+  assertSnapshot(t, on);
 });
 
 test("the span attribute backfill from the raw store gives the rows of the snapshot", {
@@ -221,7 +221,7 @@ test("the span attribute backfill from the raw store gives the rows of the snaps
   });
   assert.ok((on[0] as number) > 0, "the backfill fills spans");
   assert.match((on[1] as string[]).join(), /app\.plan/);
-  t.assert.snapshot(on);
+  assertSnapshot(t, on);
 });
 
 test("the erase of a trace property gives the rows of the snapshot and the counts", {
@@ -249,7 +249,7 @@ test("the erase of a trace property gives the rows of the snapshot and the count
   assert.deepEqual(on[1], { spans: 3, traces: 2 });
   assert.doesNotMatch(JSON.stringify(on[2]), /app\.plan/);
   assert.match(JSON.stringify(on[2]), /app\.tier/);
-  t.assert.snapshot(on);
+  assertSnapshot(t, on);
 });
 
 test("the summary filters backfill gives the rows of the snapshot", { skip }, async (t) => {
@@ -260,7 +260,7 @@ test("the summary filters backfill gives the rows of the snapshot", { skip }, as
     return [result, await snap()];
   });
   assert.deepEqual(on[0], { traces: 2, batches: 1 });
-  t.assert.snapshot(on);
+  assertSnapshot(t, on);
 });
 
 function spanId(n: number): string {
@@ -297,4 +297,9 @@ function memoryCursor(): RollupCursor {
       at = next;
     },
   };
+}
+
+/** `t.assert.snapshot` (Node 22.3+), which the installed `@types/node` does not type yet. */
+function assertSnapshot(t: { assert: unknown }, value: unknown): void {
+  (t.assert as { snapshot(value: unknown): void }).snapshot(value);
 }

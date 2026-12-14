@@ -128,7 +128,7 @@ for (const order of ["spans, then logs", "logs, then spans"] as const) {
       assert.equal(on.events?.length, 1, "one model call");
       // The call carries the content of the log: the join read the stored half from ClickHouse.
       assert.match(on.events?.[0] ?? "", /inference|input|messages/);
-      t.assert.snapshot(on);
+      assertSnapshot(t, on);
     } finally {
       await deployment.client.close();
     }
@@ -197,7 +197,7 @@ test("the previews of a session key and of a decision read ClickHouse", { skip }
       decision: await previewDecisionMapping(P, mapping, { db: deployment.db, now }),
     };
     assert.ok(on.sessions.tracesRead >= 4, "the sample reads the traces");
-    t.assert.snapshot(on);
+    assertSnapshot(t, on);
   } finally {
     await deployment.client.close();
   }
@@ -269,4 +269,9 @@ async function deliver(handler: EnvelopeHandler, envelopes: Envelope[]): Promise
     const result = await handler(envelope, { attempt: 1 } as never);
     assert.equal(result.outcome, "ack", JSON.stringify(result));
   }
+}
+
+/** `t.assert.snapshot` (Node 22.3+), which the installed `@types/node` does not type yet. */
+function assertSnapshot(t: { assert: unknown }, value: unknown): void {
+  (t.assert as { snapshot(value: unknown): void }).snapshot(value);
 }

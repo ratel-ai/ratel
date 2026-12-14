@@ -191,7 +191,7 @@ async function columns() {
 test("the backfill fills the agents and MCP servers of old rows from their spans' entity dimensions (RC-790)", async () => {
   const { client, db } = await seeded();
   try {
-    // As `backfill:entity-dimensions` leaves the spans: it does not touch received_at, so the sweep does not see them.
+    // Spans changed in place without a new received_at, so the sweep does not see them.
     await updateClickHouse("spans", "agent_key = 'support'", "trace_id IN ('a1', 'a2', 'b2')");
     await updateClickHouse("spans", "agent_key = 'researcher'", "span_id = 's2'");
     await updateClickHouse(

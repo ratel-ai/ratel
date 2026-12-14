@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
+import { modelCallsReader, spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { insertOtelLogs, insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelLog, NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import {
@@ -36,7 +37,7 @@ import {
   type TestClickHouse,
 } from "./test-support";
 import { deleteExpired, deleteRemovedProjects } from "./upkeep";
-import { selectRows, writeClickHouse } from "./write";
+import { selectRows, type TableReader, writeClickHouse } from "./write";
 
 /**
  * The writes of the trace data, which ClickHouse alone stores (ADR-0025): each write site stores
@@ -252,7 +253,10 @@ test("with ClickHouse stopped, the batch fails, the queue tries it again, and it
 test("a read-back of Postgres rows of the trace data throws", { skip }, async () => {
   const db = await setup();
   await assert.rejects(
-    writeClickHouse(db, spansReader, [{ projectId: P, key: span(1, "t1").id }]),
+    // The types refuse it (an OnlyWriter is not a TableReader); this checks the guard at run time.
+    writeClickHouse(db, spansReader as unknown as TableReader, [
+      { projectId: P, key: span(1, "t1").id },
+    ]),
     /otel_spans has no Postgres rows/,
   );
 });

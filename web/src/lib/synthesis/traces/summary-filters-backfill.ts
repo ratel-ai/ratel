@@ -16,9 +16,8 @@ import { type ChangedTrace, recomputeTraceSummaries } from "@/lib/synthesis/trac
  * moves the sweep cursor and never competes with new summaries for it.
  *
  * Migration 0107 adds `agents` and `mcp_servers` the same way. The recompute
- * reads them from `otel_spans.agent_key` and `mcp_server`, so for spans stored
- * before migration 0106 run `backfill:entity-dimensions` first: that backfill
- * keeps `received_at`, so the sweep does not recompute those traces itself.
+ * reads them from the spans' `agent_key` and `mcp_server` in ClickHouse; spans
+ * stored before migration 0106 have none.
  *
  * Migration 0108 (AOBS-3) adds `root_error` the same way: a run of this
  * backfill with `before` at the 0108 deploy time fills it for the older rows.
