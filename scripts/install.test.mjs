@@ -47,6 +47,19 @@ test("parse_args reads every flag, in both spellings", async () => {
   assert.equal(joined.stdout.trim(), "abc123|/x|1|0");
 });
 
+// Docs and chat apps turn "--" into an em dash (U+2014): the pasted "—demo" still loads the demo,
+// also after "sh -s —", where sh hands the lone dash over as an argument.
+test("parse_args takes a pasted —demo as --demo, and no other em-dash option", async () => {
+  assert.equal((await parsed(["—demo"])).stdout.trim().split("|")[3], "1");
+  assert.equal((await parsed(["—", "—demo"])).stdout.trim().split("|")[3], "1");
+  assert.equal((await parsed(["--yes", "—demo"])).stdout.trim().split("|").slice(2).join("|"), "1|1");
+  for (const bad of ["—foo", "—yes", "—demo=1", "–demo"]) {
+    const { code, stderr } = await parsed([bad]);
+    assert.equal(code, 2, bad);
+    assert.match(stderr, new RegExp(`unknown option: ${bad}`), bad);
+  }
+});
+
 test("parse_args takes the same settings from the environment, flags win", async () => {
   const env = { RATEL_REF: "dev", RATEL_DIR: "/e", RATEL_YES: "1", RATEL_DEMO: "1" };
   assert.equal((await parsed([], env)).stdout.trim(), "dev|/e|1|1");

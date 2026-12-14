@@ -150,6 +150,13 @@ fresh `clickhouse-server:25.8-alpine`); without it they skip.
   macros, which the CI server has not).
 - `write-guard.test.ts`: fails when code writes a written table's Postgres source without a
   ClickHouse write or a `// clickhouse-write: <why>` comment.
+- `read-guard.test.ts` (RTL-2252): fails when a file of `web/src`, `web/scripts` or the edition reads
+  one of the six tables of decision events-move with no ClickHouse path in the file
+  (`telemetryReadClient()`, `onlyReadClient()`, a stage, …), unless `ALLOWED` names the file with
+  the reason. A net per file, not per statement.
+- `only-readers.integration.test.ts`: the readers that the read guard found (the alert baseline of
+  onboarding, the playground's frequent asks, the trace reanalysis, and the figures of the project
+  agent's demo, RTL-2289) give on ClickHouse what they give on Postgres.
 
 ## ClickHouse as the only store (`only.ts`)
 
@@ -196,6 +203,10 @@ ClickHouse rows they touch. While a stage is open (`runWithStagedTables`), `writ
 The erase of a trace property pages the traces that hold the key in ClickHouse and erases each page
 on a stage. `write-guard.test.ts` holds every insert, update and delete of the four tables to the
 setting: a check of `clickHouseOnly()`, a stage, or a `// clickhouse-only: <why>` comment.
+
+The CI job `clickhouse` (shard 1) runs the app with the setting on: `.claude/skills/verify/verify.sh
+--clickhouse-only --no-browser` migrates, seeds through the OTLP route, drains, waits for the summary
+sweep, reads through MCP (RQL on ClickHouse), and fails unless the six Postgres tables hold 0 rows.
 
 Rollout notes for `CLICKHOUSE_ONLY` (known limits):
 

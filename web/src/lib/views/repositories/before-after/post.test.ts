@@ -92,10 +92,13 @@ test("a pull request that changes an agent's folder gets a comment that names th
   await pr.push(HEAD);
   const [comment] = pr.comments();
   assert.ok(comment, "a comment is written");
-  assert.match(comment.body, /\*\*Support agent\*\* in `agents\/support`/);
-  assert.match(comment.body, /code changed in `agents\/support\/agent.py`/);
+  assert.match(comment.body, /\*\*Support agent\*\* \(`agents\/support`\)/);
+  assert.match(comment.body, /code in `agent.py`/);
   assert.doesNotMatch(comment.body, /Billing agent/);
-  assert.match(comment.body, /after this pull request merges and deploys, Ratel tags the traces/);
+  assert.match(
+    comment.body,
+    /A merge is not a deploy\.\*\* Once a release or deploy runs this code/,
+  );
   assert.match(comment.body, /\(errors, cost, quality\) in \[Agent health\]/);
 });
 
@@ -106,15 +109,15 @@ test("a prompt or a tool change is named in the comment", async () => {
   await pr.push(HEAD);
   const [comment] = pr.comments();
   assert.ok(comment, "a comment is written");
-  assert.match(comment.body, /prompt `prompts\/system.md` changed/);
-  assert.match(comment.body, /tool `refund_order` changed/);
+  assert.match(comment.body, /prompt `prompts\/system.md`/);
+  assert.match(comment.body, /tool `refund_order`/);
 });
 
 test("an agent change with evals shows the before/after section", async () => {
   const pr = pullRequest({ diffs: { [HEAD]: diffOf("tools/refund_order.py") } });
   await pr.push(HEAD);
   const [comment] = pr.comments();
-  assert.match(comment.body, /#### Evals before\/after/);
+  assert.match(comment.body, /#### 🧪 Evals/);
   assert.match(comment.body, /\| Refunds \| uses refund\\_order \|/);
 });
 
@@ -123,7 +126,7 @@ test("an agent change with no evals shows no evals section", async () => {
   await pr.push(HEAD);
   const [comment] = pr.comments();
   assert.ok(comment, "a comment is written");
-  assert.match(comment.body, /tool `refund_order` changed/);
+  assert.match(comment.body, /tool `refund_order`/);
   assert.doesNotMatch(comment.body, /[Ee]val/);
 });
 
