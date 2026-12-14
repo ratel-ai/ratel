@@ -149,3 +149,13 @@ through `featureEnabled`; `switch.integration.test.ts` runs the job behind the r
 `run.ts` asks its `enabled` dep first and returns null, so with the switch off nothing is loaded
 or written.
 The page files (`page-*`, `paths`, `rate-card`, `turn-markers`) are `lib/views/health/hallucinations`.
+
+**Where the events come from.** Each read of `trace_events` here reads ClickHouse when the
+telemetry reads go there (`telemetryReadStore`, ADR-0025), and runs its Postgres query as before
+without a ClickHouse URL. A join with the turn ledger or a reading's table, which stay in
+Postgres, is two steps: the ids from Postgres, then the events by id from ClickHouse
+(`../trace-event-reads.ts`). The model calls' messages (`events`) stay in Postgres. The copy is
+written after the Postgres commit and waits for its insert, so a run reads the events of the
+turns it reads. `trace-events-clickhouse.integration.test.ts` compares each moved read on both
+stores, and a whole run (signals, outcomes, self-corrections, hallucinations) with the events
+only in ClickHouse; it needs `TEST_CLICKHOUSE_URL` and runs in the CI job `clickhouse`.
