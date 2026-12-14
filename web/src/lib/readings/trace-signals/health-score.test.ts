@@ -434,10 +434,22 @@ test("the card's lead: the goal only when a fix wins a point, the first fix in p
     href: "/s1",
     title: "Never works",
   });
-  // The one named first opens no fix: the first fix in order.
+  // The one named first is not listed, or opens no fix: the first fix in order.
   assert.deepEqual(scoreLead(scoreCopy(view), groups, ["missing"]).topFix, {
     href: "/f1",
     title: "First in order",
+  });
+  const turnsFirst = [
+    {
+      rows: [
+        { key: "t", title: "Turns only", action: { kind: "turns" } },
+        { key: "f", title: "Has a fix", action: { kind: "fix", href: "/f" } },
+      ],
+    },
+  ] as never;
+  assert.deepEqual(scoreLead(scoreCopy(view), turnsFirst, ["t"]).topFix, {
+    href: "/f",
+    title: "Has a fix",
   });
 
   // Issues that win no whole point back have no target: no number is made up.

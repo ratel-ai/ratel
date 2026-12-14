@@ -134,7 +134,7 @@ test("run_rql stops at 2 parallel queries of a project, and a console read keeps
   };
   const agent = watchedGate(RQL_LIMITS.parallelQueriesPerProject, changed);
   const console = watchedGate(RQL_LIMITS.parallelConsoleQueriesPerProject, changed);
-  // The gates of this process, on an executor that holds each query until the release.
+  // Gates of the same caps as the process's, watched, on an executor that holds each query until the release.
   metricSeams.sql = sqlQueryRunner({
     agentGate: agent.gate,
     run: {
