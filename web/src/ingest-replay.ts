@@ -6,7 +6,7 @@ import { decodeTraceExport, MAX_SPANS } from "@/lib/ingest/otlp/traces-export";
 import type { Envelope } from "@/lib/ingest/queue/envelope";
 import type { EnvelopeHandler } from "@/lib/ingest/queue/port/envelope-queue";
 import { readOtlpExport } from "@/lib/ingest/queue/process";
-import { toolCallsReader } from "@/lib/ingest/trace-events/clickhouse-write";
+import { traceEventsReader } from "@/lib/ingest/trace-events/clickhouse-write";
 import { deterministicEventId, parseTraceEvents } from "@/lib/ingest/trace-events/parse";
 import { MAX_BATCH_EVENTS, parseRuntimeEventsBody } from "@/lib/ingest/trace-events/route-handler";
 import { traceTasksReader } from "@/lib/ledger/turns/clickhouse-write";
@@ -173,9 +173,10 @@ async function removeRangeRows(db: ReplayDb, range: ReplayRange): Promise<void> 
         delete from trace_turns where project_id = ${projectId} and id in (
           select s.turn_id from trace_turn_steps s join trace_events e on e.id = s.trace_event_id
           where e.project_id = ${projectId} and e.trace_id = any(${list}) and e.ingest_source = 'otlp')`);
+      // The removed events, with their hits and tool calls (`traceEventsReader.cascade`).
       await executeAndWrite(
         db,
-        toolCallsReader,
+        traceEventsReader,
         sql`delete from trace_events
           where project_id = ${projectId} and trace_id = any(${list}) and ingest_source = 'otlp'
           returning project_id, id::text as row_key`,
@@ -225,8 +226,9 @@ async function removeRuntimeEvents(
   eventIds: string[],
 ): Promise<void> {
   const list = uuidArray(eventIds);
-  // ClickHouse (ADR-0025): the task lists of the events' traces, and the removed tool calls. Their
-  // keys are found before the delete; `removeRange` writes them once all is removed.
+  // ClickHouse (ADR-0025): the task lists of the events' traces, and the removed events with their
+  // hits and tool calls. Their keys are found before the delete; `removeRange` writes them once
+  // all is removed.
   await writeClickHouseWhere(
     db,
     traceTasksReader,
@@ -235,7 +237,7 @@ async function removeRuntimeEvents(
   );
   await writeClickHouseWhere(
     db,
-    toolCallsReader,
+    traceEventsReader,
     sql`select project_id, id::text from trace_events
       where project_id = ${projectId} and id = any(${list}) and ingest_source = 'runtime'`,
   );

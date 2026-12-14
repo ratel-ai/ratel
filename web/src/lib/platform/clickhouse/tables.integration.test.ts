@@ -17,7 +17,7 @@ import {
 } from "./test-support";
 
 /**
- * The eight telemetry tables (ADR-0025, "The tables"), on a database migrated with the real files.
+ * The ten telemetry tables (ADR-0025, "The tables"), on a database migrated with the real files.
  * Against `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
  */
 type Table = { sortingKey: string; partitionKey: string; row: Record<string, unknown> };
@@ -69,6 +69,33 @@ const TABLES: Record<string, Table> = {
       source: "sdk",
     },
   },
+  trace_events: {
+    sortingKey: "project_id, id",
+    partitionKey: "",
+    row: {
+      project_id: P,
+      id: "e1",
+      type: "search",
+      received_at: T0,
+      event_time: T0,
+      client_event_id: "c1",
+      payload: "{}",
+    },
+  },
+  trace_event_hits: {
+    sortingKey: "project_id, trace_event_id, rank",
+    partitionKey: "",
+    row: {
+      project_id: P,
+      trace_event_id: "e1",
+      rank: 0,
+      id: "h1",
+      target_type: "tool",
+      target_id: "search",
+      event_time: T0,
+      received_at: T0,
+    },
+  },
   trace_tasks: {
     sortingKey: "project_id, trace_id",
     partitionKey: "",
@@ -90,7 +117,7 @@ async function rows<T>(query: string, params: Record<string, unknown> = {}): Pro
   return result.json<T>();
 }
 
-test("a migrated database has the eight tables, with their keys and partitions", {
+test("a migrated database has the ten tables, with their keys and partitions", {
   skip: CLICKHOUSE_SKIP,
 }, async () => {
   const shown = await rows<{ name: string }>("SHOW TABLES");
