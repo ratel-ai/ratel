@@ -43,6 +43,7 @@ export type FlowAgent = {
 
 export type AgentDetailModel = {
   agent: {
+    workflow?: boolean;
     key: string;
     displayName: string;
     calls: number;
@@ -98,7 +99,7 @@ export function AgentDetailView({
   return (
     <Page>
       <PageHeader
-        crumbs={[{ label: "Agents", href: listHref }]}
+        crumbs={[{ label: detail?.agent.workflow ? "Workflows" : "Agents", href: listHref }]}
         title={
           <span className="inline-flex items-center gap-2">
             {title}

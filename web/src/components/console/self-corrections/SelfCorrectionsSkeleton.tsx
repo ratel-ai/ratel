@@ -9,7 +9,11 @@ import { SELF_CORRECTIONS_DESCRIPTION } from "@/components/console/self-correcti
 export function SelfCorrectionsSkeleton() {
   return (
     <Page>
-      <PageHeader title="Self-corrections" description={SELF_CORRECTIONS_DESCRIPTION} />
+      <PageHeader
+        title="Self-corrections"
+        crumbs={[{ label: "Insights" }]}
+        description={SELF_CORRECTIONS_DESCRIPTION}
+      />
       <PageBody>
         <div
           aria-hidden

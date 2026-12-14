@@ -23,7 +23,7 @@ export function SentimentSkeleton({
     ? undefined
     : parent === "health"
       ? { label: "Agent health", href: agentHealthHref(projectId) }
-      : { label: "Traces", href: `${projectRoot(projectId)}/traces` };
+      : { label: "Insights", href: `${projectRoot(projectId)}/insights` };
   return (
     <Page>
       <PageHeader title={title} crumbs={crumb ? [crumb] : undefined} description={description} />

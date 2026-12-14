@@ -89,6 +89,7 @@ test("ClickHouse gives the Postgres figures: windows, environments, window edges
   const whole = await postgres.readActivity(PROJECT_ID, WINDOW);
   // The seed has what the rules decide on: failures by status and by `error.type` alone, handoffs
   // counted by `invoke_agent` and by traces, two environments and more than one day.
+  assert.ok(whole.agents.some((row) => row.workflow));
   assert.ok(whole.agents.some((row) => row.errors > 0 && row.errors < row.calls));
   assert.ok(whole.handoffs.length >= 4);
   assert.deepEqual(whole.environments, ["prod", "staging"]);
@@ -200,7 +201,7 @@ function variedSpans(): NewOtelSpan[] {
       durationMs: 50 + ((index * 131) % 4_000),
       agentKey: AGENTS[agent] ?? null,
       callerAgentKey: index % 3 === 0 ? null : (AGENTS[(agent + (index % 3)) % 4] ?? null),
-      operationName: index % 4 === 0 ? "invoke_agent" : null,
+      operationName: agent === 0 ? "invoke_workflow" : index % 4 === 0 ? "invoke_agent" : null,
       costUsd: index % 2 === 0 ? String((index % 17) / 1_000_000) : null,
       statusCode: index % 41 === 0 ? 2 : 1,
       attributes: {

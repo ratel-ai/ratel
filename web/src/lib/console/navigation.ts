@@ -27,6 +27,8 @@ export interface NavItem {
   also?: readonly string[];
   /** The key after `g` that jumps here. */
   shortcut?: string;
+  /** A jump into a tab that does not have a separate rail item. */
+  tabShortcut?: { key: string; href: string };
   /** Other words ⌘K finds it by. */
   keywords?: readonly string[];
   /**
@@ -211,6 +213,7 @@ export function consoleNav({
             },
             {
               id: "catalog-tools",
+              tabShortcut: { key: "a", href: `${root}/improvement/adaptive-ranking` },
               label: "Tools & Skills",
               icon: "catalog",
               href: `${root}/catalogs/tools`,
@@ -690,11 +693,12 @@ function matches(pathname: string, path: string): boolean {
 
 /** Where `g` then `key` goes, or null when no rail item owns the key. */
 export function shortcutHref(items: readonly NavItem[], key: string): string | null {
-  if (key.toLowerCase() === "a") {
-    const tools = flattenNav(items).find((i) => i.id === "catalog-tools");
-    if (tools) return tools.also?.find((path) => path.endsWith("/adaptive-ranking")) ?? null;
+  const target = key.toLowerCase();
+  for (const item of flattenNav(items)) {
+    if (item.shortcut === target) return item.href;
+    if (item.tabShortcut?.key === target) return item.tabShortcut.href;
   }
-  return flattenNav(items).find((item) => item.shortcut === key.toLowerCase())?.href ?? null;
+  return null;
 }
 
 /**

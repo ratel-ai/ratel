@@ -27,8 +27,10 @@ async function Systems({ params, searchParams }: AgentsPageProps) {
         Systems appear once setup finishes.
       </DatabaseUnavailable>
     );
-  const { project, window, query, range, environment } =
-    await resolveAgentsPageContext((await params).projectId, await searchParams);
+  const { project, window, query, range, environment } = await resolveAgentsPageContext(
+    (await params).projectId,
+    await searchParams,
+  );
   const projectId = project.id;
   const data = await loadOrFallback({
     operation: "systems_list",
@@ -47,7 +49,7 @@ async function Systems({ params, searchParams }: AgentsPageProps) {
                 kind: row.workflow ? "Workflow" : "Agent",
                 calls: row.calls,
                 errors: row.errors,
-                href: agentHref(projectId, row.key, query),
+                href: agentHref(project.id, row.key, { ...query, workflow: row.workflow }),
               })),
               ...mcp.servers.map((row) => ({
                 name: row.displayName,

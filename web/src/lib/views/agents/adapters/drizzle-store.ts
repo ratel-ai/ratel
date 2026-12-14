@@ -398,11 +398,10 @@ export function projectsWithAgentsQuery(projectIds: readonly string[], now: Date
 function runCtes(projectId: string, window: AgentWindow, scope: AgentQueryScope): SQL {
   const to = mergeJoin(scope.merges, sql`s.agent_key`, "mt");
   const from = mergeJoin(scope.merges, sql`s.caller_agent_key`, "mf");
-  const spans = agentSpans(projectId, window, scope.sources);
   return sql`failed as materialized (
       select distinct ${to.key} as agent_key, s.trace_id
       from otel_spans s${to.join}
-      where ${spans} and ${IS_ERROR}
+      where ${agentSpans(projectId, window, scope.sources)} and ${IS_ERROR}
     ), segments as materialized (
       select ${to.key} as agent_key, ${from.key} as caller_key, s.trace_id,
         count(*) filter (where s.operation_name = 'invoke_agent') as invocations,
@@ -412,7 +411,7 @@ function runCtes(projectId: string, window: AgentWindow, scope: AgentQueryScope)
         max(s.started_at) as last_seen_at,
         max(s.ended_at) as ended_at
       from otel_spans s${to.join}${from.join}
-      where ${spans}
+      where ${agentSpans(projectId, window, scope.sources)}
       group by 1, 2, s.trace_id
     ), runs as materialized (
       select g.agent_key, g.trace_id,

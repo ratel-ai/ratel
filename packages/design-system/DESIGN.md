@@ -28,36 +28,27 @@ Every UI change in the platform, in both editions, follows this document and is 
 
 ## Information architecture
 
-At most 14 project items in the rail's list (the edition's own come
-on top), under stage headings; the list scrolls when they do not fit. With `evals` on, three more
-come before Catalog: Evals, Datasets and Sandboxes, so at most 17. MCP is not in the list: it sits in
-the rail's footer and does not count. Nothing "Soon"; one home per concept and per
-editable field; items the edition lacks are not rendered; moved pages redirect.
+The project menu starts with Overview, Fixes and Agent Health. The next two sections are Investigate and Set up.
+The menu shows only the pages that the edition and its feature switches permit. MCP stays in the footer.
+The project agent, settings and edition controls stay available.
 
-| Item | Answers | Contains |
+| Section | Item | Pages |
 |---|---|---|
-| Overview | How is this project doing? | Widgets: Metrics, Agents and MCP servers, Health score, Needs attention. View mode to read, Edit to arrange |
-| Agent health | What does my agent get wrong? | The Health score, Failing turns, Detours and corrections, Wasted calls and time, Tidying |
-| Self-corrections | Where does my agent go back on itself? | How often, where, what it said, what to change |
-| Traces | What happened in a run? | Runs, Spans, Logs |
-| Catalog | What can my agent use? | Tools, Skills, Test |
-| Intents | What do people want, and what next? | All intents, Flows, Map |
-| Improvements | What should I change? | Fixes, Quality, Adaptive ranking |
-| MCP (rail footer) | How do I connect an agent to Ratel? | The organization's MCP connection guide, the key choice on this project |
-| Evals (`evals`) | How are my evals doing? | A chart of the score of each eval over its runs, then the evals; one eval has its runs |
-| Datasets (`evals`) | What inputs do my evals run? | The datasets; one dataset has its rows, or its query |
-| Sandboxes (`evals`) | What agents can an eval run? | The pushed sandboxes; one sandbox has its Playground |
-| Settings | Project configuration | General, API keys, Notifications, Developer, Danger zone, as a `SideNav` of the sections and one panel |
+| Project | Overview | Project summary |
+| Project | Fixes | To Review, Shipped |
+| Project | Agent Health | Current issues |
+| Investigate | Traces | Trace list |
+| Investigate | Systems | All Systems, Agents, Workflows, MCP Servers |
+| Investigate | Intents | All intents, Flows, Map |
+| Investigate | Tasks | Task list |
+| Investigate | Insights | All Insights, Self-corrections, Hallucinations, Sentiment |
+| Investigate | Dashboards | List, Explore |
+| Set up | Evals | Suites, Sandboxes, Datasets |
+| Set up | Monitoring | Scorers, Alerts |
+| Set up | Context | Prompts, Tools & Skills, Models |
 
-Monitor has these items, in this order: Overview, Dashboards, Explore, Agent health, Traces,
-Alerts. `/dashboards` is its own item, not Overview's. Scorers has no item and no list
-page: a scorer is picked, created and edited in place, with the scorer picker and its Panel, where it is used.
-
-| Item | Answers | Contains |
-|---|---|---|
-| Dashboards | What do I check every day? | The project's dashboards |
-| Explore | What does this number say? | One query and its chart |
-| Alerts | Tell me when it is not | Rules, their state and history |
+Tools & Skills has three tabs. They show Tools, Skills and Adaptive Ranking.
+Scorers shows each scorer's use in dashboard widgets, alerts and tasks. It opens the same creation panel as the scorer picker.
 
 ## Layout
 

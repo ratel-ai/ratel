@@ -71,7 +71,7 @@ export function SentimentView({
       <Page>
         <PageHeader
           title="Sentiment analysis"
-          crumbs={[{ label: "Traces", href: `${projectRoot(model.projectId)}/traces` }]}
+          crumbs={[{ label: "Insights", href: `${projectRoot(model.projectId)}/insights` }]}
           description={SENTIMENT_DESCRIPTION}
           actions={windows.length > 1 ? <LinkSwitch label="Time window" options={windows} /> : null}
         />

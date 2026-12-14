@@ -718,6 +718,8 @@ test("g then a letter jumps to the rail item that owns it, in either rail", () =
   assert.equal(shortcutHref(project, "T"), `/project/${P1}/traces`);
   assert.equal(shortcutHref(project, "c"), `/project/${P1}/catalogs`);
   assert.equal(shortcutHref(project, "f"), `/project/${P1}/improvement/fixes`);
+  assert.equal(shortcutHref(project, "a"), `/project/${P1}/improvement/adaptive-ranking`);
+  assert.equal(shortcutHref(project, "l"), `/project/${P1}/ship`);
   assert.equal(shortcutHref(project, "x"), null);
   const organization = consoleNav({
     projectId: undefined,

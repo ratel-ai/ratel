@@ -76,7 +76,10 @@ function header(html: string): { crumbs: string[]; title: string } {
   const crumbs = [...html.matchAll(/<span data-slot="breadcrumb"[^>]*>([^<]*)<\/span>/g)].map(
     (match) => match[1] ?? "",
   );
-  return { crumbs, title: /<h1[^>]*>([^<]*)<\/h1>/.exec(html)?.[1] ?? "" };
+  return {
+    crumbs,
+    title: /<h1[^>]*>([^<]*)<\/h1>/.exec(html)?.[1]?.replaceAll("&amp;", "&") ?? "",
+  };
 }
 
 test("each Catalog skeleton draws its page's real header, crumbs unlinked", () => {

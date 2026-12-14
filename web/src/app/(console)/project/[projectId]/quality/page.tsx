@@ -12,5 +12,5 @@ export default function QualityRedirect(props: Props) {
   );
 }
 async function Destination({ params }: Props) {
-  redirect(`${projectRoot((await params).projectId)}/improvement/fixes`);
+  return redirect(`${projectRoot((await params).projectId)}/improvement/fixes`);
 }

@@ -82,7 +82,7 @@ export async function AgentsPageContent({
               ...row,
               firstSeenAt: row.firstSeenAt.toISOString(),
               lastSeenAt: row.lastSeenAt.toISOString(),
-              href: agentHref(project.id, row.key, query),
+              href: agentHref(project.id, row.key, { ...query, workflow: row.workflow }),
               daily: loaded.dailyRuns.get(row.key) ?? new Array(days).fill(0),
               mcpServers: loaded.mcpServers.get(row.key) ?? 0,
             }))
