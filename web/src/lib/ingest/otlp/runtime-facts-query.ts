@@ -1,5 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { onlyReadClient } from "@/lib/platform/clickhouse/only";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { getDb } from "@/lib/platform/db/client";
 import type { RuntimeInvoke, RuntimeInvokeProbe } from "./runtime-duplicates";
 
@@ -28,25 +30,39 @@ export async function findRuntimeInvokes(
   db: Pick<ReturnType<typeof getDb>, "select"> = getDb(),
 ): Promise<RuntimeInvoke[]> {
   if (probe.sessionIds.length === 0 || probe.toolIds.length === 0) return [];
-  const rows = await db
-    .select({
-      sessionId: traceEvents.sessionId,
-      toolId: traceEvents.toolId,
-      atMs: sql<number>`(extract(epoch from ${eventTime}) * 1000)::float8`,
-    })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        inArray(traceEvents.type, RUNTIME_INVOKE_TYPES),
-        sql`${eventTime} >= ${probe.from.toISOString()}::timestamptz`,
-        sql`${eventTime} <= ${probe.to.toISOString()}::timestamptz`,
-        sql`${traceEvents.ingestSource} is distinct from 'otlp'`,
-        inArray(traceEvents.sessionId, [...probe.sessionIds]),
-        inArray(traceEvents.toolId, [...probe.toolIds]),
-      ),
-    )
-    .limit(MAX_RUNTIME_INVOKES);
+  // ClickHouse is the only store of the events (`telemetry.clickhouse.only`).
+  const client = await onlyReadClient();
+  const rows = client
+    ? await chRows<{ sessionId: string | null; toolId: string | null; atMs: number }>(
+        client,
+        ch`SELECT session_id AS sessionId, tool_id AS toolId,
+            toUnixTimestamp64Micro(event_time) / 1000 AS atMs
+          FROM trace_events FINAL
+          WHERE project_id = ${projectId} AND type IN ${RUNTIME_INVOKE_TYPES}
+            AND event_time >= ${probe.from} AND event_time <= ${probe.to}
+            AND (ingest_source IS NULL OR ingest_source != 'otlp')
+            AND session_id IN ${[...probe.sessionIds]} AND tool_id IN ${[...probe.toolIds]}
+          LIMIT ${raw(String(MAX_RUNTIME_INVOKES))}`,
+      )
+    : await db
+        .select({
+          sessionId: traceEvents.sessionId,
+          toolId: traceEvents.toolId,
+          atMs: sql<number>`(extract(epoch from ${eventTime}) * 1000)::float8`,
+        })
+        .from(traceEvents)
+        .where(
+          and(
+            eq(traceEvents.projectId, projectId),
+            inArray(traceEvents.type, RUNTIME_INVOKE_TYPES),
+            sql`${eventTime} >= ${probe.from.toISOString()}::timestamptz`,
+            sql`${eventTime} <= ${probe.to.toISOString()}::timestamptz`,
+            sql`${traceEvents.ingestSource} is distinct from 'otlp'`,
+            inArray(traceEvents.sessionId, [...probe.sessionIds]),
+            inArray(traceEvents.toolId, [...probe.toolIds]),
+          ),
+        )
+        .limit(MAX_RUNTIME_INVOKES);
   return rows.flatMap((row) =>
     row.sessionId && row.toolId
       ? [{ sessionId: row.sessionId, toolId: row.toolId, at: new Date(Number(row.atMs)) }]
