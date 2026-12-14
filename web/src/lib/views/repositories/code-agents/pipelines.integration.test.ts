@@ -309,6 +309,17 @@ describe("an app with five pipelines", () => {
     ]);
   });
 
+  test("an agent found by its key stays when its key leaves the traces' window", async () => {
+    await span("draft_fix");
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    await client.exec("delete from otel_spans;");
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
+    assert.deepEqual(
+      (await agents()).map((row) => [row.agentKey, row.status]),
+      [["draft_fix", "detected"]],
+    );
+  });
+
   test("a key a person linked by hand is not searched, and the agent it is linked to stays", async () => {
     await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID }, deps());
     const [web] = await agents();

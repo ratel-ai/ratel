@@ -13,7 +13,7 @@ import { CONTEXT_LIMITS, contextPaths, packContext } from "./domain/context";
 import type { AgentFacts } from "./domain/facts";
 import { localImports } from "./domain/imports";
 import { findKeyAnchors, type KeyRelation, searchableKeys } from "./domain/key-anchors";
-import { type DetectedAgent, planDetection } from "./domain/merge";
+import { type DetectedAgent, planDetection, type StoredAgent } from "./domain/merge";
 import { basename, isIgnored, isSecretPath } from "./domain/paths";
 import { STATIC_FRAMEWORKS, staticFacts, withFallback } from "./domain/static-facts";
 import type { CodeAgentStore, FactsModel } from "./ports";
@@ -90,7 +90,7 @@ export async function detectCodeAgents(
   const scanned = await readAll(filesToScan(files), read);
   const byFolder = findCandidates(files, scanned);
   const stored = await deps.store.list(projectId, repositoryId);
-  const search = await searchKeys(snapshot, files, byFolder, known, projectId, deps);
+  const search = await searchKeys(snapshot, files, byFolder, stored, known, projectId, deps);
   const keyed = search.candidates;
   // An app folder whose code sets agent keys is its keyed agents, unless a person linked it.
   const manuallyLinked = new Set(search.manualLinks.map((link) => link.codeAgentId));
@@ -169,6 +169,7 @@ async function searchKeys(
   snapshot: RepositorySnapshot,
   files: readonly TreeFile[],
   byFolder: readonly Candidate[],
+  stored: readonly StoredAgent[],
   known: Map<string, string>,
   projectId: string,
   deps: DetectDeps,
@@ -182,12 +183,24 @@ async function searchKeys(
   try {
     traceKeys = await deps.traceKeys(projectId);
   } catch (error) {
+    log.warn(
+      { project_id: projectId, err: error },
+      "agent keys not read; agents found by folder only",
+    );
     return { candidates: [], manualLinks: [], error: failure("agent keys not read", error) };
   }
   const { manualLinks } = traceKeys;
+  // The keys of the agents found by key before stay searched while the traces are quiet: an
+  // agent does not flip back to its folder when its key leaves the traces' window.
+  const relations = [
+    ...traceKeys.keys,
+    ...[...new Set(stored.map((agent) => agent.agentKey ?? ""))]
+      .filter((key) => key && !traceKeys.keys.some((k) => k.agentKey === key))
+      .map((agentKey) => ({ agentKey, callers: [] })),
+  ];
   // A key a person linked is their choice: no detected agent takes it.
   const manualKeys = new Set(manualLinks.map((link) => link.agentKey));
-  const keys = searchableKeys(traceKeys.keys).filter((key) => !manualKeys.has(key.agentKey));
+  const keys = searchableKeys(relations).filter((key) => !manualKeys.has(key.agentKey));
   if (keys.length === 0 || !snapshot.readFiles) return { candidates: [], manualLinks, error: null };
   const isProjectSource = projectSources(files);
   try {
@@ -197,7 +210,7 @@ async function searchKeys(
       accept: (text) => keys.some((key) => text.includes(key.agentKey)),
     });
     for (const [path, text] of sources) known.set(path, text);
-    const anchors = findKeyAnchors(traceKeys.keys, sources).filter((anchor) =>
+    const anchors = findKeyAnchors(relations, sources).filter((anchor) =>
       keys.some((key) => key.agentKey === anchor.agentKey),
     );
     return {
