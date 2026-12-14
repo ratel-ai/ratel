@@ -6,6 +6,8 @@ import {
   type PromptCacheTotals,
 } from "@/lib/ingest/otlp/queries";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { ch, chRows, fromChDateTimeOrNull } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import {
   type BoundReadDb,
@@ -198,17 +200,33 @@ function sdkWhere(projectId: string, window: { since: Date; until: Date }) {
   );
 }
 
-/** SDK events in a window, by kind. Uses the (project, type, time) index. */
+/** Same as `sdkWhere`, on ClickHouse's `trace_events`. */
+function chSdkWhere(projectId: string, window: { since: Date; until: Date }) {
+  return ch`project_id = ${projectId} AND type IN ${Object.keys(SDK_TYPES)}
+    AND event_time >= ${window.since} AND event_time < ${window.until}`;
+}
+
+/**
+ * SDK events in a window, by kind. Uses the (project, type, time) index. From ClickHouse when the
+ * trace reads use it (RTL-2267).
+ */
 export async function countSdkActivity(
   projectId: string,
   window: { since: Date; until: Date },
   db: BoundReadDb = getDb(),
 ): Promise<SdkActivity> {
-  const rows = await db
-    .select({ type: traceEvents.type, count: sql<number>`count(*)::int` })
-    .from(traceEvents)
-    .where(sdkWhere(projectId, window))
-    .groupBy(traceEvents.type);
+  const client = await telemetryReadClient();
+  const rows = client
+    ? await chRows<{ type: string; count: number }>(
+        client,
+        ch`SELECT type, toInt32(count()) AS count FROM trace_events FINAL
+          WHERE ${chSdkWhere(projectId, window)} GROUP BY type`,
+      )
+    : await db
+        .select({ type: traceEvents.type, count: sql<number>`count(*)::int` })
+        .from(traceEvents)
+        .where(sdkWhere(projectId, window))
+        .groupBy(traceEvents.type);
   const activity: SdkActivity = { searches: 0, toolCalls: 0, skillRuns: 0 };
   for (const row of rows) {
     const key = SDK_TYPES[row.type as SdkType];
@@ -224,11 +242,19 @@ export async function countSdkActivityByDay(
   db: BoundReadDb = getDb(),
 ): Promise<SdkDay[]> {
   const day = sql<string>`to_char(date_trunc('day', ${sdkAt()} at time zone 'UTC'), 'YYYY-MM-DD')`;
-  const rows = await db
-    .select({ day, type: traceEvents.type, count: sql<number>`count(*)::int` })
-    .from(traceEvents)
-    .where(sdkWhere(projectId, window))
-    .groupBy(day, traceEvents.type);
+  const client = await telemetryReadClient();
+  const rows = client
+    ? await chRows<{ day: string; type: string; count: number }>(
+        client,
+        ch`SELECT toString(toDate(event_time, 'UTC')) AS day, type, toInt32(count()) AS count
+          FROM trace_events FINAL
+          WHERE ${chSdkWhere(projectId, window)} GROUP BY day, type`,
+      )
+    : await db
+        .select({ day, type: traceEvents.type, count: sql<number>`count(*)::int` })
+        .from(traceEvents)
+        .where(sdkWhere(projectId, window))
+        .groupBy(day, traceEvents.type);
   const byDay = new Map<string, SdkDay>();
   for (const row of rows) {
     const key = SDK_TYPES[row.type as SdkType];
@@ -249,6 +275,15 @@ export async function latestSdkEventAt(
   projectId: string,
   db: BoundReadDb = getDb(),
 ): Promise<Date | null> {
+  const client = await telemetryReadClient();
+  if (client) {
+    const [row] = await chRows<{ latest: string | null }>(
+      client,
+      ch`SELECT if(count() = 0, NULL, toString(max(event_time))) AS latest FROM trace_events FINAL
+        WHERE project_id = ${projectId} AND type IN ${Object.keys(SDK_TYPES)}`,
+    );
+    return fromChDateTimeOrNull(row?.latest);
+  }
   const at = sdkAt();
   let latest: Date | null = null;
   for (const type of Object.keys(SDK_TYPES)) {
