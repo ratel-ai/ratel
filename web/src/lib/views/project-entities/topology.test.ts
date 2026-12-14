@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { AgentStore } from "../agents/ports/store";
 import {
   MAX_TOPOLOGY_AGENTS,
   MAX_TOPOLOGY_SERVERS,
+  readTopology,
+  type TopologyDeps,
   type TopologyRows,
   topologyModel,
 } from "./topology";
@@ -121,4 +124,43 @@ test("the caps keep the busiest nodes and report the rest as counts", () => {
 test("a read at its limit makes the rest a lower bound", () => {
   const agents = Array.from({ length: 200 }, (_, i) => agent(`a${i}`, i));
   assert.equal(topologyModel(rows({ agents })).omitted.atLeast, true);
+});
+
+test("the agents, the servers and the calls are read at once, with the overrides' merges", {
+  timeout: 2_000,
+}, async () => {
+  const started: string[] = [];
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const read = async <T>(name: string, value: T): Promise<T> => {
+    started.push(name);
+    if (started.length === 3) release();
+    await gate;
+    return value;
+  };
+  let merges: ReadonlyMap<string, string> | undefined;
+  const deps = {
+    agents: {
+      listOverrides: async () => [],
+      readActivity: () => read("agents", { agents: [agent("a", 3)], handoffs: [] }),
+    } as unknown as AgentStore,
+    db: { execute: async () => [] } as unknown as TopologyDeps["db"],
+    mcp: {
+      servers: () => read("servers", { servers: [server("docs", 2)], environments: [] }),
+      calls: (_projectId, _window, given) => {
+        merges = given;
+        return read("calls", [{ agent: "a", server: "docs", calls: 2, errors: 0 }]);
+      },
+    },
+  } satisfies TopologyDeps;
+  const window = { since: new Date(0), until: new Date(1) };
+  const graph = await readTopology("project", window, deps);
+  assert.deepEqual([...started].sort(), ["agents", "calls", "servers"]);
+  assert.deepEqual(merges, new Map());
+  assert.deepEqual(
+    graph.edges.map(({ from, to }) => `${from}>${to}`),
+    ["agent:a>mcp:docs"],
+  );
 });
