@@ -56,7 +56,7 @@ export function FixDetail({
   const detail = fix.detail;
   return (
     <div
-      className="flex flex-col gap-6"
+      className="flex flex-col gap-7"
       data-fix-detail={fix.id}
       data-fix-source={fix.source}
       data-fix-group={fix.group}
@@ -97,7 +97,7 @@ function DetailSection({ title, children }: { title: string; children: ReactNode
   const id = useId();
   return (
     <section aria-labelledby={id} className="flex flex-col gap-2">
-      <h3 id={id} className="text-xs font-medium text-fg-subtle">
+      <h3 id={id} className="text-ui font-semibold text-fg">
         {title}
       </h3>
       {children}
@@ -495,7 +495,7 @@ function CraftChange({
   return (
     <DetailSection title="The change">
       <div
-        className="flex items-center gap-3 rounded-lg border border-line bg-raised px-3 py-2"
+        className="flex items-center gap-4 rounded-lg border border-line px-4 py-3"
         data-fix-motion=""
       >
         <style>{KIND_MOTION_STYLES}</style>
@@ -504,7 +504,7 @@ function CraftChange({
           {detail.plain || `${fix.kindLabel}, as it changes your agent's calls.`}
         </p>
       </div>
-      <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-ui text-fg-muted marker:text-fg-subtle">
+      <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-ui text-pretty text-fg-muted marker:text-fg-subtle marker:tabular-nums">
         {detail.change.map((step) => (
           <li key={step}>{step}</li>
         ))}
@@ -616,7 +616,7 @@ function Suggestion({ suggestion, lead }: { suggestion: SessionSuggestion; lead:
   return (
     <div className="flex flex-col gap-2" data-fix-suggestion={suggestion.basis}>
       <p className={lead ? "text-ui font-medium text-fg" : "text-ui text-fg"}>{suggestion.what}</p>
-      <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-ui text-fg-muted marker:text-fg-subtle">
+      <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-ui text-pretty text-fg-muted marker:text-fg-subtle marker:tabular-nums">
         {suggestion.steps.map((step) => (
           <li key={step}>{step}</li>
         ))}
@@ -771,7 +771,7 @@ function IssueChange({ detail }: { detail: Pick<IssueDetail, "changes" | "caveat
     <DetailSection title="The change">
       <ul className="flex flex-col gap-1.5">
         {detail.changes.map((change) => (
-          <li key={change} className="text-ui text-fg">
+          <li key={change} className="text-sm leading-5 text-pretty text-fg">
             {change}
           </li>
         ))}

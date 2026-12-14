@@ -35,7 +35,7 @@ const TONE = {
 export function TraceRanking({ records }: { records: readonly LifecycleRecord[] }) {
   return (
     <ol
-      className="flex max-w-4xl flex-col rounded-lg border border-line"
+      className="flex max-w-4xl flex-col rounded-lg border border-line bg-raised"
       aria-label="Ranking records"
       data-ranking
     >

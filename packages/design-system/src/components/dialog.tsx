@@ -13,7 +13,7 @@ const BACKDROP =
   "fixed inset-0 z-dialog bg-scrim transition-opacity duration-160 ease-enter data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none";
 // Tall forms scroll inside the dialog: a modal dialog locks the page's scroll.
 const POPUP =
-  "fixed top-[min(20vh,12rem)] left-1/2 z-dialog flex max-h-[calc(100dvh-min(20vh,12rem)-1rem)] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-4 overflow-y-auto overscroll-contain rounded-xl border border-line bg-overlay p-5 text-fg shadow-dialog outline-none focus-visible:outline-none transition-[translate,opacity] duration-200 ease-enter data-starting-style:translate-y-1 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-120 motion-reduce:transition-none";
+  "fixed top-[min(20vh,12rem)] left-1/2 z-dialog flex max-h-[calc(100dvh-min(20vh,12rem)-1rem)] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-4 overflow-y-auto overscroll-contain rounded-xl bg-overlay p-5 text-fg shadow-dialog outline-none focus-visible:outline-none transition-[translate,opacity] duration-200 ease-enter data-starting-style:translate-y-1 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-120 motion-reduce:transition-none";
 
 export const Dialog = BaseDialog.Root;
 export const DialogTrigger = BaseDialog.Trigger;

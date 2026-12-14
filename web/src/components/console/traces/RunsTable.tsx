@@ -194,7 +194,7 @@ export function CompareBar({
       <div
         role="region"
         aria-label={`Compare ${noun.lowerMany}`}
-        className="pointer-events-auto flex items-center gap-2 rounded-xl border border-line bg-overlay py-1.5 pr-1.5 pl-4 shadow-overlay"
+        className="pointer-events-auto flex items-center gap-2 rounded-xl bg-overlay py-1.5 pr-1.5 pl-4 shadow-overlay"
       >
         <p aria-live="polite" className="text-ui text-fg">
           {picked.length === 2

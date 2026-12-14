@@ -173,7 +173,7 @@ export function RepositoriesSettings({
           {installed !== null ? (
             <p
               role="status"
-              className="flex items-center gap-3 rounded-lg border border-line px-4 py-3 text-ui text-fg"
+              className="flex items-center gap-3 rounded-lg border border-line bg-raised px-4 py-3 text-ui text-fg"
             >
               <DotLoader size="sm" />
               Finishing the GitHub connection.
@@ -215,7 +215,7 @@ function ConnectCard({
   ownApp: boolean;
 }) {
   return (
-    <div className="flex flex-col items-start gap-4 rounded-lg border border-line p-5">
+    <div className="flex flex-col items-start gap-4 rounded-lg border border-line bg-raised p-5">
       <div className="flex flex-col gap-1">
         <p className="text-sm text-fg">
           {ownApp
@@ -300,7 +300,7 @@ function ChooseInstallation({
   return (
     <section
       aria-labelledby="choose-installation"
-      className="flex flex-col gap-3 rounded-lg border border-line p-5"
+      className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
@@ -582,7 +582,7 @@ function LinkStep({
           reads each one you link, finds its agents and matches them with your traces.
         </p>
       </div>
-      <ul className="divide-y divide-line rounded-lg border border-line">
+      <ul className="divide-y divide-line rounded-lg border border-line bg-raised">
         {available.map((repository) => (
           <li
             key={repository.repositoryId}
@@ -829,7 +829,7 @@ function ConnectionDetail({
         </span>
       </div>
       {installUrl ? <p className="text-xs text-fg-subtle">{GITHUB_PAGE_HELP}</p> : null}
-      <ul className="divide-y divide-line rounded-lg border border-line">
+      <ul className="divide-y divide-line rounded-lg border border-line bg-raised">
         {installations.map((installation) => (
           <li
             key={installation.installationId}

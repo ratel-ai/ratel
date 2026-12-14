@@ -227,7 +227,7 @@ function IntentName({ topic, leads }: { topic: TopicView; leads: Leads }) {
           {topic.name}
         </span>
       </span>
-      <span className="flex h-4 min-w-0 items-center gap-1.5 pl-5 text-xs">
+      <span className="flex h-4 min-w-0 items-center gap-1.5 text-xs">
         <IntentLead leads={leads} topic={topic} />
       </span>
     </span>
@@ -287,7 +287,7 @@ function TaskPins({ tasks }: { tasks: TopicView["tasks"] }) {
   const [main, ...rest] = tasks;
   if (!main) return <span className="text-xs text-fg-faint">No task</span>;
   return (
-    <span className="flex max-w-64 min-w-0 items-center gap-1.5">
+    <span className="flex max-w-64 min-w-0 items-center gap-1.5 2xl:max-w-88">
       <TaskPin name={main.name} slot={main.slot} href={main.href} className="shrink" />
       {rest.length > 0 ? (
         <span className="text-xs text-fg-subtle tabular-nums">

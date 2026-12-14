@@ -67,7 +67,7 @@ export function TaskStatusBadge({ status, className }: { status: TaskStatus; cla
     <span
       data-task-status={status}
       className={cn(
-        "inline-flex items-center gap-1.5 text-ui whitespace-nowrap text-fg-muted",
+        "inline-flex items-center gap-1.5 align-middle text-ui whitespace-nowrap text-fg-muted",
         className,
       )}
     >

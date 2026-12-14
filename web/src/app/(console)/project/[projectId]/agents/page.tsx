@@ -59,10 +59,7 @@ async function AgentsPageContent({ params, searchParams }: AgentsPageProps) {
     load: () =>
       withStatementTimeout(
         async (db) => {
-          const store = createAgentStore(db, {
-            organizationId: organization.id,
-            projectId: project.id,
-          });
+          const store = createAgentStore(db);
           // One after another: the transaction's connection runs one query at a time.
           const { merges } = overrideView(await store.listOverrides(project.id));
           const activity = await store.readActivity(project.id, window, { showHidden: readHidden });

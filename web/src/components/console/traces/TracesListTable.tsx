@@ -31,7 +31,7 @@ export function idColumn<T>(idOf: (row: T) => string): Column<T> {
     cell: (row) => {
       const id = idOf(row);
       return (
-        <span title={id} className="font-mono text-xs text-fg-muted" data-row-id={id}>
+        <span title={id} className="font-mono text-xs text-fg-subtle" data-row-id={id}>
           {id.length > SHORT_ID_CHARS ? `${id.slice(0, SHORT_ID_CHARS)}…` : id}
         </span>
       );

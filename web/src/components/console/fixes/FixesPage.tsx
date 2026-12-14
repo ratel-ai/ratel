@@ -75,7 +75,7 @@ export function FixesPage({
           </Callout>
         ) : null}
         {empty && working ? (
-          <div className="rounded-lg border border-line">
+          <div className="rounded-lg border border-line bg-raised">
             <EmptyState
               working
               title="Looking for fixes"
@@ -83,7 +83,7 @@ export function FixesPage({
             />
           </div>
         ) : empty ? (
-          <div className="rounded-lg border border-line">
+          <div className="rounded-lg border border-line bg-raised">
             <EmptyState
               emblem
               title="No fixes yet"

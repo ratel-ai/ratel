@@ -8,9 +8,9 @@ export const Popover = BasePopover.Root;
 export const PopoverTrigger = BasePopover.Trigger;
 export const PopoverClose = BasePopover.Close;
 
-/** Floating material: 12 px radius, overlay surface, one border, layered shadow. */
+/** Floating material: 10 px radius, overlay surface, a ring and a soft shadow. */
 export const FLOATING_SURFACE =
-  "rounded-xl border border-line bg-overlay text-fg shadow-overlay outline-none focus-visible:outline-none origin-(--transform-origin) transition-[scale,opacity] duration-160 ease-enter data-starting-style:scale-[0.97] data-starting-style:opacity-0 data-ending-style:scale-[0.97] data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-exit motion-reduce:transition-none";
+  "rounded-xl bg-overlay text-fg shadow-overlay outline-none focus-visible:outline-none origin-(--transform-origin) transition-[scale,opacity] duration-140 ease-enter data-starting-style:scale-[0.97] data-starting-style:opacity-0 data-ending-style:scale-[0.97] data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-exit motion-reduce:transition-none";
 
 export function PopoverContent({
   children,

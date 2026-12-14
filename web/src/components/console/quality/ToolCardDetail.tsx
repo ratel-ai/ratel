@@ -50,7 +50,7 @@ export function ToolCardDetail({ card, windowPhrase }: { card: ToolCard; windowP
           <h3 className="text-xs font-medium text-fg-subtle">
             Searches where it was the right tool
           </h3>
-          <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-line bg-line">
+          <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-line bg-line bg-clip-padding">
             <ToolStat label="Searches" value={tally.searches.toLocaleString("en-US")} />
             <ToolStat label="First" value={percent(tally.first / tally.searches)} />
             <ToolStat label="Found" value={percent(tally.found / tally.searches)} />

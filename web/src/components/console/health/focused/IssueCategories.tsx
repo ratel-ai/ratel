@@ -359,7 +359,7 @@ function Category({
           aria-expanded={open}
           aria-controls={`${id}-body`}
           onClick={() => onToggle(!open)}
-          className="flex min-h-12 w-full items-center gap-2.5 rounded-md px-4 py-2 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus"
+          className="flex min-h-9 w-full flex-wrap items-center gap-x-2.5 gap-y-0.5 bg-band px-4 py-1.5 text-left text-ui outline-none transition-colors duration-120 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
         >
           <ChevronRight
             aria-hidden
@@ -377,7 +377,7 @@ function Category({
             {category.label}
           </span>
           {category.healthy ? (
-            <span className="inline-flex shrink-0 items-center gap-1.5 text-ui text-fg-subtle">
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-fg-subtle">
               {healthy ? (
                 <CircleCheck aria-hidden strokeWidth={1.5} className="size-4 text-success" />
               ) : null}

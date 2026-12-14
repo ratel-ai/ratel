@@ -40,7 +40,7 @@ export function AlertPreviewChart({
         aria-label="Value now"
         aria-busy={pending || undefined}
         className={cn(
-          "rounded-lg border border-line p-4 transition-opacity duration-160",
+          "rounded-lg border border-line bg-raised p-4 transition-opacity duration-160",
           pending && preview && "opacity-60",
         )}
       >
@@ -67,7 +67,7 @@ export function AlertPreviewChart({
       aria-label="Last 7 days"
       aria-busy={pending || undefined}
       className={cn(
-        "min-h-56 rounded-lg border border-line p-4 transition-opacity duration-160",
+        "min-h-56 rounded-lg border border-line bg-raised p-4 transition-opacity duration-160",
         pending && preview && "opacity-60",
       )}
     >

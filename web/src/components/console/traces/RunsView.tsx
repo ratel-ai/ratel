@@ -189,7 +189,7 @@ export function RunsView(props: RunsViewProps) {
         ) : null}
 
         {empty ? (
-          <div className="rounded-lg border border-line">
+          <div className="rounded-lg border border-line bg-raised">
             <TracesEmpty
               kind={empty}
               unit="runs"
@@ -225,7 +225,7 @@ export function RunsView(props: RunsViewProps) {
               <section
                 aria-label={`${noun.many} summary`}
                 data-tab-summary="turns"
-                className="flex flex-col gap-3 rounded-lg border border-line bg-raised px-4 py-3"
+                className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4"
               >
                 {timeWindow.preset === "custom" && !isToday(timeWindow) ? (
                   <div className="flex justify-end">

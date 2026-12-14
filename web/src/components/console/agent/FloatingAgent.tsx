@@ -425,7 +425,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             {more > 0 ? (
               // The other cards that wait, after the one the pill names; a new count pops.
               <span ref={moreBox} className="inline-flex shrink-0">
-                <Badge tone="accent" className="rounded-full px-1.5">
+                <Badge tone="accent" className="px-1.5">
                   +{more}
                 </Badge>
               </span>
@@ -433,7 +433,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             <Kbd
               className={cn(
                 // Round as the pill, and quiet: a hint, not a second control.
-                "ml-auto shrink-0 rounded-full border-transparent bg-fg/[0.07] px-2 tracking-wide",
+                "ml-auto shrink-0",
                 modKey ? undefined : "invisible",
               )}
             >

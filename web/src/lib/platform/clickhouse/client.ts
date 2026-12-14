@@ -52,9 +52,8 @@ export function clickHouseReadyForRql(
 
 /**
  * Whether this deployment can read the telemetry tables of ClickHouse: a ClickHouse URL and
- * complete migrations of the telemetry tables (`readiness-state.ts`). The switches
- * `agentsClickhouse` and `agentsClickhouseShadow` are off without it, so the Overview map, the
- * Agents page and `list_agents` read Postgres.
+ * complete migrations of the telemetry tables (`readiness-state.ts`). With it, the Overview map,
+ * the Agents page and `list_agents` read ClickHouse; without it, they read Postgres.
  */
 export function clickHouseReadyForReads(
   config: Partial<Pick<Config, "telemetry">> = getConfig(),
