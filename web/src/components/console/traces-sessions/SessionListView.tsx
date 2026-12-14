@@ -150,14 +150,8 @@ export function SessionListView(props: SessionListViewProps) {
       projectId={projectId}
       search={search}
       explore={props.actions}
-      summary={
-        <TabSummary
-          projectId={projectId}
-          tab="sessions"
-          timeWindow={props.timeWindow}
-          timeControl={<TracesTimePicker timeWindow={props.timeWindow} onSearchChange={go} />}
-        />
-      }
+      timePicker={<TracesTimePicker timeWindow={props.timeWindow} onSearchChange={go} />}
+      summary={<TabSummary projectId={projectId} tab="sessions" timeWindow={props.timeWindow} />}
       filters={
         <div className="contents" data-sessions-filters>
           <SegmentedControl

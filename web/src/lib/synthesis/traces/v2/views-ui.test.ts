@@ -75,6 +75,8 @@ function runsProps(overrides: Partial<RunsViewProps> = {}): RunsViewProps {
       today: "2026-10-15",
       since: "2026-10-09T00:00:00.000Z",
       until: "2026-10-16T00:00:00.000Z",
+      fromText: "2026-10-09 00:00:00",
+      toText: "2026-10-16 00:00:00",
     },
     rows: [
       run(TRACE_A, {
@@ -146,7 +148,7 @@ test("the Runs page is one frame: a single h1, its tabs, one filter row, the num
     "a number's hint sits under it",
   );
   assert.match(html, /<caption class="sr-only">Turns<\/caption>/);
-  assert.match(html, /aria-label="Time window: Last 7 days"/);
+  assert.match(html, /aria-label="Time range: Last 7 days, UTC"/);
   assert.doesNotMatch(html, /uppercase/, "no tracked eyebrows");
   assert.doesNotMatch(html, /text-\[(?:9|10|11)px\]/, "nothing under 12px");
   assert.doesNotMatch(html, /\u2014/, "no em dashes");
@@ -161,9 +163,11 @@ test("a one-day window on today reads as Today; other custom windows show their 
       today: "2026-10-15",
       since: "2026-10-15T00:00:00.000Z",
       until: "2026-10-16T00:00:00.000Z",
+      fromText: "2026-10-15 00:00:00",
+      toText: "2026-10-16 00:00:00",
     },
   });
-  assert.match(today, /aria-label="Time window: Today \(UTC\)"/);
+  assert.match(today, /aria-label="Time range: Today \(UTC\), UTC"/);
   assert.doesNotMatch(today, />Reset range</, "today is a window, not a zoom");
   const oneDay = renderRuns("?range=custom&from=2026-10-15&to=2026-10-15", {
     timeWindow: {
@@ -173,6 +177,8 @@ test("a one-day window on today reads as Today; other custom windows show their 
       today: "2026-10-15",
       since: "2026-10-15T00:00:00.000Z",
       until: "2026-10-16T00:00:00.000Z",
+      fromText: "2026-10-15 00:00:00",
+      toText: "2026-10-16 00:00:00",
     },
     volume: buildVolumeModel({
       from: "2026-10-15",
@@ -198,9 +204,11 @@ test("a one-day window on today reads as Today; other custom windows show their 
       today: "2026-10-15",
       since: "2026-10-09T00:00:00.000Z",
       until: "2026-10-12T00:00:00.000Z",
+      fromText: "2026-10-09 00:00:00",
+      toText: "2026-10-12 00:00:00",
     },
   });
-  assert.match(zoomed, /aria-label="Time window: Oct 9 to Oct 11"/);
+  assert.match(zoomed, /aria-label="Time range: Oct 9 to Oct 11, UTC"/);
   assert.match(zoomed, />Reset range</);
 });
 

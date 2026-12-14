@@ -1,172 +1,72 @@
 "use client";
 
-import { Button } from "@ratel/design-system/button";
-import { cn } from "@ratel/design-system/cn";
-import { Field, Input } from "@ratel/design-system/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@ratel/design-system/popover";
-import { CalendarRange, Check, ChevronDown } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { TimeRangePicker } from "@ratel/design-system/time-range-picker";
 import {
-  fromUtcInput,
-  isTraceToday,
+  applyTimeFields,
+  isQuickRangeOf,
+  searchQuickRanges,
   TRACE_QUICK_RANGES,
-  TRACE_TODAY_LABEL,
+  type TraceQuickRange,
   type TraceTimeWindow,
-  toUtcInput,
   traceTimeWindowLabel,
-  withExactRange,
   withQuickRange,
 } from "@/lib/synthesis/traces/v2/time-range";
-import { withSelectedDays } from "@/lib/synthesis/traces/v2/volume";
 import type { SearchUpdate } from "./navigation";
 
 /**
- * The one time control of every Traces tab (RTL-25): the quick ranges, Today, and any start and
- * end in UTC. Each choice writes `range`, `from` and `to`, which the tabs carry, and starts the
- * list again; the page resolves them into the one interval its summary, chart and list read.
+ * The time range picker of the Traces tabs and Dashboards (RTL-25, RTL-35): the design system's
+ * `TimeRangePicker` on Ratel's ranges. A quick range or an applied From and To writes `range`,
+ * `from` and `to` (`time-range.ts`), which the tabs carry; the page resolves them into the one
+ * interval its summary, chart and list read. Every time is UTC.
  */
 export function TracesTimePicker({
   timeWindow,
   onSearchChange,
+  anchor = "time-range",
 }: {
   timeWindow: TraceTimeWindow;
   /** Applies a new query string (the page owns navigation and its pending state). */
   onSearchChange: (next: SearchUpdate) => void;
+  anchor?: string;
 }) {
-  const [open, setOpen] = useState(false);
-  const label = traceTimeWindowLabel(timeWindow);
-  const today = isTraceToday(timeWindow);
-  const choose = (next: SearchUpdate) => {
-    setOpen(false);
-    onSearchChange(next);
-  };
+  const quick = (range: TraceQuickRange) => ({
+    key: quickKey(range),
+    label: range.label,
+    hint: range.preset ? undefined : `${range.from} to ${range.to}`,
+  });
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={<Button variant="secondary" size="sm" aria-label={`Time window: ${label}`} />}
-        data-traces-time-picker
-      >
-        <CalendarRange className="size-3.5 text-fg-subtle" aria-hidden />
-        <span className="tabular-nums">{label}</span>
-        <ChevronDown className="size-3.5 text-fg-subtle" aria-hidden />
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        title="Time window"
-        className="flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-3"
-      >
-        <div role="group" aria-label="Quick ranges" className="flex flex-col">
-          <QuickRange
-            label={TRACE_TODAY_LABEL}
-            current={today}
-            onChoose={() =>
-              choose((current) =>
-                withSelectedDays(current, { from: timeWindow.today, to: timeWindow.today }),
-              )
-            }
-          />
-          {TRACE_QUICK_RANGES.map((range) => (
-            <QuickRange
-              key={range.id}
-              label={range.label}
-              current={range.id === timeWindow.preset}
-              onChoose={() => choose((current) => withQuickRange(current, range.id))}
-            />
-          ))}
-        </div>
-        <CustomRange
-          timeWindow={timeWindow}
-          onApply={(since, until) => choose((current) => withExactRange(current, since, until))}
-        />
-      </PopoverContent>
-    </Popover>
+    <TimeRangePicker
+      label={traceTimeWindowLabel(timeWindow)}
+      detail={`${timeWindow.since.replace("T", " ").slice(0, 19)} to ${timeWindow.until.replace("T", " ").slice(0, 19)} UTC`}
+      timeZone="UTC"
+      from={timeWindow.fromText}
+      to={timeWindow.toText}
+      quickRanges={TRACE_QUICK_RANGES.map(quick)}
+      selectedKey={
+        TRACE_QUICK_RANGES.find((range) => isQuickRangeOf(range, timeWindow))
+          ? quickKey(TRACE_QUICK_RANGES.find((range) => isQuickRangeOf(range, timeWindow))!)
+          : null
+      }
+      searchQuickRanges={(text) => searchQuickRanges(text).map(quick)}
+      onQuickRange={(key) => {
+        const range = TRACE_QUICK_RANGES.find((item) => quickKey(item) === key);
+        if (range) onSearchChange((current) => withQuickRange(current, range));
+      }}
+      onApply={(from, to) => {
+        // Checked once against now; the page reads the applied range again on its own clock.
+        const checked = applyTimeFields("", from, to, new Date());
+        if ("error" in checked) return checked.error;
+        onSearchChange((current) => {
+          const applied = applyTimeFields(current, from, to, new Date());
+          return "search" in applied ? applied.search : current;
+        });
+        return null;
+      }}
+      anchor={anchor}
+    />
   );
 }
 
-function QuickRange({
-  label,
-  current,
-  onChoose,
-}: {
-  label: string;
-  current: boolean;
-  onChoose: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={current}
-      onClick={onChoose}
-      className={cn(
-        "flex h-8 items-center gap-2 rounded-md px-2 text-left text-ui text-fg outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus",
-        current && "font-medium",
-      )}
-    >
-      {current ? (
-        <Check className="size-3.5 shrink-0" aria-hidden />
-      ) : (
-        <span aria-hidden className="size-3.5 shrink-0" />
-      )}
-      {label}
-    </button>
-  );
-}
-
-/** Any two instants, entered and read in UTC: the start is in, the end is out. */
-function CustomRange({
-  timeWindow,
-  onApply,
-}: {
-  timeWindow: TraceTimeWindow;
-  onApply: (since: Date, until: Date) => void;
-}) {
-  const [start, setStart] = useState(() => toUtcInput(new Date(timeWindow.since)));
-  const [end, setEnd] = useState(() => toUtcInput(new Date(timeWindow.until)));
-  const [error, setError] = useState<string | null>(null);
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const since = fromUtcInput(start);
-    const until = fromUtcInput(end);
-    if (!since || !until) return setError("Enter a date and a time for both.");
-    if (until.getTime() <= since.getTime()) return setError("The end must be after the start.");
-    setError(null);
-    onApply(since, until);
-  };
-  return (
-    <form
-      onSubmit={submit}
-      aria-label="Custom range"
-      className="flex flex-col gap-2 border-t border-line pt-3"
-    >
-      <p className="text-xs text-fg-subtle">Custom range, in UTC. The end is not included.</p>
-      <Field label="Start">
-        {(control) => (
-          <Input
-            {...control}
-            aria-invalid={error ? true : undefined}
-            type="datetime-local"
-            value={start}
-            onChange={(event) => setStart(event.target.value)}
-          />
-        )}
-      </Field>
-      <Field label="End">
-        {(control) => (
-          <Input
-            {...control}
-            aria-invalid={error ? true : undefined}
-            type="datetime-local"
-            value={end}
-            onChange={(event) => setEnd(event.target.value)}
-          />
-        )}
-      </Field>
-      <p role="alert" className="min-h-4 text-xs text-danger">
-        {error}
-      </p>
-      <Button type="submit" variant="primary" size="sm" className="self-end">
-        Apply
-      </Button>
-    </form>
-  );
+function quickKey(range: TraceQuickRange): string {
+  return range.preset ?? `${range.from}|${range.to}`;
 }

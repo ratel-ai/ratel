@@ -173,19 +173,17 @@ export function RunsView(props: RunsViewProps) {
         label={`${noun.many} summary`}
         tab="turns"
         time={
-          <>
-            <TracesTimePicker timeWindow={timeWindow} onSearchChange={go} />
-            {(timeWindow.preset === "custom" || timeWindow.preset === "exact") &&
-            !isTraceToday(timeWindow) ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => go((current) => withDefaultRange(current))}
-              >
-                Reset range
-              </Button>
-            ) : null}
-          </>
+          // A zoom on the chart, or a range from a link, goes back to the default window here.
+          (timeWindow.preset === "custom" || timeWindow.preset === "exact") &&
+          !isTraceToday(timeWindow) ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => go((current) => withDefaultRange(current))}
+            >
+              Reset range
+            </Button>
+          ) : null
         }
         numbers={
           stats ? (
@@ -238,6 +236,7 @@ export function RunsView(props: RunsViewProps) {
       projectId={projectId}
       search={search}
       explore={props.actions}
+      timePicker={<TracesTimePicker timeWindow={timeWindow} onSearchChange={go} />}
       notice={
         props.experiment ? (
           <Callout

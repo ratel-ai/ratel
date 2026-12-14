@@ -127,14 +127,8 @@ export function SpansView(props: SpansViewProps) {
       projectId={projectId}
       search={search}
       explore={props.actions}
-      summary={
-        <TabSummary
-          projectId={projectId}
-          tab="spans"
-          timeWindow={timeWindow}
-          timeControl={<TracesTimePicker timeWindow={timeWindow} onSearchChange={go} />}
-        />
-      }
+      timePicker={<TracesTimePicker timeWindow={timeWindow} onSearchChange={go} />}
+      summary={<TabSummary projectId={projectId} tab="spans" timeWindow={timeWindow} />}
       filters={
         <TraceFilterBar
           tab="spans"

@@ -2,24 +2,43 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolveTraceListView, resolveTraceRange } from "../view";
 import {
-  fromUtcInput,
+  applyTimeFields,
   legacyWindowSearch,
+  searchQuickRanges,
   TRACE_QUICK_RANGES,
-  toUtcInput,
   traceTimeWindow,
   traceTimeWindowLabel,
   withExactRange,
   withQuickRange,
+  withRelativeRange,
 } from "./time-range";
 
 /** RTL-25: one time picker for every Traces tab, on one resolved interval. */
 
 const NOW = new Date("2026-11-08T10:30:00.000Z");
 
-test("the quick ranges keep the presets and add a rolling last 24 hours", () => {
+test("the quick ranges are Grafana's relative ones, then the day presets", () => {
   assert.deepEqual(
-    TRACE_QUICK_RANGES.map((range) => range.id),
-    ["24h", "7d", "14d", "30d", "3m", "12m"],
+    TRACE_QUICK_RANGES.map((range) => range.preset ?? `${range.from}..${range.to}`),
+    [
+      "now-5m..now",
+      "now-15m..now",
+      "now-30m..now",
+      "now-1h..now",
+      "now-3h..now",
+      "now-6h..now",
+      "now-12h..now",
+      "now-24h..now",
+      "now/d..now",
+      "now/d..now/d",
+      "now-1d/d..now-1d/d",
+      "now/w..now",
+      "7d",
+      "14d",
+      "30d",
+      "3m",
+      "12m",
+    ],
   );
 });
 
@@ -75,8 +94,15 @@ test("withExactRange puts two instants in order", () => {
 
 test("withQuickRange sets the preset, drops the instants and starts the list again", () => {
   assert.equal(
-    withQuickRange("?range=exact&from=a&to=b&cursor=c&show=failed", "24h"),
-    "?show=failed&range=24h",
+    withQuickRange("?range=exact&from=a&to=b&cursor=c&show=failed", {
+      label: "Last 14 days",
+      preset: "14d",
+    }),
+    "?show=failed&range=14d",
+  );
+  assert.equal(
+    withQuickRange("?range=7d&show=failed", { label: "Last 6 hours", from: "now-6h", to: "now" }),
+    "?show=failed&from=now-6h&to=now",
   );
 });
 
@@ -86,14 +112,6 @@ test("an old Sessions link with ?window= reads as the same range", () => {
   assert.equal(legacyWindowSearch("?window=7d"), "", "7 days is the default");
   assert.equal(legacyWindowSearch("?window=30d&range=14d"), "?range=14d", "a range wins");
   assert.equal(legacyWindowSearch("?show=failed"), null, "nothing to move");
-});
-
-test("the picker's inputs are UTC: a value reads back as the same instant", () => {
-  const at = new Date("2026-11-03T09:15:00.000Z");
-  assert.equal(toUtcInput(at), "2026-11-03T09:15");
-  assert.equal(fromUtcInput("2026-11-03T09:15")?.toISOString(), at.toISOString());
-  assert.equal(fromUtcInput("2026-11-03"), null);
-  assert.equal(fromUtcInput("not a time"), null);
 });
 
 test("the picker's window names the interval every read of the tab uses", () => {
@@ -144,4 +162,91 @@ test("a repeated range reads as its first value everywhere, the label included",
 test("an old link's unknown window is dropped, never read off the object's prototype", () => {
   assert.equal(legacyWindowSearch("?window=__proto__"), "");
   assert.equal(legacyWindowSearch("?window=toString&show=failed"), "?show=failed");
+});
+
+test("a relative range reads From and To against now, and keeps them relative (RTL-25)", () => {
+  const params = { from: "now-6h", to: "now" };
+  const range = resolveTraceRange(params, NOW);
+  assert.equal(range.since.toISOString(), "2026-11-08T04:30:00.000Z");
+  assert.equal(range.until.toISOString(), "2026-11-08T10:30:00.000Z");
+  const window = traceTimeWindow(params, range, NOW);
+  assert.equal(window.preset, "relative");
+  assert.deepEqual([window.fromText, window.toText], ["now-6h", "now"]);
+  assert.equal(traceTimeWindowLabel(window), "Last 6 hours");
+  const yesterday = { from: "now-1d/d", to: "now-1d/d" };
+  const day = resolveTraceRange(yesterday, NOW);
+  assert.deepEqual(
+    [day.since.toISOString(), day.until.toISOString()],
+    ["2026-11-07T00:00:00.000Z", "2026-11-08T00:00:00.000Z"],
+    "a To rounds to the end of its period",
+  );
+  assert.equal(traceTimeWindowLabel(traceTimeWindow(yesterday, day, NOW)), "Yesterday");
+  const odd = { from: "now-90m", to: "now-30m" };
+  assert.equal(
+    traceTimeWindowLabel(traceTimeWindow(odd, resolveTraceRange(odd, NOW), NOW)),
+    "now-90m to now-30m",
+  );
+});
+
+test("a relative range that ends before it starts, or does not parse, reads as the default", () => {
+  assert.equal(resolveTraceRange({ from: "now", to: "now-6h" }, NOW).preset, "7d");
+  assert.equal(resolveTraceRange({ from: "now-6x", to: "now" }, NOW).preset, "7d");
+  assert.equal(
+    resolveTraceRange({ range: "custom", from: "2026-11-02", to: "2026-11-04" }, NOW).from,
+    "2026-11-02",
+    "custom days are still days",
+  );
+});
+
+test("the old Last 24 hours link reads as now-24h to now", () => {
+  const params = { range: "24h" };
+  const window = traceTimeWindow(params, resolveTraceRange(params, NOW), NOW);
+  assert.equal(window.preset, "relative");
+  assert.deepEqual([window.fromText, window.toText], ["now-24h", "now"]);
+  assert.equal(traceTimeWindowLabel(window), "Last 24 hours");
+});
+
+test("withRelativeRange writes From and To and starts the list again", () => {
+  assert.equal(
+    withRelativeRange("?range=7d&cursor=c&facetModel=gpt", "now-6h", "now"),
+    "?facetModel=gpt&from=now-6h&to=now",
+  );
+});
+
+test("the quick ranges can be searched by their name or their From", () => {
+  assert.deepEqual(
+    searchQuickRanges("hour").map((range) => range.label),
+    ["Last 1 hour", "Last 3 hours", "Last 6 hours", "Last 12 hours", "Last 24 hours"],
+  );
+  assert.deepEqual(
+    searchQuickRanges("now/d").map((range) => range.label),
+    ["Today so far", "Today"],
+  );
+});
+
+test("the From and To fields: two absolute times are an exact UTC range, a relative one stays relative", () => {
+  assert.deepEqual(applyTimeFields("?cursor=c", "2026-11-03 09:15", "2026-11-04 18:45", NOW), {
+    search: "?range=exact&from=2026-11-03T09%3A15%3A00.000Z&to=2026-11-04T18%3A45%3A00.000Z",
+  });
+  assert.deepEqual(applyTimeFields("", "now-6h", "now", NOW), { search: "?from=now-6h&to=now" });
+  assert.deepEqual(applyTimeFields("", "2026-11-08 00:00", "now", NOW), {
+    search: "?from=2026-11-08T00%3A00%3A00.000Z&to=now",
+  });
+  assert.deepEqual(applyTimeFields("", "now", "now-6h", NOW), { error: "To must be after From." });
+  assert.deepEqual(applyTimeFields("", "now-6x", "now", NOW), {
+    error: "From is not a time. Try now-6h or 2026-12-09 06:00.",
+  });
+  assert.deepEqual(applyTimeFields("", "now-1h", "", NOW), {
+    error: "To is not a time. Try now or 2026-12-10 18:00.",
+  });
+});
+
+test("a mixed range, absolute From and relative To, resolves to the same instants it shows", () => {
+  const params = { from: "2026-11-08T00:00:00.000Z", to: "now" };
+  const range = resolveTraceRange(params, NOW);
+  assert.deepEqual(
+    [range.since.toISOString(), range.until.toISOString()],
+    ["2026-11-08T00:00:00.000Z", "2026-11-08T10:30:00.000Z"],
+  );
+  assert.equal(traceTimeWindow(params, range, NOW).preset, "relative");
 });

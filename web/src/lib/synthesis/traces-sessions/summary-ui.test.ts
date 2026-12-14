@@ -12,7 +12,6 @@ import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { LogsView } from "@/components/console/traces/LogsView";
 import { RunsView } from "@/components/console/traces/RunsView";
 import { SpansView } from "@/components/console/traces/SpansView";
-import { TracesTimePicker } from "@/components/console/traces/TracesTimePicker";
 import { MINI_VOLUME_HEIGHT } from "@/components/console/traces-sessions/MiniVolume";
 import { SessionListView } from "@/components/console/traces-sessions/SessionListView";
 import {
@@ -35,12 +34,9 @@ const TIME_WINDOW = {
   today: "2026-11-08",
   since: "2026-11-02T00:00:00.000Z",
   until: "2026-11-09T00:00:00.000Z",
+  fromText: "2026-11-02 00:00:00",
+  toText: "2026-11-09 00:00:00",
 };
-/** The tab's picker, as each tab draws it in the summary's time slot. */
-const PICKER = createElement(TracesTimePicker, {
-  timeWindow: TIME_WINDOW,
-  onSearchChange: () => {},
-});
 const VOLUME = buildVolumeModel({
   from: "2026-11-08",
   to: "2026-11-08",
@@ -79,7 +75,7 @@ function text(html: string): string {
 }
 
 function summary(state: TabSummaryState): string {
-  return renderToStaticMarkup(createElement(TabSummaryView, { state, timeControl: PICKER }));
+  return renderToStaticMarkup(createElement(TabSummaryView, { state }));
 }
 
 function ok(tab: "sessions" | "spans" | "logs", window: TracesWindow = "7d"): TabSummaryState {
@@ -195,12 +191,11 @@ function tab(name: keyof typeof VIEWS): string {
   return renderToStaticMarkup(inRouter(path, "?range=7d", VIEWS[name]()));
 }
 
-test("each tab's summary has the tab's picker on top and only that tab's numbers (RTL-25)", () => {
+test("each tab's summary has only that tab's numbers, and no time control of its own (RTL-25)", () => {
   for (const name of ["sessions", "spans", "logs"] as const) {
     const html = summary(ok(name));
     assert.match(html, new RegExp(`data-tab-summary="${name}" data-summary-scope="list"`));
-    assert.match(html, /data-summary-time[^>]*>.*aria-label="Time window: Last 7 days"/);
-    assert.doesNotMatch(html, /aria-label="Timeframe"/, "no second time control");
+    assert.doesNotMatch(html, /Time range:|aria-label="Timeframe"/, "the picker is in the header");
   }
   assert.match(
     text(summary(ok("sessions"))),
@@ -273,7 +268,6 @@ test("while reading, and when the aggregate was too slow, the summary says so an
     text(slow),
     /The numbers for this window are not available right now\. The list below still works\./,
   );
-  assert.match(slow, /aria-label="Time window: Last 7 days"/, "the window can still change");
 });
 
 test("each tab has its own summary under the tabs, and nothing above the tabs, with no flag (RC-591)", () => {
@@ -305,10 +299,10 @@ test("every Traces tab puts each control in the same place (RTL-25)", () => {
     };
     const order = [
       "<h1",
+      "data-time-range-picker",
       ">Explore<",
       'aria-label="Traces sections"',
       'data-traces-slot="summary"',
-      "data-summary-time",
       'data-summary-state="',
       "data-summary-chart",
       'data-traces-slot="filters"',
@@ -317,22 +311,16 @@ test("every Traces tab puts each control in the same place (RTL-25)", () => {
     assert.deepEqual(
       order,
       [...order].sort((left, right) => left - right),
-      `${name}: title, Explore, tabs, then time and numbers left of the chart, then filters over the table`,
+      `${name}: title, time range and Explore, tabs, then numbers left of the chart, then filters over the table`,
     );
-    const header = html.slice(0, at('data-traces-slot="summary"'));
-    assert.doesNotMatch(
-      header,
-      /Time window:|aria-label="Timeframe"/,
-      `${name}: no time control in the header`,
-    );
-    const time = html.slice(at("data-summary-time"), at('data-summary-state="'));
+    const header = html.slice(0, at('aria-label="Traces sections"'));
     assert.match(
-      time,
-      /aria-label="Time window: Last 7 days"/,
-      `${name}: one time control, on top of the numbers`,
+      header,
+      /aria-label="Time range: Last 7 days, UTC"/,
+      `${name}: the range and its time zone, top right`,
     );
     assert.equal(
-      html.match(/aria-label="Timeframe"|aria-label="Time window:/g)?.length,
+      html.match(/aria-label="Timeframe"|aria-label="Time range:/g)?.length,
       1,
       `${name}: exactly one time control`,
     );

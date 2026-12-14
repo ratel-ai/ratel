@@ -308,6 +308,8 @@ function renderEmptySessions(empty: SessionListViewProps["empty"]): string {
           today: "2026-10-15",
           since: "2026-10-09T00:00:00.000Z",
           until: "2026-10-16T00:00:00.000Z",
+          fromText: "2026-10-09 00:00:00",
+          toText: "2026-10-16 00:00:00",
         },
         projectId: PROJECT,
         filter: "all",

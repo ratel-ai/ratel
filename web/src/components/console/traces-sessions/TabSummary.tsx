@@ -43,14 +43,11 @@ export function TabSummary({
   projectId,
   tab,
   timeWindow,
-  timeControl,
 }: {
   projectId: string;
   tab: TracesTab;
   /** The interval the page resolved: the summary reads these instants, as the list does. */
   timeWindow: Pick<TraceTimeWindow, "since" | "until">;
-  /** The tab's time picker. */
-  timeControl: ReactNode;
 }) {
   // The page's own instants, not the URL's range again: a rolling window moves with each render.
   const timeQuery = new URLSearchParams({
@@ -89,25 +86,17 @@ export function TabSummary({
     return () => controller.abort();
   }, [projectId, tab, timeQuery]);
 
-  return <TabSummaryView state={state} timeControl={timeControl} />;
+  return <TabSummaryView state={state} />;
 }
 
 /** The summary as drawn, for a given state. */
-export function TabSummaryView({
-  state,
-  timeControl,
-}: {
-  state: TabSummaryState;
-  /** The tab's time picker. */
-  timeControl: ReactNode;
-}) {
+export function TabSummaryView({ state }: { state: TabSummaryState }) {
   const { unit, errors } = VOLUME_UNIT[state.tab];
   return (
     <SummaryCard
       label={`${TAB_LABEL[state.tab]} summary`}
       tab={state.tab}
       scope="list"
-      time={timeControl}
       numbers={<Numbers state={state} />}
       chart={
         state.status === "ok" ? (
@@ -119,8 +108,9 @@ export function TabSummaryView({
 }
 
 /**
- * The summary card every Traces tab shares (RTL-25; RC-752: Turns too): the time control on top
- * of the numbers, left of the histogram. The same places on each tab, whatever fills them.
+ * The summary card every Traces tab shares (RTL-25; RC-752: Turns too): the numbers left of the
+ * histogram. The same places on each tab, whatever fills them; the time range picker is in the
+ * header, beside Explore.
  */
 export function SummaryCard({
   label,
@@ -137,8 +127,8 @@ export function SummaryCard({
   window?: string;
   /** `list`: the numbers are the list's own window (`data-summary-scope`). */
   scope?: "list";
-  /** The tab's time control. */
-  time: ReactNode;
+  /** Over the numbers: what acts on the chart (Turns' Reset range), if anything. */
+  time?: ReactNode;
   /** The tab's numbers, or what it says when they are not there. */
   numbers: ReactNode;
   /** The histogram; null while there is none. */
@@ -157,9 +147,11 @@ export function SummaryCard({
         className="flex shrink-0 flex-col justify-between gap-4 lg:w-[28rem]"
         data-summary-side
       >
-        <div className="flex flex-wrap items-center gap-2 self-start" data-summary-time>
-          {time}
-        </div>
+        {time ? (
+          <div className="flex flex-wrap items-center gap-2 self-start" data-summary-time>
+            {time}
+          </div>
+        ) : null}
         {numbers}
       </div>
       <div className="flex min-w-0 flex-1 flex-col justify-end" data-summary-chart>

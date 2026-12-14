@@ -15,6 +15,7 @@ import type {
   TraceFacetFilters,
   TraceSummary,
 } from "./queries";
+import { isRelativeExpression, parseTimeExpression } from "./time-expression";
 
 export type TraceSearchParamValue = string | readonly string[] | undefined;
 
@@ -268,7 +269,9 @@ export function resolveTraceListView(
       since: range.since,
       until: range.until,
       // Two instants (an exact range, or the rolling last 24 hours) select runs by their start.
-      ...(exactInstants(params) || isRollingDay(params) ? { summaryWindow: true } : {}),
+      ...(exactInstants(params) || isRollingDay(params) || relativeBounds(params)
+        ? { summaryWindow: true }
+        : {}),
       rootName: rootName || undefined,
       ...(name ? { spanName: name } : {}),
       ...(model ? { model } : {}),
@@ -807,12 +810,40 @@ function isInstant(value: unknown): value is string {
   return typeof value === "string" && INSTANT.test(value) && !Number.isNaN(Date.parse(value));
 }
 
+/**
+ * RTL-25: a relative From and To (`from=now-6h&to=now`, no `range`), as the time picker writes
+ * them: both read as times against now, and at least one relative. Null for any other range.
+ */
+export function relativeBounds(params: TraceListSearchParams): { from: string; to: string } | null {
+  if (textParam(params.range) !== "") return null;
+  const from = textParam(params.from);
+  const to = textParam(params.to);
+  if (!isRelativeExpression(from) && !isRelativeExpression(to)) return null;
+  return from && to ? { from, to } : null;
+}
+
 /** Whether the window is the rolling last 24 hours (`range=24h`, its first value). */
 export function isRollingDay(params: TraceListSearchParams): boolean {
   return textParam(params.range) === ROLLING_DAY_RANGE;
 }
 
 export function resolveTraceRange(params: TraceListSearchParams, now: Date): ResolvedRange {
+  const relative = relativeBounds(params);
+  if (relative) {
+    // Read against now, as an exact range is read; its days are what the chart and labels know.
+    const since = parseTimeExpression(relative.from, now);
+    const until = parseTimeExpression(relative.to, now, { roundUp: true });
+    const span = since && until ? until.getTime() - since.getTime() : -1;
+    if (since && until && span > 0 && span <= MAX_TRACE_RANGE_DAYS * DAY_MS) {
+      const last = new Date(until.getTime() - 1);
+      const days = resolveTraceRange(
+        { range: "custom", from: utcDay(since), to: utcDay(last) },
+        now,
+      );
+      return { ...days, since, until, label: `${relative.from} to ${relative.to}` };
+    }
+    return resolveTraceRange({}, now);
+  }
   if (isRollingDay(params)) {
     // RTL-25: the 24 hours before now, by the instant, read like an exact range (its days are only
     // what the chart and the labels know). The Traces picker names it from the URL.

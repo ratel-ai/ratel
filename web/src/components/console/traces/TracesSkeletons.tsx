@@ -169,14 +169,19 @@ export function TraceSkeleton({ className }: { className?: string }) {
 
 /**
  * TracesHeader before the page has read its window: the real title and tabs,
- * the current one selected, and the Explore button's place (RTL-25: every tab has it).
+ * the current one selected, and the places of the time range picker and Explore (RTL-25).
  */
 function TracesHeaderSkeleton({ tab }: { tab: TracesTab }) {
   return (
     <PageHeader
       title={TRACES_TITLE}
       className={TRACES_HEADER_CLASS}
-      actions={<Skeleton className="h-7 w-20" />}
+      actions={
+        <>
+          <Skeleton className="h-7 w-44" />
+          <Skeleton className="h-7 w-20" />
+        </>
+      }
       tabs={
         <TabNavSkeleton
           label="Traces sections"
