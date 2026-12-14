@@ -28,8 +28,19 @@ export const OPEN_ROUTES = [
   "/share",
 ] as const;
 
-/** The pages of the login itself, and Next's own files. */
-const LOGIN_ROUTES = ["/login", "/setup", "/join", "/logout", "/maintenance", "/_next"] as const;
+/**
+ * The pages of the login itself, and Next's own files. `/demo` opens a one-time demo launch link
+ * (`demo.ts`): its token is the credential.
+ */
+const LOGIN_ROUTES = [
+  "/login",
+  "/setup",
+  "/join",
+  "/demo",
+  "/logout",
+  "/maintenance",
+  "/_next",
+] as const;
 
 const under = (pathname: string, prefix: string) =>
   pathname === prefix || pathname.startsWith(`${prefix}/`);

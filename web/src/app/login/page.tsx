@@ -80,6 +80,15 @@ export default async function LoginPage({
           },
         ]}
       />
+      {config.login.demoLaunch === true ? (
+        <aside className="mt-6 rounded-xl border border-line bg-canvas px-4 py-3 text-sm text-fg-muted">
+          <p className="font-medium text-fg">Here for the demo?</p>
+          <p className="mt-1">
+            Open the demo link that the installer printed: it needs no password. For a new link, run{" "}
+            <code>sh scripts/demo-link.sh</code> in the install directory.
+          </p>
+        </aside>
+      ) : null}
     </AuthCard>
   );
 }

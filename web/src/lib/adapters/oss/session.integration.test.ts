@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { memberEmailContract } from "@/lib/contracts/session-member-email-contract";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { DEMO_VISITOR_EXTERNAL_ID, launchDemo } from "./accounts/demo";
 import { type AccountsDb, createAccount, createSession, deleteSession } from "./accounts/store";
 import { createOssSession, LOCAL_ORGANIZATION_ID } from "./session";
 
@@ -67,6 +69,47 @@ describe("oss session", () => {
       { organization: ORGANIZATION, role: "member" },
     ]);
     assert.deepEqual(await port.userMemberships?.("nobody"), []);
+  });
+
+  it("is the demo visitor, a member, only while demo links are on and every project is a demo", async () => {
+    const { db } = await fixture();
+    const project = (id: string, slug: string, isDemo: boolean) =>
+      db.execute(
+        sql`insert into projects (id, organization_id, name, slug, is_demo) values (${id}, ${LOCAL_ORGANIZATION_ID}, ${slug}, ${slug}, ${isDemo})`,
+      );
+    await project("11111111-1111-4111-8111-111111111111", "site-copilot", true);
+    const made = (await db.execute(sql`
+      with made as (select replace(gen_random_uuid()::text, '-', '') as token),
+      kept as (insert into local_demo_launches (token_hash) select encode(sha256(convert_to(token, 'UTF8')), 'hex') from made)
+      select token from made`)) as unknown as { rows: Array<{ token: string }> };
+    const launch = await launchDemo(db, { token: made.rows[0]?.token ?? "", enabled: true });
+    assert.ok(launch.ok);
+    let demoLaunch = true;
+    const port = createOssSession({
+      db: () => db,
+      token: async () => launch.session,
+      demoLaunch: () => demoLaunch,
+      organization: () => ORGANIZATION,
+    });
+    const session = await port.resolveSession();
+    assert.equal(session?.user.externalId, DEMO_VISITOR_EXTERNAL_ID);
+    assert.equal(session?.role, "member");
+    assert.deepEqual(await port.userMemberships?.(DEMO_VISITOR_EXTERNAL_ID), [
+      { organization: ORGANIZATION, role: "member" },
+    ]);
+
+    demoLaunch = false;
+    assert.equal(await port.resolveSession(), null, "links turned off");
+    demoLaunch = true;
+    await project("22222222-2222-4222-8222-222222222222", "checkout-agent", false);
+    assert.equal(await port.resolveSession(), null, "a real project arrived");
+    assert.deepEqual(await port.userMemberships?.(DEMO_VISITOR_EXTERNAL_ID), []);
+    const offPort = createOssSession({
+      db: () => db,
+      token: async () => launch.session,
+      organization: () => ORGANIZATION,
+    });
+    assert.equal(await offPort.resolveSession(), null, "no setting means off");
   });
 
   it("is nobody when no database is configured", async () => {

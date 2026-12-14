@@ -294,6 +294,14 @@ export const CONFIG_SCHEMA = schema({
      */
     adminPassword: optional("RATEL_ADMIN_PASSWORD", configured, { sensitive: true }),
     /**
+     * `1` lets a one-time demo link (`scripts/demo-link.sh`, which `install.sh --demo` runs) sign a
+     * browser in as the demo visitor, a member with no password, while every project is a demo
+     * (ADR-0027). A new project that is not a demo, or `0`, ends those sessions. The installer sets
+     * it for a private install with `--demo` and removes it for a public one. Ignored by the
+     * Cloud edition.
+     */
+    demoLaunch: optional("RATEL_DEMO_LAUNCH", one),
+    /**
      * An API key you choose, `rtl_` and 32 or more letters, digits, `-` or `_`, for an install with
      * no browser (a CI job, a script). The open-source boot stores its hash once, in the oldest
      * project, or in a new "Default" project; later boots find it and do nothing. Ignored by the

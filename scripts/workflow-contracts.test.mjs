@@ -224,7 +224,7 @@ test("each platform check runs in a job that the platform filter starts", () => 
       "pnpm --filter @ratel/ee test",
       "pnpm --filter @ratel/mcp-apps test",
       ...scriptsForOwner("platform"),
-      "shellcheck -s sh install.sh scripts/reset-password.sh",
+      "shellcheck -s sh install.sh scripts/reset-password.sh scripts/demo-link.sh",
     ],
   };
   for (const [job, commands] of Object.entries(checks)) {

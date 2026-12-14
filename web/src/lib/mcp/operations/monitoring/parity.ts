@@ -81,6 +81,7 @@ export const ACTION_FILES = {
     // The open-source login and its Members (ADR-0027).
     "app/login/actions.ts",
     "app/join/actions.ts",
+    "app/demo/actions.ts",
     "app/(console)/org/[orgSlug]/team/actions.ts",
   ],
 } as const;
@@ -129,6 +130,9 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/(console)/org/[orgSlug]/team/actions.ts#removeMemberAction": "remove_member",
   "app/join/actions.ts#joinAction": {
     none: "a new person opens their invite link in a browser and chooses a password; they have no credential before it",
+  },
+  "app/demo/actions.ts#launchDemoAction": {
+    none: "a person opens the one-time demo link in a browser, which gets a session cookie; an MCP client sends a project API key instead",
   },
   "app/login/actions.ts#signInAction": {
     none: "a person signs in to the console in a browser; an MCP client sends a project API key instead",
