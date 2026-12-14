@@ -22,7 +22,7 @@ Read models built on the layers below. Traces, Test a search and its experiment 
 | `traces/view.ts`, `events-view.ts` | search params to query options and cursors, rows to view models |
 | `traces/waterfall.ts`, `tree.ts`, `format.ts` | one trace as a span tree and a waterfall; its message content is `ingest/otlp/content-view.ts` (it reads only ingest, and the outcome reading in `readings/` reads a span's reply through it) |
 | `match-quality/` | a run over a project's searches: evidence, the judge, the analyst, replay, rewrites and their apply path; `judges.ts` resolves the OpenAI judge. Without a key a run stops before judging. |
-| `quality/` | the ground truth and metrics, the snapshots and fingerprints; `register.ts` holds the `match_quality_run` job, the snapshot and sweep steps, and fills `foldSeams.loadShadow` |
+| `quality/` | the ground truth and metrics, the snapshots and fingerprints; `register.ts` holds the `match_quality_run` job, the snapshot and sweep steps, and fills `foldSeams.loadShadow`. `clickhouse.ts` holds the ClickHouse twins of the `otel_logs` and `otel_spans` reads of `queries.ts` and `views/quality/queries.ts`, used when the telemetry reads go to ClickHouse |
 | `playground/` | Test a search (the Playground): rank a prompt with the SDK's engine against the live catalog, with what-if edits. `embed.ts` goes through the embedding-provider port (a refused or unreadable answer keeps its reason; a keyless run is told to the provider), `rank-route.ts` is the route's logic |
 | `experiments/` | experiment detection and comparison over recorded rankings |
 | `catalog/` | the tools table model, data provenance and the runtime-catalog reads, shared by Test a search and the Catalog pages |
