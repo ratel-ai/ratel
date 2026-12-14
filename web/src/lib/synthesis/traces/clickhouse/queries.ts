@@ -46,7 +46,7 @@ import {
   runRoots,
   toolName,
 } from "./span-sql";
-import { traceFilterCondition } from "./trace-filter-sql";
+import { type CommitTraces, traceFilterCondition } from "./trace-filter-sql";
 
 /**
  * The trace reads of `../queries.ts` on ClickHouse (ADR-0025, stage 5). Each function returns what
@@ -343,9 +343,18 @@ function hasTraceFacetFilters(options: ListTracesOptions): boolean {
   );
 }
 
+/**
+ * The options of a read with a trace filter, with the traces of the commits it names
+ * (`commitTracesOf` in `../trace-filters.ts`).
+ */
+export type WithCommitTraces = { commitTraces?: CommitTraces };
+
 /** The trace-level filter of the list and the trace aggregates, on `trace_id` and `rep_name`. */
-function traceFilter(projectId: string, options: ListTracesOptions): ChSql | undefined {
-  const condition = traceFilterCondition(projectId, options.traces);
+function traceFilter(
+  projectId: string,
+  options: ListTracesOptions & WithCommitTraces,
+): ChSql | undefined {
+  const condition = traceFilterCondition(projectId, options.traces, options.commitTraces);
   return and(
     options.rootName !== undefined && containsText(raw("rep_name"), options.rootName),
     ...traceMemberships(projectId, options),
@@ -389,7 +398,7 @@ type TraceRoot = Pick<
 export async function listTraceRoots(
   db: Db,
   projectId: string,
-  options: ListTracesOptions,
+  options: ListTracesOptions & WithCommitTraces,
   limit: number,
 ): Promise<TraceRoot[]> {
   const sort = options.sort ?? "started";
@@ -771,7 +780,7 @@ function traceRollups(
 export async function getTraceAggregates(
   db: Db,
   projectId: string,
-  options: ListTracesOptions & TraceWindow & TraceVolumeOptions & RunRuleOptions,
+  options: ListTracesOptions & TraceWindow & TraceVolumeOptions & RunRuleOptions & WithCommitTraces,
 ): Promise<TraceAggregateSummary> {
   const rollups = traceRollups(projectId, options, traceFilter(projectId, options));
   const hourly = options.volumeBucket === "hour";
