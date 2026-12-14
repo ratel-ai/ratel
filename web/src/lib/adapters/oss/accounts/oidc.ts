@@ -8,6 +8,7 @@ import {
   verify,
 } from "node:crypto";
 import type { Config } from "@/config";
+import { DEMO_VISITOR_EXTERNAL_ID } from "./demo-state";
 import { newToken } from "./password";
 import { safeNext } from "./routes";
 import {
@@ -353,6 +354,13 @@ export async function signInIdentity(
     );
   }
   const existing = await findAccountByEmail(db, identity.email);
+  // The demo visitor signs in only with a demo launch link (`demo.ts`).
+  if (existing?.externalId === DEMO_VISITOR_EXTERNAL_ID) {
+    return refused(
+      `${normalizeEmail(identity.email)} may not sign in to this install.`,
+      "not_allowed",
+    );
+  }
   if (existing) return { ok: true, account: existing };
   if ((await countAccounts(db)) === 0) {
     return refused(
@@ -372,7 +380,7 @@ export async function signInIdentity(
   } catch (error) {
     // Two sign-ins of one new person at once: the other one made the account.
     const made = await findAccountByEmail(db, identity.email);
-    if (made) return { ok: true, account: made };
+    if (made && made.externalId !== DEMO_VISITOR_EXTERNAL_ID) return { ok: true, account: made };
     throw error;
   }
 }
