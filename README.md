@@ -19,7 +19,7 @@
   <a href="https://hub.docker.com/r/ratelai/ratel"><img src="https://img.shields.io/badge/docker-ratelai%2Fratel-023a2e?logo=docker&logoColor=white" alt="Docker image"></a>
   <a href="https://github.com/ratel-ai/ratel/actions/workflows/nightly.yml"><img src="https://github.com/ratel-ai/ratel/actions/workflows/nightly.yml/badge.svg?branch=main" alt="Nightly tests"></a>
   <a href="https://discord.gg/75vAPdjYqT"><img src="https://img.shields.io/discord/1478702964003705015?label=Discord&logo=discord&logoColor=white&color=5865F2" alt="Discord"></a>
-  <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20%26%20Apache--2.0-023a2e" alt="License"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/license-Apache--2.0-023a2e" alt="License"></a>
 </p>
 
 <p align="center"><sub>Open source&nbsp;&nbsp;·&nbsp;&nbsp;Self-hosted&nbsp;&nbsp;·&nbsp;&nbsp;One Docker command&nbsp;&nbsp;·&nbsp;&nbsp;Any OpenTelemetry agent&nbsp;&nbsp;·&nbsp;&nbsp;Any model, or none</sub></p>
@@ -205,7 +205,7 @@ The console's **Integrations** page has the setup for each client. [How the MCP 
 - **[The console](docs/console.md)**: every page, the experimental features, the proactive agent, GitHub and Slack
 - **[Sending data](docs/self-hosting/sending-data.md)**: endpoints, limits, the Collector and the attributes Ratel reads
 - **[All guides](docs/README.md)** and the **[architecture decisions](docs/adr/README.md)**
-- **[ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk)**: the TypeScript, Python and Rust SDKs
+- **[ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk)**: the TypeScript, Python and Rust SDKs (MIT)
 - **[llms.txt](llms.txt)**: the entry point for AI tools that read about Ratel
 
 ## Contributing
@@ -223,7 +223,7 @@ We'd love your help. Start with [CONTRIBUTING.md](CONTRIBUTING.md) (it also maps
 
 ## License
 
-The `ratel-ai-core` engine, now in [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), is licensed under [Apache-2.0](LICENSE-APACHE), an explicit patent grant for the engine others embed. Everything else (the platform application, SDKs, telemetry helpers, examples) is [MIT](LICENSE.md). See [ADR-0006](docs/adr/0006-licensing.md) for the rationale.
+Ratel is licensed under the [Apache License 2.0](LICENSE): the platform application, its packages and the examples. The SDKs in [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), including the `ratel-ai-core` engine, are licensed under the MIT License. See [ADR-0006](docs/adr/0006-licensing.md) for the rationale.
 
 <p align="center">
   <br>

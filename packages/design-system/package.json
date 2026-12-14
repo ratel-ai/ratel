@@ -4,7 +4,7 @@
   "private": true,
   "description": "Ratel design system: semantic tokens and UI primitives for both editions.",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "exports": {
     "./styles.css": "./src/styles.css",
     "./cn": "./src/cn.ts",
