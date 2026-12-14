@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { FocusedHealthView } from "@/components/console/health/focused/FocusedHealthView";
+import { ScoreRing } from "@/components/console/health/v2/HealthScore";
 import type { SummaryViewProps } from "@/components/console/health/v2/SummaryView";
 import type { PillarReading } from "@/lib/readings/trace-signals/health-pillars";
 import {
@@ -458,4 +459,29 @@ test("the score card leads to the top fix and says what the top fixes reach, onl
   assert.doesNotMatch(page({ fixes: null }), /data-health-top-fix/);
   const clean = page({ model: { ...MODEL, signals: [], score: healthScoreView([], 400) } });
   assert.doesNotMatch(clean, /data-health-top-fix|data-health-goal/);
+});
+
+test("Agent health draws its score and header in the designer's type; the ring's default stays the body face", () => {
+  const html = page();
+  const ring = html.slice(html.indexOf("data-health-score-ring"));
+  assert.match(ring, /class="numeral-lg leading-none text-fg" data-score-face="pixel">\d+</);
+  assert.match(html, /<h1 class="[^"]*tracking-\[-0.01em\]">Agent health<\/h1>/);
+  assert.match(html, /<p class="-mt-1 max-w-3xl pb-3 text-ui text-fg-subtle">What /);
+
+  // The Overview widget and the public page draw the ring with its default: the number as before.
+  const plain = render(
+    createElement(ScoreRing, {
+      value: 92,
+      target: null,
+      tone: "success",
+      band: "Healthy",
+      calculating: false,
+    }),
+    { pathname: "/" },
+  );
+  assert.match(
+    plain,
+    /<span class="text-5xl leading-none font-semibold tracking-tight text-fg tabular-nums">92<\/span>/,
+  );
+  assert.doesNotMatch(plain, /numeral-lg|data-score-face/);
 });

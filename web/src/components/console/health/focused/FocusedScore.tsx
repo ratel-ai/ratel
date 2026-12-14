@@ -69,6 +69,7 @@ export function FocusedScore({
             tone={copy.tone}
             band={copy.band}
             calculating={early}
+            pixel
           />
           <div className="flex min-w-0 flex-1 flex-col items-start gap-3">
             <div className="flex items-center gap-2">
