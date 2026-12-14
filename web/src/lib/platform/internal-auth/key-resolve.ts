@@ -1,5 +1,6 @@
 import type { EventQuotaResult } from "@/lib/contracts/entitlements";
 import type { Organization } from "@/lib/contracts/session";
+import type { TraceAdmission } from "@/lib/contracts/trace-metering";
 import { type ApiKeyPolicy, apiKeyPolicy } from "@/lib/platform/api-keys/policy";
 import { type ApiKeyAccess, type ApiKeyScope, INGEST_SCOPES } from "@/lib/platform/api-keys/scopes";
 import { getLogger } from "@/lib/platform/logger";
@@ -60,6 +61,11 @@ export interface KeyResolveDeps {
   /** `lib/ingest` owns the limits, so the route hands them in. */
   limitsFor: (key: ApiKey, policy: ApiKeyPolicy) => ResolvedKeyLimits;
   isMetered: (organization: Organization, projectId: string) => Promise<boolean>;
+  /**
+   * The edition's door for a metered organization (`TraceMeteringPort.admission`); absent, none.
+   * The gateway applies only `refuseNewTraces`; the span rate is the App route's (RAT-2276).
+   */
+  admission?: (organization: Organization, projectId: string) => Promise<TraceAdmission>;
   monthlyEventLimit: (organization: Organization) => number;
   checkEventQuota: (organization: Organization) => Promise<EventQuotaResult>;
   setRequestLogContext?: typeof setRequestLogContext;
@@ -121,19 +127,41 @@ async function resolvedKeyAnswer(
   };
 }
 
-/** As trace ingest decides it: a metered organization has no monthly cap. */
+/**
+ * As trace ingest decides it: a metered organization has no monthly cap, and is over its quota
+ * only while admission refuses its new traces.
+ */
 async function quotaFor(
   key: ApiKey,
   organization: Organization,
   deps: KeyResolveDeps,
 ): Promise<ResolvedKeyAnswer["quota"]> {
   if (await deps.isMetered(organization, key.projectId)) {
-    return { limit: null, used: null, exceeded: false };
+    const exceeded = await refusesNewTraces(key, organization, deps);
+    return { limit: null, used: null, exceeded };
   }
   const quota = await deps.checkEventQuota(organization);
   if (!quota.ok) return { limit: quota.limit, used: quota.used, exceeded: true };
   const limit = deps.monthlyEventLimit(organization);
   return { limit: Number.isFinite(limit) ? limit : null, used: null, exceeded: false };
+}
+
+/** A failing admission admits, as on the App route. */
+async function refusesNewTraces(
+  key: ApiKey,
+  organization: Organization,
+  deps: KeyResolveDeps,
+): Promise<boolean> {
+  if (!deps.admission) return false;
+  try {
+    return (await deps.admission(organization, key.projectId)).refuseNewTraces;
+  } catch (err) {
+    logger.warn(
+      { project_id: key.projectId, org_id: organization.id, err },
+      "trace admission failed; admitting",
+    );
+    return false;
+  }
 }
 
 async function readKeyHash(request: Request): Promise<string | null> {
