@@ -1,7 +1,7 @@
 /**
  * pnpm perf:seed: the data the performance baseline reads. A local database of its own
  * (`ratel_perf` beside the one in DATABASE_URL, or PERF_DATABASE_URL), migrated, with the sample
- * project the onboarding provisioner seeds (Site Copilot, `SAMPLE_PROJECT_TURNS` turns, drained so
+ * project the sample provisioner seeds (Site Copilot, `SAMPLE_PROJECT_TURNS` turns, drained so
  * Agent health has a reading) in the open-source operator's organization, and one dashboard of
  * eight widgets from the Cost template. Writes the ids to .perf/seed.json for perf:baseline.
  *
