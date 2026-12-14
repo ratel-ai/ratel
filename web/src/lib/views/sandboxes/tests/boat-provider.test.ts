@@ -3,10 +3,12 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { type BoatProviderOptions, createBoatProvider } from "../adapters/boat-provider";
 import { snapshotName, snapshotPrefix } from "../domain/snapshot-name";
 import {
+  accountRefusedReason,
   ProviderAtCapacity,
   ProviderRateLimited,
   ProviderRefused,
   ProviderUnavailable,
+  refusalLogFields,
   type SandboxProvider,
   type StartVmRequest,
 } from "../ports/sandbox-provider";
@@ -506,6 +508,68 @@ describe("errors", () => {
         return true;
       });
     }
+  });
+
+  // Live in prod (DAMC-21): a smoke VM with an allow-list network answered 403 to a `ci` key.
+  test("a refusal of a scoped API key keeps its code and names what the key lacks", async () => {
+    const cases = [
+      [
+        "api_key_action_forbidden",
+        "The sandbox service refused the request: the sandbox API key lacks an action (api_key_action_forbidden). The key needs the evals preset (sandbox.create, snapshot.read, network.write).",
+      ],
+      [
+        "api_key_sandbox_forbidden",
+        "The sandbox service refused the request: the sandbox API key cannot reach this machine or snapshot (api_key_sandbox_forbidden). Use a key that is not limited to some sandboxes or environments.",
+      ],
+      [
+        "api_key_expired",
+        "The sandbox service refused the request: the sandbox API key expired (api_key_expired).",
+      ],
+    ] as const;
+    for (const [code, reason] of cases) {
+      failWith(error(403, code));
+      await assert.rejects(provider().startVm(RUN), (thrown: unknown) => {
+        assert.ok(thrown instanceof ProviderRefused, code);
+        assert.equal(thrown.status, 403);
+        assert.equal(thrown.code, code);
+        assert.equal(accountRefusedReason(thrown), reason);
+        assert.doesNotMatch(reason, /boat|again|later|retry/i);
+        assert.deepEqual(refusalLogFields(thrown), { provider_status: 403, provider_code: code });
+        clean(thrown);
+        return true;
+      });
+    }
+  });
+
+  test("another 403 keeps its safe code and the reason of its status, and an unsafe code is not kept", async () => {
+    failWith(error(403, "forbidden"));
+    await assert.rejects(provider().startVm(RUN), (thrown: unknown) => {
+      assert.ok(thrown instanceof ProviderRefused);
+      assert.equal(thrown.code, "forbidden");
+      assert.equal(
+        accountRefusedReason(thrown),
+        "The sandbox service refused the request: the sandbox account lacks a permission.",
+      );
+      return true;
+    });
+    failWith(error(403, "boat_internal"));
+    await assert.rejects(provider().startVm(RUN), (thrown: unknown) => {
+      assert.ok(thrown instanceof ProviderRefused);
+      assert.equal(thrown.code, undefined);
+      assert.deepEqual(refusalLogFields(thrown), { provider_status: 403, provider_code: null });
+      return true;
+    });
+  });
+
+  test("only a refusal of the account has refusal log fields", () => {
+    assert.equal(refusalLogFields(new ProviderUnavailable()), null);
+    assert.equal(refusalLogFields(new Error("x")), null);
+    // A 404 or 409 of a VM that is gone is an infrastructure failure: it keeps its error log.
+    assert.equal(refusalLogFields(new ProviderRefused("gone", 404, undefined, "not_found")), null);
+    assert.deepEqual(refusalLogFields(new ProviderRefused("billing", 402)), {
+      provider_status: 402,
+      provider_code: null,
+    });
   });
 
   // Live on a trial account (RP-417): a snapshot save answered 403 trial_saved_snapshots_not_allowed.
