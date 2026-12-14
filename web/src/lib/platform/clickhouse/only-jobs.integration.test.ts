@@ -13,6 +13,7 @@ import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { repriceStored } from "@/lib/synthesis/model-pricing/reprice";
 import { backfillTraceProperties } from "@/lib/synthesis/traces/property-backfill";
+import { erasePropertyValues } from "@/lib/synthesis/traces/property-values";
 import { backfillSessionUserIds } from "@/lib/synthesis/traces/session-user-backfill";
 import { backfillSpanAttributes } from "@/lib/synthesis/traces/span-attribute-backfill";
 import { backfillTraceSummaryFilters } from "@/lib/synthesis/traces/summary-filters-backfill";
@@ -244,6 +245,34 @@ test("with the setting on, the span attribute backfill from the raw store gives 
   });
   assert.ok((off[0] as number) > 0, "the backfill fills spans");
   assert.match((on[1] as string[]).join(), /app\.plan/);
+  assert.deepEqual(on, off);
+});
+
+test("with the setting on, the erase of a trace property gives the rows and the counts of both stores", {
+  skip,
+}, async () => {
+  const [off, on] = await bothWays(async (db, _client, snap) => {
+    const plan = { "app.plan": "pro", "app.tier": "gold" };
+    await insertOtelSpans(
+      P,
+      [
+        span(1, "t1", { properties: plan }),
+        span(2, "t1", { parentSpanId: spanId(1), properties: plan }),
+        span(3, "t2", { properties: { "app.plan": "free" } }),
+        span(4, "t3", { properties: { "app.tier": "gold" } }),
+      ],
+      db,
+    );
+    await sweep(db);
+    const before = await snap();
+    // Pages of one trace and of one row: the erase walks them all.
+    const counts = await erasePropertyValues(db, P, "app.plan", 1);
+    return [before.traces.join().includes("app.plan"), counts, await snap()];
+  });
+  assert.equal(off[0], true, "the summaries held the key");
+  assert.deepEqual(off[1], { spans: 3, traces: 2 });
+  assert.doesNotMatch(JSON.stringify(on[2]), /app\.plan/);
+  assert.match(JSON.stringify(on[2]), /app\.tier/);
   assert.deepEqual(on, off);
 });
 

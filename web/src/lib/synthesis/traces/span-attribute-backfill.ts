@@ -312,6 +312,7 @@ async function writeFills(
     ),
     sql`, `,
   );
+  // clickhouse-only: its caller runs it on a stage (onClickHouseStage).
   await executeAndWrite(
     db,
     spansReader,

@@ -231,6 +231,7 @@ async function writeUpdates(
       sql`, `,
     );
     // Still empty: a span ingest filled since the read keeps its value.
+    // clickhouse-only: the backfill does nothing with the setting on: ingest stores the dimensions.
     await executeAndWrite(
       db,
       spansReader,

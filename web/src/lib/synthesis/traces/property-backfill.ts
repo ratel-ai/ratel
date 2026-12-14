@@ -327,6 +327,7 @@ async function fillSpans(
       and exists (
         select 1 from jsonb_object_keys(v.properties) k
         where not coalesce(s.properties, '{}'::jsonb) ? k)`;
+  // clickhouse-only: its caller runs it on a stage (onClickHouseStage).
   const result = apply
     ? await executeAndWrite(
         db,
@@ -361,6 +362,7 @@ async function fillSummaries(
   const missing = (properties: SQL) => sql`exists (
       select 1 from jsonb_object_keys(${properties}) k where not t.properties ? k)`;
   if (apply) {
+    // clickhouse-only: its caller runs it on a stage (onClickHouseStage).
     const result = await executeAndWrite(
       db,
       tracesReader,

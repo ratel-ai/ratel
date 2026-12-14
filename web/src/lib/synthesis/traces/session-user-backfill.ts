@@ -143,6 +143,7 @@ async function fillSpans(
     where s.project_id = v.project_id and s.trace_id = v.trace_id
       and ((s.session_id is null and v.session_id is not null)
         or (s.end_user_id is null and v.end_user_id is not null))`;
+  // clickhouse-only: its caller runs it on a stage (onClickHouseStage).
   const result = apply
     ? await executeAndWrite(
         db,
@@ -182,6 +183,7 @@ async function fillSummaries(
     where t.project_id = f.project_id and t.trace_id = f.trace_id
       and ((t.session_id is null and f.session_id is not null)
         or (t.end_user_id is null and f.end_user_id is not null))`;
+  // clickhouse-only: its caller runs it on a stage (onClickHouseStage).
   const result = apply
     ? await executeAndWrite(
         db,
