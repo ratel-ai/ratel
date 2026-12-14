@@ -9,6 +9,7 @@ import {
   type IssueHarm,
   OUTCOME_SHARE,
 } from "@/lib/readings/trace-signals/health-score";
+import type { IssueRow } from "@/lib/views/health/issue-rows";
 
 /**
  * The words and shapes around the Health score (RC-225), pure so every case
@@ -132,6 +133,35 @@ export function scoreCopy(
             { key: "issues", label: "Open issues", value: view.issueScore },
           ],
   };
+}
+
+/** What the score card offers to do next, only what the reading supports. */
+export interface ScoreLead {
+  /** "Fix the top 3 issues to reach" and its score; null when no fix wins a whole point back. */
+  goal: { lead: string; target: number } | null;
+  /** The first fix of the list, in its order (worst level first, most points first): the card's button. */
+  topFix: { href: string; title: string } | null;
+}
+
+/**
+ * The goal and the top fix beside the Health score. The goal is the projection the score itself
+ * makes (`topGain`, the points the three costliest kinds of issue win back); the top fix is the
+ * first row of the issue list that opens a fix or a description update. Nothing is made up: with no
+ * points to win, no goal; with no row that opens a fix, no button.
+ */
+export function scoreLead(
+  copy: Pick<ScoreCopy, "goalLead" | "target">,
+  categories: readonly { rows: readonly Pick<IssueRow, "title" | "action">[] }[],
+): ScoreLead {
+  const goal =
+    copy.goalLead !== null && copy.target !== null
+      ? { lead: copy.goalLead, target: copy.target }
+      : null;
+  for (const category of categories)
+    for (const row of category.rows)
+      if (row.action.kind === "fix" || row.action.kind === "description")
+        return { goal, topFix: { href: row.action.href, title: row.title } };
+  return { goal, topFix: null };
 }
 
 /** Pixels around the ring. */

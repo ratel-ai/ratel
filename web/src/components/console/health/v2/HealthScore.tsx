@@ -181,9 +181,8 @@ export function ScoreRing({
         ))}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 pt-1">
-        <span className="text-5xl leading-none font-semibold tracking-tight text-fg tabular-nums">
-          {value}
-        </span>
+        {/* The brand's pixel face, for the one figure the card leads with. */}
+        <span className="numeral-lg leading-none text-fg">{value}</span>
         <span className="text-xs text-fg-subtle tabular-nums">of 100</span>
       </div>
       <div className="absolute inset-x-0 bottom-1 flex justify-center">

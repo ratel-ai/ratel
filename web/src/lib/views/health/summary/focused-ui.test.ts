@@ -433,3 +433,26 @@ test("the score and what the window's tasks came to share one card", () => {
   );
   assert.equal((html.match(/data-health-task-completion=/g) ?? []).length, 1, "shown once");
 });
+
+test("the score card leads to the top fix and says what the top fixes reach, only from the reading", () => {
+  const html = page();
+  const card = html.slice(html.indexOf('aria-label="Health score"'));
+  const inCard = card.slice(0, card.indexOf("</section>"));
+  const target = SCORE.value + SCORE.topGain;
+  assert.ok(SCORE.topGain >= 1, "the fixture wins points back");
+  assert.match(visibleText(inCard), new RegExp(`Fix the top 3 issues to reach\\s*${target}\\s*\\.`));
+  // The button opens the first fix the list shows.
+  const first = html.match(
+    /data-issue-action="(?:fix|description)"[^>]*href="([^"]+)"|href="([^"]+)"[^>]*data-issue-action="(?:fix|description)"/,
+  );
+  const firstHref = first?.[1] ?? first?.[2];
+  assert.ok(firstHref, "the list shows a fix");
+  const button = inCard.match(/<a [^>]*data-health-top-fix=""[^>]*>/)?.[0] ?? "";
+  assert.ok(button.includes(`href="${firstHref}"`), "the button opens the list's first fix");
+  assert.match(visibleText(inCard), /Review the top fix/);
+
+  // Without Fixes no row opens a fix, so no button; with no issue, no goal either.
+  assert.doesNotMatch(page({ fixes: null }), /data-health-top-fix/);
+  const clean = page({ model: { ...MODEL, signals: [], score: healthScoreView([], 400) } });
+  assert.doesNotMatch(clean, /data-health-top-fix|data-health-goal/);
+});

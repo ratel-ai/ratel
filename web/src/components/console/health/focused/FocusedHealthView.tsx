@@ -29,6 +29,9 @@ function FocusedReading(props: SummaryViewProps) {
   const { projectId, model, state, imports, inferredTools, billingHref, lockedPlan = null } = props;
   const { gap, lane, runLabel, rows, score, line } = readyReading(props);
   const progress = model.earlyProgress ?? null;
+  // Behind `sessionIssues`: Ratel's groups in place of the score's four levels.
+  const grouped = props.oneIssueList ? groupedIssues(rows, score, props.oneIssueList) : null;
+  const categories = grouped ? grouped.categories : issueCategories(rows, score);
   // Behind `sentimentAnalysis` (and `hallucinationDetection` for the rate): what the window's tasks came to.
   const tasks =
     props.taskCompletion || props.hallucinationRate ? (
@@ -50,6 +53,7 @@ function FocusedReading(props: SummaryViewProps) {
       {score ? (
         <FocusedScore
           score={score}
+          categories={categories}
           early={!!model.earlyReading}
           progress={progress}
           coverage={model.coverage ?? null}
@@ -83,9 +87,8 @@ function FocusedReading(props: SummaryViewProps) {
       ) : null}
       {/* Behind `sessionIssues`: the same Issues, under Ratel's groups, with the Pareto in one sentence and
           the session issues that have a proven fix; no Session issues section or page. Off, as today. */}
-      {props.oneIssueList ? (
+      {props.oneIssueList && grouped ? (
         (() => {
-          const grouped = groupedIssues(rows, score, props.oneIssueList);
           const listed = grouped.categories.reduce((sum, one) => sum + one.issues + one.early, 0);
           const archived = archivedCount(props.oneIssueList.archived);
           // The count in the line takes in the session issues listed with their fix, and says what
@@ -143,7 +146,7 @@ function FocusedReading(props: SummaryViewProps) {
         <>
           <IssueCategories
             projectId={projectId}
-            categories={issueCategories(rows, score)}
+            categories={categories}
             // What a plan or a gap hides could be in any category, and the score counts what a plan hides.
             complete={model.lockedCount === 0 && gap === null}
             line={line}
