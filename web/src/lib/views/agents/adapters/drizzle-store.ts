@@ -1,4 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 import { type DailyRow, dailySeries, dayOf, windowDays } from "../../project-entities/days";
 import {
@@ -30,6 +31,7 @@ import type {
   AgentStatsRow,
   AgentStore,
 } from "../ports/store";
+import { type AgentTelemetryReads, clickHouseAgentReads } from "./clickhouse-agent-reads";
 
 /**
  * The Agents page's reads over Postgres (RC-775).
@@ -64,27 +66,53 @@ const TOOL_NAME = sql`coalesce(nullif(s.attributes ->> 'gen_ai.tool.name', ''), 
 /**
  * `activity` reads the rows of `readActivity` (the list, the handoffs, the runs per day and the
  * environments). Postgres by default; `agents/activity-source.ts` gives ClickHouse (RTL-17).
+ * `telemetry` gives the ClickHouse reads of the other spans and traces reads, or null for
+ * Postgres: `telemetryReadClient()` by default (RTL-2248).
  */
 export function createDrizzleAgentStore(
   db: ReadDb,
-  options: { activity?: AgentActivitySource } = {},
+  options: {
+    activity?: AgentActivitySource;
+    telemetry?: () => Promise<AgentTelemetryReads | null>;
+  } = {},
 ): AgentStore {
   const activity = options.activity ?? postgresAgentActivity(db);
+  const telemetry = options.telemetry ?? defaultTelemetry;
   const listOverrides = async (projectId: string): Promise<AgentOverride[]> =>
     rowsOf<OverrideRow>(await db.execute(overridesQuery(projectId))).map(toOverride);
-  const listAgentEnvironments = async (projectId: string, window: AgentWindow) =>
-    rowsOf<{ environment: string }>(
+  const listAgentEnvironments = async (projectId: string, window: AgentWindow) => {
+    const ch = await telemetry();
+    if (ch) return ch.environments(projectId, window);
+    return rowsOf<{ environment: string }>(
       await db.execute(agentEnvironmentsQuery(projectId, window)),
     ).map((row) => row.environment);
+  };
   const readHandoffs = async (
     projectId: string,
     window: AgentWindow,
     view: OverrideView,
     sources?: readonly string[],
-  ) =>
-    rowsOf<HandoffRow>(
-      await db.execute(handoffsQuery(projectId, window, { merges: view.merges, sources })),
-    ).map((row) => toHandoff(row, view));
+  ) => {
+    const ch = await telemetry();
+    const rows = ch
+      ? await ch.handoffs(projectId, window, view.merges, sources)
+      : rowsOf<HandoffRow>(
+          await db.execute(handoffsQuery(projectId, window, { merges: view.merges, sources })),
+        );
+    return rows.map((row) => toHandoff(row, view));
+  };
+  const readStats = async (
+    projectId: string,
+    window: AgentWindow,
+    view: OverrideView,
+    sources?: readonly string[],
+  ) => {
+    const ch = await telemetry();
+    if (ch) return ch.stats(projectId, window, view.merges, sources);
+    return rowsOf<StatsRow>(
+      await db.execute(agentStatsQuery(projectId, window, { merges: view.merges, sources })),
+    );
+  };
   const visible = (view: OverrideView, options: AgentReadOptions) => (key: string) =>
     options.showHidden === true || !view.hidden.has(key);
 
@@ -116,9 +144,7 @@ export function createDrizzleAgentStore(
     async listAgents(projectId, window, options = {}) {
       const view = overrideView(await listOverrides(projectId));
       const [stats, environments] = await Promise.all([
-        db
-          .execute(agentStatsQuery(projectId, window, { merges: view.merges }))
-          .then((result) => rowsOf<StatsRow>(result)),
+        readStats(projectId, window, view),
         listAgentEnvironments(projectId, window),
       ]);
       const shown = visible(view, options);
@@ -131,17 +157,22 @@ export function createDrizzleAgentStore(
       const view = overrideView(await listOverrides(projectId));
       const key = canonicalKey(view, requested);
       const sources = sourceKeys(view, key);
-      const [agent] = rowsOf<StatsRow>(
-        await db.execute(agentStatsQuery(projectId, window, { merges: view.merges, sources })),
-      ).map((row) => toAgentRow(row, view));
+      const [agent] = (await readStats(projectId, window, view, sources)).map((row) =>
+        toAgentRow(row, view),
+      );
       if (!agent) return null;
+      const ch = await telemetry();
       const [tools, servers, handoffs] = await Promise.all([
-        db
-          .execute(agentToolsQuery(projectId, sources, window))
-          .then((result) => rowsOf<ToolRow>(result)),
-        db
-          .execute(agentMcpServersQuery(projectId, sources, window))
-          .then((result) => rowsOf<ServerRow>(result)),
+        ch
+          ? ch.tools(projectId, sources, window)
+          : db
+              .execute(agentToolsQuery(projectId, sources, window))
+              .then((result) => rowsOf<ToolRow>(result)),
+        ch
+          ? ch.servers(projectId, sources, window)
+          : db
+              .execute(agentMcpServersQuery(projectId, sources, window))
+              .then((result) => rowsOf<ServerRow>(result)),
         readHandoffs(projectId, window, view, sources),
       ]);
       return {
@@ -158,11 +189,18 @@ export function createDrizzleAgentStore(
     },
     async projectsWithAgents(projectIds, now) {
       if (projectIds.length === 0) return [];
+      const ch = await telemetry();
+      if (ch) return ch.projectsWithAgents(projectIds, now);
       return rowsOf<{ id: string }>(await db.execute(projectsWithAgentsQuery(projectIds, now))).map(
         (row) => row.id,
       );
     },
   };
+}
+
+async function defaultTelemetry(): Promise<AgentTelemetryReads | null> {
+  const client = await telemetryReadClient();
+  return client ? clickHouseAgentReads(client) : null;
 }
 
 /** The activity rows from Postgres: one scan of the window's spans, then the environments. */
@@ -457,7 +495,7 @@ interface ToolRow {
   tool: string;
   calls: number | string;
   errors: number | string;
-  p95_ms: number | string;
+  p95_ms: number | string | null;
 }
 
 interface ServerRow {

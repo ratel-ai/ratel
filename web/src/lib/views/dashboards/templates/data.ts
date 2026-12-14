@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
 import { loadStoredPropertyNames } from "@/lib/ingest/properties/store";
+import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 import type { RqlTableName } from "@/lib/synthesis/rql/compile";
 import { DASHBOARD_TEMPLATES, DEFAULT_TEMPLATE_IDS } from "@/lib/views/dashboards/templates";
@@ -84,12 +86,22 @@ export async function loadTemplateFacts(
   return { ...probes, properties: properties.indexed };
 }
 
-/** The RQL tables with a row of the project, tool calls, agents and scorers: one indexed probe each. */
+/**
+ * The RQL tables with a row of the project, tool calls, agents and scorers: one indexed probe each.
+ * With the trace reads on ClickHouse, the probes of the traces, spans and scores read it
+ * (RTL-2248); the prompts and the scorers stay in Postgres.
+ */
 export async function loadDataProbes(
   projectId: string,
   db: Pick<ReturnType<typeof getDb>, "execute">,
 ): Promise<Omit<TemplateFacts, "properties">> {
-  const result = await db.execute(sql`
+  const client = await telemetryReadClient();
+  const result = client
+    ? await db.execute(sql`
+    select
+      exists(select 1 from event_metrics where project_id = ${projectId}::uuid) as prompts,
+      (select count(*)::int from trace_scorers where project_id = ${projectId}::uuid) as scorers`)
+    : await db.execute(sql`
     select
       exists(select 1 from otel_trace_summaries where project_id = ${projectId}::uuid) as traces,
       exists(select 1 from otel_spans where project_id = ${projectId}::uuid) as events,
@@ -101,7 +113,10 @@ export async function loadDataProbes(
       exists(select 1 from otel_spans where project_id = ${projectId}::uuid and agent_key is not null) as agents,
       (select count(*)::int from trace_scorers where project_id = ${projectId}::uuid) as scorers`);
   const rows = ((result as { rows?: unknown[] }).rows ?? result) as Record<string, unknown>[];
-  const [row = {}] = rows;
+  const [pgRow = {}] = rows;
+  const row: Record<string, unknown> = client
+    ? { ...pgRow, ...(await chProbes(client, projectId)) }
+    : pgRow;
   const tables = TABLES.filter((table) => row[table] === true);
   return {
     tables,
@@ -109,6 +124,25 @@ export async function loadDataProbes(
     agents: row.agents === true,
     scorers: Number(row.scorers ?? 0),
   };
+}
+
+/** The probes of the four telemetry tables in ClickHouse, as booleans. */
+async function chProbes(
+  client: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
+  projectId: string,
+): Promise<Record<string, boolean>> {
+  const probe = (from: string, where = "") =>
+    ch`(SELECT count() FROM (SELECT 1 FROM ${raw(from)} FINAL WHERE project_id = ${projectId}${raw(where)} LIMIT 1)) > 0`;
+  const [row] = await chRows<Record<string, number | boolean>>(
+    client,
+    ch`SELECT ${probe("traces")} AS traces, ${probe("spans")} AS events,
+        ${probe("scores")} AS scores,
+        ${probe("traces", " AND session_id IS NOT NULL")} AS sessions,
+        ${probe("traces", " AND end_user_id IS NOT NULL")} AS users,
+        ${probe("spans", " AND span_class = 'tool'")} AS tool_calls,
+        ${probe("spans", " AND agent_key IS NOT NULL")} AS agents`,
+  );
+  return Object.fromEntries(Object.entries(row ?? {}).map(([key, value]) => [key, Boolean(value)]));
 }
 
 const TABLES: readonly RqlTableName[] = [
