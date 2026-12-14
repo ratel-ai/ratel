@@ -41,7 +41,11 @@ export function TracesTabLayout({
         {notice}
         {summary ? <div data-traces-slot="summary">{summary}</div> : null}
         {filters ? (
-          <div data-traces-slot="filters" className="flex flex-wrap items-center gap-2">
+          // The filter bar takes the row's free width, so its search and its Filter button stay on one line.
+          <div
+            data-traces-slot="filters"
+            className="flex min-h-9 flex-wrap items-center gap-2 [&>[role=toolbar]]:min-w-0 [&>[role=toolbar]]:flex-1"
+          >
             {filters}
           </div>
         ) : null}

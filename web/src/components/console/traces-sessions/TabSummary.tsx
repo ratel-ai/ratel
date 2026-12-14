@@ -194,10 +194,11 @@ export function SummaryCard({
       data-tab-summary={tab}
       data-window={window}
       data-summary-scope={scope}
-      className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4 shadow-card lg:min-h-32 lg:flex-row lg:items-stretch lg:gap-10"
+      className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4 shadow-card lg:min-h-36 lg:flex-row lg:items-stretch lg:gap-10"
     >
       <div
-        className="flex shrink-0 flex-col justify-between gap-4 lg:max-w-[50%]"
+        // One width on every tab, so the histogram starts at the same place on each.
+        className="flex shrink-0 flex-col justify-between gap-4 lg:w-[28rem]"
         data-summary-side
       >
         <div className="flex flex-wrap items-center gap-2 self-start" data-summary-time>

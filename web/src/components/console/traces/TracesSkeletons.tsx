@@ -77,7 +77,7 @@ function TabFrameSkeleton({
       </span>
       <TracesHeaderSkeleton tab={tab} />
       <PageBody wide className="gap-4">
-        <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4 lg:min-h-32 lg:flex-row lg:items-stretch lg:gap-10">
+        <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4 lg:min-h-36 lg:flex-row lg:items-stretch lg:gap-10">
           <div className="flex shrink-0 flex-col justify-between gap-4">
             <Skeleton className="h-7 w-48" />
             <div className="flex gap-7">
