@@ -3,11 +3,12 @@ import { sharedFolders } from "./paths";
 
 /**
  * Where the code sets each agent key that the project's traces show (no I/O). A key is anchored
- * on the source file that writes it as an exact string literal, outside comments. Of the files
- * that write it, the one that defines it wins: a declaration (`const JOB = "cluster_intents"`,
- * Python's `JOB = "…"`, `name="triage"`) before a property (`feature: "intent_names"`) before any other literal. Then
- * the file nearest the anchors of the keys it calls or that call it (a sub-agent lives near its
- * caller), then the file that writes it most, then the path.
+ * on the source file that writes it as an exact string literal, outside comments. Each file that
+ * writes it scores how it writes it: a declaration (`const JOB = "cluster_intents"`, Python's
+ * `JOB = "…"`, `name="triage"`) 3, a property (`feature: "intent_names"`) 2, any other literal 1;
+ * plus half a point per folder it shares with the anchors of the keys it calls or that call it (a
+ * sub-agent lives near its caller: `workflow_label` set as a property next to its caller's job
+ * wins over a settings constant across the app). Then the file that writes it most, then the path.
  */
 
 /** An agent key of the traces, with the keys whose turn its spans sit under. */
@@ -18,6 +19,9 @@ export type KeyAnchor = { agentKey: string; path: string };
 
 /** The shortest key the search reads: a shorter one is in too many files to say anything. */
 const MIN_KEY_LENGTH = 3;
+
+/** What one folder shared with a related key's anchor weighs, next to how a file writes the key. */
+const NEAR_WEIGHT = 0.5;
 
 /** How a file writes the key: 3 assigns it, 2 is a property, 1 is any other literal. */
 type Hit = { path: string; strength: number; count: number };
@@ -50,7 +54,9 @@ export function findKeyAnchors(
     const proximity = (path: string) => Math.max(0, ...near.map((n) => sharedFolders(path, n)));
     const best = [...found].sort(
       (a, b) =>
-        b.strength - a.strength || proximity(b.path) - proximity(a.path) || byEvidence(a, b),
+        b.strength +
+          proximity(b.path) * NEAR_WEIGHT -
+          (a.strength + proximity(a.path) * NEAR_WEIGHT) || byEvidence(a, b),
     )[0];
     anchors.push({ agentKey: key.agentKey, path: best.path });
   }

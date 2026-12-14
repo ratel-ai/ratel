@@ -54,6 +54,23 @@ describe("findKeyAnchors", () => {
     ]);
   });
 
+  test("a sub-agent's property next to its caller wins over a constant across the app", () => {
+    const sources = new Map([
+      [
+        "web/src/lib/readings/trace-signals/workflows/label-job.ts",
+        'export const LABEL_WORKFLOWS_JOB_KIND = "label_workflows";\ntrack({ feature: "workflow_label" });\n',
+      ],
+      ["web/src/lib/console/settings/models.ts", 'const TEXT_FEATURE = "workflow_label";\n'],
+    ]);
+    assert.deepEqual(
+      findKeyAnchors(keys(["label_workflows"], ["workflow_label", "label_workflows"]), sources)[1],
+      {
+        agentKey: "workflow_label",
+        path: "web/src/lib/readings/trace-signals/workflows/label-job.ts",
+      },
+    );
+  });
+
   test("a key the code never writes as a string has no anchor", () => {
     const sources = new Map([["src/a.ts", "const agent_run = 1; // agent_run\n"]]);
     assert.deepEqual(findKeyAnchors(keys(["agent_run"]), sources), []);
