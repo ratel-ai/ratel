@@ -212,6 +212,7 @@ async function removeRangeRows(db: ReplayDb, range: ReplayRange): Promise<void> 
   }
   for (const [projectId, ids] of range.logIds) {
     for (const logIds of chunks(ids)) {
+      // clickhouse-only: a REBUILD, the only caller, is refused with the setting on (refuseRebuildWithClickHouseOnly).
       await executeAndWrite(
         db,
         logsReader,

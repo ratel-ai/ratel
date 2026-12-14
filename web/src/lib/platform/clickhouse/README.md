@@ -168,3 +168,17 @@ The jobs that change stored spans and summaries in place (the summary sweep, a r
 backfills) run on a stage (`synthesis/traces/clickhouse-stage.ts`): temporary Postgres tables of the
 ClickHouse rows they touch. While a stage is open (`runWithStagedTables`), `writeClickHouse` of
 `spans` and `traces` is allowed and waits: the stage writes the rows that changed when it ends.
+The erase of a trace property pages the traces that hold the key in ClickHouse and erases each page
+on a stage. `write-guard.test.ts` holds every insert, update and delete of the four tables to the
+setting: a check of `clickHouseOnly()`, a stage, or a `// clickhouse-only: <why>` comment.
+
+Rollout notes for `CLICKHOUSE_ONLY` (known limits):
+
+- Two batches that carry the same span and run at the same time can count its usage twice. Each
+  looks for the span in ClickHouse before its write, both find none, and both count it. The sorting
+  key keeps one row. With Postgres, `on conflict do nothing` counts it once.
+- On a cluster, one replica that is down fails every write until it is back (`insert_quorum` is
+  every replica). A write that timed out can leave its row on one replica: the next try finds it
+  stored and does not count it again.
+- The summary sweep trails by at least 60 s (`CLICKHOUSE_VISIBILITY_LAG_MS`).
+- A replay in mode REBUILD is refused, and the Site Copilot quality seed does not run.
