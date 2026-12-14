@@ -52,11 +52,13 @@ export function ScorerPicker({
     if (agentDraft) setCriteria((current) => current || agentDraft.criteria);
   }, [agentDraft]);
   const fromAgent = !!agentDraft && criteria === agentDraft.criteria;
+  // The agent's name stays with its criteria while the person edits them.
+  const agentNamed = !!agentDraft && criteria.trim() !== "";
   const starter = starters.find((item) => item.id === picked);
   const own = customDraft(criteria);
   const draft =
     picked === OWN
-      ? own && fromAgent && agentDraft
+      ? own && agentNamed && agentDraft
         ? { ...own, name: agentDraft.name }
         : own
       : starter

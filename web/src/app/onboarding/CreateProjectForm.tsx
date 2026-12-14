@@ -52,9 +52,9 @@ export function CreateProjectForm({
   useEffect(() => {
     if (!created) return;
     freshKeys.keep(created.id, { apiKey: created.apiKey, keyRevealable: created.keyRevealable });
-    startStarterDrafts(created.id, description);
+    startStarterDrafts(created.id, description, name);
     router.replace(flowHref(created.id));
-  }, [created, router, description]);
+  }, [created, router, description, name]);
 
   // Until the next step's page lands, the form stays as it is, its button busy: the card then
   // turns into that step (`StepMotion`) instead of swapping to a message first.

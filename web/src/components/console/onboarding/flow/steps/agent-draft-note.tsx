@@ -22,13 +22,20 @@ export function AgentDraftNote({
       </p>
     );
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-subtle">
-      <span className="flex items-center gap-2">
-        <BadgerMark aria-hidden className="h-2.5 w-auto text-fg-subtle" />
-        Drafted by your project agent from your description. Change it, save it or skip it.
+    <div className="flex items-start gap-3 text-xs text-fg-subtle">
+      <span className="flex min-w-0 flex-1 items-start gap-2">
+        <BadgerMark aria-hidden className="mt-0.5 h-2.5 w-auto shrink-0 text-fg-subtle" />
+        <span>
+          Drafted by your project agent from your description. Change it, save it or skip it.
+        </span>
       </span>
       {onDismiss ? (
-        <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={onDismiss}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-my-1 h-6 shrink-0 px-2 text-xs"
+          onClick={onDismiss}
+        >
           Start over
         </Button>
       ) : null}

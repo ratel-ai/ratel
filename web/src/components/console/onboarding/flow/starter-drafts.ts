@@ -4,7 +4,6 @@ import { useSyncExternalStore } from "react";
 import { draftAlertAction } from "@/app/(console)/project/[projectId]/alerts/draft-actions";
 import { draftWidgetsAction } from "@/app/(console)/project/[projectId]/dashboards/ask-actions";
 import { draftScorerAction } from "@/app/(console)/project/[projectId]/scorers/draft-actions";
-import { dashboardTitleFrom } from "@/lib/console/onboarding/flow/dashboard-choices";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
 import type { AlertWordsDraft } from "@/lib/views/alerts/words";
 import type { DraftedWidget } from "@/lib/views/ask/domain";
@@ -51,7 +50,11 @@ const listeners = new Set<() => void>();
  * Asks the project agent for the three drafts of a new project, from its description. A second
  * call for the same project in this tab asks nothing: the first one's drafts stay.
  */
-export function startStarterDrafts(projectId: string, description: string): void {
+export function startStarterDrafts(
+  projectId: string,
+  description: string,
+  projectName: string,
+): void {
   const text = description.trim();
   if (typeof window === "undefined" || !text || read(projectId)) return;
   write(projectId, {
@@ -63,7 +66,7 @@ export function startStarterDrafts(projectId: string, description: string): void
   for (const kind of KINDS) {
     const key = `${projectId}:${kind}`;
     inFlight.add(key);
-    void ask(projectId, kind, text)
+    void ask(projectId, kind, text, projectName)
       .catch(() => ({ status: "none" }) as const)
       .then((entry) => {
         inFlight.delete(key);
@@ -98,6 +101,7 @@ async function ask(
   projectId: string,
   kind: StarterKind,
   description: string,
+  projectName: string,
 ): Promise<StarterEntry> {
   switch (kind) {
     case "scorer": {
@@ -120,7 +124,7 @@ async function ask(
         status: "ready",
         draft: {
           askId: result.askId,
-          title: dashboardTitleFrom(description),
+          title: `${projectName.trim() || "Agent"} overview`,
           widgets: result.widgets,
           range: result.range,
           leftOut: result.refused.length,
