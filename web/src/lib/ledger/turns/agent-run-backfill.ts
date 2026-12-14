@@ -455,6 +455,8 @@ async function redatePassedRuns(
     if (passed.length === 0) return;
     for (let i = 0; i < passed.length; i += AGENT_RUN_BACKFILL_BATCH_SIZE) {
       const ids = passed.slice(i, i + AGENT_RUN_BACKFILL_BATCH_SIZE);
+      // clickhouse-only: with the setting on, the read-back below throws (`refuseOnlyReadBack`)
+      // until RTL-2271 builds the redate on the ClickHouse rows.
       const [last] = rowsOf<{ at: string }>(
         await db.execute(
           sql`update trace_events set received_at = now() where project_id = ${options.projectId}::uuid and id in ${uuids(ids)} returning received_at::text as at`,

@@ -189,6 +189,8 @@ async function removeRangeRows(db: ReplayDb, range: ReplayRange): Promise<void> 
           select s.turn_id from trace_turn_steps s join trace_events e on e.id = s.trace_event_id
           where e.project_id = ${projectId} and e.trace_id = any(${list}) and e.ingest_source = 'otlp')`);
       // The removed events, with their hits and tool calls (`traceEventsReader.cascade`).
+      // clickhouse-only: with the setting on, the read-back throws (`refuseOnlyReadBack`) until
+      // RTL-2270 deletes the ClickHouse rows here.
       await executeAndWrite(
         db,
         traceEventsReader,
@@ -261,6 +263,8 @@ async function removeRuntimeEvents(
     delete from trace_turns where project_id = ${projectId} and id in (
       select s.turn_id from trace_turn_steps s where s.trace_event_id = any(${list}))`);
   // The types consolidation counts: a tool call's end, well or badly.
+  // clickhouse-only: with the setting on, the read-back above throws (`refuseOnlyReadBack`) until
+  // RTL-2270 deletes the ClickHouse rows here.
   await db.execute(sql`
     with gone as (
       delete from trace_events

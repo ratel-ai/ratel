@@ -97,6 +97,8 @@ export async function settleRunSessions(
         ${otelSpans.startedAt}, ${otelSpans.spanId}
     )`;
   }
+  // clickhouse-only: with the setting on, Postgres holds no event to update; RTL-2270 moves this
+  // to the ClickHouse rows.
   // clickhouse-write: ClickHouse holds only the tool calls of `trace_events`, and a run is none. The
   // turns that move with it write their traces' task lists (`writeTurnPage`).
   const changed = await db.execute(sql`

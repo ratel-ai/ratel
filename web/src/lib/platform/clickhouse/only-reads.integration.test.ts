@@ -41,7 +41,14 @@ import {
 
 const P = "11111111-1111-4111-8111-111111111111";
 const ORG = "22222222-2222-4222-8222-222222222222";
-const ONLY_TABLES = ["otel_spans", "otel_logs", "otel_trace_summaries", "trace_scores"];
+const ONLY_TABLES = [
+  "otel_spans",
+  "otel_logs",
+  "otel_trace_summaries",
+  "trace_scores",
+  "trace_events",
+  "trace_event_hits",
+];
 
 let ch: TestClickHouse;
 let restore: () => Promise<void>;
@@ -67,11 +74,20 @@ function setOnly(on: boolean): void {
 }
 
 async function truncate(): Promise<void> {
-  for (const table of ["spans", "logs", "traces", "scores", "model_calls", "tool_calls"])
+  for (const table of [
+    "spans",
+    "logs",
+    "traces",
+    "scores",
+    "model_calls",
+    "tool_calls",
+    "trace_events",
+    "trace_event_hits",
+  ])
     await ch.client.command({ query: `TRUNCATE TABLE ${table}` });
 }
 
-/** What the run stored: Postgres less the four tables and the jobs, and ClickHouse's spans and logs. */
+/** What the run stored: Postgres less the only tables and the jobs, and ClickHouse's rows of them. */
 async function stored(deployment: Deployment) {
   const { jobs: _jobs, ...tables } = await dumpTables(deployment);
   for (const name of ONLY_TABLES) delete tables[name];
@@ -84,6 +100,13 @@ async function stored(deployment: Deployment) {
       `SELECT * EXCEPT (id, version, received_at, occurred_at),
         if(event_name = 'ratel.note', NULL, occurred_at) AS occurred -- a note with no time takes the time of ingest
       FROM logs FINAL WHERE is_deleted = 0`,
+    ),
+    // RTL-2269: the trace events the OTLP bridge makes are in ClickHouse alone with the setting on.
+    trace_events: await chRows(
+      "SELECT * EXCEPT (version, received_at) FROM trace_events FINAL WHERE is_deleted = 0",
+    ),
+    trace_event_hits: await chRows(
+      "SELECT * EXCEPT (id, version, received_at) FROM trace_event_hits FINAL WHERE is_deleted = 0",
     ),
   };
 }
