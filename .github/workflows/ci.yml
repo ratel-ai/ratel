@@ -437,6 +437,7 @@ jobs:
           src/lib/synthesis/quality/quality-reads-clickhouse.integration.test.ts
           src/lib/views/scorers/scorer-reads-clickhouse.integration.test.ts
           src/lib/readings/trace-signals/trace-events-clickhouse.integration.test.ts
+          src/lib/readings/trace-event-reads-clickhouse.integration.test.ts
       # The RQL integration tests of either engine, on ClickHouse: the seed reaches it through the
       # project backfill (`clickhouse-backfill-fixture.ts`).
       - name: RQL integration tests on ClickHouse

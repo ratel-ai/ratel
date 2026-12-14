@@ -1,5 +1,6 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { inArray } from "drizzle-orm";
+import { FOLD_COMMIT_LAG_MS, FOLD_EVENT_TYPES } from "@/lib/ingest/trace-events/event-types";
 import { traceTurnSteps } from "@/lib/ledger/schema";
 import {
   type ChSql,
@@ -48,10 +49,15 @@ function pathArgs(path: readonly PathPart[]): ChSql {
  * absent or JSON null. A number in the path is an array index (-1: the last item).
  */
 export function payloadText(...path: PathPart[]): ChSql {
+  return jsonText(raw("payload"), ...path);
+}
+
+/** {@link payloadText} over any JSON text expression (an array item, say). */
+export function jsonText(json: ChSql, ...path: PathPart[]): ChSql {
   const args = pathArgs(path);
-  return ch`multiIf(JSONType(payload, ${args}) = 'Null', NULL,
-    JSONType(payload, ${args}) = 'String', JSONExtractString(payload, ${args}),
-    JSONExtractRaw(payload, ${args}))`;
+  return ch`multiIf(JSONType(${json}, ${args}) = 'Null', NULL,
+    JSONType(${json}, ${args}) = 'String', JSONExtractString(${json}, ${args}),
+    JSONExtractRaw(${json}, ${args}))`;
 }
 
 /** `payload -> 'a'` when it is of this JSON type, as its JSON text; else null. */
@@ -87,6 +93,86 @@ export function payloadHas(...path: PathPart[]): ChSql {
 /** `coalesce(payload ->> 'a', '') <> ''`. */
 export function payloadFilled(...path: PathPart[]): ChSql {
   return ch`coalesce(${payloadText(...path)}, '') != ''`;
+}
+
+/** An event's time in whole epoch milliseconds, as Postgres's `(extract(epoch …) * 1000)::bigint`. */
+export const EVENT_TIME_MS_INT = raw("intDiv(toUnixTimestamp64Micro(event_time) + 500, 1000)");
+
+/**
+ * A ClickHouse `DateTime64(6)` value as Postgres writes a `timestamptz` as text in UTC
+ * (`2026-09-01 09:00:00.1234+00`): the readers keep it as a cursor, and Postgres casts it back
+ * with its microseconds.
+ */
+export function pgTimestampText(value: string): string {
+  const [seconds = value, fraction = ""] = value.split(".");
+  const digits = fraction.replace(/0+$/, "");
+  return `${seconds}${digits ? `.${digits}` : ""}+00`;
+}
+
+/**
+ * A time as a ClickHouse parameter with its microseconds: a cursor Postgres wrote as text
+ * (`::text` of a `timestamptz`, any offset), or a Date.
+ */
+export function chTime(value: Date | string): ChSql {
+  if (value instanceof Date) return ch`${value}`;
+  const match =
+    /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.(\d{1,6})\d*)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$/.exec(
+      value.trim(),
+    );
+  if (!match) throw new Error(`not a timestamp: ${value}`);
+  const [, day, time, fraction = "", zone = "Z"] = match;
+  const offset =
+    zone === "Z"
+      ? "Z"
+      : zone.length === 3
+        ? `${zone}:00`
+        : zone.replace(/^([+-]\d{2})(\d{2})$/, "$1:$2");
+  const whole = new Date(`${day}T${time}${offset}`);
+  if (Number.isNaN(whole.getTime())) throw new Error(`not a timestamp: ${value}`);
+  const text = `${whole.toISOString().slice(0, 19).replace("T", " ")}.${fraction.padEnd(6, "0")}`;
+  return ch`${param(text, "DateTime64(6, 'UTC')")}`;
+}
+
+/**
+ * `foldableEventPredicate` (`ingest/trace-events/event-types.ts`) on ClickHouse: the rows the
+ * intent graph fold and the intent engine read.
+ */
+export const FOLDABLE_EVENT = ch`(type IN ${[...FOLD_EVENT_TYPES]}
+  OR (type = 'otlp_model_call' AND ingest_source = 'otlp' AND ${payloadHas("prompt")})
+  OR (type IN ('invoke_end', 'invoke_error') AND ingest_source = 'otlp'))`;
+
+/** `foldableReceivedBefore` on ClickHouse: received longer than the commit lag ago. */
+export function foldableReceivedBeforeCh(lagMs: number = FOLD_COMMIT_LAG_MS): ChSql {
+  return ch`received_at < now64(6) - toIntervalMillisecond(${raw(String(Math.trunc(lagMs)))})`;
+}
+
+/**
+ * Which of these projects have foldable events in ClickHouse past their cursor (`through`, as
+ * Postgres's text), or past `windowStart` without one: the second step of the safety nets'
+ * candidate reads (`listProjectsWithUnfoldedEvents`, the intent engine's own).
+ */
+export async function projectsWithFoldableEvents(
+  client: ClickHouseClient,
+  candidates: readonly { id: string; through: string | null }[],
+  windowStart: Date,
+  commitLagMs?: number,
+): Promise<Set<string>> {
+  const due = new Set<string>();
+  for (let i = 0; i < candidates.length; i += ID_CHUNK) {
+    const chunk = candidates.slice(i, i + ID_CHUNK);
+    const cursors = chunk.map(({ through }) =>
+      through === null ? ch`${windowStart}` : chTime(through),
+    );
+    const rows = await chRows<{ project_id: string }>(
+      client,
+      ch`SELECT DISTINCT project_id FROM ${TRACE_EVENTS}
+        WHERE project_id IN ${chunk.map(({ id }) => id)} AND ${FOLDABLE_EVENT}
+          AND received_at > [${join(cursors, ", ")}][indexOf(${chunk.map(({ id }) => id)}, project_id)]
+          AND ${foldableReceivedBeforeCh(commitLagMs)}`,
+    );
+    for (const row of rows) due.add(row.project_id);
+  }
+  return due;
 }
 
 /** An event's time in epoch milliseconds, with its microseconds, as Postgres's `extract(epoch …) * 1000`. */
