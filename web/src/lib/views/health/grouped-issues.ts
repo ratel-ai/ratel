@@ -65,11 +65,25 @@ export interface GroupedIssues {
   pareto: OneListPareto;
   /** The rows to fix first, by the key the list draws them with, in rank order. */
   fixFirst: readonly string[];
-  /** "2 issues cause 85% of the failed calls: A, and B. Fix them first."; null when nothing failed. */
+  /**
+   * Of {@link fixFirst}, the rows with a fix of their own: they say "Fix first". The rest have
+   * nothing to apply yet, so they say "Prioritize".
+   */
+  withFix: readonly string[];
+  /**
+   * By row id, what its "Fix first" or "Prioritize" badge says on hover: the Pareto, this row's
+   * part of the failed calls, and what to do next.
+   */
+  notes: Readonly<Record<string, string>>;
+  /**
+   * "2 issues cause 85% of the failed calls: A, and B. Fix them first." ("Prioritize them." when
+   * one of them has no fix of its own); null when nothing failed.
+   */
   sentence: string | null;
   /**
-   * The same as a short callout: "Fix these 2 issues first" over "They cause all the failed calls:
-   * Retries after errors and Tries what it may not do."; null when nothing failed.
+   * The same as a short callout: "Fix these 2 issues first" ("Prioritize these 2 issues" when one
+   * of them has no fix of its own) over "They cause all the failed calls: Retries after errors and
+   * Tries what it may not do."; null when nothing failed.
    */
   lead: ParetoLead | null;
 }
@@ -83,13 +97,22 @@ export interface ParetoLead {
 const NAMED = 3;
 
 /**
+ * Whether every one of the few has a fix of its own: only then does the list say "fix first".
+ * Without `withFix`, every one is taken to have one.
+ */
+function allFixable(few: readonly string[], withFix?: ReadonlySet<string>): boolean {
+  return withFix === undefined || few.every((id) => withFix.has(id));
+}
+
+/**
  * The Pareto as one sentence that names the issues to fix first: which few cause most of the
  * failed calls. With no failed call it says nothing: a list of chains or waits has no "fix first".
- * Pure.
+ * When one of them has no fix of its own (`withFix`), it says to prioritize them instead. Pure.
  */
 export function groupedParetoSentence(
   pareto: OneListPareto,
   titles: ReadonlyMap<string, string> = new Map(),
+  withFix?: ReadonlySet<string>,
 ): string | null {
   const few = [...pareto.fixFirst.entries()].sort((a, b) => a[1] - b[1]).map(([id]) => id);
   if (few.length === 0) return null;
@@ -100,21 +123,25 @@ export function groupedParetoSentence(
   const named = names.every((name): name is string => name !== null)
     ? `: ${listed(names, few.length - names.length)}`
     : "";
-  return `${subject} ${part} the failed calls${named}. Fix ${them} first.`;
+  const next = allFixable(few, withFix) ? `Fix ${them} first.` : `Prioritize ${them}.`;
+  return `${subject} ${part} the failed calls${named}. ${next}`;
 }
 
 /**
  * The Pareto as a callout's title and line: what to do in a few words, then what the issues cause,
  * named by their kind alone ("Retries after errors"), or by their whole titles when two kinds
- * would read the same. Pure.
+ * would read the same. "Fix … first" only when each has a fix of its own (`withFix`), else
+ * "Prioritize …". Pure.
  */
 export function groupedParetoLead(
   pareto: OneListPareto,
   titles: ReadonlyMap<string, string> = new Map(),
+  withFix?: ReadonlySet<string>,
 ): ParetoLead | null {
   const few = [...pareto.fixFirst.entries()].sort((a, b) => a[1] - b[1]).map(([id]) => id);
   if (few.length === 0) return null;
   const one = few.length === 1;
+  const fixable = allFixable(few, withFix);
   const part = pareto.share >= 0.995 ? "all" : `${Math.round(pareto.share * 100)}% of`;
   const full = few.slice(0, NAMED).map((id) => titles.get(id) ?? null);
   const short = full.map((title) => (title ? (title.split(" · ")[0] ?? title) : null));
@@ -122,10 +149,42 @@ export function groupedParetoLead(
   const named = names.every((name): name is string => name !== null)
     ? `: ${listed(names, few.length - names.length)}`
     : "";
+  const title = fixable
+    ? one
+      ? "Fix this issue first"
+      : `Fix these ${few.length} issues first`
+    : one
+      ? "Prioritize this issue"
+      : `Prioritize these ${few.length} issues`;
   return {
-    title: one ? "Fix this issue first" : `Fix these ${few.length} issues first`,
+    title,
     detail: `${one ? "It causes" : "They cause"} ${part} the failed calls${named}.`,
   };
+}
+
+/** A share of the failed calls as words: "all" from 99.5%, else "61%". */
+function partOf(share: number): string {
+  return share >= 0.995 ? "all" : `${Math.round(share * 100)}%`;
+}
+
+/**
+ * What a marked row's badge says on hover: how many issues cause how much of the failed calls,
+ * this row's own part, and the next step: its fix, or its turns when it has no fix of its own.
+ * "2 issues cause 85% of the failed calls; this one causes 61% of them. It has no fix yet: start
+ * from its turns." Null for a row the Pareto does not mark. Pure.
+ */
+export function firstNote(pareto: OneListPareto, id: string, withFix: boolean): string | null {
+  if (!pareto.fixFirst.has(id)) return null;
+  const few = pareto.fixFirst.size;
+  const own = pareto.shares.get(id) ?? 0;
+  const next = withFix ? "Open its fix." : "It has no fix yet: start from its turns.";
+  if (few === 1) {
+    const part = partOf(own);
+    return `This issue causes ${part === "all" ? "all" : `${part} of`} the failed calls. ${next}`;
+  }
+  const whole = partOf(pareto.share);
+  const ownPart = partOf(own);
+  return `${few} issues cause ${whole === "all" ? "all" : `${whole} of`} the failed calls; this one causes ${ownPart === "all" ? "all" : ownPart} of them. ${next}`;
 }
 
 /** "A", "A and B", "A, B and C", "A, B, C and 2 more". */
@@ -247,6 +306,15 @@ export function groupedIssues(
   ]);
 
   const fixFirst = [...pareto.fixFirst.entries()].sort((a, b) => a[1] - b[1]).map(([id]) => id);
+  // A fix of its own: the row's button opens a fix, or the session issue's proven fix. A fix that
+  // only shares a tool with it does not count.
+  const fixable = new Set<string>([
+    ...placed
+      .filter(({ row }) => row.action.kind === "fix" || row.action.kind === "description")
+      .map(({ row }) => row.key),
+    ...sessionRows.map(({ one }) => one.id),
+  ]);
+  const withFix = fixFirst.filter((id) => fixable.has(id));
   /** 1 when the group holds the first issue to fix. */
   const leads = (category: GroupCategory): number =>
     fixFirst[0] !== undefined &&
@@ -295,7 +363,14 @@ export function groupedIssues(
     categories,
     pareto,
     fixFirst,
-    sentence: groupedParetoSentence(pareto, titles),
-    lead: groupedParetoLead(pareto, titles),
+    withFix,
+    notes: Object.fromEntries(
+      fixFirst.flatMap((id) => {
+        const note = firstNote(pareto, id, fixable.has(id));
+        return note ? [[id, note]] : [];
+      }),
+    ),
+    sentence: groupedParetoSentence(pareto, titles, new Set(withFix)),
+    lead: groupedParetoLead(pareto, titles, new Set(withFix)),
   };
 }

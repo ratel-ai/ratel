@@ -33,6 +33,9 @@ type Db = ReturnType<typeof getDb>;
 
 /** A Postgres time text, or a Date, as a ClickHouse time. */
 export function chTimeParam(at: Date | string): ChSql {
+  // A horizon of Postgres can be `-infinity` (a writer whose start this role cannot see): before
+  // every row. ClickHouse has no such time.
+  if (at === "-infinity") return ch`toDateTime64(0, 6, 'UTC')`;
   return typeof at === "string"
     ? ch`parseDateTime64BestEffort(${param(at, "String")}, 6, 'UTC')`
     : ch`${at}`;

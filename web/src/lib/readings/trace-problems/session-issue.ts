@@ -1,3 +1,4 @@
+import { callsByRun, cutOffReader } from "./detect-run";
 import { detectInSession, toolMedians } from "./detect-session";
 import { errorGroupId } from "./errors";
 import { fingerprintError } from "./fingerprint";
@@ -84,6 +85,10 @@ export function findSessionIssue(
     };
   }
 
+  // Found across sessions, read back in one: what of it this session holds (`sessionIssues`).
+  if (kind === "never_works") return neverWorksInSession(timeline, id, subjectKey);
+  if (kind === "run_no_answer") return noAnswerInSession(timeline, id);
+
   const found = detectInSession(timeline, options.medians ?? toolMedians([timeline], t), t).filter(
     (instance) => instance.kind === kind && instance.subjectKey === subjectKey,
   );
@@ -97,4 +102,51 @@ export function findSessionIssue(
     occurrences: found.length,
     eventIds: [...new Set(found.flatMap((instance) => instance.eventIds ?? [instance.eventId]))],
   };
+}
+
+/**
+ * A tool that never works, in one session: its failed calls there. The window's reading said the
+ * tool fails every call in many sessions; one session can only show its own failures. Pure.
+ */
+function neverWorksInSession(
+  timeline: SessionTimeline,
+  id: string,
+  toolId: string,
+): SessionIssue | null {
+  const failed = timeline.calls.filter(
+    (call) => call.toolId === toolId && call.outcome === "error",
+  );
+  if (failed.length === 0) return null;
+  const error = fingerprintError(failed[0]!.error);
+  return {
+    id,
+    kind: "never_works",
+    toolIds: [toolId],
+    error,
+    occurrences: failed.length,
+    eventIds: failed.map((call) => call.eventId),
+  };
+}
+
+/**
+ * Runs that ended without an answer, in one session: its runs whose last model call was cut off,
+ * read as the window reads them (by finish reasons, else by output tokens), and that did not end on
+ * a failed call, which the error issues read. Each run's calls are its events. Pure.
+ */
+function noAnswerInSession(timeline: SessionTimeline, id: string): SessionIssue | null {
+  const runs = [...callsByRun([timeline]).values()].filter((run) => run.models.length > 0);
+  const cutOff = cutOffReader(runs.map((run) => run.models));
+  if (!cutOff) return null;
+  const silent = runs.filter(
+    (run) =>
+      !run.calls.some((call) => call.outcome === "error") &&
+      !run.models.some((model) => model.failed === true) &&
+      cutOff(run.models),
+  );
+  const eventIds = silent.flatMap((run) =>
+    [...run.calls].sort((a, b) => a.at - b.at).map((call) => call.eventId),
+  );
+  // A run with no tool call has nothing to mark: the session page then shows the session whole.
+  if (eventIds.length === 0) return null;
+  return { id, kind: "run_no_answer", toolIds: [], occurrences: silent.length, eventIds };
 }

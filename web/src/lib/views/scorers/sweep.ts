@@ -1,5 +1,5 @@
 import type { ClickHouseClient } from "@clickhouse/client";
-import { and, asc, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { chTime } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
@@ -9,7 +9,12 @@ import { CLOSED_SINCE_SLACK_MS } from "@/lib/readings/trace-signals/sweep";
 import { settledBefore } from "@/lib/synthesis/traces/summary-refresh";
 import type { EvalDb } from "@/lib/views/eval-gate/runs";
 import { runCheck } from "./check";
-import { type SweepCursor, sweepSliceCh, tracesOfTasksCh } from "./clickhouse-reads";
+import {
+  lastSweepPositionsCh,
+  type SweepCursor,
+  sweepSliceCh,
+  tracesOfTasksCh,
+} from "./clickhouse-reads";
 import { JUDGE_BATCH_SIZE, type JudgeDeps, judgeTraces, resolveJudgeEngine } from "./judge";
 import { openRunTraces, scorePresetTraces } from "./preset";
 import { inSample } from "./sample";
@@ -144,6 +149,7 @@ export async function sweepScorers(
     (scorer) => scorer.kind !== "judge" || judge.engine !== null,
   );
   result.scorers = pending.length;
+  pending = await withTracesToRead(pending, settleMs, db);
   while (pending.length > 0) {
     const behind: Scorer[] = [];
     for (const scorer of pending) {
@@ -168,6 +174,45 @@ export async function sweepScorers(
     pending = behind;
   }
   return { ...result, caughtUp: true };
+}
+
+/**
+ * The scorers with a trace after their cursor that they can take now, in the same order. A slice of
+ * ClickHouse costs some 10 ms whether it is empty or not, so thousands of scorers with nothing to
+ * read would spend the whole budget of each tick, and the scorers after them would never get a turn.
+ */
+async function withTracesToRead(scorers: Scorer[], settleMs: number, db: Db): Promise<Scorer[]> {
+  if (scorers.length === 0) return scorers;
+  const ids = sql`(${sql.join(
+    [...new Set(scorers.map(({ projectId }) => projectId))].map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )})`;
+  const projects = rowsOf<{ projectId: string; placed: string | null; settled: string }>(
+    await db.execute(sql`
+      select p.id as "projectId", ${chTime(placedBefore(sql`p.id`))} as placed,
+        ${chTime(settledBefore(settleMs))} as settled
+      from projects p where p.id in ${ids}`),
+  );
+  const cursors = new Map(
+    rowsOf<{ id: string; at: string; traceId: string }>(
+      await db.execute(sql`
+        select c.id, to_char(c.cursor_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') as at,
+          c.cursor_trace_id as "traceId"
+        from trace_scorers c where c.enabled and c.project_id in ${ids}`),
+    ).map((row) => [row.id, row]),
+  );
+  const last = await lastSweepPositionsCh(
+    await telemetryReadClient(),
+    projects,
+    projects[0]?.settled ?? "1970-01-01 00:00:00",
+  );
+  return scorers.filter((scorer) => {
+    const cursor = cursors.get(scorer.id);
+    const position = last.get(scorer.projectId)?.[scorer.tasks ? "placed" : "settled"];
+    if (!cursor || !position) return false;
+    const [at, traceId] = position;
+    return at > cursor.at || (at === cursor.at && traceId > cursor.traceId);
+  });
 }
 
 /** One transaction: claim the lock, read a slice of summaries, score, advance the cursor. */
@@ -327,7 +372,7 @@ async function heldAt<Row extends { trace_id: string; recent: boolean }>(
  * Up to when a trace's turn has its task, if it belongs to one: a signal run writes the task of
  * each turn that closed before it (`trace_turns.workflow_id`). Null, so nothing, before the first.
  */
-function placedBefore(projectId: string) {
+function placedBefore(projectId: string | SQL) {
   return sql`(
     select max(least(r.window_end, r.ledger_through)) - ${sql.raw(String(CLOSED_SINCE_SLACK_MS))} * interval '1 millisecond'
     from trace_signal_runs r

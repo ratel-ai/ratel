@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { eq } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import {
   buildProblemsDemo,
@@ -18,6 +19,7 @@ import {
   readSessionProblemEvents,
   readToolMedians,
 } from "@/lib/readings/session-issues/queries";
+import { traceSessionIssues } from "@/lib/readings/session-issues/schema";
 import { analyzeProblems, detectInstances } from "@/lib/readings/trace-problems/analyze";
 import { toolMedians } from "@/lib/readings/trace-problems/detect-session";
 import { errorGroupId } from "@/lib/readings/trace-problems/errors";
@@ -501,6 +503,39 @@ test("a session opened from an issue finds the same events the window's reading 
     id: "nonsense",
     kind: null,
   });
+
+  // An issue read across sessions that no one session shows: the session whole, when it is one
+  // of the stored issue's examples, and "not in this session" for any other.
+  const other = timelines.find((timeline) => timeline.sessionId !== clean.sessionId)!;
+  const [stored] = await db
+    .insert(traceSessionIssues)
+    .values({
+      projectId: PROJECT_ID,
+      kind: "time_limit_cut",
+      subjectKey: "runs",
+      severity: "medium",
+      occurrences: 3,
+      calls: 3,
+      sessions: 1,
+      toolMs: 0,
+      argsBytes: 0,
+      exampleSessionIds: [clean.sessionId],
+      windowDays: 30,
+      firstSeenAt: NOW,
+      lastSeenAt: NOW,
+    })
+    .returning({ id: traceSessionIssues.id });
+  const example = await marks(clean.sessionId, "time_limit_cut:runs");
+  assert.equal(example.state, "example");
+  assert.ok(example.state === "example");
+  assert.equal(example.kind, "time_limit_cut");
+  assert.ok(example.steps.length >= 1);
+  assert.deepEqual(await marks(other.sessionId, "time_limit_cut:runs"), {
+    state: "not_found",
+    id: "time_limit_cut:runs",
+    kind: "time_limit_cut",
+  });
+  await db.delete(traceSessionIssues).where(eq(traceSessionIssues.id, stored!.id));
   assert.deepEqual(
     await readSessionIssue(db, {
       projectId: EMPTY_PROJECT_ID,

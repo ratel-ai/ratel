@@ -3,6 +3,8 @@ import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { writeTurnTracesToClickHouse } from "@/lib/ledger/turns/clickhouse-write";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { seedTraceEvents, seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
@@ -45,11 +47,45 @@ test("a task-scoped scorer's sweep scores the traces of its task only", async ()
   await client.exec(`update trace_scorers
     set cursor_at = now() - interval '1 day', created_at = now() - interval '1 day' where id in (${list})`);
   const result = await sweepScorers({ batchSize: 10, judge: { engine: null } }, db);
+  await client.exec(`update trace_scorers set enabled = false where id in (${list})`);
   assert.equal(result.failedScorers, 0);
   const scored = async (id: string) =>
     (await latestScores(PROJECT, id, 100, db)).map((row) => row.traceId).sort();
   assert.deepEqual(await scored(ids[0] ?? ""), ["otlp-a", "runtime-a"]);
   assert.deepEqual(await scored(ids[1] ?? ""), ["otlp-b"]);
+});
+
+test("scorers with nothing to read do not use up the sweep's time", async () => {
+  const draft = checkDraft({});
+  const ids: string[] = [];
+  for (let n = 0; n < 12; n += 1) ids.push(await createScorer(PROJECT, draft, "u1", db));
+  const [behind = "", ...caughtUp] = ids;
+  const [last] = await chRows<{ at: string; id: string }>(
+    await telemetryReadClient(),
+    ch`SELECT toString(tupleElement(m, 1)) AS at, tupleElement(m, 2) AS id
+      FROM (SELECT max((updated_at, trace_id)) AS m FROM traces)`,
+  );
+  assert.ok(last);
+  // The caught-up ones come first in the sweep's order, as every scorer of an idle project does.
+  await client.query(
+    `update trace_scorers set cursor_at = $1::timestamptz, cursor_trace_id = $2 where id = any($3)`,
+    [`${last.at}+00`, last.id, caughtUp],
+  );
+  await client.query(
+    `update trace_scorers set cursor_at = $1::timestamptz, cursor_trace_id = '',
+      created_at = now() - interval '1 day' where id = $2`,
+    [`${last.at}+00`, behind],
+  );
+  let clock = 0;
+  const result = await sweepScorers(
+    // Each look at the clock costs a second: there is time for three scorers, not for twelve.
+    { timeBudgetMs: 4_000, now: () => (clock += 1_000), judge: { engine: null } },
+    db,
+  );
+  await client.query("update trace_scorers set enabled = false where id = any($1)", [ids]);
+  assert.equal(result.scorers, 12);
+  assert.equal(result.caughtUp, true);
+  assert.equal(result.tracesScanned, TRACES.length);
 });
 
 /**

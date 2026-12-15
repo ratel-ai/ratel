@@ -1,3 +1,4 @@
+import { and, eq, sql } from "drizzle-orm";
 import {
   type BoundReadDb,
   supplementaryReadTimeoutMs,
@@ -9,6 +10,7 @@ import {
   readToolMedians,
   SESSION_EVENT_ROW_LIMIT,
 } from "@/lib/readings/session-issues/queries";
+import { traceSessionIssues } from "@/lib/readings/session-issues/schema";
 import {
   findSessionIssue,
   parseProblemId,
@@ -22,7 +24,9 @@ import { readSessionStory, type StoryStep } from "./session-story";
 /**
  * A session opened from an issue (`?issue=<id>` on the session page): that
  * one session's events read again and the same rules run over them, to say
- * which of its calls the issue is made of. Nothing is stored. The session
+ * which of its calls the issue is made of. Nothing is written. An issue read
+ * across sessions that one session can't show is checked against the stored
+ * issue's examples instead, and the session is then shown whole. The session
  * page wraps the read in `loadOrFallback`: a failed read marks nothing and
  * says so, and the session still shows.
  */
@@ -33,6 +37,11 @@ const DAY_MS = 24 * HOUR_MS;
 export type SessionIssueMarks =
   /** The issue is in the session: `eventIds` are the events of its calls; `steps` the session told in order, the issue's marked. */
   | ({ state: "found"; steps: readonly StoryStep[] } & SessionIssue)
+  /**
+   * Read across sessions, so one session can't say which of its calls belong to it, but the
+   * stored issue lists this session among its examples: `steps` are the session whole, none marked.
+   */
+  | { state: "example"; id: string; kind: ProblemKind; steps: readonly StoryStep[] }
   /** None of the session's events belong to it, or the id names no kind of issue (`kind` is then null). */
   | { state: "not_found"; id: string; kind: ProblemKind | null }
   /** The session's events could not be read. */
@@ -103,7 +112,14 @@ export async function readSessionIssue(
     ...(medians ? { medians } : {}),
     ...(thresholds ? { thresholds } : {}),
   });
-  if (!issue) return { state: "not_found", id: issueId, kind: parsed.kind };
+  if (!issue) {
+    // An issue read across sessions (a time limit, a change over the window): the session is
+    // still one of its examples when the stored issue says so, and is shown whole.
+    const example = await isStoredExample(db, projectId, parsed, sessionId);
+    if (!example) return { state: "not_found", id: issueId, kind: parsed.kind };
+    const steps = await readSessionStory(projectId, sessionId, request.window, timeline, new Set());
+    return { state: "example", id: issueId, kind: parsed.kind, steps };
+  }
   const steps = await readSessionStory(
     projectId,
     sessionId,
@@ -112,6 +128,28 @@ export async function readSessionIssue(
     new Set(issue.eventIds),
   );
   return { state: "found", ...issue, steps };
+}
+
+/** Whether the stored issue lists this session among its examples. */
+async function isStoredExample(
+  db: BoundReadDb,
+  projectId: string,
+  issue: { kind: ProblemKind; subjectKey: string },
+  sessionId: string,
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: traceSessionIssues.id })
+    .from(traceSessionIssues)
+    .where(
+      and(
+        eq(traceSessionIssues.projectId, projectId),
+        eq(traceSessionIssues.kind, issue.kind),
+        eq(traceSessionIssues.subjectKey, issue.subjectKey),
+        sql`${sessionId} = any(${traceSessionIssues.exampleSessionIds})`,
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
 }
 
 /** The read under the supplementary timeout; throws on failure (the page falls back to {@link unavailableSessionIssue}). */
