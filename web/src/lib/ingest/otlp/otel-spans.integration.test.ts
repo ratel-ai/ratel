@@ -68,47 +68,6 @@ function span(overrides: Partial<NewOtelSpan> = {}): NewOtelSpan {
   };
 }
 
-test("otel ingest tables use fixed-threshold planner maintenance", async () => {
-  const { client } = await setup();
-
-  const result = await client.query<{
-    relname: string;
-    reloptions: string[];
-  }>(`
-    select relname, reloptions
-      from pg_class
-     where relname in ('otel_logs', 'otel_spans', 'otel_trace_summaries')
-     order by relname
-  `);
-
-  assert.deepEqual(result.rows, [
-    {
-      relname: "otel_logs",
-      reloptions: [
-        "autovacuum_analyze_scale_factor=0.0",
-        "autovacuum_analyze_threshold=1000",
-        "autovacuum_vacuum_scale_factor=0.05",
-      ],
-    },
-    {
-      relname: "otel_spans",
-      reloptions: [
-        "autovacuum_analyze_scale_factor=0.0",
-        "autovacuum_analyze_threshold=1000",
-        "autovacuum_vacuum_scale_factor=0.05",
-      ],
-    },
-    {
-      relname: "otel_trace_summaries",
-      reloptions: [
-        "autovacuum_analyze_scale_factor=0.0",
-        "autovacuum_analyze_threshold=1000",
-        "autovacuum_vacuum_scale_factor=0.05",
-      ],
-    },
-  ]);
-});
-
 test("mapped decoded spans persist promoted GenAI and experiment columns", async () => {
   const { db } = await setup();
   const decoded: DecodedSpan = {

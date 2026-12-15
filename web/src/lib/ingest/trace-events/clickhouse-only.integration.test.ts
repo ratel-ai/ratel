@@ -57,13 +57,6 @@ test("a consolidation that replaces events leaves the SDK's rows, and a batch se
     accepted.push((await consolidateTraceEvents(P, batch, db)).accepted);
   }
   assert.deepEqual(accepted, [4, 4, 0, 0]);
-  for (const table of ["trace_events", "trace_event_hits"]) {
-    const [row] = await selectRows<{ n: number }>(
-      db,
-      sql.raw(`select count(*)::int as n from ${table}`),
-    );
-    assert.equal(row?.n, 0, `${table} has no Postgres row`);
-  }
   const rows = await snapshot();
   // The replaced OTLP events are gone, the rewritten one keeps its stored hits.
   assert.equal(rows.trace_events?.length, 5);

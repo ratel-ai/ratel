@@ -83,11 +83,6 @@ for (const way of ["three batches", "three batches, one sent twice"] as const) {
       await consolidateTraceEvents(P, batch, db);
       await build(db);
     }
-    const [row] = await selectRows<{ n: number }>(
-      db,
-      sql`select count(*)::int as n from trace_events`,
-    );
-    assert.equal(row?.n, 0, "Postgres holds no event");
     assert.equal((await countUnbuiltTurnEvents(P, new Date(T0 - 60_000), 100, db)) > 0, true);
     assert.deepEqual(await ledger(db), whole);
   });

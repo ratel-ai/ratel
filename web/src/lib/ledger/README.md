@@ -41,7 +41,7 @@ registry loads; the ledger never imports L4. Owned files and why are listed in `
 **Reads of the trace data.** The trace events, spans and logs are read from ClickHouse
 (`turns/clickhouse-reads.ts`, `closed-turns.ts`): the event page, its hits, the unbuilt count, the
 due projects, `hasEventsSince`, `hasModelCallsSince` and `hasRunSpansSince`. The turns, steps and the build cursor stay
-in Postgres. The page horizon is the same: an event writer takes `lock table trace_events in row
+in Postgres. The page horizon is the same: an event writer takes `lock table trace_event_commits in row
 exclusive mode` in its Postgres transaction and stamps `received_at` from the Postgres clock, so the
 oldest open writer still holds back the page. `turns/sources.ts` reads the event traces and spans
 from ClickHouse, the trace reanalysis (`turns/trace-reanalysis.ts`) reads the stored spans there,

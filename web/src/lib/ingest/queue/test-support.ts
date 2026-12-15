@@ -660,7 +660,9 @@ export async function dumpTables(
   );
   const dump: Record<string, string[]> = {};
   const traceRows = await traceRowsOf(client);
-  for (const { name } of names) {
+  // The trace tables are in ClickHouse alone (Postgres has dropped them): under their old names.
+  const all = [...new Set([...names.map(({ name }) => name), ...Object.keys(TRACE_TABLES)])];
+  for (const name of all) {
     // The queue itself.
     if (name === "ingest_batches") continue;
     // The trace data: its rows are in ClickHouse.
