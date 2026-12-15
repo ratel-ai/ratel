@@ -22,13 +22,14 @@ import { DESCRIPTION_FIX_LABEL } from "@/lib/views/health/summary/fix-links";
 
 /** What every list of issues draws: its columns, and the lines under it. */
 
-const TONE: Readonly<Record<IssueTone, "danger" | "warning" | "neutral">> = {
+/** Only what calls for a change now has a color. */
+const TONE: Readonly<Record<IssueTone, "danger" | "neutral">> = {
   fix_now: "danger",
-  watch: "warning",
+  watch: "neutral",
   early: "neutral",
 };
 
-/** The columns of an issue list; "If fixed" shows when the rows carry points. */
+/** The columns of an issue list: the issue, its status, its figure, its points when the rows carry them, and its next step. */
 export function issueColumns(
   rows: readonly IssueRow[],
   onTurns: (row: IssueRow) => void,
@@ -46,13 +47,14 @@ export function issueColumns(
       width: "7rem",
       className: "max-md:hidden",
       headerClassName: "max-md:hidden",
-      cell: (row) => (
-        <StatusDot
-          tone={TONE[row.tone]}
-          label={ISSUE_TONE_LABEL[row.tone]}
-          className="whitespace-nowrap"
-        />
-      ),
+      cell: (row) => <IssueStatus row={row} />,
+    },
+    {
+      id: "measure",
+      header: "Measure",
+      align: "right",
+      className: "whitespace-nowrap",
+      cell: (row) => <FigureCell row={row} />,
     },
     ...(rows.some((row) => row.points !== undefined)
       ? [
@@ -68,14 +70,9 @@ export function issueColumns(
         ]
       : []),
     {
-      id: "measure",
-      header: <span className="sr-only">Measure</span>,
-      align: "right",
-      cell: (row) => <FigureCell row={row} />,
-    },
-    {
       id: "action",
-      header: <span className="sr-only">Next step</span>,
+      header: "Next step",
+      align: "right",
       cell: (row) => <ActionCell row={row} onTurns={() => onTurns(row)} />,
     },
   ];
@@ -84,10 +81,11 @@ export function issueColumns(
 const LINK =
   "rounded-sm outline-none hover:text-fg hover:underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-focus";
 
-/** The kind's icon and the plain title; on a phone the status word moves under it. Ids only in attributes. */
+/** The kind's icon, the plain title and the tools it is about; on a phone the status moves under it. Ids only in attributes. */
 function IssueCell({ row }: { row: IssueRow }) {
   const [anchor, ...others] = row.anchors;
   const Icon = SIGNAL_KIND_ICONS[row.kind];
+  const tools = toolsLine(row);
   return (
     <span
       id={anchor}
@@ -104,18 +102,23 @@ function IssueCell({ row }: { row: IssueRow }) {
         className="size-4 shrink-0 text-fg-subtle"
         data-issue-icon={row.kind}
       />
-      <span className="flex min-w-0 flex-col">
-        <span className="truncate font-medium text-fg">{row.title}</span>
+      <span className="flex min-w-0 flex-1 flex-col md:flex-row md:items-baseline md:gap-2.5">
+        <span className="truncate font-medium text-fg md:max-w-[70%] md:shrink-0">{row.title}</span>
+        {tools ? (
+          <span
+            className="min-w-0 truncate font-mono text-xs text-fg-subtle"
+            title={tools}
+            data-issue-tools=""
+          >
+            {tools}
+          </span>
+        ) : null}
         {/* The status and points columns fold away on a phone; they move here. */}
         <span className="flex items-center gap-2 md:hidden">
-          <StatusDot
-            tone={TONE[row.tone]}
-            label={ISSUE_TONE_LABEL[row.tone]}
-            className="text-xs whitespace-nowrap"
-          />
+          <IssueStatus row={row} />
           {row.points !== undefined && row.points >= 1 ? (
             <span className="text-xs text-fg-subtle tabular-nums sm:hidden">
-              +{row.points}&nbsp;pts
+              +{row.points}&nbsp;{row.points === 1 ? "pt" : "pts"}
             </span>
           ) : null}
         </span>
@@ -124,13 +127,34 @@ function IssueCell({ row }: { row: IssueRow }) {
   );
 }
 
-/** The one number; what it counts is a hover away, and read aloud with it. */
+/** How soon it needs a person: quiet text, with its dot. */
+function IssueStatus({ row }: { row: IssueRow }) {
+  return (
+    <StatusDot
+      tone={TONE[row.tone]}
+      label={ISSUE_TONE_LABEL[row.tone]}
+      className="text-xs whitespace-nowrap text-fg-subtle"
+    />
+  );
+}
+
+/** The tools a row names, as one line; nothing when its title names them already. */
+function toolsLine({ tools, title }: IssueRow): string | null {
+  if (tools.count) return tools.count;
+  const names = tools.shown.map((each) => each.join(" + "));
+  if (names.length === 0 || tools.shown.flat().every((name) => title.includes(name))) return null;
+  return `${names.join(", ")}${tools.more > 0 ? ` and ${tools.more} more` : ""}`;
+}
+
+/** The one number with what it counts beside it; on a narrow screen, a hover away and read aloud. */
 function FigureCell({ row }: { row: IssueRow }) {
   return (
     <Tooltip content={row.figure.caption}>
-      <span className="font-medium whitespace-nowrap text-fg tabular-nums">
-        {row.figure.display}
-        <span className="sr-only"> {row.figure.caption}</span>
+      <span className="inline-flex items-baseline gap-2 whitespace-nowrap">
+        <span className="font-medium text-fg tabular-nums">{row.figure.display}</span>
+        <span className="text-left text-xs text-fg-subtle max-lg:sr-only lg:w-36 lg:truncate">
+          {row.figure.caption}
+        </span>
       </span>
     </Tooltip>
   );
@@ -144,7 +168,7 @@ function ActionCell({ row, onTurns }: { row: IssueRow; onTurns: () => void }) {
     return (
       <Link
         href={action.href}
-        className={buttonVariants({ variant: "secondary", size: "sm" })}
+        className={buttonVariants({ variant: "ghost", size: "sm" })}
         data-issue-action={action.kind}
       >
         {description ? <PenLine aria-hidden /> : null}
@@ -253,7 +277,7 @@ function PointsCell({ points }: { points: number | undefined }) {
       className="text-ui whitespace-nowrap text-fg-muted tabular-nums"
       data-issue-points={points}
     >
-      +{points}&nbsp;pts
+      +{points}&nbsp;{points === 1 ? "pt" : "pts"}
     </span>
   );
 }

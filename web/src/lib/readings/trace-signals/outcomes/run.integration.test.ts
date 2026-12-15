@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import type { TurnFixture } from "@/lib/ledger/test-support";
 import { TimeBudgetError } from "@/lib/ledger/turn-pages";
 import {
   OUTCOME_RULE_VERSION,
@@ -31,6 +32,8 @@ import {
   jobDeps,
   outcomeTestDeps,
   PROJECT_ID,
+  type SeededEvent,
+  seedFixtureEvents,
   seedLedger,
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
@@ -85,27 +88,19 @@ function fixtures() {
 }
 
 /** Ingest keeps the message in `error_message`; a replayed dump keeps it in the payload. Both are read. */
-async function setMessages(client: PGlite): Promise<void> {
-  for (const [tool, message] of Object.entries(MESSAGES)) {
-    if (tool === "send_report") {
-      await client.query(
-        `update trace_events set payload = jsonb_build_object('error', $1::text) where type = 'invoke_error' and tool_id = $2`,
-        [message, tool],
-      );
-    } else {
-      await client.query(
-        `update trace_events set error_message = $1 where type = 'invoke_error' and tool_id = $2`,
-        [message, tool],
-      );
-    }
-  }
+function withMessages(row: SeededEvent): SeededEvent {
+  const message = row.type === "invoke_error" ? MESSAGES[row.toolId ?? ""] : undefined;
+  if (!message) return row;
+  return row.toolId === "send_report"
+    ? { ...row, payload: { error: message } }
+    : { ...row, errorMessage: message };
 }
 
-async function seeded(): Promise<{ client: PGlite; db: Db }> {
+async function seeded(): Promise<{ client: PGlite; db: Db; seeded: TurnFixture[] }> {
   const { client, db } = await setupDb();
-  await seedLedger(client, db, fixtures());
-  await setMessages(client);
-  return { client, db };
+  const seeded = fixtures();
+  await seedLedger(client, db, seeded, withMessages);
+  return { client, db, seeded };
 }
 
 /** Every stored row but the time it was read, in a stable order. */
@@ -459,12 +454,11 @@ test("the next run gives the same rows, and keeps the model's answers and a resu
 });
 
 test("once the error events are pruned, a row keeps the cause it read before", async () => {
-  const { client, db } = await seeded();
+  const { client, db, seeded: events } = await seeded();
   await computeProjectTraceSignals(PROJECT_ID, { trigger: "manual" }, jobDeps(db, NOW));
   const first = await snapshot(client);
-  await client.query(
-    `update trace_events set error_message = null, payload = '{}'::jsonb where type = 'invoke_error'`,
-  );
+  // Written again without the messages: the newer rows replace them.
+  await seedFixtureEvents(events);
 
   await computeProjectTraceSignals(
     PROJECT_ID,

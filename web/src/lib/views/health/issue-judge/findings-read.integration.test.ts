@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildProblemsDemo } from "@/lib/console/seed/problems-demo";
-import { insertProblemsDemo } from "@/lib/console/seed/problems-demo-store";
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
+import { seedProblemsDemo } from "@/lib/views/health/clickhouse-test-support";
 import { readProblemsPage } from "../session-issues/page-load";
 import { DEFAULT_PROBLEMS_QUERY, type ProblemsQuery } from "../session-issues/paths";
 import { sessionIssueFindings } from "./schema";
@@ -21,7 +21,7 @@ const COUNTS = { withAnswered: 20, withYes: 17, withoutAnswered: 20, withoutYes:
 
 test("findings are read only with the switch on, in one query, and only a checked one shows", async () => {
   const { client, db } = await setupDb();
-  await insertProblemsDemo(client, PROJECT_ID, buildProblemsDemo({ anchorMs: ANCHOR_MS }).events);
+  await seedProblemsDemo(PROJECT_ID, buildProblemsDemo({ anchorMs: ANCHOR_MS }).events);
   const before = await readProblemsPage(db, { projectId: PROJECT_ID, query: QUERY, now: NOW });
   assert.equal(before.state, "ready");
   const rows = before.state === "ready" ? before.list.rows : [];

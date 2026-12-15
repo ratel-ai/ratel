@@ -12,13 +12,12 @@ import {
   SMALL_PART_FACTOR,
 } from "@/lib/readings/trace-signals/coverage";
 import type { TurnSourceMix } from "@/lib/readings/trace-signals/view";
-import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
 
 /**
  * Counts what a reading's window holds now, for its coverage. Two range counts on
- * one row per run (`trace_turns_closed_ended_idx`, then the trace rollup's
- * `(project_id, started_at)`), never the spans, and each stops at a limit. With the trace reads on
- * ClickHouse, the traces are counted there (RTL-2248).
+ * one row per run (`trace_turns_closed_ended_idx` in Postgres, then the trace rollup's
+ * `(project_id, started_at)`), never the spans, and each stops at a limit. The traces are counted
+ * on ClickHouse (RTL-2248).
  */
 
 /** Rows one count reads at most, unless twice the runs read is more. */
@@ -61,39 +60,21 @@ export async function loadReadingCoverage(
     )
     .limit(cap)
     .as("held");
-  const traces = db
-    .select({ one: sql`1`.as("one") })
-    .from(otelTraceSummaries)
-    .where(
-      and(
-        eq(otelTraceSummaries.projectId, projectId),
-        gte(otelTraceSummaries.startedAt, since),
-        lt(otelTraceSummaries.startedAt, until),
-        // An agent's trace: a web request or a queue job sent beside it is no run.
-        sql`(${otelTraceSummaries.llmCalls} > 0 or ${otelTraceSummaries.toolCalls} > 0
-          or cardinality(${otelTraceSummaries.agents}) > 0 or cardinality(${otelTraceSummaries.models}) > 0
-          or cardinality(${otelTraceSummaries.tools}) > 0)`,
-      ),
-    )
-    .limit(cap)
-    .as("held");
   const n = { n: sql<number>`count(*)::int` };
   const [held] = await db.select(n).from(turns);
-  const client = countsTraces(run.mix) && !source ? await telemetryReadClient() : null;
   const [traced] =
     !countsTraces(run.mix) || source
       ? []
-      : client
-        ? await chRows<{ n: number }>(
-            client,
-            ch`SELECT count() AS n FROM (
-              SELECT 1 FROM traces FINAL
-              WHERE project_id = ${projectId} AND started_at >= ${since} AND started_at < ${until}
-                AND (llm_calls > 0 OR tool_calls > 0 OR notEmpty(agents) OR notEmpty(models)
-                  OR notEmpty(tools))
-              LIMIT ${raw(String(Math.trunc(cap)))})`,
-          )
-        : await db.select(n).from(traces);
+      : await chRows<{ n: number }>(
+          await telemetryReadClient(),
+          // An agent's trace: a web request or a queue job sent beside it is no run.
+          ch`SELECT count() AS n FROM (
+            SELECT 1 FROM traces FINAL
+            WHERE project_id = ${projectId} AND started_at >= ${since} AND started_at < ${until}
+              AND (llm_calls > 0 OR tool_calls > 0 OR notEmpty(agents) OR notEmpty(models)
+                OR notEmpty(tools))
+            LIMIT ${raw(String(Math.trunc(cap)))})`,
+        );
   return readingCoverage({
     ...run,
     held: { turns: held?.n ?? 0, traces: traced?.n ?? 0, cap },

@@ -2,7 +2,6 @@ import { gunzipSync } from "node:zlib";
 import { sql } from "drizzle-orm";
 import type { GeoAttributes } from "@/lib/ingest/geo/attributes";
 import { loadGeoAttributes } from "@/lib/ingest/geo/store";
-import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { decodeOtlp } from "@/lib/ingest/otlp/decode";
 import { normalizeAiSdkSpans } from "@/lib/ingest/otlp/normalize-ai-sdk";
 import { normalizeSemconvAliases } from "@/lib/ingest/otlp/semconv/aliases";
@@ -20,13 +19,12 @@ import {
   type RecordedKey,
   recordPropertyKeys,
 } from "@/lib/ingest/properties/store";
-import { executeAndWrite } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import { onClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
 
 /**
  * The fill of the sender's own span attributes (RTL-1775) for spans stored before ingest kept them:
- * RQL's `attributes['key']` and the attribute key list read `otel_spans.attributes`, and those rows
+ * RQL's `attributes['key']` and the attribute key list read the span's `attributes`, and those rows
  * hold no key of the sender's. It reads the project's raw OTLP exports (`otlp_raw_exports`, so only
  * the window the raw store still holds, `OTLP_RAW_RETENTION_DAYS`), builds each span's row as
  * ingest does today, and adds to the stored row each kept key ({@link isKeptAttributeKey}) it does
@@ -140,7 +138,7 @@ export async function backfillSpanAttributes(
       const traces = [...new Set([...rebuilt.keys()].map((id) => traceOf.get(id) ?? ""))].map(
         (traceId) => ({ projectId, traceId }),
       );
-      // With ClickHouse as the only store, on a stage of the page's traces (`clickhouse-stage.ts`).
+      // On a stage of the page's traces (`clickhouse-stage.ts`).
       await onClickHouseStage(db, traces, async (on) => {
         const stored = await readStoredSpans(on, projectId, [...rebuilt.keys()]);
         progress.storedSpans += stored.length;
@@ -312,17 +310,12 @@ async function writeFills(
     ),
     sql`, `,
   );
-  // clickhouse-only: its caller runs it on a stage (onClickHouseStage).
-  await executeAndWrite(
-    db,
-    spansReader,
-    sql`update otel_spans as s
-        set attributes = v.added || coalesce(s.attributes, '{}'::jsonb),
-          attrs_truncated = s.attrs_truncated or v.truncated
-        from (values ${values}) as v(id, added, truncated)
-        where s.id = v.id and s.project_id = ${projectId}::uuid
-        returning s.project_id, s.id::text as row_key`,
-  );
+  // clickhouse-stage: backfillSpanAttributes (the stage writes the rows that changed).
+  await db.execute(sql`update otel_spans as s
+      set attributes = v.added || coalesce(s.attributes, '{}'::jsonb),
+        attrs_truncated = s.attrs_truncated or v.truncated
+      from (values ${values}) as v(id, added, truncated)
+      where s.id = v.id and s.project_id = ${projectId}::uuid`);
 }
 
 function decodeStoredExport(row: OtlpRawExportBody): DecodedSpan[] | null {

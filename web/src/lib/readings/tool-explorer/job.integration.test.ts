@@ -29,6 +29,7 @@ import {
   reapStaleExplorerRuns,
   startExplorerRun,
 } from "@/lib/readings/tool-explorer/queries";
+import { dropTraceEventForeignKeys } from "@/lib/readings/trace-event-test-support";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
 import {
   count,
@@ -84,6 +85,8 @@ const REPORT_INTENT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
  * ("weekly report"), pointing at the fixture search events by id.
  */
 async function seedIntents(client: PGlite, fixtures: readonly TurnFixture[]): Promise<void> {
+  // The events are in ClickHouse: the Postgres foreign key to `trace_events` cannot hold.
+  await dropTraceEventForeignKeys(client);
   await client.query(
     `insert into query_intents (id, project_id, normalized_text, text, occurrences) values
        ($1, $3, 'hand a task to someone', 'Hand a task to someone', 40),
@@ -139,7 +142,7 @@ function exploreDeps(
         loadWorkflows: (p) => loadPreviousWorkflows(p, db),
         intentsForTurns: (p, turns) => intentsForTurns(p, turns, db),
         loadIntentTexts: (p, ids) => loadIntentTexts(p, ids, db),
-        loadErrorMessages: (p, ids) => errorMessagesFor(p, ids, db),
+        loadErrorMessages: errorMessagesFor,
         analysis: { cousage: { minSupport: 5, minShare: 0 } },
       }),
     observability: {

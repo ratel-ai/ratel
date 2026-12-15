@@ -95,7 +95,7 @@ export function requestBuildDeps(): RequestBuildDeps {
   return {
     builds: createDrizzleBuildStore(db),
     agentKeyOf: agentKeyOf(db),
-    traces: spanTraceSource(db),
+    traces: spanTraceSource(),
     queue,
   };
 }
@@ -116,7 +116,7 @@ export async function buildJobDeps(projectId: string): Promise<BuildJobDeps> {
         sha,
       );
     },
-    traces: spanTraceSource(db),
+    traces: spanTraceSource(),
     builder: await sandboxBuilderFor(projectId),
     vms: sandboxProvider(),
     pushVersion: (id, version) => pushVersionInProcess(id, version, pushPipelineDeps()),
@@ -147,7 +147,7 @@ export function buildDrainDeps(): BuildDrainDeps {
     sourceBuilds: sourceDrainDeps(),
     builds: createDrizzleBuildStore(db),
     agentKeyOf: agentKeyOf(db),
-    traces: spanTraceSource(db),
+    traces: spanTraceSource(),
     versions: buildVersions(db),
     replay: replayRunner(),
     organizationOf: async (projectId) => (await getOrganizationByProjectId(projectId))?.id ?? null,

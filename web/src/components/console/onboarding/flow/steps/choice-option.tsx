@@ -17,7 +17,7 @@ export function ChoiceOption({
   value: string;
   name: string;
   detail: string;
-  /** A line under the detail about what stands in the way (a template's missing data). */
+  /** A quiet line under the detail about what is not there yet (a template's missing data). */
   note?: string;
 }) {
   return (
@@ -47,7 +47,7 @@ export function ChoiceOption({
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="text-ui font-medium text-fg">{name}</span>
         <span className="text-xs text-pretty text-fg-subtle">{detail}</span>
-        {note ? <span className="text-xs text-pretty text-warning">{note}</span> : null}
+        {note ? <span className="text-xs text-pretty text-fg-subtle">{note}</span> : null}
       </span>
     </label>
   );

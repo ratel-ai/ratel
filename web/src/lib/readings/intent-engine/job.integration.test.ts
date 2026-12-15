@@ -21,14 +21,24 @@ import {
   listLastFoldedAsks,
   listTraceEventHitsForEvents,
 } from "@/lib/readings/intent-graph/queries";
+import { pgTimestampText } from "@/lib/readings/trace-event-reads";
+import {
+  clearTraceEvents,
+  dropTraceEventForeignKeys,
+  storedEvents,
+  updateTraceEvents,
+} from "@/lib/readings/trace-event-test-support";
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
 const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 
 type Db = IntentGraphDb & Parameters<typeof insertTraceEvents>[2];
 
+/** The events are stored in ClickHouse: each test starts from none. */
 async function setup(): Promise<{ client: PGlite; db: Db }> {
+  await clearTraceEvents();
   const client = await createMigratedPGlite();
+  await dropTraceEventForeignKeys(client);
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug)
@@ -87,11 +97,10 @@ function deps(db: Db, over: Partial<IntentEngineJobDeps> = {}): Partial<IntentEn
     llmKeys: false,
     seed: false,
     nameDeps: () => ({ model: "test-model", complete: null, maxNames: 20 }),
-    listEvents: (p, since, tx, limit, lag, options) =>
-      listFoldableTraceEvents(p, since, tx ?? db, limit, lag, options),
+    listEvents: listFoldableTraceEvents,
     commitLagMs: 0,
-    listHits: (ids, tx) => listTraceEventHitsForEvents(ids, tx ?? db),
-    listLastFoldedAsks: (p, ids, cursor, tx) => listLastFoldedAsks(p, ids, cursor, tx ?? db),
+    listHits: listTraceEventHitsForEvents,
+    listLastFoldedAsks,
     enqueueClusterIntentsJob: async () => null,
     loadCatalogTools: (p) => loadCatalogTools(p, db as never),
     trackServerEvent: async () => {},
@@ -146,10 +155,13 @@ test("clusters, assignments, levels and the cursor; no Intents rows and no model
   assert.equal(result.naming.calls, 0);
   assert.deepEqual(events, ["intent_engine_clustered"]);
   const state = await getEngineState(PROJECT_ID, db as unknown as EngineDb);
-  const max = await client.query<{ t: string }>(
-    "select max(received_at)::text as t from trace_events",
+  const [max] = await storedEvents<{ t: string }>(
+    PROJECT_ID,
+    "toString(max(received_at)) AS t",
+    "1",
+    "t",
   );
-  assert.equal(state?.cursor, max.rows[0]!.t);
+  assert.equal(state?.cursor, pgTimestampText(max!.t));
 
   const again = await runIntentEngine(PROJECT_ID, deps(db));
   assert.equal(again.outcome, "caught_up");
@@ -225,10 +237,13 @@ test("a turn's user message is an ask of its own, placed once, credited with the
     "evidence only, never served",
   );
   const state = await getEngineState(PROJECT_ID, db as unknown as EngineDb);
-  const cursor = await client.query<{ t: string }>(
-    "select max(received_at)::text as t from trace_events where type <> 'turn_start'",
+  const [cursor] = await storedEvents<{ t: string }>(
+    PROJECT_ID,
+    "toString(max(received_at)) AS t",
+    "type != 'turn_start'",
+    "t",
   );
-  assert.equal(state?.cursor, cursor.rows[0]!.t, "the cursor follows the fold's rows");
+  assert.equal(state?.cursor, pgTimestampText(cursor!.t), "the cursor follows the fold's rows");
 
   // The same turn read again (a later page, a rebuilt cursor) does not place its message twice.
   await client.exec("update intent_engine_state set clustered_through = null");
@@ -316,9 +331,13 @@ test("frames: one assignment per action, keyed level 1, and the raw ask served o
   const result = await runIntentEngine(PROJECT_ID, deps(db, { frames: true }));
   assert.equal(result.frames, true);
   assert.equal(result.split, 1);
+  // The events are in ClickHouse: the ask's event id first, then its assignments.
+  const ids = (await storedEvents<{ id: string }>(PROJECT_ID, "id", `query = '${multi}'`)).map(
+    (e) => e.id,
+  );
   const parts = await client.query<{ ask_index: number }>(
-    "select a.ask_index from intent_cluster_assignments a join trace_events e on e.id = a.trace_event_id where e.query = $1 order by a.ask_index",
-    [multi],
+    "select ask_index from intent_cluster_assignments where trace_event_id = any($1::uuid[]) order by ask_index",
+    [ids],
   );
   assert.deepEqual(
     parts.rows.map((r) => r.ask_index),
@@ -664,10 +683,11 @@ test("a turn's message is still found when one event of the page has a wild cloc
     turn("reconcile payouts", "reconcile_payouts", "please reconcile last month's payouts"),
   );
   // A drifted client clock on the search: decades off.
-  await client.exec(
-    "update trace_events set occurred_at = '1990-01-01T00:00:00Z' where type = 'search'",
+  await updateTraceEvents(
+    "occurred_at = toDateTime64('1990-01-01 00:00:00', 6, 'UTC'), event_time = toDateTime64('1990-01-01 00:00:00', 6, 'UTC')",
+    "type = 'search'",
   );
-  const rows = await listFoldableTraceEvents(PROJECT_ID, new Date(0), db, 5_000, 0, {
+  const rows = await listFoldableTraceEvents(PROJECT_ID, new Date(0), 5_000, 0, {
     userMessages: true,
   });
   assert.ok(
@@ -693,7 +713,9 @@ test("queueing: one queued run per project, ingest pacing, and the cron safety n
 
   // Asks older than the commit lag, in a project the engine has never met: not a candidate.
   await ingest(db, turn("create task", "create_task"));
-  await client.exec("update trace_events set received_at = now() - interval '2 minutes'");
+  await updateTraceEvents(
+    "received_at = now64(6) - INTERVAL 2 MINUTE, event_time = coalesce(occurred_at, now64(6) - INTERVAL 2 MINUTE)",
+  );
   assert.deepEqual(
     await due(),
     [],
@@ -742,8 +764,9 @@ test("queueing: one queued run per project, ingest pacing, and the cron safety n
   assert.equal(run.outcome, "clustered");
   assert.deepEqual(await due(), [], "caught up");
   await ingest(db, turn("list tasks", "list_tasks"));
-  await client.exec(
-    "update trace_events set received_at = now() - interval '1 minute' where received_at > now() - interval '1 minute'",
+  await updateTraceEvents(
+    "received_at = now64(6) - INTERVAL 1 MINUTE, event_time = coalesce(occurred_at, now64(6) - INTERVAL 1 MINUTE)",
+    "received_at > now64(6) - INTERVAL 1 MINUTE",
   );
   assert.deepEqual(await due(), [PROJECT_ID], "an ask past the cursor and the commit lag is due");
 });

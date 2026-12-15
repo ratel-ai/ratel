@@ -1,6 +1,5 @@
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { REPOSITORY_DETECT_JOB } from "@/lib/jobs/kinds";
 import { jobs } from "@/lib/jobs/schema";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
@@ -176,27 +175,12 @@ export async function listCodeAgents(
       codeAgents.agentKey,
     );
   const since = new Date((options.now ?? new Date()).getTime() - KEY_WINDOW_MS);
-  const client = await telemetryReadClient();
-  const keys = client
-    ? (await chAgentKeys(client, projectId, since, MAX_KEYS)).map((agentKey) => ({ agentKey }))
-    : await db
-        .select({ agentKey: sql<string>`${otelSpans.agentKey}` })
-        .from(otelSpans)
-        .where(
-          and(
-            eq(otelSpans.projectId, projectId),
-            sql`${otelSpans.agentKey} is not null`,
-            gte(otelSpans.startedAt, since),
-          ),
-        )
-        .groupBy(otelSpans.agentKey)
-        .orderBy(desc(sql`count(*)`))
-        .limit(MAX_KEYS);
+  const keys = await chAgentKeys(await telemetryReadClient(), projectId, since, MAX_KEYS);
   return {
     agents: rows.map((row) => ({
       ...viewOf(row),
     })),
-    agentKeys: keys.map((row) => row.agentKey).sort(),
+    agentKeys: [...keys].sort(),
     detections: Object.fromEntries(
       Object.entries(await listDetectionStatuses(projectId, db)).filter(
         ([id]) => options.repositoryId === undefined || Number(id) === options.repositoryId,

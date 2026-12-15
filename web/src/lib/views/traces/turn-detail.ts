@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, lt, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lt, or } from "drizzle-orm";
 import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import type { TurnSource } from "@/lib/ledger/types";
@@ -8,7 +8,6 @@ import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
 import type { StoryQuery } from "@/lib/readings/trace-signals/view";
-import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
 import { loadTurnLinked, type TurnLinked } from "@/lib/views/traces/turn-detail-linked";
 
 /**
@@ -169,11 +168,9 @@ export async function loadTurnDetail(
     ),
   ];
   const events = await loadLiveTurnEvents(projectId, eventIds, db);
-  const traces = await loadKnownTraces(
-    projectId,
-    [...new Set([...events.values()].flatMap((e) => (e.traceId ? [e.traceId] : [])))],
-    db,
-  );
+  const traces = await loadKnownTraces(projectId, [
+    ...new Set([...events.values()].flatMap((e) => (e.traceId ? [e.traceId] : []))),
+  ]);
   const [previousTurnId, nextTurnId] = await loadNeighbours(projectId, head, db);
   const detail = toTurnDetail(head, steps, events, traces, { previousTurnId, nextTurnId });
   const linked = await linkedOf(projectId, head, detail, db);
@@ -299,30 +296,17 @@ async function loadLiveTurnEvents(
 async function loadKnownTraces(
   projectId: string,
   traceIds: readonly string[],
-  db: TurnDetailDb,
 ): Promise<Set<string>> {
   const out = new Set<string>();
-  const client = traceIds.length > 0 ? await telemetryReadClient() : null;
-  for (let i = 0; client && i < traceIds.length; i += ID_CHUNK) {
+  if (traceIds.length === 0) return out;
+  const client = await telemetryReadClient();
+  for (let i = 0; i < traceIds.length; i += ID_CHUNK) {
     const rows = await chRows<{ trace_id: string }>(
       client,
       ch`SELECT trace_id FROM traces FINAL
         WHERE project_id = ${projectId} AND trace_id IN ${traceIds.slice(i, i + ID_CHUNK)}`,
     );
     for (const row of rows) out.add(row.trace_id);
-  }
-  if (client) return out;
-  for (let i = 0; i < traceIds.length; i += ID_CHUNK) {
-    const rows = await db
-      .select({ traceId: otelTraceSummaries.traceId })
-      .from(otelTraceSummaries)
-      .where(
-        and(
-          eq(otelTraceSummaries.projectId, projectId),
-          inArray(otelTraceSummaries.traceId, traceIds.slice(i, i + ID_CHUNK)),
-        ),
-      );
-    for (const row of rows) out.add(row.traceId);
   }
   return out;
 }

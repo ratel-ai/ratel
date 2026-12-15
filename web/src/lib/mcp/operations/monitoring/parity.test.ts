@@ -34,7 +34,6 @@ test("each console action of these modules has an MCP operation", () => {
 
 test("each operation without a console action exists, says why, and is no action's operation", () => {
   assert.deepEqual(Object.keys(MCP_ONLY).sort(), [
-    "backfill_project_telemetry",
     "describe_rql_schema",
     "get_attribute_mapping",
     "get_clickhouse_sync_status",

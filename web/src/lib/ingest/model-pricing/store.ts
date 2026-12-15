@@ -1,10 +1,10 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { and, asc, desc, eq, gte, isNotNull, or, sql } from "drizzle-orm";
 import { projectModelPrices } from "@/lib/ingest/model-pricing/schema";
-import { events, otelSpans } from "@/lib/ingest/otlp/schema";
+import { events } from "@/lib/ingest/otlp/schema";
 import type { ModelPrice, PriceOverrides } from "@/lib/ingest/pricing";
-import { onlyReadClient } from "@/lib/platform/clickhouse/only";
 import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 
 /**
@@ -113,31 +113,10 @@ export async function listSeenModels(
 ): Promise<SeenModel[]> {
   const since = new Date(now.getTime() - SEEN_WINDOW_DAYS * 86_400_000);
   const calls = sql<number>`count(*)::int`;
-  const unpriced = (cost: typeof otelSpans.costUsd | typeof events.costUsd) =>
+  const unpriced = (cost: typeof events.costUsd) =>
     sql<number>`(count(*) filter (where ${cost} is null))::int`;
 
-  // ClickHouse is the only store of spans (`telemetry.clickhouse.only`).
-  const client = await onlyReadClient();
-  const spanRows = client
-    ? await seenSpanModels(client, projectId, since)
-    : await db
-        .select({
-          model: sql<string>`${otelSpans.model}`,
-          calls,
-          unpricedCalls: unpriced(otelSpans.costUsd),
-        })
-        .from(otelSpans)
-        .where(
-          and(
-            eq(otelSpans.projectId, projectId),
-            gte(otelSpans.startedAt, since),
-            isNotNull(otelSpans.model),
-            or(isNotNull(otelSpans.inputTokens), isNotNull(otelSpans.outputTokens)),
-          ),
-        )
-        .groupBy(otelSpans.model)
-        .orderBy(desc(calls), asc(otelSpans.model))
-        .limit(MAX_SEEN_MODELS);
+  const spanRows = await seenSpanModels(await telemetryReadClient(), projectId, since);
   const eventRows = await db
     .select({ model: sql<string>`${events.model}`, calls, unpricedCalls: unpriced(events.costUsd) })
     .from(events)
@@ -167,7 +146,17 @@ export async function listSeenModels(
     .slice(0, MAX_SEEN_MODELS);
 }
 
-/** The span half of {@link listSeenModels} on ClickHouse, with the same counts and order. */
+/**
+ * The span half of {@link listSeenModels} on ClickHouse, with the same counts and order.
+ *
+ * `FINAL` stays: `spans` is a ReplacingMergeTree(version, is_deleted), and a row not merged yet
+ * still has its older versions. A re-price writes a span again with a cost, and a span that moves
+ * to another day gets a delete row at its old key, so a read must take the newest version of each
+ * key and drop the deleted ones. `uniqExact` over the span ids is wrong here: it counts a span as
+ * unpriced while any version has no cost, and it counts deleted spans. A GROUP BY of the sorting
+ * key with `argMax(…, version)` gives the same rows as `FINAL`, but on ClickHouse 25.8 it was not
+ * faster (5.5M spans of one project, 133 parts: FINAL 240-300 ms, argMax 260-300 ms).
+ */
 async function seenSpanModels(
   client: ClickHouseClient,
   projectId: string,

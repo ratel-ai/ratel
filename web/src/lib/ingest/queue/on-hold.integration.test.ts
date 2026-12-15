@@ -4,17 +4,16 @@ import { metricQuery } from "@/lib/contracts/query";
 import { claimNextQueuedJob, enqueueJob, oldestQueuedJobAgeQuery } from "@/lib/jobs/queries";
 import { listProjectsDueTraceTurnBuild } from "@/lib/ledger/turns/queries";
 import { loadFixture } from "@/lib/ledger/turns/real-fixtures";
+import { chTestCommand, chTestRows } from "@/lib/platform/clickhouse/test-rows";
 import { createFreshPGlite } from "@/lib/platform/db/test-support";
 import { clearHold, setHold } from "@/lib/platform/org-hold/store";
 import { listProjectsWithUnfoldedEvents } from "@/lib/readings/intent-graph/queries";
 import { enqueueDueQueryCategorizations } from "@/lib/readings/query-intents/queries";
 import { metricSeams } from "@/lib/synthesis/metrics/query";
 import { refreshQualitySnapshots } from "@/lib/synthesis/quality/snapshot";
-import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { createRqlGate } from "@/lib/synthesis/rql/run";
-import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
-import { pruneExpiredOtelSpans } from "@/lib/synthesis/traces/queries";
+import { createProcessRqlClickHouse } from "@/lib/synthesis/rql/tests/clickhouse-support";
 import { evaluateAlerts } from "@/lib/views/alerts/evaluate";
 import { createAlertRule } from "@/lib/views/alerts/store";
 import type { AlertDraft } from "@/lib/views/alerts/types";
@@ -38,6 +37,14 @@ const OTHER_ORG = "88888888-8888-4888-8888-888888888888";
 const OTHER = "99999999-9999-4999-8999-999999999999";
 const HOLD = { kind: "organization", organizationId: ORGANIZATION_ID } as const;
 
+/** The project's stored spans, in ClickHouse. */
+async function storedSpans(): Promise<number> {
+  const [row] = await chTestRows<{ n: number }>(
+    `SELECT toInt32(count()) AS n FROM spans FINAL WHERE project_id = '${PROJECT_ID}'`,
+  );
+  return Number(row?.n ?? 0);
+}
+
 test("telemetry is stored, jobs wait, and clearing the hold starts them", async () => {
   const deployment = await setupDeployment();
   const { client, db } = deployment;
@@ -52,10 +59,7 @@ test("telemetry is stored, jobs wait, and clearing the hold starts them", async 
   await drain(queue, envelopeHandler(deployment), bodies.length);
   await enqueueJob({ projectId: OTHER, kind: "categorize_queries" }, db);
 
-  const stored = await client.query<{ n: number }>(
-    `select count(*)::int as n from otel_spans where project_id = '${PROJECT_ID}'`,
-  );
-  assert.ok((stored.rows[0]?.n ?? 0) > 0, "the consumer stores what arrives");
+  assert.ok((await storedSpans()) > 0, "the consumer stores what arrives");
   const queued = await client.query<{ n: number }>(
     `select count(*)::int as n from jobs where project_id = '${PROJECT_ID}' and status = 'queued'`,
   );
@@ -101,10 +105,10 @@ test("ADR-0009's lane stores a held organization's batches too, and their jobs w
     persisted += 1;
   }
   assert.equal(persisted, bodies.length);
-  const { rows } = await client.query<{ spans: number; jobs: number }>(`
-    select (select count(*)::int from otel_spans where project_id = '${PROJECT_ID}') as spans,
-      (select count(*)::int from jobs where project_id = '${PROJECT_ID}' and status = 'queued') as jobs`);
-  assert.ok((rows[0]?.spans ?? 0) > 0 && (rows[0]?.jobs ?? 0) > 0);
+  const { rows } = await client.query<{ jobs: number }>(
+    `select count(*)::int as jobs from jobs where project_id = '${PROJECT_ID}' and status = 'queued'`,
+  );
+  assert.ok((await storedSpans()) > 0 && (rows[0]?.jobs ?? 0) > 0);
   assert.equal(await claimNextQueuedJob(PROJECT_ID, undefined, db), null);
   await clearHold(HOLD, db);
   assert.equal((await claimNextQueuedJob(PROJECT_ID, undefined, db))?.projectId, PROJECT_ID);
@@ -119,13 +123,18 @@ test("the scheduled sweeps skip a held project and take the other", async () => 
   await client.exec(`
     insert into organizations (id, name, slug) values ('${OTHER_ORG}', 'Globex', 'globex');
     insert into projects (id, organization_id, name, slug) values ('${OTHER}', '${OTHER_ORG}', 'Agent', 'agent');
-    create temp table copied as select * from trace_events;
-    update copied set id = gen_random_uuid(), project_id = '${OTHER}';
-    insert into trace_events select * from copied;
     update projects set intent_graph_folded_through = '2026-01-01', trace_turns_built_through = '2026-01-01';
     delete from jobs;
-    update trace_events set type = 'search', query = 'q', ingest_source = 'runtime', occurred_at = now() - interval '1 hour';
   `);
+  // The trace events are in ClickHouse: a copy for the other project, then every event a search.
+  await chTestCommand(`INSERT INTO trace_events
+    SELECT * REPLACE (toString(generateUUIDv4()) AS id, '${OTHER}' AS project_id)
+    FROM trace_events FINAL WHERE project_id = '${PROJECT_ID}'`);
+  await chTestCommand(`INSERT INTO trace_events
+    SELECT * REPLACE ('search' AS type, 'q' AS query, 'runtime' AS ingest_source,
+      now64(6) - INTERVAL 1 HOUR AS occurred_at, now64(6) - INTERVAL 1 HOUR AS event_time,
+      version + 1 AS version)
+    FROM trace_events FINAL`);
   const before = await candidates();
   for (const [name, ids] of Object.entries(before)) {
     assert.deepEqual(ids, [PROJECT_ID, OTHER].sort(), name);
@@ -136,11 +145,7 @@ test("the scheduled sweeps skip a held project and take the other", async () => 
   }
   assert.deepEqual(await enqueueDueQueryCategorizations(db, 1), { enqueued: 1 });
 
-  await client.exec(`update otel_spans set received_at = now() - interval '90 days'`);
-  assert.equal(await pruneExpiredOtelSpans({}, db), 0);
   await refreshQualitySnapshots({ db, force: true });
-  await clearHold(HOLD, db);
-  assert.ok((await pruneExpiredOtelSpans({}, db)) > 0);
 
   async function candidates(): Promise<Record<string, string[]>> {
     const ids = (rows: { id: string }[]) => rows.map(({ id }) => id).sort();
@@ -153,14 +158,16 @@ test("the scheduled sweeps skip a held project and take the other", async () => 
 
 test("alerts and scorers of a held project wait, and go on after the hold", async (t) => {
   const { client, db } = await setupDeployment();
-  // Each alert rule reads through RQL: run it on this database.
+  // Each alert rule reads through RQL: run it on this process's ClickHouse.
+  const rql = await createProcessRqlClickHouse();
   const sql = metricSeams.sql;
-  t.after(() => {
+  t.after(async () => {
     metricSeams.sql = sql;
+    await rql.drop();
   });
   metricSeams.sql = sqlQueryRunner({
     run: {
-      executor: createPgRqlExecutor(pglitePoolOf(client)),
+      executor: rql.executor,
       gate: createRqlGate(),
       observe: async () => {},
     },
@@ -224,15 +231,15 @@ test("held before it exists: what arrives with it is swept by nothing, and its t
     });
   }
   await drain(queue, envelopeHandler(deployment), bodies.length);
-  const { rows } = await client.query<{ n: number }>(
-    `select count(*)::int as n from otel_spans where project_id = '${PROJECT_ID}'`,
-  );
-  assert.ok((rows[0]?.n ?? 0) > 0, "the consumer stores what arrives");
+  assert.ok((await storedSpans()) > 0, "the consumer stores what arrives");
 
   assert.equal(await claimNextQueuedJob(undefined, undefined, db), null);
   assert.equal(await claimNextQueuedJob(PROJECT_ID, undefined, db), null);
-  await client.exec(`
-    update trace_events set type = 'search', query = 'q', ingest_source = 'runtime', occurred_at = now() - interval '1 hour'`);
+  await chTestCommand(`INSERT INTO trace_events
+    SELECT * REPLACE ('search' AS type, 'q' AS query, 'runtime' AS ingest_source,
+      now64(6) - INTERVAL 1 HOUR AS occurred_at, now64(6) - INTERVAL 1 HOUR AS event_time,
+      version + 1 AS version)
+    FROM trace_events FINAL`);
   const due = async () => {
     const folds = await listProjectsWithUnfoldedEvents(db, { commitLagMs: 0, retentionDays: 400 });
     const builds = await listProjectsDueTraceTurnBuild(db);
@@ -240,11 +247,8 @@ test("held before it exists: what arrives with it is swept by nothing, and its t
   };
   assert.deepEqual(await due(), [false, false]);
   assert.deepEqual(await enqueueDueQueryCategorizations(db, 1), { enqueued: 0 });
-  await client.exec(`update otel_spans set received_at = now() - interval '90 days'`);
-  assert.equal(await pruneExpiredOtelSpans({}, db), 0);
 
   await client.exec("delete from jobs");
   await clearHold(HOLD, db);
   assert.deepEqual(await due(), [true, true], "only the hold kept them away");
-  assert.ok((await pruneExpiredOtelSpans({}, db)) > 0);
 });

@@ -21,6 +21,10 @@ export type PageHeaderProps = {
   /** A `TabNav` for pages with sections. */
   tabs?: ReactNode;
   className?: string;
+  /** Classes merged over the title's own, for a page that sets its type apart. */
+  titleClassName?: string;
+  /** Classes merged over the description's own. */
+  descriptionClassName?: string;
 };
 
 /**
@@ -35,6 +39,8 @@ export function PageHeader({
   actions,
   tabs,
   className,
+  titleClassName,
+  descriptionClassName,
 }: PageHeaderProps) {
   return (
     <header className={cn("border-b border-line px-5 lg:px-8", className)}>
@@ -63,7 +69,12 @@ export function PageHeader({
               </span>
             </Fragment>
           ))}
-          <h1 className="min-w-0 truncate text-base font-semibold tracking-tight text-fg">
+          <h1
+            className={cn(
+              "min-w-0 truncate text-base font-semibold tracking-tight text-fg",
+              titleClassName,
+            )}
+          >
             {title}
           </h1>
         </div>
@@ -72,7 +83,9 @@ export function PageHeader({
         ) : null}
       </div>
       {description ? (
-        <p className="-mt-1 max-w-3xl pb-3 text-sm text-fg-muted">{description}</p>
+        <p className={cn("-mt-1 max-w-3xl pb-3 text-sm text-fg-muted", descriptionClassName)}>
+          {description}
+        </p>
       ) : null}
       {tabs ? <div className="pb-2">{tabs}</div> : null}
     </header>

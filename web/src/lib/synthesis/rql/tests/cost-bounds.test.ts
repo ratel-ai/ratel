@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { MAX_SQL_TEXT, QUERY_VERSION, type SqlQuery } from "@/lib/contracts/query";
-import { RQL_POOL_MAX } from "@/lib/platform/db/rql-pool";
 import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
 import { QueryError, runQuery, type SqlResult } from "@/lib/synthesis/metrics/query";
-import { createPgRqlExecutor, FETCH_ROWS, type RqlPool } from "../adapters/pg-executor";
 import { inProcessAstParser } from "../adapters/pgsql-ast-parser";
 import {
   compileRql,
@@ -14,11 +12,12 @@ import {
   type RqlCompiled,
 } from "../compile";
 import { RQL_TABLES } from "../domain/catalog";
-import { RqlBusyError, type RqlExecution, type RqlExecutor } from "../ports/executor";
+import type { RqlExecution, RqlExecutor } from "../ports/executor";
 import { sqlQueryRunner } from "../query";
 import {
   createRqlGate,
   createRqlPlaces,
+  RQL_PARALLEL_QUERIES,
   RQL_PLACES_PER_PROJECT,
   RQL_POOL_PLACES,
   type RqlRunDeps,
@@ -28,7 +27,7 @@ import { idle } from "./test-support";
 
 /**
  * What one query can cost: its output columns, its cells, its bytes, the parse of its text and
- * the connections it holds. Each test names the bound of `RQL_LIMITS` it shows. No test reads the
+ * the places it holds. Each test names the bound of `RQL_LIMITS` it shows. No test reads the
  * time of the machine: the clock of the file stands still unless a test moves it, the texts are
  * parsed in this process with no deadline, and a test waits for an event, never for a time.
  */
@@ -91,7 +90,7 @@ const alone = (): Pick<RqlRunDeps, "observe" | "gate" | "places" | "organization
   places: createRqlPlaces(RQL_POOL_PLACES),
   organizationOf: async () => undefined,
 });
-/** Kind sql reads through the RQL pool: the metrics db is only the argument of the contract. */
+/** Kind sql reads through the RQL executor: the metrics db is only the argument of the contract. */
 const NO_DB = {} as never;
 
 // Major 1: the memory of one result.
@@ -147,73 +146,6 @@ test("the rows stop before maxResultBytes, and the result is marked truncated", 
   assert.ok(Buffer.byteLength(JSON.stringify(result.rows)) <= RQL_LIMITS.maxResultBytes);
   assert.ok(result.rows.length > 0 && result.rows.length < RQL_LIMITS.maxLimit);
   assert.equal(result.truncated, true);
-});
-
-test("the pg executor stops reading the cursor once the rows pass maxBytes", async () => {
-  const fetches: number[] = [];
-  const cell = "w".repeat(RQL_LIMITS.maxCellChars);
-  const rowBytes = cell.length + 5;
-  const pool: RqlPool = {
-    async connect() {
-      return {
-        query: async ({ text }: { text: string }) => {
-          const fetch = /^fetch (\d+) /.exec(text);
-          if (!fetch) return { rows: [] };
-          fetches.push(Number(fetch[1]));
-          return { rows: Array.from({ length: Number(fetch[1]) }, () => [cell]) };
-        },
-        release: () => {},
-      };
-    },
-  };
-  const maxHeldBytes = RQL_LIMITS.resultHoldFactor * RQL_LIMITS.maxResultBytes;
-  const rows = await createPgRqlExecutor(pool).execute({
-    projectId: A,
-    sql: "select 1",
-    params: [],
-    timeoutMs: 1000,
-    maxBytes: RQL_LIMITS.maxResultBytes,
-    maxRowBytes: rowBytes,
-    maxHeldBytes,
-  });
-  // A cursor that never ends: the executor stops on the bytes, and never holds more than its bound.
-  assert.ok(rows.length * rowBytes > RQL_LIMITS.maxResultBytes, `${rows.length} rows`);
-  assert.ok(rows.length * rowBytes <= maxHeldBytes, `${rows.length} rows`);
-  assert.ok(
-    fetches.every((count) => count >= 1 && count <= FETCH_ROWS),
-    fetches.join(","),
-  );
-});
-
-test("the pg executor reads wide rows in batches that keep the rows held under maxHeldBytes", async () => {
-  const fetches: number[] = [];
-  const maxRowBytes = 600_000;
-  const cell = "w".repeat(maxRowBytes - 5);
-  const pool: RqlPool = {
-    async connect() {
-      return {
-        query: async ({ text }: { text: string }) => {
-          const fetch = /^fetch (\d+) /.exec(text);
-          if (!fetch) return { rows: [] };
-          fetches.push(Number(fetch[1]));
-          return { rows: Array.from({ length: Number(fetch[1]) }, () => [cell]) };
-        },
-        release: () => {},
-      };
-    },
-  };
-  const maxHeldBytes = RQL_LIMITS.resultHoldFactor * RQL_LIMITS.maxResultBytes;
-  const rows = await createPgRqlExecutor(pool).execute({
-    projectId: A,
-    sql: "select 1",
-    params: [],
-    timeoutMs: 1000,
-    maxBytes: RQL_LIMITS.maxResultBytes,
-    maxRowBytes,
-    maxHeldBytes,
-  });
-  assert.deepEqual(fetches, [3], "as many of the widest rows as the bound holds, in one batch");
-  assert.ok(rows.length * maxRowBytes <= maxHeldBytes);
 });
 
 // Major 2: the parse of the text.
@@ -281,12 +213,12 @@ test("a stored sql text over the cap gives a clear error at run, not a crash", a
   );
 });
 
-// Major 3: the connections.
+// Major 3: the places.
 
 /**
- * The RQL pool of this server as a fake: `RQL_POOL_MAX` connections for every project, a run past
- * them is `RqlBusyError` (the connect timeout). A console or `run_rql` run of project A holds its
- * connection until `release`; any other run (project B, an alert rule) answers at once.
+ * The ClickHouse of this server as a fake: `RQL_PARALLEL_QUERIES` runs at most for every project, a
+ * run past them fails. A console or `run_rql` run of project A holds its
+ * place until `release`; any other run (project B, an alert rule) answers at once.
  */
 function poolOfEight() {
   let open = 0;
@@ -298,8 +230,7 @@ function poolOfEight() {
   });
   const value: RqlExecutor = {
     async execute(run) {
-      if (open >= RQL_POOL_MAX)
-        throw new RqlBusyError(new Error("timeout exceeded when trying to connect"));
+      if (open >= RQL_PARALLEL_QUERIES) throw new Error("more runs than the places of RQL");
       open += 1;
       most = Math.max(most, open);
       runs.push(run);
@@ -341,7 +272,7 @@ async function whileProjectAHoldsItsPlaces(
       executor: pool.executor,
       gate: createRqlGate(RQL_LIMITS.parallelConsoleQueriesPerProject),
       // No cap of an organization here: the gates alone must stop A.
-      places: createRqlPlaces({ ...RQL_POOL_PLACES, perOrganization: RQL_POOL_MAX }),
+      places: createRqlPlaces({ ...RQL_POOL_PLACES, perOrganization: RQL_PARALLEL_QUERIES }),
     },
     agentGate: createRqlGate(RQL_LIMITS.parallelQueriesPerProject),
     alertGate: createRqlGate(RQL_LIMITS.parallelAlertQueriesPerProject),
@@ -363,9 +294,9 @@ async function whileProjectAHoldsItsPlaces(
   ];
   const own = RQL_LIMITS.parallelConsoleQueriesPerProject + RQL_LIMITS.parallelQueriesPerProject;
   try {
-    // A's runs hold their connections, and the one more query of each path is in its queue.
+    // A's runs hold their places, and the one more query of each path is in its queue.
     await idle();
-    assert.equal(pool.open(), own, "A holds 4 console and 2 run_rql connections, no more");
+    assert.equal(pool.open(), own, "A holds 4 console and 2 run_rql places, no more");
     await body({
       pool,
       read,
@@ -380,8 +311,8 @@ async function whileProjectAHoldsItsPlaces(
   }
 }
 
-test("no project can hold every RQL connection: the places of its paths are fewer than the pool", () => {
-  assert.equal(RQL_POOL_MAX, 8);
+test("no project can hold every RQL place: the places of its paths are fewer than the process has", () => {
+  assert.equal(RQL_PARALLEL_QUERIES, 8);
   assert.equal(RQL_PLACES_PER_PROJECT, 7);
   assert.equal(
     RQL_PLACES_PER_PROJECT,
@@ -389,10 +320,10 @@ test("no project can hold every RQL connection: the places of its paths are fewe
       RQL_LIMITS.parallelQueriesPerProject +
       RQL_LIMITS.parallelAlertQueriesPerProject,
   );
-  assert.ok(RQL_POOL_MAX > RQL_PLACES_PER_PROJECT, "the pool outlasts one project");
+  assert.ok(RQL_PARALLEL_QUERIES > RQL_PLACES_PER_PROJECT, "the places outlast one project");
 });
 
-test("project B is answered while project A holds its 4 console and 2 run_rql places, on a pool of 8", async () => {
+test("project B is answered while project A holds its 4 console and 2 run_rql places, of 8", async () => {
   await whileProjectAHoldsItsPlaces(async ({ pool, read, done }) => {
     const answer = await read(B, SCOPE);
     assert.equal(answer.kind, "sql");
@@ -401,13 +332,13 @@ test("project B is answered while project A holds its 4 console and 2 run_rql pl
     assert.equal(agentAnswer.kind, "sql");
     assert.equal(pool.runs.filter(({ projectId }) => projectId === B).length, 2);
     await done();
-    assert.ok(pool.most() < RQL_POOL_MAX, "the pool never ran out");
+    assert.ok(pool.most() < RQL_PARALLEL_QUERIES, "the places never ran out");
   });
 });
 
 test("an alert rule of project A still evaluates while A holds its console and run_rql places", async () => {
   await whileProjectAHoldsItsPlaces(async ({ pool, read, done }) => {
-    // A's rule and B's widget at the same time: they take the last two connections of the pool.
+    // A's rule and B's widget at the same time: they take the last two places.
     const [rule, other] = await Promise.all([
       read(A, { ...SCOPE, purpose: "alert" }, "select count(*) from traces"),
       read(B, SCOPE),
@@ -422,27 +353,8 @@ test("an alert rule of project A still evaluates while A holds its console and r
     );
     assert.equal(pool.open(), 6, "A's console and run_rql places are still held");
     await done();
-    assert.ok(pool.most() <= RQL_POOL_MAX, "the pool never ran out");
+    assert.ok(pool.most() <= RQL_PARALLEL_QUERIES, "the places never ran out");
   });
-});
-
-test("a connect timeout of the pool gives rql_busy, not the setup error", async () => {
-  const pool = (error: Error): RqlPool => ({
-    connect: () => Promise.reject(error),
-  });
-  const run = async (error: Error) =>
-    runRql(
-      await compiled("select trace_id from traces"),
-      { projectId: A },
-      { ...alone(), executor: createPgRqlExecutor(pool(error)) },
-    );
-  const busy = await run(new Error("timeout exceeded when trying to connect"));
-  assert.ok(!busy.ok);
-  assert.equal(busy.error.code, "rql_busy");
-  assert.doesNotMatch(busy.error.message, /not set up/);
-  const refusedConnection = await run(new Error("connect ECONNREFUSED 127.0.0.1:5432"));
-  assert.ok(!refusedConnection.ok);
-  assert.equal(refusedConnection.error.code, "rql_unavailable");
 });
 
 test("describe_rql_schema gives the new bounds in its limits and its rules", () => {
@@ -460,7 +372,7 @@ test("describe_rql_schema gives the new bounds in its limits and its rules", () 
 });
 
 test("rows the executor stopped on its byte cap mark the result truncated, though they shrink once typed", async () => {
-  // A text cell and 49 integers as pg gives them (strings): typed, each integer loses its quotes.
+  // A text cell and 49 integers as ClickHouse gives a 64-bit integer (strings): typed, each integer loses its quotes.
   const row = ["t".repeat(1200), ...Array.from({ length: 49 }, () => "123456789012345")];
   const typedBytes = Buffer.byteLength(JSON.stringify([row[0], ...row.slice(1).map(Number)]));
   const rawBytes = Buffer.byteLength(JSON.stringify(row));
@@ -477,43 +389,4 @@ test("rows the executor stopped on its byte cap mark the result truncated, thoug
   assert.ok(result.ok);
   assert.equal(result.rows.length, count);
   assert.equal(result.truncated, true);
-});
-
-test("the timeout bounds the whole read of the cursor, not each fetch", async () => {
-  const FETCH_MS = 40;
-  const settings: number[] = [];
-  let fetches = 0;
-  const pool: RqlPool = {
-    async connect() {
-      return {
-        query: async ({ text }: { text: string }) => {
-          const timeout = /statement_timeout = (\d+)/.exec(text);
-          if (timeout) settings.push(Number(timeout[1]));
-          if (text.startsWith("fetch")) {
-            fetches += 1;
-            mock.timers.tick(FETCH_MS);
-            return { rows: Array.from({ length: FETCH_ROWS }, () => ["x"]) };
-          }
-          return { rows: [] };
-        },
-        release: () => {},
-      };
-    },
-  };
-  await assert.rejects(
-    createPgRqlExecutor(pool).execute({
-      projectId: A,
-      sql: "select 1",
-      params: [],
-      timeoutMs: 100,
-      maxBytes: RQL_LIMITS.maxResultBytes,
-      maxRowBytes: 100,
-      maxHeldBytes: RQL_LIMITS.resultHoldFactor * RQL_LIMITS.maxResultBytes,
-    }),
-    (error: { code?: string }) => error.code === "57014",
-  );
-  // Before the fix, the fetches went on until the byte cap: thousands of them here.
-  assert.equal(fetches, 3, "no fetch starts after the timeout");
-  // The transaction gets the timeout. Each fetch gets the time left, never the whole timeout again.
-  assert.deepEqual(settings, [100, 100, 60, 20]);
 });

@@ -391,7 +391,10 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           data-tour="project-agent"
           {...tuck.active.bind}
           className={cn(
-            "relative pointer-events-auto",
+            // As wide as the pill, so the badge stays on the pill's corner: the bound sits here, on
+            // a box sized by the page. On the pill, a % bound does not count when this box measures
+            // its content, so a long title made the box as wide as the whole title.
+            "relative pointer-events-auto max-w-[min(22rem,100%)]",
             // Hide: down through the bottom edge of the window, as fast as things leave; back up
             // with the system's ease-out.
             tucked
@@ -421,7 +424,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
               // as far from the right edge as from the top: the right padding is half the room left
               // around it; the mark, lighter, gets a little more on the left. Under the pointer or
               // the keyboard's focus it is 4 px higher, up from its bottom; its words stay put.
-              "pill-in surface-glass pointer-events-auto flex h-10 w-max max-w-[min(22rem,100%)] min-w-56 items-center gap-2.5 rounded-full pr-2.5 pl-3.5 text-sm text-fg outline-none [interpolate-size:allow-keywords] focus-visible:ring-2 focus-visible:ring-focus data-active:h-11",
+              "pill-in surface-glass pointer-events-auto flex h-10 w-max max-w-full min-w-56 items-center gap-2.5 rounded-full pr-2.5 pl-3.5 text-sm text-fg outline-none [interpolate-size:allow-keywords] focus-visible:ring-2 focus-visible:ring-focus data-active:h-11",
               // It answers the pointer: down a little when pressed, on an ease-out. A new width or
               // height is a change of shape on the screen: it eases in and out.
               "[transition:translate_200ms_var(--ease-enter),scale_160ms_var(--ease-enter),width_220ms_cubic-bezier(0.77,0,0.175,1),height_240ms_var(--ease-enter)] active:scale-[0.97] motion-reduce:transition-none",

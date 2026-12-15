@@ -14,7 +14,6 @@ import { ScorerPicker } from "@/components/console/onboarding/flow/steps/scorer-
 import { SlackStepPanel } from "@/components/console/onboarding/flow/steps/slack";
 import { resolveConfig } from "@/config";
 import type { DashboardChoice } from "@/lib/console/onboarding/flow/dashboard-choices";
-import { EMPTY_TRACE_FILTER_FACETS } from "@/lib/synthesis/traces/trace-filters";
 import type { FormContext } from "@/lib/views/evals/eval-form";
 import { alertStarters } from "./alert-starters";
 import { firstEvalSetup } from "./first-eval";
@@ -123,7 +122,7 @@ test("the evals step runs a first eval in the card, once a sandbox and a scorer 
   assert.doesNotMatch(ready, /href=/);
 });
 
-test("the scorer step to do is done in the card: the starters the traces carry, or one's own", () => {
+test("the scorer step asks for the person's words first, the starters the traces carry under them", () => {
   const scorer = (content: boolean) =>
     html(
       createElement(ScorerPicker, {
@@ -133,65 +132,74 @@ test("the scorer step to do is done in the card: the starters the traces carry, 
       }),
     );
   const withContent = scorer(true);
-  assert.match(withContent, /Answers the request/);
+  const field = withContent.indexOf("What does a good run do?");
+  assert.ok(field >= 0, "the field is there");
+  assert.ok(field < withContent.indexOf("Answers the request"), "the field comes first");
+  assert.match(withContent, /Or start from a suggestion/);
   assert.match(withContent, /Answers in under 9 seconds/);
-  assert.match(withContent, /Write your own/);
   assert.doesNotMatch(withContent, /href=/);
   assert.doesNotMatch(scorer(false), /Answers the request/, "no content, no judge of it");
 });
 
-test("the dashboards step to do offers the templates that fit, or one's own by name", () => {
-  const picker = (choices: DashboardChoice[]) =>
-    html(createElement(DashboardPicker, { projectId: PROJECT, nextHref: "/next", choices }));
+test("the dashboards step asks for words first, two or three templates under them, a quiet note", () => {
+  const picker = (choices: DashboardChoice[], describe = true) =>
+    html(
+      createElement(DashboardPicker, { projectId: PROJECT, nextHref: "/next", choices, describe }),
+    );
   const some = picker([
     { id: "cost", name: "Cost", description: "Spend by model.", missing: [] },
-    { id: "quality", name: "Quality", description: "Scores.", missing: ["No scores yet"] },
+    { id: "quality", name: "Quality", description: "Traces.", missing: ["No traces yet"] },
   ]);
-  assert.match(some, /Cost/);
-  assert.match(some, /No scores yet\. It fills in once the data arrives\./);
-  assert.match(some, /Create your own/);
+  const field = some.indexOf(">Describe the dashboard<");
+  assert.ok(field >= 0 && field < some.indexOf("Cost"), "the field comes first");
+  assert.match(some, />Generate</);
+  assert.match(some, /Or start from a template/);
+  assert.match(some, /No traces yet\. It fills in once the data arrives\./);
+  assert.doesNotMatch(some, /text-warning/, "a missing table is a quiet note, not a warning");
   assert.doesNotMatch(some, /href=/);
-  const none = picker([]);
-  assert.doesNotMatch(none, /Create your own/);
-  assert.match(none, /aria-label="Dashboard name"/);
+  const noModel = picker([], false);
+  assert.doesNotMatch(noModel, /Describe the dashboard|Generate/);
+  assert.match(noModel, /aria-label="Dashboard name"/);
 });
 
-test("the alert step to do is done in the card: ready-made alerts on a base, and one's own", () => {
+test("the alert step asks for words first, the ready-made alerts on a base under them, no query", () => {
   const baseline = { errorRate: 0.042, dailyCost: null, p95Ms: null };
   const out = html(
     createElement(AlertPicker, {
       projectId: PROJECT,
       nextHref: "/onboarding/next",
       starters: alertStarters(baseline),
-      facets: EMPTY_TRACE_FILTER_FACETS,
       target: { kind: "channel", channelId: "C1", label: "#support" },
+      describe: true,
     }),
   );
-  assert.match(out, /Error rate goes up/);
+  const field = out.indexOf(">Describe the alert<");
+  assert.ok(field >= 0 && field < out.indexOf("Error rate goes up"), "the field comes first");
+  assert.match(out, /Draft alert/);
   assert.match(out, /Above 9% over 1 hour\. Now 4\.2%\./);
   assert.doesNotMatch(out, /Daily cost goes up/, "no cost numbers, no cost proposal");
-  assert.match(out, /Create your own/);
   assert.match(out, /Ratel posts in #support\./);
+  assert.doesNotMatch(out, /RQL|select |from traces/i, "no query anywhere in the step");
   assert.doesNotMatch(out, /href=/);
 });
 
-test("with no base, the alert step is the alerts page's form alone, started at above 5% over 1 hour", () => {
+test("with no model and no base, the alert step is its review alone, at above 5% over 1 hour, no query", () => {
   const baseline = { errorRate: null, dailyCost: null, p95Ms: null };
   const out = html(
     createElement(AlertPicker, {
       projectId: PROJECT,
       nextHref: "/onboarding/next",
       starters: alertStarters(baseline),
-      facets: EMPTY_TRACE_FILTER_FACETS,
       target: null,
+      describe: false,
     }),
   );
-  assert.doesNotMatch(out, /goes up|Create your own|Now /);
+  assert.doesNotMatch(out, /Describe the alert|goes up\. Now|Now /);
   assert.match(out, /Threshold \(%\)/);
   assert.match(out, /value="5"/);
-  assert.match(out, /Above/);
-  assert.match(out, /Below/);
+  assert.match(out, /Error rate/);
   assert.match(out, /1 hour/);
+  assert.doesNotMatch(out, /RQL|select |from traces/i, "no query anywhere in the step");
   assert.doesNotMatch(out, /href=/);
 });
 

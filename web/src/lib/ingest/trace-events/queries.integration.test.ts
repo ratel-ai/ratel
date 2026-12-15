@@ -13,6 +13,8 @@ import {
   listTopSearchQueries,
   type TraceDb,
 } from "@/lib/ingest/trace-events/queries";
+import { seedLogs } from "@/lib/platform/clickhouse/seed/test-support";
+import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 
@@ -29,11 +31,20 @@ const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 const DAY = 86_400_000;
 const BASE = Date.parse("2026-06-27T00:00:00Z"); // "now" for the demo
 
-/** Fresh in-memory Postgres with the real schema + one organization/project seeded. */
+/** The rows of a query of the trace data in ClickHouse, as `client.query` gave them from Postgres. */
+async function chq<T>(query: string): Promise<{ rows: T[] }> {
+  return { rows: await chTestRows<T>(query) };
+}
+
+/**
+ * Fresh in-memory Postgres with the real schema + one organization/project seeded, and empty
+ * trace tables in ClickHouse, the store of the trace events.
+ */
 async function setup(): Promise<{
   db: TraceDb & CatalogQueriesDb;
   client: PGlite;
 }> {
+  await clearTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(
     `insert into organizations (id, name, slug) values ('${ORG_ID}', 'Acme', 'acme');
@@ -141,7 +152,7 @@ test("demo: top search queries this week (window excludes the old one)", async (
 });
 
 test("ingestion is idempotent: re-sending a batch inserts nothing new", async () => {
-  const { db, client } = await setup();
+  const { db } = await setup();
   const { valid } = parseTraceEvents(demoBatch());
 
   const first = await insertTraceEvents(PROJECT_ID, valid, db);
@@ -149,8 +160,8 @@ test("ingestion is idempotent: re-sending a batch inserts nothing new", async ()
   assert.equal(second.accepted, 0, "a re-sent batch accepts zero new rows");
   assert.equal(first.accepted > 0, true);
 
-  const events = await client.query<{ n: number }>(`select count(*)::int as n from trace_events`);
-  const hits = await client.query<{ n: number }>(`select count(*)::int as n from trace_event_hits`);
+  const events = await chq<{ n: number }>(`SELECT toInt32(count()) AS n FROM trace_events FINAL`);
+  const hits = await chq<{ n: number }>(`SELECT toInt32(count()) AS n FROM trace_event_hits FINAL`);
   // Row counts are unchanged after the second flush.
   assert.equal(events.rows[0].n, first.accepted);
   // 3 searches with hit arrays: [2 skill hits] + [2 skill hits] + [1 tool] + [1 tool] + [1 tool old] = 7.
@@ -158,7 +169,7 @@ test("ingestion is idempotent: re-sending a batch inserts nothing new", async ()
 });
 
 test("envelope v2 correlation fields persist with the raw runtime event", async () => {
-  const { db, client } = await setup();
+  const { db } = await setup();
   const { valid, rejected } = parseTraceEvents([
     {
       v: 2,
@@ -175,13 +186,13 @@ test("envelope v2 correlation fields persist with the raw runtime event", async 
 
   assert.equal(rejected.length, 0);
   await insertTraceEvents(PROJECT_ID, valid, db);
-  const stored = await client.query<{
+  const stored = await chq<{
     event_id: string;
     source_id: string;
     invocation_id: string;
     trace_id: string;
     span_id: string;
-  }>(`select event_id, source_id, invocation_id, trace_id, span_id from trace_events`);
+  }>(`SELECT event_id, source_id, invocation_id, trace_id, span_id FROM trace_events FINAL`);
   assert.deepEqual(stored.rows, [
     {
       event_id: "evt-v2",
@@ -220,7 +231,7 @@ test("an out-of-domain promoted numeric rejects per item without sinking the bat
   );
 
   assert.equal(accepted, 1);
-  const stored = await client.query<{ tool_id: string }>(`select tool_id from trace_events`);
+  const stored = await chq<{ tool_id: string }>(`SELECT tool_id FROM trace_events FINAL`);
   assert.deepEqual(stored.rows, [{ tool_id: "ok.tool" }]);
   const rejects = await client.query<{ n: number }>(
     `select count(*)::int as n from trace_event_rejects`,
@@ -291,11 +302,11 @@ test("a NUL or half of a surrogate pair in one event or reject does not lose the
   );
 
   assert.equal(accepted, 3);
-  const events = await client.query<{
+  const events = await chq<{
     query: string | null;
     tool_id: string | null;
     error_message: string | null;
-  }>(`select query, tool_id, error_message from trace_events order by type, query`);
+  }>(`SELECT query, tool_id, error_message FROM trace_events FINAL ORDER BY type, query`);
   assert.deepEqual(events.rows, [
     { query: null, tool_id: "task.assign�", error_message: "timeout" },
     { query: "find tasks", tool_id: null, error_message: null },
@@ -330,7 +341,7 @@ test("anonymous rejects with one reason stay distinct per payload but dedupe rep
 });
 
 test("end_user_id is stored on the event, denormalized onto its hits, and drives the per-user reads", async () => {
-  const { db, client } = await setup();
+  const { db } = await setup();
   const { valid, rejected } = parseTraceEvents([
     // u-ada searches and finds review-pr; u-bob invokes it. For ada it's
     // "surfaced but never invoked"; project-wide it is NOT (bob invoked it).
@@ -371,8 +382,8 @@ test("end_user_id is stored on the event, denormalized onto its hits, and drives
 
   // Column stored + hit rows carry the parent's end-user (raw SQL — the narrowed
   // TraceDb type hides direct table reads).
-  const hitRows = await client.query<{ end_user_id: string | null }>(
-    `select end_user_id from trace_event_hits where target_id = 'review-pr'`,
+  const hitRows = await chq<{ end_user_id: string | null }>(
+    `SELECT end_user_id FROM trace_event_hits FINAL WHERE target_id = 'review-pr'`,
   );
   assert.equal(hitRows.rows.length, 2);
   assert.ok(
@@ -487,10 +498,10 @@ test("runtime facts atomically consolidate sources, tool counters, search hits, 
     { tool_id: "stable-tool", calls: 1, errors: 0, total_duration_ms: 20 },
   ]);
 
-  const hits = await client.query<{ target_id: string }>(`select target_id from trace_event_hits`);
+  const hits = await chq<{ target_id: string }>(`SELECT target_id FROM trace_event_hits FINAL`);
   assert.deepEqual(hits.rows, [{ target_id: "explain-error" }]);
 
-  const experiment = await client.query<{
+  const experiment = await chq<{
     event_name: string;
     event_id: string;
     source_id: string;
@@ -498,29 +509,32 @@ test("runtime facts atomically consolidate sources, tool counters, search hits, 
     experiment_selection_id: string;
     experiment_arm: string;
     experiment_role: string;
-    experiment_attrs: Record<string, unknown>;
-  }>(`select event_name, event_id, source_id, experiment_name, experiment_selection_id,
-             experiment_arm, experiment_role, experiment_attrs from otel_logs`);
-  assert.deepEqual(experiment.rows, [
-    {
-      event_name: "ratel.experiment.comparison",
-      event_id: "evt-experiment",
-      source_id: "worker-a",
-      experiment_name: "retrieval-v2",
-      experiment_selection_id: "selection-1",
-      experiment_arm: "candidate",
-      experiment_role: "shadow",
-      experiment_attrs: {
-        "ratel.experiment.agreement.exact_order": false,
-        "ratel.experiment.agreement.jaccard_at_k": 0.5,
-        "ratel.experiment.agreement.k": 3,
-        "ratel.experiment.agreement.overlap_count": 2,
-        "ratel.experiment.agreement.top1": true,
-        "ratel.experiment.served.arm": "control",
-        "ratel.experiment.shadow.arm": "candidate",
+    experiment_attrs: string;
+  }>(`SELECT event_name, event_id, source_id, experiment_name, experiment_selection_id,
+             experiment_arm, experiment_role, experiment_attrs FROM logs FINAL`);
+  assert.deepEqual(
+    experiment.rows.map((row) => ({ ...row, experiment_attrs: JSON.parse(row.experiment_attrs) })),
+    [
+      {
+        event_name: "ratel.experiment.comparison",
+        event_id: "evt-experiment",
+        source_id: "worker-a",
+        experiment_name: "retrieval-v2",
+        experiment_selection_id: "selection-1",
+        experiment_arm: "candidate",
+        experiment_role: "shadow",
+        experiment_attrs: {
+          "ratel.experiment.agreement.exact_order": false,
+          "ratel.experiment.agreement.jaccard_at_k": 0.5,
+          "ratel.experiment.agreement.k": 3,
+          "ratel.experiment.agreement.overlap_count": 2,
+          "ratel.experiment.agreement.top1": true,
+          "ratel.experiment.served.arm": "control",
+          "ratel.experiment.shadow.arm": "candidate",
+        },
       },
-    },
-  ]);
+    ],
+  );
 
   assert.deepEqual(await listSkillsSearchedButNeverInvoked(PROJECT_ID, {}, db), [
     { skillId: "explain-error", searchAppearances: 1 },
@@ -531,7 +545,7 @@ test("runtime facts atomically consolidate sources, tool counters, search hits, 
 });
 
 test("SDK experiment lifecycle fields map to canonical OTEL attributes", async () => {
-  const { db, client } = await setup();
+  const { db } = await setup();
   const { valid, rejected } = parseTraceEvents([
     {
       ...ev({
@@ -591,46 +605,49 @@ test("SDK experiment lifecycle fields map to canonical OTEL attributes", async (
     db,
   );
 
-  const rows = await client.query<{
+  const rows = await chq<{
     event_name: string;
-    experiment_attrs: Record<string, unknown>;
-  }>(`select event_name, experiment_attrs from otel_logs order by event_name`);
-  assert.deepEqual(rows.rows, [
-    {
-      event_name: "ratel.experiment.drop",
-      experiment_attrs: {
-        "ratel.experiment.drop.reason": "fallback-consumed",
+    experiment_attrs: string;
+  }>(`SELECT event_name, experiment_attrs FROM logs FINAL ORDER BY event_name`);
+  assert.deepEqual(
+    rows.rows.map((row) => ({ ...row, experiment_attrs: JSON.parse(row.experiment_attrs) })),
+    [
+      {
+        event_name: "ratel.experiment.drop",
+        experiment_attrs: {
+          "ratel.experiment.drop.reason": "fallback-consumed",
+        },
       },
-    },
-    {
-      event_name: "ratel.experiment.fallback",
-      experiment_attrs: {
-        "ratel.experiment.fallback.effective_arm": "control",
-        "ratel.experiment.fallback.reused_shadow": true,
+      {
+        event_name: "ratel.experiment.fallback",
+        experiment_attrs: {
+          "ratel.experiment.fallback.effective_arm": "control",
+          "ratel.experiment.fallback.reused_shadow": true,
+        },
       },
-    },
-    {
-      // The invoked tool's id is what lets the quality reads name the revealed
-      // target; the turn is the caller's ordinal for ordering replays.
-      event_name: "ratel.experiment.invocation",
-      experiment_attrs: {
-        "ratel.experiment.effective_arm": "control",
-        "ratel.experiment.invocation.age_ms": 12,
-        "ratel.experiment.invocation.attributed": true,
-        "ratel.experiment.invocation.rank": 1,
-        "ratel.experiment.invocation.tool_id": "search-logs",
-        "ratel.experiment.invocation.turn": 7,
+      {
+        // The invoked tool's id is what lets the quality reads name the revealed
+        // target; the turn is the caller's ordinal for ordering replays.
+        event_name: "ratel.experiment.invocation",
+        experiment_attrs: {
+          "ratel.experiment.effective_arm": "control",
+          "ratel.experiment.invocation.age_ms": 12,
+          "ratel.experiment.invocation.attributed": true,
+          "ratel.experiment.invocation.rank": 1,
+          "ratel.experiment.invocation.tool_id": "search-logs",
+          "ratel.experiment.invocation.turn": 7,
+        },
       },
-    },
-    {
-      event_name: "ratel.experiment.skip",
-      experiment_attrs: {
-        "ratel.experiment.skip.arm": "candidate",
-        "ratel.experiment.skip.concurrency": 2,
-        "ratel.experiment.skip.reason": "capacity",
+      {
+        event_name: "ratel.experiment.skip",
+        experiment_attrs: {
+          "ratel.experiment.skip.arm": "candidate",
+          "ratel.experiment.skip.concurrency": 2,
+          "ratel.experiment.skip.reason": "capacity",
+        },
       },
-    },
-  ]);
+    ],
+  );
 });
 
 test("a skewed fact cannot backdate or later move the source facts era", async () => {
@@ -819,8 +836,8 @@ test("runtime facts establish a per-source era and deduplicate OTLP overlap by e
   ];
 
   assert.deepEqual(await insertTraceEvents(PROJECT_ID, otlp, db), { accepted: 2 });
-  const rows = await client.query<{ client_event_id: string }>(
-    `select client_event_id from trace_events order by client_event_id`,
+  const rows = await chq<{ client_event_id: string }>(
+    `SELECT client_event_id FROM trace_events FINAL ORDER BY client_event_id`,
   );
   assert.deepEqual(
     rows.rows.map(({ client_event_id }) => client_event_id),
@@ -872,8 +889,8 @@ test("model-call rows are never superseded by the facts era (the SDK does not se
     ),
     { accepted: 1 },
   );
-  const rows = await client.query<{ client_event_id: string }>(
-    `select client_event_id from trace_events order by client_event_id`,
+  const rows = await chq<{ client_event_id: string }>(
+    `SELECT client_event_id FROM trace_events FINAL ORDER BY client_event_id`,
   );
   assert.deepEqual(
     rows.rows.map(({ client_event_id }) => client_event_id),
@@ -882,20 +899,30 @@ test("model-call rows are never superseded by the facts era (the SDK does not se
 });
 
 test("a runtime experiment fact merges into, not over, a richer OTLP log row", async () => {
-  const { db, client } = await setup();
+  const { db } = await setup();
   const rowId = deterministicEventId(PROJECT_ID, "evt-exp-merge");
-  await client.exec(`
-    insert into otel_logs
-      (id, project_id, occurred_at, event_name, event_id, source_id, ingest_source,
-       trace_id, span_id, experiment_name, experiment_arm, experiment_role,
-       experiment_selection_id, experiment_attrs, attributes)
-    values
-      ('${rowId}', '${PROJECT_ID}', '2026-06-26T00:00:00Z', 'ratel.experiment.comparison',
-       'evt-exp-merge', 'worker-a', 'otlp', 'trace-otlp', 'span-otlp',
-       'retrieval-v2', 'candidate', 'shadow', 'selection-1',
-       '{"ratel.experiment.result_ids": ["a", "b"], "ratel.experiment.served.arm": "stale-arm"}'::jsonb,
-       '{"ratel.event.id": "evt-exp-merge", "ratel.experiment.item.detail": "kept"}'::jsonb)
-  `);
+  await seedLogs([
+    {
+      id: rowId,
+      projectId: PROJECT_ID,
+      occurredAt: new Date("2026-06-26T00:00:00Z"),
+      eventName: "ratel.experiment.comparison",
+      eventId: "evt-exp-merge",
+      sourceId: "worker-a",
+      ingestSource: "otlp",
+      traceId: "trace-otlp",
+      spanId: "span-otlp",
+      experimentName: "retrieval-v2",
+      experimentArm: "candidate",
+      experimentRole: "shadow",
+      experimentSelectionId: "selection-1",
+      experimentAttrs: {
+        "ratel.experiment.result_ids": ["a", "b"],
+        "ratel.experiment.served.arm": "stale-arm",
+      },
+      attributes: { "ratel.event.id": "evt-exp-merge", "ratel.experiment.item.detail": "kept" },
+    },
+  ]);
 
   const { valid, rejected } = parseTraceEvents([
     {
@@ -919,12 +946,19 @@ test("a runtime experiment fact merges into, not over, a richer OTLP log row", a
     db,
   );
 
-  const rows = await client.query<{
+  const stored = await chq<{
     ingest_source: string;
     trace_id: string;
-    experiment_attrs: Record<string, unknown>;
-    attributes: Record<string, unknown>;
-  }>(`select ingest_source, trace_id, experiment_attrs, attributes from otel_logs`);
+    experiment_attrs: string;
+    attributes_json: string;
+  }>(`SELECT ingest_source, trace_id, experiment_attrs, attributes_json FROM logs FINAL`);
+  const rows = {
+    rows: stored.rows.map((row) => ({
+      ...row,
+      experiment_attrs: JSON.parse(row.experiment_attrs) as Record<string, unknown>,
+      attributes: JSON.parse(row.attributes_json) as Record<string, unknown>,
+    })),
+  };
   assert.equal(rows.rows.length, 1);
   // Runtime owns the headline fields it projects…
   assert.equal(rows.rows[0].ingest_source, "runtime");
@@ -1001,8 +1035,8 @@ test("disabling runtime ingest lets post-era OTLP derivations store again", asyn
     { accepted: 0 },
   );
 
-  const rows = await client.query<{ client_event_id: string }>(
-    `select client_event_id from trace_events order by client_event_id`,
+  const rows = await chq<{ client_event_id: string }>(
+    `SELECT client_event_id FROM trace_events FINAL ORDER BY client_event_id`,
   );
   assert.deepEqual(
     rows.rows.map(({ client_event_id }) => client_event_id),
@@ -1011,7 +1045,7 @@ test("disabling runtime ingest lets post-era OTLP derivations store again", asyn
 });
 
 test("a runtime fact replaces an earlier OTLP projection with the same event id", async () => {
-  const { db, client } = await setup();
+  const { db } = await setup();
   const { valid } = parseTraceEvents([
     {
       ...ev({ type: "search", query: "canonical facts", hits: [{ tool_id: "facts-tool" }] }),
@@ -1036,11 +1070,11 @@ test("a runtime fact replaces an earlier OTLP projection with the same event id"
     { accepted: 1 },
   );
 
-  const rows = await client.query<{
+  const rows = await chq<{
     ingest_source: string;
     client_event_id: string;
     query: string;
-  }>(`select ingest_source, client_event_id, query from trace_events`);
+  }>(`SELECT ingest_source, client_event_id, query FROM trace_events FINAL`);
   assert.deepEqual(rows.rows, [
     {
       ingest_source: "runtime",
@@ -1048,6 +1082,6 @@ test("a runtime fact replaces an earlier OTLP projection with the same event id"
       query: "canonical facts",
     },
   ]);
-  const hits = await client.query<{ target_id: string }>(`select target_id from trace_event_hits`);
+  const hits = await chq<{ target_id: string }>(`SELECT target_id FROM trace_event_hits FINAL`);
   assert.deepEqual(hits.rows, [{ target_id: "facts-tool" }]);
 });

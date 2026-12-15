@@ -70,6 +70,8 @@ export async function createProjectAndApproveDeviceAction(input: {
             dbConfigured: isDbConfigured,
             session: async () => (await getSessionContext()) ?? null,
             actingAs: () => supportSessionActingAs(),
+            mayCreateProjects: async () =>
+              (await composition.session.mayCreateProjects?.()) ?? true,
             listProjects: (id) => listProjectsForOrganization(id),
             createProject: (project) => createProject(project),
             keyCreationRefusal: (id) => apiKeyCreationRefusal(id),

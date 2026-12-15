@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import {
   type Db,
@@ -26,7 +28,7 @@ const OTHER_PROJECT = "55555555-5555-4555-8555-555555555555";
 
 async function seeded(): Promise<{ client: PGlite; db: Db }> {
   const { client, db } = await setupDb();
-  await seedLedger(client, db, [
+  const fixtures = [
     // A declared turn whose scope sent the request; the session goes on with a message that made no call.
     fresh({ session: "s-text", start: BASE, turnId: "turn-1" })
       .search(["find_task", "update_task"])
@@ -37,22 +39,30 @@ async function seeded(): Promise<{ client: PGlite; db: Db }> {
     fresh({ session: "s-plain", start: BASE + 60_000 })
       .invoke("send_report")
       .error("send_report"),
+  ];
+  await seedLedger(client, db, fixtures, (row) =>
+    row.type !== "invoke_error"
+      ? row
+      : row.toolId === "update_task"
+        ? { ...row, errorMessage: "validation_failed" }
+        : row.toolId === "send_report"
+          ? { ...row, errorMessage: "Internal server error ".repeat(40) }
+          : row,
+  );
+  const start = (session: string, turnId: string, at: number, message: string) => ({
+    id: randomUUID(),
+    projectId: PROJECT_ID,
+    type: "turn_start",
+    sessionId: session,
+    occurredAt: new Date(at),
+    receivedAt: new Date(at),
+    clientEventId: `start-${turnId}`,
+    payload: { user_message: message, turn_id: turnId },
+  });
+  await seedTraceEvents([
+    start("s-text", "turn-1", BASE - 1_000, "mark the launch task done"),
+    start("s-text", "turn-2", BASE + 30_000, "no, the other launch task"),
   ]);
-  await client.query(
-    `update trace_events set error_message = 'validation_failed' where type = 'invoke_error' and tool_id = 'update_task'`,
-  );
-  await client.query(
-    `update trace_events set error_message = $1 where type = 'invoke_error' and tool_id = 'send_report'`,
-    ["Internal server error ".repeat(40)],
-  );
-  const start = (session: string, turnId: string, at: number, message: string) =>
-    client.query(
-      `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, payload)
-       values (gen_random_uuid(), $1, 'turn_start', $2, $3, $3, $4, jsonb_build_object('user_message', $5::text, 'turn_id', $6::text))`,
-      [PROJECT_ID, session, new Date(at).toISOString(), `start-${turnId}`, message, turnId],
-    );
-  await start("s-text", "turn-1", BASE - 1_000, "mark the launch task done");
-  await start("s-text", "turn-2", BASE + 30_000, "no, the other launch task");
   return { client, db };
 }
 
@@ -149,15 +159,22 @@ test("a turn's conversation: the person's next message when one was sent; nothin
 test("an OTel turn's next message is the person's next prompt, also when it started no turn", async () => {
   const { client, db } = await seeded();
   const turnId = await turnOf(client, "s-plain");
-  const prompt = (trace: string, at: number, text: string) =>
-    client.query(
-      `insert into trace_events (id, project_id, type, session_id, trace_id, occurred_at, received_at, client_event_id, payload)
-       values (gen_random_uuid(), $1, 'otlp_model_call', 's-plain', $2, $3, $3, $2, jsonb_build_object('prompt', $4::text))`,
-      [PROJECT_ID, trace, new Date(at).toISOString(), text],
-    );
-  await prompt("trace-own", BASE + 60_000, "how is the import going?");
-  await prompt("trace-next", BASE + 90_000, "is it done?");
-  await prompt("trace-later", BASE + 120_000, "a pasted log");
+  const prompt = (trace: string, at: number, text: string) => ({
+    id: randomUUID(),
+    projectId: PROJECT_ID,
+    type: "otlp_model_call",
+    sessionId: "s-plain",
+    traceId: trace,
+    occurredAt: new Date(at),
+    receivedAt: new Date(at),
+    clientEventId: trace,
+    payload: { prompt: text },
+  });
+  await seedTraceEvents([
+    prompt("trace-own", BASE + 60_000, "how is the import going?"),
+    prompt("trace-next", BASE + 90_000, "is it done?"),
+    prompt("trace-later", BASE + 120_000, "a pasted log"),
+  ]);
   await client.query(`update trace_turns set turn_key = 'otlp:trace-own' where id = $1`, [turnId]);
   const example = await loadTurnExample(db as unknown as BoundReadDb, PROJECT_ID, turnId);
   assert.equal(example?.next, "is it done?");

@@ -105,7 +105,6 @@ export async function readSessionIssue(
   });
   if (!issue) return { state: "not_found", id: issueId, kind: parsed.kind };
   const steps = await readSessionStory(
-    db,
     projectId,
     sessionId,
     request.window,

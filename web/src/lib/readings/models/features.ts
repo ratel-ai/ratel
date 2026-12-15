@@ -13,6 +13,7 @@ import type { ModelTier } from "@/lib/contracts/models";
 /** A setting that has always named a Claude model, by its path in `config.ts`. */
 export type ClaudeModelSetting =
   | "models.analyst"
+  | "models.agentCheap"
   | "models.traceWorkflowLabel"
   | "models.topicsLabel"
   | "models.intentEngineName"
@@ -130,6 +131,24 @@ export const FEATURES = [
     tier: "fast",
     claudeDefault: HAIKU,
     does: "Drafts a test from a run",
+  },
+  {
+    id: "alert_draft",
+    kind: "text",
+    tier: "fast",
+    // The project agent's own model: an alert drafted from words runs where the agent runs.
+    settings: ["models.agentCheap"],
+    claudeDefault: HAIKU,
+    does: "Drafts an alert from a sentence, on the project agent's model",
+  },
+  {
+    id: "scorer_draft",
+    kind: "text",
+    tier: "fast",
+    // The project agent's own model, as `alert_draft`.
+    settings: ["models.agentCheap"],
+    claudeDefault: HAIKU,
+    does: "Drafts a scorer's criteria from a sentence, on the project agent's model",
   },
   {
     id: "session_issue_judge",

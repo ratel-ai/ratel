@@ -10,6 +10,12 @@ import {
   testPropertyIngest,
 } from "@/lib/ingest/properties/test-support";
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
+import {
+  readSpans,
+  readTraceSummaries,
+  receiveSpansAt,
+  truncateTraceTables,
+} from "./clickhouse-test-reads";
 import { backfillTraceProperties, propertyBackfillOptionsFromArgs } from "./property-backfill";
 import { erasePropertyValues } from "./property-values";
 import { refreshTraceSummaries } from "./summary-refresh";
@@ -24,17 +30,35 @@ const TRACE = "5b8efff798038103d269b633813fc60c";
 const OTHER_PROJECT = "33333333-3333-4333-8333-333333333333";
 const OTHER_TRACE = "7d0a1119b0250325f48bd855a52ee82e";
 
-async function snapshot(client: PGlite) {
-  const spans = await client.query(
-    `select project_id, span_id, properties, received_at from otel_spans order by project_id, span_id`,
+/** The stored spans and summaries, from ClickHouse. */
+async function snapshot(_client?: PGlite) {
+  const spans = (await readSpans()).map((row) => ({
+    project_id: row.projectId,
+    span_id: row.spanId,
+    properties: row.properties,
+    received_at: row.receivedAt,
+  }));
+  const summaries = (await readTraceSummaries()).map((row) => ({
+    project_id: row.projectId,
+    trace_id: row.traceId,
+    properties: row.properties,
+    updated_at: row.updatedAt,
+  }));
+  return { spans, summaries };
+}
+
+/** The properties of each stored span of a trace, by span id. */
+async function spanProperties(traceId: string) {
+  return Object.fromEntries(
+    (await readSpans())
+      .filter((row) => row.traceId === traceId)
+      .map((row) => [row.spanId, row.properties]),
   );
-  const summaries = await client.query(
-    `select project_id, trace_id, properties, updated_at from otel_trace_summaries order by project_id, trace_id`,
-  );
-  return { spans: spans.rows, summaries: summaries.rows };
 }
 
 async function setup() {
+  // Every test ingests the same traces, and the sweep walks every project's spans.
+  await truncateTraceTables();
   const { client, db } = await setupDb();
   await client.exec(`
     insert into projects (id, organization_id, name, slug)
@@ -46,6 +70,8 @@ async function setup() {
     projectId: OTHER_PROJECT,
     properties: ingest.capture,
   });
+  // The sweep reads a span once it is a minute old.
+  await receiveSpansAt(new Date(Date.now() - 120_000));
   await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
   return { client, db };
 }
@@ -75,11 +101,7 @@ test("the fill gives old traces the values of a newly indexed key, and a second 
     summaries: 1,
     batches: 1,
   });
-  const { rows: spans } = await client.query<{ span_id: string; properties: unknown }>(
-    `select span_id, properties from otel_spans where trace_id = $1 order by span_id`,
-    [TRACE],
-  );
-  assert.deepEqual(Object.fromEntries(spans.map((row) => [row.span_id, row.properties])), {
+  assert.deepEqual(await spanProperties(TRACE), {
     [ROOT]: { organization: "acme", release: "1.2.3", "app.plan": "pro" },
     [CHILD]: { organization: "other", release: "1.2.3", "app.plan": "free" },
   });
@@ -112,13 +134,10 @@ test("the fill gives old traces the values of a newly indexed key, and a second 
   });
   assert.deepEqual(await snapshot(client), after);
   // The sweep agrees with the fill.
-  await client.exec(`update otel_spans set received_at = now()`);
+  await receiveSpansAt(new Date(Date.now() - 61_000));
   await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
-  const { rows } = await client.query<{ properties: unknown }>(
-    `select properties from otel_trace_summaries where trace_id = $1`,
-    [TRACE],
-  );
-  assert.deepEqual(rows[0]?.properties, {
+  const [summary] = (await readTraceSummaries(PROJECT_ID)).filter((row) => row.traceId === TRACE);
+  assert.deepEqual(summary?.properties, {
     organization: "acme",
     release: "1.2.3",
     "app.plan": "pro",
@@ -147,28 +166,18 @@ test("spans older than the raw store fill from their stored attributes (RTL-1775
   const first = await backfillTraceProperties(db, { projectId: PROJECT_ID, apply: true });
   assert.equal(first.spans, 2);
   assert.equal(first.summaries, 1);
-  const { rows: spans } = await client.query<{ span_id: string; properties: unknown }>(
-    `select span_id, properties from otel_spans where trace_id = $1 order by span_id`,
-    [TRACE],
-  );
-  assert.deepEqual(Object.fromEntries(spans.map((row) => [row.span_id, row.properties])), {
+  assert.deepEqual(await spanProperties(TRACE), {
     [ROOT]: { organization: "acme", release: "1.2.3", "app.plan": "pro" },
     [CHILD]: { organization: "other", release: "1.2.3", "app.plan": "free" },
   });
-  const { rows: summaries } = await client.query<{ properties: unknown }>(
-    `select properties from otel_trace_summaries where project_id = $1 and trace_id = $2`,
-    [PROJECT_ID, TRACE],
-  );
+  const summaries = (await readTraceSummaries(PROJECT_ID)).filter((row) => row.traceId === TRACE);
   assert.deepEqual(summaries[0]?.properties, {
     organization: "acme",
     release: "1.2.3",
     "app.plan": "pro",
   });
   // The other project's trace is never read.
-  const { rows: other } = await client.query<{ properties: unknown }>(
-    `select properties from otel_trace_summaries where project_id = $1`,
-    [OTHER_PROJECT],
-  );
+  const other = await readTraceSummaries(OTHER_PROJECT);
   assert.deepEqual(other[0]?.properties, { organization: "acme", release: "1.2.3" });
 
   const second = await backfillTraceProperties(db, { projectId: PROJECT_ID, apply: true });
@@ -235,17 +244,15 @@ test("the erase removes one property's values from one project only", async () =
   const { client, db } = await setup();
   const erased = await erasePropertyValues(db, PROJECT_ID, "organization", 1);
   assert.deepEqual(erased, { spans: 2, traces: 1 });
-  const { rows } = await client.query<{ project_id: string; properties: unknown }>(
-    `select project_id, properties from otel_trace_summaries order by project_id`,
-  );
+  const rows = (await readTraceSummaries()).map((row) => ({
+    project_id: row.projectId,
+    properties: row.properties,
+  }));
   assert.deepEqual(rows, [
     { project_id: PROJECT_ID, properties: { release: "1.2.3" } },
     { project_id: OTHER_PROJECT, properties: { organization: "acme", release: "1.2.3" } },
   ]);
-  const { rows: spans } = await client.query<{ properties: unknown }>(
-    `select properties from otel_spans where project_id = $1 order by span_id`,
-    [PROJECT_ID],
-  );
+  const spans = (await readSpans(PROJECT_ID)).map((row) => ({ properties: row.properties }));
   assert.deepEqual(spans, [
     { properties: { release: "1.2.3" } },
     { properties: { release: "1.2.3" } },

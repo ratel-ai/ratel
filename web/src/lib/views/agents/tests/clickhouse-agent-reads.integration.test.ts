@@ -4,13 +4,6 @@ import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
-import { withTelemetryReads } from "@/lib/platform/clickhouse/read-store";
-import {
-  CLICKHOUSE_SKIP,
-  createTestClickHouse,
-  setClickHouseForWrites,
-  type TestClickHouse,
-} from "@/lib/platform/clickhouse/test-support";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import "@/lib/synthesis/traces/clickhouse-write";
@@ -23,11 +16,10 @@ import type { AgentWindow } from "../domain/types";
 
 /**
  * RTL-2248: the reads of the Agents page beyond its activity (the list, an agent's page with its
- * tools and MCP servers, the handoffs, the environments and the nav check) give the same rows with
- * their spans and traces read from ClickHouse (`clickhouse-agent-reads.ts`) as from Postgres. The
- * seed is the one of `clickhouse-activity.integration.test.ts`, with tool and MCP spans added. The
- * spans reach both stores through the dual write (ADR-0025). Against `TEST_CLICKHOUSE_URL`; without
- * it, nothing runs here.
+ * tools and MCP servers, the handoffs, the environments and the nav check) on ClickHouse
+ * (`clickhouse-agent-reads.ts`), with the overrides applied. The seed is the one of
+ * `clickhouse-activity.integration.test.ts`, with tool and MCP spans added; the spans reach
+ * ClickHouse through the app's writer.
  */
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -44,30 +36,20 @@ type TestDb = Parameters<typeof createDrizzleAgentStore>[0] &
   NonNullable<Parameters<typeof insertOtelSpans>[2]> &
   NonNullable<Parameters<typeof refreshTraceSummaries>[1]>;
 
-const skip = CLICKHOUSE_SKIP;
-let ch: TestClickHouse;
-let restore: () => Promise<void>;
 let client: PGlite;
 let db: TestDb;
 
 before(async () => {
-  if (skip) return;
-  ch = await createTestClickHouse();
-  restore = await setClickHouseForWrites(ch.settings);
   ({ client, db } = await seeded());
 });
 
 after(async () => {
-  if (skip) return;
   await client?.close();
-  await restore();
-  await ch.drop();
 });
 
-test("RTL-2248: the list, an agent's page, the handoffs, the environments and the nav check", {
-  skip,
-}, async () => {
-  await checkOtherReads("no override");
+test("RTL-2248: the list, an agent's page, the handoffs, the environments and the nav check", async () => {
+  const before = await checkOtherReads("no override");
+  assert.deepEqual(before.agents.sort(), [...AGENTS].sort(), "every agent listed");
   const overrides = createDrizzleAgentOverrideStore(db);
   await overrides.changeOverride(
     PROJECT_ID,
@@ -80,54 +62,60 @@ test("RTL-2248: the list, an agent's page, the handoffs, the environments and th
     { agentKey: "supervisor", displayName: "Boss" },
     "user_1",
   );
-  await checkOtherReads("writer merged into researcher, planner hidden, supervisor renamed");
+  const after = await checkOtherReads(
+    "writer merged into researcher, planner hidden, supervisor renamed",
+  );
+  assert.deepEqual(after.agents.sort(), ["researcher", "supervisor"], "merged and hidden left out");
+  assert.deepEqual(after.withHidden.sort(), ["planner", "researcher", "supervisor"]);
+  assert.deepEqual(
+    after.rows.find((row) => row.key === "researcher")?.mergedKeys,
+    ["writer"],
+    "the merged agent reads under its target",
+  );
+  assert.equal(after.rows.find((row) => row.key === "supervisor")?.displayName, "Boss");
 });
 
-/**
- * RTL-2248: the list, an agent's page, the handoffs, the environments and the nav check give the
- * same answer with their spans and traces read from ClickHouse as from Postgres.
- */
-async function checkOtherReads(label: string): Promise<void> {
+/** The reads on the whole window and on staging only; returns the whole window's list. */
+async function checkOtherReads(label: string) {
   const store = createDrizzleAgentStore(db);
-  const both = async <T>(name: string, read: () => Promise<T>): Promise<T> => {
-    const expected = await withTelemetryReads("postgres", read);
-    const actual = await withTelemetryReads("clickhouse", read);
-    assert.deepEqual(actual, expected, `${label}: ${name}`);
-    return expected;
-  };
   const windows: [string, AgentWindow][] = [
     ["the whole window", WINDOW],
     ["staging only", { ...WINDOW, environment: "staging" }],
   ];
   for (const [name, window] of windows) {
-    for (const showHidden of [true, false]) {
-      await both(`listAgents ${name} ${showHidden}`, () =>
-        store.listAgents(PROJECT_ID, window, { showHidden }),
-      );
-      await both(`listHandoffs ${name} ${showHidden}`, () =>
-        store.listHandoffs(PROJECT_ID, window, { showHidden }),
-      );
-    }
-    await both(`listAgentEnvironments ${name}`, () =>
-      store.listAgentEnvironments(PROJECT_ID, window),
+    const { agents, environments } = await store.listAgents(PROJECT_ID, window, {
+      showHidden: true,
+    });
+    assert.ok(agents.length > 0, `${label}: agents ${name}`);
+    assert.deepEqual(environments, ["prod", "staging"], `${label}: environments ${name}`);
+    assert.deepEqual(await store.listAgentEnvironments(PROJECT_ID, window), ["prod", "staging"]);
+    const handoffs = await store.listHandoffs(PROJECT_ID, window, { showHidden: true });
+    if (window === WINDOW) assert.ok(handoffs.length > 0, `${label}: handoffs ${name}`);
+    assert.ok(
+      handoffs.every((edge) => edge.from !== edge.to),
+      `${label}: no self-edge ${name}`,
     );
-    for (const key of [...AGENTS, "nobody"]) {
-      const detail = await both(`getAgent ${key} ${name}`, () =>
-        store.getAgent(PROJECT_ID, key, window),
-      );
+    assert.equal(await store.getAgent(PROJECT_ID, "nobody", window), null);
+    for (const key of AGENTS) {
+      const detail = await store.getAgent(PROJECT_ID, key, window);
       if (key === "supervisor" && name === "the whole window") {
         assert.ok(detail && detail.tools.length >= 2, "tools read");
         assert.ok(detail && detail.mcpServers.length >= 1, "MCP servers read");
       }
     }
   }
-  const projects = await both("projectsWithAgents", () =>
-    store.projectsWithAgents(
-      [OTHER_PROJECT_ID, "44444444-4444-4444-8444-444444444444", PROJECT_ID],
-      new Date(T0 + 3 * DAY),
-    ),
+  const projects = await store.projectsWithAgents(
+    [OTHER_PROJECT_ID, "44444444-4444-4444-8444-444444444444", PROJECT_ID],
+    new Date(T0 + 3 * DAY),
   );
-  assert.deepEqual(projects, [OTHER_PROJECT_ID, PROJECT_ID]);
+  assert.deepEqual(projects.sort(), [OTHER_PROJECT_ID, PROJECT_ID].sort());
+  const shown = await store.listAgents(PROJECT_ID, WINDOW);
+  const all = await store.listAgents(PROJECT_ID, WINDOW, { showHidden: true });
+  return {
+    agents: shown.agents.map((row) => row.key),
+    withHidden: all.agents.map((row) => row.key),
+    rows: all.agents,
+  };
 }
 
 // — Seed ————————————————————————————————————————————————————————————————————

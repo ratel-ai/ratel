@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
 import type { StoredSelfCorrections } from "@/lib/readings/trace-signals/self-corrections/run";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
 import {
@@ -95,11 +96,23 @@ async function exactReply(client: PGlite): Promise<string> {
 /** Run 1's reply, stored before events carried a trace id: found by its span id's hash. */
 async function hashedReply(client: PGlite): Promise<string> {
   const spanId = "00000000000000b2";
-  await client.query(
-    `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, attributes)
-     values ($1, $2, $3, $4, 'chat', 3, 'llm', $5, $5, 10, 0, '{}'::jsonb)`,
-    [randomUUID(), PROJECT_ID, TRACE(2), spanId, new Date(BASE + 60_000 + 5_500).toISOString()],
-  );
+  const at = new Date(BASE + 60_000 + 5_500);
+  await seedSpans([
+    {
+      id: randomUUID(),
+      projectId: PROJECT_ID,
+      traceId: TRACE(2),
+      spanId,
+      name: "chat",
+      kind: 3,
+      spanClass: "llm",
+      startedAt: at,
+      endedAt: at,
+      durationMs: 10,
+      statusCode: 0,
+      attributes: {},
+    },
+  ]);
   return insertCall(client, {
     traceId: null,
     spanId: null,

@@ -1,5 +1,5 @@
-import { and, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
-import { eventMetrics, events, otelLogs } from "@/lib/ingest/otlp/schema";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { eventMetrics, events } from "@/lib/ingest/otlp/schema";
 import { readTraceEvents } from "@/lib/ingest/trace-events/clickhouse-read";
 import { ch, chRows, fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
@@ -91,7 +91,7 @@ export async function loadSessionLens(
   ]);
   const [labels, calibrationMismatches] = await Promise.all([
     loadLabels(projectId, searchSteps, searchEvents, db),
-    loadCalibrationMismatches(projectId, searchSteps, searchEvents, db),
+    loadCalibrationMismatches(projectId, searchSteps, searchEvents),
   ]);
 
   const usedTools = new Set<string>();
@@ -257,13 +257,12 @@ async function loadLabels(
 
 /**
  * Comparison logs on the searches' traces whose arms disagreed on order, each given to the nearest
- * search of its trace. The logs come from ClickHouse when the trace reads use it (RTL-2248).
+ * search of its trace. The logs come from ClickHouse (RTL-2248).
  */
 export async function loadCalibrationMismatches(
   projectId: string,
   searches: readonly Extract<TimelineStep, { kind: "search" }>[],
   searchEvents: ReadonlyMap<string, SearchEvent>,
-  db: ReplayDb,
 ): Promise<CalibrationMismatch[]> {
   const byTrace = new Map<string, { step: number; at: number }[]>();
   for (const step of searches) {
@@ -281,36 +280,18 @@ export async function loadCalibrationMismatches(
   const to = new Date(Math.max(...times) + CALIBRATION_SLACK_MS);
   for (let i = 0; i < traceIds.length; i += ID_CHUNK) {
     const chunk = traceIds.slice(i, i + ID_CHUNK);
-    const rows = client
-      ? (
-          await chRows<{ traceId: string; occurred: string; selectionId: string | null }>(
-            client,
-            ch`SELECT trace_id AS traceId, toString(occurred_at) AS occurred,
-                experiment_selection_id AS selectionId
-              FROM logs FINAL
-              WHERE project_id = ${projectId} AND event_name = ${COMPARISON_EVENT}
-                AND trace_id IN ${chunk} AND occurred_at >= ${from} AND occurred_at <= ${to}
-                AND JSONType(ifNull(experiment_attrs, '{}'), ${EXACT_ORDER_KEY}) = 'Bool'
-                AND NOT JSONExtractBool(ifNull(experiment_attrs, '{}'), ${EXACT_ORDER_KEY})`,
-          )
-        ).map(({ occurred, ...row }) => ({ ...row, occurredAt: fromChDateTime(occurred) }))
-      : await db
-          .select({
-            traceId: otelLogs.traceId,
-            occurredAt: otelLogs.occurredAt,
-            selectionId: otelLogs.experimentSelectionId,
-          })
-          .from(otelLogs)
-          .where(
-            and(
-              eq(otelLogs.projectId, projectId),
-              eq(otelLogs.eventName, COMPARISON_EVENT),
-              inArray(otelLogs.traceId, chunk),
-              gte(otelLogs.occurredAt, from),
-              lte(otelLogs.occurredAt, to),
-              sql`jsonb_typeof(${otelLogs.experimentAttrs} -> ${EXACT_ORDER_KEY}) = 'boolean' and (${otelLogs.experimentAttrs} ->> ${EXACT_ORDER_KEY})::boolean = false`,
-            ),
-          );
+    const rows = (
+      await chRows<{ traceId: string; occurred: string; selectionId: string | null }>(
+        client,
+        ch`SELECT trace_id AS traceId, toString(occurred_at) AS occurred,
+            experiment_selection_id AS selectionId
+          FROM logs FINAL
+          WHERE project_id = ${projectId} AND event_name = ${COMPARISON_EVENT}
+            AND trace_id IN ${chunk} AND occurred_at >= ${from} AND occurred_at <= ${to}
+            AND JSONType(ifNull(experiment_attrs, '{}'), ${EXACT_ORDER_KEY}) = 'Bool'
+            AND NOT JSONExtractBool(ifNull(experiment_attrs, '{}'), ${EXACT_ORDER_KEY})`,
+      )
+    ).map(({ occurred, ...row }) => ({ ...row, occurredAt: fromChDateTime(occurred) }));
     for (const row of rows) {
       const candidates = byTrace.get(row.traceId ?? "") ?? [];
       const at = row.occurredAt.getTime();

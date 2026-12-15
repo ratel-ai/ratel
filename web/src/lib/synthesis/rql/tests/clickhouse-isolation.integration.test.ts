@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { openClickHouse } from "@/lib/platform/clickhouse/client";
-import { CLICKHOUSE_SKIP } from "@/lib/platform/clickhouse/test-support";
 import { createClickHouseRqlExecutor } from "../adapters/clickhouse-executor";
 import { RQL_PROJECT_KEY_SETTING, RQL_PROJECT_SETTING, rqlProjectKey } from "../clickhouse/access";
 import { migrateRqlClickHouse } from "../clickhouse/migrate";
@@ -28,7 +27,6 @@ const B = "22222222-2222-4222-8222-222222222222";
 let ch: RqlTestClickHouse;
 
 before(async () => {
-  if (CLICKHOUSE_SKIP) return;
   ch = await createRqlTestClickHouse();
   const at = (hoursAgo: number) => clickHouseTime(NOW, hoursAgo);
   await ch.insert("traces", [
@@ -125,7 +123,7 @@ before(async () => {
 });
 
 after(async () => {
-  if (!CLICKHOUSE_SKIP) await ch.drop();
+  await ch.drop();
 });
 
 /** Raw SQL as the user of RQL, with the settings given (none by default). */
@@ -160,15 +158,13 @@ async function run(text: string, project = A): Promise<RqlRunResult> {
   );
 }
 
-const skip = { skip: CLICKHOUSE_SKIP };
-
-test("a query reads the rows of its project only", skip, async () => {
+test("a query reads the rows of its project only", async () => {
   const result = await run("select trace_id from traces order by trace_id");
   assert.ok(result.ok, JSON.stringify(result));
   assert.deepEqual(result.rows, [["a1"], ["a2"]]);
 });
 
-test("the views alone isolate projects: raw SQL with no project filter", skip, async () => {
+test("the views alone isolate projects: raw SQL with no project filter", async () => {
   for (const view of ["events", "traces", "scores", "sessions", "users", "prompts", "tool_calls"]) {
     const rows = await raw(`SELECT * FROM ${ch.rqlDatabase}.${view}`, projectSettings(A));
     assert.ok(!JSON.stringify(rows).includes("b1"), `${view} has no row of B`);
@@ -177,14 +173,14 @@ test("the views alone isolate projects: raw SQL with no project filter", skip, a
   assert.deepEqual(rows, [["b1"]]);
 });
 
-test("a query without the project setting fails", skip, async () => {
+test("a query without the project setting fails", async () => {
   await assert.rejects(
     raw(`SELECT count() FROM ${ch.rqlDatabase}.traces`),
     /UNKNOWN_SETTING|Unknown setting/,
   );
 });
 
-test("a project without its key reads no row", skip, async () => {
+test("a project without its key reads no row", async () => {
   const rows = await raw(`SELECT trace_id FROM ${ch.rqlDatabase}.traces`, {
     [RQL_PROJECT_SETTING]: B,
     [RQL_PROJECT_KEY_SETTING]: rqlProjectKey(ch.password, A),
@@ -197,7 +193,7 @@ test("a project without its key reads no row", skip, async () => {
   assert.deepEqual(forged, []);
 });
 
-test("a query that names another project in its own SETTINGS reads no row", skip, async () => {
+test("a query that names another project in its own SETTINGS reads no row", async () => {
   const rows = await raw(
     `SELECT trace_id FROM ${ch.rqlDatabase}.traces SETTINGS ${RQL_PROJECT_SETTING} = '${B}'`,
     projectSettings(A),
@@ -205,7 +201,7 @@ test("a query that names another project in its own SETTINGS reads no row", skip
   assert.deepEqual(rows, []);
 });
 
-test("the user of RQL cannot write", skip, async () => {
+test("the user of RQL cannot write", async () => {
   for (const sql of [
     `INSERT INTO ${ch.telemetry.database}.traces (project_id, trace_id) VALUES ('${A}', 'x')`,
     `ALTER TABLE ${ch.telemetry.database}.traces DELETE WHERE 1`,
@@ -225,7 +221,7 @@ test("the user of RQL cannot write", skip, async () => {
   }
 });
 
-test("the user of RQL cannot set another setting", skip, async () => {
+test("the user of RQL cannot set another setting", async () => {
   for (const settings of <Record<string, string>[]>[
     { max_execution_time: "100" },
     { readonly: "0" },
@@ -246,7 +242,7 @@ test("the user of RQL cannot set another setting", skip, async () => {
   );
 });
 
-test("the user of RQL reads nothing but the views and their tables", skip, async () => {
+test("the user of RQL reads nothing but the views and their tables", async () => {
   for (const sql of [
     `SELECT count() FROM ${ch.telemetry.database}.logs`,
     `SELECT count() FROM ${ch.telemetry.database}.ratel_migrations`,
@@ -269,7 +265,7 @@ test("the user of RQL reads nothing but the views and their tables", skip, async
   assert.deepEqual(rows, [[A]]);
 });
 
-test("through the executor, a wrong project key reads no row", skip, async () => {
+test("through the executor, a wrong project key reads no row", async () => {
   const readOnly = await run("select trace_id from traces");
   assert.ok(readOnly.ok);
   const wrong = createClickHouseRqlExecutor({
@@ -293,7 +289,7 @@ test("through the executor, a wrong project key reads no row", skip, async () =>
   assert.deepEqual(none.rows, [[0]], "a wrong key reads no row");
 });
 
-test("a wrong login is rql_unavailable", skip, async () => {
+test("a wrong login is rql_unavailable", async () => {
   const client = await openClickHouse(
     { ...ch.telemetry.settings, user: ch.user, password: "wrong" },
     { database: ch.rqlDatabase },
@@ -322,13 +318,13 @@ test("a wrong login is rql_unavailable", skip, async () => {
 });
 
 for (const table of RQL_TABLES)
-  test(`every column of ${table.name} reads on ClickHouse`, skip, async () => {
+  test(`every column of ${table.name} reads on ClickHouse`, async () => {
     const result = await run(`select * from ${table.name}`);
     assert.ok(result.ok, JSON.stringify(result));
     assert.ok(!JSON.stringify(result.rows).includes("b1"));
   });
 
-test("events joins a lookup only for a column that names it", skip, async () => {
+test("events joins a lookup only for a column that names it", async () => {
   const compiled = await compileRql("select span_id, model from events", { now: NOW });
   assert.ok(compiled.ok && compiled.query);
   assert.ok(!printClickHouse(compiled.query, 10).sql.includes("lookup_"));
@@ -340,14 +336,14 @@ test("events joins a lookup only for a column that names it", skip, async () => 
   assert.ok(sql.includes("lookup_trace_tools") && !sql.includes("lookup_llm_calls"), sql);
 });
 
-test("the lookups give the values of the Postgres views", skip, async () => {
+test("the lookups give the values of the catalog", async () => {
   const events = await run(
     "select span_id, tools, tasks, cache_write_tokens, finish_reason from events order by span_id",
   );
   assert.ok(events.ok, JSON.stringify(events));
   assert.deepEqual(events.rows, [
     ["llm", ["search"], ["task-1"], 7, "stop"],
-    // Not a model call: no cache write tokens and no finish reason, as in Postgres.
+    // Not a model call: no cache write tokens and no finish reason.
     ["tool", ["search"], ["task-1"], null, null],
   ]);
   const traces = await run("select trace_id, tasks from traces order by trace_id");
@@ -363,7 +359,7 @@ test("the lookups give the values of the Postgres views", skip, async () => {
   assert.deepEqual(scores.rows, [["helpful", "check", "s", ["m"], 0.5]]);
 });
 
-test("migrating again keeps the views, the user and its wall", skip, async () => {
+test("migrating again keeps the views, the user and its wall", async () => {
   const settings = { ...ch.telemetry.settings, rqlUser: ch.user, rqlPassword: ch.password };
   assert.deepEqual(
     await migrateRqlClickHouse({ settings, rqlDatabase: ch.rqlDatabase, log: () => undefined }),

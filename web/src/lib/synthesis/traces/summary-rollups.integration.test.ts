@@ -1,27 +1,26 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import type { getDb } from "@/lib/platform/db/client";
-import { recordStatements, rowsScanned } from "@/lib/platform/db/plan-test-support";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import {
-  getTraceAggregates,
-  getTraceDailyAggregates,
-  getTraceKpis,
-  type TraceAggregateSummary,
-} from "@/lib/synthesis/traces/queries";
-import { summaryGaps } from "@/lib/synthesis/traces/summary-gaps";
+  readTraceSummaries,
+  receiveSpansAt,
+  truncateTraceTables,
+  updateClickHouse,
+} from "@/lib/synthesis/traces/clickhouse-test-reads";
+import { getTraceAggregates, type TraceAggregateSummary } from "@/lib/synthesis/traces/queries";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 
 /**
  * The differential test of `getTraceAggregates`: the database's figures against `figuresOf`, the
  * same definition written over the plain span rows. The runs are random, from a fixed seed, with
- * every shape that a summary row and its spans can disagree on. Each state of the summaries (never
- * swept, swept, swept with later spans, rows of an old version) must give the same figures.
+ * every shape that a summary row and its spans can disagree on. Each state of the summaries in
+ * ClickHouse (never swept, swept, swept with later spans, rows of an old version) must give the
+ * same figures.
  */
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -44,6 +43,8 @@ let db: TestDb;
 let spans: NewOtelSpan[];
 
 before(async () => {
+  // The sweep walks every project's spans.
+  await truncateTraceTables();
   client = await createMigratedPGlite();
   db = drizzle(client, { schema }) as unknown as TestDb;
   await client.exec(`
@@ -65,40 +66,23 @@ test("no summary is written yet: the figures come from the spans", async () => {
 });
 
 test("every summary is written: the same figures", async () => {
+  // The sweep reads a span once it is a minute old.
+  await receiveSpansAt(new Date(Date.now() - 120_000));
   await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+  assert.equal(
+    (await readTraceSummaries(PROJECT_ID)).length,
+    new Set(spans.map((row) => row.traceId)).size,
+  );
   await assertFigures();
 });
 
-test("a run with a summary is read from it, not from its spans", async () => {
-  const [window] = WINDOWS;
-  const [run] = runsIn(spans, window);
-  const tokens = async () => (await getTraceAggregates(PROJECT_ID, window, db)).totalTokens;
-  const was = await tokens();
-  const add = (n: number) =>
-    db.execute(sql`update otel_trace_summaries set input_tokens = input_tokens + ${n}
-      where project_id = ${PROJECT_ID} and trace_id = ${run.traceId}`);
-  await add(1_000_000);
-  assert.equal(await tokens(), was + 1_000_000);
-  await add(-1_000_000);
-});
-
-test("with every summary written, only the runs that cross into the window are gaps", async () => {
-  for (const window of WINDOWS) {
-    const crossing = [...Map.groupBy(spans, (row) => row.traceId)].filter(([, all]) => {
-      const roots = all.filter((row) => row.parentSpanId === null);
-      const first = Math.min(...(roots.length > 0 ? roots : all).map((row) => +row.startedAt));
-      const inWindow = (row: NewOtelSpan) =>
-        row.startedAt >= window.since && row.startedAt < window.until;
-      return first < +window.since && all.some(inWindow);
-    });
-    const gaps = await summaryGaps(PROJECT_ID, window, db);
-    assert.deepEqual(gaps?.sort(), crossing.map(([traceId]) => traceId).sort());
-  }
-});
-
 test("summaries of an old version, without the root's own status: the same figures", async () => {
-  await db.execute(sql`update otel_trace_summaries set root_error = null, run_failed = null
-    where trace_id in (select trace_id from otel_trace_summaries order by trace_id limit 60)`);
+  const old = (await readTraceSummaries(PROJECT_ID)).slice(0, 60).map((row) => `'${row.traceId}'`);
+  await updateClickHouse(
+    "traces",
+    "root_error = NULL, run_failed = NULL",
+    `project_id = '${PROJECT_ID}' AND trace_id IN (${old.join(", ")})`,
+  );
   await assertFigures();
 });
 
@@ -112,90 +96,6 @@ test("spans that came after the last sweep count at once", async () => {
   await insertOtelSpans(PROJECT_ID, late, db);
   spans = [...spans, ...late];
   await assertFigures();
-});
-
-test("a window of more runs than the id limit: the same figures, from a scan of the window", async () => {
-  // A long history far before every window: the read must not scan it.
-  const history = randomRuns(3_000, 13).map((row) => ({
-    ...row,
-    startedAt: new Date(+row.startedAt - 40 * DAY),
-    endedAt: new Date(+row.startedAt - 40 * DAY),
-  }));
-  await insertOtelSpans(PROJECT_ID, history, db);
-  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
-  // Received and swept long ago, as a project's history is.
-  await client.exec(`
-    update otel_spans set received_at = started_at + interval '1 minute'
-      where started_at < '${new Date(TODAY - 30 * DAY).toISOString()}';
-    update otel_trace_summaries
-      set spans_max_received_at = started_at + interval '3 days', updated_at = started_at + interval '3 days'
-      where started_at < '${new Date(TODAY - 30 * DAY).toISOString()}';
-    analyze;
-  `);
-  const limits = { maxWindowTraceIds: 3 };
-  for (const window of WINDOWS) {
-    assert.ok(runsIn(spans, window).length > limits.maxWindowTraceIds);
-    assert.deepEqual(
-      await getTraceKpis(PROJECT_ID, window, db, limits),
-      await getTraceKpis(PROJECT_ID, window, db),
-      window.since.toISOString(),
-    );
-    assert.deepEqual(
-      await getTraceKpis(PROJECT_ID, { ...window, unifiedRunStatus: true }, db, limits),
-      await getTraceKpis(PROJECT_ID, { ...window, unifiedRunStatus: true }, db),
-    );
-    assert.deepEqual(
-      await getTraceDailyAggregates(PROJECT_ID, window, db, limits),
-      await getTraceDailyAggregates(PROJECT_ID, window, db),
-    );
-    assert.equal(
-      (await getTraceKpis(PROJECT_ID, window, db, limits)).traceCount,
-      runsIn(spans, window).length,
-    );
-  }
-  const window = WINDOWS[3];
-  const { statements } = await recordStatements(db, (logged) =>
-    getTraceKpis(PROJECT_ID, window, logged, limits),
-  );
-  for (const statement of statements) {
-    const scanned = await rowsScanned(client, statement);
-    assert.ok(scanned < history.length, `${scanned} rows: ${statement.sql}`);
-  }
-});
-
-test("a project the planner's statistics do not know: no step runs one time per span", async () => {
-  // Its own database: the statistics are of the other project only, as after a load that no
-  // ANALYZE has seen. The planner then expects one row from each scan of the project.
-  const fresh = await createMigratedPGlite();
-  try {
-    const freshDb = drizzle(fresh, { schema }) as unknown as TestDb;
-    await fresh.exec(`
-      insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
-      insert into projects (id, organization_id, name, slug) values
-        ('${PROJECT_ID}', '${ORGANIZATION_ID}', 'Agent', 'agent'),
-        ('${OTHER_PROJECT_ID}', '${ORGANIZATION_ID}', 'Other', 'other');
-    `);
-    await insertOtelSpans(OTHER_PROJECT_ID, randomRuns(240, 11), freshDb);
-    await refreshTraceSummaries({ visibilityLagMs: 0 }, freshDb);
-    await fresh.exec("vacuum analyze");
-    const rows = randomRuns(240, 7);
-    await insertOtelSpans(PROJECT_ID, rows, freshDb);
-
-    const window = { since: new Date(TODAY - 5 * DAY), until: new Date(TODAY) };
-    for (const state of ["not swept", "swept"]) {
-      const { result, statements } = await recordStatements(freshDb, (db) =>
-        getTraceAggregates(PROJECT_ID, window, db),
-      );
-      assert.equal(result.count, runsIn(rows, window).length);
-      for (const statement of statements) {
-        const scanned = await rowsScanned(fresh, statement);
-        assert.ok(scanned <= 3 * rows.length, `${state}: ${scanned} rows, ${statement.sql}`);
-      }
-      await refreshTraceSummaries({ visibilityLagMs: 0 }, freshDb);
-    }
-  } finally {
-    await fresh.close();
-  }
 });
 
 async function assertFigures() {

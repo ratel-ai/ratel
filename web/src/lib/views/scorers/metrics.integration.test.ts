@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import type { MetricQuery } from "@/lib/contracts/query";
+import { seedScores, seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
+import { writeClickHouse } from "@/lib/platform/clickhouse/write";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { resolveRange } from "@/lib/synthesis/dashboard";
 import { type MetricsDb, QueryError, runQuery } from "@/lib/synthesis/metrics/query";
-import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
-import { traceScorers, traceScores } from "./schema";
+import type { NewTraceSummary } from "@/lib/synthesis/traces/schema";
+import { scorersReader } from "./clickhouse-write";
+import { traceScorers } from "./schema";
 import { checkDraft, judgeDraft } from "./test-support";
 import "./metrics";
 
@@ -59,14 +62,13 @@ before(async () => {
     },
     { ...checkDraft({ name: "Theirs" }), ...by, id: FOREIGN, projectId: OTHER },
   ]);
-  await orm
-    .insert(otelTraceSummaries)
-    .values([
-      summary("t1", ["gpt-4o"], "support", "prod"),
-      summary("t2", ["gpt-4o", "haiku"], "support", "staging"),
-      summary("t3", ["haiku"], "billing", "prod"),
-    ]);
-  await orm.insert(traceScores).values([
+  await copyScorers();
+  await seedTraceSummaries([
+    summary("t1", ["gpt-4o"], "support", "prod"),
+    summary("t2", ["gpt-4o", "haiku"], "support", "staging"),
+    summary("t3", ["haiku"], "billing", "prod"),
+  ]);
+  await seedScores([
     verdict(FAST, "t1", true),
     verdict(FAST, "t2", false),
     verdict(FAST, "t3", true),
@@ -125,6 +127,7 @@ test("grouped by scorer, a series is keyed by the scorer and named after it", as
 
 test("two scorers of one name stay two series, told apart", async () => {
   await orm.execute(`update trace_scorers set name = 'Fast' where id = '${POLITE}'`);
+  await copyScorers();
   try {
     const { series } = await run("scorer_pass_rate", "rate", { dimensions: ["scorer"] });
     assert.deepEqual(
@@ -133,6 +136,7 @@ test("two scorers of one name stay two series, told apart", async () => {
     );
   } finally {
     await orm.execute(`update trace_scorers set name = 'Polite' where id = '${POLITE}'`);
+    await copyScorers();
   }
 });
 
@@ -193,7 +197,7 @@ function summary(
   models: string[],
   serviceName: string,
   environment: string,
-): typeof otelTraceSummaries.$inferInsert {
+): NewTraceSummary {
   return {
     projectId: PROJECT,
     traceId,
@@ -208,6 +212,20 @@ function summary(
     serviceName,
     environment,
   };
+}
+
+/** The scorers as ClickHouse's `scorers` holds them: the metrics read their names there. */
+function copyScorers(): Promise<void> {
+  return writeClickHouse(
+    orm as never,
+    scorersReader,
+    [FAST, POLITE, DEPTH]
+      .map((key) => ({ projectId: PROJECT, key }))
+      .concat({
+        projectId: OTHER,
+        key: FOREIGN,
+      }),
+  );
 }
 
 function verdict(scorerId: string, traceId: string, passed: boolean) {

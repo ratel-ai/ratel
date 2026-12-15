@@ -15,6 +15,7 @@ import type {
   TraceFacetFilters,
   TraceSummary,
 } from "./queries";
+import { isRelativeExpression, parseTimeExpression } from "./time-expression";
 
 export type TraceSearchParamValue = string | readonly string[] | undefined;
 
@@ -190,6 +191,11 @@ export type TraceSpanView = Omit<
 /** Window every telemetry surface falls back to when `?range=` is absent or invalid. */
 export const DEFAULT_TRACE_RANGE: RangePreset = "7d";
 
+/** RTL-25: the rolling last 24 hours, a Traces-only preset that ends now rather than on a day. */
+export const ROLLING_DAY_RANGE = "24h";
+/** A Traces window's quick preset: a day-based one, or the rolling last 24 hours. */
+export type TraceRangePreset = RangePreset | typeof ROLLING_DAY_RANGE;
+
 const DAY_MS = 86_400_000;
 const MAX_TRACE_RANGE_DAYS = 372;
 const MAX_TRACE_DAY = "9999-12-30";
@@ -262,7 +268,10 @@ export function resolveTraceListView(
     queryOptions: {
       since: range.since,
       until: range.until,
-      ...(exactInstants(params) ? { summaryWindow: true } : {}),
+      // Two instants (an exact range, or the rolling last 24 hours) select runs by their start.
+      ...(exactInstants(params) || isRollingDay(params) || relativeInstants(params, now)
+        ? { summaryWindow: true }
+        : {}),
       rootName: rootName || undefined,
       ...(name ? { spanName: name } : {}),
       ...(model ? { model } : {}),
@@ -801,7 +810,68 @@ function isInstant(value: unknown): value is string {
   return typeof value === "string" && INSTANT.test(value) && !Number.isNaN(Date.parse(value));
 }
 
+/**
+ * RTL-25: a relative From and To (`from=now-6h&to=now`, no `range`), as the time picker writes
+ * them: both read as times against now, and at least one relative. Null for any other range.
+ */
+export function relativeBounds(params: TraceListSearchParams): { from: string; to: string } | null {
+  if (textParam(params.range) !== "") return null;
+  const from = textParam(params.from);
+  const to = textParam(params.to);
+  if (!isRelativeExpression(from) && !isRelativeExpression(to)) return null;
+  return from && to ? { from, to } : null;
+}
+
+/**
+ * The two instants of a relative range against now, or null when it is not one or cannot be
+ * read: a From or To that is not a time, an end not after the start, or more than the longest
+ * window.
+ */
+export function relativeInstants(
+  params: TraceListSearchParams,
+  now: Date,
+): { from: string; to: string; since: Date; until: Date } | null {
+  const bounds = relativeBounds(params);
+  if (!bounds) return null;
+  const since = parseTimeExpression(bounds.from, now);
+  const until = parseTimeExpression(bounds.to, now, { roundUp: true });
+  if (!since || !until) return null;
+  const span = until.getTime() - since.getTime();
+  return span > 0 && span <= MAX_TRACE_RANGE_DAYS * DAY_MS ? { ...bounds, since, until } : null;
+}
+
+/** The longest window, in days. */
+export const MAX_TRACE_WINDOW_DAYS = MAX_TRACE_RANGE_DAYS;
+
+/** Whether the window is the rolling last 24 hours (`range=24h`, its first value). */
+export function isRollingDay(params: TraceListSearchParams): boolean {
+  return textParam(params.range) === ROLLING_DAY_RANGE;
+}
+
 export function resolveTraceRange(params: TraceListSearchParams, now: Date): ResolvedRange {
+  const relative = relativeBounds(params);
+  if (relative) {
+    // Read against now, as an exact range is read; its days are what the chart and labels know.
+    const since = parseTimeExpression(relative.from, now);
+    const until = parseTimeExpression(relative.to, now, { roundUp: true });
+    const span = since && until ? until.getTime() - since.getTime() : -1;
+    if (since && until && span > 0 && span <= MAX_TRACE_RANGE_DAYS * DAY_MS) {
+      const last = new Date(until.getTime() - 1);
+      const days = resolveTraceRange(
+        { range: "custom", from: utcDay(since), to: utcDay(last) },
+        now,
+      );
+      return { ...days, since, until, label: `${relative.from} to ${relative.to}` };
+    }
+    return resolveTraceRange({}, now);
+  }
+  if (isRollingDay(params)) {
+    // RTL-25: the 24 hours before now, by the instant, read like an exact range (its days are only
+    // what the chart and the labels know). The Traces picker names it from the URL.
+    const since = new Date(now.getTime() - DAY_MS);
+    const days = resolveTraceRange({ range: "custom", from: utcDay(since), to: utcDay(now) }, now);
+    return { ...days, since, until: now, label: "last 24 hours" };
+  }
   const exact = exactInstants(params);
   if (exact) {
     // Its days are what the charts and the labels know; the window is the instants.

@@ -1,4 +1,4 @@
-import { postgresParitySuite } from "./metric-rql-parity-suite";
+import { metricRqlParitySuite } from "./metric-rql-parity-suite";
 
-/** The second share of the parity matrix of the form and RQL, with RQL on Postgres. */
-postgresParitySuite(import.meta.filename);
+/** The second share of the parity matrix of the form and RQL. */
+metricRqlParitySuite(import.meta.filename);

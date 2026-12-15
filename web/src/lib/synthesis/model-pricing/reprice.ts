@@ -15,12 +15,12 @@ import {
 import { loadPriceBook } from "@/lib/ingest/model-pricing/price-book";
 import { projectModelPrices } from "@/lib/ingest/model-pricing/schema";
 import { loadPriceOverrides } from "@/lib/ingest/model-pricing/store";
-import { modelCallsReader, spansReader } from "@/lib/ingest/otlp/clickhouse-write";
+import { modelCallsReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { GEN_AI } from "@/lib/ingest/otlp/constants";
 import { EMITTER_COST_KEYS, plausibleCostUsd } from "@/lib/ingest/otlp/emitter-cost";
-import { eventMetrics, events, otelSpans } from "@/lib/ingest/otlp/schema";
+import { eventMetrics, events } from "@/lib/ingest/otlp/schema";
 import { costFor, extendsByDate, type PriceBook, resolvePrice } from "@/lib/ingest/pricing";
-import { onlyReadClient } from "@/lib/platform/clickhouse/only";
+import { onlyClient } from "@/lib/platform/clickhouse/only";
 import { all, type ChSql, ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
@@ -30,8 +30,8 @@ import { recomputeTraceSummaries } from "@/lib/synthesis/traces/summary-refresh"
 
 /**
  * Re-price stored model calls (RC-482). Ingest prices a call once, with the
- * prices of that moment, and stores the cost on `otel_spans`, `events` and
- * `event_metrics`. A price added later (to the built-in table or as the
+ * prices of that moment, and stores the cost on the span (`spans` in ClickHouse),
+ * `events` and `event_metrics`. A price added later (to the built-in table or as the
  * project's own) reaches stored rows only through here:
  *
  * - {@link repriceProjectModel}: after a project's price of a model changed,
@@ -55,7 +55,7 @@ import { recomputeTraceSummaries } from "@/lib/synthesis/traces/summary-refresh"
 export type RepriceDb = Pick<ReturnType<typeof getDb>, "select" | "execute" | "transaction">;
 
 export interface RepriceResult {
-  /** `otel_spans` rows whose cost changed. */
+  /** Spans whose cost changed. */
   spans: number;
   /** `events` rows (and their `event_metrics`) whose cost changed. */
   events: number;
@@ -83,11 +83,6 @@ export interface CostChange {
 
 const PAGE = 1_000;
 const CACHE_WRITE_KEY = GEN_AI.usageCacheCreation;
-/** The emitter's own cost keys, off the stored span's attributes, in priority order. */
-const EMITTER_COSTS = sql<(string | null)[]>`array[${sql.join(
-  EMITTER_COST_KEYS.map((key) => sql`${otelSpans.attributes} ->> ${key}`),
-  sql`, `,
-)}]`;
 
 /**
  * Restate the rows of one project that the price key `model` prices: `model`
@@ -142,8 +137,6 @@ export async function repriceProjectModel(
     );
   };
   const spans = await repriceSpans(
-    db,
-    and(eq(otelSpans.projectId, projectId), startsWith(otelSpans.model, model)),
     ch`project_id = ${projectId} AND startsWith(model, ${model})`,
     write,
     log,
@@ -176,8 +169,6 @@ export async function repriceUnpriced(
     return updates.length;
   };
   const spans = await repriceSpans(
-    db,
-    and(isNull(otelSpans.costUsd), projectId ? eq(otelSpans.projectId, projectId) : undefined),
     all(ch`cost_usd IS NULL`, projectId ? ch`project_id = ${projectId}` : undefined),
     write,
     log,
@@ -228,7 +219,7 @@ export async function repriceStored(
         await withClickHouseWrites(db, () => db.transaction((tx) => apply(tx, updates)));
       return updates.length;
     };
-  const scope = (column: typeof otelSpans.projectId | typeof events.projectId) =>
+  const scope = (column: typeof events.projectId) =>
     and(
       projectId ? eq(column, projectId) : undefined,
       excludeOrganizationIds.length > 0
@@ -251,8 +242,6 @@ export async function repriceStored(
         ).map((row) => row.id)
       : [];
   const spans = await repriceSpans(
-    db,
-    and(isNotNull(otelSpans.costUsd), scope(otelSpans.projectId)),
     all(
       ch`cost_usd IS NOT NULL`,
       projectId ? ch`project_id = ${projectId}` : undefined,
@@ -315,41 +304,23 @@ interface PricedRow {
   metricCostUsd?: string | null;
 }
 
+/** The spans of `where` (on ClickHouse's `spans`) with usage, a page at a time, priced on a stage. */
 async function repriceSpans(
-  db: RepriceDb,
-  where: SQL | undefined,
-  /** `where` on ClickHouse's `spans`, for the setting `telemetry.clickhouse.only`. */
-  chWhere: ChSql,
+  where: ChSql,
   write: PageWriter,
   log?: RepriceOptions["log"],
 ): Promise<number | typeof STALE> {
   let changed = 0;
   let after: string | null = null;
-  const client = await onlyReadClient();
+  const client = await onlyClient();
   for (;;) {
-    const rows: PricedRow[] = client
-      ? await clickHouseSpanPage(client, chWhere, after)
-      : await db
-          .select({
-            id: otelSpans.id,
-            projectId: otelSpans.projectId,
-            model: otelSpans.model,
-            inputTokens: otelSpans.inputTokens,
-            outputTokens: otelSpans.outputTokens,
-            cachedTokens: otelSpans.cachedTokens,
-            written: sql<string | null>`${otelSpans.attributes} ->> ${CACHE_WRITE_KEY}`,
-            emitterCosts: EMITTER_COSTS,
-            costUsd: otelSpans.costUsd,
-          })
-          .from(otelSpans)
-          .where(and(where, hasUsage(otelSpans), after ? gt(otelSpans.id, after) : undefined))
-          .orderBy(asc(otelSpans.id))
-          .limit(PAGE);
+    const rows = await clickHouseSpanPage(client, where, after);
     if (rows.length === 0) return changed;
     after = rows[rows.length - 1]!.id;
     const traceOf = new Map(rows.map((row) => [row.id, row]));
     const written = await write(rows, (tx, updates) =>
-      // With ClickHouse as the only store, the update runs on a stage of the page's traces.
+      // The update runs on a stage of the page's traces, which writes the changed spans and
+      // summaries to ClickHouse (`clickhouse-stage.ts`).
       withClickHouseStage(tx, async () => {
         await stageTraces(
           updates.flatMap((update) => {
@@ -358,18 +329,13 @@ async function repriceSpans(
           }),
         );
         const result = await tx.execute(sql`
-        update ${otelSpans} as t set cost_usd = v.cost::numeric
+        update otel_spans as t set cost_usd = v.cost::numeric
         from (values ${valuesList(updates)}) as v(id, cost)
         where t.id = v.id::uuid
-        returning t.id, t.project_id, t.trace_id`);
+        returning t.project_id, t.trace_id`);
         const traces = (
-          result as unknown as { rows: Array<{ id: string; project_id: string; trace_id: string }> }
+          result as unknown as { rows: Array<{ project_id: string; trace_id: string }> }
         ).rows;
-        await writeClickHouse(
-          tx,
-          spansReader,
-          traces.map((row) => ({ projectId: row.project_id, key: row.id })),
-        );
         await recomputeTraceSummaries(
           tx,
           traces.map((trace) => ({ projectId: trace.project_id, traceId: trace.trace_id })),
@@ -390,10 +356,10 @@ async function repriceEvents(
 ): Promise<number | typeof STALE> {
   let changed = 0;
   let after: string | null = null;
-  const client = await onlyReadClient();
+  const client = await onlyClient();
   for (;;) {
     // The cache-write count is not an `events` column: ingest read it off the
-    // anchor span, which the event keeps by trace and span id.
+    // anchor span, which the event keeps by trace and span id (`anchorSpanKeys`).
     const rows: PricedRow[] = await db
       .select({
         id: events.id,
@@ -404,29 +370,20 @@ async function repriceEvents(
         inputTokens: events.inputTokens,
         outputTokens: events.outputTokens,
         cachedTokens: events.cachedTokens,
-        written: sql<string | null>`${otelSpans.attributes} ->> ${CACHE_WRITE_KEY}`,
-        emitterCosts: EMITTER_COSTS,
+        written: sql<string | null>`null`,
+        emitterCosts: sql<(string | null)[] | null>`null`,
         costUsd: events.costUsd,
         metricCostUsd: sql<
           string | null
         >`case when ${eventMetrics.eventId} is null then ${events.costUsd} else ${eventMetrics.costUsd} end`,
       })
       .from(events)
-      .leftJoin(
-        otelSpans,
-        and(
-          eq(otelSpans.projectId, events.projectId),
-          eq(otelSpans.traceId, events.traceId),
-          eq(otelSpans.spanId, events.spanId),
-        ),
-      )
       .leftJoin(eventMetrics, eq(eventMetrics.eventId, events.id))
       .where(and(where, hasUsage(events), after ? gt(events.id, after) : undefined))
       .orderBy(asc(events.id))
       .limit(PAGE);
     if (rows.length === 0) return changed;
-    // With ClickHouse as the only store, the anchor span's keys come from ClickHouse.
-    if (client) await anchorSpanKeys(client, rows);
+    await anchorSpanKeys(client, rows);
     after = rows[rows.length - 1]!.id;
     const written = await write(rows, async (tx, updates) => {
       const repriced = await tx.execute(sql`
@@ -570,7 +527,7 @@ function round(usd: number): number {
 }
 
 /** Ingest prices a call only when it reported input or output tokens. */
-function hasUsage(table: typeof otelSpans | typeof events): SQL | undefined {
+function hasUsage(table: typeof events): SQL | undefined {
   return and(
     isNotNull(table.model),
     or(isNotNull(table.inputTokens), isNotNull(table.outputTokens)),
@@ -578,7 +535,7 @@ function hasUsage(table: typeof otelSpans | typeof events): SQL | undefined {
 }
 
 /** A cheap first cut: `column` starts with `model`. The exact rule (a dated id of the key) runs in code. */
-function startsWith(column: typeof otelSpans.model | typeof events.model, model: string): SQL {
+function startsWith(column: typeof events.model, model: string): SQL {
   return sql`left(${column}, char_length(${model})) = ${model}`;
 }
 
@@ -603,7 +560,7 @@ type ChPricedRow = Omit<PricedRow, "inputTokens" | "outputTokens" | "cachedToken
   cachedTokens: string | number | null;
 };
 
-/** A page of `repriceSpans` from ClickHouse's `spans`: the same rows, in the same order. */
+/** A page of `repriceSpans` from ClickHouse's `spans`, in id order. */
 async function clickHouseSpanPage(
   client: ClickHouseClient,
   where: ChSql,

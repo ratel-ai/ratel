@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
-import { resetConfigForTests } from "@/config";
 import { LOCAL_ORGANIZATION_ID } from "@/lib/adapters/oss/session";
 import { seedSiteCopilot } from "@/lib/console/seed/site-copilot-seed";
 import { insertOtelLogs, insertOtelSpans } from "@/lib/ingest/otlp/queries";
@@ -10,19 +9,9 @@ import type { McpAuthContext } from "@/lib/mcp/auth";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { calibrationOperations } from "@/lib/mcp/operations/calibration";
 import { buildRegistry } from "@/lib/mcp/registry";
-import { telemetryReadStore, withTelemetryReads } from "@/lib/platform/clickhouse/read-store";
-import { setClickHouseReadinessForTest } from "@/lib/platform/clickhouse/readiness-state";
-import {
-  CLICKHOUSE_SKIP,
-  createTestClickHouse,
-  setClickHouseForWrites,
-  type TestClickHouse,
-} from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import "@/lib/ingest/otlp/clickhouse-write";
-import "@/lib/ingest/trace-events/clickhouse-write";
 import { createCalibrationQueries } from "@/lib/synthesis/experiments/calibration-queries";
 import { createCalibrationService } from "@/lib/synthesis/experiments/calibration-service";
 import type { ComparisonFilterSelection } from "@/lib/synthesis/experiments/calibration-types";
@@ -48,13 +37,11 @@ import {
 } from "@/lib/synthesis/traces/experiment-queries";
 
 /**
- * The experiment and calibration reads give the same result from ClickHouse as from Postgres
- * (ADR-0025). The Site Copilot seed plus one experiment with two arms (`control` serves,
- * `candidate` shadows) go to Postgres (PGlite) and, by the dual write, to ClickHouse: tagged spans
- * (roots, model calls, searches, a trace with both arms, a trace whose root is out of the window)
- * and the lifecycle log records (results, comparisons, skips, fallbacks, drops, outcomes,
- * invocations). Each read, and the MCP calibration operations, run on both stores.
- * Against `TEST_CLICKHOUSE_URL`; without it, only the switch test runs.
+ * The experiment and calibration reads on ClickHouse (ADR-0025). The Site Copilot seed plus one
+ * experiment with two arms (`control` serves, `candidate` shadows) go to ClickHouse through the
+ * app's writers: tagged spans (roots, model calls, searches, a trace with both arms, a trace whose
+ * root is out of the window) and the lifecycle log records (results, comparisons, skips,
+ * fallbacks, drops, outcomes, invocations). The project is in PGlite.
  */
 
 const ORG = LOCAL_ORGANIZATION_ID;
@@ -65,17 +52,11 @@ const KEY = "ratel.experiment.";
 
 type Db = ReturnType<typeof getDb>;
 
-const skip = CLICKHOUSE_SKIP;
-let ch: TestClickHouse;
-let restore: () => Promise<void>;
 let db: Db;
 let pglite: { close(): Promise<void> };
 let projectId: string;
 
 before(async () => {
-  if (skip) return;
-  ch = await createTestClickHouse();
-  restore = await setClickHouseForWrites(ch.settings);
   const client = await createMigratedPGlite();
   pglite = client;
   await client.exec(`insert into organizations (id, name, slug) values ('${ORG}', 'Acme', 'acme')`);
@@ -89,42 +70,17 @@ before(async () => {
 });
 
 after(async () => {
-  if (skip) return;
-  await restore();
-  await ch.drop();
   // An open PGlite keeps the test process running.
   await pglite.close();
 });
 
-test("without a ClickHouse URL the experiment reads read Postgres", () => {
-  const saved = process.env.CLICKHOUSE_URL;
-  setClickHouseReadinessForTest(true);
-  try {
-    delete process.env.CLICKHOUSE_URL;
-    resetConfigForTests();
-    assert.equal(
-      withTelemetryReads("clickhouse", () => telemetryReadStore()),
-      "postgres",
-    );
-  } finally {
-    if (saved === undefined) delete process.env.CLICKHOUSE_URL;
-    else process.env.CLICKHOUSE_URL = saved;
-    resetConfigForTests();
-    setClickHouseReadinessForTest(!skip);
-  }
-});
-
-test("the experiment's arms and metrics are the same from both stores", { skip }, async () => {
-  const detection = await same("listExperimentDetectionAggregates", () =>
-    listExperimentDetectionAggregates(projectId, WINDOW, db),
-  );
+test("the experiment's arms and metrics", async () => {
+  const detection = await listExperimentDetectionAggregates(projectId, WINDOW);
   const arms = detection.armAggregates.filter((arm) => arm.experimentName === EXPERIMENT);
   assert.deepEqual(arms.map((arm) => arm.arm).sort(), ["candidate", "control"]);
   assert.equal(detection.multiArmCounts.length, 1, "one trace ran both arms");
 
-  const metrics = await same("getArmMetricAggregates", () =>
-    getArmMetricAggregates(projectId, EXPERIMENT, WINDOW, db),
-  );
+  const metrics = await getArmMetricAggregates(projectId, EXPERIMENT, WINDOW);
   assert.equal(metrics.length, 2);
   assert.equal(
     metrics.find((arm) => arm.arm === "candidate")?.averageSearchHitCount,
@@ -132,54 +88,49 @@ test("the experiment's arms and metrics are the same from both stores", { skip }
     "a search with no hit count makes the arm's average unknown",
   );
 
-  const searches = await same("listArmSearchSpans", () =>
-    listArmSearchSpans(projectId, EXPERIMENT, WINDOW, db),
-  );
+  const searches = await listArmSearchSpans(projectId, EXPERIMENT, WINDOW);
   assert.ok(searches.length >= 4, `${searches.length} searches`);
 
-  await same("getArmMetricAggregates unknown", () =>
-    getArmMetricAggregates(projectId, "no-such-experiment", WINDOW, db),
-  );
-  await same("listExperimentDetectionAggregates empty window", () =>
-    listExperimentDetectionAggregates(projectId, { since: new Date(0), until: new Date(1) }, db),
+  assert.deepEqual(await getArmMetricAggregates(projectId, "no-such-experiment", WINDOW), []);
+  assert.deepEqual(
+    await listExperimentDetectionAggregates(projectId, { since: new Date(0), until: new Date(1) }),
+    { armAggregates: [], multiArmCounts: [] },
   );
 });
 
-test("the experiment lifecycle is the same from both stores", { skip }, async () => {
-  const lifecycle = await same("listExperimentLifecycleArmMetrics", () =>
-    listExperimentLifecycleArmMetrics(projectId, EXPERIMENT, WINDOW, db),
-  );
+test("the experiment lifecycle", async () => {
+  const lifecycle = await listExperimentLifecycleArmMetrics(projectId, EXPERIMENT, WINDOW);
   assert.equal(lifecycle[0]?.arm, "candidate");
   assert.deepEqual(lifecycle[0]?.dropsByReason, { queue_full: 1, unknown: 1 });
   assert.equal(lifecycle[0]?.agreementK, null, "two k values: no single k");
 
-  const conversion = await same("getExperimentConversionMetrics", () =>
-    getExperimentConversionMetrics(projectId, EXPERIMENT, WINDOW, db),
-  );
+  const conversion = await getExperimentConversionMetrics(projectId, EXPERIMENT, WINDOW);
   assert.ok(conversion.arms.length >= 2, "outcomes of both arms");
   assert.equal(conversion.unresolvedOutcomeCount, 1);
   assert.equal(conversion.attributedInvocationCount, 2);
 
-  await same("getExperimentLifecycleDiagnostics", () =>
-    getExperimentLifecycleDiagnostics(projectId, WINDOW, db),
+  assert.equal(
+    (await getExperimentLifecycleDiagnostics(projectId, WINDOW)).hasLifecycleEvents,
+    true,
   );
-  await same("getExperimentLifecycleDiagnostics before", () =>
-    getExperimentLifecycleDiagnostics(projectId, { since: new Date(0), until: new Date(1) }, db),
+  const before = await getExperimentLifecycleDiagnostics(projectId, {
+    since: new Date(0),
+    until: new Date(1),
+  });
+  assert.equal(before.hasLifecycleEvents, false);
+  assert.ok(before.latestLogAt, "the project's latest lifecycle record, outside the window");
+  const experiments = await createExperimentService(createExperimentQueries()).listExperiments(
+    projectId,
+    WINDOW,
   );
-  const service = (queries: ReturnType<typeof createExperimentQueries>) =>
-    createExperimentService(queries).listExperiments(projectId, WINDOW);
-  await same("listExperiments", () => service(createExperimentQueries(db)));
+  assert.match(JSON.stringify(experiments), /ranker-v2/);
 });
 
-test("the calibration reads are the same from both stores", { skip }, async () => {
-  const counts = await same("countExperimentComparisons", () =>
-    countExperimentComparisons(projectId, [EXPERIMENT, "missing"], WINDOW, db),
-  );
+test("the calibration reads", async () => {
+  const counts = await countExperimentComparisons(projectId, [EXPERIMENT, "missing"], WINDOW);
   assert.deepEqual(counts, [{ experimentName: EXPERIMENT, comparisonCount: 5, mismatchCount: 3 }]);
 
-  const summary = await same("getRankingComparisonSummary", () =>
-    getRankingComparisonSummary(projectId, EXPERIMENT, WINDOW, db),
-  );
+  const summary = await getRankingComparisonSummary(projectId, EXPERIMENT, WINDOW);
   assert.equal(summary.length, 1);
   assert.equal(summary[0]?.jaccardByK.length, 2);
 
@@ -194,46 +145,41 @@ test("the calibration reads are the same from both stores", { skip }, async () =
   ];
   const sizes: number[] = [];
   for (const selection of selections) {
-    const label = JSON.stringify(selection);
-    sizes.push(
-      await same(`countRankingComparisons ${label}`, () =>
-        countRankingComparisons(projectId, EXPERIMENT, WINDOW, { selection }, db),
-      ),
-    );
-    await same(`listRankingComparisons ${label}`, () =>
-      listRankingComparisons(projectId, EXPERIMENT, WINDOW, { selection }, db),
-    );
+    const count = await countRankingComparisons(projectId, EXPERIMENT, WINDOW, { selection });
+    sizes.push(count);
+    const rows = await listRankingComparisons(projectId, EXPERIMENT, WINDOW, { selection });
+    assert.equal(rows.length, count, JSON.stringify(selection));
   }
   assert.deepEqual(sizes.slice(0, 3), [5, 3, 2], "all, mismatch, reordered");
-  await same("listRankingComparisons page", () =>
-    listRankingComparisons(projectId, EXPERIMENT, WINDOW, { limit: 2, offset: 1 }, db),
-  );
+  const page = await listRankingComparisons(projectId, EXPERIMENT, WINDOW, { limit: 2, offset: 1 });
+  assert.equal(page.length, 2);
 
-  const detail = await same("getSelectionDetail", () => getSelectionDetail(projectId, "sel-1", db));
+  const detail = await getSelectionDetail(projectId, "sel-1");
   assert.equal(detail?.traceHasSpans, true);
-  const traceless = await same("getSelectionDetail traceless", () =>
-    getSelectionDetail(projectId, "sel-4", db),
-  );
+  const traceless = await getSelectionDetail(projectId, "sel-4");
   assert.equal(traceless?.traceId, null);
-  await same("getSelectionDetail unknown", () => getSelectionDetail(projectId, "sel-none", db));
-
-  const queries = await same("listComparedQueries", () =>
-    listComparedQueries(projectId, WINDOW, 20, db),
+  const outcomeOnly = await getSelectionDetail(projectId, "sel-none");
+  assert.deepEqual(
+    outcomeOnly?.records.map((record) => record.eventName),
+    ["ratel.experiment.outcome"],
   );
+  assert.equal(await getSelectionDetail(projectId, "sel-unknown"), null);
+
+  const queries = await listComparedQueries(projectId, WINDOW, 20);
   assert.equal(queries[0]?.mismatchSelectionId, "sel-2");
   assert.equal(queries.find((row) => row.query === "query sel-1")?.mismatchSelectionId, null);
 });
 
-test("the MCP calibration operations answer the same from both stores", { skip }, async () => {
+test("the MCP calibration operations", async () => {
   const operations = calibrationOperations({
     listExperiments: (...args) =>
-      createExperimentService(createExperimentQueries(db)).listExperiments(...args),
+      createExperimentService(createExperimentQueries()).listExperiments(...args),
     resolveCalibrationSummaries: (...args) =>
-      createCalibrationService(createCalibrationQueries(db)).resolveCalibrationSummaries(...args),
+      createCalibrationService(createCalibrationQueries()).resolveCalibrationSummaries(...args),
     getRankingCalibration: (...args) =>
-      createCalibrationService(createCalibrationQueries(db)).getRankingCalibration(...args),
+      createCalibrationService(createCalibrationQueries()).getRankingCalibration(...args),
     listComparisonPage: (...args) =>
-      createCalibrationService(createCalibrationQueries(db)).listComparisonPage(...args),
+      createCalibrationService(createCalibrationQueries()).listComparisonPage(...args),
   });
   const auth: McpAuthContext = {
     kind: "api-key",
@@ -246,49 +192,19 @@ test("the MCP calibration operations answer the same from both stores", { skip }
   const run = (id: string, params: Record<string, unknown>) =>
     dispatchOperation(id, { ...window, ...params }, { registry: buildRegistry(operations), auth });
 
-  const list = await same("list_calibrations", () => run("list_calibrations", {}));
+  const list = await run("list_calibrations", {});
   assert.match(JSON.stringify(list), /ranker-v2/);
-  const detail = await same("get_calibration", () =>
-    run("get_calibration", { experimentName: EXPERIMENT }),
-  );
+  const detail = await run("get_calibration", { experimentName: EXPERIMENT });
   assert.match(JSON.stringify(detail), /candidate/);
-  await same("list_calibration_mismatches", () =>
-    run("list_calibration_mismatches", { experimentName: EXPERIMENT }),
-  );
-  await same("list_calibration_mismatches order", () =>
-    run("list_calibration_mismatches", {
-      experimentName: EXPERIMENT,
-      facets: ["order"],
-      includeAgreements: true,
-    }),
-  );
+  const mismatches = await run("list_calibration_mismatches", { experimentName: EXPERIMENT });
+  assert.match(JSON.stringify(mismatches), /sel-2/);
+  const reordered = await run("list_calibration_mismatches", {
+    experimentName: EXPERIMENT,
+    facets: ["order"],
+    includeAgreements: true,
+  });
+  assert.match(JSON.stringify(reordered), /sel-2/);
 });
-
-/** Runs `read` on Postgres and on ClickHouse, asserts the two are equal and returns it. */
-async function same<T>(label: string, read: () => Promise<T>): Promise<T> {
-  const pg = await withTelemetryReads("postgres", read);
-  const fromCh = await withTelemetryReads("clickhouse", read);
-  assert.deepEqual(normal(fromCh), normal(pg), label);
-  return pg;
-}
-
-/** Numbers to 9 significant digits: what may differ only by the float sum order. */
-function normal(value: unknown): unknown {
-  if (typeof value === "number") return Number(value.toPrecision(9));
-  if (value instanceof Date) return value.toISOString();
-  if (value instanceof Map) {
-    return [...value.entries()].sort(([a], [b]) => String(a).localeCompare(String(b))).map(normal);
-  }
-  if (Array.isArray(value)) return value.map(normal);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value)
-        .filter(([, item]) => item !== undefined)
-        .map(([key, item]) => [key, normal(item)]),
-    );
-  }
-  return value;
-}
 
 async function seedExperiment(project: string): Promise<void> {
   const at = (hours: number, ms = 0) => new Date(ANCHOR - hours * 3_600_000 + ms);

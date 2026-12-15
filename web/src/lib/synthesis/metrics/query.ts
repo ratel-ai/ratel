@@ -39,12 +39,8 @@ import type { FunnelResult } from "@/lib/synthesis/metrics/funnel";
 import { type GeographyResult, runGeography } from "@/lib/synthesis/metrics/geography";
 import { runStepFlow, type StepFlowResult } from "@/lib/synthesis/metrics/step-flow";
 import { notIndexed } from "@/lib/synthesis/rql/domain/properties";
-import { clausesOf, withClause } from "@/lib/synthesis/traces/trace-filter-clauses";
-import {
-  type TraceFilter,
-  traceFilterCondition,
-  traceTasks,
-} from "@/lib/synthesis/traces/trace-filters";
+import { withClause } from "@/lib/synthesis/traces/trace-filter-clauses";
+import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
 
 export type MetricsDb = Pick<ReturnType<typeof getDb>, "execute">;
 
@@ -120,31 +116,6 @@ export type QueryResult =
 /** What a query of one kind answers. */
 export type ResultOf<Q extends Query> = Extract<QueryResult, { kind: Q["kind"] }>;
 
-/** A dimension is a column, or an array whose every value counts the row once. */
-export interface MetricGroup {
-  column: SQL;
-  array: boolean;
-  /** The values a trace filter keeps of this property. */
-  filtered?: (filter: TraceFilter) => readonly string[] | undefined;
-  /** The group's name, when the column is an id. */
-  label?: SQL;
-}
-
-/** Where a source's rows are, and what each of its metrics reads off one. */
-export interface MetricSourceQuery {
-  /** Aliases the trace's summary as `s` when the source is filterable. */
-  table: SQL;
-  project: SQL;
-  time: SQL;
-  /** When a row became known; its time by default. */
-  knownAt?: SQL;
-  /** The scorer of a row, where there is one. */
-  scorer?: SQL;
-  /** A count needs no more than the row. `where` keeps the rows the metric applies to. */
-  measures: Partial<Record<MeasureId, { value: SQL; where?: SQL }>>;
-  groups: Partial<Record<Dimension, MetricGroup>>;
-}
-
 type Row = {
   grp: string[];
   labels: (string | null)[];
@@ -155,7 +126,6 @@ type Row = {
 
 const STEP_MS: Record<Bucket, number> = { hour: 3_600_000, day: 86_400_000 };
 
-const TRACE_TOKENS = sql`s.input_tokens + s.output_tokens`;
 const CONTEXT_TOKENS = sql.join(
   CONTEXT_SOURCES.map((source) => sql`coalesce((s.tokens_by_category ->> ${source})::numeric, 0)`),
   sql` + `,
@@ -170,58 +140,13 @@ const AGGREGATES: Record<Aggregation, SQL> = {
   p95: sql`percentile_cont(0.95) within group (order by m)`,
 };
 
-/** The trace properties a row can be grouped by: columns of the trace's summary `s`. */
-export const SUMMARY_GROUPS = {
-  model: { column: sql`s.models`, array: true, filtered: (f) => f.models },
-  tool: { column: sql`s.tools`, array: true, filtered: (f) => f.tools },
-  agent: { column: sql`s.agents`, array: true, filtered: (f) => f.agents },
-  service: { column: sql`s.service_name`, array: false, filtered: (f) => f.services },
-  environment: { column: sql`s.environment`, array: false, filtered: (f) => f.environments },
-  user: { column: sql`s.end_user_id`, array: false },
-  session: { column: sql`s.session_id`, array: false },
-  task: { column: traceTasks(sql`s`), array: true, filtered: (f) => f.tasks },
-  // RP-1806: why the run's last model call stopped.
-  finish_reason: { column: sql`s.finish_reason`, array: false },
-} as const satisfies Partial<Record<Dimension, MetricGroup>>;
-
-/** A group of one trace property: the value of the summary `s`, as text. */
-function propertyGroup(name: string): MetricGroup {
-  return {
-    column: sql`(s.properties ->> ${name}::text)`,
-    array: false,
-    filtered: (filter) => filter.properties?.[name],
-  };
-}
-
-const SOURCES: Record<"traces" | "context", MetricSourceQuery> = {
-  traces: {
-    table: sql`otel_trace_summaries s`,
-    project: sql`s.project_id`,
-    time: sql`s.started_at`,
-    knownAt: sql`s.updated_at`,
-    measures: {
-      trace_count: { value: sql`1` },
-      error_rate: { value: sql`case when coalesce(s.root_error, s.has_error) then 1 else 0 end` },
-      latency: { value: sql`s.duration_ms` },
-      tokens: { value: TRACE_TOKENS },
-      cost: { value: sql`s.cost_usd` },
-      // Null on a row written before migration 0120: left out, never a zero.
-      tool_call_count: { value: sql`s.tool_calls`, where: sql`s.tool_calls is not null` },
-      step_count: { value: sql`s.llm_calls`, where: sql`s.llm_calls is not null` },
-      ttft: { value: sql`s.ttft_ms`, where: sql`s.ttft_ms is not null` },
-    },
-    groups: SUMMARY_GROUPS,
-  },
-  context: {
-    table: sql`event_metrics s`,
-    project: sql`s.project_id`,
-    time: sql`s.event_time`,
-    measures: {
-      context_tokens: { value: CONTEXT_TOKENS },
-      context_cost: { value: sql`coalesce(s.cost_usd, 0)` },
-    },
-    groups: {},
-  },
+/**
+ * The context measures read `event_metrics`, which stays in Postgres. They have no dimension, no
+ * filter and no scorer (the contract refuses them), so a query of one is one series.
+ */
+const CONTEXT_MEASURES: Partial<Record<MeasureId, SQL>> = {
+  context_tokens: CONTEXT_TOKENS,
+  context_cost: sql`coalesce(s.cost_usd, 0)`,
 };
 
 type Runner<K extends Query["kind"]> = (
@@ -233,11 +158,10 @@ type Runner<K extends Query["kind"]> = (
 
 /**
  * What another module owns. Empty until that module fills it: the scorers
- * (`views/scorers/metrics`) fill `scores` and `funnel`, `views/dashboards/clusters` fills `clusters`,
+ * (`views/scorers/metrics`) fill `funnel`, `views/dashboards/clusters` fills `clusters`,
  * and `synthesis/rql/query` fills `sql`.
  */
 export const metricSeams: {
-  scores?: MetricSourceQuery;
   funnel?: Runner<"funnel">;
   clusters?: Runner<"clusters">;
   sql?: Runner<"sql">;
@@ -311,7 +235,7 @@ function runParsed(
     case "clusters":
       return seam("clusters")(projectId, query, scope, db);
     case "geography":
-      return runGeography(projectId, query, scope, db);
+      return runGeography(projectId, query, scope);
     case "sql":
       return seam("sql")(projectId, query, scope, db);
   }
@@ -346,29 +270,27 @@ async function runMetric(
   const [{ measure, aggregation }] = query.measures;
   const metric = getMetric(measure) as MetricDefinition;
   const bucket = query.bucket ?? metricBucket(metric, scope);
-  const client = await telemetryClientOf(metric);
-  const rows = client
-    ? await aggregateRows(
-        client,
-        aggregateCh(
-          projectId,
-          chMeasure(query, metric, aggregation, scope),
-          scope,
-          query.dimensions.map((dimension) => {
-            const property = propertyOf(dimension);
-            const group =
-              property === undefined
-                ? chDimensionGroup(dimension as Dimension)
-                : chPropertyGroup(property);
-            if (!group) throw new Error(`no ClickHouse group for ${JSON.stringify(dimension)}`);
-            return group;
-          }),
-          { bucket, limit: METRIC_GROUP_LIMIT, scorerId: scorerOf(query, metric) },
-        ),
-      )
-    : rowsOf<Row>(
-        await db.execute(metricSql(projectId, { query, metric, aggregation, bucket }, scope)),
-      );
+  const rows =
+    metric.source === "context"
+      ? rowsOf<Row>(await db.execute(contextSql(projectId, metric, aggregation, bucket, scope)))
+      : await aggregateRows(
+          await telemetryReadClient(),
+          aggregateCh(
+            projectId,
+            chMeasure(query, metric, aggregation, scope),
+            scope,
+            query.dimensions.map((dimension) => {
+              const property = propertyOf(dimension);
+              const group =
+                property === undefined
+                  ? chDimensionGroup(dimension as Dimension)
+                  : chPropertyGroup(property);
+              if (!group) throw new Error(`no ClickHouse group for ${JSON.stringify(dimension)}`);
+              return group;
+            }),
+            { bucket, limit: METRIC_GROUP_LIMIT, scorerId: scorerOf(query, metric) },
+          ),
+        );
   const buckets = bucketStarts(scope, bucket);
   return {
     kind: "metric",
@@ -378,62 +300,31 @@ async function runMetric(
   };
 }
 
-interface CheckedQuery {
-  query: MetricQuery;
-  metric: MetricDefinition;
-  aggregation: Aggregation;
-  bucket: Bucket;
-}
-
-/** One value per group over the whole window, highest first: a dimension that is no choice of a person. */
+/**
+ * One value per group over the whole window, highest first: a dimension that is no choice of a
+ * person. The measure is one of the traces or the scores (a filterable one), read from ClickHouse.
+ */
 export async function measureBy(
   projectId: string,
   query: Pick<MetricQuery, "measures" | "filters">,
-  by: {
-    group: MetricGroup;
-    where: SQL;
-    limit: number;
-    /** The same group and condition on ClickHouse, when the telemetry reads are there. */
-    clickhouse: { group: ChMetricGroup; where: ChSql };
-  },
+  by: { group: ChMetricGroup; where: ChSql; limit: number },
   scope: QueryScope,
-  db: MetricsDb,
 ): Promise<{ group: string; value: number | null; samples: number }[]> {
   const [{ measure, aggregation }] = query.measures;
   const metric = getMetric(measure) as MetricDefinition;
-  const client = await telemetryClientOf(metric);
-  const rows = client
-    ? await aggregateRows(
-        client,
-        aggregateCh(
-          projectId,
-          chMeasure(query, metric, aggregation, scope),
-          scope,
-          [by.clickhouse.group],
-          { where: by.clickhouse.where, limit: by.limit, scorerId: scorerOf(query, metric) },
-        ),
-      )
-    : rowsOf<Row>(
-        await db.execute(
-          aggregateSql(projectId, { ...query, metric, aggregation }, scope, [by.group], {
-            where: by.where,
-            limit: by.limit,
-          }),
-        ),
-      );
+  const rows = await aggregateRows(
+    await telemetryReadClient(),
+    aggregateCh(projectId, chMeasure(query, metric, aggregation, scope), scope, [by.group], {
+      where: by.where,
+      limit: by.limit,
+      scorerId: scorerOf(query, metric),
+    }),
+  );
   return rows.map(({ grp, value, samples }) => ({
     group: grp[0],
     value: value === null ? null : Number(value),
     samples: Number(samples),
   }));
-}
-
-/**
- * The ClickHouse client when the metric reads telemetry there (ADR-0025, stage 5): the traces and
- * the scores. The context measures read `event_metrics`, which stays in Postgres.
- */
-async function telemetryClientOf(metric: MetricDefinition) {
-  return metric.source === "context" ? null : telemetryReadClient();
 }
 
 /** What `aggregateCh` measures: the source, the measure and the filter, as `aggregateSql` reads them. */
@@ -457,121 +348,35 @@ function scorerOf(query: Pick<MetricQuery, "filters">, metric: MetricDefinition)
   return metric.source === "scores" ? query.filters.scorer?.id : undefined;
 }
 
-/** Per group: one row per bucket and one (`bucket` null) for the window, read in one pass. */
-function metricSql(
+/** A context measure: one row per bucket and one (`bucket` null) for the window, in one pass. */
+function contextSql(
   projectId: string,
-  { query, metric, aggregation, bucket }: CheckedQuery,
+  metric: MetricDefinition,
+  aggregation: Aggregation,
+  bucket: Bucket,
   scope: QueryScope,
 ): SQL {
-  const source = sourceOf(metric);
-  const groups = query.dimensions.map((dimension) => {
-    const property = propertyOf(dimension);
-    // The contract lets a property group a filterable measure only: its source has the summary `s`.
-    return property === undefined
-      ? source?.groups[dimension as Dimension]
-      : propertyGroup(property);
-  });
-  return aggregateSql(projectId, { filters: query.filters, metric, aggregation }, scope, groups, {
-    bucket,
-    limit: METRIC_GROUP_LIMIT,
-  });
-}
-
-function sourceOf(metric: MetricDefinition): MetricSourceQuery | undefined {
-  return metric.source === "scores" ? metricSeams.scores : SOURCES[metric.source];
-}
-
-/** A metric by groups. Without a bucket only the window's row of each. */
-function aggregateSql(
-  projectId: string,
-  {
-    filters,
-    metric,
-    aggregation,
-  }: Pick<MetricQuery, "filters"> & Pick<CheckedQuery, "metric" | "aggregation">,
-  scope: QueryScope,
-  by: readonly (MetricGroup | undefined)[],
-  { bucket, where, limit }: { bucket?: Bucket; where?: SQL; limit: number },
-): SQL {
-  const source = sourceOf(metric);
-  const measure = source?.measures[metric.id];
-  const { scorer, ...ownFilter } = filters;
-  // Every clause must match: a value of one property in one does not stand in for another.
-  const traceFilter = metric.filterable ? withClause(ownFilter, scope.filter) : {};
-  const groups = by.map((group, index) => {
-    const unnested = sql.raw(`g${index}`);
-    return (
-      group && {
-        join: group.array
-          ? sql`cross join lateral (select distinct v from unnest(${group.column}) v) ${unnested}`
-          : sql``,
-        value: group.array ? sql`${unnested}.v` : group.column,
-        label: group.label ?? sql`null::text`,
-        only: clausesOf(traceFilter).map((clause) => group.filtered?.(clause) ?? []),
-      }
-    );
-  });
-  // The contract allowed the query, so a hole here is a module that was not loaded.
-  if (!source || !measure || !groups.every((group) => group !== undefined)) {
+  const measure = CONTEXT_MEASURES[metric.id];
+  if (!measure)
     throw new Error(`the metric source "${metric.source}" cannot answer "${metric.id}"`);
-  }
-  const { table } = source;
-  const time = scope.by === "known" ? (source.knownAt ?? source.time) : source.time;
-  const condition = traceFilterCondition(projectId, traceFilter);
   return sql`
     with measured as (
-      select ${textArray(groups.map(({ value }) => value))} as grp,
-        ${textArray(groups.map(({ label }) => label))} as labels,
-        ${
-          bucket
-            ? sql`to_char(date_trunc(${sql.raw(`'${bucket}'`)}, ${time} at time zone 'UTC'), 'YYYY-MM-DD"T"HH24:MI:SS".000Z"')`
-            : sql`null::text`
-        } as bucket,
-        ${measure.value} as m
-      from ${table} ${sql.join(
-        groups.map(({ join }) => join),
-        sql` `,
-      )}
-      where ${source.project} = ${projectId}
-        and ${time} >= ${scope.since.toISOString()}::timestamptz
-        and ${time} < ${scope.until.toISOString()}::timestamptz
-        ${measure.where ? sql`and ${measure.where}` : sql``}
-        ${where ? sql`and ${where}` : sql``}
-        ${scorer && source.scorer ? sql`and ${source.scorer} = ${scorer.id}::uuid` : sql``}
-        ${condition ? sql`and ${condition}` : sql``}
-        ${sql.join(
-          groups.flatMap(({ value, only }) => [
-            sql` and ${value} is not null`,
-            ...only
-              .filter((names) => names.length > 0)
-              .map(
-                (names) =>
-                  sql` and ${value} = any(${textArray(names.map((name) => sql`${name.trim()}`))})`,
-              ),
-          ]),
-        )}
-    ),
-    aggregated as (
-      select grp, bucket, max(labels) as labels, (${AGGREGATES[aggregation]})::float8 as value, count(*)::int as samples
-      from measured
-      group by ${bucket ? sql`grouping sets ((grp, bucket), (grp))` : sql`grp, bucket`}
-    ),
-    top as (
-      select grp, row_number() over (order by value desc nulls last, grp collate "C") as rank
-      from aggregated where bucket is null
+      select to_char(date_trunc(${sql.raw(`'${bucket}'`)}, s.event_time at time zone 'UTC'), 'YYYY-MM-DD"T"HH24:MI:SS".000Z"') as bucket,
+        ${measure} as m
+      from event_metrics s
+      where s.project_id = ${projectId}
+        and s.event_time >= ${scope.since.toISOString()}::timestamptz
+        and s.event_time < ${scope.until.toISOString()}::timestamptz
     )
-    select a.grp, a.labels, a.bucket, a.value, a.samples
-    from aggregated a join top t on t.grp = a.grp
-    where t.rank <= ${limit}
-    order by t.rank, a.bucket nulls first`;
+    select array[]::text[] as grp, array[]::text[] as labels, bucket,
+      (${AGGREGATES[aggregation]})::float8 as value, count(*)::int as samples
+    from measured
+    group by grouping sets ((bucket), ())
+    order by bucket nulls first`;
 }
 
 export function rowsOf<T>(result: unknown): T[] {
   return ((result as { rows?: T[] }).rows ?? result) as T[];
-}
-
-function textArray(items: readonly SQL[]): SQL {
-  return sql`array[${sql.join([...items], sql`, `)}]::text[]`;
 }
 
 function toSeries(

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedSpans, seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { clearClickHouseProject } from "@/lib/readings/trace-signals/signals/integration-support";
 import { taskEvalCases, taskEvalSets, taskTestDrafts } from "@/lib/views/task-evals/schema";
 import { changeTaskEval, type TaskEvalActionDeps, type TaskEvalRunRefusedEvent } from "./actions";
 import { draftTestFromRun } from "./run-to-test";
@@ -35,6 +37,8 @@ const proposal = {
 };
 
 async function setup(ask: string | null) {
+  // Each test starts with no telemetry of PROJECT in ClickHouse.
+  await clearClickHouseProject(PROJECT);
   const client = await createMigratedPGlite();
   const db = drizzle(client, { schema }) as unknown as ReturnType<typeof getDb>;
   const events: unknown[] = [];
@@ -62,11 +66,20 @@ async function setup(ask: string | null) {
   `);
   if (ask !== null) {
     // Owned (ADR-0004): the core reads an OTLP run's ask from its model call; agent_run asks (RC-742) are not ported.
-    await client.query(
-      `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, trace_id, payload)
-        values ('bbbbbbbb-bbbb-4bbb-8bbb-000000000001', $1, 'otlp_model_call', 'job-1', now(), now(), 'otlp:model:trace-1:span-1', 'trace-1', $2)`,
-      [PROJECT, JSON.stringify({ type: "otlp_model_call", prompt: ask })],
-    );
+    const now = new Date();
+    await seedTraceEvents([
+      {
+        id: "bbbbbbbb-bbbb-4bbb-8bbb-000000000001",
+        projectId: PROJECT,
+        type: "otlp_model_call",
+        sessionId: "job-1",
+        occurredAt: now,
+        receivedAt: now,
+        clientEventId: "otlp:model:trace-1:span-1",
+        traceId: "trace-1",
+        payload: { type: "otlp_model_call", prompt: ask },
+      },
+    ]);
   }
   const add = (withProposal = false) =>
     changeTaskEval(
@@ -139,17 +152,27 @@ test("a run whose ask names no project, or an id that is no project, becomes an 
 test("a run whose root span names a project of another organization is refused", async () => {
   const f = await setup("Cluster the asks.");
   try {
-    await f.client.query(
-      `insert into otel_spans (id, project_id, trace_id, span_id, parent_span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, attributes)
-        values ('cccccccc-cccc-4ccc-8ccc-000000000001', $1, 'trace-1', 'span-1', null, 'invoke_agent cluster_intents', 1, 'agent', now(), now(), 1, 0, $2)`,
-      [
-        PROJECT,
-        JSON.stringify({
+    const now = new Date();
+    await seedSpans([
+      {
+        id: "cccccccc-cccc-4ccc-8ccc-000000000001",
+        projectId: PROJECT,
+        traceId: "trace-1",
+        spanId: "span-1",
+        parentSpanId: null,
+        name: "invoke_agent cluster_intents",
+        kind: 1,
+        spanClass: "agent",
+        startedAt: now,
+        endedAt: now,
+        durationMs: 1,
+        statusCode: 0,
+        attributes: {
           "gen_ai.agent.name": "cluster_intents",
           "ratel.job.project_id": CUSTOMER,
-        }),
-      ],
-    );
+        },
+      },
+    ]);
     assert.deepEqual(await f.add(), {
       ok: false,
       error:

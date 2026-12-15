@@ -1,17 +1,21 @@
 "use client";
 import { Button } from "@ratel/design-system/button";
-import { Input } from "@ratel/design-system/input";
+import { Input, Textarea } from "@ratel/design-system/input";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useActionState, useEffect } from "react";
+import { type ReactNode, useActionState, useEffect, useState } from "react";
 import { type CreateProjectState, createProjectAction } from "@/app/onboarding/actions";
 import { OnboardingFlowView } from "@/components/console/onboarding/flow/OnboardingFlowView";
-import { STEP_GUIDANCE } from "@/lib/console/onboarding/flow/guidance";
+import { startStarterDrafts } from "@/components/console/onboarding/flow/starter-drafts";
+import { AGENT_HINT, STEP_GUIDANCE } from "@/lib/console/onboarding/flow/guidance";
 import { flowHref } from "@/lib/console/onboarding/flow/walk";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
 
 /**
  * The naming step of the onboarding flow (`onboardingFlow` on), the first of the flow's steps: the
- * project and its key in one step, then the others at `/onboarding/<projectId>`.
+ * project agent introduces itself, then the project and its key in one step, then the others at
+ * `/onboarding/<projectId>`. An optional line about what the agent does lets the project agent
+ * draft a scorer, an alert and a dashboard once the project exists (`startStarterDrafts`). The
+ * fields keep what the person typed, also after an error.
  */
 export function CreateProjectForm({
   total,
@@ -33,6 +37,10 @@ export function CreateProjectForm({
   workspaceName?: string | null;
 }) {
   const router = useRouter();
+  // Held here, not by the form: a form action resets its fields, and an error must keep them.
+  const [workspace, setWorkspace] = useState(workspaceName ?? "");
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
   const [state, action, pending] = useActionState<CreateProjectState, FormData>(
     createProjectAction,
     null,
@@ -44,8 +52,9 @@ export function CreateProjectForm({
   useEffect(() => {
     if (!created) return;
     freshKeys.keep(created.id, { apiKey: created.apiKey, keyRevealable: created.keyRevealable });
+    startStarterDrafts(created.id, description, name);
     router.replace(flowHref(created.id));
-  }, [created, router]);
+  }, [created, router, description, name]);
 
   // Until the next step's page lands, the form stays as it is, its button busy: the card then
   // turns into that step (`StepMotion`) instead of swapping to a message first.
@@ -53,9 +62,11 @@ export function CreateProjectForm({
 
   return (
     <OnboardingFlowView
+      flow="new"
       step="name"
       closeHref={organization ? `/org/${encodeURIComponent(organization.slug)}` : undefined}
       place={{ index: 1, total }}
+      guide={{ intro: true, text: AGENT_HINT.name }}
       panel={
         <form action={action} className="flex flex-col gap-8">
           {organization && <input type="hidden" name="organizationId" value={organization.id} />}
@@ -77,7 +88,8 @@ export function CreateProjectForm({
                   data-lpignore="true"
                   data-bwignore
                   data-form-type="other"
-                  defaultValue={workspaceName}
+                  value={workspace}
+                  onChange={(event) => setWorkspace(event.currentTarget.value)}
                   maxLength={64}
                   readOnly={busy}
                 />
@@ -97,8 +109,25 @@ export function CreateProjectForm({
                 autoFocus
                 placeholder="support-copilot"
                 maxLength={60}
+                value={name}
+                onChange={(event) => setName(event.currentTarget.value)}
                 readOnly={busy}
               />
+            </Field>
+            <Field id="description" label="What does your agent do? (optional)">
+              <Textarea
+                id="description"
+                aria-describedby="description-hint"
+                value={description}
+                onChange={(event) => setDescription(event.currentTarget.value)}
+                placeholder="Answers customer questions about orders and refunds for an online shop."
+                maxLength={500}
+                readOnly={busy}
+                className="min-h-20"
+              />
+              <p id="description-hint" className="text-xs text-fg-subtle">
+                With it, I draft a scorer, an alert and a dashboard for you to review.
+              </p>
             </Field>
             {state && !state.ok ? (
               <p role="alert" className="text-ui text-danger">

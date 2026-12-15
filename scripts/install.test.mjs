@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -606,4 +606,43 @@ test("print_console_login prints a new admin password once, else where to sign i
   assert.ok(!rerun.stdout.includes(password ?? "-"), "a rerun never prints it again");
   const upgraded = await sh(`cd "$(mktemp -d)" && print_console_login http://x`);
   assert.match(upgraded.stdout, /setup page/);
+});
+
+// The demo opens without a password through a one-time link (scripts/demo-link.sh): only on a
+// private install that loads the demo. A public install never takes one, also on a rerun.
+test("configure_demo_launch turns demo links on for a private demo, and off for a public install", async () => {
+  const setting = async (body, start = "") => {
+    const dir = mkdtempSync(join(tmpdir(), "ratel-demo-env-"));
+    writeFileSync(join(dir, ".env"), `A=1\n${start}`);
+    await sh(`parse_args\n${body}\nconfigure_demo_launch "${dir}"`);
+    return value(readFileSync(join(dir, ".env"), "utf8"), "RATEL_DEMO_LAUNCH");
+  };
+  assert.equal(await setting("ACCESS=private WITH_DEMO=1"), "1");
+  assert.equal(await setting("ACCESS=public WITH_DEMO=1"), undefined);
+  assert.equal(await setting("ACCESS=public WITH_DEMO=0", "RATEL_DEMO_LAUNCH=1\n"), undefined);
+  assert.equal(await setting("ACCESS=private WITH_DEMO=0", "RATEL_DEMO_LAUNCH=1\n"), "1", "a rerun keeps it");
+  assert.equal(await setting("ACCESS=private WITH_DEMO=0"), undefined, "a standard install keeps the login");
+});
+
+test("demo_link prints the script's link, and nothing on a release without the script", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ratel-demo-dir-"));
+  assert.equal((await sh(`cd "${dir}" && demo_link`)).stdout, "");
+  mkdirSync(join(dir, "scripts"));
+  writeFileSync(
+    join(dir, "scripts", "demo-link.sh"),
+    "printf 'Open the demo: http://localhost:3000/demo?token=abc\\nIt works once.\\n'\n",
+  );
+  assert.equal((await sh(`cd "${dir}" && demo_link`)).stdout.trim(), "http://localhost:3000/demo?token=abc");
+  writeFileSync(join(dir, "scripts", "demo-link.sh"), "echo 'demo-link.sh: refused' >&2; exit 1\n");
+  const refused = await sh(`cd "${dir}" && demo_link`);
+  assert.equal(refused.code, 0, "a refused link never stops the install");
+  assert.equal(refused.stdout, "");
+});
+
+test("print_demo_link puts the demo first, says it needs no password, and how to get a new one", async () => {
+  const shown = await sh('INSTALL_DIR=/srv/r DEMO_LINK="http://localhost:3000/demo?token=abc" print_demo_link');
+  assert.match(shown.stdout, /Demo: +open http:\/\/localhost:3000\/demo\?token=abc/);
+  assert.match(shown.stdout, /no password/i);
+  assert.match(shown.stdout, /cd \/srv\/r && sh scripts\/demo-link\.sh/);
+  assert.equal((await sh("print_demo_link")).stdout, "", "no link, no lines");
 });

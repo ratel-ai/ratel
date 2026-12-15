@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { asc } from "drizzle-orm";
 import { traceTurns } from "@/lib/ledger/schema";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
+import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import {
   type Db,
   PROJECT_ID,
@@ -26,18 +28,19 @@ async function turnIds(db: Db): Promise<{ id: string; sessionId: string; started
 
 test("an inferred runtime turn opens with every call, the query, the hits and the error text", async () => {
   const { client, db } = await setupDb();
-  await seedLedger(client, db, [
-    fresh({ session: "s-1" })
-      .search(["find_task", "update_task"], { query: "move RC-40 to review" })
-      .invoke("update_task")
-      .error("update_task"),
-  ]);
+  await seedLedger(
+    client,
+    db,
+    [
+      fresh({ session: "s-1" })
+        .search(["find_task", "update_task"], { query: "move RC-40 to review" })
+        .invoke("update_task")
+        .error("update_task"),
+    ],
+    (row) => (row.type === "invoke_error" ? { ...row, errorMessage: "RC-40 is locked" } : row),
+  );
   const [turn] = await turnIds(db);
   assert.ok(turn);
-  await client.query(
-    `update trace_events set error_message = 'RC-40 is locked' where project_id = $1 and type = 'invoke_error'`,
-    [PROJECT_ID],
-  );
 
   const detail = await loadTurnDetail(PROJECT_ID, turn.id, db);
   assert.ok(detail);
@@ -114,16 +117,30 @@ test("a trace is linked only when Traces holds it, and pruned events read expire
     "the id alone is not enough",
   );
 
-  await client.query(
-    `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error, input_tokens,
-       output_tokens, cost_usd, spans_max_received_at)
-     values ($1, 'trace-held', now(), 10, false, 0, 0, 0, now())`,
-    [PROJECT_ID],
-  );
+  await seedTraceSummaries([
+    {
+      projectId: PROJECT_ID,
+      traceId: "trace-held",
+      startedAt: new Date(),
+      durationMs: 10,
+      hasError: false,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: "0",
+      spansMaxReceivedAt: new Date(),
+    },
+  ]);
   const held = await loadTurnDetail(PROJECT_ID, turn.id, db);
   assert.ok(held?.calls.every((call) => call.traceId === "trace-held"));
 
-  await client.query(`delete from trace_events where project_id = $1`, [PROJECT_ID]);
+  // The events are pruned: ClickHouse no longer holds them.
+  const clickhouse = testProcessClickHouse();
+  assert.ok(clickhouse, "the test process runs a ClickHouse");
+  await clickhouse.client.command({
+    query: "DELETE FROM trace_events WHERE project_id = {projectId:String}",
+    query_params: { projectId: PROJECT_ID },
+    clickhouse_settings: { lightweight_deletes_sync: "2" },
+  });
   const pruned = await loadTurnDetail(PROJECT_ID, turn.id, db);
   assert.deepEqual(pruned?.calls[0]?.query, { state: "expired" });
   assert.equal(pruned?.calls.length, 2, "the ledger outlives the events");

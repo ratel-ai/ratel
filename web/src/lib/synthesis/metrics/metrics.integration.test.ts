@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import type { MetricQuery } from "@/lib/contracts/query";
 import { eventMetrics, events } from "@/lib/ingest/otlp/schema";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { resolveRange } from "@/lib/synthesis/dashboard";
@@ -17,7 +18,7 @@ import {
   QueryError,
   runQuery,
 } from "@/lib/synthesis/metrics/query";
-import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
+import type { NewTraceSummary } from "@/lib/synthesis/traces/schema";
 
 /**
  * Seeded, 2026-11-02 to 2026-11-04 (4 days in the window, the last two empty or sparse):
@@ -52,7 +53,7 @@ before(async () => {
     insert into projects (id, organization_id, name, slug) values
       ('${PROJECT}', '${ORG}', 'Agent', 'agent'), ('${OTHER}', '${ORG}', 'Other', 'other');
   `);
-  await orm.insert(otelTraceSummaries).values([
+  await seedTraceSummaries([
     trace("t1", "2026-11-02T09:10:00Z", {
       durationMs: 100,
       inputTokens: 20,
@@ -353,19 +354,18 @@ test("a short window is read by the hour, in UTC", async () => {
   assert.deepEqual(context.series[0].values, [40]);
 });
 
-test("buckets stay in UTC under another database time zone", async () => {
+test("the buckets of a Postgres measure stay in UTC under another database time zone", async () => {
   await client.exec("set time zone 'America/Los_Angeles'");
   try {
-    const { series } = await run({ metric: "trace_count", aggregation: "count" });
-    assert.deepEqual(series[0].values, [2, 2, 0, 0]);
+    const { series } = await run({ metric: "context_tokens", aggregation: "sum" });
+    assert.deepEqual(series[0].values, [40, 0, 0, 0]);
   } finally {
     await client.exec("set time zone 'UTC'");
   }
 });
 
 test("a grouped result keeps the top 10 groups", async () => {
-  const orm = drizzle(client, { schema });
-  await orm.insert(otelTraceSummaries).values(
+  await seedTraceSummaries(
     Array.from({ length: 12 }, (_, index) => ({
       ...trace(`g${index}`, "2026-11-02T09:00:00Z", {
         inputTokens: index + 1,
@@ -427,8 +427,8 @@ function nameOf({ groups }: MetricSeries): string {
 function trace(
   traceId: string,
   startedAt: string,
-  values: Partial<typeof otelTraceSummaries.$inferInsert>,
-): typeof otelTraceSummaries.$inferInsert {
+  values: Partial<NewTraceSummary>,
+): NewTraceSummary {
   return {
     projectId: PROJECT,
     traceId,

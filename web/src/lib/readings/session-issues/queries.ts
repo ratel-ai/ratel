@@ -1,4 +1,5 @@
-import { type SQL, sql } from "drizzle-orm";
+import type { ClickHouseClient } from "@clickhouse/client";
+import { sql } from "drizzle-orm";
 import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
@@ -55,55 +56,6 @@ export interface ProblemEventsRead {
   truncated: boolean;
 }
 
-const EVENT_TIME = sql`coalesce(occurred_at, received_at)`;
-
-/**
- * The select itself, on `trace_events_project_type_time_idx`. A window of a
- * session can start mid-call: the timeline takes an end without its start.
- */
-export function problemEventsQuery(
-  projectId: string,
-  window: ProblemWindow,
-  limit: number,
-  sessionId?: string,
-): SQL {
-  const types = sql.join(
-    PROBLEM_EVENT_TYPES.map((type) => sql`${type}`),
-    sql`, `,
-  );
-  // One session's rows: the window is still what the index narrows by.
-  const session =
-    sessionId === undefined ? sql`session_id is not null` : sql`session_id = ${sessionId}`;
-  return sql`
-    select id::text as id, type, session_id,
-           (extract(epoch from ${EVENT_TIME}) * 1000)::bigint as at_ms,
-           invocation_id, tool_id, took_ms,
-           left(coalesce(error_message, payload->>'error'), ${MAX_ERROR_CHARS}) as error,
-           case when jsonb_typeof(payload->'args_size_bytes') = 'number' then (payload->>'args_size_bytes')::float8 end as args_bytes,
-           payload->>'arg_hash' as arg_hash,
-           payload->>'requested_tool_id' as requested_tool_id,
-           payload->>'model' as model,
-           coalesce(harness, payload->>'agent') as segment,
-           trace_id,
-           payload->>'finish_reason' as finish_reason,
-           payload->>'result_error' as result_error,
-           (payload->'result_empty') is not null as result_captured,
-           input_tokens, output_tokens, cost_usd,
-           -- A model call's cached input lives on its span; only model calls look it up, on (project_id, trace_id).
-           case when type = ${MODEL_CALL_TYPE} and trace_id is not null and span_id is not null then (
-             select s.cached_tokens from otel_spans s
-              where s.project_id = trace_events.project_id and s.trace_id = trace_events.trace_id and s.span_id = trace_events.span_id
-              limit 1) end as cached_tokens
-      from trace_events
-     where project_id = ${projectId}
-       and type in (${types})
-       and ${session}
-       and ${EVENT_TIME} >= ${window.from.toISOString()}::timestamptz
-       and ${EVENT_TIME} <= ${window.to.toISOString()}::timestamptz
-     order by ${EVENT_TIME} desc, id desc
-     limit ${limit}`;
-}
-
 interface StoredRow extends Record<string, unknown> {
   id: string;
   type: string;
@@ -128,14 +80,13 @@ interface StoredRow extends Record<string, unknown> {
   result_captured: boolean | number | null;
 }
 
-type ChClient = NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>;
-
 /**
- * `problemEventsQuery` on ClickHouse (ADR-0025): the same rows from the copy of the events, and
- * each model call's cached input from its span there, in a second read.
+ * The select itself, from ClickHouse (ADR-0025). A window of a session can start mid-call: the
+ * timeline takes an end without its start. Each model call's cached input is on its span, read
+ * in a second step.
  */
 async function problemEventsFromClickHouse(
-  client: ChClient,
+  client: ClickHouseClient,
   projectId: string,
   window: ProblemWindow,
   limit: number,
@@ -190,14 +141,17 @@ const numberOrNull = (value: string | number | null): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-/** The window's rows, newest first, at most `limit` of them. */
+/**
+ * The window's rows, newest first, at most `limit` of them. `_db` is the Postgres handle the
+ * callers still pass; the events are read from ClickHouse.
+ */
 export function readProblemEvents(
-  db: BoundReadDb,
+  _db: BoundReadDb,
   projectId: string,
   window: ProblemWindow,
   limit: number = problemRowLimit(),
 ): Promise<ProblemEventsRead> {
-  return readEvents(db, projectId, window, limit);
+  return readEvents(projectId, window, limit);
 }
 
 /** The most rows the read of one session takes: far more than a session holds. */
@@ -205,28 +159,29 @@ export const SESSION_EVENT_ROW_LIMIT = 20_000;
 
 /** One session's rows inside a window (its turns say when it ran), newest first, at most `limit` of them. */
 export function readSessionProblemEvents(
-  db: BoundReadDb,
+  _db: BoundReadDb,
   projectId: string,
   sessionId: string,
   window: ProblemWindow,
   limit: number = SESSION_EVENT_ROW_LIMIT,
 ): Promise<ProblemEventsRead> {
-  return readEvents(db, projectId, window, limit, sessionId);
+  return readEvents(projectId, window, limit, sessionId);
 }
 
 async function readEvents(
-  db: BoundReadDb,
   projectId: string,
   window: ProblemWindow,
   limit: number,
   sessionId?: string,
 ): Promise<ProblemEventsRead> {
   // One more than the limit, to know whether anything was left out.
-  const client = await telemetryReadClient();
-  const stored = client
-    ? await problemEventsFromClickHouse(client, projectId, window, limit + 1, sessionId)
-    : (await db.execute<StoredRow>(problemEventsQuery(projectId, window, limit + 1, sessionId)))
-        .rows;
+  const stored = await problemEventsFromClickHouse(
+    await telemetryReadClient(),
+    projectId,
+    window,
+    limit + 1,
+    sessionId,
+  );
   const truncated = stored.length > limit;
   const rows = (truncated ? stored.slice(0, limit) : stored).map((row) => ({
     id: row.id,
@@ -262,48 +217,24 @@ async function readEvents(
  * one. An aggregate, so the session page gets it without the window's rows.
  */
 export async function readToolMedians(
-  db: BoundReadDb,
+  _db: BoundReadDb,
   projectId: string,
   toolIds: readonly string[],
   window: ProblemWindow,
   t: ProblemThresholds = DEFAULT_PROBLEM_THRESHOLDS,
 ): Promise<Map<string, number>> {
   if (toolIds.length === 0) return new Map();
-  const types = sql.join(
-    CALL_END_EVENT_TYPES.map((type) => sql`${type}`),
-    sql`, `,
+  // The lower middle value, as `percentile_disc(0.5)` gave it.
+  const rows = await chRows<{ tool_id: string; median_ms: number }>(
+    await telemetryReadClient(),
+    ch`SELECT tool_id, quantileExactLow(0.5)(took_ms) AS median_ms FROM ${TRACE_EVENTS}
+      WHERE project_id = ${projectId} AND type IN ${[...CALL_END_EVENT_TYPES]}
+        AND tool_id IN ${[...toolIds]} AND session_id IS NOT NULL AND took_ms IS NOT NULL
+        AND event_time >= ${window.from} AND event_time <= ${window.to}
+      GROUP BY tool_id
+      HAVING count() >= ${t.slowMinToolCalls}`,
   );
-  const tools = sql.join(
-    toolIds.map((toolId) => sql`${toolId}`),
-    sql`, `,
-  );
-  const client = await telemetryReadClient();
-  if (client) {
-    // ClickHouse (ADR-0025): the lower middle value, as `percentile_disc(0.5)`.
-    const rows = await chRows<{ tool_id: string; median_ms: number }>(
-      client,
-      ch`SELECT tool_id, quantileExactLow(0.5)(took_ms) AS median_ms FROM ${TRACE_EVENTS}
-        WHERE project_id = ${projectId} AND type IN ${[...CALL_END_EVENT_TYPES]}
-          AND tool_id IN ${[...toolIds]} AND session_id IS NOT NULL AND took_ms IS NOT NULL
-          AND event_time >= ${window.from} AND event_time <= ${window.to}
-        GROUP BY tool_id
-        HAVING count() >= ${t.slowMinToolCalls}`,
-    );
-    return new Map(rows.map((row) => [row.tool_id, Number(row.median_ms)]));
-  }
-  const result = await db.execute<{ tool_id: string; median_ms: string | number }>(sql`
-    select tool_id, percentile_disc(0.5) within group (order by took_ms) as median_ms
-      from trace_events
-     where project_id = ${projectId}
-       and type in (${types})
-       and tool_id in (${tools})
-       and session_id is not null
-       and took_ms is not null
-       and ${EVENT_TIME} >= ${window.from.toISOString()}::timestamptz
-       and ${EVENT_TIME} <= ${window.to.toISOString()}::timestamptz
-     group by tool_id
-    having count(*) >= ${t.slowMinToolCalls}`);
-  return new Map(result.rows.map((row) => [row.tool_id, Number(row.median_ms)]));
+  return new Map(rows.map((row) => [row.tool_id, Number(row.median_ms)]));
 }
 
 /**

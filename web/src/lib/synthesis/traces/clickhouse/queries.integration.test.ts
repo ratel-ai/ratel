@@ -1,22 +1,11 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
-import { resetConfigForTests } from "@/config";
 import { insertOtelLogs, insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelLog, NewOtelSpan } from "@/lib/ingest/otlp/schema";
-import {
-  CLICKHOUSE_SKIP,
-  createTestClickHouse,
-  setClickHouseForWrites,
-  type TestClickHouse,
-} from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import "@/lib/synthesis/traces/clickhouse-write";
-import "@/lib/ingest/otlp/clickhouse-write";
-import { telemetryReadStore, withTelemetryReads } from "@/lib/platform/clickhouse/read-store";
-import { setClickHouseReadinessForTest } from "@/lib/platform/clickhouse/readiness-state";
 import {
   countToolCalls,
   getSpanAggregates,
@@ -38,12 +27,12 @@ import {
   type TraceFacetOptions,
 } from "@/lib/synthesis/traces/queries";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
+import { clearTraceData } from "./test-support";
 
 /**
- * The trace reads give the same answer from ClickHouse as from Postgres (ADR-0025, stage 5). One
- * seed goes to Postgres (PGlite) and, by the dual write, to ClickHouse; each read runs on both
- * stores with many options and the results must be equal. Against `TEST_CLICKHOUSE_URL`; without
- * it, only the switch tests run.
+ * The trace reads on ClickHouse (ADR-0025) with many options: one seed, written to the test
+ * process's ClickHouse by the app's writers, and each read must run. The reads' results are pinned
+ * by `../queries.integration.test.ts`; this file covers the option combinations.
  */
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -54,64 +43,21 @@ const WINDOW = { since: SINCE, until: UNTIL };
 
 type Db = ReturnType<typeof getDb>;
 
-const skip = CLICKHOUSE_SKIP;
-let ch: TestClickHouse;
-let restore: () => Promise<void>;
 let db: Db;
 let pglite: { close(): Promise<void> };
 
 before(async () => {
-  if (skip) return;
-  ch = await createTestClickHouse();
-  restore = await setClickHouseForWrites(ch.settings);
+  await clearTraceData();
   db = await setup();
   await seed(db);
 });
 
 after(async () => {
-  if (skip) return;
-  await restore();
-  await ch.drop();
   // An open PGlite keeps the test process running.
   await pglite.close();
 });
 
-test("the switch: Postgres without a ClickHouse URL, else CLICKHOUSE_READS", async () => {
-  const saved = { url: process.env.CLICKHOUSE_URL, reads: process.env.CLICKHOUSE_READS };
-  // A migrated ClickHouse: before that the reads stay on Postgres (read-store.test.ts).
-  setClickHouseReadinessForTest(true);
-  try {
-    delete process.env.CLICKHOUSE_URL;
-    resetConfigForTests();
-    assert.equal(telemetryReadStore(), "postgres");
-    assert.equal(
-      withTelemetryReads("clickhouse", () => telemetryReadStore()),
-      "postgres",
-    );
-    process.env.CLICKHOUSE_URL = "http://localhost:1";
-    resetConfigForTests();
-    assert.equal(telemetryReadStore(), "clickhouse");
-    process.env.CLICKHOUSE_READS = "postgres";
-    resetConfigForTests();
-    assert.equal(telemetryReadStore(), "postgres");
-    assert.equal(
-      withTelemetryReads("clickhouse", () => telemetryReadStore()),
-      "clickhouse",
-    );
-  } finally {
-    for (const [name, value] of [
-      ["CLICKHOUSE_URL", saved.url],
-      ["CLICKHOUSE_READS", saved.reads],
-    ] as const) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-    resetConfigForTests();
-    setClickHouseReadinessForTest(!skip);
-  }
-});
-
-test("the trace list is the same from both stores", { skip }, async () => {
+test("the trace list reads with every option", async () => {
   const cases: ListTracesOptions[] = [
     {},
     WINDOW,
@@ -145,10 +91,10 @@ test("the trace list is the same from both stores", { skip }, async () => {
     { since: new Date(Date.UTC(2026, 11, 2)), until: UNTIL },
   ];
   for (const options of cases) {
-    await same(`listTraces ${JSON.stringify(options)}`, () => listTraces(P, options, db));
+    await read(`listTraces ${JSON.stringify(options)}`, () => listTraces(P, options, db));
   }
-  // The mapped session id finds its trace on both stores (ADR-0026).
-  const mapped = await same("listTraces conv-mapped", () =>
+  // The mapped session id finds its trace (ADR-0026).
+  const mapped = await read("listTraces conv-mapped", () =>
     listTraces(P, { ...WINDOW, conversation: "conv-mapped" }, db),
   );
   assert.deepEqual(
@@ -159,15 +105,13 @@ test("the trace list is the same from both stores", { skip }, async () => {
   for (const sort of ["started", "duration", "tokens", "cost"] as const) {
     for (const direction of ["asc", "desc"] as const) {
       const options: ListTracesOptions = { ...WINDOW, sort, direction, limit: 2 };
-      const pages = await same(`pages ${sort} ${direction}`, () => allTracePages(options));
+      const pages = await read(`pages ${sort} ${direction}`, () => allTracePages(options));
       assert.ok(pages.length >= 3, `${sort} ${direction}: ${pages.length} pages`);
     }
   }
 });
 
-test("the span list, the facets and the aggregates are the same from both stores", {
-  skip,
-}, async () => {
+test("the span list, the facets and the aggregates read with every option", async () => {
   const spanCases: ListSpansOptions[] = [
     {},
     WINDOW,
@@ -185,15 +129,15 @@ test("the span list, the facets and the aggregates are the same from both stores
     { ...WINDOW, minCostUsd: 0.001, maxTokens: 100 },
   ];
   for (const options of spanCases) {
-    await same(`listSpans ${JSON.stringify(options)}`, () => listSpans(P, options, db));
-    await same(`getSpanAggregates ${JSON.stringify(options)}`, () =>
+    await read(`listSpans ${JSON.stringify(options)}`, () => listSpans(P, options, db));
+    await read(`getSpanAggregates ${JSON.stringify(options)}`, () =>
       getSpanAggregates(P, options, db),
     );
   }
   for (const sort of ["started", "duration", "tokens", "cost"] as const) {
-    await same(`span pages ${sort}`, () => allSpanPages({ ...WINDOW, sort, limit: 3 }));
+    await read(`span pages ${sort}`, () => allSpanPages({ ...WINDOW, sort, limit: 3 }));
   }
-  await same("hourly span volume", () =>
+  await read("hourly span volume", () =>
     getSpanAggregates(P, { ...WINDOW, volumeBucket: "hour" }, db),
   );
 
@@ -208,7 +152,7 @@ test("the span list, the facets and the aggregates are the same from both stores
     { ...WINDOW, task: "task-1" },
   ];
   for (const options of facetCases) {
-    await same(`getTraceFacets ${JSON.stringify(options)}`, () => getTraceFacets(P, options, db));
+    await read(`getTraceFacets ${JSON.stringify(options)}`, () => getTraceFacets(P, options, db));
   }
 
   const operationCases: ListOperationsOptions[] = [
@@ -233,13 +177,13 @@ test("the span list, the facets and the aggregates are the same from both stores
     { ...WINDOW, groupBy: "tool", scope: "root" },
   ];
   for (const options of operationCases) {
-    await same(`listOperations ${JSON.stringify(options)}`, () => listOperations(P, options, db));
+    await read(`listOperations ${JSON.stringify(options)}`, () => listOperations(P, options, db));
   }
-  await same("countToolCalls", () => countToolCalls(P, SINCE, UNTIL, db));
-  await same("countToolCalls open", () => countToolCalls(P, SINCE, undefined, db));
+  await read("countToolCalls", () => countToolCalls(P, SINCE, UNTIL, db));
+  await read("countToolCalls open", () => countToolCalls(P, SINCE, undefined, db));
 });
 
-test("the trace aggregates and the KPIs are the same from both stores", { skip }, async () => {
+test("the trace aggregates and the KPIs read with every option", async () => {
   const cases: (ListTracesOptions & typeof WINDOW)[] = [
     WINDOW,
     { ...WINDOW, unifiedRunStatus: true },
@@ -248,82 +192,46 @@ test("the trace aggregates and the KPIs are the same from both stores", { skip }
     { ...WINDOW, summaryWindow: true, unifiedRunStatus: true, errorOnly: true },
   ];
   for (const options of cases) {
-    await same(`getTraceAggregates ${JSON.stringify(options)}`, () =>
+    await read(`getTraceAggregates ${JSON.stringify(options)}`, () =>
       getTraceAggregates(P, options, db),
     );
-    await same(`hourly ${JSON.stringify(options)}`, () =>
+    await read(`hourly ${JSON.stringify(options)}`, () =>
       getTraceAggregates(P, { ...options, volumeBucket: "hour" }, db),
     );
   }
   for (const window of [WINDOW, { since: UNTIL, until: new Date(Date.UTC(2026, 11, 4)) }]) {
-    await same("getTraceKpis", () => getTraceKpis(P, window, db));
-    await same("getTraceKpis unified", () =>
+    await read("getTraceKpis", () => getTraceKpis(P, window, db));
+    await read("getTraceKpis unified", () =>
       getTraceKpis(P, { ...window, unifiedRunStatus: true }, db),
     );
-    await same("getTraceDailyAggregates", () => getTraceDailyAggregates(P, window, db));
-    await same("getTraceKpisFromSummaries", () => getTraceKpisFromSummaries(P, window, db));
-    await same("getTraceDailyAggregatesFromSummaries", () =>
+    await read("getTraceDailyAggregates", () => getTraceDailyAggregates(P, window, db));
+    await read("getTraceKpisFromSummaries", () => getTraceKpisFromSummaries(P, window, db));
+    await read("getTraceDailyAggregatesFromSummaries", () =>
       getTraceDailyAggregatesFromSummaries(P, window, db),
     );
   }
-  await same("getTracesIngestDiagnostics", () => getTracesIngestDiagnostics(P, db));
+  await read("getTracesIngestDiagnostics", () => getTracesIngestDiagnostics(P, db));
 });
 
-test("the trace page is the same from both stores", { skip }, async () => {
+test("the trace page reads each trace", async () => {
   for (const trace of ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "missing"]) {
-    const spans = await same(`spans of ${trace}`, () => getTraceSpansWithTruncation(P, trace, db));
+    const spans = await read(`spans of ${trace}`, () => getTraceSpansWithTruncation(P, trace, db));
     if (trace !== "missing") assert.ok(spans.spans.length > 0, trace);
-    await same(`lifecycle of ${trace}`, () => listTraceLifecycleEvents(P, trace, db));
+    await read(`lifecycle of ${trace}`, () => listTraceLifecycleEvents(P, trace, db));
   }
-  const events = await withTelemetryReads("clickhouse", () =>
-    listTraceLifecycleEvents(P, "t1", db),
-  );
+  const events = await listTraceLifecycleEvents(P, "t1", db);
   assert.equal(events.length, 2);
-});
-
-test("a trace ClickHouse has not got yet reads Postgres", { skip }, async () => {
-  // Written while the ClickHouse write fails: Postgres has it, ClickHouse not (until the reconcile).
-  const back = await setClickHouseForWrites(ch.settings, "http://127.0.0.1:1");
-  try {
-    await insertOtelSpans(P, [span(90, "late", { startedAt: at(1, 12) })], db);
-  } finally {
-    await back();
-  }
-  const fromCh = await withTelemetryReads("clickhouse", () =>
-    getTraceSpansWithTruncation(P, "late", db),
-  );
-  assert.deepEqual(
-    fromCh.spans.map((row) => row.spanId),
-    [spanId(90)],
-  );
 });
 
 // --- helpers ----------------------------------------------------------------------------------
 
-/** Runs `read` on Postgres and on ClickHouse, asserts the two are equal and returns it. */
-async function same<T>(label: string, read: () => Promise<T>): Promise<T> {
-  const pg = await withTelemetryReads("postgres", read);
-  const fromCh = await withTelemetryReads("clickhouse", read);
-  assert.deepEqual(normal(fromCh), normal(pg), label);
-  return pg;
-}
-
-/** Numbers to 9 significant digits, Maps as sorted entries: what may differ only by the float sum order. */
-function normal(value: unknown): unknown {
-  if (typeof value === "number") return Number(value.toPrecision(9));
-  if (value instanceof Date) return value.toISOString();
-  if (value instanceof Map) {
-    return [...value.entries()].sort(([a], [b]) => String(a).localeCompare(String(b))).map(normal);
+/** Runs `query`; a failing ClickHouse query fails the test with `label`. */
+async function read<T>(label: string, query: () => Promise<T>): Promise<T> {
+  try {
+    return await query();
+  } catch (error) {
+    throw new Error(label, { cause: error });
   }
-  if (Array.isArray(value)) return value.map(normal);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value)
-        .filter(([, item]) => item !== undefined)
-        .map(([key, item]) => [key, normal(item)]),
-    );
-  }
-  return value;
 }
 
 async function allTracePages(options: ListTracesOptions) {

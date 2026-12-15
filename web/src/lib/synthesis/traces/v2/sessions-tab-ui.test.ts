@@ -50,8 +50,6 @@ function tabs(): string[] {
   const header = createElement(TracesHeader, {
     projectId: PROJECT,
     search: "",
-    timeWindow: null,
-    onSearchChange: () => {},
   });
   const html = renderToStaticMarkup(inRouter(ROOT, header));
   return [...html.matchAll(/<a[^>]*href="([^"]+)"[^>]*>([^<]+)</g)].map(
@@ -129,7 +127,7 @@ function headers(html: string): string[] {
   );
 }
 
-test("the Sessions table puts the ID first, then status, first message, last turn, turns, duration, started, last update, tokens and cost", () => {
+test("the Sessions table leads with the conversation and ends with its ID, as in the design (RTL-25)", () => {
   const html = renderToStaticMarkup(
     inRouter(
       ROOT,
@@ -142,24 +140,31 @@ test("the Sessions table puts the ID first, then status, first message, last tur
     ),
   );
   assert.deepEqual(headers(html), [
-    "ID",
-    "Status",
     "First message",
-    "Last turn",
+    "Status",
     "Turns",
     "Duration",
-    "Started",
-    "Last update",
     "Tokens",
     "Cost",
+    "Started",
+    "Last update",
+    "ID",
   ]);
-  assert.match(html, /data-row-id="session-0123456789"[^>]*>session-…/);
+  assert.match(
+    html,
+    /class="font-mono[^"]*" data-row-id="session-0123456789">session-…6789/,
+    "the ID in mono, cut in the middle",
+  );
   assert.match(html, /Failed/);
-  assert.match(html, /Where is order 1234\?/);
-  assert.match(html, /Refund it/);
+  assert.match(
+    html,
+    /class="[^"]*font-medium text-fg[^"]*"[^>]*>Where is order 1234\?/,
+    "the first message in medium weight",
+  );
+  assert.match(html, /Last turn: <\/span>.*Refund it/, "the last turn follows the first message");
 });
 
-test("the Turns table starts with the same ID column as Sessions", () => {
+test("the Turns table ends with the same ID column as Sessions", () => {
   const row: RunRow = {
     id: "abcdef0123456789abcdef0123456789",
     status: "completed",
@@ -188,8 +193,8 @@ test("the Turns table starts with the same ID column as Sessions", () => {
     onTogglePick: () => {},
   });
   const html = headers(renderToStaticMarkup(inRouter(ROOT, table)));
-  assert.equal(html[0], "ID");
-  assert.equal(html[3], "Turn");
+  assert.equal(html.at(-1), "ID");
+  assert.equal(html[2], "Turn");
 });
 
 test("the session Panel shows every turn of the session as chat, each linking to its trace", () => {
@@ -296,6 +301,16 @@ function renderEmptySessions(empty: SessionListViewProps["empty"]): string {
     inRouter(
       ROOT,
       createElement(SessionListView, {
+        timeWindow: {
+          preset: "7d",
+          from: "2026-10-09",
+          to: "2026-10-15",
+          today: "2026-10-15",
+          since: "2026-10-09T00:00:00.000Z",
+          until: "2026-10-16T00:00:00.000Z",
+          fromText: "2026-10-09 00:00:00",
+          toText: "2026-10-16 00:00:00",
+        },
         projectId: PROJECT,
         filter: "all",
         rows: [],

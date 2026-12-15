@@ -9,13 +9,14 @@ import type { StoredRunSteps } from "@/lib/readings/trace-signals/run-steps/type
 export async function readRunSteps(
   projectId: string,
   window: { start: Date; end: Date },
-  db?: StepsDb,
+  /** Unused: the spans are read from ClickHouse. Callers outside the readings still pass one. */
+  _db?: StepsDb,
 ): Promise<StoredRunSteps> {
   return withFeatureSpan(
     "run_steps",
     "read",
     async (span) => {
-      const page = await loadStepSpans(projectId, window, db);
+      const page = await loadStepSpans(projectId, window);
       const flows = foldRunSteps(page.spans);
       span.setAttribute("run_steps.spans", page.spans.length);
       span.setAttribute("run_steps.runs", flows.runs);

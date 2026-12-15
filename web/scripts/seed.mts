@@ -23,8 +23,8 @@
  *                      30-minute idle window passes (set TRACE_TURNS_IDLE_CLOSE_MS=1000 for one
  *                      more tick to close them, so 4 ticks read everything)
  *
- * Writes through the traces route handler in-process, so `events`,
- * `trace_events` and `otel_spans` get exactly the rows live ingest writes, and the
+ * Writes through the traces route handler in-process, so `events` and ClickHouse's
+ * `trace_events` and `spans` get exactly the rows live ingest writes, and the
  * turn-ledger build is enqueued the way the route enqueues it. Idempotent: the project
  * is deleted (with everything it owns) and created again under the same id before
  * anything is sent. The rest of the pipeline joins as its modules land. Then the project agent's
@@ -42,6 +42,8 @@ import { seedSiteCopilotAgent } from "@/lib/agents/demo/site-copilot";
 import { SITE_COPILOT_DAYS } from "@/lib/console/seed/site-copilot-otlp";
 import { SITE_COPILOT_PROJECT_NAME, seedSiteCopilot } from "@/lib/console/seed/site-copilot-seed";
 import { runDrainTick } from "@/lib/jobs/drain";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
@@ -86,11 +88,16 @@ async function storedCounts(
   const db = getDb();
   const [events] = (await db.execute<{ n: number }>(sql`select count(*)::int as n from events where project_id = ${projectId}`))
     .rows;
-  const [spans] = (
-    await db.execute<{ n: number }>(sql`select count(*)::int as n from otel_spans where project_id = ${projectId}`)
-  ).rows;
-  const types = await db.execute<{ type: string; n: number }>(
-    sql`select type, count(*)::int as n from trace_events where project_id = ${projectId} group by type order by type`,
+  // The spans and the trace events are in ClickHouse, their only store.
+  const clickHouse = await telemetryReadClient();
+  const [spans] = await chRows<{ n: string }>(
+    clickHouse,
+    ch`SELECT count() AS n FROM spans FINAL WHERE project_id = ${projectId} AND is_deleted = 0`,
+  );
+  const types = await chRows<{ type: string; n: string }>(
+    clickHouse,
+    ch`SELECT type, count() AS n FROM trace_events FINAL
+      WHERE project_id = ${projectId} AND is_deleted = 0 GROUP BY type ORDER BY type`,
   );
   const turns = await db.execute<{ status: string; n: number }>(
     sql`select status, count(*)::int as n from trace_turns where project_id = ${projectId} group by status order by status`,
@@ -127,8 +134,8 @@ async function storedCounts(
   );
   return {
     events: events?.n ?? 0,
-    spans: spans?.n ?? 0,
-    traceEvents: Object.fromEntries(types.rows.map((row) => [row.type, row.n])),
+    spans: Number(spans?.n ?? 0),
+    traceEvents: Object.fromEntries(types.map((row) => [row.type, Number(row.n)])),
     turns: Object.fromEntries(turns.rows.map((row) => [row.status, row.n])),
     graphs: graphs?.n ?? 0,
     clusters: Object.fromEntries(clusters.rows.map((row) => [`level ${row.level}`, row.n])),
@@ -184,7 +191,7 @@ function report(out: Awaited<ReturnType<typeof seed>>): string {
     `   accepted: ${Object.entries(out.accepted)
       .map(([key, n]) => `${key} ${n}`)
       .join(", ")}`,
-    `   stored: events ${stored.events}, otel_spans ${stored.spans}, trace_events ${
+    `   stored: events ${stored.events}, spans ${stored.spans}, trace_events ${
       Object.entries(stored.traceEvents)
         .map(([type, n]) => `${type} ${n}`)
         .join(", ") || "none"

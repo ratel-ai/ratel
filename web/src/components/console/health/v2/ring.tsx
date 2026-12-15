@@ -1,8 +1,7 @@
 import { cn } from "@ratel/design-system/cn";
 
 /**
- * The parts Agent health's rings share (task completion's `StatusRing`, the
- * Hallucinations page's `GroupDonut`): the geometry in SVG units, each
+ * The parts of the Hallucinations page's ring (`GroupDonut`): the geometry in SVG units, each
  * slice's arc, the track under them and one arc. What a slice leads to and
  * what the middle says stay with each ring.
  */

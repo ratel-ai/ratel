@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { seedTraceEvents, seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import {
   loadRunEndings,
   writeTurnResults,
@@ -23,25 +24,26 @@ const AT = Date.parse("2026-09-01T09:00:00Z");
 let database: Promise<{ client: PGlite; db: Db }> | null = null;
 
 async function modelCall(
-  client: PGlite,
   traceId: string,
   offsetMs: number,
   fields: { tokens: number | null; finishReason?: string; error?: string },
 ) {
-  await client.query(
-    `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, trace_id, output_tokens, error_message, payload)
-     values ($1, $2, 'otlp_model_call', 'ses-1', $3, $3, $4, $5, $6, $7, $8::jsonb)`,
-    [
-      randomUUID(),
-      PROJECT_ID,
-      new Date(AT + offsetMs).toISOString(),
-      randomUUID(),
+  const at = new Date(AT + offsetMs);
+  await seedTraceEvents([
+    {
+      id: randomUUID(),
+      projectId: PROJECT_ID,
+      type: "otlp_model_call",
+      sessionId: "ses-1",
+      occurredAt: at,
+      receivedAt: at,
+      clientEventId: randomUUID(),
       traceId,
-      fields.tokens,
-      fields.error ?? null,
-      JSON.stringify(fields.finishReason ? { finish_reason: fields.finishReason } : {}),
-    ],
-  );
+      outputTokens: fields.tokens,
+      errorMessage: fields.error ?? null,
+      payload: fields.finishReason ? { finish_reason: fields.finishReason } : {},
+    },
+  ]);
 }
 
 function seeded(): Promise<{ client: PGlite; db: Db }> {
@@ -49,31 +51,41 @@ function seeded(): Promise<{ client: PGlite; db: Db }> {
     const { client, db } = await setupDb();
     // trace-cut: asked for tools, then its last call reported nothing. trace-failed: the same, with an error on the run.
     for (const traceId of ["trace-cut", "trace-failed"]) {
-      await modelCall(client, traceId, 0, { tokens: 40, finishReason: "tool-calls" });
-      await modelCall(client, traceId, 9_000, { tokens: null });
+      await modelCall(traceId, 0, { tokens: 40, finishReason: "tool-calls" });
+      await modelCall(traceId, 9_000, { tokens: null });
     }
-    await modelCall(client, "trace-errored-call", 0, { tokens: null, error: "rate limited" });
+    await modelCall("trace-errored-call", 0, { tokens: null, error: "rate limited" });
     for (const [traceId, failed] of [
       ["trace-cut", false],
       ["trace-failed", true],
     ] as const)
-      await client.query(
-        `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error, input_tokens, output_tokens, cost_usd, session_id, spans_max_received_at)
-         values ($1, $2, $3, 9000, $4, 900, 40, 0, 'ses-1', $3)`,
-        [PROJECT_ID, traceId, new Date(AT).toISOString(), failed],
-      );
+      await seedTraceSummaries([
+        {
+          projectId: PROJECT_ID,
+          traceId,
+          startedAt: new Date(AT),
+          durationMs: 9000,
+          hasError: failed,
+          inputTokens: 900,
+          outputTokens: 40,
+          costUsd: "0",
+          sessionId: "ses-1",
+          spansMaxReceivedAt: new Date(AT),
+        },
+      ]);
     return { client, db };
   })();
   return database;
 }
 
 test("each run comes back with its model calls in full and whether it holds an error; a run with no model call is absent", async () => {
-  const { db } = await seeded();
-  const runs = await loadRunEndings(
-    PROJECT_ID,
-    ["trace-cut", "trace-failed", "trace-errored-call", "trace-none"],
-    db,
-  );
+  await seeded();
+  const runs = await loadRunEndings(PROJECT_ID, [
+    "trace-cut",
+    "trace-failed",
+    "trace-errored-call",
+    "trace-none",
+  ]);
   assert.deepEqual([...runs.keys()].sort(), ["trace-cut", "trace-errored-call", "trace-failed"]);
   const cut = runs.get("trace-cut")!;
   assert.equal(cut.failed, false);

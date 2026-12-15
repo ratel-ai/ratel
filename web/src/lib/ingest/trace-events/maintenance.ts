@@ -1,5 +1,5 @@
-import { and, asc, eq, inArray, lt } from "drizzle-orm";
-import { traceEventRejects, traceEvents } from "@/lib/ingest/trace-events/schema";
+import { and, asc, inArray, lt } from "drizzle-orm";
+import { traceEventCommits, traceEventRejects } from "@/lib/ingest/trace-events/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
 
@@ -11,40 +11,11 @@ export interface RuntimeEventRetentionOptions {
 export type RuntimeEventMaintenanceDb = Pick<ReturnType<typeof getDb>, "select" | "delete">;
 
 const MILLISECONDS_PER_DAY = 86_400_000;
-/** Raw runtime-event retention. Also the window the intent-graph fold seeds
- * from on its first run for a project, since older evidence is already gone. */
+/** Raw runtime-event retention (the ClickHouse retention, `clickhouse-write.ts`). Also the window
+ * the intent-graph fold seeds from on its first run for a project, since older evidence is gone. */
 export const RUNTIME_EVENT_RETENTION_DAYS = 30;
 export const RUNTIME_EVENT_REJECT_RETENTION_DAYS = 7;
 const PRUNE_BATCH_SIZE = 5_000;
-
-/** Delete one bounded batch of expired native runtime facts by receipt time. */
-export async function pruneExpiredRuntimeEvents(
-  options: RuntimeEventRetentionOptions = {},
-  db: RuntimeEventMaintenanceDb = getDb(),
-): Promise<number> {
-  const cutoff = retentionCutoff(options, RUNTIME_EVENT_RETENTION_DAYS);
-  // cross-project: a bounded retention batch over every project (lib/db/tenant-scope.test.ts).
-  const expiredIds = db
-    .select({ id: traceEvents.id })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.ingestSource, "runtime"),
-        lt(traceEvents.receivedAt, cutoff),
-        notOnHold(traceEvents.projectId),
-      ),
-    )
-    .orderBy(asc(traceEvents.receivedAt), asc(traceEvents.id))
-    .limit(PRUNE_BATCH_SIZE);
-  // clickhouse-write: a retention prune; the ClickHouse retention job deletes the same rows.
-  // clickhouse-only: with the setting on Postgres holds none, and the ClickHouse retention of
-  // trace_events and trace_event_hits still runs (decision only-failure-rules, rule 3).
-  const deleted = await db
-    .delete(traceEvents)
-    .where(inArray(traceEvents.id, expiredIds))
-    .returning({ id: traceEvents.id });
-  return deleted.length;
-}
 
 /** Delete one bounded batch of expired reject metadata by receipt time. */
 export async function pruneExpiredRuntimeEventRejects(
@@ -62,6 +33,34 @@ export async function pruneExpiredRuntimeEventRejects(
     .delete(traceEventRejects)
     .where(inArray(traceEventRejects.id, expiredIds))
     .returning({ id: traceEventRejects.id });
+  return deleted.length;
+}
+
+/**
+ * Delete one bounded batch of `trace_event_commits` rows older than the events' retention: a
+ * retry comes long before, and `clickhouse-only.ts` takes a stamp older than the oldest row as
+ * committed. Not held back by an org hold: it deletes no telemetry.
+ */
+export async function pruneExpiredTraceEventCommits(
+  options: RuntimeEventRetentionOptions = {},
+  db: RuntimeEventMaintenanceDb = getDb(),
+): Promise<number> {
+  const cutoff = retentionCutoff(options, RUNTIME_EVENT_RETENTION_DAYS);
+  const expired = db
+    .select({ stamp: traceEventCommits.writeStamp })
+    .from(traceEventCommits)
+    .where(lt(traceEventCommits.committedAt, cutoff))
+    .orderBy(asc(traceEventCommits.committedAt))
+    .limit(PRUNE_BATCH_SIZE);
+  const deleted = await db
+    .delete(traceEventCommits)
+    .where(
+      and(
+        lt(traceEventCommits.committedAt, cutoff),
+        inArray(traceEventCommits.writeStamp, expired),
+      ),
+    )
+    .returning({ stamp: traceEventCommits.writeStamp });
   return deleted.length;
 }
 

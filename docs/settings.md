@@ -76,7 +76,6 @@ Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404.
 | `DATABASE_SUPPLEMENTARY_READ_TIMEOUT_MS` | `database.supplementaryReadTimeoutMs` | `5000` | The statement timeout of a page's optional reads, which the page shows without when they are slow. |
 | `DATABASE_MIGRATE_ON_BOOT` | `database.migrateOnBoot` | unset | Unset: on for the open-source edition, off for the others. Values: `true`, `1`, `false` or `0`. |
 | `MIGRATIONS_DIR` | `database.migrationsDir` | unset | Where the migrations are; the image sets it. |
-| `RQL_DATABASE_URL` | `database.rqlUrl` | unset | **Secret.** The database RQL queries run on (a read replica, or a user of its own); unset, `url`. RQL always has a small pool of its own, so it never takes a connection of the primary pool. A login of its own, a member of `ratel_rql` only, makes the database a second wall around the RQL views (the RQL README, "The login of RQL"). |
 
 ## Telemetry store: ClickHouse
 
@@ -84,16 +83,14 @@ Where telemetry is stored besides Postgres (ADR-0025).
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `CLICKHOUSE_URL` | `telemetry.clickhouse.url` | unset | **Secret.** The HTTP interface, e.g. `http://localhost:8123`. |
+| `CLICKHOUSE_URL` | `telemetry.clickhouse.url` | unset | **Secret.** The HTTP interface, e.g. `http://localhost:8123`. Required at start. |
 | `CLICKHOUSE_USER` | `telemetry.clickhouse.user` | unset | The user the app writes and reads as. |
 | `CLICKHOUSE_PASSWORD` | `telemetry.clickhouse.password` | unset | **Secret.** That user's password. |
 | `CLICKHOUSE_DATABASE` | `telemetry.clickhouse.database` | `ratel` | The database of the telemetry tables. |
 | `CLICKHOUSE_CLUSTER` | `telemetry.clickhouse.cluster` | unset | Set: the tables are `Replicated*` and created `ON CLUSTER` this cluster. |
 | `CLICKHOUSE_REQUEST_TIMEOUT_MS` | `telemetry.clickhouse.requestTimeoutMs` | `30000` | How long one request to ClickHouse may take, in milliseconds. |
-| `CLICKHOUSE_READS` | `telemetry.clickhouse.reads` | `clickhouse` | Where the trace pages read telemetry when `url` is set: `clickhouse` (the default) or `postgres`, to go back while Postgres is still the record. Without `url`: Postgres. Values: `clickhouse`, `postgres`. |
-| `CLICKHOUSE_RQL_USER` | `telemetry.clickhouse.rqlUser` | `ratel_rql` | The login of RQL on ClickHouse: a user that can only read the views of the database `rql`, one project per query (`synthesis/rql/clickhouse/access.ts`). The migration creates it with this password and derives the project key from it. Unset password: RQL never runs on ClickHouse. |
-| `CLICKHOUSE_RQL_PASSWORD` | `telemetry.clickhouse.rqlPassword` | unset | **Secret.** The RQL user's password. Unset: RQL never runs on ClickHouse. |
-| `CLICKHOUSE_ONLY` | `telemetry.clickhouse.only` | off | ClickHouse is the only store of the trace data: `otel_spans`, `otel_logs`, `otel_trace_summaries` and `trace_scores` get no Postgres row, and a failed ClickHouse write fails the batch (`lib/platform/clickhouse/write.ts`). Needs `url`. Off: the dual write. Values: `true`, `1`, `false` or `0`. |
+| `CLICKHOUSE_RQL_USER` | `telemetry.clickhouse.rqlUser` | `ratel_rql` | The login of RQL on ClickHouse: a user that can only read the views of the database `rql`, one project per query (`synthesis/rql/clickhouse/access.ts`). The migration creates it with this password and derives the project key from it. Unset password: every RQL query fails with `rql_unavailable`. |
+| `CLICKHOUSE_RQL_PASSWORD` | `telemetry.clickhouse.rqlPassword` | unset | **Secret.** The RQL user's password. RQL needs it: unset, every RQL query fails with `rql_unavailable`. |
 
 ## Secrets
 
@@ -107,6 +104,7 @@ Where telemetry is stored besides Postgres (ADR-0025).
 | --- | --- | --- | --- |
 | `RATEL_ADMIN_EMAIL` | `login.adminEmail` | unset | The open-source console's first admin, made at boot while the install has no account (ADR-0027). Set it with `RATEL_ADMIN_PASSWORD` for a headless install; unset, the log prints a one-time setup link instead. Ignored once an account exists, and by the Cloud edition. |
 | `RATEL_ADMIN_PASSWORD` | `login.adminPassword` | unset | **Secret.** The first admin's password, at least 12 characters; used only with `RATEL_ADMIN_EMAIL`, and only while the install has no account. The installer generates it and prints it once. |
+| `RATEL_DEMO_LAUNCH` | `login.demoLaunch` | unset | `1` lets a one-time demo link (`scripts/demo-link.sh`, which `install.sh --demo` runs) sign a browser in as the demo visitor, a member with no password, while every project is a demo (ADR-0027). A new project that is not a demo, or `0`, ends those sessions. The installer sets it for a private install with `--demo` and removes it for a public one. Ignored by the Cloud edition. Values: `1` for on; anything else is off. |
 | `RATEL_BOOTSTRAP_API_KEY` | `login.bootstrapApiKey` | unset | **Secret.** An API key you choose, `rtl_` and 32 or more letters, digits, `-` or `_`, for an install with no browser (a CI job, a script). The open-source boot stores its hash once, in the oldest project, or in a new "Default" project; later boots find it and do nothing. Ignored by the Cloud edition. |
 | `RATEL_OIDC_ISSUER` | `login.oidc.issuer` | unset | An OpenID Connect provider for the open-source console's sign-in (ADR-0027), for example `https://accounts.google.com`. Set it with the client id and secret, and with the allowed domains or emails. Its redirect URL is `<PUBLIC_URL or BASE_URL>/login/oidc/callback`. |
 | `RATEL_OIDC_CLIENT_ID` | `login.oidc.clientId` | unset | The console's client id at the OIDC provider. |
@@ -150,8 +148,6 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | `FF_HEALTH_FIXED_WINDOW` | `flags.healthFixedWindow` | unset | Agent health figures read the window they show. Values: `true`, `1`, `false` or `0`. |
 | `FF_ONBOARDING_FLOW` | `flags.onboardingFlow` | unset | The onboarding flow: an empty organization lands on `/onboarding`, with its steps and MCP operations. Values: `true`, `1`, `false` or `0`. |
 | `FF_AGENT_CONNECT` | `flags.agentConnect` | unset | `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. Values: `true`, `1`, `false` or `0`. |
-| `FF_RQL_CLICKHOUSE` | `flags.rqlClickhouse` | unset | RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. Values: `true`, `1`, `false` or `0`. |
-| `FF_RQL_CLICKHOUSE_SHADOW` | `flags.rqlClickhouseShadow` | unset | A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. Values: `true`, `1`, `false` or `0`. |
 
 ## Models: Claude
 
@@ -193,6 +189,8 @@ The vendor of the text and chat models (`lib/readings/models`); unset, Claude as
 | `MODEL_FEATURE_EVAL_GATE_JUDGE` | `modelVendor.features.eval_gate_judge` | unset | The model of `eval_gate_judge`: Judges a replayed run against its criteria |
 | `MODEL_FEATURE_EVAL_GATE_TASK_JUDGE` | `modelVendor.features.eval_gate_task_judge` | unset | The model of `eval_gate_task_judge`: Judges a live task run against its criteria |
 | `MODEL_FEATURE_EVAL_GATE_TASK_TEST_DRAFT` | `modelVendor.features.eval_gate_task_test_draft` | unset | The model of `eval_gate_task_test_draft`: Drafts a test from a run |
+| `MODEL_FEATURE_ALERT_DRAFT` | `modelVendor.features.alert_draft` | unset | The model of `alert_draft`: Drafts an alert from a sentence, on the project agent's model |
+| `MODEL_FEATURE_SCORER_DRAFT` | `modelVendor.features.scorer_draft` | unset | The model of `scorer_draft`: Drafts a scorer's criteria from a sentence, on the project agent's model |
 | `MODEL_FEATURE_SESSION_ISSUE_JUDGE` | `modelVendor.features.session_issue_judge` | unset | The model of `session_issue_judge`: Reads the sessions of a stored session issue and names its cause and fix |
 | `MODEL_REASONING_MODELS` | `modelVendor.reasoningModels` | unset | Comma-separated id prefixes of a server's models that think. |
 | `MODEL_MAX_OUTPUT_TOKENS` | `modelVendor.maxOutputTokens` | unset | The most any call may ask a model to generate. |
@@ -403,7 +401,8 @@ Docker Compose, Next and the collector read these themselves.
 | `POSTGRES_PASSWORD` |  | `ratel` | **Secret.** The database password. Read only when the database is first created. Letters and digits only: it goes into a connection URL. |
 | `RATEL_PORT` |  | `3000` | The host port of the console, bound to 127.0.0.1. Change `BASE_URL` with it. |
 | `RATEL_DB_PORT` |  | `5432` | The host port of Postgres, bound to 127.0.0.1. |
-| `RATEL_CLICKHOUSE_PORT` |  | `8123` | With `docker-compose.clickhouse.yml`: the host port of ClickHouse, bound to 127.0.0.1. |
+| `CLICKHOUSE_VERSION` |  | `25.8-alpine` | The tag of the `clickhouse/clickhouse-server` image that Docker Compose runs. |
+| `RATEL_CLICKHOUSE_PORT` |  | `8123` | The host port of ClickHouse, bound to 127.0.0.1. |
 | `CONFIG_PATH` |  | unset | A JSON file with the keys of this reference (`{ "database": { "url": "…" } }`). Precedence: env > file > default. |
 | `NODE_ENV` |  | `production` in the image | Next's own. `local-docker` sandboxes are refused in production. |
 | `GITHUB_APP_FAKE` |  | unset | Local development only: `1` puts an in-memory GitHub behind linked repositories (`docs/github-repositories.md`). Ignored in production. |

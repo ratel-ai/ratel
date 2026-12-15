@@ -1,13 +1,17 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ClickHouseClient } from "@clickhouse/client";
-import { type SQL, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
-import { clickHouseOnly, onlyReadClient, writeVersion } from "@/lib/platform/clickhouse/only";
+import { onlyClient, writeVersion } from "@/lib/platform/clickhouse/only";
 import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import {
   type CopyRow,
+  chMap,
+  chTime,
+  keyList,
+  type OnlyWriter,
   runWithStagedTables,
-  type TableReader,
+  selectRows,
   withClickHouseWrites,
   writeClickHouseRows,
 } from "@/lib/platform/clickhouse/write";
@@ -15,14 +19,14 @@ import type { getDb } from "@/lib/platform/db/client";
 import { tracesReader } from "./clickhouse-write";
 
 /**
- * With `telemetry.clickhouse.only`, the jobs that change stored spans and summaries in place (the
- * summary sweep, a reprice, the backfills) run their own Postgres SQL on a stage: inside their
- * transaction, temporary tables named `otel_spans` and `otel_trace_summaries` hold the ClickHouse
- * rows of the traces they touch. A temporary table comes first in the search path, so the SQL is
- * the one that runs with both stores, unchanged. When the work ends, each table's reader reads the
- * stage back in ClickHouse's shape, as the dual write reads Postgres, and the rows that changed are
- * written to ClickHouse as new versions (`writeClickHouseRows`). The same rows as with both stores,
- * by construction. The tables are dropped at the end, and at the commit in any case.
+ * The jobs that change stored spans and summaries in place (the summary sweep, a reprice, the
+ * backfills) run their own Postgres SQL on a stage: inside their transaction, temporary tables
+ * named `otel_spans` and `otel_trace_summaries` hold the ClickHouse rows of the traces they touch
+ * (ClickHouse is the only store of both, ADR-0025). The stage defines its tables itself
+ * ({@link STAGE_TABLES}), so it needs no Postgres table of the same name. When the work ends, the
+ * stage is read back in ClickHouse's shape and the rows that changed are written to ClickHouse as
+ * new versions (`writeClickHouseRows`). The tables are dropped at the end, and at the commit in
+ * any case.
  */
 
 export type StageDb = Pick<ReturnType<typeof getDb>, "execute">;
@@ -39,26 +43,111 @@ type Stage = {
 
 const stages = new AsyncLocalStorage<Stage>();
 
-const SPANS: TableReader & { table: "spans" } = { ...spansReader, table: "spans" };
-const TRACES: TableReader & { table: "traces" } = { ...tracesReader, table: "traces" };
+/**
+ * The staged tables: the columns of the ClickHouse `spans` and `traces` rows, in Postgres types,
+ * with the keys the jobs' SQL needs (`on conflict (project_id, trace_id)` of the sweep).
+ */
+const STAGE_TABLES = [
+  `create temporary table otel_spans (
+    id uuid primary key,
+    project_id uuid not null,
+    received_at timestamptz not null default now(),
+    trace_id text not null,
+    span_id text not null,
+    event_id text,
+    source_id text,
+    parent_span_id text,
+    name text not null,
+    kind integer not null,
+    span_class text not null,
+    started_at timestamptz not null,
+    ended_at timestamptz not null,
+    duration_ms double precision not null,
+    status_code integer not null,
+    service_name text,
+    scope_name text,
+    operation_name text,
+    provider_name text,
+    model text,
+    input_tokens integer,
+    output_tokens integer,
+    cached_tokens integer,
+    reasoning_tokens integer,
+    cost_usd numeric(12, 6),
+    ttft_ms double precision,
+    search_origin text,
+    search_target text,
+    search_query text,
+    search_top_k integer,
+    search_hit_count integer,
+    experiment_name text,
+    experiment_arm text,
+    experiment_role text,
+    experiment_attrs jsonb not null default '{}'::jsonb,
+    attributes jsonb not null,
+    attrs_truncated boolean not null default false,
+    agent_key text,
+    agent_source text,
+    caller_agent_key text,
+    mcp_server text,
+    mcp_server_source text,
+    mcp_role text,
+    mcp_session_id text,
+    mcp_client text,
+    session_id text,
+    session_key_rank smallint,
+    end_user_id text,
+    events jsonb,
+    links jsonb,
+    properties jsonb
+  ) on commit drop`,
+  "create index on pg_temp.otel_spans (project_id, trace_id)",
+  `create temporary table otel_trace_summaries (
+    project_id uuid not null,
+    trace_id text not null,
+    started_at timestamptz not null,
+    duration_ms double precision not null,
+    has_error boolean not null,
+    root_error boolean,
+    run_failed boolean,
+    input_tokens bigint not null,
+    output_tokens bigint not null,
+    cost_usd numeric(18, 6) not null,
+    tool_calls integer,
+    llm_calls integer,
+    first_input_tokens integer,
+    idle_ms double precision,
+    max_gap_ms double precision,
+    finish_reason text,
+    ttft_ms double precision,
+    models text[] not null default '{}'::text[],
+    tools text[] not null default '{}'::text[],
+    service_name text,
+    environment text,
+    agents text[] not null default '{}'::text[],
+    mcp_servers text[] not null default '{}'::text[],
+    geo_country text,
+    geo_region text,
+    session_id text,
+    end_user_id text,
+    properties jsonb not null default '{}'::jsonb,
+    spans_max_received_at timestamptz not null,
+    updated_at timestamptz not null default now(),
+    primary key (project_id, trace_id)
+  ) on commit drop`,
+];
+
+const SPANS: OnlyWriter = { ...spansReader, table: "spans" };
+const TRACES: OnlyWriter = { ...tracesReader, table: "traces" };
 
 /**
- * Runs `work` on a stage, when the setting is on (else it just runs it). `tx` must be a
- * transaction: the stage lives until its commit. A stage inside a stage of the same `tx` is the
- * outer one.
+ * Runs `work` on a stage. `tx` must be a transaction: the stage lives until its commit. A stage
+ * inside a stage of the same `tx` is the outer one.
  */
 export async function withClickHouseStage<T>(tx: StageDb, work: () => Promise<T>): Promise<T> {
-  if (!clickHouseOnly()) return work();
   if (stages.getStore()?.tx === tx) return work();
-  const client = await onlyReadClient();
-  if (!client) throw new Error("CLICKHOUSE_ONLY: no ClickHouse client for the stage");
-  for (const table of ["otel_spans", "otel_trace_summaries"]) {
-    await tx.execute(
-      sql.raw(
-        `create temporary table ${table} (like public.${table} including defaults including indexes) on commit drop`,
-      ),
-    );
-  }
+  const client = await onlyClient();
+  for (const statement of STAGE_TABLES) await tx.execute(sql.raw(statement));
   const stage: Stage = { tx, client, traces: new Map(), before: new Map() };
   try {
     const result = await stages.run(stage, () =>
@@ -73,20 +162,13 @@ export async function withClickHouseStage<T>(tx: StageDb, work: () => Promise<T>
   }
 }
 
-/** Whether a stage is open: the SQL that reads `otel_spans` reads the staged rows. */
-export function inClickHouseStage(): boolean {
-  return stages.getStore() !== undefined;
-}
-
 /**
- * Puts the spans and the summaries of these traces on the open stage, once each. With the setting
- * off, nothing. With it on and no stage open, it throws: a job runs inside `withClickHouseStage`.
+ * Puts the spans and the summaries of these traces on the open stage, once each. With no stage
+ * open, it throws: a job runs inside `withClickHouseStage`.
  */
 export async function stageTraces(traces: ReadonlyArray<StagedTrace>): Promise<void> {
-  if (!clickHouseOnly()) return;
   const stage = stages.getStore();
-  if (!stage)
-    throw new Error("CLICKHOUSE_ONLY: stored spans are changed on a stage (withClickHouseStage)");
+  if (!stage) throw new Error("stored spans are changed on a stage (withClickHouseStage)");
   const fresh = new Map<string, string[]>();
   for (const { projectId, traceId } of traces) {
     const staged = stage.traces.get(projectId) ?? new Set<string>();
@@ -104,10 +186,10 @@ export async function stageTraces(traces: ReadonlyArray<StagedTrace>): Promise<v
         "otel_trace_summaries",
         await summaryRows(stage.client, projectId, chunk),
       );
-      for (const row of await readStaged(stage.tx, SPANS, projectId, chunk))
-        stage.before.set(`spans:${projectId}:${row._key}`, comparable(row));
-      for (const row of await readStaged(stage.tx, TRACES, projectId, chunk))
-        stage.before.set(`traces:${projectId}:${row._key}`, comparable(row));
+      for (const writer of [SPANS, TRACES]) {
+        for (const row of await readStaged(stage.tx, writer, projectId, chunk))
+          stage.before.set(`${writer.table}:${projectId}:${row._key}`, comparable(row));
+      }
     }
   }
 }
@@ -120,54 +202,72 @@ async function writeChanged(stage: Stage): Promise<void> {
     const traces = [...traceIds];
     for (let offset = 0; offset < traces.length; offset += CHUNK) {
       const chunk = traces.slice(offset, offset + CHUNK);
-      for (const reader of [SPANS, TRACES]) {
-        const changed = (await readStaged(stage.tx, reader, projectId, chunk)).filter(
-          (row) => stage.before.get(`${reader.table}:${projectId}:${row._key}`) !== comparable(row),
+      for (const writer of [SPANS, TRACES]) {
+        const changed = (await readStaged(stage.tx, writer, projectId, chunk)).filter(
+          (row) => stage.before.get(`${writer.table}:${projectId}:${row._key}`) !== comparable(row),
         );
         const version = writeVersion();
         await writeClickHouseRows(
           stage.tx,
-          reader,
+          writer,
           projectId,
           changed.map((row) => ({ ...row, version })),
           // A span whose start changed is deleted under its old one.
-          { moved: reader.table === "spans" },
+          { moved: writer.table === "spans" },
         );
       }
     }
   }
 }
 
-/** The staged rows of these traces, in ClickHouse's shape: the reader's own read. */
+/** The staged rows of these traces, in ClickHouse's shape. */
 async function readStaged(
   tx: StageDb,
-  reader: TableReader,
+  writer: OnlyWriter,
   projectId: string,
   traceIds: readonly string[],
 ): Promise<(CopyRow & { _key: string })[]> {
-  const keys =
-    reader.table === "spans"
-      ? (
-          (await tx.execute(sql`select id::text as id from otel_spans
-            where project_id = ${projectId}::uuid and trace_id in ${list(traceIds)}`)) as unknown as {
-            rows: { id: string }[];
-          }
-        ).rows.map((row) => row.id)
-      : [...traceIds];
-  if (keys.length === 0) return [];
-  return (await reader.read(tx as never, projectId, keys, 0)) as (CopyRow & { _key: string })[];
+  if (traceIds.length === 0) return [];
+  const rows =
+    writer.table === "spans"
+      ? sql`select ${spanColumns} from pg_temp.otel_spans s
+          where s.project_id = ${projectId}::uuid and s.trace_id in ${keyList(traceIds)}`
+      : sql`select ${traceColumns} from pg_temp.otel_trace_summaries t
+          where t.project_id = ${projectId}::uuid and t.trace_id in ${keyList(traceIds)}`;
+  return selectRows<CopyRow>(tx, rows);
 }
+
+/** The columns of a `spans` row, from the staged span aliased `s` (version 0: the write sets it). */
+const spanColumns = sql`s.project_id::text as project_id, s.trace_id, s.span_id, s.id::text as id,
+  s.parent_span_id, s.event_id, s.source_id, s.name, s.kind, s.span_class,
+  ${chTime(sql`s.started_at`)} as started_at, ${chTime(sql`s.ended_at`)} as ended_at,
+  s.duration_ms, s.ttft_ms, s.status_code, s.service_name, s.scope_name, s.operation_name,
+  s.provider_name, s.model, s.input_tokens, s.output_tokens, s.cached_tokens, s.reasoning_tokens,
+  s.cost_usd::text as cost_usd, s.search_origin, s.search_target, s.search_query, s.search_top_k,
+  s.search_hit_count, s.experiment_name, s.experiment_arm, s.experiment_role,
+  s.experiment_attrs::text as experiment_attrs, ${chMap(sql`s.attributes`)} as attributes,
+  s.attributes::text as attributes_json, s.attrs_truncated, s.agent_key, s.agent_source,
+  s.caller_agent_key, s.mcp_server, s.mcp_server_source, s.mcp_role, s.mcp_session_id,
+  s.mcp_client, s.session_id, s.session_key_rank, s.end_user_id, s.events::text as events,
+  s.links::text as links, ${chMap(sql`s.properties`)} as properties,
+  ${chTime(sql`s.received_at`)} as received_at, 0::int8 as version, 0 as is_deleted,
+  s.id::text as _key`;
+
+/** The columns of a `traces` row, from the staged summary aliased `t`. */
+const traceColumns = sql`t.project_id::text as project_id, t.trace_id,
+  ${chTime(sql`t.started_at`)} as started_at, t.duration_ms, t.has_error, t.root_error,
+  t.run_failed, t.input_tokens, t.output_tokens, t.cost_usd::text as cost_usd,
+  t.tool_calls, t.llm_calls, t.first_input_tokens, t.idle_ms, t.max_gap_ms,
+  t.finish_reason, t.ttft_ms, t.models, t.tools, t.agents, t.mcp_servers, t.service_name,
+  t.environment, t.geo_country, t.geo_region, t.session_id, t.end_user_id,
+  ${chMap(sql`t.properties`)} as properties,
+  ${chTime(sql`t.spans_max_received_at`)} as spans_max_received_at,
+  ${chTime(sql`t.updated_at`)} as updated_at, 0::int8 as version, 0 as is_deleted,
+  t.trace_id as _key`;
 
 function comparable(row: CopyRow): string {
   const { version: _version, ...rest } = row as Record<string, unknown>;
   return JSON.stringify(rest);
-}
-
-function list(values: readonly string[]): SQL {
-  return sql`(${sql.join(
-    values.map((value) => sql`${value}`),
-    sql`, `,
-  )})`;
 }
 
 /** Inserts ClickHouse rows into a staged table: the columns by name, the types of the table. */
@@ -255,16 +355,14 @@ type TransactionDb = StageDb & {
 };
 
 /**
- * Runs one batch of a job that changes these traces in place. With the setting off, `work` runs on
- * `db`, as before. With it on, it runs in a transaction, on a stage of the traces, and the rows it
- * changed are written to ClickHouse after the commit.
+ * Runs one batch of a job that changes these traces in place: in a transaction, on a stage of the
+ * traces. The rows it changed are written to ClickHouse after the commit.
  */
 export async function onClickHouseStage<T, D extends TransactionDb>(
   db: D,
   traces: ReadonlyArray<StagedTrace>,
   work: (db: D) => Promise<T>,
 ): Promise<T> {
-  if (!clickHouseOnly()) return work(db);
   return withClickHouseWrites(db as never, () =>
     db.transaction((tx: D) =>
       withClickHouseStage(tx, async () => {

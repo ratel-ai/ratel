@@ -42,19 +42,14 @@ import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 export { listTopSearchQueriesCh } from "@/lib/ingest/trace-events/clickhouse-read";
 
 /**
- * The MCP operations' reads of `trace_events` and `trace_event_hits` on ClickHouse (ADR-0025,
- * RTL-2268). Each gives what its Postgres read in `ingest/runtime-events` or
- * `ingest/trace-events/queries.ts` gives; `onTraceStore` picks the store, so without ClickHouse
- * the Postgres read runs as before. The sources (`runtime_event_sources`) stay in Postgres.
+ * The MCP operations' reads of `trace_events` and `trace_event_hits`, on ClickHouse, the store of
+ * the trace data (ADR-0025). Each gives what the matching read in `ingest/runtime-events` or
+ * `ingest/trace-events/queries.ts` gave. The sources (`runtime_event_sources`) stay in Postgres.
  */
 
-/** `ch` when the trace reads use ClickHouse, else `pg`. */
-export async function onTraceStore<T>(
-  pg: () => Promise<T>,
-  chRead: (client: ClickHouseClient) => Promise<T>,
-): Promise<T> {
-  const client = await telemetryReadClient();
-  return client ? chRead(client) : pg();
+/** Runs `read` on the ClickHouse client of the trace reads. */
+export async function onTraceStore<T>(read: (client: ClickHouseClient) => Promise<T>): Promise<T> {
+  return read(await telemetryReadClient());
 }
 
 const DAY_MS = 86_400_000;

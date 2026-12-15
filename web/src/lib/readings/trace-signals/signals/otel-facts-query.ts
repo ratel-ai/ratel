@@ -1,12 +1,8 @@
-import { and, asc, eq, gte, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { getConfig } from "@/config";
-import type { ReportedOutcome } from "@/lib/ingest/otlp/derive-agent-runs";
-import { otelSpans } from "@/lib/ingest/otlp/schema";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { AGENT_RUN_EVENT_TYPE } from "@/lib/ingest/trace-events/turns-schedule";
 import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
-import { getDb } from "@/lib/platform/db/client";
+import type { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
 import {
@@ -24,22 +20,16 @@ import {
   type OtelFacts,
   type OtelRootFact,
   rootFailed,
-  type StartedBy,
 } from "@/lib/readings/trace-signals/signals/otel-facts";
 
 /**
  * The read behind {@link OtelFacts}: a project's OTLP-derived tool-call and
- * model-call rows around a run window, paged by event time.
- *
- * Index: `trace_events_project_type_time_idx` is `(project_id, type,
- * coalesce(occurred_at, received_at))`, so the read filters on exactly those
- * three (one pass per type) and adds `ingest_source = 'otlp'` as a filter. No
- * migration is needed. Only tool-call rows carrying a fact (an error, a
+ * model-call rows around a run window, in event order, read from ClickHouse (ADR-0025): one
+ * read per type, `ingest_source = 'otlp'` only. Only tool-call rows carrying a fact (an error, a
  * captured result or argument hash) come back; a plain successful call adds
  * nothing the ledger step does not already hold.
  *
- * Bounded: rows are paged, the payload is never read whole (only the fields
- * below), and the read stops at {@link MAX_OTEL_FACT_ROWS}, logging a warning,
+ * Bounded: the payload is never read whole (only the fields below), and the read stops at {@link MAX_OTEL_FACT_ROWS}, logging a warning,
  * so one runaway project cannot hold the job.
  */
 
@@ -49,82 +39,7 @@ export type OtelFactsDb = Pick<ReturnType<typeof getDb>, "select">;
 
 /** Events of a turn ending inside the window may start a little before it. */
 export const OTEL_FACTS_SLACK_MS = 60 * 60_000;
-const PAGE_SIZE = 5_000;
 export const MAX_OTEL_FACT_ROWS = getConfig().traceSignals.maxOtelRows;
-
-const eventTime = sql<Date>`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
-
-interface Cursor {
-  atRaw: string;
-  id: string;
-}
-
-type RawRow = OtelFactRow & { atRaw: string };
-
-async function readPage(
-  projectId: string,
-  type: (typeof OTEL_FACT_TYPES)[number],
-  range: { from: Date; to: Date; after: Cursor | null },
-  db: OtelFactsDb,
-  emitterArgHash: boolean,
-): Promise<RawRow[]> {
-  // An emitter's own argument hash is project profiles' (RTL-410): off, only the hash of the sent
-  // arguments counts, as before.
-  const argHash = emitterArgHash
-    ? sql`coalesce(${traceEvents.payload} ->> 'sent_arg_hash', ${traceEvents.payload} ->> 'arg_hash')`
-    : sql`${traceEvents.payload} ->> 'arg_hash'`;
-  const keyset = range.after
-    ? sql`(${eventTime}, ${traceEvents.id}) > (${range.after.atRaw}::timestamptz, ${range.after.id}::uuid)`
-    : undefined;
-  const carriesFact =
-    type === OTLP_MODEL_CALL_TYPE
-      ? undefined
-      : type === AGENT_RUN_EVENT_TYPE
-        ? sql`jsonb_typeof(${traceEvents.payload} -> 'reported_outcome') = 'string'`
-        : or(
-            isNotNull(traceEvents.errorMessage),
-            sql`jsonb_typeof(${traceEvents.payload} -> 'result_empty') = 'boolean'`,
-            sql`${traceEvents.payload} ->> 'result_no_such_tool' = 'true'`,
-            sql`${argHash} is not null`,
-            sql`jsonb_typeof(${traceEvents.payload} -> 'agent') = 'string'`,
-          );
-  return db
-    .select({
-      id: traceEvents.id,
-      type: traceEvents.type,
-      traceId: traceEvents.traceId,
-      errorType: traceEvents.errorMessage,
-      resultEmpty: sql<
-        boolean | null
-      >`case jsonb_typeof(${traceEvents.payload} -> 'result_empty') when 'boolean' then (${traceEvents.payload} ->> 'result_empty')::boolean end`,
-      resultNoSuchTool: sql<boolean>`coalesce(${traceEvents.payload} ->> 'result_no_such_tool' = 'true', false)`,
-      argHash: sql<string | null>`${argHash}`,
-      inputTokens: traceEvents.inputTokens,
-      outputTokens: traceEvents.outputTokens,
-      menu: sql<
-        string[] | null
-      >`case jsonb_typeof(${traceEvents.payload} -> 'menu') when 'array' then ${traceEvents.payload} -> 'menu' end`,
-      agent: sql<string | null>`${traceEvents.payload} ->> 'agent'`,
-      startedBy: sql<StartedBy | null>`case when ${traceEvents.payload} ->> 'started_by' = 'system' then 'system' when jsonb_typeof(${traceEvents.payload} -> 'prompt') = 'string' then 'person' end`,
-      reportedOutcome: sql<ReportedOutcome | null>`case when ${traceEvents.payload} ->> 'reported_outcome' in ('completed', 'failed', 'stopped') then ${traceEvents.payload} ->> 'reported_outcome' end`,
-      finishReason: sql<string | null>`${traceEvents.payload} ->> 'finish_reason'`,
-      atRaw: sql<string>`${eventTime}::text`,
-    })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        eq(traceEvents.type, type),
-        gte(eventTime, range.from),
-        lt(eventTime, range.to),
-        eq(traceEvents.ingestSource, "otlp"),
-        carriesFact,
-        keyset,
-      ),
-    )
-    .orderBy(asc(eventTime), asc(traceEvents.id))
-    .limit(PAGE_SIZE);
-}
 
 function toFactRow(row: OtelFactRow): OtelFactRow {
   return {
@@ -151,9 +66,8 @@ type ChFactRow = Omit<OtelFactRow, "menu" | "resultEmpty" | "resultNoSuchTool"> 
   resultNoSuchTool: boolean | number;
 };
 
-/** ClickHouse (ADR-0025): one type's rows, in the same order and bound, in one read. */
-async function readTypeFromClickHouse(
-  client: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
+/** One type's rows in event order, at most `budget`, in one read (ClickHouse, ADR-0025). */
+async function readTypeRows(
   projectId: string,
   type: (typeof OTEL_FACT_TYPES)[number],
   range: { from: Date; to: Date },
@@ -173,7 +87,7 @@ async function readTypeFromClickHouse(
             OR ${payloadText("result_no_such_tool")} = 'true' OR ${argHash} IS NOT NULL
             OR ${payloadIs("string", "agent")}`;
   const rows = await chRows<ChFactRow>(
-    client,
+    await telemetryReadClient(),
     ch`SELECT id, type, trace_id AS traceId, error_message AS errorType,
         if(${payloadIs("boolean", "result_empty")}, JSONExtractBool(payload, 'result_empty'), NULL)
           AS resultEmpty,
@@ -200,80 +114,40 @@ async function readTypeFromClickHouse(
   }));
 }
 
-/** Pages one type's rows into `add`; returns how many it read. */
+/** One type's rows into `add`; returns how many it read. */
 async function readType(
   projectId: string,
   type: (typeof OTEL_FACT_TYPES)[number],
   range: { from: Date; to: Date },
   budget: number,
   add: (row: OtelFactRow) => void,
-  db: OtelFactsDb,
   emitterArgHash = false,
 ): Promise<number> {
-  const client = await telemetryReadClient();
-  if (client) {
-    const rows = await readTypeFromClickHouse(
-      client,
-      projectId,
-      type,
-      range,
-      budget,
-      emitterArgHash,
-    );
-    for (const row of rows) add(toFactRow(row));
-    return rows.length;
-  }
-  let read = 0;
-  let after: Cursor | null = null;
-  while (read < budget) {
-    const rows = await readPage(projectId, type, { ...range, after }, db, emitterArgHash);
-    for (const row of rows.slice(0, budget - read)) add(toFactRow(row));
-    read += Math.min(rows.length, budget - read);
-    const last = rows.at(-1);
-    if (!last || rows.length < PAGE_SIZE) break;
-    after = { atRaw: last.atRaw, id: last.id };
-  }
-  return read;
+  const rows = await readTypeRows(projectId, type, range, budget, emitterArgHash);
+  for (const row of rows) add(toFactRow(row));
+  return rows.length;
 }
-
-const RUN_ATTRS = sql`array['ratel.run.outcome', 'ratel.run.tool_calls', 'ratel.run.tool_errors', 'ratel.run.place']`;
 
 /**
- * The window's root spans (RTL-410), paged by start time on
- * `otel_spans_project_roots_started_idx`: how each run ended, its release,
+ * The window's root spans (RTL-410), in start time order: how each run ended, its release,
  * and whether it sent `ratel.run.*`. Bounded by the rows left in the budget.
  */
-interface RootRow {
-  id: string;
-  traceId: string;
-  statusCode: number;
-  operation: string | null;
-  outcome: string | null;
-  version: string | null;
-  runAttrs: boolean;
-  atRaw: string;
-}
-
 async function readRoots(
   projectId: string,
   range: { from: Date; to: Date },
   budget: number,
-  db: OtelFactsDb,
 ): Promise<Map<string, OtelRootFact>> {
   const roots = new Map<string, OtelRootFact>();
-  const client = await telemetryReadClient();
-  if (client) {
-    // ClickHouse (ADR-0025, stage 5): the same roots in the same order, in one bounded read.
-    const rows = await chRows<{
-      trace_id: string;
-      status_code: number;
-      operation: string | null;
-      outcome: string | null;
-      run_version: string | null;
-      run_attrs: boolean;
-    }>(
-      client,
-      ch`SELECT trace_id, status_code, operation_name AS operation,
+  const rows = await chRows<{
+    trace_id: string;
+    status_code: number;
+    operation: string | null;
+    outcome: string | null;
+    run_version: string | null;
+    run_attrs: boolean;
+  }>(
+    await telemetryReadClient(),
+    ch`SELECT trace_id, status_code, operation_name AS operation,
           if(mapContains(attributes, 'ratel.run.outcome'), attributes['ratel.run.outcome'], NULL) AS outcome,
           if(mapContains(attributes, 'service.version'), attributes['service.version'], NULL) AS run_version,
           hasAny(mapKeys(attributes), ['ratel.run.outcome', 'ratel.run.tool_calls',
@@ -283,56 +157,14 @@ async function readRoots(
           AND started_at >= ${range.from} AND started_at < ${range.to}
         ORDER BY started_at, id
         LIMIT ${raw(String(Math.max(0, Math.trunc(budget))))}`,
-    );
-    for (const row of rows)
-      roots.set(row.trace_id, {
-        failed: rootFailed(row.status_code, row.outcome),
-        version: row.run_version?.trim() ? row.run_version.trim().slice(0, 64) : null,
-        runAttrs: Boolean(row.run_attrs),
-        agentRun: row.operation === "invoke_agent",
-      });
-    return roots;
-  }
-  let after: { atRaw: string; id: string } | null = null;
-  while (roots.size < budget) {
-    const keyset: ReturnType<typeof sql> | undefined = after
-      ? sql`(${otelSpans.startedAt}, ${otelSpans.id}) > (${after.atRaw}::timestamptz, ${after.id}::uuid)`
-      : undefined;
-    const rows: RootRow[] = await db
-      .select({
-        id: otelSpans.id,
-        traceId: otelSpans.traceId,
-        statusCode: otelSpans.statusCode,
-        operation: otelSpans.operationName,
-        outcome: sql<string | null>`${otelSpans.attributes} ->> 'ratel.run.outcome'`,
-        version: sql<string | null>`${otelSpans.attributes} ->> 'service.version'`,
-        runAttrs: sql<boolean>`${otelSpans.attributes} ?| ${RUN_ATTRS}`,
-        atRaw: sql<string>`${otelSpans.startedAt}::text`,
-      })
-      .from(otelSpans)
-      .where(
-        and(
-          eq(otelSpans.projectId, projectId),
-          isNull(otelSpans.parentSpanId),
-          gte(otelSpans.startedAt, range.from),
-          lt(otelSpans.startedAt, range.to),
-          keyset,
-        ),
-      )
-      .orderBy(asc(otelSpans.startedAt), asc(otelSpans.id))
-      .limit(Math.min(PAGE_SIZE, budget - roots.size));
-    for (const row of rows) {
-      roots.set(row.traceId, {
-        failed: rootFailed(row.statusCode, row.outcome),
-        version: row.version?.trim() ? row.version.trim().slice(0, 64) : null,
-        runAttrs: row.runAttrs === true,
-        agentRun: row.operation === "invoke_agent",
-      });
-    }
-    const last: RootRow | undefined = rows.at(-1);
-    if (!last || rows.length < PAGE_SIZE) break;
-    after = { atRaw: last.atRaw, id: last.id };
-  }
+  );
+  for (const row of rows)
+    roots.set(row.trace_id, {
+      failed: rootFailed(row.status_code, row.outcome),
+      version: row.run_version?.trim() ? row.run_version.trim().slice(0, 64) : null,
+      runAttrs: Boolean(row.run_attrs),
+      agentRun: row.operation === "invoke_agent",
+    });
   return roots;
 }
 
@@ -345,43 +177,21 @@ async function readToolNaming(
   projectId: string,
   range: { from: Date; to: Date },
   budget: number,
-  db: OtelFactsDb,
 ): Promise<Map<string, { tools: number; unnamed: number }>> {
   if (budget <= 0) return new Map();
-  const client = await telemetryReadClient();
-  if (client) {
-    const rows = await chRows<{ trace_id: string; tools: number; unnamed: number }>(
-      client,
-      ch`SELECT trace_id, count() AS tools,
+  const rows = await chRows<{ trace_id: string; tools: number; unnamed: number }>(
+    await telemetryReadClient(),
+    ch`SELECT trace_id, count() AS tools,
           countIf(NOT mapContains(attributes, 'gen_ai.agent.name')) AS unnamed
         FROM spans FINAL
         WHERE project_id = ${projectId} AND operation_name = 'execute_tool'
           AND started_at >= ${range.from} AND started_at < ${range.to}
         GROUP BY trace_id
         LIMIT ${raw(String(Math.trunc(budget)))}`,
-    );
-    return new Map(
-      rows.map((row) => [row.trace_id, { tools: Number(row.tools), unnamed: Number(row.unnamed) }]),
-    );
-  }
-  const rows = await db
-    .select({
-      traceId: otelSpans.traceId,
-      tools: sql<number>`count(*)::int`,
-      unnamed: sql<number>`count(*) filter (where not (${otelSpans.attributes} ? 'gen_ai.agent.name'))::int`,
-    })
-    .from(otelSpans)
-    .where(
-      and(
-        eq(otelSpans.projectId, projectId),
-        eq(otelSpans.operationName, "execute_tool"),
-        gte(otelSpans.startedAt, range.from),
-        lt(otelSpans.startedAt, range.to),
-      ),
-    )
-    .groupBy(otelSpans.traceId)
-    .limit(budget);
-  return new Map(rows.map((row) => [row.traceId, { tools: row.tools, unnamed: row.unnamed }]));
+  );
+  return new Map(
+    rows.map((row) => [row.trace_id, { tools: Number(row.tools), unnamed: Number(row.unnamed) }]),
+  );
 }
 
 /** A read of extra facts that may fail on its own: logged and reported, then empty. */
@@ -412,7 +222,8 @@ async function bestEffort<T>(
 export async function loadOtelFacts(
   projectId: string,
   window: { start: Date; end: Date },
-  db: OtelFactsDb = getDb(),
+  /** Unused: the facts are read from ClickHouse. Callers outside the readings still pass one. */
+  _db?: OtelFactsDb,
   maxRows: number = MAX_OTEL_FACT_ROWS,
   /** Read the root spans and tool naming too (ADR-0020): the run-level issues and the shared failed-run rule. */
   {
@@ -439,18 +250,17 @@ export async function loadOtelFacts(
         range,
         maxRows - read,
         (row) => builder.add(row),
-        db,
         emitterArgHash,
       );
     }
     if (!runFacts) return builder.finish();
     // Root spans are extra facts (RTL-410): a failed read drops them, never the facts above.
     const roots = await bestEffort(projectId, "roots", () =>
-      readRoots(projectId, range, maxRows - read, db),
+      readRoots(projectId, range, maxRows - read),
     );
     read += roots.size;
     const toolNaming = await bestEffort(projectId, "tool_naming", () =>
-      readToolNaming(projectId, range, Math.max(0, maxRows - read), db),
+      readToolNaming(projectId, range, Math.max(0, maxRows - read)),
     );
     read += toolNaming.size;
     if (read >= maxRows) {

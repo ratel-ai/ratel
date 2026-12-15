@@ -1,23 +1,21 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, notExists, sql } from "drizzle-orm";
+import { listTopSearchQueriesCh } from "@/lib/ingest/trace-events/clickhouse-read";
 import {
   type ConsolidateTraceEventsOptions,
   consolidateTraceEvents,
   type TraceEventIngestDb,
 } from "@/lib/ingest/trace-events/consolidate";
 import { deterministicEventId, type ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
-import {
-  type NewTraceEventReject,
-  traceEventHits,
-  traceEventRejects,
-  traceEvents,
-} from "@/lib/ingest/trace-events/schema";
+import { type NewTraceEventReject, traceEventRejects } from "@/lib/ingest/trace-events/schema";
+import { all, ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { storableRow } from "@/lib/platform/storable";
 
 /**
  * The trace event reads and writes (owned fragment of the upstream queries hub, ADR-0004): the
  * ingest path, the top search queries, and the joins the MCP improvement tools read (skills
- * searched but never invoked, the erroring tools, the queries that surfaced a skill).
+ * searched but never invoked, the erroring tools, the queries that surfaced a skill). The reads
+ * are of ClickHouse, the store of the trace events.
  */
 
 export type TraceDb = Pick<ReturnType<typeof getDb>, "select" | "insert">;
@@ -31,69 +29,54 @@ export type TraceEventRejectInput = Omit<NewTraceEventReject, "id" | "projectId"
   payloadHash?: string | null;
 };
 
-const SEARCH_TYPES = ["search", "skill_search", "gateway_search"] as const;
 const ERROR_TYPES = ["invoke_error", "gateway_error", "upstream_error"] as const;
-const traceEventTime = sql`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
 
 /** Skills that search surfaced and the agent never invoked, most surfaced first. */
 export async function listSkillsSearchedButNeverInvoked(
   projectId: string,
   opts: { endUserId?: string } = {},
-  db: TraceDb = getDb(),
+  // Unused: the callers still pass their database handle.
+  _db?: TraceDb,
 ): Promise<Array<{ skillId: string; searchAppearances: number }>> {
-  const invoked = db
-    .select({ one: sql`1` })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        eq(traceEvents.type, "skill_invoke"),
-        eq(traceEvents.skillId, traceEventHits.targetId),
-        opts.endUserId ? eq(traceEvents.endUserId, opts.endUserId) : undefined,
-      ),
-    );
-
-  return db
-    .select({
-      skillId: traceEventHits.targetId,
-      searchAppearances: sql<number>`count(*)::int`,
-    })
-    .from(traceEventHits)
-    .where(
-      and(
-        eq(traceEventHits.projectId, projectId),
-        eq(traceEventHits.targetType, "skill"),
-        opts.endUserId ? eq(traceEventHits.endUserId, opts.endUserId) : undefined,
-        notExists(invoked),
-      ),
-    )
-    .groupBy(traceEventHits.targetId)
-    .orderBy(desc(sql`count(*)`), asc(traceEventHits.targetId));
+  const user = opts.endUserId ? ch`AND end_user_id = ${opts.endUserId}` : raw("");
+  const rows = await chRows<{ skillId: string; searchAppearances: number }>(
+    await telemetryReadClient(),
+    ch`SELECT target_id AS skillId, count() AS searchAppearances
+      FROM trace_event_hits FINAL
+      WHERE project_id = ${projectId} AND target_type = 'skill' ${user}
+        AND target_id NOT IN (
+          SELECT assumeNotNull(skill_id) FROM trace_events FINAL
+          WHERE project_id = ${projectId} AND type = 'skill_invoke' AND skill_id IS NOT NULL ${user})
+      GROUP BY target_id
+      ORDER BY searchAppearances DESC, skillId ASC`,
+  );
+  return rows.map((row) => ({
+    skillId: row.skillId,
+    searchAppearances: Number(row.searchAppearances),
+  }));
 }
 
 /** The tools with the most errors of any kind (invoke, gateway, upstream) since `since`. */
 export async function listTopErroringTools(
   projectId: string,
   opts: { since?: Date; limit?: number; endUserId?: string } = {},
-  db: TraceDb = getDb(),
+  // Unused: the callers still pass their database handle.
+  _db?: TraceDb,
 ): Promise<Array<{ toolId: string; errors: number }>> {
-  const rows = await db
-    .select({ toolId: traceEvents.toolId, errors: sql<number>`count(*)::int` })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        inArray(traceEvents.type, [...ERROR_TYPES]),
-        isNotNull(traceEvents.toolId),
-        opts.since ? gte(traceEventTime, opts.since) : undefined,
-        opts.endUserId ? eq(traceEvents.endUserId, opts.endUserId) : undefined,
-      ),
-    )
-    .groupBy(traceEvents.toolId)
-    .orderBy(desc(sql`count(*)`), asc(traceEvents.toolId))
-    .limit(opts.limit ?? 20);
-  // toolId is guaranteed non-null by the isNotNull filter.
-  return rows.map((r) => ({ toolId: r.toolId as string, errors: r.errors }));
+  const rows = await chRows<{ toolId: string; errors: number }>(
+    await telemetryReadClient(),
+    ch`SELECT assumeNotNull(tool_id) AS toolId, count() AS errors
+      FROM trace_events FINAL
+      WHERE ${all(
+        ch`project_id = ${projectId} AND type IN ${[...ERROR_TYPES]} AND tool_id IS NOT NULL`,
+        opts.since ? ch`event_time >= ${opts.since}` : undefined,
+        opts.endUserId ? ch`end_user_id = ${opts.endUserId}` : undefined,
+      )}
+      GROUP BY tool_id
+      ORDER BY errors DESC, toolId ASC
+      LIMIT ${raw(String(Math.max(0, Math.floor(opts.limit ?? 20))))}`,
+  );
+  return rows.map((row) => ({ toolId: row.toolId, errors: Number(row.errors) }));
 }
 
 /** The search queries that surfaced one skill, most frequent first. */
@@ -102,49 +85,35 @@ export async function listSearchQueriesForSkillHit(
   skillId: string,
   limit = 8,
   opts: { endUserId?: string } = {},
-  db: TraceDb = getDb(),
+  // Unused: the callers still pass their database handle.
+  _db?: TraceDb,
 ): Promise<string[]> {
-  const rows = await db
-    .select({ query: traceEvents.query, appearances: sql<number>`count(*)::int` })
-    .from(traceEventHits)
-    .innerJoin(traceEvents, eq(traceEventHits.traceEventId, traceEvents.id))
-    .where(
-      and(
-        eq(traceEventHits.projectId, projectId),
-        eq(traceEventHits.targetType, "skill"),
-        eq(traceEventHits.targetId, skillId),
-        isNotNull(traceEvents.query),
-        opts.endUserId ? eq(traceEventHits.endUserId, opts.endUserId) : undefined,
-      ),
-    )
-    .groupBy(traceEvents.query)
-    .orderBy(desc(sql`count(*)`), asc(traceEvents.query))
-    .limit(limit);
-  return rows.map((r) => r.query as string);
+  const rows = await chRows<{ query: string }>(
+    await telemetryReadClient(),
+    ch`SELECT e.query AS query, count() AS appearances
+      FROM (SELECT trace_event_id FROM trace_event_hits FINAL
+          WHERE ${all(
+            ch`project_id = ${projectId} AND target_type = 'skill' AND target_id = ${skillId}`,
+            opts.endUserId ? ch`end_user_id = ${opts.endUserId}` : undefined,
+          )}) AS h
+        INNER JOIN (SELECT id, assumeNotNull(query) AS query FROM trace_events FINAL
+          WHERE project_id = ${projectId} AND query IS NOT NULL) AS e ON e.id = h.trace_event_id
+      GROUP BY e.query
+      ORDER BY appearances DESC, query ASC
+      LIMIT ${raw(String(Math.max(0, Math.floor(limit))))}`,
+  );
+  return rows.map((row) => row.query);
 }
 
+/** The most frequent search queries since `since` (the last 7 days by default). */
 export async function listTopSearchQueries(
   projectId: string,
   opts: { since?: Date; limit?: number; endUserId?: string } = {},
-  db: Pick<TraceDb, "select"> = getDb(),
+  // Unused: the callers still pass their database handle.
+  _db?: Pick<TraceDb, "select">,
 ): Promise<Array<{ query: string; searches: number }>> {
-  const since = opts.since ?? new Date(Date.now() - 7 * 86_400_000);
-  const rows = await db
-    .select({ query: traceEvents.query, searches: sql<number>`count(*)::int` })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        inArray(traceEvents.type, [...SEARCH_TYPES]),
-        isNotNull(traceEvents.query),
-        gte(traceEventTime, since),
-        opts.endUserId ? eq(traceEvents.endUserId, opts.endUserId) : undefined,
-      ),
-    )
-    .groupBy(traceEvents.query)
-    .orderBy(desc(sql`count(*)`), asc(traceEvents.query))
-    .limit(opts.limit ?? 50);
-  return rows.map((r) => ({ query: r.query as string, searches: r.searches }));
+  const rows = await listTopSearchQueriesCh(await telemetryReadClient(), projectId, opts);
+  return rows.map((row) => ({ query: row.query, searches: Number(row.searches) }));
 }
 
 export async function insertTraceEvents(

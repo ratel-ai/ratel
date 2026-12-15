@@ -13,6 +13,7 @@ import {
   type SqlQuery,
   stepFlowQuery,
 } from "@/lib/contracts/query";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
 import {
   type MetricsDb,
@@ -21,14 +22,13 @@ import {
   type QueryResult,
   runQuery,
 } from "@/lib/synthesis/metrics/query";
-import { PROJECT as OTHER_PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { PROJECT as OTHER_PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import "@/lib/views/dashboards/clusters";
 import "@/lib/views/scorers/metrics";
-import { createPgRqlExecutor, type RqlPool } from "../adapters/pg-executor";
 import { RQL_VERSION } from "../compile";
 import { sqlQueryRunner } from "../query";
 import { createRqlGate, type RqlRunDeps } from "../run";
-import { pglitePool } from "./test-support";
+import { createProcessRqlClickHouse, type RqlTestClickHouse } from "./clickhouse-support";
 
 /**
  * Kind `sql` of the query object through `runQuery`: the seam `synthesis/rql/query.ts` registers,
@@ -75,15 +75,15 @@ const OTHER_KINDS: [QueryKind, Query, (result: QueryResult) => unknown, unknown]
   ],
 ];
 
-let pool: RqlPool & { end(): Promise<void> };
+let ch: RqlTestClickHouse;
 const project = randomUUID();
 const traces = [`q1${hex()}`, `q2${hex()}`];
 /** The database of the other kinds: one trace that calls search, then read, from Italy. */
 let others: Awaited<ReturnType<typeof traceDatabase>>;
 
 before(async () => {
-  pool = await pglitePool();
   await seed();
+  ch = await createProcessRqlClickHouse();
   others = await traceDatabase();
   await others.seed([
     {
@@ -95,7 +95,7 @@ before(async () => {
   ]);
 });
 after(async () => {
-  await pool.end();
+  await ch.drop();
   await others.client.close();
 });
 
@@ -296,7 +296,7 @@ function use(deps: { run?: Partial<RqlRunDeps>; rqlVersion?: number } = {}) {
   metricSeams.sql = sqlQueryRunner({
     rqlVersion: deps.rqlVersion,
     run: {
-      executor: createPgRqlExecutor(pool),
+      executor: ch.executor,
       gate: createRqlGate(),
       observe: async () => {},
       ...deps.run,
@@ -307,12 +307,11 @@ function use(deps: { run?: Partial<RqlRunDeps>; rqlVersion?: number } = {}) {
 /** As `use`, and the count of rows the database gave each run: the LIMIT the runner sent shows in it. */
 function useCounted(): number[] {
   const read: number[] = [];
-  const pg = createPgRqlExecutor(pool);
   use({
     run: {
       executor: {
         execute: async (run) => {
-          const rows = await pg.execute(run);
+          const rows = await ch.executor.execute(run);
           read.push(rows.length);
           return rows;
         },
@@ -323,28 +322,25 @@ function useCounted(): number[] {
 }
 
 async function seed(): Promise<void> {
-  const client = await pool.connect();
-  const q = (text: string, values: unknown[]) => client.query({ text, values });
-  try {
-    await q("insert into projects (id, organization_id, name, slug) values ($1, $2, $3, $3)", [
-      project,
-      randomUUID(),
-      `p-${project.slice(0, 8)}`,
-    ]);
-    for (const [trace, hoursAgo] of [
-      [traces[0], 1],
-      [traces[1], 48],
-    ] as const) {
-      await q(
-        `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-           input_tokens, output_tokens, cost_usd, models, spans_max_received_at)
-         values ($1, $2, $3, 100, false, 10, 5, 0.5, '{m}', now())`,
-        [project, trace, new Date(NOW.getTime() - hoursAgo * HOUR).toISOString()],
-      );
-    }
-  } finally {
-    client.release();
-  }
+  await seedTraceSummaries(
+    (
+      [
+        [traces[0], 1],
+        [traces[1], 48],
+      ] as const
+    ).map(([trace, hoursAgo]) => ({
+      projectId: project,
+      traceId: trace,
+      startedAt: new Date(NOW.getTime() - hoursAgo * HOUR),
+      durationMs: 100,
+      hasError: false,
+      inputTokens: 10,
+      outputTokens: 5,
+      costUsd: "0.5",
+      models: ["m"],
+      spansMaxReceivedAt: new Date(),
+    })),
+  );
 }
 
 function hex(): string {

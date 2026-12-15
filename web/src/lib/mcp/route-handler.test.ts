@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
+import { resetConfigForTests } from "@/config";
 import { composition } from "@/lib/composition/ports";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { McpOperationError } from "@/lib/mcp/errors";
@@ -12,6 +13,12 @@ import {
 } from "@/lib/mcp/route-handler";
 import { STAGE_META_KEY, TOOL_STAGES } from "@/lib/mcp/stages";
 import { createTokenBucketRateLimiter } from "@/lib/platform/rate-limit";
+
+// The pinned tools/list is the list without a ClickHouse URL: the test preload's URL would add the
+// operator's ClickHouse tools (monitoring/clickhouse.test.ts has them), and these tests read no
+// telemetry.
+delete process.env.CLICKHOUSE_URL;
+resetConfigForTests();
 
 /**
  * End-to-end protocol coverage.
@@ -362,8 +369,6 @@ test("get_flag_status lists every live flag, and still answers when one cannot b
     "onboardingFlow",
     "piiRedaction",
     "rankingCatalogDrift",
-    "rqlClickhouse",
-    "rqlClickhouseShadow",
     "sentimentAnalysis",
     "sessionIssueModel",
     "sessionIssues",

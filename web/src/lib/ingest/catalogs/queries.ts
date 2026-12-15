@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, asc, eq, gte, isNotNull, isNull, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, notExists, sql } from "drizzle-orm";
 import { skills, toolDefinitions } from "@/lib/catalog/schema";
 import { catalogSnapshots, catalogToolDefinitions } from "@/lib/ingest/catalogs/schema";
 import { GATEWAY_TOOL_IDS, isGatewayTool } from "@/lib/ingest/gateway-tools";
@@ -7,9 +7,9 @@ import { eventMetrics } from "@/lib/ingest/otlp/schema";
 import { upsertRuntimeCatalogEntries } from "@/lib/ingest/runtime-catalog/queries";
 import { runtimeCatalogEntries } from "@/lib/ingest/runtime-catalog/schema";
 import { runtimeEventSources } from "@/lib/ingest/runtime-events/schema";
-import { toolUsageCounters, traceEvents } from "@/lib/ingest/trace-events/schema";
-import { onlyReadClient } from "@/lib/platform/clickhouse/only";
+import { toolUsageCounters } from "@/lib/ingest/trace-events/schema";
 import { ch, chRows, fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import type { CatalogSnapshot } from "./snapshot";
 import { CATALOG_INACTIVE_DAYS, CATALOG_STALE_DAYS } from "./vocabulary";
@@ -484,45 +484,20 @@ export type SkillRunCount = {
  */
 export async function listSkillRunCounts(
   projectId: string,
-  db: CatalogQueriesDb = getDb(),
+  // Unused: the callers still pass their database handle.
+  _db?: CatalogQueriesDb,
 ): Promise<SkillRunCount[]> {
-  // ClickHouse is the only store of the events (`telemetry.clickhouse.only`).
-  const client = await onlyReadClient();
-  if (client) {
-    const rows = await chRows<{ skillId: string; runs: number; last: string }>(
-      client,
-      ch`SELECT assumeNotNull(skill_id) AS skillId, count() AS runs,
-          toString(max(event_time)) AS last
-        FROM trace_events FINAL
-        WHERE project_id = ${projectId} AND type = 'skill_invoke' AND skill_id IS NOT NULL
-        GROUP BY skillId ORDER BY skillId ASC`,
-    );
-    return rows.map((row) => ({
-      skillId: row.skillId,
-      runs: Number(row.runs),
-      lastRunAt: fromChDateTime(row.last),
-    }));
-  }
-  const eventTime = sql`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
-  const rows = await db
-    .select({
-      skillId: traceEvents.skillId,
-      runs: sql<number>`count(*)::int`,
-      lastRunAt: sql<Date | string>`max(${eventTime})`,
-    })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        eq(traceEvents.type, "skill_invoke"),
-        isNotNull(traceEvents.skillId),
-      ),
-    )
-    .groupBy(traceEvents.skillId)
-    .orderBy(asc(traceEvents.skillId));
+  const rows = await chRows<{ skillId: string; runs: number; last: string }>(
+    await telemetryReadClient(),
+    ch`SELECT assumeNotNull(skill_id) AS skillId, count() AS runs,
+        toString(max(event_time)) AS last
+      FROM trace_events FINAL
+      WHERE project_id = ${projectId} AND type = 'skill_invoke' AND skill_id IS NOT NULL
+      GROUP BY skillId ORDER BY skillId ASC`,
+  );
   return rows.map((row) => ({
-    skillId: String(row.skillId),
+    skillId: row.skillId,
     runs: Number(row.runs),
-    lastRunAt: new Date(row.lastRunAt),
+    lastRunAt: fromChDateTime(row.last),
   }));
 }

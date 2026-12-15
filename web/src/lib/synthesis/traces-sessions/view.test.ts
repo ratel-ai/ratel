@@ -96,3 +96,27 @@ test("a missing or malformed cursor reads as the first page", () => {
     "the id must be there",
   );
 });
+
+test("sessions outside the window are not 'No sessions yet': the window is empty (RTL-25)", () => {
+  assert.equal(
+    sessionsEmptyKind({
+      filter: "all",
+      filtered: false,
+      hasEvents: true,
+      hasSpans: true,
+      latestSessionAt: "2026-11-01T10:00:00.000Z",
+    }),
+    "outside-window",
+  );
+  assert.equal(
+    sessionsEmptyKind({
+      filter: "all",
+      filtered: true,
+      hasEvents: true,
+      hasSpans: true,
+      latestSessionAt: "2026-11-01T10:00:00.000Z",
+    }),
+    "filtered",
+    "filters still say so first",
+  );
+});

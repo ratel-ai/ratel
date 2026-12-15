@@ -123,21 +123,20 @@ export async function loadTurnUsage(
   db: PageDb = getDb(),
 ): Promise<Map<string, { costUsd: number | null; tokens: number }>> {
   const tracesOf = new Map<string, Set<string>>();
-  // The steps' events come from ClickHouse when the trace reads use it (RTL-2267).
-  const client = turnIds.length > 0 ? await telemetryReadClient() : null;
+  if (turnIds.length === 0) return new Map();
+  // The steps' events come from ClickHouse (RTL-2267).
+  const client = await telemetryReadClient();
   for (const ids of chunks([...new Set(turnIds)])) {
-    const events = client
-      ? await traceEventsFrom(
-          client,
-          projectId,
-          ch`id IN ${(
-            await db.execute<{ id: string }>(sql`
-              select distinct s.trace_event_id::text as id from trace_turn_steps s
-               where s.turn_id in (${uuids(ids)})`)
-          ).rows.map((row) => row.id)}`,
-          ["project_id", "id", "trace_id"],
-        )
-      : sql`trace_events`;
+    const events = await traceEventsFrom(
+      client,
+      projectId,
+      ch`id IN ${(
+        await db.execute<{ id: string }>(sql`
+          select distinct s.trace_event_id::text as id from trace_turn_steps s
+           where s.turn_id in (${uuids(ids)})`)
+      ).rows.map((row) => row.id)}`,
+      ["project_id", "id", "trace_id"],
+    );
     const result = await db.execute<{ turn_id: string; trace_id: string }>(sql`
       select distinct s.turn_id, e.trace_id
         from trace_turn_steps s

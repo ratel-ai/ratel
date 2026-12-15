@@ -130,6 +130,29 @@ export function buildVolumeModel({
   };
 }
 
+/**
+ * The model drawn only over the buckets an exact window touches (RTL-25): the model's buckets
+ * cover whole UTC days, and a window can start or end inside one. Totals and scale follow.
+ */
+export function clipVolumeModel(model: VolumeModel, since: Date, until: Date): VolumeModel {
+  const buckets = model.buckets.filter(
+    (bucket) => bucket.endMs > since.getTime() && bucket.startMs < until.getTime(),
+  );
+  const peak = buckets.reduce((max, bucket) => Math.max(max, bucket.count), 0);
+  return {
+    ...model,
+    buckets,
+    scaleMax: niceCeil(peak),
+    totals: buckets.reduce(
+      (sum, bucket) => ({
+        count: sum.count + bucket.count,
+        errorCount: sum.errorCount + bucket.errorCount,
+      }),
+      { count: 0, errorCount: 0 },
+    ),
+  };
+}
+
 /** The UTC days a selection of buckets covers, inclusive. */
 export function selectionDays(
   buckets: readonly VolumeBucket[],

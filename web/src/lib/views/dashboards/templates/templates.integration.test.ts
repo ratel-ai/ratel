@@ -2,13 +2,17 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import { loadStoredPropertyNames } from "@/lib/ingest/properties/store";
+import { seedSpans, seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
+import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { MetricsDb } from "@/lib/synthesis/metrics/query";
-import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { createRqlGate } from "@/lib/synthesis/rql/run";
-import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
+import {
+  createProcessRqlClickHouse,
+  type RqlTestClickHouse,
+} from "@/lib/synthesis/rql/tests/clickhouse-support";
 import { buildCandidates } from "@/lib/views/ask/suggest";
 import { loadSuggestInput } from "@/lib/views/ask/suggest-pick";
 import { changeDashboard, type DashboardActionDeps } from "@/lib/views/dashboards/actions";
@@ -33,6 +37,8 @@ const DEFAULTS = ["Tools", "Cost", "Reliability"];
 
 let client: Awaited<ReturnType<typeof createMigratedPGlite>>;
 let db: DashboardsDb & MetricsDb;
+/** RQL over the test process's ClickHouse, where the spans and traces are seeded. */
+let rql: RqlTestClickHouse;
 
 before(async () => {
   client = await createMigratedPGlite();
@@ -42,13 +48,19 @@ before(async () => {
     insert into projects (id, organization_id, name, slug) values
       ('${PROJECT}', '${ORG}', 'Agent', 'agent'), ('${OTHER}', '${ORG}', 'Other', 'other');
   `);
+  rql = await createProcessRqlClickHouse();
 });
-beforeEach(() =>
-  client.exec(`
-    delete from dashboard_template_uses; delete from dashboards; delete from trace_property_keys;
-    delete from otel_spans; delete from otel_trace_summaries;`),
-);
-after(() => client.close());
+beforeEach(async () => {
+  await client.exec(`
+    delete from dashboard_template_uses; delete from dashboards; delete from trace_property_keys;`);
+  const ch = testProcessClickHouse()?.client;
+  for (const table of ["spans", "traces", "model_calls", "tool_calls"])
+    await ch?.command({ query: `TRUNCATE TABLE ${table}` });
+});
+after(async () => {
+  await rql.drop();
+  await client.close();
+});
 
 function deps(over: Partial<DashboardActionDeps> = {}): DashboardActionDeps {
   return {
@@ -83,20 +95,49 @@ async function names(projectId = PROJECT) {
 
 async function seed(projectId: string) {
   const now = new Date();
-  await client.query(
-    `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-       input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at, end_user_id, session_id)
-     values ($1, 't1', $2, 100, true, 10, 5, 0.25, $2, $2, 'end-user', 'session-1')`,
-    [projectId, now],
-  );
-  await client.query(
-    `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at,
-       ended_at, duration_ms, status_code, model, input_tokens, output_tokens, cost_usd, attributes, agent_key)
-     values
-       (gen_random_uuid(), $1, 't1', 's1', 'chat', 1, 'llm_call', $2, $2, 40, 2, 'model-a', 10, 5, 0.25, '{}', 'planner'),
-       (gen_random_uuid(), $1, 't1', 's2', 'search_docs', 1, 'tool', $2, $2, 20, 2, null, null, null, null, '{}', 'planner')`,
-    [projectId, now],
-  );
+  await seedTraceSummaries([
+    {
+      projectId,
+      traceId: "t1",
+      startedAt: now,
+      durationMs: 100,
+      hasError: true,
+      inputTokens: 10,
+      outputTokens: 5,
+      costUsd: "0.25",
+      spansMaxReceivedAt: now,
+      updatedAt: now,
+      endUserId: "end-user",
+      sessionId: "session-1",
+    },
+  ]);
+  const span = { projectId, traceId: "t1", kind: 1, startedAt: now, endedAt: now, statusCode: 2 };
+  await seedSpans([
+    {
+      ...span,
+      id: crypto.randomUUID(),
+      spanId: "s1",
+      name: "chat",
+      spanClass: "llm_call",
+      durationMs: 40,
+      model: "model-a",
+      inputTokens: 10,
+      outputTokens: 5,
+      costUsd: "0.25",
+      attributes: {},
+      agentKey: "planner",
+    },
+    {
+      ...span,
+      id: crypto.randomUUID(),
+      spanId: "s2",
+      name: "search_docs",
+      spanClass: "tool",
+      durationMs: 20,
+      attributes: {},
+      agentKey: "planner",
+    },
+  ]);
 }
 
 test("a new project gets Tools, Cost and Reliability one time, signed by Ratel", async () => {
@@ -303,9 +344,10 @@ test("the data check says what each template lacks on an empty project and has o
 test("every widget of every template runs on an empty and on a seeded project", async () => {
   const runner = sqlQueryRunner({
     run: {
-      executor: createPgRqlExecutor(pglitePoolOf(client)),
+      executor: rql.executor,
       gate: createRqlGate(),
       observe: async () => {},
+      organizationOf: async () => ORG,
     },
     properties: (projectId) => loadStoredPropertyNames(projectId, db),
   });

@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as platform from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { listReleases } from "./store";
 
-const PROJECT = "11111111-1111-4111-8111-111111111111";
+/** A project of its own per test: the test process's ClickHouse keeps the earlier tests' traces. */
+let PROJECT = "11111111-1111-4111-8111-111111111111";
+let projects = 0;
 const ORG = "22222222-2222-4222-8222-222222222222";
 const REPO = 4242;
 const NOW = new Date("2026-12-11T12:00:00Z");
@@ -27,18 +30,20 @@ async function trace(
 ): Promise<void> {
   const traceId = randomUUID().replaceAll("-", "");
   const startedAt = new Date(NOW.getTime() - daysAgo * DAY);
-  await client.query(
-    `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error, input_tokens, output_tokens, cost_usd, spans_max_received_at, properties)
-     values ($1, $2, $3, 1, $4, 0, 0, $5, $3, $6)`,
-    [
-      PROJECT,
+  await seedTraceSummaries([
+    {
+      projectId: PROJECT,
       traceId,
       startedAt,
-      opts.error ?? false,
-      opts.cost ?? 0,
-      JSON.stringify(release ? { release } : {}),
-    ],
-  );
+      durationMs: 1,
+      hasError: opts.error ?? false,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: String(opts.cost ?? 0),
+      spansMaxReceivedAt: startedAt,
+      properties: release ? { release } : {},
+    },
+  ]);
   if (opts.commit) {
     await client.query(
       `insert into trace_commits (project_id, trace_id, sha, source, confidence, repository_id, ref)
@@ -54,19 +59,19 @@ before(async () => {
   await client.query(`insert into organizations (id, name, slug) values ($1, 'Acme', 'acme')`, [
     ORG,
   ]);
+});
+beforeEach(async () => {
+  projects += 1;
+  PROJECT = `11111111-1111-4111-8111-${String(projects).padStart(12, "0")}`;
   await client.query(
-    `insert into projects (id, organization_id, name, slug) values ($1, $2, 'Support', 'support')`,
-    [PROJECT, ORG],
+    `insert into projects (id, organization_id, name, slug) values ($1, $2, 'Support', $3)`,
+    [PROJECT, ORG, `support-${projects}`],
   );
   await client.query(
     `insert into project_repositories (project_id, repository_id, full_name, installation_id, default_branch, linked_by)
      values ($1, $2, 'beluga-labs/beluga', 77, 'main', 'user_ana')`,
     [PROJECT, REPO],
   );
-});
-beforeEach(async () => {
-  await client.query(`delete from trace_commits`);
-  await client.query(`delete from otel_trace_summaries`);
 });
 after(async () => {
   await client.close();

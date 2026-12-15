@@ -137,7 +137,7 @@ export async function openSweep(
     .limit(1);
   if (open) return { status: "open_already" };
   const window = { from: new Date(now.getTime() - FIND_WINDOW_DAYS * DAY_MS), to: now };
-  const runs = await listReadRuns(db as unknown as BoundReadDb, projectId, window, SWEEP_MAX_RUNS);
+  const runs = await listReadRuns(projectId, window, SWEEP_MAX_RUNS);
   if (!runs.length) return { status: "no_runs" };
   const runUsd = agent.runBudgetUsd();
   if (!(await agent.allows(organization.id, runUsd))) return { status: "usage_limit" };
@@ -224,32 +224,17 @@ export type ProposeResult =
  * rejected in the last {@link REJECT_DAYS} days, and `dropped` when an example session is not one
  * of the project's runs. A kept one waits for its question to be asked over the runs.
  */
-/**
- * The ones of these sessions the project has trace events of. From ClickHouse when the trace
- * reads use it (RTL-2267).
- */
+/** The ones of these sessions the project has trace events of, from ClickHouse (RTL-2267). */
 export async function knownSessions(
   projectId: string,
   sessions: readonly string[],
-  db: Pick<Db, "execute">,
 ): Promise<Set<string>> {
   if (!sessions.length) return new Set();
-  const client = await telemetryReadClient();
-  const rows = client
-    ? await chRows<{ session_id: string }>(
-        client,
-        ch`SELECT DISTINCT session_id FROM trace_events FINAL
-          WHERE project_id = ${projectId} AND session_id IN ${[...sessions]}`,
-      )
-    : (
-        await db.execute<{ session_id: string }>(sql`
-        select distinct session_id from trace_events
-         where project_id = ${projectId}
-           and session_id in (${sql.join(
-             sessions.map((id) => sql`${id}`),
-             sql`, `,
-           )})`)
-      ).rows;
+  const rows = await chRows<{ session_id: string }>(
+    await telemetryReadClient(),
+    ch`SELECT DISTINCT session_id FROM trace_events FINAL
+      WHERE project_id = ${projectId} AND session_id IN ${[...sessions]}`,
+  );
   return new Set(rows.map((row) => row.session_id));
 }
 
@@ -267,7 +252,7 @@ export async function proposeIssue(
     };
   const hash = questionHash(input.question);
   const sessions = [...new Set(input.exampleSessionIds)];
-  const real = await knownSessions(input.projectId, sessions, db);
+  const real = await knownSessions(input.projectId, sessions);
   const status =
     sessions.length > 0 && sessions.every((id) => real.has(id)) ? "pending" : "dropped";
   // The count, the recent look and the insert hold one lock a project: calls at once keep the cap.

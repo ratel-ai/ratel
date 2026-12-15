@@ -15,6 +15,12 @@ import { TRACE_TAB_LABELS } from "./trace-tabs";
 
 /** The Traces frame's title and tabs (RC-503: Sessions first, then Turns), shared with TracesHeader. */
 export const TRACES_TITLE = "Traces";
+/**
+ * The Traces header's type, as in the design (RTL-25): the title at -0.01em and a description in
+ * the UI size and subtle tone. Scoped to this page; the shared PageHeader keeps its defaults.
+ */
+export const TRACES_HEADER_CLASS =
+  "[&_h1]:tracking-[-0.01em] [&>p]:-mt-1.5 [&>p]:text-ui [&>p]:text-fg-subtle";
 export const TRACES_TABS = ["sessions", "turns", "spans", "logs"] as const;
 export type TracesTab = (typeof TRACES_TABS)[number];
 export const TRACES_TAB_LABELS: Record<TracesTab, string> = {
@@ -24,7 +30,10 @@ export const TRACES_TAB_LABELS: Record<TracesTab, string> = {
   logs: "Logs",
 };
 
-/** Sessions and Turns: header and tabs, filter row, key numbers, chart, then the table's rows. */
+/**
+ * Sessions and Turns: the shared Traces layout (RTL-25): header and tabs, the summary card (time
+ * control and numbers left of the chart), the filter row, then the table's rows.
+ */
 export function RunsSkeleton({
   className,
   tab = "sessions",
@@ -33,37 +42,15 @@ export function RunsSkeleton({
   tab?: Extract<TracesTab, "sessions" | "turns">;
 }) {
   return (
-    <Page className={className}>
-      <span role="status" className="sr-only">
-        Loading traces…
-      </span>
-      <TracesHeaderSkeleton tab={tab} />
-      <PageBody wide className="gap-6">
-        <div className="flex items-center gap-2">
-          <Skeleton className="h-8 w-28" />
-          <Skeleton className="h-7 w-20" />
-        </div>
-        <div className="flex flex-col gap-8">
-          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line bg-clip-padding lg:grid-cols-5">
-            {Array.from({ length: 5 }, (_, index) => (
-              <div key={index} className="flex flex-col gap-2 bg-app p-4">
-                <Skeleton className="h-3 w-16" />
-                <Skeleton className="h-7 w-20" />
-              </div>
-            ))}
-          </div>
-          <div className="flex flex-col gap-3">
-            <Skeleton className="h-4 w-32" />
-            <Skeleton className="h-[146px] w-full rounded-lg" />
-          </div>
-          <TableSkeleton columns={["w-20", "flex-1", "w-24", "w-16", "w-40", "w-14", "w-14"]} />
-        </div>
-      </PageBody>
-    </Page>
+    <TabFrameSkeleton
+      className={className}
+      tab={tab}
+      columns={["w-20", "flex-1", "w-24", "w-16", "w-40", "w-14", "w-14"]}
+    />
   );
 }
 
-/** Spans and Logs: header and tabs, the filter row, then the list. */
+/** Spans and Logs: the same layout as Sessions and Turns, with the list's columns. */
 export function ListSkeleton({
   className,
   tab,
@@ -72,17 +59,49 @@ export function ListSkeleton({
   tab: Extract<TracesTab, "spans" | "logs">;
 }) {
   return (
+    <TabFrameSkeleton
+      className={className}
+      tab={tab}
+      columns={["w-20", "flex-1", "w-24", "w-20", "w-14", "w-14"]}
+    />
+  );
+}
+
+function TabFrameSkeleton({
+  className,
+  tab,
+  columns,
+}: {
+  className?: string;
+  tab: TracesTab;
+  columns: readonly string[];
+}) {
+  return (
     <Page className={className}>
       <span role="status" className="sr-only">
         Loading traces…
       </span>
       <TracesHeaderSkeleton tab={tab} />
-      <PageBody wide className="gap-6">
+      <PageBody wide className="gap-4">
+        <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4 lg:min-h-36 lg:flex-row lg:items-stretch lg:gap-10">
+          <div className="flex shrink-0 flex-col justify-between gap-4">
+            <Skeleton className="h-7 w-48" />
+            <div className="flex gap-7">
+              {Array.from({ length: 4 }, (_, index) => (
+                <div key={index} className="flex flex-col gap-2">
+                  <Skeleton className="h-3 w-16" />
+                  <Skeleton className="h-7 w-14" />
+                </div>
+              ))}
+            </div>
+          </div>
+          <Skeleton className="h-20 min-w-60 flex-1 self-end" />
+        </div>
         <div className="flex items-center gap-2">
           <Skeleton className="h-8 w-28" />
           <Skeleton className="h-7 w-20" />
         </div>
-        <TableSkeleton columns={["w-20", "flex-1", "w-24", "w-20", "w-14", "w-14"]} />
+        <TableSkeleton columns={columns} />
       </PageBody>
     </Page>
   );
@@ -150,14 +169,19 @@ export function TraceSkeleton({ className }: { className?: string }) {
 
 /**
  * TracesHeader before the page has read its window: the real title and tabs,
- * the current one selected, and the time window's button held where the tab
- * has one (Sessions keeps its timeframe in the summary instead).
+ * the current one selected, and the places of the time range picker and Explore (RTL-25).
  */
 function TracesHeaderSkeleton({ tab }: { tab: TracesTab }) {
   return (
     <PageHeader
       title={TRACES_TITLE}
-      actions={tab === "sessions" ? undefined : <Skeleton className="h-7 w-32" />}
+      className={TRACES_HEADER_CLASS}
+      actions={
+        <>
+          <Skeleton className="h-7 w-44" />
+          <Skeleton className="h-7 w-20" />
+        </>
+      }
       tabs={
         <TabNavSkeleton
           label="Traces sections"

@@ -91,65 +91,12 @@ export async function loadModelOnlyTraces(
   window: { from: Date; to: Date },
   closedBefore: Date,
   max: number,
-  db: Pick<TopicsDb, "execute"> = getDb(),
+  /** Unused: the events are read from ClickHouse. Kept for the callers that still pass one. */
+  _db?: Pick<TopicsDb, "execute">,
 ): Promise<ModelOnlyTrace[]> {
+  // Two reads of the events (ADR-0025): the window's model calls grouped by trace, then which of
+  // those traces have a step. An agent run (RC-742) makes a ledger turn too: its trace is read there.
   const client = await telemetryReadClient();
-  if (client) return modelOnlyTracesFromClickHouse(client, projectId, window, closedBefore, max);
-  const at = sql`coalesce(e.occurred_at, e.received_at)`;
-  // An agent run (RC-742) makes a ledger turn too: its trace is read there, not here.
-  const steps = sql.join(
-    TURN_EVENT_TYPES.map((type) => sql`${type}`),
-    sql`, `,
-  );
-  const result = await db.execute(sql`
-    select e.trace_id,
-           min(${at}) as started_at,
-           max(${at}) as ended_at,
-           max(e.session_id) as session_id,
-           max(e.end_user_id) as end_user_id,
-           (array_agg(e.payload ->> 'prompt' order by ${at}) filter (where e.payload ? 'prompt'))[1] as prompt
-    from trace_events e
-    where e.project_id = ${projectId}
-      and e.type = ${OTLP_MODEL_CALL}
-      and e.trace_id is not null
-      and ${at} >= ${window.from.toISOString()} and ${at} < ${window.to.toISOString()}
-      and not exists (
-        select 1 from trace_events s
-        where s.project_id = ${projectId} and s.trace_id = e.trace_id and s.type in (${steps})
-      )
-    group by e.trace_id
-    having max(e.received_at) < ${closedBefore.toISOString()}
-       and bool_or(e.payload ? 'prompt')
-    order by min(${at}) desc
-    limit ${max}
-  `);
-  return (result.rows as Record<string, unknown>[]).flatMap((row) => {
-    const prompt = typeof row.prompt === "string" ? row.prompt.trim() : "";
-    if (typeof row.trace_id !== "string" || prompt === "") return [];
-    return [
-      {
-        traceId: row.trace_id,
-        sessionId: typeof row.session_id === "string" ? row.session_id : null,
-        endUserId: typeof row.end_user_id === "string" ? row.end_user_id : null,
-        startedAt: new Date(row.started_at as string),
-        endedAt: new Date(row.ended_at as string),
-        prompt,
-      },
-    ];
-  });
-}
-
-/**
- * `loadModelOnlyTraces` on ClickHouse (ADR-0025): the same traces, in two reads of the copy of
- * the events: the window's model calls grouped by trace, then which of those traces have a step.
- */
-async function modelOnlyTracesFromClickHouse(
-  client: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
-  projectId: string,
-  window: { from: Date; to: Date },
-  closedBefore: Date,
-  max: number,
-): Promise<ModelOnlyTrace[]> {
   const traces = await chRows<{
     trace_id: string;
     started_at: string;

@@ -6,13 +6,14 @@ import { projectParam } from "@/lib/platform/db/project-param";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
 import * as fromClickHouse from "@/lib/synthesis/traces/clickhouse/readers";
-import { stepEventsOfIds, stepEventsOfTraces } from "@/lib/synthesis/traces/clickhouse/step-events";
-import { listRunAsks } from "@/lib/synthesis/traces/run-details";
 import {
-  commitTracesOf,
-  type TraceFilter,
-  traceFilterCondition,
-} from "@/lib/synthesis/traces/trace-filters";
+  jsonRowsRelation,
+  stepEventsOfIds,
+  stepEventsOfTraces,
+} from "@/lib/synthesis/traces/clickhouse/step-events";
+import { traceFilterCondition } from "@/lib/synthesis/traces/clickhouse/trace-filter-sql";
+import { listRunAsks } from "@/lib/synthesis/traces/run-details";
+import { commitTracesOf, type TraceFilter } from "@/lib/synthesis/traces/trace-filters";
 import {
   decodeSessionsCursor,
   encodeSessionsCursor,
@@ -36,10 +37,10 @@ import {
  * A session with only an open turn (a live session the idle sweep has not
  * closed yet) is listed too (RC-752): its head is its open turn.
  *
- * The page reads only the turn ledger (`trace_turns`, and `trace_turn_steps`
- * with their `trace_events` to find the traces of a runtime-lane or MCP
- * `otlp-run:` turn) and the per-trace rollup (`otel_trace_summaries`): one
- * walk for the page's heads (closed heads on `trace_turns_closed_ended_idx`,
+ * The page reads the turn ledger in Postgres (`trace_turns`, and `trace_turn_steps`
+ * with their events to find the traces of a runtime-lane or MCP `otlp-run:` turn)
+ * and the trace data in ClickHouse (the steps' `trace_events` and the per-trace
+ * rollup `traces`), handed to the Postgres query as rows: one walk for the page's heads (closed heads on `trace_turns_closed_ended_idx`,
  * open heads on `trace_turns_open_received_idx`), one aggregate for their
  * numbers. The first and last turn's text is read by trace id for the page's
  * rows only.
@@ -85,6 +86,12 @@ export interface ListSessionListOptions {
   now?: Date;
   /** RC-505 property filters: a session matches when any of its turns does. */
   traces?: TraceFilter;
+  /**
+   * RTL-25: the tab's window. A session is in it when its last activity (its latest turn's end,
+   * open or closed) is at or after `since` and before `until`, the Sessions summary's rule.
+   */
+  since?: Date;
+  until?: Date;
 }
 
 export const SESSION_LIST_PAGE_SIZE = 50;
@@ -113,9 +120,8 @@ export async function listSessionList(
         decodeSessionsCursor(options.cursor),
         limit + 1,
         options.traces,
-        clickHouse
-          ? await clickHouseSummaries(clickHouse, projectId, options.filter, options.traces, db)
-          : undefined,
+        await clickHouseSummaries(clickHouse, projectId, options.filter, options.traces, db),
+        options.since && options.until ? { since: options.since, until: options.until } : undefined,
       ),
     ),
   );
@@ -155,10 +161,15 @@ export function loadSessionListPage(
 }
 
 /**
- * Session heads past the cursor: each session's latest turn, open or closed.
+ * Session heads past the cursor: each session's latest turn, open or closed, and with a window
+ * only those whose end is in it (a session is in a window by its last activity). The heads are
+ * always the Postgres ledger, so the window applies the same way when the summaries come from
+ * ClickHouse.
  * Closed heads walk backwards on `trace_turns_closed_ended_idx` under the
  * LIMIT; open heads (few: one per live session) join them. Turns keyed by
- * their own trace id (no session id) are skipped.
+ * their own trace id (no session id) are skipped. `fromClickHouse` holds the
+ * ClickHouse rows the Failed filter and a trace filter join; a part it lacks
+ * reads as no rows.
  */
 export function sessionListPageQuery(
   projectId: string,
@@ -166,7 +177,8 @@ export function sessionListPageQuery(
   cursor: SessionsCursor | null,
   limit: number,
   traces?: TraceFilter,
-  fromClickHouse?: ClickHouseSummaries,
+  fromClickHouse: ClickHouseSummaries = {},
+  window?: { since: Date; until: Date },
 ): SQL {
   const matches = traceFilterCondition(projectId, traces);
   // Failed sessions are found once per page (RAT-2130: the sessions whose last
@@ -174,8 +186,8 @@ export function sessionListPageQuery(
   const failedSessions = failedSessionsByLastRunCte(
     projectId,
     OTLP_KEY,
-    fromClickHouse?.summaries,
-    fromClickHouse?.events,
+    fromClickHouse.summaries ?? summaryRowsRelation(projectId, []),
+    fromClickHouse.events ?? noEvents(projectId),
   );
   // The walk ends at the LIMIT: planned as any project, it walks the index and probes each turn.
   const project = projectParam(projectId);
@@ -184,14 +196,12 @@ export function sessionListPageQuery(
     ${filter === "failed" ? failedSessions : sql``}
     ${
       matches
-        ? fromClickHouse?.matchedTraceIds
-          ? matchedSessionsOf(
-              projectId,
-              fromClickHouse.matchedTraceIds,
-              lead,
-              fromClickHouse.matchedEvents,
-            )
-          : matchedSessions(projectId, matches, lead)
+        ? matchedSessionsOf(
+            projectId,
+            fromClickHouse.matchedTraceIds ?? [],
+            lead,
+            fromClickHouse.matchedEvents ?? noEvents(projectId),
+          )
         : sql``
     }
     select h.id, to_char(h.ended_at at time zone 'UTC', ${AT_FORMAT}) as at from (
@@ -206,6 +216,7 @@ export function sessionListPageQuery(
     return sql`select t.session_id as id, t.ended_at
       from trace_turns t
       where t.project_id = ${project} and t.status = ${status} and t.turn_key <> ${OTLP_KEY} || t.session_id
+        ${window ? sql`and t.ended_at >= ${window.since.toISOString()}::timestamptz and t.ended_at < ${window.until.toISOString()}::timestamptz` : sql``}
         ${cursor ? sql`and t.ended_at <= ${cursor.at}::timestamptz and (t.ended_at < ${cursor.at}::timestamptz or t.session_id collate "C" < ${cursor.id})` : sql``}
         and not exists (
           select 1 from trace_turns n
@@ -219,36 +230,17 @@ export function sessionListPageQuery(
 }
 
 /**
- * RC-505: the sessions with a closed turn whose trace matches the rollup
- * condition (on `s`), found once per page like `failed_sessions`. A turn's
- * trace is its `otlp:` key (on `trace_turns_project_turn_key_idx`), else a
- * trace its steps' events carry (a runtime-lane turn), as in `loadRows`.
- * `lead` opens the WITH, or continues it after `failed_sessions`.
- */
-function matchedSessions(projectId: string, condition: SQL, lead: SQL): SQL {
-  return sql`${lead} matched_sessions as (
-      select m.session_id from otel_trace_summaries s
-      join trace_turns m on m.project_id = s.project_id and m.turn_key = ${OTLP_KEY} || s.trace_id
-      where s.project_id = ${projectId} and ${condition}
-      union
-      select m.session_id from trace_turns m
-      join trace_turn_steps st on st.project_id = m.project_id and st.turn_id = m.id
-      join trace_events e on e.project_id = st.project_id and e.id = st.trace_event_id
-      join otel_trace_summaries s on s.project_id = e.project_id and s.trace_id = e.trace_id
-      where m.project_id = ${projectId} and ${condition}
-    )`;
-}
-
-/**
- * `matchedSessions` on ClickHouse: the matching traces' ids come from ClickHouse `traces`
- * (`clickhouse/readers.ts#matchingTraceIds`), and their sessions from the ledger by the same two
- * paths.
+ * RC-505: the sessions with a turn whose trace matches the trace filter, found once per page like
+ * `failed_sessions`. The matching traces' ids come from ClickHouse `traces`
+ * (`clickhouse/readers.ts#matchingTraceIds`). A turn's trace is its `otlp:` key (on
+ * `trace_turns_project_turn_key_idx`), else a trace its steps' events carry (a runtime-lane turn),
+ * as in `loadRows`. `lead` opens the WITH, or continues it after `failed_sessions`.
  */
 function matchedSessionsOf(
   projectId: string,
   traceIds: readonly string[],
   lead: SQL,
-  events: SQL = sql.raw("trace_events"),
+  events: SQL,
 ): SQL {
   const ids = textArrayParam(traceIds);
   return sql`${lead} matched_sessions as (
@@ -339,6 +331,15 @@ function projectStepEventIdsQuery(projectId: string): SQL {
       where f.project_id = ${project} and f.turn_key not like ${`${OTLP_KEY}%`}`;
 }
 
+/** No step events: the relation a query-shape read without ClickHouse rows joins. */
+function noEvents(projectId: string): SQL {
+  return jsonRowsRelation(
+    [],
+    "v(id uuid, trace_id text)",
+    sql`${projectId}::uuid as project_id, v.*`,
+  );
+}
+
 function textArrayParam(values: readonly string[]): SQL {
   return sql`${sql.param([...values])}::text[]`;
 }
@@ -378,13 +379,13 @@ async function loadRows(
   sessionIds: readonly string[],
   now: Date,
   db: SessionsDb,
-  clickHouse: ClickHouseClient | null,
+  clickHouse: ClickHouseClient,
 ): Promise<SessionListRow[]> {
   if (sessionIds.length === 0) return [];
   // Reads by the page's keys: planned as any project, each read takes the key's index.
   const project = projectParam(projectId);
-  // On ClickHouse, the events of the page's turns' steps, and the summaries of the page's traces:
-  // ids from the ledger, rows from ClickHouse.
+  // The events of the page's turns' steps, and the summaries of the page's traces: ids from the
+  // ledger, rows from ClickHouse.
   const events = await stepEventsOfIds(
     clickHouse,
     projectId,
@@ -396,20 +397,18 @@ async function loadRows(
       )})`,
     db,
   );
-  const summaries = clickHouse
-    ? summaryRowsRelation(
-        projectId,
-        await fromClickHouse.traceSummaryRows(
-          clickHouse,
-          projectId,
-          rowsOf<{ trace_id: string }>(
-            await db.execute(
-              sql`${sessionTracesCtes(project, sessionIds, events)} select distinct trace_id from session_traces`,
-            ),
-          ).map((row) => row.trace_id),
+  const summaries = summaryRowsRelation(
+    projectId,
+    await fromClickHouse.traceSummaryRows(
+      clickHouse,
+      projectId,
+      rowsOf<{ trace_id: string }>(
+        await db.execute(
+          sql`${sessionTracesCtes(project, sessionIds, events)} select distinct trace_id from session_traces`,
         ),
-      )
-    : sql.raw("otel_trace_summaries");
+      ).map((row) => row.trace_id),
+    ),
+  );
   const aggregates = rowsOf<SessionAggregate>(
     await db.execute(sql`
       ${sessionTracesCtes(project, sessionIds, events)},

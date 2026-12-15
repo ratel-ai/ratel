@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { getConfig } from "@/config";
 import { accountsDb, accountsDbConfigured } from "./accounts/db";
 import { needsSession, refuse, SESSION_COOKIE } from "./accounts/routes";
 import { countAccounts, sessionAccount } from "./accounts/store";
@@ -19,7 +20,8 @@ export type ProxyDeps = {
 const defaultDeps: ProxyDeps = {
   async sessionValid(token) {
     if (!token || !accountsDbConfigured()) return false;
-    return (await sessionAccount(accountsDb(), token)) !== null;
+    const demoLaunch = getConfig().login.demoLaunch === true;
+    return (await sessionAccount(accountsDb(), token, new Date(), demoLaunch)) !== null;
   },
   async setupPending() {
     if (!accountsDbConfigured()) return false;

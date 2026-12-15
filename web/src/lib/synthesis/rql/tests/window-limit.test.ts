@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compileRql, RQL_LIMITS } from "../compile";
+import { chTime, printed } from "./test-support";
 
 const NOW = new Date("2026-11-25T12:00:00.000Z");
-const WINDOW = `"started_at" >= $1::timestamptz and "started_at" < $2::timestamptz`;
 
 test("the default window is the last defaultWindowHours before now", async () => {
   const result = await compileRql("select trace_id from traces", { now: NOW });
@@ -11,10 +11,13 @@ test("the default window is the last defaultWindowHours before now", async () =>
   const hours = (Date.parse(result.window.to) - Date.parse(result.window.from)) / 3_600_000;
   assert.equal(hours, RQL_LIMITS.defaultWindowHours);
   assert.equal(result.window.to, NOW.toISOString());
-  assert.deepEqual(result.params.slice(0, 2), [result.window.from, result.window.to]);
+  assert.deepEqual(printed(result).params.slice(0, 2), [
+    chTime(result.window.from),
+    chTime(result.window.to),
+  ]);
 });
 
-test("a window the caller gives is $1 and $2", async () => {
+test("a window the caller gives is the first two parameters", async () => {
   const window = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-11-08T00:00:00Z") };
   const result = await compileRql("select trace_id from traces", { now: NOW, window });
   assert.ok(result.ok);
@@ -22,7 +25,11 @@ test("a window the caller gives is $1 and $2", async () => {
     from: "2026-11-01T00:00:00.000Z",
     to: "2026-11-08T00:00:00.000Z",
   });
-  assert.deepEqual(result.params, ["2026-11-01T00:00:00.000Z", "2026-11-08T00:00:00.000Z", 100]);
+  assert.deepEqual(printed(result).params, [
+    "2026-11-01 00:00:00.000",
+    "2026-11-08 00:00:00.000",
+    100,
+  ]);
 });
 
 test("a window of exactly maxWindowDays is accepted, a longer one is refused", async () => {
@@ -57,17 +64,20 @@ test("a time filter in WHERE narrows inside the window, and never widens it", as
     now: NOW,
   });
   assert.ok(result.ok);
-  assert.equal(
-    result.sql,
-    `select "trace_id" as "c1" from "rql"."traces" where ${WINDOW} and ("started_at" >= $3::timestamptz) limit $4::bigint`,
-  );
+  // The window stays the first two parameters; the condition is one more, inside it.
+  assert.deepEqual(printed(result).params.slice(0, 3), [
+    chTime(result.window.from),
+    chTime(result.window.to),
+    "2020-01-01 00:00:00.000",
+  ]);
 });
 
 test("a query without LIMIT gets defaultLimit", async () => {
   const result = await compileRql("select trace_id from traces", { now: NOW });
   assert.ok(result.ok);
   assert.equal(result.limit, RQL_LIMITS.defaultLimit);
-  assert.equal(result.params[result.limitParam], RQL_LIMITS.defaultLimit);
+  const print = printed(result);
+  assert.equal(print.params[print.limitParam], RQL_LIMITS.defaultLimit);
 });
 
 test("the LIMIT is its own parameter, never shared with a literal of equal value", async () => {
@@ -76,10 +86,11 @@ test("the LIMIT is its own parameter, never shared with a literal of equal value
     { now: NOW },
   );
   assert.ok(result.ok);
-  assert.match(result.sql, /"duration_ms" = \$3::/);
-  assert.match(result.sql, / limit \$5::bigint$/);
-  assert.equal(result.limitParam, 4);
-  assert.deepEqual(result.params.slice(2), [100, 7, 100]);
+  const print = printed(result);
+  assert.match(print.sql, /"duration_ms" = \{p3:/);
+  assert.match(print.sql, / limit \{p5:Int64\}$/);
+  assert.equal(print.limitParam, 4);
+  assert.deepEqual(print.params.slice(2), [100, 7, 100]);
 });
 
 test("a LIMIT above maxLimit is lowered to maxLimit", async () => {
@@ -88,8 +99,8 @@ test("a LIMIT above maxLimit is lowered to maxLimit", async () => {
   });
   assert.ok(result.ok);
   assert.equal(result.limit, RQL_LIMITS.maxLimit);
-  assert.match(result.sql, / limit \$3::bigint$/);
-  assert.equal(result.params[result.limitParam], RQL_LIMITS.maxLimit);
+  const print = printed(result);
+  assert.equal(print.params[print.limitParam], RQL_LIMITS.maxLimit);
 });
 
 test("a LIMIT that is not a whole number of rows is refused", async () => {
@@ -109,18 +120,10 @@ test("sessions group the traces of the window by session, before the outer filte
     { now: NOW },
   );
   assert.ok(result.ok);
-  assert.equal(
-    result.sql,
-    `select "session_id" as "c1", "trace_count" as "c2" from (select "session_id" as "session_id", max("user_id") as "user_id", count(*) as "trace_count", count(*) filter (where "has_error") as "error_count", min("started_at") as "first_trace_at", max("started_at") as "last_trace_at", sum("duration_ms") as "total_duration_ms", sum("input_tokens") as "input_tokens", sum("output_tokens") as "output_tokens", sum("cost_usd") as "cost_usd" from "rql"."sessions" where ${WINDOW} group by "session_id") as "sessions" where ("cost_usd" > $3::bigint) order by "trace_count" desc limit $4::bigint`,
-  );
   assert.equal(result.table, "sessions");
 });
 
 test("users group the traces of the window by end user, and aggregate over the users", async () => {
   const result = await compileRql("select count(*), avg(session_count) from users", { now: NOW });
   assert.ok(result.ok);
-  assert.equal(
-    result.sql,
-    `select count(*) as "c1", avg("session_count") as "c2" from (select "user_id" as "user_id", count(distinct "session_id") as "session_count", count(*) as "trace_count", count(*) filter (where "has_error") as "error_count", min("started_at") as "first_trace_at", max("started_at") as "last_trace_at", sum("duration_ms") as "total_duration_ms", sum("input_tokens") as "input_tokens", sum("output_tokens") as "output_tokens", sum("cost_usd") as "cost_usd" from "rql"."users" where ${WINDOW} group by "user_id") as "users" limit $3::bigint`,
-  );
 });

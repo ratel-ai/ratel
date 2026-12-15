@@ -1,44 +1,29 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import type { PGlite } from "@electric-sql/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { resetConfigForTests } from "@/config";
-import {
-  buildToolCallRow,
-  buildTraceEventHitRows,
-  buildTraceEventRow,
-  toolCallsReader,
-  traceEventHitsReader,
-  traceEventsReader,
-} from "@/lib/ingest/trace-events/clickhouse-write";
 import { consolidateTraceEvents } from "@/lib/ingest/trace-events/consolidate";
 import type { ParsedHit, ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
-import { traceEventHits, traceEvents } from "@/lib/ingest/trace-events/schema";
 import { ClickHouseOnlyWriteError } from "@/lib/platform/clickhouse/only";
-import { deleteExpired } from "@/lib/platform/clickhouse/reconcile";
 import {
   CLICKHOUSE_SKIP,
   createTestClickHouse,
   setClickHouseForWrites,
   type TestClickHouse,
 } from "@/lib/platform/clickhouse/test-support";
-import {
-  type CopyRow,
-  insertClickHouseRows,
-  selectRows,
-  type TableReader,
-  writeClickHouse,
-} from "@/lib/platform/clickhouse/write";
+import { deleteExpired } from "@/lib/platform/clickhouse/upkeep";
+import { selectRows } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 
 /**
- * RTL-2269, `telemetry.clickhouse.only` for trace events: the builders of `trace_events`,
- * `trace_event_hits` and `tool_calls` make the rows of the read-back; with the setting on the
- * consolidation leaves Postgres without events or hits and ClickHouse with the rows the dual write
- * gives, a batch sent twice is stored once, and a failed ClickHouse call fails the batch, so the
- * counters of Postgres roll back. Against `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
+ * RTL-2269, the trace events in ClickHouse alone: a consolidation that replaces events leaves the
+ * rows it should, a batch sent twice is stored once, a failed ClickHouse call fails the batch so the
+ * counters of Postgres roll back, a batch killed at its commit is stored and counted once when it is
+ * tried again (`trace_event_commits`), and the retention deletes the events. Against
+ * `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
  */
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -59,190 +44,114 @@ before(async () => {
 
 after(async () => {
   if (skip) return;
-  setOnly(false);
   await restore();
   await ch.drop();
 });
 
-function setOnly(on: boolean): void {
-  if (on) process.env.CLICKHOUSE_ONLY = "1";
-  else delete process.env.CLICKHOUSE_ONLY;
-  resetConfigForTests();
-}
-
-async function withOnly<T>(on: boolean, work: () => Promise<T>): Promise<T> {
-  setOnly(on);
-  try {
-    return await work();
-  } finally {
-    setOnly(false);
-  }
-}
-
-test("each builder makes the ClickHouse row the read-back of the stored Postgres row makes", {
+test("a consolidation that replaces events leaves the SDK's rows, and a batch sent again stores nothing", {
   skip,
 }, async () => {
-  const db = await setup();
-  await consolidateTraceEvents(
-    P,
-    [
-      event("s1", "search", {
-        query: "weather in rome",
-        topK: 5,
-        hitCount: 2,
-        endUserId: "u-1",
-        hits: [hit(0, "get_weather", 0.91), hit(1, "search_web", null)],
-        payload: { query: "weather in rome", b: { nested: [1, "x"] }, "app.name": "é" },
-      }),
-      event("c1", "invoke_end", {
-        toolId: "get_weather",
-        tookMs: 120,
-        server: "weather",
-        costUsd: 0.0012345,
-        inputTokens: 10,
-        outputTokens: 3,
-        environment: "prod",
-        traceId: "t1",
-        spanId: "s-1",
-      }),
-      event("c2", "invoke_error", {
-        toolId: "search_web",
-        errorMessage: "timeout",
-        ingestSource: "otlp",
-      }),
-      event("m1", "turn_start", { occurredAt: null as unknown as Date }),
-    ],
-    db,
-  );
-  // Drizzle's Date has milliseconds; Postgres's now() has microseconds.
-  await db.execute(
-    sql`update trace_events set received_at = date_trunc('milliseconds', received_at)`,
-  );
-  const rows = await db.select().from(traceEvents);
-  const hits = await db.select().from(traceEventHits);
-  const ids = rows.map((row) => row.id);
-  const version = 1_000_000;
-  const receivedAt = new Date();
-
-  await assertParity(db, traceEventsReader, ids, () =>
-    rows.map((row) => buildTraceEventRow(row, version, receivedAt)),
-  );
-  await assertParity(db, traceEventHitsReader, ids, () =>
-    rows.flatMap((row) =>
-      buildTraceEventHitRows(
-        row,
-        hits.filter((h) => h.traceEventId === row.id),
-        version,
-        receivedAt,
-      ),
-    ),
-  );
-  await assertParity(db, toolCallsReader, ids, () =>
-    rows.flatMap((row) => buildToolCallRow(row, version, receivedAt) ?? []),
-  );
-});
-
-test("with the setting on, a consolidation that replaces events gives the rows of the dual write and none in Postgres", {
-  skip,
-}, async () => {
-  const runs: { accepted: number[]; rows: Record<string, unknown[]> }[] = [];
-  for (const only of [false, true]) {
-    const db = await setup();
-    const accepted = await withOnly(only, async () => {
-      const out: number[] = [];
-      for (const batch of [otlpBatch(), runtimeBatch(), runtimeBatch(), otlpBatch()]) {
-        out.push((await consolidateTraceEvents(P, batch, db)).accepted);
-      }
-      return out;
-    });
-    if (only) {
-      for (const table of ["trace_events", "trace_event_hits"]) {
-        const [row] = await selectRows<{ n: number }>(
-          db,
-          sql.raw(`select count(*)::int as n from ${table}`),
-        );
-        assert.equal(row?.n, 0, `${table} has no Postgres row`);
-      }
-    }
-    runs.push({ accepted, rows: await snapshot() });
+  const { db } = await setup();
+  const accepted: number[] = [];
+  for (const batch of [otlpBatch(), runtimeBatch(), runtimeBatch(), otlpBatch()]) {
+    accepted.push((await consolidateTraceEvents(P, batch, db)).accepted);
   }
-  const [off, on] = runs;
-  // The same events stored and counted; the batch sent again stores nothing.
-  assert.deepEqual(off?.accepted, [4, 4, 0, 0]);
-  assert.deepEqual(on?.accepted, off?.accepted);
-  assert.deepEqual(on?.rows, off?.rows);
+  assert.deepEqual(accepted, [4, 4, 0, 0]);
+  const rows = await snapshot();
   // The replaced OTLP events are gone, the rewritten one keeps its stored hits.
-  assert.equal(off?.rows.trace_events?.length, 5);
-  assert.equal(off?.rows.tool_calls?.length, 1);
+  assert.equal(rows.trace_events?.length, 5);
+  assert.equal(rows.tool_calls?.length, 1);
   assert.deepEqual(
-    (off?.rows.trace_event_hits ?? [])
-      .map((row) => (row as { target_id: string }).target_id)
-      .sort(),
+    (rows.trace_event_hits ?? []).map((row) => (row as { target_id: string }).target_id).sort(),
     ["kept-0", "new-2", "old-0", "old-1"],
   );
 });
 
-test("with the setting on, a read-back of the trace events throws", { skip }, async () => {
-  const db = await setup();
-  await withOnly(true, () =>
-    assert.rejects(
-      writeClickHouse(db, traceEventsReader, [{ projectId: P, key: P }]),
-      /CLICKHOUSE_ONLY: trace_events has no Postgres rows/,
-    ),
-  );
-});
-
-test("with the setting on and ClickHouse stopped, the batch fails and leaves no count; tried again, it is stored once", {
+test("with ClickHouse stopped, the batch fails and leaves no count; tried again, it is stored once", {
   skip,
 }, async () => {
-  const db = await setup();
+  const { db } = await setup();
   const batch = [event("c1", "invoke_end", { toolId: "get_weather", tookMs: 50 })];
-  await withOnly(true, async () => {
-    const back = await setClickHouseForWrites(ch.settings, "http://127.0.0.1:9");
-    try {
-      await assert.rejects(
-        consolidateTraceEvents(P, batch, db),
-        (error) => error instanceof ClickHouseOnlyWriteError,
-      );
-    } finally {
-      await back();
-    }
-    assert.deepEqual(await counters(db), [], "the counters rolled back");
-    assert.equal((await consolidateTraceEvents(P, batch, db)).accepted, 1);
-    assert.equal((await consolidateTraceEvents(P, batch, db)).accepted, 0);
-  });
+  const back = await setClickHouseForWrites(ch.settings, "http://127.0.0.1:9");
+  try {
+    await assert.rejects(
+      consolidateTraceEvents(P, batch, db),
+      (error) => error instanceof ClickHouseOnlyWriteError,
+    );
+  } finally {
+    await back();
+  }
+  assert.deepEqual(await counters(db), [], "the counters rolled back");
+  assert.equal((await consolidateTraceEvents(P, batch, db)).accepted, 1);
+  assert.equal((await consolidateTraceEvents(P, batch, db)).accepted, 0);
   assert.deepEqual(await counters(db), [{ tool_id: "get_weather", calls: 1 }]);
   assert.equal(await chCount("trace_events"), 1);
   assert.equal(await chCount("tool_calls"), 1);
 });
 
-test("with the setting on, the retention delete of trace events and their hits still runs", {
+test("a batch killed at its commit, after ClickHouse holds its events, is stored and counted once when tried again", {
   skip,
 }, async () => {
-  const db = await setup();
-  await withOnly(true, () =>
-    consolidateTraceEvents(
-      P,
-      [
-        event("s1", "search", { hits: [hit(0, "a", 1)] }),
-        event("c1", "invoke_end", { toolId: "a" }),
-      ],
-      db,
-    ),
+  const { client, db } = await setup();
+  const batch = [
+    event("c1", "invoke_end", { toolId: "get_weather", tookMs: 50 }),
+    event("x1", "experiment_drop", { eventId: "exp-1", payload: { reason: "late" } }),
+  ];
+  const killed = new Error("killed at the commit");
+  await assert.rejects(consolidateTraceEvents(P, batch, killedAtCommit(client, killed)), killed);
+  // The events are in ClickHouse; the transaction that counted them is gone.
+  assert.equal(await chCount("trace_events"), 2);
+  assert.deepEqual(await counters(db), []);
+  assert.equal(await chCount("logs"), 0, "the experiment log waits for the commit");
+
+  assert.equal((await consolidateTraceEvents(P, batch, db)).accepted, 2);
+  assert.deepEqual(await counters(db), [{ tool_id: "get_weather", calls: 1 }]);
+  assert.equal(await chCount("logs"), 1);
+  // A third delivery finds them committed.
+  assert.equal((await consolidateTraceEvents(P, batch, db)).accepted, 0);
+  assert.deepEqual(await counters(db), [{ tool_id: "get_weather", calls: 1 }]);
+  assert.equal(await chCount("trace_events"), 2);
+});
+
+test("the retention delete of trace events and their hits runs in ClickHouse", {
+  skip,
+}, async () => {
+  const { db } = await setup();
+  await consolidateTraceEvents(
+    P,
+    [event("s1", "search", { hits: [hit(0, "a", 1)] }), event("c1", "invoke_end", { toolId: "a" })],
+    db,
   );
   // Received long ago: the retention of the SDK's events goes by receipt time.
   const old = "2020-01-01 00:00:00.000000";
-  for (const table of ["trace_events", "trace_event_hits", "tool_calls"]) {
+  for (const table of TABLES) {
     await ch.client.command({
       query: `ALTER TABLE ${table} UPDATE received_at = toDateTime64('${old}', 6, 'UTC') WHERE 1`,
       clickhouse_settings: { mutations_sync: "2" },
     });
   }
-  await withOnly(true, () => deleteExpired(ch.client, db));
+  await deleteExpired(ch.client, db);
   assert.equal(await chCount("trace_events"), 0);
   assert.equal(await chCount("trace_event_hits"), 0);
   assert.equal(await chCount("tool_calls"), 0);
 });
+
+/** The database of a process that dies at the commit of its transaction: the work rolls back. */
+function killedAtCommit(client: PGlite, error: Error): Db {
+  const dying = new Proxy(client, {
+    get(object, name) {
+      const value = Reflect.get(object, name);
+      if (name === "transaction")
+        return (run: (tx: unknown) => Promise<unknown>) =>
+          object.transaction(async (tx) => {
+            await run(tx);
+            throw error;
+          });
+      return typeof value === "function" ? value.bind(object) : value;
+    },
+  });
+  return drizzle(dying, { schema }) as unknown as Db;
+}
 
 // --- the batches -------------------------------------------------------------------------------------
 
@@ -330,28 +239,6 @@ function event(
 
 // --- helpers -----------------------------------------------------------------------------------------
 
-/** The read-back row and the built row of the same keys give the same ClickHouse rows. */
-async function assertParity(
-  db: Db,
-  reader: TableReader,
-  keys: string[],
-  build: () => CopyRow[],
-): Promise<void> {
-  const readBack = await reader.read(db, P, keys, 1_000_000);
-  const built = build();
-  assert.ok(readBack.length > 0, `${reader.table}: Postgres holds rows`);
-  assert.equal(built.length, readBack.length, `${reader.table}: as many rows`);
-  const columns = (rows: CopyRow[]) => rows.map((row) => Object.keys(row).sort());
-  assert.deepEqual(columns(built), columns(readBack), `${reader.table}: the read-back's columns`);
-  const stored = async (rows: CopyRow[]) => {
-    await ch.client.command({ query: `TRUNCATE TABLE ${reader.table}` });
-    await insertClickHouseRows(ch.client, reader.table, rows);
-    return chRowsOf(`SELECT * FROM ${reader.table} ORDER BY ALL`);
-  };
-  assert.deepEqual(await stored(built), await stored(readBack), `${reader.table}: same rows`);
-  await ch.client.command({ query: `TRUNCATE TABLE ${reader.table}` });
-}
-
 /** The live rows of the three tables, without what differs by write (version, receipt, hit ids). */
 async function snapshot(): Promise<Record<string, unknown[]>> {
   return {
@@ -382,12 +269,13 @@ async function chRowsOf(query: string): Promise<Record<string, unknown>[]> {
   return result.json();
 }
 
-async function setup(): Promise<Db> {
+async function setup(): Promise<{ client: PGlite; db: Db }> {
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug) values ('${P}', '${ORG}', 'Agent', 'agent');
   `);
-  for (const table of TABLES) await ch.client.command({ query: `TRUNCATE TABLE ${table}` });
-  return drizzle(client, { schema }) as unknown as Db;
+  for (const table of [...TABLES, "logs"])
+    await ch.client.command({ query: `TRUNCATE TABLE ${table}` });
+  return { client, db: drizzle(client, { schema }) as unknown as Db };
 }

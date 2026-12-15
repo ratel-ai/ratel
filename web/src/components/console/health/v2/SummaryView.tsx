@@ -21,6 +21,7 @@ import {
 } from "@/components/console/health/v2/setup-nudge";
 import {
   fixLookups,
+  SUMMARY_HEADER_TYPE,
   SUMMARY_TITLE,
   summaryDescription,
   summaryState,
@@ -173,6 +174,7 @@ export function SummaryView({
     <Page>
       <PageHeader
         title={SUMMARY_TITLE}
+        {...SUMMARY_HEADER_TYPE}
         description={summaryDescription({
           projectName,
           windowDays: model.windowDays,
@@ -403,7 +405,7 @@ function EarlyReadingNotice(props: {
 export function SummaryNoDatabase() {
   return (
     <Page>
-      <PageHeader title={SUMMARY_TITLE} />
+      <PageHeader title={SUMMARY_TITLE} {...SUMMARY_HEADER_TYPE} />
       <PageBody>
         <Callout title="No database connected yet">
           Agent health becomes available once setup finishes.

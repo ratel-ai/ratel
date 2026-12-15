@@ -1,6 +1,5 @@
-import { sql } from "drizzle-orm";
-import { onlyReadClient } from "@/lib/platform/clickhouse/only";
 import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 import { onClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
 import { type ChangedTrace, recomputeTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
@@ -17,9 +16,8 @@ import { type ChangedTrace, recomputeTraceSummaries } from "@/lib/synthesis/trac
  * moves the sweep cursor and never competes with new summaries for it.
  *
  * Migration 0107 adds `agents` and `mcp_servers` the same way. The recompute
- * reads them from `otel_spans.agent_key` and `mcp_server`, so for spans stored
- * before migration 0106 run `backfill:entity-dimensions` first: that backfill
- * keeps `received_at`, so the sweep does not recompute those traces itself.
+ * reads them from the spans' `agent_key` and `mcp_server` in ClickHouse; spans
+ * stored before migration 0106 have none.
  *
  * Migration 0108 (AOBS-3) adds `root_error` the same way: a run of this
  * backfill with `before` at the 0108 deploy time fills it for the older rows.
@@ -61,9 +59,9 @@ export async function backfillTraceSummaryFilters(
   const progress: SummaryFiltersBackfillResult = { traces: 0, batches: 0 };
   let after: ChangedTrace = { projectId: NIL_UUID, traceId: "" };
   for (;;) {
-    const batch = await nextBatch(db, before, after, batchSize);
+    const batch = await nextBatch(before, after, batchSize);
     if (batch.length === 0) return progress;
-    // With ClickHouse as the only store, on a stage of the batch's traces (`clickhouse-stage.ts`).
+    // On a stage of the batch's traces (`clickhouse-stage.ts`).
     if (!dryRun) await onClickHouseStage(db, batch, (on) => recomputeTraceSummaries(on, batch));
     progress.traces += batch.length;
     progress.batches += 1;
@@ -72,29 +70,18 @@ export async function backfillTraceSummaryFilters(
   }
 }
 
+/** The next summaries in key order last written before `before`, from ClickHouse's `traces`. */
 async function nextBatch(
-  db: SummaryFiltersBackfillDb,
   before: Date,
   after: ChangedTrace,
   limit: number,
 ): Promise<ChangedTrace[]> {
-  const client = await onlyReadClient();
-  if (client)
-    return chRows<ChangedTrace>(
-      client,
-      ch`SELECT project_id AS projectId, trace_id AS traceId FROM traces FINAL
-        WHERE is_deleted = 0 AND (project_id, trace_id) > (${after.projectId}, ${after.traceId})
-          AND updated_at < ${before}
-        ORDER BY project_id, trace_id
-        LIMIT ${raw(String(limit))}`,
-    );
-  const result = await db.execute(sql`
-    select project_id, trace_id from otel_trace_summaries
-    where (project_id, trace_id) > (${after.projectId}::uuid, ${after.traceId}::text)
-      and updated_at < ${before.toISOString()}::timestamptz
-    order by project_id, trace_id
-    limit ${limit}`);
-  const rows = (result as unknown as { rows: Array<{ project_id: string; trace_id: string }> })
-    .rows;
-  return rows.map((row) => ({ projectId: row.project_id, traceId: row.trace_id }));
+  return chRows<ChangedTrace>(
+    await telemetryReadClient(),
+    ch`SELECT project_id AS projectId, trace_id AS traceId FROM traces FINAL
+      WHERE is_deleted = 0 AND (project_id, trace_id) > (${after.projectId}, ${after.traceId})
+        AND updated_at < ${before}
+      ORDER BY project_id, trace_id
+      LIMIT ${raw(String(limit))}`,
+  );
 }

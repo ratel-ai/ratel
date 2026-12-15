@@ -5,7 +5,6 @@ import { type PersistSpansDeps, persistDecodedSpans } from "@/lib/ingest/otlp/in
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { DecodedSpan } from "@/lib/ingest/otlp/types";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { countClosedTurns } from "@/lib/ledger/closed-turns";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
 import { type BuildJobDeps, buildProjectTraceTurns } from "@/lib/ledger/turns/build-job";
@@ -19,6 +18,7 @@ import {
   loadRunTraceTurns,
   writeTurnPage,
 } from "@/lib/ledger/turns/queries";
+import { clearTraceTables, settleSpans } from "@/lib/platform/clickhouse/test-rows";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -96,6 +96,8 @@ const root = span({
 });
 
 async function setup(): Promise<Db> {
+  // Each test uses the same project: ClickHouse keeps the rows of the test before.
+  await clearTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Ratel', 'ratel');
@@ -155,11 +157,13 @@ async function ingestRun(db: Db, rootSpan: DecodedSpan = root, storeSpans = fals
   const context = { projectId: PROJECT_ID, organization: null, endpoint: "/v1/traces" };
   assert.ok((await persistDecodedSpans([chat(1), chat(2)], context, deps)).ok);
   assert.ok((await persistDecodedSpans([rootSpan], context, deps)).ok);
-  if (storeSpans)
-    await refreshTraceSummaries(
-      { visibilityLagMs: 0 },
-      db as unknown as NonNullable<Parameters<typeof refreshTraceSummaries>[1]>,
-    );
+  if (!storeSpans) return;
+  // The sweep reads a span from ClickHouse once it is a minute old.
+  await settleSpans();
+  await refreshTraceSummaries(
+    { visibilityLagMs: 0 },
+    db as unknown as NonNullable<Parameters<typeof refreshTraceSummaries>[1]>,
+  );
 }
 
 /** The Sessions list six minutes after ingest: past the 5-minute Active window, far inside the 30-minute idle window. */

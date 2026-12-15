@@ -21,6 +21,12 @@ import { asToolResult, VIEW_INSTRUCTIONS, viewHint } from "@/lib/mcp/server";
 import { STAGE_META_KEY } from "@/lib/mcp/stages";
 import { createTokenBucketRateLimiter } from "@/lib/platform/rate-limit";
 
+// The pinned tools/list is the list without a ClickHouse URL: the test preload's URL would add the
+// operator's ClickHouse tools (monitoring/clickhouse.test.ts has them), and these tests read no
+// telemetry.
+delete process.env.CLICKHOUSE_URL;
+resetConfigForTests();
+
 /**
  * MCP Apps over the real POST /api/mcp handler (`mcpApps`): with the
  * switch on, ui:// views are listed and read and bound tools point at them;

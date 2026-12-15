@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import { loadAsks, opensTurn } from "@/lib/readings/trace-signals/self-corrections/run-queries";
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
 
@@ -21,18 +22,20 @@ async function modelCall(
   prompt: string,
   input: unknown[] | null,
 ): Promise<void> {
-  await client.query(
-    `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, ingest_source, client_event_id, trace_id, payload)
-     values ($1, $2, 'otlp_model_call', 's-1', $3, $3, 'otlp', $4, $5, $6::jsonb)`,
-    [
-      randomUUID(),
-      PROJECT_ID,
-      new Date(AT).toISOString(),
-      `otlp:model:${traceId}`,
+  await seedTraceEvents([
+    {
+      id: randomUUID(),
+      projectId: PROJECT_ID,
+      type: "otlp_model_call",
+      sessionId: "s-1",
+      occurredAt: new Date(AT),
+      receivedAt: new Date(AT),
+      ingestSource: "otlp",
+      clientEventId: `otlp:model:${traceId}`,
       traceId,
-      JSON.stringify({ type: "otlp_model_call", prompt }),
-    ],
-  );
+      payload: { type: "otlp_model_call", prompt },
+    },
+  ]);
   if (!input) return;
   // The stored messages are the input followed by the model's reply.
   const messages = [...input, { role: "assistant", content: [{ type: "text", text: "Fatto." }] }];

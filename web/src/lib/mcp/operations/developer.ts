@@ -19,23 +19,16 @@ import {
 } from "@/lib/console/settings/sdk-events";
 import {
   countRuntimeEventRejects,
-  countRuntimeEvents,
-  getRuntimeEvent,
-  listRuntimeEventFacets,
   listRuntimeEventRejects,
-  listRuntimeEvents,
   type RuntimeEventClientDropGroup,
   type RuntimeEventFacets,
   type RuntimeEventFilters,
   type RuntimeEventRejectRow,
   type RuntimeEventRow,
-  summarizeRuntimeEventClientDrops,
-  sumRuntimeEventClientDrops,
 } from "@/lib/ingest/runtime-events/queries";
-import {
-  countRuntimeEventsByTypeAndSubject,
-  type RuntimeEventCount,
-  type RuntimeEventCountFilters,
+import type {
+  RuntimeEventCount,
+  RuntimeEventCountFilters,
 } from "@/lib/ingest/runtime-events/tool-call-stats";
 import type { RuntimeEventsRange } from "@/lib/ingest/runtime-events/view";
 import { notFound } from "@/lib/mcp/errors";
@@ -126,65 +119,32 @@ function bounded<T>(
 
 export const defaultDeveloperDeps: DeveloperOperationDeps = {
   countRuntimeEvents: (projectId, filters) =>
-    onTraceStore(
-      () =>
-        bounded("mcp_sdk_events_received", supplementaryReadTimeoutMs(), (db) =>
-          countRuntimeEvents(projectId, filters, db),
-        ),
-      (client) => countRuntimeEventsCh(client, projectId, filters),
-    ),
+    onTraceStore((client) => countRuntimeEventsCh(client, projectId, filters)),
   sumRuntimeEventClientDrops: (projectId, filters) =>
-    onTraceStore(
-      () =>
-        bounded("mcp_sdk_events_dropped", supplementaryReadTimeoutMs(), (db) =>
-          sumRuntimeEventClientDrops(projectId, filters, db),
-        ),
-      (client) => sumRuntimeEventClientDropsCh(client, projectId, filters),
-    ),
+    onTraceStore((client) => sumRuntimeEventClientDropsCh(client, projectId, filters)),
   countRuntimeEventRejects: (projectId, filters) =>
     bounded("mcp_sdk_events_rejected", supplementaryReadTimeoutMs(), (db) =>
       countRuntimeEventRejects(projectId, filters, db),
     ),
   listRuntimeEvents: (projectId, filters) =>
     bounded("mcp_sdk_events_list", readTimeoutMs(), (db) =>
-      onTraceStore(
-        () => listRuntimeEvents(projectId, filters, db),
-        (client) => listRuntimeEventsCh(client, db, projectId, filters),
-      ),
+      onTraceStore((client) => listRuntimeEventsCh(client, db, projectId, filters)),
     ),
   listRuntimeEventRejects: (projectId, filters) =>
     bounded("mcp_sdk_events_rejects", readTimeoutMs(), (db) =>
       listRuntimeEventRejects(projectId, filters, db),
     ),
   summarizeRuntimeEventClientDrops: (projectId, filters) =>
-    onTraceStore(
-      () =>
-        bounded("mcp_sdk_events_drop_groups", readTimeoutMs(), (db) =>
-          summarizeRuntimeEventClientDrops(projectId, filters, db),
-        ),
-      (client) => summarizeRuntimeEventClientDropsCh(client, projectId, filters),
-    ),
+    onTraceStore((client) => summarizeRuntimeEventClientDropsCh(client, projectId, filters)),
   countRuntimeEventsByTypeAndSubject: (projectId, filters) =>
-    onTraceStore(
-      () =>
-        bounded("mcp_sdk_events_counts", readTimeoutMs(), (db) =>
-          countRuntimeEventsByTypeAndSubject(projectId, filters, db),
-        ),
-      (client) => countRuntimeEventsByTypeAndSubjectCh(client, projectId, filters),
-    ),
+    onTraceStore((client) => countRuntimeEventsByTypeAndSubjectCh(client, projectId, filters)),
   listRuntimeEventFacets: (projectId) =>
     bounded("mcp_sdk_events_facets", supplementaryReadTimeoutMs(), (db) =>
-      onTraceStore(
-        () => listRuntimeEventFacets(projectId, {}, db),
-        (client) => listRuntimeEventFacetsCh(client, db, projectId),
-      ),
+      onTraceStore((client) => listRuntimeEventFacetsCh(client, db, projectId)),
     ),
   getRuntimeEvent: (projectId, identifier) =>
     bounded("mcp_sdk_event", supplementaryReadTimeoutMs(), (db) =>
-      onTraceStore(
-        () => getRuntimeEvent(projectId, identifier, db),
-        (client) => getRuntimeEventCh(client, db, projectId, identifier),
-      ),
+      onTraceStore((client) => getRuntimeEventCh(client, db, projectId, identifier)),
     ),
   listApiKeysForProject: (projectId) => listApiKeysForProject(projectId),
   connectOriginsForKeys: (apiKeyIds) => connectOriginsForKeys(apiKeyIds),

@@ -1,18 +1,5 @@
+import { and, asc, count, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  gte,
-  inArray,
-  ne,
-  notInArray,
-  type SQL,
-  sql,
-} from "drizzle-orm";
-import {
-  clickHouseOnly,
   storedClickHouseKeys,
   withOnlyRetries,
   writeVersion,
@@ -29,8 +16,7 @@ import { buildScoreRow, scorersReader, scoresReader } from "@/lib/views/scorers/
 import { scorerSummariesCh, scorerTrendCh, scoresCh } from "./clickhouse-reads";
 import { scoreKey } from "./clickhouse-write";
 import { parseDefinition, parseFilter, TASK_SCORERS_ACTOR } from "./config";
-import { type ScorerRow, traceScorers, traceScorerTasks, traceScores } from "./schema";
-import { taskTraces } from "./traces";
+import { type ScorerRow, traceScorers, traceScorerTasks } from "./schema";
 import type { Scorer, ScorerDraft, ScorerScope, TraceScore } from "./types";
 
 type Db = ReturnType<typeof getDb>;
@@ -301,49 +287,18 @@ export async function deleteScorer(
   );
 }
 
-/** Store results; a trace the scorer already scored keeps its first one. Returns the rows added. */
+const SCORES = { ...scoresReader, table: "scores" } as const;
+
+/**
+ * Store results in ClickHouse, their only store (ADR-0025): each score ClickHouse does not hold yet
+ * is built (`buildScoreRow`) and written; a trace the scorer already scored keeps its first score.
+ * Returns the scores added. A failed ClickHouse read or write throws.
+ */
 export async function insertTraceScores(
   scores: readonly NewTraceScore[],
   db: ScorerDb = getDb(),
 ): Promise<number> {
   if (scores.length === 0) return 0;
-  // ClickHouse is the only store (`telemetry.clickhouse.only`): no Postgres row.
-  if (clickHouseOnly()) return insertTraceScoresInClickHouse(scores, db);
-  return withClickHouseWrites(db, () =>
-    db.transaction(async (tx) => {
-      const added = await tx
-        .insert(traceScores)
-        .values([...scores])
-        .onConflictDoNothing()
-        .returning({
-          projectId: traceScores.projectId,
-          scorerId: traceScores.scorerId,
-          traceId: traceScores.traceId,
-        });
-      await writeClickHouse(
-        tx,
-        scoresReader,
-        added.map((row) => ({
-          projectId: row.projectId,
-          key: scoreKey(row.scorerId, row.traceId),
-        })),
-      );
-      return added.length;
-    }),
-  );
-}
-
-const SCORES = { ...scoresReader, table: "scores" } as const;
-
-/**
- * `insertTraceScores` with ClickHouse as the only store: each score ClickHouse does not hold yet is
- * built (`buildScoreRow`) and written; a scored trace keeps its first score, as `on conflict do
- * nothing`. Returns the scores added. A failed ClickHouse read or write throws.
- */
-async function insertTraceScoresInClickHouse(
-  scores: readonly NewTraceScore[],
-  db: ScorerDb,
-): Promise<number> {
   const byProject = new Map<string, Map<string, NewTraceScore>>();
   for (const score of scores) {
     const project = byProject.get(score.projectId) ?? new Map<string, NewTraceScore>();
@@ -375,24 +330,10 @@ async function insertTraceScoresInClickHouse(
 export async function scorerSummaries(
   projectId: string,
   since: Date,
-  db: ScorerDb = getDb(),
+  _db?: ScorerDb,
   taskId?: string,
 ): Promise<Map<string, ScorerSummary>> {
-  // The results come from ClickHouse when the telemetry reads go there (ADR-0025).
-  const client = await telemetryReadClient();
-  const rows = client
-    ? await scorerSummariesCh(client, projectId, since, taskId)
-    : await db
-        .select({ scorerId: traceScores.scorerId, ...summaryColumns })
-        .from(traceScores)
-        .where(
-          and(
-            eq(traceScores.projectId, projectId),
-            gte(traceScores.traceStartedAt, since),
-            ofTask(projectId, taskId),
-          ),
-        )
-        .groupBy(traceScores.scorerId);
+  const rows = await scorerSummariesCh(await telemetryReadClient(), projectId, since, taskId);
   return new Map(rows.map(({ scorerId, ...summary }) => [scorerId, summary]));
 }
 
@@ -401,25 +342,10 @@ export async function scorerTrend(
   projectId: string,
   scorerId: string,
   since: Date,
-  db: ScorerDb = getDb(),
+  _db?: ScorerDb,
   taskId?: string,
 ): Promise<(ScorerSummary & { day: string })[]> {
-  const client = await telemetryReadClient();
-  if (client) return scorerTrendCh(client, projectId, scorerId, since, taskId);
-  const day = sql<string>`to_char(${traceScores.traceStartedAt} at time zone 'UTC', 'YYYY-MM-DD')`;
-  return db
-    .select({ day, ...summaryColumns })
-    .from(traceScores)
-    .where(
-      and(
-        eq(traceScores.projectId, projectId),
-        eq(traceScores.scorerId, scorerId),
-        gte(traceScores.traceStartedAt, since),
-        ofTask(projectId, taskId),
-      ),
-    )
-    .groupBy(sql`1`)
-    .orderBy(sql`1`);
+  return scorerTrendCh(await telemetryReadClient(), projectId, scorerId, since, taskId);
 }
 
 export interface LatestScore extends TraceScore {
@@ -432,38 +358,22 @@ export async function latestScores(
   projectId: string,
   scorerId: string,
   limit: number,
-  db: ScorerDb = getDb(),
+  _db?: ScorerDb,
 ): Promise<LatestScore[]> {
-  const client = await telemetryReadClient();
-  if (client)
-    return (
-      await scoresCh(
-        client,
-        projectId,
-        ch`scorer_id = ${scorerId}`,
-        raw(`ORDER BY trace_started_at DESC, trace_id DESC LIMIT ${Math.trunc(limit)}`),
-      )
-    ).map(({ traceId, traceStartedAt, scoredAt, value, passed, confidence }) => ({
-      traceId,
-      traceStartedAt,
-      scoredAt,
-      value,
-      passed,
-      confidence,
-    }));
-  return db
-    .select({
-      traceId: traceScores.traceId,
-      traceStartedAt: traceScores.traceStartedAt,
-      scoredAt: traceScores.scoredAt,
-      value: traceScores.value,
-      passed: traceScores.passed,
-      confidence: traceScores.confidence,
-    })
-    .from(traceScores)
-    .where(and(eq(traceScores.projectId, projectId), eq(traceScores.scorerId, scorerId)))
-    .orderBy(desc(traceScores.traceStartedAt), desc(traceScores.traceId))
-    .limit(limit);
+  const scores = await scoresCh(
+    await telemetryReadClient(),
+    projectId,
+    ch`scorer_id = ${scorerId}`,
+    raw(`ORDER BY trace_started_at DESC, trace_id DESC LIMIT ${Math.trunc(limit)}`),
+  );
+  return scores.map(({ traceId, traceStartedAt, scoredAt, value, passed, confidence }) => ({
+    traceId,
+    traceStartedAt,
+    scoredAt,
+    value,
+    passed,
+    confidence,
+  }));
 }
 
 export interface ScoreOfTrace extends TraceScore {
@@ -477,44 +387,29 @@ export async function scoresOfTrace(
   traceId: string,
   db: ScorerDb = getDb(),
 ): Promise<ScoreOfTrace[]> {
-  const client = await telemetryReadClient();
-  if (client) {
-    // The results from ClickHouse, the scorers (their names and order) from Postgres.
-    const scores = await scoresCh(client, projectId, ch`trace_id = ${traceId}`);
-    if (scores.length === 0) return [];
-    const byScorer = new Map(scores.map((score) => [score.scorerId, score]));
-    const scorers = await db
-      .select({ id: traceScorers.id, name: traceScorers.name })
-      .from(traceScorers)
-      .where(inArray(traceScorers.id, [...byScorer.keys()]))
-      .orderBy(asc(traceScorers.name), asc(traceScorers.id));
-    return scorers.flatMap(({ id, name }) => {
-      const score = byScorer.get(id);
-      return score
-        ? [
-            {
-              scorerId: id,
-              scorerName: name,
-              value: score.value,
-              passed: score.passed,
-              confidence: score.confidence,
-            },
-          ]
-        : [];
-    });
-  }
-  return db
-    .select({
-      scorerId: traceScorers.id,
-      scorerName: traceScorers.name,
-      value: traceScores.value,
-      passed: traceScores.passed,
-      confidence: traceScores.confidence,
-    })
-    .from(traceScores)
-    .innerJoin(traceScorers, eq(traceScorers.id, traceScores.scorerId))
-    .where(and(eq(traceScores.projectId, projectId), eq(traceScores.traceId, traceId)))
+  // The results from ClickHouse, the scorers (their names and order) from Postgres.
+  const scores = await scoresCh(await telemetryReadClient(), projectId, ch`trace_id = ${traceId}`);
+  if (scores.length === 0) return [];
+  const byScorer = new Map(scores.map((score) => [score.scorerId, score]));
+  const scorers = await db
+    .select({ id: traceScorers.id, name: traceScorers.name })
+    .from(traceScorers)
+    .where(inArray(traceScorers.id, [...byScorer.keys()]))
     .orderBy(asc(traceScorers.name), asc(traceScorers.id));
+  return scorers.flatMap(({ id, name }) => {
+    const score = byScorer.get(id);
+    return score
+      ? [
+          {
+            scorerId: id,
+            scorerName: name,
+            value: score.value,
+            passed: score.passed,
+            confidence: score.confidence,
+          },
+        ]
+      : [];
+  });
 }
 
 /** Which of these traces the scorer already scored. */
@@ -524,26 +419,18 @@ export async function scoredTraceIds(
   db: ScorerDb = getDb(),
 ): Promise<Set<string>> {
   if (traceIds.length === 0) return new Set();
-  const client = await telemetryReadClient();
-  if (client) {
-    // The scorer's project bounds the read: the results are kept by project.
-    const [scorer] = await db
-      .select({ projectId: traceScorers.projectId })
-      .from(traceScorers)
-      .where(eq(traceScorers.id, scorerId));
-    if (!scorer) return new Set();
-    const scores = await scoresCh(
-      client,
-      scorer.projectId,
-      ch`scorer_id = ${scorerId} AND trace_id IN ${[...traceIds]}`,
-    );
-    return new Set(scores.map((score) => score.traceId));
-  }
-  const rows = await db
-    .select({ traceId: traceScores.traceId })
-    .from(traceScores)
-    .where(and(eq(traceScores.scorerId, scorerId), inArray(traceScores.traceId, [...traceIds])));
-  return new Set(rows.map((row) => row.traceId));
+  // The scorer's project bounds the read: the results are kept by project.
+  const [scorer] = await db
+    .select({ projectId: traceScorers.projectId })
+    .from(traceScorers)
+    .where(eq(traceScorers.id, scorerId));
+  if (!scorer) return new Set();
+  const scores = await scoresCh(
+    await telemetryReadClient(),
+    scorer.projectId,
+    ch`scorer_id = ${scorerId} AND trace_id IN ${[...traceIds]}`,
+  );
+  return new Set(scores.map((score) => score.traceId));
 }
 
 /** Rows as scorers with their tasks, in order. One whose stored settings no longer parse is left out (it is then never run). */
@@ -609,20 +496,6 @@ async function replaceTasks(
       .values(ids.map((taskId) => ({ projectId, scorerId, taskId })))
       .onConflictDoNothing();
 }
-
-function ofTask(projectId: string, taskId: string | undefined): SQL | undefined {
-  return taskId === undefined
-    ? undefined
-    : sql`${traceScores.traceId} in (${taskTraces(projectId, [taskId])})`;
-}
-
-const summaryColumns = {
-  scored: sql<number>`count(*)::int`,
-  passRate: sql<
-    number | null
-  >`avg(case when ${traceScores.passed} then 1.0 when not ${traceScores.passed} then 0.0 end)::float8`,
-  average: sql<number | null>`avg(${traceScores.value})::float8`,
-};
 
 /** The column changes of a switch: a judge that waits is asked at once, and the cursor moves to now only on a change from off to on. */
 function enabledChange(enabled: boolean) {

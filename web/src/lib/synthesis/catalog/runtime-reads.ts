@@ -1,8 +1,6 @@
-import type { ClickHouseClient } from "@clickhouse/client";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { skills } from "@/lib/catalog/schema";
 import { runtimeCatalogEntries } from "@/lib/ingest/runtime-catalog/schema";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
@@ -55,25 +53,17 @@ export async function getRuntimeSkillCatalogEntries(
   projectId: string,
   db: Pick<ReturnType<typeof getDb>, "execute"> = getDb(),
 ): Promise<RuntimeCatalogEntry[]> {
-  const client = await telemetryReadClient();
-  // The skills the events name, with their last time: from ClickHouse when the trace reads use it.
-  const observed = client
-    ? sql`select * from jsonb_to_recordset(${JSON.stringify(
-        await chRows<{ name: string; last_seen_at: string }>(
-          client,
-          ch`SELECT assumeNotNull(skill_id) AS name,
-              concat(toString(max(event_time)), '+00') AS last_seen_at
-            FROM trace_events FINAL
-            WHERE project_id = ${projectId} AND skill_id IS NOT NULL
-            GROUP BY skill_id`,
-        ),
-      )}::jsonb) as v (name text, last_seen_at timestamptz)`
-    : sql`select
-        skill_id as name,
-        max(coalesce(occurred_at, received_at)) as last_seen_at
-      from ${traceEvents}
-      where project_id = ${projectId} and skill_id is not null
-      group by skill_id`;
+  // The skills the events name, with their last time, from ClickHouse's `trace_events`.
+  const observed = sql`select * from jsonb_to_recordset(${JSON.stringify(
+    await chRows<{ name: string; last_seen_at: string }>(
+      await telemetryReadClient(),
+      ch`SELECT assumeNotNull(skill_id) AS name,
+          concat(toString(max(event_time)), '+00') AS last_seen_at
+        FROM trace_events FINAL
+        WHERE project_id = ${projectId} AND skill_id IS NOT NULL
+        GROUP BY skill_id`,
+    ),
+  )}::jsonb) as v (name text, last_seen_at timestamptz)`;
   const result = await db.execute(sql`
     with definitions as (
       select
@@ -170,39 +160,13 @@ export async function getRuntimeCatalogOverrideAdoption(
   return now.getTime() - row.pulledAt.getTime() <= OVERRIDE_PULL_FRESH_MS ? true : null;
 }
 
-/** Evidence that a runtime has loaded the project's current v2 skill catalog. */
+/**
+ * Evidence that a runtime has loaded the project's current v2 skill catalog: the catalog versions
+ * of its events, in ClickHouse's `trace_events` (RTL-2268).
+ */
 export async function getSkillCatalogAdoption(
   projectId: string,
   db: Pick<ReturnType<typeof getDb>, "execute"> = getDb(),
-): Promise<boolean | null> {
-  const client = await telemetryReadClient();
-  if (client) return skillCatalogAdoptionCh(client, projectId, db);
-  const result = await db.execute(sql`
-    select
-      ${projects.catalogVersionV2} as current_version,
-      exists (
-        select 1 from ${traceEvents}
-        where ${traceEvents.projectId} = ${projectId}
-          and ${traceEvents.catalogVersion} is not null
-      ) as has_version_evidence,
-      exists (
-        select 1 from ${traceEvents}
-        where ${traceEvents.projectId} = ${projectId}
-          and ${traceEvents.catalogVersion} = ${projects.catalogVersionV2}
-      ) as current_version_seen
-    from ${projects}
-    where ${projects.id} = ${projectId}
-  `);
-  const row = result.rows[0] as Record<string, unknown> | undefined;
-  if (!row?.current_version || !row.has_version_evidence) return null;
-  return Boolean(row.current_version_seen);
-}
-
-/** {@link getSkillCatalogAdoption} with the events in ClickHouse (RTL-2268). */
-async function skillCatalogAdoptionCh(
-  client: ClickHouseClient,
-  projectId: string,
-  db: Pick<ReturnType<typeof getDb>, "execute">,
 ): Promise<boolean | null> {
   const result = await db.execute(
     sql`select ${projects.catalogVersionV2} as current_version from ${projects} where ${projects.id} = ${projectId}`,
@@ -211,7 +175,7 @@ async function skillCatalogAdoptionCh(
     ?.current_version;
   if (!current) return null;
   const [row] = await chRows<{ has_version: number; seen: number }>(
-    client,
+    await telemetryReadClient(),
     ch`SELECT countIf(catalog_version IS NOT NULL) > 0 AS has_version,
         countIf(catalog_version = ${current}) > 0 AS seen
       FROM trace_events FINAL WHERE project_id = ${projectId}`,

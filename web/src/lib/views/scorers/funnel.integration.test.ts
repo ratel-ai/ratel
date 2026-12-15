@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { type FunnelCondition, type FunnelQuery, funnelQuery } from "@/lib/contracts/query";
+import { seedScores } from "@/lib/platform/clickhouse/seed/test-support";
 import { runQuery } from "@/lib/synthesis/metrics/query";
-import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import { runFunnel } from "./funnel";
 import "./metrics";
 
@@ -58,13 +59,22 @@ before(async () => {
     insert into trace_scorers (id, project_id, name, kind, config, created_by, updated_by) values
       ('${POLITE}', '${PROJECT}', 'Polite', 'judge', '{}', 'a', 'a'),
       ('${DEPTH}', '${PROJECT}', 'Depth', 'judge', '{}', 'a', 'a');
-    insert into trace_scores (project_id, scorer_id, trace_id, value, passed, trace_started_at) values
-      ('${PROJECT}', '${POLITE}', 't1', 1, true, '2026-11-02'),
-      ('${PROJECT}', '${POLITE}', 't2', 0, false, '2026-11-02'),
-      ('${PROJECT}', '${POLITE}', 't3', 1, true, '2026-11-02'),
-      ('${PROJECT}', '${DEPTH}', 't1', 5, null, '2026-11-02'),
-      ('${PROJECT}', '${DEPTH}', 't2', 2, null, '2026-11-02');
   `);
+  const score = (scorerId: string, traceId: string, value: number, passed: boolean | null) => ({
+    projectId: PROJECT,
+    scorerId,
+    traceId,
+    value,
+    passed,
+    traceStartedAt: new Date("2026-11-02T00:00:00Z"),
+  });
+  await seedScores([
+    score(POLITE, "t1", 1, true),
+    score(POLITE, "t2", 0, false),
+    score(POLITE, "t3", 1, true),
+    score(DEPTH, "t1", 5, null),
+    score(DEPTH, "t2", 2, null),
+  ]);
 });
 
 after(() => database.client.close());

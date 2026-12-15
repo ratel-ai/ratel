@@ -1,17 +1,16 @@
 import type { ClickHouseClient } from "@clickhouse/client";
-import { and, eq, inArray } from "drizzle-orm";
 import { all, type ChSql, ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
-import { traceEvents } from "./schema";
+import type { TraceEvent } from "./schema";
 
 /**
- * Reads of `trace_events` rows on either store (ADR-0025, RTL-2267): ClickHouse when the trace
- * reads use it (`telemetryReadClient`), else Postgres. A row comes back in the shape Drizzle gives
- * for the Postgres table: times as Dates, the payload as an object, `cost_usd` as `numeric` text.
+ * Reads of `trace_events` rows from ClickHouse (ADR-0025, RTL-2267). A row comes back in the shape
+ * Drizzle gives for the Postgres table: times as Dates, the payload as an object, `cost_usd` as
+ * `numeric` text.
  */
 
-export type TraceEventRow = typeof traceEvents.$inferSelect;
+export type TraceEventRow = TraceEvent;
 export type TraceEventColumn = keyof TraceEventRow;
 export type TraceEventsDb = Pick<ReturnType<typeof getDb>, "select">;
 
@@ -53,6 +52,9 @@ const CH_COLUMNS: Record<TraceEventColumn, string> = {
   costUsd: "cost_usd",
   payload: "payload",
 };
+
+/** Every column of a trace event row. */
+export const TRACE_EVENT_COLUMNS = Object.keys(CH_COLUMNS) as TraceEventColumn[];
 
 const TIMES = new Set<TraceEventColumn>(["occurredAt", "receivedAt"]);
 
@@ -106,7 +108,8 @@ export type TraceEventFilter = { ids: readonly string[] } | { traceIds: readonly
  * row. Rows come in no order; a caller that needs one sorts them.
  */
 export async function readTraceEvents<K extends TraceEventColumn>(
-  db: TraceEventsDb,
+  // Unused: the callers still pass their database handle.
+  _db: TraceEventsDb,
   projectId: string,
   filter: TraceEventFilter,
   columns: readonly K[],
@@ -119,11 +122,7 @@ export async function readTraceEvents<K extends TraceEventColumn>(
   const out: Pick<TraceEventRow, K>[] = [];
   for (let i = 0; i < unique.length; i += ID_CHUNK) {
     const chunk = unique.slice(i, i + ID_CHUNK);
-    out.push(
-      ...(client
-        ? await readFromClickHouse(client, projectId, key, chunk, columns)
-        : await readFromPostgres(db, projectId, key, chunk, columns)),
-    );
+    out.push(...(await readFromClickHouse(client, projectId, key, chunk, columns)));
   }
   return out;
 }
@@ -142,26 +141,6 @@ async function readFromClickHouse<K extends TraceEventColumn>(
         AND ${key === "ids" ? ch`id IN ${[...chunk]}` : ch`trace_id IN ${[...chunk]}`}`,
   );
   return rows.map((row) => fromChTraceEvent(row, columns));
-}
-
-async function readFromPostgres<K extends TraceEventColumn>(
-  db: TraceEventsDb,
-  projectId: string,
-  key: "ids" | "traceIds",
-  chunk: readonly string[],
-  columns: readonly K[],
-): Promise<Pick<TraceEventRow, K>[]> {
-  const fields = Object.fromEntries(columns.map((column) => [column, traceEvents[column]]));
-  const rows = await db
-    .select(fields as Record<K, (typeof traceEvents)[K]>)
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        inArray(key === "ids" ? traceEvents.id : traceEvents.traceId, [...chunk]),
-      ),
-    );
-  return rows as unknown as Pick<TraceEventRow, K>[];
 }
 
 const TOP_SEARCH_TYPES = ["search", "skill_search", "gateway_search"];

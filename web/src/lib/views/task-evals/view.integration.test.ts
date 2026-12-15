@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -14,6 +15,18 @@ test("the eval view loads captured asks, enabled scorer results, issue titles an
   const client = await createMigratedPGlite();
   const db = drizzle(client, { schema }) as unknown as ReturnType<typeof getDb>;
   try {
+    await seedTraceEvents(
+      [1, 2].map((g) => ({
+        id: `bbbbbbbb-bbbb-4bbb-8bbb-${String(g).padStart(12, "0")}`,
+        projectId: PROJECT,
+        type: "invoke_end",
+        occurredAt: new Date("2026-11-01T12:00:01Z"),
+        receivedAt: new Date(),
+        clientEventId: `event-${g}`,
+        traceId: `trace-${g}`,
+        payload: {},
+      })),
+    );
     await client.exec(`
       insert into organizations (id, name, slug) values ('22222222-2222-4222-8222-222222222222', 'Test', 'test');
       insert into projects (id, organization_id, name, slug) values
@@ -22,9 +35,6 @@ test("the eval view loads captured asks, enabled scorer results, issue titles an
       insert into trace_turns (id, project_id, session_id, turn_key, turn_source, lane, status, started_at, ended_at, last_received_at, workflow_id)
         select ('aaaaaaaa-aaaa-4aaa-8aaa-' || lpad(g::text, 12, '0'))::uuid, '${PROJECT}', 'run-' || g, 'run-' || g,
           'declared', 'runtime', 'closed', '2026-11-01T12:00:00Z', '2026-11-01T12:00:02Z', now(), 'task-a' from generate_series(1, 2) g;
-      insert into trace_events (id, project_id, type, occurred_at, received_at, client_event_id, trace_id, payload)
-        select ('bbbbbbbb-bbbb-4bbb-8bbb-' || lpad(g::text, 12, '0'))::uuid, '${PROJECT}', 'invoke_end',
-          '2026-11-01T12:00:01Z', now(), 'event-' || g, 'trace-' || g, '{}' from generate_series(1, 2) g;
       insert into trace_turn_steps (turn_id, project_id, ordinal, kind, event_type, trace_event_id, occurred_at, received_at, target_type, target_id, outcome)
         select ('aaaaaaaa-aaaa-4aaa-8aaa-' || lpad(g::text, 12, '0'))::uuid, '${PROJECT}', 1, 'invoke', 'invoke_end',
           ('bbbbbbbb-bbbb-4bbb-8bbb-' || lpad(g::text, 12, '0'))::uuid, '2026-11-01T12:00:01Z', now(), 'tool', 'track_delivery', 'ok' from generate_series(1, 2) g;

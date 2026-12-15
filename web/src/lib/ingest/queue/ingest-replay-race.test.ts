@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { AsyncResource } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -11,12 +12,15 @@ import {
   rebuildRange,
   sqlStateOf,
 } from "@/ingest-replay";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
+import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import { runMigrations } from "@/lib/platform/db/migrate";
 
 /**
  * A REBUILD while the organization sends: App's worker stores a new call of the same tool, and moves its
  * counter, between the removal's snapshot and its update. Two connections, which PGlite does not have:
  * with TEST_POSTGRES_URL (a server where a database may be created) this runs on a database of its own.
+ * The events are in the test process's ClickHouse, the counters in Postgres.
  */
 const server = process.env.TEST_POSTGRES_URL;
 const DATABASE = `ratel_replay_race_${process.pid}`;
@@ -57,12 +61,22 @@ async function asAdmin(statement: string): Promise<void> {
 /** One finished call of `tool`, stored as the worker stores it: the event, and its counter moved. */
 async function storeCall(db: Pick<Pool, "query">, took: number): Promise<string> {
   const id = randomUUID();
-  await db.query(
-    `insert into trace_events (id, project_id, type, schema_version, session_id, occurred_at, ingest_source,
-       client_event_id, payload, source_id, tool_id, took_ms)
-     values ($1, $2, 'invoke_end', 2, 's1', now(), 'runtime', $4, '{}', 'src', 'tool', $3)`,
-    [id, PROJECT, took, id],
-  );
+  await seedTraceEvents([
+    {
+      id,
+      projectId: PROJECT,
+      type: "invoke_end",
+      schemaVersion: 2,
+      sessionId: "s1",
+      occurredAt: new Date(),
+      ingestSource: "runtime",
+      clientEventId: id,
+      payload: {},
+      sourceId: "src",
+      toolId: "tool",
+      tookMs: took,
+    },
+  ]);
   await db.query(
     `insert into tool_usage_counters (project_id, source_id, tool_id, calls, errors, total_duration_ms, first_used_at, last_used_at)
      values ($1, 'src', 'tool', 1, 0, $2, now(), now())
@@ -74,15 +88,19 @@ async function storeCall(db: Pick<Pool, "query">, took: number): Promise<string>
 }
 
 async function reset(): Promise<void> {
-  await pool.query("delete from trace_events; delete from tool_usage_counters");
+  await clearTraceTables();
+  await pool.query("delete from tool_usage_counters");
 }
 
 /**
  * The database the REBUILD runs on. In its first transaction, right after the first statement (which
  * takes the snapshot), the worker stores a call of the same tool on a connection of its own, and commits.
+ * The worker is another unit of work: it writes from the async context of the caller, not from inside
+ * the REBUILD's, whose ClickHouse writes wait for its end and are dropped when a try rolls back.
  */
 function racedDb(): { db: RebuildDb; transactions: () => number } {
   const db = drizzle(pool);
+  const worker = new AsyncResource("worker");
   let transactions = 0;
   const raced: RebuildDb = {
     transaction: ((run: (tx: unknown) => Promise<unknown>, config?: unknown) =>
@@ -94,7 +112,7 @@ function racedDb(): { db: RebuildDb; transactions: () => number } {
           execute: async (query: Parameters<typeof tx.execute>[0]) => {
             const result = await tx.execute(query);
             statements += 1;
-            if (first && statements === 1) await storeCall(pool, 5);
+            if (first && statements === 1) await worker.runInAsyncScope(() => storeCall(pool, 5));
             return result;
           },
         };
@@ -111,8 +129,8 @@ function rangeOf(eventIds: string[]): ReplayRange {
 }
 
 async function storedCalls() {
-  const { rows: events } = await pool.query<{ took_ms: number }>(
-    "select took_ms from trace_events order by took_ms",
+  const events = await chTestRows<{ took_ms: number }>(
+    "SELECT toInt32(took_ms) AS took_ms FROM trace_events FINAL WHERE is_deleted = 0 ORDER BY took_ms",
   );
   const { rows: counters } = await pool.query<{ calls: string; total_duration_ms: string }>(
     "select calls, total_duration_ms from tool_usage_counters",
@@ -156,7 +174,7 @@ test(
     );
     assert.equal(sqlStateOf(error), "40001");
     const line = describeError(error);
-    assert.match(line, /^failed query: with gone as \( delete from trace_events/);
+    assert.match(line, /^failed query: update tool_usage_counters/);
     assert.match(line, /could not serialize access due to concurrent update \(SQLSTATE 40001\)$/);
     assert.doesNotMatch(line, /params:/);
     // Rolled back: nothing was removed, nothing counted twice.

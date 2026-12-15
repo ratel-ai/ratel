@@ -10,7 +10,6 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { projects } from "@/lib/platform/projects/schema";
 import type {
   AskKind,
@@ -119,9 +118,8 @@ export const intentClusterAssignments = pgTable(
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
-    traceEventId: uuid("trace_event_id")
-      .notNull()
-      .references(() => traceEvents.id, { onDelete: "cascade" }),
+    // The event in ClickHouse `trace_events`: no foreign key, the Postgres table is dropped (ADR-0025).
+    traceEventId: uuid("trace_event_id").notNull(),
     askIndex: integer("ask_index").notNull().default(0),
     clusterId: uuid("cluster_id").notNull(),
     // "user_message" | "prompt" | "search".

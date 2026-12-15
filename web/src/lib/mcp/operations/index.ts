@@ -33,6 +33,7 @@ import {
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
 import { mcpServersOperations } from "@/lib/mcp/operations/mcp-servers";
 import { memberOperations } from "@/lib/mcp/operations/members";
+import { agentDraftOperations } from "@/lib/mcp/operations/monitoring/agent-drafts";
 import { alertReadOperations, alertWriteOperations } from "@/lib/mcp/operations/monitoring/alerts";
 import { askOperations } from "@/lib/mcp/operations/monitoring/ask";
 import {
@@ -101,7 +102,7 @@ export interface AssembleOptions {
    */
   evals?: boolean;
   /**
-   * List the ClickHouse copy tools (`get_clickhouse_sync_status`, `backfill_project_telemetry`).
+   * List the ClickHouse tool (`get_clickhouse_sync_status`).
    * By default on exactly when the deployment has a ClickHouse URL; without one they do not exist.
    */
   clickhouse?: boolean;
@@ -142,7 +143,7 @@ export function assembleOperations(
   const includeWrites = options.includeWrites ?? true;
   const core = [
     ...scopeOperations(),
-    ...(options.onboarding ? onboardingOperations() : []),
+    ...(options.onboarding ? [...onboardingOperations(), ...agentDraftOperations()] : []),
     ...overviewOperations(),
     ...catalogOperations(),
     ...agentConfigOperations(),

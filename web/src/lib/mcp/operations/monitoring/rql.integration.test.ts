@@ -6,6 +6,7 @@ import { DAY_MS } from "@/lib/mcp/windows";
 import { metricSeams } from "@/lib/synthesis/metrics/query";
 import { warmParser } from "@/lib/synthesis/rql/adapters/pgsql-ast-parser";
 import { describeRqlSchema, RQL_LIMITS, RQL_VERSION } from "@/lib/synthesis/rql/compile";
+import { createRqlGate, type RqlGate } from "@/lib/synthesis/rql/domain/gate";
 import type { RqlExecution } from "@/lib/synthesis/rql/ports/executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { dashboardReadOperations, EXAMPLES } from "./dashboards";
@@ -112,39 +113,72 @@ test("run_rql refuses the hostile queries of the review with a code and a fix", 
   assert.match(JSON.stringify(long), /4000|4,000/);
 });
 
-test("run_rql stops at 2 parallel queries of a project, and a console read keeps its own 4", async () => {
+// The timeout only ends a run that broke the gates (a step then waits for ever); a pass takes no time.
+test("run_rql stops at 2 parallel queries of a project, and a console read keeps its own 4", {
+  timeout: 60_000,
+}, async () => {
   const seam = metricSeams.sql;
   const runs: RqlExecution[] = [];
   let release: () => void = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  // The gates of this process, on an executor that holds each query until the release.
+  // Each step waits for what it expects to have happened, never for a time: a query compiles in a
+  // worker thread, which takes long on a busy machine.
+  const waiters: (() => void)[] = [];
+  const changed = () => {
+    for (const wake of waiters.splice(0)) wake();
+  };
+  const until = async (done: () => boolean) => {
+    while (!done()) await new Promise<void>((resolve) => waiters.push(resolve));
+  };
+  const agent = watchedGate(RQL_LIMITS.parallelQueriesPerProject, changed);
+  const console = watchedGate(RQL_LIMITS.parallelConsoleQueriesPerProject, changed);
+  // Gates of the same caps as the process's, watched, on an executor that holds each query until the release.
   metricSeams.sql = sqlQueryRunner({
+    agentGate: agent.gate,
     run: {
-      executor: { execute: async (run) => (runs.push(run), await held, [["t", 1, false]]) },
+      gate: console.gate,
+      executor: {
+        execute: async (run) => {
+          runs.push(run);
+          changed();
+          await held;
+          return [["t", 1, false]];
+        },
+      },
       observe: async () => {},
     },
   });
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
   try {
-    const agent = Array.from({ length: RQL_LIMITS.parallelQueriesPerProject + 1 }, () =>
+    const agentCalls = Array.from({ length: RQL_LIMITS.parallelQueriesPerProject + 1 }, () =>
       m.call("run_rql", { text: TRACES }),
     );
-    await settle();
-    assert.equal(runs.length, RQL_LIMITS.parallelQueriesPerProject, "the third run_rql waits");
-    // A console read of the same project is not behind the agent's places.
-    const console = Array.from({ length: RQL_LIMITS.parallelConsoleQueriesPerProject + 1 }, () =>
-      m.call("query_monitoring", { query: SQL_QUERY }),
+    await until(
+      () =>
+        agent.asked() === RQL_LIMITS.parallelQueriesPerProject + 1 &&
+        runs.length === RQL_LIMITS.parallelQueriesPerProject,
     );
-    await settle();
+    assert.equal(agent.granted(), RQL_LIMITS.parallelQueriesPerProject, "the third run_rql waits");
+    // A console read of the same project is not behind the agent's places.
+    const consoleCalls = Array.from(
+      { length: RQL_LIMITS.parallelConsoleQueriesPerProject + 1 },
+      () => m.call("query_monitoring", { query: SQL_QUERY }),
+    );
+    await until(
+      () =>
+        console.asked() === RQL_LIMITS.parallelConsoleQueriesPerProject + 1 &&
+        runs.length ===
+          RQL_LIMITS.parallelQueriesPerProject + RQL_LIMITS.parallelConsoleQueriesPerProject,
+    );
     assert.equal(
-      runs.length,
-      RQL_LIMITS.parallelQueriesPerProject + RQL_LIMITS.parallelConsoleQueriesPerProject,
+      console.granted(),
+      RQL_LIMITS.parallelConsoleQueriesPerProject,
       "the fifth console read waits",
     );
+    assert.equal(agent.granted(), RQL_LIMITS.parallelQueriesPerProject);
     release();
-    for (const result of await Promise.all([...agent, ...console])) {
+    for (const result of await Promise.all([...agentCalls, ...consoleCalls])) {
       assert.ok(result.ok, JSON.stringify(result));
     }
   } finally {
@@ -152,6 +186,25 @@ test("run_rql stops at 2 parallel queries of a project, and a console read keeps
     metricSeams.sql = seam;
   }
 });
+
+/** A gate of `max` places that counts the queries that asked for a place and those that got one. */
+function watchedGate(max: number, changed: () => void) {
+  const inner = createRqlGate(max);
+  let asked = 0;
+  let granted = 0;
+  const gate: RqlGate = {
+    enter: (projectId) => inner.enter(projectId),
+    async wait(projectId, waitMs) {
+      asked += 1;
+      changed();
+      const leave = await inner.wait(projectId, waitMs);
+      if (leave) granted += 1;
+      changed();
+      return leave;
+    },
+  };
+  return { gate, asked: () => asked, granted: () => granted };
+}
 
 test("run_rql reads the window it is given, and refuses a window over the most RQL reads", async () => {
   const before = await m.data<Table>("run_rql", {

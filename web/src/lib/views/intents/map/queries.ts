@@ -93,7 +93,7 @@ async function readOutcomes(
 ): Promise<AskOutcomesResult> {
   const since = new Date(hour * HOUR_MS - ASK_OUTCOME_WINDOW_DAYS * 86_400_000).toISOString();
   const { projectId, graphKey } = input;
-  // The searches' events and first hits come from ClickHouse when the trace reads use it (RTL-2267).
+  // The searches' events and first hits come from ClickHouse (RTL-2267).
   const client = await telemetryReadClient();
   const { document, searches } = await withStatementTimeout(
     async (tx) => {
@@ -110,26 +110,22 @@ async function readOutcomes(
              and s.invoked_tool_id is not null
            order by s.occurred_at desc
            limit ${ASK_OUTCOME_SEARCH_CAP + 1}`;
-      let events = sql`trace_events`;
-      let hits = sql`trace_event_hits`;
-      if (client) {
-        const ids = (
-          await tx.execute<{ id: string }>(
-            sql`select t.search_event_id::text as id from (${turns}) t`,
-          )
-        ).rows.map((row) => row.id);
-        events = await traceEventsFrom(client, projectId, ch`id IN ${ids}`, [
-          "project_id",
-          "id",
-          "query",
-        ]);
-        hits = await traceEventHitsFrom(
-          client,
-          projectId,
-          ch`trace_event_id IN ${ids} AND rank = 0`,
-          ["project_id", "trace_event_id", "rank", "target_type", "target_id"],
-        );
-      }
+      const ids = (
+        await tx.execute<{ id: string }>(
+          sql`select t.search_event_id::text as id from (${turns}) t`,
+        )
+      ).rows.map((row) => row.id);
+      const events = await traceEventsFrom(client, projectId, ch`id IN ${ids}`, [
+        "project_id",
+        "id",
+        "query",
+      ]);
+      const hits = await traceEventHitsFrom(
+        client,
+        projectId,
+        ch`trace_event_id IN ${ids} AND rank = 0`,
+        ["project_id", "trace_event_id", "rank", "target_type", "target_id"],
+      );
       const rows = await tx.execute<{
         query: string;
         invoked_tool_id: string;

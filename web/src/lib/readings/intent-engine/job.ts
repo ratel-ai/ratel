@@ -295,7 +295,7 @@ async function smallBacklog(
   if (!state?.seededAt) return 0;
   const since: Date | string =
     state.cursor ?? new Date(deps.now().getTime() - RUNTIME_EVENT_RETENTION_DAYS * 86_400_000);
-  const ahead = await deps.listEvents(projectId, since, db(), deps.minBatch, deps.commitLagMs);
+  const ahead = await deps.listEvents(projectId, since, deps.minBatch, deps.commitLagMs);
   return eventsToWaitFor(ahead, deps, deps.now().getTime());
 }
 
@@ -356,7 +356,7 @@ async function run(
       }
       const since: Date | string =
         state.cursor ?? new Date(deps.now().getTime() - RUNTIME_EVENT_RETENTION_DAYS * 86_400_000);
-      const read = await deps.listEvents(projectId, since, tx, deps.pageLimit, deps.commitLagMs, {
+      const read = await deps.listEvents(projectId, since, deps.pageLimit, deps.commitLagMs, {
         userMessages: true,
       });
       const pageRows = read.filter((r) => !isMessage(r)).length;
@@ -376,7 +376,6 @@ async function run(
 
       const hits = await deps.listHits(
         rows.filter((r) => r.type === "search" || r.type === "skill_search").map((r) => r.id),
-        tx,
         projectId,
       );
       const traces = [
@@ -387,7 +386,7 @@ async function run(
         ),
       ];
       const priorAsks = new Map(
-        [...(await deps.listLastFoldedAsks(projectId, traces, state.cursor, tx))].map(
+        [...(await deps.listLastFoldedAsks(projectId, traces, state.cursor))].map(
           ([traceId, ask]) => [turnKey({ sessionId: traceId, turnId: traceId }), ask],
         ),
       );

@@ -4,10 +4,9 @@ import { type ChSql, ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql"
 
 /**
  * `trace_events` or `trace_event_hits` as the FROM item of a Postgres query whose other tables stay
- * in Postgres (ADR-0025, RTL-2267). Without a ClickHouse client it is the table itself, so the
- * query is the one Postgres ran before. With one, it is the rows ClickHouse holds for `where`,
- * as one JSON parameter read back with these columns and their Postgres types: the query reads
- * them as it read the table. Ask only for the columns the query uses, and a `where` as narrow as its own.
+ * in Postgres (ADR-0025, RTL-2267): the rows ClickHouse holds for `where`, as one JSON parameter
+ * read back with these columns and their Postgres types, so the query reads them as it would read
+ * a table. Ask only for the columns the query uses, and a `where` as narrow as its own.
  */
 
 type PgType = "uuid" | "text" | "int8" | "timestamptz" | "jsonb" | "float8";
@@ -40,9 +39,9 @@ const HIT_COLUMNS = {
 export type TraceEventSqlColumn = keyof typeof EVENT_COLUMNS;
 export type TraceEventHitSqlColumn = keyof typeof HIT_COLUMNS;
 
-/** `trace_events` for a Postgres query: the table, or ClickHouse's rows for `where`. */
+/** `trace_events` for a Postgres query: ClickHouse's rows for `where`. */
 export function traceEventsFrom(
-  client: ClickHouseClient | null,
+  client: ClickHouseClient,
   projectId: string,
   where: ChSql,
   columns: readonly TraceEventSqlColumn[],
@@ -50,9 +49,9 @@ export function traceEventsFrom(
   return from(client, "trace_events", EVENT_COLUMNS, projectId, where, columns);
 }
 
-/** `trace_event_hits` for a Postgres query: the table, or ClickHouse's rows for `where`. */
+/** `trace_event_hits` for a Postgres query: ClickHouse's rows for `where`. */
 export function traceEventHitsFrom(
-  client: ClickHouseClient | null,
+  client: ClickHouseClient,
   projectId: string,
   where: ChSql,
   columns: readonly TraceEventHitSqlColumn[],
@@ -61,14 +60,13 @@ export function traceEventHitsFrom(
 }
 
 async function from<C extends string>(
-  client: ClickHouseClient | null,
+  client: ClickHouseClient,
   table: string,
   types: Record<C, PgType>,
   projectId: string,
   where: ChSql,
   columns: readonly C[],
 ): Promise<SQL> {
-  if (!client) return sql.raw(table);
   const select = columns
     .map((column) =>
       types[column] === "timestamptz" ? `toString(${column}) AS ${column}` : column,

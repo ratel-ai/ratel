@@ -1,7 +1,6 @@
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
 import { runtimeCatalogEntries } from "@/lib/ingest/runtime-catalog/schema";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { jobs } from "@/lib/jobs/schema";
 import { AGENT_RUN_EVENT_TYPE } from "@/lib/ledger/constants";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
@@ -235,8 +234,8 @@ export async function loadAskSourcesByTurn(
   const runtime = turns.filter((t) => !t.key.startsWith(OTLP_TURN_PREFIX));
   const declared = runtime.filter((t) => t.key.startsWith(DECLARED_TURN_PREFIX));
   // One after another: the caller may hand over one connection (a bounded read's transaction).
-  const byTrace = await otlpAsks(projectId, otlp, db);
-  const messages = await userMessages(projectId, declared, db);
+  const byTrace = await otlpAsks(projectId, otlp);
+  const messages = await userMessages(projectId, declared);
   const queries = await runtimeAsks(
     projectId,
     runtime.map((t) => t.id),
@@ -263,7 +262,6 @@ const messageKey = (sessionId: string, turnId: string): string => `${sessionId}\
 async function userMessages(
   projectId: string,
   turns: readonly { key: string; sessionId: string; startedAt: Date; endedAt: Date | null }[],
-  db: LabelDb,
 ): Promise<Map<string, string>> {
   if (turns.length === 0) return new Map();
   const ids = [...new Set(turns.map((t) => t.key.slice(DECLARED_TURN_PREFIX.length)))];
@@ -272,36 +270,20 @@ async function userMessages(
   const to = new Date(
     Math.max(...turns.map((t) => (t.endedAt ?? t.startedAt).getTime())) + HOUR_MS,
   );
-  const at = sql`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
-  const client = await telemetryReadClient();
-  const rows = client
-    ? await chRows<{ sessionId: string | null; turnId: string | null; message: string | null }>(
-        client,
-        ch`SELECT session_id AS sessionId, ${payloadText("turn_id")} AS turnId,
+  const rows = await chRows<{
+    sessionId: string | null;
+    turnId: string | null;
+    message: string | null;
+  }>(
+    await telemetryReadClient(),
+    ch`SELECT session_id AS sessionId, ${payloadText("turn_id")} AS turnId,
             ${payloadText("user_message")} AS message
           FROM ${TRACE_EVENTS}
           WHERE project_id = ${projectId} AND type = 'turn_start'
             AND event_time >= ${from} AND event_time <= ${to}
             AND session_id IN ${sessions} AND ${payloadText("turn_id")} IN ${ids}
           ORDER BY event_time, id`,
-      )
-    : await db
-        .select({
-          sessionId: traceEvents.sessionId,
-          turnId: sql<string | null>`${traceEvents.payload} ->> 'turn_id'`,
-          message: sql<string | null>`${traceEvents.payload} ->> 'user_message'`,
-        })
-        .from(traceEvents)
-        .where(
-          and(
-            eq(traceEvents.projectId, projectId),
-            eq(traceEvents.type, "turn_start"),
-            sql`${at} >= ${from} and ${at} <= ${to}`,
-            inArray(traceEvents.sessionId, sessions),
-            inArray(sql`${traceEvents.payload} ->> 'turn_id'`, ids),
-          ),
-        )
-        .orderBy(asc(at));
+  );
   const out = new Map<string, string>();
   for (const row of rows) {
     const text = row.message?.trim();
@@ -315,7 +297,6 @@ async function userMessages(
 async function otlpAsks(
   projectId: string,
   turns: readonly { key: string; startedAt: Date; endedAt: Date | null }[],
-  db: LabelDb,
 ): Promise<Map<string, string>> {
   if (turns.length === 0) return new Map();
   const traceIds = turns.map((t) => t.key.slice(OTLP_TURN_PREFIX.length));
@@ -323,37 +304,18 @@ async function otlpAsks(
   const to = new Date(
     Math.max(...turns.map((t) => (t.endedAt ?? t.startedAt).getTime())) + HOUR_MS,
   );
-  const at = sql`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
+  // Model calls carry the ask; so do the tool rows of imported runs, which have no model call,
+  // and agent runs (RC-742), whose ask wins: a model call's own prompt is the job's instruction,
+  // not what the run was asked.
   const types = [AGENT_RUN_EVENT_TYPE, OTLP_MODEL_CALL, "invoke_end", "invoke_error"];
-  const client = await telemetryReadClient();
-  const rows = client
-    ? await chRows<{ traceId: string | null; prompt: string | null }>(
-        client,
-        ch`SELECT trace_id AS traceId, ${payloadText("prompt")} AS prompt
+  const rows = await chRows<{ traceId: string | null; prompt: string | null }>(
+    await telemetryReadClient(),
+    ch`SELECT trace_id AS traceId, ${payloadText("prompt")} AS prompt
           FROM ${TRACE_EVENTS}
           WHERE project_id = ${projectId} AND type IN ${types} AND ${payloadHas("prompt")}
             AND event_time >= ${from} AND event_time <= ${to} AND trace_id IN ${traceIds}
           ORDER BY type = ${AGENT_RUN_EVENT_TYPE} DESC, event_time, id`,
-      )
-    : await db
-        .select({
-          traceId: traceEvents.traceId,
-          prompt: sql<string | null>`${traceEvents.payload} ->> 'prompt'`,
-        })
-        .from(traceEvents)
-        .where(
-          and(
-            eq(traceEvents.projectId, projectId),
-            // Model calls carry the ask; so do the tool rows of imported runs, which
-            // have no model call, and agent runs (RC-742), whose ask wins: a model
-            // call's own prompt is the job's instruction, not what the run was asked.
-            inArray(traceEvents.type, types),
-            sql`${traceEvents.payload} ? 'prompt'`,
-            sql`${at} >= ${from} and ${at} <= ${to}`,
-            inArray(traceEvents.traceId, traceIds),
-          ),
-        )
-        .orderBy(sql`(${traceEvents.type} = ${AGENT_RUN_EVENT_TYPE}) desc`, asc(at));
+  );
   const out = new Map<string, string>();
   for (const row of rows)
     if (row.traceId && row.prompt && !out.has(row.traceId)) out.set(row.traceId, row.prompt);
@@ -366,39 +328,27 @@ async function runtimeAsks(
   db: LabelDb,
 ): Promise<Map<string, string>> {
   if (turnIds.length === 0) return new Map();
-  const client = await telemetryReadClient();
-  if (client) {
-    // ClickHouse (ADR-0025): the search steps from Postgres, their queries from ClickHouse.
-    const steps = await db
-      .select({ turnId: traceTurnSteps.turnId, eventId: traceTurnSteps.traceEventId })
-      .from(traceTurnSteps)
-      .where(and(inArray(traceTurnSteps.turnId, [...turnIds]), eq(traceTurnSteps.kind, "search")))
-      .orderBy(asc(traceTurnSteps.ordinal));
-    const queries = new Map(
-      (
-        await eventsById<{ id: string; query: string | null }>(
-          client,
-          projectId,
-          steps.map((step) => step.eventId),
-          ch`id, query`,
-        )
-      ).map((row) => [row.id, row.query]),
-    );
-    const out = new Map<string, string>();
-    for (const step of steps) {
-      const query = queries.get(step.eventId);
-      if (query && !out.has(step.turnId)) out.set(step.turnId, query);
-    }
-    return out;
-  }
-  const rows = await db
-    .select({ turnId: traceTurnSteps.turnId, query: traceEvents.query })
+  // The search steps from Postgres, their queries from ClickHouse (ADR-0025).
+  const steps = await db
+    .select({ turnId: traceTurnSteps.turnId, eventId: traceTurnSteps.traceEventId })
     .from(traceTurnSteps)
-    .innerJoin(traceEvents, eq(traceEvents.id, traceTurnSteps.traceEventId))
     .where(and(inArray(traceTurnSteps.turnId, [...turnIds]), eq(traceTurnSteps.kind, "search")))
     .orderBy(asc(traceTurnSteps.ordinal));
+  const queries = new Map(
+    (
+      await eventsById<{ id: string; query: string | null }>(
+        await telemetryReadClient(),
+        projectId,
+        steps.map((step) => step.eventId),
+        ch`id, query`,
+      )
+    ).map((row) => [row.id, row.query]),
+  );
   const out = new Map<string, string>();
-  for (const row of rows) if (row.query && !out.has(row.turnId)) out.set(row.turnId, row.query);
+  for (const step of steps) {
+    const query = queries.get(step.eventId);
+    if (query && !out.has(step.turnId)) out.set(step.turnId, query);
+  }
   return out;
 }
 

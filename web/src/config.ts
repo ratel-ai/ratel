@@ -118,10 +118,6 @@ const FLAG_ENV = {
   onboardingFlow: "FF_ONBOARDING_FLOW",
   /** `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. */
   agentConnect: "FF_AGENT_CONNECT",
-  /** RQL runs on ClickHouse (ADR-0025). Off without `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`, whatever is set. */
-  rqlClickhouse: "FF_RQL_CLICKHOUSE",
-  /** A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. */
-  rqlClickhouseShadow: "FF_RQL_CLICKHOUSE_SHADOW",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
@@ -243,13 +239,6 @@ export const CONFIG_SCHEMA = schema({
     migrateOnBoot: optional("DATABASE_MIGRATE_ON_BOOT", flagValue),
     /** Where the migrations are; the image sets it. */
     migrationsDir: optional("MIGRATIONS_DIR", trimmed),
-    /**
-     * The database RQL queries run on (a read replica, or a user of its own); unset, `url`. RQL
-     * always has a small pool of its own, so it never takes a connection of the primary pool. A
-     * login of its own, a member of `ratel_rql` only, makes the database a second wall around the
-     * RQL views (the RQL README, "The login of RQL").
-     */
-    rqlUrl: optional("RQL_DATABASE_URL", trimmed, { sensitive: true }),
   },
   jobs: {
     /** Unset: in process for the open-source edition, external for the others. */
@@ -293,6 +282,14 @@ export const CONFIG_SCHEMA = schema({
      * only while the install has no account. The installer generates it and prints it once.
      */
     adminPassword: optional("RATEL_ADMIN_PASSWORD", configured, { sensitive: true }),
+    /**
+     * `1` lets a one-time demo link (`scripts/demo-link.sh`, which `install.sh --demo` runs) sign a
+     * browser in as the demo visitor, a member with no password, while every project is a demo
+     * (ADR-0027). A new project that is not a demo, or `0`, ends those sessions. The installer sets
+     * it for a private install with `--demo` and removes it for a public one. Ignored by the
+     * Cloud edition.
+     */
+    demoLaunch: optional("RATEL_DEMO_LAUNCH", one),
     /**
      * An API key you choose, `rtl_` and 32 or more letters, digits, `-` or `_`, for an install with
      * no browser (a CI job, a script). The open-source boot stores its hash once, in the oldest
@@ -422,12 +419,12 @@ export const CONFIG_SCHEMA = schema({
   /** Where telemetry is stored besides Postgres (ADR-0025). */
   telemetry: {
     /**
-     * The ClickHouse server of the telemetry tables. Unset `url`: no ClickHouse, the app runs on
-     * Postgres alone and never loads `@clickhouse/client`. Set, the process that migrates Postgres
-     * also migrates ClickHouse at boot (`lib/platform/clickhouse/migrate.ts`).
+     * The ClickHouse server of the telemetry tables. Required: a server does not start without
+     * `url`. The process that migrates Postgres also migrates ClickHouse at boot
+     * (`lib/platform/clickhouse/migrate.ts`).
      */
     clickhouse: {
-      /** The HTTP interface, e.g. `http://localhost:8123`. */
+      /** The HTTP interface, e.g. `http://localhost:8123`. Required at start. */
       url: optional("CLICKHOUSE_URL", trimmed, { sensitive: true }),
       /** The user the app writes and reads as. */
       user: optional("CLICKHOUSE_USER", trimmed),
@@ -444,29 +441,14 @@ export const CONFIG_SCHEMA = schema({
         D.telemetry.clickhouse.requestTimeoutMs,
       ),
       /**
-       * Where the trace pages read telemetry when `url` is set: `clickhouse` (the default) or
-       * `postgres`, to go back while Postgres is still the record. Without `url`: Postgres.
-       */
-      reads: setting(
-        "CLICKHOUSE_READS",
-        z.preprocess(lower, z.enum(["clickhouse", "postgres"])),
-        D.telemetry.clickhouse.reads,
-      ),
-      /**
        * The login of RQL on ClickHouse: a user that can only read the views of the database `rql`,
        * one project per query (`synthesis/rql/clickhouse/access.ts`). The migration creates it with
-       * this password and derives the project key from it. Unset password: RQL never runs on
-       * ClickHouse.
+       * this password and derives the project key from it. Unset password: every RQL query fails
+       * with `rql_unavailable`.
        */
       rqlUser: setting("CLICKHOUSE_RQL_USER", trimmed, D.telemetry.clickhouse.rqlUser),
-      /** The RQL user's password. Unset: RQL never runs on ClickHouse. */
+      /** The RQL user's password. RQL needs it: unset, every RQL query fails with `rql_unavailable`. */
       rqlPassword: optional("CLICKHOUSE_RQL_PASSWORD", configured, { sensitive: true }),
-      /**
-       * ClickHouse is the only store of the trace data: `otel_spans`, `otel_logs`,
-       * `otel_trace_summaries` and `trace_scores` get no Postgres row, and a failed ClickHouse write
-       * fails the batch (`lib/platform/clickhouse/write.ts`). Needs `url`. Off: the dual write.
-       */
-      only: setting("CLICKHOUSE_ONLY", flagValue, D.telemetry.clickhouse.only),
     },
   },
   /** Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404. */
@@ -1119,6 +1101,20 @@ function checkKafkaWriter(kafka: Config["ingest"]["kafka"]): void {
   );
 }
 
+/**
+ * ClickHouse is the store of the trace data and is required (ADR-0025): a server that starts
+ * without `telemetry.clickhouse.url` refuses to serve. A boot check, not a rule of
+ * `resolveConfig`: tests and scripts resolve settings without a server.
+ */
+export function checkClickHouseRequired(config: Config): void {
+  if (config.telemetry.clickhouse.url) return;
+  throw new ConfigError(
+    'CLICKHOUSE_URL (or "telemetry.clickhouse.url" in the config file) is not set: ClickHouse is required, it stores the trace data. Start it with `docker compose up -d clickhouse` and set CLICKHOUSE_URL (for example http://localhost:8123), CLICKHOUSE_USER and CLICKHOUSE_PASSWORD.',
+    "telemetry.clickhouse.url",
+    false,
+  );
+}
+
 /** This process's settings: `process.env` and the `CONFIG_PATH` file, read once. */
 export function getConfig(): Config {
   memoized ??= resolveConfig({ env: process.env });
@@ -1138,13 +1134,6 @@ function checked(config: Config): Config {
     throw new ConfigError(
       "EMBEDDING_BASE_URL is set without EMBEDDING_MODEL: name the embedding model that server serves (for Ollama, nomic-embed-text), or unset EMBEDDING_BASE_URL",
       "embeddings.model",
-      false,
-    );
-  // Without a ClickHouse server, the trace data would have no store at all.
-  if (config.telemetry.clickhouse.only && !config.telemetry.clickhouse.url)
-    throw new ConfigError(
-      'CLICKHOUSE_ONLY=1 needs CLICKHOUSE_URL (or "telemetry.clickhouse.url" in the config file): ClickHouse is then the only store of the trace data. Set CLICKHOUSE_URL, or unset CLICKHOUSE_ONLY to write Postgres too.',
-      "telemetry.clickhouse.url",
       false,
     );
   const oidc = config.login.oidc;

@@ -81,6 +81,7 @@ export const ACTION_FILES = {
     // The open-source login and its Members (ADR-0027).
     "app/login/actions.ts",
     "app/join/actions.ts",
+    "app/demo/actions.ts",
     "app/(console)/org/[orgSlug]/team/actions.ts",
   ],
 } as const;
@@ -130,6 +131,9 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/join/actions.ts#joinAction": {
     none: "a new person opens their invite link in a browser and chooses a password; they have no credential before it",
   },
+  "app/demo/actions.ts#launchDemoAction": {
+    none: "a person opens the one-time demo link in a browser, which gets a session cookie; an MCP client sends a project API key instead",
+  },
   "app/login/actions.ts#signInAction": {
     none: "a person signs in to the console in a browser; an MCP client sends a project API key instead",
   },
@@ -139,6 +143,7 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/onboarding/actions.ts#createProjectAction": "create_project",
   "app/onboarding/actions.ts#skipOnboardingStepAction": "onboarding_skip_step",
   "app/onboarding/actions.ts#sandboxStepFactAction": "sandbox_list",
+
   "app/(console)/project/[projectId]/settings/api-keys/connect-actions.ts#createConnectCodeAction":
     { none: "the code is a credential, shown only to a person in the console" },
   "app/(console)/connect/actions.ts#approveDeviceAction": CONNECT_CONSENT,
@@ -352,6 +357,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/alerts/actions.ts#authorizeAlerts": CHECK,
   "lib/views/alerts/destination-actions.ts#changeDestination": "change_alert_destination",
   "lib/views/alerts/preview.ts#loadAlertPreview": "query_monitoring",
+  "lib/views/alerts/draft-actions.ts#draftAlert": "draft_alert",
+  "lib/views/scorers/draft-actions.ts#draftScorer": "draft_scorer",
   "lib/views/dashboards/actions.ts#changeDashboard": "change_dashboard",
   "lib/views/dashboards/data.ts#loadEachWidget": "get_dashboard",
   "lib/views/dashboards/data.ts#loadWidget": "query_monitoring",
@@ -401,6 +408,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/(console)/project/[projectId]/alerts/actions.ts#changeDestinationAction":
     "change_alert_destination",
   "app/(console)/project/[projectId]/alerts/actions.ts#previewAlertAction": "query_monitoring",
+  "app/(console)/project/[projectId]/alerts/draft-actions.ts#draftAlertAction": "draft_alert",
+  "app/(console)/project/[projectId]/scorers/draft-actions.ts#draftScorerAction": "draft_scorer",
   "app/(console)/project/[projectId]/dashboards/actions.ts#changeDashboardAction":
     "change_dashboard",
   "app/(console)/project/[projectId]/dashboards/actions.ts#exportDashboardAction": "get_dashboard",
@@ -441,12 +450,10 @@ export const PARITY: Readonly<Record<string, Covered>> = {
  * entry here goes.
  */
 export const MCP_ONLY: Readonly<Record<string, string>> = {
-  backfill_project_telemetry:
-    "an operator's repair of the ClickHouse copy; the console has no page for the telemetry store",
   describe_rql_schema: "the console has no RQL page yet",
   get_attribute_mapping: "an attribute mapping is for agents only: the console has no page for it",
   get_clickhouse_sync_status:
-    "an operator's view of the ClickHouse copy; the console has no page for the telemetry store",
+    "an operator's view of the telemetry store; the console has no page for it",
   github_commit_get:
     "the console shows no commit page; the Project Agent reads a change through it",
   run_rql: "the console has no RQL page yet",

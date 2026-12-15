@@ -1,4 +1,4 @@
-# Two replicas of one shard and one Keeper: the read-after-write test of CLICKHOUSE_ONLY
+# Two replicas of one shard and one Keeper: the read-after-write test
 # (`read-after-write.integration.test.ts`). Start: docker compose -f <this file> -p ratel-ch-cluster up -d
 # Then (run with --test-force-exit): TEST_CLICKHOUSE_URL=http://ratel:ratel@localhost:18301 TEST_CLICKHOUSE_CLUSTER=ratel_test
 #       TEST_CLICKHOUSE_REPLICA_URL=http://ratel:ratel@localhost:18302

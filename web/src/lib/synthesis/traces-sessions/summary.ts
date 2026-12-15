@@ -7,7 +7,12 @@ import { getLogger } from "@/lib/platform/logger";
 import { loadOrFallback, type ResilientReadDeps } from "@/lib/platform/resilient-read";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { formatSpanKind } from "@/lib/synthesis/traces/format";
-import { buildVolumeModel, type VolumeModel } from "@/lib/synthesis/traces/v2/volume";
+import {
+  buildVolumeModel,
+  clipVolumeModel,
+  needsHourlyVolume,
+} from "@/lib/synthesis/traces/v2/volume";
+import { resolveTraceRange } from "@/lib/synthesis/traces/view";
 import {
   getLogsAggregate,
   getSessionsAggregate,
@@ -21,6 +26,10 @@ import {
   LOG_LEVELS,
   type LogLevel,
   logLevelOf,
+  parseTracesWindow,
+  SUMMARY_SCOPE_LIST,
+  SUMMARY_SCOPE_PARAM,
+  TRACES_WINDOW_PARAM,
   type TracesTab,
   type TracesTabSummary,
   type TracesWindow,
@@ -32,7 +41,9 @@ import {
  * timeframe in `?window=` and the numbers of that tab only. Sessions:
  * sessions, failed, typical duration and cost. Spans: spans, errors, p50/p95
  * and kinds. Logs: records, levels and errors. Each has a volume chart. Only
- * the summary reads the timeframe; the tab's list keeps its own. Each read is
+ * the summary reads the timeframe; the tab's list keeps its own. With
+ * `?scope=list` (RTL-25: Spans and Logs), the summary reads the list's own
+ * range instead, so the tab has one time control. Each read is
  * supplementary: on its 5 s timeout, or any failure, the summary says the
  * numbers are unavailable and the tab still works.
  */
@@ -56,27 +67,55 @@ const defaultDeps: TabSummaryDeps = {
     supplementary("sessions", (db) => getSessionsAggregate(projectId, options, db)),
   spans: (projectId, options) =>
     supplementary("spans", (db) => getSpansAggregate(projectId, options, db)),
-  logs: (projectId, options) =>
-    supplementary("logs", (db) => getLogsAggregate(projectId, options, db)),
+  logs: (projectId, options) => getLogsAggregate(projectId, options),
   logError: (message, error, fields) => logger.error({ ...fields, err: error }, message),
   reportServerException,
 };
+
+/** The list's range, resolved as the list resolves it: whole UTC days, or exact instants. */
+export interface SummaryListRange {
+  since: Date;
+  until: Date;
+  /** The UTC days the range touches, for the volume buckets. */
+  from: string;
+  to: string;
+}
+
+/** A preset window that ends now, or the tab list's own range. */
+export type SummaryTimeframe = TracesWindow | SummaryListRange;
+
+/** The summary's timeframe from its request: `?window=`, or with `?scope=list` the list's `range`, `from` and `to`. */
+export function summaryTimeframeOf(query: URLSearchParams, now: Date): SummaryTimeframe {
+  if (query.get(SUMMARY_SCOPE_PARAM) !== SUMMARY_SCOPE_LIST)
+    return parseTracesWindow(query.getAll(TRACES_WINDOW_PARAM));
+  const range = resolveTraceRange(
+    {
+      range: query.get("range") ?? undefined,
+      from: query.get("from") ?? undefined,
+      to: query.get("to") ?? undefined,
+    },
+    now,
+  );
+  return { since: range.since, until: range.until, from: range.from, to: range.to };
+}
 
 /** One tab's summary for a timeframe, or the unavailable state when its read fails. */
 export async function loadTabSummary(
   projectId: string,
   tab: TracesTab,
-  window: TracesWindow,
+  timeframe: SummaryTimeframe,
   deps: TabSummaryDeps = defaultDeps,
 ): Promise<TracesTabSummary> {
-  const range = tracesWindowRange(window, deps.now());
+  const window = typeof timeframe === "string" ? timeframe : null;
+  const range =
+    typeof timeframe === "string" ? tracesWindowRange(timeframe, deps.now()) : timeframe;
   const options: TabAggregateOptions = {
     since: range.since,
     until: range.until,
-    volumeBucket: window === "30d" ? "day" : "hour",
+    volumeBucket: bucketOf(timeframe),
   };
   const volume = (points: SessionsAggregate["volume"]) =>
-    withinWindow(
+    clipVolumeModel(
       buildVolumeModel({ from: range.from, to: range.to, points }),
       range.since,
       range.until,
@@ -136,6 +175,16 @@ export async function loadTabSummary(
   );
 }
 
+/** Hourly bars for a short timeframe, daily for a long one. */
+function bucketOf(timeframe: SummaryTimeframe): TabAggregateOptions["volumeBucket"] {
+  if (typeof timeframe === "string") return timeframe === "30d" ? "day" : "hour";
+  const days =
+    (Date.parse(`${timeframe.to}T00:00:00.000Z`) - Date.parse(`${timeframe.from}T00:00:00.000Z`)) /
+      86_400_000 +
+    1;
+  return needsHourlyVolume(days) ? "hour" : "day";
+}
+
 function supplementary<T>(tab: TracesTab, read: (db: BoundReadDb) => Promise<T>): Promise<T> {
   return withStatementTimeout(read, {
     operation: OPERATION[tab],
@@ -143,16 +192,6 @@ function supplementary<T>(tab: TracesTab, read: (db: BoundReadDb) => Promise<T>)
     // The Sessions summary joins the turns, traces and summaries of every session of the window.
     nestedLoops: tab !== "sessions",
   });
-}
-
-/** The model's buckets cover whole UTC days; the chart draws only those the timeframe touches. */
-function withinWindow(model: VolumeModel, since: Date, until: Date): VolumeModel {
-  return {
-    ...model,
-    buckets: model.buckets.filter(
-      (bucket) => bucket.endMs > since.getTime() && bucket.startMs < until.getTime(),
-    ),
-  };
 }
 
 /** Severity numbers folded into OTel levels, in level order; levels with no records are left out. */

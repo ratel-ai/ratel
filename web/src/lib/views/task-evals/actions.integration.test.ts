@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -43,11 +44,23 @@ test("a member adds a run by trace or turn, pins, unpins, excludes and queues a 
       insert into trace_turns (id, project_id, session_id, turn_key, turn_source, lane, status, started_at, ended_at, last_received_at, workflow_id) values
         ('${TURN}', '${PROJECT}', 'test', 'test', 'declared', 'runtime', 'closed', now(), now(), now(), 'task-a'),
         ('${FOREIGN_TURN}', '${OTHER}', 'foreign', 'foreign', 'declared', 'runtime', 'closed', now(), now(), now(), 'task-a');
-      insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, trace_id, payload) values
-        ('bbbbbbbb-bbbb-4bbb-8bbb-000000000001', '${PROJECT}', 'invoke_end', 'test', now(), now(), 'test', 'trace-test', '{}');
       insert into trace_turn_steps (turn_id, project_id, ordinal, kind, event_type, trace_event_id, occurred_at, received_at, target_type, target_id, outcome) values
         ('${TURN}', '${PROJECT}', 1, 'invoke', 'invoke_end', 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001', now(), now(), 'tool', 'notify', 'ok');
     `);
+    const now = new Date();
+    await seedTraceEvents([
+      {
+        id: "bbbbbbbb-bbbb-4bbb-8bbb-000000000001",
+        projectId: PROJECT,
+        type: "invoke_end",
+        sessionId: "test",
+        occurredAt: now,
+        receivedAt: now,
+        clientEventId: "test",
+        traceId: "trace-test",
+        payload: {},
+      },
+    ]);
     assert.equal((await act({ action: "add", runId: " trace-test " })).ok, true);
     let result = await taskEvalSetFor(PROJECT, "task-a", db);
     assert.equal(result.cases.length, 1);

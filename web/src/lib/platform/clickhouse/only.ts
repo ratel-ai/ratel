@@ -6,10 +6,10 @@ import { clickHouseMigrated } from "@/lib/platform/clickhouse/readiness-state";
 import { getLogger } from "@/lib/platform/logger";
 
 /**
- * ClickHouse as the only store of the trace data (`telemetry.clickhouse.only`, `CLICKHOUSE_ONLY`).
- * With the setting on, the tables of {@link ONLY_TABLES} get no Postgres row: a write site
- * builds the ClickHouse row from the values it holds (each table's builder, next to its reader)
- * and writes it with {@link insertOnlyRows}. The other copied tables keep the dual write.
+ * ClickHouse is the only store of the trace data (ADR-0025). The tables of {@link ONLY_TABLES}
+ * have no Postgres row: a write site builds the ClickHouse row from the values it holds (each
+ * table's builder, next to its writer) and writes it with `writeClickHouseRows`. The other copied
+ * tables (scorers, model calls, the task lists of traces) keep a copy of their Postgres rows.
  *
  * Rules (decision only-failure-rules):
  * - The version of a row is {@link writeVersion}: this process's wall clock, in microseconds.
@@ -22,9 +22,8 @@ import { getLogger } from "@/lib/platform/logger";
 const logger = getLogger("clickhouse-only");
 
 /**
- * The ClickHouse tables whose Postgres source the setting leaves empty, and that source. Trace
- * events and their hits joined in RTL-2269; `tool_calls` goes with them, as its source is
- * `trace_events`.
+ * The ClickHouse tables that are the only store of their rows, and the Postgres table each
+ * replaced (dropped in RTL-2282). `tool_calls` is built from the trace events.
  */
 export const ONLY_TABLES = {
   spans: "otel_spans",
@@ -39,11 +38,6 @@ export type OnlyTable = keyof typeof ONLY_TABLES;
 
 export function isOnlyTable(table: string): table is OnlyTable {
   return Object.hasOwn(ONLY_TABLES, table);
-}
-
-/** Whether ClickHouse is the only store of the four tables. Needs a URL (`config.ts` checks). */
-export function clickHouseOnly(): boolean {
-  return getConfig().telemetry.clickhouse.only === true;
 }
 
 let lastVersion = 0;
@@ -190,7 +184,7 @@ export async function readAfterWriteSettings(
 /** A ClickHouse row of a builder. Fields that start with `_` are the write's own, not written. */
 export type BuiltRow = Record<string, unknown> & { _key: string };
 
-/** A write of the setting that failed after its tries: it fails the batch. */
+/** A ClickHouse write that failed after its tries: it fails the batch. */
 export class ClickHouseOnlyWriteError extends Error {
   constructor(
     readonly table: OnlyTable,
@@ -198,7 +192,7 @@ export class ClickHouseOnlyWriteError extends Error {
     cause: unknown,
   ) {
     super(
-      `ClickHouse write of ${table} failed (CLICKHOUSE_ONLY): ${cause instanceof Error ? cause.message : String(cause)}`,
+      `ClickHouse write of ${table} failed: ${cause instanceof Error ? cause.message : String(cause)}`,
       { cause },
     );
     this.name = "ClickHouseOnlyWriteError";
@@ -206,25 +200,18 @@ export class ClickHouseOnlyWriteError extends Error {
 }
 
 /**
- * The client of a write of the setting. Throws when ClickHouse is not reachable or not migrated:
- * with the setting on, a write that cannot reach ClickHouse has nowhere else to go.
+ * The client of a write of the trace data. Throws when ClickHouse is not reachable or not
+ * migrated: the write has nowhere else to go, so the batch fails and is tried again.
  */
 export async function onlyClient(): Promise<ClickHouseClient> {
   if (!clickHouseMigrated())
-    throw new Error(
-      "ClickHouse migrations of the telemetry tables are not complete (CLICKHOUSE_ONLY)",
-    );
+    throw new Error("ClickHouse migrations of the telemetry tables are not complete");
   const client = await clickHouse();
-  if (!client) throw new Error("CLICKHOUSE_ONLY is on without a ClickHouse client");
+  if (!client)
+    throw new Error(
+      'ClickHouse is required: CLICKHOUSE_URL (or "telemetry.clickhouse.url") is not set',
+    );
   return client;
-}
-
-/**
- * The client of a read that stored rows of the four tables need when ClickHouse is their only
- * store, or null to read Postgres as before (the setting is off). Throws as {@link onlyClient}.
- */
-export async function onlyReadClient(): Promise<ClickHouseClient | null> {
-  return clickHouseOnly() ? onlyClient() : null;
 }
 
 /** The waits before the second and the third try, in ms (as the dual write). */

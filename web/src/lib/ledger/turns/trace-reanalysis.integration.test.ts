@@ -7,8 +7,8 @@ import { type PersistSpansDeps, persistDecodedSpans } from "@/lib/ingest/otlp/in
 import { insertEventsWithMetrics, insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import { type SettleRequest, settleRunSessions } from "@/lib/ingest/otlp/run-sessions";
 import type { DecodedSpan } from "@/lib/ingest/otlp/types";
+import { readTraceEvents, TRACE_EVENT_COLUMNS } from "@/lib/ingest/trace-events/clickhouse-read";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
-import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { traceTurns } from "@/lib/ledger/schema";
 import {
   agent,
@@ -25,6 +25,7 @@ import {
   reanalyzeStoredTraces,
   type TraceReanalysisDeps,
 } from "@/lib/ledger/turns/trace-reanalysis";
+import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { Organization } from "@/lib/platform/organizations";
@@ -49,6 +50,8 @@ const OTHER_TRACE = "b".repeat(32);
 const organization = { id: ORGANIZATION_ID, name: "Acme", slug: "acme" } as unknown as Organization;
 
 async function setup(): Promise<Db> {
+  // The spans and the events are stored in ClickHouse: every test starts with empty tables.
+  await clearTraceTables();
   const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
@@ -188,9 +191,17 @@ function reanalysisDeps(db: Db, recorder: Recorder): TraceReanalysisDeps {
   };
 }
 
+/** The stored trace events of a project (in ClickHouse), every column. */
+async function storedEvents(db: Db, projectId: string) {
+  const ids = await chTestRows<{ id: string }>(
+    `SELECT id FROM trace_events FINAL WHERE project_id = '${projectId}'`,
+  );
+  return readTraceEvents(db, projectId, { ids: ids.map((row) => row.id) }, TRACE_EVENT_COLUMNS);
+}
+
 /** The ledger rows of a project, without the columns that differ by design. */
 async function ledgerRows(db: Db, projectId: string) {
-  const rows = await db.select().from(traceEvents).where(eq(traceEvents.projectId, projectId));
+  const rows = await storedEvents(db, projectId);
   return rows
     .map(({ id: _id, projectId: _project, receivedAt: _received, ...row }) => row)
     .sort((a, b) => `${a.type}|${a.clientEventId}`.localeCompare(`${b.type}|${b.clientEventId}`));
@@ -297,7 +308,7 @@ test("reanalyzed rows are received now, after the turn build's cursor", async ()
 
   await reanalyzeStoredTraces(SKIPPED, [TRACE], reanalysisDeps(db, { builds: 0 }));
 
-  const rows = await db.select().from(traceEvents).where(eq(traceEvents.traceId, TRACE));
+  const rows = (await storedEvents(db, SKIPPED)).filter((row) => row.traceId === TRACE);
   assert.ok(rows.length > 0);
   for (const row of rows) assert.ok(row.receivedAt >= new Date(before.getTime() - 1_000));
 });

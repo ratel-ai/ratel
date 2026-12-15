@@ -53,139 +53,80 @@ import { projects } from "@/lib/platform/projects/schema";
  * ingestion idempotent (the content-hash key is an approximation until the SDK
  * sends an explicit event id/seq).
  */
-export const traceEvents = pgTable(
-  "trace_events",
-  {
-    // Deterministic (not random): uuidv8 of (project_id, client_event_id). Lets a
-    // retried batch collide on the PK so ingestion is idempotent.
-    id: uuid("id").primaryKey(),
-    projectId: uuid("project_id")
-      .notNull()
-      .references(() => projects.id, { onDelete: "cascade" }),
-    // The verbatim wire tag (e.g. "search", "skill_invoke", "invoke_error"). Text,
-    // not an enum, so an unrecognized future variant still stores (payload-only).
-    type: text("type").notNull(),
-    // Envelope: the trace schema version (`v`) and the SDK session the event fired in.
-    schemaVersion: integer("schema_version"),
-    sessionId: text("session_id"),
-    // Event time (from the envelope `ts`, epoch ms) vs. when Cloud received it.
-    // Analytics group on occurred_at, falling back to received_at.
-    occurredAt: timestamp("occurred_at", { withTimezone: true }),
-    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
-    // Persistence provenance, never producer-controlled. Native runtime rows
-    // carry "runtime" so retention cannot touch OTLP-derived reconstructions.
-    ingestSource: text("ingest_source"),
-    // Idempotency key: the SDK's client_event_id when present, else a content hash
-    // of the raw event. (project_id, client_event_id) → the deterministic `id`.
-    clientEventId: text("client_event_id").notNull(),
-    // Envelope v2 identity. `client_event_id` stays for v1 compatibility; v2's
-    // event_id is also the idempotency input and is promoted for direct lookup.
-    eventId: text("event_id"),
-    sourceId: text("source_id"),
-    invocationId: text("invocation_id"),
-    traceId: text("trace_id"),
-    spanId: text("span_id"),
-    // Host-supplied agent-turn correlation (the SDK's `turn_id`). Pairs a search with the
-    // invoke(s) that followed it inside one session; the intent-graph fold keys
-    // on (session_id, turn_id). Null when the host passed none.
-    turnId: text("turn_id"),
-    // — Promoted scalars: the fields the hot queries filter/group on —
-    toolId: text("tool_id"),
-    skillId: text("skill_id"),
-    query: text("query"),
-    // "direct" (pre-fetch/library call) | "agent" (synthesized in the loop). Stored
-    // verbatim as text so a new origin value never rejects an otherwise-valid event.
-    origin: text("origin"),
-    tookMs: integer("took_ms"),
-    errorMessage: text("error_message"),
-    topK: integer("top_k"),
-    // Number of hits a search returned (hits.length for search/skill_search; the bare
-    // count for gateway_search, whose wire shape is a u32 rather than a hits array).
-    hitCount: integer("hit_count"),
-    // Upstream MCP server name (upstream_* events).
-    server: text("server"),
-    // — Forward-compat placeholders (SDK doesn't emit these yet; additive) —
-    searchId: text("search_id"),
-    correlationId: text("correlation_id"),
-    catalogVersion: text("catalog_version"),
-    harness: text("harness"),
-    environment: text("environment"),
-    // The customer's END-user the agent served when this event fired — an opaque
-    // SDK-emitted id (NOT the dashboard `users` table). Drives per-user analytics
-    // once the SDK starts sending it.
-    endUserId: text("end_user_id"),
-    inputTokens: integer("input_tokens"),
-    outputTokens: integer("output_tokens"),
-    costUsd: numeric("cost_usd", { precision: 12, scale: 6 }),
-    // Full-fidelity raw event (envelope + all fields) — nothing is lost even for
-    // fields/variants not promoted above.
-    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
-  },
-  (t) => [
-    // "Top search queries this week" / "tools erroring most": filter (project, type),
-    // range on event time, group. Event time = coalesce(occurred_at, received_at).
-    index("trace_events_project_type_time_idx").on(
-      t.projectId,
-      t.type,
-      sql`coalesce(${t.occurredAt}, ${t.receivedAt})`,
-    ),
-    // "Skills searched-for but never invoked": the anti-join's skill_invoke probe by skill_id.
-    index("trace_events_project_type_skill_idx").on(t.projectId, t.type, t.skillId),
-    // "Tools erroring most": group errors by tool_id within the error variants.
-    index("trace_events_project_type_tool_idx").on(t.projectId, t.type, t.toolId),
-    index("trace_events_project_source_time_idx")
-      .on(t.projectId, t.sourceId, t.receivedAt)
-      .where(sql`${t.sourceId} is not null`),
-    index("trace_events_project_trace_idx")
-      .on(t.projectId, t.traceId, t.spanId)
-      .where(sql`${t.traceId} is not null`),
-    index("trace_events_project_event_idx")
-      .on(t.projectId, t.eventId)
-      .where(sql`${t.eventId} is not null`),
-    index("trace_events_ingest_source_received_idx")
-      .on(t.ingestSource, t.receivedAt, t.id)
-      .where(sql`${t.ingestSource} is not null`),
-    index("trace_events_project_ingest_time_idx").on(
-      t.projectId,
-      t.ingestSource,
-      sql`coalesce(${t.occurredAt}, ${t.receivedAt})`,
-    ),
-    // The intent-graph fold's cursor scan: both lanes' learning event types for
-    // a project in received order, from the fold cursor forward. Partial so it
-    // stays small on projects that emit mostly churn / auth events. The list
-    // is `FOLD_EVENT_TYPES` + `OTLP_FOLD_EVENT_TYPES` spelled out, since the
-    // migration holds this SQL verbatim; keep it in step with those lists.
-    index("trace_events_project_received_fold_idx")
-      .on(t.projectId, t.receivedAt, t.id)
-      .where(
-        sql`${t.type} in ('search', 'skill_search', 'invoke_start', 'skill_invoke', 'otlp_model_call', 'invoke_end', 'invoke_error')`,
-      ),
-    // Per-user analytics: the hot index with the end-user dimension. Partial so it
-    // stays empty (zero write cost) until the SDK starts emitting end_user_id.
-    index("trace_events_project_user_type_time_idx")
-      .on(t.projectId, t.endUserId, t.type, sql`coalesce(${t.occurredAt}, ${t.receivedAt})`)
-      .where(sql`${t.endUserId} is not null`),
-    // The turn-ledger builder's cursor scan (Agent health): the searches and
-    // invocations of a project in received order, from the build cursor forward.
-    // Partial so it skips churn, auth, catalog and upstream events. The list has no
-    // agent run: `trace_events_project_received_run_turn_idx` below has it, serves the
-    // same reads and replaces this one. Drop this one only when that one is valid on
-    // each database, in a later release.
-    index("trace_events_project_received_turn_idx")
-      .on(t.projectId, t.receivedAt, t.id)
-      .where(
-        sql`${t.type} in ('search', 'skill_search', 'gateway_search', 'invoke_start', 'invoke_end', 'invoke_error', 'gateway_invoke', 'gateway_error', 'skill_invoke')`,
-      ),
-    // The same scan with the agent runs (`agent_run`). A query on fewer of these types can use it
-    // too. The migration holds this SQL verbatim: keep the list in step with
-    // TURN_EVENT_TYPES in turns-schedule.ts (`event-types.test.ts` checks it).
-    index("trace_events_project_received_run_turn_idx")
-      .on(t.projectId, t.receivedAt, t.id)
-      .where(
-        sql`${t.type} in ('search', 'skill_search', 'gateway_search', 'invoke_start', 'invoke_end', 'invoke_error', 'gateway_invoke', 'gateway_error', 'skill_invoke', 'agent_run')`,
-      ),
-  ],
-);
+/** A row of the ClickHouse table `trace_events`, in the shape of the dropped Postgres table (ADR-0025). */
+export type TraceEvent = {
+  id: string;
+  projectId: string;
+  type: string;
+  schemaVersion: number | null;
+  sessionId: string | null;
+  occurredAt: Date | null;
+  receivedAt: Date;
+  ingestSource: string | null;
+  clientEventId: string;
+  eventId: string | null;
+  sourceId: string | null;
+  invocationId: string | null;
+  traceId: string | null;
+  spanId: string | null;
+  turnId: string | null;
+  toolId: string | null;
+  skillId: string | null;
+  query: string | null;
+  origin: string | null;
+  tookMs: number | null;
+  errorMessage: string | null;
+  topK: number | null;
+  hitCount: number | null;
+  server: string | null;
+  searchId: string | null;
+  correlationId: string | null;
+  catalogVersion: string | null;
+  harness: string | null;
+  environment: string | null;
+  endUserId: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: string | null;
+  payload: Record<string, unknown>;
+};
+
+export type NewTraceEvent = {
+  id: string;
+  projectId: string;
+  type: string;
+  schemaVersion?: number | null;
+  sessionId?: string | null;
+  occurredAt?: Date | null;
+  receivedAt?: Date;
+  ingestSource?: string | null;
+  clientEventId: string;
+  eventId?: string | null;
+  sourceId?: string | null;
+  invocationId?: string | null;
+  traceId?: string | null;
+  spanId?: string | null;
+  turnId?: string | null;
+  toolId?: string | null;
+  skillId?: string | null;
+  query?: string | null;
+  origin?: string | null;
+  tookMs?: number | null;
+  errorMessage?: string | null;
+  topK?: number | null;
+  hitCount?: number | null;
+  server?: string | null;
+  searchId?: string | null;
+  correlationId?: string | null;
+  catalogVersion?: string | null;
+  harness?: string | null;
+  environment?: string | null;
+  endUserId?: string | null;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  costUsd?: string | null;
+  payload: Record<string, unknown>;
+};
 
 /**
  * The one relation worth normalizing out of {@link traceEvents}: a row per hit in
@@ -198,34 +139,28 @@ export const traceEvents = pgTable(
  * schema, not an array — so gateway-mediated searches can't populate this table
  * yet (they still record `hit_count` on the parent). Fixable only SDK-side.
  */
-export const traceEventHits = pgTable(
-  "trace_event_hits",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    traceEventId: uuid("trace_event_id")
-      .notNull()
-      .references(() => traceEvents.id, { onDelete: "cascade" }),
-    projectId: uuid("project_id")
-      .notNull()
-      .references(() => projects.id, { onDelete: "cascade" }),
-    // Denormalized from the parent event (same rationale as project_id): lets the
-    // per-user "surfaced but never invoked" anti-join skip the parent join.
-    endUserId: text("end_user_id"),
-    // 0-based position of this hit in the search's ranked results.
-    rank: integer("rank").notNull(),
-    // "tool" | "skill" — which catalog the hit points into.
-    targetType: text("target_type").notNull(),
-    // The tool_id / skill_id that was surfaced, and its retrieval score.
-    targetId: text("target_id").notNull(),
-    score: doublePrecision("score"),
-  },
-  (t) => [
-    // Natural key + idempotency: a retried search never double-inserts its hits.
-    uniqueIndex("trace_event_hits_event_rank_idx").on(t.traceEventId, t.rank),
-    // The anti-join's driving scan: skill hits for a project by target_id.
-    index("trace_event_hits_project_target_idx").on(t.projectId, t.targetType, t.targetId),
-  ],
-);
+/** A row of the ClickHouse table `trace_event_hits`, in the shape of the dropped Postgres table (ADR-0025). */
+export type TraceEventHit = {
+  id: string;
+  traceEventId: string;
+  projectId: string;
+  endUserId: string | null;
+  rank: number;
+  targetType: string;
+  targetId: string;
+  score: number | null;
+};
+
+export type NewTraceEventHit = {
+  id?: string;
+  traceEventId: string;
+  projectId: string;
+  endUserId?: string | null;
+  rank: number;
+  targetType: string;
+  targetId: string;
+  score?: number | null;
+};
 
 /** Metadata-only dead-letter ledger for per-item runtime-event rejections. */
 export const traceEventRejects = pgTable(
@@ -245,6 +180,30 @@ export const traceEventRejects = pgTable(
   (t) => [
     index("trace_event_rejects_project_time_idx").on(t.projectId, t.receivedAt),
     index("trace_event_rejects_received_at_idx").on(t.receivedAt, t.id),
+  ],
+);
+
+/**
+ * The commits of the transactions that wrote trace events to ClickHouse (`clickhouse-only.ts`).
+ * The events go to ClickHouse inside the Postgres transaction that counts them, before its commit;
+ * each such transaction adds its write stamp here, the `received_at` its events get. A stored event
+ * whose stamp has no row was written by a transaction that never committed (a crash at the commit):
+ * a retry stores and counts it again, as a clean run does. Pruned after
+ * `RUNTIME_EVENT_RETENTION_DAYS` (`maintenance.ts`).
+ */
+export const traceEventCommits = pgTable(
+  "trace_event_commits",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    /** `received_at` of the events, as ClickHouse time text (`YYYY-MM-DD HH:MM:SS.ffffff`, UTC). */
+    writeStamp: text("write_stamp").notNull(),
+    committedAt: timestamp("committed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.writeStamp] }),
+    index("trace_event_commits_committed_at_idx").on(t.committedAt),
   ],
 );
 
@@ -269,10 +228,6 @@ export const toolUsageCounters = pgTable(
   ],
 );
 
-export type TraceEvent = typeof traceEvents.$inferSelect;
-export type NewTraceEvent = typeof traceEvents.$inferInsert;
-export type TraceEventHit = typeof traceEventHits.$inferSelect;
-export type NewTraceEventHit = typeof traceEventHits.$inferInsert;
 export type TraceEventReject = typeof traceEventRejects.$inferSelect;
 export type NewTraceEventReject = typeof traceEventRejects.$inferInsert;
 export type ToolUsageCounter = typeof toolUsageCounters.$inferSelect;

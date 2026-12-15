@@ -3,8 +3,8 @@ import { after, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { resolveConfig } from "@/config";
 import { buildProblemsDemo } from "@/lib/console/seed/problems-demo";
-import { insertProblemsDemo } from "@/lib/console/seed/problems-demo-store";
 import type { TextModel, TextRequest } from "@/lib/contracts/models";
+import { ch } from "@/lib/platform/clickhouse/read-sql";
 import { fakeTextModel } from "@/lib/readings/models/fake";
 import { resolveProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
@@ -15,6 +15,7 @@ import {
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
 import { evalGateSeams } from "@/lib/views/eval-gate/seams";
+import { chTestRows, seedProblemsDemo } from "@/lib/views/health/clickhouse-test-support";
 import { storeSessionIssues } from "@/lib/views/health/session-issues/store";
 import {
   enqueueCauseCheck,
@@ -60,7 +61,7 @@ async function seeded(over: (db: Db) => Parameters<typeof jobDeps>[3] = () => ({
 }> {
   const { client, db } = await setupDb();
   opened.push(client);
-  await insertProblemsDemo(client, PROJECT_ID, demo.events);
+  await seedProblemsDemo(PROJECT_ID, demo.events);
   await computeProjectTraceSignals(
     PROJECT_ID,
     { trigger: "scheduled" },
@@ -337,10 +338,15 @@ test("a call the daily budget refuses is not made and stores nothing; a later ru
 test("without content no message text is sent, and no prompt or message text is stored", async () => {
   const { client, db } = await seeded();
   const errors = (
-    await client.query<{ error: string }>(
-      `select distinct payload->>'error' as error from trace_events where project_id = '${PROJECT_ID}' and payload->>'error' is not null`,
+    await chTestRows<{ error: string }>(
+      ch`SELECT DISTINCT error FROM (
+        SELECT if(JSONType(payload, 'error') = 'String', JSONExtractString(payload, 'error'),
+          if(JSONHas(payload, 'error') AND JSONType(payload, 'error') != 'Null',
+            JSONExtractRaw(payload, 'error'), NULL)) AS error
+        FROM trace_events FINAL WHERE project_id = ${PROJECT_ID}
+      ) WHERE error IS NOT NULL`,
     )
-  ).rows.map((row) => row.error);
+  ).map((row) => row.error);
   const { model, asked } = judge();
   await judgeSessionIssuesJob(PROJECT_ID, deps(db, model, { allowContent: async () => false }));
   assert.ok(asked.length > 0);

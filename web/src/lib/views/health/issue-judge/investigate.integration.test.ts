@@ -5,11 +5,11 @@ import type { PGlite } from "@electric-sql/pglite";
 import { resolveConfig } from "@/config";
 import { projectAgentInvestigations } from "@/lib/agents/routines/system/investigate";
 import { buildProblemsDemo } from "@/lib/console/seed/problems-demo";
-import { insertProblemsDemo } from "@/lib/console/seed/problems-demo-store";
 import type { ClosedQuestionClient } from "@/lib/contracts/closed-questions";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { issueFindingOperations } from "@/lib/mcp/operations/issue-finding";
 import type { McpOperation, OperationContext } from "@/lib/mcp/registry";
+import { ch } from "@/lib/platform/clickhouse/read-sql";
 import type { Organization } from "@/lib/platform/organizations";
 import { fakeTextModel } from "@/lib/readings/models/fake";
 import { resolveProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
@@ -20,6 +20,7 @@ import {
   PROJECT_ID,
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
+import { chTestRows, seedProblemsDemo } from "@/lib/views/health/clickhouse-test-support";
 import { storeSessionIssues } from "@/lib/views/health/session-issues/store";
 import { type AgentAnswerInput, recordAgentFinding } from "./agent-finding";
 import {
@@ -47,7 +48,6 @@ import { sessionsOf } from "./sessions";
 fillEvalGateSeams();
 
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
 const ANCHOR_MS = Date.UTC(2026, 10, 9, 12);
 const NOW = new Date(ANCHOR_MS + HOUR);
 const demo = buildProblemsDemo({ anchorMs: ANCHOR_MS });
@@ -65,7 +65,7 @@ after(async () => {
 async function seeded(): Promise<{ client: PGlite; db: Db; signalId: string }> {
   const { client, db } = await setupDb();
   opened.push(client);
-  await insertProblemsDemo(client, PROJECT_ID, demo.events);
+  await seedProblemsDemo(PROJECT_ID, demo.events);
   await computeProjectTraceSignals(
     PROJECT_ID,
     { trigger: "scheduled" },
@@ -79,10 +79,10 @@ async function seeded(): Promise<{ client: PGlite; db: Db; signalId: string }> {
         storeSessionIssues({ ...input, thresholds: SHOW_ALL, requireEvidence: false }, db),
     }),
   );
-  const { rows: errors } = await client.query<{ id: string }>(
-    `select id::text as id from trace_events
-      where project_id = '${PROJECT_ID}' and tool_id = 'get_order' and type like '%error%'
-      order by coalesce(occurred_at, received_at) desc limit 60`,
+  const errors = await chTestRows<{ id: string }>(
+    ch`SELECT id FROM trace_events FINAL
+      WHERE project_id = ${PROJECT_ID} AND tool_id = 'get_order' AND type LIKE '%error%'
+      ORDER BY event_time DESC, id LIMIT 60`,
   );
   assert.ok(errors.length >= 20, "the demo has failed order lookups");
   // Agent health's issues are open: none of the demo's own signals is in the way of the planted one.
@@ -207,7 +207,7 @@ async function citationOf(
       [investigation.signalId],
     );
     const eventId = rows[0]!.evidence.traceEventIds[0]!;
-    const sessions = await sessionsOfEvents(PROJECT_ID, [eventId], db);
+    const sessions = await sessionsOfEvents(PROJECT_ID, [eventId]);
     return { sessionId: sessions.get(eventId)!, eventId };
   }
   const { rows } = await client.query(

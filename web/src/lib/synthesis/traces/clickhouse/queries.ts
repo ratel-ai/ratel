@@ -49,10 +49,9 @@ import {
 import { type CommitTraces, traceFilterCondition } from "./trace-filter-sql";
 
 /**
- * The trace reads of `../queries.ts` on ClickHouse (ADR-0025, stage 5). Each function returns what
- * its Postgres twin returns, from the `spans`, `logs` and `traces` tables. A read uses `FINAL`, so
- * it sees one row per key and no deleted row. The Postgres functions call these when the switch
- * (`platform/clickhouse/read-store.ts`) says ClickHouse.
+ * The trace reads of `../queries.ts` on ClickHouse (ADR-0025), from the `spans`, `logs` and
+ * `traces` tables. A read uses `FINAL`, so it sees one row per key and no deleted row. The
+ * functions of `../queries.ts` call these and shape their results.
  */
 
 type Db = ClickHouseClient;

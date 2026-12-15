@@ -50,7 +50,7 @@ export const LEGS = {
   // web/src/config-reference.test.ts
   "platform-test": [/^docs\/settings\.md$/],
   "kafka-ingest": [],
-  // The run with telemetry.clickhouse.only on (RTL-2252): the verify skill's script and its helper.
+  // The app run of the clickhouse job (RTL-2252): the verify skill's script and its helper.
   clickhouse: [/^\.claude\/skills\/verify\/[^/]+\.(sh|mts)$/],
   deploy: [],
   "platform-image": [],

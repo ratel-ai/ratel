@@ -22,6 +22,8 @@ without dimensions), an operator, a threshold and a window. Core-owned.
 | `notifier.ts` | the `AlertNotifier` port, with `memoryNotifier` for tests |
 | `actions.ts` | `changeAlert`: one change by a person, after membership and a support-session check |
 | `destinations.ts` | the reads and writes of destinations; only `webhookOf` opens a URL |
+| `draft-actions.ts` | `draftAlert`: one alert drafted from a sentence, or from a description of the agent, on the project agent's model (`alert_draft`), under the limits of Ask in words (`views/ask/agent-draft.ts`); it saves nothing |
+| `words.ts` | The pure part of `draftAlert`: the request (a closed set of trace measures) and the check of the answer; the query is built from the metric, never written by the model |
 | `destination-actions.ts` | `changeDestination`: add a channel or a webhook, test and remove, after the same checks as `changeAlert` |
 | `slack-url.ts` | `parseSlackWebhook`: the one address check, on save and again before each send |
 | `slack.ts` | `slackNotifier`, the notifier the step uses, and `postTo`: by the Slack app (`../slack`) or by webhook |

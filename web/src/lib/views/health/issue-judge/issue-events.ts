@@ -57,54 +57,34 @@ const idList = (ids: readonly string[]) =>
     sql`, `,
   );
 
-/**
- * Every trace event of these sessions, in time order. From ClickHouse when the trace reads use it
- * (RTL-2267).
- */
+/** Every trace event of these sessions, in time order, from ClickHouse (RTL-2267). */
 export async function eventsOfSessions(
   projectId: string,
   sessions: readonly string[],
-  db: Db,
 ): Promise<{ id: string; session_id: string }[]> {
   if (!sessions.length) return [];
-  const client = await telemetryReadClient();
-  if (client)
-    return chRows<{ id: string; session_id: string }>(
-      client,
-      ch`SELECT id, session_id FROM trace_events FINAL
-        WHERE project_id = ${projectId} AND session_id IN ${[...sessions]}
-        ORDER BY event_time, id`,
-    );
-  const events = await db.execute<{ id: string; session_id: string }>(sql`
-      select id::text as id, session_id from trace_events
-       where project_id = ${projectId}
-         and session_id in (${idList(sessions)})
-       order by coalesce(occurred_at, received_at), id`);
-  return events.rows;
+  return chRows<{ id: string; session_id: string }>(
+    await telemetryReadClient(),
+    ch`SELECT id, session_id FROM trace_events FINAL
+      WHERE project_id = ${projectId} AND session_id IN ${[...sessions]}
+      ORDER BY event_time, id`,
+  );
 }
 
 /** The sessions of these trace events, by event id. */
 export async function sessionsOfEvents(
   projectId: string,
   eventIds: readonly string[],
-  db: Db,
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  const client = eventIds.length ? await telemetryReadClient() : null;
+  if (!eventIds.length) return out;
+  const client = await telemetryReadClient();
   for (const ids of chunks(eventIds)) {
-    const rows = client
-      ? await chRows<{ id: string; session_id: string }>(
-          client,
-          ch`SELECT id, session_id FROM trace_events FINAL
-            WHERE project_id = ${projectId} AND session_id IS NOT NULL AND id IN ${[...ids]}`,
-        )
-      : (
-          await db.execute<{ id: string; session_id: string }>(sql`
-      select id::text as id, session_id from trace_events
-       where project_id = ${projectId}
-         and session_id is not null
-         and id::text in (${idList(ids)})`)
-        ).rows;
+    const rows = await chRows<{ id: string; session_id: string }>(
+      client,
+      ch`SELECT id, session_id FROM trace_events FINAL
+        WHERE project_id = ${projectId} AND session_id IS NOT NULL AND id IN ${[...ids]}`,
+    );
     for (const row of rows) out.set(row.id, row.session_id);
   }
   return out;
@@ -161,7 +141,7 @@ export async function signalSessionEvents(
   const rawEvents = Array.isArray(row.evidence.traceEventIds) ? row.evidence.traceEventIds : [];
   const [turns, eventSessions] = await Promise.all([
     turnsOf(projectId, signalTurnIds(row), db),
-    sessionsOfEvents(projectId, signalEventIds(row), db),
+    sessionsOfEvents(projectId, signalEventIds(row)),
   ]);
   const bySession = new Map<string, Set<string>>();
   for (let i = 0; i < Math.max(rawTurns.length, rawEvents.length); i += 1) {
@@ -219,7 +199,7 @@ export async function issueSessions(
     const sessions = (await foundIssueSessions(projectId, issue.subjectKey, db)) ?? [];
     const named = sessions.slice(0, JUDGE_MAX_SESSIONS);
     if (!named.length) return [];
-    const events = await eventsOfSessions(projectId, named, db);
+    const events = await eventsOfSessions(projectId, named);
     return named.map((sessionId) => ({
       sessionId,
       steps: [],
@@ -252,29 +232,20 @@ export async function issueSessions(
 export async function spanAliases(
   projectId: string,
   sessions: readonly JudgeSession[],
-  db: Db,
 ): Promise<Map<string, Map<string, string>>> {
   const sessionOf = new Map<string, string>();
   for (const session of sessions)
     for (const eventId of session.issueEventIds) sessionOf.set(eventId, session.sessionId);
   const out = new Map<string, Map<string, string>>();
-  const client = sessionOf.size ? await telemetryReadClient() : null;
+  if (!sessionOf.size) return out;
+  const client = await telemetryReadClient();
   for (const ids of chunks([...sessionOf.keys()])) {
-    const rows = client
-      ? await chRows<{ id: string; span_id: string }>(
-          client,
-          ch`SELECT id, span_id FROM trace_events FINAL
-            WHERE project_id = ${projectId} AND span_id IS NOT NULL AND id IN ${[...ids]}
-            ORDER BY event_time, id`,
-        )
-      : (
-          await db.execute<{ id: string; span_id: string }>(sql`
-      select id::text as id, span_id from trace_events
-       where project_id = ${projectId}
-         and span_id is not null
-         and id::text in (${idList(ids)})
-       order by coalesce(occurred_at, received_at), id`)
-        ).rows;
+    const rows = await chRows<{ id: string; span_id: string }>(
+      client,
+      ch`SELECT id, span_id FROM trace_events FINAL
+        WHERE project_id = ${projectId} AND span_id IS NOT NULL AND id IN ${[...ids]}
+        ORDER BY event_time, id`,
+    );
     for (const row of rows) {
       const sessionId = sessionOf.get(row.id);
       if (!sessionId) continue;

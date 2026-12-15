@@ -28,6 +28,7 @@ import {
   usageOf,
 } from "@/lib/ingest/queue/test-support";
 import { processEvents } from "@/lib/ingest/trace-events/process-events";
+import { chTestCommand, chTestRows } from "@/lib/platform/clickhouse/test-rows";
 
 const json = (value: unknown) => ({
   contentType: "application/json",
@@ -163,12 +164,25 @@ function replayHandler(deployment: Deployment): EnvelopeHandler {
   });
 }
 
-/** The jobs queue is not telemetry: a replay queues builds, as ingest did. */
+/**
+ * The jobs queue is not telemetry: a replay queues builds, as ingest did. Each write of events
+ * records its commit (`trace_event_commits`), so a replay adds rows there.
+ */
 async function stored(deployment: Deployment) {
-  const { jobs: _jobs, ...tables } = await dumpTables(deployment, {
+  const {
+    jobs: _jobs,
+    trace_event_commits: _commits,
+    ...tables
+  } = await dumpTables(deployment, {
     keep: ["api_keys.last_used_at"],
   });
   return tables;
+}
+
+/** Renames the stored spans of a trace, in ClickHouse. */
+function renameSpans(traceId: string, name: string): Promise<void> {
+  return chTestCommand(`INSERT INTO spans SELECT * REPLACE ('${name}' AS name, version + 1 AS version)
+    FROM spans FINAL WHERE trace_id = '${traceId}'`);
 }
 
 async function rebuild(
@@ -189,17 +203,19 @@ test("FILL restores rows deleted by hand, leaves the others unchanged and counts
   const before = await stored(deployment);
   const usage = await usageOf(deployment);
   assert.ok(usage > 0 && before.otel_spans.length === 2 && before.otel_logs.length === 1);
-  await deployment.client.exec(`
-    delete from otel_spans where trace_id = '${TRACE_A}';
-    delete from events where trace_id = '${TRACE_A}';
-    delete from otel_logs;
-    update otel_spans set name = 'changed by hand' where trace_id = '${TRACE_B}'`);
+  await deployment.client.exec(`delete from events where trace_id = '${TRACE_A}'`);
+  // The trace data is in ClickHouse: a row is deleted, or changed, by a newer version of it.
+  await chTestCommand(`INSERT INTO spans SELECT * REPLACE (1 AS is_deleted, version + 1 AS version)
+    FROM spans FINAL WHERE trace_id = '${TRACE_A}'`);
+  await chTestCommand(`INSERT INTO logs SELECT * REPLACE (1 AS is_deleted, version + 1 AS version)
+    FROM logs FINAL`);
+  await renameSpans(TRACE_B, "changed by hand");
   await deliver(replayHandler(deployment), envelopes);
-  const { rows } = await deployment.client.query<{ name: string }>(
-    `select name from otel_spans where trace_id = '${TRACE_B}'`,
+  const rows = await chTestRows<{ name: string }>(
+    `SELECT name FROM spans FINAL WHERE trace_id = '${TRACE_B}'`,
   );
   assert.deepEqual(rows, [{ name: "changed by hand" }], "a row that is there is left alone");
-  await deployment.client.exec(`update otel_spans set name = 'chat' where trace_id = '${TRACE_B}'`);
+  await renameSpans(TRACE_B, "chat");
   assert.deepEqual(await stored(deployment), before);
   assert.equal(await usageOf(deployment), usage);
 });
@@ -210,12 +226,15 @@ test("REBUILD removes what an old parser stored and stores the range again, coun
   const usage = await usageOf(deployment);
   assert.equal(before.tool_usage_counters.length, 1);
   // As a wrong parser would have: other values, and a row that today's parser does not make.
-  await deployment.client.exec(`
-    update events set input_tokens = 999;
-    update otel_spans set name = 'wrong';
-    update otel_logs set body = '"wrong"';
-    insert into trace_events (id, project_id, type, schema_version, session_id, occurred_at, ingest_source, trace_id, client_event_id, payload)
-      select gen_random_uuid(), project_id, 'search', 1, 's', now(), 'otlp', '${TRACE_A}', 'bogus', '{}' from events limit 1`);
+  await deployment.client.exec("update events set input_tokens = 999");
+  await renameSpans(TRACE_A, "wrong");
+  await renameSpans(TRACE_B, "wrong");
+  await chTestCommand(`INSERT INTO logs SELECT * REPLACE ('"wrong"' AS body, version + 1 AS version)
+    FROM logs FINAL`);
+  await chTestCommand(`INSERT INTO trace_events SELECT * REPLACE (toString(generateUUIDv4()) AS id,
+      'search' AS type, 'otlp' AS ingest_source, '${TRACE_A}' AS trace_id,
+      'bogus' AS client_event_id, '{}' AS payload)
+    FROM trace_events FINAL LIMIT 1`);
   await rebuild(deployment, envelopes);
   assert.deepEqual(await stored(deployment), before);
   assert.equal(await usageOf(deployment), usage);
@@ -231,17 +250,17 @@ test("REBUILD of a range leaves other traces alone, and makes a trace that began
   });
   await deliver(envelopeHandler(deployment), more);
   const before = await stored(deployment);
-  await deployment.client.exec(`update otel_spans set name = 'kept' where trace_id = '${TRACE_B}'`);
+  await renameSpans(TRACE_B, "kept");
   await rebuild(deployment, [a, b, ...more], (envelope) => envelope.id !== more[0].id);
-  const { rows } = await deployment.client.query<{ trace_id: string; name: string }>(
-    "select trace_id, name from otel_spans order by span_id",
+  const rows = await chTestRows<{ trace_id: string; name: string }>(
+    "SELECT trace_id, name FROM spans FINAL WHERE is_deleted = 0 ORDER BY span_id",
   );
   assert.deepEqual(rows, [
     { trace_id: TRACE_A, name: "chat" },
     { trace_id: TRACE_B, name: "kept" },
     { trace_id: TRACE_A, name: "chat" },
   ]);
-  await deployment.client.exec(`update otel_spans set name = 'chat'`);
+  await renameSpans(TRACE_B, "chat");
   assert.deepEqual(await stored(deployment), before);
 });
 
@@ -254,9 +273,10 @@ test("REBUILD keeps a trace that has a span no envelope holds, and rebuilds the 
   });
   await deliver(envelopeHandler(deployment), direct);
   const before = await stored(deployment);
-  await deployment.client.exec(`
-    update otel_spans set name = 'wrong' where trace_id = '${TRACE_B}';
-    delete from events where trace_id = '${TRACE_A}' and span_id = '${"a".repeat(16)}'`);
+  await renameSpans(TRACE_B, "wrong");
+  await deployment.client.exec(
+    `delete from events where trace_id = '${TRACE_A}' and span_id = '${"a".repeat(16)}'`,
+  );
   assert.equal(await rebuild(deployment, envelopes), 1);
   assert.deepEqual(await stored(deployment), before);
 });

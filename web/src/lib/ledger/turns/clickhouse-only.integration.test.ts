@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { resetConfigForTests } from "@/config";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import { consolidateTraceEvents } from "@/lib/ingest/trace-events/consolidate";
@@ -15,7 +14,6 @@ import {
   closeIdleTraceTurns,
   countUnbuiltTurnEvents,
   getTraceTurnsCursor,
-  listProjectsDueTraceTurnBuild,
   listTurnEventHits,
   listTurnEventsPage,
   loadReloadableTurns,
@@ -34,11 +32,10 @@ import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 
 /**
- * RTL-2271: the turn ledger builds from trace events that are in ClickHouse alone
- * (`telemetry.clickhouse.only`). The ledger stays in Postgres and is the same as with the setting
- * off, in one batch or in three, with a batch sent twice, after a failed build, and with the turn
- * sources and each trace's task list (`trace_tasks`). Against `TEST_CLICKHOUSE_URL`; without it,
- * nothing runs here.
+ * RTL-2271: the turn ledger builds from trace events that are in ClickHouse alone, their only
+ * store. The ledger stays in Postgres: the same in one batch or in three, with a batch sent twice,
+ * after a failed build, and with the turn sources and each trace's task list (`trace_tasks`).
+ * Against `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
  */
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -59,136 +56,105 @@ before(async () => {
 
 after(async () => {
   if (skip) return;
-  setOnly(false);
   await restore();
   await ch.drop();
 });
 
-function setOnly(on: boolean): void {
-  if (on) process.env.CLICKHOUSE_ONLY = "1";
-  else delete process.env.CLICKHOUSE_ONLY;
-  resetConfigForTests();
+/** The ledger of one session in one batch: what the other ways of sending it must give. */
+async function oneBatchLedger() {
+  const db = await setup();
+  await consolidateTraceEvents(P, session(), db);
+  await build(db);
+  return ledger(db);
 }
 
-/** Runs `work` with the setting off and then on, each on a new database; both answers. */
-async function bothWays<T>(work: (db: Db, only: boolean) => Promise<T>): Promise<[T, T]> {
-  const out: T[] = [];
-  for (const only of [false, true]) {
-    const db = await setup();
-    setOnly(only);
-    try {
-      out.push(await work(db, only));
-    } finally {
-      setOnly(false);
-    }
-  }
-  return out as [T, T];
-}
-
-for (const way of ["one batch", "three batches", "three batches, one sent twice"] as const) {
-  test(`with the setting on, the ledger of a session is the one of the setting off: ${way}`, {
+for (const way of ["three batches", "three batches, one sent twice"] as const) {
+  test(`the ledger of a session from ClickHouse events is the one of a single batch: ${way}`, {
     skip,
   }, async () => {
-    const [off, on] = await bothWays(async (db, only) => {
-      const events = session();
-      const batches =
-        way === "one batch" ? [events] : [events.slice(0, 3), events.slice(3, 6), events.slice(6)];
-      if (way === "three batches, one sent twice") batches.splice(2, 0, batches[1] ?? []);
-      for (const batch of batches) {
-        await consolidateTraceEvents(P, batch, db);
-        await build(db);
-      }
-      if (only) {
-        const [row] = await selectRows<{ n: number }>(
-          db,
-          sql`select count(*)::int as n from trace_events`,
-        );
-        assert.equal(row?.n, 0, "Postgres holds no event");
-      }
-      assert.equal((await countUnbuiltTurnEvents(P, new Date(T0 - 60_000), 100, db)) > 0, true);
-      return ledger(db);
-    });
-    assert.ok(off.turns.length >= 2, "the session makes turns");
-    assert.ok(off.steps.length >= 5, "with their steps");
-    assert.deepEqual(on, off);
+    const whole = await oneBatchLedger();
+    assert.ok(whole.turns.length >= 2, "the session makes turns");
+    assert.ok(whole.steps.length >= 5, "with their steps");
+    const db = await setup();
+    const events = session();
+    const batches = [events.slice(0, 3), events.slice(3, 6), events.slice(6)];
+    if (way === "three batches, one sent twice") batches.splice(2, 0, batches[1] ?? []);
+    for (const batch of batches) {
+      await consolidateTraceEvents(P, batch, db);
+      await build(db);
+    }
+    assert.equal((await countUnbuiltTurnEvents(P, new Date(T0 - 60_000), 100, db)) > 0, true);
+    assert.deepEqual(await ledger(db), whole);
   });
 }
 
-test("with the setting on, a failed build after a stored batch is repaired by the next run, with no lost turn", {
+test("a failed build after a stored batch is repaired by the next run, with no lost turn", {
   skip,
 }, async () => {
-  const [off, on] = await bothWays(async (db) => {
-    const events = session();
-    await consolidateTraceEvents(P, events.slice(0, 5), db);
-    await assert.rejects(
-      build(db, {
-        writePage: async () => {
-          throw new Error("the database went away");
-        },
-      }),
-      /went away/,
-    );
-    assert.equal(await getTraceTurnsCursor(P, db), null, "the cursor did not move");
-    await consolidateTraceEvents(P, events.slice(5), db);
-    await build(db);
-    return ledger(db);
-  });
-  assert.ok(off.turns.length >= 2);
-  assert.deepEqual(on, off);
+  const whole = await oneBatchLedger();
+  const db = await setup();
+  const events = session();
+  await consolidateTraceEvents(P, events.slice(0, 5), db);
+  await assert.rejects(
+    build(db, {
+      writePage: async () => {
+        throw new Error("the database went away");
+      },
+    }),
+    /went away/,
+  );
+  assert.equal(await getTraceTurnsCursor(P, db), null, "the cursor did not move");
+  await consolidateTraceEvents(P, events.slice(5), db);
+  await build(db);
+  const repaired = await ledger(db);
+  assert.ok(repaired.turns.length >= 2);
+  assert.deepEqual(repaired, whole);
 });
 
-test("with the setting on, the turn sources, their backfill and the task lists are the ones of the setting off", {
+test("the turn sources, their backfill and the task lists come from the ClickHouse rows", {
   skip,
 }, async () => {
-  const [off, on] = await bothWays(async (db) => {
-    await insertOtelSpans(
-      P,
-      [
-        span(1, "t1", { agentKey: "planner" }),
-        span(2, "t1", { agentKey: "writer", parentSpanId: "p" }),
-        span(3, "t2", { mcpServer: "weather" }),
-      ],
-      db,
-    );
-    await consolidateTraceEvents(P, session(), db);
-    await build(db);
-    const built = (await ledger(db)).turns;
-    // The sources of older turns: emptied, then filled again by `backfill_turn_sources`.
-    await db.execute(sql`update trace_turns set agent_key = null, mcp_server = null`);
-    const backfill = await backfillTurnSources(P, null, { db });
-    const filled = (await ledger(db)).turns;
-    // A task named on the turns: each trace's task list follows.
-    await db.execute(sql`update trace_turns set workflow_id = 'order-sync'`);
-    const ids = await selectRows<{ id: string }>(db, sql`select id::text as id from trace_turns`);
-    await writeTurnTracesToClickHouse(
-      db,
-      P,
-      ids.map((row) => row.id),
-    );
-    return {
-      built,
-      backfill,
-      filled,
-      tasks: await chRowsOf(
-        "SELECT * EXCEPT (version, updated_at) FROM trace_tasks FINAL ORDER BY trace_id",
-      ),
-      toolCalls: await chRowsOf(
-        "SELECT * EXCEPT (version, received_at) FROM tool_calls FINAL ORDER BY id",
-      ),
-      due: await listProjectsDueTraceTurnBuild(db, { now: new Date(), idleCloseMs: 1 }),
-    };
-  });
+  const db = await setup();
+  await insertOtelSpans(
+    P,
+    [
+      span(1, "t1", { agentKey: "planner" }),
+      span(2, "t1", { agentKey: "writer", parentSpanId: "p" }),
+      span(3, "t2", { mcpServer: "weather" }),
+    ],
+    db,
+  );
+  await consolidateTraceEvents(P, session(), db);
+  await build(db);
+  const built = (await ledger(db)).turns;
+  // The sources of older turns: emptied, then filled again by `backfill_turn_sources`.
+  await db.execute(sql`update trace_turns set agent_key = null, mcp_server = null`);
+  await backfillTurnSources(P, null, { db });
+  const filled = (await ledger(db)).turns;
+  // A task named on the turns: each trace's task list follows.
+  await db.execute(sql`update trace_turns set workflow_id = 'order-sync'`);
+  const ids = await selectRows<{ id: string }>(db, sql`select id::text as id from trace_turns`);
+  await writeTurnTracesToClickHouse(
+    db,
+    P,
+    ids.map((row) => row.id),
+  );
+  const tasks = await chRowsOf(
+    "SELECT * EXCEPT (version, updated_at) FROM trace_tasks FINAL ORDER BY trace_id",
+  );
+  const toolCalls = await chRowsOf(
+    "SELECT * EXCEPT (version, received_at) FROM tool_calls FINAL ORDER BY id",
+  );
   assert.ok(
-    off.built.some((turn) => turn.agent_key === "planner"),
+    built.some((turn) => turn.agent_key === "planner"),
     "a turn takes its agent from its trace's root span",
   );
-  assert.deepEqual(off.filled, off.built, "the backfill gives the build's sources back");
+  assert.deepEqual(filled, built, "the backfill gives the build's sources back");
   assert.deepEqual(
-    off.tasks.map((row) => row.trace_id),
+    tasks.map((row) => row.trace_id),
     ["t1", "t2"],
   );
-  assert.ok(off.toolCalls.length > 0);
-  assert.deepEqual(on, off);
+  assert.ok(toolCalls.length > 0);
 });
 
 // --- the build ---------------------------------------------------------------------------------------

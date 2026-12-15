@@ -7,6 +7,7 @@ import {
   bucketLabel,
   buildVolumeModel,
   canSelectDays,
+  clipVolumeModel,
   MAX_BAR_WIDTH,
   MAX_VOLUME_BUCKETS,
   MIN_ERROR_HEIGHT,
@@ -198,4 +199,24 @@ test("buckets and axes read in words, hours inside a day and days across a week"
   const quarter = buildVolumeModel({ from: "2026-07-16", to: "2026-10-15", points: [] });
   assert.equal(bucketLabel(quarter.buckets[0], quarter.stepHours), "Jul 16");
   assert.ok(axisLabels(quarter).length <= 7);
+});
+
+test("a chart clipped to an exact window keeps only the buckets it touches (RTL-25)", () => {
+  const model = buildVolumeModel({
+    from: "2026-12-10",
+    to: "2026-12-11",
+    points: [
+      { day: "2026-12-10", hour: 12, count: 3, errorCount: 1 },
+      { day: "2026-12-11", hour: 1, count: 2, errorCount: 0 },
+    ],
+  });
+  const clipped = clipVolumeModel(
+    model,
+    new Date("2026-12-10T06:00:00.000Z"),
+    new Date("2026-12-11T06:00:00.000Z"),
+  );
+  assert.equal(clipped.buckets.length, 24, "06:00 to 05:00, by the hour");
+  assert.equal(new Date(clipped.buckets[0]!.startMs).toISOString(), "2026-12-10T06:00:00.000Z");
+  assert.equal(new Date(clipped.buckets.at(-1)!.endMs).toISOString(), "2026-12-11T06:00:00.000Z");
+  assert.equal(clipped.totals.count, 5, "the totals are the window's");
 });

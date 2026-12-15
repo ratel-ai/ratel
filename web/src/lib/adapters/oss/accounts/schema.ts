@@ -74,3 +74,17 @@ export const localInvites = pgTable(
     check("local_invites_role", sql`${t.role} in ('admin', 'member')`),
   ],
 );
+
+/**
+ * A one-time link into the demo (`scripts/demo-link.sh`, run by `install.sh --demo`): opening it
+ * signs the browser in as the demo visitor while the install holds only demo projects. The script
+ * makes the token inside Postgres and keeps only its SHA-256 here; the first use deletes the row.
+ * It works for 15 minutes, set by the default below, so a released script needs no change for it.
+ */
+export const localDemoLaunches = pgTable("local_demo_launches", {
+  tokenHash: text("token_hash").primaryKey(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true })
+    .notNull()
+    .default(sql`now() + interval '15 minutes'`),
+});

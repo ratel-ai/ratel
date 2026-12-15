@@ -12,11 +12,10 @@ import { traceFilterCondition } from "@/lib/synthesis/traces/clickhouse/trace-fi
 import type { ScorerTarget, ScorerTrace } from "./types";
 
 /**
- * The scorer reads of trace data on ClickHouse (ADR-0025): the twins of the `otel_trace_summaries`,
- * `otel_spans` and `trace_scores` reads of `traces.ts`, `store.ts` and `sweep.ts`. They read the
- * tables `traces`, `spans` and `scores` with FINAL. The scorers themselves, their cursors and the
- * turn ledger stay in Postgres: the caller reads them there and gives what it read. The caller
- * picks the store (`platform/clickhouse/read-store.ts`).
+ * The scorer reads of trace data on ClickHouse (ADR-0025), for `traces.ts`, `store.ts` and
+ * `sweep.ts`. They read the tables `traces`, `spans` and `scores` with FINAL. The scorers
+ * themselves, their cursors and the turn ledger stay in Postgres: the caller reads them there and
+ * gives what it read.
  */
 
 /** A time of Postgres as ClickHouse text (`chTime`), as a `DateTime64(6)` parameter. */
@@ -24,7 +23,7 @@ function at(text: string): ChSql {
   return ch`${param(text, "DateTime64(6, 'UTC')")}`;
 }
 
-/** The ClickHouse twin of `targetCondition`: the scorer's filter, and its tasks by `trace_tasks`. */
+/** Whether a scorer takes a trace: the scorer's filter, and its tasks by `trace_tasks`. */
 export function targetConditionCh(projectId: string, { filter, tasks }: ScorerTarget): ChSql {
   const condition = traceFilterCondition(projectId, filter);
   if (tasks === null) return condition ?? raw("true");
@@ -32,13 +31,13 @@ export function targetConditionCh(projectId: string, { filter, tasks }: ScorerTa
   return and(condition, ofTasksCh(projectId, tasks)) ?? raw("true");
 }
 
-/** The traces of these tasks' turns (`taskTraces`), as `trace_tasks` holds them. */
+/** The traces of these tasks' turns, as `trace_tasks` holds them. */
 export function ofTasksCh(projectId: string, tasks: readonly string[]): ChSql {
   return ch`trace_id IN (SELECT trace_id FROM trace_tasks FINAL
     WHERE project_id = ${projectId} AND hasAny(tasks, ${[...tasks]}))`;
 }
 
-/** Of these traces, the ones a turn of these tasks holds (`trace_tasks`, as `taskTraces` gives them). */
+/** Of these traces, the ones a turn of these tasks holds (`trace_tasks`). */
 export async function tracesOfTasksCh(
   client: ClickHouseClient,
   projectId: string,
@@ -72,7 +71,7 @@ type TraceRow = {
 };
 
 /**
- * The twin of `readTraces`: the traces `where` keeps, in `tail`'s order, with the attributes of
+ * The traces `where` keeps, in `tail`'s order, with the attributes of
  * each one's representative span (the root, else the first span).
  */
 export async function scorerTracesCh(
@@ -120,7 +119,7 @@ export async function scorerTracesCh(
   });
 }
 
-/** The twin of `countMatchingTraces`. */
+/** How many traces that started at or after `since` a scorer takes (`countMatchingTraces`). */
 export async function countMatchingTracesCh(
   client: ClickHouseClient,
   projectId: string,
@@ -203,7 +202,7 @@ function summaryOf(row: SummaryRow): SummaryRow {
   };
 }
 
-/** The twin of `scorerSummaries`. */
+/** Per scorer, its results (`scorerSummaries`). */
 export async function scorerSummariesCh(
   client: ClickHouseClient,
   projectId: string,
@@ -223,7 +222,7 @@ export async function scorerSummariesCh(
   return rows.map((row) => ({ scorerId: row.scorerId, ...summaryOf(row) }));
 }
 
-/** The twin of `scorerTrend`. */
+/** One scorer's results per UTC day (`scorerTrend`). */
 export async function scorerTrendCh(
   client: ClickHouseClient,
   projectId: string,

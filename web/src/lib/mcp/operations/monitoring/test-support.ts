@@ -6,14 +6,19 @@ import type { McpAuthContext } from "@/lib/mcp/auth";
 import { type DispatchResult, type DispatchSuccess, dispatchOperation } from "@/lib/mcp/dispatch";
 import type { McpOperation } from "@/lib/mcp/registry";
 import { buildRegistry } from "@/lib/mcp/registry";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
+import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { metricSeams, runQuery } from "@/lib/synthesis/metrics/query";
-import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { createRqlGate } from "@/lib/synthesis/rql/run";
-import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
+import {
+  createProcessRqlClickHouse,
+  type RqlTestClickHouse,
+} from "@/lib/synthesis/rql/tests/clickhouse-support";
+import type { TraceSummaryRow } from "@/lib/synthesis/traces/clickhouse-write";
 import type { SealedDestination } from "@/lib/views/alerts/destinations";
 import { loadWidget, runGroupedQuery } from "@/lib/views/dashboards/data";
 // What these modules own is read through what they register.
@@ -125,7 +130,7 @@ export async function monitoring(
     },
     now: () => NOW,
   };
-  runRqlOn(client, db);
+  await runRqlOn(db);
   const registry = buildRegistry(operationsOf(deps));
   const call: Monitoring["call"] = (id, params = {}, auth = KEY_AUTH) =>
     dispatchOperation(id, params, {
@@ -150,25 +155,92 @@ export async function monitoring(
   };
 }
 
-/** One settled trace, an hour before `NOW`. */
-export function insertTrace(client: PGlite, traceId: string, durationMs = 100, failed = false) {
+/**
+ * One settled trace of `PROJECT`, an hour before `NOW`, in the ClickHouse of the test process.
+ * `_client` is the test's PGlite, which holds no trace data.
+ */
+export function insertTrace(
+  _client: PGlite,
+  traceId: string,
+  durationMs = 100,
+  failed = false,
+  /** More columns of the summary (`toolCalls`, `finishReason`, …), or other values. */
+  over: Partial<TraceSummaryRow> = {},
+) {
   const at = new Date(NOW.getTime() - 3_600_000);
-  return client.query(
-    `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error,
-       input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at)
-     values ($1, $2, $3, $4, $5, 1, 1, 0, $3, $3)`,
-    [PROJECT, traceId, at, durationMs, failed],
-  );
+  return seedTraceSummaries([
+    {
+      projectId: PROJECT,
+      traceId,
+      startedAt: at,
+      durationMs,
+      hasError: failed,
+      inputTokens: 1,
+      outputTokens: 1,
+      costUsd: "0",
+      spansMaxReceivedAt: at,
+      updatedAt: at,
+      ...over,
+    },
+  ]);
 }
 
 /**
- * Kind `sql` on this database: the RQL runner over the one PGlite connection.
+ * Empties the trace data of the test process's ClickHouse, which every test of a file shares
+ * (one database per test process): what a `delete from otel_trace_summaries` did on PGlite.
+ * With `projectId`, only that project's rows go.
  */
-function runRqlOn(client: PGlite, db: ReturnType<typeof getDb>) {
-  // PGlite has one connection: an RQL transaction waits for the one before it.
-  const pool = pglitePoolOf(client);
+export async function clearTraceData(projectId?: string): Promise<void> {
+  const clickHouse = testProcessClickHouse();
+  if (!clickHouse) throw new Error("no test ClickHouse: run with the test preload");
+  for (const table of [
+    "spans",
+    "logs",
+    "traces",
+    "scores",
+    "trace_events",
+    "trace_event_hits",
+    "tool_calls",
+    "model_calls",
+  ])
+    await clickHouse.client.command(
+      projectId
+        ? {
+            query: `DELETE FROM ${table} WHERE project_id = {projectId:String}`,
+            query_params: { projectId },
+            clickhouse_settings: { lightweight_deletes_sync: "2" },
+          }
+        : { query: `TRUNCATE TABLE ${table}` },
+    );
+}
+
+/** The rows of a ClickHouse table of the test process, `FINAL`: what a test reads back. */
+export async function chTable<T = Record<string, unknown>>(
+  table: string,
+  columns: string,
+  rest = "",
+): Promise<T[]> {
+  const clickHouse = testProcessClickHouse();
+  if (!clickHouse) throw new Error("no test ClickHouse: run with the test preload");
+  const result = await clickHouse.client.query({
+    query: `SELECT ${columns} FROM ${table} FINAL ${rest}`,
+    format: "JSONEachRow",
+  });
+  return (await result.json()) as T[];
+}
+
+/**
+ * RQL over the ClickHouse of the test process, made once per process: every test of a file
+ * shares its views and its user of RQL, which go with the throwaway server of the tests.
+ */
+let rql: Promise<RqlTestClickHouse> | undefined;
+
+/** Kind `sql`: the RQL runner on ClickHouse, with the project's properties of this database. */
+async function runRqlOn(db: ReturnType<typeof getDb>) {
+  rql ??= createProcessRqlClickHouse();
+  const { executor } = await rql;
   metricSeams.sql = sqlQueryRunner({
-    run: { executor: createPgRqlExecutor(pool), gate: createRqlGate(), observe: async () => {} },
+    run: { executor, gate: createRqlGate(), observe: async () => {} },
     properties: (projectId) => loadStoredPropertyNames(projectId, db),
   });
 }

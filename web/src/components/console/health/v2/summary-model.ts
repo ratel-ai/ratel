@@ -16,6 +16,12 @@ import type { TaskListModel } from "@/lib/views/tasks/model";
 
 export const SUMMARY_TITLE = "Agent health";
 
+/** Agent health's header type (the designer's): a tighter title, a quieter, smaller sentence. */
+export const SUMMARY_HEADER_TYPE = {
+  titleClassName: "tracking-[-0.01em]",
+  descriptionClassName: "text-ui text-fg-subtle",
+} as const;
+
 const SOURCE: Readonly<Record<SourceMode, string>> = {
   sdk: "the Ratel SDK",
   otel: "OpenTelemetry",

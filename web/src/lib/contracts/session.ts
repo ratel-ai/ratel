@@ -114,6 +114,12 @@ export type SessionPort = {
    * support session). Absent, the core keeps it in a per-browser cookie.
    */
   tourStatus?: TourStatusStore;
+  /**
+   * Whether the signed-in person may create a project. Absent: yes, under the usual role checks.
+   * The open-source demo visitor may not (ADR-0027): a new project would end its demo, and the key
+   * that comes with one would outlive the demo in a project that is not a sample.
+   */
+  mayCreateProjects?(): Promise<boolean>;
   /** Throws when the deployment cannot authenticate anyone. Called once, at boot. */
   assertConfigured?(): void;
 };

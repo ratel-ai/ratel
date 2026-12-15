@@ -1,6 +1,5 @@
 import { gunzipSync } from "node:zlib";
 import { type SQL, sql } from "drizzle-orm";
-import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { decodeOtlp } from "@/lib/ingest/otlp/decode";
 import { otelSpanRowId } from "@/lib/ingest/otlp/span-rows";
 import type { AttrMap, DecodedSpan } from "@/lib/ingest/otlp/types";
@@ -8,12 +7,10 @@ import { type OtlpRawExportBody, readOtlpRawExportPage } from "@/lib/ingest/otlp
 import { propertyValues, storedPropertyNames } from "@/lib/ingest/properties/keys";
 import { standardProperty } from "@/lib/ingest/properties/standard";
 import { loadIndexedProperties } from "@/lib/ingest/properties/store";
-import { onlyReadClient } from "@/lib/platform/clickhouse/only";
 import { ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
-import { executeAndWrite } from "@/lib/platform/clickhouse/write";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 import { onClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
-import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
 import { TRACE_PROPERTIES } from "@/lib/synthesis/traces/summary-refresh";
 
 /**
@@ -123,7 +120,7 @@ export async function backfillTraceProperties(
     // A span resent in two exports: its first values, as ingest keeps the first row.
     const unique = [...new Map(fills.reverse().map((fill) => [fill.id, fill])).values()];
     if (unique.length > 0) {
-      // With ClickHouse as the only store, on a stage of the page's traces (`clickhouse-stage.ts`).
+      // On a stage of the page's traces (`clickhouse-stage.ts`).
       const traces = [...new Set(unique.map((fill) => fill.traceId))];
       await onClickHouseStage(db, staged(projectId, traces), async (on) => {
         progress.spans += await fillSpans(on, projectId, unique, apply);
@@ -145,23 +142,24 @@ export async function backfillTraceProperties(
       pageSize,
     });
     if (last === null) return progress;
+    afterTrace = last;
+    // A page whose traces the raw store all holds is no batch: the raw pass filled them.
+    if (traces.length === 0) continue;
     progress.storedTraces += traces.length;
-    if (traces.length > 0)
-      await onClickHouseStage(db, staged(projectId, traces), async (on) => {
-        const spans = await readStoredSpans(on, projectId, traces);
-        const byTrace = new Map(spans.map((span) => [span.spanId, span.traceId]));
-        const fills = [...propertyValues(spans, filled)].map(([spanId, values]) => {
-          const traceId = byTrace.get(spanId) ?? "";
-          return { id: otelSpanRowId(projectId, { traceId, spanId }), traceId, values };
-        });
-        if (fills.length > 0) {
-          progress.spans += await fillSpans(on, projectId, fills, apply);
-          progress.summaries += await fillSummaries(on, projectId, fills, apply);
-        }
+    await onClickHouseStage(db, staged(projectId, traces), async (on) => {
+      const spans = await readStoredSpans(on, projectId, traces);
+      const byTrace = new Map(spans.map((span) => [span.spanId, span.traceId]));
+      const fills = [...propertyValues(spans, filled)].map(([spanId, values]) => {
+        const traceId = byTrace.get(spanId) ?? "";
+        return { id: otelSpanRowId(projectId, { traceId, spanId }), traceId, values };
       });
+      if (fills.length > 0) {
+        progress.spans += await fillSpans(on, projectId, fills, apply);
+        progress.summaries += await fillSummaries(on, projectId, fills, apply);
+      }
+    });
     progress.batches += 1;
     onBatch?.({ ...progress });
-    afterTrace = last;
   }
 }
 
@@ -215,53 +213,33 @@ async function readOlderTraces(
     pageSize: number;
   },
 ): Promise<{ traces: string[]; last: string | null }> {
-  const client = await onlyReadClient();
-  if (client) {
-    // The same page from ClickHouse's spans; the traces a raw export holds are left out after.
-    const page = (
-      await chRows<{ trace_id: string }>(
-        client,
-        ch`SELECT DISTINCT trace_id FROM spans FINAL
-          WHERE is_deleted = 0 AND project_id = ${query.projectId}
-            AND trace_id > ${query.afterTrace} AND started_at >= ${query.since}
-            AND hasAny(mapKeys(attributes), ${[...query.keys]})
-          ORDER BY trace_id
-          LIMIT ${raw(String(query.pageSize))}`,
-      )
-    ).map((row) => row.trace_id);
-    if (page.length === 0) return { traces: [], last: null };
-    const held = new Set(
-      rowsOf<{ trace_id: string }>(
-        await db.execute(sql`
-          select distinct t.trace_id from otlp_raw_exports r, unnest(r.trace_ids) as t(trace_id)
-          where r.project_id = ${query.projectId}::uuid and r.signal = 'traces'
-            and r.received_at >= ${query.since.toISOString()}::timestamptz
-            and t.trace_id = any(${sql`array[${sql.join(
-              page.map((traceId) => sql`${traceId}`),
-              sql`, `,
-            )}]::text[]`})`),
-      ).map((row) => row.trace_id),
-    );
-    return { traces: page.filter((traceId) => !held.has(traceId)), last: page.at(-1) ?? null };
-  }
-  const result = await db.execute(sql`
-    select distinct trace_id from otel_spans
-    where project_id = ${query.projectId}::uuid
-      and trace_id > ${query.afterTrace}
-      and started_at >= ${query.since.toISOString()}::timestamptz
-      and attributes ?| ${sql`array[${sql.join(
-        query.keys.map((key) => sql`${key}`),
-        sql`, `,
-      )}]::text[]`}
-      and not exists (
-        select 1 from otlp_raw_exports r
+  // The page from ClickHouse's spans; the traces a raw export holds are left out after.
+  const client = await telemetryReadClient();
+  const page = (
+    await chRows<{ trace_id: string }>(
+      client,
+      ch`SELECT DISTINCT trace_id FROM spans FINAL
+        WHERE is_deleted = 0 AND project_id = ${query.projectId}
+          AND trace_id > ${query.afterTrace} AND started_at >= ${query.since}
+          AND hasAny(mapKeys(attributes), ${[...query.keys]})
+        ORDER BY trace_id
+        LIMIT ${raw(String(query.pageSize))}`,
+    )
+  ).map((row) => row.trace_id);
+  if (page.length === 0) return { traces: [], last: null };
+  const held = new Set(
+    rowsOf<{ trace_id: string }>(
+      await db.execute(sql`
+        select distinct t.trace_id from otlp_raw_exports r, unnest(r.trace_ids) as t(trace_id)
         where r.project_id = ${query.projectId}::uuid and r.signal = 'traces'
           and r.received_at >= ${query.since.toISOString()}::timestamptz
-          and r.trace_ids @> array[otel_spans.trace_id])
-    order by trace_id
-    limit ${query.pageSize}`);
-  const traces = rowsOf<{ trace_id: string }>(result).map((row) => row.trace_id);
-  return { traces, last: traces.at(-1) ?? null };
+          and t.trace_id = any(${sql`array[${sql.join(
+            page.map((traceId) => sql`${traceId}`),
+            sql`, `,
+          )}]::text[]`})`),
+    ).map((row) => row.trace_id),
+  );
+  return { traces: page.filter((traceId) => !held.has(traceId)), last: page.at(-1) ?? null };
 }
 
 function staged(projectId: string, traces: readonly string[]) {
@@ -327,16 +305,14 @@ async function fillSpans(
       and exists (
         select 1 from jsonb_object_keys(v.properties) k
         where not coalesce(s.properties, '{}'::jsonb) ? k)`;
-  // clickhouse-only: its caller runs it on a stage (onClickHouseStage).
+  // clickhouse-stage: backfillTraceProperties (the stage writes the rows that changed).
   const result = apply
-    ? await executeAndWrite(
-        db,
-        spansReader,
+    ? await db.execute(
         sql`update otel_spans as s
             set properties = v.properties || coalesce(s.properties, '{}'::jsonb)
             from (values ${values}) as v(id, properties)
             ${match}
-            returning s.project_id, s.id::text as row_key`,
+            returning s.id`,
       )
     : await db.execute(
         sql`select 1 from otel_spans s, (values ${values}) as v(id, properties) ${match}`,
@@ -362,18 +338,14 @@ async function fillSummaries(
   const missing = (properties: SQL) => sql`exists (
       select 1 from jsonb_object_keys(${properties}) k where not t.properties ? k)`;
   if (apply) {
-    // clickhouse-only: its caller runs it on a stage (onClickHouseStage).
-    const result = await executeAndWrite(
-      db,
-      tracesReader,
-      sql`update otel_trace_summaries as t
-          set properties = tp.properties || t.properties
-          from trace_properties tp
-          where t.project_id = tp.project_id and t.trace_id = tp.trace_id
-            and ${missing(sql`tp.properties`)}
-          returning t.project_id, t.trace_id as row_key`,
-      sql`${changed}, ${TRACE_PROPERTIES}`,
-    );
+    // clickhouse-stage: backfillTraceProperties (the stage writes the rows that changed).
+    const result = await db.execute(sql`with ${changed}, ${TRACE_PROPERTIES}
+      update otel_trace_summaries as t
+        set properties = tp.properties || t.properties
+        from trace_properties tp
+        where t.project_id = tp.project_id and t.trace_id = tp.trace_id
+          and ${missing(sql`tp.properties`)}
+        returning t.trace_id`);
     return rowsOf(result).length;
   }
   const keys = sql.join(

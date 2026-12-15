@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { type FlowQuery, flowQuery } from "@/lib/contracts/query";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import { type FlowEdge, runFlow } from "@/lib/synthesis/metrics/flow";
 import { runQuery } from "@/lib/synthesis/metrics/query";
-import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/trace-fixture";
+import { PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 
 /**
  * t1 search > read > answer     prod     agents planner, writer
@@ -60,10 +62,20 @@ before(async () => {
       spans: [{ tool: "search" }, { tool: "answer" }],
     },
   ]);
-  await database.client.exec(`
-    insert into trace_events (id, project_id, client_event_id, trace_id, type, schema_version, session_id, occurred_at, skill_id, payload)
-    values (gen_random_uuid(), '${PROJECT}', 'e1', 't3', 'skill_invoke', 1, 's', '2026-11-02T11:00:09Z', 'refund', '{}');
-  `);
+  await seedTraceEvents([
+    {
+      id: randomUUID(),
+      projectId: PROJECT,
+      clientEventId: "e1",
+      traceId: "t3",
+      type: "skill_invoke",
+      schemaVersion: 1,
+      sessionId: "s",
+      occurredAt: new Date("2026-11-02T11:00:09Z"),
+      skillId: "refund",
+      payload: {},
+    },
+  ]);
 });
 
 after(() => database.client.close());

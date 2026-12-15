@@ -20,6 +20,7 @@ function harness({
   projects = [],
   quota = { ok: true } as const,
   actingAs = null,
+  mayCreateProjects,
   session = { user: USER, organization: ORG },
   dbConfigured = true,
   rename = { ok: true } as { ok: true } | { ok: false; error: string },
@@ -27,6 +28,7 @@ function harness({
   projects?: { slug: string; isDemo?: boolean }[];
   quota?: { ok: true } | { ok: false; plan: string; limit: number; message: string };
   actingAs?: ActingAs;
+  mayCreateProjects?: boolean;
   session?: {
     user: { externalId: string };
     organization: typeof ORG;
@@ -44,6 +46,9 @@ function harness({
     dbConfigured: () => dbConfigured,
     session: async () => session,
     actingAs: async () => actingAs,
+    ...(mayCreateProjects === undefined
+      ? {}
+      : { mayCreateProjects: async () => mayCreateProjects }),
     listProjects: async () => projects,
     createProject: async (input) => {
       created.push(input);
@@ -150,6 +155,25 @@ test("a support session cannot mint a project or a key", async () => {
   });
   assert.deepEqual(h.created, []);
   assert.deepEqual(h.keys, []);
+});
+
+// The open-source demo visitor (ADR-0027): a new project would end its demo, and the key it gets
+// here, or over /connect, would outlive the demo in a project that is not a sample.
+test("a reader who may not create projects gets neither a project nor a key", async () => {
+  const h = harness({
+    projects: [{ slug: "site-copilot", isDemo: true }],
+    mayCreateProjects: false,
+  });
+  const result = await createFirstProject({ name: "Support Copilot" }, h.deps);
+  assert.ok(result && !result.ok);
+  assert.match(result.error, /sign in as an admin/i);
+  assert.deepEqual(h.created, []);
+  assert.deepEqual(h.keys, []);
+  const without = await createProjectWithoutKey({ name: "Support Copilot" }, h.deps);
+  assert.equal(without.ok, false);
+  assert.deepEqual(h.created, []);
+  const allowed = harness({ mayCreateProjects: true });
+  assert.equal((await createFirstProject({ name: "Support Copilot" }, allowed.deps))?.ok, true);
 });
 
 test("the plan's project cap refuses and is counted without the demo project", async () => {

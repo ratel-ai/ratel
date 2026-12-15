@@ -24,6 +24,7 @@ import { GEN_AI } from "./constants";
 import { deriveSpanDimensions, NO_SPAN_DIMENSIONS, type SpanDimensionsById } from "./dimensions";
 import { groupSpans } from "./group";
 import { normalizeAiSdkSpans } from "./normalize-ai-sdk";
+import { codexSpans } from "./normalize-codex";
 import { toRows } from "./reconstruct";
 import { normalizeSemconvAliases } from "./semconv/aliases";
 import { rejoinStoredModelCalls } from "./semconv/gen-ai-log-join";
@@ -279,6 +280,13 @@ async function storeDecodedSpans(
     logError("ai sdk normalization failed", err, {
       project_id: projectId,
     });
+    deps.captureFailure(err);
+  }
+  // Codex CLI's model calls and tool calls, from its `codex.*` span events (#793). Fail open too.
+  try {
+    spans = [...spans, ...codexSpans(spans)];
+  } catch (err) {
+    logError("codex normalization failed", err, { project_id: projectId });
     deps.captureFailure(err);
   }
 

@@ -1058,6 +1058,27 @@
       "when": 1797211954683,
       "tag": "0150_copy_project_github_installations",
       "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1797268335331,
+      "tag": "0151_local_demo_launches",
+      "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1797296207497,
+      "tag": "0152_trace_event_commits",
+      "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1797296215868,
+      "tag": "0153_drop_postgres_trace_tables",
+      "breakpoints": true
     }
   ]
 }

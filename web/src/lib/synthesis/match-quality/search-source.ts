@@ -1,6 +1,4 @@
-import { and, asc, desc, eq, exists, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
-import { traceEventHits, traceEvents } from "@/lib/ingest/trace-events/schema";
-import { analyzedTraceCondition } from "@/lib/platform/analysis-filter";
+import { inArray } from "drizzle-orm";
 import { analysisReadClient } from "@/lib/platform/clickhouse/analyzed";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
@@ -40,8 +38,6 @@ import { isSearchTelemetry, SEARCH_TELEMETRY_ARM, SEARCH_TELEMETRY_SOURCE } from
 
 export { isSearchTelemetry, SEARCH_TELEMETRY_ARM, SEARCH_TELEMETRY_SOURCE } from "./source-name";
 
-const SEARCH_TYPE = "search";
-
 type Db = Pick<ReturnType<typeof getDb>, "select">;
 
 /** Where a project's match quality comes from in a window, or null when nothing is recorded. */
@@ -52,7 +48,7 @@ export async function resolveEvidenceSource(
 ): Promise<{ experimentName: string; count: number } | null> {
   const [busiest] = await listQualityCalibrations(projectId, window, db);
   if (busiest) return { experimentName: busiest.experimentName, count: busiest.comparisonCount };
-  const count = await countCapturedSearches(projectId, window, db);
+  const count = await countCapturedSearches(projectId, window);
   return count > 0 ? { experimentName: SEARCH_TELEMETRY_SOURCE, count } : null;
 }
 
@@ -60,123 +56,39 @@ export async function resolveEvidenceSource(
 export async function countCapturedSearches(
   projectId: string,
   window: ExperimentWindow,
-  db: Db = getDb(),
 ): Promise<number> {
-  const client = await analysisReadClient(projectId);
-  if (client) return countCapturedSearchesCh(client, projectId, window);
-  const [row] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        eq(traceEvents.type, SEARCH_TYPE),
-        isNotNull(traceEvents.query),
-        await analyzedTraceCondition(projectId, traceEvents.traceId),
-        gte(traceEvents.occurredAt, window.since),
-        lt(traceEvents.occurredAt, window.until),
-      ),
-    );
-  return row?.n ?? 0;
+  const read = await analysisReadClient(projectId, window.since);
+  return countCapturedSearchesCh(read.client, projectId, window, read.analyzed());
 }
 
 /** Per-window counts of captured searches, for the run controls' window picker. */
 export async function countCapturedSearchesPerWindow(
   projectId: string,
   windows: readonly number[],
-  db: Db = getDb(),
   now: number = Date.now(),
 ): Promise<{ counts: Map<number, number>; earliest: Date | null }> {
   const counts = new Map<number, number>();
   if (windows.length === 0) return { counts, earliest: null };
-  const longest = Math.max(...windows);
-  const client = await analysisReadClient(projectId);
-  if (client) {
-    const starts = windows.map((days) => new Date(now - days * 86_400_000));
-    const found = await countCapturedSearchesSinceCh(client, projectId, starts);
-    windows.forEach((days, index) => {
-      counts.set(days, found.counts[index] ?? 0);
-    });
-    return { counts, earliest: found.earliest };
-  }
-  const rows = await db
-    .select({ occurredAt: traceEvents.occurredAt })
-    .from(traceEvents)
-    .where(
-      and(
-        eq(traceEvents.projectId, projectId),
-        eq(traceEvents.type, SEARCH_TYPE),
-        isNotNull(traceEvents.query),
-        await analyzedTraceCondition(projectId, traceEvents.traceId),
-        gte(traceEvents.occurredAt, new Date(now - longest * 86_400_000)),
-      ),
-    );
-  let earliest: Date | null = null;
-  const times = rows.map((row) => {
-    const at = toDate(row.occurredAt);
-    if (earliest === null || at < earliest) earliest = at;
-    return at.getTime();
+  const starts = windows.map((days) => new Date(now - days * 86_400_000));
+  const oldest = new Date(Math.min(...starts.map((start) => start.getTime())));
+  const read = await analysisReadClient(projectId, oldest);
+  const found = await countCapturedSearchesSinceCh(read.client, projectId, starts, read.analyzed());
+  windows.forEach((days, index) => {
+    counts.set(days, found.counts[index] ?? 0);
   });
-  for (const days of windows) {
-    const since = now - days * 86_400_000;
-    counts.set(days, times.filter((time) => time >= since).length);
-  }
-  return { counts, earliest };
+  return { counts, earliest: found.earliest };
 }
 
 /**
- * Every project with captured searches in a window: sweep candidates without a
- * calibration.
- *
- * Asked per project, so Postgres ranges on trace_events_project_type_time_idx
- * (project_id, type, coalesce(occurred_at, received_at)) and stops at the first
- * search. A single GROUP BY over trace_events had no index to use (every one
- * leads with project_id), so each drain tick read the whole table
- * (2026-10-28, RC-28). The coalesce bounds are only there for the index;
- * occurred_at decides, as before.
+ * Every project with captured searches in a window: sweep candidates without a calibration. The
+ * candidates come from ClickHouse and are kept when the project exists; a project whose traces the
+ * edition filters is counted again with the filter.
  */
 export async function listSearchTelemetryProjects(
   window: ExperimentWindow,
   db: Db = getDb(),
 ): Promise<string[]> {
   const client = await telemetryReadClient();
-  if (client) return searchTelemetryProjectsFromClickHouse(client, window, db);
-  const eventTime = sql`coalesce(${traceEvents.occurredAt}, ${traceEvents.receivedAt})`;
-  const rows = await db
-    .select({ projectId: projects.id })
-    .from(projects)
-    .where(
-      exists(
-        db
-          .select({ one: sql`1` })
-          .from(traceEvents)
-          .where(
-            and(
-              eq(traceEvents.projectId, projects.id),
-              eq(traceEvents.type, SEARCH_TYPE),
-              gte(eventTime, window.since),
-              lt(eventTime, window.until),
-              isNotNull(traceEvents.query),
-              await analyzedTraceCondition(projects.id, traceEvents.traceId),
-              gte(traceEvents.occurredAt, window.since),
-              lt(traceEvents.occurredAt, window.until),
-            ),
-          ),
-      ),
-    );
-  return rows.map((row) => row.projectId);
-}
-
-/**
- * {@link listSearchTelemetryProjects} with the trace reads on ClickHouse: the candidates from
- * ClickHouse, kept when the project exists. A project whose traces the edition filters is asked
- * again in Postgres, where the filter applies (`analysisReadClient`).
- */
-async function searchTelemetryProjectsFromClickHouse(
-  client: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
-  window: ExperimentWindow,
-  db: Db,
-): Promise<string[]> {
   const candidates = await searchTelemetryProjectIdsCh(client, window);
   if (candidates.length === 0) return [];
   const rows = await db
@@ -185,8 +97,9 @@ async function searchTelemetryProjectsFromClickHouse(
     .where(inArray(projects.id, candidates));
   const out: string[] = [];
   for (const { projectId } of rows) {
-    if (!(await analyzedTraceCondition(projectId, traceEvents.traceId))) out.push(projectId);
-    else if ((await countCapturedSearches(projectId, window, db)) > 0) out.push(projectId);
+    const read = await analysisReadClient(projectId, window.since);
+    if (!read.analyzed()) out.push(projectId);
+    else if ((await countCapturedSearches(projectId, window)) > 0) out.push(projectId);
   }
   return out;
 }
@@ -206,29 +119,9 @@ export async function loadSearchSelections(
   db: Db = getDb(),
   limit: number = MAX_SELECTIONS,
 ): Promise<QualitySelections> {
-  const client = await analysisReadClient(projectId);
-  const events = client
-    ? await loadSearchEventsCh(client, projectId, window, limit + 1)
-    : await db
-        .select({
-          id: traceEvents.id,
-          searchId: traceEvents.searchId,
-          occurredAt: traceEvents.occurredAt,
-          query: traceEvents.query,
-        })
-        .from(traceEvents)
-        .where(
-          and(
-            eq(traceEvents.projectId, projectId),
-            eq(traceEvents.type, SEARCH_TYPE),
-            isNotNull(traceEvents.query),
-            await analyzedTraceCondition(projectId, traceEvents.traceId),
-            gte(traceEvents.occurredAt, window.since),
-            lt(traceEvents.occurredAt, window.until),
-          ),
-        )
-        .orderBy(desc(traceEvents.occurredAt))
-        .limit(limit + 1);
+  const read = await analysisReadClient(projectId, window.since);
+  const client = read.client;
+  const events = await loadSearchEventsCh(client, projectId, window, limit + 1, read.analyzed());
 
   const truncated = events.length > limit;
   const kept = events.slice(0, limit);
@@ -236,15 +129,7 @@ export async function loadSearchSelections(
   for (let offset = 0; offset < kept.length; offset += 1000) {
     const ids = kept.slice(offset, offset + 1000).map((event) => event.id);
     if (ids.length === 0) continue;
-    const rows = client
-      ? await loadToolHitsCh(client, projectId, ids)
-      : await db
-          .select({ eventId: traceEventHits.traceEventId, targetId: traceEventHits.targetId })
-          .from(traceEventHits)
-          .where(
-            and(inArray(traceEventHits.traceEventId, ids), eq(traceEventHits.targetType, "tool")),
-          )
-          .orderBy(asc(traceEventHits.traceEventId), asc(traceEventHits.rank));
+    const rows = await loadToolHitsCh(client, projectId, ids);
     for (const row of rows) {
       const list = hits.get(row.eventId) ?? [];
       list.push(row.targetId);

@@ -1,19 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SQL } from "drizzle-orm";
-import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
+import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import * as schema from "@/lib/platform/db/tables";
-import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { createDrizzleAgentStore } from "../agents/adapters/drizzle-store";
 import {
-  agentMcpCallsQuery,
-  agentMcpServerCountsQuery,
-  agentToolFailuresQuery,
-  agentToolsQuery,
   countAgentMcpServers,
   type EntityWindow,
   FAILURE_PREVIEW_CHARS,
@@ -21,17 +16,11 @@ import {
   listAgentToolFailures,
   listAgentTools,
   listMcpServerExtras,
-  mcpDailyCallsQuery,
-  mcpLastErrorsQuery,
-  mcpReachQuery,
-  mcpRecentErrorsQuery,
   mcpServerId,
-  mcpServerP50Query,
-  mcpTopErrorsQuery,
 } from "./queries";
 
 /**
- * RP-28: the pages' new reads over `otel_spans`. Seeded, in one project, a
+ * RP-28: the pages' new reads over ClickHouse's spans. Seeded, in one project, a
  * three-day window:
  * - day 0, trace 1: `claude` runs; it calls `mcp__board__task_update` (failed,
  *   `error.type` "validation") and `mcp__board__task_get` through the MCP server
@@ -51,8 +40,7 @@ const DAY = 86_400_000;
 const T0 = Date.parse("2026-11-10T00:00:00.000Z");
 const WINDOW: EntityWindow = { since: new Date(T0), until: new Date(T0 + 3 * DAY) };
 
-type TestDb = Parameters<typeof countAgentMcpServers>[3] &
-  NonNullable<Parameters<typeof insertOtelSpans>[2]>;
+type TestDb = NonNullable<Parameters<typeof insertOtelSpans>[2]>;
 
 test("the MCP servers per agent, merged keys read as their target", async () => {
   const { client, db } = await seeded();
@@ -249,66 +237,29 @@ test("the environment narrows the reads to that environment's calls and traces",
   }
 });
 
-test("read budget: every query reads otel_spans through an entity index, bounded by project and window", async () => {
-  const { client, db } = await seeded(createFreshPGlite);
-  try {
-    const filler = Array.from({ length: 4_000 }, (_, index) =>
-      span(1_000 + index, { at: index * 10 }),
-    );
-    for (let start = 0; start < filler.length; start += 500)
-      await insertOtelSpans(PROJECT_ID, filler.slice(start, start + 500), db);
-    await client.exec("analyze otel_spans;");
-    const ref = { key: "board", role: "consumed" } as const;
-    const queries: Record<string, SQL> = {
-      agentServers: agentMcpServerCountsQuery(PROJECT_ID, WINDOW),
-      agentTools: agentToolsQuery(PROJECT_ID, ["claude"], WINDOW),
-      agentToolFailures: agentToolFailuresQuery(PROJECT_ID, ["claude"], WINDOW),
-      mcpCallsByAgent: agentMcpCallsQuery(PROJECT_ID, WINDOW, new Map([["Explore", "claude"]])),
-      mcpDaily: mcpDailyCallsQuery(PROJECT_ID, WINDOW),
-      mcpReach: mcpReachQuery(PROJECT_ID, WINDOW),
-      mcpReachOne: mcpReachQuery(PROJECT_ID, WINDOW, ref),
-      mcpLastErrors: mcpLastErrorsQuery(PROJECT_ID, WINDOW),
-      mcpTopErrors: mcpTopErrorsQuery(PROJECT_ID, ref, WINDOW),
-      mcpRecent: mcpRecentErrorsQuery(PROJECT_ID, ref, WINDOW),
-      mcpP50: mcpServerP50Query(PROJECT_ID, ref, WINDOW),
-    };
-    for (const [name, query] of Object.entries(queries)) {
-      const plan = await explain(client, query);
-      const entity = name.startsWith("agent") ? "agent_key|mcp_server" : "mcp_server";
-      // A read of failed calls only may take the index of the failed spans: partial and bounded the same way.
-      const failures = /Failures|Errors|Recent/.test(name) ? "|errors" : "";
-      assert.match(
-        plan,
-        new RegExp(`otel_spans_project_(${entity}${failures})_started_idx`),
-        `${name} reads a partial entity index`,
-      );
-      assert.doesNotMatch(plan, /Seq Scan on otel_spans/, `${name} never scans otel_spans`);
-      assert.match(plan, /started_at >=/, `${name} is bounded by the window`);
-    }
-  } finally {
-    await client.close();
-  }
-});
-
-async function explain(client: PGlite, query: SQL): Promise<string> {
-  const { sql, params } = new PgDialect().sqlToQuery(query);
-  const { rows } = await client.query<{ "QUERY PLAN": string }>(`explain ${sql}`, params);
-  return rows.map((row) => row["QUERY PLAN"]).join("\n");
-}
-
 // — Seed ———————————————————————————————————————————————————————————————————
 
-async function seeded(open = createMigratedPGlite): Promise<{ client: PGlite; db: TestDb }> {
-  const client = await open();
+async function seeded(): Promise<{ client: PGlite; db: TestDb }> {
+  const client = await createMigratedPGlite();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug) values
       ('${PROJECT_ID}', '${ORGANIZATION_ID}', 'Agent', 'agent'),
       ('${OTHER_PROJECT_ID}', '${ORGANIZATION_ID}', 'Other', 'other');
-    insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error, input_tokens, output_tokens, cost_usd, environment, spans_max_received_at) values
-      ('${PROJECT_ID}', '${traceId(1)}', '${new Date(T0).toISOString()}', 1000, true, 0, 0, 0, 'prod', now()),
-      ('${PROJECT_ID}', '${traceId(2)}', '${new Date(T0 + 2 * DAY).toISOString()}', 1000, true, 0, 0, 0, 'staging', now());
   `);
+  const summary = (trace: number, at: number, environment: string) => ({
+    projectId: PROJECT_ID,
+    traceId: traceId(trace),
+    startedAt: new Date(at),
+    durationMs: 1000,
+    hasError: true,
+    inputTokens: 0,
+    outputTokens: 0,
+    costUsd: "0",
+    environment,
+    spansMaxReceivedAt: new Date(),
+  });
+  await seedTraceSummaries([summary(1, T0, "prod"), summary(2, T0 + 2 * DAY, "staging")]);
   const db = drizzle(client, { schema }) as unknown as TestDb;
   const claude = { agentKey: "claude", agentSource: "sdk" } as const;
   const explore = { agentKey: "Explore", agentSource: "sdk", callerAgentKey: "claude" } as const;

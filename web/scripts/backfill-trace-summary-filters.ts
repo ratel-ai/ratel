@@ -5,8 +5,8 @@
  * `service_name` and `environment`; and before migration 0040
  * (`0040_trace_summary_entities`, upstream 0107, RC-790): `agents` and `mcp_servers`.
  *
- * For `agents` and `mcp_servers` of spans stored before migration 0039, run
- * `backfill:entity-dimensions` first: this script reads them from `otel_spans`.
+ * It reads `agents` and `mcp_servers` from the ClickHouse `spans`. Spans stored before migration
+ * 0039 have none (the backfill of the entity dimensions filled Postgres only, and is removed).
  *
  * The summary sweep fills them for every trace it touches after the deploy.
  * This recomputes the older rows in (project_id, trace_id) batches, without

@@ -8,8 +8,7 @@ import {
 } from "../agent-dimensions";
 
 /**
- * The span expressions of the trace reads in ClickHouse, each the twin of its Postgres one
- * (`query-text.ts`, `run-status-sql.ts`, `span-dimensions.ts`). They read the columns of the
+ * The span expressions of the trace reads in ClickHouse. They read the columns of the
  * `spans` table by their bare names. `attributes` is a `Map(String, String)` that holds a string
  * value as is and another as its JSON text, as `->>` reads it in Postgres.
  */
@@ -103,8 +102,7 @@ function spanDimension(dimension: AgentDimension): ChSql {
 }
 
 /**
- * The trace ids whose first root span has the run attribute `key` (`runAttribute` in
- * `span-dimensions.ts`), with its value as `run_value`.
+ * The trace ids whose first root span has the run attribute `key`, with its value as `run_value`.
  */
 export function runRoots(projectId: string, key: string): ChSql {
   return ch`SELECT trace_id, tupleElement(argMin(tuple(${attr(key)}), tuple(started_at, span_id)), 1) AS run_value

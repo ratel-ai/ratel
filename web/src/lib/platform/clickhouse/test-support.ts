@@ -47,11 +47,22 @@ export async function setClickHouseForWrites(
 }
 
 /**
- * The ClickHouse server of the tests (the CI job `clickhouse` starts one). Without it, a test file
- * that needs ClickHouse skips: `test(name, { skip: CLICKHOUSE_SKIP }, ...)`.
+ * The ClickHouse server of the tests: the one shared way for the web suite to get one. ClickHouse
+ * is required (ADR-0025), so every CI job that runs web tests starts one and sets
+ * `TEST_CLICKHOUSE_URL`. On a laptop: `docker compose up -d clickhouse`, then
+ * `TEST_CLICKHOUSE_URL=http://ratel:ratel@localhost:8123`. A test file that needs ClickHouse marks
+ * its tests `test(name, { skip: CLICKHOUSE_SKIP }, ...)`: without the URL they skip on a laptop,
+ * and in CI they run and fail, so a job that lost its ClickHouse cannot pass by skipping.
  */
 export const TEST_CLICKHOUSE_URL = process.env.TEST_CLICKHOUSE_URL?.trim() || undefined;
-export const CLICKHOUSE_SKIP = TEST_CLICKHOUSE_URL ? false : "TEST_CLICKHOUSE_URL is not set";
+export const CLICKHOUSE_SKIP = clickHouseSkip(TEST_CLICKHOUSE_URL, process.env.CI);
+
+/** Why a ClickHouse test skips, or false when it runs: it always runs in CI. */
+export function clickHouseSkip(url: string | undefined, ci: string | undefined): string | false {
+  if (url) return false;
+  if (ci && ci !== "0" && ci !== "false") return false;
+  return "TEST_CLICKHOUSE_URL is not set";
+}
 
 export type TestClickHouse = {
   client: ClickHouseClient;
@@ -66,7 +77,10 @@ export function testClickHouseSettings(
   database: string,
   overrides: Partial<ClickHouseSettings> = {},
 ): ClickHouseSettings {
-  if (!TEST_CLICKHOUSE_URL) throw new Error("TEST_CLICKHOUSE_URL is not set");
+  if (!TEST_CLICKHOUSE_URL)
+    throw new Error(
+      "TEST_CLICKHOUSE_URL is not set: ClickHouse is required, start one (docker compose up -d clickhouse)",
+    );
   const url = new URL(TEST_CLICKHOUSE_URL);
   const user = decodeURIComponent(url.username) || undefined;
   const password = decodeURIComponent(url.password) || undefined;
@@ -79,10 +93,8 @@ export function testClickHouseSettings(
     database,
     cluster: undefined,
     requestTimeoutMs: 30_000,
-    reads: "clickhouse",
     rqlUser: "ratel_rql",
     rqlPassword: undefined,
-    only: false,
     ...overrides,
   };
 }
@@ -114,4 +126,25 @@ export async function createTestClickHouse(
       }
     },
   };
+}
+
+let processClickHouse: TestClickHouse | undefined;
+
+/**
+ * The ClickHouse of this test process: a migrated throwaway database on the server of
+ * `TEST_CLICKHOUSE_URL`, made once by the test preload (`scripts/test-clickhouse.mts`), which
+ * points the deployment's settings at it. Undefined without
+ * `TEST_CLICKHOUSE_URL`.
+ */
+export function testProcessClickHouse(): TestClickHouse | undefined {
+  return processClickHouse;
+}
+
+/** The test preload's one call: makes this process's database and points the settings at it. */
+export async function useTestClickHouseForProcess(): Promise<TestClickHouse | undefined> {
+  if (!TEST_CLICKHOUSE_URL) return undefined;
+  processClickHouse ??= await createTestClickHouse();
+  await setClickHouseForWrites(processClickHouse.settings);
+  resetConfigForTests();
+  return processClickHouse;
 }

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
 import {
   loadExampleRuns,
@@ -86,14 +87,18 @@ test("example runs come with their calls in order, how they ended, their session
     { n: 1, task: "task-a", key: "declared:turn-1" },
     { n: 2, task: "task-a" },
   ]);
-  await client.query(
-    `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, payload)
-     values ('aaaaaaaa-0000-4000-8000-000000000001', $1, 'turn_start', 'sess-1', '2026-09-10T10:00:00Z', '2026-09-10T10:00:00Z', 'c1', $2::jsonb)`,
-    [
-      PROJECT_ID,
-      JSON.stringify({ turn_id: "turn-1", user_message: "Ship release 4.2 and tell the team" }),
-    ],
-  );
+  await seedTraceEvents([
+    {
+      id: "aaaaaaaa-0000-4000-8000-000000000001",
+      projectId: PROJECT_ID,
+      type: "turn_start",
+      sessionId: "sess-1",
+      occurredAt: new Date("2026-09-10T10:00:00Z"),
+      receivedAt: new Date("2026-09-10T10:00:00Z"),
+      clientEventId: "c1",
+      payload: { turn_id: "turn-1", user_message: "Ship release 4.2 and tell the team" },
+    },
+  ]);
   // Stored out of order on purpose: the calls come back by their place in the run.
   for (const [n, ordinal, kind, target, outcome] of [
     [1, 4, "invoke", "notify", "ok"],

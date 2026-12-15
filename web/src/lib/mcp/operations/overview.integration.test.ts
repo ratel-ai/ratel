@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { z } from "zod";
 import { metricQuery } from "@/lib/contracts/query";
 import type { McpAuthContext } from "@/lib/mcp/auth";
@@ -22,10 +22,12 @@ import {
 } from "@/lib/readings/trace-signals/signals/integration-support";
 import { fresh, times } from "@/lib/readings/trace-signals/signals/test-fixtures";
 import { metricSeams } from "@/lib/synthesis/metrics/query";
-import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { createRqlGate } from "@/lib/synthesis/rql/run";
-import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
+import {
+  createProcessRqlClickHouse,
+  type RqlTestClickHouse,
+} from "@/lib/synthesis/rql/tests/clickhouse-support";
 import { createDashboard, deleteDashboard } from "@/lib/views/dashboards/store";
 import { formOf, formWidget } from "@/lib/views/dashboards/widget";
 import { loadFocusedOverview } from "@/lib/views/home/focused-load";
@@ -611,12 +613,19 @@ const BOARD_WIDGET = {
   layout: { x: 0, y: 0, w: 6, h: 4 },
 };
 
+/** RQL over this test process's ClickHouse, made once for the board tests. */
+let rql: Promise<RqlTestClickHouse> | undefined;
+after(async () => {
+  if (rql) await (await rql).drop();
+});
+
 async function withBoard(over: Partial<OverviewOperationDeps> = {}) {
   const at = await setup(over);
-  // A metric widget is RQL: it reads through the RQL runner, on this test's database.
+  rql ??= createProcessRqlClickHouse();
+  // A metric widget is RQL: it reads through the RQL runner, on this process's ClickHouse.
   metricSeams.sql = sqlQueryRunner({
     run: {
-      executor: createPgRqlExecutor(pglitePoolOf(at.client)),
+      executor: (await rql).executor,
       gate: createRqlGate(),
       observe: async () => {},
     },

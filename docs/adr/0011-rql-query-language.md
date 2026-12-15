@@ -12,6 +12,11 @@ Amended 2026-12-10: [ADR-0025](0025-telemetry-in-clickhouse.md) moves RQL to Cli
 switch per deployment (stage 4). The language does not change. The second wall becomes a read-only
 ClickHouse user with a row policy on `project_id`, in place of the Postgres role and views.
 
+Amended 2026-12-15: RQL runs on ClickHouse only. The Postgres engine, the switch, the shadow mode,
+the `rql` views, the role `ratel_rql` in Postgres and `RQL_DATABASE_URL` are removed (ADR-0025,
+"Amendment 2026-12-15"). The sections below about the Postgres views, the role and the pool
+describe the versions before it.
+
 ## Context
 
 Agents ask questions of their own trace data that the console pages do not answer: "which tool
