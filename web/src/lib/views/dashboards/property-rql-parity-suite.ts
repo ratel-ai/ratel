@@ -10,6 +10,7 @@ import {
   type SqlQuery,
 } from "@/lib/contracts/query";
 import { loadStoredPropertyNames } from "@/lib/ingest/properties/store";
+import { mergeTestClickHouseParts } from "@/lib/platform/clickhouse/test-support";
 import { writeClickHouse } from "@/lib/platform/clickhouse/write";
 import { nothingIsZero, type QueryScope } from "@/lib/synthesis/metrics/catalog";
 import {
@@ -53,6 +54,7 @@ import { seedPropertyParity } from "./property-rql-parity-fixture";
 const FILES = [
   "property-rql-parity.integration.test.ts",
   "property-rql-parity-matrix.integration.test.ts",
+  "property-rql-parity-matrix-2.integration.test.ts",
 ];
 
 const MEASURES: readonly [MeasureId, Aggregation][] = [
@@ -75,6 +77,7 @@ before(async () => {
     await writeClickHouse(database.db as never, scorersReader, [
       { projectId: PROJECT, key: scorerId },
     ]);
+  await mergeTestClickHouseParts();
   ch = await createProcessRqlClickHouse();
   metricSeams.sql = sqlQueryRunner({
     run: {
@@ -95,39 +98,39 @@ after(async () => {
 /** The share of `file` (its `import.meta.filename`) of the matrix. */
 export function propertyParityMatrix(file: string): void {
   const share = shareOfFile(MEASURES, FILES, file);
-  test("the form compiler and the text of the form agree for every measure, group-by, filter and page filter", async () => {
-    const groupings: MetricDimension[][] = [
-      [],
-      [{ property: "organization" }],
-      [{ property: "plan" }, "model"],
-      ["user"],
-      ["session", { property: "plan" }],
-      // RTL-397: a trace of two tasks is in both groups.
-      ["task"],
-      ["task", "model"],
-    ];
-    const filters: MetricQuery["filters"][] = [
-      {},
-      { properties: { plan: ["pro"] } },
-      {
-        properties: { organization: ["acme", "globex"] },
-        and: [{ properties: { plan: ["team"] } }],
-      },
-      { environments: ["prod"], properties: { organization: ["globex"] } },
-      // RTL-397: the absence of a property, users and sessions.
-      { withoutProperties: ["plan"] },
-      { users: ["u1"], and: [{ sessions: ["s1", "s2"] }] },
-      { tasks: ["checkout"] },
-    ];
-    const pages: TraceFilter[] = [
-      {},
-      { properties: { organization: ["acme"] } },
-      { sessions: ["s1", "s2"], withoutProperties: ["organization"] },
-      { users: ["u1", "u2"] },
-    ];
-    const failures: string[] = [];
-    let cells = 0;
-    for (const [measure, aggregation] of share)
+  for (const [measure, aggregation] of share)
+    test(`the form compiler and the text of the form agree for ${measure} ${aggregation}, every group-by, filter and page filter`, async () => {
+      const groupings: MetricDimension[][] = [
+        [],
+        [{ property: "organization" }],
+        [{ property: "plan" }, "model"],
+        ["user"],
+        ["session", { property: "plan" }],
+        // RTL-397: a trace of two tasks is in both groups.
+        ["task"],
+        ["task", "model"],
+      ];
+      const filters: MetricQuery["filters"][] = [
+        {},
+        { properties: { plan: ["pro"] } },
+        {
+          properties: { organization: ["acme", "globex"] },
+          and: [{ properties: { plan: ["team"] } }],
+        },
+        { environments: ["prod"], properties: { organization: ["globex"] } },
+        // RTL-397: the absence of a property, users and sessions.
+        { withoutProperties: ["plan"] },
+        { users: ["u1"], and: [{ sessions: ["s1", "s2"] }] },
+        { tasks: ["checkout"] },
+      ];
+      const pages: TraceFilter[] = [
+        {},
+        { properties: { organization: ["acme"] } },
+        { sessions: ["s1", "s2"], withoutProperties: ["organization"] },
+        { users: ["u1", "u2"] },
+      ];
+      const failures: string[] = [];
+      let cells = 0;
       for (const dimensions of groupings)
         for (const filter of filters)
           for (const page of pages)
@@ -140,28 +143,23 @@ export function propertyParityMatrix(file: string): void {
               const scope: QueryScope = { ...PARITY_WINDOW, filter: page };
               const chart = shape === "day" ? "line" : dimensions.length > 0 ? "table" : "number";
               const text = metricAsRql(formOf(query), chart, "day");
-              const expected = formValues(
-                await runQuery(PROJECT, query, scope, database.db),
-                shape,
-              );
-              const actual = rqlValues(
-                await runQuery(PROJECT, sqlQuery(text), scope, database.db),
-                aggregation,
-                shape,
-              );
+              const [form, rql] = await Promise.all([
+                runQuery(PROJECT, query, scope, database.db),
+                runQuery(PROJECT, sqlQuery(text), scope, database.db),
+              ]);
+              const expected = formValues(form, shape);
+              const actual = rqlValues(rql, aggregation, shape);
               if (JSON.stringify(actual) !== JSON.stringify(expected))
                 failures.push(
                   `${JSON.stringify({ measure, dimensions, filter, page, shape })}\nform ${JSON.stringify(expected)}\nRQL  ${JSON.stringify(actual)}\n${text}`,
                 );
               cells += 1;
             }
-    assert.deepEqual(failures, []);
-    assert.ok(cells >= 400, `${cells} cells`);
-    // biome-ignore lint/suspicious/noConsole: the suite names its size in the test log
-    console.log(
-      `property and RQL parity: ${cells} cells, ${share.length} of ${MEASURES.length} measures`,
-    );
-  });
+      assert.deepEqual(failures, []);
+      assert.ok(cells >= 300, `${cells} cells`);
+      // biome-ignore lint/suspicious/noConsole: the suite names its size in the test log
+      console.log(`property and RQL parity: ${cells} cells of ${measure} ${aggregation}`);
+    });
 }
 
 /** The rows of an RQL text: the second column by the first one. */

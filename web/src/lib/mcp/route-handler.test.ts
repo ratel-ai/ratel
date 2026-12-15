@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { resetConfigForTests } from "@/config";
 import { composition } from "@/lib/composition/ports";
 import type { McpAuthContext } from "@/lib/mcp/auth";
@@ -17,8 +17,13 @@ import { createTokenBucketRateLimiter } from "@/lib/platform/rate-limit";
 // The pinned tools/list is the list without a ClickHouse URL: the test preload's URL would add the
 // operator's ClickHouse tools (monitoring/clickhouse.test.ts has them), and these tests read no
 // telemetry.
+const clickHouseUrl = process.env.CLICKHOUSE_URL;
 delete process.env.CLICKHOUSE_URL;
 resetConfigForTests();
+after(() => {
+  if (clickHouseUrl !== undefined) process.env.CLICKHOUSE_URL = clickHouseUrl;
+  resetConfigForTests();
+});
 
 /**
  * End-to-end protocol coverage.

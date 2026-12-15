@@ -10,6 +10,7 @@ import {
   type SqlQuery,
 } from "@/lib/contracts/query";
 import { modelCallsReader } from "@/lib/ingest/otlp/clickhouse-write";
+import { mergeTestClickHouseParts } from "@/lib/platform/clickhouse/test-support";
 import { writeClickHouse } from "@/lib/platform/clickhouse/write";
 import {
   METRICS,
@@ -67,6 +68,8 @@ const PARITY_FILES = [
   "metric-rql-parity.integration.test.ts",
   "metric-rql-parity-2.integration.test.ts",
   "metric-rql-parity-3.integration.test.ts",
+  "metric-rql-parity-4.integration.test.ts",
+  "metric-rql-parity-5.integration.test.ts",
 ];
 
 type Shape = Bucket | "total";
@@ -137,6 +140,7 @@ export function metricRqlParitySuite(file: string): void {
       modelCallsReader,
       events.rows.map(({ id }) => ({ projectId: PROJECT, key: id })),
     );
+    await mergeTestClickHouseParts();
     ch = await createProcessRqlClickHouse();
     metricSeams.sql = sqlQueryRunner({
       run: { executor: ch.executor, gate: createRqlGate(), observe: async () => {} },
@@ -266,7 +270,7 @@ function matrix(share: readonly Measure[]): void {
     console.log(
       `metric and RQL parity: ${cells} cells, ${share.length} of ${MATRIX.length} measures`,
     );
-    assert.ok(cells > 1000, `${cells} cells`);
+    assert.ok(cells > 600, `${cells} cells`);
   });
 }
 
@@ -313,8 +317,10 @@ async function expectSame(list: readonly Cell[]): Promise<void> {
     const chart: MetricChartKind =
       shape !== "total" ? "line" : query.dimensions.length > 0 ? "table" : "number";
     const text = metricAsRql(formOf(query), chart, shape === "total" ? "hour" : shape);
-    const form = await runQuery(PROJECT, query, scope, database.db);
-    const rql = await runRql(text, scope);
+    const [form, rql] = await Promise.all([
+      runQuery(PROJECT, query, scope, database.db),
+      runRql(text, scope),
+    ]);
     const expected = formValues(form, shape);
     const actual = rqlValues(rql, query, shape);
     if (JSON.stringify(actual) !== JSON.stringify(expected))
