@@ -9,6 +9,7 @@ const better = {
   ...base,
   detail: { ...base.detail, replay: { verdict: "better" as const, delta: null } },
 };
+const unreplayed = { ...base, detail: { ...base.detail, replay: null } };
 const missed = {
   kind: "buried_tool",
   subjectKind: "tool",
@@ -35,15 +36,13 @@ test("rewrite regression: the stored searches fact, in plain words", () => {
   });
 });
 
-test("rewrite regression: the fact is added to the draft with proven fixes only", () => {
+test("rewrite regression: the fact is added to the offered draft", () => {
   const draft = { ...better, searches: { fixed: 5, broken: 0, brokenOther: 0, of: 30 } };
-  const facts = (provenOnly: boolean) =>
-    buildFixes(fixesInput({ drafts: [draft], rewrites: [], provenOnly }))
-      .open.flatMap((fix) => (fix.detail && "facts" in fix.detail ? fix.detail.facts : []))
-      .filter((fact) => fact.label === "Stored searches");
-  assert.deepEqual(facts(false), []);
+  const facts = buildFixes(fixesInput({ drafts: [draft], rewrites: [] }))
+    .open.flatMap((fix) => (fix.detail && "facts" in fix.detail ? fix.detail.facts : []))
+    .filter((fact) => fact.label === "Stored searches");
   assert.deepEqual(
-    facts(true).map((fact) => fact.value),
+    facts.map((fact) => fact.value),
     ["5 fixed, 0 broken, of 30 replayed"],
   );
 });
@@ -64,5 +63,5 @@ test("a merge, a fold or a combined chain is offered only for a pair a session i
     assert.equal(craftOffered({ ...merge, kind }, [], [pair]), false, kind);
   // A rewrite keeps its own rule, whatever is chained.
   assert.equal(craftOffered(better, [missed], [pair]), true);
-  assert.equal(craftOffered(base, [missed], [[base.toolIds[0]!, "x"]]), false);
+  assert.equal(craftOffered(unreplayed, [missed], [[base.toolIds[0]!, "x"]]), false);
 });

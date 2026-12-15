@@ -11,7 +11,6 @@ import {
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FixDetail } from "@/components/console/fixes/FixDetail";
-import { problemAdvice, problemSummary } from "@/lib/readings/trace-problems/copy";
 import { fingerprintError } from "@/lib/readings/trace-problems/fingerprint";
 import { errorHint } from "@/lib/readings/trace-problems/hints";
 import {
@@ -27,6 +26,7 @@ import { craftOffered } from "./craft-proof";
 import { fixGroup } from "./groups";
 import { FIX_KIND_LABELS, type FixKind } from "./kinds";
 import { findFix } from "./select";
+import { measureFix } from "./session-effect";
 import {
   lastSeenNote,
   type SessionIssueInput,
@@ -34,10 +34,8 @@ import {
   sessionFixTitles,
   sessionIssueFixKind,
   sessionIssueLink,
-  sessionIssueProblem,
 } from "./session-issues";
-import { sessionSuggestion } from "./session-suggestions";
-import { CRAFTS, fixesInput } from "./test-fixtures";
+import { CHAINED_SESSION_ISSUE, CRAFTS, fixesInput } from "./test-fixtures";
 
 /**
  * Session issues as fixes (RC-398): every kind of issue that names a change
@@ -47,7 +45,6 @@ import { CRAFTS, fixesInput } from "./test-fixtures";
  */
 
 /** Words the product never shows (DESIGN.md, The product's nouns). */
-const FORBIDDEN = /workflow|tool craft|suggestion|proposal|signal|craft|jev|bm25|—/i;
 const DAY = 86_400_000;
 const AT = Date.UTC(2026, 9, 20, 12);
 
@@ -314,20 +311,20 @@ const NO_CHANGE: readonly SessionIssueInput[] = [
     metrics: { growingRuns: 30, growthTool: "fetch_page" },
   }),
   issue("hidden_error", "save_item", { metrics: { hiddenCalls: 20, hiddenRate: 0.1 } }),
-  // A model step that decides nothing: a fix comes from its proof, with proven fixes only (`cause-fixes.ts`).
+  // A model step that decides nothing: a fix comes from its proof, (`cause-fixes.ts`).
   issue("fixed_call", "lookup_order", { metrics: { fixedRuns: 120, runs: 400 } }),
   issue("chained_calls", "find_task", {
     subjectKey: "find_task>assign_task",
     toolIds: ["find_task", "assign_task"],
     metrics: { firstCalls: 200, chainedCalls: 196 },
   }),
-  // A task on a costlier model: a fix comes from the other model's runs, with proven fixes only.
+  // A task on a costlier model: a fix comes from the other model's runs.
   issue("costlier_model", "", {
     subjectKey: "task|large-model",
     toolIds: [],
     metrics: { model: "large-model", cheaperModel: "light-model", modelRuns: 240 },
   }),
-  // A tool that never works, and runs cut at a time limit: a fix comes from the cause, with proven fixes only.
+  // A tool that never works, and runs cut at a time limit: a fix comes from the cause.
   issue("never_works", "sync_files", { metrics: { failures: 15, toolCalls: 15 } }),
   issue("time_limit_cut", "", {
     subjectKey: "runs",
@@ -337,12 +334,7 @@ const NO_CHANGE: readonly SessionIssueInput[] = [
 ];
 
 const ALL = [...WITH_A_CHANGE.map(([one]) => one), ...NO_CHANGE];
-const model = buildFixes(fixesInput({ sessionIssues: ALL }));
-const fixOf = (one: SessionIssueInput) => {
-  const fix = findFix(model.open, `session:${one.id}`);
-  assert.ok(fix, `no fix for ${one.kind} on ${one.toolIds[0]}`);
-  return fix;
-};
+const model = buildFixes(fixesInput({ sessionIssues: [CHAINED_SESSION_ISSUE, ...ALL] }));
 
 test("every kind of session issue has a rule: a fix kind, or none on purpose", () => {
   for (const kind of PROBLEM_KINDS) {
@@ -365,83 +357,6 @@ test("every kind of session issue has a rule: a fix kind, or none on purpose", (
   );
   // Connecting an account is the one kind only a session issue raises.
   assert.deepEqual([fixGroup("connect"), FIX_KIND_LABELS.connect], ["tools", "Connect an account"]);
-});
-
-test("each issue kind with a change to make builds a fix: its tool as a pin, what to change, its numbers and the link to the issue", () => {
-  for (const [one, kind, title, short] of WITH_A_CHANGE) {
-    const fix = fixOf(one);
-    const problem = sessionIssueProblem(one);
-    assert.equal(fix.source, "session");
-    assert.equal(fix.sourceId, one.id);
-    assert.equal(fix.kind, kind, title);
-    assert.equal(fix.kindLabel, FIX_KIND_LABELS[kind]);
-    // A change in the customer's tool server; telling the agent which tool to use is a change to the descriptions.
-    assert.equal(fix.group, kind === "tell-apart" ? "descriptions" : "tools", title);
-    assert.equal(fix.group, fixGroup(kind));
-    assert.equal(fix.status, "open");
-    assert.equal(fix.title, title);
-    assert.equal(fix.short, short);
-    // The tool as a pin, opening it on Catalog.
-    assert.deepEqual(
-      fix.subject.tools.map((tool) => tool.id),
-      one.toolIds,
-    );
-    for (const tool of fix.subject.tools) assert.ok(tool.href.startsWith("/project/p1/"));
-    // What happened in numbers, and what to change, in the issue's own words.
-    assert.equal(fix.why, problemSummary(problem));
-    assert.ok(fix.detail.source === "session");
-    assert.deepEqual(fix.detail.changes, [problemAdvice(problem)]);
-    assert.deepEqual(fix.detail.figures, sessionFixFigures(one));
-    // The change as steps, written from the issue (`session-suggestions.ts`).
-    const suggestion = sessionSuggestion(one, kind, { name: (id) => id });
-    assert.deepEqual(fix.detail.suggestions, [suggestion]);
-    // The issue it resolves, opened on its Panel on Session issues, on the window it was read over.
-    assert.equal(fix.issues.length, 1);
-    assert.equal(fix.issues[0]!.claim, problemSummary(problem));
-    assert.deepEqual(fix.issues[0]!.figure, { display: "12", caption: "sessions" });
-    assert.equal(
-      fix.issues[0]!.href,
-      `/project/p1/health/session-issues?days=30&peek=${encodeURIComponent(`${one.kind}:${one.subjectKey}`)}`,
-    );
-    // Copy prompt for the customer's coding agent; the two decisions the stored issue keeps; nothing Cloud applies itself.
-    const prompt = fix.actions.copy?.text ?? "";
-    for (const part of [
-      title,
-      problemSummary(problem),
-      suggestion.what,
-      ...suggestion.steps,
-      suggestion.rule,
-      suggestion.watch,
-    ])
-      assert.ok(prompt.includes(part), part);
-    assert.deepEqual(
-      [fix.actions.dismiss, fix.actions.markApplied, fix.actions.apply, fix.actions.revert],
-      [true, true, false, false],
-    );
-    // Only a change to the descriptions opens Quality › Descriptions.
-    if (kind === "tell-apart") assert.ok(fix.actions.descriptionHref?.includes(one.toolIds[0]!));
-    else assert.equal(fix.actions.descriptionHref, null);
-    assert.deepEqual(fix.evidence, {
-      strength: "solid",
-      label: "Solid",
-      detail: "Seen in 12 sessions · 24 calls",
-    });
-    assert.equal(fix.rank.tier, 1, "it resolves an issue");
-    assert.equal(fix.rank.count, 12);
-    for (const text of [
-      fix.title,
-      fix.short,
-      fix.why,
-      ...fix.detail.changes,
-      fix.issues[0]!.title,
-      fix.actions.copy!.text,
-    ])
-      assert.doesNotMatch(text, FORBIDDEN, text);
-    assert.equal(fix.issues[0]!.problemId, `${one.kind}:${one.subjectKey}`);
-  }
-  assert.equal(model.open.filter((fix) => fix.source === "session").length, WITH_A_CHANGE.length);
-  for (const one of NO_CHANGE)
-    assert.equal(findFix(model.open, `session:${one.id}`), null, `${one.kind} builds no fix`);
 });
 
 test("its numbers: sessions, calls and tool time, and model cost only when it is known", () => {
@@ -477,23 +392,10 @@ test("its numbers: sessions, calls and tool time, and model cost only when it is
   );
 });
 
-test("the worst issues lead among fixes that resolve an issue, and a fix opens by its stored issue's id", () => {
-  const session = model.open.filter((fix) => fix.source === "session");
-  assert.equal(session[0]!.id, `session:${RETRY.id}`, "high severity first");
-  assert.equal(session.at(-1)!.id, `session:${GUESSED.id}`, "low severity last");
-  assert.deepEqual(
-    [fixOf(RETRY).rank.score, fixOf(REPEAT).rank.score, fixOf(GUESSED).rank.score],
-    [0.9, 0.6, 0.3],
-  );
-  assert.equal(findFix(model.open, `session:${SLOW.id}`)?.title, "Make export_report faster");
-});
-
 test("the other sources' fixes are untouched, with session issues or without", () => {
   const before = buildFixes(fixesInput());
-  assert.deepEqual(buildFixes(fixesInput({ sessionIssues: [] })), before);
-  assert.deepEqual(buildFixes(fixesInput({ sessionIssues: null })), before);
   assert.deepEqual(
-    buildFixes(fixesInput({ sessionIssues: NO_CHANGE })),
+    buildFixes(fixesInput({ sessionIssues: [CHAINED_SESSION_ISSUE, ...NO_CHANGE] })),
     before,
     "issues with no change to make add nothing",
   );
@@ -505,72 +407,7 @@ test("the other sources' fixes are untouched, with session issues or without", (
   assert.deepEqual(model.failed, before.failed);
 });
 
-test("one change to one tool is one fix: two session issues share it, and a fix already open for it takes the issue", () => {
-  // The same tool retried while failing, and its bare-code error added up: both ask it to fail clearly.
-  const retry = issue("retry_while_failing", "issue_refund", {
-    subjectKey: "issue_refund|k-other",
-    error: errorOf("other", true),
-    metrics: { failures: 9, maxFailures: 3, recovered: 0 },
-    severity: "high",
-  });
-  const both = buildFixes(fixesInput({ sessionIssues: [retry, BARE] }));
-  const shared = both.open.filter((fix) => fix.source === "session");
-  assert.equal(shared.length, 1);
-  assert.equal(shared[0]!.id, `session:${retry.id}`);
-  assert.deepEqual(shared[0]!.aliases, [`session:${BARE.id}`]);
-  assert.deepEqual(
-    shared[0]!.issues.map((ref) => ref.id),
-    [retry.id, BARE.id],
-  );
-  assert.ok(shared[0]!.detail.source === "session");
-  assert.equal(
-    shared[0]!.detail.changes.length,
-    new Set([problemAdvice(sessionIssueProblem(retry)), problemAdvice(sessionIssueProblem(BARE))])
-      .size,
-  );
-  assert.equal(
-    findFix(both.open, `session:${BARE.id}`)?.id,
-    shared[0]!.id,
-    "either stored issue opens the fix",
-  );
-
-  // Agent health already asks notify to fail clearly: the session issue joins that fix, no second one.
-  const notify = issue("retry_while_failing", "notify", {
-    subjectKey: "notify|k",
-    error: error("validation_failed"),
-    metrics: { failures: 6, maxFailures: 3, recovered: 0 },
-  });
-  const joined = buildFixes(fixesInput({ sessionIssues: [notify] }));
-  assert.equal(
-    joined.open.some((fix) => fix.source === "session"),
-    false,
-  );
-  const existing = joined.open.find((fix) => fix.title === "Make notify fail clearly")!;
-  assert.equal(existing.source, "issue");
-  assert.ok(existing.aliases.includes(`session:${notify.id}`));
-  assert.equal(
-    existing.issues.at(-1)!.href,
-    `/project/p1/health/session-issues?days=30&peek=${encodeURIComponent("retry_while_failing:notify|k")}`,
-  );
-  // The fix keeps its own change and gains what the sessions show: their numbers, and what they ask for.
-  assert.equal(existing.detail.source, "issue");
-  assert.deepEqual(existing.session, {
-    figures: sessionFixFigures(notify),
-    suggestions: [sessionSuggestion(notify, "fail-clearly", { name: (id) => id })],
-  });
-  const joinedHtml = render(createElement(FixDetail, { fix: existing, actions: null }));
-  assert.match(joinedHtml, /<h3[^>]*>What the sessions show<\/h3>/);
-  assert.ok(visibleText(joinedHtml).includes(existing.session!.suggestions[0]!.what));
-  assert.doesNotMatch(visibleText(joinedHtml), FORBIDDEN);
-  // A fix no session issue joined says nothing about sessions.
-  assert.equal(
-    buildFixes(fixesInput()).open.some((fix) => fix.session !== undefined),
-    false,
-  );
-  assert.equal(joined.open.length, buildFixes(fixesInput()).open.length);
-});
-
-test("a 7-day plan after a 30-day reading: an issue inside the week opens its Panel on 7 days, one seen only before it opens the page and says when it was last seen (RC-448)", () => {
+test("a 7-day plan after a 30-day reading: an issue inside the week opens Agent health on 7 days, one seen only before it says when it was last seen (RC-448)", () => {
   const now = AT;
   const inside = issue("slow_call", "export_report", {
     windowDays: 30,
@@ -582,43 +419,50 @@ test("a 7-day plan after a 30-day reading: an issue inside the week opens its Pa
     lastSeenAt: now - 12 * DAY,
     metrics: { maxRun: 9, duplicates: 0, sameSize: 3 },
   });
+  // Marked applied, each fix keeps its issue's link and its words.
+  const measured = measureFix(null, null);
   const week = buildFixes(
-    fixesInput({ sessionIssues: [inside, outside], sessionIssueWindow: { planDays: 7, now } }),
+    fixesInput({
+      sessionIssues: [],
+      sessionApplied: [inside, outside].map((one) => ({
+        issue: one,
+        appliedAt: new Date(now).toISOString(),
+        measured,
+      })),
+      sessionIssueWindow: { planDays: 7, now },
+    }),
   );
-  const fix = (one: SessionIssueInput) => findFix(week.open, `session:${one.id}`)!;
+  const fix = (one: SessionIssueInput) => findFix(week.measured ?? [], `session:${one.id}`)!;
   const detailOf = (one: SessionIssueInput) => {
     const detail = fix(one).detail;
     assert.ok(detail.source === "session");
     return detail;
   };
 
-  // Inside: the default week, so no `days` at all, and the Panel.
-  assert.equal(
-    fix(inside).issues[0]!.href,
-    `/project/p1/health/session-issues?peek=${encodeURIComponent("slow_call:export_report")}`,
-  );
+  // Inside: the default week, so no `days` at all.
+  assert.equal(fix(inside).issues[0]!.href, "/project/p1/health");
   assert.equal(detailOf(inside).caveat, null);
-  // Outside: the page, no Panel that could not open, and the fix says when it was last seen.
-  assert.equal(fix(outside).issues[0]!.href, "/project/p1/health/session-issues");
+  // Outside: Agent health on the week, and the fix says when it was last seen.
+  assert.equal(fix(outside).issues[0]!.href, "/project/p1/health");
   assert.equal(
     detailOf(outside).caveat,
-    "Last seen on Oct 8, 2026, earlier than the 7 days Session issues shows on your plan.",
+    "Last seen on Oct 8, 2026, earlier than the 7 days Agent health shows on your plan.",
   );
   assert.equal(lastSeenNote(outside, 7), detailOf(outside).caveat);
   // The fix itself is still there, with its change and its numbers.
   assert.equal(fix(outside).title, "Let one call to list_tickets cover the run");
   assert.equal(detailOf(outside).figures.length, 4);
   // No link asks for more than the plan allows.
-  for (const one of week.open.flatMap((open) => open.issues))
+  for (const one of (week.measured ?? []).flatMap((open) => open.issues))
     assert.doesNotMatch(one.href, /days=(30|90)/);
   const html = render(createElement(FixDetail, { fix: fix(outside), actions: null }));
   assert.ok(
     visibleText(html).includes(
-      "Last seen on Oct 8, 2026, earlier than the 7 days Session issues shows on your plan.",
+      "Last seen on Oct 8, 2026, earlier than the 7 days Agent health shows on your plan.",
     ),
     "said in the Panel",
   );
-  assert.ok(html.includes('href="/project/p1/health/session-issues"'));
+  assert.ok(html.includes('href="/project/p1/health"'));
 
   // The window a link takes: the run's, cut to the plan, widened only as far as the plan allows to reach the last sighting.
   const at = (daysAgo: number, windowDays = 30) => ({
@@ -646,22 +490,6 @@ test("a 7-day plan after a 30-day reading: an issue inside the week opens its Pa
   // With no plan given, the run's own window stands, as before.
   assert.deepEqual(sessionIssueLink(at(12)), { days: 30, visible: true });
   assert.deepEqual(sessionIssueLink(at(12), null), { days: 30, visible: true });
-
-  // A session issue that joins a fix already open links the same way.
-  const notify = issue("retry_while_failing", "notify", {
-    subjectKey: "notify|k",
-    error: error("validation_failed"),
-    windowDays: 30,
-    lastSeenAt: now - 12 * DAY,
-    metrics: { failures: 6, maxFailures: 3, recovered: 0 },
-  });
-  const joined = buildFixes(
-    fixesInput({ sessionIssues: [notify], sessionIssueWindow: { planDays: 7, now } }),
-  );
-  assert.equal(
-    joined.open.find((open) => open.title === "Make notify fail clearly")!.issues.at(-1)!.href,
-    "/project/p1/health/session-issues",
-  );
 });
 
 const ROUTER = {
@@ -693,72 +521,6 @@ const visibleText = (html: string) =>
     .replace(/&#x27;/g, "'")
     .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ");
-
-test("the Panel: the issue it resolves with its link, its numbers, and the change", () => {
-  const fix = fixOf(RETRY);
-  const html = render(createElement(FixDetail, { fix, actions: null }));
-  const text = visibleText(html);
-  assert.match(html, /data-fix-source="session"/);
-  assert.match(html, /<h3[^>]*>The issue it resolves<\/h3>/);
-  assert.ok(
-    html.includes(
-      `href="/project/p1/health/session-issues?days=30&amp;peek=${encodeURIComponent(`retry_while_failing:${RETRY.subjectKey}`)}"`,
-    ),
-    "the issue on Session issues, its Panel open",
-  );
-  assert.ok(text.includes("Retry loop"));
-  assert.ok(text.includes(problemSummary(sessionIssueProblem(RETRY))));
-  assert.match(html, /<h3[^>]*>Its numbers<\/h3>/);
-  assert.match(html, /data-fix-session-figures="4"/);
-  assert.match(text, /Sessions 12 Calls 24 Tool time 1\.6 min Model cost \$1\.50/);
-  assert.match(html, /<h3[^>]*>The change<\/h3>/);
-  // The change as a sentence, its steps, the rule behind it and the number that should drop.
-  const suggestion = sessionSuggestion(RETRY, "fail-clearly", { name: (id) => id });
-  for (const part of [suggestion.what, ...suggestion.steps, suggestion.rule, suggestion.watch])
-    assert.ok(text.includes(part), part);
-  assert.match(text, /The rule .* Should drop /);
-  assert.doesNotMatch(text, FORBIDDEN);
-  assert.doesNotMatch(html, /text-\[(?:9|10|11)(?:\.\d+)?px\]|class="[^"]*\buppercase\b/);
-  // No cost sent: three figures, and nothing said about a cost.
-  const noCost = render(createElement(FixDetail, { fix: fixOf(SLOW), actions: null }));
-  assert.match(noCost, /data-fix-session-figures="3"/);
-  assert.doesNotMatch(visibleText(noCost), /Model cost/);
-});
-
-test("an error the rules cannot classify has a fix only when a decision model picked one, and its Panel says so", () => {
-  const unclear = issue("error_group", "update_document", {
-    subjectKey: "update_document|k-other",
-    error: errorOf("other"),
-  });
-  assert.equal(sessionIssueFixKind(unclear), null);
-  assert.equal(
-    findFix(buildFixes(fixesInput({ sessionIssues: [unclear] })).open, `session:${unclear.id}`),
-    null,
-  );
-  const decided = {
-    ...unclear,
-    hint: { decided: { fix: "tell-apart" as const, probability: 0.91 } },
-  };
-  assert.equal(sessionIssueFixKind(decided), "tell-apart");
-  const fix = findFix(
-    buildFixes(fixesInput({ sessionIssues: [decided] })).open,
-    `session:${unclear.id}`,
-  );
-  assert.ok(fix && fix.detail.source === "session");
-  assert.deepEqual(
-    [fix.kind, fix.group, fix.detail.suggestions?.[0]?.basis],
-    ["tell-apart", "descriptions", "model"],
-  );
-  const html = render(createElement(FixDetail, { fix, actions: null }));
-  assert.match(html, /data-fix-suggestion="model"/);
-  assert.match(
-    visibleText(html),
-    /The rules could not tell what kind of error this is\. A decision model picked the kind of fix from the error's words\./,
-  );
-  assert.doesNotMatch(visibleText(html), FORBIDDEN);
-  // A bare code is never the model's to decide: it asks the tool to say why.
-  assert.equal(sessionIssueFixKind({ ...decided, error: errorOf("other", true) }), "fail-clearly");
-});
 
 /** A catalog that does not state the limit, and does not name the other tool. */
 const CATALOG: readonly CatalogTool[] = [
@@ -813,10 +575,7 @@ test("code-free fixes: only what an error's own words give is a fix; every patte
   const only = (
     issues: readonly SessionIssueInput[],
     catalog: readonly CatalogTool[] | undefined = CATALOG,
-  ) =>
-    buildFixes(
-      fixesInput({ sessionIssues: issues, provenOnly: true, ...(catalog ? { catalog } : {}) }),
-    );
+  ) => buildFixes(fixesInput({ sessionIssues: issues, ...(catalog ? { catalog } : {}) }));
   const model = only([limit, other, account]);
   const what = (one: SessionIssueInput) => {
     const fix = findFix(model.open, `session:${one.id}`);
@@ -903,7 +662,7 @@ test("a code-free fix is withheld when the catalog can't show it is missing, or 
     "It may be a text-only document, use get_document_content to read its text instead.",
   );
   const open = (one: SessionIssueInput, catalog: readonly CatalogTool[]) =>
-    buildFixes(fixesInput({ sessionIssues: [one], provenOnly: true, catalog })).open.some(
+    buildFixes(fixesInput({ sessionIssues: [one], catalog })).open.some(
       (fix) => fix.id === `session:${one.id}`,
     );
   const doc = (over: Partial<CatalogTool>): CatalogTool[] => [{ ...CATALOG[0]!, ...over }];
@@ -970,6 +729,10 @@ test("code-free fixes: a draft is offered only as a rewrite that replays better,
     detail: { ...base.detail, replay: verdict === null ? null : { verdict, delta: null } },
   });
   const rewrite = replayed("better");
+  const unreplayed = (draft: typeof base) => ({
+    ...draft,
+    detail: { ...draft.detail, replay: null },
+  });
   const missed = {
     kind: "buried_tool",
     subjectKind: "tool",
@@ -984,14 +747,10 @@ test("code-free fixes: a draft is offered only as a rewrite that replays better,
   assert.equal(craftOffered(replayed("same"), [missed]), false, "not clearly better");
   for (const kind of CRAFT_KINDS.filter((one) => one !== "rewrite_tool"))
     assert.equal(craftOffered({ ...rewrite, kind }, [missed]), false, kind);
-  // Off: every draft, as before; on: only what is offered, and no fix of Agent health's own.
-  assert.ok(
-    buildFixes(fixesInput({ drafts: CRAFTS })).open.filter((fix) => fix.source === "craft")
-      .length >= 3,
-  );
-  const on = buildFixes(fixesInput({ drafts: CRAFTS, provenOnly: true }));
+  // Only what is offered, and no fix of Agent health's own: with no proof, nothing drafted is listed.
+  const listed = buildFixes(fixesInput({ drafts: [unreplayed(base)], sessionIssues: [] }));
   assert.deepEqual(
-    on.open.filter(
+    listed.open.filter(
       (fix) => fix.source === "craft" || fix.source === "issue" || fix.source === "intent",
     ),
     [],

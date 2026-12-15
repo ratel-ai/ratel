@@ -97,7 +97,7 @@ test("one h1 without the old group, one sentence, the count, the tables, then th
   assert.doesNotMatch(html, /aria-label="Evidence:/);
   assert.match(text, /Potential savings/);
   assert.doesNotMatch(text, /Model calls saved/);
-  assert.match(text, /8 fixes to review/);
+  assert.match(text, /2 fixes to review/);
   // The queue leads; what the fixes would save follows it.
   assert.ok(html.indexOf('id="fixes-untested"') < html.indexOf("Potential savings"));
 });
@@ -105,9 +105,9 @@ test("one h1 without the old group, one sentence, the count, the tables, then th
 test("two tables by test: what past runs measured first, with its effect; the rest after, without", () => {
   const html = page();
   const text = visibleText(html);
-  // The fixture's one replay measured a rewrite; nothing measured the other seven.
+  // The fixture's one replay measured a rewrite; nothing measured the merge.
   assert.match(text, /Tested on your past runs 1 /);
-  assert.match(text, /Not tested yet 7 /);
+  assert.match(text, /Not tested yet 1 /);
   assert.ok(html.indexOf('id="fixes-tested"') < html.indexOf('id="fixes-untested"'));
   assert.match(
     html,
@@ -152,15 +152,6 @@ test("a row: the kind's mark, the title with its tools in mono, the task and int
   const evidence = (row: string) => row.slice(row.lastIndexOf("data-evidence="));
   assert.match(evidence(merge), /^data-evidence="strong"/);
   assert.equal(evidence(merge).match(/class="size-1\.5 bg-fg-muted"/g)?.length, 3);
-  const tighten = rows(untested).find((row) => row.includes('data-fix-kind="schema"'))!;
-  assert.equal(evidence(tighten).match(/class="size-1\.5 bg-fg-muted"/g)?.length, 1);
-  assert.equal(evidence(tighten).match(/class="size-1\.5 bg-mark-faint"/g)?.length, 2);
-  // A fix with more tasks than fit says how many more.
-  const retry = rows(untested).find((row) => row.includes('data-fix-kind="fail-clearly"'))!;
-  assert.match(retry, /class="size-2 shrink-0 rounded-\[2px\] bg-chart-4"/);
-  // A fix with no tool, task or intent applies to the whole project.
-  const padding = rows(untested).find((row) => row.includes('data-fix-kind="fewer-results"'))!;
-  assert.match(visibleText(padding), /Whole project/);
   // A replay of past searches is the rewrite's measured effect.
   assert.match(visibleText(rows(table(html, "tested"))[0]!), /\+40 pts found/);
 });
@@ -169,22 +160,16 @@ test("each row has its one action by what you do, shown on hover", () => {
   const html = page();
   const untested = rows(table(html, "untested"));
   for (const row of untested.filter((row) => !row.includes('data-fix-group="descriptions"'))) {
-    assert.equal(row.match(/>Copy prompt</g)?.length, 1, "Copy prompt on every tool change");
     assert.doesNotMatch(row, />Dismiss</, "Dismiss waits in the Panel");
     assert.match(
       row,
       /data-fix-row-action=""[^>]*>|class="[^"]*opacity-0[^"]*"[^>]*data-fix-row-action/,
     );
   }
-  // A description is updated on Quality › Descriptions: the rewrite open, else its tool.
+  // A description is updated on Quality › Descriptions, the rewrite open.
   assert.match(
     rows(table(html, "tested"))[0]!,
     /<a[^>]*href="\/project\/p1\/quality\/descriptions\?peek=rewrite%3Amq-lookup"[^>]*>Update description/,
-  );
-  const description = untested.find((row) => row.includes('data-fix-group="descriptions"'))!;
-  assert.match(
-    description,
-    /<a[^>]*href="\/project\/p1\/quality\/descriptions\?tool=assign_task"[^>]*>Update description/,
   );
   // Apply lives on Quality, not here.
   assert.doesNotMatch(html, /Apply rewrite|>Revert</);
@@ -203,14 +188,15 @@ test("filters from the URL: kind, task and tool as menus, intent as a chip", () 
     assert.match(all, new RegExp(`aria-label="${label}"`));
   assert.match(visibleText(all), /All kinds All tasks All tools/);
   const rewrites = page({}, "?kind=rewrite");
-  assert.match(visibleText(rewrites), /2 of 8 fixes to review/);
-  // The filter moves the counts of both tables.
-  assert.match(visibleText(rewrites), /Tested on your past runs 1 .*Not tested yet 1 /);
+  assert.match(visibleText(rewrites), /1 of 2 fixes to review/);
+  // The filter moves the counts of both tables: a table with no match is left out.
+  assert.match(visibleText(rewrites), /Tested on your past runs 1 /);
+  assert.doesNotMatch(rewrites, /id="fixes-untested"/);
   const tool = page({}, "?tool=lookup_order");
-  assert.match(visibleText(tool), /1 of 8 fixes to review/);
+  assert.match(visibleText(tool), /1 of 2 fixes to review/);
   assert.doesNotMatch(tool, /id="fixes-untested"/, "a table with no match is left out");
-  const task = page({}, "?task=wf_notify");
-  assert.match(visibleText(task), /2 of 8 fixes to review/);
+  const task = page({}, "?task=wf_assign");
+  assert.match(visibleText(task), /1 of 2 fixes to review/);
   assert.doesNotMatch(task, /id="fixes-tested"/);
   const intent = page({}, "?topic=t_orders");
   assert.match(visibleText(intent), /Intent Order status/);
@@ -232,22 +218,12 @@ test("a release menu beside kind and task keeps the fixes found after or before 
   const all = withReleases("");
   assert.match(all, /aria-label="Release"/);
   assert.match(visibleText(all), /All releases/);
-  // The drafted changes were found on 19 October, the issues first seen on 10 October.
-  const count = (side: "after" | "before") =>
-    model.open.filter((fix) =>
-      side === "after"
-        ? fix.foundAt !== null && fix.foundAt >= "2026-10-15"
-        : fix.foundAt !== null && fix.foundAt < "2026-10-15",
-    ).length;
-  assert.ok(count("after") > 0 && count("before") > 0);
+  // The drafted merge was found on 19 October; the rewrite kept no time.
   assert.match(
     visibleText(withReleases("?release=after%3A0.6.2%2Bmac.1.0.0")),
-    new RegExp(`${count("after")} of 8 fixes to review`),
+    /1 of 2 fixes to review/,
   );
-  assert.match(
-    visibleText(withReleases("?release=before%3A0.6.2%2Bmac.1.0.0")),
-    new RegExp(`${count("before")} of 8 fixes to review`),
-  );
+  assert.match(visibleText(withReleases("?release=before%3A0.9.0")), /No fixes match/);
   // Without a release (no linked repository, or the flag off), no menu at all.
   assert.doesNotMatch(page(), /aria-label="Release"/);
 });
@@ -292,7 +268,7 @@ test("the panel marks unknown savings and keeps the current issue figure as cont
   const text = visibleText(html);
   assert.match(
     text,
-    /^ ?Merge tools Not measured 50% of turns Today, before the fix Strong Seen 40 times in this window/,
+    /^ ?Merge tools Merge find_task and assign_task Strong Seen 40 times in this window Instructions for your coding agent/,
   );
 
   assert.match(html, /data-testid="actions"/);
@@ -300,8 +276,8 @@ test("the panel marks unknown savings and keeps the current issue figure as cont
   assert.match(html, /href="\/project\/p1\/catalogs\/tools\?highlight=find_task"/);
   assert.match(html, /href="\/project\/p1\/health\/tasks\/wf_assign"/);
   assert.match(html, /href="\/project\/p1\/intents\?peek=t_handover"/);
-  // The drawing of the change stays for drafted kinds; the numbers wait behind Details.
-  assert.match(html, /data-kind-motion="merge_tools"/);
+  // The change in its sentence and steps; the numbers wait behind Details.
+  assert.match(html, /data-fix-change-lead=""/);
   assert.match(text, /Details How it adds up, and the tools today/);
 });
 
@@ -311,7 +287,7 @@ test("the panel tells a rewrite with its before and after, its issue, and where 
     createElement(FixDetail, { fix, actions: createElement("span", { "data-testid": "actions" }) }),
   );
   const text = visibleText(html);
-  assert.match(text, /41% of lists Today, before the fix Solid Missed 12 searches · Seen it run/);
+  assert.match(text, /Solid Missed 12 searches · Seen it run 41% of lists Today, before the fix/);
   assert.match(
     text,
     /Searchable description Now Look up an order\. After the rewrite Look up an order\. Use for order status, tracking and where is my order\./,
@@ -329,39 +305,6 @@ test("the panel tells a rewrite with its before and after, its issue, and where 
   );
 });
 
-test("the panel tells a drafted change: what it is worth, why, the change", () => {
-  const fix = findFix(model.open, "craft:c-tighten")!;
-  const text = visibleText(
-    render(createElement(FixDetail, { fix, actions: createElement("span") })),
-  );
-  assert.match(text, /50% of turns Today, before the fix Early Seen 6 times in this window/);
-  assert.match(text, /The agent's first call to this tool often fails and the retry works/);
-  assert.match(
-    text,
-    /The change [\s\S]*Compare flaky_api's validator with its published input schema/,
-  );
-  assert.match(text, /Details [\s\S]*Tools today flaky_api/);
-});
-
-test("the panel tells an issue's own fix: the issues it resolves as rows, and the change", () => {
-  const fix = findFix(model.open, "issue:i-magnet-2")!;
-  const html = render(createElement(FixDetail, { fix, actions: createElement("span") }));
-  const text = visibleText(html);
-  // Not measured: what the issue costs today leads, said as today.
-  assert.match(text, /50% of turns Today, before the fix Strong 10 of 20 turns/);
-  assert.match(html, /data-today-figure=""/);
-  assert.match(
-    text,
-    /The 2 issues it resolves Wrong tool keeps showing up assign_task rides into 30% of lists and is never picked\. 50% of turns/,
-  );
-  assert.match(text, /The change Change something\./);
-  assert.equal(
-    html.match(/href="\/project\/p1\/health#signal-/g)?.length,
-    2,
-    "each issue opens on Agent health",
-  );
-});
-
 test("no engine words on the page, and no person's words inside an attribute", () => {
   const html = page();
   assert.doesNotMatch(visibleText(html), FORBIDDEN);
@@ -376,7 +319,9 @@ test("no engine words on the page, and no person's words inside an attribute", (
         /where is my order|Order status|Hand a task over/,
         `${fix.id}: ${value}`,
       );
-    assert.doesNotMatch(visibleText(panel), FORBIDDEN, fix.id);
+    // The instructions for a coding agent carry Ratel's ids, which a person does not read.
+    const words = panel.replace(/<pre[\s\S]*?<\/pre>/g, " ");
+    assert.doesNotMatch(visibleText(words), FORBIDDEN, fix.id);
   }
   const pageAttributes = [
     ...html.matchAll(/\s(?:title|aria-label|alt|placeholder|data-[\w-]+)="([^"]*)"/g),
@@ -502,7 +447,7 @@ test("a shipped fix reads Shipped with its version in the list and the panel, li
   assert.equal(shippedFor(null, fix), null);
 });
 
-test("measured savings use the same plain text in the row and Panel", () => {
+test("measured savings read the same in the row and Panel, one figure per measure", () => {
   const measured = buildFixes(fixesInput({ drafts: measuredDrafts({ ms: 20_000 }) }));
   const fix = findFix(measured.open, "craft:c-merge")!;
   assert.equal(fix.effect?.value, "−10k tokens · −$0.40 · −20 s waiting per month");
@@ -511,12 +456,17 @@ test("measured savings use the same plain text in the row and Panel", () => {
   )!;
   const panel = render(createElement(FixDetail, { fix, actions: createElement("span") }));
   for (const html of [row, panel]) {
-    assert.match(visibleText(html), /−10k tokens · −\$0.40 · −20 s waiting/);
+    for (const part of ["−10k tokens", "−$0.40", "−20 s waiting"])
+      assert.ok(visibleText(html).includes(part), part);
     assert.doesNotMatch(
       html,
       /data-effect-reading|lucide-arrow-down-right|lucide-timer|lucide-dollar-sign/,
     );
-    assert.doesNotMatch(visibleText(html), /\d+ (?:→ \d+ )?calls|round-trips total/);
+    // Not counted where the effect is read; the issues it resolves and the instructions say more.
+    const words = visibleText(html.replace(/<pre[\s\S]*?<\/pre>/g, " ")).split(
+      /The \d+ issues? it resolves/,
+    )[0]!;
+    assert.doesNotMatch(words, /\d+ (?:→ \d+ )?calls|round-trips total/);
   }
 });
 
@@ -570,20 +520,18 @@ test("the URL period scales row and Panel savings and caps excessive shares", ()
     }),
   );
   const fix = findFix(measured.open, "craft:c-merge")!;
-  for (const [period, text] of [
-    ["day", "−1.0k tokens · −$0.04 · −400 ms waiting per day"],
-    ["week", "−7.0k tokens · −$0.28 · −2.8 s waiting per week"],
-  ]) {
+  for (const [period, parts] of [
+    ["day", ["−1.0k tokens", "−$0.04", "−400 ms waiting", "per day"]],
+    ["week", ["−7.0k tokens", "−$0.28", "−2.8 s waiting", "per week"]],
+  ] as const) {
     const html = page(measured, `period=${period}&task=wf_assign`);
-    assert.ok(visibleText(html).includes(text));
-    assert.ok(
-      visibleText(
-        render(
-          createElement(FixDetail, { fix, actions: createElement("span") }),
-          `period=${period}`,
-        ),
-      ).includes(text),
+    const panel = visibleText(
+      render(createElement(FixDetail, { fix, actions: createElement("span") }), `period=${period}`),
     );
+    for (const part of parts) {
+      assert.ok(visibleText(html).includes(part), `${period}: ${part}`);
+      assert.ok(panel.includes(part), `${period} panel: ${part}`);
+    }
     assert.match(visibleText(html), /100%\+/);
   }
 });
@@ -648,7 +596,6 @@ test("session fixes marked applied have their own table, with before, since and 
   );
   const withApplied = buildFixes(
     fixesInput({
-      sessionIssues: [],
       sessionApplied: [
         {
           issue: applied,
@@ -668,11 +615,9 @@ test("session fixes marked applied have their own table, with before, since and 
     text,
     /Applied 1 Fixes you marked applied\. Each reading counts how often the issue happens since\./,
   );
-  assert.match(text, /Fix Affects Before Since applied Result/);
-  assert.match(text, /Make it fail clearly .*13 a week 2\.3 a week Working/);
+  assert.match(text, /Fix Before Since applied Result/);
+  assert.match(text, /Make save_note fail clearly .*13 a week 2\.3 a week Working/);
   assert.match(section, /data-fix-verdict="working"/);
-  // The row shows the short title ("Make it fail clearly"), so the tool it leaves out is a pin.
-  assert.match(section, /href="\/project\/p1\/improvement\/fixes\?tool=save_note"/);
   assert.doesNotMatch(text, FORBIDDEN);
   // The Panel: the verdict leads, then before and since with the counts behind them, then the change.
   const fix = withApplied.measured![0]!;
@@ -699,20 +644,15 @@ test("session fixes marked applied have their own table, with before, since and 
   );
 });
 
-test("proven fixes: no copy in the rows, and the archive box with the row's action on hover", () => {
+test("no copy in the rows, and the archive box with the row's action on hover", () => {
   const html = render(
-    createElement(FixesPage, {
-      projectId: "p1",
-      model: { ...model, provenOnly: true },
-      now: NOW.toISOString(),
-      archived: [],
-    }),
+    createElement(FixesPage, { projectId: "p1", model, now: NOW.toISOString(), archived: [] }),
   );
   const untested = table(html, "untested");
   // With no copy in the rows, each table says where the instructions are.
   assert.match(
     visibleText(untested),
-    /Not tested yet 7 Open a fix for the instructions for your coding agent\./,
+    /Not tested yet 1 Open a fix for the instructions for your coding agent\./,
   );
   for (const row of rows(untested)) assert.doesNotMatch(row, />Copy (prompt|instructions)</);
   const archives = (untested.match(/data-fix-row-archive=""/g) ?? []).length;
@@ -723,13 +663,4 @@ test("proven fixes: no copy in the rows, and the archive box with the row's acti
     assert.match(action, /data-fix-row-archive=""/);
   }
   assert.match(untested, /\[tr:hover_&amp;\]:opacity-100/);
-  // Off, as before: the copy in the row.
-  const off = table(
-    render(
-      createElement(FixesPage, { projectId: "p1", model, now: NOW.toISOString(), archived: [] }),
-    ),
-    "untested",
-  );
-  assert.match(off, />Copy prompt</);
-  assert.doesNotMatch(off, /Open a fix for the instructions/);
 });

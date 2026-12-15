@@ -79,7 +79,7 @@ async function seeded(): Promise<{ client: PGlite; db: Db }> {
     PROJECT_ID,
     { trigger: "scheduled" },
     jobDeps(db, NOW, [], {
-      storeSessionIssues: (_organization, input) =>
+      storeSessionIssues: (input) =>
         storeSessionIssues({ ...input, thresholds: SHOW_ALL, requireEvidence: false }, db),
     }),
   );

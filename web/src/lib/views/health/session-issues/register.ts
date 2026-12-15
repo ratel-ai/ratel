@@ -8,7 +8,7 @@ import { storeSessionIssues } from "./store";
  * the readings layer cannot import this one, so the step arrives through `computeSeams`.
  */
 export const computeSeamFills: Required<Pick<typeof computeSeams, "storeSessionIssues">> = {
-  storeSessionIssues: (_organization, input) => storeSessionIssues(input),
+  storeSessionIssues: (input) => storeSessionIssues(input),
 };
 
 export function fillComputeSeams(seams: typeof computeSeams = computeSeams): void {

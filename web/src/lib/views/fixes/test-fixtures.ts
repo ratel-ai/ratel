@@ -1,6 +1,7 @@
 import type { FixesInput, IssueInput, RewriteInput, TaskInput, TopicInput } from "./build";
 import type { CraftKind, SuggestionRow } from "./crafter-types";
 import type { DraftFixInput } from "./seams";
+import type { SessionIssueInput } from "./session-issues";
 import type { FixGain } from "./types";
 
 /**
@@ -152,7 +153,13 @@ export const CRAFTS: DraftFixInput[] = [
     measured: true,
     score: 40,
   }),
-  craft("c-rewrite", "rewrite_tool", ["lookup_order"]),
+  // A replay found it better, for an open issue about its tool: offered (`craft-proof.ts`).
+  craft("c-rewrite", "rewrite_tool", ["lookup_order"], {
+    detail: {
+      ...craft("c-rewrite", "rewrite_tool", ["lookup_order"]).detail,
+      replay: { verdict: "better", delta: null },
+    } as DraftFixInput["detail"],
+  }),
   craft("c-retire", "deprecate_tool", ["legacy_export"], {
     evidence: { strength: "strong", label: "Strong", detail: "Not called in 30 days" },
   }),
@@ -316,6 +323,43 @@ export const ISSUES: IssueInput[] = [
   }),
 ];
 
+/**
+ * find_task and assign_task run back to back in sessions, and the habit holds: the proof a
+ * drafted merge of the pair stands on (`craft-proof.ts`), so the fixture's merge is offered.
+ */
+export const CHAINED_SESSION_ISSUE: SessionIssueInput = {
+  id: "00000000-0000-4000-9000-00000000c4a1",
+  kind: "chained_calls",
+  subjectKey: "find_task",
+  toolIds: ["find_task", "assign_task"],
+  severity: "high",
+  occurrences: 40,
+  calls: 40,
+  sessions: 30,
+  toolMs: 120_000,
+  argsBytes: 0,
+  costUsd: 4,
+  metrics: {
+    tier: "supported",
+    firstCalls: 200,
+    chainedCalls: 196,
+    chainedShare: 0.98,
+    firstHalfShare: 0.97,
+    secondHalfShare: 0.99,
+    runs: 900,
+    chainedRuns: 190,
+    chainedRunShare: 0.2111,
+    secondHashed: 196,
+    secondSameArgs: 3,
+    secondFixedArgs: false,
+    stepTokens: 2_400,
+    stepTokensTotal: 470_400,
+  },
+  windowDays: 14,
+  firstSeenAt: Date.parse("2026-10-06T12:00:00.000Z"),
+  lastSeenAt: Date.parse("2026-10-19T12:00:00.000Z"),
+};
+
 export function fixesInput(over: Partial<FixesInput> = {}): FixesInput {
   return {
     projectId: PROJECT_ID,
@@ -326,6 +370,7 @@ export function fixesInput(over: Partial<FixesInput> = {}): FixesInput {
     tasks: TASKS,
     topics: TOPICS,
     overridesAdopted: true,
+    sessionIssues: [CHAINED_SESSION_ISSUE],
     ...over,
   };
 }

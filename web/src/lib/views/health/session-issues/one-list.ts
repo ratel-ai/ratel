@@ -1,7 +1,7 @@
 import { type BoundReadDb, withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
 import type { Organization } from "@/lib/platform/organizations";
-import type { WindowDays } from "@/lib/readings/trace-signals/view";
+import { agentHealthHref, type WindowDays } from "@/lib/readings/trace-signals/view";
 import type { IssueInput } from "@/lib/views/fixes/build";
 import type { FoundIssueRow } from "../issue-judge/found-rows";
 import type { ReadIssueRow } from "../issue-judge/read-questions";
@@ -15,7 +15,7 @@ import {
   type IssueRow,
   type ProblemsPageModel,
 } from "./page-model";
-import { DEFAULT_PROBLEMS_QUERY, type ProblemsQuery, problemsHref } from "./paths";
+import { DEFAULT_PROBLEMS_QUERY, type ProblemsQuery } from "./paths";
 import {
   type HealthIssueRows,
   healthIssueRows,
@@ -184,7 +184,7 @@ export interface OneIssueListModel {
   rows: readonly OneListRow<IssueRow>[];
   /** Each issue's fix on Fixes, by row id; null when the fixes were not read. */
   fixLinks: Readonly<Record<string, IssueFixLink>> | null;
-  /** The Session issues page on the same window. */
+  /** Agent health on the same window, where every issue is listed. */
   href: string;
   /** What is archived; null or left out, nothing of archiving shows. */
   archived?: ArchivedIssues | null;
@@ -216,7 +216,7 @@ export function buildOneIssueList(
     health,
     rows: oneListRows(page, health),
     fixLinks,
-    href: problemsHref(page.projectId, { days: page.query.days }),
+    href: agentHealthHref(page.projectId, page.query.days),
     ...(page.archived !== undefined
       ? {
           archived: {

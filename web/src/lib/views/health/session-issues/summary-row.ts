@@ -3,17 +3,17 @@ import {
   supplementaryReadTimeoutMs,
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
-import type { WindowDays } from "@/lib/readings/trace-signals/view";
+import { agentHealthHref, type WindowDays } from "@/lib/readings/trace-signals/view";
 import { readProblemsPage } from "./page-load";
 import type { IssueRow, ProblemsFocus, ProblemsPageModel } from "./page-model";
-import { DEFAULT_PROBLEMS_QUERY, problemsHref } from "./paths";
+import { DEFAULT_PROBLEMS_QUERY } from "./paths";
 
 /**
  * Session issues on the Agent health Summary: only the few issues behind most
- * of the waste (the Pareto), what fixing them saves, and the way to the
- * Session issues page, where every issue is listed. Read with that page's own
- * read, so the figures are the page's, under the shorter timeout of a read the
- * Summary can do without. The Summary wraps it in `loadOrFallback`: a failed
+ * of the waste (the Pareto), what fixing them saves, and the way back to Agent
+ * health on the same window, whose one issue list names every issue. Read with
+ * the session issues' own read, under the shorter timeout of a read the Summary
+ * can do without. The Summary wraps it in `loadOrFallback`: a failed
  * read hides the block.
  */
 
@@ -22,7 +22,7 @@ export interface SessionIssuesSummaryModel {
   windowDays: WindowDays;
   /** Epoch ms of the read. */
   readAt: number;
-  /** The Session issues page on the same window. */
+  /** Agent health on the same window: where every issue is listed. */
   href: string;
   sessions: number;
   sessionsWithIssues: number;
@@ -49,7 +49,7 @@ export function sessionIssuesSummary(
     projectId: page.projectId,
     windowDays: days,
     readAt,
-    href: problemsHref(page.projectId, { days }),
+    href: agentHealthHref(page.projectId, days),
     sessions: page.totals.sessions,
     sessionsWithIssues: page.totals.sessionsWithProblems,
     issueCount: page.counts.issues,

@@ -5,8 +5,6 @@ import { formatInteger, MISSING, NBSP } from "@/lib/synthesis/traces/v2/format";
 /** The page's words and the few figures no shared formatter covers. Pure, so the server view and the client tables say the same. */
 
 export const SESSION_ISSUES_TITLE = "Session issues";
-export const SESSION_ISSUES_DESCRIPTION =
-  "What goes wrong inside sessions: errors by cause, calls retried or repeated, slow calls and large inputs.";
 /** Why a cost is missing, wherever one is. */
 /** How a token figure was found, for its title. */
 export const TOKENS_MEASURED = "Measured from the model calls sent with these sessions.";

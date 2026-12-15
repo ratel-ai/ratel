@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { createElement, type ReactElement } from "react";
 import { AskAboutIssueButton } from "@/components/console/agent/AskAboutIssue";
 import { IssuePanelBody } from "@/components/console/session-issues/PanelBody";
-import { WithheldNote } from "@/components/console/session-issues/WithheldNote";
 import {
   buildProblemsDemo,
   PROBLEMS_DEMO_DAYS,
@@ -209,7 +208,7 @@ test("a finding at tier Hypothesis shows no cause and no fix: the row stays To l
   assert.doesNotMatch(panel(hypothesisRow), /MODEL-WRITTEN/);
 });
 
-test("a row To look at judged normal leaves the list and the Pareto, and is counted and listed with the held-back patterns", () => {
+test("a row To look at judged normal leaves the list and the Pareto, and is counted with the held-back patterns", () => {
   const [look, other] = analysis.problems;
   const read: ProblemAnalysis = {
     ...analysis,
@@ -237,9 +236,6 @@ test("a row To look at judged normal leaves the list and the Pareto, and is coun
     page.judgedNormal?.map((row) => row.id),
     [look!.id],
   );
-  const note = render(createElement(WithheldNote, { model: page }) as ReactElement);
-  assert.match(note, /data-withheld-reason="judged_normal"/);
-  assert.match(note, new RegExp(`data-judged-normal-issue="${look!.id.replace(/[|]/g, "\\|")}"`));
 });
 
 test("Ask the agent about this issue is absent without the agent, and asks with the issue filled in", () => {

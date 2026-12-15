@@ -115,7 +115,6 @@ export function FixesPage({
               evalBadges={evalBadges}
               shipped={shipped}
               taskSimulations={taskSimulations}
-              archive
               releases={releases}
             />
             <SavingsSummary savings={model.stats.savings} />

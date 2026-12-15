@@ -16,12 +16,7 @@ import {
   type IssueRow,
   MAX_BURST_ROWS,
 } from "./page-model";
-import {
-  DEFAULT_PROBLEMS_QUERY,
-  PROBLEM_SORTS,
-  type ProblemsQuery,
-  parseProblemsQuery,
-} from "./paths";
+import { DEFAULT_PROBLEMS_QUERY, PROBLEM_SORTS, type ProblemsQuery } from "./paths";
 
 /**
  * The page model over the session issues demo's reading, with a few sessions
@@ -123,9 +118,6 @@ test("an issue carries the Pareto's own figures for it, so the list and Fix thes
     issues.rows.slice(0, focus.causes.length).map((row) => row.id),
     focus.causes.map((cause) => cause.problemId),
   );
-  // A link to a sort the list no longer has reads as the default.
-  for (const sort of ["severity", "tokens", "cost", "last_seen"])
-    assert.equal(parseProblemsQuery({ sort }, 90).sort, "share", sort);
 });
 
 test("the default order: issues by their share of the waste", () => {

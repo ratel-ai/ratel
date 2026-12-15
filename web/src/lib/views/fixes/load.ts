@@ -15,14 +15,9 @@ import type { TraceSignalRow, TraceSignalRunRow } from "@/lib/readings/trace-sig
 import {
   loadCatalogNames,
   loadCatalogTools,
-  loadSucceededTools,
 } from "@/lib/readings/trace-signals/signals/analysis-context";
 import { evidenceSpanDays } from "@/lib/readings/trace-signals/signals/project-metrics";
 import { latestSignalRun, listOpenSignals } from "@/lib/readings/trace-signals/signals/queries";
-import {
-  catalogIdentities,
-  unknownToolsToProbe,
-} from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
 import type { StoredWorkflows } from "@/lib/readings/trace-signals/signals/workflow-stored";
 import { loadWorkflowLabels } from "@/lib/readings/trace-signals/workflows/label-queries";
 import {
@@ -230,17 +225,6 @@ export async function loadFixes(input: {
     spanDays,
     labels,
   );
-  // Asked only of a project with such an issue. A failed look-up leaves today's fix, never a wrong skip.
-  const toProbe = unknownToolsToProbe(issues, catalogIdentities(names));
-  const succeededToolIds =
-    run && toProbe.length > 0
-      ? await read(
-          "fixes_unknown_tool_ok_calls",
-          new Set<string>(),
-          (db) => loadSucceededTools(projectId, toProbe, run, db),
-          supplementary,
-        )
-      : new Set<string>();
 
   return buildFixes({
     projectId,
@@ -253,10 +237,8 @@ export async function loadFixes(input: {
         : draft,
     ),
     issues,
-    provenOnly: true,
     mcpSetupUrl: mcpSetupUrl(projectId),
     catalog,
-    succeededToolIds,
     tasks: taskInputs(summary?.workflows, names, labels),
     taskUsage,
     topics,
@@ -267,14 +249,12 @@ export async function loadFixes(input: {
     sessionApplied: sessionApplied.map((applied) => ({
       issue: applied.issue,
       appliedAt: new Date(applied.fixedAt).toISOString(),
-      measured: measureFix(applied.baseline, applied.after, { sampleSize: true }),
+      measured: measureFix(applied.baseline, applied.after),
     })),
     // The page reads the plan's window, whatever the signal run read: the links ask for no more.
     sessionIssueWindow: {
       planDays: getAgentHealthLimits(organization).agentHealthWindowDays,
       now: now.getTime(),
-      // Agent health lists the session issues: their own page is gone.
-      onAgentHealth: true,
     },
   });
 }

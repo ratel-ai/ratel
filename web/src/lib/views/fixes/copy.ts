@@ -244,38 +244,7 @@ export function issuePrompt(input: {
   return lines.join("\n");
 }
 
-/**
- * What "Copy prompt" puts on the clipboard for an intent no skill covers:
- * how often it is asked, the steps the agent works out every time, and the
- * skill to write, ready to paste into the customer's own coding agent.
- * Deterministic: no model writes it.
- */
-export function skillGapPrompt(input: {
-  title: string;
-  intent: string;
-  turns: number;
-  steps: readonly string[];
-  runs: number;
-  inOrder: number;
-  windowDays: number;
-}): string {
-  const steps = input.steps.map((step, index) => `${index + 1}. ${step}`);
-  return [
-    `Ratel found a change that would make this agent better: ${input.title}.`,
-    "",
-    "## Problem",
-    `- People asked for ${input.intent} ${plural(input.turns, "time", "times")} in the last ${plural(input.windowDays, "day", "days")}, and no skill was used or offered for it: the agent works the steps out on every ask.`,
-    `- In ${plural(input.runs, "ask", "asks")} it ran ${listOf([...input.steps])}, ${input.inOrder} of them in the order below.`,
-    `Tools involved: ${input.steps.join(", ")}`,
-    "",
-    "## Change",
-    `Write a skill (a SKILL.md) for ${input.intent} that walks the agent through these steps and says in its description when to use it:`,
-    ...steps,
-    "Publish it in the project's skill catalog (Catalog › Skills) so the agent finds it when people ask for this.",
-  ].join("\n");
-}
-
-/** The label of a fix's copy action with proven fixes: it says what is copied. */
+/** The label of a fix's copy action: it says what is copied. */
 export const AGENT_INSTRUCTIONS_LABEL = "Copy instructions";
 
 /** What a coding agent can look up in Ratel for one fix, and where to connect Ratel's MCP. */
@@ -295,7 +264,7 @@ export interface AgentHandoff {
 }
 
 /**
- * The instructions with proven fixes: the fix's own prompt, then what it stands
+ * A fix's instructions: its own prompt, then what it stands
  * on with Ratel's ids, how to read those runs through Ratel's MCP when it is connected (and to
  * offer it once when it is not), and the steps to follow. Deterministic: no model writes it.
  */

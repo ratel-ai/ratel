@@ -31,7 +31,7 @@ import {
   PROJECT_ID,
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
-import { loadProblemsPage, readProblemsPage, unavailableProblemsPage } from "./page-load";
+import { loadProblemsPage, readProblemsPage } from "./page-load";
 import { buildProblemsPage } from "./page-model";
 import { DEFAULT_PROBLEMS_QUERY, type ProblemsQuery } from "./paths";
 import {
@@ -323,32 +323,13 @@ test("the payload column is not selected: its fields are picked in the database"
   assert.ok(rows.some((row) => typeof row.argsBytes === "number" && row.argsBytes > 0));
 });
 
-test("a failed read gives the unavailable state, never an empty project", async () => {
+test("a failed read throws, for the caller's fallback", async () => {
   const failing = {
     transaction: async () =>
       Promise.reject(new Error("canceling statement due to statement timeout")),
   } as unknown as BoundReadDb;
   const request = { projectId: PROJECT_ID, query: MONTH, now: NOW };
   await assert.rejects(loadProblemsPage(request, failing), /statement timeout/);
-
-  const reported: string[] = [];
-  const model = await loadOrFallback(
-    {
-      operation: "session_issues_page",
-      distinctId: `project:${PROJECT_ID}`,
-      fallback: unavailableProblemsPage(PROJECT_ID, MONTH),
-      load: () => loadProblemsPage(request, failing),
-    },
-    {
-      logError: (message) => void reported.push(message),
-      reportServerException: async () => undefined,
-    },
-  );
-  assert.equal(model.state, "unavailable");
-  assert.notEqual(model.state, "empty");
-  assert.deepEqual(model.query, MONTH);
-  assert.deepEqual(model.list, { view: "issues", rows: [] });
-  assert.deepEqual(reported, ["read degraded to fallback"]);
 });
 
 test("the Summary's block reads the page's own issues list, worst first, on the same window (RC-334)", async () => {
@@ -367,7 +348,7 @@ test("the Summary's block reads the page's own issues list, worst first, on the 
   );
   assert.equal(block.windowDays, 30);
   assert.equal(block.readAt, ANCHOR_MS);
-  assert.equal(block.href, `/project/${PROJECT_ID}/health/session-issues?days=30`);
+  assert.equal(block.href, `/project/${PROJECT_ID}/health?days=30`);
   // The page's own reading, cut to the few causes of Fix these first.
   assert.deepEqual(
     block,
@@ -388,7 +369,7 @@ test("the Summary's block reads the page's own issues list, worst first, on the 
     { projectId: EMPTY_PROJECT_ID, windowDays: 7, now: NOW },
     db,
   );
-  assert.equal(empty.href, `/project/${EMPTY_PROJECT_ID}/health/session-issues`);
+  assert.equal(empty.href, `/project/${EMPTY_PROJECT_ID}/health`);
   assert.deepEqual(
     { sessions: empty.sessions, issueCount: empty.issueCount, focus: empty.focus, top: empty.top },
     { sessions: 0, issueCount: 0, focus: null, top: [] },

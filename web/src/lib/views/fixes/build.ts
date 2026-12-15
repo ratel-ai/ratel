@@ -1,13 +1,8 @@
 import { type TaskColorSlot, taskColors } from "@ratel/design-system/task-colors";
 import { editionServiceName } from "@/lib/platform/app-config";
-import { TOPIC_WINDOW_DAYS } from "@/lib/readings/topics/types";
 import { isImportant } from "@/lib/readings/trace-problems/importance";
 import { DEFAULT_PROBLEM_THRESHOLDS } from "@/lib/readings/trace-problems/thresholds";
 import type { ProblemSeverity } from "@/lib/readings/trace-problems/types";
-import {
-  catalogIdentities,
-  unknownToolStanding,
-} from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
 import { agentHealthHref } from "@/lib/readings/trace-signals/view";
 import {
   checkSentence,
@@ -16,11 +11,7 @@ import {
   investigationHref,
 } from "@/lib/views/health/issue-judge/shown";
 import type { AgentFixRow } from "@/lib/views/health/issue-judge/store";
-import {
-  issueSessionHref,
-  problemPeekHref,
-  problemsHref,
-} from "@/lib/views/health/session-issues/paths";
+import { issueSessionHref } from "@/lib/views/health/session-issues/paths";
 import { causeFix } from "./cause-fixes";
 import { type CatalogTool, catalogIndex, codeFreeFix } from "./code-free";
 import {
@@ -30,10 +21,8 @@ import {
   fixShortTitle,
   fixTitle,
   issuePrompt,
-  listOf,
   plural,
   productWords,
-  skillGapPrompt,
   strengthOf,
   type TitleContext,
 } from "./copy";
@@ -42,16 +31,7 @@ import type { EffectChip, SuggestionRow } from "./crafter-types";
 import { expectedEffect, expectedEffectNote } from "./expected-effect";
 import { fixGroup } from "./groups";
 import { catalogToolHref, descriptionHref, issueHref, taskHref, topicHref } from "./href";
-import {
-  CRAFT_FIX_KIND,
-  FIX_KIND_LABELS,
-  FIX_KINDS,
-  type FixKind,
-  issueFixKind,
-  knownIssueKind,
-  resolvesIssue,
-  routeFixKind,
-} from "./kinds";
+import { CRAFT_FIX_KIND, FIX_KIND_LABELS, FIX_KINDS, type FixKind, resolvesIssue } from "./kinds";
 import { fixSavingsText } from "./period";
 import type { DraftFixInput } from "./seams";
 import { compareFixes, fixStats } from "./select";
@@ -81,13 +61,6 @@ import {
   sessionFixPrompt,
   sessionSuggestion,
 } from "./session-suggestions";
-import {
-  type IntentGapInput,
-  type PublishedSkill,
-  pickSkillGaps,
-  SKILL_GAPS_SHOWN,
-  type SkillGap,
-} from "./skill-gaps";
 import type {
   Fix,
   FixActions,
@@ -114,12 +87,14 @@ import type {
  *    drafted (pending), each already told as a fix (`DraftFixInput`). A drafted rewrite of a
  *    tool Quality already rewrites is the same change: it becomes an alias of Quality's, which
  *    can be applied. A rewrite dismissed in Quality also hides the rewrites of that tool raised
- *    before it was dismissed.
+ *    before it was dismissed. A drafted change is listed only with its proof: a rewrite whose
+ *    replay did better for an open issue, or a merge of a pair a session issue shows chained
+ *    (`craft-proof.ts`).
  * 2. Issues: each one attaches to the drafted fixes that resolve it (the engine's own link
- *    first, `trace_signals.proposal_kind/_id`, else by subject, `resolvesIssue`). One that none
- *    resolves and that names a concrete change becomes a fix of its own, grouped with the other
- *    issues asking for the same change of the same thing.
- *    Skipping an issue here only costs it its fix: it stays on Agent health.
+ *    first, `trace_signals.proposal_kind/_id`, else by subject, `resolvesIssue`). An issue none
+ *    resolves raises no fix of its own: it stays on Agent health.
+ *    A session issue raises a fix only when its whole change is known without the customer's
+ *    code (`code-free.ts`), and the Project Agent's checked fixes join them.
  *    Fixes are derived on every read, so nothing stored has to change.
  * 3. Each fix gets its subject (tools, the tasks that run them, the topics those serve), its
  *    why (the worst issue it resolves, else the source's own evidence), its effect, evidence,
@@ -210,42 +185,19 @@ export interface FixesInput {
   /** Each task's measured usage and its measurement window. */
   taskUsage?: ReadonlyMap<string, FixUsage>;
   topics: readonly TopicInput[];
-  /** Each live intent's stored tool pattern with its name, for skill gaps; absent or null reads none. */
-  intents?: readonly IntentGapInput[] | null;
-  /** The published skills, for what already covers an intent. */
-  skills?: readonly PublishedSkill[];
-  /** Days the intents' numbers cover, for the words of a skill gap. */
-  intentWindowDays?: number;
   overridesAdopted: boolean | null;
   failed?: readonly FixSource[];
-  /**
-   * Tools with ok calls the stored metrics of their `unknown_tool` may not show
-   * (`unknown-tool-standing.ts`). A tool these, its metrics or the catalog vouch
-   * for is no tool to build.
-   */
-  succeededToolIds?: ReadonlySet<string>;
-  /**
-   * The open stored session issues, the widest
-   * first; absent or null reads none (the flag is off, or the read failed).
-   */
+  /** The open stored session issues, the widest first; absent or null reads none (the read failed). */
   sessionIssues?: readonly SessionIssueInput[] | null;
   /**
-   * Only fixes whose whole change is known without the customer's code
-   *: a session issue's fix read in its error's own words
-   * (`code-free.ts`), a description rewrite that replays better for an open
-   * issue (`craft-proof.ts`), and Quality's rewrites. No fix of its own for an
-   * issue of Agent health, and no skill to write. Off, as before.
-   */
-  provenOnly?: boolean;
-  /**
-   * With `provenOnly`: Ratel's MCP setup page, absolute, named in a fix's instructions so a coding
-   * agent can offer it; absent or null names the page without a link.
+   * Ratel's MCP setup page, absolute, named in a fix's instructions so a coding agent can offer
+   * it; absent or null names the page without a link.
    */
   mcpSetupUrl?: string | null;
-  /** The project's tool catalog, read only with `provenOnly`: what a schema or a description already says. */
+  /** The project's tool catalog: what a schema or a description already says. */
   catalog?: readonly CatalogTool[];
   /**
-   * What Session issues can show the reader (the plan's window, and now), so a
+   * What Agent health can show the reader (the plan's window, and now), so a
    * fix's link to its issue never asks for more; absent, each issue's link
    * keeps the window the signal run read.
    */
@@ -284,18 +236,6 @@ const MAX_TOPICS = 3;
 
 const sameSet = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && new Set([...a, ...b]).size === a.length;
-/**
- * Fixes that make an intent's steps one thing to call (a skill, a merged or combined tool, a
- * lookup folded into the next call, a response that returns what the next call fetched), so a
- * skill for the same steps would say it twice.
- */
-const SAME_STEPS_KINDS: ReadonlySet<FixKind> = new Set([
-  "skill",
-  "merge",
-  "combine",
-  "fold",
-  "enrich",
-]);
 /** A topic is about a tool (or task) when at least this share of its turns ran it. */
 export const TOPIC_SHARE = 0.5;
 
@@ -384,11 +324,9 @@ export function buildFixes(raw: FixesInput): FixesModel {
     (dismissedAt.get(toolId) ?? -Infinity) >= at;
 
   // The pairs of tools a session issue shows chained, with its proof: what a drafted merge of the pair stands on.
-  const chainedPairs = input.provenOnly
-    ? (input.sessionIssues ?? [])
-        .filter((issue) => issue.kind === "chained_calls" && causeFix(issue) !== null)
-        .map((issue) => issue.toolIds)
-    : [];
+  const chainedPairs = (input.sessionIssues ?? [])
+    .filter((issue) => issue.kind === "chained_calls" && causeFix(issue) !== null)
+    .map((issue) => issue.toolIds);
 
   // 1. Drafted fixes.
   const seeds: Seed[] = (input.rewrites ?? []).map((rewrite) =>
@@ -400,18 +338,17 @@ export function buildFixes(raw: FixesInput): FixesModel {
   const draftByKey = new Map<string, Seed>();
   for (const listed of input.drafts) {
     // Only a description rewrite that replays better, for an open issue that says the tool is not found (`craft-proof.ts`).
-    if (input.provenOnly && !craftOffered(listed, input.issues, chainedPairs)) continue;
-    // With proven fixes, what the replay did to the stored searches is one of its facts.
-    const draft =
-      input.provenOnly && listed.searches
-        ? {
-            ...listed,
-            detail: {
-              ...listed.detail,
-              facts: [...listed.detail.facts, searchesFact(listed.searches)],
-            },
-          }
-        : listed;
+    if (!craftOffered(listed, input.issues, chainedPairs)) continue;
+    // What the replay did to the stored searches is one of its facts.
+    const draft = listed.searches
+      ? {
+          ...listed,
+          detail: {
+            ...listed.detail,
+            facts: [...listed.detail.facts, searchesFact(listed.searches)],
+          },
+        }
+      : listed;
     if (draft.kind === "rewrite_tool") {
       const toolId = draft.toolIds[0];
       const same = toolId ? rewriteByTool.get(toolId) : undefined;
@@ -435,12 +372,8 @@ export function buildFixes(raw: FixesInput): FixesModel {
     seeds.push(seed);
   }
 
-  // 2. Issues: attach to the fixes that resolve them, or raise their own.
-  const own = new Map<string, Seed>();
-  const toolEvidence = {
-    catalog: catalogIdentities(input.names),
-    succeededToolIds: input.succeededToolIds ?? new Set<string>(),
-  };
+  // 2. Issues: attach to the fixes that resolve them. An issue of Agent health names a change,
+  // but nothing in the traces shows that change working: it raises no fix of its own.
   for (const issue of input.issues) {
     const linked = issue.proposal ? linkedSeed(seeds, issue.proposal) : null;
     const resolvers = linked
@@ -457,71 +390,6 @@ export function buildFixes(raw: FixesInput): FixesModel {
           ),
         );
     for (const seed of resolvers) seed.issues.push(issue);
-    let toolIds = issue.toolIds;
-    if (resolvers.length > 0) {
-      // "Tools nobody uses" names many; what no drafted fix covers is still to do.
-      if (linked || issue.subjectKind !== "project" || issue.toolIds.length < 2) continue;
-      const covered = new Set(resolvers.flatMap((seed) => seed.toolIds));
-      toolIds = issue.toolIds.filter((id) => !covered.has(id));
-      if (toolIds.length === 0) continue;
-    }
-    // An issue on a task whose fix names one of its tools asks a change of that tool.
-    if (
-      typeof issue.metrics.fixTool === "string" &&
-      issue.toolIds.includes(issue.metrics.fixTool)
-    ) {
-      toolIds = [issue.metrics.fixTool];
-    }
-    // An issue of Agent health names a change, but nothing in the traces shows that change working.
-    if (input.provenOnly) continue;
-    const kind = issueFixKind({ kind: issue.kind, route: issue.route, toolIds, fix: issue.fix });
-    if (kind === null) continue;
-    if (
-      issue.kind === "unknown_tool" &&
-      toolIds.length > 0 &&
-      toolIds.every((id) => unknownToolStanding(id, issue.metrics, toolEvidence) !== "missing")
-    )
-      continue;
-    if (
-      kind === "rewrite" &&
-      toolIds.some((id) => dismissedSince(id, Date.parse(issue.firstSeenAt)))
-    )
-      continue;
-    // One change to the same tools is one fix, whichever tool or task raised it;
-    // the tasks it helps are gathered on it.
-    const key =
-      toolIds.length > 0
-        ? [kind, [...toolIds].sort().join("|"), issue.topicId ?? ""].join("~")
-        : [kind, "", issue.taskId ?? "", issue.topicId ?? ""].join("~");
-    const group = own.get(key);
-    if (group) {
-      group.issues.push(issue);
-      if (issue.taskId && !group.taskIds.includes(issue.taskId)) group.taskIds.push(issue.taskId);
-    } else own.set(key, issueSeed(issue, kind, toolIds, issue.toolIds.length - toolIds.length));
-  }
-  seeds.push(...own.values());
-
-  // 2b. Intents no skill covers: a skill each, the busiest few. A fix already open that makes the
-  // same steps one call (`SAME_STEPS_KINDS`) is the same change: it names the intent instead of a
-  // second fix, and the skill comes back if that fix is dismissed.
-  let gapsShown = 0;
-  for (const gap of input.provenOnly
-    ? []
-    : pickSkillGaps(input.intents ?? [], input.skills ?? [], { max: Number.POSITIVE_INFINITY })) {
-    const same = seeds.find(
-      (seed) => SAME_STEPS_KINDS.has(seed.kind) && sameSet(seed.toolIds, gap.steps),
-    );
-    if (same) {
-      if (same.intentId === null) {
-        same.intentId = gap.topicId;
-        same.intentName = gap.name;
-        if (!same.topicIds.includes(gap.topicId)) same.topicIds.unshift(gap.topicId);
-      }
-      continue;
-    }
-    if (gapsShown >= SKILL_GAPS_SHOWN) continue;
-    gapsShown += 1;
-    seeds.push(skillGapSeed(gap, name, input.intentWindowDays ?? TOPIC_WINDOW_DAYS));
   }
 
   // 2c. Session issues that name a change: one fix per change and tools, the worst issue leading.
@@ -548,13 +416,11 @@ export function buildFixes(raw: FixesInput): FixesModel {
     if (issue.metrics.lookAt === true) continue;
     // Only a change that can be stated without the customer's code, for an issue large enough for a row of its own
     // (a stored issue stays open for two runs after it stops being listed). The rest stay issues, with their evidence.
-    const codeFree =
-      input.provenOnly && isImportant(sessionIssueProblem(issue), DEFAULT_PROBLEM_THRESHOLDS)
-        ? codeFreeFix(issue, catalog, name)
-        : null;
-    if (input.provenOnly && !codeFree) continue;
-    const kind = codeFree?.kind ?? sessionIssueFixKind(issue);
-    if (kind === null) continue;
+    const codeFree = isImportant(sessionIssueProblem(issue), DEFAULT_PROBLEM_THRESHOLDS)
+      ? codeFreeFix(issue, catalog, name)
+      : null;
+    if (!codeFree) continue;
+    const { kind } = codeFree;
     // Limits often name no tool: an output limit, a run's limits and a page size stay apart by their issue.
     const key = [
       kind,
@@ -564,8 +430,8 @@ export function buildFixes(raw: FixesInput): FixesModel {
       ...(kind === "model" ? [issue.subjectKey] : []),
     ].join("~");
     const link = sessionIssueLink(issue, input.sessionIssueWindow);
-    const ref = sessionIssueRef(input.projectId, issue, link, input.provenOnly === true);
-    const suggestion = codeFree?.suggestion ?? sessionSuggestion(issue, kind, suggestionContext);
+    const ref = sessionIssueRef(input.projectId, issue, link);
+    const { suggestion } = codeFree;
     const same =
       sessionFixes.get(key) ??
       seeds.find(
@@ -617,18 +483,16 @@ export function buildFixes(raw: FixesInput): FixesModel {
   const fixes = seeds.map((seed) => finish(seed, input, name, colors));
   // Session issues' fixes marked applied: each its own row with before and since, apart from the open list and its totals.
   const measured = (input.sessionApplied ?? []).flatMap((applied): Fix[] => {
-    // A fix named from the cause is one only with proven fixes (`cause-fixes.ts`); the rest as before.
+    // A fix named from the cause where its kind names none (`cause-fixes.ts`).
     const fromCause =
-      input.provenOnly && sessionIssueFixKind(applied.issue) === null
-        ? causeFix(applied.issue, name)
-        : null;
+      sessionIssueFixKind(applied.issue) === null ? causeFix(applied.issue, name) : null;
     const kind = fromCause?.kind ?? sessionIssueFixKind(applied.issue);
     if (kind === null) return [];
     const link = sessionIssueLink(applied.issue, input.sessionIssueWindow);
     const seed = sessionIssueSeed(
       applied.issue,
       kind,
-      sessionIssueRef(input.projectId, applied.issue, link, input.provenOnly === true),
+      sessionIssueRef(input.projectId, applied.issue, link),
       link,
       name,
       fromCause?.suggestion ?? sessionSuggestion(applied.issue, kind, suggestionContext),
@@ -668,7 +532,6 @@ export function buildFixes(raw: FixesInput): FixesModel {
     rewritesOn: input.rewrites !== null,
     overridesAdopted: input.overridesAdopted,
     ...(input.sessionApplied ? { measured } : {}),
-    ...(input.provenOnly ? { provenOnly: true } : {}),
   };
 }
 
@@ -823,130 +686,24 @@ function draftSeed(draft: DraftFixInput): Seed {
   };
 }
 
-function issueSeed(issue: IssueInput, kind: FixKind, toolIds: string[], covered: number): Seed {
-  const listed =
-    typeof issue.metrics.dead === "number"
-      ? issue.metrics.dead
-      : typeof issue.metrics.tools === "number"
-        ? issue.metrics.tools
-        : null;
-  const count =
-    listed !== null && listed > issue.toolIds.length ? listed - covered : toolIds.length;
-  const topK =
-    typeof issue.metrics.suggestedTopK === "number" && typeof issue.metrics.medianTopK === "number"
-      ? { from: Math.round(issue.metrics.medianTopK), to: Math.round(issue.metrics.suggestedTopK) }
-      : null;
-  // A kind this build only knows by its sentence is titled by that sentence.
-  const sentence =
-    !knownIssueKind(issue.kind) && routeFixKind(issue.route) === null ? issue.fix : null;
-  return {
-    id: `issue:${issue.id}`,
-    source: "issue",
-    sourceId: issue.id,
-    aliases: [],
-    kind,
-    status: "open",
-    toolIds,
-    taskIds: issue.taskId ? [issue.taskId] : [],
-    topicIds: issue.topicId ? [issue.topicId] : [],
-    intentId: null,
-    intentName: null,
-    title: { count, topK, sentence },
-    why: issue.claim,
-    effect: null,
-    gain: null,
-    evidence: null,
-    copy: null,
-    apply: false,
-    dismiss: false,
-    revert: false,
-    detail: null,
-    measured: false,
-    score: 0,
-    appliedAt: null,
-    foundAt: issue.firstSeenAt,
-    issues: [issue],
-  };
-}
-
-/** An intent no skill covers, as a skill to add: Copy prompt is its one action, nothing is drafted or stored. */
-function skillGapSeed(gap: SkillGap, name: (id: string) => string, windowDays: number): Seed {
-  const steps = gap.steps.map(name);
-  const title = fixTitle("skill", { tools: steps, intent: gap.name });
-  const strength = strengthOf(gap.runs);
-  return {
-    id: `intent:${gap.topicId}`,
-    source: "intent",
-    sourceId: gap.topicId,
-    aliases: [],
-    kind: "skill",
-    status: "open",
-    toolIds: [...gap.steps],
-    taskIds: [],
-    topicIds: [gap.topicId],
-    intentId: gap.topicId,
-    intentName: gap.name,
-    title: { intent: gap.name },
-    why: `In ${gap.runs} of ${plural(gap.turns, "ask", "asks")} the agent ran ${listOf(steps)}, with no skill used or offered.`,
-    effect: null,
-    gain: null,
-    evidence: {
-      strength,
-      label: EVIDENCE_LABEL[strength],
-      detail: `Seen ${plural(gap.runs, "time", "times")} in this window · No skill used`,
-    },
-    copy: {
-      label: "Copy prompt",
-      text: skillGapPrompt({
-        title,
-        intent: gap.name,
-        turns: gap.turns,
-        steps,
-        runs: gap.runs,
-        inOrder: gap.inOrder,
-        windowDays,
-      }),
-    },
-    apply: false,
-    dismiss: false,
-    revert: false,
-    detail: {
-      source: "intent",
-      changes: [
-        `Write a skill for ${gap.name} that runs ${listOf(steps)} in their usual order.`,
-        "Publish it in Catalog › Skills, and say in its description when to use it.",
-      ],
-      steps: [...gap.steps],
-      caveat: null,
-    },
-    measured: false,
-    score: gap.runs,
-    appliedAt: null,
-    foundAt: null,
-    issues: [],
-  };
-}
-
-/**
- * A session issue as the issue a fix resolves: its kind in words, what
- * happened in numbers, and its Panel on Session issues, on a window the plan
- * allows. An issue last seen before that window opens the page with no Panel:
- * there would be nothing in it.
- */
 /** Sessions a fix's Panel links to for one session issue, newest kept by the signal run first. */
 const REF_SESSIONS = 5;
 
+/**
+ * A session issue as the issue a fix resolves: its kind in words, what
+ * happened in numbers, the sessions it was seen in, and Agent health on a
+ * window the plan allows, where the one issue list names it.
+ */
 function sessionIssueRef(
   projectId: string,
   issue: SessionIssueInput,
   link: SessionIssueLink,
-  /** Proven fixes: name the sessions it was seen in, so the Panel shows its traces. */
-  traces = false,
 ): FixIssueRef {
   const words = sessionIssueWords(issue);
   const problemId = `${issue.kind}:${issue.subjectKey}`;
+  // The sessions it was seen in, so the Panel shows its traces.
   const sessions =
-    traces && issue.exampleSessionIds && issue.exampleSessionIds.length > 0
+    issue.exampleSessionIds && issue.exampleSessionIds.length > 0
       ? issue.exampleSessionIds.slice(0, REF_SESSIONS).map((id) => ({
           id,
           href: issueSessionHref(projectId, id, { issue: problemId, days: link.days }),
@@ -964,11 +721,7 @@ function sessionIssueRef(
     },
     problemId,
     ...(sessions ? { sessions } : {}),
-    href: link.onAgentHealth
-      ? agentHealthHref(projectId, link.days)
-      : link.visible
-        ? problemPeekHref(projectId, { days: link.days }, `${issue.kind}:${issue.subjectKey}`)
-        : problemsHref(projectId, { days: link.days }),
+    href: agentHealthHref(projectId, link.days),
   };
 }
 
@@ -1197,8 +950,8 @@ function finish(
             }),
     };
   }
-  // Proven fixes: the prompt becomes instructions, with Ratel's ids and how to read the runs.
-  if (input.provenOnly && copy && seed.source !== "rewrite") {
+  // The prompt becomes instructions, with Ratel's ids and how to read the runs.
+  if (copy && seed.source !== "rewrite") {
     copy = {
       label: AGENT_INSTRUCTIONS_LABEL,
       text: agentInstructions(copy.text, {

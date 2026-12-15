@@ -1,10 +1,6 @@
-import { PROBLEM_GROUPS, type ProblemGroup } from "@/lib/readings/trace-problems/groups";
-import { PROBLEM_KINDS, type ProblemKind } from "@/lib/readings/trace-problems/types";
-import {
-  DEFAULT_WINDOW_DAYS,
-  parseWindowDays,
-  type WindowDays,
-} from "@/lib/readings/trace-signals/view";
+import type { ProblemGroup } from "@/lib/readings/trace-problems/groups";
+import type { ProblemKind } from "@/lib/readings/trace-problems/types";
+import { DEFAULT_WINDOW_DAYS, type WindowDays } from "@/lib/readings/trace-signals/view";
 
 /**
  * Session issues' URL: which list is open, how it is ordered, the group (or
@@ -12,12 +8,6 @@ import {
  * window. Every default leaves the URL bare,
  * and every link to the page is built here.
  */
-
-/** Group keys from before a group was renamed or split, so old links still open something sensible. */
-const GROUP_ALIASES: Readonly<Record<string, ProblemGroup>> = {
-  tool_choice: "tools",
-  loops: "repeated_work",
-};
 
 /**
  * The one list, of issues by the group of the fix they lead to. A Sessions list
@@ -61,36 +51,6 @@ export const DEFAULT_PROBLEMS_QUERY: ProblemsQuery = {
   kind: null,
   days: DEFAULT_WINDOW_DAYS,
 };
-
-type Search = Readonly<Record<string, string | readonly string[] | undefined>>;
-
-const first = (value: string | readonly string[] | undefined): string | null => {
-  const raw = Array.isArray(value) ? value[0] : value;
-  return typeof raw === "string" ? raw.trim() : null;
-};
-
-/** What a page URL asks for; anything it does not know reads as the default. */
-export function parseProblemsQuery(search: Search, maxDays: number): ProblemsQuery {
-  const view = PROBLEM_VIEWS.find((value) => value === first(search.view)) ?? DEFAULT_PROBLEM_VIEW;
-  const sorts: readonly ProblemSort[] = PROBLEM_SORTS[view];
-  return {
-    view,
-    // A sort of a column the list no longer has (severity, tokens, last seen...) reads as the default.
-    sort: sorts.find((value) => value === first(search.sort)) ?? defaultProblemSort(view),
-    dir: first(search.dir) === "asc" ? "asc" : DEFAULT_PROBLEM_DIRECTION,
-    group:
-      view === "issues"
-        ? (PROBLEM_GROUPS.find(
-            (value) => value === (GROUP_ALIASES[first(search.group) ?? ""] ?? first(search.group)),
-          ) ?? null)
-        : null,
-    kind:
-      view === "issues"
-        ? (PROBLEM_KINDS.find((value) => value === first(search.kind)) ?? null)
-        : null,
-    days: parseWindowDays(search.days, maxDays),
-  };
-}
 
 /**
  * The page on a list, an order, a group or kind and a window. A sort the list does not

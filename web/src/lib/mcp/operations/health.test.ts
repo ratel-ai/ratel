@@ -1152,7 +1152,7 @@ async function goldenRun() {
 
 test("get_agent_health with a model that names no basis: the output from before RP-1800, plus the import issue (RP-1802)", async () => {
   const golden = JSON.parse(
-    readFileSync(new URL("../__fixtures__/agent-health-flag-off.json", import.meta.url), "utf8"),
+    readFileSync(new URL("../__fixtures__/agent-health-no-basis.json", import.meta.url), "utf8"),
   );
   const out = await goldenRun();
   const { importIssues, ...rest } = out.data;

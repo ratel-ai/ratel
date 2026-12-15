@@ -116,11 +116,12 @@ test("Fixes: an archivable row has the archive box beside its action", () => {
   });
   const boxes = attributeValues(on, "data-fix-row-archive");
   assert.ok(boxes.length > 0, "the fixture has rows that can be archived");
-  // The box shares the cell of the row's action ("Copy prompt"), after it.
+  // The box sits in the row's action, after what the row does there.
   const cells = on.split("<td").filter((cell) => cell.includes("data-fix-row-archive"));
   assert.equal(cells.length, boxes.length);
   for (const cell of cells) {
     const box = cell.indexOf("data-fix-row-archive");
-    assert.ok(/<(button|a)\b/.test(cell.slice(0, box).replace(/<button[^>]*$/, "")), cell);
+    assert.ok(cell.indexOf("data-fix-row-action") >= 0, cell);
+    assert.ok(cell.indexOf("data-fix-row-action") < box, cell);
   }
 });

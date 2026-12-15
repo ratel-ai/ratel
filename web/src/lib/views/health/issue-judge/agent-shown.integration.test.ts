@@ -71,7 +71,7 @@ async function seeded(): Promise<{ db: Db }> {
     PROJECT_ID,
     { trigger: "scheduled" },
     jobDeps(db, NOW, [], {
-      storeSessionIssues: (_organization, input) =>
+      storeSessionIssues: (input) =>
         storeSessionIssues({ ...input, thresholds: SHOW_ALL, requireEvidence: false }, db),
     }),
   );
@@ -330,7 +330,7 @@ test("a rule's signal run never misses or resolves an issue Ratel's agent found"
       PROJECT_ID,
       { trigger: "scheduled" },
       jobDeps(db, new Date(ANCHOR_MS + hours * HOUR), [], {
-        storeSessionIssues: (_organization, input) =>
+        storeSessionIssues: (input) =>
           storeSessionIssues({ ...input, thresholds: SHOW_ALL, requireEvidence: false }, db),
       }),
     );

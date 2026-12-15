@@ -51,7 +51,7 @@ export function craftOffered(
   );
 }
 
-/** What the replay did to the stored searches, as a fact on the fix: shown with proven fixes only. */
+/** What the replay did to the stored searches, as a fact on the fix. */
 export function searchesFact(searches: NonNullable<DraftFixInput["searches"]>): {
   label: string;
   value: string;

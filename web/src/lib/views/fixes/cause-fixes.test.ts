@@ -102,7 +102,7 @@ test("cause fixes: each new cause names one change, with its size, its undo and 
     assert.ok(fix!.suggestion.watch.length > 0);
     assert.ok(fix!.suggestion.steps.length <= 3);
   }
-  // The same through the code-free path that proven fixes reads.
+  // The same through the code-free path that Fixes reads.
   assert.deepEqual(codeFreeFix(CUT, null), cut);
 });
 
@@ -121,15 +121,12 @@ test("cause fixes: no fix without a cause shown, at Hypothesis, or for a cause t
   assert.equal(causeFix(issue("error_group", ["fetch_page"], { tier: "supported" })), null);
 });
 
-test("cause fixes: listed with proven fixes only", () => {
-  const issues = [HIDDEN, CUT, GROWTH, STOPPED];
-  const kinds = (provenOnly: boolean) =>
-    buildFixes(fixesInput({ sessionIssues: issues, provenOnly }))
-      .open.filter((fix) => fix.source === "session")
-      .map((fix) => fix.kind)
-      .sort();
-  assert.deepEqual(kinds(false), []);
-  assert.deepEqual(kinds(true), ["fail-clearly", "limit", "limit", "limit"]);
+test("cause fixes: each is listed as a fix of its own", () => {
+  const kinds = buildFixes(fixesInput({ sessionIssues: [HIDDEN, CUT, GROWTH, STOPPED] }))
+    .open.filter((fix) => fix.source === "session")
+    .map((fix) => fix.kind)
+    .sort();
+  assert.deepEqual(kinds, ["fail-clearly", "limit", "limit", "limit"]);
 });
 
 test("stored cause: the new kinds keep their cause and tier; the existing kinds store nothing more", () => {
@@ -406,9 +403,8 @@ test("cause fixes: two chained calls are one tool, with the order as proof and t
 test("cause fixes: a drafted merge of two tools is offered only with a chained issue of the same pair, and is that issue's fix", () => {
   const merge = CRAFTS.find((draft) => draft.kind === "merge_tools")!;
   assert.deepEqual(merge.toolIds, ["find_task", "assign_task"]);
-  const open = (sessionIssues: SessionIssueInput[], provenOnly = true) =>
-    buildFixes(fixesInput({ drafts: [merge], rewrites: [], issues: [], sessionIssues, provenOnly }))
-      .open;
+  const open = (sessionIssues: SessionIssueInput[]) =>
+    buildFixes(fixesInput({ drafts: [merge], rewrites: [], issues: [], sessionIssues })).open;
   // No issue, or one that does not hold: the merge is not offered.
   assert.deepEqual(open([]), []);
   assert.deepEqual(open([{ ...CHAINED, metrics: { ...CHAINED.metrics, chainedShare: 0.8 } }]), []);
@@ -429,12 +425,6 @@ test("cause fixes: a drafted merge of two tools is offered only with a chained i
     assert.equal(fixes[0]!.kind, "merge");
     assert.ok(fixes[0]!.aliases.includes(`session:${CHAINED.id}`));
   }
-  // Without proven fixes, nothing changes: the draft is listed, and the issue names no fix.
-  assert.deepEqual(
-    open([CHAINED], false).map((fix) => fix.kind),
-    ["merge"],
-  );
-  assert.deepEqual(open([CHAINED], false)[0]!.aliases.includes(`session:${CHAINED.id}`), false);
 });
 
 test("stored cause: a fixed call and two chained calls keep their tier", () => {
@@ -521,18 +511,16 @@ test("cause fixes: no model change without the proof: too few runs, too small a 
   assert.equal(causeFix({ ...ROUTED, metrics: stored }), null);
 });
 
-test("cause fixes: two tasks on a costlier model are two fixes, listed with proven fixes only", () => {
+test("cause fixes: two tasks on a costlier model are two fixes", () => {
   const one = { ...ROUTED, subjectKey: "task-one|large-model" };
   const two = {
     ...issue("costlier_model", [], ROUTED.metrics),
     subjectKey: "task-two|large-model",
   };
-  const kinds = (provenOnly: boolean) =>
-    buildFixes(
-      fixesInput({ drafts: [], rewrites: [], issues: [], sessionIssues: [one, two], provenOnly }),
-    ).open.map((fix) => fix.kind);
-  assert.deepEqual(kinds(true), ["model", "model"]);
-  assert.deepEqual(kinds(false), []);
+  const kinds = buildFixes(
+    fixesInput({ drafts: [], rewrites: [], issues: [], sessionIssues: [one, two] }),
+  ).open.map((fix) => fix.kind);
+  assert.deepEqual(kinds, ["model", "model"]);
   assert.deepEqual(storedCause({ kind: "costlier_model", tier: "supported" }), {
     tier: "supported",
   });

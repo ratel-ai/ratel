@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Dismissed, Locked } from "@/components/console/health/v2/issue-list-parts";
 import { ArchivedIssues } from "@/components/console/session-issues/ArchivedIssues";
 import { IssuesTable } from "@/components/console/session-issues/IssueTables";
-import { ParetoLine } from "@/components/console/session-issues/SessionIssuesView";
 import type { DismissedSignal } from "@/lib/readings/trace-signals/dismiss";
 import { formatInteger } from "@/lib/synthesis/traces/v2/format";
 import {
@@ -90,5 +89,15 @@ export function OneIssueList({
         ) : null}
       </div>
     </Section>
+  );
+}
+
+/** The one list's Pareto, one line above it; nothing when no issue counts a call that went wrong. */
+function ParetoLine({ sentence }: { sentence: string | null }) {
+  if (!sentence) return null;
+  return (
+    <p className="text-ui font-medium text-fg" data-one-list-pareto="">
+      {sentence}
+    </p>
   );
 }

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { fingerprintError } from "@/lib/readings/trace-problems/fingerprint";
 import { buildFixes } from "@/lib/views/fixes/build";
 import type { SessionIssueInput } from "@/lib/views/fixes/session-issues";
-import { fixesInput } from "@/lib/views/fixes/test-fixtures";
+import { CHAINED_SESSION_ISSUE, fixesInput } from "@/lib/views/fixes/test-fixtures";
 import { issueFixLinks } from "./fix-links";
 
 /** Each session issue's fix on Fixes, as the Session issues page links it. */
@@ -28,34 +28,29 @@ function issue(
   };
 }
 
-const SLOW = issue({
+/** Errors the tool hides, a cause that holds: a fix known without the customer's code. */
+const HIDDEN_METRICS = {
+  tier: "supported",
+  hiddenRate: 0.2,
+  hiddenCalls: 50,
+  retried: 2,
+  markedFailures: 30,
+  markedRetried: 21,
+  projectMarkedFailures: 80,
+  projectMarkedRetried: 40,
+};
+const HIDDEN = issue({
   id: "a",
-  kind: "slow_call",
-  subjectKey: "export_report",
-  toolIds: ["export_report"],
-  metrics: { maxMs: 48_000 },
-});
-const REDIRECTED = issue({
-  id: "b",
-  kind: "error_group",
-  subjectKey: "download_document|k",
-  toolIds: ["download_document"],
-  error: { ...fingerprintError("use get_document_content instead"), key: "k" },
-});
-const BARE = issue({
-  id: "c",
-  kind: "error_group",
-  subjectKey: "save_note|k",
+  kind: "hidden_error",
+  subjectKey: "save_note|a",
   toolIds: ["save_note"],
-  error: { ...fingerprintError("validation_failed"), key: "k" },
+  severity: "high",
+  occurrences: 40,
+  calls: 40,
+  sessions: 30,
+  metrics: HIDDEN_METRICS,
 });
-const RETRY = issue({
-  id: "d",
-  kind: "retry_while_failing",
-  subjectKey: "save_note|k",
-  toolIds: ["save_note"],
-  error: { ...fingerprintError("validation_failed"), key: "k" },
-});
+const HIDDEN_TOO = { ...HIDDEN, id: "b", subjectKey: "save_note|b" };
 const OUTAGE = issue({
   id: "e",
   kind: "error_burst",
@@ -65,41 +60,30 @@ const OUTAGE = issue({
 });
 
 test("an issue links to the fix that resolves it, by the issue's id on the page; an issue with no fix has no link", () => {
-  const model = buildFixes(fixesInput({ sessionIssues: [SLOW, REDIRECTED, BARE, RETRY, OUTAGE] }));
+  const model = buildFixes(fixesInput({ sessionIssues: [HIDDEN, HIDDEN_TOO, OUTAGE] }));
   const links = issueFixLinks("p1", model.open);
-  assert.deepEqual(links["slow_call:export_report"], {
+  assert.deepEqual(links["hidden_error:save_note|a"], {
     fixId: "session:a",
     href: "/project/p1/improvement/fixes?peek=session%3Aa",
-    title: "Make export_report faster",
+    title: model.open.find((fix) => fix.id === "session:a")!.title,
     group: "tools",
     action: "Fix",
   });
-  // A change to the descriptions says so.
-  assert.equal(links["error_group:download_document|k"]!.action, "Update description");
-  assert.equal(links["error_group:download_document|k"]!.group, "descriptions");
   // Two issues that ask one change of one tool open the same fix.
-  assert.equal(
-    links["error_group:save_note|k"]!.fixId,
-    links["retry_while_failing:save_note|k"]!.fixId,
-  );
+  assert.equal(links["hidden_error:save_note|b"]!.fixId, "session:a");
   // An outage is nothing to change in the agent.
   assert.equal(links["error_burst:crm_lookup|k"], undefined);
   // Agent health's own issues are linked under their own ids, apart from every session issue's.
-  const health = issueFixLinks("p1", buildFixes(fixesInput()).open);
+  const health = issueFixLinks("p1", buildFixes(fixesInput({ sessionIssues: [] })).open);
   assert.ok(Object.keys(health).length > 0);
   for (const id of Object.keys(health)) assert.match(id, /^health:/);
 });
 
 test("an issue that joined a fix another source opened links to that fix", () => {
-  const notify = issue({
-    id: "f",
-    kind: "retry_while_failing",
-    subjectKey: "notify|k",
-    toolIds: ["notify"],
-    error: { ...fingerprintError("validation_failed"), key: "k" },
-  });
-  const model = buildFixes(fixesInput({ sessionIssues: [notify] }));
-  const link = issueFixLinks("p1", model.open)["retry_while_failing:notify|k"]!;
-  assert.match(link.fixId, /^issue:/);
-  assert.equal(link.title, "Make notify fail clearly");
+  const model = buildFixes(fixesInput({ sessionIssues: [CHAINED_SESSION_ISSUE] }));
+  const link = issueFixLinks("p1", model.open)[
+    `${CHAINED_SESSION_ISSUE.kind}:${CHAINED_SESSION_ISSUE.subjectKey}`
+  ]!;
+  assert.equal(link.fixId, "craft:c-merge");
+  assert.equal(link.title, "Merge find_task and assign_task");
 });

@@ -61,10 +61,6 @@ export const FIX_GROUP_LINES: Readonly<Record<FixGroup, string>> = {
   ranking: "How many results each search returns.",
 };
 
-/** Proven fixes: the tools line, where a fix's Panel shows the instructions to copy. */
-export const PROVEN_TOOLS_LINE =
-  "Changes in your tool server. Open one for the instructions for your coding agent.";
-
 /** Each table's anchor on Fixes (`#fixes-tools`). */
 export function groupAnchor(group: FixGroup): string {
   return `fixes-${group}`;

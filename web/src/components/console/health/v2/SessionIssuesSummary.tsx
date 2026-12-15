@@ -14,7 +14,6 @@ import { savingStats } from "@/components/console/session-issues/saving-stats";
 import { windowPhrase } from "@/lib/readings/trace-signals/view";
 import { formatInteger, formatPercent } from "@/lib/synthesis/traces/v2/format";
 import { FOCUS_TARGET, type IssueRow } from "@/lib/views/health/session-issues/page-model";
-import { problemPeekHref } from "@/lib/views/health/session-issues/paths";
 import type { SessionIssuesSummaryModel } from "@/lib/views/health/session-issues/summary-row";
 import { NounTitle } from "./NounTitle";
 
@@ -22,8 +21,9 @@ import { NounTitle } from "./NounTitle";
  * Session issues on the Summary, right under its issues
  * (`cloud-health-session-issues`): only the few issues behind most of the
  * waste (the Pareto). One sentence, the chart, what fixing them saves, and
- * one row per issue: what it is, how often, what it causes, its share. Each
- * row opens it on the Session issues page, which lists every issue.
+ * one row per issue: what it is, how often, what it causes, its share. Shown
+ * when the one issue list could not be read: each row and the link open Agent
+ * health on the same window again, whose one list names every issue.
  */
 
 export function SessionIssuesSummary({ model }: { model: SessionIssuesSummaryModel }) {
@@ -77,10 +77,8 @@ function FixFirst({ model }: { model: SessionIssuesSummaryModel }) {
   const router = useRouter();
   const focus = model.focus!;
   const few = model.top.length;
-  const open = (row: IssueRow) =>
-    router.push(
-      problemPeekHref(model.projectId, { view: "issues", days: model.windowDays }, row.id),
-    );
+  // Agent health lists every issue: a row opens it on the same window.
+  const open = () => router.push(model.href);
   const columns: Column<IssueRow>[] = [
     {
       id: "rank",

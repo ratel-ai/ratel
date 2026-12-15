@@ -130,7 +130,7 @@ async function run(db: Db, now: Date, over: Partial<ComputeJobDeps> = {}) {
     PROJECT_ID,
     { trigger: "scheduled" },
     jobDeps(db, now, [], {
-      storeSessionIssues: async (_organization, input) => {
+      storeSessionIssues: async (input) => {
         const written = await storeSessionIssues(
           { ...input, thresholds: SHOW_ALL, requireEvidence: false },
           db,
@@ -415,7 +415,7 @@ test("a failure in the step is caught and the signal run still completes; a run 
       ...jobDeps(db, runAt(1), [], {
         storeSessionIssues: async () => {
           calls += 1;
-          return null;
+          return { issues: 0, opened: 0, resolved: 0, capped: false };
         },
       }),
       // The run's own steps read the clock a few times; from the sixth reading on, the budget is spent.
@@ -700,10 +700,7 @@ test("a fix applied on an issue with a target keeps that target and later readin
   const { client, db } = await seeded();
   // The evidence check on, as in production, with every issue large enough for a row.
   const proven = {
-    storeSessionIssues: async (
-      _organization: unknown,
-      input: Parameters<typeof storeSessionIssues>[0],
-    ) =>
+    storeSessionIssues: async (input: Parameters<typeof storeSessionIssues>[0]) =>
       storeSessionIssues(
         {
           ...input,

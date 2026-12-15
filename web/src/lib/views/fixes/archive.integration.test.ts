@@ -72,7 +72,7 @@ async function run(db: Db, now: Date) {
     PROJECT_ID,
     { trigger: "scheduled" },
     jobDeps(db, now, [], {
-      storeSessionIssues: (_organization, input) =>
+      storeSessionIssues: (input) =>
         storeSessionIssues({ ...input, thresholds: SHOW_ALL, requireEvidence: false }, db),
     }),
   );

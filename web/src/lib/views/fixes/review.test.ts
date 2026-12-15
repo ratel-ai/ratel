@@ -29,8 +29,6 @@ test("a fix is tested when a replay or a savings figure measured it", () => {
   // Counted round trips alone are not a measured effect: no tokens, cost or waiting.
   assert.equal(isTested(byId(model.open, "craft:c-merge")), false);
   assert.equal(isTested(byId(measured.open, "craft:c-merge")), true);
-  // Nothing measured.
-  assert.equal(isTested(byId(model.open, "issue:i-retry")), false);
 });
 
 test("a session issue's expected gain is a bound, not a test: its fix is not tested", () => {
@@ -102,13 +100,18 @@ test("the measured effect: savings, else a replay, else nothing", () => {
     delta: "+40 pts",
     direction: "up",
   });
-  assert.equal(measuredEffect(byId(model.open, "issue:i-retry")), null);
   assert.equal(measuredEffect(byId(model.open, "craft:c-merge")), null);
 });
 
 test("the problem: an unused tool's days, else the issue's figure, else what the source counted", () => {
   // "Not called in 30 days" says more about a retire than the issue's share of turns.
-  assert.deepEqual(problemFigure(byId(model.open, "craft:c-retire")), {
+  const merge = byId(model.open, "craft:c-merge");
+  const retire: Fix = {
+    ...merge,
+    kind: "retire",
+    evidence: { strength: "strong", label: "Strong", detail: "Not called in 30 days" },
+  };
+  assert.deepEqual(problemFigure(retire), {
     display: "30 days",
     caption: "Not called",
   });
@@ -130,9 +133,9 @@ test("the problem: an unused tool's days, else the issue's figure, else what the
         : rewrite.detail,
   };
   assert.deepEqual(problemFigure(once), { display: "1", caption: "Search missed it" });
-  const draft = byId(model.open, "craft:c-tighten");
+  const draft = merge;
   assert.deepEqual(problemFigure({ ...draft, issues: [] }), {
-    display: "6",
+    display: "40",
     caption: "Times seen",
   });
   assert.deepEqual(
@@ -266,7 +269,7 @@ test("filter options: kinds in order, tasks and tools by name, and a filter the 
   assert.equal(options.kinds.find((kind) => kind.value === "merge")?.label, FIX_KIND_LABELS.merge);
   assert.deepEqual(
     options.tasks.map((option) => option.label),
-    ["Check an order", "Hand a task over", "Notify the owner", "Rare one"],
+    ["Check an order", "Hand a task over"],
   );
   assert.deepEqual(
     options.tools.map((option) => option.label),

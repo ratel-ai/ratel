@@ -37,7 +37,7 @@ export function FocusedScore({
   score: HealthScoreView;
   /** The issue list's categories, in its order: the first fix among their rows is the card's button. */
   categories: readonly LeadCategory[];
-  /** The issues the list says to fix first (`sessionIssues`): the first one leads when it opens a fix. */
+  /** The issues the list says to fix first: the first one leads when it opens a fix. */
   fixFirst?: readonly string[];
   /** The reading is early: the score is provisional, so no change and no trend. */
   early: boolean;

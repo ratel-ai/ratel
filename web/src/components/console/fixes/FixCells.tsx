@@ -95,16 +95,14 @@ export function ProblemValue({
 
 /**
  * What a test on past runs measured, bold: the savings over the URL's period, else a replay of
- * past searches ("+46 pts found"). A dash when nothing was measured, never a guess. With `icons`
- * (`sessionIssues`), savings show one icon per measure.
+ * past searches ("+46 pts found"). A dash when nothing was measured, never a guess. Savings show
+ * one icon per measure.
  */
 export function MeasuredEffectValue({
   fix,
-  icons = false,
   className,
 }: {
   fix: Pick<Fix, "source" | "detail" | "effect" | "gain">;
-  icons?: boolean;
   className?: string;
 }) {
   const [period] = useSavingsPeriod();
@@ -114,7 +112,7 @@ export function MeasuredEffectValue({
       <EffectValue
         effect={fix.effect}
         gain={fix.gain}
-        icons={icons}
+        icons
         className={cn("font-medium", className)}
       />
     );

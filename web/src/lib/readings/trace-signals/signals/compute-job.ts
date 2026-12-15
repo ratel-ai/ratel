@@ -195,10 +195,7 @@ export interface ComputeJobDeps {
    * Store the window's session issues once the run is persisted; a seam Session issues'
    * registration fills (`views/health/session-issues/register.ts`).
    */
-  storeSessionIssues?: (
-    organization: { id: string } | null,
-    input: SessionIssuesReading,
-  ) => Promise<SessionIssuesStored | null>;
+  storeSessionIssues?: (input: SessionIssuesReading) => Promise<SessionIssuesStored>;
   /**
    * Queue the issue judge once the session issues are stored; a seam the issue judge's
    * registration fills (`views/health/issue-judge/register.ts`). It checks whether a model is
@@ -956,32 +953,30 @@ async function sessionIssuesFor(
     run_id: reading.runId,
     window_days: reading.windowDays,
   };
-  let stored: SessionIssuesStored | null;
+  let stored: SessionIssuesStored;
   try {
     const now = deps.now();
     if (now.getTime() - startedAt.getTime() >= deps.timeBudgetMs) {
       logger.warn(fields, "session issues store skipped over time budget");
       return;
     }
-    stored = await deps.storeSessionIssues(organization ?? null, {
+    stored = await deps.storeSessionIssues({
       projectId,
       runId: reading.runId,
       window: reading.window,
       windowDays: reading.windowDays,
       now,
     });
-    if (stored) {
-      logger.info(
-        {
-          ...fields,
-          issues: stored.issues,
-          issues_new: stored.opened,
-          issues_resolved: stored.resolved,
-          capped: stored.capped,
-        },
-        "session issues stored",
-      );
-    }
+    logger.info(
+      {
+        ...fields,
+        issues: stored.issues,
+        issues_new: stored.opened,
+        issues_resolved: stored.resolved,
+        capped: stored.capped,
+      },
+      "session issues stored",
+    );
   } catch (err) {
     logger.error({ err, ...fields }, "session issues store failed");
     reportServerException(err, `project:${projectId}`, {
@@ -989,7 +984,7 @@ async function sessionIssuesFor(
     });
     return;
   }
-  if (stored) await queueIssueJudge(projectId, organization ?? null, deps);
+  await queueIssueJudge(projectId, organization ?? null, deps);
 }
 
 /** Best-effort: the judge reads what the run stored, so a failed enqueue never fails the run. */

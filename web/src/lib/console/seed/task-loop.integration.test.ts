@@ -11,7 +11,8 @@ import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite, organizations } from "@/lib/platform/db/test-support";
 import { projects } from "@/lib/platform/projects/schema";
-import { traceSignalRuns, traceSignals } from "@/lib/readings/trace-signals/schema";
+import { traceSessionIssues } from "@/lib/readings/session-issues/schema";
+import { traceSignalRuns } from "@/lib/readings/trace-signals/schema";
 import { latestFixDraft } from "@/lib/views/fix-drafts/store";
 import { buildFixes } from "@/lib/views/fixes/build";
 import { fixesInput } from "@/lib/views/fixes/test-fixtures";
@@ -153,18 +154,31 @@ test("stored project fixes seed the demo and repeated runs reuse the shipment", 
         },
       },
     });
+    // Each task tool hides its errors in successful results, and the cause holds: a fix that is
+    // known without the customer's code, and one the simulator can replay.
     for (const [position, tool] of ["lookup_order", "track_parcel"].entries()) {
-      await db.insert(traceSignals).values({
+      await db.insert(traceSessionIssues).values({
         projectId: PROJECT,
-        kind: "first_try_miss",
-        subjectKind: "tool",
+        kind: "hidden_error",
         subjectKey: tool,
-        subject: { ids: [tool] },
-        severity: 0.8 - position * 0.1,
-        impact: 10,
-        n: 12,
-        metrics: { route: "rewrite_description" },
-        evidence: {},
+        toolIds: [tool],
+        severity: "high",
+        occurrences: 40 - position,
+        calls: 40,
+        sessions: 30,
+        toolMs: 120_000,
+        argsBytes: 0,
+        metrics: {
+          tier: "supported",
+          hiddenRate: 0.2,
+          hiddenCalls: 50,
+          retried: 2,
+          markedFailures: 30,
+          markedRetried: 21,
+          projectMarkedFailures: 80,
+          projectMarkedRetried: 40,
+        },
+        windowDays: 30,
         firstSeenAt: new Date(NOW.getTime() - (10 + position) * DAY),
         lastSeenAt: NOW,
       });

@@ -19,9 +19,10 @@ import type { SuggestionRow } from "@/lib/views/quality/suggestions";
 
 /**
  * Which engine the fix came from. Never shown; it decides the actions that
- * exist. `intent`: an intent's own numbers (a skill for an intent no skill
- * covers, `skill-gaps.ts`). `session`: a stored session issue that names a
- * change (`session-issues.ts`).
+ * exist. `issue` and `intent` (an issue of Agent health, an intent no skill
+ * covers) build no fix of their own any more: `issue` names a source that
+ * could not be read, and both are kept for the ids recorded before.
+ * `session`: a stored session issue that names a change (`session-issues.ts`).
  */
 export type FixSource = "rewrite" | "craft" | "issue" | "intent" | "session";
 
@@ -72,8 +73,8 @@ export interface FixIssueRef {
   /** Set on a session issue: its id on Session issues (`<kind>:<subject>`), which is where it opens. Absent on Agent health's own. */
   problemId?: string;
   /**
-   * Set on a session issue with proven fixes: up to five sessions it was seen in,
-   * each opening with the issue's calls marked. Absent otherwise.
+   * Set on a session issue: up to five sessions it was seen in, each opening with
+   * the issue's calls marked. Absent when it kept none.
    */
   sessions?: { id: string; href: string }[];
 }
@@ -186,7 +187,7 @@ export interface RewriteDetail {
 /** A drafted change's panel: what it is, what it is worth, and the change to paste. */
 export interface CraftDetail {
   source: "craft";
-  /** The drafted kind, for its small drawing of the change (KindMotion). */
+  /** The drafted kind. */
   craftKind: CraftKind;
   /** What this kind of change is, in one or two plain sentences. */
   plain: string;
@@ -357,9 +358,4 @@ export interface FixesModel {
   rewritesOn: boolean;
   /** True only when a runtime fetched the overrides recently, so an applied rewrite reaches the agent. */
   overridesAdopted: boolean | null;
-  /**
-   * Set when proven fixes is on: effects show an icon per measure, a fix's Panel
-   * shows its issues' traces and a shorter change. Absent otherwise.
-   */
-  provenOnly?: true;
 }

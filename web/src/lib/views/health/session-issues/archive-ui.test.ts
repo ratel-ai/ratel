@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { FixesPage } from "@/components/console/fixes/FixesPage";
 import { OneIssueList } from "@/components/console/health/focused/OneIssueList";
-import { SessionIssuesView } from "@/components/console/session-issues/SessionIssuesView";
 import {
   buildProblemsDemo,
   PROBLEMS_DEMO_DAYS,
@@ -85,19 +84,8 @@ test("an archived issue leaves the list and the Pareto; the sentence says how ma
     sentence?.replace(/ 2 issues archived are left out\.$/, ""),
   );
 
-  for (const html of [
-    render(createElement(OneIssueList, { model, now: NOW })),
-    render(
-      createElement(SessionIssuesView, {
-        model: on,
-        windows: [],
-        now: NOW,
-        oneList: true,
-        health: model.health,
-        archivedHealth: ARCHIVED_HEALTH,
-      }),
-    ),
-  ]) {
+  {
+    const html = render(createElement(OneIssueList, { model, now: NOW }));
     assert.match(html, /Archived \(2\)/);
     assert.match(html, /2 issues archived are left out\./);
     assert.deepEqual(

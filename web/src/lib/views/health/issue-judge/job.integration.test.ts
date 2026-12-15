@@ -66,7 +66,7 @@ async function seeded(over: (db: Db) => Parameters<typeof jobDeps>[3] = () => ({
     PROJECT_ID,
     { trigger: "scheduled" },
     jobDeps(db, runAt(0), [], {
-      storeSessionIssues: (_organization, input) =>
+      storeSessionIssues: (input) =>
         storeSessionIssues({ ...input, thresholds: SHOW_ALL, requireEvidence: false }, db),
       ...over(db),
     }),

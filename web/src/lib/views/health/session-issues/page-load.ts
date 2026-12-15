@@ -7,7 +7,7 @@ import {
 import { analyzeProblems } from "@/lib/readings/trace-problems/analyze";
 import type { ProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
 import { readAgentFoundRows, readIssueFindings, readModelReadRows } from "../issue-judge/store";
-import { buildProblemsPage, EMPTY_PROBLEM_ANALYSIS, type ProblemsPageModel } from "./page-model";
+import { buildProblemsPage, type ProblemsPageModel } from "./page-model";
 import type { ProblemsQuery } from "./paths";
 import { readRunSummaries } from "./run-summaries";
 import { readArchivedIssueKeys } from "./stored";
@@ -94,7 +94,7 @@ export async function readProblemsPage(
   });
 }
 
-/** The page's read under the statement timeout; throws on failure (the page falls back). */
+/** The page's read under the statement timeout; throws on failure (the caller falls back). */
 export function loadProblemsPage(
   request: ProblemsPageRequest,
   db?: BoundReadDb,
@@ -103,15 +103,4 @@ export function loadProblemsPage(
     operation: "session_issues_page",
     ...(db ? { db } : {}),
   });
-}
-
-/** What the page shows when its read failed: its frame and an error, never an empty project. */
-export function unavailableProblemsPage(
-  projectId: string,
-  query: ProblemsQuery,
-): ProblemsPageModel {
-  return {
-    ...buildProblemsPage({ projectId, query, analysis: EMPTY_PROBLEM_ANALYSIS }),
-    state: "unavailable",
-  };
 }

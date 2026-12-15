@@ -6,7 +6,6 @@ import { fixSavingsText } from "./period";
 import { findFix, fixStats } from "./select";
 import {
   callsNeeded,
-  EXPECTED_EFFECT_NOTE,
   MEASURE_MAX_CALLS,
   MEASURE_MIN_CALLS,
   MEASURE_MIN_DAYS,
@@ -125,9 +124,34 @@ test("a stored waste, baseline and reading are read back strictly", () => {
   assert.equal(parseFixAfter({ times: 3, calls: 3, sessions: 2, days: 9 }), null);
 });
 
-test("a session issue's fix shows what its issue wastes as its effect, said as a ceiling, and keeps its place in the list", () => {
-  const plain = buildFixes(fixesInput({ sessionIssues: [issue()] }));
-  const withWaste = buildFixes(fixesInput({ sessionIssues: [issue({ waste: WASTE })] }));
+/**
+ * Errors the tool hides, a cause that holds: an issue whose fix is known without the
+ * customer's code (`cause-fixes.ts`), so it is listed.
+ */
+function hidden(over: Partial<SessionIssueInput> = {}): SessionIssueInput {
+  return issue({
+    kind: "hidden_error",
+    severity: "high",
+    occurrences: 40,
+    calls: 40,
+    sessions: 30,
+    metrics: {
+      tier: "supported",
+      hiddenRate: 0.2,
+      hiddenCalls: 50,
+      retried: 2,
+      markedFailures: 30,
+      markedRetried: 21,
+      projectMarkedFailures: 80,
+      projectMarkedRetried: 40,
+    },
+    ...over,
+  });
+}
+
+test("a session issue's fix shows what its issue wastes as its effect, with the target it assumes, and keeps its place in the list", () => {
+  const plain = buildFixes(fixesInput({ sessionIssues: [hidden()] }));
+  const withWaste = buildFixes(fixesInput({ sessionIssues: [hidden({ waste: WASTE })] }));
   const before = findFix(plain.open, "session:11111111-1111-4111-8111-111111111111")!;
   const fix = findFix(withWaste.open, "session:11111111-1111-4111-8111-111111111111")!;
   // No waste stored (an older row): not measured, as before.
@@ -136,7 +160,10 @@ test("a session issue's fix shows what its issue wastes as its effect, said as a
     fix.effect?.value,
     `−57 failed calls · −${formatDuration(88_000)} waiting per month`,
   );
-  assert.equal(fix.effect?.detail, EXPECTED_EFFECT_NOTE);
+  assert.equal(
+    fix.effect?.detail,
+    "if share of export_report's calls that hide an error in a successful result: from 20% to 0%",
+  );
   assert.equal(fix.gain?.windowDays, 30);
   // It ranks by its issue, where it ranked without the effect.
   assert.deepEqual(fix.rank, before.rank);
@@ -165,18 +192,15 @@ test("a session issue's fix shows what its issue wastes as its effect, said as a
 });
 
 test("two issues behind one fix add up what they waste", () => {
-  const error = issue({
+  const error = hidden({
     id: "22222222-2222-4222-8222-222222222222",
-    kind: "error_group",
-    subjectKey: "save_note|k",
+    subjectKey: "save_note|a",
     toolIds: ["save_note"],
-    error: { key: "k", template: "validation_failed", errorClass: "validation", noDetail: true },
     waste: WASTE,
   });
-  const ended = issue({
+  const ended = hidden({
     id: "33333333-3333-4333-8333-333333333333",
-    kind: "ended_on_failure",
-    subjectKey: "save_note",
+    subjectKey: "save_note|b",
     toolIds: ["save_note"],
     waste: { ...WASTE, share: 0.06, calls: 5, failedCalls: 5, ms: 2_000 },
   });
@@ -257,7 +281,7 @@ test("applied session fixes are listed apart, with their measurement and a way b
     [model.open, model.applied, model.stats],
     [plain.open, plain.applied, plain.stats],
   );
-  // Not read (the flag is off): the model has no such list at all, as before.
+  // Not read: the model has no such list at all.
   assert.equal("measured" in buildFixes(fixesInput()), false);
 });
 
@@ -327,7 +351,7 @@ test("a fix with a kept target is read on that number: reached, better, no chang
   );
 });
 
-test("with proven fixes, a share waits for the calls that would have shown it: never fewer than before", () => {
+test("a share waits for the calls that would have shown it: never fewer than ten", () => {
   // (1 - p0)^n <= 0.05: a common issue needs few calls, a rare one many, never under 10, at most 1,000.
   assert.equal(callsNeeded(0.5), MEASURE_MIN_CALLS);
   assert.equal(callsNeeded(0.29), MEASURE_MIN_CALLS);
@@ -358,23 +382,18 @@ test("with proven fixes, a share waits for the calls that would have shown it: n
     readAt: "2026-11-30T00:00:00.000Z",
     target: { value: 0, base },
   });
-  // Off: 60 calls are enough, as before, and nothing new is said.
-  const before = measureFix(baseline as never, after(60));
-  assert.equal(before.verdict, "working");
-  assert.equal(before.calls, undefined);
-  // On: 60 calls could miss an issue in 2% of them; 149 are needed.
-  const early = measureFix(baseline as never, after(60), { sampleSize: true });
+  // 60 calls could miss an issue in 2% of them; 149 are needed.
+  const early = measureFix(baseline as never, after(60));
   assert.equal(early.verdict, "early");
   assert.deepEqual(early.calls, { needed: 149, since: 60 });
   assert.match(early.sentence, /A verdict needs 7 days and 149 calls, 60 so far: fewer could miss/);
-  const read = measureFix(baseline as never, after(150), { sampleSize: true });
+  const read = measureFix(baseline as never, after(150));
   assert.equal(read.verdict, "working");
   assert.deepEqual(read.calls, { needed: 149, since: 150 });
   // A target that is not a share is read as before.
   const ms = measureFix(
     { ...baseline, target: { ...target, unit: "ms" as const, now: 9_000, goal: 2_000 } } as never,
     { ...after(60), target: { value: 1_500, base: 60 } },
-    { sampleSize: true },
   );
   assert.equal(ms.verdict, "working");
   assert.equal(ms.calls, undefined);

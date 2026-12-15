@@ -25,7 +25,7 @@ import type { SessionIssueInput } from "./session-issues";
  * already holds in the project's own traces. A change no trace can show (a
  * longer time limit: no run passes the limit) is never a step of a fix; it is
  * said apart, as not provable. Without a proof there is no fix, and the issue
- * stays an issue. Shown with proven fixes only. Pure.
+ * stays an issue. Pure.
  */
 
 /** How much of a repeated-call row the fix covers: its calls sent again after an answer, of every call after the first of each run. */

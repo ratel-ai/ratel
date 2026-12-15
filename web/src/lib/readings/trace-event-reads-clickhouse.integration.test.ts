@@ -44,7 +44,6 @@ import {
   listQueryIntentsForMatching,
   recordQueryIntentOccurrences,
 } from "@/lib/readings/query-intents/queries";
-import { readRecentBursts } from "@/lib/readings/session-issues/bursts";
 import {
   readProblemEvents,
   readSessionProblemEvents,
@@ -324,19 +323,6 @@ test("the query, topic, session-issue and explorer reads give the same rows", {
     ),
   );
   assert.ok(messages.size > 0);
-  const bursts = await same(() =>
-    readRecentBursts(pg.db as never, {
-      projectId: PROJECT_ID,
-      now: new Date("2026-12-10T20:00:00Z"),
-      thresholds: {
-        ...DEFAULT_PROBLEM_THRESHOLDS,
-        burstMinErrors: 2,
-        burstMinSessions: 2,
-        minIssueSessions: 1,
-      },
-    }),
-  );
-  assert.ok(Array.isArray(bursts));
 });
 
 test("an intent graph fold gives the same graph with the events only in ClickHouse", {

@@ -190,16 +190,6 @@ const FIX_SENTENCE: readonly (readonly [RegExp, FixKind])[] = [
   [/^combine\b/i, "combine"],
 ];
 
-/** Whether this build has a row for the issue kind (else its fix is read from its route or sentence). */
-export function knownIssueKind(kind: string): boolean {
-  return KNOWN_KINDS.has(kind) || kind in KIND_FIX;
-}
-
-/** The fix a route names, or null for routes that are not a change a person makes. */
-export function routeFixKind(route: string | null | undefined): FixKind | null {
-  return route && route in ROUTE_FIX ? ROUTE_FIX[route]! : null;
-}
-
 export interface IssueFixInput {
   kind: string;
   /** The route the detector stored (`metrics.route`), or null. */

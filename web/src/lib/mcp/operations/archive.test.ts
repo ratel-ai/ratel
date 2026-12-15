@@ -179,7 +179,7 @@ test("ids are read as get_session_issues and list_fixes give them", () => {
 
 /**
  * The two reads with archiving (RC-2079): `get_session_issues` and `list_fixes` leave archived
- * items out by default, list them apart with `includeArchived`, and refuse it while the flag is off.
+ * items out by default, and list them apart with `includeArchived`.
  */
 
 const ARCHIVED_AT = "2026-12-09T08:00:00.000Z";

@@ -3,8 +3,6 @@ import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { TimeBudgetError } from "@/lib/ledger/turn-pages";
 import { HALLUCINATION_RULE_VERSION } from "@/lib/readings/trace-signals/hallucinations/kinds";
-import { recordHallucinations } from "@/lib/readings/trace-signals/hallucinations/run";
-import { hallucinationRunDeps } from "@/lib/readings/trace-signals/hallucinations/run-job";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
 import {
   count,
@@ -21,7 +19,7 @@ import { fresh, times } from "@/lib/readings/trace-signals/signals/test-fixtures
  * One signal run over a migrated database: the window's hallucinations are
  * written from the ledger, the calls' error text and the tool each call asked
  * for; the counts land in the run summary; no message reaches a row; a second
- * run gives the same rows; with the switch off nothing is written. Every
+ * run gives the same rows. Every
  * message here is invented.
  */
 

@@ -1,5 +1,4 @@
 import { projectRoot } from "@/lib/console/navigation";
-import type { RecentBurst } from "@/lib/readings/session-issues/bursts";
 import {
   agentHealthHref,
   type HealthPageModel,
@@ -11,7 +10,6 @@ import type { Suggestion } from "@/lib/synthesis/dashboard";
 import type { TraceAggregateSummary, TraceDailyAggregate } from "@/lib/synthesis/traces/queries";
 import { fixHref } from "@/lib/views/fixes/href";
 import type { Fix } from "@/lib/views/fixes/types";
-import { problemPeekHref } from "@/lib/views/health/session-issues/paths";
 import { healthUnlock } from "@/lib/views/health/unlock";
 import { type Attention, buildAttention } from "@/lib/views/home/attention";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
@@ -81,7 +79,6 @@ export function overviewAttention({
   unanswered,
   contextSuggestions,
   contextSplit,
-  bursts,
 }: {
   projectId: string;
   window: OverviewWindow;
@@ -98,8 +95,6 @@ export function overviewAttention({
   unanswered: readonly UnansweredIntent[];
   contextSuggestions: readonly Suggestion[];
   contextSplit: ContextSplit | null;
-  /** Errors that hit several sessions at once in the last day; empty or left out when the session fixes are off or the read failed. */
-  bursts?: readonly RecentBurst[];
 }): Attention {
   const root = projectRoot(projectId);
   const healthHref = health ? agentHealthHref(projectId, healthWindow) : null;
@@ -118,18 +113,6 @@ export function overviewAttention({
       : null
     : pendingRewrites;
   return buildAttention({
-    ...(bursts === undefined
-      ? {}
-      : {
-          bursts: bursts.map((burst) => ({
-            id: burst.groupId,
-            toolId: burst.toolId,
-            errorClass: burst.error.errorClass,
-            sessions: burst.sessions,
-            // The burst's own issue, in Outages: every error is an issue on Session issues.
-            href: problemPeekHref(projectId, {}, `error_burst:${burst.groupId}`),
-          })),
-        }),
     errors: {
       count: traces?.errorCount ?? 0,
       total: traces?.count ?? 0,

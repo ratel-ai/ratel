@@ -109,7 +109,7 @@ export function sessionIssueFixKind(
       return "prerequisite";
     case "run_no_answer":
       // What stops the run is in the customer's setup, and nothing in the traces says which change lets it answer.
-      // With proven fixes, a driver and runs stopped at the limit name one (`cause-fixes.ts`).
+      // A driver and runs stopped at the limit name one (`cause-fixes.ts`).
       return null;
     case "answer_truncated":
     case "context_growth":
@@ -119,7 +119,7 @@ export function sessionIssueFixKind(
     case "costlier_model":
     case "never_works":
     case "time_limit_cut":
-      // A fix is named from the cause, with proven fixes only (`cause-fixes.ts`), not from the kind alone.
+      // A fix is named from the cause (`cause-fixes.ts`), not from the kind alone.
       return null;
     case "segment_outlier":
       // One harness calls the tool wrong: the tool's schema and description are what every harness reads.
@@ -389,32 +389,28 @@ export function sessionIssueWords(issue: SessionIssueInput): {
 
 const DAY_MS = 86_400_000;
 
-/** What the Session issues page can show the reader: the plan's longest window, and when Fixes is read. */
+/** What Agent health can show the reader: the plan's longest window, and when Fixes is read. */
 export interface SessionIssueWindow {
   /** The plan's Agent health window in days (`agentHealthWindowDays`). */
   planDays: number;
   /** Epoch ms. */
   now: number;
-  /** Agent health lists the session issues itself: links open it, not Session issues. */
-  onAgentHealth?: boolean;
 }
 
 export interface SessionIssueLink {
   /** The window the link asks for: never longer than the plan allows. */
   days: WindowDays;
-  /** Whether the issue's last sighting is inside a window the plan allows, so its Panel can open. */
+  /** Whether the issue's last sighting is inside a window the plan allows, so it is listed. */
   visible: boolean;
-  /** Open Agent health, where the issue is listed, not the Session issues page. */
-  onAgentHealth?: boolean;
 }
 
 /**
- * The window a fix's link to its issue opens Session issues on. The signal
+ * The window a fix's link to its issue opens Agent health on. The signal
  * run can read further back than the plan shows (a 30-day run on a 7-day
  * plan), and the page reads the plan's window: the link takes the run's
  * window cut to the plan, widened to the first window the plan allows that
  * still holds the issue's last sighting. When none does, the issue cannot be
- * shown: the link opens the page without a Panel. With no plan given, the
+ * shown, and the fix says when it was last seen. With no plan given, the
  * run's own window stands.
  */
 export function sessionIssueLink(
@@ -427,10 +423,7 @@ export function sessionIssueLink(
   const holds = WINDOW_DAY_OPTIONS.filter((days) => days >= start && days <= planDays).find(
     (days) => issue.lastSeenAt >= window.now - days * DAY_MS,
   );
-  const where = window.onAgentHealth ? { onAgentHealth: true } : {};
-  return holds === undefined
-    ? { days: start, visible: false, ...where }
-    : { days: holds, visible: true, ...where };
+  return holds === undefined ? { days: start, visible: false } : { days: holds, visible: true };
 }
 
 /** Said in the fix when its issue is older than the page can show: when it was last seen, and what the page shows. */
@@ -441,5 +434,5 @@ export function lastSeenNote(issue: Pick<SessionIssueInput, "lastSeenAt">, days:
     year: "numeric",
     timeZone: "UTC",
   });
-  return `Last seen on ${day}, earlier than the ${days} days Session issues shows on your plan.`;
+  return `Last seen on ${day}, earlier than the ${days} days Agent health shows on your plan.`;
 }

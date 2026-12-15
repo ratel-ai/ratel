@@ -143,7 +143,7 @@ export interface ScoreLead {
   topFix: { href: string; title: string } | null;
 }
 
-/** The list's categories as the card reads them: its rows, and the session issues with a fix (`sessionIssues`). */
+/** The list's categories as the card reads them: its rows, and the session issues with a fix. */
 export interface LeadCategory {
   rows: readonly Pick<IssueRow, "key" | "title" | "action">[];
   sessionRows?: readonly { id: string; title: string; fix: { href: string } }[];

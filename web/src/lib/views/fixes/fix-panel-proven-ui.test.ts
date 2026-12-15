@@ -18,7 +18,7 @@ import { fixesInput } from "./test-fixtures";
 import type { Fix, FixGain } from "./types";
 
 /**
- * Proven fixes in the Fixes Panel: the fix's title first, its effect under the
+ * The Fixes Panel: the fix's title first, its effect under the
  * actions as one icon per measure with its words (the list's rows: icons alone), the issues'
  * traces in the Panel, and the change in its sentence and steps with why it holds folded. And
  * archiving one tool of an Agent health row from its Panel. Off, all as before.
@@ -78,10 +78,8 @@ function tooLong(): SessionIssueInput {
   };
 }
 
-const sessionFix = (provenOnly: boolean): Fix => {
-  const model = buildFixes(
-    fixesInput({ sessionIssues: [tooLong()], provenOnly, catalog: CATALOG }),
-  );
+const sessionFix = (): Fix => {
+  const model = buildFixes(fixesInput({ sessionIssues: [tooLong()], catalog: CATALOG }));
   const fix = model.open.find((item) => item.detail.source === "session");
   assert.ok(fix, "an error that states its limit gives a fix");
   return fix!;
@@ -127,8 +125,8 @@ test("effect: with icons each measure is one icon, its figure in its tooltip and
   assert.match(off, /−64 failed calls · −8.8M tokens/);
 });
 
-test("a session issue's sessions reach its fix only with proven fixes, each opening with the issue's calls marked", () => {
-  const ref = sessionFix(true).issues[0]!;
+test("a session issue's sessions reach its fix, each opening with the issue's calls marked", () => {
+  const ref = sessionFix().issues[0]!;
   assert.deepEqual(
     ref.sessions?.map((session) => session.id),
     [SESSION_A, SESSION_B],
@@ -137,10 +135,9 @@ test("a session issue's sessions reach its fix only with proven fixes, each open
     ref.sessions![0]!.href,
     new RegExp(`/health/session-issues/sessions/${SESSION_A}\\?issue=error_group%3Aupdate_doc%7Ck`),
   );
-  assert.equal(sessionFix(false).issues[0]?.sessions, undefined);
 });
 
-test("Fixes Panel, proven: one box, top to bottom: the fix, its instructions, its effect, the actions", () => {
+test("Fixes Panel: one box, top to bottom: the fix, its instructions, its effect, the actions", () => {
   const measured = {
     value: "measured",
     figure: "measured",
@@ -150,17 +147,15 @@ test("Fixes Panel, proven: one box, top to bottom: the fix, its instructions, it
     basis: "runs" as const,
     also: [],
   };
-  const fix: Fix = { ...sessionFix(true), effect: measured, gain: GAIN };
+  const fix: Fix = { ...sessionFix(), effect: measured, gain: GAIN };
   const actions = createElement(
     "button",
     { type: "button", "data-test-actions": "" },
     "Mark applied",
   );
-  const panel = (proven: boolean) =>
-    render(createElement(FixDetail, { fix, actions, projectId: PROJECT, proven }), {
-      pathname: `/project/${PROJECT}/improvement/fixes`,
-    });
-  const on = panel(true);
+  const on = render(createElement(FixDetail, { fix, actions, projectId: PROJECT }), {
+    pathname: `/project/${PROJECT}/improvement/fixes`,
+  });
   assert.match(on, /data-fix-traces=""/);
   // One box: the fix itself, its instructions, its effect, then what to do with it.
   const at = (marker: string) => on.indexOf(marker);
@@ -183,25 +178,18 @@ test("Fixes Panel, proven: one box, top to bottom: the fix, its instructions, it
   assert.ok(on.includes(`data-fix-title="">${fix.title.replaceAll("'", "&#x27;")}<`));
   assert.doesNotMatch(on, /data-effect-icons/);
   assert.match(on, /data-effect-list=""[^]*lucide-circle-x[^]*failed call/);
-  const off = panel(false);
-  assert.doesNotMatch(off, /data-fix-title|data-effect-list/);
 });
 
-test("Fixes Panel, proven: the change as its sentence and steps with why it holds folded", () => {
-  const fix = sessionFix(true);
-  const panel = (proven: boolean) =>
-    render(createElement(FixDetail, { fix, actions: null, projectId: PROJECT, proven }), {
-      pathname: `/project/${PROJECT}/improvement/fixes`,
-    });
-  const on = panel(true);
+test("Fixes Panel: the change as its sentence and steps with why it holds folded", () => {
+  const fix = sessionFix();
+  const on = render(createElement(FixDetail, { fix, actions: null, projectId: PROJECT }), {
+    pathname: `/project/${PROJECT}/improvement/fixes`,
+  });
   assert.deepEqual(attributeValues(on, "data-fix-trace-session"), [SESSION_A, SESSION_B]);
   assert.match(on, /data-fix-change-lead=""/);
   // Why it holds is in a fold, closed: still in the markup, for find-in-page.
   assert.match(on, /Why this change[^]*The rule[^]*Should drop/);
   assert.doesNotMatch(on, /Already holds in your traces\./);
-  const off = panel(false);
-  assert.doesNotMatch(off, /data-fix-traces|data-fix-change-lead|Why this change/);
-  assert.match(off, /Should drop/);
 });
 
 test("Fixes Panel: an Agent health issue's turns are read by its id; a session issue's are not", () => {
@@ -289,18 +277,17 @@ test("Agent health Panel: with archive, each tool of a row of several has the ar
   assert.match(today, /Why it matters[^]*Example turns/);
 });
 
-test("proven: the copy is instructions with Ratel's ids, how to read the runs and the steps; off, the prompt as before", () => {
+test("the copy is instructions with Ratel's ids, how to read the runs and the steps", () => {
   const SETUP = "https://ratel.example/project/p/mcp-setup";
-  const build = (provenOnly: boolean, mcpSetupUrl?: string) =>
+  const build = (mcpSetupUrl?: string) =>
     buildFixes(
       fixesInput({
         sessionIssues: [tooLong()],
-        provenOnly,
         catalog: CATALOG,
         ...(mcpSetupUrl ? { mcpSetupUrl } : {}),
       }),
     ).open.find((item) => item.detail.source === "session")!;
-  const on = build(true, SETUP);
+  const on = build(SETUP);
   assert.equal(on.actions.copy?.label, "Copy instructions");
   const text = on.actions.copy!.text;
   assert.match(text, /^Ratel found a change that would make this agent better/);
@@ -318,22 +305,14 @@ test("proven: the copy is instructions with Ratel's ids, how to read the runs an
   assert.ok(text.includes(`setup: ${SETUP}`));
   assert.match(text, /## Steps\n1\. [^]*5\. /);
   // No public origin: the page is named, without a link.
-  assert.match(build(true).actions.copy!.text, /\(Ratel › MCP\)/);
-  const off = build(false);
-  assert.equal(off.actions.copy?.label, "Copy prompt");
-  assert.doesNotMatch(off.actions.copy!.text, /## Evidence|get_session|## Steps/);
+  assert.match(build().actions.copy!.text, /\(Ratel › MCP\)/);
 });
 
-test("Fixes Panel, proven: the instructions show in a box with their copy button and the MCP setup link", () => {
-  const panel = (proven: boolean) => {
-    const fix = buildFixes(
-      fixesInput({ sessionIssues: [tooLong()], provenOnly: proven, catalog: CATALOG }),
-    ).open.find((item) => item.detail.source === "session")!;
-    return render(createElement(FixDetail, { fix, actions: null, projectId: PROJECT, proven }), {
-      pathname: `/project/${PROJECT}/improvement/fixes`,
-    });
-  };
-  const on = panel(true);
+test("Fixes Panel: the instructions show in a box with their copy button and the MCP setup link", () => {
+  const on = render(
+    createElement(FixDetail, { fix: sessionFix(), actions: null, projectId: PROJECT }),
+    { pathname: `/project/${PROJECT}/improvement/fixes` },
+  );
   assert.match(
     on,
     /data-agent-instructions=""[^]*Instructions for your coding agent[^]*Copy instructions/,
@@ -341,5 +320,4 @@ test("Fixes Panel, proven: the instructions show in a box with their copy button
   assert.match(on, /data-agent-instructions=""[^]*## Evidence[^]*## Steps/);
   assert.ok(on.includes(`href="/project/${PROJECT}/mcp-setup"`));
   assert.match(on, /data-agent-instructions-fade=""/);
-  assert.doesNotMatch(panel(false), /data-agent-instructions/);
 });
