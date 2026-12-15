@@ -8,9 +8,13 @@ import { createElement } from "react";
 import { DashboardView } from "@/components/console/dashboards/DashboardView";
 import { metricQuery } from "@/lib/contracts/query";
 import { loadEachWidget } from "@/lib/views/dashboards/data";
+import { dashboardTimeWindow } from "@/lib/views/dashboards/time-window";
 import type { DashboardWidget, WidgetResult } from "@/lib/views/dashboards/types";
 import { formOf, formWidget } from "@/lib/views/dashboards/widget";
 import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support";
+
+/** The default 7 days, as the page resolves it. */
+const TIME = dashboardTimeWindow({ range: "7d" }, null, new Date("2026-11-24T12:00:00.000Z"));
 
 /** A dashboard streams: its frame and widget slots first, then each widget as its read ends. */
 
@@ -79,7 +83,8 @@ test("the frame and every widget slot draw before any widget's numbers or the fi
       problem: null,
       widgets: WIDGETS.map((widget) => ({ widget, result: pending })),
       facets: pending,
-      timeWindow: { preset: "7d", from: AT, to: AT, today: "2026-11-24" },
+      timeWindow: TIME.picker,
+      range: TIME.range,
       draft: null,
     }),
     { pathname: `/project/${PROJECT_ID}/dashboards/d1` },
@@ -105,7 +110,8 @@ test("an open widget waits for its own numbers only", () => {
       problem: null,
       widgets: WIDGETS.map((widget) => ({ widget, result: new Promise<never>(() => {}) })),
       facets: { model: [], tool: [], service: [], environment: [] },
-      timeWindow: { preset: "7d", from: AT, to: AT, today: "2026-11-24" },
+      timeWindow: TIME.picker,
+      range: TIME.range,
       draft: null,
     }),
     { pathname: `/project/${PROJECT_ID}/dashboards/d1`, search: "?widget=slow" },
