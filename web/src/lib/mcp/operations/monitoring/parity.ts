@@ -143,6 +143,7 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/onboarding/actions.ts#createProjectAction": "create_project",
   "app/onboarding/actions.ts#skipOnboardingStepAction": "onboarding_skip_step",
   "app/onboarding/actions.ts#sandboxStepFactAction": "sandbox_list",
+
   "app/(console)/project/[projectId]/settings/api-keys/connect-actions.ts#createConnectCodeAction":
     { none: "the code is a credential, shown only to a person in the console" },
   "app/(console)/connect/actions.ts#approveDeviceAction": CONNECT_CONSENT,
@@ -356,6 +357,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/alerts/actions.ts#authorizeAlerts": CHECK,
   "lib/views/alerts/destination-actions.ts#changeDestination": "change_alert_destination",
   "lib/views/alerts/preview.ts#loadAlertPreview": "query_monitoring",
+  "lib/views/alerts/draft-actions.ts#draftAlert": "draft_alert",
+  "lib/views/scorers/draft-actions.ts#draftScorer": "draft_scorer",
   "lib/views/dashboards/actions.ts#changeDashboard": "change_dashboard",
   "lib/views/dashboards/data.ts#loadEachWidget": "get_dashboard",
   "lib/views/dashboards/data.ts#loadWidget": "query_monitoring",
@@ -405,6 +408,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/(console)/project/[projectId]/alerts/actions.ts#changeDestinationAction":
     "change_alert_destination",
   "app/(console)/project/[projectId]/alerts/actions.ts#previewAlertAction": "query_monitoring",
+  "app/(console)/project/[projectId]/alerts/draft-actions.ts#draftAlertAction": "draft_alert",
+  "app/(console)/project/[projectId]/scorers/draft-actions.ts#draftScorerAction": "draft_scorer",
   "app/(console)/project/[projectId]/dashboards/actions.ts#changeDashboardAction":
     "change_dashboard",
   "app/(console)/project/[projectId]/dashboards/actions.ts#exportDashboardAction": "get_dashboard",

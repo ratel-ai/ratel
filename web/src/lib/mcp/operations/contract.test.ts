@@ -294,6 +294,8 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // Ask in words. A draft saves no widget, but it is a model call on the organization's
   // budget and it stores the ask, so it mutates.
   ["draft_widgets", true],
+  ["draft_alert", true],
+  ["draft_scorer", true],
   ["suggest_prompts", false],
   // Linked GitHub repositories. Linking and unlinking change links.
   ["repository_list", false],

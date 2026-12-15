@@ -132,6 +132,23 @@ export function stepHref(
   }
 }
 
+/**
+ * What the project agent says over each step of the console's flow, in one short line: why the
+ * step helps it help the person. The naming step's line is its introduction.
+ */
+export const AGENT_HINT: Readonly<Record<OnboardingStepId, string>> = {
+  name: "I watch your agent's runs, find what goes wrong and propose fixes. Name the project after the agent I watch.",
+  github: "Link the repository, and I can read the agent's code when I explain a failure.",
+  slack: "Connect Slack, and I post alerts and questions where your team works.",
+  traces: "Send one run. I start to read your agent's runs as soon as the first one arrives.",
+  backfill: "Import past runs, and I learn from what already happened.",
+  scorer: "Tell me what a good run does. I grade each run against it.",
+  alert: "Tell me when to call you. I watch the numbers and post when one crosses the line.",
+  dashboards: "Say which figures you check often. I keep them on one page.",
+  sandbox: "A sandbox lets me run your agent safely, to test a change before you ship it.",
+  evals: "Run the first eval. Then I compare each change against it.",
+};
+
 /** `onboarding_setup_guide`: how an agent walks the flow. A test checks every tool it names. */
 export const ONBOARDING_SETUP_GUIDE = `# Set up Ratel for an agent
 

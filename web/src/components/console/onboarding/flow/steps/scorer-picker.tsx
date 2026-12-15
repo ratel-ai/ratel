@@ -1,25 +1,32 @@
 "use client";
 
 import { Button } from "@ratel/design-system/button";
+import { cn } from "@ratel/design-system/cn";
 import { Textarea } from "@ratel/design-system/input";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { changeScorerAction } from "@/app/(console)/project/[projectId]/scorers/actions";
 import {
   customDraft,
   type ScorerStarter,
   starterDraft,
 } from "@/lib/console/onboarding/flow/scorer-starters";
+import { dismissStarterDraft, useStarterDraft } from "../starter-drafts";
 import { StepCta } from "../step-cta";
+import { AgentDraftNote } from "./agent-draft-note";
 import { ChoiceOption as Option } from "./choice-option";
 
-/** The choice that opens a field for the person's own criteria. */
+/** The choice of the person's own words: the field above the suggestions. */
 const OWN = "own";
 
 /**
- * The scorer step done in place: pick a ready-made scorer, or write what a good run does, and add
- * it with the scorers page's own action (`changeScorerAction`); then the flow goes on.
+ * The scorer step done in place: the person says first what a good run does; the ready-made
+ * scorers the project's traces can carry sit under the field, as suggestions. Typing picks the
+ * person's own words; a suggestion picks itself. With a project description, the field opens on
+ * the project agent's draft (`useStarterDraft`), until the person types or starts over. Nothing is
+ * added until "Add scorer", with the scorers page's own action (`changeScorerAction`); then the
+ * flow goes on.
  */
 export function ScorerPicker({
   projectId,
@@ -32,13 +39,37 @@ export function ScorerPicker({
   starters: readonly ScorerStarter[];
 }) {
   const router = useRouter();
-  const [chosen, setPicked] = useState<string>(starters[0]?.id ?? OWN);
-  // A refresh can bring a shorter list: a choice no longer on it falls back to the own form.
+  const [chosen, setPicked] = useState<string>(OWN);
+  // A refresh can bring a shorter list: a choice no longer on it falls back to the person's words.
   const picked = starters.some((item) => item.id === chosen) ? chosen : OWN;
   const [criteria, setCriteria] = useState("");
   const [adding, setAdding] = useState(false);
+  const field = useId();
+  const agent = useStarterDraft(projectId, "scorer");
+  const agentDraft = agent?.status === "ready" ? agent.draft : undefined;
+  // The agent's draft fills an empty field once; the person's own words are never replaced.
+  // Whether the field started from the agent's draft: its name stays while the person edits it.
+  const [startedFromAgent, setStartedFromAgent] = useState(false);
+  // The field as typed, for the effect below: it fills only an empty field, once.
+  const typed = useRef(criteria);
+  typed.current = criteria;
+  useEffect(() => {
+    if (!agentDraft || typed.current) return;
+    setStartedFromAgent(true);
+    setCriteria(agentDraft.criteria);
+  }, [agentDraft]);
+  const fromAgent = !!agentDraft && criteria === agentDraft.criteria;
+  const agentNamed = !!agentDraft && startedFromAgent && criteria.trim() !== "";
   const starter = starters.find((item) => item.id === picked);
-  const draft = picked === OWN ? customDraft(criteria) : starter ? starterDraft(starter) : null;
+  const own = customDraft(criteria);
+  const draft =
+    picked === OWN
+      ? own && agentNamed && agentDraft
+        ? { ...own, name: agentDraft.name }
+        : own
+      : starter
+        ? starterDraft(starter)
+        : null;
   async function add() {
     if (!draft) return;
     setAdding(true);
@@ -58,40 +89,52 @@ export function ScorerPicker({
   }
   return (
     <div className="flex flex-col gap-5">
-      <fieldset className="flex flex-col gap-2" disabled={adding}>
+      <fieldset className="flex flex-col gap-5" disabled={adding}>
         <legend className="sr-only">Scorer</legend>
-        {starters.map((starter) => {
-          const selected = starter.id === picked;
-          return (
-            <Option
-              key={starter.id}
-              group="scorer"
-              selected={selected}
-              onSelect={() => setPicked(starter.id)}
-              value={starter.id}
-              name={starter.name}
-              detail={starter.detail}
+        <div className="flex flex-col gap-2">
+          <label htmlFor={field} className="text-sm font-medium text-fg-muted">
+            What does a good run do?
+          </label>
+          {agent?.status === "pending" || fromAgent ? (
+            <AgentDraftNote
+              pending={agent?.status === "pending"}
+              onDismiss={() => {
+                dismissStarterDraft(projectId, "scorer");
+                setStartedFromAgent(false);
+                setCriteria("");
+              }}
             />
-          );
-        })}
-        <Option
-          group="scorer"
-          selected={picked === OWN}
-          onSelect={() => setPicked(OWN)}
-          value={OWN}
-          name="Write your own"
-          detail="Say what a good run does. A model checks it."
-        />
-        {picked === OWN ? (
+          ) : null}
           <Textarea
-            aria-label="What a good run does"
-            autoFocus
+            id={field}
             value={criteria}
-            onChange={(event) => setCriteria(event.currentTarget.value)}
+            onChange={(event) => {
+              setCriteria(event.currentTarget.value);
+              // An emptied field is the person's own from now on, and so is its name.
+              if (!event.currentTarget.value.trim()) setStartedFromAgent(false);
+              setPicked(OWN);
+            }}
+            onFocus={() => setPicked(OWN)}
             placeholder="The agent confirms the order number before it refunds anything."
             maxLength={5_000}
-            className="min-h-24"
+            className={cn("min-h-24 transition-opacity", picked !== OWN && "opacity-60")}
           />
+        </div>
+        {starters.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            <p className="text-xs font-medium text-fg-subtle">Or start from a suggestion</p>
+            {starters.map((item) => (
+              <Option
+                key={item.id}
+                group="scorer"
+                selected={item.id === picked}
+                onSelect={() => setPicked(item.id)}
+                value={item.id}
+                name={item.name}
+                detail={item.detail}
+              />
+            ))}
+          </div>
         ) : null}
       </fieldset>
       <StepCta>
