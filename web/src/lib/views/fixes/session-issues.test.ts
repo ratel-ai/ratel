@@ -30,6 +30,7 @@ import { findFix } from "./select";
 import {
   lastSeenNote,
   type SessionIssueInput,
+  sessionExamplesDays,
   sessionFixFigures,
   sessionFixTitles,
   sessionIssueFixKind,
@@ -646,6 +647,15 @@ test("a 7-day plan after a 30-day reading: an issue inside the week opens its Pa
   // With no plan given, the run's own window stands, as before.
   assert.deepEqual(sessionIssueLink(at(12)), { days: 30, visible: true });
   assert.deepEqual(sessionIssueLink(at(12), null), { days: 30, visible: true });
+  // The links to its sessions reach the oldest of them: up to the issue's window before its last sighting.
+  const examples = (seen: ReturnType<typeof at>, planDays: number) =>
+    sessionExamplesDays(seen, sessionIssueLink(seen, { planDays, now }), { planDays, now });
+  assert.equal(examples(at(2, 7), 90), 30); // seen 2 days ago over 7: sessions from 9 days ago
+  assert.equal(examples(at(0, 7), 90), 7);
+  assert.equal(examples(at(7, 7), 90), 30); // a week-old reading: its sessions are older than a week
+  assert.equal(examples(at(2, 30), 90), 90);
+  assert.equal(examples(at(2, 30), 30), 30); // never past the plan
+  assert.equal(sessionExamplesDays(at(2, 7), { days: 7, visible: true }), 7); // no plan given
 
   // A session issue that joins a fix already open links the same way.
   const notify = issue("retry_while_failing", "notify", {
