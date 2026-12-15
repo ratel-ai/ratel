@@ -25,7 +25,7 @@ picker and its Panel); update, switch, attach, detach and delete still work.
 |---|---|
 | `trace_scorers` | a scorer, up to 100 per project: kind (`check`, `judge` or `preset`), config, trace filter, scope (`all` traces, or `tasks`), sample rate, enabled, its own sweep cursor, and how often the judge batch after it failed |
 | `trace_scorer_tasks` | the tasks of a scorer of scope `tasks`: read by scorer (the key) and by task (`(project_id, task_id)`). Without a row, such a scorer scores nothing |
-| ClickHouse `scores` (the Postgres `trace_scores` stays, unused, until a later release drops it: `leftoverTraceScores` in `schema.ts`) | one result per scorer and trace (the key): `value`, `passed` (null for a numeric judge), `confidence` (judge only), the trace's start. `scorer_id` references `trace_scorers`. No trace content. Removed with the scorer |
+| ClickHouse `scores` (the Postgres `trace_scores` is dropped, migration `0154`) | one result per scorer and trace (the key): `value`, `passed` (null for a numeric judge), `confidence` (judge only), the trace's start. `scorer_id` references `trace_scorers`. No trace content. Removed with the scorer |
 | `scorer_judge_spend` | what judge scorers spent per project and UTC day, held reservations included |
 | `task_preset_seeds` | what of a task's scorers was already given to the one model: each kind that migration 0055 converted or the seed created, and `*` when the task got its defaults. So each is given once, and a preset a person removes does not come back |
 

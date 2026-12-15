@@ -401,17 +401,15 @@ The open code has one state: ClickHouse only. The table of "The three states of 
   The dual write of the scorer settings (`trace_scorers`), the model calls and the trace tasks,
   whose Postgres tables stay. The drain steps of the agent run rollup
   ([ADR-0029](0029-agent-run-rollup.md)).
-- **Not dropped yet (decision drop-later).** This version removes code only. The six tables and
-  `telemetry_backfills` stay in Postgres with the rows they had before the switch, and get no new
-  row. So do the schema `rql` and the role `ratel_rql`. The Drizzle schema keeps their definitions
-  (`platform/db/leftover-trace-tables/schema.ts`, and `trace_scores` in `views/scorers/schema.ts`),
-  so that the schema check passes; no code uses them. The foreign keys that pointed at
-  `trace_events` are gone already (migration `0152`), because the intent rows of an event that is
-  only in ClickHouse must be written.
-- **Dropped later.** A later release drops the six tables, `telemetry_backfills`, the schema `rql`
-  and the role `ratel_rql`, after this version has run cleanly for one to two weeks. It cannot be
-  undone. Ratel Cloud takes a manual database snapshot first, and its release tag of that version
-  needs the owner's approval.
+- **Not dropped at first (decision drop-later).** The version that removes the code keeps the six
+  tables and `telemetry_backfills` in Postgres, with the rows they had before the switch and no
+  new row, and the schema `rql` and the role `ratel_rql`. The foreign keys that pointed at
+  `trace_events` went before the switch (migration `0152`), because the intent rows of an event
+  that is only in ClickHouse must be written.
+- **Dropped.** A later release, after that version has run cleanly for one to two weeks, drops the
+  six tables, `telemetry_backfills`, the schema `rql` and the role `ratel_rql` (migration `0154`).
+  It cannot be undone. Ratel Cloud takes a manual database snapshot first, and its release tag of
+  this version needs the owner's approval.
 
 ### Upgrade, for a self-hoster
 
@@ -429,6 +427,8 @@ the six tables. So a deployment takes these steps on the last version that has t
 7. Upgrade. The six tables stay in Postgres until a later release drops them, but no code reads
    or writes them. To go back to Postgres, use the copy back before this step, not after: the
    version without the Postgres side has none.
+8. Run the removal version for one to two weeks, then upgrade to the release that drops the
+   tables (migration `0154`). Dump Postgres before it.
 
 ## Consequences
 
