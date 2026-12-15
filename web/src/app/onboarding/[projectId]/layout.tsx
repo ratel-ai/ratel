@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { type ReactNode, Suspense } from "react";
+import { withConsoleAccessGate } from "@/components/console/onboarding/flow/access-gate";
 import {
   FLOW_MAIN,
   OnboardingFlowFrame,
@@ -7,7 +8,6 @@ import {
   OnboardingStepPending,
 } from "@/components/console/onboarding/flow/OnboardingFlowView";
 import { OnboardingBackground } from "@/components/console/onboarding/OnboardingBackground";
-import { composition } from "@/lib/composition";
 import { projectRoot } from "@/lib/console/navigation";
 import { onboardingFlowEnabled } from "@/lib/console/onboarding/flow/gate";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
@@ -48,12 +48,10 @@ async function FlowFrameGate({ children, params }: Props) {
     actor: user.externalId,
   });
   if (!on) notFound();
-  const ui = await composition.ui?.();
-  const Gate = ui?.ConsoleAccessGate;
-  const frame = (
+  // The card is gated here; each step is gated again in the page, which this gate cannot hold back.
+  return withConsoleAccessGate(
     <OnboardingFlowFrame flow={project.id} closeHref={projectRoot(project.id)}>
       <Suspense fallback={<OnboardingStepPending />}>{children}</Suspense>
-    </OnboardingFlowFrame>
+    </OnboardingFlowFrame>,
   );
-  return Gate ? <Gate>{frame}</Gate> : frame;
 }

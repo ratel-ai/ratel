@@ -6,6 +6,8 @@ import { test } from "node:test";
 // A gate layout's notFound() streams after the console shell (ADR 0023), and Next renders a page
 // beside its layouts, so a page would still stream its data under the not-found screen. Each page
 // under a gate group therefore checks the gate itself, or through a local helper it imports.
+// The same holds for the edition's access gate (Cloud's waitlist) in a layout: the page's payload
+// still streams, and a client navigation fetches the page alone.
 
 const APP = import.meta.dirname;
 
@@ -14,6 +16,12 @@ const GATED_GROUPS = [
     root: "(console)/(sandbox-gate)/project/[projectId]",
     gate: "sandboxesEnabledForProject",
     redirectOnly: ["sandbox-builds/new"],
+  },
+  {
+    // The layout keeps the card mounted across steps; each step is gated in the page too.
+    root: "onboarding/[projectId]",
+    gate: "withConsoleAccessGate",
+    redirectOnly: [],
   },
 ];
 

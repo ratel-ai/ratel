@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { withConsoleAccessGate } from "@/components/console/onboarding/flow/access-gate";
 import { BackgroundPill } from "@/components/console/onboarding/flow/BackgroundPill";
 import { OnboardingFlowView } from "@/components/console/onboarding/flow/OnboardingFlowView";
 import { StepActions } from "@/components/console/onboarding/flow/StepActions";
@@ -57,7 +58,8 @@ export default async function OnboardingFlowStepPage({ params, searchParams }: P
   const Backdrop = ui?.OnboardingArt?.Backdrop ?? OnboardingBackground;
   const dashboard = projectRoot(project.id);
 
-  return (
+  // Gated here, not only in the layout: the layout's gate does not hold back this page's payload.
+  return withConsoleAccessGate(
     <>
       {/* In the card's box but fixed to the page: a layer under the card. */}
       <div className="fixed inset-0 -z-10">
@@ -102,6 +104,6 @@ export default async function OnboardingFlowStepPage({ params, searchParams }: P
             : [];
         })}
       />
-    </>
+    </>,
   );
 }
