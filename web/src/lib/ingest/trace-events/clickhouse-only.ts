@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ClickHouseClient } from "@clickhouse/client";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import {
@@ -58,10 +59,47 @@ type SelectDb = Pick<ReturnType<typeof getDb>, "select">;
  * The turn build reads events up to the start of the oldest open transaction that writes trace
  * events (`turnEventsHorizon` in `ledger/turns/queries.ts`), found by its lock on
  * `trace_event_commits`. A transaction that writes events to ClickHouse takes that lock first, so
- * the build waits for it. Call it inside the transaction.
+ * the build waits for it. Call it inside the transaction, before the reads of the plan.
+ *
+ * `keys` are the events the transaction writes (their ids and `event_id`s): it locks them until it
+ * ends ({@link EVENT_LOCK_BUCKETS}). No unique key of Postgres stops two batches with the same events
+ * (a Kafka worker and a lane worker, a retry beside the first try): the second waits, then reads
+ * ClickHouse after the first committed, finds the events, and stores and counts nothing twice.
+ * Batches with other events do not wait for each other.
  */
-export async function lockTraceEventWrites(tx: ExecuteDb): Promise<void> {
+export async function lockTraceEventWrites(
+  tx: ExecuteDb,
+  projectId: string,
+  keys: Iterable<string>,
+): Promise<void> {
   await tx.execute(sql`lock table ${traceEventCommits} in row exclusive mode`);
+  const locks = eventLockKeys(projectId, keys);
+  if (locks.length === 0) return;
+  // In one statement, in the order of the array: two batches never wait for each other in a circle.
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(k) from unnest(${`{${locks.join(",")}}`}::bigint[]) as k`,
+  );
+}
+
+/**
+ * The events of a project are locked by bucket: at most this many locks a transaction, so a large
+ * batch stays within the lock table of Postgres (`max_locks_per_transaction`). Two batches with
+ * other events wait for each other only when they share a bucket.
+ */
+export const EVENT_LOCK_BUCKETS = 256;
+
+/** The advisory lock keys of these events of the project, distinct and in ascending order. */
+export function eventLockKeys(projectId: string, keys: Iterable<string>): string[] {
+  const buckets = new Set<number>();
+  for (const key of keys) buckets.add(Number(hash64(key) % BigInt(EVENT_LOCK_BUCKETS)));
+  return [...buckets]
+    .map((bucket) => BigInt.asIntN(64, hash64(`trace_events:${projectId}:${bucket}`)))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(String);
+}
+
+function hash64(text: string): bigint {
+  return createHash("sha256").update(text).digest().readBigUInt64BE(0);
 }
 
 /** The Postgres clock now, as ClickHouse time text with its microseconds. */

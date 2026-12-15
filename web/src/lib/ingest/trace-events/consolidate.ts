@@ -152,10 +152,11 @@ export async function consolidateTraceEvents(
   const storable = events.map(storableRow);
 
   const run = async (tx: TraceTransaction) => {
-    // With the events in ClickHouse alone, the turn build waits for this transaction by its lock.
-    // A plain db with no transaction (a test's) has no `execute` and nothing to wait for.
+    // With the events in ClickHouse alone, the turn build waits for this transaction by its lock,
+    // and a batch with the same events waits for it too (`lockTraceEventWrites`). A plain db with
+    // no transaction (a test's) has no `execute` and nothing to wait for.
     const raw = canExecute(tx);
-    if (raw) await lockTraceEventWrites(raw);
+    if (raw) await lockTraceEventWrites(raw, projectId, traceEventLockKeys(projectId, storable));
     const eligibleEvents = await withoutSupersededOtlpEvents(
       projectId,
       storable,
@@ -219,6 +220,17 @@ export async function consolidateTraceEvents(
   return execute
     ? withClickHouseWrites({ execute: execute.bind(db) }, inTransaction)
     : inTransaction();
+}
+
+/** What a batch locks of its events: their ids, and the `event_id`s by which an SDK event replaces. */
+export function traceEventLockKeys(
+  projectId: string,
+  events: readonly ParsedTraceEvent[],
+): string[] {
+  return events.flatMap((event) => [
+    `id:${deterministicEventId(projectId, event.clientEventId)}`,
+    ...(event.eventId ? [`event:${event.eventId}`] : []),
+  ]);
 }
 
 /** The `event_id`s of the SDK's events: the OTLP events with one of them are replaced. */

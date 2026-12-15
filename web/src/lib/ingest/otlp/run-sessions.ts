@@ -129,7 +129,11 @@ async function settleInClickHouse(
   );
   // As a consolidation: under the lock the turn build waits for, received at the Postgres clock.
   const write = async (tx: Pick<ReturnType<typeof getDb>, "execute">) => {
-    await lockTraceEventWrites(tx);
+    await lockTraceEventWrites(
+      tx,
+      projectId,
+      changed.map((run) => `id:${run.id}`),
+    );
     const stamp = await stampTraceEventWrite(tx, projectId);
     const rows = settledRows(changed, stored, first, chTimeOf(stamp));
     await writeClickHouseRows(null, { table: "trace_events", keyExpr: "id" }, projectId, rows, {

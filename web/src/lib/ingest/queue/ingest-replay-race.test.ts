@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { AsyncResource } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -94,9 +95,12 @@ async function reset(): Promise<void> {
 /**
  * The database the REBUILD runs on. In its first transaction, right after the first statement (which
  * takes the snapshot), the worker stores a call of the same tool on a connection of its own, and commits.
+ * The worker is another unit of work: it writes from the async context of the caller, not from inside
+ * the REBUILD's, whose ClickHouse writes wait for its end and are dropped when a try rolls back.
  */
 function racedDb(): { db: RebuildDb; transactions: () => number } {
   const db = drizzle(pool);
+  const worker = new AsyncResource("worker");
   let transactions = 0;
   const raced: RebuildDb = {
     transaction: ((run: (tx: unknown) => Promise<unknown>, config?: unknown) =>
@@ -108,7 +112,7 @@ function racedDb(): { db: RebuildDb; transactions: () => number } {
           execute: async (query: Parameters<typeof tx.execute>[0]) => {
             const result = await tx.execute(query);
             statements += 1;
-            if (first && statements === 1) await storeCall(pool, 5);
+            if (first && statements === 1) await worker.runInAsyncScope(() => storeCall(pool, 5));
             return result;
           },
         };

@@ -335,7 +335,8 @@ jobs:
 
   # Kafka ingest on real servers (ADR-0010): the driver's conformance, that what it stores is what a
   # direct send stores, the two ingest queues at once on one database, a REBUILD racing the
-  # worker, and the turn build racing an open ingest (two connections, which PGlite does not have).
+  # worker, two batches with the same trace events at once, and the turn build racing an open
+  # ingest (two connections, which PGlite does not have).
   kafka-ingest:
     name: kafka-ingest (${{ matrix.shard }}/2)
     needs: [changes, passed-legs]
@@ -387,10 +388,12 @@ jobs:
           TEST_POSTGRES_URL: postgres://ratel@localhost:5432/ratel
           TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
         run: >
-          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc --test --test-force-exit
+          pnpm --filter @ratel/platform exec tsx --no-wasm-code-gc
+          --import ./scripts/test-clickhouse.mts --test --test-force-exit
           --test-shard=${{ matrix.shard }}/2
           --test-concurrency=1 "src/lib/ingest/queue/kafka/*.integration.test.ts"
           src/lib/ingest/queue/ingest-replay-race.test.ts
+          src/lib/ingest/trace-events/consolidate-race.test.ts
           src/lib/ledger/turns/build-job.concurrency.test.ts
 
   # The ClickHouse telemetry store (ADR-0025): the migration runner, the test helper, the read

@@ -79,6 +79,9 @@ async function direct(sent: Sent, lane = false) {
     await ingestEvents(deployment, sent.events);
   }
   const result = { tables: await tablesOf(deployment), usage: await usageOf(deployment) };
+  // The trace rows come from ClickHouse: a dump without them would compare nothing.
+  for (const table of ["otel_spans", "otel_logs", "trace_events"])
+    assert.ok(result.tables[table].length > 0, `a direct send stores ${table} in ClickHouse`);
   await deployment.client.close();
   return result;
 }
