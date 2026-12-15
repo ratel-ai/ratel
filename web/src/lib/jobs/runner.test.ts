@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JOB_BUDGET_MS, JOB_TIER, jobBudgetMs, jobTier } from "@/lib/jobs/policy";
+import { currentProjectWrites } from "@/lib/platform/db/project-writes";
 import type { BackgroundObservabilityDeps } from "./observability";
 import {
   drainJobs,
@@ -416,4 +417,20 @@ test("every kind has a tier and a budget, and an unknown kind waits with the swe
   assert.equal(jobTier("a_kind_from_a_newer_deploy"), 2);
   assert.equal(jobBudgetMs("a_kind_from_a_newer_deploy"), 5 * 60_000);
   for (const budget of Object.values(JOB_BUDGET_MS)) assert.ok(budget > 0);
+});
+
+test("each job runs as writes for its own project, so its transactions take the project row first", async () => {
+  const { store } = fakeStore([
+    job({ id: "a", projectId: "p1" }),
+    job({ id: "b", projectId: "p2" }),
+  ]);
+  const seen: Array<string | undefined> = [];
+  await drainJobs(store, {
+    match_quality_run: async () => {
+      seen.push(currentProjectWrites());
+      return null;
+    },
+  });
+  assert.deepEqual(seen, ["p1", "p2"]);
+  assert.equal(currentProjectWrites(), undefined);
 });

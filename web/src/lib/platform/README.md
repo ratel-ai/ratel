@@ -24,6 +24,7 @@ npm packages and `web/package.json` (the version in the User-Agent of `ratel-clo
 | `db/statement-timeout.ts` | bounded reads with `SET LOCAL statement_timeout`; `nestedLoops: false` turns nested loops off for one read |
 | `db/project-param.ts` | `projectParam`: a project id as a sub-select, which the planner cannot look up in its statistics. A read by keys or a walk under a LIMIT uses it, so a project that the last ANALYZE did not see is not planned as one row |
 | `db/plan-test-support.ts` | for tests: `recordStatements` (the statements a read sends) and `rowsScanned` (the rows that the scans of a statement read, from `explain analyze`) |
+| `db/project-writes.ts` | `withProjectWrites` and `guardProjectTransactions`: inside a job (the runner wraps each one), each transaction of `getDb()` takes its project row in key-share mode first, so a project delete (the demo seed, `deleteProject`) and a job that replaces the project's rows wait in one order and never deadlock |
 | `db/project-lock.ts` | `lockProjectScope`: a project's advisory lock for one transaction, so a limit counted under it holds for the insert |
 | `projects/` | `schema.ts` and `queries.ts` for projects and API keys (`listProjectsForOrganizations`: the projects of every organization the reader belongs to, in one read, for the shell) |
 | `organizations.ts` | organizations by id or by project, through the session port: the edition owns the table |
