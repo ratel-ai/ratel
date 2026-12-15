@@ -6,14 +6,7 @@ import {
 
 /** The map before there is anything on it: no traces yet, none in the window, or none that names an agent. */
 export function TopologyEmpty(at: EmptyWindow) {
-  return (
-    <WidgetEmpty
-      figure={<GhostMap />}
-      largeFigure
-      {...copy(at)}
-      action={<TracesAction {...at} />}
-    />
-  );
+  return <WidgetEmpty figure={<GhostMap />} largeFigure {...copy(at)} action={<TracesAction />} />;
 }
 
 function copy({ tracesSeen, window }: EmptyWindow) {

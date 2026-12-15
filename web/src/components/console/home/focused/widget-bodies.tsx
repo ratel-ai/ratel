@@ -59,8 +59,9 @@ export function widgetBody(
   peekHref?: PeekHref,
 ): ReactNode {
   const { root, rangeParam } = data;
-  const at: EmptyWindow = { root, window: data.window, tracesSeen: data.tracesSeen };
-  const reload = data.window === 7 ? root : `${root}?range=${rangeParam}`;
+  const at: EmptyWindow = { window: data.window, tracesSeen: data.tracesSeen };
+  // The page has one window: a reload is the page itself.
+  const reload = root;
   switch (id) {
     case "metrics": {
       const { metrics } = data;
@@ -149,7 +150,7 @@ function Metrics({
           {at.tracesSeen === "none" ? "No traces yet." : `No runs in the last ${at.window} days.`}{" "}
           Send traces to fill in these numbers.
         </p>
-        <TracesAction {...at} />
+        <TracesAction />
       </div>
     </>
   );
@@ -217,7 +218,7 @@ function NothingListed({
           icon={Inbox}
           title="Nothing to check yet"
           description={`${at.tracesSeen === "none" ? "There are no traces yet." : `Nothing arrived in the last ${at.window} days.`} Send traces, and failed runs, issues and fixes show up here.`}
-          action={<TracesAction {...at} />}
+          action={<TracesAction />}
         />
       );
     case "collecting":

@@ -22,10 +22,8 @@ import {
   OverviewLayoutProvider,
 } from "@/components/console/home/focused/OverviewLayout";
 import { type WidgetBodies, widgetBodies } from "@/components/console/home/focused/widget-bodies";
-import { LinkSwitch } from "@/components/console/settings/LinkSwitch";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
 import type { FocusedOverviewBase, FocusedOverviewData } from "@/lib/views/home/focused-load";
-import { OVERVIEW_WINDOWS, overviewRangeParam } from "@/lib/views/home/overview-model";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import type { LayoutSnapshot } from "@/lib/views/overview-layout/actions";
 
@@ -122,7 +120,7 @@ export function OverviewFrame({
   /** The project has telemetry, or its promise: the layout is read-only until it lands true. */
   telemetry: boolean | Promise<boolean>;
   startEditing?: boolean;
-  /** The header's own actions: how data arrives, the window and Edit (`OverviewStatus`). */
+  /** The header's own actions: how data arrives and Edit (`OverviewStatus`). */
   status: ReactNode;
   /** Header actions owned by the page, after `status`. */
   actions?: ReactNode;
@@ -180,7 +178,6 @@ export function OverviewStatus({ data, now }: { data: FocusedOverviewBase; now: 
       {data.telemetryRead || data.lastEventAt ? (
         <TelemetryStatus lastEventAt={data.lastEventAt} now={now} />
       ) : null}
-      {data.hasTelemetry ? <WindowSwitch root={data.root} window={data.window} /> : null}
       {data.hasTelemetry ? <EditButton /> : null}
     </>
   );
@@ -284,20 +281,6 @@ function TelemetryStatus({ lastEventAt, now }: { lastEventAt: Date | null; now: 
         label={live ? "Receiving data" : `Last event ${relativeTimeLabel(lastEventAt, now)}`}
       />
     </span>
-  );
-}
-
-/** The window as links, so it lives in the URL and survives a reload. */
-function WindowSwitch({ root, window }: { root: string; window: number }) {
-  return (
-    <LinkSwitch
-      label="Time window"
-      options={OVERVIEW_WINDOWS.map((option) => ({
-        href: option === 7 ? root : `${root}?range=${overviewRangeParam(option)}`,
-        label: `${option} days`,
-        active: option === window,
-      }))}
-    />
   );
 }
 

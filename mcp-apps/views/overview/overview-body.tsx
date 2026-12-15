@@ -204,8 +204,9 @@ function bodiesOf(view: OverviewView): Bodies {
   };
 }
 
-function consoleHref({ overview: { root, window, rangeParam } }: OverviewView): string {
-  return window === 7 ? root : `${root}?range=${rangeParam}`;
+/** The console page: it has one window (30 days), so its link carries no range. */
+function consoleHref({ overview: { root } }: OverviewView): string {
+  return root;
 }
 
 function titleOf(card: OverviewPlacement): string {

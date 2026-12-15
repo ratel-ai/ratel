@@ -51,11 +51,11 @@ export function itemBodies({
   project,
   root,
   window,
-  rangeParam,
   tracesSeen,
 }: Omit<FocusedOverviewBase, "lastEventAt"> &
   Pick<FocusedOverviewData, "dashboards" | "layout">): Partial<Record<OverviewItemId, ReactNode>> {
-  const reload = window === 7 ? root : `${root}?range=${rangeParam}`;
+  // The page has one window: a reload is the page itself.
+  const reload = root;
   return Object.fromEntries(
     layout.flatMap(({ id }) => {
       if (!isDashboardItem(id)) return [];
@@ -67,7 +67,7 @@ export function itemBodies({
       if (!widget.missingScorer && result === null)
         return [[id, <NotLoaded key={id} title="The numbers could not be read." href={reload} />]];
       if (!widget.missingScorer && result && isEmpty(result))
-        return [[id, <ItemEmpty key={id} at={{ root, window, tracesSeen }} />]];
+        return [[id, <ItemEmpty key={id} at={{ window, tracesSeen }} />]];
       return [
         [
           id,
@@ -94,7 +94,7 @@ function ItemEmpty({ at }: { at: EmptyWindow }) {
       icon={ChartColumn}
       title="No traces yet"
       description="Send traces to fill in this widget."
-      action={<TracesAction {...at} />}
+      action={<TracesAction />}
     />
   ) : (
     <WidgetEmpty
@@ -107,7 +107,7 @@ function ItemEmpty({ at }: { at: EmptyWindow }) {
           ? "Send traces to fill in this widget."
           : "Nothing in these days matches this widget and its filters."
       }
-      action={at.tracesSeen === "before" ? <TracesAction {...at} /> : undefined}
+      action={at.tracesSeen === "before" ? <TracesAction /> : undefined}
     />
   );
 }
