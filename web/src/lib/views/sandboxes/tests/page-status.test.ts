@@ -107,10 +107,8 @@ test("the old address of the sandbox page answers 307 to the Sandboxes list, and
   try {
     const answer = await call();
     assert.equal(answer.status, 307);
-    assert.equal(
-      answer.headers.get("location"),
-      `https://ratel.example/project/${PROJECT_ID}/sandboxes`,
-    );
+    // Relative: behind a proxy the request URL names the container, not the public origin.
+    assert.equal(answer.headers.get("location"), `/project/${PROJECT_ID}/sandboxes`);
   } finally {
     delete process.env.FF_EVALS;
     resetConfigForTests();

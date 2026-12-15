@@ -77,7 +77,7 @@ describe("a redirect of a route handler behind a proxy", () => {
 it("no route handler resolves a redirect against the request's URL", () => {
   const root = import.meta.dirname;
   const offenders = sourceFiles(root).filter((file) =>
-    /redirect\([^;]*new URL\([^;]*\b(request|req)\.url/s.test(readFileSync(file, "utf8")),
+    /redirect\([^;]*new URL\([^;]*\b(request|req)\.url/.test(readFileSync(file, "utf8")),
   );
   assert.deepEqual(
     offenders.map((file) => relative(root, file)),

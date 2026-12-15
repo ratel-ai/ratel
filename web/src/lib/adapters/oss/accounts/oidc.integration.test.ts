@@ -229,6 +229,22 @@ describe("OIDC sign-in, the protocol", () => {
     assert.ok(result.ok);
     assert.equal(result.next, "/");
   });
+
+  it("keeps the next page on this site when the cookie names another origin", async () => {
+    const idp = fakeProvider();
+    const { cookie, returnedState } = await idp.start();
+    const pending = JSON.parse(Buffer.from(cookie, "base64url").toString("utf8"));
+    const forged = Buffer.from(JSON.stringify({ ...pending, next: "//evil.example" })).toString(
+      "base64url",
+    );
+    const result = await completeSignIn(
+      SETTINGS,
+      { code: "good-code", state: returnedState, cookie: forged, redirectUri: REDIRECT },
+      idp.deps,
+    );
+    assert.ok(result.ok);
+    assert.equal(result.next, "/");
+  });
 });
 
 describe("OIDC sign-in, who gets in", () => {
