@@ -967,7 +967,12 @@ export const CONFIG_SCHEMA = schema({
       "SANDBOX_PROVIDER",
       z.preprocess(lower, z.enum(["ratel", "boat", "local-docker"])),
     ),
-    /** The API key of the VM service. With none, Sandboxes shows "not configured". */
+    /**
+     * The API key of the VM service. With none, Sandboxes shows "not configured". Make it with the
+     * `evals` preset: Ratel calls `sandbox.create`, `sandbox.read`, `sandbox.delete-own`, `exec`,
+     * `file.read`, `file.write`, `snapshot.read`, `snapshot.write` and `network.write`. The `ci`
+     * preset lacks `network.write`, and each build fails.
+     */
     boatApiKey: optional("BOAT_API_KEY", headerKey, { sensitive: true }),
     /** The base URL of the API of the VM service. */
     boatApiUrl: setting("BOAT_API_URL", trimmed, D.sandboxes.boatApiUrl),

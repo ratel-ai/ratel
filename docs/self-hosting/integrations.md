@@ -103,7 +103,7 @@ Evals are behind `FF_EVALS=1` (or `RATEL_EXPERIMENTAL_FEATURES=1`). With it off,
 
 | `SANDBOX_PROVIDER` | Needs | Use |
 |---|---|---|
-| `boat` | `BOAT_API_KEY` (optional: `BOAT_API_URL`, `BOAT_VM_TYPE`) | Your own account on the VM service. |
+| `boat` | `BOAT_API_KEY` (optional: `BOAT_API_URL`, `BOAT_VM_TYPE`) | Your own account on the VM service. Make the key with the `evals` preset: the `ci` preset lacks `network.write`, and each build fails. |
 | `ratel` | `RATEL_CLOUD_API_KEY` | The VMs of Ratel Cloud (see [Ratel Cloud services](#ratel-cloud-services)). |
 | `local-docker` | Docker on the same machine | Development and tests only. Ratel refuses it in production. |
 

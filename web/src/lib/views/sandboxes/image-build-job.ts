@@ -17,6 +17,7 @@ import {
   ProviderAtCapacity,
   ProviderRateLimited,
   ProviderUnavailable,
+  refusalLogFields,
   type SandboxProvider,
   type StartVmRequest,
 } from "./ports/sandbox-provider";
@@ -205,7 +206,13 @@ async function build(
     return { status: "ready", imageRef, smoke: seen.smoke, log: log.text() };
   } catch (error) {
     const reason = reasonOf(error);
-    if (!reason) {
+    const refusal = refusalLogFields(error);
+    if (refusal) {
+      logger.warn(
+        { project_id: projectId, version_id: id, ...refusal },
+        "sandbox service refused the build",
+      );
+    } else if (!reason) {
       logger.error({ project_id: projectId, version_id: id, err: error }, "sandbox build broke");
     }
     return {
