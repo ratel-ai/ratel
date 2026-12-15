@@ -24,6 +24,7 @@ import {
   type RqlTestClickHouse,
 } from "@/lib/synthesis/rql/tests/clickhouse-support";
 import "@/lib/views/scorers/clickhouse-write";
+import { inSample } from "./sample";
 import {
   createScorer,
   latestScores,
@@ -215,10 +216,16 @@ async function sweepWith(store: "postgres" | "clickhouse") {
   ).rows
     .map((row) => ({ scorer: place(row.id), at: row.cursor_at, trace: row.cursor_trace_id }))
     .sort((a, b) => a.scorer - b.scorer);
-  // The sampled scorer samples by its id: only the others are compared trace by trace.
+  // The sampled scorer samples by its id, which is new in each sweep (so it may take no trace at
+  // all): it has to score exactly its sample of what the same check without sampling scored.
+  const tracesOf = (scorer: number) =>
+    scores.filter((row) => row.scorer === scorer).map((row) => row.trace);
+  assert.deepEqual(
+    tracesOf(3),
+    tracesOf(0).filter((trace) => inSample(ids[3] ?? "", trace, 50)),
+  );
   return {
     scores: scores.filter((row) => row.scorer !== 3),
-    sampled: scores.filter((row) => row.scorer === 3).length > 0,
     cursors,
     scanned: result.tracesScanned,
     written: result.scoresWritten - scores.filter((row) => row.scorer === 3).length,
