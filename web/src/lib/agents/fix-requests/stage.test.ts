@@ -1,0 +1,160 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { type EvalResult, type FixStage, fixStage, requestNeed, type StageInput } from "./stage";
+
+const base: StageInput = {
+  archived: false,
+  draft: null,
+  evals: [],
+  approved: false,
+  shipped: false,
+  measuring: false,
+};
+
+const done = (verdict: string, over: Partial<EvalResult> = {}): EvalResult => ({
+  id: `run-${verdict}`,
+  status: "completed",
+  verdict,
+  stale: false,
+  ...over,
+});
+
+const stageOf = (over: Partial<StageInput>): FixStage => fixStage({ ...base, ...over }).stage;
+
+test("a fix with no draft and no eval is drafted and says it is not tested", () => {
+  const result = fixStage(base);
+  assert.equal(result.stage, "drafted");
+  assert.deepEqual(
+    result.attention.map((item) => item.code),
+    ["not_tested"],
+  );
+  assert.equal(requestNeed(result), null);
+});
+
+test("a draft that is being written keeps the fix drafted", () => {
+  assert.equal(stageOf({ draft: { id: "d1", status: "drafting" } }), "drafted");
+});
+
+test("a queued or running eval makes the fix testing", () => {
+  assert.equal(
+    stageOf({ evals: [{ ...done("better"), status: "queued", verdict: null }] }),
+    "testing",
+  );
+  assert.equal(
+    stageOf({ evals: [done("better"), { ...done("better"), id: "r2", status: "running" }] }),
+    "testing",
+  );
+});
+
+test("a fix is ready only when every latest eval says better and none is stale", () => {
+  const ready = fixStage({ ...base, evals: [done("better"), { ...done("better"), id: "r2" }] });
+  assert.equal(ready.stage, "ready");
+  assert.deepEqual(requestNeed(ready)?.decision, "approve");
+  assert.equal(stageOf({ evals: [done("better"), done("same")] }), "revising");
+  assert.equal(stageOf({ evals: [done("better", { stale: true })] }), "drafted");
+});
+
+test("a worse, same, unreliable or failed eval sends the fix back to revising", () => {
+  for (const verdict of ["worse", "same", "unreliable"]) {
+    assert.equal(stageOf({ evals: [done(verdict)] }), "revising", verdict);
+  }
+  assert.equal(
+    stageOf({ evals: [{ ...done("better"), status: "failed", verdict: null }] }),
+    "revising",
+  );
+  assert.equal(stageOf({ draft: { id: "d1", status: "failed" } }), "revising");
+});
+
+test("a fix is blocked when a person must give something: budget, or runs to test on", () => {
+  const budget = fixStage({ ...base, draft: { id: "d1", status: "budget_refused" } });
+  assert.equal(budget.stage, "blocked");
+  assert.equal(requestNeed(budget)?.decision, "input");
+  assert.match(requestNeed(budget)?.question ?? "", /budget/i);
+  assert.equal(stageOf({ evals: [done("too-few")] }), "blocked");
+  assert.equal(stageOf({ evals: [done("unsupported")] }), "blocked");
+});
+
+test("an approved fix is applying until a shipment is recorded, then shipped or measuring", () => {
+  assert.equal(stageOf({ evals: [done("better")], approved: true }), "applying");
+  assert.equal(stageOf({ approved: true, shipped: true }), "shipped");
+  assert.equal(stageOf({ approved: true, shipped: true, measuring: true }), "measuring");
+});
+
+test("only applying, shipped and measuring stages need no request; ready and blocked need one", () => {
+  const needs = new Map<FixStage, "approve" | "input" | null>();
+  for (const input of allInputs()) {
+    const result = fixStage(input);
+    const need = requestNeed(result)?.decision ?? null;
+    const seen = needs.get(result.stage);
+    if (seen !== undefined) assert.equal(need, seen, result.stage);
+    needs.set(result.stage, need);
+  }
+  assert.equal(needs.get("ready"), "approve");
+  assert.equal(needs.get("blocked"), "input");
+  for (const stage of [
+    "drafted",
+    "testing",
+    "revising",
+    "applying",
+    "shipped",
+    "measuring",
+    "archived",
+  ] as const) {
+    assert.equal(needs.get(stage) ?? null, null, stage);
+  }
+});
+
+test("properties over every input: archive wins, shipped needs a shipment, ready needs all better", () => {
+  let count = 0;
+  for (const input of allInputs()) {
+    count += 1;
+    const { stage, attention } = fixStage(input);
+    if (input.archived) assert.equal(stage, "archived");
+    // Shipped only from a recorded shipment: an approval or anything else is never shipped.
+    if (stage === "shipped" || stage === "measuring") assert.equal(input.shipped, true);
+    if (input.shipped && !input.archived) assert.ok(stage === "shipped" || stage === "measuring");
+    if (stage === "ready") {
+      assert.ok(input.evals.length > 0);
+      assert.ok(input.evals.every((run) => run.status === "completed" && run.verdict === "better"));
+      assert.ok(input.evals.every((run) => !run.stale));
+      assert.equal(input.approved, false);
+      assert.deepEqual(attention, []);
+    }
+    if (stage === "blocked" || stage === "revising" || stage === "drafted") {
+      assert.ok(attention.length > 0, `${stage} says what is missing`);
+    }
+    // Pure: the same input gives the same answer.
+    assert.deepEqual(fixStage(input), fixStage(input));
+  }
+  assert.ok(count > 1000);
+});
+
+function* allInputs(): Generator<StageInput> {
+  const drafts: StageInput["draft"][] = [
+    null,
+    { id: "d", status: "drafting" },
+    { id: "d", status: "ready" },
+    { id: "d", status: "budget_refused" },
+    { id: "d", status: "failed" },
+  ];
+  const runs: EvalResult[] = [
+    { id: "q", status: "queued", verdict: null, stale: false },
+    { id: "f", status: "failed", verdict: null, stale: false },
+    ...["better", "same", "worse", "too-few", "unsupported", "unreliable"].flatMap((verdict) => [
+      done(verdict),
+      done(verdict, { id: `${verdict}-stale`, stale: true }),
+    ]),
+  ];
+  const evalSets: EvalResult[][] = [[]];
+  for (const a of runs) {
+    evalSets.push([a]);
+    for (const b of runs) evalSets.push([a, { ...b, id: `${b.id}-2` }]);
+  }
+  for (const archived of [false, true])
+    for (const draft of drafts)
+      for (const evals of evalSets)
+        for (const approved of [false, true])
+          for (const shipped of [false, true])
+            for (const measuring of shipped ? [false, true] : [false])
+              yield { archived, draft, evals, approved, shipped, measuring };
+}
