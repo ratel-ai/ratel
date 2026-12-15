@@ -280,11 +280,11 @@ export function cardFacts(node: TopologyNode): CardFacts {
     chips: [
       { kind: "failures", text: formatPercent(node.errorRate), tone: errorTone(node.errorRate) },
       node.costUsd === null
-        ? { kind: "cost", text: "—", tone: "none" }
+        ? { kind: "cost", text: "–", tone: "none" }
         : { kind: "cost", text: formatMoney(node.costUsd), tone: "plain" },
       {
         kind: "p95",
-        text: node.p95Ms === null ? "—" : msText(node.p95Ms),
+        text: node.p95Ms === null ? "–" : msText(node.p95Ms),
         tone: p95Tone(node.p95Ms),
       },
       node.evals === null

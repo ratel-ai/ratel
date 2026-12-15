@@ -218,7 +218,7 @@ test("a card says failures, cost, p95 and evals, each with its tone", () => {
     bare.chips.map((chip) => [chip.text, chip.tone]),
     [
       ["0%", "ok"],
-      ["—", "none"],
+      ["–", "none"],
       ["320ms", "ok"],
       ["No evals", "none"],
     ],

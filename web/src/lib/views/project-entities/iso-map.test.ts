@@ -76,8 +76,8 @@ test("cards, plates and legend say what each system does, in design-system token
   const text = visibleText(html);
   for (const words of [
     "Project agent 1,270 runs 2.1% $48.20 14.2s 88% · 35",
-    "draft_fix 25 runs 16% — 41.7s No evals",
-    "Ratel MCP 1,311 calls 0% — 320ms No evals",
+    "draft_fix 25 runs 16% – 41.7s No evals",
+    "Ratel MCP 1,311 calls 0% – 320ms No evals",
     "codex-mcp-client 84 calls",
     "repo: acme/app",
     "3 systems",
