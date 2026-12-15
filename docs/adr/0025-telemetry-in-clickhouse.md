@@ -409,7 +409,7 @@ The open code has one state: ClickHouse only. The table of "The three states of 
   `trace_events` are gone already (migration `0152`), because the intent rows of an event that is
   only in ClickHouse must be written.
 - **Dropped later.** A later release drops the six tables, `telemetry_backfills`, the schema `rql`
-  and the role `ratel_rql`, after this version has run cleanly for one to two weeks. It cannot be
+  and the role `ratel_rql`, once this version runs cleanly; there is no fixed wait. It cannot be
   undone. Ratel Cloud takes a manual database snapshot first, and its release tag of that version
   needs the owner's approval.
 
