@@ -110,6 +110,10 @@ export function FlowFrame({
   const shown = useRef<Shown | null>(last.step);
   const ghosts = useRef<HTMLDivElement>(null);
 
+  // Also when Next shows a hidden card again after a leave reset: the card says whose flow it is.
+  useLayoutEffect(() => {
+    if (shownFlow !== null) last.flow = shownFlow;
+  }, [shownFlow]);
   useLayoutEffect(() => {
     last.entered = true;
     mountedFrames += 1;
