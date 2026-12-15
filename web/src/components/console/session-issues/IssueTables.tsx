@@ -27,9 +27,8 @@ import { issueEffects, issueTitle, noShareReason, shortToolName } from "./effect
 import { HealthPanelBody, IssuePanelBody } from "./PanelBody";
 
 /**
- * The page's two lists. Each is ordered on the server: a figure's header is
- * a link that writes the order into the URL (`sort`, `dir`). A row of Issues
- * or Errors opens the Panel (`?peek=<id>`); a session opens its own page.
+ * The two lists of Agent health's issues, each ordered on the server. A row of
+ * Issues or Errors opens the Panel (`?peek=<id>`); a session opens its own page.
  * Tokens and Arguments are left out when no session has any.
  */
 
