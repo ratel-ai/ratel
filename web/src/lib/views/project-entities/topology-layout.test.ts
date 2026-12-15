@@ -1,13 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { nameWidth, roundedPath } from "./map-drawing";
-import {
-  flatTopology,
-  MAX_TOPOLOGY_AGENTS,
-  MAX_TOPOLOGY_SERVERS,
-  type Topology,
-  topologyModel,
-} from "./topology";
+import { type Topology, topologyModel } from "./topology";
 import {
   type Box,
   edgeView,
@@ -19,6 +13,7 @@ import {
   topologyLayout,
   wholeBox,
 } from "./topology-layout";
+import { flatTopology, MAX_TOPOLOGY_AGENTS, MAX_TOPOLOGY_SERVERS } from "./topology-view";
 
 const agent = (key: string, calls: number) => ({ key, displayName: key, calls, errorRate: 0 });
 const server = (key: string, calls: number) => ({

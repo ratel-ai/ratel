@@ -5,13 +5,13 @@ import { TopologyCanvas } from "@/components/console/topology/TopologyCanvas";
 import { TopologyEmpty } from "@/components/console/topology/TopologyEmpty";
 import { agentHref, agentsHref } from "@/lib/views/agents/paths";
 import { mcpServerHref, mcpServersHref } from "@/lib/views/mcp-servers/paths";
-import {
-  flatTopology,
-  type Topology,
-  type TopologyNode,
-  type TopologyNodeKind,
+import type {
+  Topology,
+  TopologyNode,
+  TopologyNodeKind,
 } from "@/lib/views/project-entities/topology";
 import { topologyLayout } from "@/lib/views/project-entities/topology-layout";
+import { flatTopology } from "@/lib/views/project-entities/topology-view";
 import { edgeText, nodeText, plural } from "./topology-text";
 
 /**

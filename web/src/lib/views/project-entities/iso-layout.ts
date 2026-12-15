@@ -1,15 +1,7 @@
 import { formatInteger, formatMoney, formatPercent } from "@/lib/synthesis/traces/v2/format";
 import { nameWidth, type Point } from "./map-drawing";
-import {
-  errorTone,
-  evalTone,
-  type HealthTone,
-  p95Tone,
-  type Topology,
-  type TopologyEdge,
-  type TopologyNode,
-  type TopologyNodeKind,
-} from "./topology";
+import type { Topology, TopologyEdge, TopologyNode, TopologyNodeKind } from "./topology";
+import { errorTone, evalTone, type HealthTone, p95Tone } from "./topology-view";
 
 /**
  * The isometric map of a project's systems: one plate per GitHub repository, an Unlinked plate
