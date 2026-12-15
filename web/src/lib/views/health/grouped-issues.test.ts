@@ -161,7 +161,68 @@ test("only failures are ranked: chains, waits and cost never come first, and wit
     ),
   );
   assert.deepEqual(mixed.fixFirst, ["loop"]);
-  assert.equal(mixed.sentence, "1 issue causes all the failed calls: loop. Fix it first.");
+  // The loop has no fix of its own: it is prioritized, not fixed first.
+  assert.equal(mixed.sentence, "1 issue causes all the failed calls: loop. Prioritize it.");
+});
+
+test("Fix first only for an issue with a fix of its own; the others are prioritized", () => {
+  const ownFix = (key: string, kind: string) =>
+    ({
+      ...row(key, kind, 1),
+      action: { kind: "fix", href: `/project/p/improvement/fixes?peek=${key}` },
+    }) as unknown as IssueRow;
+  const calls = list(
+    [{ id: "s-fix", group: "errors", calls: 30, withFix: true }],
+    [
+      { signalId: "retry", calls: 40 },
+      { signalId: "refused", calls: 30 },
+    ],
+  );
+
+  // A row without a fix, one with a description update, and a session issue with its proven fix.
+  const mixed = groupedIssues(
+    [row("retry", "identical_retry", 1), { ...ownFix("refused", "error_loop") }],
+    null,
+    calls,
+  );
+  assert.deepEqual(mixed.fixFirst, ["retry", "refused", "s-fix"]);
+  assert.deepEqual(mixed.withFix, ["refused", "s-fix"]);
+  assert.equal(mixed.lead?.title, "Prioritize these 3 issues");
+  assert.match(mixed.sentence ?? "", /\. Prioritize them\.$/);
+
+  // Every one with a fix of its own: fix them first.
+  const fixable = groupedIssues(
+    [ownFix("retry", "identical_retry"), ownFix("refused", "error_loop")],
+    null,
+    calls,
+  );
+  assert.deepEqual(fixable.withFix, fixable.fixFirst);
+  assert.equal(fixable.lead?.title, "Fix these 3 issues first");
+  assert.match(fixable.sentence ?? "", /\. Fix them first\.$/);
+
+  // A description update is a fix of its own too.
+  const described = groupedIssues(
+    [
+      {
+        ...row("retry", "identical_retry", 1),
+        action: { kind: "description", href: "/q" },
+      } as unknown as IssueRow,
+    ],
+    null,
+    list([], [{ signalId: "retry", calls: 5 }]),
+  );
+  assert.deepEqual(described.withFix, ["retry"]);
+  assert.equal(described.lead?.title, "Fix this issue first");
+
+  // One without a fix: "Prioritize this issue".
+  const alone = groupedIssues(
+    [row("retry", "identical_retry", 1)],
+    null,
+    list([], [{ signalId: "retry", calls: 5 }]),
+  );
+  assert.deepEqual(alone.withFix, []);
+  assert.equal(alone.lead?.title, "Prioritize this issue");
+  assert.equal(alone.sentence, "1 issue causes all the failed calls: retry. Prioritize it.");
 });
 
 test("Tidying is last and closed, whatever its points; the rest keep most points first", () => {
@@ -291,6 +352,15 @@ test("the callout says what to do first in a few words, and names the issues by 
   assert.match(
     groupedParetoLead(pareto(["a", "c"], 1), titles)!.detail,
     /: Retries after errors · send_to_owner, inbox_send_email and Retries after errors · update_doc\.$/,
+  );
+  // One of them without a fix of its own: prioritize them.
+  assert.equal(
+    groupedParetoLead(pareto(["a", "b"], 1), titles, new Set(["a"]))!.title,
+    "Prioritize these 2 issues",
+  );
+  assert.equal(
+    groupedParetoLead(pareto(["a", "b"], 1), titles, new Set(["a", "b"]))!.title,
+    "Fix these 2 issues first",
   );
   // A title not known: what they cause, without names.
   assert.equal(groupedParetoLead(pareto(["x"], 1))!.detail, "It causes all the failed calls.");

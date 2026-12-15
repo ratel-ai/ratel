@@ -61,6 +61,11 @@ interface IssueCategoriesProps {
   lead?: ParetoLead | null;
   /** The rows the sentence names, by row key, marked "Fix first" (`sessionIssues`). */
   fixFirst?: readonly string[];
+  /**
+   * Of `fixFirst`, the rows with a fix of their own; the others are marked "Prioritize". Absent:
+   * every one is marked "Fix first".
+   */
+  withFix?: readonly string[];
   /** Every issue that counts is known, so an empty category is a healthy one. */
   complete: boolean;
   /** "9 issues across 17 tools, worst first." */
@@ -121,12 +126,16 @@ export function IssueCategories({
   sentence = null,
   lead = null,
   fixFirst = [],
+  withFix,
   archive = null,
   tracesFirst = false,
   closeOnOutsideClick = false,
   byModels = null,
 }: IssueCategoriesProps) {
-  const first = new Set(fixFirst);
+  const fixable = withFix ? new Set(withFix) : null;
+  const first = new Map<string, FirstMark>(
+    fixFirst.map((key) => [key, !fixable || fixable.has(key) ? "fix" : "prioritize"]),
+  );
   const archivedTotal = archive?.count ?? 0;
   const byModelsCount = (byModels?.reads.length ?? 0) + (byModels?.found.length ?? 0);
   const archiving = useArchiveRows(projectId, categories);
@@ -194,7 +203,7 @@ export function IssueCategories({
   }
   const listed = withFixFirst(
     issueColumns(rows, (row) => open(row, true)),
-    (row) => first.has(row.key),
+    (row) => first.get(row.key) ?? null,
   );
   const columns: readonly Column<IssueRow>[] = archive
     ? [...listed, archiveColumn<IssueRow>(healthArchive, "data-issue-archive")]
@@ -300,27 +309,37 @@ function startsOpen({ lost, issues, quiet }: ShownCategory): boolean {
   return lost === null ? issues > 0 : lost > 0;
 }
 
-/** The issue column with "Fix first" after the title of the rows the sentence names. */
+/** How a row the sentence names is marked: "Fix first" with a fix of its own, else "Prioritize". */
+type FirstMark = "fix" | "prioritize";
+
+/** The issue column with "Fix first" or "Prioritize" after the title of the rows the sentence names. */
 function withFixFirst<T>(
   columns: readonly Column<T>[],
-  marked: (row: T) => boolean,
+  marked: (row: T) => FirstMark | null,
 ): readonly Column<T>[] {
   return columns.map((column) =>
     column.id !== "issue"
       ? column
       : {
           ...column,
-          cell: (row: T) =>
-            marked(row) ? (
+          cell: (row: T) => {
+            const mark = marked(row);
+            if (!mark) return column.cell(row);
+            return (
               <span className="flex min-w-0 items-center gap-2">
                 {column.cell(row)}
-                <span className="shrink-0" data-issue-fix-first="">
-                  <Badge>Fix first</Badge>
-                </span>
+                {mark === "fix" ? (
+                  <span className="shrink-0" data-issue-fix-first="">
+                    <Badge>Fix first</Badge>
+                  </span>
+                ) : (
+                  <span className="shrink-0" data-issue-prioritize="">
+                    <Badge>Prioritize</Badge>
+                  </span>
+                )}
               </span>
-            ) : (
-              column.cell(row)
-            ),
+            );
+          },
         },
   );
 }
@@ -344,7 +363,7 @@ function Category({
   onToggle: (open: boolean) => void;
   onRowOpen: (row: IssueRow) => void;
   onSessionArchive: ((row: SessionFixRow) => void) | null;
-  fixFirst: ReadonlySet<string>;
+  fixFirst: ReadonlyMap<string, FirstMark>;
 }) {
   const id = useId();
   const healthy = category.healthy && complete;
@@ -471,7 +490,7 @@ function SessionFixTable({
   label: string;
   rows: readonly SessionFixRow[];
   onArchive: ((row: SessionFixRow) => void) | null;
-  fixFirst: ReadonlySet<string>;
+  fixFirst: ReadonlyMap<string, FirstMark>;
 }) {
   const router = useRouter();
   const listed: readonly Column<SessionFixRow>[] = [
@@ -526,7 +545,7 @@ function SessionFixTable({
     },
     ...(onArchive ? [archiveColumn(onArchive, "data-session-fix-archive")] : []),
   ];
-  const columns = withFixFirst(listed, (row) => fixFirst.has(row.id));
+  const columns = withFixFirst(listed, (row) => fixFirst.get(row.id) ?? null);
   return (
     <DataTable
       caption={`${label}: issues found in sessions, with a proven fix`}
