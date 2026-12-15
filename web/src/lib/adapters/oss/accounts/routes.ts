@@ -26,6 +26,9 @@ export const OPEN_ROUTES = [
   "/api/internal",
   // Shared Agent health pages: the link's token is the credential.
   "/share",
+  // `ratel connect` for a machine without Node: the script holds no secret; the connect code it
+  // sends to /api/v1/connect is the credential.
+  "/init.sh",
 ] as const;
 
 /**

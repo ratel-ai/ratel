@@ -31,6 +31,7 @@ describe("open routes", () => {
     "/api/cron/drain",
     "/api/internal/keys/resolve",
     "/share/health/abc",
+    "/init.sh",
   ]) {
     it(`${path} needs no session`, () => {
       assert.equal(isOpenRoute(path), true);
@@ -43,6 +44,7 @@ describe("open routes", () => {
     assert.equal(isOpenRoute("/api/mcpx"), false);
     assert.equal(isOpenRoute("/api/healthz"), false);
     assert.equal(isOpenRoute("/sharex"), false);
+    assert.equal(isOpenRoute("/init.shx"), false);
   });
 
   it("the login pages, Next's files and the public files need no session", () => {

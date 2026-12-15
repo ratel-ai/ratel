@@ -128,6 +128,7 @@ proxy when it is present. Never both. Without a live session:
 | `/api/cron/**` | `CRON_SECRET` |
 | `/api/internal/**` | `RATEL_INTERNAL_SECRET` |
 | `/share/**` | the token in the shared link |
+| `/init.sh` | none: a public script; the connect code it sends to `/api/v1/connect` is the credential |
 | `/login`, `/setup`, `/join`, `/logout`, `/maintenance` | none: the login's own pages |
 | `/demo` | the token of a one-time demo launch link |
 | `/_next/**` | none: Next's build output |
