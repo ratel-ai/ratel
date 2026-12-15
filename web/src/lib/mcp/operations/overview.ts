@@ -755,13 +755,18 @@ function metricsView(metrics: MetricsData | "failed") {
 function topologyView(topology: Topology | "failed") {
   if (topology === "failed") return { failed: true };
   return {
-    nodes: topology.nodes.map(({ id, kind, name, count, errorRate, failing }) => ({
-      id,
-      kind,
-      name,
-      count,
-      errorRate: round(errorRate),
-      failing,
+    nodes: topology.nodes.map((node) => ({
+      id: node.id,
+      kind: node.kind,
+      name: node.name,
+      count: node.count,
+      errorRate: round(node.errorRate),
+      failing: node.failing,
+      unhealthy: node.unhealthy,
+      repo: node.repo,
+      costUsd: node.costUsd === null ? null : round(node.costUsd),
+      p95Ms: node.p95Ms === null ? null : Math.round(node.p95Ms),
+      evals: node.evals && { correct: round(node.evals.correct), cases: node.evals.cases },
     })),
     edges: topology.edges,
     leftOut: topology.omitted,

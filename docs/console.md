@@ -54,6 +54,7 @@ Tasks, Ship, the eval gate, session replay and the improvement-loop MCP tools ar
 | `ratel connect` (`agentConnect`) | `FF_AGENT_CONNECT` | experimental | Nothing |
 | RQL on ClickHouse (`rqlClickhouse`) | `FF_RQL_CLICKHOUSE` | experimental | ClickHouse: `CLICKHOUSE_URL` and `CLICKHOUSE_RQL_PASSWORD`; off without them, whatever is set |
 | RQL shadow runs on the other engine (`rqlClickhouseShadow`) | `FF_RQL_CLICKHOUSE_SHADOW` | experimental | The same as RQL on ClickHouse |
+| Isometric Overview map (`isometricMap`) | `FF_ISOMETRIC_MAP` | on | Nothing. A repository plate needs a linked GitHub repository, and eval chips need eval runs |
 
 An opt-in feature that is off shows what to set on its page. [docs/settings.md](settings.md#feature-flags-one-by-one) describes each flag.
 

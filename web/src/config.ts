@@ -122,6 +122,8 @@ const FLAG_ENV = {
   rqlClickhouse: "FF_RQL_CLICKHOUSE",
   /** A sample of RQL runs also runs on the other engine and logs a difference; the answer never changes. */
   rqlClickhouseShadow: "FF_RQL_CLICKHOUSE_SHADOW",
+  /** The isometric map of the Overview in place of the flat agent flow map. */
+  isometricMap: "FF_ISOMETRIC_MAP",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */

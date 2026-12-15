@@ -20,7 +20,11 @@ import {
 } from "@/lib/views/project-entities/topology-layout";
 import { countText, cut, edgeText, errorText, nodeText } from "./topology-text";
 
-const ICONS: Record<TopologyNodeKind, LucideIcon> = { agent: Bot, mcp: Server, project: Box };
+const ICONS: Partial<Record<TopologyNodeKind, LucideIcon>> = {
+  agent: Bot,
+  mcp: Server,
+  project: Box,
+};
 /** A box that a hovered box does not touch. */
 const FADED_NODE = 0.35;
 const FOCUS_RING =
@@ -235,7 +239,7 @@ function Node({
 
 /** What a box shows: its icon, its name and its count. */
 function Face({ node }: { node: PlacedNode }) {
-  const Icon = ICONS[node.kind];
+  const Icon = ICONS[node.kind] ?? Box;
   // The name's lines, then the count, in the middle of the box.
   const x = node.x + TOPOLOGY_TEXT.inset;
   const first = node.y + (node.height - (node.lines.length - 1) * TOPOLOGY_TEXT.line) / 2 - 3;

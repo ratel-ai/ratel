@@ -3,8 +3,8 @@ import { test } from "node:test";
 import type { AgentStore } from "../agents/ports/store";
 import type { McpServerList } from "../mcp-servers/queries";
 import {
-  MAX_TOPOLOGY_AGENTS,
-  MAX_TOPOLOGY_SERVERS,
+  MAX_MAP_AGENTS,
+  MAX_MAP_SERVERS,
   readTopology,
   type TopologyDeps,
   type TopologyRows,
@@ -38,7 +38,7 @@ test("no row is an empty graph", () => {
   assert.deepEqual(topologyModel(rows()), {
     nodes: [],
     edges: [],
-    omitted: { agents: 0, servers: 0, atLeast: false },
+    omitted: { agents: 0, servers: 0, providers: 0, clients: 0, atLeast: false },
   });
 });
 
@@ -111,14 +111,20 @@ test("an agent and a server with one key stay two nodes", () => {
 test("the caps keep the busiest nodes and report the rest as counts", () => {
   const graph = topologyModel(
     rows({
-      agents: Array.from({ length: MAX_TOPOLOGY_AGENTS + 3 }, (_, i) => agent(`a${i}`, i)),
-      servers: Array.from({ length: MAX_TOPOLOGY_SERVERS + 2 }, (_, i) => server(`s${i}`, i)),
+      agents: Array.from({ length: MAX_MAP_AGENTS + 3 }, (_, i) => agent(`a${i}`, i)),
+      servers: Array.from({ length: MAX_MAP_SERVERS + 2 }, (_, i) => server(`s${i}`, i)),
       calls: [{ agent: "a0", server: "s9", calls: 1, errors: 0 }],
     }),
   );
-  assert.equal(graph.nodes.length, MAX_TOPOLOGY_AGENTS + MAX_TOPOLOGY_SERVERS);
-  assert.equal(graph.nodes[0].key, `a${MAX_TOPOLOGY_AGENTS + 2}`);
-  assert.deepEqual(graph.omitted, { agents: 3, servers: 2, atLeast: false });
+  assert.equal(graph.nodes.length, MAX_MAP_AGENTS + MAX_MAP_SERVERS);
+  assert.equal(graph.nodes[0].key, `a${MAX_MAP_AGENTS + 2}`);
+  assert.deepEqual(graph.omitted, {
+    agents: 3,
+    servers: 2,
+    providers: 0,
+    clients: 0,
+    atLeast: false,
+  });
   assert.deepEqual(graph.edges, [], "no edge to a node left out");
 });
 
