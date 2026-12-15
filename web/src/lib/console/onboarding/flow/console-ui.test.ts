@@ -265,9 +265,9 @@ test("the checklist lists the steps left and continues at the next one", () => {
   const out = html(
     createElement(OnboardingChecklist, { projectId: PROJECT, flow, canDismiss: true }),
   );
-  assert.match(out, /Finish setting up/);
-  assert.match(out, /2 of 4 steps done/);
-  assert.match(out, new RegExp(`href="/onboarding/${PROJECT}\\?step=scorer"[^>]*>Continue setup`));
+  assert.match(out, /Next steps/);
+  // Offers, not unfinished setup: no count of steps, no "finish", no "continue setup".
+  assert.doesNotMatch(out, /steps done|Finish setting up|Continue setup|To do/);
   const listed = [...out.matchAll(/\?step=([a-z]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(listed)], ["scorer", "github"], "the next first, then the list");
   assert.doesNotMatch(out, /step=name|step=traces/, "done steps are not listed");
@@ -289,7 +289,7 @@ test("the checklist shows the next three steps left and counts the rest", () => 
   );
   const listed = [...out.matchAll(/<li[^>]*>.*?\?step=([a-z]+)"/g)].map((m) => m[1]);
   assert.deepEqual(listed, ["dashboards", "alert", "scorer"]);
-  assert.match(out, /2 more steps after these/);
+  assert.match(out, />2 more</);
 });
 
 test("the checklist is not drawn once complete, nor when only background work is left", () => {
@@ -314,7 +314,7 @@ test("inside a support session the checklist offers no dismissal", () => {
   const out = html(
     createElement(OnboardingChecklist, { projectId: PROJECT, flow, canDismiss: false }),
   );
-  assert.match(out, /Continue setup/);
+  assert.match(out, /Next steps/);
   assert.doesNotMatch(out, /Dismiss/);
 });
 
