@@ -110,10 +110,10 @@ export interface TopologyDeps {
       merges: ReadonlyMap<string, string>,
     ) => Promise<AgentMcpCalls[]>;
   };
-  /** The providers and the MCP clients; Postgres on `db` by default. */
-  systems?: (projectId: string, window: EntityWindow) => Promise<SystemsRows>;
-  /** Repositories, evals and cost; Postgres on `db` by default. */
-  facts?: (projectId: string, window: EntityWindow) => Promise<SystemFacts>;
+  /** The providers and the MCP clients; Postgres on `db` by default; null: none read. */
+  systems?: ((projectId: string, window: EntityWindow) => Promise<SystemsRows>) | null;
+  /** Repositories, evals and cost; Postgres on `db` by default; null: none read. */
+  facts?: ((projectId: string, window: EntityWindow) => Promise<SystemFacts>) | null;
 }
 
 /** The caps of the graph: the isometric map draws them all. */
@@ -143,8 +143,12 @@ export async function readTopology(
     deps.agents.readActivity(projectId, window, { showHidden: true }),
     mcpReads.servers(projectId, window),
     mcpReads.calls(projectId, window, view.merges),
-    (deps.systems ?? postgresSystems(deps.db))(projectId, window),
-    (deps.facts ?? postgresSystemFacts(deps.db))(projectId, window),
+    deps.systems === null
+      ? undefined
+      : (deps.systems ?? postgresSystems(deps.db))(projectId, window),
+    deps.facts === null
+      ? undefined
+      : (deps.facts ?? postgresSystemFacts(deps.db))(projectId, window),
   ]);
   return topologyModel({
     agents,
@@ -232,7 +236,7 @@ function mergedSystems(rows: TopologyRows): MergedSystems {
   return {
     providers: rows.systems?.providers ?? [],
     providerCalls: [...providerCalls.values()],
-    clients: rows.systems?.clients ?? [],
+    clients: cappedClients(rows.systems?.clients ?? [], rows.calls),
     repos: firstByTarget(facts?.repos),
     evals: firstByTarget(facts?.evals),
     costByAgent,
@@ -324,6 +328,30 @@ function clientNodes(systems: MergedSystems): TopologyNode[] {
   return [...totals].map(([client, { calls, errors }]) =>
     node("client", client, client, calls, rateOf(errors, calls)),
   );
+}
+
+/**
+ * The clients' calls to each server, no more than the server's calls with no agent: a server
+ * records its MCP client on every call, also on a call the map already draws from an agent of
+ * the project. Past that, each client keeps its share.
+ */
+function cappedClients(
+  clients: SystemsRows["clients"],
+  calls: readonly AgentMcpCalls[],
+): SystemsRows["clients"] {
+  const room = new Map<string, number>();
+  for (const call of calls)
+    if (call.agent === null) room.set(call.server, (room.get(call.server) ?? 0) + call.calls);
+  const total = new Map<string, number>();
+  for (const row of clients) total.set(row.server, (total.get(row.server) ?? 0) + row.calls);
+  return clients.flatMap((row) => {
+    const share = Math.min(1, (room.get(row.server) ?? 0) / (total.get(row.server) ?? 1));
+    if (share === 1) return [row];
+    const count = Math.round(row.calls * share);
+    return count > 0
+      ? [{ ...row, calls: count, errors: Math.min(count, Math.round(row.errors * share)) }]
+      : [];
+  });
 }
 
 /**

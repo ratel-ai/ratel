@@ -112,6 +112,39 @@ test("server calls an MCP client made come from the client, not from the project
   );
 });
 
+test("an MCP client's calls that an agent already makes are not drawn twice", () => {
+  const graph = topologyModel(
+    rows({
+      agents: [agent("main", 5)],
+      servers: [server("a", 10, "provided")],
+      // Eight calls came through the agent; two have no agent: the clients can only have made two.
+      calls: [
+        { agent: "main", server: "a", calls: 8, errors: 0 },
+        { agent: null, server: "a", calls: 2, errors: 0 },
+      ],
+      systems: {
+        providers: [],
+        providerCalls: [],
+        clients: [
+          { client: "codex", server: "a", calls: 6, errors: 2 },
+          { client: "cursor", server: "a", calls: 4, errors: 0 },
+        ],
+      },
+    }),
+  );
+  assert.deepEqual(
+    graph.edges.map(({ from, to, count, errors }) => `${from} > ${to}: ${count}, ${errors}`),
+    ["agent:main > mcp:a: 8, 0", "client:codex > mcp:a: 1, 0", "client:cursor > mcp:a: 1, 0"],
+  );
+  assert.deepEqual(
+    graph.nodes.filter((node) => node.kind === "client").map((node) => [node.id, node.count]),
+    [
+      ["client:codex", 1],
+      ["client:cursor", 1],
+    ],
+  );
+});
+
 test("an agent seen only at the end of an edge is a node; a hidden one is not", () => {
   const graph = topologyModel(
     rows({
