@@ -263,8 +263,9 @@ ClickHouse, the store of the trace data ([ADR-0025](../adr/0025-telemetry-in-cli
 
 This release needs ClickHouse, and it no longer reads or writes the six Postgres tables of trace
 data (`otel_spans`, `otel_logs`, `otel_trace_summaries`, `trace_scores`, `trace_events`,
-`trace_event_hits`). **The tables stay in Postgres until a later release drops them**, with the
-rows they had before step 4. This release has no backfill and no copy back. An install that stored trace data in
+`trace_event_hits`). **Its migration drops the six tables**, with `telemetry_backfills`, the
+schema `rql` and the role `ratel_rql`. The release before it removed the Postgres side and kept
+the tables. Neither has a backfill or a copy back. An install that stored trace data in
 Postgres moves it to ClickHouse first, on the last release that has the backfill (the MCP
 operation `backfill_project_telemetry`):
 
@@ -282,9 +283,12 @@ operation `backfill_project_telemetry`):
    and run `docker compose up -d --wait`.
 5. Run like this for a day. Check that the console shows new traces, and that
    `get_clickhouse_sync_status` shows no failed write.
-6. Dump Postgres (see **Backups**). Keep the dump: a later release drops the six tables.
+6. Dump Postgres (see **Backups**). It is your only copy of the six tables after step 8.
 
 > **Warning:** to go back to Postgres, run the copy back (`copy_back_project_telemetry`) and remove
 > `CLICKHOUSE_ONLY` **before** you upgrade. After the upgrade, the copy back no longer exists.
 
-7. Upgrade to this release. The Postgres trace tables stay, but nothing reads or writes them.
+7. Upgrade to the release before this one. The Postgres trace tables stay, but nothing reads or
+   writes them. Check that it runs cleanly; there is no fixed wait.
+8. Dump Postgres again, then upgrade to this release. Its migration drops the Postgres trace
+   tables; it cannot be undone.
