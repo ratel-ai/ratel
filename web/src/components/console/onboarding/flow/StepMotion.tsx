@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "@ratel/design-system/cn";
+import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { Skeleton } from "@ratel/design-system/states";
 import {
   createContext,
@@ -210,7 +211,8 @@ function StepBody({
     };
   }, [frame, step, index, total]);
   return (
-    <div ref={node} data-flow-step={step} className="onboarding-step">
+    // Dims while the next step loads (Back, Continue, Skip for now mark it): the step stays usable.
+    <div ref={node} data-flow-step={step} className={cn("onboarding-step", DIMMING_REGION)}>
       {children}
     </div>
   );
