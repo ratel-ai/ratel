@@ -208,9 +208,13 @@ export function IssueCategories({
     )?.level;
     if (level) setToggled((previous) => ({ ...previous, [level]: true }));
   }
-  const listed = withFixFirst(
-    issueColumns(rows, (row) => open(row, true)),
-    (row) => first.get(row.key) ?? null,
+  const listed = issueColumns(
+    rows,
+    (row) => open(row, true),
+    (row) => {
+      const mark = first.get(row.key);
+      return mark ? <FirstBadge mark={mark} /> : null;
+    },
   );
   const columns: readonly Column<IssueRow>[] = archive
     ? [...listed, archiveColumn<IssueRow>(healthArchive, "data-issue-archive")]

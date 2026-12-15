@@ -11,7 +11,7 @@ import { Skeleton } from "@ratel/design-system/states";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import { ArrowUpRight, PenLine, RotateCcw } from "lucide-react";
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { type ReactNode, useState, useTransition } from "react";
 import { restoreSignalAction } from "@/app/(console)/project/[projectId]/health/signal-actions";
 import { SIGNAL_KIND_ICONS } from "@/components/console/health/kinds";
 import { ReadProgress } from "@/components/console/health/v2/Calculating";
@@ -29,17 +29,21 @@ const TONE: Readonly<Record<IssueTone, "danger" | "neutral">> = {
   early: "neutral",
 };
 
-/** The columns of an issue list: the issue, its status, its figure, its points when the rows carry them, and its next step. */
+/**
+ * The columns of an issue list: the issue, its status, its figure, its points when the rows carry
+ * them, and its next step. `badge` draws a mark right after a row's title.
+ */
 export function issueColumns(
   rows: readonly IssueRow[],
   onTurns: (row: IssueRow) => void,
+  badge?: (row: IssueRow) => ReactNode,
 ): readonly Column<IssueRow>[] {
   return [
     {
       id: "issue",
       header: "Issue",
       className: "w-full max-w-0 min-w-40 pl-4",
-      cell: (row) => <IssueCell row={row} />,
+      cell: (row) => <IssueCell row={row} badge={badge?.(row) ?? null} />,
     },
     {
       id: "status",
@@ -82,7 +86,7 @@ const LINK =
   "rounded-sm outline-none hover:text-fg hover:underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-focus";
 
 /** The kind's icon, the plain title and the tools it is about; on a phone the status moves under it. Ids only in attributes. */
-function IssueCell({ row }: { row: IssueRow }) {
+function IssueCell({ row, badge = null }: { row: IssueRow; badge?: ReactNode }) {
   const [anchor, ...others] = row.anchors;
   const Icon = SIGNAL_KIND_ICONS[row.kind];
   const tools = toolsLine(row);
@@ -103,7 +107,17 @@ function IssueCell({ row }: { row: IssueRow }) {
         data-issue-icon={row.kind}
       />
       <span className="flex min-w-0 flex-1 flex-col md:flex-row md:items-baseline md:gap-2.5">
-        <span className="truncate font-medium text-fg md:max-w-[70%] md:shrink-0">{row.title}</span>
+        {badge ? (
+          // The mark stays beside the title; a long title is cut before it.
+          <span className="flex min-w-0 items-center gap-2 md:max-w-[70%] md:shrink-0">
+            <span className="truncate font-medium text-fg">{row.title}</span>
+            <span className="shrink-0">{badge}</span>
+          </span>
+        ) : (
+          <span className="truncate font-medium text-fg md:max-w-[70%] md:shrink-0">
+            {row.title}
+          </span>
+        )}
         {tools ? (
           <span
             className="min-w-0 truncate font-mono text-xs text-fg-subtle"

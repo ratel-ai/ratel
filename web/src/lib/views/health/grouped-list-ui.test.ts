@@ -209,6 +209,9 @@ test("a named row without a fix of its own says Prioritize, and so does the call
   const next = retryRow.indexOf("data-issue-row=", 10);
   const badge = retryRow.indexOf("data-issue-prioritize");
   assert.ok(badge >= 0 && (next === -1 || badge < next));
+  // Beside the title: right after it, before the rest of the issue's cell (the phone's status line).
+  const title = retryRow.indexOf(">retry<");
+  assert.ok(title >= 0 && title < badge && badge < retryRow.indexOf("md:hidden"));
   assert.match(html, />Prioritize</);
   // Each badge explains itself on hover: the Pareto, the row's own part, what next.
   const notes = attributeValues(html, "data-issue-first-note");
