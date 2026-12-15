@@ -289,6 +289,6 @@ operation `backfill_project_telemetry`):
 > `CLICKHOUSE_ONLY` **before** you upgrade. After the upgrade, the copy back no longer exists.
 
 7. Upgrade to the release before this one. The Postgres trace tables stay, but nothing reads or
-   writes them. Run it for one to two weeks.
+   writes them. Check that it runs cleanly; there is no fixed wait.
 8. Dump Postgres again, then upgrade to this release. Its migration drops the Postgres trace
    tables; it cannot be undone.

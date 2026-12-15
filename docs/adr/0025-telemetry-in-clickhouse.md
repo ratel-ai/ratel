@@ -406,7 +406,7 @@ The open code has one state: ClickHouse only. The table of "The three states of 
   new row, and the schema `rql` and the role `ratel_rql`. The foreign keys that pointed at
   `trace_events` went before the switch (migration `0152`), because the intent rows of an event
   that is only in ClickHouse must be written.
-- **Dropped.** A later release, after that version has run cleanly for one to two weeks, drops the
+- **Dropped.** A later release drops the
   six tables, `telemetry_backfills`, the schema `rql` and the role `ratel_rql` (migration `0154`).
   It cannot be undone. Ratel Cloud takes a manual database snapshot first, and its release tag of
   this version needs the owner's approval.
@@ -427,8 +427,8 @@ the six tables. So a deployment takes these steps on the last version that has t
 7. Upgrade. The six tables stay in Postgres until a later release drops them, but no code reads
    or writes them. To go back to Postgres, use the copy back before this step, not after: the
    version without the Postgres side has none.
-8. Run the removal version for one to two weeks, then upgrade to the release that drops the
-   tables (migration `0154`). Dump Postgres before it.
+8. When the removal version runs cleanly, upgrade to the release that drops the tables
+   (migration `0154`). There is no fixed wait. Dump Postgres before it.
 
 ## Consequences
 
