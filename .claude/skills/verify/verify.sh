@@ -275,16 +275,16 @@ kill_tree "$DEV_PID"
 DEV_PID=""
 : >"$OUT/table-counts.txt"
 for table in "${ONLY_TABLES[@]}"; do
-  # A dropped table (RTL-2282) holds nothing either.
-  rows=$(psql_at "select case when to_regclass('public.$table') is null then 'dropped' else (select count(*)::text from $table) end")
-  echo "  postgres $table: $rows" | tee -a "$OUT/table-counts.txt"
-  [[ $rows == 0 || $rows == dropped ]] || fail "Postgres $table holds $rows rows"
+  # Migration 0152 drops the six tables (RTL-2282).
+  state=$(psql_at "select case when to_regclass('public.$table') is null then 'dropped' else 'present' end")
+  echo "  postgres $table: $state" | tee -a "$OUT/table-counts.txt"
+  [[ $state == dropped ]] || fail "Postgres still has the table $table"
 done
 for table in spans traces trace_events; do
   rows=$(ch_at "SELECT count() FROM $table FINAL WHERE project_id = '$PROJECT_ID'")
   echo "  clickhouse $table: $rows" | tee -a "$OUT/table-counts.txt"
   [[ $rows -gt 0 ]] || fail "ClickHouse $table holds no row of the project"
 done
-ok "no trace data in Postgres; the trace data is in ClickHouse"
+ok "the Postgres tables of trace data are dropped; the trace data is in ClickHouse"
 
 RESULT=PASS
