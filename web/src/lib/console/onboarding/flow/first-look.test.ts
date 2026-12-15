@@ -14,12 +14,18 @@ test("under the floor the look counts the finished runs", () => {
   });
   assert.equal(
     firstLookLine({ kind: "counting", turns: 3, floor: 10 }),
-    "My first reading comes at 10 finished runs: 3 of 10 so far.",
+    "First reading at 10 runs. 3 so far.",
   );
 });
 
-test("with no finished run yet, the line says when a run counts", () => {
-  assert.match(firstLookLine(firstLook({ closedTurns: 0, latestRun: null })), /quiet half hour/);
+test("each state of the look is said in a few words", () => {
+  for (const look of [
+    firstLook({ closedTurns: 0, latestRun: null }),
+    firstLook({ closedTurns: 10, latestRun: null }),
+    firstLook({ closedTurns: 12, latestRun: { status: "completed", turnsScanned: 11 } }),
+  ]) {
+    assert.ok(firstLookLine(look).split(" ").length <= 8, firstLookLine(look));
+  }
 });
 
 test("at the floor with no reading yet, the reading is on its way", () => {
@@ -42,7 +48,7 @@ test("a completed reading on the floor's turns is ready", () => {
     firstLook({ closedTurns: 12, latestRun: { status: "completed", turnsScanned: 11 } }),
     { kind: "ready" },
   );
-  assert.equal(firstLookLine({ kind: "ready" }), "My first reading of your agent is ready.");
+  assert.equal(firstLookLine({ kind: "ready" }), "Your first reading is ready.");
 });
 
 test("the read counts the last thirty days", async () => {

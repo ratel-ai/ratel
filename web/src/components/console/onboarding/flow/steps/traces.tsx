@@ -44,17 +44,14 @@ export async function TracesStep({ project, step, nextHref, ratelUrl, ingestUrl 
   return (
     <StepPanelFrame
       step={step}
-      description="Send your agent's runs to this project. Start it here, then go on: the first trace arrives while you do the next steps."
       done={
-        trace?.test
-          ? "The test trace arrived: the address and the key work. Your agent's own runs come next."
-          : "The first trace arrived."
+        trace?.test ? "Test trace in: the address and the key work." : "Your first trace is in."
       }
       donePreview={
         trace ? (
           <div className="flex flex-col gap-5">
             {trace.timeline && !trace.test ? (
-              <RunTimeline timeline={trace.timeline} compact />
+              <RunTimeline timeline={trace.timeline} compact summary={false} />
             ) : null}
             <TraceCheckList
               items={trace.check}

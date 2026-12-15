@@ -21,11 +21,7 @@ export async function ScorerStep({ project, step, nextHref }: StepPanelProps) {
           load: () => loadScorerFacts(project.id),
         });
   return (
-    <StepPanelFrame
-      step={step}
-      description="Grade each run on what matters for this agent."
-      done="This project already has a scorer."
-    >
+    <StepPanelFrame step={step} done="Scorer added.">
       <ScorerPicker projectId={project.id} nextHref={nextHref} starters={scorerStarters(facts)} />
     </StepPanelFrame>
   );

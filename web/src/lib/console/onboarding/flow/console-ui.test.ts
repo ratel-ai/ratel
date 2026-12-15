@@ -217,8 +217,10 @@ test("a done step says so instead of its how-to and links nowhere; a skipped one
       panelProps("scorer", "done"),
     )) as ReactElement,
   );
-  assert.match(done, /This project already has a scorer/);
+  assert.match(done, /Scorer added\./);
   assert.doesNotMatch(done, /href=/, "a done step links nowhere: the flow goes on under the card");
+  // A step has its title and no subtitle: the agent's line over it is its one sentence.
+  assert.doesNotMatch(done, /<header[^>]*>(?:(?!<\/header>).)*<p /, "no line under the title");
   const running = html(
     createElement(STEP_PANELS.sandbox as never, panelProps("sandbox", "running")),
   );

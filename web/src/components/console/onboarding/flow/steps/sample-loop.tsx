@@ -4,8 +4,7 @@ import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { DotLoader } from "@ratel/design-system/dot-matrix";
 import { toast } from "@ratel/design-system/toast";
-import { Check } from "lucide-react";
-import Link from "next/link";
+import { BellRing, Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { actOnAgentCardAction } from "@/app/(console)/project/[projectId]/agent/card-actions";
@@ -51,10 +50,11 @@ export function SamplePreparing() {
 }
 
 /**
- * The sample step's three beats, one at a time in the step's own surface: the finding (a tool of
- * the sample that fails, with one of the runs behind it), the fix (the one its Fixes page lists,
- * with the prompt to copy) and the guard (the project agent's proposal: Accept makes the alert
- * in the sample project, with the card's own action). The beat's action is the step's action
+ * The sample step's three beats, one at a time in the step's own surface, each shown and not
+ * told. The finding: the share of a tool's calls that fail, as one big number over a thin bar,
+ * and one run behind it as the trace page draws it. The fix: its title and the prompt to copy.
+ * The guard: the alert the project agent proposes, as its name and its rule; Accept makes it in
+ * the sample project, with the card's own action. The beat's action is the step's action
  * (`StepCta`); the beats above it go back. Accepting ends the step: it says so, then the flow
  * moves on.
  */
@@ -62,9 +62,7 @@ export function SampleLoop({
   sampleProjectId,
   finding,
   timeline,
-  traceHref,
   fix,
-  fixHref,
   guard,
   nextHref,
 }: {
@@ -72,10 +70,8 @@ export function SampleLoop({
   finding: SampleFinding;
   /** One run with a failed call of the tool, as the trace page draws it. */
   timeline: RunTimelineModel | null;
-  traceHref: string | null;
   /** Null while the sample's first reading is still being made. */
   fix: SampleFix | null;
-  fixHref: string | null;
   /** Null when the card cannot be read: the beat then only leads on. */
   guard: SampleGuard | null;
   nextHref: string;
@@ -104,88 +100,83 @@ export function SampleLoop({
     setAccepted(true);
   }
 
-  if (accepted) {
-    return (
-      <SuccessThenNext
-        message="The alert is on. I do the same on your agent's runs."
-        nextHref={nextHref}
-      />
-    );
-  }
+  if (accepted) return <SuccessThenNext message="The alert is on." nextHref={nextHref} />;
 
   return (
     <div className="flex flex-col gap-5">
       <BeatTrail current={beat} onSelect={setBeat} />
       {/* Keyed: a new beat fades in, as a step does. */}
-      <div key={beat} className="onboarding-beat flex flex-col gap-4">
+      <div key={beat} className="onboarding-beat flex flex-col gap-5">
         {beat === "finding" ? (
           <>
-            <Claim>
-              <ToolName>{finding.tool}</ToolName> keeps failing: {finding.claim}.
-            </Claim>
-            <Quiet>
-              {finding.detail ? `${finding.detail} ` : null}I read every run of the agent, so nobody
-              had to look for it.
-            </Quiet>
-            {timeline ? (
-              <div className="flex flex-col gap-3">
-                <Label>One of the runs behind it</Label>
-                <RunTimeline timeline={timeline} compact />
-                {traceHref ? <SampleLink href={traceHref}>Open this run</SampleLink> : null}
+            <div className="flex flex-col gap-3">
+              <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span className="font-display text-5xl font-semibold tracking-tight text-fg tabular-nums">
+                  {finding.share}%
+                </span>
+                <span className="text-ui text-fg-muted">
+                  of <ToolName>{finding.tool}</ToolName> calls fail
+                </span>
+              </p>
+              {/* The same share as a bar: the failed calls among all of them. */}
+              <div aria-hidden className="h-1 w-full overflow-hidden rounded-full bg-line/60">
+                <div
+                  className="h-full rounded-full bg-danger"
+                  style={{ width: `${Math.min(100, finding.share)}%` }}
+                />
               </div>
-            ) : null}
+              <p className="text-xs text-fg-subtle tabular-nums">
+                {finding.failures} of {finding.calls} calls, last 30 days
+              </p>
+            </div>
+            {timeline ? <RunTimeline timeline={timeline} compact summary={false} /> : null}
           </>
         ) : null}
         {beat === "fix" ? (
           fix ? (
             <>
               <Claim>{fix.title}</Claim>
-              <Quiet>
-                {fix.why}
-                {fix.evidence ? ` Evidence: ${fix.evidence.toLowerCase()}.` : null}
-              </Quiet>
-              <div className="flex flex-col gap-3">
-                <Label>The change, as a prompt for your coding agent</Label>
-                <div className="overflow-hidden rounded-lg bg-rail">
-                  <pre
-                    // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard.
-                    tabIndex={0}
-                    className="max-h-36 scroll-fade-b overflow-y-auto px-3 py-3 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-fg-subtle outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset sm:p-4"
-                  >
-                    <code translate="no">{fix.prompt}</code>
-                  </pre>
-                </div>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                  <CopyChangeButton text={fix.prompt} label="Copy prompt" variant="secondary" />
-                  {fixHref ? <SampleLink href={fixHref}>Open this fix</SampleLink> : null}
-                </div>
+              <div className="overflow-hidden rounded-lg bg-rail">
+                <pre
+                  // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard.
+                  tabIndex={0}
+                  className="max-h-36 scroll-fade-b overflow-y-auto px-3 py-3 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-fg-subtle outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset sm:p-4"
+                >
+                  <code translate="no">{fix.prompt}</code>
+                </pre>
               </div>
+              <CopyChangeButton
+                text={fix.prompt}
+                label="Copy prompt"
+                variant="secondary"
+                className="self-start"
+              />
             </>
           ) : (
             <p role="status" className="flex items-center gap-2.5 text-ui text-fg-muted">
               <DotLoader label="Reading the sample's runs for the fix" size="sm" />
-              <span aria-hidden>
-                I am still reading the sample’s runs. The fix shows here soon.
-              </span>
+              <span aria-hidden>Reading the sample’s runs…</span>
             </p>
           )
         ) : null}
         {beat === "guard" ? (
           guard ? (
-            <>
-              <Claim>{guard.title}</Claim>
-              <Quiet>{guard.summary}</Quiet>
-              {guard.why ? <Quiet>{guard.why}</Quiet> : null}
-              <Quiet>
-                This is a card: how I propose a change. On your project, cards come to the Overview
-                and to Slack, and nothing changes until you accept one.
-              </Quiet>
-            </>
+            // The alert as the thing it is: a name and a rule, in the row of a step's choices.
+            <div className="flex items-start gap-3 rounded-xl px-4 py-3 ring-1 ring-line/40">
+              <BellRing
+                aria-hidden
+                strokeWidth={1.75}
+                className="mt-0.5 size-4 shrink-0 text-fg-subtle"
+              />
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <p className="text-ui font-medium text-fg [overflow-wrap:anywhere]">
+                  {guard.title}
+                </p>
+                {guard.rule ? <p className="text-xs text-fg-subtle">{guard.rule}</p> : null}
+              </div>
+            </div>
           ) : (
-            <Quiet>
-              A fix that shipped needs a guard, so the problem does not come back unseen. On your
-              project I propose one as a card, and nothing changes until you accept it.
-            </Quiet>
+            <Claim>An alert guards the fix.</Claim>
           )
         ) : null}
       </div>
@@ -257,17 +248,9 @@ function BeatTrail({
   );
 }
 
-/** A beat's one claim: what was found, what to change, what guards it. */
+/** A beat's one claim, where a beat has words: what to change. */
 function Claim({ children }: { children: ReactNode }) {
   return <p className="text-pretty text-ui font-medium text-fg">{children}</p>;
-}
-
-function Quiet({ children }: { children: ReactNode }) {
-  return <p className="text-pretty text-sm text-fg-subtle">{children}</p>;
-}
-
-function Label({ children }: { children: ReactNode }) {
-  return <p className="text-xs font-medium text-fg-subtle">{children}</p>;
 }
 
 function ToolName({ children }: { children: ReactNode }) {
@@ -275,19 +258,5 @@ function ToolName({ children }: { children: ReactNode }) {
     <code translate="no" className="font-mono text-[0.92em] [overflow-wrap:anywhere]">
       {children}
     </code>
-  );
-}
-
-/** A link into the sample project, in a new tab: the flow stays where it is. */
-function SampleLink({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <Link
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className="self-start text-xs text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg"
-    >
-      {children}
-    </Link>
   );
 }

@@ -95,7 +95,7 @@ export const STEP_GUIDANCE: Readonly<Record<OnboardingStepId, StepGuidance>> = {
     tools: ["repository_list", "code_agent_list"],
   },
   sandbox: {
-    title: "Push the agent to a sandbox",
+    title: "Push to a sandbox",
     by: "agent",
     action:
       "Follow steps 1 to 5 of evals_setup_guide: ratel init, ratel doctor, the secrets a person sets, and ratel push, until sandbox_list shows a ready version.",
@@ -144,25 +144,22 @@ export function stepHref(
 }
 
 /**
- * What the project agent says over each step of the console's flow, in one short line: why the
- * step comes now and what it gets the person. The naming step's line is its introduction.
+ * What the project agent says over each step of the console's flow: one short line, the one
+ * reason the step is worth the person's time. A step has no other words above its content but
+ * its title, so the line stays under ten words. The naming step's line is its introduction.
  */
 export const AGENT_HINT: Readonly<Record<OnboardingStepId, string>> = {
-  name: "I watch your agent's runs, find what goes wrong and propose fixes. Name the project after the agent I watch.",
-  traces:
-    "Everything I find comes from your agent's runs, so they come first. Start this, then go on: I tell you when the first one is in.",
-  backfill:
-    "Import past runs, and I read them at once: it is the fastest way to a first finding on your own agent.",
-  sample:
-    "While your runs are on their way, here is what I do with them, on a sample agent with a month of runs.",
-  scorer: "Tell me what a good run does. I grade each run against it.",
-  alert: "Tell me when to call you. I watch the numbers and post when one crosses the line.",
-  slack: "An alert needs a place to post. Connect Slack, and I post there, with my findings.",
-  dashboards: "Say which figures you check often. I keep them on one page.",
-  github:
-    "When I find a fix, I name the file and the line to change. For that I need to read the agent's repository.",
-  sandbox: "A sandbox lets me run your agent safely, to test a change before you ship it.",
-  evals: "Run the first eval. Then I compare each change against it.",
+  name: "I watch your agent's runs and propose fixes.",
+  traces: "Everything I find comes from your agent's runs.",
+  backfill: "Past runs get you a first finding today.",
+  sample: "This is what I find, on a sample agent.",
+  scorer: "Tell me what a good run looks like.",
+  alert: "Tell me when to call you.",
+  slack: "I post alerts and findings here.",
+  dashboards: "The figures you check, on one page.",
+  github: "I name the file and the line to fix.",
+  sandbox: "I test a change before you ship it.",
+  evals: "I compare each change against this run.",
 };
 
 /** `onboarding_setup_guide`: how an agent walks the flow. A test checks every tool it names. */

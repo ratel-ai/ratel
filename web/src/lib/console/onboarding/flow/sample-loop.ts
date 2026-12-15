@@ -2,7 +2,8 @@
  * The sample step of the onboarding: three beats on the sample project (Site Copilot), each from
  * the sample's own data. The finding is a tool that fails, read from its spans; the fix is the one
  * the Fixes page lists for that tool; the guard is the project agent's proposal card, an alert
- * that Accept makes. Pure: the step's panel reads the data and asks here what to say.
+ * that Accept makes. Each beat is shown, not told: a number, a run, a prompt, a rule. Pure: the
+ * step's panel reads the data and asks here for the few figures and words it shows.
  */
 
 export const SAMPLE_BEATS = ["finding", "fix", "guard"] as const;
@@ -25,30 +26,27 @@ export type SampleToolFacts = {
   tool: string;
   calls: number;
   failures: number;
-  timeouts: number;
 };
 
 export type SampleFinding = {
   tool: string;
-  /** The claim with its numbers: "18 of 80 calls failed in 30 days (23%)". */
-  claim: string;
-  /** What the failures were, in one sentence; null when the spans do not tell. */
-  detail: string | null;
+  /** The share of the tool's calls that failed, in whole percent. */
+  share: number;
+  failures: number;
+  calls: number;
 };
 
-/** The finding, or null when the tool did not fail in the window (a very small seed). */
+/**
+ * The finding as figures: the beat shows the share as its one big number and the counts under
+ * it, with no sentence. Null when the tool did not fail in the window (a very small seed).
+ */
 export function sampleFinding(facts: SampleToolFacts): SampleFinding | null {
   if (facts.failures <= 0 || facts.calls <= 0) return null;
-  const share = Math.round((facts.failures / facts.calls) * 100);
-  const others = facts.failures - facts.timeouts;
-  const parts = [
-    facts.timeouts > 0 ? `${facts.timeouts} timed out after 30 s` : null,
-    others > 0 ? `${others} got an error back` : null,
-  ].filter((part): part is string => part !== null);
   return {
     tool: facts.tool,
-    claim: `${facts.failures} of ${facts.calls} calls failed in 30 days (${share}%)`,
-    detail: parts.length > 0 ? `${parts.join(", ")}.` : null,
+    share: Math.round((facts.failures / facts.calls) * 100),
+    failures: facts.failures,
+    calls: facts.calls,
   };
 }
 
@@ -56,19 +54,14 @@ export function sampleFinding(facts: SampleToolFacts): SampleFinding | null {
 export type SampleFixSource = {
   id: string;
   title: string;
-  why: string;
   subject: { tools: readonly { label: string }[] };
   issues: readonly unknown[];
-  evidence: { label: string } | null;
   actions: { copy: { label: string; text: string } | null };
 };
 
 export type SampleFix = {
   id: string;
   title: string;
-  why: string;
-  /** "Early", "Solid" or "Strong"; null when the fix states none. */
-  evidence: string | null;
   /** The change as a prompt for a coding agent. */
   prompt: string;
 };
@@ -87,21 +80,53 @@ export function sampleFix(fixes: readonly SampleFixSource[], tool: string): Samp
   );
   const found = about.find((fix) => fix.issues.length > 0) ?? about[0];
   if (!found?.actions.copy) return null;
-  return {
-    id: found.id,
-    title: found.title,
-    why: found.why,
-    evidence: found.evidence?.label ?? null,
-    prompt: found.actions.copy.text,
-  };
+  return { id: found.id, title: found.title, prompt: found.actions.copy.text };
 }
 
-/** A proposal card's alert, as the guard beat says it. */
+/** A proposal card's alert, as the guard beat says it: its name and its rule, no prose. */
 export type SampleGuard = {
   cardId: string;
   title: string;
-  summary: string;
-  why: string | null;
-  /** False once the card is decided: the beat then only says what was done. */
+  /** The alert's rule in a few words ("Error rate above 15% over 1 hour"); null when not an alert. */
+  rule: string | null;
+  /** False once the card is decided: the beat then only leads on. */
   open: boolean;
 };
+
+const MEASURE_LABEL: Readonly<Record<string, string>> = {
+  error_rate: "Error rate",
+  cost: "Cost",
+  latency: "Duration",
+  count: "Runs",
+};
+
+function windowLabel(minutes: number): string {
+  if (minutes % 1440 === 0) return minutes === 1440 ? "1 day" : `${minutes / 1440} days`;
+  if (minutes % 60 === 0) return minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
+  return `${minutes} minutes`;
+}
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
+}
+
+/**
+ * The rule of the alert a proposal card makes, from its action (`change_alert` with an alert to
+ * create): the measure, the side, the threshold and the window. Null for any other action, or an
+ * alert whose rule this cannot say in a few words: the beat then shows the card's title alone.
+ */
+export function guardRule(action: { operationId: string; params: unknown } | null): string | null {
+  if (action?.operationId !== "change_alert") return null;
+  const alert = record(record(action.params)?.alert);
+  const query = record(alert?.query);
+  const measures = Array.isArray(query?.measures) ? query.measures : [];
+  const measure = record(measures[0])?.measure;
+  const { operator, threshold, windowMinutes } = alert ?? {};
+  if (typeof measure !== "string" || typeof threshold !== "number") return null;
+  if (operator !== "above" && operator !== "below") return null;
+  if (typeof windowMinutes !== "number" || windowMinutes <= 0) return null;
+  const label = MEASURE_LABEL[measure];
+  if (!label) return null;
+  const value = measure === "error_rate" ? `${Math.round(threshold * 100)}%` : String(threshold);
+  return `${label} ${operator} ${value} over ${windowLabel(windowMinutes)}`;
+}

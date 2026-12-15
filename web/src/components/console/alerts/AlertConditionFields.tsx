@@ -108,6 +108,8 @@ export function AlertConditionRow({
   onChange,
   thresholdMissing = false,
   plainErrors = false,
+  note = true,
+  preview = true,
 }: {
   projectId: string;
   value: AlertCondition;
@@ -116,6 +118,10 @@ export function AlertConditionRow({
   thresholdMissing?: boolean;
   /** Say a preview error in plain words, never its query text (onboarding). */
   plainErrors?: boolean;
+  /** False leaves out the line on what the window reads (onboarding: the fields say enough). */
+  note?: boolean;
+  /** False leaves out the preview chart: a project with no runs yet has nothing to draw. */
+  preview?: boolean;
 }) {
   const unit = unitOf(value.query);
   const threshold = conditionThreshold(value);
@@ -166,18 +172,22 @@ export function AlertConditionRow({
           )}
         </Field>
       </div>
-      <p className="text-xs text-fg-subtle">
-        {value.query.form
-          ? alertWindowText(value.query.form.measures[0].aggregation)
-          : "The query runs over the last window, on traces by when they became known. It must give one row with one number. An error marks the alert as failing: it does not fire."}
-      </p>
-      <AlertPreviewChart
-        projectId={projectId}
-        query={value.query}
-        windowMinutes={value.windowMinutes}
-        threshold={threshold}
-        plainErrors={plainErrors}
-      />
+      {note ? (
+        <p className="text-xs text-fg-subtle">
+          {value.query.form
+            ? alertWindowText(value.query.form.measures[0].aggregation)
+            : "The query runs over the last window, on traces by when they became known. It must give one row with one number. An error marks the alert as failing: it does not fire."}
+        </p>
+      ) : null}
+      {preview ? (
+        <AlertPreviewChart
+          projectId={projectId}
+          query={value.query}
+          windowMinutes={value.windowMinutes}
+          threshold={threshold}
+          plainErrors={plainErrors}
+        />
+      ) : null}
     </div>
   );
 }

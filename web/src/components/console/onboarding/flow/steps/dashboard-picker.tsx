@@ -273,7 +273,9 @@ export function DashboardPicker({
             maxLength={80}
           />
         )}
-        {choices.length > 0 ? (
+        {/* The templates give way to the project agent's draft while it shows: one thing to decide
+            at a time. "Start over" brings them back. */}
+        {choices.length > 0 && !(draft?.fromAgent && picked === DRAFT) ? (
           <div className="flex flex-col gap-2">
             <p className="text-xs font-medium text-fg-subtle">Or start from a template</p>
             {choices.map((choice) => (
@@ -359,11 +361,11 @@ function DraftReview({
           </li>
         ))}
       </ul>
-      <p className="text-xs text-fg-subtle">
-        {draft.leftOut > 0
-          ? `${draft.leftOut} more ${draft.leftOut === 1 ? "chart" : "charts"} could not be made. Change anything before you add it.`
-          : "Change anything before you add it."}
-      </p>
+      {draft.leftOut > 0 ? (
+        <p className="text-xs text-fg-subtle">
+          {`${draft.leftOut} more ${draft.leftOut === 1 ? "chart" : "charts"} could not be made.`}
+        </p>
+      ) : null}
     </div>
   );
 }

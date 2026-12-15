@@ -41,7 +41,7 @@ test("tool calls with no input or output: the check says to turn on content capt
   const items = traceCheck([chat, tool()]);
   const content = items.find((item) => item.id === "tool_content");
   assert.equal(content?.ok, false);
-  assert.match(content?.detail ?? "", /content capture/);
+  assert.match(content?.fix ?? "", /content capture/);
 });
 
 test("a run with no tool call says so, and says nothing of tool content", () => {
@@ -67,4 +67,14 @@ test("a span classed as a tool counts without the operation name", () => {
     traceCheck([span({ spanClass: "tool" })]).find((item) => item.id === "tools")?.ok,
     true,
   );
+});
+
+test("what the trace carries has no sentence; what it lacks has one, the thing to change", () => {
+  for (const item of traceCheck([chat, tool({ "gen_ai.tool.call.arguments": "{}" })])) {
+    assert.equal(item.fix, null, item.id);
+  }
+  for (const item of traceCheck([tool()])) {
+    if (item.ok) continue;
+    assert.ok(item.fix && item.fix.split(" ").length <= 14, `${item.id}: ${item.fix}`);
+  }
 });

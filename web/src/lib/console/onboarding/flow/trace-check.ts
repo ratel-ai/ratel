@@ -4,7 +4,8 @@ import type { RunTimelineSpan } from "@/lib/views/traces/run-timeline";
  * The trace check of the traces step: what the first trace lets Ratel read, and what one change
  * to the instrumentation would add. Read from the trace's own spans, so it says nothing the trace
  * does not show. A person sees it the minute the first trace is in, not days later on a reading
- * that came out thin.
+ * that came out thin. What the trace carries is a name with a check mark and no more; only what
+ * it lacks gets a sentence, the one that says what to change.
  */
 
 export type TraceCheckId = "model" | "tools" | "tool_content";
@@ -15,8 +16,8 @@ export type TraceCheckItem = {
   ok: boolean;
   /** What it is, in two or three words. */
   label: string;
-  /** With it: what Ratel reads from it. Without it: what to change, and what that adds. */
-  detail: string;
+  /** For what the trace lacks: the one thing to change. Null for what it carries. */
+  fix: string | null;
 };
 
 const TOOL_CONTENT_KEYS = ["gen_ai.tool.call.arguments", "gen_ai.tool.call.result"] as const;
@@ -39,48 +40,30 @@ const hasToolContent = (span: RunTimelineSpan): boolean =>
 export function traceCheck(spans: readonly RunTimelineSpan[]): TraceCheckItem[] {
   const tools = spans.filter(isToolCall);
   const model: TraceCheckItem = spans.some(isModelCall)
-    ? {
-        id: "model",
-        ok: true,
-        label: "Model calls",
-        detail: "I read each call's model, tokens and time.",
-      }
+    ? { id: "model", ok: true, label: "Model calls", fix: null }
     : {
         id: "model",
         ok: false,
         label: "Model calls",
-        detail:
-          "This trace has no model call span (gen_ai.operation.name = chat). Send them, and I read cost, tokens and what the model did between tool calls.",
+        fix: "Send your model calls as gen_ai chat spans to get cost and tokens.",
       };
   const toolCalls: TraceCheckItem =
     tools.length > 0
-      ? {
-          id: "tools",
-          ok: true,
-          label: "Tool calls",
-          detail: "I read which tools ran, in what order, how long each took and which failed.",
-        }
+      ? { id: "tools", ok: true, label: "Tool calls", fix: null }
       : {
           id: "tools",
           ok: false,
           label: "Tool calls",
-          detail:
-            "This run called no tool. Most of what I find is about tools (failures, retries, detours), so it starts with a run that calls one.",
+          fix: "None in this run. My findings start with a run that calls a tool.",
         };
   if (tools.length === 0) return [model, toolCalls];
   const content: TraceCheckItem = tools.some(hasToolContent)
-    ? {
-        id: "tool_content",
-        ok: true,
-        label: "Tool inputs and outputs",
-        detail: "I can tell a retry with the same input from a new try, and an empty result.",
-      }
+    ? { id: "tool_content", ok: true, label: "Tool inputs and outputs", fix: null }
     : {
         id: "tool_content",
         ok: false,
         label: "Tool inputs and outputs",
-        detail:
-          "Not sent. Turn on content capture, and I can tell a retry with the same input from a new try, and flag tools that come back empty.",
+        fix: "Turn on content capture to tell a retry from a new try.",
       };
   return [model, toolCalls, content];
 }

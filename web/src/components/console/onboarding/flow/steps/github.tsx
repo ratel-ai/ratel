@@ -48,7 +48,6 @@ export async function GitHubStepPanel({ project, step, nextHref }: StepPanelProp
   return (
     <StepPanelFrame
       step={step}
-      description="Link your agent's repository so Ratel finds the agents in it."
       mark={
         <ConnectionMark>
           <GitHubLogo className="size-5 text-fg" />

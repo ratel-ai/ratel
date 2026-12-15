@@ -25,12 +25,15 @@ export function RunTimeline({
   onSelect,
   selectedSpanId,
   compact = false,
+  summary = true,
 }: {
   timeline: RunTimelineModel;
   onSelect?: (spanId: string) => void;
   selectedSpanId?: string | null;
   /** Only the summary and the calls, for a narrow preview (the onboarding's traces step). */
   compact?: boolean;
+  /** False leaves the summary sentence out: the calls alone, where the bars say it. */
+  summary?: boolean;
 }) {
   const failed = timeline.outcome === "failed";
   return (
@@ -78,9 +81,11 @@ export function RunTimeline({
           ]}
         />
       )}
-      <p className="text-ui text-fg-muted" data-run-timeline-summary>
-        {timeline.summary}
-      </p>
+      {summary ? (
+        <p className="text-ui text-fg-muted" data-run-timeline-summary>
+          {timeline.summary}
+        </p>
+      ) : null}
       {timeline.calls.length > 0 ? (
         <div className="rounded-lg border border-line bg-raised">
           <div

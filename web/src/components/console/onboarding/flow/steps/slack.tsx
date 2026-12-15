@@ -42,7 +42,6 @@ export async function SlackStepPanel({ project, step, nextHref }: StepPanelProps
   return (
     <StepPanelFrame
       step={step}
-      description="Let alerts and agents post in your Slack channels."
       mark={
         <ConnectionMark>
           <SlackLogo className="size-5" />

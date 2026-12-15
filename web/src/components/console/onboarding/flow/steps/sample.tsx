@@ -3,6 +3,7 @@ import { readSample } from "@/lib/agents/demo/sample";
 import { FAILING_TOOL, readSiteAgentFacts } from "@/lib/agents/demo/site-copilot";
 import { projectRoot } from "@/lib/console/navigation";
 import {
+  guardRule,
   type SampleGuard,
   sampleFinding,
   sampleFix,
@@ -11,9 +12,7 @@ import { tracePreview } from "@/lib/console/onboarding/flow/trace-preview";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { getDb } from "@/lib/platform/db/client";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
-import { fixHref } from "@/lib/views/fixes/href";
 import { loadFixes } from "@/lib/views/fixes/load";
-import { traceHref } from "@/lib/views/scorers/paths";
 import { StepPanelFrame } from "./frame";
 import { SampleLoop, SamplePreparing } from "./sample-loop";
 import type { StepPanelProps } from "./types";
@@ -24,7 +23,8 @@ import type { StepPanelProps } from "./types";
  * its spans, the fix is the one its Fixes page lists for the tool, and the guard is the project
  * agent's proposal card: Accept makes the alert, with the card's own action. The step is done once
  * the card is decided. A sample still being seeded shows as being prepared; a read that fails
- * leaves the beat out, and the step can always be skipped.
+ * leaves the beat out, and the step can always be skipped. The step shows and does not tell: a
+ * number, a run, a prompt and a rule, with next to no prose.
  */
 export async function SampleStep({ organization, step, nextHref }: StepPanelProps) {
   const sample = await readSample(organization.id);
@@ -36,19 +36,15 @@ export async function SampleStep({ organization, step, nextHref }: StepPanelProp
   return (
     <StepPanelFrame
       step={step}
-      description="A finding, its fix and its guard, on a sample agent with a month of runs. It takes a minute."
-      done="You saw the loop: a finding, its fix and the alert that guards it."
+      done="You saw a finding, its fix and its guard."
       donePreview={
         sampleHref ? (
-          <p className="text-sm text-fg-subtle">
-            The sample project stays in your workspace.{" "}
-            <a
-              href={sampleHref}
-              className="text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg"
-            >
-              Open Site Copilot
-            </a>
-          </p>
+          <a
+            href={sampleHref}
+            className="self-start text-sm text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg"
+          >
+            Open the sample project
+          </a>
         ) : null
       }
     >
@@ -82,7 +78,6 @@ async function loadSampleLoop(projectId: string, cardId: string) {
         tool: FAILING_TOOL,
         calls: facts.toolCalls,
         failures: facts.toolFailures,
-        timeouts: facts.toolTimeouts,
       })
     : null;
   if (!finding) return null;
@@ -100,8 +95,7 @@ async function loadSampleLoop(projectId: string, cardId: string) {
     ? {
         cardId: card.card.id,
         title: card.card.title,
-        summary: card.card.summary,
-        why: card.card.why,
+        rule: guardRule(card.card.action),
         open: card.card.status === "open",
       }
     : null;
@@ -109,9 +103,7 @@ async function loadSampleLoop(projectId: string, cardId: string) {
     sampleProjectId: projectId,
     finding,
     timeline,
-    traceHref: traceId ? traceHref(projectId, traceId) : null,
     fix,
-    fixHref: fix ? fixHref(projectId, { peek: fix.id }) : null,
     guard,
   };
 }

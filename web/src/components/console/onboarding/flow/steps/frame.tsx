@@ -7,8 +7,10 @@ import { STEP_GUIDANCE } from "@/lib/console/onboarding/flow/guidance";
 import type { StepPanelProps } from "./types";
 
 /**
- * The common layout of a step: its title, what it is for, the panel's own content, and, while the
- * step is to do there, a link to the console page where it is done. A done step links nowhere: the
+ * The common layout of a step: its title, the panel's own content, and, while the step is to do
+ * there, a link to the console page where it is done. A step has no subtitle: the project agent's
+ * line above the title (`AGENT_HINT`) is the one sentence a step gets, and the content says the
+ * rest. `description` stays for a step that cannot do without a line under its title. A done step links nowhere: the
  * flow goes on under the card. A skipped step shows as one to do: skipping is for now.
  */
 export function StepPanelFrame({
@@ -23,8 +25,8 @@ export function StepPanelFrame({
   step: StepPanelProps["step"];
   /** Above the title: what the step connects (`ConnectionMark`). */
   mark?: ReactNode;
-  /** One or two sentences: what this step gets the person. */
-  description: ReactNode;
+  /** A line under the title. Rarely: the agent's line already says why the step is there. */
+  description?: ReactNode;
   /** What a done step says instead of its how-to; the how-to shows when absent. */
   done?: ReactNode;
   /** Under a done step's note: what the step brought, shown in place (the first trace's run). */
@@ -44,7 +46,7 @@ export function StepPanelFrame({
         >
           {STEP_GUIDANCE[step.id].title}
         </h1>
-        <p className="text-pretty text-sm text-fg-subtle">{description}</p>
+        {description ? <p className="text-pretty text-sm text-fg-subtle">{description}</p> : null}
       </header>
       {isDone && done ? (
         <Note icon={CircleCheck} tone="success">

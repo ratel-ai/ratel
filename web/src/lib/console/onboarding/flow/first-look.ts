@@ -37,17 +37,15 @@ export function firstLook({
   return turns >= floor ? { kind: "reading" } : { kind: "counting", turns, floor };
 }
 
-/** The one line under the first trace. */
+/** The one line under the first trace: where the first reading stands, in a few words. */
 export function firstLookLine(look: FirstLook): string {
   switch (look.kind) {
     case "ready":
-      return "My first reading of your agent is ready.";
+      return "Your first reading is ready.";
     case "reading":
-      return "I have enough runs: I am making my first reading of your agent.";
+      return "Making your first reading now.";
     case "counting":
-      return look.turns === 0
-        ? `My first reading comes at ${look.floor} finished runs. I count a run once the next one starts, or after a quiet half hour.`
-        : `My first reading comes at ${look.floor} finished runs: ${look.turns} of ${look.floor} so far.`;
+      return `First reading at ${look.floor} runs. ${look.turns} so far.`;
   }
 }
 

@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { assembleOperations } from "@/lib/mcp/operations";
-import { CONNECT_COMMAND, ONBOARDING_SETUP_GUIDE, STEP_GUIDANCE, stepHref } from "./guidance";
+import {
+  AGENT_HINT,
+  CONNECT_COMMAND,
+  ONBOARDING_SETUP_GUIDE,
+  STEP_GUIDANCE,
+  stepHref,
+} from "./guidance";
 import { ONBOARDING_STEPS } from "./steps";
 
 const ALL_TOOLS = new Set([
@@ -67,4 +73,18 @@ test("the sample is a person's step of the flow: it has no page in the project",
     stepHref("sample", { projectId: "p-1", organizationSlug: "acme" }),
     "/onboarding/p-1?step=sample",
   );
+});
+
+test("the agent says one short line over each step: a sentence of at most nine words", () => {
+  for (const step of ONBOARDING_STEPS) {
+    const line = AGENT_HINT[step];
+    assert.ok(line.split(" ").length <= 9, `${step}: "${line}"`);
+    assert.equal((line.match(/[.!?]/g) ?? []).length, 1, `${step}: one sentence`);
+  }
+});
+
+test("a step's title is at most five words", () => {
+  for (const step of ONBOARDING_STEPS) {
+    assert.ok(STEP_GUIDANCE[step].title.split(" ").length <= 5, STEP_GUIDANCE[step].title);
+  }
 });

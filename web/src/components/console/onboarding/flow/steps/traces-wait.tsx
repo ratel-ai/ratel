@@ -61,7 +61,7 @@ export function TracesWait({ projectId, nextHref }: { projectId: string; nextHre
       ) : null}
       <StepCta>
         <Link href={nextHref} className={buttonVariants({ variant: "primary" })}>
-          Continue while it arrives
+          Continue
           <LinkPending reach="region" />
         </Link>
       </StepCta>
