@@ -20,7 +20,7 @@ import { issueInputs } from "@/lib/views/fixes/load";
 import { parseRunSummary } from "@/lib/views/health/signals/page-view";
 
 /**
- * Agent health's own issues on the Session issues page. Agent health reads
+ * Agent health's own issues beside the session issues. Agent health reads
  * the turn ledger and finds what is wrong with retrieval, tools and tasks;
  * Session issues reads the events and finds what goes wrong inside sessions.
  * Both are listed here under the same groups, so a reader has one list.

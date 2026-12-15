@@ -128,32 +128,7 @@ test("stored project fixes seed the demo and repeated runs reuse the shipment", 
       searchableDescriptionOverridden: false,
       contentHash: "parcel",
     });
-    await db.insert(traceSignalRuns).values({
-      projectId: PROJECT,
-      trigger: "manual",
-      status: "completed",
-      windowDays: 30,
-      windowStart: new Date(NOW.getTime() - 30 * DAY),
-      windowEnd: NOW,
-      finishedAt: NOW,
-      summary: {
-        version: 1,
-        daily: [],
-        coveredFrom: "2026-10-03",
-        flow: { nodes: [], edges: [] },
-        workflows: {
-          version: 1,
-          items: [
-            {
-              id: "task-a",
-              coreTools: ["lookup_order", "track_parcel"],
-              typicalOrder: ["lookup_order", "track_parcel"],
-              runs: 42,
-            },
-          ],
-        },
-      },
-    });
+    await db.insert(traceSignalRuns).values(signalRun(["lookup_order", "track_parcel"]));
     // Each task tool hides its errors in successful results, and the cause holds: a fix that is
     // known without the customer's code, and one the simulator can replay.
     for (const [position, tool] of ["lookup_order", "track_parcel"].entries()) {
@@ -193,6 +168,79 @@ test("stored project fixes seed the demo and repeated runs reuse the shipment", 
   }
 });
 
+test("one proven fix, as the Site Copilot seed stores it, is simulated and shipped", async () => {
+  const { client, db } = await demoDb();
+  try {
+    await db.insert(runtimeCatalogEntries).values({
+      projectId: PROJECT,
+      kind: "tool",
+      entryId: "track_parcel",
+      name: "track_parcel",
+      description: "Track a parcel.",
+      searchableDescription: "Track a parcel.",
+      searchableDescriptionOverridden: false,
+      contentHash: "parcel",
+    });
+    await db.insert(traceSignalRuns).values(signalRun(["lookup_order", "track_parcel"]));
+    // The one session issue the 200-turn seed's signal run stores: a lookup that is a fixed step
+    // before the next tool (`site-copilot-turns.ts`), with the facts of that run.
+    await db.insert(traceSessionIssues).values({
+      projectId: PROJECT,
+      kind: "chained_calls",
+      subjectKey: "lookup_order>track_parcel",
+      toolIds: ["lookup_order", "track_parcel"],
+      severity: "medium",
+      occurrences: 25,
+      calls: 50,
+      sessions: 24,
+      toolMs: 18_482,
+      argsBytes: 0,
+      costUsd: "0.166278",
+      metrics: {
+        runs: 188,
+        tier: "supported",
+        stepMs: 1338,
+        toolCalls: 25,
+        firstCalls: 25,
+        stepTokens: 2083,
+        chainedRuns: 25,
+        coveredDays: 30,
+        stepCostUsd: 0.166278,
+        stepMsTotal: 35_202,
+        chainedCalls: 25,
+        chainedShare: 1,
+        secondHashed: 25,
+        toolFailures: 0,
+        scopeSessions: 24,
+        firstHalfShare: 1,
+        otherToolsRate: 0.0535,
+        secondSameArgs: 3,
+        chainedRunShare: 0.133,
+        secondFixedArgs: false,
+        secondHalfShare: 1,
+        stepTokensTotal: 52_726,
+        toolFailedSessions: 0,
+      },
+      windowDays: 90,
+      firstSeenAt: new Date(NOW.getTime() - 10 * DAY),
+      lastSeenAt: NOW,
+    });
+    const result = await seedTaskLoop(db, PROJECT, { now: NOW, noModels: true });
+    assert.equal(result.taskId, "task-a");
+    const shipments = await taskShipmentsFor(PROJECT, "task-a", db);
+    assert.equal(shipments.length, 1);
+    assert.equal(shipments[0]!.fixId, result.fixId);
+    assert.equal(shipments[0]!.status, "completed");
+    const simulations = (await db.select().from(taskEvalRuns)).filter(
+      (row) => row.kind === "simulation",
+    );
+    assert.ok(simulations.length > 0);
+    assert.ok(simulations.every((row) => row.status === "completed"));
+  } finally {
+    await client.close();
+  }
+});
+
 test("a repeat seed refuses a shipment with no measured runs", async () => {
   const { client, db } = await demoDb(16);
   const fixes = demoFixes();
@@ -205,6 +253,29 @@ test("a repeat seed refuses a shipment with no measured runs", async () => {
     await client.close();
   }
 });
+
+/** A completed signal run whose reading has one task, "task-a", over these tools in order. */
+function signalRun(tools: string[]) {
+  return {
+    projectId: PROJECT,
+    trigger: "manual",
+    status: "completed",
+    windowDays: 30,
+    windowStart: new Date(NOW.getTime() - 30 * DAY),
+    windowEnd: NOW,
+    finishedAt: NOW,
+    summary: {
+      version: 1,
+      daily: [],
+      coveredFrom: "2026-10-03",
+      flow: { nodes: [], edges: [] },
+      workflows: {
+        version: 1,
+        items: [{ id: "task-a", coreTools: tools, typicalOrder: tools, runs: 42 }],
+      },
+    },
+  } satisfies typeof traceSignalRuns.$inferInsert;
+}
 
 function demoFixes(): [Fix, Fix] {
   const base = buildFixes(fixesInput()).open.find((fix) => fix.source === "rewrite")!;

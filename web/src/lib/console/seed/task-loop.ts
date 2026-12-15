@@ -28,8 +28,8 @@ import { scorersFor, upsertScorer } from "@/lib/views/task-scorers/store";
 
 /**
  * The task loop demo, run through the production jobs on a seeded project: 14 UTC days of live
- * scores, the eval sets, a draft, two fix simulations and a shipment dated eight days ago with
- * its post-ship measure. Owned (ADR-0004): upstream's `lib/seed/task-loop.ts`. The jobs get this
+ * scores, the eval sets, a draft, a simulation of each of up to two fixes and a shipment dated
+ * eight days ago with its post-ship measure. Owned (ADR-0004): upstream's `lib/seed/task-loop.ts`. The jobs get this
  * deployment's configuration (with `noModels`, the local stand-in models and no model keys); a
  * job runs as one row through this repository's runner, which is the part of upstream's
  * `lib/seed/pipeline-runner.ts` (excluded) the demo needs (`runStep`, `resolveProject`); the
@@ -75,7 +75,8 @@ export async function seedTaskLoop(db: Db, ref: string, options: TaskLoopSeedOpt
     throw new Error(
       "The top task has no supported fix. Seed Site Copilot and drain its pipeline first.",
     );
-  // Use another fix for the earlier release. Prefer a fix on the top task.
+  // Use another fix for the earlier release. Prefer a fix on the top task. A project with one
+  // proven fix (the 200-turn Site Copilot seed) releases the top fix itself.
   const alternatives = [...simulatable].reverse().filter((fix) => fix.id !== top.id);
   const older =
     alternatives.find(
@@ -83,8 +84,8 @@ export async function seedTaskLoop(db: Db, ref: string, options: TaskLoopSeedOpt
     ) ??
     alternatives.find((fix) => fix.subject.tasks.some((item) => item.id === task.id)) ??
     alternatives.find((fix) => fix.appliedAt) ??
-    alternatives[0];
-  if (!older) throw new Error("The demo needs two supported fixes with tasks.");
+    alternatives[0] ??
+    top;
   const deps: TaskSimulationDeps = {
     db,
     flagDeps: config,
@@ -139,7 +140,7 @@ export async function seedTaskLoop(db: Db, ref: string, options: TaskLoopSeedOpt
     );
   out("Scored 14 UTC days and refreshed task eval sets.");
   await simulate(top);
-  await simulate(older);
+  if (older !== top) await simulate(older);
   const shippedAt = new Date(now.getTime() - 8 * DAY_MS);
   const version = "task-loop-demo-v1";
   const [existing] = await db

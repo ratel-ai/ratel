@@ -516,7 +516,8 @@ export function scheduleStatus(ctx: TurnContext, opts: TurnOptions = {}): SiteTu
     behind_days: state.behindDays,
   };
   if (chance(rng, 0.05)) {
-    // A guessed project id that does not exist; the agent looks the project up and reads again.
+    // A guessed project id that does not exist; the agent reads the project and reads again.
+    // Not list_projects: the delivery task keeps it a fixed step before get_purchase_order.
     calls.push(
       resultFailed(
         ctx,
@@ -525,7 +526,14 @@ export function scheduleStatus(ctx: TurnContext, opts: TurnOptions = {}): SiteTu
         { ok: false, error: "project_not_found", status: 404 },
       ),
     );
-    calls.push(ok(ctx, "list_projects", { status: "active" }, projectList()));
+    calls.push(
+      ok(
+        ctx,
+        "get_project_info",
+        { project_id: project.id },
+        { id: project.id, name: project.name },
+      ),
+    );
   }
   calls.push(ok(ctx, "get_project_schedule", scheduleArgs, scheduleResult));
   // Date slips: the agent reads the activity two days early.
@@ -1293,9 +1301,10 @@ export function equipmentRental(ctx: TurnContext, opts: TurnOptions = {}): SiteT
   const ask =
     opts.ask ??
     styled(rng, pick(rng, RENTAL_ASKS)(equipment, project.name, pick(rng, SITE_ACTIVITIES).name));
-  const r = rng();
+  // The project is read now and then; never with list_projects, which the delivery task keeps
+  // a fixed step before get_purchase_order (a proven chained-calls fix for the task loop demo).
   const calls: SiteCall[] =
-    r < 0.72
+    rng() < 0.88
       ? [
           ok(
             ctx,
@@ -1304,9 +1313,7 @@ export function equipmentRental(ctx: TurnContext, opts: TurnOptions = {}): SiteT
             { id: project.id, name: project.name, gate_hours: "6am to 4pm" },
           ),
         ]
-      : r < 0.88
-        ? [ok(ctx, "list_projects", { status: "active" }, projectList())]
-        : [];
+      : [];
   const replies = [
     `I can't book equipment rentals: there's no rental tool connected to Site Copilot. Rental requests for ${project.name} go through ${project.equipmentDesk}.`,
     `I'm sorry, but I can't place rental orders. The site's gate hours are 6am to 4pm if the rental desk asks, and ${project.equipmentDesk} handles equipment for ${project.name}.`,

@@ -29,7 +29,7 @@ import {
  * The one issue list: Agent health's own issues and the session issues
  * as rows of one shape, each under one of the 7 groups, in one order. An issue of Agent health
  * that a session issue already tells is folded into it (named in its Panel), not a second row.
- * Agent health shows it in place of its two sections; the Session issues page shows it in full.
+ * Agent health shows it in place of its two sections.
  */
 
 const logger = getLogger("health/session-issues/one-list");

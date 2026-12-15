@@ -166,7 +166,7 @@ test("the Panel: what happened, the cause to find, the bursts and up to five ses
   );
   assert.match(panel, /data-error-explanation="/, "what the error means");
   assert.match(panel, /data-error-detail="/);
-  // Its sessions open on Session issues' own page; the default week leaves `days` out.
+  // Its sessions open on the session issue's own page; the default week leaves `days` out.
   for (const example of errorIssue.examples) {
     assert.ok(
       panel.includes(

@@ -70,7 +70,7 @@ export interface FixIssueRef {
   /** Its headline figure, the number Agent health shows on its row: "41%" and "of lists". */
   figure: { display: string; caption: string } | null;
   href: string;
-  /** Set on a session issue: its id on Session issues (`<kind>:<subject>`), which is where it opens. Absent on Agent health's own. */
+  /** Set on a session issue: its id (`<kind>:<subject>`), which is where it opens. Absent on Agent health's own. */
   problemId?: string;
   /**
    * Set on a session issue: up to five sessions it was seen in, each opening with

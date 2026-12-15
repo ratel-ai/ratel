@@ -1369,7 +1369,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
       domain: "observability",
       title: "Get session issues",
       description:
-        "The Session issues page under Agent health: what goes wrong inside sessions, found by rules over the window's calls (errors, repeated work, slow or oversized calls, runs with no answer), by group, each with the sessions it hit, its share of the wasted calls, its evidence, its tier (verified, supported, hypothesis), its cause and what was ruled out. No model is called. Filter by group.",
+        "The session issues that Agent health lists: what goes wrong inside sessions, found by rules over the window's calls (errors, repeated work, slow or oversized calls, runs with no answer), by group, each with the sessions it hit, its share of the wasted calls, its evidence, its tier (verified, supported, hypothesis), its cause and what was ruled out. No model is called. Filter by group.",
       keywords: [
         "session issues",
         "errors in sessions",

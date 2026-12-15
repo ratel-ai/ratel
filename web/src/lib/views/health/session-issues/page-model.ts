@@ -30,7 +30,7 @@ import type { IssueFinding } from "../issue-judge/store";
 import type { ProblemSort, ProblemSortDirection, ProblemsQuery } from "./paths";
 
 /**
- * What the Session issues page shows: the window's totals, how long each of
+ * What the session issues' read gives Agent health: the window's totals, how long each of
  * the two lists is, and the open list in the order the URL asks for. Pure:
  * a reading and a query in, the page out. Only the open list is carried, and
  * without the session ids behind each row, so the page stays small however

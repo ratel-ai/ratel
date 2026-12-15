@@ -6,7 +6,7 @@ import type { SessionIssueInput } from "@/lib/views/fixes/session-issues";
 import { CHAINED_SESSION_ISSUE, fixesInput } from "@/lib/views/fixes/test-fixtures";
 import { issueFixLinks } from "./fix-links";
 
-/** Each session issue's fix on Fixes, as the Session issues page links it. */
+/** Each session issue's fix on Fixes, as Agent health's issue list links it. */
 
 function issue(
   over: Partial<SessionIssueInput> &

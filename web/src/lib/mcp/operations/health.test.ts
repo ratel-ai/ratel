@@ -937,7 +937,7 @@ test("the page's Issues rows load on their own for another tool's view: default 
   );
 });
 
-/** The Session issues page over the demo's reading, as the page's own read builds it. */
+/** The session issues over the demo's reading, as their own read builds them. */
 function sessionIssuesPage(request: ProblemsPageRequest) {
   const anchor = Date.UTC(2026, 10, 9, 12);
   const analysis = analyzeProblems(

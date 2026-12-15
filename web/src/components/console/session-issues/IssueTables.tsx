@@ -19,12 +19,7 @@ import { formatInteger, formatPercent, MISSING } from "@/lib/synthesis/traces/v2
 import type { IssueRef } from "@/lib/views/fixes/archive";
 import type { IssueFixLink } from "@/lib/views/health/session-issues/fix-links";
 import type { IssueRow } from "@/lib/views/health/session-issues/page-model";
-import {
-  type ProblemSort,
-  type ProblemSortDirection,
-  type ProblemsQuery,
-  problemsHref,
-} from "@/lib/views/health/session-issues/paths";
+import type { ProblemSort, ProblemsQuery } from "@/lib/views/health/session-issues/paths";
 import type { HealthIssueRow, HealthMatch } from "@/lib/views/health/session-issues/signal-rows";
 import { settle } from "@/lib/views/quality/suggestions";
 import { plural } from "./copy";
@@ -45,15 +40,12 @@ interface ListProps {
   sent: { tokens: boolean; tokensMeasured: boolean; args: boolean };
   /** The request's time, so relative times match between server and client. */
   now: string;
-  /** False where the list is not the page's own (the Agent health Summary): the headers do not order it. */
-  sortable?: boolean;
 }
 
 const FAINT = "text-fg-faint";
 
-/** A figure column whose header orders the list by it, largest first on the first click. */
+/** A figure column, keyed by the sort it stands for. */
 function figure<T>(
-  props: ListProps,
   sort: ProblemSort,
   header: string,
   cell: (row: T) => ReactNode,
@@ -64,13 +56,6 @@ function figure<T>(
     header,
     align: "right",
     cell,
-    ...(props.sortable === false
-      ? {}
-      : {
-          sortHref: (dir: ProblemSortDirection) =>
-            problemsHref(props.projectId, { ...props.query, sort, dir }),
-          defaultDirection: "desc" as const,
-        }),
     className: "whitespace-nowrap",
     ...extra,
   };
@@ -364,11 +349,10 @@ export function IssuesTable({
         );
       },
     },
-    figure<ListRow>(props, "times", "Times", (row) =>
+    figure<ListRow>("times", "Times", (row) =>
       formatInteger(isHealth(row) ? row.times : row.occurrences),
     ),
     figure<ListRow>(
-      props,
       "sessions",
       "Sessions",
       (row) =>
@@ -393,7 +377,7 @@ export function IssuesTable({
           />
         ),
     },
-    figure<ListRow>(props, "share", shares ? "Share of calls" : "Share of waste", (row) =>
+    figure<ListRow>("share", shares ? "Share of calls" : "Share of waste", (row) =>
       shares ? (
         shares.has(row.id) ? (
           formatPercent(shares.get(row.id))

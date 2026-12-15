@@ -1,6 +1,6 @@
 # `readings/trace-problems`
 
-The rules behind Agent health's Session issues page: what goes wrong inside sessions, read from
+The rules behind the session issues that Agent health lists: what goes wrong inside sessions, read from
 `trace_events` rows alone. Pure: no database, no model, no environment. It imports only itself,
 `ingest/pricing` (a model call's cost) and `readings/tool-explorer/reliability` (error classes);
 `analyze.test.ts` fails on any other import.

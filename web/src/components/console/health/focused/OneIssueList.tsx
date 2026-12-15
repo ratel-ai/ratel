@@ -63,7 +63,6 @@ export function OneIssueList({
           query={page.query}
           sent={page.sent}
           now={now}
-          sortable={false}
           rows={page.state === "ready" ? page.list.rows : []}
           oneList={rows}
           filtered={false}

@@ -126,6 +126,21 @@ test("the planted tasks each run at least 10 times, in a stable order", () => {
   }
 });
 
+test("list_projects is a fixed step before get_purchase_order, so the task loop demo has a proven fix", () => {
+  // The chained-calls rule needs 95 percent of a tool's working calls followed by the same tool,
+  // in each half of the window: every call keeps it at the default size and at the verify size.
+  for (const sized of [plan, planSiteCopilot({ turns: 200 })]) {
+    const calls = sized.conversations.flatMap((c) => c.turns).map((t) => t.calls);
+    const lookups = calls.flatMap((list) =>
+      list.flatMap((call, at) =>
+        call.tool === "list_projects" && call.outcome === "ok" ? [list[at + 1]?.tool ?? null] : [],
+      ),
+    );
+    assert.ok(lookups.length >= 20, `${lookups.length} list_projects calls`);
+    assert.deepEqual(new Set(lookups), new Set(["get_purchase_order"]));
+  }
+});
+
 test("the supplier tracking service times out or returns 503 often, and other tools fail too", () => {
   const tracks = turns
     .flatMap((t) => t.calls)

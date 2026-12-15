@@ -16,7 +16,7 @@ import { formatArgBytes } from "./copy";
 import { whatHappened } from "./story-copy";
 
 /**
- * A session told around an issue, on Session issues' own page: what happened
+ * A session told around an issue, on its own page: what happened
  * in a few sentences, then the session in order (what the user asked when the
  * agent sends it, what the agent searched for in its own words, each call
  * and what it returned), the issue's steps marked and the rest folded. Each
@@ -141,7 +141,7 @@ function Step({
 export interface IssueStoryProps {
   projectId: string;
   marks: SessionIssueMarks;
-  /** The issue on the Session issues page. */
+  /** Agent health, which lists the issue. */
   backHref: string;
   names: Record<string, string>;
 }

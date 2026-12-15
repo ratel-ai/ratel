@@ -1,7 +1,7 @@
 /**
  * Load the session issues demo into the local database as project "Harbor
  * Desk (session issues demo)" (slug problems-demo): two weeks of a made-up
- * support-desk agent in which every issue Agent health's Session issues page
+ * support-desk agent in which every session issue Agent health
  * detects is planted on purpose, next to clean sessions and look-alikes that
  * must stay quiet. What is planted is described in `lib/console/seed/problems-demo.ts`.
  *
@@ -28,7 +28,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { analyzeProblems } from "@/lib/readings/trace-problems/analyze";
 import { PROBLEM_KINDS } from "@/lib/readings/trace-problems/types";
-import { agentHealthHref } from "@/lib/views/tasks/paths";
+import { agentHealthHref } from "@/lib/readings/trace-signals/view";
 
 const logger = getLogger("scripts/seed-problems-demo");
 const HOUR_MS = 3_600_000;
@@ -82,7 +82,8 @@ seed()
         (kind) =>
           `   ${kind.padEnd(22)}${analysis.problems.filter((problem) => problem.kind === kind).length}`,
       ),
-      `   open ${agentHealthHref(project.id)}`,
+      // The demo covers 14 days: the 30-day window shows all of it.
+      `   open ${agentHealthHref(project.id, 30)}`,
       "",
     ];
     process.stdout.write(`${lines.join("\n")}\n`);

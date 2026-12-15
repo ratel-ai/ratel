@@ -3,10 +3,10 @@ import type { ProblemKind } from "@/lib/readings/trace-problems/types";
 import { DEFAULT_WINDOW_DAYS, type WindowDays } from "@/lib/readings/trace-signals/view";
 
 /**
- * Session issues' URL: which list is open, how it is ordered, the group (or
- * the kind, for links made before groups) the issues are narrowed to and the
- * window. Every default leaves the URL bare,
- * and every link to the page is built here.
+ * The session issues' query, which Agent health's issue list reads: the list,
+ * its order, the group (or the kind, for links made before groups) the issues
+ * are narrowed to and the window. Also the link to one session told around an
+ * issue, and the parsers of its parameters.
  */
 
 /**
@@ -53,37 +53,7 @@ export const DEFAULT_PROBLEMS_QUERY: ProblemsQuery = {
 };
 
 /**
- * The page on a list, an order, a group or kind and a window. A sort the list does not
- * have is dropped, so a link that changes the list starts from its default order.
- */
-export function problemsHref(projectId: string, query: Partial<ProblemsQuery> = {}): string {
-  const view = query.view ?? DEFAULT_PROBLEM_VIEW;
-  const sorts: readonly ProblemSort[] = PROBLEM_SORTS[view];
-  const sort = query.sort && sorts.includes(query.sort) ? query.sort : defaultProblemSort(view);
-  const params = new URLSearchParams();
-  if (view !== DEFAULT_PROBLEM_VIEW) params.set("view", view);
-  if (view === "issues" && query.group) params.set("group", query.group);
-  if (view === "issues" && query.kind) params.set("kind", query.kind);
-  if (sort !== defaultProblemSort(view)) params.set("sort", sort);
-  if (query.dir && query.dir !== DEFAULT_PROBLEM_DIRECTION) params.set("dir", query.dir);
-  if (query.days && query.days !== DEFAULT_WINDOW_DAYS) params.set("days", String(query.days));
-  const text = params.toString();
-  const path = `/project/${encodeURIComponent(projectId)}/health/session-issues`;
-  return text ? `${path}?${text}` : path;
-}
-
-/** The page with one row's Panel open: `peek` is the row's id (an issue's, or an error's on the Errors list). */
-export function problemPeekHref(
-  projectId: string,
-  query: Partial<ProblemsQuery>,
-  peek: string,
-): string {
-  const href = problemsHref(projectId, query);
-  return `${href}${href.includes("?") ? "&" : "?"}peek=${encodeURIComponent(peek)}`;
-}
-
-/**
- * One session told around an issue (Session issues' own page): the issue it
+ * One session told around an issue (its own page): the issue it
  * was opened from, the window it was read over when that is not the default
  * week, and when it happened in the session, which is where its events are read.
  */

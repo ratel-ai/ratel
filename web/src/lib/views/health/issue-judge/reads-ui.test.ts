@@ -26,7 +26,7 @@ const ROW: ReadIssueRow = {
 
 const html = (archive: boolean) =>
   render(createElement(ReadIssues, { projectId: PROJECT, rows: [ROW], days: 7, archive }), {
-    pathname: `/project/${PROJECT}/health/session-issues`,
+    pathname: `/project/${PROJECT}/health`,
   });
 
 test("the row says who read it and in how many runs, is not counted in calls, and opens its sessions", () => {

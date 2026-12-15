@@ -58,11 +58,11 @@ export function issueTimeWindow(at: number): ProblemWindow {
 export interface SessionIssueRequest {
   projectId: string;
   sessionId: string;
-  /** `<kind>:<subject>`, as the Session issues page names an issue. */
+  /** `<kind>:<subject>`, as Agent health names a session issue. */
   issueId: string;
   /** When the session ran ({@link sessionEventWindow}). */
   window: ProblemWindow;
-  /** The window the issue was read over on the Session issues page: what a tool's usual duration is measured in. */
+  /** The window the issue was read over on Agent health: what a tool's usual duration is measured in. */
   days: number;
   now?: Date;
   thresholds?: ProblemThresholds;

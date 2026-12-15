@@ -3,7 +3,7 @@ import { fixHref } from "@/lib/views/fixes/href";
 import type { Fix } from "@/lib/views/fixes/types";
 
 /**
- * The fix each session issue leads to, for the Session issues page: an issue's
+ * The fix each session issue leads to, for Agent health's issue list: an issue's
  * row and Panel open the fix on Fixes, where the change, its steps and its
  * effect are. Read from the fixes as Fixes builds them, so an issue and its
  * fix never disagree: an issue whose fix was dismissed or marked applied has

@@ -46,7 +46,7 @@ import type { IssueFinding } from "./store";
  */
 
 const PROJECT = "22222222-2222-4222-8222-222222222222";
-const PAGE = `/project/${PROJECT}/health/session-issues`;
+const PAGE = `/project/${PROJECT}/health`;
 const DAY = 86_400_000;
 const ANCHOR = Date.UTC(2026, 10, 9, 12);
 const NOW = new Date(ANCHOR).toISOString();

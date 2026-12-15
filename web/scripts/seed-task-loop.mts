@@ -1,7 +1,7 @@
 /**
  * Seed the task loop demo with the production jobs, on a project the platform seed already
- * built: live scores over 14 UTC days, the task eval sets, two fix simulations and a shipment
- * dated eight days ago with its post-ship measure.
+ * built: live scores over 14 UTC days, the task eval sets, a simulation of each of up to two
+ * proven fixes and a shipment dated eight days ago with its post-ship measure.
  *
  *   pnpm --filter @ratel/platform seed --drain 4
  *   pnpm --filter @ratel/platform seed:task-loop --project <id or slug> [--no-models]

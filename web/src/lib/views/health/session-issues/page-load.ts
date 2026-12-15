@@ -14,9 +14,9 @@ import { readArchivedIssueKeys } from "./stored";
 import { WAITS } from "./waits";
 
 /**
- * The Session issues page's one read, bounded by a statement timeout: the
- * window's events, the detectors over them, and the list the URL asks for.
- * Nothing is stored: every load reads the window again. The page wraps it in
+ * The session issues' one read, bounded by a statement timeout: the
+ * window's events, the detectors over them, and the list the query asks for.
+ * Nothing is stored: every load reads the window again. The caller wraps it in
  * `loadOrFallback`, so a failed read shows the error state.
  */
 

@@ -91,7 +91,7 @@ interface IssueCategoriesProps {
   /**
    * What only a model can find, under the groups: the questions a model
    * read and the issues Ratel's agent found, as the
-   * Session issues page listed them. Null or left out, neither shows.
+   * session issues' read lists them. Null or left out, neither shows.
    */
   byModels?: {
     reads: readonly ReadIssueRow[];

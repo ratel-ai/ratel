@@ -18,7 +18,7 @@ const ASK_SESSIONS = 3;
 export function askAboutIssueText(issue: IssueRow): string {
   const label = problemLabel(issue as Problem) || PROBLEM_KIND_LABELS[issue.kind];
   const lines = [
-    `Tell me about the session issue "${label}" (id ${issue.id}) on the Session issues page.`,
+    `Tell me about the session issue "${label}" (id ${issue.id}) on the Agent health page.`,
     `What happened: ${problemSummary(issue as Problem)}`,
     `It shows in ${issue.sessions} ${issue.sessions === 1 ? "session" : "sessions"}, ${issue.calls} ${issue.calls === 1 ? "call" : "calls"}${issue.toolIds.length > 0 ? `, tools: ${issue.toolIds.join(", ")}` : ""}.`,
   ];

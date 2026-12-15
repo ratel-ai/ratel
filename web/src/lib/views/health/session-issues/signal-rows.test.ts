@@ -12,7 +12,7 @@ import {
 } from "./signal-rows";
 
 /**
- * Agent health's own issues on the Session issues page: every kind has a
+ * Agent health's own issues beside the session issues: every kind has a
  * group (or stays on Intents on purpose), one a session issue already tells
  * is named in that issue's Panel, and the rest are rows that open on Agent health.
  */

@@ -10,8 +10,9 @@ import { findSessionIssue, parseProblemId } from "@/lib/readings/trace-problems/
 import { type SessionBuilder, TEST_T0, testSession } from "@/lib/readings/trace-problems/testing";
 import { resolveProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
 import { buildTimelines } from "@/lib/readings/trace-problems/timeline";
+import { agentHealthHref } from "@/lib/readings/trace-signals/view";
 import { attributeValues, render, visibleText } from "@/lib/views/tasks/test-support";
-import { issueSessionHref, parseIssueParam, parseIssueTime, problemPeekHref } from "./paths";
+import { issueSessionHref, parseIssueParam, parseIssueTime } from "./paths";
 import { issueTimeWindow, type SessionIssueMarks, unavailableSessionIssue } from "./session-marks";
 import { type StoryStep, storyLines, storySteps, type TextRow } from "./session-story";
 
@@ -19,7 +20,7 @@ import { type StoryStep, storyLines, storySteps, type TextRow } from "./session-
  * A session opened from an issue: which of the session's events an issue is
  * made of (a retry run, a repeated run, a slow call, an error), the session
  * told in order around it with those steps marked, and what happened said in
- * a few sentences. Session issues' own page: the Tasks session page is left
+ * a few sentences. The session issue's own page: the Tasks session page is left
  * as it was.
  */
 
@@ -155,7 +156,7 @@ test("an id that names no kind, or an issue the session does not have, is not fo
   });
 });
 
-test("the URL: the issue, its window and when it happened ride on the link to Session issues' own session page", () => {
+test("the URL: the issue, its window and when it happened ride on the link to the session issue's own page", () => {
   assert.equal(
     issueSessionHref(PROJECT, "s 1", { issue: "repeated_call:list", days: 30, at: 1794788663113 }),
     `${ROOT}/health/session-issues/sessions/s%201?issue=repeated_call%3Alist&days=30&at=1794788663113`,
@@ -206,7 +207,7 @@ const story = (marks: SessionIssueMarks) =>
     createElement(IssueStory, {
       projectId: PROJECT,
       marks,
-      backHref: problemPeekHref(PROJECT, { days: 30 }, marks.id),
+      backHref: agentHealthHref(PROJECT, 30),
       names: {},
     }),
     { pathname: `${ROOT}/health/session-issues/sessions/ses-1` },
@@ -334,12 +335,7 @@ test("the issue's page: what happened, the session in order with the issue marke
   // The agent sends no prompts here: the page says the conversation is not in these traces.
   assert.match(html, /data-story-no-messages=""/);
   assert.match(words, /Failed in/);
-  assert.ok(
-    html.includes(
-      `href="${problemPeekHref(PROJECT, { days: 30 }, `retry_while_failing:save|${rejectedKey}`).replace(/&/g, "&amp;")}"`,
-    ),
-    "back to the issue",
-  );
+  assert.ok(html.includes(`href="${agentHealthHref(PROJECT, 30)}"`), "back to the issue");
   assert.ok(
     !attributeValues(html).some((value) => value.includes("due_date")),
     "an error's words are never in an attribute",

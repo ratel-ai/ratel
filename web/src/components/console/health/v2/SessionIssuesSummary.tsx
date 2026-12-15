@@ -18,8 +18,7 @@ import type { SessionIssuesSummaryModel } from "@/lib/views/health/session-issue
 import { NounTitle } from "./NounTitle";
 
 /**
- * Session issues on the Summary, right under its issues
- * (`cloud-health-session-issues`): only the few issues behind most of the
+ * Session issues on the Summary, right under its issues: only the few issues behind most of the
  * waste (the Pareto). One sentence, the chart, what fixing them saves, and
  * one row per issue: what it is, how often, what it causes, its share. Shown
  * when the one issue list could not be read: each row and the link open Agent

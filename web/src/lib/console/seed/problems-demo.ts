@@ -4,7 +4,7 @@ import { mulberry32, type Rng } from "./site-copilot-rng";
 
 /**
  * The session issues demo: two weeks of a support-desk agent ("Harbor Desk",
- * all of it made up) where every issue Agent health's Session issues page
+ * all of it made up) where every session issue Agent health
  * detects is planted on purpose and labelled, next to clean sessions and
  * look-alikes that must stay quiet. The shapes follow what a production
  * agent's traces hold (bare error codes, an upstream outage hitting several
