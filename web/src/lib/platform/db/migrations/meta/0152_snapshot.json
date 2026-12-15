@@ -1,5 +1,5 @@
 {
-  "id": "6e1a2735-57de-4a6c-b0a1-11ec3c259698",
+  "id": "1ee96bfd-1f7e-4fed-9369-c4cfcfbaa567",
   "prevId": "5c14f2d2-c925-4464-b939-9c2451bc3c54",
   "version": "7",
   "dialect": "postgresql",
@@ -6885,76 +6885,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.trace_event_commits": {
-      "name": "trace_event_commits",
-      "schema": "",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "write_stamp": {
-          "name": "write_stamp",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "committed_at": {
-          "name": "committed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "trace_event_commits_committed_at_idx": {
-          "name": "trace_event_commits_committed_at_idx",
-          "columns": [
-            {
-              "expression": "committed_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "trace_event_commits_project_id_projects_id_fk": {
-          "name": "trace_event_commits_project_id_projects_id_fk",
-          "tableFrom": "trace_event_commits",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "trace_event_commits_project_id_write_stamp_pk": {
-          "name": "trace_event_commits_project_id_write_stamp_pk",
-          "columns": [
-            "project_id",
-            "write_stamp"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.trace_event_hits": {
       "name": "trace_event_hits",
       "schema": "",
@@ -9591,19 +9521,6 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
-        },
-        "intent_cluster_assignments_trace_event_id_trace_events_id_fk": {
-          "name": "intent_cluster_assignments_trace_event_id_trace_events_id_fk",
-          "tableFrom": "intent_cluster_assignments",
-          "tableTo": "trace_events",
-          "columnsFrom": [
-            "trace_event_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -10770,19 +10687,6 @@
           "tableTo": "projects",
           "columnsFrom": [
             "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "query_intent_occurrences_trace_event_id_trace_events_id_fk": {
-          "name": "query_intent_occurrences_trace_event_id_trace_events_id_fk",
-          "tableFrom": "query_intent_occurrences",
-          "tableTo": "trace_events",
-          "columnsFrom": [
-            "trace_event_id"
           ],
           "columnsTo": [
             "id"

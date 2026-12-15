@@ -1069,15 +1069,22 @@
     {
       "idx": 152,
       "version": "7",
-      "when": 1797296207497,
-      "tag": "0152_trace_event_commits",
+      "when": 1797330887766,
+      "tag": "0152_drop_trace_event_foreign_keys",
       "breakpoints": true
     },
     {
       "idx": 153,
       "version": "7",
-      "when": 1797296215868,
-      "tag": "0153_drop_postgres_trace_tables",
+      "when": 1797331192033,
+      "tag": "0153_trace_event_commits",
+      "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1797331199443,
+      "tag": "0154_drop_postgres_trace_tables",
       "breakpoints": true
     }
   ]

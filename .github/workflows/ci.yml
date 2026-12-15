@@ -455,6 +455,7 @@ jobs:
           src/lib/synthesis/catalog/trace-events-clickhouse.integration.test.ts
           src/lib/mcp/operations/trace-events-clickhouse.integration.test.ts
           src/lib/views/project-entities/clickhouse-mcp-prefilter.integration.test.ts
+          src/lib/readings/intent-engine/clickhouse-only.integration.test.ts
       # RTL-2252: the app on its own Postgres and ClickHouse: the migrations, the seed through the
       # OTLP route, the drain, the summary sweep, two MCP reads (one of them RQL). Its last step
       # fails unless otel_spans, otel_logs, otel_trace_summaries, trace_scores, trace_events and
