@@ -1065,6 +1065,13 @@
       "when": 1797268335331,
       "tag": "0151_local_demo_launches",
       "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1797330887766,
+      "tag": "0152_drop_trace_event_foreign_keys",
+      "breakpoints": true
     }
   ]
 }
