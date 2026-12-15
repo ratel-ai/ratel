@@ -38,19 +38,6 @@ export function publicUrl(path: string): string {
 }
 
 /**
- * Where a route handler's redirect points. Behind the load balancer Next builds
- * `request.url` from the container's own address, so `new URL(path, request.url)`
- * sends the browser to `https://ip-10-…compute.internal:3000/…` (Next only makes
- * the proxy's redirects relative, never a route handler's). The configured
- * public origin wins; the request's own origin answers only when it is unset
- * in a local environment, so `next dev` on any port still redirects to itself.
- */
-export function redirectUrl(path: string, requestUrl: string): URL {
-  const local = !getConfig().app.publicUrl && isLocalEnvironment();
-  return new URL(path, local ? requestUrl : publicBaseUrl());
-}
-
-/**
  * Whether a request's `Origin` header names this app. Checked against the
  * public origin, because behind the load balancer `req.url` carries the
  * container's own address (http://<task>:3000), never the domain the browser

@@ -364,7 +364,7 @@ test("a pull request goes from the webhook to done with a run before and after",
   assert.match(done.body, /\*\*Verdict: /);
   assert.ok(
     done.body.includes(
-      `/project/${PROJECT_ID}/evals/experiments/${run.after}/compare?against=${run.before}`,
+      `/project/${PROJECT_ID}/evals/${afterRun?.evalId}/runs/${run.after}?against=${run.before}`,
     ),
   );
   assert.ok(!done.body.includes(ROW_TEXT));

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { resetConfigForTests } from "@/config";
-import { isOwnOrigin, publicBaseUrl, redirectUrl } from "@/lib/platform/public-url";
+import { isOwnOrigin, publicBaseUrl } from "@/lib/platform/public-url";
 
 const saved = process.env.APP_PUBLIC_URL;
 const savedEnv = process.env.APP_ENV;
@@ -38,7 +38,6 @@ describe("publicBaseUrl", () => {
       process.env.APP_ENV = env;
       resetConfigForTests();
       assert.throws(() => publicBaseUrl(), /APP_PUBLIC_URL/);
-      assert.throws(() => redirectUrl("/admin", "https://ip-10-0-1-5:3000/x"), /APP_PUBLIC_URL/);
     }
   });
 });
@@ -59,29 +58,6 @@ describe("publicBaseUrl in the open-source edition", () => {
     process.env.APP_PUBLIC_URL = "https://other.example.com";
     resetConfigForTests();
     assert.equal(publicBaseUrl(), "https://other.example.com");
-  });
-});
-
-describe("redirectUrl", () => {
-  afterEach(restore);
-
-  it("points at the public origin, not the container address Next puts in request.url", () => {
-    process.env.APP_PUBLIC_URL = "https://app.ratel.sh/";
-    resetConfigForTests();
-    const url = redirectUrl(
-      "/admin?x=1",
-      "https://ip-10-60-10-130.eu-central-1.compute.internal:3000/api/support-session/end",
-    );
-    assert.equal(url.href, "https://app.ratel.sh/admin?x=1");
-  });
-
-  it("falls back to the request's own origin when nothing is configured", () => {
-    delete process.env.APP_PUBLIC_URL;
-    resetConfigForTests();
-    assert.equal(
-      redirectUrl("/admin", "http://localhost:3005/api/x").href,
-      "http://localhost:3005/admin",
-    );
   });
 });
 

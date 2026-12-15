@@ -318,7 +318,8 @@ export async function completeSignIn(
     return {
       ok: true,
       identity: { subject: claims.sub as string, email, name },
-      next: pending.next,
+      // Checked again: the cookie is the browser's, so its next page is never trusted as written.
+      next: safeNext(pending.next),
     };
   } catch (error) {
     // biome-ignore lint/suspicious/noConsole: the reason goes to the operator's log, not the browser

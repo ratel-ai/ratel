@@ -14,6 +14,7 @@ import { createSession } from "@/lib/adapters/oss/accounts/store";
 import { OSS_EDITION } from "@/lib/composition";
 import { composition } from "@/lib/composition/ports";
 import { requestRead } from "@/lib/contracts/request-read";
+import { redirectTo } from "@/lib/platform/http/redirect";
 
 /** The sign-in page shows its own words for each reason; nothing from this URL reaches the page. */
 const ERROR_CODES: Record<OidcRefusalReason, string> = {
@@ -36,10 +37,7 @@ export async function GET(request: NextRequest) {
     return new NextResponse(null, { status: 404 });
   }
   const back = (reason: OidcRefusalReason) => {
-    const response = NextResponse.redirect(
-      new URL(`/login?error=${ERROR_CODES[reason]}`, request.url),
-      303,
-    );
+    const response = redirectTo(`/login?error=${ERROR_CODES[reason]}`, 303);
     response.cookies.set({ name: OIDC_COOKIE, value: "", path: "/login/oidc", maxAge: 0 });
     return response;
   };
@@ -57,7 +55,7 @@ export async function GET(request: NextRequest) {
   if (!signedIn.ok) return back(signedIn.reason);
 
   const { token, expiresAt } = await createSession(accountsDb(), signedIn.account.id);
-  const response = NextResponse.redirect(new URL(result.next, request.url), 303);
+  const response = redirectTo(result.next, 303);
   response.cookies.set(sessionCookie(token, expiresAt, secureCookies(config)));
   response.cookies.set({ name: OIDC_COOKIE, value: "", path: "/login/oidc", maxAge: 0 });
   return response;

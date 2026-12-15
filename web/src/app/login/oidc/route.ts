@@ -11,6 +11,7 @@ import {
 import { OSS_EDITION } from "@/lib/composition";
 import { composition } from "@/lib/composition/ports";
 import { requestRead } from "@/lib/contracts/request-read";
+import { redirectTo } from "@/lib/platform/http/redirect";
 
 /**
  * Starts a sign-in with the OIDC provider (ADR-0027): keeps this sign-in's state in an HTTP-only
@@ -45,6 +46,6 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     // biome-ignore lint/suspicious/noConsole: the reason goes to the operator's log
     console.warn(`Login: the OIDC provider could not be reached: ${String(error)}`);
-    return NextResponse.redirect(new URL("/login?error=oidc", request.url), 303);
+    return redirectTo("/login?error=oidc", 303);
   }
 }

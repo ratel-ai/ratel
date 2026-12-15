@@ -101,7 +101,9 @@ const TOP = [
   "",
   "#### 🧪 Evals",
 ];
-const LINK = "https://app.ratel.sh/project/p1/evals/experiments/x-a/compare?against=x-b";
+// Straight to the run page: an old address would need a redirect, and behind a proxy one can
+// point at the container instead of the public origin.
+const LINK = "https://app.ratel.sh/project/p1/evals/e1/runs/x-a?against=x-b";
 
 test("waiting for the image names the commit and the selected evals", () => {
   assert.equal(

@@ -7,8 +7,10 @@ import {
   latestSdkEventAt,
 } from "@/lib/views/home/overview-reads";
 
-const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
-const OTHER_PROJECT_ID = "33333333-3333-4333-8333-333333333333";
+// Ids of this file only: the unit files of a shard share one ClickHouse database, and other files
+// write events for the usual test ids (`problems-demo-store` writes a newer SDK event for 1111…).
+const PROJECT_ID = "5d0e7a11-0000-4000-8000-000000000001";
+const OTHER_PROJECT_ID = "5d0e7a11-0000-4000-8000-000000000002";
 
 /** The events, in the test process's ClickHouse: seeded once, the same for every test. */
 let seeded: Promise<void> | undefined;
@@ -62,7 +64,7 @@ test("an empty window counts nothing", async () => {
 test("the newest SDK event falls back to when it was received", async () => {
   await setup();
   assert.equal((await latestSdkEventAt(PROJECT_ID))?.toISOString(), "2026-10-15T11:00:00.000Z");
-  const empty = "44444444-4444-4444-8444-444444444444";
+  const empty = "5d0e7a11-0000-4000-8000-000000000003";
   assert.equal(await latestSdkEventAt(empty), null);
 });
 
